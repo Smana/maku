@@ -1,0 +1,18 @@
+{{- /* Hairline editorial ledger grouping status rows by domain or track.
+     Params: title (optional group heading), id (optional anchor), variant (capabilities|active|v5|horizon|limits). */ -}}
+{{- $title := .Get "title" -}}
+{{- $id := .Get "id" -}}
+{{- $variant := .Get "variant" | default "capabilities" -}}
+<section class="maku-status-group maku-status-variant-{{ $variant }}"{{ with $id }} id="{{ . }}"{{ end }}>
+  {{- with $title }}
+  <header class="maku-status-group-head">
+    <h3 class="maku-status-group-title">{{ . | $.Page.RenderString }}</h3>
+    {{- if eq $variant "capabilities" }}
+    <span class="maku-status-group-count" data-group-count aria-hidden="true"></span>
+    {{- end }}
+  </header>
+  {{- end }}
+  <div class="maku-status-list">
+    {{ .Inner }}
+  </div>
+</section>

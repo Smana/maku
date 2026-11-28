@@ -1,0 +1,36 @@
+{{- /* Single scannable row in a status-ledger.
+     Params:
+       title: capability, goal, or limitation name (Markdown inline supported)
+       state: live | shipped | active | limit (optional; renders semantic dot + explicit label)
+       tag:   short mono metadata chip such as release, track, or issue ref (optional)
+     Inner: concise 1-2 sentence description plus an optional {{< status-refs >}}...{{< /status-refs >}} rail. */ -}}
+{{- $title := .Get "title" -}}
+{{- $state := .Get "state" | default "" -}}
+{{- $tag := .Get "tag" | default "" -}}
+{{- $stateLabel := "" -}}
+{{- if eq $state "live" -}}
+  {{- $stateLabel = "Proven live" -}}
+{{- else if eq $state "shipped" -}}
+  {{- $stateLabel = "Awaiting live proof" -}}
+{{- else if eq $state "active" -}}
+  {{- $stateLabel = "In progress" -}}
+{{- else if eq $state "limit" -}}
+  {{- $stateLabel = "Limitation" -}}
+{{- end -}}
+<article class="maku-status-row"{{ with $state }} data-state="{{ . }}"{{ end }}>
+  <div class="maku-status-title-line">
+    <strong class="maku-status-title">{{ $title | $.Page.RenderString }}</strong>
+    {{- with $stateLabel }}
+    <span class="maku-status-badge maku-status-badge-{{ $state }}">
+      <span class="maku-status-dot maku-status-dot-{{ $state }}" aria-hidden="true"></span>
+      <span>{{ . }}</span>
+    </span>
+    {{- end }}
+    {{- with $tag }}
+    <span class="maku-status-tag">{{ . }}</span>
+    {{- end }}
+  </div>
+  {{- with (strings.TrimSpace .Inner) }}
+  <div class="maku-status-body">{{ $.Page.RenderString (dict "display" "block") . }}</div>
+  {{- end }}
+</article>

@@ -1,0 +1,83 @@
+{{- /* Progressive-enhancement maturity filter for the Capabilities today ledger.
+     Without JS, all rows stay visible with explicit text badges; JS filters rows and hides empty domain groups. */ -}}
+<div class="maku-status-filter-bar" data-maku-status-filter>
+  <div class="maku-status-segmented" role="group" aria-label="Filter capabilities by maturity">
+    <button type="button" class="maku-status-seg" data-filter="all" aria-pressed="true">
+      <span>All</span>
+      <span class="maku-status-count" data-count="all"></span>
+    </button>
+    <button type="button" class="maku-status-seg" data-filter="live" aria-pressed="false">
+      <span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span>
+      <span>Proven live</span>
+      <span class="maku-status-count" data-count="live"></span>
+    </button>
+    <button type="button" class="maku-status-seg" data-filter="shipped" aria-pressed="false">
+      <span class="maku-status-dot maku-status-dot-shipped" aria-hidden="true"></span>
+      <span>Awaiting live proof</span>
+      <span class="maku-status-count" data-count="shipped"></span>
+    </button>
+  </div>
+  <span class="maku-sr-only" aria-live="polite" data-maku-status-announce></span>
+</div>
+<script>
+(function () {
+  var bar = document.querySelector("[data-maku-status-filter]");
+  if (!bar) return;
+  var scope = document.getElementById("maku-capabilities-scope");
+  if (!scope) return;
+  var buttons = Array.prototype.slice.call(bar.querySelectorAll(".maku-status-seg"));
+  var rows = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-row[data-state]"));
+  var groups = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-group"));
+  var announce = bar.querySelector("[data-maku-status-announce]");
+
+  var counts = { all: rows.length, live: 0, shipped: 0 };
+  rows.forEach(function (r) {
+    var st = r.getAttribute("data-state");
+    if (st === "live") counts.live++;
+    else if (st === "shipped") counts.shipped++;
+  });
+  Object.keys(counts).forEach(function (k) {
+    var el = bar.querySelector('[data-count="' + k + '"]');
+    if (el) el.textContent = String(counts[k]);
+  });
+
+  function apply(filter, announceChange) {
+    buttons.forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false");
+    });
+    var shown = 0;
+    rows.forEach(function (r) {
+      var match = filter === "all" || r.getAttribute("data-state") === filter;
+      r.hidden = !match;
+      if (match) shown++;
+    });
+    groups.forEach(function (g) {
+      var visible = g.querySelectorAll(".maku-status-row:not([hidden])").length;
+      g.hidden = visible === 0;
+      var gc = g.querySelector("[data-group-count]");
+      if (gc) gc.textContent = String(visible);
+    });
+    if (announceChange && announce) {
+      var label = filter === "all" ? "all" : (filter === "live" ? "proven live" : "awaiting live proof");
+      announce.textContent = "Showing " + shown + " " + label + " capabilities.";
+    }
+  }
+
+  buttons.forEach(function (btn, idx) {
+    btn.addEventListener("click", function () {
+      apply(btn.getAttribute("data-filter"), true);
+    });
+    btn.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowRight") { e.preventDefault(); buttons[(idx + 1) % buttons.length].focus(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); buttons[(idx - 1 + buttons.length) % buttons.length].focus(); }
+    });
+  });
+
+  function syncFromHash() {
+    if (window.location.hash === "#experimental") apply("shipped", false);
+    else if (window.location.hash === "#landed") apply("all", false);
+  }
+  window.addEventListener("hashchange", syncFromHash);
+  apply(window.location.hash === "#experimental" ? "shipped" : "all", false);
+})();
+</script>
