@@ -12,9 +12,12 @@ import (
 )
 
 const (
-	acceptanceHeading = "## Acceptance check"
-	decisionsHeading  = "## Decisions"
-	shouldBeHeading   = "## What it should be"
+	acceptanceHeading   = "## Acceptance check"
+	decisionsHeading    = "## Decisions"
+	shouldBeHeading     = "## What it should be"
+	requirementsHeading = "## Requirements"
+	scopeHeading        = "## Scope"
+	checklistHeading    = "## Checklist"
 )
 
 type bodyLine struct {
@@ -112,8 +115,14 @@ func PlaceAcceptance(body, answer string) (string, error) {
 	}
 
 	at := len(body)
-	if _, end, ok := sectionRange(lines, len(body), shouldBeHeading); ok {
-		at = end
+	after := -1
+	for _, h := range []string{shouldBeHeading, requirementsHeading, scopeHeading, checklistHeading} {
+		if _, end, ok := sectionRange(lines, len(body), h); ok && end > after {
+			after = end
+		}
+	}
+	if after >= 0 {
+		at = after
 	}
 	if start, _, ok := sectionRange(lines, len(body), decisionsHeading); ok && start < at {
 		at = start

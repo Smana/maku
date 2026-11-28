@@ -209,13 +209,13 @@ func TestReviseRejects(t *testing.T) {
 }
 
 func TestReviseBodyBounds(t *testing.T) {
-	t.Run("base body over 16 KiB", func(t *testing.T) {
+	t.Run("base body over 14 KiB", func(t *testing.T) {
 		base := revisionBase()
-		base.Issues[0].Body += strings.Repeat("\n", 16<<10)
+		base.Issues[0].Body += strings.Repeat("\n", 14<<10)
 		candidate := cloneRevisionPlan(base)
 		_, err := intake.Revise(base, intake.Hash(base), candidate, 10)
 		requireRevisionRefusal(t, err, intake.ReasonPlannerInvalid)
-		if !strings.Contains(err.Error(), "base issue 1 body") || !strings.Contains(err.Error(), "16 KiB") {
+		if !strings.Contains(err.Error(), "base issue 1 body") || !strings.Contains(err.Error(), "14 KiB") {
 			t.Fatalf("error = %v, want the base body bound", err)
 		}
 	})
@@ -249,7 +249,7 @@ func TestReviseBodyBounds(t *testing.T) {
 		if elapsed > 250*time.Millisecond {
 			t.Fatalf("oversize newline run took %s before rejection", elapsed)
 		}
-		if !strings.Contains(err.Error(), "candidate issue 1 body") || !strings.Contains(err.Error(), "16 KiB") {
+		if !strings.Contains(err.Error(), "candidate issue 1 body") || !strings.Contains(err.Error(), "14 KiB") {
 			t.Fatalf("error = %v, want the candidate body bound", err)
 		}
 	})

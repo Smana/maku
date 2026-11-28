@@ -153,8 +153,10 @@ type Server struct {
 	// lowercased owner/name entries in StartExcept.
 	StartDefault bool
 	StartExcept  map[string]bool
-	Identity     *ghidentity.Resolver
-	Access       *repoaccess.Checker
+	// WholePlans overrides whole-plan filing when Intake is nil (draft-only handoff); nil defaults true.
+	WholePlans *bool
+	Identity   *ghidentity.Resolver
+	Access     *repoaccess.Checker
 	// CoordinationViews reads coordination parents' views (v4 MR13); nil while coordination is
 	// off, which serves no coordination route and attaches no family to a summary.
 	CoordinationViews CoordinationViews

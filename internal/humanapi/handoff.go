@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -42,17 +43,28 @@ type HandoffStore interface {
 	GetHandoff(ctx context.Context, id string, now time.Time) (store.Handoff, error)
 }
 
+// handoffDraftIssue is one locally compiled Default Spec slice submitted to handoff({issues})
+// for deterministic readiness validation without a broker LLM call.
+type handoffDraftIssue struct {
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	DependsOn []int  `json:"dependsOn,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+	Workflow  string `json:"workflow,omitempty"`
+}
+
 type handoffArgs struct {
-	Text       string   `json:"text"`
-	ID         string   `json:"id"`
-	Answer     string   `json:"answer"`
-	AcceptRest bool     `json:"acceptRest"`
-	Repository string   `json:"repository"`
-	Context    string   `json:"context"`
-	Candidates []string `json:"candidates"`
-	Evidence   []string `json:"evidence"`
-	OnBehalfOf string   `json:"on_behalf_of"`
-	Ceiling    float64  `json:"ceiling"`
+	Text       string              `json:"text"`
+	ID         string              `json:"id"`
+	Answer     string              `json:"answer"`
+	AcceptRest bool                `json:"acceptRest"`
+	Repository string              `json:"repository"`
+	Context    string              `json:"context"`
+	Candidates []string            `json:"candidates"`
+	Evidence   []string            `json:"evidence"`
+	Issues     []handoffDraftIssue `json:"issues,omitempty"`
+	OnBehalfOf string              `json:"on_behalf_of"`
+	Ceiling    float64             `json:"ceiling"`
 }
 
 func (a handoffArgs) toIntakeArgs() intakeArgs {
@@ -68,6 +80,21 @@ func (a handoffArgs) toIntakeArgs() intakeArgs {
 }
 
 func (a handoffArgs) check(p authn.Principal) error {
+	if len(a.Issues) > 0 {
+		if a.ID != "" || a.Text != "" || a.Answer != "" || a.AcceptRest || len(a.Candidates) > 0 || len(a.Evidence) > 0 {
+			return toolError("invalid_arguments: issues cannot be combined with text, id, answer, acceptRest, candidates or evidence")
+		}
+		if len(a.Issues) > 5 {
+			return toolError("invalid_arguments: issues accepts 1 to 5 slices")
+		}
+		if a.Repository != "" && !repositoryRE.MatchString(a.Repository) {
+			return toolError("invalid_arguments: repository is owner/name")
+		}
+		if len(a.Context) > maxPlanContext {
+			return toolError("invalid_arguments: context is at most " + strconv.Itoa(maxPlanContext>>10) + " KiB")
+		}
+		return claims(p, a.OnBehalfOf, a.Ceiling)
+	}
 	if a.ID == "" {
 		if a.Answer != "" || a.AcceptRest {
 			return toolError("invalid_arguments: answer and acceptRest require id")
@@ -167,7 +194,20 @@ func newHandoffChecked(checked planChecked, draft handoffDraft) handoffChecked {
 }
 
 func (s *Server) wholePlans() bool {
-	return s.Intake != nil && s.Intake.WholePlans
+	if s.Intake != nil {
+		return s.Intake.WholePlans
+	}
+	if s.WholePlans != nil {
+		return *s.WholePlans
+	}
+	return true
+}
+
+func (s *Server) handoffMaxRounds() int {
+	if s.Intake != nil && s.Intake.MaxRounds > 0 {
+		return s.Intake.MaxRounds
+	}
+	return 10
 }
 
 type handoffCheckArgs struct {
@@ -186,6 +226,13 @@ var handoffSchema = json.RawMessage(`{"type":"object","additionalProperties":fal
 	`"context":{"type":"string","maxLength":4096},` +
 	`"candidates":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}},` +
 	`"evidence":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":280}},` +
+	`"issues":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object","additionalProperties":false,` +
+	`"required":["title","body"],"properties":{` +
+	`"title":{"type":"string","minLength":1,"maxLength":256},` +
+	`"body":{"type":"string","minLength":1,"maxLength":14336},` +
+	`"dependsOn":{"type":"array","maxItems":4,"items":{"type":"integer","minimum":1,"maximum":4}},` +
+	`"outcome":{"type":"string","enum":["change","plan-first","review","report"]},` +
+	`"workflow":{"type":"string","minLength":1,"maxLength":64}}}},` +
 	`"on_behalf_of":{"type":"string","pattern":"^slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}$"},` +
 	`"ceiling":{"type":"number","minimum":0}}}`)
 
@@ -217,24 +264,32 @@ func newHandoffID() (string, error) {
 func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a handoffArgs
 	if mcpwire.DecodeArgs(args, &a) != nil {
-		return nil, toolError("invalid_arguments: pass {text} to begin, or {id, answer} / {id, acceptRest: true} to continue")
+		return nil, toolError("invalid_arguments: pass {text} or {issues} to begin, or {id, answer} / {id, acceptRest: true} to continue")
 	}
 	if err := a.check(p); err != nil {
 		return nil, err
 	}
-	if s.Intake == nil {
-		return nil, toolError(noPlannerLine)
-	}
-	if s.Handoffs == nil {
-		return nil, errors.New("humanapi: no handoff store wired")
-	}
-
 	now := s.handoffNow()
 	surface := intake.SurfaceSession
 	if p.Sponsored {
 		surface = intake.SurfaceSlack
 	}
+	if len(a.Issues) > 0 {
+		if s.Intake == nil && s.Catalogue == nil {
+			return nil, toolError(noPlannerLine)
+		}
+		if s.Handoffs == nil {
+			return nil, errors.New("humanapi: no handoff store wired")
+		}
+		return s.executeDraftHandoff(ctx, p, a, surface, now)
+	}
 	if a.ID == "" {
+		if s.Intake == nil {
+			return nil, toolError(noPlannerLine)
+		}
+		if s.Handoffs == nil {
+			return nil, errors.New("humanapi: no handoff store wired")
+		}
 		ia := a.toIntakeArgs()
 		plan, degraded, choices, err := s.executeIntakePlan(ctx, p, ia, planRev)
 		if err != nil {
@@ -253,9 +308,18 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 		return s.handoffAnswer(ctx, p, ia.OnBehalfOf, id, *plan, degraded)
 	}
 
+	if s.Intake == nil && s.Catalogue == nil {
+		return nil, toolError(noPlannerLine)
+	}
+	if s.Handoffs == nil {
+		return nil, errors.New("humanapi: no handoff store wired")
+	}
 	row, storedArgs, base, err := s.readHandoff(ctx, p, a.ID, a.OnBehalfOf, true, surface)
 	if err != nil {
 		return nil, err
+	}
+	if !storedArgs.Draft && s.Intake == nil {
+		return nil, toolError(noPlannerLine)
 	}
 	if a.Ceiling > 0 {
 		storedArgs.Ceiling = a.Ceiling
@@ -270,7 +334,7 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 			}
 			cand = &accepted
 		}
-		finalPlan, err := s.validateStoredPlan(ctx, p, storedArgs.OnBehalfOf, base, row.Hash, cand, false, surface)
+		finalPlan, err := s.validateStoredPlanFor(ctx, p, storedArgs.OnBehalfOf, base, row.Hash, cand, false, storedArgs.Draft, surface)
 		if err != nil {
 			return nil, err
 		}
@@ -283,6 +347,10 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 	cleanAnswer := strings.Join(strings.Fields(a.Answer), " ")
 	if strings.Contains(cleanAnswer, "[NEEDS CLARIFICATION:") {
 		return nil, toolError("invalid_arguments: answer cannot contain a clarification marker")
+	}
+
+	if storedArgs.Draft {
+		return s.continueDraftHandoff(ctx, p, row, storedArgs, base, cleanAnswer, surface, now)
 	}
 
 	// Every answer is kept in the handoff's context, so each later re-plan of this id sends the
@@ -320,6 +388,339 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 		return nil, err
 	}
 	return s.handoffAnswer(ctx, p, storedArgs.OnBehalfOf, row.ID, *final, degraded)
+}
+
+// executeDraftHandoff validates locally compiled Default Spec slices deterministically ($0 broker
+// LLM, no dailyPlans spend, private-repo safe) and stores the resulting handoff ID for start.
+func (s *Server) executeDraftHandoff(ctx context.Context, p authn.Principal, a handoffArgs, surface intake.Surface, now time.Time) (any, error) {
+	if s.Intake == nil && s.Catalogue == nil {
+		return nil, toolError(noPlannerLine)
+	}
+	if s.Actor == nil || s.Actor.Redactor == nil {
+		return nil, errors.New("humanapi: no redactor")
+	}
+	ia := a.toIntakeArgs()
+	ia.Draft = true
+	_, candidates, ref := s.draftRequester(ctx, p, ia)
+	if ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	repo := strings.ToLower(strings.TrimSpace(a.Repository))
+	if repo == "" {
+		if len(candidates) != 1 {
+			return nil, toolError("invalid_arguments: repository is required with issues when more than one repository is served")
+		}
+		repo = candidates[0]
+	} else if !slices.Contains(candidates, repo) {
+		return nil, s.planCheckRefused(ctx, surface, intake.ReasonRefusal(intake.ReasonRepositoryNotAllowed))
+	}
+
+	classes := s.planClasses(ctx, p, a.OnBehalfOf, repo)
+	className, class, ok := defaultDraftClass(classes)
+	if !ok {
+		return nil, s.planCheckRefused(ctx, surface, (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal())
+	}
+	offeredOutcomes := s.planOutcomes(ctx, p, a.OnBehalfOf, []string{repo})
+
+	issues := make([]intake.Issue, 0, len(a.Issues))
+	var floorReq strings.Builder
+	if strings.TrimSpace(a.Context) != "" {
+		floorReq.WriteString(strings.TrimSpace(a.Context))
+		floorReq.WriteString("\n")
+	}
+	var ceiling float64
+	sources := make([]string, 0, len(a.Issues))
+
+	for i, raw := range a.Issues {
+		idx := i + 1
+		checked, err := sanitize.CheckDraft(raw.Title, raw.Body)
+		if err != nil {
+			return nil, s.planCheckRefused(ctx, surface, draftSliceRefusal(idx, len(a.Issues), intake.ReasonInvalidDraft, err.Error()))
+		}
+		markers, err := sanitize.ClarificationMarkers(checked.Body)
+		if err != nil {
+			return nil, s.planCheckRefused(ctx, surface, draftSliceRefusal(idx, len(a.Issues), intake.ReasonUnresolvedMarker, err.Error()))
+		}
+		if len(markers) > 0 {
+			return nil, s.planCheckRefused(ctx, surface, draftSliceRefusal(idx, len(a.Issues), intake.ReasonUnresolvedMarker,
+				"unresolved clarification marker "+markers[0].ID+" — resolve before submitting"))
+		}
+		if _, err := sanitize.DecisionRecords(checked.Body); err != nil {
+			return nil, s.planCheckRefused(ctx, surface, draftSliceRefusal(idx, len(a.Issues), intake.ReasonInvalidDecisions, err.Error()))
+		}
+		if err := s.redactCheck(ctx, checked.Title+"\n"+checked.Body); err != nil {
+			if ref := draftRefusal(err); ref != nil {
+				if r, ok := asRefusal(ref); ok {
+					return nil, s.planCheckRefused(ctx, surface, draftSliceRefusal(idx, len(a.Issues), r.Reason, r.Sentence))
+				}
+				return nil, ref
+			}
+			return nil, err
+		}
+		deps, derr := validateDraftDependsOn(idx, raw.DependsOn)
+		if derr != nil {
+			return nil, s.planCheckRefused(ctx, surface, derr)
+		}
+		var storedOutcome string
+		if o := strings.TrimSpace(raw.Outcome); o != "" {
+			norm := intake.NormalizeOutcome(o)
+			if !intake.ValidOutcome(norm) {
+				return nil, toolError(fmt.Sprintf("invalid_arguments: issue %d outcome is change, plan-first, review or report", idx))
+			}
+			if norm != intake.OutcomeChange {
+				if len(offeredOutcomes) > 0 && !slices.Contains(offeredOutcomes, norm) {
+					return nil, toolError(fmt.Sprintf("invalid_arguments: issue %d outcome %q is not offered on this repository", idx, norm))
+				}
+				storedOutcome = norm
+			}
+		}
+		var sug *intake.Suggestion
+		if wf := strings.TrimSpace(raw.Workflow); wf != "" {
+			if slices.Contains(class.Offered, wf) {
+				sug = &intake.Suggestion{Profile: wf, Roles: slices.Clone(class.Roles)}
+			}
+		}
+		issues = append(issues, intake.Issue{
+			Index:      idx,
+			Title:      checked.Title,
+			Body:       checked.Body,
+			Class:      className,
+			Outcome:    storedOutcome,
+			Roles:      slices.Clone(class.Roles),
+			DependsOn:  deps,
+			Suggestion: sug,
+		})
+		ceiling += class.CeilingUSD
+		if class.Source != "" && !slices.Contains(sources, class.Source) {
+			sources = append(sources, class.Source)
+		}
+		// Give ApplyFloor the slice's non-answer sections (title, intent, scope) so concrete file
+		// references count without making requirements trivially self-match.
+		floorReq.WriteString(checked.Title)
+		floorReq.WriteString("\n")
+		if intent := draftIntentAndScope(checked.Body); intent != "" {
+			floorReq.WriteString(intent)
+			floorReq.WriteString("\n")
+		}
+	}
+
+	budgetSource := strings.Join(sources, "+")
+	if a.Ceiling > 0 && a.Ceiling < ceiling {
+		ceiling, budgetSource = a.Ceiling, ceilingSource
+	}
+	plan := intake.Plan{
+		APIVersion: intake.APIVersion,
+		Rev:        planRev,
+		Round:      1,
+		RoundsLeft: s.handoffMaxRounds() - 1,
+		Planner:    intake.Planner{Model: "draft", Surface: string(surface), At: now},
+		Repository: repo,
+		Issues:     issues,
+		Budget:     intake.Budget{CeilingUSD: ceiling, Source: budgetSource},
+	}
+	plan.Hash = intake.Hash(plan)
+	plan = intake.ApplyFloor(plan, floorReq.String())
+	if ref := intake.Check(plan, candidates, classes); ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	planPtr, err := s.oneQuestion(ctx, surface, plan, ia, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	ia.Repository = repo
+	id, err := newHandoffID()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.saveHandoff(ctx, id, p.ID, ia, *planPtr, now, now.Add(handoffTTL)); err != nil {
+		return nil, err
+	}
+	return s.handoffAnswer(ctx, p, ia.OnBehalfOf, id, *planPtr, false)
+}
+
+func (s *Server) continueDraftHandoff(ctx context.Context, p authn.Principal, row store.Handoff, storedArgs intakeArgs, base intake.Plan, cleanAnswer string, surface intake.Surface, now time.Time) (any, error) {
+	if len(base.Gaps) == 0 {
+		return s.handoffAnswer(ctx, p, storedArgs.OnBehalfOf, row.ID, base, false)
+	}
+	cand, err := answerFirstGap(base, cleanAnswer)
+	if err != nil {
+		return nil, s.planCheckRefused(ctx, surface, err)
+	}
+	revised, err := intake.Revise(base, row.Hash, cand, s.handoffMaxRounds())
+	if err != nil {
+		return nil, s.planCheckRefused(ctx, surface, err)
+	}
+	_, candidates, ref := s.draftRequester(ctx, p, intakeArgs{
+		Repository: revised.Repository, OnBehalfOf: storedArgs.OnBehalfOf, Draft: true,
+	})
+	if ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	classes := s.planClasses(ctx, p, storedArgs.OnBehalfOf, revised.Repository)
+	if ref := intake.Check(revised, candidates, classes); ref != nil {
+		return nil, s.planCheckRefused(ctx, surface, ref)
+	}
+	if err := s.checkPlanDrafts(ctx, revised); err != nil {
+		return nil, s.planCheckRefused(ctx, surface, err)
+	}
+	final, err := s.oneQuestion(ctx, surface, revised, storedArgs, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.saveHandoff(ctx, row.ID, row.Principal, storedArgs, *final, row.CreatedAt, now.Add(handoffTTL)); err != nil {
+		return nil, err
+	}
+	return s.handoffAnswer(ctx, p, storedArgs.OnBehalfOf, row.ID, *final, false)
+}
+
+// draftRequester checks served repository membership, GitHub link, and write access for
+// deterministic draft-submit without requiring public-only visibility or an internal LLM route:
+// no external LLM is ever called on this path.
+func (s *Server) draftRequester(ctx context.Context, p authn.Principal, a intakeArgs) (intake.Requester, []string, *intake.Refusal) {
+	var req intake.Requester
+	ctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
+
+	sub := p.Sub
+	if p.Sponsored {
+		if s.Intake == nil || s.Intake.Links == nil {
+			return req, nil, intake.ReasonRefusal(intake.ReasonNotLinked)
+		}
+		team, user, _ := strings.Cut(strings.TrimPrefix(a.OnBehalfOf, "slack:"), "/")
+		linked, found, err := s.Intake.Links.SlackLink(ctx, team, user)
+		switch {
+		case err != nil:
+			s.log().Warn("intake: slack link unreadable", "err", err)
+			return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryUnverified)
+		case !found:
+			return req, nil, intake.ReasonRefusal(intake.ReasonNotLinked)
+		}
+		sub, req.Key = linked, "slack:"+team+"/"+user
+	}
+
+	served, err := s.planRepositories(ctx, p)
+	if err != nil {
+		return req, nil, (&intake.ProfileRefusal{Code: intake.CatalogueUnavailable}).Refusal()
+	}
+	probe := s.probe(a, served)
+	if len(probe) == 0 {
+		return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryNotAllowed)
+	}
+	login, ref := s.intakeLogin(ctx, sub, probe)
+	if ref != nil {
+		return req, nil, ref
+	}
+	if req.Key == "" {
+		req.Key = login
+	}
+	req.Login = login
+
+	if s.Access == nil || login == "" {
+		return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryUnverified)
+	}
+	asked := a.asked()
+	single := len(asked) == 1
+	askedSet := make(map[string]bool, len(asked))
+	for _, r := range asked {
+		askedSet[strings.ToLower(strings.TrimSpace(r))] = true
+	}
+	var candidates []string
+	unverified := false
+	for _, repo := range served {
+		if len(askedSet) > 0 && !askedSet[repo] {
+			continue
+		}
+		write, werr := s.Access.CanWrite(ctx, repo, login)
+		if werr != nil {
+			if single {
+				return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryUnverified)
+			}
+			unverified = true
+			continue
+		}
+		if !write {
+			if single {
+				return req, nil, intake.ReasonRefusal(intake.ReasonNoWrite)
+			}
+			continue
+		}
+		candidates = append(candidates, repo)
+	}
+	if len(candidates) == 0 {
+		if unverified {
+			return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryUnverified)
+		}
+		return req, nil, intake.ReasonRefusal(intake.ReasonRepositoryNotAllowed)
+	}
+	return req, candidates, nil
+}
+
+func defaultDraftClass(classes map[string]intake.Class) (string, intake.Class, bool) {
+	if len(classes) == 0 {
+		return "", intake.Class{}, false
+	}
+	if cl, ok := classes["default"]; ok {
+		return "default", cl, true
+	}
+	names := classNames(classes)
+	return names[0], classes[names[0]], true
+}
+
+func draftSliceRefusal(index, total int, reason, msg string) *intake.Refusal {
+	clean := strings.TrimPrefix(msg, reason+": ")
+	if total > 1 {
+		return &intake.Refusal{Reason: reason, Sentence: fmt.Sprintf("%s: issue %d: %s", reason, index, clean)}
+	}
+	return &intake.Refusal{Reason: reason, Sentence: reason + ": " + clean}
+}
+
+func validateDraftDependsOn(index int, raw []int) ([]int, *intake.Refusal) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make([]int, 0, len(raw))
+	for _, dep := range raw {
+		if dep < 1 || dep >= index {
+			return nil, &intake.Refusal{
+				Reason:   intake.ReasonInvalidDraft,
+				Sentence: fmt.Sprintf("invalid_draft: issue %d: dependsOn %d must name an earlier issue", index, dep),
+			}
+		}
+		if !slices.Contains(out, dep) {
+			out = append(out, dep)
+		}
+	}
+	if len(out) > 4 {
+		return nil, &intake.Refusal{
+			Reason:   intake.ReasonInvalidDraft,
+			Sentence: fmt.Sprintf("invalid_draft: issue %d: dependsOn holds at most 4 entries", index),
+		}
+	}
+	return out, nil
+}
+
+// draftIntentAndScope returns only the intent (What is wrong / Goal) and Scope sections of body
+// for ApplyFloor's component check, excluding Requirements and Acceptance check so those sections
+// are still held to concrete observable/check rules.
+func draftIntentAndScope(body string) string {
+	var out []string
+	keep := false
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			switch trimmed {
+			case "## What is wrong", "## Goal", "## Scope":
+				keep = true
+			default:
+				keep = false
+			}
+			continue
+		}
+		if keep {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // answeredLine is the context line that carries an answer to gap into every later re-plan. The
@@ -671,18 +1072,30 @@ func acceptAllGaps(base intake.Plan) (intake.Plan, error) {
 }
 
 func (s *Server) validateStoredPlan(ctx context.Context, p authn.Principal, onBehalfOf string, base intake.Plan, baseHash string, candidate *intake.Plan, profileRev bool, surface intake.Surface) (intake.Plan, error) {
+	return s.validateStoredPlanFor(ctx, p, onBehalfOf, base, baseHash, candidate, profileRev, false, surface)
+}
+
+func (s *Server) validateStoredPlanFor(ctx context.Context, p authn.Principal, onBehalfOf string, base intake.Plan, baseHash string, candidate *intake.Plan, profileRev, draft bool, surface intake.Surface) (intake.Plan, error) {
 	plan := base
 	plan.Hash = baseHash
 	if candidate != nil {
-		revised, err := intake.Revise(base, baseHash, *candidate, s.Intake.MaxRounds)
+		revised, err := intake.Revise(base, baseHash, *candidate, s.handoffMaxRounds())
 		if err != nil {
 			return intake.Plan{}, s.planCheckRefused(ctx, surface, err)
 		}
 		plan = revised
 	}
-	_, candidates, ref := s.requester(ctx, p, intakeArgs{
-		Repository: plan.Repository, Candidates: alternativeRepos(plan), OnBehalfOf: onBehalfOf,
-	})
+	var candidates []string
+	var ref *intake.Refusal
+	if draft {
+		_, candidates, ref = s.draftRequester(ctx, p, intakeArgs{
+			Repository: plan.Repository, Candidates: alternativeRepos(plan), OnBehalfOf: onBehalfOf, Draft: true,
+		})
+	} else {
+		_, candidates, ref = s.requester(ctx, p, intakeArgs{
+			Repository: plan.Repository, Candidates: alternativeRepos(plan), OnBehalfOf: onBehalfOf,
+		})
+	}
 	if ref != nil {
 		return intake.Plan{}, s.planCheckRefused(ctx, surface, ref)
 	}
@@ -751,7 +1164,7 @@ func (s *Server) handoffCheckTool(ctx context.Context, p authn.Principal, args j
 }
 
 func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id string, workflow, outcome *string, onBehalfOf string) (planChecked, handoffDraft, error) {
-	if s.Intake == nil {
+	if s.Intake == nil && s.Catalogue == nil {
 		return planChecked{}, handoffDraft{}, toolError(noPlannerLine)
 	}
 	if s.Handoffs == nil {
@@ -764,6 +1177,9 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 	row, storedArgs, base, err := s.readHandoff(ctx, p, id, onBehalfOf, false, surface)
 	if err != nil {
 		return planChecked{}, handoffDraft{}, err
+	}
+	if !storedArgs.Draft && s.Intake == nil {
+		return planChecked{}, handoffDraft{}, toolError(noPlannerLine)
 	}
 
 	var workflows []string
@@ -829,7 +1245,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 		}
 	}
 
-	plan, err := s.validateStoredPlan(ctx, p, onBehalfOf, base, row.Hash, cand, profileRev, surface)
+	plan, err := s.validateStoredPlanFor(ctx, p, onBehalfOf, base, row.Hash, cand, profileRev, storedArgs.Draft, surface)
 	if err != nil {
 		return planChecked{}, handoffDraft{}, err
 	}
@@ -843,7 +1259,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 			for i := range edited.Issues {
 				edited.Issues[i].Outcome = want
 			}
-			plan, err = s.validateStoredPlan(ctx, p, onBehalfOf, plan, plan.Hash, &edited, false, surface)
+			plan, err = s.validateStoredPlanFor(ctx, p, onBehalfOf, plan, plan.Hash, &edited, false, storedArgs.Draft, surface)
 			if err != nil {
 				return planChecked{}, handoffDraft{}, err
 			}
@@ -957,12 +1373,20 @@ type handoffCheckResponse struct {
 	Linked   bool   `json:"linked"`
 }
 
+type handoffStartIssue struct {
+	Index  int      `json:"index"`
+	Issue  int      `json:"issue"`
+	URL    string   `json:"url"`
+	Labels []string `json:"labels"`
+}
+
 type handoffStartResponse struct {
-	Repository string   `json:"repository"`
-	Issue      int      `json:"issue"`
-	URL        string   `json:"url"`
-	Labels     []string `json:"labels"`
-	Viewer     string   `json:"viewer"`
+	Repository string              `json:"repository"`
+	Issue      int                 `json:"issue"`
+	URL        string              `json:"url"`
+	Labels     []string            `json:"labels"`
+	Viewer     string              `json:"viewer"`
+	Issues     []handoffStartIssue `json:"issues,omitempty"`
 }
 
 // writeHandoffRefusal writes a JSON refusal {"error": code, "message": message} for the HTTP handoff routes.
@@ -1253,54 +1677,98 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	d, err := s.checkFinalDraft(ctx, draft.Title, draft.Body)
-	if err != nil {
-		s.writeHandoffError(w, err)
-		return
+	toFile := checked.Plan.Issues[:1]
+	if draft.WholePlans && len(checked.Plan.Issues) > 1 {
+		toFile = checked.Plan.Issues
+	}
+	type validatedIssue struct {
+		index int
+		title string
+		body  string
+		issue intake.Issue
+	}
+	validated := make([]validatedIssue, 0, len(toFile))
+	for i, is := range toFile {
+		d, err := s.checkFinalDraft(ctx, is.Title, is.Body)
+		if err != nil {
+			s.writeHandoffError(w, err)
+			return
+		}
+		idx := is.Index
+		if idx == 0 {
+			idx = i + 1
+		}
+		validated = append(validated, validatedIssue{index: idx, title: d.Title, body: d.Body, issue: is})
 	}
 	if s.IssueStarter == nil || s.HandoffStarts == nil {
 		writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unavailable", "Starting tasks from the web UI is not configured on this broker.")
 		return
 	}
-	is := checked.Plan.Issues[0]
-	var labels []string
-	if is.Profile != "" {
-		labels = append(labels, "workflow:"+is.Profile)
-	}
-	if is.Outcome == intake.OutcomePlanFirst || is.Outcome == intake.OutcomeReport {
-		labels = append(labels, is.Outcome)
-	}
-	labels = append(labels, "factory/ready")
-	filed, err := s.IssueStarter.StartIssue(ctx, StartIssueRequest{
-		Repository: draft.Repository,
-		Title:      d.Title,
-		Body:       d.Body,
-		Labels:     labels,
-		Viewer:     login,
-		Principal:  p.ID,
-	})
-	if err != nil {
-		s.log().Warn("handoff start failed", "handoff", id, "repository", draft.Repository, "err", err)
-		writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_failed", "Could not file the issue on GitHub right now.")
-		return
-	}
-	// The App applied factory/ready, so the factory's intake starts the task only against this record:
-	// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
 	now := s.handoffNow()
-	if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: draft.Repository, Issue: filed.Number,
-		Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, StartedAt: now,
-		ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
-		s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
-		writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unrecorded",
-			"The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")
-		return
+	filedByIdx := make(map[int]int, len(validated))
+	results := make([]handoffStartIssue, 0, len(validated))
+	for _, v := range validated {
+		var deps []int32
+		for _, depIdx := range v.issue.DependsOn {
+			if num := filedByIdx[depIdx]; num > 0 && num <= math.MaxInt32 {
+				n32 := int32(num)
+				if !slices.Contains(deps, n32) && len(deps) < 4 {
+					deps = append(deps, n32)
+				}
+			}
+		}
+		body := appendDependsOn(v.body, deps)
+		var labels []string
+		if v.issue.Profile != "" {
+			labels = append(labels, "workflow:"+v.issue.Profile)
+		}
+		if v.issue.Outcome == intake.OutcomePlanFirst || v.issue.Outcome == intake.OutcomeReport {
+			labels = append(labels, v.issue.Outcome)
+		}
+		labels = append(labels, "factory/ready")
+		filed, err := s.IssueStarter.StartIssue(ctx, StartIssueRequest{
+			Repository: draft.Repository,
+			Title:      v.title,
+			Body:       body,
+			Labels:     labels,
+			Viewer:     login,
+			Principal:  p.ID,
+		})
+		if err != nil {
+			s.log().Warn("handoff start failed", "handoff", id, "repository", draft.Repository, "err", err)
+			writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_failed", "Could not file the issue on GitHub right now.")
+			return
+		}
+		// The App applied factory/ready, so the factory's intake starts the task only against this record:
+		// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
+		if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: draft.Repository, Issue: filed.Number,
+			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, StartedAt: now,
+			ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
+			s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
+			writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unrecorded",
+				"The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")
+			return
+		}
+		if filed.Number > 0 {
+			filedByIdx[v.index] = filed.Number
+		}
+		results = append(results, handoffStartIssue{
+			Index:  v.index,
+			Issue:  filed.Number,
+			URL:    filed.URL,
+			Labels: labels,
+		})
+	}
+	resp := handoffStartResponse{
+		Repository: draft.Repository,
+		Issue:      results[0].Issue,
+		URL:        results[0].URL,
+		Labels:     results[0].Labels,
+		Viewer:     login,
+	}
+	if len(results) > 1 {
+		resp.Issues = results
 	}
 	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, handoffStartResponse{
-		Repository: draft.Repository,
-		Issue:      filed.Number,
-		URL:        filed.URL,
-		Labels:     labels,
-		Viewer:     login,
-	})
+	writeJSON(w, resp)
 }

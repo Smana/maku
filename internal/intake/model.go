@@ -35,7 +35,7 @@ const (
 	// maxTitleRunes and maxBodyBytes are `sanitize.CheckDraft`'s bounds, restated because a reply
 	// has to have its own field named with its bound before the validator re-checks it.
 	maxTitleRunes = 256
-	maxBodyBytes  = 16 << 10
+	maxBodyBytes  = sanitize.MaxDraftText
 )
 
 var gapIDRE = regexp.MustCompile(`^g[1-9][0-9]*$`)
@@ -393,6 +393,9 @@ func (d Draft) invalid() string {
 		}
 		if n := len(is.Body); n > maxBodyBytes {
 			return fmt.Sprintf("issues[%d].body: %d bytes, the bound is %d KiB", i, n, maxBodyBytes>>10)
+		}
+		if n := len("# ") + len(strings.TrimSpace(is.Title)) + len("\n\n") + len(strings.TrimSpace(is.Body)); n > maxBodyBytes {
+			return fmt.Sprintf("issues[%d].body: %d bytes with title, the bound is %d KiB", i, n, maxBodyBytes>>10)
 		}
 		if strings.TrimSpace(is.Body) == "" {
 			return fmt.Sprintf("issues[%d].body: empty, the body is the template's three headings", i)

@@ -46,6 +46,13 @@ interface PlanIssue {
   suggestion?: { profile?: string; roles?: string[] };
 }
 
+interface HandoffIssue {
+  index: number;
+  title: string;
+  body: string;
+  dependsOn?: number[];
+}
+
 interface HandoffCheckResponse {
   id: string;
   hash: string;
@@ -54,6 +61,8 @@ interface HandoffCheckResponse {
   maintainer?: boolean;
   workflow?: string;
   linked?: boolean;
+  wholePlans?: boolean;
+  issues?: HandoffIssue[];
   workflowChoices?: WorkflowChoice[];
   defaultChoice?: WorkflowChoice;
   activeChoice?: WorkflowChoice;
@@ -67,12 +76,20 @@ interface HandoffCheckResponse {
   };
 }
 
+interface HandoffStartIssue {
+  index: number;
+  issue: number;
+  url: string;
+  labels?: string[];
+}
+
 interface HandoffStartResponse {
   repository: string;
   issue: number;
   url: string;
   labels?: string[];
   viewer?: string;
+  issues?: HandoffStartIssue[];
 }
 
 interface RefusalBody {
@@ -297,9 +314,10 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     preview.replaceChildren(...kids);
   };
 
-  const renderDraft = (repo?: string, title?: string, body?: string): HTMLElement => {
+  const renderDraft = (repo?: string, title?: string, body?: string, meta?: string): HTMLElement => {
     const draft = el("div", { className: "new-task-draft" });
     if (repo) draft.append(el("p", { className: "hint new-task-repo", textContent: repo }));
+    if (meta) draft.append(el("p", { className: "hint new-task-slice-meta", textContent: meta }));
     if (title) draft.append(el("h3", { className: "new-task-title", textContent: title }));
     if (body) draft.append(el("pre", { className: "new-task-body", textContent: body }));
     return draft;
@@ -311,9 +329,23 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     const kids: HTMLElement[] = [renderPlanCard(checked)];
     const issue = checked.plan?.issues?.[0];
     const repoName = checked.repository || checked.plan?.repository;
-    const title = checked.title || issue?.title;
-    const body = checked.body || issue?.body;
-    kids.push(renderDraft(repoName, title, body));
+    const multiSlices = checked.wholePlans && (checked.issues?.length ?? 0) > 1 ? checked.issues! : null;
+    if (multiSlices) {
+      kids.push(
+        el("p", {
+          className: "hint new-task-slice-summary",
+          textContent: `${multiSlices.length} pull requests will be filed in order on ${repoName ?? "this repository"}.`,
+        }),
+      );
+      for (const s of multiSlices) {
+        const deps = s.dependsOn?.length ? ` · waits for ${s.dependsOn.map((d) => `#${d}`).join(", ")}` : "";
+        kids.push(renderDraft(undefined, s.title, s.body, `Slice ${s.index} of ${multiSlices.length}${deps}`));
+      }
+    } else {
+      const title = checked.title || issue?.title;
+      const body = checked.body || issue?.body;
+      kids.push(renderDraft(repoName, title, body));
+    }
 
     const opts = el("div", { className: "new-task-options" });
     const choices = checked.workflowChoices ?? [];
@@ -353,7 +385,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     } else if (!checked.canStart) {
       actions.append(el("p", { className: "hint", textContent: startRefusalCopy(checked.canStartWhy) }));
     } else {
-      const startBtn = button("Start", "start-task", () => {
+      const startLabel = multiSlices ? `Start all ${multiSlices.length}` : "Start";
+      const startBtn = button(startLabel, "start-task", () => {
         if (busy || !currentChecked) return;
         void startHandoff(currentChecked.id, currentChecked.hash);
       });
@@ -447,7 +480,16 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       }
       const started = (await r.json()) as HandoffStartResponse;
       const done = el("p", { className: "new-task-filed" });
-      done.append("Filed and started ", safeLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
+      if (started.issues && started.issues.length > 1) {
+        done.append("Filed and started ");
+        started.issues.forEach((it, idx) => {
+          if (idx > 0) done.append(", ");
+          done.append(safeLink(`#${it.issue}`, it.url));
+        });
+        done.append(` on ${started.repository}.`);
+      } else {
+        done.append("Filed and started ", safeLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
+      }
       preview.replaceChildren(done);
       text.value = "";
       currentId = "";

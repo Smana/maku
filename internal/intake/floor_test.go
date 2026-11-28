@@ -35,24 +35,27 @@ func TestApplyFloor(t *testing.T) {
 		body    string
 		want    []string // sections of the added gaps, in rank order
 	}{
-		"complete plan adds nothing":        {named, body(goodShould, goodAcceptance), nil},
-		"the live case: vague everything":   {"the factory should be better at telling people what's going on", body("Clearer status.", "It is better."), []string{"scope", "what-it-should-be", "acceptance-check"}},
-		"no observable behaviour":           {named, body("Better status.", goodAcceptance), []string{"what-it-should-be"}},
-		"placeholder behaviour":             {named, body("Not stated in the request: nothing here was read.", goodAcceptance), []string{"what-it-should-be"}},
-		"verb of a visible result":          {named, body("The page lists every phase.", goodAcceptance), nil},
-		"no acceptance command":             {named, body(goodShould, "It works."), []string{"acceptance-check"}},
-		"acceptance observation only":       {named, body(goodShould, "The output MUST show the phase."), nil},
-		"acceptance names a visible result": {named, body(goodShould, "The config reference page shows the corrected budget."), nil},
-		"behaviour carries a decision":      {named, body("Correct it to dailyUSD 5, maxCostUSD 2", goodAcceptance) + "\n\n## Decisions\nD1 [g1]: dailyUSD 5, maxCostUSD 2", nil},
-		"acceptance section empty":          {named, body(goodShould, ""), []string{"acceptance-check"}},
-		"request names a file":              {"fix README.md", body(goodShould, goodAcceptance), nil},
-		"request names a path":              {"fix internal/intake", body(goodShould, goodAcceptance), nil},
-		"request names an identifier":       {"fix `Plan`", body(goodShould, goodAcceptance), nil},
-		"request names a CamelCase type":    {"fix CachedPublicity", body(goodShould, goodAcceptance), nil},
-		"request names nothing":             {"make it nicer", body(goodShould, goodAcceptance), []string{"scope"}},
-		"the model already asked":           {named, body("[NEEDS CLARIFICATION: g1 what should it show?]", goodAcceptance), nil},
-		"a marker is not an answer":         {named, body(goodShould, "[NEEDS CLARIFICATION: g1 how do we check?]"), nil},
-		"a plan's own file is no citation":  {"make it nicer", body("FACTORY_STATUS.md MUST exist.", goodAcceptance), []string{"scope"}},
+		"complete plan adds nothing":          {named, body(goodShould, goodAcceptance), nil},
+		"the live case: vague everything":     {"the factory should be better at telling people what's going on", body("Clearer status.", "It is better."), []string{"scope", "what-it-should-be", "acceptance-check"}},
+		"no observable behaviour":             {named, body("Better status.", goodAcceptance), []string{"what-it-should-be"}},
+		"placeholder behaviour":               {named, body("Not stated in the request: nothing here was read.", goodAcceptance), []string{"what-it-should-be"}},
+		"verb of a visible result":            {named, body("The page lists every phase.", goodAcceptance), nil},
+		"no acceptance command":               {named, body(goodShould, "It works."), []string{"acceptance-check"}},
+		"acceptance observation only":         {named, body(goodShould, "The output MUST show the phase."), nil},
+		"acceptance names a visible result":   {named, body(goodShould, "The config reference page shows the corrected budget."), nil},
+		"behaviour carries a decision":        {named, body("Correct it to dailyUSD 5, maxCostUSD 2", goodAcceptance) + "\n\n## Decisions\nD1 [g1]: dailyUSD 5, maxCostUSD 2", nil},
+		"acceptance section empty":            {named, body(goodShould, ""), []string{"acceptance-check"}},
+		"request names a file":                {"fix README.md", body(goodShould, goodAcceptance), nil},
+		"request names a path":                {"fix internal/intake", body(goodShould, goodAcceptance), nil},
+		"request names an identifier":         {"fix `Plan`", body(goodShould, goodAcceptance), nil},
+		"request names a CamelCase type":      {"fix CachedPublicity", body(goodShould, goodAcceptance), nil},
+		"request names nothing":               {"make it nicer", body(goodShould, goodAcceptance), []string{"scope"}},
+		"the model already asked":             {named, body("[NEEDS CLARIFICATION: g1 what should it show?]", goodAcceptance), nil},
+		"a marker is not an answer":           {named, body(goodShould, "[NEEDS CLARIFICATION: g1 how do we check?]"), nil},
+		"a plan's own file is no citation":    {"make it nicer", body("FACTORY_STATUS.md MUST exist.", goodAcceptance), []string{"scope"}},
+		"feature headings concrete":           {named, "## Goal\nAdd default spec.\n## Requirements\n" + goodShould + "\n## Acceptance check\n" + goodAcceptance, nil},
+		"feature headings missing behaviour":  {named, "## Goal\nAdd default spec.\n## Requirements\nBetter.\n## Acceptance check\n" + goodAcceptance, []string{"what-it-should-be"}},
+		"scope section satisfies scope floor": {"make it nicer", "## Goal\nAdd default spec.\n## Requirements\n" + goodShould + "\n## Scope\nTouches: internal/intake/floor.go\n## Acceptance check\n" + goodAcceptance, nil},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -133,10 +136,12 @@ func sectionHeadingBefore(body string, at int) string {
 	section := "scope"
 	for _, line := range strings.Split(body[:at], "\n") {
 		switch strings.TrimSpace(line) {
-		case "## What is wrong":
+		case "## What is wrong", "## Goal":
 			section = "what-is-wrong"
-		case "## What it should be":
+		case "## What it should be", "## Requirements":
 			section = "what-it-should-be"
+		case "## Scope":
+			section = "scope"
 		case "## Acceptance check":
 			section = "acceptance-check"
 		}
@@ -206,10 +211,12 @@ func TestApplyFloorGapsAreAcceptedAtTheCap(t *testing.T) {
 
 // A body the marker would push over the draft bound is left as the model wrote it.
 func TestApplyFloorKeepsTheBodyBound(t *testing.T) {
-	huge := body("Better.", goodAcceptance) + "\n" + strings.Repeat("x", 16<<10-len(body("Better.", goodAcceptance))-1)
+	const title = "factory: status is unclear"
+	prefix := len("# " + title + "\n\n")
+	huge := body("Better.", goodAcceptance) + "\n" + strings.Repeat("x", sanitize.MaxDraftText-prefix-len(body("Better.", goodAcceptance))-1)
 	got := intake.ApplyFloor(floorPlan(huge), named)
-	if len(got.Gaps) != 0 || len(got.Issues[0].Body) > 16<<10 {
-		t.Fatalf("%d gaps, %d bytes", len(got.Gaps), len(got.Issues[0].Body))
+	if len(got.Gaps) != 0 || prefix+len(got.Issues[0].Body) > sanitize.MaxDraftText {
+		t.Fatalf("%d gaps, %d bytes", len(got.Gaps), prefix+len(got.Issues[0].Body))
 	}
 }
 

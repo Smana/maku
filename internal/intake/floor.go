@@ -80,7 +80,11 @@ func ApplyFloor(p Plan, request string) Plan {
 	// A stated correction ("<doc> says X, but <source> sets Y") names the document and the value:
 	// no scope question, and its check is that the page states Y.
 	correction, corrected := StatedCorrection(request)
-	if len(p.Issues) > 0 && !corrected && !namesComponent(request) && !hasMarkerIn(p.Issues[0].Body, "scope") {
+	scopeBody := ""
+	if len(p.Issues) > 0 {
+		scopeBody = sectionBody(p.Issues[0].Body, "## Scope")
+	}
+	if len(p.Issues) > 0 && !corrected && !namesComponent(request) && !namesComponent(scopeBody) && !hasMarkerIn(p.Issues[0].Body, "scope") {
 		area := titleArea(p.Issues[0].Title)
 		adds = append(adds, addition{0, "scope", floorScopeQuestion, Answer{
 			Answer: fmt.Sprintf("Limit the change to the %s area named in the title, and name the files it touches in the pull request.", area),
@@ -88,13 +92,13 @@ func ApplyFloor(p Plan, request string) Plan {
 		}})
 	}
 	for i, is := range p.Issues {
-		should, acceptance := sectionBody(is.Body, "## What it should be"), sectionBody(is.Body, "## Acceptance check")
+		should, acceptance := sectionBody(is.Body, shouldHeading(is.Body)), sectionBody(is.Body, "## Acceptance check")
 		if !hasMarkerIn(is.Body, "what-it-should-be") && !concreteShould(is.Body, should, request) {
 			adds = append(adds, addition{i, "what-it-should-be", floorShouldQuestion, floorShouldAnswer})
 		}
 		if !hasMarkerIn(is.Body, "acceptance-check") && !concreteCheck(acceptance, request) {
 			if corrected {
-				if b := insertLine(is.Body, "## Acceptance check", correctionCheck(correction)); len(b) <= maxBodyBytes {
+				if b := insertLine(is.Body, "## Acceptance check", correctionCheck(correction)); fitsDraft(is.Title, b) {
 					p.Issues = slices.Clone(p.Issues)
 					p.Issues[i].Body = b
 					p.Hash = Hash(p)
@@ -116,7 +120,7 @@ func ApplyFloor(p Plan, request string) Plan {
 	for _, a := range adds {
 		id := "g" + strconv.Itoa(next+1)
 		body := insertMarker(p.Issues[a.issue].Body, a.section, id, a.question)
-		if len(body) > maxBodyBytes {
+		if !fitsDraft(p.Issues[a.issue].Title, body) {
 			// The broker's own addition never makes a plan the model kept in bounds too large.
 			continue
 		}
@@ -254,6 +258,21 @@ func hasMarkerIn(body, section string) bool {
 	return false
 }
 
+// fitsDraft reports whether "# " + title + "\n\n" + body stays within sanitize.MaxDraftText.
+func fitsDraft(title, body string) bool {
+	return len("# ")+len(strings.TrimSpace(title))+len("\n\n")+len(strings.TrimSpace(body)) <= maxBodyBytes
+}
+
+// shouldHeading returns "## Requirements" when body carries that heading, else "## What it should be".
+func shouldHeading(body string) string {
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimSpace(line) == "## Requirements" {
+			return "## Requirements"
+		}
+	}
+	return "## What it should be"
+}
+
 // sectionAt names the gap section a byte offset of body falls in.
 func sectionAt(body string, at int) string {
 	section := "scope"
@@ -263,10 +282,12 @@ func sectionAt(body string, at int) string {
 			end = len(body) - start
 		}
 		switch strings.TrimSpace(body[start : start+end]) {
-		case "## What is wrong":
+		case "## What is wrong", "## Goal":
 			section = "what-is-wrong"
-		case "## What it should be":
+		case "## What it should be", "## Requirements":
 			section = "what-it-should-be"
+		case "## Scope":
+			section = "scope"
 		case "## Acceptance check":
 			section = "acceptance-check"
 		}
@@ -282,7 +303,7 @@ func insertMarker(body, section, id, question string) string {
 	if section == "scope" {
 		return marker + "\n\n" + body
 	}
-	heading := "## What it should be"
+	heading := shouldHeading(body)
 	if section == "acceptance-check" {
 		heading = "## Acceptance check"
 	}

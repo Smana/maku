@@ -72,6 +72,9 @@ func (r *Relay) fillWorkspaceRepository(ctx context.Context, args map[string]any
 		return false
 	}
 	args["repository"] = repo
+	if _, isDraft := args["issues"]; isDraft {
+		return true
+	}
 	line := "Repository: " + repo + " (from the workspace)"
 	ctxText, _ := args["context"].(string)
 	if ctxText != "" {

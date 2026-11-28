@@ -50,7 +50,11 @@ func (r replanned) result(s *Server) (viewResult, error) {
 // the factory's catalogue for that repository, through the 60 s cache, else the config's table
 // (until stage 5). A failed read is counted by the cache (`intake_catalogue_reads_total{outcome="error"}`).
 func (s *Server) planClasses(ctx context.Context, p authn.Principal, onBehalfOf, repository string) map[string]intake.Class {
-	return intake.ClassesFor(s.planOffers(ctx, p, onBehalfOf, []string{repository}), s.Intake.Classes, repository)
+	var fallback map[string]intake.Class
+	if s.Intake != nil {
+		fallback = s.Intake.Classes
+	}
+	return intake.ClassesFor(s.planOffers(ctx, p, onBehalfOf, []string{repository}), fallback, repository)
 }
 
 // planOffers is each candidate's catalogue classes, keyed by lowercase repository; a candidate whose

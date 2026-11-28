@@ -31,6 +31,11 @@ func TestDecisionGrammar(t *testing.T) {
 		},
 		{name: "section is optional", body: acceptance},
 		{name: "record-like text elsewhere is not a record", body: "D1: not in Decisions\n" + acceptance},
+		{
+			name: "stops at trailing heading after Decisions",
+			body: acceptance + "\n## Decisions\nD1: keep simple\n\n## Notes\nFreeform trailing note.",
+			want: []DecisionRecord{{Kind: "D", Number: 1, Text: "keep simple"}},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := DecisionRecords(c.body)

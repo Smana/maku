@@ -176,12 +176,25 @@ func TestCheckRefusesEachRule(t *testing.T) {
 			want:   intake.ReasonPlannerInvalid, detail: `apiVersion "plan/v0", the contract's is plan/v2`},
 		{name: "no issues",
 			change: func(p *intake.Plan) { p.Issues = nil },
-			want:   intake.ReasonPlannerInvalid, detail: "issues: 0, the contract asks for 1 to 3"},
-		{name: "four issues",
+			want:   intake.ReasonPlannerInvalid, detail: "issues: 0, the contract asks for 1 to 5"},
+		{name: "five issues accepted",
 			change: func(p *intake.Plan) {
-				p.Issues = append(slices.Clone(p.Issues), p.Issues[0], p.Issues[0], p.Issues[0])
+				base := p.Issues[0]
+				p.Issues = make([]intake.Issue, 5)
+				for i := range p.Issues {
+					is := base
+					is.Index = i + 1
+					if i > 0 {
+						is.DependsOn = []int{i}
+					}
+					p.Issues[i] = is
+				}
+			}},
+		{name: "six issues",
+			change: func(p *intake.Plan) {
+				p.Issues = append(slices.Clone(p.Issues), p.Issues[0], p.Issues[0], p.Issues[0], p.Issues[0], p.Issues[0])
 			},
-			want: intake.ReasonPlannerInvalid, detail: "issues: 4, the contract asks for 1 to 3"},
+			want: intake.ReasonPlannerInvalid, detail: "issues: 6, the contract asks for 1 to 5"},
 		{name: "a draft CheckDraft refuses, verbatim",
 			change: func(p *intake.Plan) { p.Issues[0].Title = "no area prefix" },
 			want:   intake.ReasonInvalidDraft, detail: "invalid_draft: the title is one line"},

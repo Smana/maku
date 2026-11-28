@@ -210,16 +210,19 @@ func (in *Intake) alias() string {
 // alone — whom it plans for and the ceiling its channel imposes. Plan, Hash and Candidate are the
 // optional revision envelope; all three arrive together or none does.
 type intakeArgs struct {
-	Text       string       `json:"text"`
-	Repository string       `json:"repository"`
-	Context    string       `json:"context"`
-	Candidates []string     `json:"candidates"`
-	Evidence   []string     `json:"evidence"`
-	OnBehalfOf string       `json:"on_behalf_of"`
-	Ceiling    float64      `json:"ceiling"`
-	Plan       *intake.Plan `json:"plan,omitempty"`
-	Hash       string       `json:"hash,omitempty"`
-	Candidate  *intake.Plan `json:"candidate,omitempty"`
+	Text       string   `json:"text"`
+	Repository string   `json:"repository"`
+	Context    string   `json:"context"`
+	Candidates []string `json:"candidates"`
+	Evidence   []string `json:"evidence"`
+	OnBehalfOf string   `json:"on_behalf_of"`
+	Ceiling    float64  `json:"ceiling"`
+	// Draft marks a handoff created via deterministic draft-submit (handoff({issues})), so its
+	// continuation and validation stay deterministic (zero broker LLM call) and allow private repos.
+	Draft     bool         `json:"draft,omitempty"`
+	Plan      *intake.Plan `json:"plan,omitempty"`
+	Hash      string       `json:"hash,omitempty"`
+	Candidate *intake.Plan `json:"candidate,omitempty"`
 }
 
 // check holds the arguments to the contract's bounds and to what this principal may ask for at all:
@@ -787,11 +790,15 @@ func (s *Server) probe(a intakeArgs, served []string) []string {
 // served list when human.intake.plan.repositories is unset, or its intersection with Allow when set
 // (logging a warning naming any Allow entry the factory does not serve).
 func (s *Server) planRepositories(ctx context.Context, p authn.Principal) ([]string, error) {
+	var allow map[string]bool
+	if s.Intake != nil {
+		allow = s.Intake.Allow
+	}
 	if s.Catalogue == nil {
-		if len(s.Intake.Allow) > 0 {
-			out := make([]string, 0, len(s.Intake.Allow))
-			seen := make(map[string]bool, len(s.Intake.Allow))
-			for repository, on := range s.Intake.Allow {
+		if len(allow) > 0 {
+			out := make([]string, 0, len(allow))
+			seen := make(map[string]bool, len(allow))
+			for repository, on := range allow {
 				key := strings.ToLower(strings.TrimSpace(repository))
 				if on && key != "" && !seen[key] {
 					seen[key] = true
@@ -821,11 +828,11 @@ func (s *Server) planRepositories(ctx context.Context, p authn.Principal) ([]str
 		fromFactory = append(fromFactory, key)
 	}
 	slices.Sort(fromFactory)
-	if len(s.Intake.Allow) == 0 {
+	if len(allow) == 0 {
 		return fromFactory, nil
 	}
-	narrow := make(map[string]string, len(s.Intake.Allow))
-	for repository, on := range s.Intake.Allow {
+	narrow := make(map[string]string, len(allow))
+	for repository, on := range allow {
 		if on {
 			if key := strings.ToLower(strings.TrimSpace(repository)); key != "" {
 				narrow[key] = repository
@@ -878,8 +885,14 @@ func (s *Server) planOutcomes(ctx context.Context, p authn.Principal, onBehalfOf
 // broker with no write check wired verifies nothing, and the guard then refuses rather than planning
 // on the assumption.
 func (s *Server) intakeGuard(login string, allow map[string]bool, publicOnly bool) intake.Guard {
-	return intake.Guard{Allow: allow, Public: s.Intake.Public,
-		AllowPrivate: !publicOnly && s.Intake.InternalModel != nil,
+	var pub intake.Publicity
+	allowPrivate := false
+	if s.Intake != nil {
+		pub = s.Intake.Public
+		allowPrivate = !publicOnly && s.Intake.InternalModel != nil
+	}
+	return intake.Guard{Allow: allow, Public: pub,
+		AllowPrivate: allowPrivate,
 		MayWrite: func(ctx context.Context, repository string) (bool, error) {
 			if s.Access == nil || login == "" {
 				return false, errors.New("humanapi: no GitHub write check is wired")

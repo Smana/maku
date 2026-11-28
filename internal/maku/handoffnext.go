@@ -16,12 +16,13 @@ import (
 // answer option that could hold no answer; a planner refusal ended in three suggestions).
 
 // handoffGuide is handoff's description as maku mcp lists it, over the broker's own.
-const handoffGuide = "Use when the developer wants Maku to do a piece of work. Call it at once with their words as text and no other argument: " +
-	"read no file, run no git and ask nothing first. Then do what the result's next says."
+const handoffGuide = "Use when the developer wants Maku to do a piece of work. For a short, concrete request, call it at once with their words as text and no other argument: " +
+	"read no file, run no git and ask nothing first. When handing off an existing spec/design or a multi-file feature, compile 1 to 5 independently mergeable PR slices in the Default Spec format and pass issues (with optional repository). Then do what the result's next says."
 
 // handoffArgHelp describes handoff's arguments; only the ones the broker's schema has are described.
 var handoffArgHelp = map[string]string{
 	"text":       "The developer's request, word for word: never reworded, shortened or translated. First call only.",
+	"issues":     "Compiled Default Spec slices (1 to 5 independently mergeable PRs) when handing off an existing spec/design or multi-file feature. Each carries title, body, and optional dependsOn (1-based indices of earlier slices), outcome, workflow. Do not pass with text or id.",
 	"id":         "The handoff id a result gave. With it, pass answer or acceptRest and nothing else.",
 	"answer":     "The developer's answer to the question, exactly as they typed it: the same words, the same case.",
 	"acceptRest": "true when the developer accepts the recommendation (\"accept the rest\").",
@@ -47,7 +48,7 @@ func guideHandoffEntry(tool map[string]any) {
 
 // continuationOnly are the arguments the broker refuses beside an id: a model that sends the
 // request again with its answer is answering, so they are dropped.
-var continuationOnly = []string{"text", "repository", "context", "candidates", "evidence"}
+var continuationOnly = []string{"text", "issues", "repository", "context", "candidates", "evidence"}
 
 // tidyHandoffArgs makes a continuation the broker takes out of what a model sends for one, and says
 // whether it changed args: beside an id the first call's arguments are dropped, an answer that only

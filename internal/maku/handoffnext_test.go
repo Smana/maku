@@ -178,7 +178,7 @@ func TestHandoffRefusalHasOneNextStep(t *testing.T) {
 func TestHandoffContinuationIsTidied(t *testing.T) {
 	for name, tc := range map[string]struct{ args, want map[string]any }{
 		"accept the rest as the answer": {map[string]any{"id": "h1", "answer": " \"Accept the rest.\" "}, map[string]any{"id": "h1", "acceptRest": true}},
-		"the request sent again": {map[string]any{"id": "h1", "text": "fix", "repository": "Smana/a", "context": "c", "answer": "dailyUSD 5, maxCostUSD 2"},
+		"the request sent again": {map[string]any{"id": "h1", "text": "fix", "issues": []any{map[string]any{"title": "a"}}, "repository": "Smana/a", "context": "c", "answer": "dailyUSD 5, maxCostUSD 2"},
 			map[string]any{"id": "h1", "answer": "dailyUSD 5, maxCostUSD 2"}},
 		"an answer with acceptRest": {map[string]any{"id": "h1", "answer": "Keep Kimi", "acceptRest": true}, map[string]any{"id": "h1", "answer": "Keep Kimi"}},
 		"a clean answer":            {map[string]any{"id": "h1", "answer": "accept the rest of the docs too"}, map[string]any{"id": "h1", "answer": "accept the rest of the docs too"}},

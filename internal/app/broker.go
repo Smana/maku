@@ -548,8 +548,9 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	if len(h.MCP.Sponsored) > 0 {
 		sponsoredRepos = h.MCP.SponsoredRepositories()
 	}
+	wp := cfg.IntakeWholePlans()
 	return &humanapi.Server{Humans: humans, Groups: policy.Groups{Admin: groups.Admin, Member: groups.Member},
-		Intake: in, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
+		Intake: in, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
 		HumanMode: mode, Origins: origins,
 		WebClient: webClient, PublicURL: cfg.PublicURL, Issuer: h.Issuer, RoomctlClient: roomctlClient,
 		ProjectID: projectID, Audience: audience, Preset: h.EffectivePreset(), TokenUse: h.EffectiveTokenUse(), Scopes: h.Scopes,

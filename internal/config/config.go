@@ -170,13 +170,18 @@ func (h HumanConfig) EffectiveRoomActs() []string {
 type IntakeConfig struct {
 	Plan PlanConfig `json:"plan,omitzero"`
 	// WholePlans files every issue of a confirmed multi-issue plan in order (phase H2), linking
-	// later issues to the earlier ones they depend on. Off by default: start files the first issue
-	// only and Slack refuses multi-issue plans.
-	WholePlans bool `json:"wholePlans,omitempty"`
+	// later issues to the earlier ones they depend on. Defaults to true when omitted; set false to
+	// restrict filing to the first issue only (and refuse multi-issue Slack plans).
+	WholePlans *bool `json:"wholePlans,omitempty"`
 }
 
-// IntakeWholePlans reports whether human.intake.wholePlans is enabled.
-func (c Config) IntakeWholePlans() bool { return c.Human.Intake.WholePlans }
+// IntakeWholePlans reports whether human.intake.wholePlans is enabled (default true).
+func (c Config) IntakeWholePlans() bool {
+	if c.Human.Intake.WholePlans == nil {
+		return true
+	}
+	return *c.Human.Intake.WholePlans
+}
 
 // The planner's one route, and the values that are not a deployment's to choose.
 const (
