@@ -807,14 +807,24 @@ func (c Client) Stages(ctx context.Context, repository, class string, last int) 
 	return out, nil
 }
 
-// HandoffRequest is the body of POST /api/handoffs: either {text, repository?} to begin, or
-// {id, answer} / {id, acceptRest: true} to continue.
+// HandoffDraftIssue is one locally compiled Default Spec slice submitted to POST /api/handoffs.
+type HandoffDraftIssue struct {
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	DependsOn []int  `json:"dependsOn,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+	Workflow  string `json:"workflow,omitempty"`
+}
+
+// HandoffRequest is the body of POST /api/handoffs: {text, repository?} or {issues, repository?}
+// to begin, or {id, answer} / {id, acceptRest: true} to continue.
 type HandoffRequest struct {
-	Text       string `json:"text,omitempty"`
-	ID         string `json:"id,omitempty"`
-	Answer     string `json:"answer,omitempty"`
-	AcceptRest bool   `json:"acceptRest,omitempty"`
-	Repository string `json:"repository,omitempty"`
+	Text       string              `json:"text,omitempty"`
+	Issues     []HandoffDraftIssue `json:"issues,omitempty"`
+	ID         string              `json:"id,omitempty"`
+	Answer     string              `json:"answer,omitempty"`
+	AcceptRest bool                `json:"acceptRest,omitempty"`
+	Repository string              `json:"repository,omitempty"`
 }
 
 // HandoffQuestion is the planner's one clarifying question, when it has one.
@@ -881,13 +891,22 @@ type HandoffStartRequest struct {
 	Outcome  *string `json:"outcome,omitempty"`
 }
 
+// HandoffStartIssue describes one filed issue in a multi-issue POST /api/handoffs/{id}/start answer.
+type HandoffStartIssue struct {
+	Index  int      `json:"index"`
+	Issue  int      `json:"issue"`
+	URL    string   `json:"url"`
+	Labels []string `json:"labels"`
+}
+
 // HandoffStartResponse is the broker's answer to POST /api/handoffs/{id}/start.
 type HandoffStartResponse struct {
-	Repository string   `json:"repository"`
-	Issue      int      `json:"issue"`
-	URL        string   `json:"url"`
-	Labels     []string `json:"labels"`
-	Viewer     string   `json:"viewer"`
+	Repository string              `json:"repository"`
+	Issue      int                 `json:"issue"`
+	URL        string              `json:"url"`
+	Labels     []string            `json:"labels"`
+	Viewer     string              `json:"viewer"`
+	Issues     []HandoffStartIssue `json:"issues,omitempty"`
 }
 
 // HandoffRefusal is a structured refusal from one of the three /api/handoffs routes.

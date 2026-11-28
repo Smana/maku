@@ -118,6 +118,12 @@ func TestHandoffTakesTheRepositoryFromTheWorkspace(t *testing.T) {
 			t.Fatalf("%v", got)
 		}
 	})
+	t.Run("draft issues fills repository without injecting context", func(t *testing.T) {
+		got := handoffWithRoots(t, map[string]any{"issues": []any{map[string]any{"title": "docs: a", "body": "b"}}}, plain, repo)
+		if got["repository"] != "Smana/ai-native-ref" || got["context"] != nil {
+			t.Fatalf("%v", got)
+		}
+	})
 	t.Run("no git leaves it unchanged", func(t *testing.T) {
 		got := handoffWithRoots(t, map[string]any{"text": "fix", "repository": ""}, plain)
 		if got["repository"] != "" || got["context"] != nil {

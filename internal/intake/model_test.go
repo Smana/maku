@@ -326,7 +326,7 @@ func TestTheReasoningEffortIsSentOnlyWhenSet(t *testing.T) {
 
 // Review Focus 4: the reply at the bound decodes; one byte over is planner_invalid, never truncated.
 func TestAReplyAtTheBoundIsAcceptedAndOneByteOverIsRefused(t *testing.T) {
-	body := replyWithIssueBody(16<<10 - 1) // a legal 16 KiB issue body, the whole reply at 64 KiB
+	body := replyWithIssueBody(14<<10 - 100) // a legal 14 KiB issue body (with title), the whole reply at 64 KiB
 	if len(body) != replyBound {
 		t.Fatalf("the fixture is %d bytes, the bound is %d", len(body), replyBound)
 	}
@@ -335,7 +335,7 @@ func TestAReplyAtTheBoundIsAcceptedAndOneByteOverIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("at the bound: %v", err)
 	}
-	if len(d.Issues) != 1 || len(d.Issues[0].Body) != 16<<10-1 || usage.CompletionTokens != 340 {
+	if len(d.Issues) != 1 || len(d.Issues[0].Body) != 14<<10-100 || usage.CompletionTokens != 340 {
 		t.Fatalf("%d issues, %d bytes, %+v", len(d.Issues), len(d.Issues[0].Body), usage)
 	}
 	f := fakeGateway(t, append(body, ' ')) // one byte past the reply bound
@@ -376,15 +376,16 @@ func TestAnUndecodableReplyIsPlannerInvalid(t *testing.T) {
 			detail: "confidence"},
 		{name: "zero issues",
 			body:   replyBody(`{"repository":"smana/ai-native-ref","issues":[]}`),
-			detail: "issues: 0, the contract asks for 1 to 3"},
-		{name: "four issues",
+			detail: "issues: 0, the contract asks for 1 to 5"},
+		{name: "six issues",
 			body: replyBody(`{"repository":"smana/ai-native-ref","issues":[{"title":"docs: a","body":"b","class":"docs-links"},` +
 				`{"title":"docs: b","body":"b","class":"docs-links"},{"title":"docs: c","body":"b","class":"docs-links"},` +
-				`{"title":"docs: d","body":"b","class":"docs-links"}]}`),
-			detail: "issues: 4, the contract asks for 1 to 3"},
-		{name: "an issue body over 16 KiB",
-			body:   replyBody(`{"repository":"smana/ai-native-ref","issues":[{"title":"docs: x","body":"` + strings.Repeat("x", 16<<10+1) + `","class":"docs-links"}]}`),
-			detail: "the bound is 16 KiB"},
+				`{"title":"docs: d","body":"b","class":"docs-links"},{"title":"docs: e","body":"b","class":"docs-links"},` +
+				`{"title":"docs: f","body":"b","class":"docs-links"}]}`),
+			detail: "issues: 6, the contract asks for 1 to 5"},
+		{name: "an issue body over 14 KiB",
+			body:   replyBody(`{"repository":"smana/ai-native-ref","issues":[{"title":"docs: x","body":"` + strings.Repeat("x", 14<<10+1) + `","class":"docs-links"}]}`),
+			detail: "the bound is 14 KiB"},
 		{name: "six evidence items",
 			body: replyBody(`{"repository":"smana/ai-native-ref","evidence":[{"kind":"path","text":"a"},{"kind":"path","text":"b"},` +
 				`{"kind":"path","text":"c"},{"kind":"path","text":"d"},{"kind":"path","text":"e"},{"kind":"path","text":"f"}],` +

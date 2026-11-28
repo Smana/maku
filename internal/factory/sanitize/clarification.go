@@ -90,6 +90,10 @@ func DecisionRecords(body string) ([]DecisionRecord, error) {
 			decisionsSeen, inDecisions = true, true
 			continue
 		}
+		if inDecisions && strings.HasPrefix(trimmed, "## ") {
+			inDecisions = false
+			continue
+		}
 		if !inDecisions || trimmed == "" {
 			continue
 		}

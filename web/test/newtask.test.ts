@@ -232,6 +232,75 @@ describe("newTaskForm", () => {
     (root.querySelector('button[data-act="accept-rest"]') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(root.querySelector('button[data-act="start-task"]')).not.toBeNull());
   });
+
+  it("previews every slice and links every filed issue under wholePlans", async () => {
+    const hash = "sha256:" + "e".repeat(64);
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") {
+        return jsonResp({ id: "h-multi", ready: true, workflow: "standard", budget: 6.0 });
+      }
+      if (url === "/api/handoffs/h-multi/check") {
+        return jsonResp({
+          id: "h-multi",
+          hash,
+          canStart: true,
+          linked: true,
+          maintainer: true,
+          workflow: "standard",
+          wholePlans: true,
+          repository: "Smana/maku",
+          title: "intake: slice 1",
+          body: "## Goal\nFirst slice.",
+          issues: [
+            { index: 1, title: "intake: slice 1", body: "## Goal\nFirst slice." },
+            { index: 2, title: "intake: slice 2", body: "## Goal\nSecond slice.", dependsOn: [1] },
+          ],
+          plan: {
+            repository: "Smana/maku",
+            budget: { ceilingUSD: 6.0 },
+            issues: [
+              { title: "intake: slice 1", body: "## Goal\nFirst slice." },
+              { title: "intake: slice 2", body: "## Goal\nSecond slice." },
+            ],
+          },
+        });
+      }
+      if (url === "/api/handoffs/h-multi/start") {
+        return jsonResp({
+          repository: "Smana/maku",
+          issue: 101,
+          url: "https://github.com/Smana/maku/issues/101",
+          labels: ["factory/ready"],
+          viewer: "dev",
+          issues: [
+            { index: 1, issue: 101, url: "https://github.com/Smana/maku/issues/101", labels: ["factory/ready"] },
+            { index: 2, issue: 102, url: "https://github.com/Smana/maku/issues/102", labels: ["factory/ready"] },
+          ],
+        }, 201);
+      }
+      return jsonResp({}, 404);
+    });
+
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
+    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "implement two slices";
+    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(root.querySelectorAll(".new-task-draft").length).toBe(2));
+    expect(root.querySelector(".new-task-slice-summary")?.textContent).toContain("2 pull requests will be filed in order");
+    const metas = [...root.querySelectorAll(".new-task-slice-meta")].map((m) => m.textContent);
+    expect(metas[0]).toContain("Slice 1 of 2");
+    expect(metas[1]).toContain("waits for #1");
+
+    const startBtn = root.querySelector('button[data-act="start-task"]') as HTMLButtonElement;
+    expect(startBtn.textContent).toBe("Start all 2");
+    startBtn.click();
+
+    await vi.waitFor(() => expect(root.querySelector(".new-task-filed")).not.toBeNull());
+    const filed = root.querySelector(".new-task-filed")!;
+    expect(filed.textContent).toContain("#101");
+    expect(filed.textContent).toContain("#102");
+    expect(filed.querySelectorAll("a").length).toBe(2);
+  });
 });
 
 describe("newTaskForm repository picker", () => {

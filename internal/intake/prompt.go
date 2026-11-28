@@ -33,9 +33,9 @@ The object:
 
 The rules:
 - repository is exactly one of the repositories you are given, copied as it is written there. Never invent a repository, and never name one that is not in the list.
-- One defect per issue, and at most three issues. Do not split one defect into steps.
+- Default to one issue for one change, and at most five issues. Only split into 2 to 5 issues when each slice can compile, pass CI, and merge independently (linked with dependsOn); put commit-sized steps inside a single PR's optional "## Checklist" instead of splitting them into separate issues.
 - A title is one line, "<area>: <what is wrong>", at most 256 characters, in plain text. <area> is one lowercase word or path with no spaces, optionally with a scope in parentheses: "docs(reference): the harness reference says a careful task splits into 5 parts", never "Harness reference: ...".
-- A body has the three headings in this order: "## What is wrong", "## What it should be", "## Acceptance check". At most 16 KiB.
+- A body has the required headings in this order: ("## What is wrong" or "## Goal"), ("## What it should be" or "## Requirements"), optional "## Scope" (Touches: / Leave alone:), optional "## Checklist", required "## Acceptance check", optional "## Decisions". Omit optional sections on small fixes. At most 14 KiB including title.
 - class is exactly one of the classes you are given, copied as it is written there, and no other: it names the area of the work. Never name roles, a budget or an amount of money: the broker sets those from its own config, and yours would be dropped.
 - outcome is optional: one of the offered outcomes (change, plan-first, review, report), defaulting to change. Use report for read-only investigations, review for pull request reviews, and plan-first when the request asks to approve a plan before coding.
 - suggestion is optional and only for a class listed with profiles: profile is one of that class's profiles, copied as it is written there, or "" to leave the choice to the factory; why is one line of at most 200 characters saying why that profile fits this issue. Never say how the work merges: the broker says that.

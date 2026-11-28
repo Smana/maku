@@ -76,7 +76,7 @@ func TestCheckFinalDraft(t *testing.T) {
 	}{
 		"a title off the template": {"fix the docs", body, "invalid_draft: the title"},
 		"a flag for a title":       {"--label factory/ready: x", body, "invalid_draft: the title"},
-		"a missing section":        {"docs: x", "## What is wrong\nx\n## Acceptance check\ny", "missing or out of order: ## What it should be, ## Acceptance check"},
+		"a missing section":        {"docs: x", "## What is wrong\nx\n## Acceptance check\ny", "missing or out of order: ## What it should be / ## Requirements"},
 		"a secret":                 {"docs: x", body + "token SECRET", "invalid_draft: it holds what looks like a secret (test)"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -92,7 +92,7 @@ var sentences = map[string]string{
 // The contract's bounds that Check applies. A draft's title and body are `sanitize.CheckDraft`'s
 // bounds, and they are refused with its own sentence.
 const (
-	maxIssues        = 3
+	maxIssues        = 5
 	maxEvidence      = 5
 	maxEvidenceRunes = 280
 )

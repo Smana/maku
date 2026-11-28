@@ -225,7 +225,7 @@ func TestTheComposerRefusesWhatTheRequestCannotCarry(t *testing.T) {
 	// nothing, so a request that nearly fills the text bound and brings context is refused rather
 	// than filed half-written.
 	p, r := intake.ComposeTemplate(strings.Repeat("x", 16<<10), strings.Repeat("y", 4<<10), candidates, table)
-	if r == nil || r.Reason != intake.ReasonPlanTooLarge || !strings.Contains(r.Sentence, "the bound is 16384") {
+	if r == nil || r.Reason != intake.ReasonPlanTooLarge || !strings.Contains(r.Sentence, "the bound is 14336") {
 		t.Fatalf("%+v %+v", p, r)
 	}
 }

@@ -1506,8 +1506,15 @@ func TestIntakeWholePlansSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.IntakeWholePlans() {
-		t.Fatal("human.intake.wholePlans must default to false")
+	if !c.IntakeWholePlans() {
+		t.Fatal("human.intake.wholePlans must default to true")
+	}
+	off, err := Load(write(t, valid+"  intake:\n    wholePlans: false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.IntakeWholePlans() {
+		t.Fatal("human.intake.wholePlans: false did not load")
 	}
 	on, err := Load(write(t, valid+"  intake:\n    wholePlans: true\n"))
 	if err != nil {
