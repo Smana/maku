@@ -23,25 +23,25 @@ residual_pkgs=(
   "$mod/internal/factory/coordination"
   "$mod/internal/roomview"
 )
-# Kubernetes packages the adapter may import directly: the ConfigMap thread store (threads.go, removed
-# by Phase 2 T7) and the config loader's sigs.k8s.io/yaml (config.go, rewritten on yaml.v3 by T4).
-residual_direct=(
-  k8s.io/api/core/v1
-  k8s.io/apimachinery/pkg/api/errors
-  k8s.io/apimachinery/pkg/apis/meta/v1
-  sigs.k8s.io/controller-runtime/pkg/client
-  sigs.k8s.io/yaml
+# Kubernetes packages the adapter may import directly, per file: the ConfigMap thread store (removed by
+# Phase 2 T7) and the config loader's sigs.k8s.io/yaml (rewritten on yaml.v3 by T4).
+declare -A residual_direct=(
+  [threads.go]="k8s.io/api/core/v1 k8s.io/apimachinery/pkg/api/errors k8s.io/apimachinery/pkg/apis/meta/v1 sigs.k8s.io/controller-runtime/pkg/client"
+  [config.go]="sigs.k8s.io/yaml"
 )
 
 imports=$(go list -f '{{join .Imports "\n"}}' ./internal/chat/slack)
 fail=0
 
-while IFS= read -r p; do
+while IFS=' ' read -r file p; do
   [[ "$p" =~ $k8s ]] || continue
-  for r in "${residual_direct[@]}"; do [[ "$p" == "$r" ]] && continue 2; done
-  echo "slackdeps: internal/chat/slack imports $p directly" >&2
+  [[ " ${residual_direct[$file]:-} " == *" $p "* ]] && continue
+  echo "slackdeps: internal/chat/slack/$file imports $p directly" >&2
   fail=1
-done <<<"$imports"
+done < <(cd internal/chat/slack && for f in $(go list -f '{{join .GoFiles " "}}' .); do
+  # the import block's quoted paths, aliased or not, as "<file> <path>"
+  sed -n '/^import (/,/^)/p; /^import "/p' "$f" | grep -oE '"[^"]+"' | tr -d '"' | sed "s|^|$f |"
+done)
 
 mapfile -t own < <(grep "^$mod/" <<<"$imports" | grep -vxF -f <(printf '%s\n' "${residual_pkgs[@]}") || true)
 for p in "${own[@]}"; do
