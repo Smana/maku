@@ -1765,3 +1765,182 @@ a.mode-badge:hover { text-decoration: underline; }
   margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
   background: var(--surface-raised); font-size: var(--text-small); overflow-x: auto;
 }
+
+/* Developer-journey learning: quiet provenance pills, 5-view drawer, and Learning home. */
+.page-header .learning-nav-link {
+  margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px;
+  min-height: var(--hit); box-sizing: border-box; padding: 6px 10px; border-radius: var(--radius-row);
+  color: var(--brand-header-foreground); text-decoration: none; font-size: var(--text-small); font-weight: 500;
+  white-space: nowrap; touch-action: manipulation;
+  border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 22%, transparent);
+  transition-property: background-color, color; transition-duration: 120ms; transition-timing-function: ease;
+}
+.page-header .header-actions .learning-nav-link { margin-left: 0; }
+.page-header .learning-nav-link:hover { background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent); }
+.page-header .learning-nav-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.learning-mono {
+  font-family: var(--font-mono); font-size: var(--text-small); line-height: var(--leading-small);
+}
+.learning-label {
+  margin: 0; font-family: var(--font-mono); font-size: var(--text-eyebrow); line-height: var(--leading-eyebrow);
+  font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+
+.learning-provenance-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: var(--space-2); padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.learning-pill {
+  display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--card); color: var(--foreground); font-size: var(--text-small);
+  cursor: pointer; touch-action: manipulation;
+  transition-property: border-color, background-color, color, scale; transition-duration: 150ms; transition-timing-function: ease-out;
+}
+.learning-pill:hover:not(:disabled) { border-color: var(--primary); background: var(--surface-raised); }
+.learning-pill:disabled { opacity: 0.7; cursor: default; }
+.learning-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.learning-quiet-link {
+  display: inline-flex; align-items: center; min-height: var(--hit); padding: 0 8px;
+  border-radius: var(--radius-control); font-size: var(--text-small); color: var(--link);
+  text-decoration: none; touch-action: manipulation;
+}
+.learning-quiet-link:hover { text-decoration: underline; }
+.learning-quiet-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.learning-drawer-backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; justify-content: flex-end;
+  background: rgb(13 19 48 / 0.45);
+  animation: learning-fade-in 160ms ease-out;
+}
+.learning-drawer {
+  width: min(560px, 100vw); height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; grid-template-rows: auto auto 1fr auto auto; gap: var(--space-3);
+  padding: var(--space-4); box-sizing: border-box;
+  background: var(--card); color: var(--card-foreground);
+  border-left: 1px solid var(--border); box-shadow: var(--shadow-border);
+  animation: learning-slide-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes learning-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes learning-slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Tier-2 gentle opacity fade replaces spatial slide without teleporting. */
+  .learning-drawer-backdrop, .learning-drawer { animation: learning-fade-in 140ms ease-out; }
+}
+.learning-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.learning-drawer-title-wrap { display: grid; gap: 2px; min-width: 0; }
+.learning-drawer-title-wrap h2 {
+  margin: 0; font-size: var(--text-heading); line-height: var(--leading-heading);
+  overflow-wrap: anywhere; text-wrap: balance;
+}
+.learning-close {
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--hit); min-width: var(--hit);
+  padding: 0 10px; border-color: transparent; background: transparent; color: var(--muted-foreground);
+  touch-action: manipulation;
+  transition-property: background-color, color, scale; transition-duration: 150ms; transition-timing-function: ease-out;
+}
+.learning-close:hover { background: var(--surface-raised); color: var(--foreground); box-shadow: none; }
+
+.learning-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
+.learning-tab {
+  min-height: var(--hit); padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-control);
+  background: transparent; color: var(--muted-foreground); font-size: var(--text-small); font-weight: 500;
+  cursor: pointer; touch-action: manipulation;
+  transition-property: background-color, border-color, color, scale; transition-duration: 150ms; transition-timing-function: ease-out;
+}
+.learning-tab:hover { background: var(--surface-raised); color: var(--foreground); }
+.learning-tab[aria-selected="true"] {
+  background: var(--surface-raised); color: var(--foreground); border-color: var(--primary);
+}
+.learning-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.learning-tab-panel { min-width: 0; display: grid; gap: var(--space-3); align-content: start; }
+.learning-view { display: grid; gap: var(--space-3); }
+.learning-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2); margin: 0; }
+.learning-kv { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); }
+.learning-kv dt { font-family: var(--font-mono); font-size: var(--text-eyebrow); line-height: var(--leading-eyebrow); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground); }
+.learning-kv dd { margin: 2px 0 0; font-size: var(--text-small); overflow-wrap: anywhere; }
+.learning-callout { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--background); display: grid; gap: var(--space-2); }
+.learning-lesson-text { margin: 0; font-size: var(--text-body); line-height: var(--leading-body); text-wrap: pretty; }
+.learning-code { display: block; padding: 8px 10px; border-radius: var(--radius-control); background: var(--surface-raised); font-family: var(--font-mono); font-size: var(--text-small); overflow-x: auto; }
+.learning-drawer-actions { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.learning-action-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.learning-action-row button { min-height: var(--hit); touch-action: manipulation; }
+.learning-action-status { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); min-height: 1.25em; }
+
+.learning-home {
+  max-width: 1080px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12);
+  display: grid; gap: var(--space-6);
+}
+.learning-home-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
+.learning-home-copy { display: grid; gap: 4px; min-width: 0; }
+.learning-repo-title {
+  margin: 0; font-family: var(--font-display); font-size: var(--text-display); line-height: var(--leading-display);
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.learning-home-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.learning-home-controls button { min-height: var(--hit); touch-action: manipulation; }
+.learning-mode-badge {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px;
+  border-radius: var(--radius-pill); border: 1px solid var(--border);
+  background: var(--surface-raised); font-family: var(--font-mono); font-size: var(--text-small);
+}
+.learning-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--space-4); }
+.learning-axis-card {
+  padding: var(--space-4); border-radius: var(--radius-card);
+  background: var(--card); color: var(--card-foreground); box-shadow: var(--shadow-border);
+  display: grid; gap: var(--space-2); align-content: start;
+}
+.learning-metric { margin: 0; font-family: var(--font-display); font-size: var(--text-heading); line-height: var(--leading-heading); }
+.learning-submetric { margin: 0; font-size: var(--text-small); color: var(--foreground); }
+.learning-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.learning-select {
+  min-height: var(--hit); padding: 0 12px; border: 1px solid var(--input); border-radius: var(--radius-control);
+  background: var(--card); color: var(--foreground); font-size: var(--text-small); touch-action: manipulation;
+}
+.learning-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.learning-section { display: grid; gap: var(--space-3); min-width: 0; }
+.learning-section h2 { margin: 0; font-size: var(--text-heading); line-height: var(--leading-heading); text-wrap: balance; }
+.learning-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.learning-item {
+  padding: var(--space-3); border-radius: var(--radius-row);
+  background: var(--card); box-shadow: var(--shadow-border); display: grid; gap: var(--space-2);
+}
+.learning-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.learning-chip {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border); background: var(--surface-raised); font-size: var(--text-small); font-family: var(--font-mono);
+}
+.learning-chip.status-active, .learning-chip.status-healthy { border-color: var(--success-text); color: var(--success-text); }
+.learning-chip.status-disputed, .learning-chip.status-suspended, .learning-chip.status-tripped { border-color: var(--destructive-text); color: var(--destructive-text); }
+.learning-chip.status-quarantined, .learning-chip.status-evaluating {
+  background: color-mix(in srgb, var(--warning) 18%, var(--card));
+  border-color: var(--warning-border); color: var(--warning-foreground);
+}
+.learning-table-wrap {
+  overflow-x: auto; border-radius: var(--radius-row); box-shadow: var(--shadow-border); background: var(--card);
+}
+.learning-table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+.learning-table th, .learning-table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.learning-table tbody tr:last-child td { border-bottom: none; }
+.learning-table th {
+  background: var(--surface-raised); font-family: var(--font-mono); font-size: var(--text-eyebrow);
+  line-height: var(--leading-eyebrow); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted-foreground); white-space: nowrap;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+
+.new-task-without-recall {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; min-height: var(--hit);
+  border: 1px solid var(--input); border-radius: var(--radius-control); background: var(--background);
+  cursor: pointer; font-size: var(--text-small); touch-action: manipulation;
+  transition-property: border-color, background-color; transition-duration: 150ms; transition-timing-function: ease-out;
+}
+.new-task-without-recall:hover { border-color: var(--primary); }
+.new-task-without-recall:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.new-task-without-recall:has(input:checked) { border-color: var(--primary); background: var(--surface-raised); }
+.new-task-without-recall input { margin-top: 3px; }
+.new-task-without-recall-copy { display: grid; gap: 2px; }

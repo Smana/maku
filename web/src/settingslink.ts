@@ -68,3 +68,17 @@ export function mountRoutinesLink(host: HTMLElement, href = "/routines", get: ty
   void api("/api/routines", {}, get).then((r) => { a.hidden = !r.ok; }).catch(() => { a.hidden = true; });
   return a;
 }
+
+// mountLearningLink appends a quiet top-level Learning link, hidden until /api/learning answers ok.
+export function mountLearningLink(host: HTMLElement, href = "/learning", get: typeof fetch = fetch): HTMLAnchorElement {
+  const a = document.createElement("a");
+  a.className = "learning-nav-link";
+  a.href = href;
+  a.hidden = true;
+  const label = document.createElement("span");
+  label.textContent = "Learning";
+  a.append(icon("book"), label);
+  host.append(a);
+  void api("/api/learning", {}, get).then((r) => { a.hidden = !r.ok; }).catch(() => { a.hidden = true; });
+  return a;
+}

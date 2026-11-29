@@ -16,6 +16,7 @@ Prometheus metric series exported by the room broker and the factory. For scrapi
 - [Coordination metrics](#coordination-metrics)
 - [Hardening metrics](#hardening-metrics)
 - [Spend and principal metrics](#spend-and-principal-metrics)
+- [Learning metrics](#learning-metrics)
 
 ## Room broker metrics
 
@@ -212,3 +213,22 @@ acceptance or artifact bytes. The parent's reason is the span's `agent.task.reas
 | `maku_factory_api_intake_total{principal, outcome}` | `POST /v1/tasks` requests by outcome: `admitted`, `duplicate`, or a refusal's code ([API]({{< relref "/docs/reference/api.md#post-v1tasks" >}})); `other` for anything else |
 | `maku_factory_max_cost_usd_total{principal}` | The `max_cost` the intake admitted: what principals asked to be allowed, not what they spent (`maku_factory_charged_usd_total{principal="system:<name>"}`) |
 | `maku_factory_principal_sponsor_info{principal, sponsor}` | 1 per declared principal, naming the maintainer accountable for it |
+
+## Learning metrics
+
+Exported by `maku-learning` on `:9090`. Every label is bounded: `repository` is clamped to configured repositories (`other` otherwise), `model` to configured logical aliases, and lesson IDs, text, paths, and principals never appear as labels.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_learning_build_info` | gauge | `version` | Always 1; carries the running `maku-learning` version |
+| `maku_learning_lessons` | gauge | `repository`, `status` | Current lesson count by lifecycle status |
+| `maku_learning_retrievals_total` | counter | `repository`, `stage`, `outcome` | Pinned recall compilations and resolutions (`applied`, `abstained`, `without_recall`, `fallback_baseline`) |
+| `maku_learning_reflections_total` | counter | `repository`, `outcome` | Salience-triggered reflection passes by outcome |
+| `maku_learning_evaluations_total` | counter | `repository`, `phase`, `decision` | Independent evaluations by phase (`replay`, `shadow`, `canary`) and frozen decision |
+| `maku_learning_promotions_total` | counter | `repository`, `action` | Atomic variant and claim promotions (`promote`, `rollback`, `codify`) |
+| `maku_learning_rollbacks_total` | counter | `repository`, `reason` | Previous-hash learning rollbacks by closed reason |
+| `maku_learning_disputes_total` | counter | `repository`, `action` | Scoped human learning disputes and controls |
+| `maku_learning_cost_usd_total` | counter | `repository`, `worker`, `model` | Settled learning spend in USD separated from task budgets |
+| `maku_learning_breaker_state` | gauge | `repository`, `state` | Scoped circuit breaker state (`healthy` or `tripped`) |
+| `maku_learning_human_rescue_total` | counter | `repository`, `arm` | Tasks requiring human rescue by experiment arm |
+| `maku_learning_flow_duration_seconds` | histogram | `repository`, `arm` | Task flow duration in seconds by experiment arm |
