@@ -285,3 +285,63 @@ func TestEventsWriteClickNeedsAFreshSignature(t *testing.T) {
 		t.Fatalf("a fresh signed click: %d, %d decisions", st, len(rig.broker.decided()))
 	}
 }
+
+// slackWrites is every post, edit and ephemeral the rig's Slack received.
+func slackWrites(rig *appRig) int {
+	f := rig.slack
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.posts) + len(f.updates) + len(f.proposalUpdates) + len(f.ephemerals)
+}
+
+// I1 (C1): under the Events API a confirm:task click says nothing before the broker has verified it. A
+// forged click (the broker refuses its proof), a broker that cannot be asked and a click our own checks
+// refuse are all silent; a verified refusal (another member, an expired card) gets its line.
+func TestEventsConfirmTaskIsSilentUntilTheBrokerVerifies(t *testing.T) {
+	setup := func(t *testing.T) (*appRig, string) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.broker.room = "26zfnuxm"
+		eventsTransport(rig, newFakeVerify(t))
+		card := openConfirm(t, rig, ts, plan, 1)
+		rig.now = slackTime(card.ts).Add(time.Minute)
+		return rig, proposalPressOf(t, card.ts, proposalAuthor, chat.ActionConfirmTask, confirmValue(t, card))
+	}
+	for _, code := range []string{"invalid_signature", "stale_timestamp", "replay_detected", "unavailable"} {
+		t.Run("the broker answers "+code, func(t *testing.T) {
+			rig, press := setup(t)
+			rig.broker.taskResult = &chat.ActionResult{Result: code}
+			before := slackWrites(rig)
+			if st := rig.interact(press); st != http.StatusOK {
+				t.Fatalf("%d", st)
+			}
+			if after := slackWrites(rig); after != before {
+				t.Fatalf("a click the broker did not verify made %d Slack writes", after-before)
+			}
+			if n := len(rig.broker.filings()); n != 1 {
+				t.Fatalf("filings %d", n)
+			}
+		})
+	}
+	t.Run("the broker cannot be reached", func(t *testing.T) {
+		rig, press := setup(t)
+		rig.broker.taskErr = errors.New("broker down")
+		before := slackWrites(rig)
+		rig.interact(press)
+		if after := slackWrites(rig); after != before {
+			t.Fatalf("%d Slack writes", after-before)
+		}
+	})
+	t.Run("a click our checks refuse, from another member, waits for the broker's verified answer", func(t *testing.T) {
+		rig, press := setup(t)
+		press = strings.Replace(press, `"id":"`+proposalAuthor+`"`, `"id":"U09OTHER"`, 1)
+		rig.broker.taskResult = &chat.ActionResult{Result: "not_requester"}
+		before := slackWrites(rig)
+		rig.interact(press)
+		if n := len(rig.broker.filings()); n != 1 {
+			t.Fatalf("the broker was not asked: %d", n)
+		}
+		if e := rig.slack.whispers(); slackWrites(rig) != before+1 || len(e) == 0 || e[len(e)-1].user != "U09OTHER" {
+			t.Fatalf("the verified refusal was not said: %+v", e)
+		}
+	})
+}

@@ -490,14 +490,26 @@ func (a *App) dismissTaskConfirm(ctx context.Context, in interaction, thread str
 // on either transport (never run_create): the click is checked here as the broker checks it again (by,
 // the card's age, th), the thread must still show that proposal, and every room filed is followed in
 // the thread with its author and filer.
+//
+// Under the Events API the click's bytes are the broker's to verify (C1), so nothing is said before it
+// answers a verified outcome: every refusal found first is counted and dropped, a broker that cannot be
+// asked or refuses the proof is silent too, and the requester and age checks are left to the broker,
+// whose verified not_requester and confirm_expired are then answered with the same lines.
 func (a *App) taskConfirm(ctx context.Context, ev chat.IncomingEvent, in interaction) string {
-	if a.transport() == chat.TransportEvents && ev.Proof == nil {
-		return a.pressAnswer(ctx, in, "", proposalUnverifiedLine, "unverified")
+	signed := ev.Proof != nil
+	say := func(thread, line, code string) string {
+		if signed || line == "" {
+			return code
+		}
+		return a.pressAnswer(ctx, in, thread, line, code)
+	}
+	if a.transport() == chat.TransportEvents && !signed {
+		return "unverified"
 	}
 	msg, err := a.Slack.Message(ctx, in.Channel, in.MessageTS)
 	if err != nil {
 		a.log().Warn("slack message fetch failed", "channel", in.Channel, "err", err)
-		return a.pressAnswer(ctx, in, "", proposalUnreadableLine, "error")
+		return say("", proposalUnreadableLine, "error")
 	}
 	thread := msg.ThreadTS
 	if thread == "" {
@@ -505,7 +517,7 @@ func (a *App) taskConfirm(ctx context.Context, ev chat.IncomingEvent, in interac
 	}
 	tc, ok := msg.Metadata.taskConfirmPayload()
 	if msg.User != a.BotUserID || !ok {
-		return a.pressAnswer(ctx, in, thread, proposalGoneLine, "refused")
+		return say(thread, proposalGoneLine, "refused")
 	}
 	click := *ev.Action
 	if click.BoundText == "" {
@@ -516,42 +528,69 @@ func (a *App) taskConfirm(ctx context.Context, ev chat.IncomingEvent, in interac
 		click.MessageAt = slackTime(msg.TS)
 	}
 	v, err := chat.CheckConfirm(click, in.User, a.now(), 0)
+	if signed && (errors.Is(err, chat.ErrNotRequester) || errors.Is(err, chat.ErrConfirmExpired)) {
+		// The broker holds the verified click to the same two checks and answers them itself.
+		v, err = confirmValueOf(click.Value)
+	}
 	switch {
 	case errors.Is(err, chat.ErrNotRequester):
-		return a.pressAnswer(ctx, in, thread, chat.NotRequesterLine, "not_requester")
+		return say(thread, chat.NotRequesterLine, "not_requester")
 	case errors.Is(err, chat.ErrConfirmExpired):
-		return a.pressAnswer(ctx, in, thread, "Not filed: this confirmation expired; press Confirm on the proposal again.", "expired")
+		return say(thread, "Not filed: this confirmation expired; press Confirm on the proposal again.", "expired")
 	case err != nil:
-		return a.pressAnswer(ctx, in, thread, proposalButtonLine, "refused")
+		return say(thread, proposalButtonLine, "refused")
 	case v.Handoff != tc.ID || v.PlanHash != tc.Hash || v.By != tc.Author:
-		return a.pressAnswer(ctx, in, thread, planChangedLine, "refused")
+		return say(thread, planChangedLine, "refused")
 	case !a.servesHere(in.Channel, tc.Repo):
-		return a.pressAnswer(ctx, in, thread, fmt.Sprintf(proposalRepoGoneLine, slackText(tc.Repo)), "refused")
+		return say(thread, fmt.Sprintf(proposalRepoGoneLine, slackText(tc.Repo)), "refused")
 	}
 	unlock := a.edits.lock(in.Channel, thread) // a re-plan in flight finishes first
-	code, line := a.fileInPlace(ctx, ev, in, thread, tc, v)
+	code, line, verified := a.fileInPlace(ctx, ev, in, thread, tc, v)
 	unlock()
+	if signed && !verified {
+		return code
+	}
 	return a.pressAnswer(ctx, in, thread, line, code)
+}
+
+// confirmValueOf is a Confirm button's value, strictly decoded and checked for nothing else.
+func confirmValueOf(value string) (chat.ConfirmPayload, error) {
+	var v chat.ConfirmPayload
+	dec := json.NewDecoder(strings.NewReader(value))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil || dec.More() {
+		return chat.ConfirmPayload{}, chat.ErrConfirmMalformed
+	}
+	return v, nil
+}
+
+// signedSilent are the broker's answers to a signed click that say nothing verified about it: a proof
+// it refused, or no verdict at all. Under the Events API they are counted and dropped (C1).
+func signedSilent(code string) bool {
+	return proofRefusals[code] || code == "unavailable" || code == "rate_limited"
 }
 
 // fileInPlace is taskConfirm's work under the thread's edit lock: the thread must still show the
 // proposal the card was opened from, then the filing, then the proposal becomes the Filed line.
+//
+// verified is whether the broker answered a verified outcome: until it has, a signed click's line is
+// not said (taskConfirm).
 func (a *App) fileInPlace(ctx context.Context, ev chat.IncomingEvent, in interaction, thread string, tc TaskConfirmPayload,
-	v chat.ConfirmPayload) (code, line string) {
+	v chat.ConfirmPayload) (code, line string, verified bool) {
 	msgs, err := a.Slack.Thread(ctx, in.Channel, thread)
 	if err != nil {
 		a.log().Warn("slack thread fetch failed", "channel", in.Channel, "err", err)
-		return "error", proposalUnreadableLine
+		return "error", proposalUnreadableLine, false
 	}
 	latest, closed := a.threadProposal(msgs)
 	switch {
 	case closed:
-		return "refused", proposalClosedPressLine
+		return "refused", proposalClosedPressLine, false
 	case latest == nil || latest.TS != tc.Proposal:
-		return "refused", proposalStaleLine
+		return "refused", proposalStaleLine, false
 	}
 	if current, ok := latest.Metadata.proposalPayload(); !ok || current.Hash != tc.Hash || current.ID != tc.ID {
-		return "refused", planChangedLine
+		return "refused", planChangedLine, false
 	}
 	req := a.actionRequest(a.TeamID, in.User, in.Channel, thread, chat.ActionConfirmTask, ev.Action.Value, ev.Proof)
 	req.Handoff, req.PlanHash = v.Handoff, v.PlanHash
@@ -559,14 +598,18 @@ func (a *App) fileInPlace(ctx context.Context, ev chat.IncomingEvent, in interac
 		Ref: chat.ThreadRef{Workspace: a.TeamID, Channel: in.Channel, Thread: thread}, Author: tc.Author, Filer: in.User, Repository: tc.Repo}, a.log())
 	if err != nil {
 		a.log().Warn("chat filing failed", "err", err)
-		return "error", "Not filed: the factory could not be reached; press Confirm again."
+		return "error", "Not filed: the factory could not be reached; press Confirm again.", false
+	}
+	if ev.Proof != nil && signedSilent(res.Result) {
+		a.log().Debug("slack click refused by the broker", "code", res.Result)
+		return "unverified", "", false
 	}
 	if res.Result != "filed" {
 		_, text, passing := notFiled(res.Result, in.User, tc.Repo)
 		if passing {
-			return "error", text
+			return "error", text, true
 		}
-		return "refused", text
+		return "refused", text, true
 	}
 	// The Confirm card has done its one job: its buttons go.
 	if err := a.Slack.Update(ctx, in.Channel, in.MessageTS, fmt.Sprintf(taskConfirmedLine, in.User), json.RawMessage("[]")); err != nil {
@@ -593,7 +636,7 @@ func (a *App) fileInPlace(ctx context.Context, ev chat.IncomingEvent, in interac
 		if _, err := a.Slack.Post(ctx, in.Channel, thread, line, mark("")); err != nil {
 			a.log().Warn("slack post failed", "channel", in.Channel, "err", err)
 		}
-		return "error", line
+		return "error", line, true
 	}
 	// The Filed line replaces the proposal in place: one message from the mention to the room. An
 	// emptied block list, not none — chat.update leaves a message's blocks as they are when the key is
@@ -606,12 +649,12 @@ func (a *App) fileInPlace(ctx context.Context, ev chat.IncomingEvent, in interac
 		if _, err := a.Slack.Post(ctx, in.Channel, thread, line, filed); err != nil {
 			a.log().Warn("slack post failed", "channel", in.Channel, "err", err)
 		}
-		return "unrewritten", line
+		return "unrewritten", line, true
 	}
 	if res.Duplicate {
-		return "duplicate", line
+		return "duplicate", line, true
 	}
-	return "filed", line
+	return "filed", line, true
 }
 
 // errUnfollowableRoom is a filed room id the thread map refuses.
