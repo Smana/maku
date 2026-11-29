@@ -205,7 +205,7 @@ claude mcp add --scope user maku -- maku mcp    # Claude Code; any agent that ru
 
 | Tool | Where | Input | What it does |
 |---|---|---|---|
-| `handoff` | broker | `{text, repository?, candidates?, context?, evidence?}` to begin; `{id, answer}` or `{id, acceptRest: true}` to continue | Plans the work you described, holds the plan on the broker for 24 hours bound to you, and returns the plan text as it is plus at most one question with its recommendation and why ([below](#the-plan)). With planning off, returns `Planning is not available here; file on GitHub.` |
+| `handoff` | broker | `{text, repository?, candidates?, context?, evidence?}` to plan with the broker LLM, `{issues, repository?, context?}` to validate 1–5 locally compiled Default Spec slices deterministically ($0 broker LLM), or `{id, answer}` / `{id, acceptRest: true}` to continue | Plans or validates the work, holds the plan on the broker for 24 hours bound to you, and returns the plan text as it is plus at most one question with its recommendation and why ([below](#the-plan)). With LLM planning off, `{text}` returns `Planning is not available here; file on GitHub.` (`{issues}` still works whenever the handoff store and catalogue are wired) |
 | `start` | local | `{id, workflow?}` | Re-validates the stored plan on the broker, then shows a confirmation form with the workflow card (`Workflow`, `Will run`, `Cost`), described workflow options and the issue. An optional `workflow` preselects the form field when offered; only your answer files the issue and starts the work |
 | `inbox` | broker | `{repo?}` | What needs you across your tasks (or your recent tasks when nothing is waiting or `needs` is off) |
 | `task` | broker | `{task, since?}` | Where one task stands (the workflow card and `Path` when set, `State`, `Needs you`, `Budget`, `Merge` once the merge gate has evaluated a pull request), what was asked, `Next` and the milestones since `since`, with one cursor |
@@ -213,7 +213,7 @@ claude mcp add --scope user maku -- maku mcp    # Claude Code; any agent that ru
 | `answer` | local | `{task, text?}` | Replies to an open question on the task's issue (and restarts the task when you may start work there) or leaves a note for its next run, behind a confirmation form |
 | `cancel` | local | `{task, discard?}` | Stops the task, or discards it (its pull request, its `agent/<task>` branch and its issue closed as not planned), behind a confirmation form; without a form it stops nothing. Listed after the six |
 
-- **`start {id, workflow?}` and its form.** `start` asks the broker to re-validate the stored plan, then builds a confirmation form (MCP elicitation). The form leads with the workflow card (`Workflow`, `Will run`, `Cost`), lists the other offered workflows with their descriptions and ceilings, and shows the issue — no policy or merge line is shown before a pull request exists. The optional `workflow` tool argument preselects the form's `workflow` field when the name is offered (an unoffered name leaves the default and returns `workflow_ignored`); nothing is pinned without the form's answer. When several workflows are offered, changing `workflow` in the form re-validates the plan on the broker. `"File this issue"` (`file`) defaults to no. `"Start now"` (`start`) appears and defaults to yes when `human.mcp.start {default, except}` allows starting work on that repository (`human.mcp.sessionStart` was removed: the broker refuses a config that sets it) and your linked GitHub account has write access. On yes, your own `gh` creates the issue and applies any pinned `workflow:<name>` label (when you maintain the repository; skipped and noted otherwise) and `factory/ready`. A failed workflow label starts nothing. A client without forms or an unanswered form writes nothing and returns a `gh issue create` fallback command for you to run. It is a form field, never a tool argument: your agent can call `start` but cannot answer the form.
+- **`start {id, workflow?}` and its form.** `start` asks the broker to re-validate the stored plan, then builds a confirmation form (MCP elicitation). The form leads with the workflow card (`Workflow`, `Will run`, `Cost`), lists the other offered workflows with their descriptions and ceilings, and shows the issue — no policy or merge line is shown before a pull request exists. The optional `workflow` tool argument preselects the form's `workflow` field when the name is offered (an unoffered name leaves the default and returns `workflow_ignored`); nothing is pinned without the form's answer. When several workflows are offered, changing `workflow` in the form re-validates the plan on the broker. `"File this issue"` (`file`) defaults to no. `"Start now"` (`start`) appears and defaults to yes when `human.mcp.start {default, except}` allows starting work on that repository (`human.mcp.sessionStart` was removed: the broker refuses a config that sets it) and your linked GitHub account has write access. On yes, your own `gh` creates the issue (or every slice in `dependsOn` order under `wholePlans`, on by default) and applies any pinned `workflow:<name>` label (when you maintain the repository; skipped and noted otherwise) and `factory/ready`. A failed workflow label starts nothing. A client without forms or an unanswered form writes nothing and returns a `gh issue create` fallback command for you to run. It is a form field, never a tool argument: your agent can call `start` but cannot answer the form.
 - **`answer {task, text?}` and its form.** `answer` reads the task first (`task`, falling back on `needs_author` to the newest public bounce comment from the configured `factoryLogin`).
   - **When a question is open**, the form shows the question, the recommendation and the full body diff (`## Acceptance check` plus `D<n>: Acceptance check: <answer>` for the acceptance question, or `D<n>` under `## Decisions` otherwise), takes a one-line `answer` (blank accepts the recommendation), and defaults `send` to no. When `canStart` is true, `"Restart the task"` (`restart`) appears and defaults to yes: after verifying the issue's body, labels and `updatedAt` are unchanged and writing the body edit with `gh issue edit --body-file=-`, yes re-applies `factory/ready` with your `gh` so the task is scoped again with the answer. Without `canStart`, the answer is written and `next` says a maintainer must restart the task.
   - **When no question is open**, `answer {task, text}` asks to confirm (`send` default no) and queues `text` as a [machine-sent]({{< relref "/docs/reference/api.md#machine-sent-text" >}}) note for the task's next run, which quotes it whatever started it ([queued notes]({{< relref "/docs/concepts/factory.md#queued-notes" >}})).
@@ -230,16 +230,25 @@ agent with no MCP configuration.
 
 ### The plan
 
-`handoff` is the broker's governed planner (`human.intake.plan.enabled`). Your own sentence about
-what is wrong becomes a plan stored on the broker for 24 hours under a random `id` bound to your
-identity: your coding agent passes `{text}` (and optional `repository`, `candidates`, `context` or
-`evidence`) to begin, then `{id, answer}` to answer the current question or `{id, acceptRest: true}`
-to record the remaining recommendations as assumptions. The client never holds or edits a plan
-envelope. An expired or foreign `id` is refused in one line: start a new handoff. With the planner
-off, `handoff` stays listed and returns `Planning is not available here; file on GitHub.` Candidate
-repositories come from the factory's served `Repository` objects through its catalog (cached for
-60 s); `human.intake.plan.repositories` is optional and narrows that list when set, logging a
-warning for any entry the factory does not serve.
+`handoff` is the broker's governed intake gate. It accepts two mutually exclusive ways to begin,
+each storing a plan on the broker for 24 hours under a random `id` bound to your identity:
+
+- **Broker LLM planner (`{text}`, when `human.intake.plan.enabled` is on):** your own sentence about
+  what is wrong (plus optional `repository`, `candidates`, `context`, or `evidence`) becomes a plan.
+  With the planner off, `{text}` returns `Planning is not available here; file on GitHub.`
+- **Deterministic draft submission (`{issues}`):** 1 to 5 locally compiled Default Spec PR slices
+  (`title`, `body`, optional `dependsOn`, `outcome`, `workflow`), validated through `CheckDraft`,
+  `ApplyFloor`, the 14 KiB combined `# title\n\nbody` cap, secret redaction, and the repository's
+  live workflow catalogue — with **$0 broker LLM cost**, zero `dailyPlans` spend, and full support
+  for private repositories (works even when the broker LLM planner is disabled, as long as the
+  catalogue and handoff store are wired).
+
+Either path continues the same way: pass `{id, answer}` to answer the current question or
+`{id, acceptRest: true}` to record the remaining recommendations as assumptions. The client never
+holds or edits a plan envelope. An expired or foreign `id` is refused in one line: start a new
+handoff. Candidate repositories come from the factory's served `Repository` objects through its
+catalog (cached for 60 s); `human.intake.plan.repositories` is optional and narrows that list when
+set, logging a warning for any entry the factory does not serve.
 
 `maku mcp` makes the loop the same whatever model drives the client:
 
@@ -300,11 +309,11 @@ Why this repository (unverified: model claim)
 Its sections, in the order they are read:
 
 - **The repository, handoff id, workflow and budget.** The head names the repository, the handoff `id`, the default `Workflow` (its roles come from the workflow config, never from the model) and the `Budget` (from the broker's config). No merge policy is named before a pull request exists. `Why this repository` is the planner's own reading — one quoted item per line and never a link (`kind: model_claim`, marked unverified). The head also names the model the model gateway reported answering (`served by …`) when it differs from the alias. A repository outside the ones this request may use refuses the plan whole, and is not named back.
-- **The issue.** One numbered line per issue (one to three), then `Issue 1`, `Issue 2` … with each draft as it will be filed (`## What is wrong`, `## What it should be`, `## Acceptance check`, plus optional `## Decisions` with `D<n>` answers and `A<n>` assumptions). One `start` call files the **first**: with a longer plan, say the others are not filed.
+- **The issue.** One numbered line per issue (one to five, linked with `dependsOn` when a feature spans multiple independently mergeable PRs), then `Issue 1`, `Issue 2` … with each draft as it will be filed in the elastic Default Spec (`## What is wrong` or `## Goal`, `## What it should be` or `## Requirements`, optional `## Scope` and `## Checklist`, `## Acceptance check`, plus optional `## Decisions` with `D<n>` answers and `A<n>` assumptions; combined `# title\n\nbody` at most 14 KiB). By default (`human.intake.wholePlans: true`), confirming `start` files every slice in dependency order; when `wholePlans` is explicitly set to `false`, one `start` call files the **first** and says plainly that the others are not filed.
 - **At most one question.** The broker keeps one gap and assumes the rest (template gaps, the acceptance check and the observable behaviour, are never asked); `Question` shows it with its recommendation and why. Reply with `{id, answer}` or accept the recommendation with `{id, acceptRest: true}`; a re-plan after an answer asks nothing more. Once no gaps remain, `handoff` marks the plan `ready: true` for `start {id}`. A plan marked `degraded` came from the broker's deterministic composer (`human.intake.plan.fallback: composer`) rather than the model, and says so on its first line.
 
-The initial plan and every `handoff {id, answer}` round below the cap cost one of your day's plans
-(`human.intake.plan.dailyPlans` per requester, reset at 00:00 UTC); `{id, acceptRest: true}` and
+The initial `{text}` plan and every `handoff {id, answer}` round below the cap cost one of your day's plans
+(`human.intake.plan.dailyPlans` per requester, reset at 00:00 UTC); `{issues}` draft validation, `{id, acceptRest: true}`, and
 `start`'s re-validation cost none. `human.intake.plan.maxRounds` (default 10) caps clarification rounds in
 one handoff: reaching the cap records the remaining recommendations as assumptions without another
 model call.
@@ -313,7 +322,7 @@ The refusals you can meet, with the next step (the full list is [the planner on 
 
 | Reason | Next step |
 |---|---|
-| `private_repository_unsupported` | The planner's internal route (`human.intake.plan.internal`) is not configured, so a private repository is refused before any model call. Ask an operator to enable `human.intake.plan.internal` with an `internal`-class gateway provider (and `spec.privateCode.acknowledged: true` on the `Repository`), or file on GitHub |
+| `private_repository_unsupported` | The planner's internal route (`human.intake.plan.internal`) is not configured, so `{text}` planning refuses a private repository before any model call. Submit a locally compiled Default Spec via `handoff({issues})` (zero broker LLM calls), ask an operator to enable `human.intake.plan.internal` with an `internal`-class gateway provider (and `spec.privateCode.acknowledged: true` on the `Repository`), or file on GitHub |
 | `repository_not_allowed` | Name the repository as `owner/name`, or pick one of the ones the refusal lists: those are the repositories you may file into. A candidate that is private is left out of that list without a word |
 | `no_write` | Your GitHub access to that repository is read-only, and the planner plans only what you may push to. Ask for one you may write in, or show the plan to someone who can file it |
 | `planner_timeout` | The one call outlived its deadline (20 s, under `/mcp`'s 25 s). Ask again, with the same words or a shorter context |
@@ -365,7 +374,7 @@ tools:
 
 | Type | Does |
 |---|---|
-| `/maku handoff [what]` | calls `handoff` at once with your words and nothing else, then does what each result's `next` says: asks the one question (or accepts the rest with `acceptRest: true`), then calls `start` without asking, so its form is where you confirm and start the work |
+| `/maku handoff [what]` | for a short cold fix, calls `handoff({text})` at once with your words; for an existing spec or multi-file feature, compiles 1–5 Default Spec slices and submits `handoff({issues})`; then asks any single question (or `acceptRest: true`) and calls `start` so its form confirms and starts the work |
 | `/maku task [#issue]` | calls `task` (or `inbox` first when no task is named, then `task` on the first item waiting on you) and shows the result |
 | `/maku inbox` | calls `inbox` once and shows what needs you across your tasks |
 
@@ -443,7 +452,7 @@ It works MCP first. With the `maku` MCP server registered (`maku setup <client>`
 
 It does:
 
-- Run the `handoff` prompt (or call `handoff` directly when the client has no prompts), show the plan as it is, ask one question at a time or accept the rest with `acceptRest: true`, and finish with `start` so your answer to the form files and starts the work. With the planner off, `handoff` answers one fixed line; in a shell with no MCP server, the skill writes the issue in the template's three sections and says the broker planned nothing.
+- Run the `handoff` prompt (or call `handoff` directly when the client has no prompts): pass short, concrete cold fixes straight to `handoff({text})`, or compile an existing spec/design or multi-file feature into 1–5 Default Spec PR slices via `handoff({issues})`. Show the plan as it is, ask one question at a time or accept the rest with `acceptRest: true`, and finish with `start` so your answer to the form files and starts every slice (in dependency order when `wholePlans` is on, the default). With LLM planning off, `handoff({text})` answers one fixed line; in a shell with no MCP server, the skill writes one issue per PR using the Default Spec template and says the broker planned nothing.
 - Follow a task with `task`: report state, budget, merge decision, what needs you and the newest milestones.
 - Say "needs you" first when something waits on you, giving the link: approvals stay on the room page.
 - Answer "anything waiting on me?" with `inbox`.

@@ -32,7 +32,7 @@ For full flag reference, shell completion, and manual configuration, see [the `m
 
 Under the hood, your coding agent calls six MCP tools: `handoff`, `start`, `inbox`, `task`, `wait`, and `answer`. Full schemas and inputs live in [CLI › The MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}).
 
-## Hand off a side task {#handoff}
+## Hand off a side task or a spec {#handoff}
 
 Spot a bug while working and tell your agent:
 
@@ -42,9 +42,9 @@ Spot a bug while working and tell your agent:
 
 [Chapter 3]({{< relref "your-first-task.md#paths" >}}) walks through a full hand-off.
 
-1. `handoff` stores the plan on the broker and returns the issue text, the workflow, and the budget (with no merge policy line until a pull request exists). If something is ambiguous, it asks one question; your reply updates the stored plan by id.
+1. For a short, concrete fix, your agent calls `handoff({text})` immediately with zero local file reads; the broker planner drafts the issue and returns the text, workflow, and budget (with no merge policy line until a pull request exists). For an existing spec/design (Superpowers, Spec Kit, OpenSpec, Kiro, RFC, or chat design) or a multi-file feature, your agent reads the spec or repo, compiles **1 to 5** Default Spec PR slices ([chapter 4]({{< relref "writing-a-good-task.md#write-an-issue" >}})), and submits them deterministically via `handoff({issues})` at $0 broker LLM cost (private-repo safe). If anything remains ambiguous, `handoff` asks one question and your reply updates the stored plan by id.
 2. `start` re-validates the stored plan and opens a form you answer yourself: **File** (defaults to no) and **Start now** (defaults to yes wherever the planner serves the repository and you can write to it). You can also change the workflow in the form.
-3. On confirmation, `maku` files the issue with your own `gh` and applies `factory/ready`. Where the planner is disabled, `handoff` returns `Planning is not available here; file on GitHub.`
+3. On confirmation, `maku` files the issue — or every slice in dependency order when `wholePlans` is on (the default) — with your own `gh` and applies `factory/ready`. Where the planner is disabled, `handoff({text})` returns `Planning is not available here; file on GitHub.` (compiled `handoff({issues})` still validates whenever the broker has the repository catalogue and handoff store wired).
 
 ## Follow and come back {#follow}
 

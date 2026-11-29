@@ -258,18 +258,30 @@ a {
 .content a {
   color: var(--blue);
 }
+.content :is(a, button, [role="tab"], summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 .content table {
   border-color: var(--line);
+  font-variant-numeric: tabular-nums;
 }
 .content th {
   background-color: var(--surface-200);
   color: var(--foreground);
   font-family: var(--font-sans);
   font-weight: 600;
+  text-align: left;
+  vertical-align: bottom;
+}
+.content td {
+  vertical-align: top;
 }
 .content td,
 .content th {
   border-color: var(--maku-line-subtle);
+  padding: 0.6rem 0.8rem;
 }
 .content :not(pre) > code {
   background-color: var(--surface-200);
@@ -277,7 +289,24 @@ a {
   border: 1px solid var(--maku-line-subtle);
 }
 
-/* Code blocks & WCAG AA comments in Day */
+/* Hextra tabs aligned to Ogenki tokens & --hit targets (40px desktop / 44px mobile) */
+.content .hextra-tabs-toggle {
+  min-height: 40px;
+  color: var(--muted-foreground);
+  transition-property: color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+.content .hextra-tabs-toggle:hover {
+  color: var(--foreground);
+  border-bottom-color: var(--line);
+}
+.content .hextra-tabs-toggle[data-state="selected"] {
+  color: var(--blue);
+  border-bottom-color: var(--blue);
+}
+
+/* Code blocks & WCAG AA syntax contrast in Day */
 .hextra-code-block pre {
   border: 1px solid var(--maku-line-subtle);
 }
@@ -287,8 +316,15 @@ html:not(.dark) .chroma .cm,
 html:not(.dark) .chroma .c1,
 html:not(.dark) .chroma .cs,
 html:not(.dark) .chroma .cp,
-html:not(.dark) .chroma .cpf {
+html:not(.dark) .chroma .cpf,
+html:not(.dark) .chroma .go,
+html:not(.dark) .chroma .bp {
   color: #545b85;
+}
+html:not(.dark) .chroma .gh,
+html:not(.dark) .chroma .gu {
+  color: var(--blue);
+  font-weight: 700;
 }
 
 /* Search input & dark kbd contrast */
@@ -1426,8 +1462,9 @@ pre.mermaid { cursor: zoom-in; }
   padding-top: 0.15rem;
 }
 
-/* Subtle default-policy callout note (structural border, no >1px colored left bar) */
-.content .maku-status-note {
+/* Subtle callout note (structural 1px border, no >1px colored left bar) */
+.content .maku-status-note,
+.content .maku-note {
   margin: 1rem 0 1.5rem;
   padding: 0.85rem 1rem;
   border-radius: var(--radius-control);
@@ -1437,7 +1474,11 @@ pre.mermaid { cursor: zoom-in; }
   line-height: 1.55;
   color: var(--muted-foreground);
 }
-.content .maku-status-note strong {
+.content .maku-status-note strong,
+.content .maku-note strong {
+  color: var(--foreground);
+}
+.content .maku-note code {
   color: var(--foreground);
 }
 
@@ -1469,6 +1510,9 @@ pre.mermaid { cursor: zoom-in; }
 }
 
 @media (max-width: 640px) {
+  .content .hextra-tabs-toggle {
+    min-height: 44px;
+  }
   .maku-chrome-meta {
     display: none;
   }
@@ -1496,6 +1540,7 @@ pre.mermaid { cursor: zoom-in; }
   }
   .hextra-card,
   .hextra-feature-card,
+  .content .hextra-tabs-toggle,
   .maku-btn,
   .maku-tab,
   .maku-copy-btn,

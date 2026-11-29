@@ -37,7 +37,7 @@ Filter buttons refetch from the API ([API]({{< relref "/docs/reference/api.md#80
 
 **New task** and **⋯ More** › **Investigate with an agent** open forms above the list:
 
-- **New task** plans through `/api/handoffs` (prompt, any served repository or Auto, optional **Plan first**, maintainer workflow pin) and shows `Outcome`, `Workflow`, `Will run`, `Cost`, any planner question, and the drafted issue. Maintainers with write access get **Start**; the factory runs only from the broker's start record ([broker-confirmed handoffs]({{< relref "/docs/concepts/security.md#authorization" >}})).
+- **New task** plans through `/api/handoffs` (prompt, any served repository or Auto, optional **Plan first**, maintainer workflow pin) and shows `Outcome`, `Workflow`, `Will run`, `Cost`, any planner question, and the drafted issue — or every `dependsOn`-ordered slice when a multi-PR plan spans 2 to 5 pull requests (`wholePlans` defaults to on). Maintainers with write access get **Start** (or **Start all N** for multi-slice plans, filing all issues in order with `Waits for #N` markers); the factory runs only from the broker's start record ([broker-confirmed handoffs]({{< relref "/docs/concepts/security.md#authorization" >}})).
 - **Investigate with an agent** opens an interactive room tied to no issue.
 
 | Field | Rule |
