@@ -158,6 +158,7 @@ func RunLearning(ctx context.Context, log *slog.Logger, args []string, getenv fu
 			Redactor:      red,
 		})
 		apiSrv.RegisterEvidenceRoutes()
+		apiSrv.RegisterRecallRoutes(ls)
 		httpSrv := apiSrv.NewHTTPServer(cfg.Listen)
 		if cfg.TLS != nil {
 			tlsCfg, err := tlsreload.Config(cfg.TLS.CertFile, cfg.TLS.KeyFile, log)
