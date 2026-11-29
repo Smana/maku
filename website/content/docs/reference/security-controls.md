@@ -391,7 +391,7 @@ secret, never in the config. The key file is re-read at each delivery.
 
 ## The Slack App
 
-The Slack adapter (`cmd/maku-slack`, [docs/slack.md]({{< relref "/docs/use/slack.md" >}})) holds no Slack signing secret and no Kubernetes access. Under Socket Mode, its default, it serves nothing public: Slack reaches it over the WebSocket the app-level token opens. Under `transport: events` it serves `POST /slack/events` and `POST /slack/interactions`, matched exactly, and the broker verifies every request it acts on. The invariants, each held by a named test:
+The Slack adapter (`cmd/maku-slack`, [docs/slack.md]({{< relref "/docs/use/slack.md" >}})) holds no Slack signing secret and no Kubernetes access. Under Socket Mode, its default, it serves nothing public: Slack reaches it over the WebSocket the app-level token opens. Under `transport: events` it serves `POST /slack/events` (events and button presses, told apart by content type; `POST /slack/interactions` is an alias), matched exactly, and the broker verifies every request it acts on. The invariants, each held by a named test:
 
 | # | Invariant | Test |
 |---|---|---|

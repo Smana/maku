@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+// The proposal engine below (Proposals: Mention, Click and their helpers) is the provider-agnostic
+// shape of the mention-to-filing flow, tested on its own, but it is not the production path yet: the
+// Slack adapter still runs its own flow in internal/chat/slack (proposal.go, proposalaction.go) and
+// shares only TaskConfirm, FileConfirmed, ChooseRepos, LockedLine, MaxCost and CheckConfirm with it.
+// Phase 3 moves the Slack flow onto this engine.
+
 package chat
 
 import (

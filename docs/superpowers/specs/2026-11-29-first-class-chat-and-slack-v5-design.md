@@ -479,11 +479,11 @@ Every write action executes **only** on an explicit Confirm button click (never 
 - Subscribes to Slack's `app_home_opened` event (`tab == "home"`).
 - Calls the broker's `GET /api/chat/home?user=<user>&workspace=<team>` (one delegated read, §3.1: the person's needs as `GET /api/needs` derives them, each with its room's `channel`/`thread` binding, and up to 10 of their open rooms as `rooms_list {mine}` selects them, Lock 3 stubs and a `restrictedCount`), plus the `GET /api/chat/repos` link status. `needs_list` and `rooms_list` could not serve it: the App's own reads are per room (R13), never per login.
 - Publishes a clean Block Kit Home View (`views.publish`) containing:
-  1. **Account status:** linked GitHub `@login` + `[Unlink]` (or `[Link GitHub Account]` button if unlinked).
+  1. **Account status:** linked GitHub `@login`, or, unlinked, how to start linking (`link` in a DM), as text: the view has no button (ruling, Phase 2 T6: minting a link code on view is a side effect).
   2. **Needs your attention:** pending `forge.push`, `plan_review`, `split_proposed`, `needs_author` items with deep links to their Slack thread and Room UI.
   3. **Your active tasks:** up to 10 open rooms with phase badge, repo, PR link, and `[Open Room]` link.
   4. **Quick hint:** `"DM me any task to start, or type inbox / my tasks / help."`
-- Purely read-only UI inside `internal/chat/slack/home.go`; its one new broker API is `GET /api/chat/home` (client `chat.Broker.Home`). Restricted rooms (§2.2, item 5) are shown as a count with the web UI link. The `[Unlink]` and `[Link GitHub Account]` buttons are the only writes on the view, and they go through the same `chat_unlink` / `chat_link_code` tools as the DM commands.
+- Purely read-only UI inside `internal/chat/slack/home.go`; its one new broker API is `GET /api/chat/home` (client `chat.Broker.Home`). Restricted rooms (§2.2, item 5) are shown as a count with the web UI link. The view writes nothing: linking and unlinking are the DM's `link` and `unlink` commands (`chat_link_code` / `chat_unlink`).
 
 ---
 
@@ -703,6 +703,10 @@ Work is decomposed into four independently shippable, PR-sized plans under `docs
 ## Open items
 
 - **App Home group standing (§3.1, §5.3):** `GET /api/chat/home` assumes the agents-group standing from link time. Follow-up: record the person's group standing on the `chat_links` row (or re-verify it at their next web sign-in), and unlink, or answer as unlinked, a person whose standing has lapsed.
+- **Live-capture fixture (§3.2):** the `block_actions` fixture the broker's Slack verifier and the adapter test against is built from Slack's documented shape, not a live capture. A mismatch fails closed (`text_hash_mismatch`). Follow-up: replace it with a captured request before calling the Events transport hardened.
+- **Fence-free verify mode for write clicks (§3.2, R-B3):** `/api/chat/verify` refuses a write-grammar click (`action_mismatch`), so under the Events API the adapter cannot verify a `confirm:task` it refuses locally (a stale or closed proposal, a changed plan) and stays silent. Follow-up: a verify mode that checks only the signature, the timestamp and the workspace of a write click, writing no fence, so those refusals can be said.
+- **Maintainer filing dropped (R-B3b):** a maintainer can no longer file someone else's proposal from Slack (no ✅, author-only Confirm). Follow-up if wanted: a delegated Confirm for maintainers, held to the same proof.
+- **Filed line without its sponsor (§4.6):** `/api/chat/tasks` does not answer the GitHub sponsor, so the Filed line no longer names it. Follow-up: return the sponsor's login from the route and restore the line.
 - **DM thread policy (§5.2):** Phase 2 narrates a DM-filed task's thread as a channel with no settings: the default notify list, no act buttons, no decision cards (and a signed act clicked in a DM is dropped). Follow-up: a `dm:` block in the adapter's config (`notify`, `intentActions`) so an install can turn on Stop, Retry and Answer in DMs.
 
 ---

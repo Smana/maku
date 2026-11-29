@@ -117,10 +117,10 @@ const (
 	countUnrewritten = "unrewritten" // the Filed line could not be written in place and went to the thread
 )
 
-// App is the flows: a mention drafts, the draft's author amends it with replies in its thread, a
-// maintainer's check mark files, the broker's webhooks tell the thread, and — for forge.push only,
-// where the channel's approvals flag is on — a card's button decides. A thread reply is read only
-// to amend an unfiled draft; none is ever a command (invariant 8) and no reply is ever a decision.
+// App is the flows: a mention or a DM drafts, the draft's author amends it with replies in its thread
+// and files it with the two-step Confirm, the broker's webhooks tell the thread, and — for forge.push
+// only, where the channel's approvals flag is on — a card's button decides. A thread reply is read
+// only to amend an unfiled draft; none is ever a command (invariant 8) and no reply is ever a decision.
 type App struct {
 	Slack       Slack
 	Broker      BrokerAPI

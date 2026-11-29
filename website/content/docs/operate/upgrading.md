@@ -92,7 +92,21 @@ to the App's principal under `human.chat`.
 - **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
   `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
   `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
-- **New series.** `maku_slack_socket_state` and `maku_slack_coordination_bind_abandoned_total`.
+- **Umbrella installs under Socket Mode** set `expose.slack.enabled: false`: the App serves no public
+  route, and the umbrella's `factory-slack-events` route would point at a Service port that no longer
+  exists ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
+- **`slackSecret` needs `app-token` under Socket Mode.** The chart projects the Secret key by key, so
+  without the key the pod stays in `ContainerCreating` (the mount fails before the App can name
+  `appTokenFile`). Add it before upgrading.
+- **`forge.push` cards lose their Approve and Deny buttons under Socket Mode** unless both sides allow
+  unsigned decisions: the App's `allowUnsignedDecisions` and the broker's
+  `human.chat.providers.slack`. `charts/maku` renders no `human.chat` yet, so a chart install's broker
+  keeps it off and its cards are read-only, linking the room page, until a later release.
+- **Messages posted before the upgrade are dead.** A card's or a proposal's buttons and an open
+  Confirm carry the previous values: a press on one is ignored or refused. Mention the App again to
+  plan a new proposal; decide waits on the room page.
+- **New series and alert.** `maku_slack_socket_state` and `maku_slack_coordination_bind_abandoned_total`;
+  `SlackSocketDown` fires when the Socket Mode connection stays down for five minutes.
 
 ## Chat links and threads move to the chat tables
 

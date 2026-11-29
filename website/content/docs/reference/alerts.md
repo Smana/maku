@@ -79,6 +79,7 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 |---|---|---|---|
 | `SlackDecisionsSpike` | More than five `forge.push` approvals decided from Slack in 10 min | — | The broker's `slack decision` lines and the room log: a burst is the shape of a compromised App pod |
 | `SlackCardUpdatesFailing` | The App has failed approval-card updates | 1 h | The App's `card update failed` lines: a revoked `chat:write`, a removed message |
+| `SlackSocketDown` | The Socket Mode connection is down (`maku_slack_socket_state` 0) | 5 min | The App's `slack socket` lines: a revoked or wrong app-level token, or blocked egress to Slack; an Events API install never fires it |
 
 ## Gateway alerts
 

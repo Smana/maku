@@ -4654,6 +4654,16 @@ spec:
           for: 1h
           labels:
             severity: warning
+        - alert: SlackSocketDown
+          annotations:
+            dashboard: /d/agent-factory
+            description: 'Under Socket Mode, the default, the App hears nothing from Slack while the connection is down: no mention, DM or button press arrives, and /readyz stays 200 on purpose (no traffic is routed to the pod). Take the App''s ''slack socket'' lines: an invalid_auth or not_allowed_token_type on apps.connections.open is a revoked or wrong app-level token (appTokenFile, scope connections:write); a dial or TLS error is blocked egress to Slack''s Socket Mode hosts. The App keeps reconnecting with backoff.'
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#slack-alerts
+            summary: The Slack App's Socket Mode connection has been down for five minutes
+          expr: max(maku_slack_socket_state) == 0
+          for: 5m
+          labels:
+            severity: warning
     - name: maku-gateway
       rules:
         - alert: AgentRouterMetricContractBroken

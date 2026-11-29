@@ -33,19 +33,19 @@ type LearningSlackAction struct {
 // Natural-language claim editing is never accepted.
 func DispatchLearningAction(ctx context.Context, cl LearningActionClient, in LearningSlackAction) (lclient.HumanActionResponse, error) {
 	if cl == nil {
-		return lclient.HumanActionResponse{}, errors.New("slackapp: learning client is nil")
+		return lclient.HumanActionResponse{}, errors.New("slack: learning client is nil")
 	}
 	if in.SlackTeamUser == "" {
-		return lclient.HumanActionResponse{}, errors.New("slackapp: linked Slack user is required")
+		return lclient.HumanActionResponse{}, errors.New("slack: linked Slack user is required")
 	}
 	switch in.Action {
 	case lclient.ActionNotRelevantHere, lclient.ActionStopLesson, lclient.ActionRollbackAdaptation,
 		lclient.ActionPauseLearning, lclient.ActionUndoDispute, lclient.ActionResumeLearning:
 	default:
-		return lclient.HumanActionResponse{}, fmt.Errorf("slackapp: unsupported learning action %q", in.Action)
+		return lclient.HumanActionResponse{}, fmt.Errorf("slack: unsupported learning action %q", in.Action)
 	}
 	if (in.Action == lclient.ActionPauseLearning || in.Action == lclient.ActionRollbackAdaptation) && !in.Confirmed {
-		return lclient.HumanActionResponse{}, errors.New("slackapp: structured confirmation required")
+		return lclient.HumanActionResponse{}, errors.New("slack: structured confirmation required")
 	}
 	return cl.LearningAct(ctx, lclient.HumanActionRequest{
 		Action:              in.Action,

@@ -210,7 +210,7 @@ func isForm(contentType string) bool {
 func (a *App) handle(ctx context.Context, env slackEnvelope) string {
 	var ev slackEvent
 	// One workspace: a Slack Connect peer's events carry its own team_id. A bot's event (bot_id)
-	// is never a person's mention or check mark.
+	// is never a person's mention, reply or DM.
 	if json.Unmarshal(env.Event, &ev) != nil || !teamRE.MatchString(env.TeamID) || env.TeamID != a.TeamID || ev.BotID != "" {
 		return "ignored"
 	}

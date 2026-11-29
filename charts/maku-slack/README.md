@@ -28,7 +28,7 @@ named, never rendered:
 | `transport` | Slack reaches the App | Public path | Egress to Slack (443) |
 |---|---|---|---|
 | `socket` (default) | an outbound WebSocket, opened with `app-token` | none | `slack.com`, `wss-primary.slack.com`, `wss-backup.slack.com` |
-| `events` | `POST /slack/events` and `/slack/interactions` on `:8080` | through `expose.slack` | `slack.com` |
+| `events` | `POST /slack/events` on `:8080`, for events and button presses alike (set Slack's Interactivity request URL to it too; `/slack/interactions` is an alias of the same door) | through `expose.slack` | `slack.com` |
 
 Under neither does the App hold Slack's signing secret: under the Events API the broker verifies every
 request (`human.chat`), so a `signingSecret` value or `config.signingSecretFile` fails the render. Under
