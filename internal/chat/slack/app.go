@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -77,7 +76,7 @@ type BrokerAPI interface {
 	// CoordinationPlan and CoordinationDraft are a two-repository mention's planner and its parent's
 	// draft (v4): neither confirms, files nor runs anything.
 	CoordinationPlan(ctx context.Context, in CoordinationPlanRequest) (CoordinationPlanResult, error)
-	CoordinationDraft(ctx context.Context, parent string, in coordination.CoordinationConfirmation, onBehalfOf string) (coordination.CoordinationConfirmation, error)
+	CoordinationDraft(ctx context.Context, parent string, res CoordinationPlanResult, onBehalfOf string) error
 	// RoutineDigest reads GET /api/routines/digest for an upkeep channel's weekly scorecard.
 	RoutineDigest(ctx context.Context, repos []string, window string) (RoutineDigest, error)
 }

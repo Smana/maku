@@ -57,7 +57,7 @@ tasks:
       - bash hack/names.sh
 
   slackdeps:
-    desc: The Slack adapter's read models import no Kubernetes package, past the residuals hack/slackdeps.sh names.
+    desc: cmd/maku-slack links no Kubernetes package and not internal/app; internal/chat links no provider.
     cmds:
       - bash hack/slackdeps.sh
 

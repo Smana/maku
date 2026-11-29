@@ -191,6 +191,7 @@ flowchart LR
 | Viewers | `internal/policy`, `internal/policy/matrix` | the §1 permission matrix; `matrix` is its Kubernetes-free leaf (Subject, Action, Allowed), re-exported by `policy` |
 | Viewers | `internal/summary` | the pure fold of a room's log into `summary/v1`, the one object the room page and `maku status` render |
 | Viewers | `internal/roomview` | the factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
+| Viewers | `internal/coordinationwire` | a coordination parent's filtered view as its JSON reads, free of the Task CRD's types: the one `FlowOf`, the read model `roomview` and the Slack adapter render (`coordinationview.Wire` converts) |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |
 | Viewers | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, actions, embedded UI; `POST /mcp`, the humans' MCP server |
 | Viewers | `web/` | TypeScript UI and its vitest suite |

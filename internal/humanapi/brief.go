@@ -13,6 +13,7 @@ import (
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/roomview"
@@ -155,7 +156,8 @@ func (s *Server) briefOf(ctx context.Context, id string, p authn.Principal, sinc
 			hash = hash[:7]
 		}
 		in.Plan = roomview.PlanVersion{Source: "coordination", Rev: int(v.Plan.Version), Hash: hash, CeilingMicroUSD: v.Budget.TotalMicroUSD}
-		in.Coordination = &v
+		w := coordinationview.Wire(v)
+		in.Coordination = &w
 	}
 	web := sub
 	web.WebUI = true

@@ -12,8 +12,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
-	"github.com/Smana/maku/internal/coordinationview"
-	"github.com/Smana/maku/internal/factory/coordination"
+	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/roomview"
 )
 
@@ -68,7 +67,7 @@ type SlackCoordinationProjection struct { //nolint:revive // name kept by the me
 // projectCoordination is v as channel ch may see it: false (dropped) when ch does not serve the
 // primary; the parent's phase, reason and room link only (coarse) when a child is withheld from the
 // App or ch does not serve every child's repository; the card's own lines (full) otherwise.
-func projectCoordination(v coordinationview.View, ch Channel, roomsURL string) (SlackCoordinationProjection, bool) {
+func projectCoordination(v coordinationwire.View, ch Channel, roomsURL string) (SlackCoordinationProjection, bool) {
 	served := func(repo string) bool {
 		return slices.ContainsFunc(ch.Repositories, func(r string) bool { return strings.EqualFold(r, repo) })
 	}
@@ -211,16 +210,16 @@ func (a *App) planCoordination(ctx context.Context, channel, thread, author stri
 	if err != nil {
 		return a.refusedLine(ctx, channel, thread, "Not planned: "+refusalWords(err)+".")
 	}
-	if !roomRE.MatchString(res.Plan.ID) || !planHashRE.MatchString(res.Hash) {
+	plan, err := res.PlanView()
+	if err != nil || !roomRE.MatchString(plan.ID) || !planHashRE.MatchString(res.Hash) {
 		return a.refusedLine(ctx, channel, thread, "Not planned: the planner's answer was malformed.")
 	}
-	if _, err := a.Broker.CoordinationDraft(ctx, res.Plan.ID, coordination.CoordinationConfirmation{Plan: res.Plan, PlanHash: res.Hash,
-		Planning: res.Planning}, in.OnBehalfOf); err != nil {
+	if err := a.Broker.CoordinationDraft(ctx, plan.ID, res, in.OnBehalfOf); err != nil {
 		return a.refusedLine(ctx, channel, thread, "Not drafted: "+refusalWords(err)+".")
 	}
-	a.bindCoordination(ctx, res.Plan.ID, Thread{Channel: channel, TS: thread, Repository: res.Plan.Primary.Repository})
-	cp := CoordinationProposal{ParentTask: res.Plan.ID, PlanHash: res.Hash, Version: res.Plan.Version, Author: author}
-	text, blocks, meta, err := a.coordinationMessage(res, cp)
+	a.bindCoordination(ctx, plan.ID, Thread{Channel: channel, TS: thread, Repository: plan.Primary.Repository})
+	cp := CoordinationProposal{ParentTask: plan.ID, PlanHash: res.Hash, Version: plan.Version, Author: author}
+	text, blocks, meta, err := a.coordinationMessage(plan, cp)
 	if err != nil {
 		a.log().Warn("coordination proposal not built", "channel", channel, "err", err)
 		return "error"
@@ -242,9 +241,9 @@ func (a *App) planCoordination(ctx context.Context, channel, thread, author stri
 // coordinationMessage is the proposal as Slack shows it: the just-returned plan (whose two
 // repositories this channel serves, or nothing was planned), the room-preparing line and one URL
 // button to the parent room. No Confirm or Cancel: Slack decides nothing of a family.
-func (a *App) coordinationMessage(res CoordinationPlanResult, cp CoordinationProposal) (string, json.RawMessage, *Metadata, error) {
+func (a *App) coordinationMessage(plan coordinationwire.Plan, cp CoordinationProposal) (string, json.RawMessage, *Metadata, error) {
 	room := strings.TrimSuffix(a.RoomsURL, "/") + "/r/" + cp.ParentTask
-	v := coordinationview.View{CoordinationView: coordination.CoordinationView{ParentTask: cp.ParentTask, PlanHash: res.Hash, Plan: res.Plan}}
+	v := coordinationwire.View{ParentTask: cp.ParentTask, PlanHash: cp.PlanHash, Plan: plan}
 	lines := roomview.CoordinationLines(v, roomview.Options{Format: roomview.Slack, Rooms: a.RoomsURL})
 	lines = append(lines, coordinationPrepareLine+" Open the parent room to confirm: "+room)
 	text := strings.Join(lines, "\n")
@@ -298,7 +297,7 @@ func (a *App) deliverCoordination(ctx context.Context, th Thread, ch Channel, ro
 		a.countProjection(ctx, projectionDropped)
 		return "error"
 	}
-	v, ok := coordinationview.Of(tr.Summary())
+	v, ok := coordinationwire.Of(tr.Coordination)
 	if !ok {
 		a.countProjection(ctx, projectionDropped)
 		return "ignored"

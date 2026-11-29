@@ -1,56 +1,34 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# The Slack adapter's Kubernetes cut (chat Phase 2, task TK): every maku package internal/chat/slack
-# imports is free of k8s.io and controller-runtime, transitively, unless it is a known residual
-# below; and the adapter itself imports Kubernetes only where a later task removes it. A new import
-# that pulls Kubernetes back in fails here, naming the package.
-#
-# Phase 2 T7 switches this to `go list -deps ./cmd/maku-slack` once the wiring leaves internal/app
-# and the ConfigMap thread store is gone; each residual entry below names the task that removes it.
+# maku-slack links no Kubernetes (chat Phase 2, AC7): `go list -deps ./cmd/maku-slack` holds no k8s.io or
+# controller-runtime package, with no residual, and the binary does not link internal/app, which wires
+# every other binary. internal/chat, the provider-agnostic core, links no Slack adapter either. A new
+# import that pulls one back in fails here, naming the first package and how to trace it.
 set -euo pipefail
 cd "${1:-$(dirname "${BASH_SOURCE[0]}")/..}"
 
 mod=github.com/Smana/maku
 k8s='(k8s\.io/|controller-runtime)'
-
-# Maku packages the adapter may still import although they pull in Kubernetes: the coordination read
-# models, whose plan and view types are the Task CRD's (metav1.Time fields). roomview renders them
-# for internal/humanapi too, so the cut waits for a coordination read model of the adapter's own.
-residual_pkgs=(
-  "$mod/api/factory/v1alpha1"
-  "$mod/internal/coordinationview"
-  "$mod/internal/factory/coordination"
-  "$mod/internal/roomview"
-)
-# Kubernetes packages the adapter may import directly, per file: none since the thread map moved to the
-# broker (Phase 2 T7).
-declare -A residual_direct=()
-
-imports=$(go list -f '{{join .Imports "\n"}}' ./internal/chat/slack)
 fail=0
 
-while IFS=' ' read -r file p; do
-  [[ "$p" =~ $k8s ]] || continue
-  [[ " ${residual_direct[$file]:-} " == *" $p "* ]] && continue
-  echo "slackdeps: internal/chat/slack/$file imports $p directly" >&2
+deps=$(go list -deps ./cmd/maku-slack)
+if bad=$(grep -E "$k8s" <<<"$deps"); then
+  echo "slackdeps: cmd/maku-slack links $(wc -l <<<"$bad") Kubernetes packages, first $(head -n 1 <<<"$bad")" >&2
+  echo "  trace it with: go list -f '{{.ImportPath}}: {{join .Imports \" \"}}' -deps ./cmd/maku-slack | grep -E '$k8s'" >&2
   fail=1
-done < <(cd internal/chat/slack && for f in $(go list -f '{{join .GoFiles " "}}' .); do
-  # the import block's quoted paths, aliased or not, as "<file> <path>"
-  sed -n '/^import (/,/^)/p; /^import "/p' "$f" | grep -oE '"[^"]+"' | tr -d '"' | sed "s|^|$f |"
-done)
-
-mapfile -t own < <(grep "^$mod/" <<<"$imports" | grep -vxF -f <(printf '%s\n' "${residual_pkgs[@]}") || true)
-for p in "${own[@]}"; do
-  bad=$(go list -deps "$p" | grep -E "$k8s" || true)
-  [[ -z "$bad" ]] && continue
-  echo "slackdeps: $p (imported by internal/chat/slack) pulls in $(wc -l <<<"$bad") Kubernetes packages, first $(head -n 1 <<<"$bad")" >&2
-  echo "  trace it with: go list -f '{{.ImportPath}}: {{join .Imports \" \"}}' -deps $p" >&2
+fi
+if grep -qxF "$mod/internal/app" <<<"$deps"; then
+  echo "slackdeps: cmd/maku-slack links internal/app: its wiring is internal/app/slackapp alone" >&2
   fail=1
-done
+fi
+if bad=$(go list -deps ./internal/chat | grep -E "$k8s|$mod/internal/chat/" || true) && [[ -n "$bad" ]]; then
+  echo "slackdeps: internal/chat links $(head -n 1 <<<"$bad"): the core stays free of providers and Kubernetes" >&2
+  fail=1
+fi
 
 if ((fail)); then
-  echo "slackdeps: keep the adapter's read models free of Kubernetes: move the name into a leaf package and alias it (hack/slackdeps.sh)" >&2
+  echo "slackdeps: keep the adapter's read models free of Kubernetes: move the name into a leaf package (hack/slackdeps.sh)" >&2
   exit 1
 fi
-echo "slackdeps: ok (${#own[@]} read-model packages, ${#residual_pkgs[@]} residual)"
+echo "slackdeps: ok ($(wc -l <<<"$deps") packages linked by cmd/maku-slack, none of them Kubernetes)"

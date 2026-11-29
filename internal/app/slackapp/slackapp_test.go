@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -250,4 +251,23 @@ func sub(t *testing.T, dir, from, to string) {
 		t.Fatal(err)
 	}
 	put(t, dir, "config.yaml", strings.Replace(string(b), from, to, 1))
+}
+
+// The binary links no Kubernetes (AC7) and not internal/app, whose other binaries do: the wiring is
+// this package alone. hack/slackdeps.sh says the same in the gate, naming the first package.
+func TestMakuSlackLinksNoKubernetes(t *testing.T) {
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go toolchain on PATH")
+	}
+	out, err := exec.CommandContext(t.Context(), gobin, "list", "-deps", "github.com/Smana/maku/cmd/maku-slack").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	for p := range strings.Lines(string(out)) {
+		p = strings.TrimSpace(p)
+		if strings.HasPrefix(p, "k8s.io/") || strings.Contains(p, "controller-runtime") || p == "github.com/Smana/maku/internal/app" {
+			t.Fatalf("cmd/maku-slack links %s", p)
+		}
+	}
 }

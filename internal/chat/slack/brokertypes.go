@@ -8,10 +8,9 @@ import (
 	"fmt"
 	"regexp"
 
-	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
@@ -58,9 +57,8 @@ var ErrUnknownTool = chat.ErrUnknownTool
 // linkCodeRE is a handoff id's and a link code's shape.
 var linkCodeRE = regexp.MustCompile(chat.HandoffIDPattern)
 
-// Broker is chat.Broker plus the reads whose types are still the Task CRD's (coordination) or render
-// through roomview, both of which pull in Kubernetes: they stay on the adapter's side of the cut
-// (hack/slackdeps.sh's residuals) until the coordination read models are the adapter's own.
+// Broker is chat.Broker plus the Slack-only reads: task (rendered through roomview) and the two
+// coordination tools, whose plans the App reads through coordinationwire.
 type Broker struct {
 	chat.Broker
 }
@@ -137,12 +135,22 @@ type CoordinationPlanRequest struct {
 	Version                int32  `json:"version,omitempty"`
 }
 
-// CoordinationPlanResult is coordination_plan's answer, as the broker serves it.
+// CoordinationPlanResult is coordination_plan's answer, kept as the broker served it: the plan and its
+// planning record pass back to coordination_draft byte for byte, and the App reads the plan through its
+// own read model (PlanView), never the Task CRD's types.
 type CoordinationPlanResult struct {
-	Plan        v1alpha1.CoordinationPlan           `json:"plan"`
-	Hash        string                              `json:"hash"`
-	Diagnostics []coordination.Diagnostic           `json:"diagnostics"`
-	Planning    coordination.PlanningReconciliation `json:"planning"`
+	Plan     json.RawMessage `json:"plan"`
+	Hash     string          `json:"hash"`
+	Planning json.RawMessage `json:"planning"`
+}
+
+// PlanView is the plan as the App reads it: its id, version, primary and children.
+func (r CoordinationPlanResult) PlanView() (coordinationwire.Plan, error) {
+	var p coordinationwire.Plan
+	if err := json.Unmarshal(r.Plan, &p); err != nil {
+		return coordinationwire.Plan{}, fmt.Errorf("slackapp: coordination_plan plan: %w", err)
+	}
+	return p, nil
 }
 
 // CoordinationPlan is coordination_plan, the broker's governed multi-repository planner: it files
@@ -166,16 +174,18 @@ func (b Broker) CoordinationPlan(ctx context.Context, in CoordinationPlanRequest
 	return out, nil
 }
 
-// CoordinationDraft is coordination_draft: the plan stored as its parent's draft, for the user. It
-// confirms nothing; the parent is confirmed on its room page.
-func (b Broker) CoordinationDraft(ctx context.Context, parent string, in coordination.CoordinationConfirmation, onBehalfOf string) (coordination.CoordinationConfirmation, error) {
-	if parent != in.Plan.ID {
-		return coordination.CoordinationConfirmation{}, fmt.Errorf("slackapp: coordination_draft: %q is not the plan's parent", parent)
-	}
-	_, err := b.Call(ctx, mcpwire.CoordinationDraft, map[string]any{"plan": in.Plan, "planHash": in.PlanHash, "planning": in.Planning,
-		"on_behalf_of": onBehalfOf})
+// CoordinationDraft is coordination_draft: the planner's plan and planning record, as it served them,
+// stored as the parent's draft for the user. It confirms nothing; the parent is confirmed on its room
+// page.
+func (b Broker) CoordinationDraft(ctx context.Context, parent string, res CoordinationPlanResult, onBehalfOf string) error {
+	plan, err := res.PlanView()
 	if err != nil {
-		return coordination.CoordinationConfirmation{}, err
+		return err
 	}
-	return in, nil
+	if parent != plan.ID {
+		return fmt.Errorf("slackapp: coordination_draft: %q is not the plan's parent", parent)
+	}
+	_, err = b.Call(ctx, mcpwire.CoordinationDraft, map[string]any{"plan": res.Plan, "planHash": res.Hash, "planning": res.Planning,
+		"on_behalf_of": onBehalfOf})
+	return err
 }

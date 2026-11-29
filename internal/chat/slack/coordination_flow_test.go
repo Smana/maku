@@ -4,6 +4,7 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,11 +27,25 @@ func (b *stubBroker) CoordinationPlan(_ context.Context, in CoordinationPlanRequ
 	return b.coordResult(in), nil
 }
 
-func (b *stubBroker) CoordinationDraft(_ context.Context, parent string, in coordination.CoordinationConfirmation, onBehalfOf string) (coordination.CoordinationConfirmation, error) {
+func (b *stubBroker) CoordinationDraft(_ context.Context, parent string, _ CoordinationPlanResult, onBehalfOf string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.coordDrafts = append(b.coordDrafts, parent+" "+onBehalfOf)
-	return in, nil
+	return nil
+}
+
+// planResult is coordination_plan's answer as the broker serves it: the Task CRD's plan, as JSON.
+func planResult(t *testing.T, hash string, plan v1alpha1.CoordinationPlan, planning coordination.PlanningReconciliation) CoordinationPlanResult {
+	t.Helper()
+	p, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := json.Marshal(planning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return CoordinationPlanResult{Plan: p, Hash: hash, Planning: r}
 }
 
 const (
@@ -49,10 +64,10 @@ func coordRig(t *testing.T, served ...string) *appRig {
 		if id == "" {
 			id, v = "pppppppp", 1
 		}
-		return CoordinationPlanResult{Hash: strings.Repeat("a", 63) + strconv.Itoa(int(v)),
-			Plan: v1alpha1.CoordinationPlan{ID: id, Version: v, Title: "v1 schema", Primary: v1alpha1.CoordinationPrimary{Repository: in.Primary},
+		return planResult(t, strings.Repeat("a", 63)+strconv.Itoa(int(v)),
+			v1alpha1.CoordinationPlan{ID: id, Version: v, Title: "v1 schema", Primary: v1alpha1.CoordinationPrimary{Repository: in.Primary},
 				Children: []v1alpha1.CoordinationChild{{ID: "contract", Repository: repoContracts}, {ID: "consumer", Repository: repoConsumer}}},
-			Planning: coordination.PlanningReconciliation{AttemptID: "att", EffectiveRequester: "Smana"}}
+			coordination.PlanningReconciliation{AttemptID: "att", EffectiveRequester: "Smana"})
 	}
 	return rig
 }
