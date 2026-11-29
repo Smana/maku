@@ -5,7 +5,6 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/Smana/maku/internal/authn"
@@ -126,7 +125,7 @@ func (s *Server) learningMCPTools() []mcpTool {
 				}
 				_, code, actor := s.authorizeLearningAction(ctx, p, req)
 				if code != "" {
-					return nil, toolError(fmt.Sprintf("%s", code))
+					return nil, toolError(code)
 				}
 				req.ActorSubject = actor
 				res, err := s.Learning.Act(ctx, req)

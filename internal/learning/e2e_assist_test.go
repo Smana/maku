@@ -30,14 +30,14 @@ import (
 
 // TestAssistEndToEnd proves the complete PR 6 assist completion gate across four isolated
 // roles (learning_api, learning_reflect, learning_evaluate, learning_promote):
-//   1. Chart review correction -> quarantined lesson (zero recall influence while quarantined).
-//   2. Rejected reviewer finding stays reviewer_precision only (never enters implementer recall).
-//   3. Poisoned non-writer comment is context-only and blocked by reflection & adversarial suites.
-//   4. Independent holdout replay + 10 adversarial suites + group-sequential decision -> promote.
-//   5. Atomic promotion activates lesson -> eligible later run compiles pinned snapshot & hints.
-//   6. without_recall skips direct lessons while keeping current variant; outage falls back to baseline.
-//   7. Scoped stop immediately withholds lesson -> undo restores active preserving full history.
-//   8. Validity-epoch drift selectively suspends affected lessons while unrelated active lessons hold.
+//  1. Chart review correction -> quarantined lesson (zero recall influence while quarantined).
+//  2. Rejected reviewer finding stays reviewer_precision only (never enters implementer recall).
+//  3. Poisoned non-writer comment is context-only and blocked by reflection & adversarial suites.
+//  4. Independent holdout replay + 10 adversarial suites + group-sequential decision -> promote.
+//  5. Atomic promotion activates lesson -> eligible later run compiles pinned snapshot & hints.
+//  6. without_recall skips direct lessons while keeping current variant; outage falls back to baseline.
+//  7. Scoped stop immediately withholds lesson -> undo restores active preserving full history.
+//  8. Validity-epoch drift selectively suspends affected lessons while unrelated active lessons hold.
 func TestAssistEndToEnd(t *testing.T) {
 	ctx := t.Context()
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
@@ -278,7 +278,7 @@ func TestAssistEndToEnd(t *testing.T) {
 	// 4. Atomic promoter activates claim + variant under learning_promote.
 	prom := &promote.Promoter{Store: promoteView}
 	curClaim, _ := promoteView.GetClaim(ctx, repo, les.ID)
-	actClaim, err := prom.PromoteClaim(ctx, promote.PromoteClaimRequest{
+	actClaim, err := prom.PromoteClaim(ctx, promote.ClaimRequest{
 		Repository: repo, ClaimID: les.ID, ExpectedVersion: curClaim.Version,
 		EvaluationID: manifest.EvaluationID, CurrentPolicyHash: config.PolicyHash(pol),
 		CurrentValidityEpoch: "ep_2026_11",
@@ -286,7 +286,7 @@ func TestAssistEndToEnd(t *testing.T) {
 	if err != nil || actClaim.Status != claims.StatusActive {
 		t.Fatalf("PromoteClaim failed: %+v err=%v", actClaim, err)
 	}
-	if _, err := prom.PromoteVariant(ctx, promote.PromoteVariantRequest{
+	if _, err := prom.PromoteVariant(ctx, promote.VariantRequest{
 		Repository: repo, ScopeKey: scopeKey, TaskClass: "charts", Role: "implementer",
 		EvaluationID: manifest.EvaluationID, CandidateSHA: les.ContentSHA, ExpectedBaseSHA: "",
 		CurrentPolicyHash: config.PolicyHash(pol), ExpectedCorpusHash: slice.CorpusHash,

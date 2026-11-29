@@ -16,18 +16,32 @@ import (
 	"github.com/Smana/maku/internal/store"
 )
 
-// Type aliases sharing the one human learning wire contract across humanapi, maku CLI, and slackapp.
-type (
-	LearningValueReport     = lclient.ValueReport
-	LearningHomeResponse    = lclient.HomeResponse
-	LearningEvalSummary     = lclient.EvalSummary
-	LearningEvidenceItem    = lclient.EvidenceItem
-	LearningVariantDiff     = lclient.VariantDiff
-	LearningExplainResponse = lclient.ExplainResponse
-	RoomLearningProvenance  = lclient.RoomProvenance
-	LearningActionRequest   = lclient.HumanActionRequest
-	LearningActionResponse  = lclient.HumanActionResponse
-)
+// LearningValueReport is the separate-axis benefit vs spend report served on /api/learning.
+type LearningValueReport = lclient.ValueReport
+
+// LearningHomeResponse is the /api/learning home view payload.
+type LearningHomeResponse = lclient.HomeResponse
+
+// LearningEvalSummary summarizes one completed independent evaluation.
+type LearningEvalSummary = lclient.EvalSummary
+
+// LearningEvidenceItem is one sanitized evidence episode returned by /api/learning/lessons/{id}.
+type LearningEvidenceItem = lclient.EvidenceItem
+
+// LearningVariantDiff describes the previous-to-current variant SHA transition for a lesson.
+type LearningVariantDiff = lclient.VariantDiff
+
+// LearningExplainResponse is the 5-view explanation drawer payload.
+type LearningExplainResponse = lclient.ExplainResponse
+
+// RoomLearningProvenance is the quiet inline provenance served on /api/rooms/{id}/learning.
+type RoomLearningProvenance = lclient.RoomProvenance
+
+// LearningActionRequest carries one closed human learning control action.
+type LearningActionRequest = lclient.HumanActionRequest
+
+// LearningActionResponse reports the immediate containment applied to a human learning action.
+type LearningActionResponse = lclient.HumanActionResponse
 
 // Closed learning human-control actions (Q30, Q34, A16, Task 10).
 // Raw claim text editing is deliberately absent from every human route.

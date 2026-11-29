@@ -17,11 +17,11 @@ type LearningIntent string
 
 // Closed learning intent vocabulary.
 const (
-	LearningExplain      LearningIntent = "learning_explain"
-	LearningNotRelevant  LearningIntent = "learning_not_relevant"
-	LearningStopLesson   LearningIntent = "learning_stop_lesson"
-	LearningRollback     LearningIntent = "learning_rollback"
-	LearningUnknown      LearningIntent = "unknown"
+	LearningExplain     LearningIntent = "learning_explain"
+	LearningNotRelevant LearningIntent = "learning_not_relevant"
+	LearningStopLesson  LearningIntent = "learning_stop_lesson"
+	LearningRollback    LearningIntent = "learning_rollback"
+	LearningUnknown     LearningIntent = "unknown"
 )
 
 // AllLearningIntents lists the closed learning intent set.

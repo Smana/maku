@@ -38,7 +38,7 @@ func TestLearningMetricsScrapeAndBoundedLabels(t *testing.T) {
 	set.FlowDuration(ctx, "Smana/maku", "candidate", 120)
 
 	rec := httptest.NewRecorder()
-	exp.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	exp.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("scrape status = %d", rec.Code)
 	}

@@ -110,7 +110,7 @@ func TestHumanAPILearningAuthorizationAndProofSplit(t *testing.T) {
 
 	postAction := func(s *Server, body map[string]any) *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(body)
-		req := httptest.NewRequest(http.MethodPost, "/api/learning/actions", bytes.NewReader(raw))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/learning/actions", bytes.NewReader(raw))
 		rec := httptest.NewRecorder()
 		s.Routes().ServeHTTP(rec, req)
 		return rec
@@ -119,13 +119,13 @@ func TestHumanAPILearningAuthorizationAndProofSplit(t *testing.T) {
 	t.Run("personal memory is strictly owner-only", func(t *testing.T) {
 		readerSrv := makeSrv(authn.Principal{Kind: envelope.ActorHuman, ID: "oidc:reader", Groups: []string{"members"}, ClientID: "web-ui"})
 		rec := httptest.NewRecorder()
-		readerSrv.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/learning/lessons/les_personal?repo=Smana/maku", nil))
+		readerSrv.Routes().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/learning/lessons/les_personal?repo=Smana/maku", nil))
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("other user reading personal lesson: got %d, want 403", rec.Code)
 		}
 		// Room provenance strips another user's personal claim while keeping shared repo claim.
 		rec2 := httptest.NewRecorder()
-		readerSrv.Routes().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/api/rooms/3kq7x2ma/learning", nil))
+		readerSrv.Routes().ServeHTTP(rec2, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/rooms/3kq7x2ma/learning", nil))
 		if rec2.Code != http.StatusOK {
 			t.Fatalf("room provenance got %d", rec2.Code)
 		}
