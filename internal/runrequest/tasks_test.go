@@ -144,3 +144,37 @@ func TestHumanTaskActs(t *testing.T) {
 		t.Fatalf("plan: %q %v %q %q %q", res, err, path, auth, raw)
 	}
 }
+
+// A chat act carries its proof word to the factory, and each kind only its own fields (v5 §3.1).
+func TestChatTaskActCarriesTheProof(t *testing.T) {
+	var path, raw string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		raw = string(b)
+		_, _ = w.Write([]byte(`{"result":"stopped"}`))
+	}))
+	defer srv.Close()
+	f := Factory{URL: srv.URL}
+	who := "chat:slack:T01ABC/U02"
+	for _, c := range []struct {
+		act        ChatTaskAct
+		path, body string
+	}{
+		{ChatTaskAct{Kind: "stop", Task: "abcd2345", OnBehalfOf: who, Text: "ignored", Deeper: true, Proof: "signed"},
+			"/v1/tasks/abcd2345/stops", `{"onBehalfOf":"` + who + `","proof":"signed"}`},
+		{ChatTaskAct{Kind: "retry", Task: "abcd2345", OnBehalfOf: who, Deeper: true, Proof: "unsigned"},
+			"/v1/tasks/abcd2345/retries", `{"onBehalfOf":"` + who + `","deeper":true,"proof":"unsigned"}`},
+		{ChatTaskAct{Kind: "answer", Task: "abcd2345", OnBehalfOf: who, Text: "use task check", Proof: "signed"},
+			"/v1/tasks/abcd2345/answers", `{"onBehalfOf":"` + who + `","text":"use task check","proof":"signed"}`},
+	} {
+		if _, err := f.ChatAct(t.Context(), c.act, "tok"); err != nil || path != c.path || raw != c.body {
+			t.Errorf("%s: %v %q %q", c.act.Kind, err, path, raw)
+		}
+	}
+	for _, bad := range []ChatTaskAct{{Kind: "merge", Task: "abcd2345", Proof: "signed"}, {Kind: "stop", Task: "abcd2345"}} {
+		if _, err := f.ChatAct(t.Context(), bad, "tok"); err == nil {
+			t.Errorf("%+v: no error", bad)
+		}
+	}
+}

@@ -37,7 +37,7 @@ const (
 	// owns this column; admission only reads it.
 	Spent = "spent"
 	// Reserved prefixes one key per admitted run — reserved.<runId>, whose C2 id is
-	// key-safe — holding {principal, person, room, maxMicroUSD}. Release drops the entry when the
+	// key-safe — holding {principal, person, sponsor, room, maxMicroUSD}. Release drops the entry when the
 	// run ends or its claim goes (#55); the spend it made stays: deleting a run refunds nothing.
 	Reserved = "reserved."
 	// Settled prefixes one key per metered run, settled.<runId>: the micro-USD charged to
@@ -56,11 +56,14 @@ const (
 
 // Reservation is one ledger entry: what the run may spend, in micro-USD, on whose behalf and on
 // which room. Person is the second key the same entry charges (v2 per-person caps D3): the person
-// who caused the run, beside the fleet as Principal. One key per run is what makes both
-// reservations one write: no run ever holds one without the other.
+// who caused the run, beside the fleet as Principal. Sponsor is the third (chat v5 §2.4): the chat
+// principal a linked human's run came through, its aggregate day the outer breaker; empty for any
+// other run, whose Person is then its principal. One key per run is what makes every reservation
+// one write: no run ever holds one without the others.
 type Reservation struct {
 	Principal   string `json:"principal"`
 	Person      string `json:"person,omitempty"`
+	Sponsor     string `json:"sponsor,omitempty"`
 	Room        string `json:"room,omitempty"`
 	MaxMicroUSD int64  `json:"maxMicroUSD"`
 	// Repository and Role are what the run-request API admitted the run for: the run-token minter
@@ -79,10 +82,13 @@ var (
 	// ErrPersonOverBudget is the person's day, not the fleet's (D4): checked first, so a refusal
 	// names whose cap it is.
 	ErrPersonOverBudget = errors.New("ledger: over the person's daily budget")
-	ErrRunBusy          = errors.New("ledger: the run id holds another reservation")
-	ErrRoomBusy         = errors.New("ledger: a reservation holds the room")
-	ErrBranchBusy       = errors.New("ledger: a reservation holds the branch")
-	ErrBusy             = errors.New("ledger: busy")
+	// ErrSponsorOverBudget is the chat principal's aggregate day (chat v5 §2.4): checked after the
+	// person's and before the fleet's.
+	ErrSponsorOverBudget = errors.New("ledger: over the sponsor's daily budget")
+	ErrRunBusy           = errors.New("ledger: the run id holds another reservation")
+	ErrRoomBusy          = errors.New("ledger: a reservation holds the room")
+	ErrBranchBusy        = errors.New("ledger: a reservation holds the branch")
+	ErrBusy              = errors.New("ledger: busy")
 )
 
 // Reserve is R50's atomic admission, shared by the API and the factory's Queued (#78): read the
@@ -95,8 +101,17 @@ var (
 //
 // mine.Person, when set, is checked against personLimit in the same read and charged by the same
 // write (D3). over names the key whose day the run does not fit, the person's first; "" fits.
+// Reserve is ReserveSponsored without a sponsor's limit: a mine.Sponsor it is given fits no day.
 func Reserve(ctx context.Context, c client.Client, ns string, now time.Time, id string, mine Reservation,
 	limit, personLimit int64, enforce bool) (over string, err error) {
+	return ReserveSponsored(ctx, c, ns, now, id, mine, limit, personLimit, 0, enforce)
+}
+
+// ReserveSponsored is Reserve with the third key (chat v5 §2.4): mine.Sponsor, when set, is checked
+// against sponsorLimit after the person's day and before the fleet's, in the same read, and
+// charged by the same write. over names the first key whose day the run does not fit.
+func ReserveSponsored(ctx context.Context, c client.Client, ns string, now time.Time, id string, mine Reservation,
+	limit, personLimit, sponsorLimit int64, enforce bool) (over string, err error) {
 	if enforce {
 		switch blind, err := meterBlind(ctx, c, ns, now); {
 		case err != nil:
@@ -163,6 +178,11 @@ func Reserve(ctx context.Context, c client.Client, ns string, now time.Time, id 
 			if enforce {
 				return over, ErrPersonOverBudget
 			}
+		case mine.Sponsor != "" && OverDaily(dayUsed(spent, reserved, mine.Sponsor), mine.MaxMicroUSD, sponsorLimit):
+			over = mine.Sponsor
+			if enforce {
+				return over, ErrSponsorOverBudget
+			}
 		case OverDaily(dayUsed(spent, reserved, mine.Principal), mine.MaxMicroUSD, limit):
 			over = mine.Principal
 			if enforce {
@@ -210,7 +230,7 @@ func OverDaily(usedMicroUSD, maxMicroUSD, limit int64) bool { return usedMicroUS
 func dayUsage(spent map[string]int64, reserved map[string]Reservation, principal string) (spentMicro, reservedMicro int64) {
 	spentMicro = spent[principal]
 	for _, v := range reserved {
-		if v.Principal == principal || v.Person == principal {
+		if v.Principal == principal || v.Person == principal || v.Sponsor == principal {
 			reservedMicro += v.MaxMicroUSD
 		}
 	}
@@ -218,7 +238,7 @@ func dayUsage(spent map[string]int64, reserved map[string]Reservation, principal
 }
 
 // dayUsed is what principal holds of its day, in micro-USD: the meter's settled spend plus its
-// admitted runs' reservations, as their principal or their person.
+// admitted runs' reservations, as their principal, their person or their sponsor.
 func dayUsed(spent map[string]int64, reserved map[string]Reservation, principal string) int64 {
 	s, r := dayUsage(spent, reserved, principal)
 	return s + r

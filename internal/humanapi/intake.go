@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/roomview"
+	"github.com/Smana/maku/internal/sponsored"
 )
 
 // intake_plan is the broker's one governed planner on /mcp (v3.x conversational intake, CD18): a
@@ -284,8 +285,8 @@ func claims(p authn.Principal, onBehalfOf string, ceiling float64) error {
 	if onBehalfOf == "" {
 		return toolError("invalid_arguments: on_behalf_of is required: a sponsored principal plans for a linked Slack user")
 	}
-	if !onBehalfRE.MatchString(onBehalfOf) {
-		return toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
+	if !validOnBehalf(onBehalfOf) {
+		return toolError("invalid_arguments: on_behalf_of is chat:<provider>:<workspace>/<user> or slack:<team>/<user>")
 	}
 	if ceiling < 0 {
 		return toolError("invalid_arguments: ceiling is a positive amount of dollars, or absent")
@@ -642,7 +643,10 @@ func (s *Server) requesterClassified(ctx context.Context, p authn.Principal, a i
 		if s.Intake.Links == nil {
 			return req, nil, false, intake.ReasonRefusal(intake.ReasonNotLinked)
 		}
-		team, user, _ := strings.Cut(strings.TrimPrefix(a.OnBehalfOf, "slack:"), "/")
+		team, user, ok := sponsored.SlackParts(a.OnBehalfOf)
+		if !ok { // not a Slack user: no link of this reader's kind exists for it
+			return req, nil, false, intake.ReasonRefusal(intake.ReasonNotLinked)
+		}
 		linked, found, err := s.Intake.Links.SlackLink(ctx, team, user)
 		switch {
 		case err != nil:

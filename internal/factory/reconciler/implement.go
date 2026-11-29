@@ -302,24 +302,40 @@ func (r *Reconciler) checksOn(cfg *config.Config, t *v1alpha1.Task) bool {
 // ends. No room: the factory's room exclusion is slotFree's, on the claims, and a reservation
 // that names the room would hold the task's next run until the meter's next tick.
 //
-// With per-person caps on, the same entry also charges the person who caused the run (D2, D3).
+// With per-person caps on, the same entry also charges the person who caused the run (D2, D3); a
+// linked human's chat task charges that human and, as its third key, the chat principal whose
+// aggregate day is the outer breaker (chat v5 §2.4).
 func (r *Reconciler) reserveFactoryDay(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, limit int64) (string, error) {
 	if r.Ledger == nil {
 		return "", errors.New("the daily cap needs the ledger client")
 	}
-	person := r.person(cfg, t)
+	person, sponsor := r.person(cfg, t), r.sponsor(cfg, t)
 	// F4, ledger ruling I1: a sponsored principal's day is a bound, not a shadow, whatever
 	// budgets.enforcePrincipal says, and whatever the fleet's own day.
 	// Upkeep routines charged to system:upkeep are likewise always enforced against upkeepDailyUSD.
 	enforce := cfg.Budgets.EnforcePrincipal || r.sponsored(cfg, t) || person == config.PrincipalUpkeep
-	return ledger.Reserve(ctx, r.Ledger, r.Namespace, r.Now(), runID(t.Name, len(t.Status.Runs)),
-		ledger.Reservation{Principal: runs.PrincipalFactory, Person: person, MaxMicroUSD: runMicroUSD(t.Spec.Budget)}, limit,
-		cfg.Budgets.DailyMicroUSD(person), enforce)
+	var sponsorLimit int64
+	if sponsor != "" {
+		sponsorLimit = cfg.Budgets.DailyMicroUSD(sponsor) // the principal's dailyUSD (F4)
+	}
+	return ledger.ReserveSponsored(ctx, r.Ledger, r.Namespace, r.Now(), runID(t.Name, len(t.Status.Runs)),
+		ledger.Reservation{Principal: runs.PrincipalFactory, Person: person, Sponsor: sponsor, MaxMicroUSD: runMicroUSD(t.Spec.Budget)}, limit,
+		cfg.Budgets.DailyMicroUSD(person), sponsorLimit, enforce)
 }
 
-// sponsored is whether the task's runs are charged to a declared sponsored principal.
+// sponsored is whether the task's runs are charged to a declared sponsored principal, as their
+// person or, for a linked human's chat task, as their sponsor.
 func (r *Reconciler) sponsored(cfg *config.Config, t *v1alpha1.Task) bool {
+	if s := r.sponsor(cfg, t); s != "" && cfg.PrincipalBy(s) != nil {
+		return true
+	}
 	return cfg.PrincipalBy(r.person(cfg, t)) != nil
+}
+
+// sponsor is the third key the task's runs are charged to (chat v5 §2.4): the chat principal of a
+// linked human's api task while per-person caps are on, else "".
+func (r *Reconciler) sponsor(cfg *config.Config, t *v1alpha1.Task) string {
+	return runs.TaskSponsor(t, cfg.Budgets.PerPerson.Enabled)
 }
 
 // runMicroUSD is what one run of the task may spend, as the day ledger reserves it: its USD run
@@ -331,10 +347,14 @@ func runMicroUSD(b v1alpha1.Budget) int64 {
 	return config.RefMicroUSD(b.RunTokens)
 }
 
-// person is the key the task's runs are charged to beside the fleet: an api task's principal
-// always (R7), system:upkeep for routine tasks unless per-person caps charge a GitHub payer (Q15),
+// person is the key the task's runs are charged to beside the fleet: a linked human's chat task's
+// human while per-person caps are on (chat v5 §2.4), else an api task's principal always (R7),
+// system:upkeep for routine tasks unless per-person caps charge a GitHub payer (Q15),
 // otherwise the person while per-person caps are on.
 func (r *Reconciler) person(cfg *config.Config, t *v1alpha1.Task) string {
+	if r.sponsor(cfg, t) != "" && t.Status.RetriedBy == "" {
+		return t.Spec.Source.Sponsor
+	}
 	if p := t.Sponsored(); p != "" && t.Status.RetriedBy == "" {
 		return p
 	}
@@ -392,7 +412,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	if err != nil {
 		return err
 	}
-	s.RunID, s.StartSeq, s.ChargedTo = runID(t.Name, len(t.Status.Runs)), last, r.person(cfg, t)
+	s.RunID, s.StartSeq, s.ChargedTo, s.ChargedSponsor = runID(t.Name, len(t.Status.Runs)), last, r.person(cfg, t), r.sponsor(cfg, t)
 	if p := t.Status.Profile; p != nil { // the meter labels the run's cost with them (R34)
 		s.Cohort, s.Profile = p.Cohort, p.Name
 	}

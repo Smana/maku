@@ -127,6 +127,8 @@ type Server struct {
 	// unset refuses the route.
 	LinkReader string
 	SlackLinks SlackLinks
+	// ChatLinks serves GET /v1/links/chat, the provider-agnostic read, to LinkReader alone.
+	ChatLinks ChatLinks
 	// HandoffStarts serves GET /v1/handoff-starts to LinkReader alone: the broker's records of web
 	// New task starts (broker-confirmed handoff); unset refuses the route.
 	HandoffStarts      HandoffStarts
@@ -192,6 +194,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/rooms/{id}/queue", s.bounded(0, s.queueRoute(s.listQueue)))
 	mux.HandleFunc("POST /v1/rooms/{id}/queue/consume", s.bounded(maxConsumeBytes, s.queueRoute(s.consume)))
 	mux.HandleFunc("GET /v1/links/slack", s.bounded(0, s.slackLink))
+	mux.HandleFunc("GET /v1/links/chat", s.bounded(0, s.chatLink))
 	mux.HandleFunc("GET /v1/links/github", s.bounded(0, s.githubLink))
 	mux.HandleFunc("GET /v1/handoff-starts", s.bounded(0, s.handoffStart))
 	mux.HandleFunc("POST /v1/grants/lookup", s.bounded(maxGrantBody, s.grantLookup))

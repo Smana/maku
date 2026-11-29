@@ -402,7 +402,15 @@ func (s *Store) closeTx(ctx context.Context, tx pgx.Tx, id, state, by, reason st
 		return envelope.Event{}, Approval{}, err
 	}
 	d.RoomID, d.RunID, d.Type = a.RoomID, a.RunID, envelope.ApprovalDecided
-	d.Payload = envelope.Must(envelope.ApprovalDecidedPayload{ApprovalID: id, Decision: state, Reason: reason})
+	p := envelope.ApprovalDecidedPayload{ApprovalID: id, Decision: state, Reason: reason}
+	// A chat decision's draft carries its proof word in an ApprovalDecidedPayload; nothing else of
+	// the caller's payload is the event's.
+	var via envelope.ApprovalDecidedPayload
+	if len(d.Payload) > 0 && json.Unmarshal(d.Payload, &via) == nil &&
+		(via.Proof == envelope.ProofSigned || via.Proof == envelope.ProofUnsigned) {
+		p.Proof = via.Proof
+	}
+	d.Payload = envelope.Must(p)
 	ev, dup, err := s.appendTx(ctx, tx, d, fence{}, false)
 	if err == nil && dup {
 		err = ErrKeyConflict

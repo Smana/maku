@@ -54,6 +54,7 @@ func catalogueServer(promotion bool) *Server {
 			{Name: coordOther},
 		},
 		API: config.API{Sponsored: []config.Sponsored{{Name: "slack-app", Sponsor: "Smana", Repositories: []string{coordPrimary},
+			MaxCostUSD: 2, DailyUSD: 20,
 			OnBehalfOf: config.OnBehalfOf{Slack: map[string]string{"T01ABC/U02DEF": "Smana", "T01ABC/U03GHI": "someone"}}}}},
 	}
 	return s
@@ -111,6 +112,11 @@ func TestCatalogueRoute(t *testing.T) {
 			}
 			if got := w.Header().Get("Cache-Control"); got != "no-store" {
 				t.Fatalf("Cache-Control = %q", got)
+			}
+			// A sponsored caller reads its own caps here: the broker holds none (v5 §2.3).
+			if sponsored := tc.token == "slack"; sponsored != (c.Principal != nil) ||
+				(sponsored && (c.Principal.MaxCostUSD != 2 || c.Principal.DailyUSD != 20)) {
+				t.Fatalf("principal caps = %+v for %s", c.Principal, tc.token)
 			}
 		})
 	}

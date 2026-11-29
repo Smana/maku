@@ -50,7 +50,9 @@ and admission checks the sponsor again.
 **The request.** `max_cost` is mandatory, in USD: at least $0.01, at most the principal's
 `maxCostUSD` and at most the largest `taskUSD` among the tiers. It is stored as `spec.maxMicroUSD`,
 which the CRD makes immutable. Class, tier, template, auto-merge and egress are never the caller's:
-unknown fields are refused, and `dataClass` is `public` only. The sponsor and `onBehalfOf` come from
+unknown fields are refused, and `dataClass` is optional and never read: the task's class is derived
+from the repository's GitHub visibility (`internal` for a private or internal repository), and a
+visibility the factory has not read is `503 access_unverified`. The sponsor and `onBehalfOf` come from
 the config and the link map, never from the caller. [The endpoint]({{< relref "/docs/reference/api.md#post-v1tasks" >}})
 lists the refusals.
 

@@ -32,6 +32,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
+	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/repoaccess"
@@ -194,9 +195,29 @@ type Server struct {
 	SlackStop   *SlackActor
 	SlackRetry  *SlackActor
 	SlackAnswer *SlackActor
+	// ChatProof is the broker-authoritative chat proof (v5 §3): every /api/chat/* action route
+	// verifies through it, and POST /api/chat/verify is served when a provider runs a signed
+	// transport. nil serves neither.
+	ChatProof *ChatProof
+	// ChatThreads is the chat thread bindings (/api/chat/threads), ChatLinks the chat links the
+	// repos and action routes resolve a clicker through, and ChatDecide and ChatAct the shared cores
+	// behind /api/chat/decisions and /api/chat/{stops,retries,answers} (v5 §1.2). Each is served
+	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
+	ChatThreads ChatThreadStore
+	ChatLinks   ChatLinkFinder
+	ChatDecide  *SlackDecider
+	ChatAct     *SlackActor
+	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer): a provider
+	// the legacy shim synthesized serves only those whose legacy block is set. nil serves all three.
+	ChatActKinds map[ChatActionKind]bool
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake
+	// Visibility is the broker's own GitHub visibility read (the factory App), set whether or not
+	// the planner is on: a chat filing's dataClass and /api/chat/repos' private flag are derived from
+	// it (v5 §2.2), so a broker without human.intake.plan still files public repositories from chat.
+	// Nil falls back to the planner's read, and with neither every chat filing is access_unverified.
+	Visibility intake.Publicity
 	// Handoffs stores in-progress handoff plans for 24 hours; nil refuses handoff calls as unavailable.
 	Handoffs HandoffStore
 	// IssueStarter files a handoff's issue on GitHub and applies its labels for POST /api/handoffs/{id}/start.
@@ -355,6 +376,13 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.SlackAnswer != nil {
 		mux.HandleFunc("POST "+slackAnswerPath, s.slackAnswer)
+	}
+	if s.ChatProof != nil && s.ChatProof.edge() {
+		// POST only, no cookie: the provider's signature and the adapter's bearer are its whole surface.
+		mux.HandleFunc("POST "+chatVerifyPath, s.chatVerify)
+	}
+	if s.ChatProof != nil { // v5 chat: a provider's sponsored bearer, scoped to its configured workspace
+		s.chatRoutes(mux)
 	}
 	if s.MCP {
 		mux.HandleFunc("POST /mcp", s.mcp)

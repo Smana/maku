@@ -1266,9 +1266,15 @@ func (m *Meter) chargeInfo(all []runs.Run) []runs.Run {
 }
 
 // charged are the ledger keys a run's tokens settle to: the fleet and the person it is charged to
-// (v2 per-person caps D2), else its principal alone.
+// (v2 per-person caps D2), with the chat principal between them for a linked human's run (chat v5
+// §2.4), else its principal alone. The person stays last: it is the run's payer (SI1). One settle
+// writes every key's spent and the run's one settled entry together, so a new leader that reads
+// settled back charges none of the keys twice (TC6).
 func charged(r runs.Run) []string {
-	if r.ChargedTo != "" {
+	switch {
+	case r.ChargedTo != "" && r.ChargedSponsor != "" && r.ChargedSponsor != r.ChargedTo && r.ChargedSponsor != runs.PrincipalFactory:
+		return []string{runs.PrincipalFactory, r.ChargedSponsor, r.ChargedTo}
+	case r.ChargedTo != "":
 		return []string{runs.PrincipalFactory, r.ChargedTo}
 	}
 	return []string{r.Principal}
@@ -1279,13 +1285,15 @@ func charged(r runs.Run) []string {
 // reads nothing spent.
 //
 // Unless EnforcePrincipal (R3's shadow), only a sponsored principal's or system:upkeep's day
-// counts: both are bounds whatever that flag says (F4, R7, P1-R4).
+// counts: both are bounds whatever that flag says (F4, R7, P1-R4), and so is a linked human's day
+// on a run that carries a chat principal (chat v5 §2.4): admission enforced it, so does the meter.
 func daySpent(b config.Budgets, r runs.Run, spent map[string]int64) (reason, limit string) {
 	if spent == nil {
 		return "", ""
 	}
 	for _, k := range charged(r) {
-		if !b.EnforcePrincipal && !b.Sponsored(k) && k != config.PrincipalUpkeep {
+		linkedPerson := r.ChargedSponsor != "" && k == r.ChargedTo
+		if !b.EnforcePrincipal && !b.Sponsored(k) && k != config.PrincipalUpkeep && !linkedPerson {
 			continue
 		}
 		if spent[k] >= b.DailyMicroUSD(k) {
@@ -1303,7 +1311,7 @@ func daySpent(b config.Budgets, r runs.Run, spent map[string]int64) (reason, lim
 // a flat-rate model's nominal prices leave the dollars out of reach while the run goes on.
 func (m *Meter) revocation(b config.Budgets, r runs.Run, tokens, b1, usd, capUSD int64, throttled bool, dayReason, dayLimit string) (reason, limit string) {
 	switch {
-	case r.MaxMicroUSD <= 0 && b.Sponsored(r.ChargedTo): // F4, N-1: fail closed, never on the tier's cap
+	case r.MaxMicroUSD <= 0 && (b.Sponsored(r.ChargedTo) || b.Sponsored(r.ChargedSponsor)): // F4, N-1: fail closed, never on the tier's cap
 		return ReasonBudgetRun, LimitRunUSD
 	case capUSD > 0 && usd >= capUSD:
 		return ReasonBudgetRun, LimitRunUSD

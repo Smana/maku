@@ -932,13 +932,19 @@ func target(t *v1alpha1.Task) int {
 // task.final line the moment the task first ends. The reservations no claim holds any more are
 // released here (#55): every ending path, and every replay of one, passes through it.
 func (r *Reconciler) end(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason string) error {
+	return r.endFor(ctx, cfg, t, phase, reason, "")
+}
+
+// endFor is end naming payer as the key whose day a budget-person ending spent (narrate.EndedFor);
+// "" names the task's payer.
+func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason, payer string) error {
 	r.closeRuns(ctx, t, goneRunPhase(phase), reason) // before a step-up appends the next run
 	if phase == v1alpha1.PhaseEscalated {
 		if stepped, err := r.stepUp(ctx, cfg, t, reason); stepped || err != nil {
 			return err
 		}
 	}
-	r.ended(ctx, cfg, t, phase, reason)
+	r.finish(ctx, cfg, t, phase, reason, narrate.EndedFor(t, phase, reason, payer, r.repo(cfg, t).Maintainers...))
 	return nil
 }
 
@@ -1721,13 +1727,15 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		person := r.person(cfg, t)
 		over, err := r.reserveFactoryDay(ctx, cfg, t, limit)
 		switch {
-		case errors.Is(err, ledger.ErrPersonOverBudget): // D4/D5: the person's day, not the fleet's: refused, not queued
+		case errors.Is(err, ledger.ErrPersonOverBudget), errors.Is(err, ledger.ErrSponsorOverBudget):
+			// D4/D5: the person's day, not the fleet's: refused, not queued. A linked chat task's
+			// principal is refused as an unlinked one's is (chat v5 §2.4).
 			reason := "budget-person"
 			if person == config.PrincipalUpkeep {
 				reason = "budget-upkeep"
 			}
 			record(ctx, func(ctx context.Context) { r.Metrics.Revoked(ctx, reason) })
-			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+			return r.endFor(ctx, cfg, t, v1alpha1.PhaseEscalated, reason, over) // the ledger's over key names whose cap
 		case errors.Is(err, ledger.ErrOverBudget):
 			t.Status.Reason = "waiting_daily_budget" // no new factory run until 00:00 UTC
 			return nil

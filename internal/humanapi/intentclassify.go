@@ -168,7 +168,7 @@ type intentAnswer struct {
 // intentClassifySchema is intent_classify's arguments, closed.
 var intentClassifySchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["team","user","channel","reply","phase"],` +
 	`"properties":{"team":{"type":"string","pattern":"^T[A-Z0-9]{2,20}$"},"user":{"type":"string","pattern":"^[UW][A-Z0-9]{2,20}$"},` +
-	`"channel":{"type":"string","pattern":"^[CG][A-Z0-9]{2,20}$"},"reply":{"type":"string","minLength":1,"maxLength":65536},` +
+	`"channel":{"type":"string","pattern":"^[CGD][A-Z0-9]{2,20}$"},"reply":{"type":"string","minLength":1,"maxLength":65536},` +
 	`"phase":{"type":"string","enum":["queued","running","waiting-you","waiting-other","waiting-pr","waiting","done","failed","stopped","unknown"]},` +
 	`"collect":{"type":"boolean","description":"true only for a channel that opted in to collecting replies"}}}`)
 

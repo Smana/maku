@@ -300,6 +300,11 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 	}
 	ctx, cancel := mcpContext(r)
 	defer cancel()
+	if msg := s.mcpChatScoped(p, c.Arguments); msg != "" {
+		// Before any tool runs, as a task or not: nothing is read for another provider's user.
+		s.writeTool(ctx, w, req.ID, t.name, nil, toolError(msg))
+		return
+	}
 	if len(c.Task) > 0 && string(c.Task) != "null" {
 		if !t.tasks {
 			// The spec's answer to a task on a tool that does not run as one.

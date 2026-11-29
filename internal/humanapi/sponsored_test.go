@@ -148,8 +148,8 @@ func TestSponsoredToolsAfterRemoval(t *testing.T) {
 		t.Fatalf("without links: got %s, want run_create,handoff,task,inbox,room_tail", got)
 	}
 	linked := setup(t, mcpOn, needsOn, withSponsored(sponsoredP), withIntake(t, "slack"), slackLinkOn(newMemLinks()))
-	if got := toolNames(t, linked, bearer("slack-app")); got != "run_create,handoff,task,inbox,room_tail,slack_link_code,slack_unlink" {
-		t.Fatalf("with links: got %s, want run_create,handoff,task,inbox,room_tail,slack_link_code,slack_unlink", got)
+	if got := toolNames(t, linked, bearer("slack-app")); got != "run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink" {
+		t.Fatalf("with links: got %s, want run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink", got)
 	}
 	if got := toolNames(t, e, viaRoomctl("dev")); got != "handoff,inbox,task,rooms_list,room_tail,room_fork" {
 		t.Fatalf("human broker list: got %s, want handoff,inbox,task,rooms_list,room_tail,room_fork", got)

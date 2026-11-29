@@ -154,7 +154,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	case key == "" || len(key) > maxKeyLen:
 		out(http.StatusBadRequest, "idempotency_key_required")
 		return
-	case in.DataClass != "public": // R37: internal data is the admins', and a machine is none
+	case in.DataClass != "" && in.DataClass != "public" && in.DataClass != "internal": // optional and unread (chat v5 §2.2, R6)
 		out(http.StatusBadRequest, "bad_data_class")
 		return
 	case !sponsored.ValidRef(in.Ref): // the ref is written into the trusted brief: one pattern with the broker
@@ -166,10 +166,19 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	case s.Owned == nil || !s.Owned(in.Repository):
 		out(http.StatusConflict, "repository_not_owned")
 		return
-	case s.privateRefused(in.Repository): // v4 D3
+	case s.privateRefused(in.Repository): // v4 D3, chat v5 §2.2 Lock 1
 		out(http.StatusForbidden, "private_code_unacknowledged")
 		return
 	}
+	// chat v5 §2.2: the class is the repository's visibility, never the request's word, and a
+	// visibility nobody could read refuses rather than files public. Locks 2 and 3 are the broker's,
+	// the only caller a chat principal's filing comes through.
+	dataClass, ok := s.dataClassOf(in.Repository)
+	if !ok {
+		out(http.StatusServiceUnavailable, "access_unverified")
+		return
+	}
+	in.DataClass = dataClass
 	// The float is range-checked before it becomes micro-USD: 1e300 would overflow the conversion.
 	switch {
 	case len(cfg.Meter.Prices) == 0: // C13: a ceiling in dollars needs priced runs; before the ceiling checks
@@ -237,6 +246,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	case n >= sp.OpenTaskCap(): // C21
 		out(http.StatusTooManyRequests, "principal_task_cap")
+		return
+	}
+	switch over, err := s.personSpent(ctx, cfg, in, login, maxUSD); { // chat v5 §2.4: the linked human's day first
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ledger_unavailable", err)
+		return
+	case over:
+		out(http.StatusTooManyRequests, reasonPersonOver)
 		return
 	}
 	switch over, err := s.principalSpent(ctx, sp, maxUSD); {
@@ -313,21 +330,20 @@ func (s *Server) sponsorOf(ctx context.Context, cfg *config.Config, sp *config.S
 // self-serve link, never a login the caller sent. It does not ask whether the login maintains
 // anything: sponsorOf holds it to the maintainers, and the catalogue only reports whether it is one.
 func (s *Server) onBehalfLogin(ctx context.Context, sp *config.Sponsored, onBehalfOf, repository string) (string, int, string) {
-	id, found := strings.CutPrefix(onBehalfOf, "slack:")
-	if !found {
-		return "", http.StatusForbidden, "not_linked" // only slack:<team>/<user> links exist
+	team, user, ok := sponsored.SlackParts(onBehalfOf)
+	if !ok {
+		return "", http.StatusForbidden, "not_linked" // only Slack users link here so far
 	}
-	if login, ok := sp.OnBehalfOf.Slack[id]; ok {
+	if login, ok := sp.OnBehalfOf.Slack[team+"/"+user]; ok {
 		return login, 0, ""
 	}
-	return s.selfServeLogin(ctx, sp, id, repository)
+	return s.selfServeLogin(ctx, sp, team, user, repository)
 }
 
 // selfServeLogin is the GitHub login a Slack user's self-serve link resolves to on repository.
 // No link, an inactive account or an account with no GitHub link is not_linked; a lookup that
 // fails is link_unverified, never a guess.
-func (s *Server) selfServeLogin(ctx context.Context, sp *config.Sponsored, id, repository string) (string, int, string) {
-	team, user, _ := strings.Cut(id, "/")
+func (s *Server) selfServeLogin(ctx context.Context, sp *config.Sponsored, team, user, repository string) (string, int, string) {
 	if !sp.OnBehalfOf.SlackLinks || s.SlackLinks == nil || s.Logins == nil {
 		return "", http.StatusForbidden, "not_linked"
 	}
@@ -418,6 +434,22 @@ func (s *Server) principalSpent(ctx context.Context, sp *config.Sponsored, maxUS
 		return false, err
 	}
 	return used+maxUSD > config.MicroUSD(sp.DailyUSD), nil
+}
+
+// personSpent reads the linked human's use of the day as admission does (chat v5 §2.4): a request
+// whose onBehalfOf resolved to login, while per-person caps are on, is charged to that human beside
+// its principal, so its whole ceiling must also fit under the person's day. Any other request
+// charges no person: false.
+func (s *Server) personSpent(ctx context.Context, cfg *config.Config, in TaskRequest, login string, maxUSD int64) (bool, error) {
+	if in.OnBehalfOf == "" || login == "" || !cfg.Budgets.PerPerson.Enabled {
+		return false, nil
+	}
+	person := factoryv1.Person(login)
+	used, err := ledger.DayUsed(ctx, s.Rooms, s.Namespace, person, s.Now())
+	if err != nil {
+		return false, err
+	}
+	return ledger.OverDaily(used, maxUSD, cfg.Budgets.DailyMicroUSD(person)), nil
 }
 
 // admitTask creates the Task before the issue, as RunLore does: the name is the key's, so a racing

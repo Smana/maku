@@ -810,3 +810,46 @@ func TestHandoffCheckRouteCarriesTheWholePlan(t *testing.T) {
 		t.Fatalf("wholePlans=%v issues=%+v", checked.WholePlans, checked.Issues)
 	}
 }
+
+// TestHandoffOnBehalfFormsAreOneIdentity: a handoff begun as slack:T/U is confirmed as
+// chat:slack:T/U and the reverse; another user is still foreign. The tool schemas advertise both.
+func TestHandoffOnBehalfFormsAreOneIdentity(t *testing.T) {
+	const alias, canonical, other = "slack:T01ABC/U02DEF", "chat:slack:T01ABC/U02DEF", "chat:slack:T01ABC/U09ZZZ"
+	for _, begin := range []struct{ from, to string }{{alias, canonical}, {canonical, alias}} {
+		st := newMemHandoffStore()
+		e := setup(t, mcpOn, withSponsored(sponsoredP), withIntakeOnHour(t, time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)),
+			actorOn(&actLog{}), withHandoffs(st))
+		first := call(t, e, bearer("slack-app"), "handoff", map[string]any{"text": "the install link in the README is dead", "on_behalf_of": begin.from})
+		var r struct {
+			ID string `json:"id"`
+		}
+		if first.isError || json.Unmarshal(first.structured, &r) != nil || r.ID == "" {
+			t.Fatalf("begin as %s: %+v", begin.from, first)
+		}
+		if got := call(t, e, bearer("slack-app"), "handoff", map[string]any{"id": r.ID, "acceptRest": true, "on_behalf_of": other}); !got.isError ||
+			got.text != "handoff_expired: start a new handoff" {
+			t.Fatalf("another user confirmed: %+v", got)
+		}
+		if got := call(t, e, bearer("slack-app"), "handoff", map[string]any{"id": r.ID, "acceptRest": true, "on_behalf_of": begin.to}); got.isError &&
+			got.text == "handoff_expired: start a new handoff" {
+			t.Fatalf("begun as %s, confirmed as %s: refused as foreign", begin.from, begin.to)
+		}
+	}
+	for name, schema := range map[string]json.RawMessage{"run_create": runCreateSchema, "handoff": handoffSchema} {
+		var s struct {
+			Properties map[string]struct{ Pattern string }
+		}
+		if err := json.Unmarshal(schema, &s); err != nil {
+			t.Fatal(err)
+		}
+		re := regexp.MustCompile(s.Properties["on_behalf_of"].Pattern)
+		for _, id := range []string{alias, canonical} {
+			if !re.MatchString(id) {
+				t.Errorf("%s's on_behalf_of pattern rejects %s", name, id)
+			}
+		}
+		if re.MatchString("chat:discord:g/u") {
+			t.Errorf("%s's on_behalf_of pattern accepts an unknown provider", name)
+		}
+	}
+}

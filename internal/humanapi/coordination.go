@@ -364,7 +364,7 @@ var coordinationPlanSchema = json.RawMessage(`{"type":"object","additionalProper
 	`"primary":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$","description":"the candidate where the parent issue and the integration check live"},` +
 	`"id":{"type":"string","pattern":"^[a-z2-7]{8}$","description":"the draft's id, to replan it; absent, a new one"},` +
 	`"version":{"type":"integer","minimum":1,"description":"the draft's version; absent, 1"},` +
-	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfRE.String() + `"}}}`)
+	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"}}}`)
 
 // coordinationPlanOutput is coordination_plan's structuredContent: the four fields of a PlanAttempt.
 var coordinationPlanOutput = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["plan","hash","diagnostics","planning"],` +

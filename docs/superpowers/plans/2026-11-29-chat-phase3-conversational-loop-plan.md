@@ -11,7 +11,7 @@
 
 **Tech Stack:** Go 1.24+, stdlib `testing` + `httptest`.
 
-**Spec:** [`docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md`](../specs/2026-11-29-first-class-chat-and-slack-v5-design.md) (§2.2 classifier guard, §4.2–§4.5; closes Bugs #2, #3, #5; satisfies AC5, AC8, AC9-classifier, AC11-router).
+**Spec:** [`docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md`](../specs/2026-11-29-first-class-chat-and-slack-v5-design.md) (§2.2 classifier guard, §3.3, §4.2–§4.5, and the [Review amendments](../specs/2026-11-29-first-class-chat-and-slack-v5-design.md#review-amendments-2026-11-29); closes Bugs #2, #3, #5; satisfies AC5, AC8, AC9-classifier, AC11-router).
 
 ---
 
@@ -21,6 +21,9 @@
 - **Every write intent requires an explicit author-only Confirm click** (with `textHash` verified by broker in Events API mode); no free-text message ever executes a write directly.
 - **Redaction first:** run `redact` on every `revise` note, `answer`, `steer`, and `amend` text before store append, factory forwarding, logging, or error return.
 - **No `KindTaskAmended` or `steer` text in logs, traces, or metric labels.**
+- **Four-eyes follows the words.** Whoever's text reaches a run is a prompter of that run: a steerer through the queue (SI17), an amender through `store.Prompters` (new in Task 2).
+- **A signed click is single-use.** No route in this phase asks the adapter to retry a signed action after a downstream failure; the append is the commit point and what follows it is retried by the broker or reported.
+- **The wire vocabulary is Phase 1's** (`confirm:<kind>`, `<kind>:<sub>`, the one value shape, `th` from `internal/intent`, the `maku_text` block). The adapter's counters are `slack_*`.
 - **SPDX headers**, stdlib `testing` only, injectable clocks, `task lint`, `task check`, English conventional commits without trailers.
 
 ---
@@ -32,19 +35,21 @@
 - Modify: `internal/envelope/payloads_test.go`
 - Modify: `internal/brief/brief.go` (render chronological `KindTaskAmended` events inside `ROOM-DATA-<nonce>` fence under `"Task amendments since the task was filed:\n"`, bounded by `maxQuote`)
 - Modify: `internal/brief/brief_test.go`
-- Modify: `internal/factory/api/acts.go` (add `POST /v1/tasks/{task}/amends`: verify standing [maintainer or starter with `MayStart`], redact text, post formatted amendment comment attributed to `@<github-login>` via `forge`, return `200`)
+- Modify: `internal/factory/api/acts.go` (add `POST /v1/tasks/{task}/amends`: verify standing [the stop/retry rule of spec §2.4: maintainer, or `requestedBy` with `MayStart`, then `actLoginWrites`], redact text, post formatted amendment comment attributed to `@<github-login>` via `forge`, idempotent on the room event's `seq` the broker sends, return `200`; the comment of an unsigned-transport amend ends `via Slack (unverified transport)`)
+- Modify: `web/src/chat.ts`, `web/src/render.ts`, `web/src/summary.ts` and their tests, `internal/summary`, `internal/roomview` (render a `task_amended` message as the human's change to the task; an unknown kind is never dropped), then rebuild `internal/humanapi/ui/dist/` (`task ui:check`)
 - Modify: `internal/factory/api/server.go` (register `POST /v1/tasks/{task}/amends`)
 - Modify: `internal/factory/api/acts_test.go`
 
 - [ ] **Step 1: Write failing tests**
   - `TestMessagePayload_KindTaskAmendedValidation`: accepts `KindTaskAmended` with `DeliveryNone` and non-empty text ≤ 2 KiB; rejects `DeliverySteering` / `DeliveryQueued` / empty / oversized text.
   - `TestBriefBuild_IncludesTaskAmendmentsInsideNonceFence`: multiple `KindTaskAmended` events appear in chronological order between the two `ROOM-DATA-<nonce>` lines; truncation preserves newest amendments and points to `room_read`; existing handoff/verdict/queued tests remain green.
-  - `TestFactoryAPI_AmendTaskMirrorsToGitHub`: authorized starter or maintainer mirrors redacted amendment comment to the task's GitHub issue; unredacted secret returns 400; unauthorized caller returns 403; sealed/terminal task returns 409.
+  - `TestFactoryAPI_AmendTaskMirrorsToGitHub`: authorized requester or maintainer mirrors redacted amendment comment to the task's GitHub issue; unredacted secret returns 400; unauthorized caller returns 403; sealed/terminal task returns 409; the same `seq` sent twice posts one comment.
+  - A `web/` vitest case and a `summary` case: a `task_amended` message renders, attributed, in the room page and in `maku status`.
 - [ ] **Step 2: Run failing tests**
   Run: `go test -race -count=1 ./internal/envelope ./internal/brief ./internal/factory/api -run 'TestMessagePayload_KindTaskAmended|TestBriefBuild_IncludesTaskAmendments|TestFactoryAPI_AmendTask'`
 - [ ] **Step 3: Implement `KindTaskAmended`, `brief.Build` amendment section, and factory `POST /v1/tasks/{task}/amends`**
 - [ ] **Step 4: Run tests**
-  Run: `go test -race -count=1 ./internal/envelope/... ./internal/brief/... ./internal/factory/api/...`
+  Run: `go test -race -count=1 ./internal/envelope/... ./internal/brief/... ./internal/factory/api/... ./internal/summary/... ./internal/roomview/... && task ui:test && task ui:check`
 - [ ] **Step 5: Commit**
   `feat(brief): add KindTaskAmended event, brief quoting, and factory issue mirror`
 
@@ -55,19 +60,22 @@
 **Files:**
 - Modify: `internal/humanapi/chatacts.go` (add `chatPlan`, `chatSplit`, `chatSteer`, `chatAmend` behind `ProofVerifier` + `textHash` verification + redaction + `rooms_chat_actions_total`)
 - Modify: `internal/humanapi/server.go` (register `POST /api/chat/plans`, `/api/chat/splits`, `/api/chat/steers`, `/api/chat/amends`)
-- Modify: `internal/runrequest/factory.go` (or factory HTTP client used by broker: add `Plan`, `Split`, `Amend` forwarding methods over mTLS `:8082`)
+- Modify: `internal/runrequest/tasks.go` (the factory client the broker's stop, retry and answer routes already use: add the `Plan`, `Split`, `Amend` forwarding methods over TLS `:8082`)
+- Modify: `internal/store/approvals.go` (`Prompters`: a fourth source, the human actors of the room's `task_amended` messages appended before the run's approval was requested) and `internal/store` tests (testcontainers)
 - Create: `internal/humanapi/chatloop_test.go`
 
 - [ ] **Step 1: Write failing tests (`internal/humanapi/chatloop_test.go`)**
   - `TestChatPlan_ForwardsApproveReviseSplit`: verifies proof, enforces `textHash` on `revise`, forwards to factory `POST /v1/tasks/{task}/plans`, refuses secret in `revise` note.
   - `TestChatSplit_ForwardsAcceptDecline`: verifies proof, forwards to factory `POST /v1/tasks/{task}/splits`.
-  - `TestChatSteer_AppendsQueuedMessageAndTriggersFourEyes` (SI8 + SI17): verifies proof + `textHash`, redacts text, appends `envelope.Message{Kind: KindChat, Delivery: DeliveryQueued}` to room log (never `DeliverySteering`!), and verifies the steer author is recorded among room prompters so a subsequent `forge.push` approval by that same human is refused by four-eyes.
-  - `TestChatAmend_AppendsKindTaskAmendedAndMirrorsIssue` (SI9): verifies proof + `textHash`, redacts text, appends `KindTaskAmended` to room log, and calls factory `POST /v1/tasks/{task}/amends`.
+  - `TestChatSteer_AppendsQueuedMessageAndTriggersFourEyes` (SI8 + SI17): verifies proof + `textHash`, redacts text, enqueues the note through the store's queue insert, exactly as the room page's queue does (the `queue` row with `author = human:<sub>` and its `DeliveryQueued` message; never `DeliverySteering`, and never a bare message append, which nothing would quote), and verifies that the run which consumes the note has the steerer among its prompters, so a `forge.push` approval of that run by the same human is refused by four-eyes.
+  - `TestChatAmend_AppendsKindTaskAmendedAndMirrorsIssue` (SI9): verifies proof + `textHash`, redacts text, appends `KindTaskAmended` to room log, and calls factory `POST /v1/tasks/{task}/amends` with the event's `seq`. A mirror that fails leaves the amendment appended and answers `ok` with the mirror reported as pending; the broker retries it a bounded number of times and never asks for the click again.
+  - `TestStore_PromptersIncludeAmenders` (store): after a human's `task_amended`, that human is among the prompters of every later run of the room, and four-eyes refuses them as approver; a run whose approval was requested before the amendment is unaffected.
+  - `TestChatLoop_PhaseGuards`: `plans` outside `plan_review`, `splits` outside `split_proposed` and a second answer to an answered pause are refused with a closed code and no side effect, on both transports (under Socket Mode this state check is what stands in for the replay fence).
 - [ ] **Step 2: Run failing tests**
   Run: `go test -race -count=1 ./internal/humanapi -run 'TestChatPlan|TestChatSplit|TestChatSteer|TestChatAmend'`
 - [ ] **Step 3: Implement routes, factory forwarding methods, and four-eyes prompter recording**
 - [ ] **Step 4: Run tests**
-  Run: `go test -race -count=1 ./internal/humanapi/... ./internal/runrequest/...`
+  Run: `go test -race -count=1 ./internal/humanapi/... ./internal/runrequest/... ./internal/store/...`
 - [ ] **Step 5: Commit**
   `feat(broker): add proof-verified /api/chat/{plans,splits,steers,amends} routes`
 
@@ -76,14 +84,17 @@
 ### Task 3: Fix `intent_classify` Schema Drift & Private-Repo Classifier Guard
 
 **Files:**
-- Modify: `internal/intent/intent.go` (export canonical `AllIntents()` slice including `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend`, `unknown`; enforce SI4 verbatim substring span rule for all text-bearing intents: `answer`, `plan_revise`, `steer`, `amend`)
+- Modify: `internal/intent/intent.go` (export canonical `AllIntents()` slice including `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend`, `unknown`; the six `answer` / `plan_*` / `split_*` labels are new constants, not renames; SI4's span rule (`intent.Span`, unchanged: a non-span falls back to the whole reply) applies to all text-bearing intents: `answer`, `plan_revise`, `steer`, `amend`)
+- Modify: `internal/intent/model.go` and `internal/intent/testdata/replies.jsonl` (the classifier prompt names the new labels and when each applies; the committed synthetic set gains rows for each, which CI runs model-free)
 - Modify: `internal/intent/intent_test.go`
-- Modify: `internal/humanapi/intentclassify.go` (build `intentClassifyOutput` JSON schema directly from `intent.AllIntents()` so it can never drift again [Bug #3b]; enforce private-repo guard: when room's repository is private, use `InternalURL`/`InternalAPIKeyFile` exclusively, or return `{intent: "unknown", reason: "private_classifier_unavailable"}` with zero calls to public `URL`)
+- Modify: `internal/humanapi/intentclassify.go` (build `intentClassifyOutput` JSON schema directly from `intent.AllIntents()` so it can never drift again [Bug #3b]; add the required `room` argument and the DM form of `channel` to `intentClassifySchema`, which today takes no room; enforce the private-repo guard from the `Room`'s own `spec.dataClass`, an unreadable room counting as internal: when the room is internal, use `InternalURL`/`InternalAPIKeyFile` exclusively, or return `{intent: "unknown", reason: "private_classifier_unavailable"}` with zero calls to public `URL`)
 - Modify: `internal/humanapi/intentclassify_test.go`
 
 - [ ] **Step 1: Write failing tests**
   - `TestIntent_SchemaMatchesAllIntents`: verifies every constant in `intent.AllIntents()` (including `retry_deeper`, `plan_*`, `split_*`, `steer`, `amend`) is accepted by `intentClassifyOutput` schema and `intent.Parse`.
-  - `TestIntent_SpanRuleCoversSteerAmendAndPlanRevise`: hallucinated/modified text not appearing verbatim as a substring of the user's reply is rejected to `unknown` (SI4).
+  - `TestIntent_SpanRuleCoversSteerAmendAndPlanRevise`: text the model wrote that is not a contiguous span of the user's reply (case and whitespace folded) is discarded and the whole reply is used, for all four text-bearing labels (SI4, as `intent.Span` does today); the answer's `textHash` is over the text returned.
+  - `TestIntentClassify_PhaseGatesNewLabels`: `plan_*` outside `plan_review`, `split_*` outside `split_proposed` and `answer` outside `needs_author` are answered `unknown`.
+  - `TestIntentClassify_ShadowModeAndSamples`: under `human.chat.intents.mode: shadow` the answer carries `shadow: true`; an internal room's reply and a DM's reply are never stored as samples, whatever `collect` says.
   - `TestIntentClassify_PrivateRepoRequiresInternalRoute` (AC9): room on private repo with `InternalURL == ""` returns `unknown` + `private_classifier_unavailable` and records zero requests to public gateway; with `InternalURL` set, calls only `InternalURL`.
 - [ ] **Step 2: Run failing tests**
   Run: `go test -race -count=1 ./internal/intent ./internal/humanapi -run 'TestIntent|TestIntentClassify'`
@@ -119,20 +130,20 @@
 ### Task 5: Filed-Thread Two-Tier Router, Author Isolation & Live Tier-1 Graduation
 
 **Files:**
-- Create: `internal/chat/router.go` (dispatches top-level vs filed-thread messages; implements strict author/reader isolation [Bug #5], state-aware capture when paused on `needs_author` or `plan_review`, filed-thread Tier-0 deterministic phrases [`status`, `pr`, `changes`, `needs`, `stop`, `cancel`, `retry`, `retry deeper`, `approve plan`, `split`, `accept split`, `decline split`, `steer: ...`, `amend: ...`], and live Tier-1 `intent_classify` graduation [Bug #3a] with `intents: on` default and `intents: shadow` opt-in; posts author-only 10-min Confirm/Cancel card with `textHash` on every write intent)
+- Create: `internal/chat/router.go` (dispatches top-level vs filed-thread messages; implements strict author/reader isolation [Bug #5], state-aware capture when paused on `needs_author` or `plan_review`, filed-thread Tier-0 deterministic phrases [`status`, `pr`, `changes`, `needs`, `stop`, `cancel`, `retry`, `retry deeper`, `approve plan`, `split`, `accept split`, `decline split`, `steer: ...`, `amend: ...`], and live Tier-1 `intent_classify` graduation [Bug #3a]: the broker's `human.chat.intents.mode` is the authority (an answer marked `shadow: true` is recorded and never acted on), a channel's own `intents` and `intentActions` only narrow it, and a DM follows the broker's mode; posts author-only 10-min Confirm/Cancel card with `textHash` on every write intent)
 - Create: `internal/chat/router_test.go`
-- Modify: `internal/metrics/metrics.go` (add `rooms_chat_intent_total`)
+- Modify: the adapter's recorder (the existing `slack_intents_total` family gains the `tier` and `intent` labels; it is the adapter's instrument, so nothing is added to the broker's `internal/metrics` set)
 
 - [ ] **Step 1: Write failing tests (`internal/chat/router_test.go`)**
   - `TestRouter_NonAuthorReadOnlyOnly` (Bug #5): in a filed room thread owned by User A, linked reader User B saying `"status"` gets room status; User B saying `"stop"`, `"steer: x"`, or replying during `needs_author` does **not** post a confirm card and spends **zero** `intent_classify` calls.
   - `TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview`: author replying `"use postgres 17"` while paused on `needs_author` posts Confirm/Cancel `answer` card with `textHash` (zero Tier-1 spend); author replying `"also update docs"` while paused on `plan_review` posts Confirm/Cancel `plan_revise` card with `textHash`.
-  - `TestRouter_Tier1LiveGraduatesReadAndWrite` (Bug #3a): with `intents: on`, natural-language `"can you bump to a stronger model and try again?"` classified as `retry_deeper` (`confidence: 0.91`) posts author-only Confirm/Cancel card (does NOT drop as shadow); `"what's the PR link?"` classified as `pr` answers immediately; low-confidence or `unknown` posts concise help hint; `intents: shadow` preserves shadow-only recording.
+  - `TestRouter_Tier1LiveGraduatesReadAndWrite` (Bug #3a): with `intents: on`, natural-language `"can you bump to a stronger model and try again?"` classified as `retry_deeper` (`confidence: 0.91`) posts author-only Confirm/Cancel card (does NOT drop as shadow); `"what's the PR link?"` classified as `pr` answers immediately; low-confidence or `unknown` posts concise help hint; a `shadow: true` answer, or a channel set to `intents: shadow`, preserves shadow-only recording; a channel set to `off` never asks the broker.
   - `TestRouter_ConfirmClickExecutesActionWithTextHash`: clicking Confirm dispatches to `/api/chat/{plans,splits,answers,stops,retries,steers,amends}` with `RawProof` and updates card to confirmed/refused state; clicking Cancel dismisses cleanly.
 - [ ] **Step 2: Run failing tests**
   Run: `go test -race -count=1 ./internal/chat -run TestRouter`
 - [ ] **Step 3: Implement `internal/chat/router.go` and connect to `internal/chat/slack` event loop**
 - [ ] **Step 4: Run tests**
-  Run: `go test -race -count=1 ./internal/chat/... ./internal/metrics/...`
+  Run: `go test -race -count=1 ./internal/chat/... ./internal/app/...`
 - [ ] **Step 5: Commit**
   `feat(chat): implement two-tier thread router, author isolation, and live Tier-1 intents`
 
@@ -149,6 +160,7 @@
   - `TestProjector_PlanReviewPostsInteractiveCard`: `plan_review` pause posts card with Approve/Split buttons and reply-to-revise hint; clicking Approve calls `POST /api/chat/plans` (`action: "approve"`).
   - `TestProjector_SplitProposedPostsInteractiveCard`: `split_proposed` pause renders proposed child slice titles with `[Accept split]` / `[Keep as one]`; clicking Accept calls `POST /api/chat/splits` (`action: "accept"`).
   - Verify non-author / non-maintainer clicking `[Approve plan]` or `[Accept split]` gets ephemeral refusal.
+  - The buttons are `plan:approve`, `plan:split`, `split:accept`, `split:decline`, with values binding the room (the broker resolves the room's task itself); a restricted (internal) room's pause posts only the Room UI link, no plan summary and no child titles.
 - [ ] **Step 2: Run failing tests**
   Run: `go test -race -count=1 ./internal/chat/... -run 'TestProjector_PlanReview|TestProjector_SplitProposed'`
 - [ ] **Step 3: Implement `plan_review` and `split_proposed` card rendering and click dispatch**

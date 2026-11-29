@@ -148,6 +148,23 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	// Chat link codes go a day after they expire; thread bindings and replay keys at expiry.
+	now := time.Now()
+	codes, err := st.PurgeChatLinkCodes(ctx, now)
+	log.Info("purged expired chat link codes", "codes", codes)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	threads, err := st.PurgeChatThreads(ctx, now)
+	log.Info("purged expired chat threads", "threads", threads)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	replays, err := st.PurgeChatReplayFence(ctx, now)
+	log.Info("purged expired chat replay keys", "keys", replays)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	return nil
 }
 
@@ -336,7 +353,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	}
 	if l := cfg.Human.SlackLink; l != nil { // the self-serve link: the App mints, a human confirms, the factory reads
 		humans.SlackLink = &humanapi.SlackLinker{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID, Repository: l.Repository}
-		api.SlackLinks, api.LinkReader = st, fconfig.PrincipalFactory
+		api.SlackLinks, api.ChatLinks, api.LinkReader = st, st, fconfig.PrincipalFactory
 	}
 	if l := cfg.Human.GitHubLink; l != nil { // the GitHub account link (v4 D8): a human links, the factory reads
 		if humans.GitHubLink, err = githubLinker(l, st, humans.Identity); err != nil {
@@ -349,29 +366,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
 	}
-	if l := cfg.Human.SlackDecide; l != nil { // the App's one deciding route (v3.x Slack push approval D14)
-		humans.SlackDecide = &humanapi.SlackDecider{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: mgr.GetClient(), Namespace: ns, Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs,
-			Metrics: m, Logger: log,
-			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
-		// Groups stays zero on purpose (D15): standing is the Room CR's alone, never a ZITADEL grant the
-		// broker would have to hold a token for.
-	}
-	if l := cfg.Human.SlackStop; l != nil {
-		humans.SlackStop = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: mgr.GetClient(), Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
-	if l := cfg.Human.SlackRetry; l != nil {
-		humans.SlackRetry = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: mgr.GetClient(), Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
-	if l := cfg.Human.SlackAnswer; l != nil {
-		humans.SlackAnswer = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
-			Rooms: mgr.GetClient(), Namespace: ns, Identity: humans.Identity, Access: humans.Access,
-			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
-	}
+	slackAndChatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
 	if sc, on := cfg.SlackIntents(); on { // intent_classify: the App's read-only classification (natural-language intents)
 		humans.Intents = intentClassifier(sc, st, red)
 	}
@@ -537,6 +532,12 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	if err != nil {
 		return nil, err
 	}
+	// The chat gate's visibility read is the broker's, not the planner's (v5 §2.2): the planner's
+	// own when it is on, so both share one cache, else one built over the same App.
+	visibility := intakePublicity(vis, accessTTL(cfg.Human))
+	if in != nil {
+		visibility = in.Public
+	}
 	// coordination_plan rides the planner's route and allowance, so it exists only beside it.
 	var coord *humanapi.CoordinationPlanner
 	if in != nil {
@@ -550,14 +551,14 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	}
 	wp := cfg.IntakeWholePlans()
 	return &humanapi.Server{Humans: humans, Groups: policy.Groups{Admin: groups.Admin, Member: groups.Member},
-		Intake: in, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
+		Intake: in, Visibility: visibility, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
 		HumanMode: mode, Origins: origins,
 		WebClient: webClient, PublicURL: cfg.PublicURL, Issuer: h.Issuer, RoomctlClient: roomctlClient,
 		ProjectID: projectID, Audience: audience, Preset: h.EffectivePreset(), TokenUse: h.EffectiveTokenUse(), Scopes: h.Scopes,
 		FactoryPrincipal: fconfig.PrincipalFactory,
 		Rooms:            rooms, Namespace: ns, Log: roomLog, Hub: hub, Runs: runs, Actor: actor, Metrics: m, UI: ui.FS, Logger: log,
 		MCP: h.MCP.Enabled, Needs: h.NeedsEnabled(), StartDefault: startDefault, StartExcept: startExcept,
-		Dashboards: dashboards, RoomActs: h.EffectiveRoomActs(), Unsafe: cfg.Install.Unsafe,
+		Dashboards: dashboards, RoomActs: h.EffectiveRoomActs(), Unsafe: cfg.EffectiveUnsafe(),
 		FactoryInstall: factoryInstall(cfg)}, nil
 }
 
@@ -598,6 +599,87 @@ func catalogueCache(cfg config.Config, m *metrics.Set) *humanapi.CatalogueCache 
 		reads = m
 	}
 	return humanapi.NewCatalogueCache(runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, reads, nil)
+}
+
+// slackAndChatRoutes wires the App's legacy /api/slack/* routes and the v5 /api/chat/* routes. The
+// legacy routes come from the legacy human.slack* blocks only, one route per block (v5 §1.2, C3): a
+// file that declares human.chat natively has none of those blocks (Validate refuses both together),
+// so its /api/slack/* paths are the mux's 404 and an events install serves no unproofed decision
+// route. The chat routes come from human.chat's providers, the legacy shim's synthesized one
+// included.
+func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.Store, rooms client.Reader, ns string,
+	m *metrics.Set, log *slog.Logger) {
+	if l := cfg.Human.SlackDecide; l != nil { // the App's one deciding route (v3.x Slack push approval D14)
+		humans.SlackDecide = &humanapi.SlackDecider{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
+			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs,
+			Metrics: m, Logger: log,
+			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
+		// Groups stays zero on purpose (D15): standing is the Room CR's alone, never a ZITADEL grant the
+		// broker would have to hold a token for.
+	}
+	if l := cfg.Human.SlackStop; l != nil {
+		humans.SlackStop = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
+			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
+			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
+	}
+	if l := cfg.Human.SlackRetry; l != nil {
+		humans.SlackRetry = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
+			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
+			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
+	}
+	if l := cfg.Human.SlackAnswer; l != nil {
+		humans.SlackAnswer = &humanapi.SlackActor{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID,
+			Rooms: rooms, Namespace: ns, Identity: humans.Identity, Access: humans.Access,
+			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
+	}
+	if p := chatProof(cfg, st, m, log); p != nil { // v5 chat: the broker-authoritative proof, and /api/chat/verify under events
+		humans.ChatProof = p
+		// The chat routes (v5 §1.2): the thread bindings, the links a clicker resolves through, and the
+		// same decide and act cores the legacy /api/slack/* routes run. Groups stays zero (D15).
+		humans.ChatThreads, humans.ChatLinks = st, st
+		// A provider the legacy shim synthesized serves only the act routes whose legacy block is set
+		// (final review I2): an upgrade grants no authority the file did not already give.
+		synth := cfg.ChatSynthesized()
+		if !synth || cfg.Human.SlackDecide != nil {
+			humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
+				Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
+				OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
+		}
+		humans.ChatAct = &humanapi.SlackActor{Store: st, Rooms: rooms, Namespace: ns,
+			Identity: humans.Identity, Access: humans.Access,
+			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
+		if synth {
+			humans.ChatActKinds = map[humanapi.ChatActionKind]bool{humanapi.ChatStop: cfg.Human.SlackStop != nil,
+				humanapi.ChatRetry: cfg.Human.SlackRetry != nil, humanapi.ChatAnswer: cfg.Human.SlackAnswer != nil}
+		}
+	}
+}
+
+// chatProof is human.chat's providers as the broker verifies them (v5 §3, §6.1), nil when none is
+// enabled. The signing secret is passed as its path, read at every verification.
+func chatProof(cfg config.Config, replay humanapi.ChatReplayStore, m *metrics.Set, log *slog.Logger) *humanapi.ChatProof {
+	sc := cfg.Human.Chat.Providers.Slack
+	if sc == nil || !sc.Enabled {
+		return nil
+	}
+	return &humanapi.ChatProof{
+		Providers: []humanapi.ProviderConfig{{
+			Name: "slack", Principal: "system:" + sc.Principal, WorkspaceID: sc.WorkspaceID, Transport: sc.Transport,
+			SigningSecretFile: sc.SigningSecretFile, AllowUnsignedDecisions: sc.AllowUnsignedDecisions,
+			AllowPrivateRepos: sc.AllowPrivateRepos,
+		}},
+		Verifiers: map[string]humanapi.ProofVerifier{"slack": humanapi.SlackVerifier{}},
+		Replay:    replay, Metrics: m, Logger: log, ConfirmTTL: confirmTTL(cfg),
+	}
+}
+
+// confirmTTL is how long a Confirm card stays clickable: human.chat.intents.confirmTTL, else the
+// default (zero, which the proof reads as config.DefaultConfirmTTL).
+func confirmTTL(cfg config.Config) time.Duration {
+	if ci, ok := cfg.ChatIntents(); ok {
+		return ci.ConfirmTTL.Duration
+	}
+	return 0
 }
 
 // intentClassifier is human.slackIntents as the human API serves it: the one bounded call through the

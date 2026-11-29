@@ -102,6 +102,11 @@ type Server struct {
 	// PrivateRefused is v4 D3: whether the repository is private code without its acknowledgement,
 	// refused new tasks (403 private_code_unacknowledged). nil refuses none.
 	PrivateRefused func(repository string) bool
+	// Visibility is the repository's GitHub visibility as the factory last read it ("public",
+	// "private", "internal"; "" before the first read, "unknown" when GitHub could not answer): the
+	// one source a sponsored task's dataClass is derived from (chat v5 §2.2). nil reads nothing, and
+	// every sponsored filing is refused access_unverified.
+	Visibility func(repository string) string
 	// Access is v2 D4: whether a human may write the repository on GitHub. nil refuses every
 	// human: GitHub is the one answer to who may change a repository, and there is no bypass.
 	Access WriteChecker
@@ -812,6 +817,22 @@ func canonicalRepository(listed []string, asked string) string {
 		}
 	}
 	return asked
+}
+
+// dataClassOf is repository's data class from its visibility (chat v5 §2.2): public for a public
+// repository, internal for a private or internal one, and false for one whose visibility is
+// unread, unreadable or nil-wired, so the caller fails closed and never defaults to public.
+func (s *Server) dataClassOf(repository string) (string, bool) {
+	if s.Visibility == nil {
+		return "", false
+	}
+	switch s.Visibility(repository) {
+	case "public":
+		return "public", true
+	case "private", "internal":
+		return "internal", true
+	}
+	return "", false
 }
 
 // privateRefused is PrivateRefused, nil refusing none.

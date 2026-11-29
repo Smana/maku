@@ -18,6 +18,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/sponsored"
 )
 
 // ActRequest is the POST /v1/tasks/{task}/stops and /retries body (SI23, WR4). Unknown fields are
@@ -26,6 +27,14 @@ import (
 type ActRequest struct {
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	Deeper     bool   `json:"deeper,omitempty"`
+	// Proof is how a chat action reached the broker, signed or unsigned (v5 §3.1): sponsored callers
+	// only, recorded on the task as AnnotationChatAct so its facts carry it. Empty records nothing.
+	Proof string `json:"proof,omitempty"`
+}
+
+// chatProofOK is a request's proof word: empty, or signed/unsigned from a sponsored caller.
+func chatProofOK(proof string, human bool) bool {
+	return proof == "" || (!human && envelope.ValidProof(proof))
 }
 
 // ActResult is the closed result vocabulary of POST /v1/tasks/{task}/stops and /retries.
@@ -147,9 +156,8 @@ func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}
@@ -330,9 +338,8 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}
@@ -451,7 +458,7 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
-	if !retry && in.Deeper {
+	if (!retry && in.Deeper) || !chatProofOK(in.Proof, humanRetry) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
@@ -493,9 +500,8 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}
@@ -510,7 +516,11 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 				refuse(w, code, reason)
 				return
 			}
-			if !rc.IsMaintainer(login) {
+			// chat v5 §2.4: a maintainer, or the task's own requester where MayStart would let them
+			// start it (access.start: write in effect), then GitHub write now either way. One step
+			// stricter than cancel.go's requester rule on purpose: a retry spends money, so it asks
+			// what starting the task asked.
+			if !rc.IsMaintainer(login) && (!requestedBy(t, login) || !rc.MayStart(login, cfg.Budgets)) {
 				reply(w, http.StatusOK, ActResult{Result: ActNotMaintainer})
 				return
 			}
@@ -563,6 +573,13 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 			}
 			t.Annotations[factoryv1.AnnotationStop] = "slack"
 			out = ActResult{Result: ActStopped}
+		}
+		if in.Proof != "" {
+			kind := "stop"
+			if retry {
+				kind = "retry"
+			}
+			t.Annotations[factoryv1.AnnotationChatAct] = kind + ":" + in.Proof
 		}
 
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))

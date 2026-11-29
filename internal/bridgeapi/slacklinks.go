@@ -7,12 +7,18 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/wire"
 )
 
 // SlackLinks reads the Slack self-serve link records; *store.Store implements it.
 type SlackLinks interface {
 	SlackLink(ctx context.Context, team, user string) (sub string, found bool, err error)
+}
+
+// ChatLinks reads the chat self-serve link records of any provider; *store.Store implements it.
+type ChatLinks interface {
+	ChatLink(ctx context.Context, provider, workspace, user string) (sub string, found bool, err error)
 }
 
 var (
@@ -46,6 +52,46 @@ func (s *Server) slackLink(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		s.logFailure(w, err, "read a slack link")
+	case !found:
+		fail(w, http.StatusNotFound, wire.ReasonNotLinked)
+	default:
+		reply(w, http.StatusOK, map[string]string{"sub": sub})
+	}
+}
+
+// chatLink: GET /v1/links/chat?identity= (chat:<provider>:<workspace>/<user>, or the slack:<team>/<user>
+// alias) or ?provider=&workspace=&user=, the link reader's only. Like slackLink, the answer is the
+// sub, never a login. A user with no link is a 404 not_linked.
+func (s *Server) chatLink(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.systemAuth(w, r)
+	if !ok {
+		return
+	}
+	if s.ChatLinks == nil || s.LinkReader == "" || p.ID != s.LinkReader {
+		fail(w, http.StatusForbidden, wire.ReasonNotPermitted)
+		return
+	}
+	release, ok := s.admit(w, p.ID)
+	if !ok {
+		return
+	}
+	defer release()
+	q := r.URL.Query()
+	id := sponsored.ChatIdentity{Provider: q.Get("provider"), Workspace: q.Get("workspace"), User: q.Get("user")}
+	if raw := q.Get("identity"); raw != "" {
+		var err error
+		if id, err = sponsored.ParseChatIdentity(raw); err != nil {
+			fail(w, http.StatusBadRequest, wire.ReasonBadChatUser)
+			return
+		}
+	} else if !sponsored.ValidChatParts(id.Provider, id.Workspace, id.User) {
+		fail(w, http.StatusBadRequest, wire.ReasonBadChatUser)
+		return
+	}
+	sub, found, err := s.ChatLinks.ChatLink(r.Context(), id.Provider, id.Workspace, id.User)
+	switch {
+	case err != nil:
+		s.logFailure(w, err, "read a chat link")
 	case !found:
 		fail(w, http.StatusNotFound, wire.ReasonNotLinked)
 	default:

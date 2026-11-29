@@ -237,6 +237,20 @@ func TestDecideReplaysItsKey(t *testing.T) {
 			t.Fatalf("decision %q: %v", bad, err)
 		}
 	}
+	// A chat decision records its proof word (v5 §3.1); anything else the caller's payload says is
+	// not the event's.
+	if err := func() error {
+		_, _, err := s.RequestApproval(ctx, approval("ap3", "e3", "c3", time.Hour), approvalDraft())
+		return err
+	}(); err != nil {
+		t.Fatal(err)
+	}
+	chat := deciderDraft("human:x", 5)
+	chat.Payload = envelope.Must(envelope.ApprovalDecidedPayload{ApprovalID: "forged", Decision: "denied", Proof: "signed"})
+	if ev, _, err := s.Decide(ctx, "ap3", "approved", "human:x", "", chat); err != nil ||
+		string(ev.Payload) != `{"approvalId":"ap3","decision":"approved","proof":"signed"}` {
+		t.Fatalf("a chat decision: %s %v", ev.Payload, err)
+	}
 	if _, _, err := s.Decide(ctx, "nope", "approved", "human:x", "", deciderDraft("human:x", 4)); !errors.Is(err, ErrNoApproval) {
 		t.Fatalf("an unknown approval: %v", err)
 	}

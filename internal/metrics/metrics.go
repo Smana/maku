@@ -212,6 +212,12 @@ type Set struct {
 	// knowledgeCalls is rooms_knowledge_calls_total{tool,outcome} (EX11): the knowledge endpoint's
 	// kb_search and kb_get calls on :8090, by a closed outcome.
 	knowledgeCalls metric.Int64Counter
+	// chatProofs, chatActions and chatVerifySeconds are rooms_chat_proof_total{provider,transport,
+	// result}, rooms_chat_actions_total{provider,action,result} and
+	// rooms_chat_verify_duration_seconds{provider} (v5 chat): the broker's verification of a chat
+	// adapter's proof, the actions it relayed, and the edge route's latency. Every label is closed.
+	chatProofs, chatActions metric.Int64Counter
+	chatVerifySeconds       metric.Float64Histogram
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -369,6 +375,17 @@ func New(meter metric.Meter) (*Set, error) {
 	s.knowledgeCalls, err = meter.Int64Counter("rooms_knowledge_calls_total",
 		metric.WithDescription("Knowledge tool calls forwarded from :8090, by tool and outcome."))
 	check(err)
+	s.chatProofs, err = meter.Int64Counter("rooms_chat_proof_total",
+		metric.WithDescription("Chat adapter proofs the broker verified, by provider, transport and the closed result."))
+	check(err)
+	s.chatActions, err = meter.Int64Counter("rooms_chat_actions_total",
+		metric.WithDescription("Chat actions relayed by an adapter, by provider, action and result."))
+	check(err)
+	// The SLO is p99 under 25 ms: a local HMAC and a file read, inside Slack's 3 s ACK.
+	s.chatVerifySeconds, err = meter.Float64Histogram("rooms_chat_verify_duration_seconds",
+		metric.WithDescription("One POST /api/chat/verify, the signing secret's read included."),
+		metric.WithExplicitBucketBoundaries(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -495,8 +512,20 @@ func (s *Set) Needs(kinds map[string]int) {
 var (
 	coordViewOutcomes     = map[string]bool{"ok": true, "restricted": true, "not_found": true, "unverified": true}
 	coordCheckoutOutcomes = map[string]bool{"served": true, "restricted": true, "not_ready": true, "unavailable": true}
-	knowledgeToolNames    = map[string]bool{"kb_search": true, "kb_get": true}
-	knowledgeOutcomes     = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
+	chatProviders         = map[string]bool{"slack": true, "teams": true, "matrix": true}
+	chatTransports        = map[string]bool{"socket": true, "events": true}
+	// chatProofResults is the spec's closed list (v5 Observability): every refusal of §3.3, the
+	// scope refusal of §1.2 (not_permitted, a foreign provider or workspace, verified or claimed) and
+	// the thread binding's conflict of §1.1.
+	chatProofResults = map[string]bool{"ok": true, "invalid_sig": true, "stale": true, "replay": true,
+		"text_hash_mismatch": true, "action_mismatch": true, "target_mismatch": true, "not_requester": true,
+		"confirm_expired": true, "downgrade_refused": true, "unsigned_refused": true, "too_large": true,
+		"malformed": true, "unavailable": true, "not_permitted": true, "thread_conflict": true}
+	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
+	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
+	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
+	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
+	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
 )
 
@@ -534,6 +563,30 @@ func (s *Set) PolicyChange(ctx context.Context, repository, class, change string
 // least one withheld), not_found or unverified.
 func (s *Set) CoordinationView(ctx context.Context, outcome string) {
 	s.coordViews.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(coordViewOutcomes, outcome))))
+}
+
+// ChatProof counts one chat request's verification, once: provider slack, teams or matrix;
+// transport socket or events (the provider's configured one); result ok or the closed refusal of
+// chatProofResults (invalid_sig, stale, replay, text_hash_mismatch, action_mismatch,
+// target_mismatch, not_requester, confirm_expired, downgrade_refused, unsigned_refused, too_large,
+// malformed, unavailable, not_permitted, thread_conflict). Anything else is counted as other.
+func (s *Set) ChatProof(ctx context.Context, provider, transport, result string) {
+	s.chatProofs.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider)),
+		attribute.String("transport", closed(chatTransports, transport)), attribute.String("result", closed(chatProofResults, result))))
+}
+
+// ChatAction counts one chat action: action is task, plan, split, answer, stop, retry, steer, amend
+// or decide, proof signed or unsigned (whether the broker verified the click), result ok, refused
+// or error.
+func (s *Set) ChatAction(ctx context.Context, provider, action, proof, result string) {
+	s.chatActions.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider)),
+		attribute.String("action", closed(chatActionNames, action)), attribute.String("proof", closed(chatActionProofs, proof)),
+		attribute.String("result", closed(chatActionResults, result))))
+}
+
+// ChatVerifySeconds records one POST /api/chat/verify's duration.
+func (s *Set) ChatVerifySeconds(ctx context.Context, provider string, d time.Duration) {
+	s.chatVerifySeconds.Record(ctx, d.Seconds(), metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or

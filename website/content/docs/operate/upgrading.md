@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
 - [The `golang` profile reaches the Go vulnerability database](#the-golang-profile-reaches-the-go-vulnerability-database)
 - [`evaluation.treatmentModel`](#evaluationtreatmentmodel)
@@ -61,6 +62,62 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Chat links and threads move to the chat tables
+
+No value changes. The broker's schema migration `chat_seam` adds the provider-keyed chat tables
+(`chat_links`, `chat_link_codes`, `chat_threads`, `chat_replay_fence`) and copies every row of
+`slack_links` into `chat_links` as provider `slack`. From this release the broker reads and writes
+links only there; `/link/slack` and `slack_link_code` keep working, on the new tables.
+
+- **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
+  place and no longer read. An unlink on the new broker deletes the user's `slack_links` row as well
+  as the `chat_links` one. The next minor's cleanup migration copies `slack_links` into `chat_links`
+  once more (`ON CONFLICT DO NOTHING`), then drops both, so it brings back no link removed after the
+  upgrade.
+- **During the rolling update.** The chart migrates in an init container, so replicas of the
+  previous release keep serving while the new ones start, against the legacy tables. A link someone
+  completes on an old replica in that window lands in `slack_links` only: the new broker answers
+  that user `not_linked` until they link again, or until the cleanup migration copies it. An unlink
+  made on an old replica in that window is not honoured by the new broker, which still holds the
+  copied link: the user unlinks again. A link code minted before the upgrade is not copied (a code
+  lives 10 minutes): ask the App for a new one.
+- **Rolling back.** The previous release reads `slack_links`, which is intact, so every link made
+  before the upgrade survives a rollback. Links made after the upgrade live in `chat_links` only
+  and are lost by it: those users link again.
+- **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
+  from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
+  warning at start. Keep the `human.slack*` blocks for this release: a native `human.chat` block is
+  not fully served yet (no link page, no intent classifier from it), and the release that ships the
+  v5 Slack adapter says when to move. A file that declares `human.chat` as well is refused. Quote
+  `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
+  `on`, and `off` as `off`.
+- **The data class of an API filing is derived.** `POST /v1/tasks` no longer reads `dataClass`:
+  every caller's task, a machine principal's and the legacy Slack App's included, takes the
+  repository's GitHub visibility, `internal` for a private or internal repository. On a private
+  repository with `spec.privateCode.acknowledged`, such filings now land `internal`: give the
+  factory an internal model route (an internal tier model or gateway) before upgrading, or they
+  cannot run. While the factory has not read a repository's visibility, a filing is refused
+  `503 access_unverified` rather than filed public. A legacy `human.slack*` install files no
+  private repository from Slack (the synthesized provider has no `allowPrivateRepos`, Lock 3).
+  Label-sourced intake (the trigger label, and schedules or routines that name no class) still
+  takes `defaults.dataClass`, so on such a repository a labelled issue and an API filing can carry
+  different classes; a later release aligns them.
+- **Who may stop or retry.** A chat or Slack stop or retry, and the room page's retry, now accept a
+  maintainer or the task's own requester where `access.start` would let them start it, with write on
+  GitHub either way. Before, a stop or retry from Slack needed a maintainer.
+- **A chat filing's default ceiling.** `run_create` from a chat provider's principal without
+  `max_cost` is no longer refused: it takes the DM ceiling, `min(workflow ceiling, principal
+  maxCostUSD)`, from the factory's catalogue (and a plan's own ceiling when lower). Any other caller
+  still must send `max_cost`.
+- **Rolling back the factory.** A reservation now carries the chat sponsor beside the principal and
+  the person. An older factory ignores that field, so after a rollback the sponsoring principal's
+  reserved day is under-counted until the runs reserved on the new release release their
+  reservations; what they spent is still settled correctly.
+- **Links during the roll.** A link made on a new broker replica lives in `chat_links` only, so the
+  old replicas still serving during the roll answer that user `not_linked` until the roll ends.
+- **New metrics.** `maku_rooms_chat_proof_total`, `maku_rooms_chat_actions_total` and
+  `maku_rooms_chat_verify_duration_seconds` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
 
 ## Upkeep routines and `schedules[]` deprecation
 

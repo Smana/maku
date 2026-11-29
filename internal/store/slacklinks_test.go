@@ -130,8 +130,8 @@ func TestSlackCodesBounded(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
 	now := time.Now().UTC()
-	if _, err := s.pool.Exec(ctx, `INSERT INTO slack_link_codes (code_sha256, team_id, user_id, expires_at)
-		SELECT sha256(i::text::bytea), 'T01ABC', 'U' || lpad(i::text, 4, '0'), $1 FROM generate_series(1, $2) i`, now.Add(time.Minute), MaxSlackCodes); err != nil {
+	if _, err := s.pool.Exec(ctx, `INSERT INTO chat_link_codes (code_hash, provider, workspace_id, user_id, created_at, expires_at)
+		SELECT sha256(i::text::bytea), 'slack', 'T01ABC', 'U' || lpad(i::text, 4, '0'), $1::timestamptz, $1::timestamptz + interval '1 minute' FROM generate_series(1, $2) i`, now, MaxSlackCodes); err != nil {
 		t.Fatal(err)
 	}
 	c := SlackCode{Team: "T01ABC", User: "U02NEW", Expires: now.Add(10 * time.Minute)}
@@ -143,7 +143,7 @@ func TestSlackCodesBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM slack_link_codes`).Scan(&n); err != nil || n != 1 {
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM chat_link_codes`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows left: %d %v", n, err)
 	}
 }

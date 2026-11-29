@@ -16,6 +16,8 @@ func TestSponsoredSeries(t *testing.T) {
 	s.MaxCost(ctx, 2_000_000)
 	s.APIIntake(ctx, "admitted")
 	s.APIIntake(ctx, "not_linked")
+	s.APIIntake(ctx, "access_unverified")       // chat v5 §2.2: an unread visibility, and sponsorOf's unread permission
+	s.APIIntake(ctx, "person_budget_exhausted") // a sponsored filing's person day is spent
 	s.APIIntake(ctx, "a code nobody wrote")
 	s.APIIntake(WithPrincipal(ctx, "system:<script>"), "admitted")
 	out := scrape()
@@ -24,6 +26,8 @@ func TestSponsoredSeries(t *testing.T) {
 		`maku_factory_max_cost_usd_total{principal="system:slack-app"} 2` + "\n",
 		`maku_factory_api_intake_total{outcome="admitted",principal="system:slack-app"} 1` + "\n",
 		`maku_factory_api_intake_total{outcome="not_linked",principal="system:slack-app"} 1` + "\n",
+		`maku_factory_api_intake_total{outcome="access_unverified",principal="system:slack-app"} 1` + "\n",
+		`maku_factory_api_intake_total{outcome="person_budget_exhausted",principal="system:slack-app"} 1` + "\n",
 		`maku_factory_api_intake_total{outcome="other",principal="system:slack-app"} 1` + "\n",
 		`maku_factory_api_intake_total{outcome="admitted",principal="other"} 1` + "\n",
 	} {

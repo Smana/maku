@@ -5,8 +5,12 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +19,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/runrequest"
@@ -577,3 +582,233 @@ func TestRunCreateFromHandoff(t *testing.T) {
 		t.Fatalf("asked the factory %d times, want the one agreeing call", len(f.got))
 	}
 }
+
+// unreadablePublicity is a planner whose visibility read fails: GitHub could not answer.
+type unreadablePublicity struct{}
+
+func (unreadablePublicity) Public(context.Context, string) (bool, error) {
+	return false, errors.New("github unreachable")
+}
+
+// lockOneFactory is the factory's Lock 1 (v5 §2.2): it refuses a private repository's filing as
+// private_code_unacknowledged unless acknowledged, as privateRefused does, and keeps every request.
+type lockOneFactory struct {
+	fakeTaskFactory
+	acknowledged bool
+}
+
+func (f *lockOneFactory) CreateTask(ctx context.Context, r runrequest.TaskRequest) (runrequest.TaskResult, error) {
+	res, err := f.fakeTaskFactory.CreateTask(ctx, r)
+	if !f.acknowledged && strings.EqualFold(r.Repository, "Smana/priv") {
+		return runrequest.TaskResult{}, runrequest.ErrRefused{Status: 403, Reason: "private_code_unacknowledged"}
+	}
+	return res, err
+}
+
+// chatFiling is run_create's arguments for a chat user filing into repo, with the client's own word
+// on dataClass, which the broker never reads.
+func chatFiling(repo, dataClass string) map[string]any {
+	a := map[string]any{"repo": repo, "text": "fix it", "max_cost": 1, "on_behalf_of": "slack:" + slackTeam + "/U02"}
+	if dataClass != "" {
+		a["dataClass"] = dataClass
+	}
+	return a
+}
+
+// v5 §2.2: a chat filing on a private repository goes through only when all three locks hold, with a
+// dataClass the broker derived; each missing lock answers its own reason (Locks 2 and 3 the broker's,
+// before the factory is asked, Lock 1 the factory's); the client saying public changes nothing.
+func TestRunCreate_PrivateRepoRequiresAllThreeLocks(t *testing.T) {
+	public := publicRepos{"smana/pub": true}
+	for _, ack := range []bool{false, true} {
+		for _, internal := range []bool{false, true} {
+			for _, allow := range []bool{false, true} {
+				want := ""
+				switch {
+				case !internal:
+					want = "private_planner_unavailable"
+				case !allow:
+					want = "chat_private_repos_disabled"
+				case !ack:
+					want = "private_code_unacknowledged"
+				}
+				name := fmt.Sprintf("acknowledged=%v internal=%v allow=%v", ack, internal, allow)
+				t.Run(name, func(t *testing.T) {
+					f := &lockOneFactory{fakeTaskFactory: fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}, acknowledged: ack}
+					e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+						chatReposOn(&starterCatalogue{}, chatLinkTable{}, public, internal, allow))
+					got := call(t, e, bearer("slack-app"), "run_create", chatFiling("Smana/priv", "public"))
+					if want == "" {
+						if got.isError {
+							t.Fatalf("all three locks hold: %+v", got)
+						}
+						if len(f.got) != 1 || f.got[0].DataClass != "internal" {
+							t.Fatalf("the factory was asked %+v, want one internal request", f.got)
+						}
+						return
+					}
+					if !got.isError || !strings.Contains(got.text, want) {
+						t.Fatalf("%+v, want %s", got, want)
+					}
+					if brokerLock := want != "private_code_unacknowledged"; brokerLock && len(f.got) != 0 {
+						t.Fatalf("a broker lock failed and the factory was still sent the text: %+v", f.got)
+					}
+				})
+			}
+		}
+	}
+	t.Run("a public repository is filed public", func(t *testing.T) {
+		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+		e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+			chatReposOn(&starterCatalogue{}, chatLinkTable{}, public, false, false))
+		if got := call(t, e, bearer("slack-app"), "run_create", chatFiling("Smana/pub", "internal")); got.isError ||
+			len(f.got) != 1 || f.got[0].DataClass != "public" {
+			t.Fatalf("%+v %+v", got, f.got)
+		}
+	})
+	t.Run("an unreadable visibility refuses, never public", func(t *testing.T) {
+		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+		e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+			chatReposOn(&starterCatalogue{}, chatLinkTable{}, public, true, true),
+			func(s *Server, _ *fanout.Hub, _ *hubView) { s.Intake.Public = unreadablePublicity{} })
+		if got := call(t, e, bearer("slack-app"), "run_create", chatFiling("Smana/pub", "public")); !got.isError ||
+			!strings.Contains(got.text, "access_unverified") || len(f.got) != 0 {
+			t.Fatalf("%+v %+v", got, f.got)
+		}
+	})
+}
+
+// R6: dataClass is optional and never read: without it, with public and with internal, a filing is
+// the same request, and the schema requires it no more.
+func TestRunCreate_DataClassIsOptionalAndUnread(t *testing.T) {
+	var schema struct {
+		Required   []string                  `json:"required"`
+		Properties map[string]map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(runCreateSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(schema.Required, "dataClass") || schema.Properties["dataClass"] == nil {
+		t.Fatalf("dataClass must stay in the schema, optional: %+v", schema)
+	}
+	for name, chat := range map[string]bool{"a chat principal": true, "another sponsored principal": false} {
+		t.Run(name, func(t *testing.T) {
+			var sent []runrequest.TaskRequest
+			for _, dc := range []string{"", "public", "internal"} {
+				f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+				opts := []option{mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f)}
+				if chat {
+					opts = append(opts, chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false))
+				}
+				e := setup(t, opts...)
+				if got := call(t, e, bearer("slack-app"), "run_create", chatFiling("Smana/pub", dc)); got.isError || len(f.got) != 1 {
+					t.Fatalf("dataClass %q: %+v %+v", dc, got, f.got)
+				}
+				r := f.got[0]
+				r.IdempotencyKey = "" // the default key hashes the arguments, the field included
+				sent = append(sent, r)
+			}
+			if !reflect.DeepEqual(sent[0], sent[1]) || !reflect.DeepEqual(sent[1], sent[2]) {
+				t.Fatalf("the client's dataClass reached the request: %+v", sent)
+			}
+		})
+	}
+}
+
+// v5 §2.4: a chat filing with no max_cost (a DM: no channel cap) is charged
+// min(workflowCeiling, principal.maxCostUSD) from the factory's catalogue; another sponsored
+// principal still has to name its ceiling (F4).
+func TestRunCreate_DMMaxCostDefault(t *testing.T) {
+	args := chatFiling("Smana/pub", "")
+	delete(args, "max_cost")
+	f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+	e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+		chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false))
+	if got := call(t, e, bearer("slack-app"), "run_create", args); got.isError || len(f.got) != 1 || f.got[0].MaxCostUSD != 2 {
+		t.Fatalf("the lower of the workflow's 3 and the principal's 2: %+v %+v", got, f.got)
+	}
+	f = &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+	e = setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f))
+	if got := call(t, e, bearer("slack-app"), "run_create", args); !got.isError || !strings.Contains(got.text, "max_cost") || len(f.got) != 0 {
+		t.Fatalf("no chat provider, no default: %+v %+v", got, f.got)
+	}
+}
+
+// v5 §2.2, Phase 1's ship boundary: the visibility read is the broker's own, not the planner's, so a
+// chat principal on a broker with no planner (a legacy maku-slack install) still files a public
+// repository; a private one is refused by Lock 2, and no read at all fails closed.
+func TestRunCreate_ChatWithoutAPlanner(t *testing.T) {
+	noPlanner := func(vis intake.Publicity) option {
+		return func(s *Server, _ *fanout.Hub, _ *hubView) { s.Intake, s.Visibility = nil, vis }
+	}
+	for name, c := range map[string]struct {
+		vis  intake.Publicity
+		repo string
+		want string // "" files with dataClass public
+	}{
+		"a public repository":      {publicRepos{"smana/pub": true}, "Smana/pub", ""},
+		"a private repository":     {publicRepos{"smana/pub": true}, "Smana/priv", "private_planner_unavailable"},
+		"no visibility read":       {nil, "Smana/pub", "access_unverified"},
+		"an unreadable visibility": {unreadablePublicity{}, "Smana/pub", "access_unverified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+			e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+				chatReposOn(&starterCatalogue{}, chatLinkTable{}, nil, false, false), noPlanner(c.vis))
+			got := call(t, e, bearer("slack-app"), "run_create", chatFiling(c.repo, "public"))
+			if c.want == "" {
+				if got.isError || len(f.got) != 1 || f.got[0].DataClass != "public" {
+					t.Fatalf("%+v %+v", got, f.got)
+				}
+				return
+			}
+			if !got.isError || !strings.Contains(got.text, c.want) || len(f.got) != 0 {
+				t.Fatalf("%+v %+v, want %s", got, f.got, c.want)
+			}
+		})
+	}
+}
+
+// v5 §2.4: the DM default is also bounded by a carried plan's own ceiling, and a catalogue with no
+// ceiling to read (no principal caps, no workflow ceiling) or none at all refuses as the arguments'
+// error rather than guessing one.
+func TestRunCreate_DMMaxCostDefaultBounds(t *testing.T) {
+	t.Run("a catalogue with nothing to default to", func(t *testing.T) {
+		for name, cat := range map[string]capsCatalogue{"no caps": {}, "unreadable": {fail: true}} {
+			t.Run(name, func(t *testing.T) {
+				args := chatFiling("Smana/pub", "")
+				delete(args, "max_cost")
+				f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+				e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withTaskFactory(f),
+					chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false),
+					func(s *Server, _ *fanout.Hub, _ *hubView) { s.Catalogue = NewCatalogueCache(cat, nil, nil) })
+				if got := call(t, e, bearer("slack-app"), "run_create", args); !got.isError ||
+					!strings.Contains(got.text, "invalid_arguments") || len(f.got) != 0 {
+					t.Fatalf("%+v %+v", got, f.got)
+				}
+			})
+		}
+	})
+	t.Run("a plan's ceiling under the workflow's", func(t *testing.T) {
+		plan := intake.Plan{Budget: intake.Budget{CeilingUSD: 1.25}, Issues: []intake.Issue{{}}}
+		a := runCreateArgs{Repo: "Smana/pub", Plan: json.RawMessage(mustJSON(t, plan))}
+		e := setup(t, chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false))
+		got, err := e.srv.dmMaxCost(t.Context(), sponsoredP, a)
+		if err != nil || got != 1.25 {
+			t.Fatalf("%v %v, want the plan's 1.25 under min(3, 2)", got, err)
+		}
+	})
+}
+
+// capsCatalogue is a factory whose catalogue names no ceiling (no workflow ceiling, no principal
+// caps), or, with fail, cannot be read.
+type capsCatalogue struct{ fail bool }
+
+func (c capsCatalogue) Catalogue(_ context.Context, _, repository, _ string) (catalogue.Catalogue, error) {
+	if c.fail {
+		return catalogue.Catalogue{}, errors.New("factory unreachable")
+	}
+	return catalogue.Catalogue{Repository: repository, Starter: true, DefaultWorkflow: "standard"}, nil
+}
+
+func (capsCatalogue) Repositories(context.Context, string) ([]string, error) { return nil, nil }

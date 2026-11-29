@@ -33,6 +33,10 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 		Outcome: t.Spec.Outcome,
 		Source:  t.Spec.Source.Kind,
 	}
+	if kind, proof, ok := strings.Cut(t.Annotations[v1alpha1.AnnotationChatAct], ":"); ok &&
+		slices.Contains(envelope.ChatActKinds(), kind) && envelope.ValidProof(proof) {
+		f.ChatAct = &envelope.ChatActFact{Kind: kind, Proof: proof}
+	}
 	if t.Spec.Source.Kind == v1alpha1.SourceKindRoutine {
 		if name := routineName(t); envelope.ValidRoutineName(name) {
 			f.Routine = name

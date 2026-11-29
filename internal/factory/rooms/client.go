@@ -685,7 +685,7 @@ func spanReason(r string) string {
 	switch r {
 	case wire.ReasonBadRoom, wire.ReasonBadMessage, wire.ReasonUnauthenticated, wire.ReasonNotPermitted,
 		wire.ReasonNoRoom, wire.ReasonSealed, wire.ReasonRateLimited, wire.ReasonLogUnavailable, wire.ReasonTimedOut,
-		wire.ReasonBadStream, wire.ReasonBadConsume, wire.ReasonNoQueue, wire.ReasonNotLinked, wire.ReasonBadSlackUser,
+		wire.ReasonBadStream, wire.ReasonBadConsume, wire.ReasonNoQueue, wire.ReasonNotLinked, wire.ReasonBadSlackUser, wire.ReasonBadChatUser,
 		wire.ReasonBadGrant, wire.ReasonNoGrant, wire.ReasonGrantState, wire.ReasonBadSub,
 		wire.ReasonBadHandoffStart, wire.ReasonNoHandoffStart:
 		return r

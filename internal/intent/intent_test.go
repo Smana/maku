@@ -97,6 +97,20 @@ func TestTextHash(t *testing.T) {
 	}
 }
 
+// ConfirmHash is th (v5 §3.3): the first 32 hex of the digest TextHash names, over the exact
+// bytes, with no canonicalization.
+func TestConfirmHash(t *testing.T) {
+	for _, text := range []string{"", "orig", " Also add a unit test ", "caf\u00e9 &amp; <b>"} {
+		full := strings.TrimPrefix(TextHash(text), "sha256:")
+		if got := ConfirmHash(text); got != full[:32] {
+			t.Fatalf("ConfirmHash(%q) = %q, want %q", text, got, full[:32])
+		}
+	}
+	if ConfirmHash("a ") == ConfirmHash("a") {
+		t.Fatal("trailing space folded: th is over the exact bytes")
+	}
+}
+
 type sample struct {
 	Reply string `json:"reply"`
 	Label string `json:"label"`

@@ -442,9 +442,10 @@ type Source struct {
 	// +kubebuilder:validation:MaxLength=46
 	// +optional
 	Sponsor string `json:"sponsor,omitempty"`
-	// The external user a link made the sponsor (R9): slack:<team>/<user>.
-	// +kubebuilder:validation:Pattern=`^slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}$`
-	// +kubebuilder:validation:MaxLength=64
+	// The external user a link made the sponsor (R9): chat:<provider>:<workspace>/<user>, or its
+	// slack:<team>/<user> alias (internal/sponsored.ParseChatIdentity is the one parser).
+	// +kubebuilder:validation:Pattern=`^(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|chat:(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|(teams|matrix):[A-Za-z0-9._=@+-]{1,128}/[A-Za-z0-9._=@+-]{1,128}))$`
+	// +kubebuilder:validation:MaxLength=300
 	// +optional
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 }

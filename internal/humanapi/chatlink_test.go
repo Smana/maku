@@ -22,66 +22,68 @@ import (
 	"github.com/Smana/maku/internal/store"
 )
 
-// memLinks is the store's link tables, kept to the store's rules (store/slacklinks_test.go proves
+// memLinks is the store's link tables, kept to the store's rules (store/chatlinks_test.go proves
 // those against PostgreSQL).
 type memLinks struct {
 	mu    sync.Mutex
 	codes map[string]*memCode
-	links map[string]store.SlackLink // team/user
-	subs  map[string]string          // team/user -> sub
+	links map[string]store.ChatLink // provider/workspace/user
+	subs  map[string]string         // provider/workspace/user -> sub
 }
 
 type memCode struct {
-	store.SlackCode
+	store.ChatCode
 	used bool
 }
 
 func newMemLinks() *memLinks {
-	return &memLinks{codes: map[string]*memCode{}, links: map[string]store.SlackLink{}, subs: map[string]string{}}
+	return &memLinks{codes: map[string]*memCode{}, links: map[string]store.ChatLink{}, subs: map[string]string{}}
 }
 
-func (m *memLinks) MintSlackCode(_ context.Context, h []byte, c store.SlackCode, _ time.Time) error {
+func chatKey(provider, workspace, user string) string { return provider + "/" + workspace + "/" + user }
+
+func (m *memLinks) MintChatCode(_ context.Context, h []byte, c store.ChatCode, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, old := range m.codes {
-		if old.Team == c.Team && old.User == c.User {
+		if old.Provider == c.Provider && old.Workspace == c.Workspace && old.User == c.User {
 			delete(m.codes, k)
 		}
 	}
-	m.codes[hex.EncodeToString(h)] = &memCode{SlackCode: c}
+	m.codes[hex.EncodeToString(h)] = &memCode{ChatCode: c}
 	return nil
 }
 
-func (m *memLinks) SlackCode(_ context.Context, h []byte, now time.Time) (store.SlackCode, error) {
+func (m *memLinks) ChatCode(_ context.Context, h []byte, now time.Time) (store.ChatCode, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.codes[hex.EncodeToString(h)]
 	if !ok || c.used || !c.Expires.After(now) {
-		return store.SlackCode{}, store.ErrCodeInvalid
+		return store.ChatCode{}, store.ErrCodeInvalid
 	}
-	return c.SlackCode, nil
+	return c.ChatCode, nil
 }
 
-func (m *memLinks) LinkSlack(_ context.Context, h []byte, team, sub string, now time.Time) (store.SlackCode, error) {
+func (m *memLinks) LinkChat(_ context.Context, h []byte, provider, workspace, sub string, now time.Time) (store.ChatCode, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.codes[hex.EncodeToString(h)]
-	if !ok || c.used || !c.Expires.After(now) || c.Team != team {
-		return store.SlackCode{}, store.ErrCodeInvalid
+	if !ok || c.used || !c.Expires.After(now) || c.Provider != provider || c.Workspace != workspace {
+		return store.ChatCode{}, store.ErrCodeInvalid
 	}
-	key := c.Team + "/" + c.User
+	key := chatKey(c.Provider, c.Workspace, c.User)
 	if held, ok := m.subs[key]; ok && held != sub {
-		return store.SlackCode{}, store.ErrAlreadyLinked
+		return store.ChatCode{}, store.ErrAlreadyLinked
 	}
 	c.used = true
-	m.links[key], m.subs[key] = store.SlackLink{Team: c.Team, User: c.User, Handle: c.Handle, Name: c.Name, LinkedAt: now}, sub
-	return c.SlackCode, nil
+	m.links[key], m.subs[key] = store.ChatLink{Provider: c.Provider, Workspace: c.Workspace, User: c.User, Handle: c.Handle, Name: c.Name, LinkedAt: now}, sub
+	return c.ChatCode, nil
 }
 
-func (m *memLinks) SlackLinksOf(_ context.Context, sub string) ([]store.SlackLink, error) {
+func (m *memLinks) ChatLinksOf(_ context.Context, sub string) ([]store.ChatLink, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []store.SlackLink
+	var out []store.ChatLink
 	for k, s := range m.subs {
 		if s == sub {
 			out = append(out, m.links[k])
@@ -90,10 +92,10 @@ func (m *memLinks) SlackLinksOf(_ context.Context, sub string) ([]store.SlackLin
 	return out, nil
 }
 
-func (m *memLinks) UnlinkSlack(_ context.Context, team, user, sub string) (bool, error) {
+func (m *memLinks) UnlinkChat(_ context.Context, provider, workspace, user, sub string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := team + "/" + user
+	key := chatKey(provider, workspace, user)
 	if s, ok := m.subs[key]; !ok || (sub != "" && s != sub) {
 		return false, nil
 	}
@@ -105,7 +107,7 @@ func (m *memLinks) UnlinkSlack(_ context.Context, team, user, sub string) (bool,
 func (m *memLinks) linkedTo(team, user string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.subs[team+"/"+user]
+	return m.subs[chatKey("slack", team, user)]
 }
 
 const linkOrigin = "https://rooms.example.test"
@@ -274,7 +276,7 @@ func TestSlackLinkRefusals(t *testing.T) {
 	e.srv.Now = nil
 	// A code the store holds for another workspace (minted before a teamID change).
 	other := "bbbbbbbbbbbbbbbbbbbbbbbbbb"
-	_ = links.MintSlackCode(t.Context(), codeSHA256(other), store.SlackCode{Team: "T09OTHER", User: "U02DEF", Expires: time.Now().Add(time.Minute)}, time.Now())
+	_ = links.MintChatCode(t.Context(), codeSHA256(other), store.ChatCode{Provider: "slack", Workspace: "T09OTHER", User: "U02DEF", Expires: time.Now().Add(time.Minute)}, time.Now())
 	if _, page := linkReq(t, e, http.MethodGet, "/link/slack?code="+other, header("dana"), nil); !strings.Contains(page, "another Slack workspace") {
 		t.Fatalf("another workspace's code: %s", page)
 	}
@@ -333,5 +335,87 @@ func TestSlackLinkSendsTheUnlinkedToTheGitHubLink(t *testing.T) {
 	if _, page := linkReq(t, e, http.MethodGet, "/link/slack?code="+code, header("nogh"), nil); !strings.Contains(page, "link your GitHub account on /link/github") ||
 		strings.Contains(page, "ZITADEL") {
 		t.Fatalf("the notice: %s", page)
+	}
+}
+
+// chatLinkOn is slackLinkOn with Teams enabled in workspace tenant-1.
+func chatLinkOn(links *memLinks) option {
+	return func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.PublicURL = linkOrigin
+		s.SlackLink = &SlackLinker{Store: links, Principal: "system:slack-app", TeamID: "T01ABC",
+			Workspaces: map[string]string{"teams": "tenant-1"}, Repository: "Smana/ai-native-ref"}
+	}
+}
+
+func mintChat(t *testing.T, e env, tool, prefix string, args map[string]any) string {
+	t.Helper()
+	got := call(t, e, bearer("slack-app"), tool, args)
+	var out struct{ URL string }
+	if got.isError || json.Unmarshal(got.structured, &out) != nil {
+		t.Fatalf("%s: %+v", tool, got)
+	}
+	code, ok := strings.CutPrefix(out.URL, linkOrigin+prefix+"?code=")
+	if !ok || !linkCodeRE.MatchString(code) {
+		t.Fatalf("%s: the url is not %s with a code: %q", tool, prefix, out.URL)
+	}
+	return code
+}
+
+// TestChatLinkRoutesAndTools: /link/chat/slack and the /link/slack alias, chat_link_code and
+// slack_link_code all land in the same chat_links records; Teams links in its own workspace; an
+// unknown or unconfigured provider is a 404 and a refused tool call.
+func TestChatLinkRoutesAndTools(t *testing.T) {
+	links := newMemLinks()
+	e := setup(t, mcpOn, withSponsored(sponsoredP), chatLinkOn(links))
+	h := header("dana", "Origin", linkOrigin)
+
+	// chat_link_code for slack, confirmed on /link/chat/slack.
+	code := mintChat(t, e, "chat_link_code", "/link/chat/slack", map[string]any{"provider": "slack", "workspace": "T01ABC", "user": "U02DEF"})
+	if status, page := linkReq(t, e, http.MethodGet, "/link/chat/slack?code="+code, header("dana"), nil); status != http.StatusOK ||
+		!strings.Contains(page, "Link Slack user") || !strings.Contains(page, `action="/link/chat/slack"`) {
+		t.Fatalf("the canonical page: %d\n%s", status, page)
+	}
+	if status, _ := linkReq(t, e, http.MethodPost, "/link/chat/slack", h, url.Values{"code": {code}}); status != http.StatusOK ||
+		links.linkedTo("T01ABC", "U02DEF") != "dana" {
+		t.Fatalf("confirm on /link/chat/slack: %d %q", status, links.linkedTo("T01ABC", "U02DEF"))
+	}
+
+	// slack_link_code, confirmed on the /link/slack alias, is the same table.
+	code = mint(t, e, "U03GHI", "eve")
+	if status, _ := linkReq(t, e, http.MethodPost, "/link/slack", header("dana", "Origin", linkOrigin), url.Values{"code": {code}}); status != http.StatusOK ||
+		links.linkedTo("T01ABC", "U03GHI") != "dana" {
+		t.Fatalf("confirm on the alias: %d", status)
+	}
+	// A code for one provider is not confirmable on another's page.
+	code = mintChat(t, e, "chat_link_code", "/link/chat/teams", map[string]any{"provider": "teams", "workspace": "tenant-1", "user": "oid-2"})
+	if _, page := linkReq(t, e, http.MethodPost, "/link/slack", h, url.Values{"code": {code}}); !strings.Contains(page, "another Slack workspace") {
+		t.Fatalf("a Teams code on the Slack page: %s", page)
+	}
+	if status, page := linkReq(t, e, http.MethodPost, "/link/chat/teams", h, url.Values{"code": {code}}); status != http.StatusOK ||
+		!strings.Contains(page, "Linked: Microsoft Teams user") || links.subs[chatKey("teams", "tenant-1", "oid-2")] != "dana" {
+		t.Fatalf("teams confirm: %d\n%s", status, page)
+	}
+	if got := call(t, e, bearer("slack-app"), "chat_unlink", map[string]any{"provider": "teams", "workspace": "tenant-1", "user": "oid-2"}); got.isError ||
+		links.subs[chatKey("teams", "tenant-1", "oid-2")] != "" {
+		t.Fatalf("chat_unlink: %+v", got)
+	}
+	if got := call(t, e, bearer("slack-app"), "slack_unlink", map[string]any{"team": "T01ABC", "user": "U03GHI"}); got.isError || links.linkedTo("T01ABC", "U03GHI") != "" {
+		t.Fatalf("slack_unlink: %+v", got)
+	}
+
+	for name, path := range map[string]string{"matrix has no workspace": "/link/chat/matrix", "unknown provider": "/link/chat/discord"} {
+		if status, _ := linkReq(t, e, http.MethodGet, path, header("dana"), nil); status != http.StatusNotFound {
+			t.Fatalf("%s: %d", name, status)
+		}
+	}
+	for name, args := range map[string]map[string]any{
+		"unknown provider": {"provider": "discord", "workspace": "g", "user": "u"},
+		"matrix disabled":  {"provider": "matrix", "workspace": "matrix.org", "user": "alice"},
+		"wrong workspace":  {"provider": "teams", "workspace": "tenant-9", "user": "oid-2"},
+		"traversal":        {"provider": "teams", "workspace": "tenant-1", "user": ".."},
+	} {
+		if got := call(t, e, bearer("slack-app"), "chat_link_code", args); !got.isError {
+			t.Fatalf("%s minted a code: %+v", name, got)
+		}
 	}
 }

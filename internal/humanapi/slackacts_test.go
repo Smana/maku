@@ -18,7 +18,7 @@ import (
 )
 
 type recordedAct struct {
-	method, path, auth, onBehalfOf string
+	method, path, auth, onBehalfOf, proof string
 }
 
 type fakeFactoryActs struct {
@@ -35,6 +35,7 @@ func newFakeFactoryActs(t *testing.T, result string) (*fakeFactoryActs, runreque
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			OnBehalfOf string `json:"onBehalfOf"`
+			Proof      string `json:"proof"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
@@ -43,6 +44,7 @@ func newFakeFactoryActs(t *testing.T, result string) (*fakeFactoryActs, runreque
 			path:       r.URL.Path,
 			auth:       r.Header.Get("Authorization"),
 			onBehalfOf: body.OnBehalfOf,
+			proof:      body.Proof,
 		})
 		status, res, errBody := f.status, f.result, f.errBody
 		f.mu.Unlock()

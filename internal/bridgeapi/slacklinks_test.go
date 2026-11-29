@@ -54,3 +54,37 @@ func TestSlackLinkIsTheFactorysToRead(t *testing.T) {
 		t.Fatalf("off: %d", rec.Code)
 	}
 }
+
+type chatLinkTable map[string]string
+
+func (l chatLinkTable) ChatLink(_ context.Context, provider, workspace, user string) (string, bool, error) {
+	sub, ok := l[provider+"/"+workspace+"/"+user]
+	return sub, ok, nil
+}
+
+// TestChatLinkReadsAnyProvider: the canonical identity, the slack: alias and the three-part form
+// reach the same record; an unknown provider is a 400; only the link reader reads.
+func TestChatLinkReadsAnyProvider(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.ChatLinks, s.LinkReader = chatLinkTable{"slack/T01ABC/U02DEF": "zsub1", "teams/tenant-1/oid-2": "zsub2"}, factory
+	h := s.Routes()
+	for name, c := range map[string]struct {
+		path, token string
+		code        int
+		body        string
+	}{
+		"canonical":         {"/v1/links/chat?identity=chat:slack:T01ABC/U02DEF", "sys:" + factory, 200, "zsub1"},
+		"alias":             {"/v1/links/chat?identity=slack:T01ABC/U02DEF", "sys:" + factory, 200, "zsub1"},
+		"parts":             {"/v1/links/chat?provider=teams&workspace=tenant-1&user=oid-2", "sys:" + factory, 200, "zsub2"},
+		"not linked":        {"/v1/links/chat?identity=chat:matrix:matrix.org/alice", "sys:" + factory, 404, ""},
+		"unknown provider":  {"/v1/links/chat?provider=discord&workspace=g&user=u", "sys:" + factory, 400, ""},
+		"another principal": {"/v1/links/chat?identity=chat:slack:T01ABC/U02DEF", "sys:system:runlore", 403, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call(t, h, http.MethodGet, c.path, c.token, nil)
+			if rec.Code != c.code || (c.body != "" && rec.Body.String() != "{\"sub\":\""+c.body+"\"}\n") {
+				t.Fatalf("%d %s, want %d %s", rec.Code, rec.Body, c.code, c.body)
+			}
+		})
+	}
+}

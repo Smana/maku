@@ -312,7 +312,7 @@ func TestAnnotateRefusesTheCreateOnlyKeys(t *testing.T) {
 	if err := c.Create(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnMaxMicroUSD, AnnCohort, AnnProfile, AnnPersona, AnnReviewChecks} {
+	for _, key := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnMaxMicroUSD, AnnCohort, AnnProfile, AnnPersona, AnnReviewChecks} {
 		if err := c.Annotate(t.Context(), s.RunID, map[string]string{key: "https://github.com/Smana/cloud-native-ref/issues/1"}); err == nil {
 			t.Errorf("%s was patched", key)
 		}
@@ -438,6 +438,20 @@ func TestChargedToRoundTrips(t *testing.T) {
 	}
 	if r, _ := FromUnstructured(runwatch.DefaultKind, Build(runwatch.DefaultKind, spec())); r.ChargedTo != "" || Build(runwatch.DefaultKind, spec()).GetAnnotations()[AnnChargedTo] != "" {
 		t.Fatal("no person, no annotation")
+	}
+}
+
+// Chat v5 §2.4: the chat principal a linked human's run is also charged to rides its claim from
+// CREATE beside the person, so the meter settles all three keys reservation charged.
+func TestChargedSponsorRoundTrips(t *testing.T) {
+	s := spec()
+	s.ChargedTo, s.ChargedSponsor = "github:alice", "system:slack-intake"
+	r, ok := FromUnstructured(runwatch.DefaultKind, Build(runwatch.DefaultKind, s))
+	if !ok || r.ChargedTo != "github:alice" || r.ChargedSponsor != "system:slack-intake" {
+		t.Fatalf("%+v", r)
+	}
+	if _, ok := Build(runwatch.DefaultKind, spec()).GetAnnotations()[AnnChargedSponsor]; ok {
+		t.Fatal("no sponsor, no annotation")
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/roomview"
+	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -233,7 +234,7 @@ var handoffSchema = json.RawMessage(`{"type":"object","additionalProperties":fal
 	`"dependsOn":{"type":"array","maxItems":4,"items":{"type":"integer","minimum":1,"maximum":4}},` +
 	`"outcome":{"type":"string","enum":["change","plan-first","review","report"]},` +
 	`"workflow":{"type":"string","minLength":1,"maxLength":64}}}},` +
-	`"on_behalf_of":{"type":"string","pattern":"^slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}$"},` +
+	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"},` +
 	`"ceiling":{"type":"number","minimum":0}}}`)
 
 func (s *Server) handoffToolEntry() mcpTool {
@@ -586,7 +587,10 @@ func (s *Server) draftRequester(ctx context.Context, p authn.Principal, a intake
 		if s.Intake == nil || s.Intake.Links == nil {
 			return req, nil, intake.ReasonRefusal(intake.ReasonNotLinked)
 		}
-		team, user, _ := strings.Cut(strings.TrimPrefix(a.OnBehalfOf, "slack:"), "/")
+		team, user, ok := sponsored.SlackParts(a.OnBehalfOf)
+		if !ok {
+			return req, nil, intake.ReasonRefusal(intake.ReasonNotLinked)
+		}
 		linked, found, err := s.Intake.Links.SlackLink(ctx, team, user)
 		switch {
 		case err != nil:
@@ -858,7 +862,7 @@ func (s *Server) readHandoff(ctx context.Context, p authn.Principal, id, onBehal
 	if err := json.Unmarshal(row.Args, &storedArgs); err != nil {
 		return store.Handoff{}, intakeArgs{}, intake.Plan{}, err
 	}
-	if p.Sponsored && matchAuthor && storedArgs.OnBehalfOf != onBehalfOf {
+	if p.Sponsored && matchAuthor && !sameOnBehalf(storedArgs.OnBehalfOf, onBehalfOf) {
 		return store.Handoff{}, intakeArgs{}, intake.Plan{}, errHandoffExpired
 	}
 	var base intake.Plan
@@ -1771,4 +1775,12 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, resp)
+}
+
+// sameOnBehalf is whether a and b name the same chat user, in either form; an identity that does
+// not parse is never the same (fail closed).
+func sameOnBehalf(a, b string) bool {
+	x, errA := sponsored.ParseChatIdentity(a)
+	y, errB := sponsored.ParseChatIdentity(b)
+	return errA == nil && errB == nil && x == y
 }

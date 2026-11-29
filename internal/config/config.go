@@ -137,6 +137,10 @@ type HumanConfig struct {
 	// SlackIntents serves intent_classify, the Slack App's read-only classification of a thread reply
 	// (natural-language intents, SI3). Off unless set: the tool is then on no list.
 	SlackIntents *SlackIntentsConfig `json:"slackIntents,omitempty"`
+	// Chat consolidates the six human.slack* blocks above (v5 first-class chat): one provider
+	// block plus the shared intent classifier. Declaring it together with any legacy block is
+	// refused; a file with only the legacy blocks gets a provider synthesized, with a warning.
+	Chat ChatConfig `json:"chat,omitzero"`
 	// Intake is the governed planner (v3.x conversational intake, CD5, CD17, CD18). Off unless the
 	// block turns it on: no block, no tool on any list.
 	Intake IntakeConfig `json:"intake,omitzero"`
@@ -919,6 +923,9 @@ type Config struct {
 	// Warnings are sentences about a file that loads and that the next minor refuses (WF13), for
 	// the binary to log: Load has no logger.
 	Warnings []string `json:"-"`
+	// chatSynthesized records that ApplyDefaults built human.chat from the legacy human.slack*
+	// blocks, so Validate can tell that provider from one the file declares.
+	chatSynthesized bool
 	// FactoryCAFile is the PEM CA that signs the factory's api certificate, read on every run
 	// request so a rotation needs no restart (S-1). Empty: the system roots.
 	FactoryCAFile string `json:"factoryCAFile,omitempty"`
@@ -1163,6 +1170,7 @@ func (c *Config) ApplyDefaults() {
 			l.ActiveWindow.Duration = DefaultGitHubActiveWindow
 		}
 	}
+	c.applyChatDefaults()
 	if c.Human.EffectiveMode() == HumanModeLocal {
 		// Validate refuses any other value: the Origin check is the only gate, so it accepts
 		// authn.LoopbackOrigins(publicURL) (publicURL's port under localhost, 127.0.0.1 and [::1]) and nothing else. A bare `human: {mode: local}` is the port-forward on the
@@ -1184,8 +1192,9 @@ func (c *Config) ApplyDefaults() {
 
 // Validate reports every problem at once. The run issuers' patterns compile here,
 // so the broker's own regexp.MustCompile cannot panic.
+//
+// Validate leaves Warnings alone: they are the load's, appended by ApplyDefaults.
 func (c *Config) Validate() error {
-	c.Warnings = nil
 	var errs []error
 	if c.Human.MCP.SessionStart != nil {
 		errs = append(errs, errors.New("human.mcp.sessionStart was removed: use human.mcp.start"))
@@ -1227,6 +1236,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.Human.validate(slices.Collect(maps.Values(c.SystemPrincipals)))...)
+	errs = append(errs, c.validateChat()...)
 	// A plan's roles and ceiling come from the factory's catalog at factoryURL (CD17, WF13).
 	if p := c.Human.Intake.Plan; p.Enabled && c.FactoryURL == "" {
 		errs = append(errs, errors.New("human.intake.plan: the planner needs factoryURL: a plan's roles and ceiling come from the factory's catalog (CD17)"))

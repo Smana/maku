@@ -852,3 +852,54 @@ func TestHumanAnswerRoute(t *testing.T) {
 		t.Fatalf("issue body = %q", iss.Body)
 	}
 }
+
+// chat v5 §2.4: stop and retry let the task's own starter through, but only where MayStart would
+// let them start it again (access.start: write in effect), and only while GitHub still lets them
+// write; anyone else who is no maintainer is refused, as before.
+func TestStopAndRetry_AllowsStarterWithMayStart(t *testing.T) {
+	for name, c := range map[string]struct {
+		author      string // the task's issue author: its requester
+		writeStarts bool   // access.start: write, per-person caps enabled and enforced
+		lostWrite   bool   // GitHub no longer lets the requester write
+		want        string // the stop's and the retry's answer
+	}{
+		"the requester where write starts":       {author: "contributor", writeStarts: true, want: "ok"},
+		"another non-maintainer":                 {author: "someoneelse", writeStarts: true, want: api.ActNotMaintainer},
+		"the requester under access.start maint": {author: "contributor", want: api.ActNotMaintainer},
+		"the requester who lost write":           {author: "contributor", writeStarts: true, lostWrite: true, want: api.ActNotMaintainer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			running := makeActTask("3buqdlot", factoryv1.PhaseImplementing, "")
+			escalated := makeActTask("4buqdlot", factoryv1.PhaseEscalated, "agent_error")
+			for _, tk := range []*factoryv1.Task{running, escalated} {
+				tk.Spec.IssueAuthor, tk.Spec.Source.RequestedBy = c.author, "system:slack-app"
+			}
+			env := newActEnv(t, running, escalated)
+			cfg := env.srv.Cfg.Current()
+			if c.writeStarts {
+				cfg.Repositories[0].Access.Start = config.AccessWrite
+				cfg.Budgets.PerPerson.Enabled, cfg.Budgets.EnforcePrincipal = true, true
+			}
+			if c.lostWrite {
+				env.writers["contributor"] = false
+			}
+			stop, retry := c.want, c.want
+			if c.want == "ok" {
+				stop, retry = "stopped", "retried"
+			}
+			if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/stops", `{"onBehalfOf":"slack:T01ABC/UCONTRIB"}`)); got != stop {
+				t.Errorf("stop: got %q, want %q", got, stop)
+			}
+			if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/4buqdlot/retries", `{"onBehalfOf":"slack:T01ABC/UCONTRIB"}`)); got != retry {
+				t.Errorf("retry: got %q, want %q", got, retry)
+			}
+			if c.want != "ok" {
+				for _, n := range []string{"3buqdlot", "4buqdlot"} {
+					if tk := getActTask(t, env.client, n); len(tk.Annotations) != 0 {
+						t.Fatalf("%s annotated on a refusal: %v", n, tk.Annotations)
+					}
+				}
+			}
+		})
+	}
+}
