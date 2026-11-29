@@ -1628,13 +1628,14 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Hash     string  `json:"hash,omitempty"`
-		Workflow *string `json:"workflow,omitempty"`
-		Outcome  *string `json:"outcome,omitempty"`
+		Hash          string  `json:"hash,omitempty"`
+		Workflow      *string `json:"workflow,omitempty"`
+		Outcome       *string `json:"outcome,omitempty"`
+		WithoutRecall bool    `json:"withoutRecall,omitempty"`
 	}
 	if len(strings.TrimSpace(string(raw))) > 0 {
 		if mcpwire.DecodeArgs(raw, &in) != nil {
-			writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome} are taken")
+			writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome, withoutRecall} are taken")
 			return
 		}
 	}
