@@ -555,9 +555,13 @@ trial or an explicit maintainer action. A local breaker never disables unrelated
 
 `Factory.spec.learning` holds global learning enablement, worker models, database/API references,
 default learning budgets, retention bounds, experiment-policy definitions, and federation policy.
-The chart installs the four roles with `learning.enabled: true` by default, while a repository whose
-`learning` block is omitted stays in `observe`; `learning.enabled: false` is the install-wide way to
-decline all capture and learning before an upgrade. `Repository.spec.learning` holds only
+The chart installs the four roles with `learning.enabled: true` and a **zero default learning budget**
+(`dailyUSD: 0, monthlyUSD: 0`), while a repository whose `learning` block is omitted stays in
+`observe`: a provisioned install captures id-only episodes without starting reflection or model spend
+until an operator sets a positive budget. `learning.enabled: false` is the install-wide way to
+decline all capture and learning before an upgrade. All new CRD fields on `Factory`, `Repository`,
+and `Task` carry `omitempty`/`omitzero` and `+optional` so existing objects continue to pass
+admission unchanged. `Repository.spec.learning` holds only
 repository-scoped choices:
 
 ```yaml
@@ -706,7 +710,8 @@ suspends dependents. Personal deletion removes content rather than preserving a 
 shadow copy.
 
 Federation requires validation in at least two unrelated repositories, removal of repository-specific
-identifiers/code/evidence text, and an abstract procedural claim. Two repositories are unrelated
+identifiers/code/evidence text, an abstract procedural claim, and explicit organization-admin
+confirmation of the exact sanitized published text per claim. Two repositories are unrelated
 when neither is a fork of the other and the corrective evidence in each comes from different human
 principals, each with its own completed evaluation: one person with write access to two
 repositories cannot manufacture a federated claim. Sanitization by a model is not a boundary, so
@@ -821,43 +826,46 @@ the review disagrees with are listed after the table and their text is unchanged
 | A20 | Minor | "Signed decision" defined as grant-enforced authorship plus a manifest digest; one shared policy-hash function | The signature had no key, owner or verifier |
 | A21 | Minor | Plan paths corrected: `taskfile.yaml`, `charts/agent-factory/tests/monitoring.sh`, a learning API client outside `internal/runrequest`, the `Task` field and factory API for `without_recall`, `internal/chat` for Slack | The named files do not exist or belong to another contract |
 | A22 | Minor | Lesson and manifest examples use `dataClass: public` | An `internal` run runs no repository checks (`api/v1alpha1/agentrun_types.go:44`), so the example's verification could not happen |
+| A23 | Important | `charts/maku/templates/run-pod-policy.yaml` ValidatingAdmissionPolicy explicitly wires digest-pinned candidate image allow-listing alongside `runtime.allowedImages` | `run-pod-policy.yaml` restricts run pods to `runController.images.*` + `runPodPolicy.extraImages`, so candidate harness pods would be denied at admission even when `run-controller` allows them |
+| A24 | Important | Chart schema sync (`task install:schemas` → `internal/install/schema/*.json`) and secret seams (`task chart:seams`) added to Foundation Task 5 | `task chart:check` verifies `internal/install/schema/*.json` matches `charts/*/values.schema.json` |
+| A25 | Important | Dedicated `store.CheckLearning` (enforcing `NOSUPERUSER`, `NOBYPASSRLS`, non-membership in `rooms_owner`/`learning_owner`, and 5 login roles for `learning_owner`) and `Bootstrap` creating `SCHEMA learning AUTHORIZATION learning_owner` + `GRANT CONNECT` | `store.Check` hardcodes the three `rooms_*` roles, and a `NOSUPERUSER` `learning_owner` cannot `CREATE SCHEMA` in a database owned by `rooms_owner` |
+| A26 | Minor | `metrics.LearningBuildInfo` added to `metrics.NewExporter`'s allow-list (`internal/metrics/metrics.go`), and all new CRD fields carry `omitempty`/`omitzero` + `+optional` | `NewExporter` refuses unknown build-info names, and `controller-gen` marks fields without `omitempty` required |
 
-### Flagged for owner
+### Owner rulings (2026-11-29)
 
-- **Q17, with the chart default `learning.enabled: true`.** Flagged for owner: an upgrade starts
-  capture, model spend and a new flow of repository evidence to models without anyone opting in.
-  A17 makes an unprovisioned install inert, which covers the upgrade; a provisioned one still
-  reflects by default. Suggested: zero-config `observe` with a zero default budget, capture only.
-- **Q2, harness code as an adaptable kind.** Flagged for owner: it is model-written code running in
-  every run pod of the scope with the run's token, and it needs an in-cluster image build and a
-  second registry. Suggested: ship PR 8 for prompt, skill, workflow and check kinds, and give
-  harness code its own later gate.
-- **Q20, behaviour during an outage.** Flagged for owner: A12 chose the built-in baseline, which is
-  safe but means an evolved install changes prompts when the learning service blinks. The
-  alternative, a bounded-staleness cached pointer, keeps behaviour steady and can serve a variant
-  that was just rolled back. The decision's "no stale fallback" reads as the first; confirm.
-- **Q19 and Q42, repository-scoped evidence.** Flagged for owner: at realistic task volumes one
-  repository/class/role scope will rarely power an experiment (A9), so `evolve` would mostly end at
-  "not evaluable". Either accept that, or allow a policy to pool scopes, which weakens "promotion
-  applies only to the measured scope".
-- **Q36, two repositories.** Flagged for owner: two is a low bar for an organization-wide
-  procedure, and A18's scan cannot prove a text abstract. Suggested: the organization admin
-  confirms the exact published text per claim, which is a rare action and not Q1's approval queue.
-- **Q16, visible cohort.** Flagged for owner: a developer who sees the variant badge is not blind
-  to the arm, and the primary endpoint is that developer's own behaviour. The bias is accepted by
-  the decision; the value report should say so.
+All six flagged items were ruled on by the owner before implementation:
+
+- **Q17 (default enablement & budget):** Accepted zero default budget (`dailyUSD: 0, monthlyUSD: 0`)
+  under `learning.enabled: true`, so a provisioned install runs capture-only `observe` until an
+  operator explicitly allocates a positive learning budget.
+- **Q2 (harness code as an adaptable kind):** Accepted gating `harness-code` separately after PR 8;
+  PR 8 ships `prompt`, `skill`, `workflow`, and `check` adaptations first, and `harness-code`
+  (in-cluster image build, candidate registry, and `run-pod-policy.yaml` digest allow-list) stays
+  behind its own later gate.
+- **Q20 (outage behaviour):** Confirmed A12's built-in baseline fallback with no cached pointer (no
+  stale or rolled-back pointer served during a learning outage; affected runs are excluded from live
+  experiment analysis).
+- **Q19 and Q42 (repository-scoped statistical power):** Confirmed strict repository/class/role
+  scoping without cross-repository pooling; underpowered low-volume scopes accept `"not evaluable"`
+  rather than weakening scope-bound promotion.
+- **Q36 (two-repository federation):** Confirmed requiring organization-admin confirmation of the
+  exact sanitized published text per federated claim (a rare administrative action, not a routine
+  approval queue).
+- **Q16 (visible cohort):** Accepted; the value report explicitly states that canary developers
+  could see their variant badge.
 
 ### Sequencing with the first-class chat work
 
 - **Migrations.** After A2 there is no shared history: the chat migration
   `20261129120000_chat_seam.sql` and the learning files cannot block each other in either order.
 - **Ledger.** Chat Phase 1 changes `ledger.Reservation` to three keys. Learning adds no key: its
-  sandbox runs reserve as `Principal: system:learning` with no `Person` or `Sponsor`, against the
-  learning budget and outside the fleet's task cap. Land that after chat Phase 1, in PR 5.
+  sandbox runs reserve as `Principal: system:learning` with empty `Person` (and empty `Sponsor` once
+  Chat Phase 1 lands), against the learning budget and outside the fleet's task cap. PR 5 works
+  against current `main`'s two-key `ledger.Reservation` and stays forward-compatible with Phase 1.
 - **Identity.** Learning never stores a `chat:` identity. Personal memory and dispute authorship
-  use the OIDC subject the chat link resolves to; episodes take the server-derived `dataClass` chat
-  Phase 1 introduces.
+  use the OIDC subject the chat link resolves to; episodes take the server-derived `dataClass`.
 - **Slack.** Chat Phase 2 moves `internal/slackapp` into `internal/chat` and `internal/chat/slack`.
-  PR 6's Slack work lands after it, against those packages and the `/api/chat/*` proof path.
+  When PR 6 lands ahead of Chat Phase 2, Slack cards, typed actions, and selective digest live in
+  `internal/slackapp` (per PR 6 Task 12) for Chat Phase 2 to relocate cleanly.
 - **Metrics and config.** `learning_*` and `rooms_chat_*` do not overlap; both add to
   `internal/metrics/metrics.go`. The broker's `learning:` block is separate from `human.chat`.

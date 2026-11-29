@@ -245,6 +245,11 @@ Four phases: Postgres chat storage, `human.chat` config, broker-verified proofs 
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Developer-journey learning and bounded self-evolution" state="active" tag="Learning" >}}
+Isolated `maku-learning` control plane (five Postgres login roles and separate `learning` schema), pinned recall manifests with `without_recall`, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary evaluation, atomic promotion and rollback, and ambient provenance across rooms, PRs, Web UI, Slack, CLI, and MCP (`off` / `observe` / `assist`, followed by bounded `evolve`).
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< /status-ledger >}}
 
 ## Agent Factory v5: proven in the field {#v5}
@@ -291,6 +296,11 @@ Fetch a repository's resolved `MergePolicy` rules and guardrails from the factor
 {{< status-row title="Zero-config file-hotspot and past-incident hints" tag="Review" >}}
 Match a pull request's changed files against recent reverts, regressions, `factory/wrong` calls, and RunLore fixes (90-day window, cached in memory) to inject bounded `FILE-HISTORY` context into reviewer briefs and a crisp advisory callout on maintainer hand-offs — silent when there is no overlap.
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-file-hotspot-hints-design.md) · [Roles]({{< relref "/docs/concepts/roles.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Developer-journey learning and bounded self-evolution" tag="Learning" >}}
+Isolated `maku-learning` control plane with five PostgreSQL roles, zero-config capture-only `observe`, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary proof, atomic promotion and rollback, and ambient provenance (`assist`), followed by bounded prompt/skill/workflow/check adaptations (`evolve`) and two-repository federation.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Time-boxed `kagent` and Agent Substrate check" tag="Post-pilot" >}}

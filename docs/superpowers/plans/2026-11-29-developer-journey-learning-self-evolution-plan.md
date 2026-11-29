@@ -118,7 +118,7 @@
 
 **Files:**
 - Create: `internal/learning/adapt/image.go`, `internal/learning/adapt/image_test.go`
-- Modify: `images/maku-harness/Dockerfile`, `.github/workflows/release.yaml`, chart runtime/image allow-lists
+- Modify: `images/maku-harness/Dockerfile`, `.github/workflows/release.yaml`, `charts/maku/templates/run-pod-policy.yaml`, `charts/maku/tests/admission/`, chart runtime/image allow-lists (spec amendment A23; `harness-code` ships behind its own later gate per Q2 ruling)
 - Modify: `internal/runctl/pod.go`, `internal/factory/runs/runs.go`
 
 **Steps:**
@@ -196,7 +196,7 @@
 
 **Steps:**
 1. Write eligibility tests requiring independent validation in at least two unrelated repositories and an abstract procedural claim. Unrelated means neither is a fork of the other and the corrective evidence in each comes from different human principals, each with its own completed evaluation. Repository identifiers, code, evidence text, personal data and task-specific fixes refuse publication, by a deterministic scan against each source repository's name, paths and symbols as well as by the model's sanitization. A claim carries its sources' most restrictive data class and is offered only to repositories of that class (spec amendment A18).
-2. Test organization-admin authorization and non-sensitive provenance metadata. The receiver gets a candidate, not authority, and must complete its own shadow/activation proof before any use.
+2. Test organization-admin authorization, explicit confirmation of the exact sanitized published text per federated claim (Q36 ruling), and non-sensitive provenance metadata. The receiver gets a candidate, not authority, and must complete its own shadow/activation proof before any use.
 3. Implement publication/reception, conflict suppression and revocation propagation. Revoking a federated claim cannot delete the receiving repository's local evidence or override its narrower correctness lesson.
 4. Verify: `go test -race -count=1 ./internal/learning/federation/... ./internal/learning/claims/... ./internal/learning/eval/... ./internal/humanapi/...`.
 5. Commit: `feat(learning): federate validated procedures without sharing repository evidence`.
