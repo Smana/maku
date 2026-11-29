@@ -8,14 +8,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Smana/maku/internal/humanapi"
 	lclient "github.com/Smana/maku/internal/learning/client"
 )
 
 // LearningActionClient posts closed learning actions through the broker's /api/learning/actions
 // endpoint so Slack, Web, CLI, and MCP produce identical IDs and resulting state (PR 6 Task 12).
 type LearningActionClient interface {
-	LearningAct(ctx context.Context, req humanapi.LearningActionRequest) (humanapi.LearningActionResponse, error)
+	LearningAct(ctx context.Context, req lclient.HumanActionRequest) (lclient.HumanActionResponse, error)
 }
 
 // LearningSlackAction is one structured button/slash action triggered from Slack.
@@ -32,23 +31,23 @@ type LearningSlackAction struct {
 
 // DispatchLearningAction validates closed action & confirmation rules and forwards to the broker.
 // Natural-language claim editing is never accepted.
-func DispatchLearningAction(ctx context.Context, cl LearningActionClient, in LearningSlackAction) (humanapi.LearningActionResponse, error) {
+func DispatchLearningAction(ctx context.Context, cl LearningActionClient, in LearningSlackAction) (lclient.HumanActionResponse, error) {
 	if cl == nil {
-		return humanapi.LearningActionResponse{}, errors.New("slackapp: learning client is nil")
+		return lclient.HumanActionResponse{}, errors.New("slackapp: learning client is nil")
 	}
 	if in.SlackTeamUser == "" {
-		return humanapi.LearningActionResponse{}, errors.New("slackapp: linked Slack user is required")
+		return lclient.HumanActionResponse{}, errors.New("slackapp: linked Slack user is required")
 	}
 	switch in.Action {
 	case lclient.ActionNotRelevantHere, lclient.ActionStopLesson, lclient.ActionRollbackAdaptation,
 		lclient.ActionPauseLearning, lclient.ActionUndoDispute, lclient.ActionResumeLearning:
 	default:
-		return humanapi.LearningActionResponse{}, fmt.Errorf("slackapp: unsupported learning action %q", in.Action)
+		return lclient.HumanActionResponse{}, fmt.Errorf("slackapp: unsupported learning action %q", in.Action)
 	}
 	if (in.Action == lclient.ActionPauseLearning || in.Action == lclient.ActionRollbackAdaptation) && !in.Confirmed {
-		return humanapi.LearningActionResponse{}, errors.New("slackapp: structured confirmation required")
+		return lclient.HumanActionResponse{}, errors.New("slackapp: structured confirmation required")
 	}
-	return cl.LearningAct(ctx, humanapi.LearningActionRequest{
+	return cl.LearningAct(ctx, lclient.HumanActionRequest{
 		Action:              in.Action,
 		Repository:          in.Repository,
 		TargetID:            in.TargetID,
@@ -63,7 +62,7 @@ func DispatchLearningAction(ctx context.Context, cl LearningActionClient, in Lea
 
 // FormatLearningExplainCard renders a bounded, sanitized Slack provenance summary carrying the
 // exact same lesson, evidence, and evaluation IDs shown in Web and CLI (no chain-of-thought).
-func FormatLearningExplainCard(res humanapi.LearningExplainResponse, baseURL string) string {
+func FormatLearningExplainCard(res lclient.ExplainResponse, baseURL string) string {
 	var lines []string
 	c := res.Claim
 	lines = append(lines, fmt.Sprintf("*Lesson %s* (`%s` · `%s` · `%s`)", c.ID, c.Status, c.Kind, c.Stage))

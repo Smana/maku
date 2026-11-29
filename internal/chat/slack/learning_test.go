@@ -7,18 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Smana/maku/internal/humanapi"
 	lclient "github.com/Smana/maku/internal/learning/client"
 	"github.com/Smana/maku/internal/store"
 )
 
 type fakeSlackLearningClient struct {
-	last humanapi.LearningActionRequest
+	last lclient.HumanActionRequest
 }
 
-func (f *fakeSlackLearningClient) LearningAct(_ context.Context, req humanapi.LearningActionRequest) (humanapi.LearningActionResponse, error) {
+func (f *fakeSlackLearningClient) LearningAct(_ context.Context, req lclient.HumanActionRequest) (lclient.HumanActionResponse, error) {
 	f.last = req
-	return humanapi.LearningActionResponse{
+	return lclient.HumanActionResponse{
 		Action: req.Action, Repository: req.Repository, TargetID: req.TargetID,
 		DisputeID: "disp_s1", ResultStatus: "disputed", ContainmentApplied: "immediate",
 	}, nil
@@ -51,10 +50,10 @@ func TestSlackLearningActionsCardAndSelectiveDigest(t *testing.T) {
 	}
 
 	// Provenance card carries identical IDs as Web.
-	card := FormatLearningExplainCard(humanapi.LearningExplainResponse{
+	card := FormatLearningExplainCard(lclient.ExplainResponse{
 		Claim:      store.LearningClaim{ID: "les_1", Repository: "Smana/maku", Status: "active", Kind: "implementer_prevention", Stage: "verify", Lesson: "Run task chart:check"},
-		Evidence:   []humanapi.LearningEvidenceItem{{EpisodeID: "ep_1"}},
-		Evaluation: &humanapi.LearningEvalSummary{ID: "eval_1", Phase: "canary", EffectEstimate: 0.3, Decision: "promote"},
+		Evidence:   []lclient.EvidenceItem{{EpisodeID: "ep_1"}},
+		Evaluation: &lclient.EvalSummary{ID: "eval_1", Phase: "canary", EffectEstimate: 0.3, Decision: "promote"},
 	}, "https://maku.example.com")
 	for _, want := range []string{"les_1", "ep_1", "eval_1", "Run task chart:check"} {
 		if !strings.Contains(card, want) {
