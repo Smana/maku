@@ -9,12 +9,24 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	lclient "github.com/Smana/maku/internal/learning/client"
 	"github.com/Smana/maku/internal/store"
+)
+
+// Type aliases sharing the one human learning wire contract across humanapi, maku CLI, and slackapp.
+type (
+	LearningValueReport     = lclient.ValueReport
+	LearningHomeResponse    = lclient.HomeResponse
+	LearningEvalSummary     = lclient.EvalSummary
+	LearningEvidenceItem    = lclient.EvidenceItem
+	LearningVariantDiff     = lclient.VariantDiff
+	LearningExplainResponse = lclient.ExplainResponse
+	RoomLearningProvenance  = lclient.RoomProvenance
+	LearningActionRequest   = lclient.HumanActionRequest
+	LearningActionResponse  = lclient.HumanActionResponse
 )
 
 // Closed learning human-control actions (Q30, Q34, A16, Task 10).
@@ -41,129 +53,6 @@ type LearningListFilter struct {
 	Stage        string
 	ScopeType    string // "repository", "federated", "personal"
 	OwnerSubject string // populated strictly from verified OIDC subject for personal scope
-}
-
-// LearningValueReport separates rescue and flow benefit from total learning spend (Task 11/13).
-type LearningValueReport struct {
-	WindowDays              int     `json:"windowDays"`
-	HumanRescueDelta        float64 `json:"humanRescueDelta"`
-	FlowDurationDeltaSec    float64 `json:"flowDurationDeltaSec"`
-	LearningSpendUSD        float64 `json:"learningSpendUSD"`
-	DailyBudgetUSD          float64 `json:"dailyBudgetUSD"`
-	MonthlyBudgetUSD        float64 `json:"monthlyBudgetUSD"`
-	CohortBiasDisclosure    string  `json:"cohortBiasDisclosure"`
-	BaselineLabel           string  `json:"baselineLabel"`
-}
-
-// LearningHomeResponse is the structured payload returned by GET /api/learning.
-type LearningHomeResponse struct {
-	Repository  string                  `json:"repository"`
-	Mode        string                  `json:"mode"`
-	EvolveReady bool                    `json:"evolveReady"` // false until PRs 7–9 land
-	Claims      []store.LearningClaim   `json:"claims"`
-	Variants    []store.LearningVariant `json:"variants"`
-	Evaluations []LearningEvalSummary   `json:"evaluations"`
-	Breakers    []store.LearningBreaker `json:"breakers"`
-	Disputes    []store.LearningDispute `json:"disputes"`
-	Value       LearningValueReport     `json:"value"`
-}
-
-// LearningEvalSummary is the bounded, holdout-safe summary of one evaluation (zero holdout text).
-type LearningEvalSummary struct {
-	ID                   string    `json:"id"`
-	CandidateID          string    `json:"candidateID"`
-	Phase                string    `json:"phase"`
-	BaselineSHA          string    `json:"baselineSHA"`
-	CorpusVersion        string    `json:"corpusVersion"`
-	ExperimentPolicyHash string    `json:"experimentPolicyHash"`
-	PrimaryEndpoint      string    `json:"primaryEndpoint"`
-	SamplesCandidate     int       `json:"samplesCandidate"`
-	SamplesControl       int       `json:"samplesControl"`
-	EffectEstimate       float64   `json:"effectEstimate"`
-	CILow                float64   `json:"ciLow"`
-	CIHigh               float64   `json:"ciHigh"`
-	GuardrailsPassed     bool      `json:"guardrailsPassed"`
-	AdversarialPassed    bool      `json:"adversarialPassed"`
-	Decision             string    `json:"decision"`
-	ReasonCode           string    `json:"reasonCode,omitempty"`
-	CreatedAt            time.Time `json:"createdAt"`
-}
-
-// LearningEvidenceItem is one sanitized evidence citation rendered in the Evidence view.
-type LearningEvidenceItem struct {
-	EpisodeID         string   `json:"episodeID"`
-	Relation          string   `json:"relation"`
-	Stage             string   `json:"stage"`
-	EventType         string   `json:"eventType"`
-	ActorStanding     string   `json:"actorStanding"`
-	CorrectiveAllowed bool     `json:"correctiveAllowed"`
-	SourceRef         string   `json:"sourceRef"`
-	Summary           string   `json:"summary"`
-	ScopedPaths       []string `json:"scopedPaths,omitempty"`
-}
-
-// LearningVariantDiff describes what changed between the previous and current variant pointers.
-type LearningVariantDiff struct {
-	ScopeKey    string `json:"scopeKey"`
-	PreviousSHA string `json:"previousSHA"`
-	CurrentSHA  string `json:"currentSHA"`
-	Summary     string `json:"summary"`
-}
-
-// LearningExplainResponse feeds the 5 compact explanation views (Lesson, Evidence, Evaluation,
-// Diff, History). Private chain-of-thought is deliberately absent.
-type LearningExplainResponse struct {
-	Claim      store.LearningClaim          `json:"claim"`
-	Evidence   []LearningEvidenceItem       `json:"evidence"`
-	Evaluation *LearningEvalSummary         `json:"evaluation,omitempty"`
-	Diff       *LearningVariantDiff         `json:"diff,omitempty"`
-	History    []store.LearningClaimHistory `json:"history"`
-	Disputes   []store.LearningDispute      `json:"disputes"`
-}
-
-// RoomLearningProvenance powers the quiet inline "N prior lessons" and "factory variant" links
-// in the room view (never posting optimizer messages into the room timeline).
-type RoomLearningProvenance struct {
-	RoomID           string                `json:"roomID"`
-	Repository       string                `json:"repository"`
-	Mode             string                `json:"mode"`
-	VariantID        string                `json:"variantID"`
-	VariantSHA       string                `json:"variantSHA"`
-	VariantLabel     string                `json:"variantLabel"` // e.g. "current stable" vs "built-in baseline"
-	ManifestSHA      string                `json:"manifestSHA,omitempty"`
-	WithoutRecall    bool                  `json:"withoutRecall"`
-	FallbackBaseline bool                  `json:"fallbackBaseline"`
-	PriorLessons     []store.LearningClaim `json:"priorLessons"`
-}
-
-// LearningActionRequest is the closed schema for POST /api/learning/actions across Web, Slack, CLI, and MCP.
-type LearningActionRequest struct {
-	Action               string `json:"action"`
-	Repository           string `json:"repository"`
-	TargetID             string `json:"targetID,omitempty"`
-	ScopeKey             string `json:"scopeKey,omitempty"`
-	Scope                string `json:"scope,omitempty"` // "run", "path", "lesson", "repository"
-	Severity             string `json:"severity,omitempty"`
-	OriginalDisputeID    string `json:"originalDisputeID,omitempty"`
-	OriginalDisputer     string `json:"originalDisputer,omitempty"` // resolved by store, never trusted from body
-	Mode                 string `json:"mode,omitempty"`
-	Confirmed            bool   `json:"confirmed,omitempty"`
-	OptionalReason       string `json:"optionalReason,omitempty"`
-	OnBehalfOf           string `json:"onBehalfOf,omitempty"`
-	BrokerVerifiedProof  bool   `json:"brokerVerifiedProof,omitempty"`
-	ActorSubject         string `json:"-"`
-}
-
-// LearningActionResponse reports the immediate containment applied and the consistent evidence IDs
-// returned identically across Web, Slack, CLI, and MCP.
-type LearningActionResponse struct {
-	Action             string    `json:"action"`
-	Repository         string    `json:"repository"`
-	TargetID           string    `json:"targetID"`
-	DisputeID          string    `json:"disputeID,omitempty"`
-	ResultStatus       string    `json:"resultStatus"`
-	ContainmentApplied string    `json:"containmentApplied"`
-	UndoWindowUntil    *time.Time `json:"undoWindowUntil,omitempty"`
 }
 
 // LearningBackend is the consumer-side interface wired onto humanapi.Server.

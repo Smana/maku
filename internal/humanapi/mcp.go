@@ -117,6 +117,9 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	if s.Intake != nil && s.Coordination.on() {
 		all = append(all, s.coordinationTool())
 	}
+	if s.Learning != nil && !p.Sponsored {
+		all = append(all, s.learningMCPTools()...)
+	}
 	// intent_classify is the Slack App's alone: a session has no thread reply to classify, so it is listed
 	// for the one sponsored principal that human.slackIntents names and for no one else.
 	if s.Intents != nil && p.Sponsored && p.ID == s.Intents.Principal {
