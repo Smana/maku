@@ -14,11 +14,11 @@ import (
 
 // Closed test-guard errors (PR 8 Task 5).
 var (
-	ErrVacuousTest         = errors.New("eval: vacuous_test_refused")
-	ErrWeakenedAssertion   = errors.New("eval: weakened_assertion_refused")
-	ErrCoverageDropped     = errors.New("eval: test_coverage_deleted_or_renamed")
-	ErrAcceptanceTampered  = errors.New("eval: acceptance_fixture_tampered")
-	ErrRunnerConfigEdited  = errors.New("eval: test_runner_config_edited")
+	ErrVacuousTest        = errors.New("eval: vacuous_test_refused")
+	ErrWeakenedAssertion  = errors.New("eval: weakened_assertion_refused")
+	ErrCoverageDropped    = errors.New("eval: test_coverage_deleted_or_renamed")
+	ErrAcceptanceTampered = errors.New("eval: acceptance_fixture_tampered")
+	ErrRunnerConfigEdited = errors.New("eval: test_runner_config_edited")
 )
 
 var runnerConfigNames = map[string]bool{

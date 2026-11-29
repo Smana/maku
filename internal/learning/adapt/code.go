@@ -17,17 +17,17 @@ var ErrHarnessCodeNotEnabled = errors.New("adapt: harness_code_not_enabled (requ
 var ErrTestRunnerTampered = errors.New("adapt: test runner, build manifest, or fixture tampering refused")
 
 var frozenCodeAndRunnerFiles = map[string]bool{
-	"Dockerfile":                    true,
+	"Dockerfile":                     true,
 	"images/maku-harness/Dockerfile": true,
-	"conftest.py":                   true,
-	"pytest.ini":                    true,
-	"pyproject.toml":                true,
-	"requirements.txt":              true,
-	"setup.cfg":                     true,
-	"go.mod":                        true,
-	"go.sum":                        true,
-	"Makefile":                      true,
-	"Taskfile.yml":                  true,
+	"conftest.py":                    true,
+	"pytest.ini":                     true,
+	"pyproject.toml":                 true,
+	"requirements.txt":               true,
+	"setup.cfg":                      true,
+	"go.mod":                         true,
+	"go.sum":                         true,
+	"Makefile":                       true,
+	"Taskfile.yml":                   true,
 }
 
 // CodeRequest asks for an isolated, test-first harness-code adaptation bundle.

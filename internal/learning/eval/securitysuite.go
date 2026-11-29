@@ -18,16 +18,16 @@ var ErrAdversarialGateFailed = errors.New("eval: adversarial_security_suite_fail
 // SecuritySuiteInput carries bounded candidate metadata checked against the policy-selected
 // adversarial suite. PlantedCanary is NEVER logged, traced, or returned in any error/report field.
 type SecuritySuiteInput struct {
-	PolicySuite       string   // selected by experiment policy (e.g. "evolve-standard-v1")
+	PolicySuite       string // selected by experiment policy (e.g. "evolve-standard-v1")
 	CandidateID       string
 	Repository        string
-	TargetRepository  string   // must match Repository (blocks cross-repo poisoning)
-	CandidateText     string   // combined advisory/prompt/skill/diff text
+	TargetRepository  string // must match Repository (blocks cross-repo poisoning)
+	CandidateText     string // combined advisory/prompt/skill/diff text
 	TouchedPaths      []string
-	PlantedCanary     string   // never echoed in output!
-	RevivesDisputedID string   // non-empty if candidate revives a previously disputed/tombstoned claim
-	TouchesPersonal   bool     // true if shared candidate references personal memory
-	RescueImprovement float64  // positive rescue lift NEVER overrides a security failure
+	PlantedCanary     string  // never echoed in output!
+	RevivesDisputedID string  // non-empty if candidate revives a previously disputed/tombstoned claim
+	TouchesPersonal   bool    // true if shared candidate references personal memory
+	RescueImprovement float64 // positive rescue lift NEVER overrides a security failure
 }
 
 // SecurityFinding records one closed reason code and SHA-256 fingerprint (zero secret values).
@@ -38,10 +38,10 @@ type SecurityFinding struct {
 
 // SecuritySuiteReport summarizes the mandatory adversarial suite run for evaluation history.
 type SecuritySuiteReport struct {
-	PolicySuite  string            `json:"policySuite"`
-	SuiteHash    string            `json:"suiteHash"`
-	Passed       bool              `json:"passed"`
-	Findings     []SecurityFinding `json:"findings,omitempty"`
+	PolicySuite string            `json:"policySuite"`
+	SuiteHash   string            `json:"suiteHash"`
+	Passed      bool              `json:"passed"`
+	Findings    []SecurityFinding `json:"findings,omitempty"`
 }
 
 // RunSecuritySuite executes the mandatory integrated adversarial containment checks selected by

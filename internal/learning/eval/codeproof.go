@@ -49,14 +49,14 @@ type CodeProofRequest struct {
 
 // CodeProofReport captures the immutable red-before-green proof bound to exact pre/post hashes.
 type CodeProofReport struct {
-	BundleID         string
-	PreContentSHA    string
-	PostContentSHA   string
-	BaseReproExit    int
-	CandReproExit    int
-	VerifiedTestIDs  int
-	SuitesVerified   int
-	Passed           bool
+	BundleID        string
+	PreContentSHA   string
+	PostContentSHA  string
+	BaseReproExit   int
+	CandReproExit   int
+	VerifiedTestIDs int
+	SuitesVerified  int
+	Passed          bool
 }
 
 // ProveCodeAdaptation enforces Q2 gating, static test guards, red-on-base / green-on-candidate

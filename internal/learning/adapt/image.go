@@ -20,30 +20,30 @@ var (
 
 // ImageBuildPolicy declares the frozen base build inputs and isolated candidate registry bounds.
 type ImageBuildPolicy struct {
-	ProductionRegistry  string // e.g. ghcr.io/smana/maku-harness
-	CandidateRegistry   string // separate candidate repo, e.g. ghcr.io/smana/maku-harness-candidates
-	PinnedBaseImage     string // repo@sha256:<64-hex>
-	BaseDockerfileSHA   string // sha256:<64-hex> from base commit (frozen)
-	DependencyLockSHA   string // sha256:<64-hex> from base commit (frozen)
-	BuilderSecretName   string // separate candidate push credential; must differ from ProductionSecret
-	ProductionSecret    string
+	ProductionRegistry string // e.g. ghcr.io/smana/maku-harness
+	CandidateRegistry  string // separate candidate repo, e.g. ghcr.io/smana/maku-harness-candidates
+	PinnedBaseImage    string // repo@sha256:<64-hex>
+	BaseDockerfileSHA  string // sha256:<64-hex> from base commit (frozen)
+	DependencyLockSHA  string // sha256:<64-hex> from base commit (frozen)
+	BuilderSecretName  string // separate candidate push credential; must differ from ProductionSecret
+	ProductionSecret   string
 }
 
 // ImageProvenance binds candidate source commit, frozen build inputs, reproducer proof, and the
 // resulting immutable @sha256 digest into the evaluation manifest.
 type ImageProvenance struct {
-	CandidateID       string `json:"candidateID"`
-	SourceCommit      string `json:"sourceCommit"`
-	BundleContentSHA  string `json:"bundleContentSHA"`
-	ReproducerEvalID  string `json:"reproducerEvalID"`
-	BaseImageDigest   string `json:"baseImageDigest"`
-	BaseDockerfileSHA string `json:"baseDockerfileSHA"`
-	DependencyLockSHA string `json:"dependencyLockSHA"`
-	ImageDigest       string `json:"imageDigest"`
+	CandidateID       string   `json:"candidateID"`
+	SourceCommit      string   `json:"sourceCommit"`
+	BundleContentSHA  string   `json:"bundleContentSHA"`
+	ReproducerEvalID  string   `json:"reproducerEvalID"`
+	BaseImageDigest   string   `json:"baseImageDigest"`
+	BaseDockerfileSHA string   `json:"baseDockerfileSHA"`
+	DependencyLockSHA string   `json:"dependencyLockSHA"`
+	ImageDigest       string   `json:"imageDigest"`
 	BuildNetwork      []string `json:"buildNetwork"` // strictly [baseRegistry, candidateRegistry]
 }
 
-// ValidateBuildPolicy checks registry/credential isolation and frozen @sha256 base inputs.
+// Validate checks registry/credential isolation and frozen @sha256 base inputs.
 func (p ImageBuildPolicy) Validate() error {
 	if strings.TrimSpace(p.CandidateRegistry) == "" || strings.TrimSpace(p.ProductionRegistry) == "" {
 		return fmt.Errorf("%w: production and candidate registries are required", ErrImageRegistryViolation)
