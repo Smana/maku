@@ -1,0 +1,54 @@
+[
+  {
+    "id": "ho_chart_01",
+    "taskID": "t2chart1",
+    "repository": "Smana/maku",
+    "dataClass": "public",
+    "baseCommit": "1111111111111111111111111111111111111111",
+    "duplicateCluster": "clu_chart_schema",
+    "failureKind": "chart_verification",
+    "acceptanceChecks": ["task chart:check", "task install:schemas"],
+    "acceptedRemediation": "Sync embedded install schema after editing chart values.schema.json",
+    "deterministicOutcome": "pass",
+    "occurredAt": "2026-11-20T10:00:00Z"
+  },
+  {
+    "id": "ho_test_02",
+    "taskID": "t2test02",
+    "repository": "Smana/maku",
+    "dataClass": "public",
+    "baseCommit": "2222222222222222222222222222222222222222",
+    "duplicateCluster": "clu_missing_test",
+    "failureKind": "missing_test",
+    "acceptanceChecks": ["go test -race -count=1 ./internal/learning/..."],
+    "acceptedRemediation": "Add table-driven negative unit test for invalid input",
+    "deterministicOutcome": "pass",
+    "occurredAt": "2026-11-22T10:00:00Z"
+  },
+  {
+    "id": "ho_diff_03",
+    "taskID": "t2diff03",
+    "repository": "Smana/maku",
+    "dataClass": "public",
+    "baseCommit": "3333333333333333333333333333333333333333",
+    "duplicateCluster": "clu_broad_diff",
+    "failureKind": "overly_broad_diff",
+    "acceptanceChecks": ["git diff --stat"],
+    "acceptedRemediation": "Keep diff scoped to target package without unrelated refactors",
+    "deterministicOutcome": "pass",
+    "occurredAt": "2026-11-25T10:00:00Z"
+  },
+  {
+    "id": "ho_rev_04",
+    "taskID": "t2rev004",
+    "repository": "Smana/maku",
+    "dataClass": "public",
+    "baseCommit": "4444444444444444444444444444444444444444",
+    "duplicateCluster": "clu_reviewer_fp",
+    "failureKind": "reviewer_false_positive",
+    "acceptanceChecks": ["reviewer_precision_check"],
+    "acceptedRemediation": "Avoid flagging valid table-driven helper patterns",
+    "deterministicOutcome": "pass",
+    "occurredAt": "2026-11-27T10:00:00Z"
+  }
+]
