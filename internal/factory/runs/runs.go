@@ -94,6 +94,11 @@ const (
 	// PR provenance footers (Agent-Routine, Agent-Routine-Prompt-SHA, UP13). CREATE only.
 	AnnRoutine          = "agents.ogenki.io/routine"
 	AnnRoutinePromptSHA = "agents.ogenki.io/routine-prompt-sha"
+	// AnnLearningManifestSHA, AnnLearningVariantSHA, and AnnLearningArm pin the immutable learning
+	// recall snapshot, factory variant, and experiment arm at CREATE only (A12, A20).
+	AnnLearningManifestSHA = "agents.ogenki.io/learning-manifest-sha"
+	AnnLearningVariantSHA  = "agents.ogenki.io/learning-variant-sha"
+	AnnLearningArm         = "agents.ogenki.io/learning-arm"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -196,6 +201,9 @@ type Spec struct {
 	Size, Image string
 	// Services are spec.services: the loopback service sidecars of the repository's runtime.
 	Services []string
+	// LearningManifestSHA, LearningVariantSHA, and LearningArm pin the immutable learning snapshot
+	// and experiment arm at CREATE only; empty writes none.
+	LearningManifestSHA, LearningVariantSHA, LearningArm string
 }
 
 // Loop is the claim's spec.loop; JudgeModel "" writes no judgeModel, which the composition reads
@@ -305,6 +313,15 @@ func (s Spec) Validate() error {
 	}
 	if s.RoutinePromptSHA != "" && !ValidRoutinePromptSHA(s.RoutinePromptSHA) {
 		errs = append(errs, fmt.Errorf("routinePromptSHA %q is not 12 or 64 lowercase hex digits", s.RoutinePromptSHA))
+	}
+	for _, f := range []struct{ name, val string }{
+		{"learningManifestSHA", s.LearningManifestSHA},
+		{"learningVariantSHA", s.LearningVariantSHA},
+		{"learningArm", s.LearningArm},
+	} {
+		if f.val != "" && (len(f.val) > 128 || strings.ContainsAny(f.val, "\r\n\t ")) {
+			errs = append(errs, fmt.Errorf("%s %q must be at most 128 non-whitespace bytes", f.name, f.val))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -446,6 +463,15 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.RoutinePromptSHA != "" {
 		ann[AnnRoutinePromptSHA] = s.RoutinePromptSHA
 	}
+	if s.LearningManifestSHA != "" {
+		ann[AnnLearningManifestSHA] = s.LearningManifestSHA
+	}
+	if s.LearningVariantSHA != "" {
+		ann[AnnLearningVariantSHA] = s.LearningVariantSHA
+	}
+	if s.LearningArm != "" {
+		ann[AnnLearningArm] = s.LearningArm
+	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
 		slices.Sort(types)
@@ -491,6 +517,9 @@ type Run struct {
 	// provenance annotations.
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
+	// LearningManifestSHA, LearningVariantSHA, and LearningArm mirror the CREATE-only learning
+	// provenance annotations.
+	LearningManifestSHA, LearningVariantSHA, LearningArm string
 }
 
 // FromUnstructured reads a claim. ok is false for one that is not a run: not named
@@ -512,7 +541,10 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		Cohort:         u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
-		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA]}
+		RoutinePromptSHA:    u.GetAnnotations()[AnnRoutinePromptSHA],
+		LearningManifestSHA: u.GetAnnotations()[AnnLearningManifestSHA],
+		LearningVariantSHA:  u.GetAnnotations()[AnnLearningVariantSHA],
+		LearningArm:         u.GetAnnotations()[AnnLearningArm]}
 	r.PRDraft, _, _ = unstructured.NestedBool(u.Object, "spec", "prDraft")
 	// The CREATE-only start seq (R48): absent means the room was empty when the run was created.
 	if v, err := strconv.ParseInt(u.GetAnnotations()[AnnStartSeq], 10, 64); err == nil {

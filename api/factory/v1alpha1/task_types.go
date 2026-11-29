@@ -87,6 +87,7 @@ type TaskList struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.kind) || self.kind != 'integration' || (has(self.coordinationParent) && !has(self.coordinationParent.childID) && !has(self.parent) && !has(self.split) && !has(self.scope))",message="an integration task names its parent and no childID (MR10)"
 // +kubebuilder:validation:XValidation:rule="!has(self.coordinationArtifacts) || (has(self.coordinationParent) && !has(self.kind))",message="only a coordination child consumes landed artifacts (MR7)"
 // +kubebuilder:validation:XValidation:rule="(!has(self.kind) && !has(self.coordinationParent)) || self.dataClass == 'public'",message="a coordination family is public only (MR16)"
+// +kubebuilder:validation:XValidation:rule="has(self.learning) == has(oldSelf.learning) && (!has(self.learning) || self.learning == oldSelf.learning)",message="spec.learning is fixed at creation"
 type TaskSpec struct {
 	// Intake is what a planned api task brought from intake (P7): the plan's class and the
 	// planner's suggested profile, and the sponsor's resolved login. Fixed at creation.
@@ -200,6 +201,17 @@ type TaskSpec struct {
 	// source.kind is routine.
 	// +optional
 	Routine *TaskRoutine `json:"routine,omitempty"`
+	// Learning carries per-task learning controls fixed at creation (Q31).
+	// +optional
+	Learning *TaskLearning `json:"learning,omitempty"`
+}
+
+// TaskLearning records per-task learning controls fixed at creation (Q31).
+type TaskLearning struct {
+	// WithoutRecall skips direct prior-lesson recall for this task while keeping the
+	// repository's currently promoted factory variant; it is not the pre-learning baseline.
+	// +optional
+	WithoutRecall bool `json:"withoutRecall,omitempty"`
 }
 
 // SourceKindRoutine is Source.Kind for a scheduled or manual upkeep routine task.
