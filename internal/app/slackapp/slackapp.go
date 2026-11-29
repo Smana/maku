@@ -44,35 +44,42 @@ const (
 	slackEventsDrain = 15 * time.Second
 )
 
-// slackRunning is a started App: the three bound addresses and Wait, which returns once the
-// context ended and the listeners drained, or the first one failed.
+// slackRunning is a started App: the bound addresses (Events is nil under Socket Mode, which serves
+// no Slack door) and Wait, which returns once the context ended and everything drained, or the first
+// listener or the socket failed.
 type slackRunning struct {
 	Events, Webhooks, Ops net.Addr
 	Wait                  func() error
 }
 
-// RunSlackApp runs factory-slack-app: Slack's events, the broker's webhooks and the ops
-// listener, until ctx ends. args is `--config <file>` (SLACK_APP_CONFIG when absent).
+// RunSlackApp runs maku-slack: Slack's Socket Mode connection or its Events API door, the broker's
+// webhooks and the ops listener, until ctx ends. args is `--config <file>` (SLACK_APP_CONFIG when
+// absent). It needs no cluster: the thread map is the broker's.
 func RunSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) error {
-	run, err := startSlackApp(ctx, log, args, getenv)
+	run, err := startSlackApp(ctx, log, args, getenv, slackHooks{})
 	if err != nil {
-		return fmt.Errorf("factory-slack-app: %w", err)
+		return fmt.Errorf("maku-slack: %w", err)
 	}
 	return run.Wait()
 }
 
-// startSlackApp reads the config, wires the App and returns once the listeners are bound. It needs no
-// cluster: the thread map is the broker's.
-func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) (*slackRunning, error) {
-	var lc net.ListenConfig
-	return startSlackAppOn(ctx, log, args, getenv, lc.Listen)
+// slackHooks are a test's seams; the zero value is production.
+type slackHooks struct {
+	// listen opens a listener; net.ListenConfig's when nil.
+	listen func(ctx context.Context, network, address string) (net.Listener, error)
+	// socketHC carries Socket Mode's apps.connections.open and WebSocket; nil is httpx's defaults.
+	socketHC *http.Client
 }
 
-// startSlackAppOn is startSlackApp with its listeners opened by listen.
-func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string,
-	listen func(ctx context.Context, network, address string) (net.Listener, error),
-) (*slackRunning, error) {
-	fs := flag.NewFlagSet("factory-slack-app", flag.ContinueOnError)
+// startSlackApp reads the config, wires the App and returns once its listeners are bound and, under
+// Socket Mode, its connection loop started.
+func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string, hooks slackHooks) (*slackRunning, error) {
+	listen := hooks.listen
+	if listen == nil {
+		var lc net.ListenConfig
+		listen = lc.Listen
+	}
+	fs := flag.NewFlagSet("maku-slack", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	path := fs.String("config", getenv("SLACK_APP_CONFIG"), "the App's config file")
 	if err := fs.Parse(args); err != nil {
@@ -100,9 +107,16 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 		return nil, err
 	}
 	a := newSlackApp(cfg, rec, log)
+	events := cfg.Transport == chat.TransportEvents
 
-	lns := make([]net.Listener, 0, 3)
-	for _, addr := range []string{cfg.EventsAddr, cfg.WebhooksAddr, cfg.OpsAddr} {
+	// Under Socket Mode nothing public is served: the connection is outbound, so the events listener
+	// is not even opened. Under the Events API it carries Slack's door, verified through the broker.
+	addrs := []string{cfg.WebhooksAddr, cfg.OpsAddr}
+	if events {
+		addrs = append(addrs, cfg.EventsAddr)
+	}
+	lns := make([]net.Listener, 0, len(addrs))
+	for _, addr := range addrs {
 		ln, err := listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, l := range lns {
@@ -112,9 +126,9 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 		}
 		lns = append(lns, ln)
 	}
-	events, hooks, opsLn := lns[0], lns[1], lns[2]
+	hooksLn, opsLn := lns[0], lns[1]
 	runCtx, cancelRun := context.WithCancel(ctx)
-	// A dead listener cancels runCtx, not ctx: /readyz must say 503 for that drain too.
+	// A dead listener or socket loop cancels runCtx, not ctx: /readyz must say 503 for that drain too.
 	down := newDrainFlag(ctx)
 	context.AfterFunc(runCtx, down.Begin)
 	ops := opsHandler(down.Draining, exp.Handler())
@@ -123,36 +137,48 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 	var (
 		mu         sync.Mutex
 		errs       []error
-		front, bak sync.WaitGroup // the two public listeners, then ops
+		front, bak sync.WaitGroup // what takes Slack's and the broker's traffic, then ops
 	)
+	fail := func(err error) {
+		mu.Lock()
+		errs = append(errs, err)
+		mu.Unlock()
+		cancelRun() // one dead part takes the rest down: the pod would be half-working
+	}
 	serve := func(wg *sync.WaitGroup, c context.Context, h http.Handler, ln net.Listener) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := serveHTTP(c, slackServer(h, log), ln, slackDrain); err != nil {
-				mu.Lock()
-				errs = append(errs, err)
-				mu.Unlock()
-				cancelRun() // a dead listener takes the rest down: the pod would be half-working
+				fail(err)
 			}
-		}()
+		})
 	}
-	// Slack's events door verifies through the broker and is served only under the Events API; under
-	// Socket Mode nothing public answers on it.
-	eventsDoor := http.NotFoundHandler()
-	if cfg.Transport == chat.TransportEvents {
-		eventsDoor = routed("POST /slack/events", a.Events())
+	out := &slackRunning{Webhooks: hooksLn.Addr(), Ops: opsLn.Addr()}
+	if events {
+		door := a.Events()
+		mux := http.NewServeMux()
+		mux.Handle("POST /slack/events", door)
+		mux.Handle("POST /slack/interactions", door) // the same door: it tells a click by its content type
+		serve(&front, runCtx, mux, lns[2])
+		out.Events = lns[2].Addr()
+	} else {
+		runner := &slack.SocketRunner{BaseURL: cfg.APIBaseURL, AppTokenFile: cfg.AppTokenFile, HC: hooks.socketHC,
+			OnEvent: a.SocketEvent, OnInteractive: a.SocketInteractive, Dispatch: a.SocketDispatch, OnDrop: a.SocketDropped,
+			State: func(up bool) { rec.SocketState(context.WithoutCancel(ctx), up) }, Logger: log}
+		front.Go(func() {
+			if err := runner.Run(runCtx); err != nil {
+				fail(fmt.Errorf("slack socket: %w", err))
+			}
+		})
 	}
-	serve(&front, runCtx, eventsDoor, events)
-	serve(&front, runCtx, routed("POST /webhooks", a.Webhooks()), hooks)
+	serve(&front, runCtx, routed("POST /webhooks", a.Webhooks()), hooksLn)
 	serve(&bak, opsCtx, ops, opsLn)
 	a.StartDigest(runCtx)
-	log.Info("factory-slack-app starting", "version", version.Version,
-		"events", events.Addr().String(), "webhooks", hooks.Addr().String(), "ops", opsLn.Addr().String())
+	log.Info("maku-slack starting", "version", version.Version, "transport", a.Transport,
+		"webhooks", hooksLn.Addr().String(), "ops", opsLn.Addr().String())
 
-	return &slackRunning{Events: events.Addr(), Webhooks: hooks.Addr(), Ops: opsLn.Addr(), Wait: func() error {
+	out.Wait = func() error {
 		front.Wait()
-		// events already answered 200 get slackEventsDrain to finish; Slack does not resend them
+		// events already taken get slackEventsDrain to finish; Slack does not resend them
 		wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), slackEventsDrain)
 		werr := a.Wait(wctx)
 		wcancel()
@@ -170,7 +196,8 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 		mu.Lock()
 		defer mu.Unlock()
 		return errors.Join(errs...)
-	}}, nil
+	}
+	return out, nil
 }
 
 // checkSlackInputs refuses to start on a file the App reads later and cannot: each secret file
@@ -312,6 +339,7 @@ func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) *slack.
 type slackRecorder struct {
 	requests  metric.Int64Counter
 	proposals *metrics.SlackProposals
+	socket    *metrics.SlackSocket
 }
 
 func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
@@ -324,8 +352,15 @@ func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metrics: slack recorder: %w", err)
 	}
-	return &slackRecorder{requests: c, proposals: proposals}, nil
+	socket, err := metrics.NewSlackSocket(exp.Meter())
+	if err != nil {
+		return nil, fmt.Errorf("metrics: slack recorder: %w", err)
+	}
+	return &slackRecorder{requests: c, proposals: proposals, socket: socket}, nil
 }
+
+// SocketState records maku_slack_socket_state: whether Socket Mode's connection is up.
+func (r *slackRecorder) SocketState(ctx context.Context, up bool) { r.socket.State(ctx, up) }
 
 func (r *slackRecorder) Request(ctx context.Context, route, outcome string) {
 	r.requests.Add(ctx, 1, metric.WithAttributes(attribute.String("route", route), attribute.String("outcome", outcome)))

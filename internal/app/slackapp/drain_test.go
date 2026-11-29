@@ -61,7 +61,7 @@ func TestSlackReadyzIsUnreadyWhenAListenerDies(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	rl := &recordListeners{}
-	run, err := startSlackAppOn(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, rl.listen)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{listen: rl.listen})
 	if err != nil {
 		t.Fatal(err)
 	}

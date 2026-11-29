@@ -209,6 +209,7 @@ type slackAnswer struct {
 	OK               bool   `json:"ok"`
 	Error            string `json:"error"`
 	TS               string `json:"ts"`
+	URL              string `json:"url"` // apps.connections.open's wss URL
 	ResponseMetadata struct {
 		NextCursor string `json:"next_cursor"`
 	} `json:"response_metadata"`
@@ -445,9 +446,14 @@ func (c *Client) url(method string) string {
 	return strings.TrimSuffix(base, "/") + "/" + method
 }
 
-// do sends the request as the bot and decodes the answer; a non-ok answer is an error whose text
-// is Slack's own code, never the token.
+// do sends the request with the client's token and decodes the answer; a non-ok answer is an error
+// whose text is Slack's own code, never the token, and a 429 is a *retryAfterError carrying Slack's
+// Retry-After. Every Web API call the adapter makes goes through it: the bot's, views.publish and
+// Socket Mode's apps.connections.open with the app-level token.
 func (c *Client) do(req *http.Request) (slackAnswer, error) {
+	if c.Token == nil {
+		return slackAnswer{}, errors.New("slackapp: slack: no token source")
+	}
 	req.Header.Set("Authorization", "Bearer "+c.Token())
 	hc := c.HC
 	if hc == nil {
@@ -456,13 +462,17 @@ func (c *Client) do(req *http.Request) (slackAnswer, error) {
 		})
 		hc = c.defaultHC
 	}
-	// The request's URL is c.url(<constant>) and its Authorization is the App's own token; a value
+	// The request's URL is c.url(<constant>) and its Authorization is the client's own token; a value
 	// from a request body only ever reaches the JSON body, never the target.
 	resp, err := hc.Do(req) //nolint:gosec // G704: see above
 	if err != nil {
 		return slackAnswer{}, fmt.Errorf("slackapp: slack: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		secs, _ := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+		return slackAnswer{}, &retryAfterError{method: path.Base(req.URL.Path), wait: time.Duration(max(secs, 0)) * time.Second}
+	}
 	raw, err := httpx.ReadBody(resp.Body, maxSlackReply)
 	if err != nil {
 		return slackAnswer{}, fmt.Errorf("slackapp: slack reply: %w", err)
@@ -476,6 +486,36 @@ func (c *Client) do(req *http.Request) (slackAnswer, error) {
 		return a, fmt.Errorf("slackapp: slack: %s", a.Error)
 	}
 	return a, nil
+}
+
+// retryAfterError is a 429: the next call waits at least wait (Slack's Retry-After).
+type retryAfterError struct {
+	method string
+	wait   time.Duration
+}
+
+func (e *retryAfterError) Error() string {
+	return fmt.Sprintf("slackapp: slack: %s answered 429, retry after %v", e.method, e.wait)
+}
+
+// postJSON is a Web API call with a JSON body.
+func (c *Client) postJSON(ctx context.Context, method string, body any) (slackAnswer, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return slackAnswer{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url(method), bytes.NewReader(raw))
+	if err != nil {
+		return slackAnswer{}, err
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	return c.do(req)
+}
+
+// PublishView is views.publish: view as userID's App Home tab.
+func (c *Client) PublishView(ctx context.Context, userID string, view json.RawMessage) error {
+	_, err := c.postJSON(ctx, "views.publish", map[string]any{"user_id": userID, "view": view})
+	return err
 }
 
 // Pin is pins.add (pins:write): the message at ts pinned in channel.

@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -291,13 +290,6 @@ func (r *SocketRunner) dispatch(ctx context.Context, c *websocket.Conn, env sock
 	return r.ack(ctx, c, env.EnvelopeID)
 }
 
-// retryAfterError is a 429 from apps.connections.open: the next open waits at least wait.
-type retryAfterError struct{ wait time.Duration }
-
-func (e *retryAfterError) Error() string {
-	return fmt.Sprintf("slack socket: open rate limited, retry after %v", e.wait)
-}
-
 // open is apps.connections.open: a fresh wss URL for one connection.
 func (r *SocketRunner) open(ctx context.Context) (string, error) {
 	tok, err := os.ReadFile(r.AppTokenFile)
@@ -308,42 +300,17 @@ func (r *SocketRunner) open(ctx context.Context) (string, error) {
 	if token == "" {
 		return "", errors.New("slack socket: app token file is empty")
 	}
-	base := r.BaseURL
-	if base == "" {
-		base = slackAPI
-	}
 	octx, cancel := context.WithTimeout(ctx, socketOpenTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(octx, http.MethodPost, strings.TrimSuffix(base, "/")+"/apps.connections.open", nil)
+	c := &Client{BaseURL: r.BaseURL, Token: func() string { return token }, HC: r.client(), Logger: r.Logger}
+	req, err := http.NewRequestWithContext(octx, http.MethodPost, c.url("apps.connections.open"), nil)
 	if err != nil {
 		return "", fmt.Errorf("slack socket: open: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	// The target is BaseURL plus a constant method; nothing from a request reaches it.
-	resp, err := r.client().Do(req) //nolint:gosec // G704: see above
+	a, err := c.do(req)
 	if err != nil {
 		return "", fmt.Errorf("slack socket: open: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusTooManyRequests {
-		secs, _ := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
-		return "", &retryAfterError{wait: time.Duration(max(secs, 0)) * time.Second}
-	}
-	raw, err := httpx.ReadBody(resp.Body, maxSlackReply)
-	if err != nil {
-		return "", fmt.Errorf("slack socket: open reply: %w", err)
-	}
-	var a struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-		URL   string `json:"url"`
-	}
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return "", fmt.Errorf("slack socket: open answered %d: %w", resp.StatusCode, err)
-	}
-	if !a.OK {
-		return "", fmt.Errorf("slack socket: open: %s", a.Error)
 	}
 	pu, err := url.Parse(a.URL)
 	if err != nil || pu.Scheme != "wss" || pu.Host == "" {

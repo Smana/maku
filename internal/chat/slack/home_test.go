@@ -216,7 +216,7 @@ func TestAppHome_ReaderFailureAndNilReaderAreDegraded(t *testing.T) {
 	}
 }
 
-func TestHomeClient_PublishViewPostsViewsPublish(t *testing.T) {
+func TestClient_PublishViewPostsViewsPublish(t *testing.T) {
 	var path, auth, body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, auth = r.URL.Path, r.Header.Get("Authorization")
@@ -225,7 +225,7 @@ func TestHomeClient_PublishViewPostsViewsPublish(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer srv.Close()
-	c := HomeClient{BaseURL: srv.URL, Token: func() string { return "xoxb-t" }, HC: srv.Client()}
+	c := &Client{BaseURL: srv.URL, Token: func() string { return "xoxb-t" }, HC: srv.Client()}
 	if err := c.PublishView(context.Background(), "U1", json.RawMessage(`{"type":"home","blocks":[]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -236,14 +236,14 @@ func TestHomeClient_PublishViewPostsViewsPublish(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":false,"error":"not_authed"}`))
 	}))
 	defer bad.Close()
-	c = HomeClient{BaseURL: bad.URL, Token: func() string { return "x" }, HC: bad.Client()}
+	c = &Client{BaseURL: bad.URL, Token: func() string { return "x" }, HC: bad.Client()}
 	if err := c.PublishView(context.Background(), "U1", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "not_authed") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestHomeClient_NilTokenAndNonJSON429(t *testing.T) {
-	if err := (HomeClient{}).PublishView(context.Background(), "U1", json.RawMessage(`{}`)); err == nil {
+func TestClient_PublishViewNilTokenAndNonJSON429(t *testing.T) {
+	if err := (&Client{}).PublishView(context.Background(), "U1", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("nil token accepted")
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -252,7 +252,7 @@ func TestHomeClient_NilTokenAndNonJSON429(t *testing.T) {
 		_, _ = w.Write([]byte("slow down"))
 	}))
 	defer srv.Close()
-	c := HomeClient{BaseURL: srv.URL, Token: func() string { return "x" }, HC: srv.Client()}
+	c := &Client{BaseURL: srv.URL, Token: func() string { return "x" }, HC: srv.Client()}
 	if err := c.PublishView(context.Background(), "U1", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "429") || !strings.Contains(err.Error(), "retry after 30s") {
 		t.Fatalf("err = %v", err)
 	}

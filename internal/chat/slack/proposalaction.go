@@ -88,7 +88,7 @@ func (a *App) proposalAction(ctx context.Context, in interaction) string {
 	if !a.events.add(key) {
 		return "duplicate"
 	}
-	if !a.enqueue(func() {
+	if !a.enqueueFor(in, func() {
 		hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handleTimeout)
 		defer cancel()
 		a.count(hctx, "interactions", a.proposalClick(hctx, a.clickOf(in)))

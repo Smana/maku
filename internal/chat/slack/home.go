@@ -3,19 +3,14 @@
 package slack
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/Smana/maku/internal/chat"
-	"github.com/Smana/maku/internal/httpx"
 )
 
 // The App Home dashboard is read-only: it publishes what the viewer's link, needs and open rooms
@@ -272,59 +267,4 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 		}
 	}
 	return append(out, homePlain("Send me a DM to start a task or ask where one stands."))
-}
-
-// HomeClient is views.publish over httpx; Token is read at use, so a rotated Secret applies.
-type HomeClient struct {
-	BaseURL string // https://slack.com/api/ when empty
-	Token   func() string
-	HC      *http.Client // httpx.New in production
-}
-
-// PublishView publishes view as userID's Home tab.
-func (c HomeClient) PublishView(ctx context.Context, userID string, view json.RawMessage) error {
-	body, err := json.Marshal(map[string]any{"user_id": userID, "view": view})
-	if err != nil {
-		return err
-	}
-	base := c.BaseURL
-	if base == "" {
-		base = slackAPI
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(base, "/")+"/views.publish", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	if c.Token == nil {
-		return errors.New("app home: views.publish: no token source")
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token())
-	hc := c.HC
-	if hc == nil {
-		hc = httpx.New(10*time.Second, nil)
-	}
-	resp, err := hc.Do(req) //nolint:gosec // G704: the URL is the configured base plus a constant method
-	if err != nil {
-		return fmt.Errorf("app home: views.publish: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := httpx.ReadBody(resp.Body, maxSlackReply)
-	if err != nil {
-		return fmt.Errorf("app home: views.publish reply: %w", err)
-	}
-	var a struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &a); err != nil {
-		if ra := resp.Header.Get("Retry-After"); ra != "" {
-			return fmt.Errorf("app home: views.publish answered %d (retry after %ss): %w", resp.StatusCode, ra, err)
-		}
-		return fmt.Errorf("app home: views.publish answered %d: %w", resp.StatusCode, err)
-	}
-	if !a.OK {
-		return errors.New("app home: views.publish: " + a.Error)
-	}
-	return nil
 }

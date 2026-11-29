@@ -10,12 +10,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
@@ -82,7 +86,7 @@ func TestStartSlackApp(t *testing.T) {
 	cfg := slackFiles(t, slackChannels)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +155,7 @@ func TestRunSlackAppRefusesABadConfig(t *testing.T) {
 }
 
 func TestStartSlackAppNeedsAConfigFlag(t *testing.T) {
-	if _, err := startSlackApp(t.Context(), slackLog(), nil, func(string) string { return "" }); err == nil {
+	if _, err := startSlackApp(t.Context(), slackLog(), nil, func(string) string { return "" }, slackHooks{}); err == nil {
 		t.Fatal("no --config and no env must fail")
 	}
 }
@@ -183,7 +187,7 @@ func TestStartSlackAppRefusesAnUnusableInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := slackFiles(t, slackChannels)
 			tc.mutate(t, filepath.Dir(cfg))
-			_, err := startSlackApp(t.Context(), slackLog(), []string{"--config", cfg}, os.Getenv)
+			_, err := startSlackApp(t.Context(), slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "SUPERSECRET") {
 				t.Fatalf("want a refusal naming %s: %v", tc.want, err)
 			}
@@ -191,21 +195,178 @@ func TestStartSlackAppRefusesAnUnusableInput(t *testing.T) {
 	}
 }
 
-// Under Socket Mode nothing public answers on the events listener: the door is the Events API's.
-func TestStartSlackAppServesNoEventsDoorUnderSocket(t *testing.T) {
+// Socket Mode, the default, starts with no kubeconfig and no service account: the thread map is the
+// broker's. It serves no Slack door, only /webhooks and the ops listener; it opens the connection with
+// the app-level token, ACKs an envelope once the App's pool takes it, reports the connection as
+// maku_slack_socket_state, and drains cleanly when the context ends.
+func TestRunSlackApp_SocketModeStartsWithoutKubeconfig(t *testing.T) {
+	t.Setenv("KUBECONFIG", "")
+	_ = os.Unsetenv("KUBECONFIG")
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
+	acked := make(chan string, 1)
+	slackAPI := fakeSocketSlack(t, func(ctx context.Context, c *websocket.Conn) {
+		write(ctx, t, c, `{"type":"hello"}`)
+		write(ctx, t, c, `{"type":"events_api","envelope_id":"env-1","payload":{"type":"event_callback","team_id":"`+slackTeam+
+			`","event_id":"Ev1","event":{"type":"reaction_added","user":"U02DEF","reaction":"eyes","item":{"type":"message","channel":"C03","ts":"1.0"}}}}`)
+		_, raw, err := c.Read(ctx)
+		if err != nil {
+			t.Errorf("read ack: %v", err)
+			return
+		}
+		acked <- string(raw)
+	})
 	cfg := slackFiles(t, slackChannels)
-	sub(t, filepath.Dir(cfg), "transport: events", "transport: socket")
+	sub(t, filepath.Dir(cfg), "transport: events", "transport: socket\napiBaseURL: "+slackAPI.URL+"/api/")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{socketHC: slackAPI.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := httpDo(t, http.MethodPost, run.Events, "/slack/events"); st != http.StatusNotFound {
-		t.Fatalf("the events door under socket: %d, want 404", st)
+	if run.Events != nil {
+		t.Fatalf("Socket Mode opened the events listener on %v", run.Events)
+	}
+	select {
+	case got := <-acked:
+		if got != `{"envelope_id":"env-1"}` {
+			t.Fatalf("ack %s", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no ack")
+	}
+	if st, body := httpDo(t, http.MethodGet, run.Ops, "/readyz"); st != http.StatusOK {
+		t.Fatalf("/readyz: %d %s", st, body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, body := httpDo(t, http.MethodGet, run.Ops, "/metrics")
+		if strings.Contains(body, "maku_slack_socket_state 1") &&
+			strings.Contains(body, `maku_slack_app_requests_total{outcome="ignored",route="events"} 1`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("metrics: %s", body)
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-t.Context().Done():
+		}
+	}
+	if st, _ := httpDo(t, http.MethodPost, run.Webhooks, "/slack/events"); st != http.StatusNotFound {
+		t.Fatalf("the webhooks listener serves the Slack door: %d", st)
+	}
+	cancel()
+	done := make(chan error, 1)
+	go func() { done <- run.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("wait: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("Wait did not return")
+	}
+}
+
+// The Events API door holds no signing secret: an event is handed to the broker's /api/chat/verify
+// with its raw bytes and Slack's two headers, and acted on only once the broker says it is Slack's.
+// Both of Slack's request URLs, events and interactivity, reach the one door.
+func TestRunSlackApp_EventsModeServesEdgeWithoutSigningSecret(t *testing.T) {
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"tok","token_type":"Bearer","expires_in":3600}`)
+	}))
+	defer issuer.Close()
+	type asked struct{ body, sig, ts, auth string }
+	verified := make(chan asked, 4)
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat/verify" {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		verified <- asked{string(b), r.Header.Get("X-Slack-Signature"), r.Header.Get("X-Slack-Request-Timestamp"), r.Header.Get("Authorization")}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"result":"invalid_signature"}`)
+	}))
+	defer broker.Close()
+	cfg := slackFiles(t, slackChannels)
+	sub(t, filepath.Dir(cfg), "https://issuer.example", issuer.URL)
+	sub(t, filepath.Dir(cfg), "https://room-broker.agents.svc.cluster.local", broker.URL)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := `{"type":"event_callback","team_id":"` + slackTeam + `","event_id":"Ev1","event":{"type":"app_mention","channel":"C03","user":"U02DEF","ts":"1.0","text":"hi"}}`
+	for _, path := range []string{"/slack/events", "/slack/interactions"} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+run.Events.String()+path, strings.NewReader(event))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Slack-Signature", "v0=forged")
+		req.Header.Set("X-Slack-Request-Timestamp", "1700000000")
+		resp, err := httpx.New(5*time.Second, nil).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s: a forged event answered %d, want 401", path, resp.StatusCode)
+		}
+		select {
+		case got := <-verified:
+			if got.body != event || got.sig != "v0=forged" || got.ts != "1700000000" || got.auth != "Bearer tok" {
+				t.Fatalf("%s: the broker was not sent the raw request as the App's principal: %+v", path, got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the broker was never asked", path)
+		}
 	}
 	cancel()
 	_ = run.Wait()
+}
+
+// fakeSocketSlack is Slack's apps.connections.open and its WebSocket in one TLS server; script runs on
+// the one connection it accepts, then the server reads until the client goes.
+func fakeSocketSlack(t *testing.T, script func(ctx context.Context, c *websocket.Conn)) *httptest.Server {
+	t.Helper()
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/apps.connections.open", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer xapp-1" {
+			t.Errorf("apps.connections.open with %q", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true,"url":"wss://`+r.Host+`/link"}`)
+	})
+	var once sync.Once
+	mux.HandleFunc("GET /link", func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		once.Do(func() { script(ctx, c) })
+		for {
+			if _, _, err := c.Read(ctx); err != nil {
+				return
+			}
+		}
+	})
+	srv = httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func write(ctx context.Context, t *testing.T, c *websocket.Conn, frame string) {
+	t.Helper()
+	if err := c.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+		t.Errorf("server write: %v", err)
+	}
 }
 
 // An http issuer is for a test on loopback only.
@@ -214,7 +375,7 @@ func TestStartSlackAppAllowsALoopbackHTTPIssuer(t *testing.T) {
 	sub(t, filepath.Dir(cfg), "https://issuer.example", "http://127.0.0.1:9")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}

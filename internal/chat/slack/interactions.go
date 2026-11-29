@@ -115,6 +115,9 @@ type interaction struct {
 	Proof *chat.RawProof
 	// The card's own four, filled by approvalAction from Value: no other family reads them.
 	Room, ApprovalID, Branch, Decision string
+	// inline is a Socket Mode click, already in the worker that took its envelope: its family runs its
+	// work in place (enqueueFor).
+	inline bool
 }
 
 // event is the click as chat's core reads it, proof included: what Task 2's proposalClick takes.
@@ -235,7 +238,7 @@ func (a *App) approvalAction(ctx context.Context, in interaction) string {
 	if !a.events.add(key) {
 		return "duplicate"
 	}
-	if !a.enqueue(func() {
+	if !a.enqueueFor(in, func() {
 		hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handleTimeout)
 		defer cancel()
 		a.count(hctx, "interactions", a.decide(hctx, in))
