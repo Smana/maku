@@ -92,6 +92,30 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   v5 Slack adapter says when to move. A file that declares `human.chat` as well is refused. Quote
   `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
   `on`, and `off` as `off`.
+- **The data class of an API filing is derived.** `POST /v1/tasks` no longer reads `dataClass`:
+  every caller's task, a machine principal's and the legacy Slack App's included, takes the
+  repository's GitHub visibility, `internal` for a private or internal repository. On a private
+  repository with `spec.privateCode.acknowledged`, such filings now land `internal`: give the
+  factory an internal model route (an internal tier model or gateway) before upgrading, or they
+  cannot run. While the factory has not read a repository's visibility, a filing is refused
+  `503 access_unverified` rather than filed public. A legacy `human.slack*` install files no
+  private repository from Slack (the synthesized provider has no `allowPrivateRepos`, Lock 3).
+  Label-sourced intake (the trigger label, and schedules or routines that name no class) still
+  takes `defaults.dataClass`, so on such a repository a labelled issue and an API filing can carry
+  different classes; a later release aligns them.
+- **Who may stop or retry.** A chat or Slack stop or retry, and the room page's retry, now accept a
+  maintainer or the task's own requester where `access.start` would let them start it, with write on
+  GitHub either way. Before, a stop or retry from Slack needed a maintainer.
+- **A chat filing's default ceiling.** `run_create` from a chat provider's principal without
+  `max_cost` is no longer refused: it takes the DM ceiling, `min(workflow ceiling, principal
+  maxCostUSD)`, from the factory's catalogue (and a plan's own ceiling when lower). Any other caller
+  still must send `max_cost`.
+- **Rolling back the factory.** A reservation now carries the chat sponsor beside the principal and
+  the person. An older factory ignores that field, so after a rollback the sponsoring principal's
+  reserved day is under-counted until the runs reserved on the new release release their
+  reservations; what they spent is still settled correctly.
+- **Links during the roll.** A link made on a new broker replica lives in `chat_links` only, so the
+  old replicas still serving during the roll answer that user `not_linked` until the roll ends.
 - **New metrics.** `maku_rooms_chat_proof_total`, `maku_rooms_chat_actions_total` and
   `maku_rooms_chat_verify_duration_seconds` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
 
