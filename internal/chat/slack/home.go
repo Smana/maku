@@ -52,10 +52,46 @@ type HomeNeed struct {
 }
 
 // HomeActivity is what the viewer has open: the needs waiting on them (restricted rooms excluded)
-// and their open rooms, restricted stubs included.
+// and their open rooms, restricted stubs included. NeedsMore counts the needs the reader left off its
+// list and RestrictedCount every restricted room, listed or not. Unlinked is a viewer the broker no
+// longer reads as linked (a deactivated person), whatever the link status said.
 type HomeActivity struct {
-	Needs []HomeNeed
-	Rooms []HomeRoom
+	Needs           []HomeNeed
+	Rooms           []HomeRoom
+	NeedsMore       int
+	RestrictedCount int
+	Unlinked        bool
+}
+
+// homeBroker is the broker's App Home read (GET /api/chat/home); chat.Broker has it.
+type homeBroker interface {
+	Home(ctx context.Context, team, user string) (chat.Home, error)
+}
+
+// BrokerHome is HomeReader over the broker's /api/chat/home: one delegated read of the linked
+// viewer's needs and open rooms, Lock 3's stubs included.
+type BrokerHome struct {
+	Broker homeBroker
+}
+
+// HomeActivity reads the viewer's activity. A person the broker answers linked:false (deactivated
+// since the link) is Unlinked: the view then shows the unlinked words, and lists nothing.
+func (b BrokerHome) HomeActivity(ctx context.Context, team, user string) (HomeActivity, error) {
+	h, err := b.Broker.Home(ctx, team, user)
+	if err != nil {
+		return HomeActivity{}, err
+	}
+	if !h.Linked {
+		return HomeActivity{Unlinked: true}, nil
+	}
+	out := HomeActivity{NeedsMore: h.NeedsMore, RestrictedCount: h.RestrictedCount}
+	for _, n := range h.Needs {
+		out.Needs = append(out.Needs, HomeNeed{What: n.What, URL: n.URL, Room: n.Room, Channel: n.Channel, Thread: n.Thread})
+	}
+	for _, r := range h.Rooms {
+		out.Rooms = append(out.Rooms, HomeRoom{Room: r.Room, Title: r.Title, URL: r.URL, Restricted: r.Restricted})
+	}
+	return out, nil
 }
 
 // HomeReader reads one linked viewer's activity from the broker. The App's sponsored principal
@@ -101,6 +137,9 @@ func (h Home) PublishHome(ctx context.Context, team, user string) error {
 			h.log().WarnContext(ctx, "app home: activity unreadable", "err", err)
 			act, degraded = HomeActivity{}, true
 		}
+	}
+	if act.Unlinked {
+		repos, act = chat.Repos{}, HomeActivity{}
 	}
 	view, err := json.Marshal(map[string]any{"type": "home", "blocks": h.blocks(repos, act, degraded)})
 	if err != nil {
@@ -185,7 +224,10 @@ func homeThreadURL(channel, ts string) string {
 func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[string]any {
 	out := []map[string]any{homeHeader("Maku")}
 	if !repos.Linked {
-		msg := "Your Slack account is not linked to GitHub yet. Send me the message `link` in a DM and open the page it answers to link it."
+		// Linking may not work for this person (a deactivated account reads as unlinked): the words say
+		// how to start, never that it will succeed.
+		msg := "Maku has no active GitHub link for your Slack account. To start linking, send me `link` in a DM. " +
+			"If you linked it before, it may no longer be active: ask your Maku admin."
 		if degraded {
 			msg = "Maku could not read your link status just now. Reload this tab in a moment, or send me `link` in a DM."
 		}
@@ -205,9 +247,9 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 	}
 
 	needs := act.Needs
-	more := 0
+	more := max(act.NeedsMore, 0)
 	if len(needs) > homeMaxNeeds {
-		needs, more = needs[:homeMaxNeeds], len(needs)-homeMaxNeeds
+		needs, more = needs[:homeMaxNeeds], more+len(needs)-homeMaxNeeds
 	}
 	out = append(out, homeSection("*Needs you*"))
 	if len(needs) == 0 {
@@ -235,17 +277,14 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 
 	var open []HomeRoom
 	restricted := 0
-	restrictedURL := ""
 	for _, r := range act.Rooms {
 		if r.Restricted {
 			restricted++
-			if restrictedURL == "" {
-				restrictedURL = h.link(r.URL, r.Room)
-			}
 		} else if len(open) < homeMaxRooms {
 			open = append(open, r)
 		}
 	}
+	restricted = max(restricted, act.RestrictedCount)
 	out = append(out, homeSection("*Open rooms*"))
 	if len(open) == 0 && restricted == 0 {
 		out = append(out, homePlain("No open rooms."))

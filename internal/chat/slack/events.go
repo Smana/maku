@@ -31,7 +31,9 @@ type slackEvent struct {
 	TS       string `json:"ts"`
 	ThreadTS string `json:"thread_ts"`
 	Reaction string `json:"reaction"`
-	Item     struct {
+	// Tab is app_home_opened's: "home" or "messages".
+	Tab  string `json:"tab"`
+	Item struct {
 		Type    string `json:"type"`
 		Channel string `json:"channel"`
 		TS      string `json:"ts"`
@@ -218,10 +220,23 @@ func (a *App) handle(ctx context.Context, env slackEnvelope) string {
 	case ev.Type == "reaction_added" && ev.Reaction == "white_check_mark" && ev.Item.Type == "message":
 		return a.reaction(ctx, env.TeamID, ev)
 	case ev.Type == "message" && isDM(ev.Channel):
-		// Hook: Task 2's App.dm(ctx, ev) answers a DM; T7 (or the integration) routes it here.
-		return "ignored"
+		return a.dm(ctx, ev)
+	case ev.Type == "app_home_opened":
+		return a.homeOpened(ctx, env.TeamID, ev)
 	case ev.Type == "message":
 		return a.reply(ctx, ev)
 	}
 	return "ignored"
+}
+
+// homeOpened publishes the viewer's App Home (v5 §5.3): read-only, so a failure costs a reload.
+func (a *App) homeOpened(ctx context.Context, team string, ev slackEvent) string {
+	if a.Home == nil || !userRE.MatchString(ev.User) {
+		return "ignored"
+	}
+	if err := a.Home.HandleOpened(ctx, team, ev.User, ev.Tab); err != nil {
+		a.log().Warn("app home not published", "err", err)
+		return "error"
+	}
+	return "published"
 }

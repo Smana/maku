@@ -133,7 +133,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return countedInPlace
 		}
 	}
-	ch, served := a.Channels[th.Channel]
+	ch, served := a.channelOf(th.Channel)
 	if !served {
 		return "ignored"
 	}

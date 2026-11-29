@@ -97,7 +97,7 @@ func TestAppHome_UnlinkedUserShowsLinkCTA(t *testing.T) {
 	if rd.calls != 0 {
 		t.Fatal("an unlinked user's needs were read")
 	}
-	if got := pub.text(t); pub.user != "U1" || !strings.Contains(got, "not linked") || !strings.Contains(got, "`link`") {
+	if got := pub.text(t); pub.user != "U1" || !strings.Contains(got, "no active GitHub link") || !strings.Contains(got, "`link`") {
 		t.Fatalf("no link CTA: %s", got)
 	}
 }

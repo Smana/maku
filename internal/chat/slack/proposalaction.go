@@ -91,7 +91,7 @@ func (a *App) proposalAction(ctx context.Context, in interaction) string {
 	if !a.enqueueFor(in, func() {
 		hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handleTimeout)
 		defer cancel()
-		a.count(hctx, "interactions", a.proposalClick(hctx, a.clickOf(in)))
+		a.count(hctx, "interactions", a.routeProposalClick(hctx, a.clickOf(in), in.verified))
 	}) {
 		a.events.forget(key)
 		return "busy"
@@ -310,13 +310,14 @@ func (m *Metadata) taskConfirmPayload() (TaskConfirmPayload, bool) {
 	return p, true
 }
 
-// clickOf is a press from today's door as the provider-agnostic click: no proof and no snapshot,
-// which the signed door adds (T4).
+// clickOf is a press as the provider-agnostic click: the message it was made on (MessageID), when Slack
+// stamped that message, the bound text the click echoed and, under the Events API, its raw request.
 func (a *App) clickOf(in interaction) chat.IncomingEvent {
-	return chat.IncomingEvent{Kind: chat.EventAction, Transport: a.transport(),
-		Ref:   chat.ThreadRef{Workspace: in.Team, Channel: in.Channel},
-		Actor: chat.Actor{Workspace: in.Team, User: in.User}, MessageID: in.MessageTS,
-		Action: &chat.ActionClick{ActionID: in.ActionID, Value: in.Value, MessageID: in.MessageTS, MessageAt: slackTime(in.MessageTS)}}
+	ev := in.event()
+	ev.Transport = a.transport()
+	ev.Ref.Thread = in.ThreadTS
+	ev.Action.MessageAt = slackTime(in.MessageTS)
+	return ev
 }
 
 // pressOf is the click as this family's press.
@@ -341,6 +342,13 @@ func slackTime(ts string) time.Time {
 // only once the broker verified its signed bytes (R-B3); confirm:task carries its proof to the broker,
 // which verifies it there.
 func (a *App) proposalClick(ctx context.Context, ev chat.IncomingEvent) string {
+	return a.routeProposalClick(ctx, ev, false)
+}
+
+// routeProposalClick is proposalClick for a click the door may already have had verified: Slack's
+// Events API door verifies every non-write click before dispatch (R-B3), and one verification is
+// enough (a second would ask the broker about the same bytes twice).
+func (a *App) routeProposalClick(ctx context.Context, ev chat.IncomingEvent, doorVerified bool) string {
 	if ev.Action == nil {
 		return "ignored"
 	}
@@ -348,7 +356,7 @@ func (a *App) proposalClick(ctx context.Context, ev chat.IncomingEvent) string {
 	if ev.Action.ActionID == chat.ActionConfirmTask {
 		return a.taskConfirm(ctx, ev, in)
 	}
-	if !a.clickVerified(ctx, ev) {
+	if !doorVerified && !a.clickVerified(ctx, ev) {
 		return a.pressAnswer(ctx, in, "", proposalUnverifiedLine, "unverified")
 	}
 	return a.proposalPress(ctx, in)

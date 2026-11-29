@@ -134,7 +134,8 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	if a.TeamID != slackTeam || a.RoomsURL != cfg.RoomsURL || len(a.Channels) != 1 {
 		t.Fatalf("%+v", a)
 	}
-	if a.Slack == nil || a.Broker == nil || a.Threads == nil || a.WebhookKeys == nil || a.Transport != "events" {
+	if a.Slack == nil || a.Broker == nil || a.Threads == nil || a.WebhookKeys == nil || a.Transport != "events" ||
+		a.Repos == nil || a.Home == nil {
 		t.Fatalf("unwired: %+v", a)
 	}
 	if id := a.BotUserID; id != "U0BOT" {

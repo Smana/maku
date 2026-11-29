@@ -498,6 +498,15 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 	if !ok || dec.Decode(&v) != nil || !roomRE.MatchString(v.Room) {
 		return "ignored"
 	}
+	gate := act
+	if gate == actRetryDeeper {
+		gate = actRetry
+	}
+	if !a.channelActsOn(in.Channel, gate) {
+		// M1: the channel turned the act off (or never on: a DM has no channels: entry, so its acts are
+		// the default, none). The bytes are unverified, so nothing is said and the broker is not asked.
+		return "not_enabled"
+	}
 	thread := cmp.Or(in.ThreadTS, in.MessageTS)
 	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
 	req.Room = v.Room

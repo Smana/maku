@@ -87,6 +87,11 @@ type ReposAPI interface {
 	Repos(ctx context.Context, user string) (chat.Repos, error)
 }
 
+// HomeOpener is the App Home's one entry point; Home has it.
+type HomeOpener interface {
+	HandleOpened(ctx context.Context, team, user, tab string) error
+}
+
 // Recorder counts requests for maku_slack_app_requests_total{route, outcome}, the proposal actions
 // (proposal_updates_total{action}) and the answers a filed proposal's thread gives
 // (thread_answers_total{question}). The two last are closed vocabularies the App passes: the
@@ -137,7 +142,9 @@ type App struct {
 	// FeedChannel is the channel a DM-filed task's feed line is posted in; "" posts none.
 	FeedChannel string
 	// Repos reads the repositories a chat user may file into; nil when the broker serves none.
-	Repos          ReposAPI
+	Repos ReposAPI
+	// Home publishes the App Home tab on app_home_opened; nil ignores the event.
+	Home           HomeOpener
 	EscalatedHours *int          // the factory's caps.escalatedHours; nil is its default, 0 no limit
 	PlanningAfter  time.Duration // how long a plan runs before the thread shows a "planning…" status; zero means 4s
 	DigestEvery    time.Duration // optional override for StartDigest ticker interval; zero means 30s
@@ -241,6 +248,15 @@ func (s *seen) add(id string) bool {
 	s.set[id] = struct{}{}
 	s.order = append(s.order, id)
 	return true
+}
+
+// channelOf is where a thread's channel stands: its channels: entry, or for a DM, which has none, the
+// zero binding (v5 §5.2): the default notify list, no act buttons, no decision cards.
+func (a *App) channelOf(id string) (Channel, bool) {
+	if ch, ok := a.Channels[id]; ok {
+		return ch, true
+	}
+	return Channel{}, dmRE.MatchString(id)
 }
 
 // transport is the App's transport, socket when unset.

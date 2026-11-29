@@ -118,6 +118,9 @@ type interaction struct {
 	// inline is a Socket Mode click, already in the worker that took its envelope: its family runs its
 	// work in place (enqueueFor).
 	inline bool
+	// verified is a non-write click the Events API door already had the broker verify (R-B3): its
+	// family does not ask again.
+	verified bool
 }
 
 // event is the click as chat's core reads it, proof included: what Task 2's proposalClick takes.
@@ -156,6 +159,7 @@ func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []b
 		if _, ok := a.verified(ctx, w, "interactions", proof); !ok {
 			return
 		}
+		in.verified = true
 	}
 	switch outcome := a.dispatch(ctx, in); outcome {
 	case "queued":
@@ -194,12 +198,9 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 	switch in.ActionID {
 	case actionApprove, actionDeny:
 		return a.approvalAction(ctx, in)
-	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile:
-		return a.proposalAction(ctx, in) // CD7's controls: a different family, the same door
-	case chat.ActionConfirmTask:
-		// Hook: Task 2's App.proposalClick(ctx, in.event()) files a confirmed plan; T7 (or the
-		// integration) routes it here.
-		return "ignored"
+	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile, chat.ActionConfirmTask:
+		// CD7's controls and the Confirm card's confirm:task: one family, the same door (proposalClick)
+		return a.proposalAction(ctx, in)
 	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
 		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
 		return a.actAction(ctx, in)

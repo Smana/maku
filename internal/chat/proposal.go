@@ -226,9 +226,9 @@ func FiledRooms(res ActionResult) []string {
 // FileConfirmed sends one confirm:task and, once filed, makes sure every room it made is followed in
 // the thread with its author and filer (§4.6, Bug #8b). The broker binds each room in chat_threads
 // itself; b is the caller's own thread store, read by room: a room b does not hold yet is put (with
-// the broker's store that is a room an older broker did not bind; with an adapter's local map, as
-// Slack's ConfigMap until T7, every new room), and a room b already holds is left as it is. A binding
-// failure is logged: the task is filed either way.
+// the broker's store that is a room an older broker did not bind; with an adapter's local map, every
+// new room), and a room b already holds is left as it is. A binding failure is logged: the task is
+// filed either way.
 func FileConfirmed(ctx context.Context, f TaskFiler, b RoomBinder, req ActionRequest, in Filing, log *slog.Logger) (ActionResult, error) {
 	res, err := f.FileTask(ctx, req)
 	if err != nil || res.Result != "filed" || b == nil {

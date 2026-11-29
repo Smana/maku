@@ -318,17 +318,21 @@ func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) *slack.
 	hc := httpx.New(slackTimeout, nil)
 	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
 	broker := chat.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc}
+	client := &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log}
 	return &slack.App{
-		Slack:   &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
+		Slack:   client,
 		Broker:  slack.Broker{Broker: broker},
 		Threads: slack.BrokerThreads{Store: chat.BrokerThreadStore{Broker: broker}},
+		Repos:   broker,
+		Home: slack.Home{Repos: broker, Reader: slack.BrokerHome{Broker: broker}, Publisher: client, RoomsURL: cfg.RoomsURL,
+			Logger: log},
 		WebhookKeys: func() ([][]byte, error) {
 			return webhook.ReadKeys(cfg.WebhookKeyFile)
 		},
 		TeamID: cfg.TeamID, BotUserID: fileValue(cfg.BotUserIDFile), RoomsURL: cfg.RoomsURL, Channels: cfg.Channels,
 		Transport: cfg.Transport, AllowUnsignedDecisions: cfg.AllowUnsignedDecisions, ConfirmTTL: cfg.ConfirmTTL,
-		EscalatedHours: cfg.EscalatedHours,
-		Now:            time.Now, Metrics: rec, Logger: log,
+		FeedChannel: cfg.DMFeedChannel, EscalatedHours: cfg.EscalatedHours,
+		Now: time.Now, Metrics: rec, Logger: log,
 	}
 }
 
