@@ -30,6 +30,7 @@ type socketServer struct {
 	srv     *httptest.Server
 	opens   atomic.Int32
 	failFor int32 // apps.connections.open answers ok:false this many times first
+	limited int32 // then answers 429 with Retry-After: 7 this many times
 	scripts []func(ctx context.Context, c *websocket.Conn)
 	next    atomic.Int32
 	done    sync.WaitGroup
@@ -48,6 +49,11 @@ func newSocketServer(t *testing.T, scripts ...func(ctx context.Context, c *webso
 		w.Header().Set("Content-Type", "application/json")
 		if n <= s.failFor {
 			_, _ = w.Write([]byte(`{"ok":false,"error":"ratelimited"}`))
+			return
+		}
+		if n <= s.failFor+s.limited {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		u := "wss://" + r.Host + "/link"
@@ -143,11 +149,13 @@ func (f *fakeSocketState) get() []bool {
 }
 
 type socketHarness struct {
-	runner *SocketRunner
-	state  *fakeSocketState
-	events chan string
-	clicks chan string
-	waits  chan time.Duration
+	runner  *SocketRunner
+	workers sync.WaitGroup // the test's stand-in for App.enqueue's pool
+	drops   chan string
+	state   *fakeSocketState
+	events  chan string
+	clicks  chan string
+	waits   chan time.Duration
 }
 
 func newSocketHarness(t *testing.T, s *socketServer) *socketHarness {
@@ -161,7 +169,9 @@ func newSocketHarness(t *testing.T, s *socketServer) *socketHarness {
 		events: make(chan string, 8),
 		clicks: make(chan string, 8),
 		waits:  make(chan time.Duration, 8),
+		drops:  make(chan string, 8),
 	}
+	var clock atomic.Int64 // every reading is 10 s later: each connection outlives socketMinLifetime
 	h.runner = &SocketRunner{
 		BaseURL:      s.srv.URL + "/api/",
 		AppTokenFile: tokenFile,
@@ -182,7 +192,9 @@ func newSocketHarness(t *testing.T, s *socketServer) *socketHarness {
 			_ = json.Unmarshal(payload, &p)
 			h.clicks <- p.Type
 		},
-		Dispatch: func(f func()) bool { f(); return true },
+		Dispatch: func(f func()) bool { h.workers.Go(f); return true },
+		OnDrop:   func(typ string) { h.drops <- typ },
+		Now:      func() time.Time { return time.Unix(clock.Add(10), 0) },
 		State:    h.state.set,
 		After: func(d time.Duration) <-chan time.Time {
 			h.waits <- d
@@ -215,6 +227,7 @@ func (h *socketHarness) run(t *testing.T) (stop func() error) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("Run did not return within 3s of cancel")
 		}
+		h.workers.Wait()
 		return runErr
 	}
 }
@@ -306,10 +319,8 @@ func TestSocketMode_ReconnectsOnDisconnectFrame(t *testing.T) {
 	if got := recv(t, h.events, "event on the second connection"); got != "after refresh" {
 		t.Errorf("event text = %q", got)
 	}
-	// The first connection was closed by the client, cleanly, before the second was opened.
-	if got := recv(t, s.closes, "first connection close"); got != websocket.StatusNormalClosure {
-		t.Errorf("first connection closed with %v, want a normal closure", got)
-	}
+	// The client dropped the first connection (CloseNow: Slack drops it anyway) before the second.
+	recv(t, s.closes, "first connection close")
 	if err := stop(); err != nil {
 		t.Errorf("Run = %v", err)
 	}
@@ -420,17 +431,23 @@ func TestSocketMode_RefusesPlainWebSocketURL(t *testing.T) {
 	}
 }
 
-func TestSocketMode_DropsEventWhenDispatchIsFull(t *testing.T) {
+func TestSocketMode_RefusedDispatchIsNotAcked(t *testing.T) {
+	acked := make(chan struct{})
 	s := newSocketServer(t, func(ctx context.Context, c *websocket.Conn) {
 		sendJSON(ctx, t, c, map[string]any{"type": "hello"})
-		sendJSON(ctx, t, c, eventsAPI("env-1", "dropped"))
-		expectAck(ctx, t, c, "env-1")
+		sendJSON(ctx, t, c, eventsAPI("env-1", "refused"))
+		sendJSON(ctx, t, c, map[string]any{"envelope_id": "env-2", "type": "slash_commands", "payload": map[string]any{}})
+		// No ACK for env-1: Slack must redeliver it, so the next frame is env-2's ACK.
+		expectAck(ctx, t, c, "env-2")
+		close(acked)
 	})
 	h := newSocketHarness(t, s)
-	dispatched := make(chan struct{}, 1)
-	h.runner.Dispatch = func(func()) bool { dispatched <- struct{}{}; return false }
+	h.runner.Dispatch = func(func()) bool { return false }
 	stop := h.run(t)
-	recv(t, dispatched, "dispatch attempt")
+	if got := recv(t, h.drops, "OnDrop"); got != "events_api" {
+		t.Errorf("OnDrop type = %q, want events_api", got)
+	}
+	recv(t, acked, "env-2 ack")
 	if err := stop(); err != nil {
 		t.Errorf("Run = %v", err)
 	}
@@ -440,6 +457,66 @@ func TestSocketMode_DropsEventWhenDispatchIsFull(t *testing.T) {
 		t.Errorf("handler ran for a refused dispatch: %q", e)
 	default:
 	}
+}
+
+func TestSocketMode_InlineDispatchDoesNotDeadlock(t *testing.T) {
+	s := newSocketServer(t, func(ctx context.Context, c *websocket.Conn) {
+		sendJSON(ctx, t, c, map[string]any{"type": "hello"})
+		sendJSON(ctx, t, c, eventsAPI("env-1", "inline"))
+		expectAck(ctx, t, c, "env-1")
+	})
+	h := newSocketHarness(t, s)
+	h.runner.Dispatch = func(f func()) bool { f(); return true } // App.Async in the App's tests
+	stop := h.run(t)
+	if got := recv(t, h.events, "inline event"); got != "inline" {
+		t.Errorf("event text = %q", got)
+	}
+	if err := stop(); err != nil {
+		t.Errorf("Run = %v", err)
+	}
+	s.waitScripts(t)
+}
+
+func TestSocketMode_ImmediateDisconnectsBackOff(t *testing.T) {
+	storm := func(ctx context.Context, c *websocket.Conn) {
+		sendJSON(ctx, t, c, map[string]any{"type": "hello"})
+		sendJSON(ctx, t, c, map[string]any{"type": "disconnect", "reason": "refresh_requested"})
+	}
+	s := newSocketServer(t, storm, storm, storm, storm)
+	h := newSocketHarness(t, s)
+	h.runner.Now = func() time.Time { return time.Unix(0, 0) } // every connection lives 0 s
+	stop := h.run(t)
+	var got []time.Duration
+	for range 3 {
+		got = append(got, recv(t, h.waits, "backoff after a short-lived connection"))
+	}
+	if err := stop(); err != nil {
+		t.Errorf("Run = %v", err)
+	}
+	s.waitScripts(t)
+	want := []time.Duration{socketMinBackoff / 2, socketMinBackoff, 2 * socketMinBackoff}
+	if !slices.Equal(got, want) {
+		t.Errorf("waits = %v, want %v: a disconnect within socketMinLifetime must back off", got, want)
+	}
+}
+
+func TestSocketMode_HonoursRetryAfterOnOpen(t *testing.T) {
+	connected := make(chan struct{})
+	s := newSocketServer(t, func(ctx context.Context, c *websocket.Conn) {
+		sendJSON(ctx, t, c, map[string]any{"type": "hello"})
+		close(connected)
+	})
+	s.limited = 1
+	h := newSocketHarness(t, s)
+	stop := h.run(t)
+	if got := recv(t, h.waits, "wait after 429"); got != 7*time.Second {
+		t.Errorf("wait after a 429 = %v, want Retry-After's 7s", got)
+	}
+	recv(t, connected, "connection after the 429")
+	if err := stop(); err != nil {
+		t.Errorf("Run = %v", err)
+	}
+	s.waitScripts(t)
 }
 
 func TestSocketMode_RunRefusesIncompleteRunner(t *testing.T) {
