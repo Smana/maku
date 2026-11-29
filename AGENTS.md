@@ -51,7 +51,9 @@ packages that need a newer one.
 - **`cmd/<bin>/main.go` stays thin.** It builds the root context and logger and calls
   `app.Run<Bin>(ctx, args, stdout) error`; constructing the store, manager and servers lives in
   `internal/app`, one file per binary or subcommand, where tests can call it. `main` alone calls
-  `os.Exit`.
+  `os.Exit`. A binary that must not link the others' Kubernetes clients gets its own wiring package
+  under `internal/app/`: `maku-slack` calls `slackapp.RunSlackApp` (`internal/app/slackapp`), and
+  `hack/slackdeps.sh` holds it to zero `k8s.io` and controller-runtime packages.
 - **Interfaces belong to the consumer and stay minimal.** `roomctrl` declares the two store
   methods it calls, not `*store.Store`. Often unexported; duplicating a one-method interface in
   two packages is fine. Constructors return concrete types.
@@ -157,6 +159,8 @@ flowchart LR
 | Entry | `cmd/maku`, `internal/maku` | the human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
 | Entry | `internal/maku/skill` | the embedded maku-handoff Agent Skill, released with maku; `maku skill install` writes it |
 | Entry | `internal/app` | wiring per binary, the only importer of every adapter |
+| Entry | `internal/app/slackapp` | `maku-slack`'s wiring, its own package so the binary links no Kubernetes: config, the App over `internal/chat` and `internal/chat/slack`, Socket Mode or the Events API door, webhooks, ops |
+| Entry | `internal/authn/discovery` | an issuer's OIDC discovery document, a Kubernetes-free leaf; `authn` aliases it |
 | Entry | `internal/config` | the broker's config file: strict decode, defaults, validation |
 | Entry | `internal/logging` | a binary's `*slog.Logger`: JSON or text, level by env |
 | Entry | `internal/version` | build version stamped by `-ldflags` |

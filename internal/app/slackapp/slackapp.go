@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package app
+// Package slackapp is maku-slack's wiring: the adapter's config, its App over internal/chat and the
+// Slack provider, the Socket Mode client or the Events API door, the broker's webhooks and the ops
+// listener. It is internal/app's one-file-per-binary rule taken one step further, a package per binary,
+// so the binary links none of the other binaries' wiring and none of their Kubernetes clients.
+package slackapp
 
 import (
 	"context"
@@ -26,7 +30,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/authn/discovery"
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
@@ -130,8 +134,7 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 	// A dead listener cancels runCtx, not ctx: /readyz must say 503 for that drain too.
 	down := newDrainFlag(ctx)
 	context.AfterFunc(runCtx, down.Begin)
-	ops := opsHandler(func(context.Context) error { return nil }, func(context.Context) (bool, error) { return true, nil },
-		func(context.Context) bool { return true }, down.Draining, exp.Handler())
+	ops := opsHandler(down.Draining, exp.Handler())
 
 	opsCtx, stopOps := context.WithCancel(context.WithoutCancel(ctx))
 	var (
@@ -279,7 +282,7 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2
 	} else {
 		cc.TokenURL, cc.Scopes = cfg.TokenURL, cfg.Scopes
 		if cc.TokenURL == "" {
-			d, err := authn.Discover(ctx, hc, cfg.IssuerURL)
+			d, err := discovery.Discover(ctx, hc, cfg.IssuerURL)
 			if err != nil {
 				return nil, fmt.Errorf("the issuer's discovery: %w", err)
 			}
@@ -289,7 +292,7 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2
 			cc.TokenURL = d.TokenEndpoint
 		}
 		// Checked again at use: the client secret goes there.
-		if !authn.HTTPSEndpoint(cc.TokenURL) {
+		if !discovery.HTTPSEndpoint(cc.TokenURL) {
 			return nil, errors.New("the token endpoint is not an https URL")
 		}
 		if cfg.Audience != "" {

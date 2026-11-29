@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package app
+package slackapp
 
 import (
 	"encoding/json"
