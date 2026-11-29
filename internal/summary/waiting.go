@@ -9,7 +9,7 @@ import (
 
 	"github.com/Smana/maku/internal/envelope"
 	reasonwords "github.com/Smana/maku/internal/factory/reasons"
-	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/policy/matrix"
 )
 
 // maxReason bounds a reason shown as the factory wrote it, in runes.
@@ -114,8 +114,8 @@ func QuestionNeed(f *envelope.TaskFacts) (Need, bool) {
 // Merge is the need of a task that waits for a maintainer's merge, for a caller who may close the room:
 // the standing-checked wrapper a room row and the summary's neighbours use. needs/v1 decides a merge on
 // the caller's GitHub standing instead (CD26); MergeNeed is the prose both read.
-func Merge(f *envelope.TaskFacts, sub policy.Subject) (Need, bool) {
-	if !policy.Allowed(sub, policy.Close) {
+func Merge(f *envelope.TaskFacts, sub matrix.Subject) (Need, bool) {
+	if !matrix.Allowed(sub, matrix.Close) {
 		return Need{}, false
 	}
 	return MergeNeed(f)
@@ -124,8 +124,8 @@ func Merge(f *envelope.TaskFacts, sub policy.Subject) (Need, bool) {
 // Answer is the need of a task the scoper bounced (scoper design SC8), for a caller who may close the
 // room. A public issue's author cannot reach the rooms, so the need is the room owner's, as a merge is,
 // and it names the author. QuestionNeed is its prose.
-func Answer(f *envelope.TaskFacts, sub policy.Subject) (Need, bool) {
-	if !policy.Allowed(sub, policy.Close) {
+func Answer(f *envelope.TaskFacts, sub matrix.Subject) (Need, bool) {
+	if !matrix.Allowed(sub, matrix.Close) {
 		return Need{}, false
 	}
 	return QuestionNeed(f)

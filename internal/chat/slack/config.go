@@ -16,7 +16,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"sigs.k8s.io/yaml"
 
-	fconfig "github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/webhook"
 )
 
@@ -286,7 +286,7 @@ func validateUpkeepChannel(id string, u *UpkeepChannel) []error {
 	}
 	seenRoutines := make(map[string]struct{}, len(u.Routines))
 	for _, rn := range u.Routines {
-		if !fconfig.ValidRoutineName(rn) {
+		if !envelope.ValidRoutineName(rn) {
 			errs = append(errs, fmt.Errorf("channels.%s.upkeep: routine %q is not a valid routine name", id, rn))
 			continue
 		}

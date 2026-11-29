@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/catalogue"
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 )
 
 // WorkflowCard is the facts every surface shows where a task is named (WR3, phase F).
@@ -299,7 +299,7 @@ func withRequiredPath(path, required []string) []string {
 }
 
 // CardOfPlan builds a WorkflowCard from a repository's catalogue for a planned workflow.
-func CardOfPlan(c catalogue.Catalogue, workflow, source, by, suggested string) WorkflowCard {
+func CardOfPlan(c offer.Catalogue, workflow, source, by, suggested string) WorkflowCard {
 	p := c.Profiles[workflow]
 	rec := ""
 	if suggested != "" && suggested != workflow {

@@ -22,6 +22,7 @@ tasks:
       - task: docs
       - task: site:check
       - task: names
+      - task: slackdeps
       - task: scripts
       - task: ui:test
       - task: ui:check
@@ -54,6 +55,11 @@ tasks:
     cmds:
       - bash hack/names_test.sh
       - bash hack/names.sh
+
+  slackdeps:
+    desc: The Slack adapter's read models import no Kubernetes package, past the residuals hack/slackdeps.sh names.
+    cmds:
+      - bash hack/slackdeps.sh
 
   scripts:
     desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh and hack/values-contract.sh, against fakes.

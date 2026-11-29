@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Smana/maku/internal/factory/catalogue"
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 )
 
 // ClassesFromCatalogue is a repository's offered classes as the planner reads them (P2, G4): each
@@ -15,7 +15,7 @@ import (
 // roles, the same for every class since the workflow left the class (WF4). The material roles are
 // the repository's default workflow's template, or none when it sets no template: triage chooses
 // them (G3, P15). Floor is that default.
-func ClassesFromCatalogue(c catalogue.Catalogue) map[string]Class {
+func ClassesFromCatalogue(c offer.Catalogue) map[string]Class {
 	out := make(map[string]Class, len(c.Classes))
 	for _, cl := range c.Classes {
 		offered := c.OfferedProfiles(cl.Name)
@@ -61,7 +61,7 @@ func suggest(class Class, ds *DraftSuggestion, index int, dropped *[]string) *Su
 		}
 		return nil
 	}
-	s := &Suggestion{Merge: MergeShown{Outcome: catalogue.Outcome(class.Mode, class.ApproveToMerge), ApproveToMerge: class.ApproveToMerge}}
+	s := &Suggestion{Merge: MergeShown{Outcome: offer.Outcome(class.Mode, class.ApproveToMerge), ApproveToMerge: class.ApproveToMerge}}
 	if ds == nil {
 		return s
 	}

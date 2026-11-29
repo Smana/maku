@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/narrate/notify"
 	reasonwords "github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
@@ -17,19 +17,19 @@ import (
 //   - needs_you: waits for human action (room.waiting_for_human, escalated room.ended)
 //   - done: terminal end line (non-escalated room.ended, room.merged, room.reverted)
 //   - changed: state change in the thread with no mention (everything else)
-func notificationClass(e webhook.Event) narrate.Class {
+func notificationClass(e webhook.Event) notify.Class {
 	switch e.Type {
 	case "room.waiting_for_human":
-		return narrate.ClassNeedsYou
+		return notify.NeedsYou
 	case "room.ended":
 		if isEscalatedEnd(e.State) {
-			return narrate.ClassNeedsYou
+			return notify.NeedsYou
 		}
-		return narrate.ClassDone
+		return notify.Done
 	case "room.merged", "room.reverted":
-		return narrate.ClassDone
+		return notify.Done
 	default:
-		return narrate.ClassChanged
+		return notify.Changed
 	}
 }
 

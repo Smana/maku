@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/narrate/notify"
 	"github.com/Smana/maku/internal/webhook"
 )
 
@@ -460,9 +460,9 @@ func (a *App) postWaitLine(ctx context.Context, th Thread, e webhook.Event) stri
 	}
 	markDone := false
 	switch notificationClass(e) {
-	case narrate.ClassNeedsYou:
+	case notify.NeedsYou:
 		line = mentionPrefix(th.actorFor(webhook.Clip("reason", e.Reason))) + line
-	case narrate.ClassDone:
+	case notify.Done:
 		if !th.DoneMentioned {
 			line = mentionPrefix(th.actorFor("")) + line
 			markDone = true

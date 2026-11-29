@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/narrate/notify"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -183,7 +183,7 @@ func (a *App) deliver(ctx context.Context, body []byte) string {
 	switch e.Type {
 	case "room.ended":
 		sum := a.taskSummary(ctx, e.Room)
-		if notificationClass(e) == narrate.ClassNeedsYou {
+		if notificationClass(e) == notify.NeedsYou {
 			text := escalatedEndLine(e, sum, th, ch, a.RoomsURL, a.escalationStop())
 			return a.upsertEndLine(ctx, e.Room, th, text, actLineBlocks(e, ch, text, sum), false)
 		}

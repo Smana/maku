@@ -11,13 +11,13 @@ import (
 	"slices"
 	"strings"
 
-	fconfig "github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
 
 func (a *App) upkeepChannels(repo, routine, eventType string) []string {
-	if !repoRE.MatchString(repo) || !fconfig.ValidRoutineName(routine) {
+	if !repoRE.MatchString(repo) || !envelope.ValidRoutineName(routine) {
 		return nil
 	}
 	var out []string

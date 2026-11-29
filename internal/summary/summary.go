@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/policy/matrix"
 )
 
 // APIVersion is the contract maku and the web page render against.
@@ -49,8 +49,8 @@ func IsHold(reason string) bool {
 // Hold is N3's need: a factory task a person holds waits on whoever can release the room — its
 // driver, or its owner, who can take the driver back. The factory's next facts end it. The room
 // list's needsMe asks the same (#78).
-func Hold(f *envelope.TaskFacts, sub policy.Subject, url string) (Need, bool) {
-	if f == nil || f.Phase != "Queued" || holds()[f.Reason] == "" || !policy.Allowed(sub, policy.StartRun) {
+func Hold(f *envelope.TaskFacts, sub matrix.Subject, url string) (Need, bool) {
+	if f == nil || f.Phase != "Queued" || holds()[f.Reason] == "" || !matrix.Allowed(sub, matrix.StartRun) {
 		return Need{}, false
 	}
 	return Need{Kind: NeedHold, Type: TypeBlocked, ID: f.Reason, What: holds()[f.Reason], URL: url}, true
@@ -530,7 +530,7 @@ func DescribeBound(class, branch, digest string, action json.RawMessage) string 
 // standing because a merge, a review and an answer are GitHub's to decide (CD26). The standing is the
 // caller's where the action happens: the server resolves it once per room and passes the same one to the
 // rows, the summary and the tools. Notes are those after `after`.
-func View(st State, room, url string, sub policy.Subject, standing GitHubStanding, after int64, now time.Time) Summary {
+func View(st State, room, url string, sub matrix.Subject, standing GitHubStanding, after int64, now time.Time) Summary {
 	var s Summary
 	s.APIVersion, s.Room, s.URL = APIVersion, room, url
 	s.Cursor = fmt.Sprintf("seq:%d", st.LastSeq)
@@ -580,24 +580,24 @@ func View(st State, room, url string, sub policy.Subject, standing GitHubStandin
 	s.NeedsYou = Ordered(Items(NeedsIn{Room: room, URL: url, Repository: repoOf(st.Facts),
 		FactsRead: true, Facts: st.Facts, FactsAt: st.FactsAt, Approvals: live(st.Pending, now),
 		GitHub: standing,
-		Caller: Caller{WebUI: web.WebUI, CanDecide: policy.Allowed(web, policy.Decide),
-			CanClose: policy.Allowed(sub, policy.Close), CanRelease: policy.Allowed(sub, policy.StartRun)},
+		Caller: Caller{WebUI: web.WebUI, CanDecide: matrix.Allowed(web, matrix.Decide),
+			CanClose: matrix.Allowed(sub, matrix.Close), CanRelease: matrix.Allowed(sub, matrix.StartRun)},
 		Now: now}))
 	if s.NeedsYou == nil {
 		s.NeedsYou = []Need{} // the object's shape, for a room with nothing due: needsYou is a list
 	}
-	s.Step = viewStep(s, factsReason(st.Facts), url, policy.Allowed(web, policy.Decide))
+	s.Step = viewStep(s, factsReason(st.Facts), url, matrix.Allowed(web, matrix.Decide))
 	// Review requests are not needs here: GitHub already notifies them (spec D6).
-	if policy.Allowed(sub, policy.Queue) {
+	if matrix.Allowed(sub, matrix.Queue) {
 		s.Actions = append(s.Actions, Action{Kind: "queue", What: "queue a note for the next run",
 			CLI: fmt.Sprintf("maku post %s --queue '<text>'", room)})
 	}
 	// Web-only in the matrix (P18), and only while an agent is present: the facts' run outlives it.
-	if policy.Allowed(sub, policy.Steer) && len(st.Agents) > 0 {
+	if matrix.Allowed(sub, matrix.Steer) && len(st.Agents) > 0 {
 		s.Actions = append(s.Actions, Action{Kind: "steer", What: "steer the running agent"})
 	}
 	// No dedicated stop right exists: stopping closes the task, which is the owner's (Close).
-	if st.Facts != nil && st.Facts.Issue != nil && policy.Allowed(sub, policy.Close) {
+	if st.Facts != nil && st.Facts.Issue != nil && matrix.Allowed(sub, matrix.Close) {
 		// Never without --repo: run from another checkout, it would label that repository's issue.
 		if repo := repoOf(st.Facts); repo != "" {
 			s.Actions = append(s.Actions, Action{Kind: "stop", What: "stop this task",
