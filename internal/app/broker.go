@@ -148,6 +148,23 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	// Chat link codes go a day after they expire; thread bindings and replay keys at expiry.
+	now := time.Now()
+	codes, err := st.PurgeChatLinkCodes(ctx, now)
+	log.Info("purged expired chat link codes", "codes", codes)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	threads, err := st.PurgeChatThreads(ctx, now)
+	log.Info("purged expired chat threads", "threads", threads)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	replays, err := st.PurgeChatReplayFence(ctx, now)
+	log.Info("purged expired chat replay keys", "keys", replays)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	return nil
 }
 
