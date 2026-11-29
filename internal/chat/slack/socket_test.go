@@ -35,11 +35,15 @@ type socketServer struct {
 	next    atomic.Int32
 	done    sync.WaitGroup
 	closes  chan websocket.StatusCode
+	// ran is told each script that returned: a test that stops the client before the script has read
+	// its last ACK would see the close frame instead (a dispatched handler may run before the ACK is
+	// written, so the handler's own signal does not say the ACK is on the wire).
+	ran chan int
 }
 
 func newSocketServer(t *testing.T, scripts ...func(ctx context.Context, c *websocket.Conn)) *socketServer {
 	t.Helper()
-	s := &socketServer{t: t, scripts: scripts, closes: make(chan websocket.StatusCode, len(scripts))}
+	s := &socketServer{t: t, scripts: scripts, closes: make(chan websocket.StatusCode, len(scripts)), ran: make(chan int, len(scripts))}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/apps.connections.open", func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer "+socketTestToken {
@@ -76,6 +80,7 @@ func newSocketServer(t *testing.T, scripts ...func(ctx context.Context, c *webso
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		s.scripts[i](ctx, c)
+		s.ran <- i
 		// Read until the client goes away, recording how it did.
 		for {
 			if _, _, err := c.Read(ctx); err != nil {
@@ -87,6 +92,14 @@ func newSocketServer(t *testing.T, scripts ...func(ctx context.Context, c *webso
 	s.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(s.srv.Close)
 	return s
+}
+
+// scriptsRan waits until n scripts have returned, every ACK they expect read.
+func (s *socketServer) scriptsRan(t *testing.T, n int) {
+	t.Helper()
+	for range n {
+		recv(t, s.ran, "a server script to finish")
+	}
 }
 
 // waitScripts fails the test unless every accepted connection was closed by the client in time.
@@ -321,6 +334,7 @@ func TestSocketMode_ReconnectsOnDisconnectFrame(t *testing.T) {
 	}
 	// The client dropped the first connection (CloseNow: Slack drops it anyway) before the second.
 	recv(t, s.closes, "first connection close")
+	s.scriptsRan(t, 2)
 	if err := stop(); err != nil {
 		t.Errorf("Run = %v", err)
 	}
@@ -471,6 +485,7 @@ func TestSocketMode_InlineDispatchDoesNotDeadlock(t *testing.T) {
 	if got := recv(t, h.events, "inline event"); got != "inline" {
 		t.Errorf("event text = %q", got)
 	}
+	s.scriptsRan(t, 1) // the handler ran inline, before its ACK: wait for the ACK, not the handler
 	if err := stop(); err != nil {
 		t.Errorf("Run = %v", err)
 	}

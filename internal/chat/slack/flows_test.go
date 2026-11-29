@@ -45,7 +45,7 @@ func TestSlackNeverDecidesOnAThreadReply(t *testing.T) {
 		rig.broker.mu.Lock()
 		filed := len(rig.broker.tasks)
 		rig.broker.mu.Unlock()
-		if n := len(rig.broker.runCreates()); n != 0 || filed != 0 {
+		if n := len(rig.broker.filings()); n != 0 || filed != 0 {
 			t.Fatalf("a ✅ reply filed %d+%d proposals, want none", n, filed)
 		}
 		if d := rig.broker.decided(); len(d) != 0 {
@@ -313,7 +313,7 @@ func TestProposalRefusals(t *testing.T) {
 			if n := len(rig.broker.handoffCalls()); n != 1 {
 				t.Fatalf("%d handoff calls, want the one the refusal came from", n)
 			}
-			if n := len(rig.broker.runCreates()); n != 0 {
+			if n := len(rig.broker.filings()); n != 0 {
 				t.Fatalf("a refused plan filed %d issues", n)
 			}
 			if got := rig.metrics.count("events", tc.outcome); got != 1 {
@@ -418,7 +418,7 @@ func TestReplyReplansInPlace(t *testing.T) {
 		if !reflect.DeepEqual(calls[0], want) {
 			t.Fatalf("the handoff request is %+v, want %+v", calls[0], want)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
+		if n := len(rig.broker.filings()); n != 0 {
 			t.Fatalf("a re-plan filed %d issues", n)
 		}
 		if live := liveProposals(t, rig.slack); len(live) != 1 || live[0].TS != ts {
@@ -450,7 +450,7 @@ func TestReplyReplansInPlace(t *testing.T) {
 		if live := liveProposals(t, rig.slack); len(live) != 1 || live[0].TS != ts {
 			t.Fatalf("the thread has %d live proposals: %+v", len(live), live)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
+		if n := len(rig.broker.filings()); n != 0 {
 			t.Fatalf("five revisions filed %d issues", n)
 		}
 	})
@@ -745,7 +745,7 @@ func TestSecondMentionUpdatesTheProposal(t *testing.T) {
 		if live := liveProposals(t, rig.slack); len(live) != 1 || live[0].TS != first.ts {
 			t.Fatalf("the thread has %d live proposals: %+v", len(live), live)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
+		if n := len(rig.broker.filings()); n != 0 {
 			t.Fatalf("a revision filed %d issues", n)
 		}
 		if got := rig.metrics.count("events", "updated"); got != 1 {
@@ -783,7 +783,7 @@ func TestSecondMentionUpdatesTheProposal(t *testing.T) {
 		if live := liveProposals(t, rig.slack); len(live) != 1 || live[0].TS != newest.ts {
 			t.Fatalf("the thread has %d live proposals: %+v", len(live), live)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
+		if n := len(rig.broker.filings()); n != 0 {
 			t.Fatalf("a revision filed %d issues", n)
 		}
 	})

@@ -269,12 +269,12 @@ func TestSlackEvents_UnsignedWriteClickTouchesNothing(t *testing.T) {
 		if i == 1 {
 			rig.now = rig.now.Add(11 * time.Minute) // a forged click on a card past its age
 		}
-		if st := rig.postInteractionAs(forged("U09X"+strconv.Itoa(10+i)), formCT, rig.now.Unix(), false); st != http.StatusOK {
+		if st := rig.postInteractionAs(forged("U09X"+strconv.Itoa(10+i)), formCT, rig.now.Unix(), true); st != http.StatusOK {
 			t.Fatalf("%s: %d", code, st)
 		}
 	}
 	rig.broker.actErr = errors.New("broker down")
-	if st := rig.postInteractionAs(forged("U09X20"), formCT, rig.now.Unix(), false); st != http.StatusOK {
+	if st := rig.postInteractionAs(forged("U09X20"), formCT, rig.now.Unix(), true); st != http.StatusOK {
 		t.Fatalf("broker down: %d", st)
 	}
 	if after := slackActivity(rig); after != before {

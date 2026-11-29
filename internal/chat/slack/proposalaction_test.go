@@ -82,9 +82,6 @@ func TestProposalConfirm(t *testing.T) {
 		if got := pressTask(t, rig, card, proposalAuthor); got != "filed" {
 			t.Fatalf("confirm:task: %q", got)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
-			t.Fatalf("a Confirm called run_create %d times", n)
-		}
 		rig.broker.mu.Lock()
 		tasks := slices.Clone(rig.broker.tasks)
 		rig.broker.mu.Unlock()
@@ -604,7 +601,7 @@ func TestProposalInteractionDispatch(t *testing.T) {
 		if got := rig.broker.decided(); len(got) != 1 {
 			t.Fatalf("the broker was asked to record %+v, want one press", got)
 		}
-		if n := len(rig.broker.runCreates()); n != 0 {
+		if n := len(rig.broker.filings()); n != 0 {
 			t.Fatalf("a card press filed %d issues", n)
 		}
 	})

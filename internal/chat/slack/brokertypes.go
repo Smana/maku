@@ -16,17 +16,12 @@ import (
 	"github.com/Smana/maku/internal/summary"
 )
 
-// The broker client moved to internal/chat (Phase 2 T1). These aliases keep the adapter's names
-// until T7 rewires it onto chat directly.
+// The broker client is internal/chat's; these aliases are the names the adapter's flows read it by.
 type (
 	// Tokens is chat.Tokens.
 	Tokens = chat.Tokens
 	// Refused is chat.Refused.
 	Refused = chat.Refused
-	// RunCreate is chat.RunCreate.
-	RunCreate = chat.RunCreate
-	// FiledIssue is chat.FiledIssue.
-	FiledIssue = chat.FiledIssue
 	// RunResult is chat.RunResult.
 	RunResult = chat.RunResult
 	// HandoffRequest is chat.HandoffRequest.

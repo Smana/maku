@@ -137,8 +137,8 @@ func TestProposalProfileChoice(t *testing.T) {
 
 	// A Confirm on the hash the select replaced binds a plan nobody shows any more.
 	rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm, proposalValue(p.Hash, 1)))
-	if e := rig.slack.whispers(); len(e) != 2 || e[1].text != planChangedLine || len(rig.broker.accepted) != 0 {
-		t.Fatalf("stale confirm: %+v %+v", e, rig.broker.accepted)
+	if e := rig.slack.whispers(); len(e) != 2 || e[1].text != planChangedLine || len(rig.broker.filings()) != 0 {
+		t.Fatalf("stale confirm: %+v %+v", e, rig.broker.filings())
 	}
 }
 

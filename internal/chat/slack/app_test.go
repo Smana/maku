@@ -255,7 +255,6 @@ func (f *fakeSlack) seed(m Message) { f.mu.Lock(); f.msgs[m.TS] = m; f.mu.Unlock
 type stubBroker struct {
 	mu        sync.Mutex
 	calls     []any
-	accepted  []RunCreate
 	deny      map[string]string
 	keys      map[string]bool
 	room      string // the filing's room, "aaaaaaaa" when empty
@@ -633,10 +632,12 @@ func (b *stubBroker) decided() []chat.ActionRequest {
 }
 
 func (b *stubBroker) newIssues() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.keys) }
-func (b *stubBroker) runCreates() []RunCreate {
+
+// filings is every confirm:task the broker was asked to file, oldest first.
+func (b *stubBroker) filings() []chat.ActionRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]RunCreate(nil), b.accepted...)
+	return slices.Clone(b.tasks)
 }
 func (b *stubBroker) all() []any {
 	b.mu.Lock()

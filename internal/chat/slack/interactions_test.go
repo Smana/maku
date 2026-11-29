@@ -87,16 +87,22 @@ func TestSlackInteractivitySignature(t *testing.T) {
 		t.Fatalf("interactions/bad_signature counted %d times, want 1", n)
 	}
 
+	// A decide with no signature at all never reaches the queue; one whose signature the broker
+	// refuses (forged here: the rig signs with a secret the broker's fake does not check) does, with its
+	// proof, and touches nothing.
 	press := formBody(pressPayload(t, nil))
+	if st := rig.postInteractionAs(press, formCT, rig.now.Unix(), false); st != http.StatusUnauthorized {
+		t.Fatalf("an unsigned decide: %d, want 401", st)
+	}
 	rig.broker.decideAnswer = "invalid_signature" // the broker's answer to a proof that does not hold
-	if st := rig.postInteractionAs(press, formCT, rig.now.Unix(), false); st != http.StatusOK {
-		t.Fatalf("an unsigned decide: %d, want 200", st)
+	if st := rig.postInteractionAs(press, formCT, rig.now.Unix(), true); st != http.StatusOK {
+		t.Fatalf("a forged decide: %d, want 200", st)
 	}
 	if got := rig.broker.decided(); len(got) != 1 || got[0].Proof == nil || got[0].Transport != chat.TransportEvents {
-		t.Fatalf("the unsigned decide reached the broker as %+v, want once with its proof", got)
+		t.Fatalf("the forged decide reached the broker as %+v, want once with its proof", got)
 	}
 	if after := slackActivity(rig); after != before {
-		t.Fatalf("an unsigned decide touched Slack: %d calls, want none", after-before)
+		t.Fatalf("a forged decide touched Slack: %d calls, want none", after-before)
 	}
 	if n := rig.metrics.count("interactions", "unverified"); n != 1 {
 		t.Fatalf("interactions/unverified counted %d times, want 1", n)

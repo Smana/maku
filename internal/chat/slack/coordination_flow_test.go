@@ -80,8 +80,8 @@ func TestSlackCoordinationOriginUsesTheSharedPlanner(t *testing.T) {
 		strings.Join(b.coordPlans[0].Candidates, ",") != repoContracts+","+repoConsumer || b.coordPlans[0].OnBehalfOf != "slack:T01ABC/U02DEF" {
 		t.Fatalf("%+v", b.coordPlans)
 	}
-	if len(b.coordDrafts) != 1 || b.coordDrafts[0] != "pppppppp slack:T01ABC/U02DEF" || len(b.handoffs) != 0 || len(b.accepted) != 0 {
-		t.Fatalf("drafts %v, handoffs %d, runs %d", b.coordDrafts, len(b.handoffs), len(b.accepted))
+	if len(b.coordDrafts) != 1 || b.coordDrafts[0] != "pppppppp slack:T01ABC/U02DEF" || len(b.handoffs) != 0 || len(b.filings()) != 0 {
+		t.Fatalf("drafts %v, handoffs %d, runs %d", b.coordDrafts, len(b.handoffs), len(b.filings()))
 	}
 	posts := rig.posts()
 	if len(posts) != 1 {
@@ -175,7 +175,7 @@ func TestSlackCoordinationNoApprovalForgedActionsAreRefused(t *testing.T) {
 	rig.slack.seed(Message{TS: p.ts, ThreadTS: "1729.0001", User: "U0BOT", Text: p.text, Metadata: p.meta})
 	for _, action := range []string{actionProposalConfirm, actionProposalCancel} {
 		line := rig.app.coordinationPress(context.Background(), p.meta)
-		if !strings.Contains(line, "parent room") || len(rig.broker.accepted) != 0 || len(rig.broker.coordDrafts) != 1 {
+		if !strings.Contains(line, "parent room") || len(rig.broker.filings()) != 0 || len(rig.broker.coordDrafts) != 1 {
 			t.Fatalf("%s: %q", action, line)
 		}
 	}

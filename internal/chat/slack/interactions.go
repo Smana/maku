@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,7 +152,13 @@ func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []b
 	case a.transport() != chat.TransportEvents:
 		// The door is served only under the Events API (internal/app); a test drives it unsigned.
 	case chat.IsWriteAction(in.ActionID):
-		// A write is verified by the broker's action route, from these exact bytes (v5 §3.3).
+		// A write is verified by the broker's action route, from these exact bytes (v5 §3.3). A click
+		// that cannot pass there (a missing header, a stale timestamp) takes no queue slot here.
+		if !a.freshProof(proof) {
+			a.count(ctx, "interactions", "bad_signature")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		in.Proof = proof
 	default:
 		// R-B3: a click that writes nothing through the broker still acts here (a cancel, a pin, the
@@ -175,6 +182,25 @@ func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []b
 		a.count(ctx, "interactions", outcome)
 		w.WriteHeader(http.StatusOK)
 	}
+}
+
+// proofSkew is how far a click's X-Slack-Request-Timestamp may stand from now: Slack's own window,
+// which the broker's verifier holds too.
+const proofSkew = 5 * time.Minute
+
+// freshProof is a write click's pre-check before it is queued: both signature headers, and a timestamp
+// within proofSkew of now. It proves nothing (the broker verifies the signature); it only keeps a click
+// the broker must refuse from costing a worker and a broker call.
+func (a *App) freshProof(p *chat.RawProof) bool {
+	if p == nil || p.Headers["X-Slack-Signature"] == "" {
+		return false
+	}
+	sec, err := strconv.ParseInt(p.Headers["X-Slack-Request-Timestamp"], 10, 64)
+	if err != nil {
+		return false
+	}
+	d := a.now().Sub(time.Unix(sec, 0))
+	return d <= proofSkew && d >= -proofSkew
 }
 
 // acceptedPress reads one press from the body and applies §6 step 3's common checks: the shape of

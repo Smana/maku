@@ -254,3 +254,34 @@ func TestDMThreadIsNarratedWithTheDefaults(t *testing.T) {
 		t.Fatalf("posts %+v", posts)
 	}
 }
+
+// Under the Events API a write click is enqueued only with both of Slack's signature headers and a
+// timestamp within five minutes of now: anything else is refused at the door, at no broker call and
+// no queue slot (the broker would refuse it anyway).
+func TestEventsWriteClickNeedsAFreshSignature(t *testing.T) {
+	rig := approvalsRig(t)
+	eventsTransport(rig, newFakeVerify(t))
+	seedCard(t, rig, cardTS, cardApprovalID)
+	press := formBody(pressPayload(t, nil))
+	for name, c := range map[string]struct {
+		at     int64
+		signed bool
+	}{
+		"unsigned":          {rig.now.Unix(), false},
+		"six minutes old":   {rig.now.Add(-6 * time.Minute).Unix(), true},
+		"six minutes ahead": {rig.now.Add(6 * time.Minute).Unix(), true},
+	} {
+		if st := rig.postInteractionAs(press, formCT, c.at, c.signed); st != http.StatusUnauthorized {
+			t.Fatalf("%s: %d, want 401", name, st)
+		}
+	}
+	if n := len(rig.broker.decided()); n != 0 {
+		t.Fatalf("the broker was asked %d times", n)
+	}
+	if n := rig.metrics.count("interactions", "bad_signature"); n != 3 {
+		t.Fatalf("interactions/bad_signature = %d", n)
+	}
+	if st := rig.postInteractionAs(press, formCT, rig.now.Add(-4*time.Minute).Unix(), true); st != http.StatusOK || len(rig.broker.decided()) != 1 {
+		t.Fatalf("a fresh signed click: %d, %d decisions", st, len(rig.broker.decided()))
+	}
+}

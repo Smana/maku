@@ -159,7 +159,7 @@ func TestUpkeepOnlyChannelIgnoresInteractiveMention(t *testing.T) {
 		Repositories: []string{"Smana/ai-native-ref"},
 	})
 	rig.mention("C03UP", "1729.0100", "<@U0BOT> Smana/ai-native-ref fix something")
-	if len(rig.posts()) != 0 || len(rig.broker.handoffs) != 0 || len(rig.broker.accepted) != 0 {
+	if len(rig.posts()) != 0 || len(rig.broker.handoffs) != 0 || len(rig.broker.filings()) != 0 {
 		t.Fatalf("upkeep-only channel should ignore interactive proposal mention: posts=%d handoffs=%d", len(rig.posts()), len(rig.broker.handoffs))
 	}
 }

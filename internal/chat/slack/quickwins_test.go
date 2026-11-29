@@ -154,7 +154,7 @@ func TestUnknownPhraseListsWhatWorks(t *testing.T) {
 			t.Fatalf("the unknown-phrase answer %q lacks %q", got, s)
 		}
 	}
-	if n := len(rig.broker.runCreates()); n != 0 {
+	if n := len(rig.broker.filings()); n != 0 {
 		t.Fatalf("free text filed %d tasks", n)
 	}
 }
