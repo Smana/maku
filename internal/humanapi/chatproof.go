@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -423,16 +424,27 @@ func unsignedAction(cfg ProviderConfig, kind ChatActionKind, req ChatActionReque
 		UserID: req.User, ActionID: req.Action, Value: []byte(req.Value)}, nil
 }
 
-// chatActionMatches reports whether a verified action id belongs to the route's kind: the Confirm
-// of it ("confirm:steer") or one of its own buttons ("decide:approve", "plan:revise"). A signed
-// stop click is never an approval.
+// chatActions is the closed action grammar per kind (v5 §3.3, final review I4): a write is only its
+// Confirm ("confirm:<kind>", plus retry's deeper Confirm), so the requester and card-age checks
+// always apply; a card's own buttons are a fixed set. There is no confirm:decide.
+var chatActions = map[ChatActionKind][]string{
+	ChatDecide: {"decide:approve", "decide:deny"},
+	ChatPlan:   {"plan:approve", "plan:revise", "plan:split"},
+	ChatSplit:  {"split:accept", "split:decline"},
+	ChatAnswer: {"confirm:answer"},
+	ChatStop:   {"confirm:stop"},
+	ChatRetry:  {"confirm:retry", chatRetryDeeper},
+	ChatSteer:  {"confirm:steer"},
+	ChatAmend:  {"confirm:amend"},
+}
+
+// chatRetryDeeper is the Confirm of a retry one tier up.
+const chatRetryDeeper = "confirm:retry_deeper"
+
+// chatActionMatches reports whether a verified action id is one the route's kind accepts. A signed
+// stop click is never an approval, and an id outside the kind's set is never accepted.
 func chatActionMatches(id string, kind ChatActionKind) bool {
-	k := string(kind)
-	if id == "confirm:"+k {
-		return true
-	}
-	sub, ok := strings.CutPrefix(id, k+":")
-	return ok && sub != ""
+	return slices.Contains(chatActions[kind], id)
 }
 
 // checkTextHash binds the request's text to the "th" the signed button value carries: required for

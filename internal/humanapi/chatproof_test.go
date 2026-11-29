@@ -623,3 +623,42 @@ func TestChatVerify_DurationUsesTheInjectedClock(t *testing.T) {
 		t.Fatalf("verify duration %s, want the injected clock's steps (30 ms each)", sum[1])
 	}
 }
+
+// The action grammar is closed per kind (final review I4): stop, answer and the text kinds are only
+// their Confirm, so by and confirmTTL always apply; retry is its Confirm or the deeper one; a card's
+// own buttons are a fixed set. A sub-action outside the set is action_mismatch.
+func TestChatProof_ActionGrammarClosedPerKind(t *testing.T) {
+	for _, tc := range []struct {
+		kind   ChatActionKind
+		action string
+		want   bool
+	}{
+		{ChatStop, "confirm:stop", true},
+		{ChatStop, "stop:now", false},
+		{ChatAnswer, "confirm:answer", true},
+		{ChatAnswer, "answer:yes", false},
+		{ChatRetry, "confirm:retry", true},
+		{ChatRetry, "confirm:retry_deeper", true},
+		{ChatRetry, "retry:deeper", false},
+		{ChatDecide, "decide:approve", true},
+		{ChatDecide, "decide:deny", true},
+		{ChatDecide, "decide:maybe", false},
+		{ChatDecide, "confirm:decide", false},
+		{ChatPlan, "plan:approve", true},
+		{ChatPlan, "plan:revise", true},
+		{ChatPlan, "plan:split", true},
+		{ChatPlan, "plan:other", false},
+		{ChatSplit, "split:accept", true},
+		{ChatSplit, "split:decline", true},
+		{ChatSplit, "plan:split", false},
+		{ChatSteer, "confirm:steer", true},
+		{ChatSteer, "steer:now", false},
+		{ChatAmend, "confirm:amend", true},
+		{ChatStop, "confirm:retry_deeper", false},
+		{ChatStop, "", false},
+	} {
+		if got := chatActionMatches(tc.action, tc.kind); got != tc.want {
+			t.Errorf("chatActionMatches(%q, %s) = %v, want %v", tc.action, tc.kind, got, tc.want)
+		}
+	}
+}

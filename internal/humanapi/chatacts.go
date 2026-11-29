@@ -177,7 +177,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	case ChatAnswer:
 		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
 	default:
-		result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, sub == "deeper", chatProofWord(va))
+		result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, va.ActionID == chatRetryDeeper, chatProofWord(va))
 	}
 	if bound && chatActionOutcome(result) == "ok" {
 		// Activity on the thread pushes its expiry out (v5 §1.1); a failure here costs nothing but a
@@ -198,11 +198,12 @@ func chatProofWord(va VerifiedAction) string {
 	return envelope.ProofUnsigned
 }
 
-// chatFresh is the broker's own requester and card-age check on a signed Confirm (v5 §3.3): the
-// value's by must be the verified user, and the card no older than confirmTTL by its signed ts. A
-// decide button has neither: any maintainer may decide, and an approval has its own expiry.
+// chatFresh is the broker's own requester and card-age check on every signed action but a
+// decision (v5 §3.3): the value's by must be the verified user, and the card no older than
+// confirmTTL by its signed ts. A decide button has neither: any maintainer may decide, and an
+// approval has its own expiry.
 func (s *Server) chatFresh(va VerifiedAction) string {
-	if !va.Signed || !strings.HasPrefix(va.ActionID, "confirm:") {
+	if !va.Signed || strings.HasPrefix(va.ActionID, "decide:") {
 		return ""
 	}
 	var v chatTarget

@@ -135,12 +135,16 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := chatPost(t, e, chatStopPath, moved); got != http.StatusForbidden || res != "target_mismatch" {
 			t.Fatalf("room swap: %d %s", got, res)
 		}
-		noRoom := signedClick(t, "U02", "stop:now", `{}`, roomID, "")
+		noRoom := signedClick(t, "U02", "confirm:stop", `{}`, roomID, "")
 		if got, res := chatPost(t, e, chatStopPath, noRoom); got != http.StatusForbidden || res != "target_mismatch" {
 			t.Fatalf("value binds no room: %d %s", got, res)
 		}
+		// A stop is only ever its Confirm: a <kind>:<sub> button would skip by and confirmTTL.
+		if got, res := chatPost(t, e, chatStopPath, signedClick(t, "U07", "stop:now", roomValue, roomID, "")); got != http.StatusForbidden || res != "action_mismatch" {
+			t.Fatalf("stop:now: %d %s", got, res)
+		}
 		// A signed retry click is never a stop.
-		retry := signedClick(t, "U02", "retry:deeper", roomValue, roomID, "")
+		retry := signedClick(t, "U02", "confirm:retry_deeper", roomValue, roomID, "")
 		if got, res := chatPost(t, e, chatStopPath, retry); got != http.StatusForbidden || res != "action_mismatch" {
 			t.Fatalf("retry click on stop: %d %s", got, res)
 		}
@@ -173,7 +177,14 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		ff, tasks := newFakeFactoryActs(t, "stepped_up")
 		rig := newChatRig(t, config.ChatTransportEvents, false)
 		e := setup(t, withSponsored(sponsoredP), chatActsOn(t, rig, links, tasks, nil))
-		if got, res := chatPost(t, e, chatRetryPath, signedClick(t, "U02", "retry:deeper", roomValue, roomID, "")); got != http.StatusOK || res != "stepped_up" {
+		// retry:deeper is no longer the grammar: a deeper retry is its own Confirm, by-bound.
+		if got, res := chatPost(t, e, chatRetryPath, signedClick(t, "U02", "retry:deeper", roomValue, roomID, "")); got != http.StatusForbidden || res != "action_mismatch" {
+			t.Fatalf("retry:deeper: %d %s", got, res)
+		}
+		if got, res := chatPost(t, e, chatRetryPath, signedClick(t, "U07", "confirm:retry_deeper", roomValue, roomID, "")); got != http.StatusForbidden || res != "not_requester" {
+			t.Fatalf("another user's deeper retry: %d %s", got, res)
+		}
+		if got, res := chatPost(t, e, chatRetryPath, signedClick(t, "U02", "confirm:retry_deeper", roomValue, roomID, "")); got != http.StatusOK || res != "stepped_up" {
 			t.Fatalf("retry deeper: %d %s", got, res)
 		}
 		if calls := ff.recorded(); len(calls) != 1 || calls[0].path != "/v1/tasks/"+roomID+"/retries" || calls[0].proof != "signed" {
