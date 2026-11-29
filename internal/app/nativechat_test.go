@@ -43,7 +43,9 @@ func (m *memChatLinks) LinkChat(context.Context, []byte, string, string, string,
 	return store.ChatCode{}, errors.New("unused")
 }
 
-func (m *memChatLinks) ChatLinksOf(context.Context, string) ([]store.ChatLink, error) { return nil, nil }
+func (m *memChatLinks) ChatLinksOf(context.Context, string) ([]store.ChatLink, error) {
+	return nil, nil
+}
 
 func (m *memChatLinks) UnlinkChat(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
@@ -58,7 +60,9 @@ func (m *memChatLinks) SlackLink(ctx context.Context, team, user string) (string
 	return m.ChatLink(ctx, "slack", team, user)
 }
 
-func (m *memChatLinks) InsertIntentSample(context.Context, store.IntentSample, int) (int64, error) { return 0, nil }
+func (m *memChatLinks) InsertIntentSample(context.Context, store.IntentSample, int) (int64, error) {
+	return 0, nil
+}
 
 // bearerAs authenticates a bearer as the one principal it names, on either listener.
 type bearerAs map[string]authn.Principal
