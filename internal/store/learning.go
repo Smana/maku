@@ -895,3 +895,109 @@ func (s *LearningStore) PruneExpiredLearning(ctx context.Context) (PruneLearning
 	res.RetrievalsDeleted = t3.RowsAffected()
 	return res, nil
 }
+
+// MaxAdaptationMetadataBytes caps the bounded JSON metadata indexed alongside an immutable Git
+// adaptation artifact in learning.adaptations. Git remains authoritative for artifact bytes.
+const MaxAdaptationMetadataBytes = 32 << 10
+
+// InsertAdaptation stores immutable adaptation metadata indexed by ID and content SHA.
+// Only learning_reflect holds INSERT on learning.adaptations.
+func (s *LearningStore) InsertAdaptation(ctx context.Context, repository string, a LearningAdaptation) (LearningAdaptation, error) {
+	if err := requireRepo(repository); err != nil {
+		return LearningAdaptation{}, err
+	}
+	meta := jsonOrEmpty(a.Metadata)
+	if len(meta) > MaxAdaptationMetadataBytes {
+		return LearningAdaptation{}, fmt.Errorf("insert learning adaptation: metadata %d bytes exceeds %d", len(meta), MaxAdaptationMetadataBytes)
+	}
+	if a.Status == "" {
+		a.Status = "draft"
+	}
+	var out LearningAdaptation
+	err := s.pool.QueryRow(ctx, `INSERT INTO learning.adaptations (
+		id, repository, kind, data_class, base_commit, commit_sha, content_sha,
+		image_digest, experiment_policy_hash, validity_epoch, status, metadata
+	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+	RETURNING id, repository, kind, data_class, base_commit, commit_sha, content_sha,
+		image_digest, experiment_policy_hash, validity_epoch, status, metadata, created_at, updated_at`,
+		a.ID, repository, a.Kind, a.DataClass, a.BaseCommit, a.CommitSHA, a.ContentSHA,
+		a.ImageDigest, a.ExperimentPolicyHash, a.ValidityEpoch, a.Status, meta,
+	).Scan(
+		&out.ID, &out.Repository, &out.Kind, &out.DataClass, &out.BaseCommit, &out.CommitSHA, &out.ContentSHA,
+		&out.ImageDigest, &out.ExperimentPolicyHash, &out.ValidityEpoch, &out.Status, &out.Metadata, &out.CreatedAt, &out.UpdatedAt,
+	)
+	if err != nil {
+		return LearningAdaptation{}, fmt.Errorf("insert learning adaptation: %w", err)
+	}
+	return out, nil
+}
+
+// GetAdaptation reads one adaptation metadata record by ID scoped to repository.
+func (s *LearningStore) GetAdaptation(ctx context.Context, repository, id string) (LearningAdaptation, error) {
+	if err := requireRepo(repository); err != nil {
+		return LearningAdaptation{}, err
+	}
+	var out LearningAdaptation
+	err := s.pool.QueryRow(ctx, `SELECT id, repository, kind, data_class, base_commit, commit_sha, content_sha,
+		image_digest, experiment_policy_hash, validity_epoch, status, metadata, created_at, updated_at
+		FROM learning.adaptations WHERE repository = $1 AND id = $2`, repository, id,
+	).Scan(
+		&out.ID, &out.Repository, &out.Kind, &out.DataClass, &out.BaseCommit, &out.CommitSHA, &out.ContentSHA,
+		&out.ImageDigest, &out.ExperimentPolicyHash, &out.ValidityEpoch, &out.Status, &out.Metadata, &out.CreatedAt, &out.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LearningAdaptation{}, ErrLearningNotFound
+	}
+	if err != nil {
+		return LearningAdaptation{}, fmt.Errorf("get learning adaptation: %w", err)
+	}
+	return out, nil
+}
+
+// GetAdaptationByContentSHA reads one adaptation metadata record by exact content SHA scoped to repository.
+func (s *LearningStore) GetAdaptationByContentSHA(ctx context.Context, repository, contentSHA string) (LearningAdaptation, error) {
+	if err := requireRepo(repository); err != nil {
+		return LearningAdaptation{}, err
+	}
+	var out LearningAdaptation
+	err := s.pool.QueryRow(ctx, `SELECT id, repository, kind, data_class, base_commit, commit_sha, content_sha,
+		image_digest, experiment_policy_hash, validity_epoch, status, metadata, created_at, updated_at
+		FROM learning.adaptations WHERE repository = $1 AND content_sha = $2
+		ORDER BY created_at DESC LIMIT 1`, repository, contentSHA,
+	).Scan(
+		&out.ID, &out.Repository, &out.Kind, &out.DataClass, &out.BaseCommit, &out.CommitSHA, &out.ContentSHA,
+		&out.ImageDigest, &out.ExperimentPolicyHash, &out.ValidityEpoch, &out.Status, &out.Metadata, &out.CreatedAt, &out.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LearningAdaptation{}, ErrLearningNotFound
+	}
+	if err != nil {
+		return LearningAdaptation{}, fmt.Errorf("get learning adaptation by sha: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateAdaptationStatus transitions an adaptation's status (e.g. draft -> evaluating -> current/rolled_back).
+func (s *LearningStore) UpdateAdaptationStatus(ctx context.Context, repository, id, status string) (LearningAdaptation, error) {
+	if err := requireRepo(repository); err != nil {
+		return LearningAdaptation{}, err
+	}
+	var out LearningAdaptation
+	err := s.pool.QueryRow(ctx, `UPDATE learning.adaptations
+		SET status = $3, updated_at = now()
+		WHERE repository = $1 AND id = $2
+		RETURNING id, repository, kind, data_class, base_commit, commit_sha, content_sha,
+			image_digest, experiment_policy_hash, validity_epoch, status, metadata, created_at, updated_at`,
+		repository, id, status,
+	).Scan(
+		&out.ID, &out.Repository, &out.Kind, &out.DataClass, &out.BaseCommit, &out.CommitSHA, &out.ContentSHA,
+		&out.ImageDigest, &out.ExperimentPolicyHash, &out.ValidityEpoch, &out.Status, &out.Metadata, &out.CreatedAt, &out.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LearningAdaptation{}, ErrLearningNotFound
+	}
+	if err != nil {
+		return LearningAdaptation{}, fmt.Errorf("update learning adaptation status: %w", err)
+	}
+	return out, nil
+}

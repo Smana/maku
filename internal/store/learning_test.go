@@ -280,5 +280,36 @@ func TestLearningRoleGrantsAndAuthorityBoundaries(t *testing.T) {
 		if _, err := env.lAPI.GetClaim(t.Context(), repo, "les_01"); err != nil {
 			t.Fatalf("active claim les_01 disappeared after retention prune: %v", err)
 		}
+
+		// 8. Adaptation metadata isolation: learning_reflect inserts draft, learning_promote cannot
+		// insert but can update status, and learning_api/learning_evaluate are read-only.
+		ad, err := env.lReflect.InsertAdaptation(t.Context(), repo, LearningAdaptation{
+			ID: "ad_01", Kind: "prompt", DataClass: "public",
+			BaseCommit: "0123456789abcdef0123456789abcdef01234567",
+			CommitSHA:  "fedcba9876543210fedcba9876543210fedcba98",
+			ContentSHA: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			ExperimentPolicyHash: "pol1", ValidityEpoch: "ep1", Status: "draft",
+			Metadata: []byte(`{"scope":"charts"}`),
+		})
+		if err != nil || ad.Status != "draft" {
+			t.Fatalf("InsertAdaptation: (%+v, %v)", ad, err)
+		}
+		if _, err := env.lPromote.InsertAdaptation(t.Context(), repo, LearningAdaptation{
+			ID: "ad_promote_insert", Kind: "prompt", DataClass: "public",
+			BaseCommit: ad.BaseCommit, CommitSHA: ad.CommitSHA, ContentSHA: ad.ContentSHA,
+			ExperimentPolicyHash: "pol1", Status: "draft",
+		}); err == nil {
+			t.Fatal("learning_promote unexpectedly inserted into learning.adaptations")
+		}
+		gotBySHA, err := env.lPromote.GetAdaptationByContentSHA(t.Context(), repo, ad.ContentSHA)
+		if err != nil || gotBySHA.ID != "ad_01" {
+			t.Fatalf("GetAdaptationByContentSHA: (%+v, %v)", gotBySHA, err)
+		}
+		upd, err := env.lPromote.UpdateAdaptationStatus(t.Context(), repo, "ad_01", "current")
+		if err != nil || upd.Status != "current" {
+			t.Fatalf("UpdateAdaptationStatus: (%+v, %v)", upd, err)
+		}
+		expectDenied(t, env.dsns[RoleLearningEvaluate], "evaluate update adaptation",
+			`UPDATE learning.adaptations SET status = 'current' WHERE id = 'ad_01'`)
 	})
 }
