@@ -28,8 +28,9 @@ import (
 // chatTasksPath is the route, registered beside the other chat routes when handoffs are stored.
 const chatTasksPath = "/api/chat/tasks"
 
-// The task route's own codes: filed is its success, thread_conflict a click from a thread that
-// already hosts another room's task.
+// The chat routes' own codes: filed is the task route's success; thread_conflict is a room already
+// bound to another thread or identity (PUT /api/chat/threads). A thread hosting other rooms is no
+// conflict (ruling R-B2).
 const (
 	chatFiled          = "filed"
 	chatThreadConflict = "thread_conflict"
@@ -105,16 +106,6 @@ func (s *Server) chatFile(ctx context.Context, p authn.Principal, req ChatAction
 		return none, slackUnavailable
 	case !found || human == "":
 		return none, slackNotLinked
-	}
-	if s.ChatThreads != nil {
-		// A thread hosts one room: a click from one already bound files nothing.
-		switch _, found, err := s.ChatThreads.ChatThread(ctx, va.Provider, va.WorkspaceID, va.ChannelID, va.ThreadID, s.now()); {
-		case err != nil:
-			s.log().WarnContext(ctx, "chat action unreadable", "read", "chat thread", "err", err)
-			return none, slackUnavailable
-		case found:
-			return none, chatThreadConflict
-		}
 	}
 	onBehalfOf := sponsored.FormatChatIdentity(va.Provider, va.WorkspaceID, va.UserID)
 	// The handoff must be the clicker's own: a linked user cannot file another's stored plan.

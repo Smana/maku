@@ -200,11 +200,14 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	if err := s.UpsertChatThread(ctx, th, now); err != nil {
 		t.Fatal(err)
 	}
-	got, found, err := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1700000000.000100", now)
-	if err != nil || !found || got.RoomID != "room-1" || !got.IsDM || got.AuthorUser != "U1" || got.FilerUser != "U2" ||
+	rows, err := s.ChatThreads(ctx, "slack", "T01ABC", "D01", "1700000000.000100", now)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("by thread: %+v %v", rows, err)
+	}
+	if got := rows[0]; got.RoomID != "room-1" || !got.IsDM || got.AuthorUser != "U1" || got.FilerUser != "U2" ||
 		got.FeedChannelID != "C9" || got.FeedMessageID != "m1" || got.PinnedMessageID != "p1" || got.TaskID != "t1" ||
-		!got.ExpiresAt.Equal(now.Add(ChatThreadTTL)) {
-		t.Fatalf("by thread: %+v %v %v", got, found, err)
+		got.EndMessageID != "" || got.DoneMentioned || got.Coordination != "" || !got.ExpiresAt.Equal(now.Add(ChatThreadTTL)) {
+		t.Fatalf("by thread: %+v", got)
 	}
 	if got, found, err := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", now); err != nil || !found || got.Thread != "1700000000.000100" {
 		t.Fatalf("by room: %+v %v %v", got, found, err)
@@ -212,21 +215,26 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	if _, found, _ := s.ChatThreadByRoom(ctx, "teams", "T01ABC", "room-1", now); found {
 		t.Fatal("a room reads under another provider")
 	}
+	if rows, err := s.ChatThreads(ctx, "slack", "T01ABC", "D01", "nope", now); err != nil || rows == nil || len(rows) != 0 {
+		t.Fatalf("an unbound thread: %#v %v, want an empty list", rows, err)
+	}
 	// Patch sets only the non-nil fields and refreshes the expiry.
-	pin := "p2"
+	pin, end, coord, done := "p2", "1700000000.000900", "parent", true
 	later := now.Add(24 * time.Hour)
-	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "D01", "1700000000.000100", ChatThreadPatch{PinnedMessageID: &pin}, later); err != nil || !ok {
+	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "room-1",
+		ChatThreadPatch{PinnedMessageID: &pin, EndMessageID: &end, DoneMentioned: &done, Coordination: &coord}, later); err != nil || !ok {
 		t.Fatalf("patch: %v %v", ok, err)
 	}
-	got, _, _ = s.ChatThread(ctx, "slack", "T01ABC", "D01", "1700000000.000100", later)
-	if got.PinnedMessageID != "p2" || got.FeedMessageID != "m1" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) || !got.CreatedAt.Equal(now) {
+	got, _, _ := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", later)
+	if got.PinnedMessageID != "p2" || got.FeedMessageID != "m1" || got.EndMessageID != end || !got.DoneMentioned ||
+		got.Coordination != "parent" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) || !got.CreatedAt.Equal(now) {
 		t.Fatalf("patched: %+v", got)
 	}
-	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "D01", "nope", ChatThreadPatch{}, later); err != nil || ok {
+	if ok, err := s.PatchChatThread(ctx, "slack", "T01ABC", "room-nope", ChatThreadPatch{}, later); err != nil || ok {
 		t.Fatalf("patch of nothing: %v %v", ok, err)
 	}
 	// An expired binding reads as absent.
-	if _, found, _ := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1700000000.000100", later.Add(ChatThreadTTL+time.Second)); found {
+	if rows, _ := s.ChatThreads(ctx, "slack", "T01ABC", "D01", "1700000000.000100", later.Add(ChatThreadTTL+time.Second)); len(rows) != 0 {
 		t.Fatal("an expired thread reads")
 	}
 	// Retention deletes the expired and keeps the live (RLS compares with the server clock).
@@ -245,10 +253,42 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	}
 }
 
-// A thread row is bound at its first write (v5 §1.1): a second write that names the same thread or
-// the same room with another identity is ErrChatThreadConflict, never a raw driver error; the same
-// binding again only refreshes the expiry, and never rewrites the presentation columns, which are
-// PATCH's. An expired row no longer binds anything.
+// One thread hosts several rooms (R-B2): a wholePlans plan's secondary rooms and a coordination
+// family are followed in the thread their request was made in, and an upkeep row names no author or
+// filer. Reading the thread answers every live room, oldest first.
+func TestStore_ChatThreads_ManyRoomsPerThread(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, room := range []string{"room-a", "room-b", "room-c"} {
+		th := ChatThread{Provider: "slack", Workspace: "T01ABC", Channel: "C01", Thread: "1.1", RoomID: room,
+			Repository: "Smana/maku", AuthorUser: "U1", FilerUser: "U1"}
+		if room == "room-c" { // an upkeep row: nobody asked for it
+			th.AuthorUser, th.FilerUser = "", ""
+		}
+		if err := s.UpsertChatThread(ctx, th, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatalf("%s: %v", room, err)
+		}
+	}
+	rows, err := s.ChatThreads(ctx, "slack", "T01ABC", "C01", "1.1", now.Add(time.Minute))
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("thread rows: %+v %v", rows, err)
+	}
+	for i, want := range []string{"room-a", "room-b", "room-c"} {
+		if rows[i].RoomID != want {
+			t.Errorf("row %d: %s, want %s", i, rows[i].RoomID, want)
+		}
+	}
+	if rows[2].AuthorUser != "" || rows[2].FilerUser != "" {
+		t.Errorf("upkeep row: %+v", rows[2])
+	}
+}
+
+// A room is bound to its thread at its first write (v5 §1.1): a second write that names the same
+// room with another identity (thread, repository, author or filer) is ErrChatThreadConflict, never
+// a raw driver error; the same binding again only refreshes the expiry, and never rewrites the
+// presentation columns, which are PATCH's. Another room in the same thread is no conflict. An
+// expired row no longer binds anything.
 func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, super := open(t)
@@ -259,11 +299,11 @@ func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mut := range map[string]func(*ChatThread){
-		"same room, another thread": func(c *ChatThread) { c.Thread = "2.2" },
-		"same thread, another room": func(c *ChatThread) { c.RoomID = "room-9" },
-		"another repository":        func(c *ChatThread) { c.Repository = "Smana/other" },
-		"another author":            func(c *ChatThread) { c.AuthorUser = "U9" },
-		"another filer":             func(c *ChatThread) { c.FilerUser = "U9" },
+		"same room, another thread":  func(c *ChatThread) { c.Thread = "2.2" },
+		"same room, another channel": func(c *ChatThread) { c.Channel = "D02" },
+		"another repository":         func(c *ChatThread) { c.Repository = "Smana/other" },
+		"another author":             func(c *ChatThread) { c.AuthorUser = "U9" },
+		"another filer":              func(c *ChatThread) { c.FilerUser = "U9" },
 	} {
 		c := first
 		mut(&c)
@@ -271,17 +311,22 @@ func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
 			t.Errorf("%s: %v, want ErrChatThreadConflict", name, err)
 		}
 	}
+	sibling := first
+	sibling.RoomID = "room-9"
+	if err := s.UpsertChatThread(ctx, sibling, now); err != nil {
+		t.Fatalf("another room in the same thread: %v", err)
+	}
 	later := now.Add(time.Hour)
 	again := first
 	again.FeedMessageID = "m2"
 	if err := s.UpsertChatThread(ctx, again, later); err != nil {
 		t.Fatalf("same binding again: %v", err)
 	}
-	got, found, err := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1.1", later)
-	if err != nil || !found || got.RoomID != "room-1" || got.FeedMessageID != "m1" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) {
+	got, found, err := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", later)
+	if err != nil || !found || got.Thread != "1.1" || got.FeedMessageID != "m1" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) {
 		t.Fatalf("after the same binding: %+v %v %v", got, found, err)
 	}
-	// Expired, the thread and the room may be bound anew.
+	// Expired, the room may be bound anew, to another thread, its presentation columns reset.
 	exec(t, super, `UPDATE chat_threads SET expires_at = now() - interval '1 minute' WHERE room_id = 'room-1'`)
 	fresh := time.Now().UTC()
 	moved := first
@@ -289,13 +334,40 @@ func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
 	if err := s.UpsertChatThread(ctx, moved, fresh); err != nil {
 		t.Fatalf("room of an expired row: %v", err)
 	}
-	reused := first
-	reused.RoomID = "room-2"
-	if err := s.UpsertChatThread(ctx, reused, fresh); err != nil {
-		t.Fatalf("thread of an expired row: %v", err)
+	if got, _, _ := s.ChatThreadByRoom(ctx, "slack", "T01ABC", "room-1", fresh); got.Thread != "3.3" || got.FeedMessageID != "" {
+		t.Fatalf("rebound room: %+v", got)
 	}
-	if got, _, _ := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1.1", fresh); got.RoomID != "room-2" || got.FeedMessageID != "m1" {
-		t.Fatalf("rebound thread: %+v", got)
+}
+
+// The per-room migration keeps every row the chat_seam schema held, its new columns at their
+// defaults, and re-keys the table by room.
+func TestChatThreadsPerRoomMigrationKeepsRows(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	files, err := migrations.Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	perRoom := slices.IndexFunc(files, func(f migrations.File) bool { return strings.HasSuffix(f.Name, "_chat_threads_per_room.sql") })
+	if perRoom < 0 {
+		t.Fatal("no chat_threads_per_room migration")
+	}
+	dsn := emptyOwnedDB(t)
+	if _, err := migrate(t.Context(), dsn, files[:perRoom], log); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, dsn, `INSERT INTO chat_threads (provider, workspace_id, channel_id, thread_id, room_id, repository, author_user_id,
+		filer_user_id, created_at, updated_at, expires_at) VALUES ('slack', 'T01ABC', 'C01', '1.1', 'room-1', 'Smana/maku', 'U1', 'U1',
+		now(), now(), now() + interval '1 day')`)
+	if _, err := migrate(t.Context(), dsn, files[:perRoom+1], log); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(t, dsn, `SELECT room_id || '/' || end_message_id || '/' || done_mentioned::text || '/' || coordination FROM chat_threads`); got != "room-1//false/" {
+		t.Fatalf("kept row: %q", got)
+	}
+	if got := query(t, dsn, `SELECT string_agg(a.attname, ',' ORDER BY array_position(i.indkey::smallint[], a.attnum))
+		FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+		WHERE i.indrelid = 'chat_threads'::regclass AND i.indisprimary`); got != "provider,workspace_id,room_id" {
+		t.Fatalf("primary key: %q", got)
 	}
 }
 

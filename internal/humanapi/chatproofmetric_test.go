@@ -18,7 +18,7 @@ import (
 
 // rooms_chat_proof_total counts each chat request once, with the refusal that ended it: a route's
 // own refusal after a passing VerifyAction (target_mismatch here) is that result, not ok, and a
-// thread binding refused at its first write is thread_conflict.
+// room binding refused at its first write is thread_conflict.
 func TestChatProofMetric_CountsRouteRefusalsOnce(t *testing.T) {
 	t.Run("a signed click bound to another room", func(t *testing.T) {
 		exp, err := metrics.NewExporter(metrics.BrokerBuildInfo, "test")
@@ -50,14 +50,14 @@ func TestChatProofMetric_CountsRouteRefusalsOnce(t *testing.T) {
 			t.Fatalf("a refused request also counted ok:\n%s", got)
 		}
 	})
-	t.Run("a thread bound to another room", func(t *testing.T) {
+	t.Run("a room bound to another thread", func(t *testing.T) {
 		threads := &memThreads{}
 		withMetrics := func(s *Server, _ *fanout.Hub, _ *hubView) { s.ChatProof.Metrics = s.Metrics }
 		e := setup(t, withSponsored(sponsoredP), chatThreadsOn(threads), withMetrics)
 		if got, out := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", dmThread); got != http.StatusOK {
 			t.Fatalf("put: %d %v", got, out)
 		}
-		if got, _ := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", strings.Replace(dmThread, roomID, roomB, 1)); got != http.StatusConflict {
+		if got, _ := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", strings.Replace(dmThread, "1764419000.000100", "1764419999.000100", 1)); got != http.StatusConflict {
 			t.Fatalf("rebind: %d, want 409", got)
 		}
 		if got := scrape(t, e); !strings.Contains(got, `maku_rooms_chat_proof_total{provider="slack",result="thread_conflict",transport="socket"} 1`) {

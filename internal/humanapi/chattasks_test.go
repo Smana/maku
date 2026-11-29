@@ -172,7 +172,10 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 		})
 	}
 
-	t.Run("a thread already hosting a task files nothing", func(t *testing.T) {
+	t.Run("a thread already hosting a task files another room into it", func(t *testing.T) {
+		// R-B2: one thread hosts several rooms (a wholePlans plan's secondary rooms, a coordination
+		// family), so a thread bound to another room is no conflict; only a room bound to another
+		// thread is, and that cannot be known before the factory names the room.
 		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID, Issue: 42}}
 		threads := &memThreads{}
 		if err := threads.UpsertChatThread(t.Context(), store.ChatThread{Provider: "slack", Workspace: slackTeam, Channel: "D0CHAT",
@@ -181,9 +184,13 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 		}
 		e, plan := chatTaskRig(t, newChatRig(t, config.ChatTransportEvents, false), f, threads)
 		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
-		if status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line)); status != http.StatusConflict ||
-			out["result"] != "thread_conflict" || len(f.got) != 0 {
-			t.Fatalf("%d %v %+v, want 409 thread_conflict before the factory", status, out, f.got)
+		if status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line)); status != http.StatusOK ||
+			out["result"] != "filed" || len(f.got) != 1 {
+			t.Fatalf("%d %v %+v, want 200 filed", status, out, f.got)
+		}
+		rows, _ := threads.ChatThreads(t.Context(), "slack", slackTeam, "D0CHAT", "1764419000.000100", chatNow)
+		if len(rows) != 2 {
+			t.Fatalf("thread rows = %+v, want both rooms", rows)
 		}
 	})
 

@@ -30,6 +30,7 @@ configMapGenerator:
       - ./20261125120000_handoff_starts.sql
       - ./20261126120000_run_screenshots.sql
       - ./20261129120000_chat_seam.sql
+      - ./20261129130000_chat_threads_per_room.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

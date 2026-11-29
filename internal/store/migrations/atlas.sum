@@ -1,4 +1,4 @@
-h1:zWmTxJe9eCb2QdbEiw36t/WIGcApyaqXEsXJT5r7v3Y=
+h1:PGCvPzt1hv1gkBRcdcOy421r/qkcwm55b8EA1iSwVZo=
 20260927120000_rooms.sql h1:2iHh9ofAjF9QEjy2L4Nk4qPz6GPfyTyceOP/Lg2nitE=
 20260929120000_verdicts.sql h1:aat8qDZyfEMLP7P/FyvK90fwdXTcVbUIJte49wiEWNg=
 20261001120000_driver_queue.sql h1:nT+Seb7xn/lYr9A+WtDkWtuGeuR/5Qw7YvrF5ueKQ+k=
@@ -23,3 +23,4 @@ h1:zWmTxJe9eCb2QdbEiw36t/WIGcApyaqXEsXJT5r7v3Y=
 20261125120000_handoff_starts.sql h1:JhM9K0jDHtVAaEBS3H7lpzPsKHqsHQkCDO2A+QhgXHw=
 20261126120000_run_screenshots.sql h1:9FfNtnR0KhYi0xHDByJ3X0RNstV3tEux1OhcZx4ZfC4=
 20261129120000_chat_seam.sql h1:2qm7ux0WH1R7pj7ANpzqkGlE3KRe744Ia2u02aWAERc=
+20261129130000_chat_threads_per_room.sql h1:DfE/RzMIRzpKPqVMdVVDJ4Htpcb8Hh4PSOcbhADkBU4=

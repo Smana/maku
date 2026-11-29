@@ -194,7 +194,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	if bound && chatActionOutcome(result) == "ok" {
 		// Activity on the thread pushes its expiry out (v5 §1.1); a failure here costs nothing but a
 		// row that ages out sooner.
-		if _, err := s.ChatThreads.PatchChatThread(ctx, va.Provider, va.WorkspaceID, row.Channel, row.Thread,
+		if _, err := s.ChatThreads.PatchChatThread(ctx, va.Provider, va.WorkspaceID, row.RoomID,
 			store.ChatThreadPatch{}, s.now()); err != nil {
 			s.log().WarnContext(ctx, "chat thread expiry not refreshed", "err", err)
 		}
