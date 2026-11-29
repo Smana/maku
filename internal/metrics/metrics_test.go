@@ -926,3 +926,34 @@ func TestChatProofResultsAreTheClosedList(t *testing.T) {
 		t.Errorf("values outside the list are other: missing %s", line)
 	}
 }
+
+func TestLearningBuildInfoAndMakuName(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(LearningBuildInfo, "v0.59.0")
+	if err != nil {
+		t.Fatalf("NewExporter(LearningBuildInfo): %v", err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+
+	c, err := exp.Meter().Int64Counter("learning_retrievals_total")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "applied")))
+
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_learning_build_info{version="v0.59.0"} 1`,
+		`maku_learning_retrievals_total{outcome="applied"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scrape missing %q\n%s", want, body)
+		}
+	}
+	if got := MakuName("learning_lessons"); got != "maku_learning_lessons" {
+		t.Fatalf("MakuName(learning_lessons) = %q, want maku_learning_lessons", got)
+	}
+	if got := MakuName("go_goroutines"); got != "" {
+		t.Fatalf("MakuName(go_goroutines) = %q, want empty (keeps own name)", got)
+	}
+}
