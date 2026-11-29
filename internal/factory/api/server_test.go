@@ -91,6 +91,8 @@ func mkServer(t *testing.T, st RunStore, c client.Client, enforce, stopped bool,
 		Metrics: m,
 		Access:  writers{can: map[string][]string{"human:291": {"Smana/cloud-native-ref"}, "human:1": {"Smana/cloud-native-ref"}}},
 		Owned:   func(string) bool { return true },
+		// Every repository reads public unless a test says otherwise (chat v5 §2.2).
+		Visibility: func(string) string { return "public" },
 	}
 }
 

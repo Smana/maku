@@ -516,7 +516,11 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 				refuse(w, code, reason)
 				return
 			}
-			if !rc.IsMaintainer(login) {
+			// chat v5 §2.4: a maintainer, or the task's own requester where MayStart would let them
+			// start it (access.start: write in effect), then GitHub write now either way. One step
+			// stricter than cancel.go's requester rule on purpose: a retry spends money, so it asks
+			// what starting the task asked.
+			if !rc.IsMaintainer(login) && (!requestedBy(t, login) || !rc.MayStart(login, cfg.Budgets)) {
 				reply(w, http.StatusOK, ActResult{Result: ActNotMaintainer})
 				return
 			}

@@ -104,13 +104,15 @@ func TestInternalTaskGates(t *testing.T) {
 		status int
 		reason string
 	}{
-		"0.74 is below the threshold":         {runlore, incident(0.74), 0, http.StatusAccepted, "below_threshold"},
-		"the sixth task of the day":           {runlore, incident(0.9), 5, http.StatusTooManyRequests, "principal_daily_tasks"},
-		"a title":                             {runlore, strings.Replace(incident(0.9), `"text"`, `"title":"x: y","text"`, 1), 0, http.StatusBadRequest, "title_not_allowed"},
-		"onBehalfOf":                          {runlore, strings.Replace(incident(0.9), `"text"`, `"onBehalfOf":"slack:T01ABC/U02DEF","text"`, 1), 0, http.StatusBadRequest, "on_behalf_of_not_allowed"},
-		"public data":                         {runlore, strings.Replace(incident(0.9), `"internal"`, `"public"`, 1), 0, http.StatusBadRequest, "bad_data_class"},
-		"no incident":                         {runlore, `{"repository":"Smana/cloud-native-ref","text":"x","dataClass":"internal","maxCostUSD":2}`, 0, http.StatusBadRequest, "incident_required"},
-		"a sponsored principal asks internal": {slack, strings.Replace(draft, `"public"`, `"internal"`, 1), 0, http.StatusBadRequest, "bad_data_class"},
+		"0.74 is below the threshold": {runlore, incident(0.74), 0, http.StatusAccepted, "below_threshold"},
+		"the sixth task of the day":   {runlore, incident(0.9), 5, http.StatusTooManyRequests, "principal_daily_tasks"},
+		"a title":                     {runlore, strings.Replace(incident(0.9), `"text"`, `"title":"x: y","text"`, 1), 0, http.StatusBadRequest, "title_not_allowed"},
+		"onBehalfOf":                  {runlore, strings.Replace(incident(0.9), `"text"`, `"onBehalfOf":"slack:T01ABC/U02DEF","text"`, 1), 0, http.StatusBadRequest, "on_behalf_of_not_allowed"},
+		"public data":                 {runlore, strings.Replace(incident(0.9), `"internal"`, `"public"`, 1), 0, http.StatusBadRequest, "bad_data_class"},
+		"no incident":                 {runlore, `{"repository":"Smana/cloud-native-ref","text":"x","dataClass":"internal","maxCostUSD":2}`, 0, http.StatusBadRequest, "incident_required"},
+		// chat v5 §2.2 (R6): a sponsored request's dataClass is unread, so "internal" is no refusal
+		// any more (TestCreateTask_DerivesDataClassServerSide); a value outside the two still is.
+		"a sponsored principal asks secret": {slack, strings.Replace(draft, `"public"`, `"secret"`, 1), 0, http.StatusBadRequest, "bad_data_class"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var seeded []client.Object

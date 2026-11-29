@@ -30,7 +30,9 @@ type TaskCreator interface {
 // maxIdempotencyKey keeps the key the factory sees, system:<name>:<key>, under its 255.
 const maxIdempotencyKey = 128
 
-// runCreateSchema requires max_cost (F4: "refused without max_cost"); additionalProperties false
+// runCreateSchema leaves max_cost to the tool (F4: "refused without max_cost", except a chat
+// provider's filing, whose default is the DM ceiling, v5 §2.4); dataClass is optional and never read
+// (v5 §2.2, R6): the broker derives it, so a client that still sends it keeps working. additionalProperties false
 // keeps class, tier and auto-merge out (F8). idempotency_key is at most 128, so the key the
 // factory sees, system:<name>:<key>, stays under its 255. plan and plan_hash are the pair a caller
 // that was shown a plan passes (CD19, CD27): both are optional, so an App without a plan sends the
@@ -38,9 +40,9 @@ const maxIdempotencyKey = 128
 // and the broker's cannot drift. handoff is the third way (UX2): the id of a plan the broker stored,
 // in place of plan and plan_hash, and of the repository, title and text the stored plan already
 // carries; repo and text are therefore required by the tool itself unless a handoff is passed.
-var runCreateSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["dataClass","max_cost"],` +
+var runCreateSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":[],` +
 	`"properties":{"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},"title":{"type":"string","maxLength":1024},` +
-	`"text":{"type":"string","minLength":1,"maxLength":16384},"dataClass":{"type":"string","enum":["public"]},"max_cost":{"type":"number","exclusiveMinimum":0},` +
+	`"text":{"type":"string","minLength":1,"maxLength":16384},"dataClass":{"type":"string","enum":["public","internal"]},"max_cost":{"type":"number","exclusiveMinimum":0},` +
 	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"},"ref":{"type":"string","maxLength":256},` +
 	`"idempotency_key":{"type":"string","minLength":1,"maxLength":128},` +
 	`"plan":{"type":"object"},"plan_hash":{"type":"string","pattern":"` + hashRE.String() + `"},` +
@@ -201,11 +203,16 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 		return runrequest.TaskResult{}, nil, toolError("unknown tool: run_create")
 	}
 	var a runCreateArgs
-	bad := toolError("invalid_arguments: repo, text, dataClass public and max_cost above 0 are required; " +
+	bad := toolError("invalid_arguments: repo, text and max_cost above 0 are required; " +
 		"idempotency_key is at most 128 characters")
-	if mcpwire.DecodeArgs(args, &a) != nil || a.MaxCost <= 0 || a.DataClass != "public" || len(a.IdempotencyKey) > maxIdempotencyKey {
+	chat, isChat := s.chatProviderOf(p.ID)
+	if mcpwire.DecodeArgs(args, &a) != nil || a.MaxCost < 0 || (a.MaxCost == 0 && !isChat) || len(a.IdempotencyKey) > maxIdempotencyKey {
 		return runrequest.TaskResult{}, nil, bad
 	}
+	// v5 §2.2 (R6): the client's dataClass is never read. A chat filing's is derived below; any other
+	// sponsored caller's is the factory's to derive, and "public" is only what an older factory
+	// still requires to see.
+	a.DataClass = "public"
 	if a.Handoff != "" {
 		if err := s.fromHandoff(ctx, p, &a); err != nil {
 			return runrequest.TaskResult{}, nil, err
@@ -219,6 +226,15 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 	}
 	if a.OnBehalfOf != "" && !validOnBehalf(a.OnBehalfOf) {
 		return runrequest.TaskResult{}, nil, toolError("invalid_arguments: on_behalf_of is chat:<provider>:<workspace>/<user> or slack:<team>/<user>")
+	}
+	if isChat {
+		// v5 §2.2: before the plan is re-validated or the factory sees the text, so a private
+		// repository's text goes nowhere unless Locks 2 and 3 hold; Lock 1 is the factory's.
+		class, err := s.chatDataClass(ctx, chat, a.Repo)
+		if err != nil {
+			return runrequest.TaskResult{}, nil, err
+		}
+		a.DataClass = class
 	}
 	if !planPresent(a.Plan) && a.PlanHash != "" {
 		// Half the pair names nothing to check: a hash is a claim about a plan, and there is no plan
@@ -235,6 +251,13 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 			}
 			return runrequest.TaskResult{}, nil, toolError(err.Error())
 		}
+	}
+	if a.MaxCost == 0 { // a chat filing that named no ceiling: a DM's (v5 §2.4)
+		ceiling, err := s.dmMaxCost(ctx, p, a)
+		if err != nil {
+			return runrequest.TaskResult{}, nil, err
+		}
+		a.MaxCost = ceiling
 	}
 	planIssues, stepUpShown := s.plannedIssues(ctx, p, a)
 	if len(planIssues) > 1 && s.wholePlans() {
@@ -274,6 +297,80 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 		s.countChoices(ctx, intake.Plan{Issues: []intake.Issue{intake.Issue(planned)}}, intake.SurfaceSlack)
 	}
 	return res, nil, err
+}
+
+// chatProviderOf is the chat provider whose adapter principal is p, when one is: a filing by it is a
+// chat filing (v5 §2.2), whether or not its verifier is registered, so the gate cannot fall open on a
+// half-configured provider.
+func (s *Server) chatProviderOf(principal string) (ProviderConfig, bool) {
+	if s.ChatProof == nil {
+		return ProviderConfig{}, false
+	}
+	for _, c := range s.ChatProof.Providers {
+		if c.Principal == principal {
+			return c, true
+		}
+	}
+	return ProviderConfig{}, false
+}
+
+// chatLockSentences are the one-line explanations of the private-repository gate's refusals: the
+// thread points the person to the web UI or the CLI, which file without a chat platform in between.
+var chatLockSentences = map[string]string{
+	reasonPrivatePlannerUnavailable: "this broker has no internal planner route (human.intake.plan.internal), so a private repository is not filed from chat; use the web UI or maku",
+	reasonChatPrivateReposDisabled:  "this chat provider does not file into private repositories (allowPrivateRepos is off); use the web UI or maku",
+	reasonPrivateCodeUnacknowledged: "the repository's owner has not acknowledged private code (spec.privateCode.acknowledged); use the web UI or maku once they have",
+}
+
+// chatDataClass is a chat filing's dataClass, from the repository's visibility as the planner reads
+// it (v5 §2.2): public for a public repository; internal for a private one only when the gate's
+// locks hold, Lock 1 taken as held because the factory checks it (privateRefused) and refuses on its
+// own. A visibility that cannot be read refuses as access_unverified, never as public.
+func (s *Server) chatDataClass(ctx context.Context, cfg ProviderConfig, repo string) (string, error) {
+	public, err := s.chatRepoPublic(ctx, repo)
+	if err != nil {
+		s.log().WarnContext(ctx, "run_create: the repository's visibility is unreadable", "repository", repo, "err", err)
+		return "", toolError(reasonAccessUnverified + ": the repository's visibility could not be read; retry")
+	}
+	if public {
+		return "public", nil
+	}
+	if ok, reason := s.chatPrivateLocks(cfg, true).Eligible(); !ok {
+		return "", toolError(reason + ": " + chatLockSentences[reason])
+	}
+	return "internal", nil
+}
+
+// dmMaxCost is a DM filing's ceiling (v5 §2.4): min(workflowCeiling, principal.maxCostUSD), both the
+// factory's, read from its catalogue as GET /api/chat/repos reads them; the workflow is the plan's
+// pinned profile when it names one, else the repository's default, and a plan's own ceiling bounds it
+// too. Nothing to default to is the arguments' error.
+func (s *Server) dmMaxCost(ctx context.Context, p authn.Principal, a runCreateArgs) (float64, error) {
+	none := toolError("invalid_arguments: max_cost is required: the factory's catalogue names no ceiling to default to")
+	if s.Catalogue == nil {
+		return 0, none
+	}
+	cat, err := s.Catalogue.Get(ctx, p, a.Repo, a.OnBehalfOf)
+	if err != nil {
+		s.log().WarnContext(ctx, "run_create: the catalogue is unreadable for a DM ceiling", "repository", a.Repo, "err", err)
+		return 0, none
+	}
+	workflow := cat.DefaultWorkflow
+	var plan intake.Plan
+	planned := planPresent(a.Plan) && json.Unmarshal(a.Plan, &plan) == nil
+	if planned && len(plan.Issues) > 0 {
+		if _, ok := cat.Profiles[plan.Issues[0].Profile]; ok {
+			workflow = plan.Issues[0].Profile
+		}
+	}
+	ceiling := dmCeiling(cat, workflow)
+	if planned && plan.Budget.CeilingUSD > 0 && (ceiling == 0 || plan.Budget.CeilingUSD < ceiling) {
+		ceiling = plan.Budget.CeilingUSD
+	}
+	if ceiling <= 0 {
+		return 0, none
+	}
+	return ceiling, nil
 }
 
 func (s *Server) createWholePlan(ctx context.Context, p authn.Principal, rawArgs json.RawMessage, a runCreateArgs,

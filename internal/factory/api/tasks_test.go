@@ -168,9 +168,10 @@ func TestCreateTaskAdmission(t *testing.T) {
 			func(c *config.Config) { c.API.Sponsored[0].MaxCostUSD, c.API.Sponsored[0].DailyUSD = 20, 20 }, 400, "max_cost_over_class"},
 		"sponsor_not_linked": {slack, strings.Replace(draft, "U02DEF", "U09XYZ", 1), "k", nil, 403, "not_linked"},
 		// R3: a maintainer removed since load is refused at admission too.
-		"sponsor_demoted":         {slack, draft, "k", func(c *config.Config) { c.Repositories[0].Maintainers = []string{"someone"} }, 403, "not_a_maintainer"},
-		"a bad draft":             {slack, strings.Replace(draft, `\n## Acceptance check\nz`, ``, 1), "k", nil, 400, "invalid_draft"},
-		"internal from a machine": {slack, strings.Replace(draft, `"public"`, `"internal"`, 1), "k", nil, 400, "bad_data_class"},
+		"sponsor_demoted": {slack, draft, "k", func(c *config.Config) { c.Repositories[0].Maintainers = []string{"someone"} }, 403, "not_a_maintainer"},
+		"a bad draft":     {slack, strings.Replace(draft, `\n## Acceptance check\nz`, ``, 1), "k", nil, 400, "invalid_draft"},
+		// chat v5 §2.2 (R6): dataClass is optional and unread, but a value outside the two is a bad request.
+		"a data class outside the two": {slack, strings.Replace(draft, `"public"`, `"secret"`, 1), "k", nil, 400, "bad_data_class"},
 		// P7: the login is the factory's to resolve, never the request's; a class is a name.
 		"a login in the body": {slack, strings.Replace(draft, `"ref"`, `"login":"Smana","ref"`, 1), "k", nil, 400, "bad_json"},
 		"a class not a name":  {slack, strings.Replace(draft, `"ref"`, `"class":"Docs Links","ref"`, 1), "k", nil, 400, "bad_json"},
@@ -650,6 +651,60 @@ func TestSponsorOfChatIdentity(t *testing.T) {
 			rec := postTask(s, strings.Replace(draft, "slack:T01ABC/U02DEF", c.onBehalfOf, 1), "k")
 			if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.reason) {
 				t.Fatalf("%d %s, want %d %s", rec.Code, rec.Body, c.status, c.reason)
+			}
+		})
+	}
+}
+
+// chat v5 §2.2: the class is the repository's visibility as the factory last read it, never the
+// request's: an acknowledged private repository files internal whatever the body says, a public one
+// public, and the field may be left out.
+func TestCreateTask_DerivesDataClassServerSide(t *testing.T) {
+	for name, c := range map[string]struct {
+		visibility string
+		body       string
+		want       string
+	}{
+		"a private repository sent as public":  {"private", draft, "internal"},
+		"an internal repository":               {"internal", draft, "internal"},
+		"a public repository sent as internal": {"public", strings.Replace(draft, `"public"`, `"internal"`, 1), "public"},
+		"a public repository, no dataClass":    {"public", strings.Replace(draft, `"dataClass":"public",`, ``, 1), "public"},
+		"a private repository, no dataClass":   {"private", strings.Replace(draft, `"dataClass":"public",`, ``, 1), "internal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTaskServer(t, slack, 0)
+			s.Visibility = func(string) string { return c.visibility }
+			s.PrivateRefused = func(string) bool { return false } // acknowledged: Lock 1 holds
+			rec := postTask(s, c.body, "k")
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if got := tasks(t, s); len(got) != 1 || got[0].Spec.DataClass != c.want {
+				t.Fatalf("dataClass %+v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// chat v5 §2.2: a visibility the factory could not read, or has not read yet, refuses the filing as
+// access_unverified, never as public; so does a factory with no visibility read at all.
+func TestCreateTask_VisibilityUnknownFailsClosed(t *testing.T) {
+	for name, vis := range map[string]func(string) string{
+		"unreadable":       func(string) string { return "unknown" },
+		"not read yet":     func(string) string { return "" },
+		"no read wired":    nil,
+		"an unknown value": func(string) string { return "secret" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f := newTaskServer(t, slack, 0)
+			s.Visibility = vis
+			s.PrivateRefused = func(string) bool { return false } // acknowledged: Lock 1 holds, the class still fails closed
+			rec := postTask(s, draft, "k")
+			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "access_unverified") {
+				t.Fatalf("%d %s, want 503 access_unverified", rec.Code, rec.Body)
+			}
+			if len(f.got) != 0 || len(tasks(t, s)) != 0 {
+				t.Fatal("an unverified visibility filed or created something")
 			}
 		})
 	}

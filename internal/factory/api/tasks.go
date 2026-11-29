@@ -154,7 +154,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	case key == "" || len(key) > maxKeyLen:
 		out(http.StatusBadRequest, "idempotency_key_required")
 		return
-	case in.DataClass != "public": // R37: internal data is the admins', and a machine is none
+	case in.DataClass != "" && in.DataClass != "public" && in.DataClass != "internal": // optional and unread (chat v5 §2.2, R6)
 		out(http.StatusBadRequest, "bad_data_class")
 		return
 	case !sponsored.ValidRef(in.Ref): // the ref is written into the trusted brief: one pattern with the broker
@@ -166,10 +166,19 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	case s.Owned == nil || !s.Owned(in.Repository):
 		out(http.StatusConflict, "repository_not_owned")
 		return
-	case s.privateRefused(in.Repository): // v4 D3
+	case s.privateRefused(in.Repository): // v4 D3, chat v5 §2.2 Lock 1
 		out(http.StatusForbidden, "private_code_unacknowledged")
 		return
 	}
+	// chat v5 §2.2: the class is the repository's visibility, never the request's word, and a
+	// visibility nobody could read refuses rather than files public. Locks 2 and 3 are the broker's,
+	// the only caller a chat principal's filing comes through.
+	dataClass, ok := s.dataClassOf(in.Repository)
+	if !ok {
+		out(http.StatusServiceUnavailable, "access_unverified")
+		return
+	}
+	in.DataClass = dataClass
 	// The float is range-checked before it becomes micro-USD: 1e300 would overflow the conversion.
 	switch {
 	case len(cfg.Meter.Prices) == 0: // C13: a ceiling in dollars needs priced runs; before the ceiling checks

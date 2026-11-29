@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/sponsored"
 )
 
@@ -25,13 +26,12 @@ const chatReposPath = "/api/chat/repos"
 // chatReposMax bounds the catalogue reads one request may cost.
 const chatReposMax = 50
 
-// The private-repository gate's reasons, one per lock (v5 §2.2), and the visibility a broker could
-// not read.
+// The private-repository gate's reasons, one per lock (v5 §2.2). A visibility the broker could not
+// read is reasonAccessUnverified, the spec's word for it.
 const (
 	reasonPrivateCodeUnacknowledged = "private_code_unacknowledged"
 	reasonPrivatePlannerUnavailable = "private_planner_unavailable"
 	reasonChatPrivateReposDisabled  = "chat_private_repos_disabled"
-	reasonVisibilityUnverified      = "visibility_unverified"
 )
 
 // ChatPrivateLocks are the three locks a private repository needs before chat may file into it
@@ -153,17 +153,14 @@ func (s *Server) chatEligibleRepos(ctx context.Context, p authn.Principal, cfg P
 		if !cat.Maintainer && !cat.Starter {
 			continue
 		}
-		c := chatRepo{Repository: repo, DefaultWorkflow: cat.DefaultWorkflow, MaxCostUSD: cat.Profiles[cat.DefaultWorkflow].CeilingUSD}
+		c := chatRepo{Repository: repo, DefaultWorkflow: cat.DefaultWorkflow, MaxCostUSD: dmCeiling(cat, cat.DefaultWorkflow)}
 		if pc := cat.Principal; pc != nil {
-			if pc.MaxCostUSD > 0 && (c.MaxCostUSD == 0 || pc.MaxCostUSD < c.MaxCostUSD) {
-				c.MaxCostUSD = pc.MaxCostUSD
-			}
 			c.DailyUSD = pc.DailyUSD
 		}
 		public, err := s.chatRepoPublic(ctx, repo)
 		switch {
 		case err != nil:
-			c.Private, c.Reason = true, reasonVisibilityUnverified
+			c.Private, c.Reason = true, reasonAccessUnverified
 		case public:
 			c.Eligible = true
 		default:
@@ -174,6 +171,16 @@ func (s *Server) chatEligibleRepos(ctx context.Context, p authn.Principal, cfg P
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// dmCeiling is a DM's max_cost for workflow (v5 §2.4): the lower of the workflow's ceiling and the
+// principal's maxCostUSD, whichever are set; 0 when neither is.
+func dmCeiling(cat catalogue.Catalogue, workflow string) float64 {
+	ceiling := cat.Profiles[workflow].CeilingUSD
+	if pc := cat.Principal; pc != nil && pc.MaxCostUSD > 0 && (ceiling == 0 || pc.MaxCostUSD < ceiling) {
+		ceiling = pc.MaxCostUSD
+	}
+	return ceiling
 }
 
 // chatRepoPublic is the planner's visibility read; without a planner nothing can say.
