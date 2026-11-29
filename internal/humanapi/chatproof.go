@@ -725,9 +725,10 @@ var slackEdgeEvents = map[string]bool{"app_mention": true, "message": true, "app
 
 // VerifyEdge verifies a non-action edge body and answers its team, which must be the configured
 // workspace: an Events API callback of slackEdgeEvents (JSON), a slash command (form-encoded, no
-// payload) or Slack's url_verification challenge, which alone may name no team and answers "".
-// An interactive payload (payload=<json>, or any other JSON type) is refused action_mismatch: a
-// click is verified only by an action route, which fences it (v5 §3.2).
+// payload), Slack's url_verification challenge, which alone may name no team and answers "", or a
+// non-write click (slackEdgeClick). Any other interactive payload, and any JSON type but those, is
+// refused action_mismatch: a write click is verified only by its action route, which fences it
+// (v5 §3.2, ruling R-B3).
 func (v SlackVerifier) VerifyEdge(_ context.Context, cfg ProviderConfig, proof RawProof) (string, error) {
 	if _, _, err := v.verify(cfg, proof); err != nil {
 		return "", err
@@ -753,15 +754,60 @@ func (v SlackVerifier) VerifyEdge(_ context.Context, cfg ProviderConfig, proof R
 		if err != nil {
 			return "", errChatMalformed
 		}
-		if form.Has("payload") || form.Get("command") == "" {
+		switch {
+		case form.Has("payload"):
+			if team, err = slackEdgeClick([]byte(form.Get("payload"))); err != nil {
+				return "", err
+			}
+		case form.Get("command") == "":
 			return "", errChatAction
+		default:
+			team = form.Get("team_id")
 		}
-		team = form.Get("team_id")
 	}
 	if team == "" || team != cfg.WorkspaceID {
 		return "", errChatWorkspace
 	}
 	return team, nil
+}
+
+// slackEdgeClick is a block_actions payload whose every action is outside the write grammar
+// (ruling R-B3): a click that writes nothing through the broker (cancel, a profile pin, plan-first,
+// a Stop or Retry button that only opens its Confirm), which an Events API adapter must still prove
+// Slack sent before it acts. It answers the click's team. It writes no fence row: such a click is
+// idempotent at the adapter, and Slack retries a slow ACK with the same bytes. A click any action
+// route accepts is action_mismatch, so a write is never verified without its route's fence and
+// binding; another payload type is action_mismatch too.
+func slackEdgeClick(payload []byte) (string, error) {
+	var p slackBlockActions
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return "", errChatMalformed
+	}
+	if p.Type != "block_actions" {
+		return "", errChatAction
+	}
+	if len(p.Actions) == 0 || p.User.ID == "" {
+		return "", errChatMalformed
+	}
+	for _, a := range p.Actions {
+		switch {
+		case a.ActionID == "":
+			return "", errChatMalformed
+		case chatWriteAction(a.ActionID):
+			return "", errChatAction
+		}
+	}
+	return p.Team.ID, nil
+}
+
+// chatWriteAction reports whether id is in any action route's grammar (chatActions).
+func chatWriteAction(id string) bool {
+	for _, ids := range chatActions {
+		if slices.Contains(ids, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // slackBlockActions is what VerifyAction reads of a verified block_actions payload (v5 §3.3 step 4).

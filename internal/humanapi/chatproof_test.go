@@ -605,6 +605,78 @@ func TestChatVerify_AnswersEdgeEventsOnly(t *testing.T) {
 	}
 }
 
+// A click outside the write grammar is verified as an edge event (ruling R-B3): an Events API
+// adapter checks every non-write click (cancel, profile, plan-first, the Stop and Retry buttons that
+// open a Confirm) before acting on it. It is signed, sized and timed exactly as an event, of the
+// configured workspace, and consumes no fence row; a click any action route accepts is refused
+// action_mismatch, since a write is verified, fenced and acted on only by its own route.
+func TestChatVerify_NonWriteClicks(t *testing.T) {
+	twoActions := func(first, second string) []byte {
+		form, _ := url.ParseQuery(string(blockActions(t, chatTeam, "U02", first, "v")))
+		var p map[string]any
+		if err := json.Unmarshal([]byte(form.Get("payload")), &p); err != nil {
+			t.Fatal(err)
+		}
+		p["actions"] = []map[string]string{{"action_id": first, "value": "v"}, {"action_id": second, "value": "v"}}
+		b, _ := json.Marshal(p)
+		return []byte(url.Values{"payload": {string(b)}}.Encode())
+	}
+	for _, tc := range []struct {
+		name    string
+		body    []byte
+		headers func([]byte) map[string]string
+		want    int
+		result  string
+	}{
+		{"a cancel click", blockActions(t, chatTeam, "U02", "factory_proposal_cancel", `{"h":"x"}`), nil, http.StatusOK, "ok"},
+		{"a Stop button that opens a Confirm", blockActions(t, chatTeam, "U02", "factory_act_stop", "v1|act|stop|"), nil, http.StatusOK, "ok"},
+		{"two non-write actions", twoActions("factory_profile_pin", "factory_plan_first"), nil, http.StatusOK, "ok"},
+		{"a Confirm", blockActions(t, chatTeam, "U02", "confirm:task", `{"by":"U02"}`), nil, http.StatusForbidden, "action_mismatch"},
+		{"a decision", blockActions(t, chatTeam, "U02", "decide:approve", `{"by":"U02"}`), nil, http.StatusForbidden, "action_mismatch"},
+		{"a plan button", blockActions(t, chatTeam, "U02", "plan:approve", `{}`), nil, http.StatusForbidden, "action_mismatch"},
+		{"a write hidden behind a non-write", twoActions("factory_profile_pin", "confirm:stop"), nil, http.StatusForbidden, "action_mismatch"},
+		{"an action with no id", blockActions(t, chatTeam, "U02", "", "v"), nil, http.StatusBadRequest, "malformed"},
+		{"another workspace's click", blockActions(t, "T0PEER", "U02", "factory_proposal_cancel", "v"), nil, http.StatusForbidden, "not_permitted"},
+		{"a bad signature", blockActions(t, chatTeam, "U02", "factory_proposal_cancel", "v"),
+			func(b []byte) map[string]string { return signedHeaders("not-the-secret", chatNow, b) }, http.StatusUnauthorized, "invalid_sig"},
+		{"a stale click", blockActions(t, chatTeam, "U02", "factory_proposal_cancel", "v"),
+			func(b []byte) map[string]string { return signedHeaders(chatSecret, chatNow.Add(-6*time.Minute), b) }, http.StatusUnauthorized, "stale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exp, err := metrics.NewExporter(metrics.BrokerBuildInfo, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			set, err := metrics.New(exp.Meter())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := newChatRig(t, config.ChatTransportEvents, false)
+			r.proof.Metrics = set
+			headers := signedHeaders(chatSecret, chatNow, tc.body)
+			if tc.headers != nil {
+				headers = tc.headers(tc.body)
+			}
+			code, out := postVerify(t, verifyServer(r), "slack-app", tc.body, headers)
+			if code != tc.want || (out["ok"] == true) != (tc.want == http.StatusOK) {
+				t.Fatalf("verify = %d %v, want %d", code, out, tc.want)
+			}
+			if tc.want == http.StatusOK && out["workspace"] != chatTeam {
+				t.Fatalf("verify = %v, want workspace %s", out, chatTeam)
+			}
+			if n := r.replay.recorded(); n != 0 {
+				t.Fatalf("a click verified at the edge recorded %d fence rows, want 0", n)
+			}
+			want := `maku_rooms_chat_proof_total{provider="slack",result="` + tc.result + `",transport="events"} 1`
+			rec := httptest.NewRecorder()
+			exp.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+			if got := rec.Body.String(); !strings.Contains(got, want) || strings.Count(got, "maku_rooms_chat_proof_total{") != 1 {
+				t.Fatalf("want exactly %s in\n%s", want, got)
+			}
+		})
+	}
+}
+
 // The verify histogram reads ChatProof's clock, not the wall clock.
 func TestChatVerify_DurationUsesTheInjectedClock(t *testing.T) {
 	exp, err := metrics.NewExporter(metrics.BrokerBuildInfo, "test")
