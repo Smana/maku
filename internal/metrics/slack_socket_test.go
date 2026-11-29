@@ -36,3 +36,20 @@ func TestSlackSocketState(t *testing.T) {
 		t.Fatalf("a nil meter: %v", err)
 	}
 }
+
+// A coordination parent the App could not bind is one count of
+// maku_slack_coordination_bind_abandoned_total, on the App's own meter.
+func TestSlackCoordinationBindAbandoned(t *testing.T) {
+	exp, err := NewExporter(SlackBuildInfo, "v0.35.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.CoordinationBindAbandoned(context.Background())
+	if got := series(scrape(t, exp.Handler())); got["maku_slack_coordination_bind_abandoned_total"] != "1" {
+		t.Fatalf("%v", got)
+	}
+}

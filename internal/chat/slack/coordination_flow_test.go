@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,38 +97,94 @@ func TestSlackCoordinationOriginUsesTheSharedPlanner(t *testing.T) {
 	if !strings.Contains(blocks, "https://rooms.example/r/pppppppp") || strings.Contains(blocks, actionProposalConfirm) || strings.Contains(blocks, actionProposalCancel) {
 		t.Fatalf("the proposal must link the parent room and carry no Slack decision: %s", blocks)
 	}
+	rig.app.binds.wg.Wait()
 	if th, found, _ := rig.threads.Get(context.Background(), "pppppppp"); !found || th.TS != "1729.0001" || !th.Coordination ||
 		th.Repository != repoContracts {
 		t.Fatalf("thread map %+v %v", th, found)
 	}
 }
 
-// The parent's room is minted from its draft a moment later: a binding the broker refuses for a room
-// it does not have yet is retried, then marked a coordination parent; any other refusal is not retried.
+// bindClock makes the rig's binder wait no real time: each wait moves the App's clock on by its length.
+func bindClock(rig *appRig) {
+	var mu sync.Mutex
+	now := rig.now
+	rig.app.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	rig.app.binds.jitter = func(int64) int64 { return 0 }
+	rig.app.binds.after = func(d time.Duration) <-chan time.Time {
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+		return ch
+	}
+}
+
+// The parent's room is minted from its draft a moment later: the binding waits for it off the worker,
+// within its budget, then marks the row a coordination parent (retrying that mark too); a refusal that
+// is not "no such room yet" is final. One that cannot land is counted as abandoned.
 func TestSlackCoordinationBindsOnceTheParentRoomIsMinted(t *testing.T) {
 	for name, tc := range map[string]struct {
-		err        error
-		fail       int
-		puts       int
-		bound, par bool
+		err              error
+		putFail, patchFl int
+		puts             int
+		bound, par       bool
+		abandoned        int
 	}{
-		"minted after two refusals": {chat.ErrNoRoom, 2, 3, true, true},
-		"never minted":              {chat.ErrNoRoom, 9, 4, false, false},
-		"a conflict is final":       {chat.ErrThreadConflict, 1, 1, false, false},
+		"minted after two refusals":   {err: chat.ErrNoRoom, putFail: 2, puts: 3, bound: true, par: true},
+		"the mark fails twice":        {patchFl: 2, puts: 1, bound: true, par: true},
+		"never minted, within budget": {err: chat.ErrNoRoom, putFail: 1000, puts: 15, abandoned: 1},
+		"a conflict is final":         {err: chat.ErrThreadConflict, putFail: 1, puts: 1, abandoned: 1},
+		"bound, the mark never lands": {patchFl: 1000, puts: 1, bound: true, abandoned: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := coordRig(t)
-			rig.app.bindBackoff = []time.Duration{0, 0, 0}
-			rig.threads.putFail, rig.threads.putErr = tc.fail, tc.err
+			bindClock(rig)
+			rig.threads.putFail, rig.threads.putErr, rig.threads.patchFail = tc.putFail, tc.err, tc.patchFl
 			rig.mention("C03", "1729.0001", "<@U0BOT> publish the v1 schema in "+repoContracts+" and consume it in "+repoConsumer)
+			rig.app.binds.wg.Wait()
 			th, found := rig.threads.get("pppppppp")
 			if rig.threads.puts != tc.puts || found != tc.bound || th.Coordination != tc.par {
 				t.Fatalf("puts %d, row %+v %v", rig.threads.puts, th, found)
+			}
+			if n := rig.metrics.count("coordination", "bind_abandoned"); n != tc.abandoned {
+				t.Fatalf("abandoned %d, want %d", n, tc.abandoned)
 			}
 			if len(rig.posts()) != 1 {
 				t.Fatalf("the proposal is posted whatever the binding: %d posts", len(rig.posts()))
 			}
 		})
+	}
+}
+
+// gateThreads holds every Put until released, so a test can look at the thread while a binding waits.
+type gateThreads struct {
+	*fakeThreads
+	gate chan struct{}
+}
+
+func (g gateThreads) Put(ctx context.Context, room string, t Thread) error {
+	<-g.gate
+	return g.fakeThreads.Put(ctx, room, t)
+}
+
+// The proposal is posted before the binding, and the worker does not wait for it: the mention's
+// handling returns while the binding is still pending, and Wait stops it.
+func TestSlackCoordinationPostsBeforeBinding(t *testing.T) {
+	rig := coordRig(t)
+	gate := make(chan struct{})
+	rig.app.Threads = gateThreads{fakeThreads: rig.threads, gate: gate}
+	rig.mention("C03", "1729.0001", "<@U0BOT> publish the v1 schema in "+repoContracts+" and consume it in "+repoConsumer)
+	if len(rig.posts()) != 1 {
+		t.Fatalf("the proposal waited for the binding: %d posts", len(rig.posts()))
+	}
+	if _, found := rig.threads.get("pppppppp"); found {
+		t.Fatal("bound before the gate opened")
+	}
+	close(gate)
+	rig.app.binds.wg.Wait()
+	if th, found := rig.threads.get("pppppppp"); !found || !th.Coordination {
+		t.Fatalf("%+v %v", th, found)
 	}
 }
 

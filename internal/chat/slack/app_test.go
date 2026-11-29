@@ -655,6 +655,8 @@ type fakeThreads struct {
 	putErr  error // the error a failing Put answers; nil is a conflict
 	puts    int
 	patches int
+	// patchFail is how many Patches fail next.
+	patchFail int
 }
 
 func (f *fakeThreads) Put(_ context.Context, room string, t Thread) error {
@@ -685,6 +687,10 @@ func (f *fakeThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.patches++
+	if f.patchFail > 0 {
+		f.patchFail--
+		return errors.New("broker unavailable")
+	}
 	t, ok := f.m[room]
 	if !ok {
 		return errNoBinding
@@ -734,6 +740,13 @@ func (m *fakeMetrics) count(route, outcome string) int {
 func (m *fakeMetrics) ProposalUpdate(_ context.Context, action string) {
 	m.mu.Lock()
 	m.n["proposal/"+action]++
+	m.mu.Unlock()
+}
+
+// CoordinationBindAbandoned is maku_slack_coordination_bind_abandoned_total.
+func (m *fakeMetrics) CoordinationBindAbandoned(context.Context) {
+	m.mu.Lock()
+	m.n["coordination/bind_abandoned"]++
 	m.mu.Unlock()
 }
 

@@ -351,6 +351,12 @@ type slackRecorder struct {
 	socket    *metrics.SlackSocket
 }
 
+// The App finds these families on its Recorder by assertion: a missing method would count nothing.
+var (
+	_ slack.ProjectionRecorder       = (*slackRecorder)(nil)
+	_ slack.CoordinationBindRecorder = (*slackRecorder)(nil)
+)
+
 func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
 	c, err := exp.Meter().Int64Counter("slack_app_requests_total", // served as maku_slack_app_requests_total
 		metric.WithDescription("Requests the Slack App handled, by route (events, webhooks) and outcome."))
@@ -366,6 +372,12 @@ func newSlackRecorder(exp *metrics.Exporter) (*slackRecorder, error) {
 		return nil, fmt.Errorf("metrics: slack recorder: %w", err)
 	}
 	return &slackRecorder{requests: c, proposals: proposals, socket: socket}, nil
+}
+
+// CoordinationBindAbandoned counts one coordination parent not followed in its thread under
+// maku_slack_coordination_bind_abandoned_total.
+func (r *slackRecorder) CoordinationBindAbandoned(ctx context.Context) {
+	r.proposals.CoordinationBindAbandoned(ctx)
 }
 
 // SocketState records maku_slack_socket_state: whether Socket Mode's connection is up.

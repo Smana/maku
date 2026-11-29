@@ -774,6 +774,7 @@ type SlackProposals struct {
 	answers     metric.Int64Counter
 	projections metric.Int64Counter
 	intents     metric.Int64Counter
+	abandoned   metric.Int64Counter
 }
 
 // NewSlackProposals makes both proposal families on meter.
@@ -800,6 +801,10 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 	if p.projections, err = meter.Int64Counter("slack_coordination_projection_total",
 		metric.WithDescription("Coordination deliveries, by what the thread's channel may see: full, coarse or dropped (v4).")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_coordination_projection_total: %w", err)
+	}
+	if p.abandoned, err = meter.Int64Counter("slack_coordination_bind_abandoned_total",
+		metric.WithDescription("Coordination parents whose room could not be bound to their Slack thread within the budget.")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_coordination_bind_abandoned_total: %w", err)
 	}
 	return &p, nil
 }
@@ -935,3 +940,7 @@ func (s *Set) WebhookDisabled(ctx context.Context, subscriber string, disabled b
 	}
 	s.webhookDisabled.Record(ctx, v, metric.WithAttributes(attribute.String("subscriber", subscriber)))
 }
+
+// CoordinationBindAbandoned counts one coordination parent the Slack App gave up binding to its thread
+// (slack_coordination_bind_abandoned_total).
+func (p *SlackProposals) CoordinationBindAbandoned(ctx context.Context) { p.abandoned.Add(ctx, 1) }

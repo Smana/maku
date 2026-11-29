@@ -9,9 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/roomview"
 )
@@ -217,7 +215,9 @@ func (a *App) planCoordination(ctx context.Context, channel, thread, author stri
 	if err := a.Broker.CoordinationDraft(ctx, plan.ID, res, in.OnBehalfOf); err != nil {
 		return a.refusedLine(ctx, channel, thread, "Not drafted: "+refusalWords(err)+".")
 	}
-	a.bindCoordination(ctx, plan.ID, Thread{Channel: channel, TS: thread, Repository: plan.Primary.Repository})
+	// The proposal is posted first: the parent's room is minted from its draft a moment later, and the
+	// binding waits for it off this worker (bindCoordination).
+	defer a.bindCoordination(ctx, plan.ID, Thread{Channel: channel, TS: thread, Repository: plan.Primary.Repository})
 	cp := CoordinationProposal{ParentTask: plan.ID, PlanHash: res.Hash, Version: plan.Version, Author: author}
 	text, blocks, meta, err := a.coordinationMessage(plan, cp)
 	if err != nil {
@@ -312,38 +312,6 @@ func (a *App) deliverCoordination(ctx context.Context, th Thread, ch Channel, ro
 		return "error"
 	}
 	return "posted"
-}
-
-// bindCoordination binds the parent's room to the thread and marks it a coordination parent. The
-// parent's room is minted from its draft, a moment after it: a binding refused for a room the broker
-// does not have yet is retried a few times (bindBackoff), and given up with a log line after that.
-func (a *App) bindCoordination(ctx context.Context, parent string, th Thread) {
-	backoff := a.bindBackoff
-	if backoff == nil {
-		backoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
-	}
-	for i := 0; ; i++ {
-		err := a.Threads.Put(ctx, parent, th)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, chat.ErrNoRoom) || i == len(backoff) {
-			a.log().Warn("thread map put failed", "room", parent, "err", err)
-			return
-		}
-		t := time.NewTimer(backoff[i])
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			a.log().Warn("thread map put abandoned", "room", parent, "err", ctx.Err())
-			return
-		case <-t.C:
-		}
-	}
-	marker := coordinationParent
-	if err := a.Threads.Patch(ctx, parent, chat.ThreadPatch{Coordination: &marker}); err != nil {
-		a.log().Warn("thread map patch failed", "room", parent, "err", err)
-	}
 }
 
 // ProjectionRecorder counts slack_coordination_projection_total{outcome}; a Recorder that is not one

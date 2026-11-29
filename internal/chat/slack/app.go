@@ -153,7 +153,7 @@ type App struct {
 	Metrics        Recorder
 	Logger         *slog.Logger
 
-	bindBackoff []time.Duration // the waits between a coordination parent's binding attempts; nil is 1 s, 2 s, 4 s
+	binds binder // coordination parents waiting for their room to be minted (coordbind.go)
 
 	events, deliveries seen        // event_id and webhook-id
 	stepped            seen        // rooms whose step-up line was already posted (WR4)
@@ -376,7 +376,8 @@ func (a *App) Wait(ctx context.Context) error {
 	}
 	a.digestMu.Unlock()
 	done := make(chan struct{})
-	go func() { a.workers.Wait(); a.digestWG.Wait(); close(done) }()
+	a.binds.stop()
+	go func() { a.workers.Wait(); a.digestWG.Wait(); a.binds.wg.Wait(); close(done) }()
 	select {
 	case <-done:
 		return nil
