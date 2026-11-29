@@ -120,7 +120,7 @@ func apiOutcomes() []string {
 	return []string{"admitted", "kill_switch", "bad_json", "idempotency_key_required", "bad_data_class", "bad_ref",
 		"repository_not_allowed", "repository_not_owned", "private_code_unacknowledged", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
 		"max_cost_over_class", "not_linked", "link_unverified", "access_unverified", "not_a_maintainer", "invalid_draft", "bad_text", "tasks_unavailable",
-		"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "intake_failed", "duplicate", "idempotency_conflict"}
+		"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "person_budget_exhausted", "intake_failed", "duplicate", "idempotency_conflict"}
 }
 
 // costRoles are run_cost_usd's role values (harness roles HR6): the four AgentRun roles, and scoper.
