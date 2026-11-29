@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/httpx"
-	"github.com/Smana/maku/internal/summary"
 )
 
 // The App Home dashboard is read-only: it publishes what the viewer's link, needs and open rooms
@@ -46,10 +46,20 @@ type HomeRoom struct {
 	Restricted bool
 }
 
+// HomeNeed is one item waiting on the viewer: the need, plus the Slack thread (channel and thread ts)
+// its room is narrated in, when the broker knows one.
+type HomeNeed struct {
+	What    string
+	URL     string
+	Room    string
+	Channel string
+	Thread  string
+}
+
 // HomeActivity is what the viewer has open: the needs waiting on them (restricted rooms excluded)
 // and their open rooms, restricted stubs included.
 type HomeActivity struct {
-	Needs []summary.Need
+	Needs []HomeNeed
 	Rooms []HomeRoom
 }
 
@@ -89,7 +99,9 @@ func (h Home) PublishHome(ctx context.Context, team, user string) error {
 		act      HomeActivity
 		degraded = err != nil
 	)
-	if repos.Linked && h.Reader != nil {
+	if repos.Linked && h.Reader == nil {
+		degraded = true
+	} else if repos.Linked {
 		if act, err = h.Reader.HomeActivity(ctx, team, user); err != nil {
 			h.log().WarnContext(ctx, "app home: activity unreadable", "err", err)
 			act, degraded = HomeActivity{}, true
@@ -109,26 +121,70 @@ func (h Home) log() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+var (
+	homeRoomRE    = regexp.MustCompile(`^[a-z2-7]{8}$`)
+	homeChannelRE = regexp.MustCompile(`^[CGD][A-Z0-9]{2,20}$`)
+	homeTSRE      = regexp.MustCompile(`^\d+\.\d+$`)
+)
+
 func homeSection(text string) map[string]any {
 	return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
+}
+
+// homePlain is untrusted text: plain_text renders no formatting, link or mention.
+func homePlain(text string) map[string]any {
+	return map[string]any{"type": "section", "text": map[string]any{"type": "plain_text", "text": text}}
+}
+
+func homeLinks(text string) map[string]any {
+	return map[string]any{"type": "context", "elements": []map[string]any{{"type": "mrkdwn", "text": text}}}
 }
 
 func homeHeader(text string) map[string]any {
 	return map[string]any{"type": "header", "text": map[string]any{"type": "plain_text", "text": text}}
 }
 
-// homeInert escapes Slack's three control characters and bounds the text: needs and titles are
-// untrusted.
-func homeInert(s string) string {
+// homeBound collapses whitespace and caps the text at homeTextLimit runes.
+func homeBound(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > homeTextLimit {
 		s = string(r[:homeTextLimit]) + "..."
 	}
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+	return s
 }
 
+// homeURL is u when it is safe inside <url|label>: https, a host, and none of < > | or whitespace.
+func homeURL(u string) string {
+	if !strings.HasPrefix(u, "https://") || len(u) == len("https://") || strings.ContainsAny(u, "<>| \t\r\n") {
+		return ""
+	}
+	return u
+}
+
+func (h Home) base() string { return homeURL(strings.TrimSuffix(h.RoomsURL, "/")) }
+
+// roomURL is the Room UI page of a well-formed room id, "" otherwise.
 func (h Home) roomURL(room string) string {
-	return strings.TrimSuffix(h.RoomsURL, "/") + "/r/" + room
+	if b := h.base(); b != "" && homeRoomRE.MatchString(room) {
+		return b + "/r/" + room
+	}
+	return ""
+}
+
+// link is the Room UI link of an item: its own URL when safe, else the room's page.
+func (h Home) link(u, room string) string {
+	if v := homeURL(u); v != "" {
+		return v
+	}
+	return h.roomURL(room)
+}
+
+// threadURL is the Slack permalink of a well-formed channel and thread ts, "" otherwise.
+func homeThreadURL(channel, ts string) string {
+	if !homeChannelRE.MatchString(channel) || !homeTSRE.MatchString(ts) {
+		return ""
+	}
+	return "https://slack.com/archives/" + channel + "/p" + strings.Replace(ts, ".", "", 1)
 }
 
 func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[string]any {
@@ -140,13 +196,17 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 		}
 		return append(out, homeSection(msg))
 	}
-	who := "Linked."
 	if repos.Login != "" {
-		who = "Linked as `" + homeInert(repos.Login) + "` on GitHub."
+		out = append(out, homePlain("Linked as "+homeBound(repos.Login)+" on GitHub."))
+	} else {
+		out = append(out, homePlain("Linked."))
 	}
-	out = append(out, homeSection(who))
 	if degraded {
-		out = append(out, homeSection("_Your tasks could not be read just now; reload this tab in a moment._"))
+		return append(out, homePlain("Activity unavailable just now; reload this tab in a moment."))
+	}
+	uiLink := ""
+	if b := h.base(); b != "" {
+		uiLink = "<" + b + "|Room UI>"
 	}
 
 	needs := act.Needs
@@ -156,49 +216,62 @@ func (h Home) blocks(repos chat.Repos, act HomeActivity, degraded bool) []map[st
 	}
 	out = append(out, homeSection("*Needs you*"))
 	if len(needs) == 0 {
-		out = append(out, homeSection("Nothing waits on you."))
+		out = append(out, homePlain("Nothing waits on you."))
 	}
 	for _, n := range needs {
-		line := "- " + homeInert(n.What)
-		if n.URL != "" {
-			line += " (<" + n.URL + "|open>)"
-		} else if n.Room != "" {
-			line += " (<" + h.roomURL(n.Room) + "|room>)"
+		out = append(out, homePlain("- "+homeBound(n.What)))
+		var links []string
+		if u := h.link(n.URL, n.Room); u != "" {
+			links = append(links, "<"+u+"|Room UI>")
 		}
-		out = append(out, homeSection(line))
+		if u := homeThreadURL(n.Channel, n.Thread); u != "" {
+			links = append(links, "<"+u+"|Slack thread>")
+		}
+		if len(links) > 0 {
+			out = append(out, homeLinks(strings.Join(links, " | ")))
+		}
 	}
 	if more > 0 {
-		out = append(out, homeSection(fmt.Sprintf("_and %d more in the <%s|Room UI>._", more, strings.TrimSuffix(h.RoomsURL, "/"))))
+		out = append(out, homePlain(fmt.Sprintf("and %d more in the Room UI.", more)))
+		if uiLink != "" {
+			out = append(out, homeLinks(uiLink))
+		}
 	}
 
 	var open []HomeRoom
 	restricted := 0
+	restrictedURL := ""
 	for _, r := range act.Rooms {
 		if r.Restricted {
 			restricted++
+			if restrictedURL == "" {
+				restrictedURL = h.link(r.URL, r.Room)
+			}
 		} else if len(open) < homeMaxRooms {
 			open = append(open, r)
 		}
 	}
 	out = append(out, homeSection("*Open rooms*"))
 	if len(open) == 0 && restricted == 0 {
-		out = append(out, homeSection("No open rooms."))
+		out = append(out, homePlain("No open rooms."))
 	}
 	for _, r := range open {
 		name := r.Room
 		if r.Title != "" {
-			name = homeInert(r.Title)
+			name = r.Title
 		}
-		url := r.URL
-		if url == "" {
-			url = h.roomURL(r.Room)
+		out = append(out, homePlain("- "+homeBound(name)))
+		if u := h.link(r.URL, r.Room); u != "" {
+			out = append(out, homeLinks("<"+u+"|Room UI>"))
 		}
-		out = append(out, homeSection("- <"+url+"|"+name+">"))
 	}
 	if restricted > 0 {
-		out = append(out, homeSection(fmt.Sprintf("%d restricted room(s): open them in the <%s|Room UI>.", restricted, strings.TrimSuffix(h.RoomsURL, "/"))))
+		out = append(out, homePlain(fmt.Sprintf("%d restricted room(s): open them in the Room UI.", restricted)))
+		if u := h.base(); u != "" {
+			out = append(out, homeLinks("<"+u+"|Room UI>"))
+		}
 	}
-	return append(out, homeSection("_Send me a DM to start a task or ask where one stands._"))
+	return append(out, homePlain("Send me a DM to start a task or ask where one stands."))
 }
 
 // HomeClient is views.publish over httpx; Token is read at use, so a rotated Secret applies.
@@ -223,6 +296,9 @@ func (c HomeClient) PublishView(ctx context.Context, userID string, view json.Ra
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if c.Token == nil {
+		return errors.New("app home: views.publish: no token source")
+	}
 	req.Header.Set("Authorization", "Bearer "+c.Token())
 	hc := c.HC
 	if hc == nil {
@@ -242,6 +318,9 @@ func (c HomeClient) PublishView(ctx context.Context, userID string, view json.Ra
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
+		if ra := resp.Header.Get("Retry-After"); ra != "" {
+			return fmt.Errorf("app home: views.publish answered %d (retry after %ss): %w", resp.StatusCode, ra, err)
+		}
 		return fmt.Errorf("app home: views.publish answered %d: %w", resp.StatusCode, err)
 	}
 	if !a.OK {
