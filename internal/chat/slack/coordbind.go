@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"net/http"
 	"sync"
 	"time"
 
@@ -20,7 +21,8 @@ import (
 const (
 	// coordBindBudget is how long a parent's binding keeps trying, from the proposal's post.
 	coordBindBudget = 90 * time.Second
-	// coordBindMin and coordBindMax bound the wait between attempts: doubling, jittered in its upper half.
+	// coordBindMin and coordBindMax bound the step between attempts, which doubles; each wait is a random
+	// point in its step's upper half, so the first is 0.5-1 s and the longest 7.5-15 s.
 	coordBindMin = time.Second
 	coordBindMax = 15 * time.Second
 	// coordBindAttempt bounds one broker call.
@@ -119,7 +121,7 @@ func (a *App) bindCoordination(ctx context.Context, parent string, th Thread) {
 			switch {
 			case err == nil:
 				return
-			case !bound && !errors.Is(err, chat.ErrNoRoom):
+			case finalBindErr(err):
 				a.bindAbandoned(bctx, parent, err) // another binding holds the room, or the row is refused
 				return
 			case !a.now().Add(pause).Before(deadline):
@@ -147,7 +149,26 @@ func (a *App) coordBindOnce(ctx context.Context, parent string, th Thread, bound
 		*bound = true
 	}
 	marker := coordinationParent
-	return a.Threads.Patch(actx, parent, chat.ThreadPatch{Coordination: &marker})
+	err := a.Threads.Patch(actx, parent, chat.ThreadPatch{Coordination: &marker})
+	if errors.Is(err, errNoBinding) {
+		*bound = false // the row went between the two calls: bind it again
+	}
+	return err
+}
+
+// finalBindErr is a refusal no retry changes: another binding holds the room (409), or the broker
+// refused the request itself (any other 4xx but 404, which is a room not minted yet, 408 and 429).
+// A 5xx, a timeout and a transport error are transient and retried within the budget.
+func finalBindErr(err error) bool {
+	if errors.Is(err, chat.ErrThreadConflict) {
+		return true
+	}
+	var re *chat.RouteError
+	if errors.As(err, &re) {
+		return re.Status >= 400 && re.Status < 500 && re.Status != http.StatusNotFound &&
+			re.Status != http.StatusRequestTimeout && re.Status != http.StatusTooManyRequests
+	}
+	return false
 }
 
 // CoordinationBindRecorder counts slack_coordination_bind_abandoned_total; a Recorder that is not one

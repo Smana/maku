@@ -216,7 +216,8 @@ func (a *App) planCoordination(ctx context.Context, channel, thread, author stri
 		return a.refusedLine(ctx, channel, thread, "Not drafted: "+refusalWords(err)+".")
 	}
 	// The proposal is posted first: the parent's room is minted from its draft a moment later, and the
-	// binding waits for it off this worker (bindCoordination).
+	// binding waits for it off this worker (bindCoordination). It runs even when the post failed: the
+	// draft and its room exist and the thread is real, so the family's deliveries still reach it.
 	defer a.bindCoordination(ctx, plan.ID, Thread{Channel: channel, TS: thread, Repository: plan.Primary.Repository})
 	cp := CoordinationProposal{ParentTask: plan.ID, PlanHash: res.Hash, Version: plan.Version, Author: author}
 	text, blocks, meta, err := a.coordinationMessage(plan, cp)

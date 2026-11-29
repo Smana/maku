@@ -331,6 +331,32 @@ func TestEventsConfirmTaskIsSilentUntilTheBrokerVerifies(t *testing.T) {
 			t.Fatalf("%d Slack writes", after-before)
 		}
 	})
+	// N1: the refusals our own checks find before the broker is asked are silent too, so a forged click
+	// aimed at another message or a changed plan whispers nothing to the user it names.
+	t.Run("a press on a message that is no Confirm card", func(t *testing.T) {
+		rig, press := setup(t)
+		press = strings.ReplaceAll(press, `"`+rig.slack.lastCardTS(t)+`"`, `"1729.0002"`) // the proposal itself
+		before := slackWrites(rig)
+		rig.interact(press)
+		if after := slackWrites(rig); after != before || len(rig.broker.filings()) != 0 {
+			t.Fatalf("%d Slack writes, %d filings", after-before, len(rig.broker.filings()))
+		}
+	})
+	t.Run("a press on a card whose plan changed", func(t *testing.T) {
+		rig, press := setup(t)
+		plan := planFixture(t, "slack-one-issue")
+		plan.Issues[0].Title += " (revised)"
+		p, err := newProposal(plan, intake.Hash(plan), "U02DEF", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rig.slack.seed(Message{TS: "1729.0002", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Proposal v2", Metadata: metaOf(t, proposalEventType, p)})
+		before := slackWrites(rig)
+		rig.interact(press)
+		if after := slackWrites(rig); after != before || len(rig.broker.filings()) != 0 {
+			t.Fatalf("%d Slack writes, %d filings", after-before, len(rig.broker.filings()))
+		}
+	})
 	t.Run("a click our checks refuse, from another member, waits for the broker's verified answer", func(t *testing.T) {
 		rig, press := setup(t)
 		press = strings.Replace(press, `"id":"`+proposalAuthor+`"`, `"id":"U09OTHER"`, 1)
@@ -344,4 +370,18 @@ func TestEventsConfirmTaskIsSilentUntilTheBrokerVerifies(t *testing.T) {
 			t.Fatalf("the verified refusal was not said: %+v", e)
 		}
 	})
+}
+
+// lastCardTS is the newest Confirm card's ts.
+func (f *fakeSlack) lastCardTS(t *testing.T) string {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.posts) - 1; i >= 0; i-- {
+		if _, ok := f.posts[i].meta.taskConfirmPayload(); ok {
+			return f.posts[i].ts
+		}
+	}
+	t.Fatal("no Confirm card")
+	return ""
 }

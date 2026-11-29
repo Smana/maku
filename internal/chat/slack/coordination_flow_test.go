@@ -5,6 +5,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,11 +132,15 @@ func TestSlackCoordinationBindsOnceTheParentRoomIsMinted(t *testing.T) {
 		bound, par       bool
 		abandoned        int
 	}{
-		"minted after two refusals":   {err: chat.ErrNoRoom, putFail: 2, puts: 3, bound: true, par: true},
-		"the mark fails twice":        {patchFl: 2, puts: 1, bound: true, par: true},
-		"never minted, within budget": {err: chat.ErrNoRoom, putFail: 1000, puts: 15, abandoned: 1},
-		"a conflict is final":         {err: chat.ErrThreadConflict, putFail: 1, puts: 1, abandoned: 1},
-		"bound, the mark never lands": {patchFl: 1000, puts: 1, bound: true, abandoned: 1},
+		"minted after two refusals":    {err: chat.ErrNoRoom, putFail: 2, puts: 3, bound: true, par: true},
+		"the mark fails twice":         {patchFl: 2, puts: 1, bound: true, par: true},
+		"never minted, within budget":  {err: chat.ErrNoRoom, putFail: 1000, puts: 15, abandoned: 1},
+		"a conflict is final":          {err: chat.ErrThreadConflict, putFail: 1, puts: 1, abandoned: 1},
+		"a 503 is retried":             {err: &chat.RouteError{Status: 503, Code: "unavailable"}, putFail: 2, puts: 3, bound: true, par: true},
+		"a transport error is retried": {err: errors.New("dial tcp: connection refused"), putFail: 1, puts: 2, bound: true, par: true},
+		"a 429 is retried":             {err: &chat.RouteError{Status: 429, Code: "rate_limited"}, putFail: 1, puts: 2, bound: true, par: true},
+		"a 400 is final":               {err: &chat.RouteError{Status: 400, Code: "bad_request"}, putFail: 1, puts: 1, abandoned: 1},
+		"bound, the mark never lands":  {patchFl: 1000, puts: 1, bound: true, abandoned: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := coordRig(t)
