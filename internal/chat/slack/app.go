@@ -38,7 +38,7 @@ const (
 // The ids that reach a ref, a key or a URL are checked against Slack's and the factory's shapes
 // first; anything else is ignored rather than escaped.
 var (
-	channelRE = regexp.MustCompile(`^[CG][A-Z0-9]{2,20}$`)
+	channelRE = regexp.MustCompile(`^[CGD][A-Z0-9]{2,20}$`)
 	teamRE    = regexp.MustCompile(`^T[A-Z0-9]{2,20}$`)
 	userRE    = regexp.MustCompile(`^[UW][A-Z0-9]{2,20}$`)
 	tsRE      = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,8}$`)
@@ -121,7 +121,6 @@ type App struct {
 	Slack       Slack
 	Broker      BrokerAPI
 	Threads     Threads
-	Verifier    Verifier
 	WebhookKeys func() ([][]byte, error)
 	TeamID      string
 	BotUserID   string
@@ -133,6 +132,9 @@ type App struct {
 	// AllowUnsignedDecisions mirrors the broker's provider setting (R5): under Socket Mode a forge.push
 	// card shows its decide buttons only when it is true; the broker refuses them otherwise.
 	AllowUnsignedDecisions bool
+	// ConfirmTTL is how long a Confirm card stays clickable, measured from its message ts as the broker
+	// measures it; zero is chat.DefaultConfirmTTL, the broker's default.
+	ConfirmTTL time.Duration
 	// FeedChannel is the channel a DM-filed task's feed line is posted in; "" posts none.
 	FeedChannel string
 	// Repos reads the repositories a chat user may file into; nil when the broker serves none.

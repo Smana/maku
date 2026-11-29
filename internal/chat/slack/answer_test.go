@@ -64,15 +64,23 @@ func TestAnswerConfirmShowsExactWords(t *testing.T) {
 	if confirm.text != wantText {
 		t.Fatalf("confirm text = %q, want %q", confirm.text, wantText)
 	}
+	// The head names the act; the exact words sit alone in the maku_text block, plain_text, which
+	// the Confirm's th binds (§3.3 step 5).
 	blocks := blocksOf(t, confirm.blocks)
-	if len(blocks) != 2 || blocks[0].Type != "section" || blocks[0].Text == nil || blocks[0].Text.Text != wantText || blocks[1].Type != "actions" {
-		t.Fatalf("blocks = %+v", blocks)
+	words := "task check passes & covers <@U07GHI>"
+	if len(blocks) != 3 || blocks[0].Type != "section" || blocks[0].Text == nil || blocks[0].Text.Text != "I understood: answer" ||
+		blocks[1].Type != "section" || blocks[1].Text == nil || blocks[1].Text.Type != "plain_text" || blocks[1].Text.Text != words ||
+		!strings.Contains(string(confirm.blocks), `"block_id":"maku_text"`) || blocks[2].Type != "actions" {
+		t.Fatalf("blocks = %s", confirm.blocks)
 	}
-	btns := blocks[1].buttons(t)
-	wantVal := "v1|act|answer|" + answerRoom
+	btns := blocks[2].buttons(t)
+	wantVal, err := chat.ButtonValue(chat.ActionConfirmAnswer, chat.ConfirmPayload{Room: answerRoom}, words, "U02DEF")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(btns) != 2 ||
-		btns[0].Text.Text != "Confirm" || btns[0].ActionID != actionActConfirm || btns[0].Value != wantVal ||
-		btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != wantVal {
+		btns[0].Text.Text != "Confirm" || btns[0].ActionID != chat.ActionConfirmAnswer || btns[0].Value != wantVal ||
+		btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != "v1|act|answer|"+answerRoom {
 		t.Fatalf("buttons = %+v", btns)
 	}
 
@@ -95,10 +103,9 @@ func TestAnswerConfirmOnlyAuthor(t *testing.T) {
 	rig, _ := questionRig(t, "answer")
 	rig.replySaid("U02DEF", "1729.9001", "task check passes")
 	confirm := rig.lastPost()
-	val := "v1|act|answer|" + answerRoom
 
-	pressAct(t, rig, "U09XYZ", confirm.ts, actionActConfirm, val, "1729.0601")
-	pressAct(t, rig, "U09XYZ", confirm.ts, actionActCancel, val, "1729.0602")
+	pressConfirm(t, rig, "U09XYZ", confirm, "1729.0601")
+	pressAct(t, rig, "U09XYZ", confirm.ts, actionActCancel, "v1|act|answer|"+answerRoom, "1729.0602")
 
 	whispers := rig.slack.whispers()
 	if len(whispers) != 2 {
@@ -147,10 +154,11 @@ func TestAnswerResultLines(t *testing.T) {
 			rig.replySaid("U02DEF", "1729.9001", "task check passes")
 			confirm := rig.lastPost()
 
-			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|answer|"+answerRoom, "1729.0601")
+			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
 
 			calls := rig.broker.answeredCalls()
 			wantAns := socketAct(chat.ActionConfirmAnswer, answerRoom, "task check passes")
+			_, wantAns.Value = confirmOf(t, confirm)
 			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAns) {
 				t.Fatalf("answeredCalls = %+v, want [%+v]", calls, wantAns)
 			}
@@ -160,7 +168,7 @@ func TestAnswerResultLines(t *testing.T) {
 			}
 
 			// A second press after the confirm was resolved does not reach the broker again.
-			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|answer|"+answerRoom, "1729.0602")
+			pressConfirm(t, rig, "U02DEF", confirm, "1729.0602")
 			if len(rig.broker.answeredCalls()) != 1 {
 				t.Fatalf("second press called Broker.Answer again: %+v", rig.broker.answeredCalls())
 			}

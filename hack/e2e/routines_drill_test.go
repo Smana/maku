@@ -1190,7 +1190,7 @@ repositories: []
 	t.Cleanup(h.humanTS.Close)
 
 	h.slackApp = &slack.App{
-		Slack: &slack.SlackClient{
+		Slack: &slack.Client{
 			BaseURL: h.slackAPI.srv.URL + "/",
 			Token:   func() string { return "xoxb-test" },
 			HC:      h.slackAPI.srv.Client(),

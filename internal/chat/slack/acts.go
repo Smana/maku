@@ -3,9 +3,12 @@
 package slack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,8 +22,6 @@ const (
 	actRetry       = "retry"
 	actRetryDeeper = "retry_deeper"
 	actAnswer      = "answer"
-
-	actConfirmTTL = 10 * time.Minute
 
 	actStopPrompt         = "<@%s>: stop task #%d? Its run ends now and the pull request stays open."
 	actStopPromptNoIssue  = "<@%s>: stop this task? Its run ends now and the pull request stays open."
@@ -57,6 +58,8 @@ const (
 	actUnverifiedLine         = "The factory could not check your GitHub account just now; try again in a minute."
 	actUnknownTaskLine        = "This task could not be found."
 	actUnavailableLine        = "The factory could not be reached just now; try again in a minute."
+	actTextChangedLine        = "This confirmation no longer matches what it showed; ask again."
+	actTargetChangedLine      = "This confirmation no longer matches its task; ask again."
 )
 
 // deeperConfirm formats the confirmation line for a deeper retry, naming the target workflow and
@@ -197,42 +200,50 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 		}
 	}
 
-	val := actValue(action, room)
-	blocks, err := json.Marshal([]slackBlock{
-		sectionBlock(text),
-		{
-			Type: "actions",
-			Elements: []slackButton{
-				{
-					Type:     "button",
-					Text:     &slackBlockText{Type: "plain_text", Text: confirmLabel},
-					ActionID: actionActConfirm,
-					Value:    val,
-					Style:    style,
-				},
-				{
-					Type:     "button",
-					Text:     &slackBlockText{Type: "plain_text", Text: actCancelLabel},
-					ActionID: actionActCancel,
-					Value:    val,
-				},
-			},
-		},
-	})
+	return a.postActConfirm(ctx, th, action, room, user, text, "", confirmLabel, style)
+}
+
+// actGrammar is the Confirm's grammar id for each act (R3: one id per kind, never factory_act_confirm).
+var actGrammar = map[string]string{
+	actStop:        chat.ActionConfirmStop,
+	actRetry:       chat.ActionConfirmRetry,
+	actRetryDeeper: chat.ActionConfirmRetryDeeper,
+	actAnswer:      chat.ActionConfirmAnswer,
+}
+
+// postActConfirm posts the ten-minute Confirm card for action on room, for user, in th's thread
+// (never ephemeral): head names the act, words — the answer's exact text, "" for stop and retry, whose
+// routes carry no text — sit in the maku_text block and are bound by the Confirm's th. The Confirm's
+// value is chat.ButtonValue's {room, th, by}; the Cancel is adapter-local and never forwarded.
+func (a *App) postActConfirm(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style string) string {
+	card, err := chat.ConfirmCard(actGrammar[action], chat.ConfirmPayload{Room: room}, words, user)
+	if err != nil {
+		a.log().Error("act confirm value failed", "action", action, "err", err)
+		return "error"
+	}
+	card.Text = head
+	card.Buttons[0].Label, card.Buttons[0].Style = confirmLabel, style
+	card.Buttons = append(card.Buttons, chat.Button{ActionID: actionActCancel, Label: actCancelLabel, Value: actValue(action, room)})
+	blocks, err := cardBlocks(head, card)
 	if err != nil {
 		a.log().Error("act confirm blocks marshal failed", "err", err)
 		return "error"
 	}
-	expires := a.now().UTC().Add(actConfirmTTL).Format(time.RFC3339Nano)
+	expires := a.now().UTC().Add(a.confirmTTL()).Format(time.RFC3339Nano)
 	payload, err := metaPayload(ActPayload{
 		Action:  action,
 		Room:    room,
 		Presser: user,
+		Text:    words,
 		Expires: expires,
 	})
 	if err != nil {
 		a.log().Error("act confirm metadata marshal failed", "err", err)
 		return "error"
+	}
+	text := head // the fallback a client without blocks, and a notification, shows
+	if words != "" {
+		text = fmt.Sprintf("%s %q", head, answerText(words))
 	}
 	if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, &Metadata{
 		EventType:    actEventType,
@@ -247,6 +258,9 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 // actPress handles a button press on a thread line's Stop/Retry button or on a stop/retry
 // confirmation's Confirm/Cancel buttons.
 func (a *App) actPress(ctx context.Context, in interaction) string {
+	if in.Proof != nil && chat.IsWriteAction(in.ActionID) {
+		return a.actSigned(ctx, in)
+	}
 	unlock := a.edits.lock(in.Channel, in.MessageTS)
 	defer unlock()
 
@@ -280,72 +294,90 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 		}
 		return a.actConfirm(ctx, Thread{Channel: in.Channel, TS: thread}, action, room, in.User)
 
-	case actionActConfirm, actionActCancel:
+	case actionActCancel:
 		p, ok := msg.Metadata.actPayload()
 		valAct, valRoom, vok := parseActValue(in.Value)
 		if !ok || !vok || p.Action != valAct || p.Room != valRoom || !userRE.MatchString(p.Presser) {
 			return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
 		}
-		expiresAt, err := time.Parse(time.RFC3339Nano, p.Expires)
-		if err != nil {
-			return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
-		}
 		if in.User != p.Presser {
 			return a.pressAnswer(ctx, in, thread, fmt.Sprintf(actOnlyPresserLine, p.Presser), "refused")
 		}
-		if a.now().After(expiresAt) {
-			if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, actExpiredLine); err != nil {
-				a.log().Warn("act expiry update failed", "channel", in.Channel, "ts", in.MessageTS, "err", err)
-			}
-			return a.pressAnswer(ctx, in, thread, actExpiredLine, "refused")
-		}
-		gate := p.Action
-		if gate == actRetryDeeper {
-			gate = actRetry
-		}
-		if !a.Channels[in.Channel].actsOn(gate) {
-			return a.pressAnswer(ctx, in, thread, actDisabledLine(p.Action), "not_enabled")
-		}
-		if in.ActionID == actionActCancel {
-			line := fmt.Sprintf(actCancelledLine, in.User)
-			if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
-				a.log().Warn("act cancel update failed", "channel", in.Channel, "ts", in.MessageTS, "err", err)
-				return a.pressAnswer(ctx, in, thread, actUnreadableLine, "error")
-			}
-			return "cancelled"
-		}
-
-		req := a.actionRequest(in.Team, in.User, in.Channel, thread, "", "", nil)
-		req.Room = p.Room
-		var res chat.ActionResult
-		switch p.Action {
-		case actStop:
-			req.Action = chat.ActionConfirmStop
-			res, err = a.Broker.Stop(ctx, req)
-		case actRetry:
-			req.Action = chat.ActionConfirmRetry
-			res, err = a.Broker.Retry(ctx, req)
-		case actRetryDeeper:
-			req.Action = chat.ActionConfirmRetryDeeper
-			res, err = a.Broker.Retry(ctx, req)
-		case actAnswer:
-			req.Action, req.Text = chat.ActionConfirmAnswer, p.Text
-			res, err = a.Broker.Answer(ctx, req)
-		}
-		if err != nil {
-			a.log().Warn("slack act failed", "action", p.Action, "err", err)
-			return a.pressAnswer(ctx, in, thread, actUnavailableLine, "error")
-		}
-		outcome, line := actResultLine(p.Action, res.Result, in.User)
+		line := fmt.Sprintf(actCancelledLine, in.User)
 		if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
-			a.log().Warn("act confirm update failed", "action", p.Action, "channel", in.Channel, "ts", in.MessageTS, "err", err)
-			_ = a.pressAnswer(ctx, in, thread, line, outcome)
-			return "error"
+			a.log().Warn("act cancel update failed", "channel", in.Channel, "ts", in.MessageTS, "err", err)
+			return a.pressAnswer(ctx, in, thread, actUnreadableLine, "error")
 		}
-		return outcome
+		return "cancelled"
+
+	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer:
+		return a.actConfirmed(ctx, in, msg, thread)
 	}
 	return "ignored"
 }
+
+// actConfirmed is a Confirm's click (R2): the card must still be a live confirmation of this act, and
+// chat.CheckConfirm holds the value to the requester it names, the card's age (from its post time,
+// which the card's metadata carries) and the text its th binds. Only then is the broker called, with
+// the click's raw proof under the Events API.
+func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thread string) string {
+	p, ok := msg.Metadata.actPayload()
+	if !ok || actGrammar[p.Action] != in.ActionID || !userRE.MatchString(p.Presser) {
+		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
+	}
+	click := chat.ActionClick{ActionID: in.ActionID, Value: in.Value, MessageID: in.MessageTS,
+		MessageAt: postedAt(in.MessageTS, p, a.confirmTTL()), BoundText: in.BoundText}
+	v, err := chat.CheckConfirm(click, in.User, a.now(), a.confirmTTL())
+	switch {
+	case errors.Is(err, chat.ErrNotRequester):
+		return a.pressAnswer(ctx, in, thread, fmt.Sprintf(actOnlyPresserLine, p.Presser), "refused")
+	case errors.Is(err, chat.ErrConfirmExpired):
+		if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, actExpiredLine); err != nil {
+			a.log().Warn("act expiry update failed", "channel", in.Channel, "ts", in.MessageTS, "err", err)
+		}
+		return a.pressAnswer(ctx, in, thread, actExpiredLine, "refused")
+	case err != nil || v.Room != p.Room:
+		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
+	}
+	gate := p.Action
+	if gate == actRetryDeeper {
+		gate = actRetry
+	}
+	if !a.channelActsOn(in.Channel, gate) {
+		return a.pressAnswer(ctx, in, thread, actDisabledLine(p.Action), "not_enabled")
+	}
+
+	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
+	req.Room = v.Room
+	var res chat.ActionResult
+	switch p.Action {
+	case actStop:
+		res, err = a.Broker.Stop(ctx, req)
+	case actRetry, actRetryDeeper:
+		res, err = a.Broker.Retry(ctx, req)
+	case actAnswer:
+		// The words the card showed, which th binds and the broker compares with the signed block.
+		req.Text = in.BoundText
+		res, err = a.Broker.Answer(ctx, req)
+	}
+	if err != nil {
+		a.log().Warn("slack act failed", "action", p.Action, "err", err)
+		return a.pressAnswer(ctx, in, thread, actUnavailableLine, "error")
+	}
+	outcome, line, keep := actResultLine(p.Action, res.Result, in.User, p.Presser)
+	if keep {
+		return a.pressAnswer(ctx, in, thread, line, outcome)
+	}
+	if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
+		a.log().Warn("act confirm update failed", "action", p.Action, "channel", in.Channel, "ts", in.MessageTS, "err", err)
+		_ = a.pressAnswer(ctx, in, thread, line, outcome)
+		return "error"
+	}
+	return outcome
+}
+
+// channelActsOn is whether act is turned on where the press was made; a DM has no channels: entry.
+func (a *App) channelActsOn(channel, act string) bool { return a.Channels[channel].actsOn(act) }
 
 func (a *App) closeActMessage(ctx context.Context, channel, ts, line string) error {
 	return a.Slack.UpdateProposal(ctx, channel, ts, line, json.RawMessage("[]"), &Metadata{
@@ -365,50 +397,149 @@ func actDisabledLine(action string) string {
 	}
 }
 
-func actResultLine(action, code, user string) (outcome, line string) {
+func actResultLine(action, code, user, by string) (outcome, line string, keep bool) {
 	switch code {
+	case "confirm_expired":
+		return "refused", actExpiredLine, false
+	case "not_requester":
+		// Another member's click: the requester's card stays live.
+		return "refused", fmt.Sprintf(actOnlyPresserLine, by), true
+	case "text_hash_mismatch":
+		return "refused", actTextChangedLine, false
+	case "target_mismatch":
+		return "refused", actTargetChangedLine, false
+	case "unavailable":
+		return "error", actUnavailableLine, true
 	case "stopped":
-		return "decided", actStoppedLine
+		return "decided", actStoppedLine, false
 	case "retried":
-		return "decided", actRetriedLine
+		return "decided", actRetriedLine, false
 	case "stepped_up":
-		return "decided", actSteppedUpLine
+		return "decided", actSteppedUpLine, false
 	case "no_deeper_workflow":
-		return "refused", actNoDeeperLine
+		return "refused", actNoDeeperLine, false
 	case "deeper_over_cap":
-		return "refused", actDeeperOverCapLine
+		return "refused", actDeeperOverCapLine, false
 	case "task_cap_holds":
-		return "refused", actTaskCapHoldsLine
+		return "refused", actTaskCapHoldsLine, false
 	case "answered_restarted":
-		return "decided", actAnsweredRestartedLine
+		return "decided", actAnsweredRestartedLine, false
 	case "answered":
-		return "decided", actAnsweredLine
+		return "decided", actAnsweredLine, false
 	case "not_allowed":
-		return "refused", actAnswerNotAllowedLine
+		return "refused", actAnswerNotAllowedLine, false
 	case "no_question":
-		return "refused", actNoQuestionLine
+		return "refused", actNoQuestionLine, false
 	case "not_maintainer", "not_permitted", "repository_permission":
 		switch action {
 		case actRetry, actRetryDeeper:
-			return "refused", actRetryNotMaintainerLine
+			return "refused", actRetryNotMaintainerLine, false
 		case actAnswer:
-			return "refused", actAnswerNotAllowedLine
+			return "refused", actAnswerNotAllowedLine, false
 		default:
-			return "refused", actStopNotMaintainerLine
+			return "refused", actStopNotMaintainerLine, false
 		}
 	case "not_running":
-		return "refused", actNotRunningLine
+		return "refused", actNotRunningLine, false
 	case "not_escalated":
-		return "refused", actNotEscalatedLine
+		return "refused", actNotEscalatedLine, false
 	case "not_linked":
-		return "refused", fmt.Sprintf(actNotLinkedLine, user)
+		return "refused", fmt.Sprintf(actNotLinkedLine, user), false
 	case "link_unverified":
-		return "refused", actUnverifiedLine
+		return "refused", actUnverifiedLine, false
 	case "unknown_task":
-		return "refused", actUnknownTaskLine
+		return "refused", actUnknownTaskLine, false
 	case "rate_limited":
-		return "refused", lineRateLimit
+		return "refused", lineRateLimit, false
 	default:
-		return "refused", actUnavailableLine
+		// A code this App does not know: the card stays, and the line says to try again.
+		return "refused", actUnavailableLine, true
 	}
+}
+
+// confirmTTL is how long a Confirm card stays clickable: the configured confirmTTL, else the
+// broker's default.
+func (a *App) confirmTTL() time.Duration {
+	if a.ConfirmTTL > 0 {
+		return a.ConfirmTTL
+	}
+	return chat.DefaultConfirmTTL
+}
+
+// postedAt is when the card at ts was posted, as the broker measures it: Slack's message ts, floored
+// to the second. A ts that does not parse falls back to the card's metadata expiry, less the TTL.
+func postedAt(ts string, p ActPayload, ttl time.Duration) time.Time {
+	sec, _, _ := strings.Cut(ts, ".")
+	if n, err := strconv.ParseInt(sec, 10, 64); err == nil && tsRE.MatchString(ts) {
+		return time.Unix(n, 0)
+	}
+	if exp, err := time.Parse(time.RFC3339Nano, p.Expires); err == nil {
+		return exp.Add(-ttl)
+	}
+	return time.Time{}
+}
+
+// proofRefusals are the broker's answers to a click whose proof did not hold (or that it never
+// verified): nobody known pressed it, so nothing is said and the card is left as it is.
+var proofRefusals = map[string]bool{
+	"forbidden": true, "bad_request": true, "too_large": true, "invalid_signature": true, "stale_timestamp": true,
+	"workspace_mismatch": true, "action_mismatch": true, "replay_detected": true, "proof_required": true,
+	"unsigned_decisions_disabled": true,
+}
+
+// actSigned is a Confirm's click under the Events API (C1): its bytes are verified by the broker
+// alone, so the broker is called first and nothing is read, posted or edited until it answers a
+// verified outcome. A refused proof, or a broker that could not be asked, is counted and dropped.
+func (a *App) actSigned(ctx context.Context, in interaction) string {
+	act, ok := actOfGrammar(in.ActionID)
+	var v chat.ConfirmPayload
+	dec := json.NewDecoder(strings.NewReader(in.Value))
+	dec.DisallowUnknownFields()
+	if !ok || dec.Decode(&v) != nil || !roomRE.MatchString(v.Room) {
+		return "ignored"
+	}
+	thread := cmp.Or(in.ThreadTS, in.MessageTS)
+	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
+	req.Room = v.Room
+	var res chat.ActionResult
+	var err error
+	switch act {
+	case actStop:
+		res, err = a.Broker.Stop(ctx, req)
+	case actRetry, actRetryDeeper:
+		res, err = a.Broker.Retry(ctx, req)
+	case actAnswer:
+		req.Text = in.BoundText
+		res, err = a.Broker.Answer(ctx, req)
+	}
+	if err != nil {
+		a.log().Warn("slack signed act not answered", "action", act, "err", err)
+		return "error"
+	}
+	if proofRefusals[res.Result] {
+		a.log().Debug("slack click refused by the broker", "code", res.Result)
+		return "unverified"
+	}
+	unlock := a.edits.lock(in.Channel, in.MessageTS)
+	defer unlock()
+	outcome, line, keep := actResultLine(act, res.Result, in.User, v.By)
+	if keep {
+		return a.pressAnswer(ctx, in, thread, line, outcome)
+	}
+	if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
+		a.log().Warn("act confirm update failed", "action", act, "channel", in.Channel, "ts", in.MessageTS, "err", err)
+		_ = a.pressAnswer(ctx, in, thread, line, outcome)
+		return "error"
+	}
+	return outcome
+}
+
+// actOfGrammar is the act a Confirm's grammar id confirms.
+func actOfGrammar(id string) (string, bool) {
+	for act, g := range actGrammar {
+		if g == id {
+			return act, true
+		}
+	}
+	return "", false
 }

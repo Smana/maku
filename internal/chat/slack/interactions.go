@@ -3,6 +3,7 @@
 package slack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -29,8 +30,8 @@ const (
 	// A card's two decisions are the write grammar's own ids (R3), valued as JSON (parseDecideValue).
 	actionApprove = chat.ActionDecideApprove
 	actionDeny    = chat.ActionDecideDeny
-	// The stop and retry thread buttons and the two controls on the confirmation they post.
-	actionActConfirm     = "factory_act_confirm"
+	// The stop and retry thread buttons, which only open a Confirm, and the Confirm's Cancel: all
+	// adapter-local, never forwarded (R3). The Confirm itself is the grammar's confirm:<kind>.
 	actionActCancel      = "factory_act_cancel"
 	actionActStop        = "factory_act_stop"
 	actionActRetry       = "factory_act_retry"
@@ -91,9 +92,11 @@ type interactionPayload struct {
 		ThreadTS  string `json:"thread_ts"`
 	} `json:"container"`
 	Message struct {
-		TS       string `json:"ts"`
-		ThreadTS string `json:"thread_ts"`
+		TS       string      `json:"ts"`
+		ThreadTS string      `json:"thread_ts"`
+		Blocks   []echoBlock `json:"blocks"`
 	} `json:"message"`
+	TriggerID string `json:"trigger_id"`
 }
 
 // interaction is one press the App accepts: §6's shapes are already checked, and each family decodes
@@ -104,16 +107,54 @@ type interaction struct {
 	// ThreadTS is the thread the pressed message is in, "" when Slack did not say.
 	ThreadTS                  string
 	ActionID, ActionTS, Value string
+	// BoundText is the message's maku_text block as the click echoed it, unescaped; "" when none.
+	BoundText string
+	TriggerID string
+	// Proof is the click's raw request when it came through the Events API door: the broker verifies
+	// it on every write. nil on an unsigned transport.
+	Proof *chat.RawProof
 	// The card's own four, filled by approvalAction from Value: no other family reads them.
 	Room, ApprovalID, Branch, Decision string
 }
 
-// handleInteraction is §6's second body shape of the one door: the body is already verified, so
-// this only decides what the press means and what Slack is told — never more than three seconds
-// later, which is why the work is queued rather than done here.
-func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []byte) {
+// event is the click as chat's core reads it, proof included: what Task 2's proposalClick takes.
+func (in interaction) event() chat.IncomingEvent {
+	transport := chat.TransportSocket
+	if in.Proof != nil {
+		transport = chat.TransportEvents
+	}
+	return chat.IncomingEvent{ID: in.ActionTS, Kind: chat.EventAction, Transport: transport,
+		Ref:   chat.ThreadRef{Workspace: in.Team, Channel: in.Channel},
+		Actor: chat.Actor{Workspace: in.Team, User: in.User}, MessageID: in.MessageTS,
+		Action: &chat.ActionClick{ActionID: in.ActionID, Value: in.Value, MessageID: in.MessageTS, BoundText: in.BoundText, TriggerID: in.TriggerID},
+		Proof:  in.Proof}
+}
+
+// handleInteraction is §6's second body shape of the one door: a write click carries its raw request
+// to the broker as proof, any other click is verified first (R-B3), and then the press is decided on
+// and Slack told — never more than three seconds later, which is why the work is queued.
+func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []byte, proof *chat.RawProof) {
 	ctx := r.Context()
-	switch outcome := a.interaction(ctx, body); outcome {
+	in, ok := a.acceptedPress(body)
+	if !ok {
+		a.count(ctx, "interactions", "ignored")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	switch {
+	case a.transport() != chat.TransportEvents:
+		// The door is served only under the Events API (internal/app); a test drives it unsigned.
+	case chat.IsWriteAction(in.ActionID):
+		// A write is verified by the broker's action route, from these exact bytes (v5 §3.3).
+		in.Proof = proof
+	default:
+		// R-B3: a click that writes nothing through the broker still acts here (a cancel, a pin, the
+		// button that opens a Confirm), so it is proven Slack's first.
+		if _, ok := a.verified(ctx, w, "interactions", proof); !ok {
+			return
+		}
+	}
+	switch outcome := a.dispatch(ctx, in); outcome {
 	case "queued":
 		// The worker answers for itself once it has run (§6 steps 5-7): the counter's outcome is
 		// the decision's, not the door's.
@@ -129,31 +170,35 @@ func (a *App) handleInteraction(w http.ResponseWriter, r *http.Request, body []b
 	}
 }
 
-// interaction reads one press from the signed body and hands it to the family whose action id it
-// carries: §6 step 3's common checks, step 4's dedup and step 5's enqueue inside that family. Its
-// return value is the door's own outcome — ignored, not_enabled, duplicate, busy, or queued, whose
-// outcome the worker counts instead.
-//
-// The common checks stop at the shape of the click (the design's §6 step 3, the conversational
-// design's interactivity row): the value's version prefix, the team, the person, the channel, one
-// message ts and an action id in the union of the two families' ids. Which family a click belongs to,
-// and what its value means, is decoded inside that family's own case — so a value one family cannot
-// read is that family's refusal, never this dispatcher's silence.
-func (a *App) interaction(ctx context.Context, body []byte) string {
+// acceptedPress reads one press from the body and applies §6 step 3's common checks: the shape of
+// the click, the team, and a channel the App serves or a DM. Nothing of its meaning is read here.
+func (a *App) acceptedPress(body []byte) (interaction, bool) {
 	in, ok := parseInteraction(body)
 	// One workspace: a Slack Connect peer's press carries its own team_id, as its events do.
 	if !ok || !teamRE.MatchString(in.Team) || in.Team != a.TeamID {
-		return "ignored"
+		return interaction{}, false
 	}
-	if _, served := a.Channels[in.Channel]; !served {
-		return "ignored" // a channel the App does not serve: the same silence an unknown event gets
+	if _, served := a.Channels[in.Channel]; !served && !isDM(in.Channel) {
+		return interaction{}, false // a channel the App does not serve: the same silence an unknown event gets
 	}
+	return in, true
+}
+
+// dispatch hands an accepted press to the family whose action id it carries: §6 step 4's dedup and
+// step 5's enqueue are that family's. Its return value is the door's own outcome — ignored,
+// not_enabled, duplicate, busy, or queued, whose outcome the worker counts instead.
+func (a *App) dispatch(ctx context.Context, in interaction) string {
 	switch in.ActionID {
 	case actionApprove, actionDeny:
 		return a.approvalAction(ctx, in)
 	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile:
 		return a.proposalAction(ctx, in) // CD7's controls: a different family, the same door
-	case actionActConfirm, actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
+	case chat.ActionConfirmTask:
+		// Hook: Task 2's App.proposalClick(ctx, in.event()) files a confirmed plan; T7 (or the
+		// integration) routes it here.
+		return "ignored"
+	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
+		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
 		return a.actAction(ctx, in)
 	}
 	return "ignored"
@@ -173,6 +218,11 @@ func (a *App) approvalAction(ctx context.Context, in interaction) string {
 		return "ignored"
 	}
 	in.Room, in.ApprovalID, in.Branch, in.Decision = v.Room, v.Approval, v.Branch, decision
+	if !a.Channels[in.Channel].Approvals && in.Proof != nil {
+		// No card with buttons was drawn here, and the click's bytes are unverified (C1): nothing is
+		// said and nothing is asked of the broker.
+		return "not_enabled"
+	}
 	if !a.Channels[in.Channel].Approvals {
 		// Answered locally, with no broker call (§6 step 3): the flag is off, so no card with a
 		// button was drawn here and the clicker alone is told where the decision lives.
@@ -234,13 +284,22 @@ func (a *App) decide(ctx context.Context, in interaction) string {
 	if in.Decision == codeApproved {
 		action = chat.ActionDecideApprove
 	}
-	thread := in.ThreadTS
-	if thread == "" {
-		thread = in.MessageTS
-	}
-	req := a.actionRequest(in.Team, in.User, in.Channel, thread, action, in.Value, nil)
+	thread := cmp.Or(in.ThreadTS, in.MessageTS)
+	req := a.actionRequest(in.Team, in.User, in.Channel, thread, action, in.Value, in.Proof)
 	req.Room, req.Approval, req.Branch = in.Room, in.ApprovalID, in.Branch
 	res, err := a.Broker.Decide(ctx, req)
+	if in.Proof != nil {
+		// Under the Events API the click is the broker's to verify (C1): until it answers a verified
+		// outcome, nothing is read, said or edited.
+		if err != nil {
+			a.log().Warn("slack signed decide not answered", "err", err)
+			return "error"
+		}
+		if proofRefusals[res.Result] {
+			a.log().Debug("slack click refused by the broker", "code", res.Result)
+			return "unverified"
+		}
+	}
 	if err != nil {
 		a.log().Warn("slack decide failed", "err", err)
 		a.answerPress(ctx, in, refusalLine("unavailable", in.User, page)) // false is already this outcome
@@ -330,9 +389,11 @@ func parseInteraction(body []byte) (interaction, bool) {
 	if !userRE.MatchString(p.User.ID) || !channelRE.MatchString(p.Channel.ID) || !tsRE.MatchString(act.ActionTS) {
 		return interaction{}, false
 	}
-	// A value is the grammar's JSON (a decision's) or carries the version prefix (the other
-	// families'); which one an id may carry is its family's own decode.
-	if !knownAction(act.ActionID) || (!strings.HasPrefix(act.Value, "{") && !strings.HasPrefix(act.Value, pressVersion+"|")) {
+	// A grammar button's value is the JSON chat.ButtonValue writes (R3); an adapter-local one carries
+	// the version prefix, or a decision's JSON, which its family then refuses with its own line (the
+	// split: a value is read inside the family its id belongs to). Anything else is refused here.
+	isJSON, versioned := strings.HasPrefix(act.Value, "{"), strings.HasPrefix(act.Value, pressVersion+"|")
+	if !knownAction(act.ActionID) || (chat.IsWriteAction(act.ActionID) && !isJSON) || (!isJSON && !versioned) {
 		return interaction{}, false
 	}
 	ts := messageTSOf(p)
@@ -346,22 +407,23 @@ func parseInteraction(body []byte) (interaction, bool) {
 	if !tsRE.MatchString(thread) {
 		thread = ""
 	}
+	bound, _ := boundTextOf(p.Message.Blocks)
 	return interaction{Team: p.Team.ID, User: p.User.ID, Channel: p.Channel.ID, MessageTS: ts, ThreadTS: thread,
-		ActionID: act.ActionID, ActionTS: act.ActionTS, Value: act.Value}, true
+		ActionID: act.ActionID, ActionTS: act.ActionTS, Value: act.Value, BoundText: bound, TriggerID: p.TriggerID}, true
 }
 
 // knownAction is the union the common checks accept: the card's two decisions and the proposal's two
 // controls (CD7). Any other id is §6 step 3's ignored, as it always was.
 func knownAction(actionID string) bool {
 	switch actionID {
-	case actionApprove, actionDeny, actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile,
-		actionActConfirm, actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
+	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile,
+		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
 		return true
 	}
-	return false
+	return chat.IsWriteAction(actionID)
 }
 
-// decisionOf maps a card's two action ids to §1's decision values.
+// decisionOf maps a card's action ids, legacy and grammar, to §1's decision values.
 func decisionOf(actionID string) (string, bool) {
 	switch actionID {
 	case actionApprove:

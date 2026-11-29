@@ -29,7 +29,7 @@ const slackTeam = "T01ABC"
 func slackFiles(t *testing.T, channels string) string {
 	t.Helper()
 	dir := t.TempDir()
-	for name, v := range map[string]string{"uid": "U0BOT", "tok": "xoxb-1", "sig": "shh", "cid": "id", "csec": "secret", "pid": "123",
+	for name, v := range map[string]string{"uid": "U0BOT", "tok": "xoxb-1", "app": "xapp-1", "cid": "id", "csec": "secret", "pid": "123",
 		"key": base64.StdEncoding.EncodeToString(make([]byte, 32))} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(v+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -38,7 +38,8 @@ func slackFiles(t *testing.T, channels string) string {
 	cfg := fmt.Sprintf(`teamID: %s
 botUserIDFile: %[2]s/uid
 botTokenFile: %[2]s/tok
-signingSecretFile: %[2]s/sig
+transport: events
+appTokenFile: %[2]s/app
 webhookKeyFile: %[2]s/key
 clientIDFile: %[2]s/cid
 clientSecretFile: %[2]s/csec
@@ -79,8 +80,8 @@ func httpDo(t *testing.T, method string, addr net.Addr, path string) (int, strin
 	return resp.StatusCode, string(b)
 }
 
-// The three listeners bind, the probes answer, an unsigned event is refused and counted, and
-// cancelling the context drains to a nil Wait.
+// The three listeners bind, the probes answer, the events door reads nothing it cannot parse (it
+// holds no secret: the broker verifies), and cancelling the context drains to a nil Wait.
 func TestStartSlackApp(t *testing.T) {
 	cfg := slackFiles(t, slackChannels)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -99,10 +100,10 @@ func TestStartSlackApp(t *testing.T) {
 			t.Fatalf("%s: %d %s", p, st, body)
 		}
 	}
-	if st, _ := httpDo(t, http.MethodPost, run.Events, "/slack/events"); st != http.StatusUnauthorized {
-		t.Fatalf("unsigned event: %d", st)
+	if st, _ := httpDo(t, http.MethodPost, run.Events, "/slack/events"); st != http.StatusBadRequest {
+		t.Fatalf("an empty event: %d", st)
 	}
-	if _, body := httpDo(t, http.MethodGet, run.Ops, "/metrics"); !strings.Contains(body, `maku_slack_app_requests_total{outcome="bad_signature",route="events"} 1`) ||
+	if _, body := httpDo(t, http.MethodGet, run.Ops, "/metrics"); !strings.Contains(body, `maku_slack_app_requests_total{outcome="bad_request",route="events"} 1`) ||
 		strings.Contains(body, "factory_slack_") {
 		t.Fatalf("metrics: %s", body)
 	} else if strings.Contains(body, "maku_rooms_") || strings.Contains(body, "maku_intake_") {
@@ -133,7 +134,7 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	if a.TeamID != slackTeam || a.RoomsURL != cfg.RoomsURL || len(a.Channels) != 1 {
 		t.Fatalf("%+v", a)
 	}
-	if a.Slack == nil || a.Broker == nil || a.Threads == nil || a.WebhookKeys == nil || a.Verifier.Secret == nil {
+	if a.Slack == nil || a.Broker == nil || a.Threads == nil || a.WebhookKeys == nil || a.Transport != "events" {
 		t.Fatalf("unwired: %+v", a)
 	}
 	if id := a.BotUserID; id != "U0BOT" {
@@ -142,13 +143,11 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	if keys, err := a.WebhookKeys(); err != nil || len(keys) != 1 {
 		t.Fatalf("%v %v", keys, err)
 	}
-	if a.Verifier.Secret() != "shh" {
-		t.Fatal("signing secret")
-	}
 }
 
+// A config the loader refuses never starts (a DM-only config, with no channel, is a valid one).
 func TestRunSlackAppRefusesABadConfig(t *testing.T) {
-	cfg := slackFiles(t, "")
+	cfg := slackFiles(t, "channels:\n  not-a-channel: {}\n")
 	err := RunSlackApp(t.Context(), slackLog(), []string{"--config", cfg}, os.Getenv)
 	if err == nil || !strings.Contains(err.Error(), "config:") {
 		t.Fatalf("%v", err)
@@ -168,8 +167,11 @@ func TestStartSlackAppRefusesAnUnusableInput(t *testing.T) {
 		mutate func(t *testing.T, dir string) // dir holds the files; the config is dir/config.yaml
 		want   string
 	}{
-		"signing secret missing": {func(t *testing.T, d string) { rm(t, d, "sig") }, "signingSecretFile"},
-		"signing secret empty":   {func(t *testing.T, d string) { put(t, d, "sig", " \n") }, "signingSecretFile"},
+		"app token missing under socket": {func(t *testing.T, d string) { sub(t, d, "transport: events", "transport: socket"); rm(t, d, "app") }, "appTokenFile"},
+		"app token empty under socket": {func(t *testing.T, d string) {
+			sub(t, d, "transport: events", "transport: socket")
+			put(t, d, "app", " \n")
+		}, "appTokenFile"},
 		"bot token empty":        {func(t *testing.T, d string) { put(t, d, "tok", "") }, "botTokenFile"},
 		"webhook key missing":    {func(t *testing.T, d string) { rm(t, d, "key") }, "webhookKeyFile"},
 		"webhook key unparsable": {func(t *testing.T, d string) { put(t, d, "key", "SUPERSECRETNOTBASE64!!\n") }, "webhookKeyFile"},
@@ -191,6 +193,23 @@ func TestStartSlackAppRefusesAnUnusableInput(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Under Socket Mode nothing public answers on the events listener: the door is the Events API's.
+func TestStartSlackAppServesNoEventsDoorUnderSocket(t *testing.T) {
+	cfg := slackFiles(t, slackChannels)
+	sub(t, filepath.Dir(cfg), "transport: events", "transport: socket")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, fakeCluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := httpDo(t, http.MethodPost, run.Events, "/slack/events"); st != http.StatusNotFound {
+		t.Fatalf("the events door under socket: %d, want 404", st)
+	}
+	cancel()
+	_ = run.Wait()
 }
 
 // An http issuer is for a test on loopback only.

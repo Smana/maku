@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+// Package slack is maku's Slack adapter (v5): a sponsored principal that plans and files tasks from a
+// thread or a DM, a webhook subscriber that keeps the thread told, and the chat.Provider over Slack's
+// Web API and Block Kit. It holds no signing secret: under the Events API the broker verifies every
+// request (POST /api/chat/verify for edge events, the raw proof on every write), and under Socket Mode
+// the broker takes the adapter's identity envelope. It never relays room text, and no reply, reaction
+// or message ever decides anything.
 package slack
 
 import (
@@ -17,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/httpx"
 )
 
@@ -180,8 +187,8 @@ type Slack interface {
 	UserName(ctx context.Context, user string) (handle, display string, err error)
 }
 
-// SlackClient is Slack's Web API over httpx. Token is read at use, so a rotated Secret applies.
-type SlackClient struct { //nolint:revive // name kept by the mechanical move; renamed when the adapter is refactored
+// Client is Slack's Web API over httpx. Token is read at use, so a rotated Secret applies.
+type Client struct {
 	BaseURL string // https://slack.com/api/ when empty
 	Token   func() string
 	HC      *http.Client // httpx.New in production
@@ -191,7 +198,7 @@ type SlackClient struct { //nolint:revive // name kept by the mechanical move; r
 	defaultHC     *http.Client
 }
 
-func (c *SlackClient) log() *slog.Logger {
+func (c *Client) log() *slog.Logger {
 	if c.Logger != nil {
 		return c.Logger
 	}
@@ -225,7 +232,7 @@ type slackAnswer struct {
 }
 
 // Post is chat.postMessage: no unfurling, the metadata attached when there is one.
-func (c *SlackClient) Post(ctx context.Context, channel, threadTS, text string, meta *Metadata) (string, error) {
+func (c *Client) Post(ctx context.Context, channel, threadTS, text string, meta *Metadata) (string, error) {
 	body := map[string]any{"channel": channel, "text": text, "unfurl_links": false, "unfurl_media": false}
 	if threadTS != "" {
 		body["thread_ts"] = threadTS
@@ -252,7 +259,7 @@ func (c *SlackClient) Post(ctx context.Context, channel, threadTS, text string, 
 // PostCard is chat.postMessage for a message that carries Block Kit blocks (§5, §6): the card's
 // prose is its text, so a client without blocks still reads it. Separate from Post on purpose —
 // Post's own call sites and the draft's wire bytes stay untouched.
-func (c *SlackClient) PostCard(ctx context.Context, channel, threadTS, text string, blocks json.RawMessage, meta *Metadata) (string, error) {
+func (c *Client) PostCard(ctx context.Context, channel, threadTS, text string, blocks json.RawMessage, meta *Metadata) (string, error) {
 	body := map[string]any{"channel": channel, "text": text, "unfurl_links": false, "unfurl_media": false}
 	if threadTS != "" {
 		body["thread_ts"] = threadTS
@@ -282,7 +289,7 @@ func (c *SlackClient) PostCard(ctx context.Context, channel, threadTS, text stri
 // Update is chat.update (chat:write already covers it): it rewrites a message the App posted, in
 // place. No metadata — an update is the App's own change to its own message, never a new tag — and
 // no unfurling, as on Post. blocks replaces the message's own; empty leaves them as they are.
-func (c *SlackClient) Update(ctx context.Context, channel, ts, text string, blocks json.RawMessage) error {
+func (c *Client) Update(ctx context.Context, channel, ts, text string, blocks json.RawMessage) error {
 	body := map[string]any{"channel": channel, "ts": ts, "text": text, "unfurl_links": false, "unfurl_media": false}
 	if len(blocks) > 0 {
 		body["blocks"] = blocks
@@ -304,7 +311,7 @@ func (c *SlackClient) Update(ctx context.Context, channel, ts, text string, bloc
 // message, carrying the metadata the message must hold afterwards. The blocks go when there are
 // some, as on Update; the metadata is what makes the edited message still the proposal, so an edit
 // that Slack refuses is the caller's to fall back from, never a silent repost.
-func (c *SlackClient) UpdateProposal(ctx context.Context, channel, ts, text string, blocks json.RawMessage, meta *Metadata) error {
+func (c *Client) UpdateProposal(ctx context.Context, channel, ts, text string, blocks json.RawMessage, meta *Metadata) error {
 	body := map[string]any{"channel": channel, "ts": ts, "text": text, "unfurl_links": false, "unfurl_media": false}
 	if len(blocks) > 0 {
 		body["blocks"] = blocks
@@ -327,7 +334,7 @@ func (c *SlackClient) UpdateProposal(ctx context.Context, channel, ts, text stri
 
 // PostEphemeral is chat.postEphemeral (chat:write): text that only user sees, never stored in the
 // channel's history.
-func (c *SlackClient) PostEphemeral(ctx context.Context, channel, user, threadTS, text string) error {
+func (c *Client) PostEphemeral(ctx context.Context, channel, user, threadTS, text string) error {
 	body := map[string]any{"channel": channel, "user": user, "text": text, "unfurl_links": false, "unfurl_media": false}
 	if threadTS != "" {
 		body["thread_ts"] = threadTS
@@ -348,7 +355,7 @@ func (c *SlackClient) PostEphemeral(ctx context.Context, channel, user, threadTS
 // UserName is users.info (users:read): the handle, unique in the workspace, and the profile's
 // display name, else its real name (both set by the user). Without the scope Slack answers
 // missing_scope, an error the caller shrugs off.
-func (c *SlackClient) UserName(ctx context.Context, user string) (string, string, error) {
+func (c *Client) UserName(ctx context.Context, user string) (string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("users.info")+"?"+url.Values{"user": {user}}.Encode(), nil)
 	if err != nil {
 		return "", "", err
@@ -367,7 +374,7 @@ func (c *SlackClient) UserName(ctx context.Context, user string) (string, string
 // Message is conversations.replies for one ts (M9): the draft is a thread reply, which
 // conversations.history never returns. The answer may also hold the thread's parent, so it keeps
 // only the message whose ts is the one asked.
-func (c *SlackClient) Message(ctx context.Context, channel, ts string) (Message, error) {
+func (c *Client) Message(ctx context.Context, channel, ts string) (Message, error) {
 	q := url.Values{"channel": {channel}, "ts": {ts}, "limit": {"1"}, "inclusive": {"true"}, "include_all_metadata": {"true"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url("conversations.replies")+"?"+q.Encode(), nil)
 	if err != nil {
@@ -400,7 +407,7 @@ const (
 var ErrThreadTooLong = errors.New("slackapp: slack: the thread is too long")
 
 // Thread is conversations.replies for a thread, followed over a few pages at most.
-func (c *SlackClient) Thread(ctx context.Context, channel, threadTS string) ([]Message, error) {
+func (c *Client) Thread(ctx context.Context, channel, threadTS string) ([]Message, error) {
 	var out []Message
 	cursor := ""
 	for range threadMaxPages {
@@ -430,7 +437,7 @@ func (c *SlackClient) Thread(ctx context.Context, channel, threadTS string) ([]M
 	return nil, ErrThreadTooLong
 }
 
-func (c *SlackClient) url(method string) string {
+func (c *Client) url(method string) string {
 	base := c.BaseURL
 	if base == "" {
 		base = slackAPI
@@ -440,7 +447,7 @@ func (c *SlackClient) url(method string) string {
 
 // do sends the request as the bot and decodes the answer; a non-ok answer is an error whose text
 // is Slack's own code, never the token.
-func (c *SlackClient) do(req *http.Request) (slackAnswer, error) {
+func (c *Client) do(req *http.Request) (slackAnswer, error) {
 	req.Header.Set("Authorization", "Bearer "+c.Token())
 	hc := c.HC
 	if hc == nil {
@@ -469,4 +476,257 @@ func (c *SlackClient) do(req *http.Request) (slackAnswer, error) {
 		return a, fmt.Errorf("slackapp: slack: %s", a.Error)
 	}
 	return a, nil
+}
+
+// Pin is pins.add (pins:write): the message at ts pinned in channel.
+func (c *Client) Pin(ctx context.Context, channel, ts string) error {
+	raw, err := json.Marshal(map[string]string{"channel": channel, "timestamp": ts})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url("pins.add"), bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	_, err = c.do(req)
+	return err
+}
+
+// isDM reports whether channel is a direct message's id (D…), which no channels: entry names.
+func isDM(channel string) bool {
+	return strings.HasPrefix(channel, "D") && channelRE.MatchString(channel)
+}
+
+// The Block Kit ids of a Confirm card (v5 §3.3): the bound text's section and the buttons' block.
+const (
+	boundBlockID   = "maku_text"
+	confirmBlockID = "maku_confirm"
+)
+
+// slackUnescape undoes the three entity escapes Slack applies to message text when it echoes a
+// message back, and only those: the broker undoes the same three before comparing (chatproof.go).
+var slackUnescape = strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">")
+
+// kitText, kitBlock and kitButton are the Block Kit a card is drawn with: a section's text object,
+// one block with its id, and an actions block's button.
+type kitText struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type kitBlock struct {
+	Type     string      `json:"type"`
+	BlockID  string      `json:"block_id,omitempty"`
+	Text     *kitText    `json:"text,omitempty"`
+	Elements []kitButton `json:"elements,omitempty"`
+}
+
+type kitButton struct {
+	Type     string   `json:"type"`
+	Text     *kitText `json:"text"`
+	ActionID string   `json:"action_id"`
+	Value    string   `json:"value"`
+	Style    string   `json:"style,omitempty"`
+}
+
+// cardBlocks draws card: head as a mrkdwn section when set, the bound text as the one plain_text
+// section whose block_id is maku_text (Slack escapes it, and the broker reads it back unescaped),
+// then its buttons. A card with neither head nor bound text shows its fallback text.
+func cardBlocks(head string, card chat.Card) (json.RawMessage, error) {
+	var blocks []kitBlock
+	if head == "" && card.BoundText == "" {
+		head = card.Text
+	}
+	if head != "" {
+		blocks = append(blocks, kitBlock{Type: "section", Text: &kitText{Type: "mrkdwn", Text: head}})
+	}
+	if card.BoundText != "" {
+		blocks = append(blocks, kitBlock{Type: "section", BlockID: boundBlockID, Text: &kitText{Type: "plain_text", Text: card.BoundText}})
+	}
+	if len(card.Buttons) > 0 {
+		btns := make([]kitButton, 0, len(card.Buttons))
+		for _, b := range card.Buttons {
+			btns = append(btns, kitButton{Type: "button", Text: &kitText{Type: "plain_text", Text: b.Label}, ActionID: b.ActionID, Value: b.Value, Style: b.Style})
+		}
+		blocks = append(blocks, kitBlock{Type: "actions", BlockID: confirmBlockID, Elements: btns})
+	}
+	return json.Marshal(blocks)
+}
+
+// echoBlock is one block of a message as a click echoes it: only what the bound text is read from.
+type echoBlock struct {
+	Type    string   `json:"type"`
+	BlockID string   `json:"block_id"`
+	Text    *kitText `json:"text"`
+}
+
+// boundTextOf is a message's bound text as a click echoes it: its one plain_text section whose
+// block_id is maku_text, unescaped; false when it has none, or two.
+func boundTextOf(blocks []echoBlock) (string, bool) {
+	text, n := "", 0
+	for _, b := range blocks {
+		if b.BlockID != boundBlockID {
+			continue
+		}
+		n++
+		if b.Type != "section" || b.Text == nil || b.Text.Type != "plain_text" {
+			return "", false
+		}
+		text = slackUnescape.Replace(b.Text.Text)
+	}
+	return text, n == 1
+}
+
+// ErrBadRef is a thread reference whose channel or thread is not one of Slack's ids: nothing is sent.
+var ErrBadRef = errors.New("slack: not a Slack channel or thread id")
+
+// Provider is chat.Provider over Slack's Web API (v5 §6.2): Client's calls on chat's types, a card
+// drawn in Block Kit, and every channel id checked first — a public or private channel, or a DM
+// (Bug #6). Events, when set, is the transport that delivers Slack's events (Socket Mode's runner or
+// the Events API door); Run fails without one.
+type Provider struct {
+	Client *Client
+	Events func(ctx context.Context, onEvent func(context.Context, chat.IncomingEvent)) error
+}
+
+var _ chat.Provider = (*Provider)(nil)
+
+// Name is the provider's name as the broker knows it.
+func (*Provider) Name() string { return "slack" }
+
+func checkRef(ref chat.ThreadRef) error {
+	if !channelRE.MatchString(ref.Channel) || (ref.Thread != "" && !tsRE.MatchString(ref.Thread)) {
+		return ErrBadRef
+	}
+	return nil
+}
+
+// decodeMeta decodes chat's opaque Meta as Slack's message metadata; nil when there is none.
+func decodeMeta(raw json.RawMessage) (*Metadata, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var m Metadata
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("slack: message metadata: %w", err)
+	}
+	return &m, nil
+}
+
+// chatMessage is a Slack message on chat's type, its metadata kept opaque.
+func chatMessage(m Message) chat.Message {
+	out := chat.Message{ID: m.TS, Thread: m.ThreadTS, User: m.User, Text: m.Text}
+	if m.Metadata != nil {
+		out.Meta, _ = json.Marshal(m.Metadata) // two plain fields: cannot fail
+	}
+	return out
+}
+
+// PostMessage posts msg's text in ref's thread, with its metadata.
+func (p *Provider) PostMessage(ctx context.Context, ref chat.ThreadRef, msg chat.Message) (string, error) {
+	if err := checkRef(ref); err != nil {
+		return "", err
+	}
+	meta, err := decodeMeta(msg.Meta)
+	if err != nil {
+		return "", err
+	}
+	return p.Client.Post(ctx, ref.Channel, ref.Thread, msg.Text, meta)
+}
+
+// UpdateMessage rewrites the App's own message in place, its metadata included.
+func (p *Provider) UpdateMessage(ctx context.Context, ref chat.ThreadRef, messageID string, msg chat.Message) error {
+	if err := checkRef(ref); err != nil || !tsRE.MatchString(messageID) {
+		return ErrBadRef
+	}
+	meta, err := decodeMeta(msg.Meta)
+	if err != nil {
+		return err
+	}
+	return p.Client.UpdateProposal(ctx, ref.Channel, messageID, msg.Text, nil, meta)
+}
+
+// PostEphemeral is text only userID sees, in ref's thread.
+func (p *Provider) PostEphemeral(ctx context.Context, ref chat.ThreadRef, userID, text string) error {
+	if err := checkRef(ref); err != nil || !userRE.MatchString(userID) {
+		return ErrBadRef
+	}
+	return p.Client.PostEphemeral(ctx, ref.Channel, userID, ref.Thread, text)
+}
+
+// PostCard posts card in ref's thread, never ephemeral: its text heads it when it is not the bound
+// text itself, the bound text sits in maku_text, and its buttons follow.
+func (p *Provider) PostCard(ctx context.Context, ref chat.ThreadRef, card chat.Card) (string, error) {
+	if err := checkRef(ref); err != nil {
+		return "", err
+	}
+	head := card.Text
+	if head == card.BoundText {
+		head = ""
+	}
+	blocks, err := cardBlocks(head, card)
+	if err != nil {
+		return "", err
+	}
+	meta, err := decodeMeta(card.Meta)
+	if err != nil {
+		return "", err
+	}
+	return p.Client.PostCard(ctx, ref.Channel, ref.Thread, card.Text, blocks, meta)
+}
+
+// PinMessage pins the message in ref's channel.
+func (p *Provider) PinMessage(ctx context.Context, ref chat.ThreadRef, messageID string) error {
+	if err := checkRef(ref); err != nil || !tsRE.MatchString(messageID) {
+		return ErrBadRef
+	}
+	return p.Client.Pin(ctx, ref.Channel, messageID)
+}
+
+// Message reads one message of ref's channel.
+func (p *Provider) Message(ctx context.Context, ref chat.ThreadRef, messageID string) (chat.Message, error) {
+	if err := checkRef(ref); err != nil || !tsRE.MatchString(messageID) {
+		return chat.Message{}, ErrBadRef
+	}
+	m, err := p.Client.Message(ctx, ref.Channel, messageID)
+	if err != nil {
+		return chat.Message{}, err
+	}
+	return chatMessage(m), nil
+}
+
+// ThreadMessages reads ref's thread, oldest first.
+func (p *Provider) ThreadMessages(ctx context.Context, ref chat.ThreadRef) ([]chat.Message, error) {
+	if err := checkRef(ref); err != nil || ref.Thread == "" {
+		return nil, ErrBadRef
+	}
+	ms, err := p.Client.Thread(ctx, ref.Channel, ref.Thread)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]chat.Message, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, chatMessage(m))
+	}
+	return out, nil
+}
+
+// UserName is the user's handle and display name.
+func (p *Provider) UserName(ctx context.Context, userID string) (string, string, error) {
+	if !userRE.MatchString(userID) {
+		return "", "", ErrBadRef
+	}
+	return p.Client.UserName(ctx, userID)
+}
+
+// ErrNoTransport is a Provider with no Events transport to run.
+var ErrNoTransport = errors.New("slack: no transport delivers events")
+
+// Run delivers Slack's events to onEvent until ctx ends, through Events.
+func (p *Provider) Run(ctx context.Context, onEvent func(context.Context, chat.IncomingEvent)) error {
+	if p.Events == nil {
+		return ErrNoTransport
+	}
+	return p.Events(ctx, onEvent)
 }

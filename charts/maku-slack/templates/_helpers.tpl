@@ -23,7 +23,7 @@ namespace, then config verbatim. A derived key set in config fails, naming it. *
 {{- if not $v.roomsURL }}{{ fail "roomsURL is required: the rooms' web address, for the links the App posts" }}{{ end -}}
 {{- if not $v.issuerURL }}{{ fail "issuerURL is required: the App signs in there with its principal Secret's client" }}{{ end -}}
 {{- $c := dict
-  "signingSecretFile" "/etc/factory-slack-app/slack/signing-secret"
+  "transport" "events"
   "botTokenFile" "/etc/factory-slack-app/slack/bot-token"
   "botUserIDFile" "/etc/factory-slack-app/slack/bot-user-id"
   "webhookKeyFile" "/etc/factory-slack-app/webhook/signing-key"

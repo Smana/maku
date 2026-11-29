@@ -756,7 +756,8 @@ func (b Broker) action(ctx context.Context, path string, r ActionRequest) (Actio
 var ErrUnverified = errors.New("chat: the broker did not verify the provider's event")
 
 // Verify forwards a non-action provider event to POST /api/chat/verify exactly as it came: its raw
-// bytes as the body and its headers as headers. It answers the verified workspace; ErrUnverified is
+// bytes as the body and its headers as headers. It answers the verified workspace ("" for an event
+// that names none, a url_verification); ErrUnverified is
 // the broker's permanent refusal (a 403 included, plain or not: the App's principal is not this
 // provider's), any other error transport (503 included), so the caller answers the provider with a
 // retryable status.
@@ -776,7 +777,9 @@ func (b Broker) Verify(ctx context.Context, p RawProof) (string, error) {
 	if json.Unmarshal(raw, &out) != nil || out.OK == nil || status == http.StatusServiceUnavailable {
 		return "", fmt.Errorf("chat: verify answered %d", status)
 	}
-	if status != http.StatusOK || !*out.OK || out.Workspace == "" {
+	// The workspace is optional: a url_verification carries no team, and the broker answers it
+	// {"ok":true} alone. The caller checks the workspace an event names.
+	if status != http.StatusOK || !*out.OK {
 		return "", ErrUnverified
 	}
 	return out.Workspace, nil

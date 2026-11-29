@@ -753,7 +753,6 @@ func newAppRig(t *testing.T, ch Channel) *appRig {
 		broker:  &stubBroker{deny: map[string]string{}, keys: map[string]bool{}, unlinked: map[string]bool{}},
 		threads: &fakeThreads{m: map[string]Thread{}}, metrics: &fakeMetrics{n: map[string]int{}}}
 	r.app = &App{Slack: r.slack, Broker: r.broker, Threads: r.threads,
-		Verifier:    Verifier{Secret: func() string { return rigSecret }, Now: func() time.Time { return r.now }},
 		WebhookKeys: func() ([][]byte, error) { return [][]byte{r.key}, nil },
 		TeamID:      "T01ABC", BotUserID: "U0BOT", RoomsURL: "https://rooms.example", Channels: map[string]Channel{"C03": ch},
 		Async: func(f func()) { f() }, Now: func() time.Time { return r.now }, Metrics: r.metrics}
@@ -776,7 +775,7 @@ func (r *appRig) postEvents(body string, signed bool) *httptest.ResponseRecorder
 		req.Header.Set("X-Slack-Signature", slackSign(rigSecret, ts, body))
 	}
 	w := httptest.NewRecorder()
-	r.app.Events().ServeHTTP(w, req)
+	r.app.door().ServeHTTP(w, req)
 	return w
 }
 
@@ -811,7 +810,7 @@ func (r *appRig) postInteractionAs(body, contentType string, at int64, signed bo
 		req.Header.Set("X-Slack-Signature", slackSign(rigSecret, ts, body))
 	}
 	w := httptest.NewRecorder()
-	r.app.Events().ServeHTTP(w, req)
+	r.app.door().ServeHTTP(w, req)
 	return w.Code
 }
 

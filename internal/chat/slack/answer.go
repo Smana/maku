@@ -4,19 +4,18 @@ package slack
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
 
 const (
 	actConfirmAnswerLabel    = "Confirm"
+	actAnswerHead            = "I understood: answer"
 	actAnswerDisabledLine    = "Answering a task's question from Slack is not turned on in this channel. Edit the issue's `## Decisions` section on GitHub."
 	actAnsweredRestartedLine = "Answered. The task starts again with your answer."
 	actAnsweredLine          = "Answered. A maintainer must restart the task."
@@ -95,51 +94,5 @@ func (a *App) answerConfirm(ctx context.Context, th Thread, room, user, rawReply
 	if words == "" {
 		return "ignored"
 	}
-	text := fmt.Sprintf("I understood: answer %q", answerText(words))
-	val := actValue(actAnswer, room)
-	blocks, err := json.Marshal([]slackBlock{
-		sectionBlock(text),
-		{
-			Type: "actions",
-			Elements: []slackButton{
-				{
-					Type:     "button",
-					Text:     &slackBlockText{Type: "plain_text", Text: actConfirmAnswerLabel},
-					ActionID: actionActConfirm,
-					Value:    val,
-					Style:    "primary",
-				},
-				{
-					Type:     "button",
-					Text:     &slackBlockText{Type: "plain_text", Text: actCancelLabel},
-					ActionID: actionActCancel,
-					Value:    val,
-				},
-			},
-		},
-	})
-	if err != nil {
-		a.log().Error("answer confirm blocks marshal failed", "err", err)
-		return "error"
-	}
-	expires := a.now().UTC().Add(actConfirmTTL).Format(time.RFC3339Nano)
-	payload, err := metaPayload(ActPayload{
-		Action:  actAnswer,
-		Room:    room,
-		Presser: user,
-		Text:    words,
-		Expires: expires,
-	})
-	if err != nil {
-		a.log().Error("answer confirm metadata marshal failed", "err", err)
-		return "error"
-	}
-	if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, &Metadata{
-		EventType:    actEventType,
-		EventPayload: payload,
-	}); err != nil {
-		a.log().Warn("slack post answer confirm failed", "channel", th.Channel, "room", room, "err", err)
-		return "error"
-	}
-	return "proposed"
+	return a.postActConfirm(ctx, th, actAnswer, room, user, actAnswerHead, words, actConfirmAnswerLabel, chat.StylePrimary)
 }

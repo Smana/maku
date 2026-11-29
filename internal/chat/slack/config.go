@@ -3,8 +3,10 @@
 package slack
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,9 +14,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/robfig/cron/v3"
-	"sigs.k8s.io/yaml"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/webhook"
@@ -27,82 +30,99 @@ var repoRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
 // Config is the App's config file, loaded strictly as the broker's config is.
 type Config struct {
-	TeamID            string `json:"teamID"`
-	BotUserIDFile     string `json:"botUserIDFile"`
-	BotTokenFile      string `json:"botTokenFile"`
-	SigningSecretFile string `json:"signingSecretFile"`
-	WebhookKeyFile    string `json:"webhookKeyFile"`
-	BrokerURL         string `json:"brokerURL"`
-	RoomsURL          string `json:"roomsURL"`
-	IssuerURL         string `json:"issuerURL"`
-	ClientIDFile      string `json:"clientIDFile"`
-	ClientSecretFile  string `json:"clientSecretFile"`
-	ProjectIDFile     string `json:"projectIDFile"`
+	TeamID        string `json:"teamID" yaml:"teamID"`
+	BotUserIDFile string `json:"botUserIDFile" yaml:"botUserIDFile"`
+	BotTokenFile  string `json:"botTokenFile" yaml:"botTokenFile"`
+	// AppTokenFile is the app-level token (xapp-) Socket Mode opens its connection with: required
+	// under transport socket, unused under events.
+	AppTokenFile string `json:"appTokenFile,omitempty" yaml:"appTokenFile,omitempty"`
+	// Transport is how Slack's events reach the App: socket (Socket Mode, the default, no public
+	// ingress) or events (the Events API, whose every request the broker verifies).
+	Transport string `json:"transport,omitempty" yaml:"transport,omitempty"`
+	// AllowUnsignedDecisions mirrors the broker's provider setting (R5): under socket, a forge.push
+	// card shows its decide buttons only when it is true. Default false.
+	AllowUnsignedDecisions bool `json:"allowUnsignedDecisions,omitempty" yaml:"allowUnsignedDecisions,omitempty"`
+	// ConfirmTTL is how long a Confirm card stays clickable: the broker's human.chat confirmTTL, which
+	// the adapter cannot read, so the operator sets the same value here. Absent is 10m, the broker's
+	// default.
+	ConfirmTTL time.Duration `json:"confirmTTL,omitempty" yaml:"confirmTTL,omitempty"`
+	// DMFeedChannel is the channel a DM-filed task's lifecycle line is posted in; "" posts none.
+	DMFeedChannel string `json:"dmFeedChannel,omitempty" yaml:"dmFeedChannel,omitempty"`
+	// SigningSecretFile is decoded only to be refused (v5): Slack's signing secret lives in maku-broker,
+	// which verifies every signed request; the adapter never holds it.
+	SigningSecretFile string `json:"signingSecretFile,omitempty" yaml:"signingSecretFile,omitempty"`
+	WebhookKeyFile    string `json:"webhookKeyFile" yaml:"webhookKeyFile"`
+	BrokerURL         string `json:"brokerURL" yaml:"brokerURL"`
+	RoomsURL          string `json:"roomsURL" yaml:"roomsURL"`
+	IssuerURL         string `json:"issuerURL" yaml:"issuerURL"`
+	ClientIDFile      string `json:"clientIDFile" yaml:"clientIDFile"`
+	ClientSecretFile  string `json:"clientSecretFile" yaml:"clientSecretFile"`
+	ProjectIDFile     string `json:"projectIDFile" yaml:"projectIDFile"`
 	// EscalatedHours is the factory's caps.escalatedHours (its Factory's spec.caps.escalatedHours):
 	// how long a task waits escalated for a maintainer before the factory stops it. The App cannot
 	// read it, so the operator sets the same value here; it only words a needs_you line's "if nothing
 	// is done". Omitted is the factory's default, 168; 0 is no limit.
-	EscalatedHours *int `json:"escalatedHours,omitempty"`
+	EscalatedHours *int `json:"escalatedHours,omitempty" yaml:"escalatedHours,omitempty"`
 	// Preset is "" or "zitadel" (today's token request: ZITADEL's fixed path, the project's
 	// audience scope, ProjectIDFile required), or "generic": any OIDC issuer (v4 D8).
-	Preset string `json:"preset,omitempty"`
+	Preset string `json:"preset,omitempty" yaml:"preset,omitempty"`
 	// TokenURL is the token endpoint under generic; empty, the issuer's discovery document names it.
-	TokenURL string `json:"tokenURL,omitempty"`
+	TokenURL string `json:"tokenURL,omitempty" yaml:"tokenURL,omitempty"`
 	// Scopes and Audience are the generic client-credentials request's: the audience is sent as a
 	// parameter (Auth0), and is the value the broker's and the factory's audience pin.
-	Scopes    []string           `json:"scopes,omitempty"`
-	Audience  string             `json:"audience,omitempty"`
-	Namespace string             `json:"namespace"`
-	Channels  map[string]Channel `json:"channels"`
+	Scopes    []string           `json:"scopes,omitempty" yaml:"scopes,omitempty"`
+	Audience  string             `json:"audience,omitempty" yaml:"audience,omitempty"`
+	Namespace string             `json:"namespace" yaml:"namespace"`
+	Channels  map[string]Channel `json:"channels" yaml:"channels"`
 	// The three listeners (M11): Slack's events (public), the broker's webhooks (cluster only),
 	// and metrics with the probes. Defaults :8080, :8081 and :9090; a test passes 127.0.0.1:0.
 	// APIBaseURL is Slack's Web API base, a test seam (the e2e stub): empty is https://slack.com/api/.
-	APIBaseURL   string `json:"apiBaseURL,omitempty"`
-	EventsAddr   string `json:"eventsAddr,omitempty"`
-	WebhooksAddr string `json:"webhooksAddr,omitempty"`
-	OpsAddr      string `json:"opsAddr,omitempty"`
+	APIBaseURL   string `json:"apiBaseURL,omitempty" yaml:"apiBaseURL,omitempty"`
+	EventsAddr   string `json:"eventsAddr,omitempty" yaml:"eventsAddr,omitempty"`
+	WebhooksAddr string `json:"webhooksAddr,omitempty" yaml:"webhooksAddr,omitempty"`
+	OpsAddr      string `json:"opsAddr,omitempty" yaml:"opsAddr,omitempty"`
 }
 
 // Channel is a channel the App serves: the repositories a proposal there may name, the max_cost a
 // there sends, whether its forge.push approvals are drawn as a card, and which webhook transitions
 // post a line there (CD11, CD24 — declared once in ai-native-ref's slack-bindings.yaml).
 type Channel struct {
-	Repositories []string `json:"repositories"`
-	MaxCostUSD   float64  `json:"maxCostUSD"`
+	Repositories []string `json:"repositories" yaml:"repositories"`
+	MaxCostUSD   float64  `json:"maxCostUSD" yaml:"maxCostUSD"`
 	// Approvals draws this channel's forge.push approvals as a card with two buttons (v3.x Slack push
 	// approval D14). Off, the thread keeps today's line and a press answers not_enabled.
-	Approvals bool `json:"approvals,omitempty"`
+	Approvals bool `json:"approvals,omitempty" yaml:"approvals,omitempty"`
 	// Intents is the second reading of a filed thread's replies (natural-language intents, SI20):
 	// off (the default), shadow or on. Shadow classifies a reply tier 0 does not know, counts and logs
 	// it, and posts today's unknown line; until the read intents ship, on behaves as shadow.
-	Intents string `json:"intents,omitempty"`
+	Intents string `json:"intents,omitempty" yaml:"intents,omitempty"`
 	// CollectReplies is the channel's agreement that its replies are stored with their label for
 	// retentionDays (SI19). Without it nothing a person typed here is kept. It needs intents.
-	CollectReplies bool `json:"collectReplies,omitempty"`
+	CollectReplies bool `json:"collectReplies,omitempty" yaml:"collectReplies,omitempty"`
 	// IntentActions is the App's per-action switch for the write intents (SI21): any of stop, retry,
 	// answer, steer, amend, each once. stop, retry and answer are served without needing intents: on;
 	// steer and amend remain ignored.
-	IntentActions []string `json:"intentActions,omitempty"`
+	IntentActions []string `json:"intentActions,omitempty" yaml:"intentActions,omitempty"`
 	// Notify is which webhook transitions post a line in this channel (UX8, CD11). Absent means
 	// defaultNotify — the four transitions a person is told about by default; an explicit empty list
 	// means none, which is a choice, not an omission.
-	Notify []string `json:"notify,omitempty"`
+	Notify []string `json:"notify,omitempty" yaml:"notify,omitempty"`
 	// Upkeep subscribes this channel to scheduled routine threads, breaker alerts, and optional
 	// periodic digest scorecards without requiring interactive @factory proposal settings.
-	Upkeep *UpkeepChannel `json:"upkeep,omitempty"`
+	Upkeep *UpkeepChannel `json:"upkeep,omitempty" yaml:"upkeep,omitempty"`
 }
 
 // UpkeepChannel configures routine notifications and scheduled digest scorecards for a Slack channel.
 type UpkeepChannel struct {
-	Repositories []string        `json:"repositories"`
-	Routines     []string        `json:"routines,omitempty"`
-	Notify       []string        `json:"notify,omitempty"`
-	Digest       *DigestSchedule `json:"digest,omitempty"`
+	Repositories []string        `json:"repositories" yaml:"repositories"`
+	Routines     []string        `json:"routines,omitempty" yaml:"routines,omitempty"`
+	Notify       []string        `json:"notify,omitempty" yaml:"notify,omitempty"`
+	Digest       *DigestSchedule `json:"digest,omitempty" yaml:"digest,omitempty"`
 }
 
 // DigestSchedule configures when an upkeep channel receives its periodic routine scorecard.
 type DigestSchedule struct {
-	Cron string `json:"cron"`
+	Cron string `json:"cron" yaml:"cron"`
 }
 
 var (
@@ -148,23 +168,70 @@ func (c Channel) notifies(t string) bool {
 	return slices.Contains(defaultNotify, t)
 }
 
-// LoadConfig reads, strictly decodes, defaults and validates the file at path.
+// LoadConfig reads, strictly decodes (an unknown key fails), defaults and validates the file at path.
 func LoadConfig(path string) (Config, error) {
 	var c Config
 	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return c, fmt.Errorf("config: %w", err)
 	}
-	if err := yaml.UnmarshalStrict(raw, &c); err != nil {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
-	for addr, def := range map[*string]string{&c.EventsAddr: ":8080", &c.WebhooksAddr: ":8081", &c.OpsAddr: ":9090"} {
+	if err := errors.Join(shapeErrors(&doc)...); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	c.ApplyDefaults()
+	if err := c.Validate(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+// The keys whose value must be a YAML boolean, and those that must be a list. yaml.v3 reads a
+// quoted "yes" into a bool and names no key when a scalar stands where a list belongs, so both are
+// checked on the document first: the error names the key, and nothing but true or false is a switch.
+var (
+	boolKeys = map[string]bool{"approvals": true, "collectReplies": true, "allowUnsignedDecisions": true}
+	listKeys = map[string]bool{"repositories": true, "routines": true, "notify": true, "intentActions": true, "scopes": true}
+)
+
+// shapeErrors walks the document for the keys above.
+func shapeErrors(n *yaml.Node) []error {
+	var errs []error
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			switch {
+			case boolKeys[k.Value] && (v.Kind != yaml.ScalarNode || v.ShortTag() != "!!bool"):
+				errs = append(errs, fmt.Errorf("line %d: %s must be true or false", v.Line, k.Value))
+			case listKeys[k.Value] && v.Kind != yaml.SequenceNode && v.ShortTag() != "!!null":
+				errs = append(errs, fmt.Errorf("line %d: %s must be a list", v.Line, k.Value))
+			}
+		}
+	}
+	for _, c := range n.Content {
+		errs = append(errs, shapeErrors(c)...)
+	}
+	return errs
+}
+
+// ApplyDefaults fills what an operator may leave out: the transport (socket) and the three listener
+// addresses. It also reads a channel's intents switch back as written: YAML 1.1 tooling (a chart, a
+// generator) turns a bare on or off into true or false, and the switch means what the operator wrote.
+func (c *Config) ApplyDefaults() {
+	for addr, def := range map[*string]string{&c.EventsAddr: ":8080", &c.WebhooksAddr: ":8081", &c.OpsAddr: ":9090",
+		&c.Transport: transportSocket} {
 		if *addr == "" {
 			*addr = def
 		}
 	}
-	// YAML 1.1 reads a bare off or on as a boolean, which arrives here as "false" or "true": the
-	// switch means what the operator wrote, so it is read back as off or on before it is checked.
 	for id, ch := range c.Channels {
 		switch ch.Intents {
 		case "false":
@@ -174,19 +241,44 @@ func LoadConfig(path string) (Config, error) {
 		}
 		c.Channels[id] = ch
 	}
-	if err := c.validate(); err != nil {
-		return c, fmt.Errorf("config %s: %w", path, err)
-	}
-	return c, nil
 }
 
-func (c Config) validate() error {
+// The two transports, as chat names them; config cannot import chat's constants into a YAML default
+// without the same words, so they are spelled once here.
+const (
+	transportSocket = "socket"
+	transportEvents = "events"
+)
+
+// feedChannelRE is a public or private channel, never a DM: a channels: key, or the DM feed.
+var feedChannelRE = regexp.MustCompile(`^[CG][A-Z0-9]{2,20}$`)
+
+// Validate checks a defaulted config, joining every problem it finds.
+func (c Config) Validate() error {
 	var errs []error
 	for name, v := range map[string]string{"botUserIDFile": c.BotUserIDFile, "botTokenFile": c.BotTokenFile,
-		"signingSecretFile": c.SigningSecretFile, "webhookKeyFile": c.WebhookKeyFile, "namespace": c.Namespace, "brokerURL": c.BrokerURL, "roomsURL": c.RoomsURL} {
+		"webhookKeyFile": c.WebhookKeyFile, "namespace": c.Namespace, "brokerURL": c.BrokerURL, "roomsURL": c.RoomsURL} {
 		if v == "" {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}
+	}
+	if c.SigningSecretFile != "" {
+		errs = append(errs, errors.New("signingSecretFile is refused: Slack's signing secret belongs to maku-broker, which verifies every signed request (human.chat); remove it from the adapter's config"))
+	}
+	switch c.Transport {
+	case transportSocket:
+		if c.AppTokenFile == "" {
+			errs = append(errs, errors.New("appTokenFile is required under transport socket"))
+		}
+	case transportEvents:
+	default:
+		errs = append(errs, fmt.Errorf("transport %q is not socket or events", c.Transport))
+	}
+	if c.ConfirmTTL < 0 || c.ConfirmTTL > time.Hour {
+		errs = append(errs, fmt.Errorf("confirmTTL %v must be between 0 (the default, 10m) and 1h", c.ConfirmTTL))
+	}
+	if c.DMFeedChannel != "" && !feedChannelRE.MatchString(c.DMFeedChannel) {
+		errs = append(errs, fmt.Errorf("dmFeedChannel %q is not a Slack channel id", c.DMFeedChannel))
 	}
 	for name, v := range map[string]string{"brokerURL": c.BrokerURL, "roomsURL": c.RoomsURL, "apiBaseURL": c.APIBaseURL} {
 		if u, err := url.Parse(v); v != "" && (err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "") {
@@ -200,9 +292,6 @@ func (c Config) validate() error {
 	if !teamRE.MatchString(c.TeamID) {
 		errs = append(errs, fmt.Errorf("teamID %q is not a Slack workspace id", c.TeamID))
 	}
-	if len(c.Channels) == 0 {
-		errs = append(errs, errors.New("channels: at least one channel is required"))
-	}
 	ids := make([]string, 0, len(c.Channels))
 	for id := range c.Channels {
 		ids = append(ids, id)
@@ -210,7 +299,8 @@ func (c Config) validate() error {
 	sort.Strings(ids)
 	for _, id := range ids {
 		ch := c.Channels[id]
-		if !channelRE.MatchString(id) {
+		if !feedChannelRE.MatchString(id) {
+			// A DM is no served channel: DMs are served without a channels: entry.
 			errs = append(errs, fmt.Errorf("channels: %q is not a Slack channel id", id))
 		}
 		if ch.Upkeep == nil {

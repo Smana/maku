@@ -20,6 +20,9 @@ import (
 func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
 	t.Helper()
 	rig, _ := withProposals(t)
+	// The fake Slack's message ts count from 1729 s: the rig's clock stands there, so a Confirm's age
+	// is measured from its ts as the broker measures it (I2).
+	rig.now = time.Unix(1729, 0)
 	ch := rig.app.Channels["C03"]
 	ch.Intents = IntentsOff
 	ch.IntentActions = intentActions
@@ -31,12 +34,20 @@ func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
 	return rig, ab
 }
 
+// pressAct presses actionID with value on the message at msgTS, which Slack echoes with its blocks as
+// the App posted them, so a Confirm's maku_text block comes back as it would.
 func pressAct(t *testing.T, rig *appRig, user, msgTS, actionID, value, actionTS string) {
 	t.Helper()
+	message := map[string]any{"ts": msgTS}
+	for _, p := range rig.posts() {
+		if p.ts == msgTS && len(p.blocks) > 0 {
+			message["blocks"] = p.blocks
+		}
+	}
 	st := rig.interact(pressPayload(t, func(m map[string]any) {
 		m["user"] = map[string]any{"id": user}
 		m["container"] = map[string]any{"type": "message", "message_ts": msgTS, "channel_id": "C03"}
-		m["message"] = map[string]any{"ts": msgTS}
+		m["message"] = message
 		m["actions"] = []any{map[string]any{
 			"action_id": actionID,
 			"value":     value,
@@ -48,6 +59,26 @@ func pressAct(t *testing.T, rig *appRig, user, msgTS, actionID, value, actionTS 
 	}
 }
 
+// confirmOf is the posted Confirm card's grammar button: its action id and its value.
+func confirmOf(t *testing.T, p post) (actionID, value string) {
+	t.Helper()
+	blocks := blocksOf(t, p.blocks)
+	btns := blocks[len(blocks)-1].buttons(t)
+	if len(btns) != 2 || !chat.IsWriteAction(btns[0].ActionID) {
+		t.Fatalf("confirm buttons = %+v, want a grammar Confirm and a Cancel", btns)
+	}
+	return btns[0].ActionID, btns[0].Value
+}
+
+// pressConfirm presses the Confirm card p's Confirm as user.
+func pressConfirm(t *testing.T, rig *appRig, user string, p post, actionTS string) {
+	t.Helper()
+	id, v := confirmOf(t, p)
+	pressAct(t, rig, user, p.ts, id, v, actionTS)
+}
+
+// R3 and §3.3: a Confirm is the grammar's confirm:<kind> with chat.ButtonValue's {room, by}; stop and
+// retry bind no text (their routes carry none), and the Cancel stays adapter-local.
 func TestStopPhraseDrawsConfirm(t *testing.T) {
 	cases := []struct {
 		phrase      string
@@ -108,10 +139,10 @@ func TestStopPhraseDrawsConfirm(t *testing.T) {
 				t.Fatalf("blocks = %+v", blocks)
 			}
 			btns := blocks[1].buttons(t)
-			wantVal := "v1|act|" + tc.action + "|" + answerRoom
+			wantVal := `{"room":"` + answerRoom + `","by":"U02DEF"}`
 			if len(btns) != 2 ||
-				btns[0].Text.Text != tc.confirmText || btns[0].ActionID != actionActConfirm || btns[0].Value != wantVal ||
-				btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != wantVal {
+				btns[0].Text.Text != tc.confirmText || btns[0].ActionID != actGrammar[tc.action] || btns[0].Value != wantVal ||
+				btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != "v1|act|"+tc.action+"|"+answerRoom {
 				t.Fatalf("buttons = %+v", btns)
 			}
 
@@ -190,10 +221,9 @@ func TestStopConfirmOnlyNamedPresser(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
 	rig.replySaid("U02DEF", "1729.9001", "stop")
 	confirm := rig.lastPost()
-	val := "v1|act|stop|" + answerRoom
 
-	pressAct(t, rig, "U09XYZ", confirm.ts, actionActConfirm, val, "1729.0601")
-	pressAct(t, rig, "U09XYZ", confirm.ts, actionActCancel, val, "1729.0602")
+	pressConfirm(t, rig, "U09XYZ", confirm, "1729.0601")
+	pressAct(t, rig, "U09XYZ", confirm.ts, actionActCancel, "v1|act|stop|"+answerRoom, "1729.0602")
 
 	whispers := rig.slack.whispers()
 	if len(whispers) != 2 {
@@ -218,7 +248,7 @@ func TestStopConfirmExpires(t *testing.T) {
 	confirm := rig.lastPost()
 
 	rig.now = rig.now.Add(10*time.Minute + time.Second)
-	pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|stop|"+answerRoom, "1729.0601")
+	pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
 
 	if got := rig.broker.stoppedCalls(); len(got) != 0 {
 		t.Fatalf("expired confirm called Broker.Stop: %+v", got)
@@ -249,10 +279,11 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 			rig.replySaid("U02DEF", "1729.9001", "stop")
 			confirm := rig.lastPost()
 
-			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|stop|"+answerRoom, "1729.0601")
+			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
 
 			calls := rig.broker.stoppedCalls()
 			wantAct := socketAct(chat.ActionConfirmStop, answerRoom, "")
+			_, wantAct.Value = confirmOf(t, confirm)
 			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAct) {
 				t.Fatalf("stoppedCalls = %+v, want [%+v]", calls, wantAct)
 			}
@@ -262,7 +293,7 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 			}
 
 			// A second press after the confirm was resolved does not reach the broker again.
-			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|stop|"+answerRoom, "1729.0602")
+			pressConfirm(t, rig, "U02DEF", confirm, "1729.0602")
 			if len(rig.broker.stoppedCalls()) != 1 {
 				t.Fatalf("second press called Broker.Stop again: %+v", rig.broker.stoppedCalls())
 			}
@@ -284,10 +315,11 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 			rig.replySaid("U02DEF", "1729.9001", "retry")
 			confirm := rig.lastPost()
 
-			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|retry|"+answerRoom, "1729.0601")
+			pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
 
 			calls := rig.broker.retriedCalls()
 			wantAct := socketAct(chat.ActionConfirmRetry, answerRoom, "")
+			_, wantAct.Value = confirmOf(t, confirm)
 			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAct) {
 				t.Fatalf("retriedCalls = %+v, want [%+v]", calls, wantAct)
 			}
@@ -371,7 +403,9 @@ func (b *blockingStopBroker) Stop(_ context.Context, _ chat.ActionRequest) (chat
 func TestActPressSerializesDoubleClick(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
 	rig.replySaid("U02DEF", "1729.9001", "stop")
-	confirmTS := rig.lastPost().ts
+	confirmPost := rig.lastPost()
+	confirmTS := confirmPost.ts
+	_, confirmValue := confirmOf(t, confirmPost)
 
 	bb := &blockingStopBroker{
 		BrokerAPI: rig.app.Broker,
@@ -385,8 +419,8 @@ func TestActPressSerializesDoubleClick(t *testing.T) {
 		User:      "U02DEF",
 		Channel:   "C03",
 		MessageTS: confirmTS,
-		ActionID:  actionActConfirm,
-		Value:     actValue(actStop, answerRoom),
+		ActionID:  chat.ActionConfirmStop,
+		Value:     confirmValue,
 	}
 	outcomes := make([]string, 2)
 	var wg sync.WaitGroup

@@ -109,7 +109,7 @@ func TestWaitFinishesTheEventInFlight(t *testing.T) {
 	req.Header.Set("X-Slack-Request-Timestamp", ts)
 	req.Header.Set("X-Slack-Signature", slackSign(rigSecret, ts, body))
 	w := httptest.NewRecorder()
-	rig.app.Events().ServeHTTP(w, req)
+	rig.app.door().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("events: %d", w.Code)
 	}

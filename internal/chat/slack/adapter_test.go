@@ -6,17 +6,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/intent"
 )
 
-func slackServer(t *testing.T, handle func(method string, r *http.Request, body []byte) string) *SlackClient {
+func slackServer(t *testing.T, handle func(method string, r *http.Request, body []byte) string) *Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -26,7 +33,7 @@ func slackServer(t *testing.T, handle func(method string, r *http.Request, body 
 		_, _ = io.WriteString(w, handle(r.URL.Path, r, body))
 	}))
 	t.Cleanup(srv.Close)
-	return &SlackClient{BaseURL: srv.URL + "/api/", Token: func() string { return "xoxb-test" }, HC: srv.Client()}
+	return &Client{BaseURL: srv.URL + "/api/", Token: func() string { return "xoxb-test" }, HC: srv.Client()}
 }
 
 // R22/R23: Post sends chat.postMessage with the metadata and no unfurling, and returns ts.
@@ -362,4 +369,103 @@ func TestUpdateProposalWire(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 	})
+}
+
+// Bug #6: a DM (D…) is a channel the provider posts in like a public (C…) or private (G…) one; an id
+// of no Slack shape is refused before any call.
+func TestSlackAdapter_AcceptsDMChannels(t *testing.T) {
+	var mu sync.Mutex
+	var posted []string
+	c := slackServer(t, func(_ string, _ *http.Request, body []byte) string {
+		var m map[string]any
+		_ = json.Unmarshal(body, &m)
+		mu.Lock()
+		posted = append(posted, fmt.Sprint(m["channel"]))
+		mu.Unlock()
+		return `{"ok":true,"ts":"1729.0002"}`
+	})
+	p := &Provider{Client: c}
+	for _, ch := range []string{"D01234567", "C01234567", "G01234567"} {
+		if _, err := p.PostMessage(t.Context(), chat.ThreadRef{Channel: ch}, chat.Message{Text: "hi"}); err != nil {
+			t.Errorf("%s: %v", ch, err)
+		}
+		if _, err := p.PostCard(t.Context(), chat.ThreadRef{Channel: ch, Thread: "1729.0001"}, chat.Card{Text: "hi"}); err != nil {
+			t.Errorf("%s card: %v", ch, err)
+		}
+	}
+	for _, ch := range []string{"", "X01234567", "d01234567", "D0", "D01234567<!channel>", "C0123 4567", "U01234567"} {
+		if _, err := p.PostMessage(t.Context(), chat.ThreadRef{Channel: ch}, chat.Message{Text: "hi"}); !errors.Is(err, ErrBadRef) {
+			t.Errorf("%q: %v, want ErrBadRef", ch, err)
+		}
+	}
+	if err := p.PinMessage(t.Context(), chat.ThreadRef{Channel: "D01234567"}, "not-a-ts"); !errors.Is(err, ErrBadRef) {
+		t.Errorf("pin of a bad ts: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(posted, ",") != "D01234567,D01234567,C01234567,C01234567,G01234567,G01234567" {
+		t.Fatalf("posted to %v", posted)
+	}
+	// A DM's click passes the shape check: Bug #6 read every D… press as foreign.
+	in, ok := parseInteraction([]byte(formBody(pressPayload(t, func(m map[string]any) { m["channel"] = map[string]any{"id": "D01234567"} }))))
+	if !ok || in.Channel != "D01234567" {
+		t.Fatalf("a DM press: %+v %v", in, ok)
+	}
+}
+
+// v5 §3.3 step 5, R6: the broker's own fixture, a block_actions click on a Confirm card. The card
+// the adapter draws binds exactly the text Slack echoes back, once Slack's three escapes are undone,
+// for a text with &, <, >, a newline and non-ASCII; and its Confirm's value is the fixture's.
+func TestSlackAdapter_ConfirmCardEchoesBoundText(t *testing.T) {
+	raw, err := os.ReadFile("../../humanapi/testdata/slack_block_actions_confirm.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "keep the café's <legacy> headers & retry > 2 times\nthen run task check ✓"
+	in, ok := parseInteraction([]byte(formBody(string(raw))))
+	if !ok || in.ActionID != chat.ActionConfirmSteer || in.Channel != "D0123WXYZ" || in.BoundText != text {
+		t.Fatalf("the click reads %+v (ok %v), want the bound text %q", in, ok, text)
+	}
+	v, err := chat.CheckConfirm(chat.ActionClick{ActionID: in.ActionID, Value: in.Value, MessageAt: time.Unix(1764419990, 0),
+		BoundText: in.BoundText}, "U0123ABCD", time.Unix(1764419999, 0), 0)
+	if err != nil || v.Room != "k3f7q2cd" || v.TH != intent.ConfirmHash(text) {
+		t.Fatalf("CheckConfirm = %+v, %v", v, err)
+	}
+
+	card, err := chat.ConfirmCard(chat.ActionConfirmSteer, chat.ConfirmPayload{Room: "k3f7q2cd"}, text, "U0123ABCD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn, err := cardBlocks("", card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []echoBlock
+	if err := json.Unmarshal(drawn, &blocks); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := boundTextOf(blocks); !ok || got != text {
+		t.Fatalf("the drawn maku_text = %q (ok %v)", got, ok)
+	}
+	var fixture struct {
+		Message struct {
+			Blocks []struct {
+				echoBlock
+				Elements []struct {
+					Value string `json:"value"`
+				} `json:"elements"`
+			} `json:"blocks"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	// What Slack echoes is the drawn block with its three escapes applied.
+	escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(blocks[0].Text.Text)
+	if fixture.Message.Blocks[1].BlockID != boundBlockID || fixture.Message.Blocks[1].Text.Text != escaped {
+		t.Fatalf("Slack echoes %q, the card drew %q", fixture.Message.Blocks[1].Text.Text, escaped)
+	}
+	if card.Buttons[0].Value != fixture.Message.Blocks[2].Elements[0].Value {
+		t.Fatalf("the Confirm's value %s, the fixture's %s", card.Buttons[0].Value, fixture.Message.Blocks[2].Elements[0].Value)
+	}
 }

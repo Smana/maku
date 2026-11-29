@@ -32,7 +32,7 @@ jkind Role "$d | .rules == [{\"apiGroups\": [\"\"], \"resources\": [\"configmaps
 jkind RoleBinding "$d | .subjects == [{\"kind\": \"ServiceAccount\", \"name\": \"factory-slack-app\", \"namespace\": \"agent-system\"}]" 'bound to the App'
 jkind ConfigMap 'select(.metadata.name == "factory-slack-threads") | (has("data") | not) and .metadata.annotations["helm.sh/resource-policy"] == "keep"' 'the thread map: no data key (Helm never resets it), kept (EX10)'
 cfg="$(yq 'select(.metadata.name == "factory-slack-app-config") | .data."config.yaml"' - <<<"$out")"
-yq -o=json -I0 '.' <<<"$cfg" | jq -e '. == {"signingSecretFile": "/etc/factory-slack-app/slack/signing-secret", "botTokenFile": "/etc/factory-slack-app/slack/bot-token",
+yq -o=json -I0 '.' <<<"$cfg" | jq -e '. == {"transport": "events", "botTokenFile": "/etc/factory-slack-app/slack/bot-token",
   "botUserIDFile": "/etc/factory-slack-app/slack/bot-user-id", "webhookKeyFile": "/etc/factory-slack-app/webhook/signing-key",
   "clientIDFile": "/etc/factory-slack-app/principal/client-id", "clientSecretFile": "/etc/factory-slack-app/principal/client-secret",
   "projectIDFile": "/etc/factory-slack-app/principal/project-id", "issuerURL": "https://idp.example.test",
@@ -60,7 +60,7 @@ bad 'image.tag is <version>@sha256:<digest>' --set image.tag=v1 "${base[@]:2}"
 bad 'roomsURL is required' "${base[@]}" --set roomsURL=
 bad 'issuerURL is required' "${base[@]}" --set issuerURL=
 bad 'config.brokerURL: the chart derives it' "${base[@]}" --set config.brokerURL=http://x
-bad 'config.signingSecretFile: the chart derives it' "${base[@]}" --set config.signingSecretFile=/x
+bad 'config.transport: the chart derives it' "${base[@]}" --set config.transport=socket
 helm template s . -n agent-system --set e2e.unpinnedImages=true --set image.tag=e2e "${base[@]:2}" >/dev/null || { echo 'FAIL: e2e.unpinnedImages admits a plain tag' >&2; fail=1; }
 # the support floor (D26)
 msg="$(helm template s . "${base[@]}" --kube-version 1.29.0 2>&1 >/dev/null || true)"

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/metrics"
@@ -150,7 +151,13 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 			}
 		}()
 	}
-	serve(&front, runCtx, routed("POST /slack/events", a.Events()), events)
+	// Slack's events door verifies through the broker and is served only under the Events API; under
+	// Socket Mode nothing public answers on it.
+	eventsDoor := http.NotFoundHandler()
+	if cfg.Transport == chat.TransportEvents {
+		eventsDoor = routed("POST /slack/events", a.Events())
+	}
+	serve(&front, runCtx, eventsDoor, events)
 	serve(&front, runCtx, routed("POST /webhooks", a.Webhooks()), hooks)
 	serve(&bak, opsCtx, ops, opsLn)
 	a.StartDigest(runCtx)
@@ -185,11 +192,15 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 // (http only on loopback, for tests). It names the field, never the content.
 func checkSlackInputs(cfg slack.Config) error {
 	var errs []error
-	for _, f := range []struct{ field, path string }{
-		{"signingSecretFile", cfg.SigningSecretFile}, {"botTokenFile", cfg.BotTokenFile},
+	files := []struct{ field, path string }{
+		{"botTokenFile", cfg.BotTokenFile},
 		{"webhookKeyFile", cfg.WebhookKeyFile}, {"clientIDFile", cfg.ClientIDFile},
 		{"clientSecretFile", cfg.ClientSecretFile}, {"botUserIDFile", cfg.BotUserIDFile},
-	} {
+	}
+	if cfg.Transport == chat.TransportSocket {
+		files = append(files, struct{ field, path string }{"appTokenFile", cfg.AppTokenFile})
+	}
+	for _, f := range files {
 		if fileValue(f.path) == "" {
 			errs = append(errs, fmt.Errorf("%s is empty or unreadable", f.field))
 		}
@@ -294,14 +305,14 @@ func newSlackApp(cfg slack.Config, cl client.Client, rec slack.Recorder, log *sl
 	hc := httpx.New(slackTimeout, nil)
 	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
 	return &slack.App{
-		Slack:    &slack.SlackClient{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
-		Broker:   slack.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc},
-		Threads:  slack.ConfigMapThreads{C: cl, Namespace: cfg.Namespace, Now: time.Now, Logger: log},
-		Verifier: slack.Verifier{Secret: func() string { return fileValue(cfg.SigningSecretFile) }, Now: time.Now},
+		Slack:   &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
+		Broker:  slack.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc},
+		Threads: slack.ConfigMapThreads{C: cl, Namespace: cfg.Namespace, Now: time.Now, Logger: log},
 		WebhookKeys: func() ([][]byte, error) {
 			return webhook.ReadKeys(cfg.WebhookKeyFile)
 		},
 		TeamID: cfg.TeamID, BotUserID: fileValue(cfg.BotUserIDFile), RoomsURL: cfg.RoomsURL, Channels: cfg.Channels,
+		Transport: cfg.Transport, AllowUnsignedDecisions: cfg.AllowUnsignedDecisions, ConfirmTTL: cfg.ConfirmTTL,
 		EscalatedHours: cfg.EscalatedHours,
 		Now:            time.Now, Metrics: rec, Logger: log,
 	}

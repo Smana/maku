@@ -605,8 +605,8 @@ data:
     namespace: agent-system
     projectIDFile: /etc/factory-slack-app/principal/project-id
     roomsURL: https://rooms.priv.example.test
-    signingSecretFile: /etc/factory-slack-app/slack/signing-secret
     teamID: T07J97G2K2P
+    transport: events
     webhookKeyFile: /etc/factory-slack-app/webhook/signing-key
 ---
 # Source: agent-factory/charts/slack/templates/threads-configmap.yaml
@@ -1583,7 +1583,7 @@ spec:
         app.kubernetes.io/part-of: agent-factory
         app.kubernetes.io/managed-by: Helm
       annotations:
-        checksum/config: ee7df0063a7d719283a5ad772445cb7518d7594fea4c0292081a3ce2dcddc4c8
+        checksum/config: fdd0bd1ce926a856549000753670abc1dba8c1d3a6c6e6108f4277c3d40f183a
     spec:
       serviceAccountName: factory-slack-app
       # The thread map's get and update (rbac.yaml).

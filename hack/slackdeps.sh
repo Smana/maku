@@ -24,10 +24,9 @@ residual_pkgs=(
   "$mod/internal/roomview"
 )
 # Kubernetes packages the adapter may import directly, per file: the ConfigMap thread store (removed by
-# Phase 2 T7) and the config loader's sigs.k8s.io/yaml (rewritten on yaml.v3 by T4).
+# Phase 2 T7).
 declare -A residual_direct=(
   [threads.go]="k8s.io/api/core/v1 k8s.io/apimachinery/pkg/api/errors k8s.io/apimachinery/pkg/apis/meta/v1 sigs.k8s.io/controller-runtime/pkg/client"
-  [config.go]="sigs.k8s.io/yaml"
 )
 
 imports=$(go list -f '{{join .Imports "\n"}}' ./internal/chat/slack)

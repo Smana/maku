@@ -68,42 +68,53 @@ func approvalsRig(t *testing.T) *appRig {
 	return rig
 }
 
-// Invariant 5 over the second body shape: unsigned, stale and oversized interactivity posts are 401
-// bad_signature, counted, and reach no broker call; the JSON events path still works from the same
-// handler.
+// Invariant 5 over the second body shape, v5: the App holds no secret. A press outside the write
+// grammar is verified by the broker before it is read further: unsigned, it is 401 bad_signature,
+// counted, with no broker call. A decide:* press is a write: its proof rides to the broker, and a
+// proof the broker refuses leaves Slack untouched (C1). A body over Slack's 1 MiB cap is 413, and the
+// JSON events path still works from the same handler.
 func TestSlackInteractivitySignature(t *testing.T) {
 	rig := approvalsRig(t)
-	press := formBody(pressPayload(t, nil))
+	eventsTransport(rig, newFakeVerify(t))
+	seedCard(t, rig, cardTS, cardApprovalID)
+	before := slackActivity(rig)
 
-	// Unsigned: the signature is the first thing, and nothing of the body is read before it.
-	if st := rig.postInteractionAs(press, formCT, rig.now.Unix(), false); st != http.StatusUnauthorized {
-		t.Fatalf("an unsigned press: %d, want 401", st)
+	open := formBody(pressPayload(t, func(m map[string]any) { m["actions"] = action(actionActStop, actValue(actStop, "26zfnuxm")) }))
+	if st := rig.postInteractionAs(open, formCT, rig.now.Unix(), false); st != http.StatusUnauthorized {
+		t.Fatalf("an unsigned non-write press: %d, want 401", st)
 	}
 	if n := rig.metrics.count("interactions", "bad_signature"); n != 1 {
 		t.Fatalf("interactions/bad_signature counted %d times, want 1", n)
 	}
-	if got := rig.broker.decided(); len(got) != 0 {
-		t.Fatalf("an unsigned press reached the broker: %+v", got)
-	}
 
-	// Stale: six minutes old, correctly signed for its own timestamp.
-	if st := rig.postInteractionAs(press, formCT, rig.now.Add(-6*time.Minute).Unix(), true); st != http.StatusUnauthorized {
-		t.Fatalf("a stale press: %d, want 401", st)
+	press := formBody(pressPayload(t, nil))
+	rig.broker.decideAnswer = "invalid_signature" // the broker's answer to a proof that does not hold
+	if st := rig.postInteractionAs(press, formCT, rig.now.Unix(), false); st != http.StatusOK {
+		t.Fatalf("an unsigned decide: %d, want 200", st)
 	}
-	if n := rig.metrics.count("interactions", "bad_signature"); n != 2 {
-		t.Fatalf("interactions/bad_signature counted %d times, want 2", n)
+	if got := rig.broker.decided(); len(got) != 1 || got[0].Proof == nil || got[0].Transport != chat.TransportEvents {
+		t.Fatalf("the unsigned decide reached the broker as %+v, want once with its proof", got)
+	}
+	if after := slackActivity(rig); after != before {
+		t.Fatalf("an unsigned decide touched Slack: %d calls, want none", after-before)
+	}
+	if n := rig.metrics.count("interactions", "unverified"); n != 1 {
+		t.Fatalf("interactions/unverified counted %d times, want 1", n)
 	}
 
 	// Over Slack's 1 MiB body cap.
-	if st := rig.postInteraction("payload=" + strings.Repeat("a", maxSlackBody)); st != http.StatusUnauthorized {
-		t.Fatalf("an oversized press: %d, want 401", st)
+	if st := rig.postInteraction("payload=" + strings.Repeat("a", maxSlackBody)); st != http.StatusRequestEntityTooLarge {
+		t.Fatalf("an oversized press: %d, want 413", st)
 	}
-	if n := rig.metrics.count("interactions", "bad_signature"); n != 3 {
-		t.Fatalf("interactions/bad_signature counted %d times, want 3", n)
+	if n := rig.metrics.count("interactions", "too_large"); n != 1 {
+		t.Fatalf("interactions/too_large counted %d times, want 1", n)
 	}
 
 	// Signed and shaped: the press is handled, once.
-	if st := rig.postInteraction(press); st != http.StatusOK {
+	rig.broker.decideAnswer = ""
+	if st := rig.postInteraction(formBody(pressPayload(t, func(m map[string]any) {
+		m["actions"] = []any{map[string]any{"action_id": actionApprove, "value": cardValue(cardApprovalID, cardBranch), "action_ts": "1729.0601"}}
+	}))); st != http.StatusOK {
 		t.Fatalf("a signed press: %d, want 200", st)
 	}
 	if n := rig.metrics.count("interactions", "decided"); n != 1 {
