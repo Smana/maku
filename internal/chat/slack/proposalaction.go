@@ -515,7 +515,7 @@ func (a *App) taskConfirm(ctx context.Context, ev chat.IncomingEvent, in interac
 		return a.pressAnswer(ctx, in, thread, "Not filed: this confirmation expired; press Confirm on the proposal again.", "expired")
 	case err != nil:
 		return a.pressAnswer(ctx, in, thread, proposalButtonLine, "refused")
-	case v.Handoff != tc.ID || v.PlanHash != tc.Hash:
+	case v.Handoff != tc.ID || v.PlanHash != tc.Hash || v.By != tc.Author:
 		return a.pressAnswer(ctx, in, thread, planChangedLine, "refused")
 	case !a.servesHere(in.Channel, tc.Repo):
 		return a.pressAnswer(ctx, in, thread, fmt.Sprintf(proposalRepoGoneLine, slackText(tc.Repo)), "refused")

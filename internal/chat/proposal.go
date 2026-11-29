@@ -183,7 +183,9 @@ func TaskConfirm(p Proposal) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	c.Text = "Confirm filing " + line + "?"
+	// The fallback text is fixed words: a provider may read it as markup, and the title is the
+	// planner's, drawn from user text. The line itself is BoundText, which a provider renders plain.
+	c.Text = "Confirm filing this task?"
 	if p.CeilingUSD > 0 {
 		c.Text += fmt.Sprintf(" Up to $%.2f.", p.CeilingUSD)
 	}
@@ -222,9 +224,11 @@ func FiledRooms(res ActionResult) []string {
 }
 
 // FileConfirmed sends one confirm:task and, once filed, makes sure every room it made is followed in
-// the thread with its author and filer (§4.6, Bug #8b). The broker binds each room itself; a room it
-// did not bind (an older broker) is put here, and a room already bound is left as the broker wrote it.
-// A binding failure is logged: the task is filed either way.
+// the thread with its author and filer (§4.6, Bug #8b). The broker binds each room in chat_threads
+// itself; b is the caller's own thread store, read by room: a room b does not hold yet is put (with
+// the broker's store that is a room an older broker did not bind; with an adapter's local map, as
+// Slack's ConfigMap until T7, every new room), and a room b already holds is left as it is. A binding
+// failure is logged: the task is filed either way.
 func FileConfirmed(ctx context.Context, f TaskFiler, b RoomBinder, req ActionRequest, in Filing, log *slog.Logger) (ActionResult, error) {
 	res, err := f.FileTask(ctx, req)
 	if err != nil || res.Result != "filed" || b == nil {
@@ -311,6 +315,10 @@ func (e *Proposals) Mention(ctx context.Context, ev IncomingEvent, bind *Binding
 	msgs, err := e.Provider.ThreadMessages(ctx, ev.Ref)
 	if err != nil {
 		e.log().WarnContext(ctx, "chat thread read failed", "err", err)
+		if ev.MessageID != ev.Ref.Thread {
+			// The thread may hold someone else's open proposal: the author check fails closed.
+			return e.say(ctx, ev.Ref, "Not proposed: this thread could not be read just now; mention me again in a minute.", "error")
+		}
 	}
 	if author := threadAuthor(msgs, e.BotUser); author != "" && author != user {
 		return e.tell(ctx, ev.Ref, user, NotAuthorLine, "not_author")

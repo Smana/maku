@@ -829,10 +829,14 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 	defer unlock()
 	msgs, err := a.Slack.Thread(ctx, ev.Channel, thread)
 	if err != nil {
-		// The App cannot see whether the thread is closed, so it plans anyway rather than leaving the
-		// person with no answer at all: the broker's idempotency key is still what refuses a second
-		// filing on a thread that already has one.
 		a.log().Warn("slack thread fetch failed", "channel", ev.Channel, "err", err)
+		if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
+			// A mention inside a thread that cannot be read may be someone else's open proposal: v5
+			// §4.5's author check fails closed, so nothing is planned over it.
+			unlock()
+			return a.refusedWith(ctx, ev.Channel, thread, threadUnreadLine, "error")
+		}
+		// A top-level mention starts its own thread: there is nothing to read yet, so it plans.
 	}
 	latest, closed := a.threadProposal(msgs)
 	if closed {
@@ -850,6 +854,13 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 			prev = &p
 		}
 	}
+	// v5 §4.5: an open proposal is its author's alone. Anyone else's mention changes nothing, and they
+	// alone are told to start their own. It runs before the coordination route, so a coordination
+	// proposal is its author's too.
+	if author := threadAuthor(prev, msgs, a); author != "" && author != ev.User {
+		unlock()
+		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
+	}
 	// v4: exactly two named repositories select a coordination, planned through coordination_plan
 	// and confirmed on the parent's room page; any other count keeps this single-repository flow.
 	coordLatest, _, coordThread := a.coordinationThread(msgs)
@@ -862,12 +873,6 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 	}
 	if coordThread {
 		return a.refusedLine(ctx, ev.Channel, thread, coordinationTooManyLine)
-	}
-	// v5 §4.5: an open proposal is its author's alone. Anyone else's mention changes nothing, and they
-	// alone are told to start their own.
-	if author := threadAuthor(prev, msgs, a); author != "" && author != ev.User {
-		unlock()
-		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
 	}
 	if prev != nil && prev.Rev >= maxProposalRevisions {
 		if !say(proposalCappedLine) {
@@ -1238,6 +1243,8 @@ const (
 	defaultPlanningAfter = 4 * time.Second
 	planningLine         = "Planning… this can take a few seconds."
 	planDoneLine         = "Planning finished."
+	// threadUnreadLine is a mention in a thread Slack would not show: a passing failure.
+	threadUnreadLine = "Not proposed: this thread could not be read just now; mention me again in a minute."
 )
 
 // planStatus is the one "planning…" message a slow plan posts: ts is empty until it is, and settled
@@ -1660,14 +1667,17 @@ func proposalMeta(p ProposalPayload) (*Metadata, error) {
 	return meta, nil
 }
 
-// threadAuthor is who the thread's open proposal, or its open planner question, belongs to: "" when
-// the thread holds neither.
+// threadAuthor is who the thread's open proposal, its open planner question or its coordination
+// proposal belongs to: "" when the thread holds none.
 func threadAuthor(prev *ProposalPayload, msgs []Message, a *App) string {
 	if prev != nil {
 		return prev.Author
 	}
 	if _, q, ok := a.threadAsked(msgs); ok {
 		return q.Author
+	}
+	if _, cp, ok := a.coordinationThread(msgs); ok {
+		return cp.Author
 	}
 	return ""
 }

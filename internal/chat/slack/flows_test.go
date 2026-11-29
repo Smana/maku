@@ -5,6 +5,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -992,22 +993,27 @@ func TestDMProposesOverTheUsersRepositories(t *testing.T) {
 			calls[0].Text != mentionWords {
 			t.Fatalf("handoff = %+v", calls)
 		}
+		lockedSaid(t, rig)
 		if p := rig.lastPost(); p.channel != "D0123ABC" || p.thread != "1729.0001" {
 			t.Fatalf("the proposal is not in the DM's own thread: %+v", p)
 		} else if _, ok := p.meta.proposalPayload(); !ok {
 			t.Fatalf("not a proposal: %+v", p)
 		}
 	})
+	// The planner's single gap question is the repository choice (controller ruling, Phase 2); the
+	// locked private repository is still named, whatever else is eligible.
 	t.Run("several eligible repositories are the planner's candidates", func(t *testing.T) {
 		rig, _ := withProposals(t)
 		rig.app.Repos = &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{
 			{Repository: "Smana/ai-native-ref", Eligible: true, MaxCostUSD: 3},
-			{Repository: "Smana/cloud-native-ref", Eligible: true, MaxCostUSD: 2}}}}}
+			{Repository: "Smana/cloud-native-ref", Eligible: true, MaxCostUSD: 2},
+			{Repository: "Smana/secret", Private: true, Reason: chat.ReasonPrivateDisabled}}}}}
 		rig.app.dm(t.Context(), dm(mentionWords))
 		calls := rig.broker.handoffCalls()
 		if len(calls) != 1 || len(calls[0].Candidates) != 2 || calls[0].CeilingUSD != 2 {
 			t.Fatalf("handoff = %+v", calls)
 		}
+		lockedSaid(t, rig)
 	})
 	t.Run("no eligible repository", func(t *testing.T) {
 		rig, _ := withProposals(t)
@@ -1044,5 +1050,63 @@ func TestMentionInAnotherUsersProposalChangesNothing(t *testing.T) {
 		t.Fatalf("%d live proposals", len(live))
 	} else if p, _ := live[0].Metadata.proposalPayload(); p.Author != proposalAuthor {
 		t.Fatalf("the proposal's author moved to %q", p.Author)
+	}
+}
+
+// lockedSaid asserts the DM thread named the chat-locked private repository and the Room UI, once.
+func lockedSaid(t *testing.T, rig *appRig) {
+	t.Helper()
+	n := 0
+	for _, p := range rig.posts() {
+		if strings.Contains(p.text, "Smana/secret") {
+			if !strings.Contains(p.text, "https://rooms.example") || p.thread != "1729.0001" {
+				t.Fatalf("the locked line: %+v", p)
+			}
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the locked repository was named %d times: %+v", n, rig.posts())
+	}
+}
+
+// v5 §4.5 fails closed: a mention inside a thread Slack will not show may be in someone else's
+// proposal, so nothing is planned there; a top-level mention has no thread to read and plans.
+func TestMentionInAnUnreadableThreadPlansNothing(t *testing.T) {
+	rig, _, _ := proposalAt(t, 1)
+	rig.slack.threadErr = errors.New("ratelimited")
+	rig.event(`{"type":"app_mention","channel":"C03","user":"U07GHI","ts":"1729.9001","thread_ts":"` + proposalThreadTS +
+		`","text":"<@U0BOT> make it about the quickstart"}`)
+	if n := len(rig.broker.handoffCalls()); n != 0 {
+		t.Fatalf("an unreadable thread planned %d times", n)
+	}
+	if p := rig.lastPost(); p.text != threadUnreadLine || p.thread != proposalThreadTS {
+		t.Fatalf("the thread was told %+v", p)
+	}
+
+	top, _ := withProposals(t)
+	top.slack.threadErr = errors.New("ratelimited")
+	top.mention("C03", "1729.0005", "<@U0BOT> "+mentionWords)
+	if n := len(top.broker.handoffCalls()); n != 1 {
+		t.Fatalf("a top-level mention planned %d times, want 1", n)
+	}
+}
+
+// v5 §4.5 covers a coordination proposal too: another user's two-repository mention in its thread
+// plans nothing and rewrites nothing.
+func TestMentionInAnotherUsersCoordinationChangesNothing(t *testing.T) {
+	rig := coordRig(t)
+	rig.mention("C03", "1729.0001", "<@U0BOT> publish the v1 schema in "+repoContracts+" and consume it in "+repoConsumer)
+	before := len(rig.posts())
+	rig.event(`{"type":"app_mention","channel":"C03","user":"U07GHI","ts":"1729.9001","thread_ts":"1729.0001",` +
+		`"text":"<@U0BOT> publish v2 in ` + repoContracts + ` and consume it in ` + repoConsumer + `"}`)
+	if n := len(rig.broker.coordPlans); n != 1 {
+		t.Fatalf("another user's mention planned the coordination again: %d plans", n)
+	}
+	if len(rig.posts()) != before || len(rig.slack.proposalEdits()) != 0 || len(rig.slack.updatesMade()) != 0 {
+		t.Fatalf("another user's mention wrote: posts %+v edits %+v", rig.posts(), rig.slack.proposalEdits())
+	}
+	if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
+		t.Fatalf("the mentioner saw %+v", e)
 	}
 }

@@ -61,7 +61,7 @@ func TestProposalConfirm(t *testing.T) {
 		rig.broker.room = "26zfnuxm"
 		card := openConfirm(t, rig, ts, plan, 1)
 		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
-		if card.thread != proposalThreadTS || card.text != "Confirm filing "+line+"?" {
+		if card.thread != proposalThreadTS || card.text != "Confirm filing this task?" {
 			t.Fatalf("the Confirm card: %+v", card)
 		}
 		if got := makuText(t, card); got != line {
@@ -197,6 +197,54 @@ func TestProposalConfirm(t *testing.T) {
 		if len(tasks) != 1 || tasks[0].Proof == nil || tasks[0].User != "" || tasks[0].Transport != chat.TransportEvents ||
 			tasks[0].Handoff != defaultHandoffID || tasks[0].PlanHash != intake.Hash(plan) {
 			t.Fatalf("the events filing: %+v", tasks)
+		}
+	})
+
+	// The title is the planner's, drawn from user text: Slack reads a message's top-level text as
+	// mrkdwn, so the Confirm card's fallback is fixed words and the line rides plain_text alone.
+	t.Run("a hostile title stays inert on the Confirm card", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		hostile := clonePlan(t, plan)
+		hostile.Issues[0].Title = "docs: <!channel> see <https://x.example|y>"
+		rig.broker.setPlan(hostile, false, nil)
+		p, err := newProposal(hostile, intake.Hash(hostile), proposalAuthor, 1)
+		if err != nil {
+			t.Fatalf("newProposal: %v", err)
+		}
+		rig.slack.seed(Message{TS: ts, ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Proposal v1 · " + p.Hash,
+			Metadata: metaOf(t, proposalEventType, p)})
+		card := openConfirm(t, rig, ts, hostile, 1)
+		if strings.Contains(card.text, "<!channel>") || strings.Contains(card.text, "<https://") {
+			t.Fatalf("the fallback text carries live markup: %q", card.text)
+		}
+		for _, b := range cardBlocksOf(t, card) {
+			if b.Text != nil && b.Text.Type == "mrkdwn" && strings.Contains(b.Text.Text, "<!channel>") {
+				t.Fatalf("a mrkdwn block carries the title: %+v", b)
+			}
+		}
+		if got := makuText(t, card); got != intent.TaskLine(hostile.Repository, hostile.Issues[0].Title) {
+			t.Fatalf("maku_text = %q", got)
+		}
+	})
+
+	// M1: a thread-map write that failed is restored by the next Confirm: the broker answers the same
+	// room again, and the map does not hold it yet.
+	t.Run("a failed thread-map write is restored by the next Confirm", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.broker.room = "aaaaaaaa"
+		card := openConfirm(t, rig, ts, plan, 1)
+		rig.threads.putFail = 1
+		rig.slack.failProposalUpdates, rig.slack.failPosts = 1, 1 // the proposal stays live: no Filed line lands
+		pressTask(t, rig, card, proposalAuthor)
+		if _, ok := rig.threads.get("aaaaaaaa"); ok {
+			t.Fatal("the failed Put left an entry")
+		}
+		again := openConfirm(t, rig, ts, plan, 1)
+		if got := pressTask(t, rig, again, proposalAuthor); got != "filed" {
+			t.Fatalf("the second Confirm: %q", got)
+		}
+		if th, ok := rig.threads.get("aaaaaaaa"); !ok || th.TS != proposalThreadTS || th.Author != proposalAuthor {
+			t.Fatalf("the second Confirm did not restore the thread: %+v %v", th, ok)
 		}
 	})
 

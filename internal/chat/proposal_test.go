@@ -25,6 +25,7 @@ type fakeProvider struct {
 	cards      []Card
 	ephemerals []string // "<user>: <text>"
 	updates    int
+	threadErr  error
 }
 
 func (p *fakeProvider) Name() string { return "slack" }
@@ -68,6 +69,9 @@ func (p *fakeProvider) Message(_ context.Context, _ ThreadRef, id string) (Messa
 func (p *fakeProvider) ThreadMessages(context.Context, ThreadRef) ([]Message, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.threadErr != nil {
+		return nil, p.threadErr
+	}
 	return slices.Clone(p.msgs), nil
 }
 func (p *fakeProvider) UserName(context.Context, string) (string, string, error) { return "", "", nil }
@@ -224,6 +228,13 @@ func TestProposal_IgnoresNonAuthorMention(t *testing.T) {
 	}
 	if len(pr.ephemerals) != 1 || !strings.HasPrefix(pr.ephemerals[0], "U07OTHER: ") || !strings.Contains(pr.ephemerals[0], "your own") {
 		t.Fatalf("ephemerals = %q", pr.ephemerals)
+	}
+	// The check fails closed: a reply-mention in a thread that cannot be read plans nothing.
+	pr.threadErr = errNoMessage
+	inThread := dmMention("U07OTHER", "make it about the quickstart")
+	inThread.MessageID = "1764419000.000700"
+	if got := e.Mention(t.Context(), inThread, nil); got != "error" || len(b.handoffs) != 1 {
+		t.Fatalf("an unreadable thread: %q, %d plans", got, len(b.handoffs))
 	}
 }
 

@@ -47,7 +47,6 @@ var (
 
 // BrokerAPI is what the flows call on the broker; Broker has it, and the test fakes it.
 type BrokerAPI interface {
-	RunCreate(ctx context.Context, c RunCreate) (RunResult, error)
 	SlackLinkCode(ctx context.Context, team, user, handle, name string) (string, error)
 	SlackUnlink(ctx context.Context, team, user string) (bool, error)
 	// Handoff and HandoffCheck are the governed planner and its stored-plan check (UX2): a mention or a

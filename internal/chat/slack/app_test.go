@@ -256,13 +256,9 @@ type stubBroker struct {
 	mu        sync.Mutex
 	calls     []any
 	accepted  []RunCreate
-	refused   []RunCreate
 	deny      map[string]string
 	keys      map[string]bool
-	room      string       // run_create's room, "aaaaaaaa" when empty
-	sponsor   string       // run_create's sponsor
-	runErr    error        // run_create's error, before deny
-	replanned *intake.Plan // run_create's plan/v2 for a plan/v1, before deny
+	room      string // the filing's room, "aaaaaaaa" when empty
 	linkErr   error
 	links     []string // team/user/name of each slack_link_code
 	unlinked  map[string]bool
@@ -450,30 +446,6 @@ func (b *stubBroker) SlackUnlink(_ context.Context, team, user string) (bool, er
 	was := b.unlinked[key]
 	b.unlinked[key] = false
 	return was, nil
-}
-
-func (b *stubBroker) RunCreate(_ context.Context, c RunCreate) (RunResult, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.calls = append(b.calls, c)
-	if b.runErr != nil {
-		return RunResult{}, b.runErr
-	}
-	if b.replanned != nil {
-		return RunResult{Replanned: b.replanned}, nil
-	}
-	if text, ok := b.deny[c.OnBehalfOf]; ok {
-		b.refused = append(b.refused, c)
-		return RunResult{}, Refused(text)
-	}
-	b.accepted = append(b.accepted, c)
-	dup := b.keys[c.Key]
-	b.keys[c.Key] = true
-	room := b.room
-	if room == "" {
-		room = "aaaaaaaa"
-	}
-	return RunResult{Room: room, Issue: 42, Duplicate: dup, Sponsor: b.sponsor}, nil
 }
 
 // Decide records every press and answers the closed code the test told it to: a recorded decision by

@@ -67,32 +67,36 @@ func (a *App) dm(ctx context.Context, ev slackEvent) string {
 		}
 		return a.refusedLine(ctx, ev.Channel, thread, line)
 	}
-	code := a.propose(ctx, ev, ch, thread, text, 1)
+	if ch.locked != "" {
+		// A private repository chat may not file in is named once, at the request, with where to go.
+		a.sayLine(ctx, ev.Channel, thread, ch.locked)
+	}
+	code := a.propose(ctx, ev, ch.Channel, thread, text, 1)
 	a.proposalUpdate(ctx, countMention)
 	return code
 }
 
 // dmChannel is a DM's binding, read from GET /api/chat/repos: the repositories the user may file in
 // from chat and the lowest of their principal caps. One repository is the plan's with no question;
-// several are the planner's candidates, which it infers from or asks about. Not ok comes with the line
-// the thread says, or none when DMs are not set up here.
-func (a *App) dmChannel(ctx context.Context, user string) (Channel, string, bool) {
+// several are the planner's candidates, which it infers from or asks its single gap question about.
+// Not ok comes with the line the thread says, or none when DMs are not set up here.
+func (a *App) dmChannel(ctx context.Context, user string) (dmBinding, string, bool) {
 	if a.Repos == nil {
-		return Channel{}, "", false
+		return dmBinding{}, "", false
 	}
 	repos, err := a.Repos.Repos(ctx, user)
 	switch {
 	case err != nil:
 		a.log().Warn("chat repositories unread", "err", err)
-		return Channel{}, "Not proposed: your repositories could not be read just now; message me again in a minute.", false
+		return dmBinding{}, "Not proposed: your repositories could not be read just now; message me again in a minute.", false
 	case !repos.Linked:
 		_, line, _ := notProposed("not_linked", user)
-		return Channel{}, line, false
+		return dmBinding{}, line, false
 	}
 	choice := chat.ChooseRepos(repos)
+	locked := chat.LockedLine(choice.Locked, a.RoomsURL)
 	if len(choice.Eligible) == 0 {
-		return Channel{}, strings.TrimSpace("Not proposed: you may file in no repository from Slack. " +
-			chat.LockedLine(choice.Locked, a.RoomsURL)), false
+		return dmBinding{}, strings.TrimSpace("Not proposed: you may file in no repository from Slack. " + locked), false
 	}
 	ch := Channel{}
 	caps := make([]float64, 0, len(choice.Eligible))
@@ -100,8 +104,17 @@ func (a *App) dmChannel(ctx context.Context, user string) (Channel, string, bool
 		ch.Repositories = append(ch.Repositories, r.Repository)
 		caps = append(caps, r.MaxCostUSD)
 	}
-	ch.MaxCostUSD = chat.MaxCost(caps...) // the planner bounds it by the workflow's ceiling (§2.4)
-	return ch, "", true
+	// The lowest cap of the candidates: the planner bounds it by the workflow's ceiling, and the broker
+	// re-derives the chosen repository's DM ceiling at filing (§2.4), so a higher-capped repository is
+	// planned conservatively, never over its cap.
+	ch.MaxCostUSD = chat.MaxCost(caps...)
+	return dmBinding{Channel: ch, locked: locked}, "", true
+}
+
+// dmBinding is a DM's binding and the line naming the private repositories chat may not file in.
+type dmBinding struct {
+	Channel
+	locked string
 }
 
 // command is the mention's one-word command, "link" or "unlink", or "" for a proposal.
@@ -188,8 +201,12 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	isDM := !ok && dmRE.MatchString(ev.Channel)
 	if isDM && userRE.MatchString(ev.User) && ev.User != a.BotUserID {
 		// A DM thread's binding is the user's own repositories (v5 §2.3), read at the reply.
-		var line string
-		ch, line, ok = a.dmChannel(ctx, ev.User)
+		var (
+			line string
+			dc   dmBinding
+		)
+		dc, line, ok = a.dmChannel(ctx, ev.User)
+		ch = dc.Channel
 		if !ok && line != "" {
 			return a.refusedLine(ctx, ev.Channel, ev.ThreadTS, line)
 		}
