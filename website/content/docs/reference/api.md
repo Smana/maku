@@ -1326,11 +1326,14 @@ Under a signed transport the broker verifies the signature and the replay fence 
 5. **The filing.** The broker files the plan it stored, exactly as `run_create {handoff}` does: no
    title or text comes from the request, the stored plan's hash must be `planHash` (`plan_changed`),
    and the private-repository locks and the DM ceiling apply. A factory refusal answers its reason.
-6. **The thread.** The broker binds the new room to the verified channel and thread itself, the
-   verified user as author and filer. A room already bound to another thread keeps its binding, and
-   the task is filed either way.
+6. **The thread.** The broker binds every room the filing made to the verified channel and thread
+   itself, the verified user as author and filer: a `wholePlans` plan's rooms 2..N are bound and
+   attributed like its first. A room already bound to another thread keeps its binding, and the task
+   is filed either way.
 
-Answer: `{"result": "filed", task, room, issue, url, duplicate?}`, or `{"result": <code>}` with `200`
+Answer: `{"result": "filed", task, room, issue, url, duplicate?, issues}`, where `room` is the first
+task's and `issues` lists every filed task in plan order as `{task, room, issue, repository, url,
+duplicate?}` (one entry for a one-issue plan), or `{"result": <code>}` with `200`
 for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
 once in `maku_rooms_chat_proof_total`.
 

@@ -701,6 +701,9 @@ type ActionResult struct {
 	Issue     int    `json:"issue,omitempty"`
 	URL       string `json:"url,omitempty"`
 	Duplicate bool   `json:"duplicate,omitempty"`
+	// Issues is every task a filing made, in plan order (POST /api/chat/tasks): all of a wholePlans
+	// plan's rooms, each bound to the thread by the broker.
+	Issues []FiledIssue `json:"issues,omitempty"`
 }
 
 // Decide records one decide:approve or decide:deny click (POST /api/chat/decisions).

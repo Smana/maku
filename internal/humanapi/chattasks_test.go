@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,16 +24,24 @@ import (
 // plan.
 func chatTaskRig(t *testing.T, rig *chatRig, f TaskCreator, threads *memThreads) (env, intake.Plan) {
 	t.Helper()
+	return chatTaskRigFor(t, "slack-one-issue", rig, f, threads)
+}
+
+// chatTaskRigFor is chatTaskRig over the plan fixture name.
+func chatTaskRigFor(t *testing.T, fixture string, rig *chatRig, f TaskCreator, threads *memThreads) (env, intake.Plan) {
+	t.Helper()
 	at := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
 	st := newMemHandoffStore()
-	plan := planFixture(t, "slack-one-issue")
+	plan := planFixture(t, fixture)
+	plan.Alternatives = nil // display, held to the candidates: this rig serves one repository
 	plan.Hash = intake.Hash(plan)
 	raw, err := plan.JSON()
 	if err != nil {
 		t.Fatal(err)
 	}
+	candidates := []string{plan.Repository}
 	args, _ := json.Marshal(map[string]any{"text": "the install link is dead", "on_behalf_of": "slack:" + slackTeam + "/U02DEF",
-		"candidates": []string{plan.Repository}, "ceiling": 1.5})
+		"candidates": candidates, "ceiling": 1.5})
 	if err := st.PutHandoff(context.Background(), store.Handoff{ID: chatHandoffID, Principal: sponsoredP.ID, Args: args, Plan: raw,
 		Hash: plan.Hash, CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -41,6 +50,9 @@ func chatTaskRig(t *testing.T, rig *chatRig, f TaskCreator, threads *memThreads)
 	withMetrics := func(s *Server, _ *fanout.Hub, _ *hubView) {
 		s.ChatProof.Metrics = s.Metrics
 		s.Catalogue = NewCatalogueCache(&fakeFactoryCatalogue{}, nil, nil) // the DM ceiling's source (v5 §2.4)
+		if len(plan.Issues) > 1 && s.Intake != nil {
+			s.Intake.WholePlans = true // human.intake.wholePlans: a several-issue plan files whole
+		}
 	}
 	e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP), withHandoffs(st),
 		intakeOption(t, func(fi *fakeIntake, _ *Intake) { fi.surface = string(intake.SurfaceSlack); fi.advanceTo(at) }),
@@ -229,4 +241,51 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 			t.Fatalf("thread row = %+v %v", row, found)
 		}
 	})
+}
+
+// seqTaskFactory answers one result per call, in order: a whole plan's tasks each get their own room.
+type seqTaskFactory struct {
+	mu      sync.Mutex
+	answers []runrequest.TaskResult
+	got     []runrequest.TaskRequest
+}
+
+func (f *seqTaskFactory) CreateTask(_ context.Context, r runrequest.TaskRequest) (runrequest.TaskResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.got = append(f.got, r)
+	return f.answers[len(f.got)-1], nil
+}
+
+// v5 §4.6 (Bug #8b): a wholePlans filing binds every room it made to the thread, each with the
+// verified user as author and filer, and answers every filed issue.
+func TestChatTasks_WholePlanBindsEveryRoom(t *testing.T) {
+	const roomC = "cccccccc"
+	f := &seqTaskFactory{answers: []runrequest.TaskResult{
+		{Task: roomID, Room: roomID, Issue: 41}, {Task: roomB, Room: roomB, Issue: 42}, {Task: roomC, Room: roomC, Issue: 43}}}
+	threads := &memThreads{}
+	e, plan := chatTaskRigFor(t, "three", newChatRig(t, config.ChatTransportEvents, false), f, threads)
+	if len(plan.Issues) != 3 {
+		t.Fatalf("fixture has %d issues", len(plan.Issues))
+	}
+	line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
+	status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line))
+	if status != http.StatusOK || out["result"] != "filed" || out["room"] != roomID || len(f.got) != 3 {
+		t.Fatalf("whole plan: %d %v, %d tasks", status, out, len(f.got))
+	}
+	issues, _ := out["issues"].([]any)
+	if len(issues) != 3 {
+		t.Fatalf("issues = %v, want 3", out["issues"])
+	}
+	for i, room := range []string{roomID, roomB, roomC} {
+		it, _ := issues[i].(map[string]any)
+		if it["room"] != room || it["issue"] != float64(41+i) || !strings.EqualFold(it["repository"].(string), plan.Repository) {
+			t.Fatalf("issue %d = %v", i, it)
+		}
+		row, found, err := threads.ChatThreadByRoom(t.Context(), "slack", slackTeam, room, chatNow)
+		if err != nil || !found || row.Channel != "D0CHAT" || row.Thread != "1764419000.000100" ||
+			row.AuthorUser != "U02DEF" || row.FilerUser != "U02DEF" || !row.IsDM || row.TaskID != room {
+			t.Fatalf("room %s row = %+v %v %v", room, row, found, err)
+		}
+	}
 }

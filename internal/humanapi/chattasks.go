@@ -47,6 +47,19 @@ type chatTaskAnswer struct {
 	Issue     int    `json:"issue,omitempty"`
 	URL       string `json:"url,omitempty"`
 	Duplicate bool   `json:"duplicate,omitempty"`
+	// Issues is every task the filing made, in plan order: one for a one-issue plan, all of them for a
+	// wholePlans plan (v5 §4.6). Each room has its own thread row, so the adapter follows every one.
+	Issues []chatFiledIssue `json:"issues,omitempty"`
+}
+
+// chatFiledIssue is one filed task of a filing's answer.
+type chatFiledIssue struct {
+	Task       string `json:"task,omitempty"`
+	Room       string `json:"room"`
+	Issue      int    `json:"issue,omitempty"`
+	Repository string `json:"repository"`
+	Duplicate  bool   `json:"duplicate,omitempty"`
+	URL        string `json:"url,omitempty"`
 }
 
 // chatTasks is POST /api/chat/tasks.
@@ -59,7 +72,7 @@ func (s *Server) chatTasks(w http.ResponseWriter, r *http.Request) {
 	// answered as a failure, and the adapter's retry is a replay.
 	ctx, cancel := context.WithTimeout(r.Context(), mcpTimeout)
 	defer cancel()
-	res, result := s.chatFile(ctx, p, req, va)
+	res, all, repo, result := s.chatFile(ctx, p, req, va)
 	s.ChatProof.settle(r.Context(), p.ID, ChatTask, result)
 	if m := s.ChatProof.Metrics; m != nil {
 		m.ChatAction(r.Context(), va.Provider, string(ChatTask), chatProofWord(va), chatActionOutcome(result))
@@ -73,6 +86,13 @@ func (s *Server) chatTasks(w http.ResponseWriter, r *http.Request) {
 	if result == chatFiled {
 		out.Task, out.Room, out.Issue, out.Duplicate = res.Task, res.Room, res.Issue, res.Duplicate
 		out.URL = s.PublicURL + "/r/" + res.Room
+		for _, it := range all {
+			if it.Room == "" {
+				continue
+			}
+			out.Issues = append(out.Issues, chatFiledIssue{Task: it.Task, Room: it.Room, Issue: it.Issue,
+				Repository: repo, Duplicate: it.Duplicate, URL: s.PublicURL + "/r/" + it.Room})
+		}
 	}
 	writeJSON(w, out)
 }
@@ -80,64 +100,70 @@ func (s *Server) chatTasks(w http.ResponseWriter, r *http.Request) {
 // chatFile is everything after the proof: the binding, the shape, the clicker's link, the thread,
 // the handoff's author, the card's bound line, the filing and the thread row. It answers the
 // factory's task and the closed code.
-func (s *Server) chatFile(ctx context.Context, p authn.Principal, req ChatActionRequest, va VerifiedAction) (runrequest.TaskResult, string) {
-	none := runrequest.TaskResult{}
+func (s *Server) chatFile(ctx context.Context, p authn.Principal, req ChatActionRequest, va VerifiedAction) (runrequest.TaskResult, []runrequest.TaskResult, string, string) {
+	var none runrequest.TaskResult
 	if p.AccessToken == "" {
-		return none, slackNotPermitted
+		return none, nil, "", slackNotPermitted
 	}
 	if code := chatBound(ChatTask, req, va); code != "" {
-		return none, code
+		return none, nil, "", code
 	}
 	if code := s.chatFresh(va); code != "" {
-		return none, code
+		return none, nil, "", code
 	}
 	if !chatTaskShaped(req, va) {
-		return none, slackBadRequest
+		return none, nil, "", slackBadRequest
 	}
 	if s.ChatLinks == nil {
-		return none, slackUnavailable
+		return none, nil, "", slackUnavailable
 	}
 	if s.ChatAct != nil && !s.ChatAct.allow(va.Provider+"/"+va.WorkspaceID+"/"+va.UserID) {
-		return none, slackRateLimited
+		return none, nil, "", slackRateLimited
 	}
 	switch human, found, err := s.ChatLinks.ChatLink(ctx, va.Provider, va.WorkspaceID, va.UserID); {
 	case err != nil:
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "chat link", "err", err)
-		return none, slackUnavailable
+		return none, nil, "", slackUnavailable
 	case !found || human == "":
-		return none, slackNotLinked
+		return none, nil, "", slackNotLinked
 	}
 	onBehalfOf := sponsored.FormatChatIdentity(va.Provider, va.WorkspaceID, va.UserID)
 	// The handoff must be the clicker's own: a linked user cannot file another's stored plan.
 	_, _, stored, err := s.readHandoff(ctx, p, req.Handoff, onBehalfOf, true, intake.SurfaceSlack)
 	if err != nil {
-		return none, s.chatToolCode(ctx, err)
+		return none, nil, "", s.chatToolCode(ctx, err)
 	}
 	if len(stored.Issues) == 0 {
-		return none, slackBadRequest
+		return none, nil, "", slackBadRequest
 	}
 	if va.Signed && (!va.Bound || !sameID(intent.TaskLine(stored.Repository, stored.Issues[0].Title), va.BoundText)) {
-		return none, chatTextHashMismatch
+		return none, nil, "", chatTextHashMismatch
 	}
 	args, err := json.Marshal(map[string]string{"handoff": req.Handoff, "plan_hash": req.PlanHash, "on_behalf_of": onBehalfOf})
 	if err != nil {
-		return none, slackUnavailable
+		return none, nil, "", slackUnavailable
 	}
-	res, _, err := s.fileTasks(ctx, p, args, true)
+	res, all, err := s.fileTasks(ctx, p, args, true)
 	if err != nil {
-		return none, s.chatToolCode(ctx, err)
+		return none, nil, "", s.chatToolCode(ctx, err)
 	}
-	if s.ChatThreads != nil && res.Room != "" {
-		// The broker binds the thread itself, from the verified click: the adapter names no room.
+	if len(all) == 0 {
+		all = []runrequest.TaskResult{res}
+	}
+	// Every room the filing made is bound to the verified thread with the verified user as author and
+	// filer: a wholePlans plan's secondary rooms are followed and attributed like its first (Bug #8b).
+	for _, it := range all {
+		if s.ChatThreads == nil || it.Room == "" {
+			continue
+		}
 		err := s.ChatThreads.UpsertChatThread(ctx, store.ChatThread{Provider: va.Provider, Workspace: va.WorkspaceID,
-			Channel: va.ChannelID, Thread: va.ThreadID, RoomID: res.Room, Repository: stored.Repository,
-			AuthorUser: va.UserID, FilerUser: va.UserID, IsDM: chatIsDM(va.Provider, va.ChannelID), TaskID: res.Task}, s.now())
+			Channel: va.ChannelID, Thread: va.ThreadID, RoomID: it.Room, Repository: stored.Repository,
+			AuthorUser: va.UserID, FilerUser: va.UserID, IsDM: chatIsDM(va.Provider, va.ChannelID), TaskID: it.Task}, s.now())
 		if err != nil {
-			// The task is filed either way; the adapter can still bind the thread through PUT.
-			s.log().WarnContext(ctx, "chat thread not bound to a filed task", "room", res.Room, "err", err)
+			s.log().WarnContext(ctx, "chat thread not bound to a filed task", "room", it.Room, "err", err)
 		}
 	}
-	return res, chatFiled
+	return res, all, stored.Repository, chatFiled
 }
 
 // chatTaskShaped checks every field the filing reads: no room, approval, branch or text; a handoff

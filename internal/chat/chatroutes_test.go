@@ -189,12 +189,14 @@ func TestBrokerClient_ActionResults(t *testing.T) {
 		}
 	}
 
-	rs.set(200, `{"result":"filed","task":"t-26zfnuxm","room":"26zfnuxm","issue":42,"url":"https://rooms.example/r/26zfnuxm","duplicate":true}`)
+	rs.set(200, `{"result":"filed","task":"t-26zfnuxm","room":"26zfnuxm","issue":42,"url":"https://rooms.example/r/26zfnuxm","duplicate":true,`+
+		`"issues":[{"room":"26zfnuxm","issue":42,"repository":"Smana/ai-native-ref"},{"room":"bbbbbbbb","issue":43}]}`)
 	res, err := b.FileTask(ctx, ActionRequest{Provider: "slack", Transport: TransportSocket, Handoff: testHandoffID, PlanHash: "sha256:00",
 		Action: ActionConfirmTask})
 	want := ActionResult{Result: "filed", Status: 200, Task: "t-26zfnuxm", Room: "26zfnuxm", Issue: 42,
-		URL: "https://rooms.example/r/26zfnuxm", Duplicate: true}
-	if err != nil || res != want {
+		URL: "https://rooms.example/r/26zfnuxm", Duplicate: true,
+		Issues: []FiledIssue{{Room: "26zfnuxm", Issue: 42}, {Room: "bbbbbbbb", Issue: 43}}}
+	if err != nil || !reflect.DeepEqual(res, want) {
 		t.Fatalf("filed: %+v %v", res, err)
 	}
 
