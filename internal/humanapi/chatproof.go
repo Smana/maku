@@ -305,8 +305,18 @@ func (c *ChatProof) VerifyAction(ctx context.Context, principal string, kind Cha
 
 func (c *ChatProof) verifyAction(ctx context.Context, cfg ProviderConfig, v ProofVerifier, kind ChatActionKind,
 	req ChatActionRequest) (VerifiedAction, error) {
-	if req.Provider != cfg.Name {
+	if req.Provider == "" {
 		return VerifiedAction{}, errChatMalformed
+	}
+	// Another provider than the caller's own is refused before the proof is read (v5 §1.2), and so
+	// is another workspace under socket, where the envelope's workspace is the claim the route acts
+	// on. Under events the top-level workspace is ignored (§3.3): the verified team is checked.
+	workspace := req.Workspace
+	if cfg.Transport == config.ChatTransportEvents {
+		workspace = ""
+	}
+	if !inChatScope(cfg, req.Provider, workspace) {
+		return VerifiedAction{}, errChatNotPermitted
 	}
 	switch cfg.Transport {
 	case config.ChatTransportEvents:

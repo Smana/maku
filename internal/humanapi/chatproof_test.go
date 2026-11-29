@@ -339,7 +339,7 @@ func TestChatProof_EventsModeParsesVerifiedBytesOnly(t *testing.T) {
 			r.Proof.Headers = signedHeaders(chatSecret, chatNow.Add(-10*time.Minute), raw)
 		}, "stale_timestamp", http.StatusUnauthorized},
 		{"a raw body over 1 MiB", ChatStop, bytes.Repeat([]byte("a"), 1<<20+1), nil, "too_large", http.StatusRequestEntityTooLarge},
-		{"another provider's name", ChatStop, blockActions(t, chatTeam, "U0REAL", "confirm:stop", "{}"), func(r *ChatActionRequest) { r.Provider = "teams" }, "bad_request", http.StatusBadRequest},
+		{"another provider's name", ChatStop, blockActions(t, chatTeam, "U0REAL", "confirm:stop", "{}"), func(r *ChatActionRequest) { r.Provider = "teams" }, "not_permitted", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newChatRig(t, config.ChatTransportEvents, false)
@@ -509,7 +509,8 @@ func TestChatProof_SocketModeDecideFailClosed(t *testing.T) {
 		mut  func(*ChatActionRequest)
 		code string
 	}{
-		{"a peer workspace", ChatStop, func(r *ChatActionRequest) { r.Workspace = "T0PEER" }, "workspace_mismatch"},
+		{"a peer workspace", ChatStop, func(r *ChatActionRequest) { r.Workspace = "T0PEER" }, "not_permitted"},
+		{"no workspace", ChatStop, func(r *ChatActionRequest) { r.Workspace = "" }, "workspace_mismatch"},
 		{"no user", ChatStop, func(r *ChatActionRequest) { r.User = "" }, "bad_request"},
 		{"a stop envelope on the decide route", ChatDecide, func(r *ChatActionRequest) { r.Action = "confirm:stop" }, "action_mismatch"},
 	} {
