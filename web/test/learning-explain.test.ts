@@ -151,12 +151,35 @@ describe("room inline provenance and 5-view drawer", () => {
     expect(document.querySelector(".learning-drawer img")).toBeNull();
     expect(document.querySelector(".learning-lesson-text")?.textContent).toContain("<img src=x onerror=alert(1)>");
 
-    // Verify all 5 tabs switch cleanly and show no chain-of-thought.
+    // Verify all 5 tabs switch cleanly, keep ARIA panel linkage, and show no chain-of-thought.
+    const panel = document.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    expect(document.querySelector(".learning-drawer-head .eyebrow")).toBeNull();
+    expect(document.body.style.overflow).toBe("hidden");
     for (const tab of ["evidence", "evaluation", "diff", "history", "lesson"]) {
       const btn = document.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)!;
       btn.click();
       expect(btn.getAttribute("aria-selected")).toBe("true");
+      expect(btn.getAttribute("aria-controls")).toBe(panel.id);
+      expect(panel.getAttribute("aria-labelledby")).toBe(btn.id);
     }
+
+    // Home/End keyboard navigation on tabs.
+    const lessonTab = document.querySelector<HTMLButtonElement>('[data-tab="lesson"]')!;
+    lessonTab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(document.querySelector('[data-tab="history"]')?.getAttribute("aria-selected")).toBe("true");
+    document.querySelector<HTMLButtonElement>('[data-tab="history"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    expect(lessonTab.getAttribute("aria-selected")).toBe("true");
+
+    // Technical tokens carry translate="no".
+    expect(document.querySelector(".learning-code")?.getAttribute("translate")).toBe("no");
+
+    // Focus trap wraps Shift+Tab from first focusable back to last inside dialog.
+    const closeBtn = document.querySelector<HTMLButtonElement>(".learning-close")!;
+    closeBtn.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true }));
+    expect(document.querySelector(".learning-drawer")?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(closeBtn);
 
     // One-click scoped stop and undo.
     document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
@@ -171,8 +194,62 @@ describe("room inline provenance and 5-view drawer", () => {
     });
     expect(actions[1]).toMatchObject({ action: "undo_dispute", originalDisputeID: "disp_42" });
 
-    // Escape closes drawer.
+    // Escape closes drawer and restores body overflow.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(document.querySelector(".learning-drawer")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("disables action buttons while a containment request is in flight and disables empty variant affordance", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    let resolveAction: ((r: Response) => void) | null = null;
+    const fn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/rooms/empty/learning")) {
+        return new Response(JSON.stringify({ ...sampleProvenance, priorLessons: [] }), { status: 200 });
+      }
+      if (url.includes("/api/rooms/3kq7x2ma/learning")) {
+        return new Response(JSON.stringify(sampleProvenance), { status: 200 });
+      }
+      if (url.includes("/api/learning/lessons/les_chart_1")) {
+        return new Response(JSON.stringify(sampleExplain), { status: 200 });
+      }
+      if (url.includes("/api/learning/actions")) {
+        return await new Promise<Response>((resolve) => {
+          resolveAction = resolve;
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const emptyCtl = mountRoomLearningProvenance(host, "empty", fn);
+    await emptyCtl.refresh();
+    expect(host.querySelector<HTMLButtonElement>('[data-learning-affordance="factory-variant"]')?.disabled).toBe(true);
+
+    host.replaceChildren();
+    const ctl = mountRoomLearningProvenance(host, "3kq7x2ma", fn);
+    await ctl.refresh();
+    host.querySelector<HTMLButtonElement>('[data-learning-affordance="prior-lessons"]')!.click();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-learning-action="stop_lesson"]')).not.toBeNull();
+    });
+
+    const stopBtn = document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!;
+    stopBtn.click();
+    expect(document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')?.disabled).toBe(true);
+
+    resolveAction!(new Response(JSON.stringify({
+      action: "stop_lesson",
+      repository: "Smana/maku",
+      targetID: "les_chart_1",
+      disputeID: "disp_99",
+      resultStatus: "disputed",
+      containmentApplied: "immediate",
+    }), { status: 200 }));
+    await vi.waitFor(() => {
+      expect(document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')?.disabled).toBe(false);
+    });
   });
 });

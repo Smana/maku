@@ -77,7 +77,7 @@ export function mountLearningLink(host: HTMLElement, href = "/learning", get: ty
   a.hidden = true;
   const label = document.createElement("span");
   label.textContent = "Learning";
-  a.append(label);
+  a.append(icon("book"), label);
   host.append(a);
   void api("/api/learning", {}, get).then((r) => { a.hidden = !r.ok; }).catch(() => { a.hidden = true; });
   return a;

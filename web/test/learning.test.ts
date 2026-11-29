@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountLearning } from "../src/learning";
 import { newTaskForm } from "../src/newtask";
+import { mountLearningLink } from "../src/settingslink";
 
 const sampleHome = {
   repository: "Smana/maku",
@@ -134,23 +137,54 @@ describe("Learning home", () => {
     expect(app.querySelector('[data-axis="benefit"]')?.textContent).toContain("Visible canary cohort bias");
     expect(app.querySelector('[data-axis="spend"]')?.textContent).toContain("$4.50 spent");
 
-    // Pause requires explicit two-step confirmation.
+    // Single H1 inside .page-header, no banned eyebrow above headings, responsive table wrapper.
+    expect(app.querySelectorAll("h1")).toHaveLength(1);
+    expect(app.querySelector(".page-header h1.page-title")?.textContent).toBe("Learning");
+    expect(app.querySelector(".learning-home-head .eyebrow")).toBeNull();
+    expect(app.querySelector(".learning-table-wrap .learning-table")).not.toBeNull();
+
+    // Pause requires explicit two-step confirmation and can be cancelled cleanly.
     const pauseBtn = app.querySelector<HTMLButtonElement>('[data-learning-action="pause_learning"]')!;
     pauseBtn.click();
     expect(posted.length).toBe(0);
+    const cancelBtn = app.querySelector<HTMLButtonElement>('[data-learning-action="cancel_pause"]')!;
+    expect(cancelBtn).not.toBeNull();
+    cancelBtn.click();
+    expect(posted.length).toBe(0);
+    expect(app.querySelector('[data-learning-action="cancel_pause"]')).toBeNull();
+
+    app.querySelector<HTMLButtonElement>('[data-learning-action="pause_learning"]')!.click();
     const confirmBtn = app.querySelector<HTMLButtonElement>('[data-learning-action="pause_learning"]')!;
     expect(confirmBtn.textContent).toContain("Confirm pause");
+    expect(confirmBtn.classList.contains("destructive")).toBe(true);
     confirmBtn.click();
     await vi.waitFor(() => expect(posted.length).toBe(1));
     expect(posted[0]).toMatchObject({ action: "pause_learning", confirmed: true });
 
-    // Status filter refetches with query string.
+    // Status filter refetches with query string and syncs URL.
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
     const statusSel = app.querySelector<HTMLSelectElement>('select[aria-label="Lesson status"]')!;
     statusSel.value = "quarantined";
     statusSel.dispatchEvent(new Event("change"));
     await vi.waitFor(() => {
       expect(urls.some((u) => u.includes("status=quarantined"))).toBe(true);
     });
+    expect(replaceSpy).toHaveBeenCalled();
+    expect(String(replaceSpy.mock.calls.at(-1)?.[2])).toContain("status=quarantined");
+    replaceSpy.mockRestore();
+  });
+
+  it("matches header icon weight, dark-header contrast, and tiered reduced-motion rules", async () => {
+    const host = document.createElement("div");
+    const okFetch = vi.fn(async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
+    const link = mountLearningLink(host, "/learning", okFetch);
+    await vi.waitFor(() => expect(link.hidden).toBe(false));
+    expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+
+    const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
+    expect(css).toMatch(/\.page-header \.learning-nav-link\s*\{[^}]*color:\s*var\(--brand-header-foreground\)/);
+    expect(css).toMatch(/\.learning-drawer\s*\{[^}]*overscroll-behavior:\s*contain/);
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.learning-drawer-backdrop,\s*\.learning-drawer\s*\{\s*animation:\s*learning-fade-in\s+140ms\s+ease-out;/);
   });
 });
 

@@ -5,6 +5,7 @@
 // into the room timeline, and provides immediate one-click containment before optional reasons.
 
 import { el } from "./controls";
+import { icon } from "./icons";
 import {
   fetchLearningExplain,
   fetchRoomLearning,
@@ -24,6 +25,22 @@ const TABS: { id: ExplainTab; label: string }[] = [
   { id: "diff", label: "Diff" },
   { id: "history", label: "History" },
 ];
+
+const pctFmt = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+function fmtPct(ratio: number): string {
+  return `${pctFmt.format(ratio * 100)}%`;
+}
+
+function noTranslate<T extends HTMLElement>(node: T): T {
+  node.setAttribute("translate", "no");
+  return node;
+}
+
+const FOCUSABLE_SEL = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export interface ExplainDrawerOptions {
   repository: string;
@@ -46,19 +63,20 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
   const head = el("header", { className: "learning-drawer-head" });
   const titleWrap = el("div", { className: "learning-drawer-title-wrap" });
-  const eyebrow = el("span", { className: "eyebrow", textContent: "Learning provenance" });
-  const title = el("h2", { id: "learning-drawer-title", textContent: opts.lessonID });
-  titleWrap.append(eyebrow, title);
+  const title = noTranslate(el("h2", { id: "learning-drawer-title", textContent: opts.lessonID }));
+  titleWrap.append(title);
 
-  const closeBtn = el("button", { type: "button", className: "btn-ghost learning-close", textContent: "Close" });
+  const closeBtn = el("button", { type: "button", className: "learning-close" });
   closeBtn.setAttribute("aria-label", "Close learning provenance drawer");
+  closeBtn.append(icon("x"), el("span", { textContent: "Close" }));
   head.append(titleWrap, closeBtn);
 
   const tablist = el("div", { className: "learning-tabs" });
   tablist.setAttribute("role", "tablist");
   tablist.setAttribute("aria-label", "Provenance views");
 
-  const panel = el("div", { className: "learning-tab-panel" });
+  const panelID = "learning-tab-panel";
+  const panel = el("div", { id: panelID, className: "learning-tab-panel" });
   panel.setAttribute("role", "tabpanel");
 
   const footer = el("footer", { className: "learning-drawer-actions" });
@@ -68,14 +86,18 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
   dialog.append(head, tablist, panel, statusLine, footer);
   backdrop.append(dialog);
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
   document.body.append(backdrop);
 
   let activeTab: ExplainTab = opts.initialTab ?? "lesson";
   let data: LearningExplainResponse | null = null;
   let lastDisputeID = "";
+  let actionBusy = false;
 
   const close = () => {
     document.removeEventListener("keydown", onKeyDown);
+    document.body.style.overflow = prevOverflow;
     backdrop.remove();
     opts.opener?.focus();
   };
@@ -84,6 +106,22 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     if (e.key === "Escape") {
       e.preventDefault();
       close();
+      return;
+    }
+    if (e.key === "Tab") {
+      const focusables = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)].filter(
+        (n) => !n.hidden && n.tabIndex >= 0,
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   };
   document.addEventListener("keydown", onKeyDown);
@@ -95,20 +133,27 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   const tabButtons = new Map<ExplainTab, HTMLButtonElement>();
   for (let i = 0; i < TABS.length; i++) {
     const t = TABS[i];
+    const tabID = `learning-tab-${t.id}`;
     const btn = el("button", {
+      id: tabID,
       type: "button",
       className: "learning-tab",
       textContent: t.label,
     });
     btn.setAttribute("role", "tab");
     btn.setAttribute("data-tab", t.id);
+    btn.setAttribute("aria-controls", panelID);
     btn.setAttribute("aria-selected", String(t.id === activeTab));
     btn.tabIndex = t.id === activeTab ? 0 : -1;
     btn.addEventListener("click", () => selectTab(t.id));
     btn.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      let nextIdx = -1;
+      if (e.key === "ArrowRight") nextIdx = (i + 1) % TABS.length;
+      else if (e.key === "ArrowLeft") nextIdx = (i + TABS.length - 1) % TABS.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = TABS.length - 1;
+      if (nextIdx < 0) return;
       e.preventDefault();
-      const nextIdx = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
       const next = TABS[nextIdx].id;
       selectTab(next);
       tabButtons.get(next)?.focus();
@@ -116,9 +161,11 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     tabButtons.set(t.id, btn);
     tablist.append(btn);
   }
+  panel.setAttribute("aria-labelledby", `learning-tab-${activeTab}`);
 
   const selectTab = (tab: ExplainTab) => {
     activeTab = tab;
+    panel.setAttribute("aria-labelledby", `learning-tab-${tab}`);
     for (const [id, btn] of tabButtons) {
       const selected = id === tab;
       btn.setAttribute("aria-selected", String(selected));
@@ -162,8 +209,8 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     // Immediate one-click containment: no explanation required up front.
     const notRelBtn = el("button", {
       type: "button",
-      className: "btn-secondary",
       textContent: "Not relevant here",
+      disabled: actionBusy,
     });
     notRelBtn.setAttribute("data-learning-action", "not_relevant_here");
     notRelBtn.addEventListener("click", () => {
@@ -177,8 +224,9 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
     const stopBtn = el("button", {
       type: "button",
-      className: "btn-destructive",
+      className: "destructive",
       textContent: "Stop lesson",
+      disabled: actionBusy,
     });
     stopBtn.setAttribute("data-learning-action", "stop_lesson");
     stopBtn.addEventListener("click", () => {
@@ -195,8 +243,8 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     if (lastDisputeID) {
       const undoBtn = el("button", {
         type: "button",
-        className: "btn-secondary",
         textContent: "Undo stop",
+        disabled: actionBusy,
       });
       undoBtn.setAttribute("data-learning-action", "undo_dispute");
       undoBtn.addEventListener("click", () => {
@@ -213,8 +261,8 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     if (data.diff && data.diff.previousSHA) {
       const rbBtn = el("button", {
         type: "button",
-        className: "btn-secondary",
         textContent: "Roll back variant",
+        disabled: actionBusy,
       });
       rbBtn.setAttribute("data-learning-action", "rollback_adaptation");
       rbBtn.addEventListener("click", () => {
@@ -232,6 +280,9 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   };
 
   const runAction = async (req: Parameters<typeof postLearningAction>[0]) => {
+    if (actionBusy) return;
+    actionBusy = true;
+    renderControls();
     statusLine.textContent = "Applying scoped containment…";
     try {
       const res = await postLearningAction(req, get);
@@ -242,10 +293,12 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
         lastDisputeID = "";
       }
       statusLine.textContent = `Applied: ${res.containmentApplied}${res.disputeID ? ` (${res.disputeID})` : ""}`;
-      renderControls();
       opts.onAction?.(res);
     } catch (err) {
       statusLine.textContent = `Refused: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      actionBusy = false;
+      renderControls();
     }
   };
 
@@ -255,7 +308,11 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   void fetchLearningExplain(opts.repository, opts.lessonID, get)
     .then((res) => {
       data = res;
-      title.textContent = `${res.claim.kind.replace(/_/g, " ")} · ${res.claim.id}`;
+      title.removeAttribute("translate");
+      title.replaceChildren(
+        `${res.claim.kind.replace(/_/g, " ")} · `,
+        noTranslate(el("span", { className: "learning-mono", textContent: res.claim.id })),
+      );
       renderPanel();
       renderControls();
     })
@@ -270,10 +327,9 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
 function kv(label: string, value: string, mono = false): HTMLElement {
   const row = el("div", { className: "learning-kv" });
-  row.append(
-    el("dt", { textContent: label }),
-    el("dd", { className: mono ? "mono tabular" : "", textContent: value }),
-  );
+  const dd = el("dd", { className: mono ? "learning-mono tabular" : "", textContent: value });
+  if (mono) noTranslate(dd);
+  row.append(el("dt", { textContent: label }), dd);
   return row;
 }
 
@@ -291,25 +347,25 @@ function renderLessonView(res: LearningExplainResponse): HTMLElement {
 
   const body = el("div", { className: "learning-callout" });
   body.append(
-    el("h3", { className: "eyebrow", textContent: "Advisory lesson (untrusted data)" }),
+    el("h3", { className: "learning-label", textContent: "Advisory lesson (untrusted data)" }),
     el("p", { className: "learning-lesson-text", textContent: c.lesson }),
   );
   if (c.friction) {
     body.append(
-      el("h4", { className: "eyebrow", textContent: "Observed friction" }),
+      el("h4", { className: "learning-label", textContent: "Observed friction" }),
       el("p", { className: "hint", textContent: c.friction }),
     );
   }
   if (c.verification) {
     body.append(
-      el("h4", { className: "eyebrow", textContent: "Verification check" }),
-      el("code", { className: "learning-code", textContent: c.verification }),
+      el("h4", { className: "learning-label", textContent: "Verification check" }),
+      noTranslate(el("code", { className: "learning-code", textContent: c.verification })),
     );
   }
   if (c.paths && c.paths.length > 0) {
     body.append(
-      el("h4", { className: "eyebrow", textContent: "Scoped paths" }),
-      el("p", { className: "mono", textContent: c.paths.join(", ") }),
+      el("h4", { className: "learning-label", textContent: "Scoped paths" }),
+      noTranslate(el("p", { className: "learning-mono", textContent: c.paths.join(", ") })),
     );
   }
   wrap.append(meta, body);
@@ -327,13 +383,13 @@ function renderEvidenceView(res: LearningExplainResponse): HTMLElement {
     const li = el("li", { className: "learning-item" });
     const top = el("div", { className: "learning-item-head" });
     top.append(
-      el("span", { className: "mono", textContent: item.episodeID }),
+      noTranslate(el("span", { className: "learning-mono", textContent: item.episodeID })),
       el("span", { className: "learning-chip", textContent: `${item.relation} · ${item.actorStanding}` }),
-      el("span", { className: "hint", textContent: item.sourceRef }),
+      noTranslate(el("span", { className: "hint", textContent: item.sourceRef })),
     );
     li.append(top, el("p", { textContent: item.summary }));
     if (item.scopedPaths && item.scopedPaths.length > 0) {
-      li.append(el("p", { className: "mono hint", textContent: item.scopedPaths.join(", ") }));
+      li.append(noTranslate(el("p", { className: "learning-mono hint", textContent: item.scopedPaths.join(", ") })));
     }
     list.append(li);
   }
@@ -354,7 +410,7 @@ function renderEvaluationView(res: LearningExplainResponse): HTMLElement {
     kv("Phase & decision", `${ev.phase} · ${ev.decision}`),
     kv("Primary endpoint", ev.primaryEndpoint),
     kv("Samples (cand / ctrl)", `${ev.samplesCandidate} / ${ev.samplesControl}`, true),
-    kv("Effect (CI)", `${(ev.effectEstimate * 100).toFixed(1)}% [${(ev.ciLow * 100).toFixed(1)}%, ${(ev.ciHigh * 100).toFixed(1)}%]`, true),
+    kv("Effect (CI)", `${fmtPct(ev.effectEstimate)} [${fmtPct(ev.ciLow)}, ${fmtPct(ev.ciHigh)}]`, true),
     kv("Guardrails & adversarial", `${ev.guardrailsPassed ? "pass" : "fail"} / ${ev.adversarialPassed ? "pass" : "fail"}`),
     kv("Corpus version", ev.corpusVersion, true),
     kv("Policy hash", shortSHA(ev.experimentPolicyHash), true),
@@ -387,8 +443,8 @@ function renderHistoryView(res: LearningExplainResponse): HTMLElement {
     const li = el("li", { className: "learning-item" });
     const head = el("div", { className: "learning-item-head" });
     head.append(
-      el("span", { className: "mono tabular", textContent: `v${h.version}` }),
-      el("span", { className: "learning-chip", textContent: h.status }),
+      noTranslate(el("span", { className: "learning-mono tabular", textContent: `v${h.version}` })),
+      el("span", { className: `learning-chip status-${h.status}`, textContent: h.status }),
       el("span", { className: "hint", textContent: `${h.actorRole}${h.reasonCode ? ` · ${h.reasonCode}` : ""}` }),
     );
     li.append(head);
@@ -398,8 +454,8 @@ function renderHistoryView(res: LearningExplainResponse): HTMLElement {
     const li = el("li", { className: "learning-item" });
     const head = el("div", { className: "learning-item-head" });
     head.append(
-      el("span", { className: "mono", textContent: d.id }),
-      el("span", { className: "learning-chip", textContent: d.action }),
+      noTranslate(el("span", { className: "learning-mono", textContent: d.id })),
+      el("span", { className: "learning-chip status-disputed", textContent: d.action }),
       el("span", { className: "hint", textContent: d.containmentApplied || d.reasonCode || "" }),
     );
     li.append(head);
@@ -458,14 +514,20 @@ export function mountRoomLearningProvenance(
     }
 
     const variantLabel = prov.variantLabel || (prov.fallbackBaseline ? "built-in baseline" : "current stable");
+    const variantRef = prov.variantID || shortSHA(prov.variantSHA);
     const variantBtn = el("button", {
       type: "button",
-      className: "learning-pill mono",
-      textContent: `factory variant ${prov.variantID || shortSHA(prov.variantSHA)} · ${variantLabel}`,
+      className: "learning-pill learning-mono",
     });
     variantBtn.setAttribute("data-learning-affordance", "factory-variant");
-    variantBtn.addEventListener("click", () => {
-      if (count > 0) {
+    variantBtn.append(
+      "factory variant ",
+      noTranslate(el("span", { textContent: variantRef })),
+      ` · ${variantLabel}`,
+    );
+    variantBtn.disabled = count === 0;
+    if (count > 0) {
+      variantBtn.addEventListener("click", () => {
         openExplainDrawer({
           repository: prov.repository,
           lessonID: prov.priorLessons[0].id,
@@ -473,8 +535,8 @@ export function mountRoomLearningProvenance(
           get,
           opener: variantBtn,
         });
-      }
-    });
+      });
+    }
 
     const homeLink = el("a", { className: "learning-quiet-link", textContent: "Learning" });
     homeLink.href = `/learning?repo=${encodeURIComponent(prov.repository)}`;

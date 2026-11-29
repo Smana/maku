@@ -17,8 +17,46 @@ import { openExplainDrawer } from "./learning-explain";
 import { mountRoutinesLink, mountSettingsLink } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
 
+const usdFmt = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const pctFmt = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+const intPctFmt = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 0,
+});
+
+function noTranslate<T extends HTMLElement>(node: T): T {
+  node.setAttribute("translate", "no");
+  return node;
+}
+
 export function isLearning(pathname: string): boolean {
   return pathname === "/learning" || pathname.startsWith("/learning/");
+}
+
+function syncFilterURL(filter: LearningFilter): void {
+  if (typeof window === "undefined" || !window.history?.replaceState) return;
+  const qs = new URLSearchParams();
+  if (filter.repo) qs.set("repo", filter.repo);
+  if (filter.status) qs.set("status", filter.status);
+  if (filter.stage) qs.set("stage", filter.stage);
+  if (filter.scope && filter.scope !== "repository") qs.set("scope", filter.scope);
+  const query = qs.toString();
+  const base = location.pathname.startsWith("/learning") ? location.pathname : "/learning";
+  const next = query ? `${base}?${query}` : base;
+  try {
+    window.history.replaceState(null, "", next);
+  } catch {
+    // ignore history errors in constrained test environments
+  }
 }
 
 export async function mountLearning(
@@ -37,6 +75,7 @@ export async function mountLearning(
 
   const header = el("header", { className: "page-header" });
   mountBrand(header);
+  header.append(el("h1", { className: "page-title", textContent: "Learning" }));
   const headerActions = el("div", { className: "header-actions" });
   const roomsLink = el("a", { className: "settings-link", textContent: "Rooms" });
   roomsLink.href = "/";
@@ -48,10 +87,13 @@ export async function mountLearning(
 
   const main = el("main", { className: "learning-home" });
   const headingRow = el("div", { className: "learning-home-head" });
-  const headingCopy = el("div");
+  const headingCopy = el("div", { className: "learning-home-copy" });
+  const repoHeading = noTranslate(el("h2", {
+    className: "learning-repo-title",
+    textContent: filter.repo || "Repository recall",
+  }));
   headingCopy.append(
-    el("span", { className: "eyebrow", textContent: "Developer-journey learning" }),
-    el("h1", { textContent: "Learning" }),
+    repoHeading,
     el("p", {
       className: "hint",
       textContent: "Evidence-gated repository recall. Quarantined lessons never influence runs until independent evaluation passes.",
@@ -116,6 +158,7 @@ export async function mountLearning(
   filterBar.append(statusSel, stageSel, scopeSel);
 
   const claimsSection = el("section", { className: "learning-section" });
+  claimsSection.append(el("p", { className: "hint", textContent: "Loading learning state…" }));
   const variantsSection = el("section", { className: "learning-section" });
   const evalsSection = el("section", { className: "learning-section" });
 
@@ -123,10 +166,26 @@ export async function mountLearning(
   app.replaceChildren(header, main);
 
   let confirmingPause = false;
+  let busy = false;
+  let lastData: LearningHomeResponse | null = null;
+
+  const cancelConfirmPause = () => {
+    if (!confirmingPause) return;
+    confirmingPause = false;
+    notice.textContent = "Pause cancelled.";
+    if (lastData) render(lastData);
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && confirmingPause && !document.querySelector(".learning-drawer")) {
+      cancelConfirmPause();
+    }
+  });
 
   const load = async () => {
     try {
       const data = await fetchLearningHome(filter, get);
+      lastData = data;
       render(data);
     } catch (err) {
       claimsSection.replaceChildren(
@@ -136,8 +195,12 @@ export async function mountLearning(
   };
 
   const render = (data: LearningHomeResponse) => {
+    if (data.repository) {
+      repoHeading.textContent = data.repository;
+    }
+
     controlsWrap.replaceChildren();
-    const modeChip = el("span", { className: "learning-mode-badge", textContent: `mode: ${data.mode}` });
+    const modeChip = noTranslate(el("span", { className: "learning-mode-badge", textContent: `mode: ${data.mode}` }));
     controlsWrap.append(modeChip);
 
     if (!data.evolveReady) {
@@ -148,18 +211,23 @@ export async function mountLearning(
 
     const pauseBtn = el("button", {
       type: "button",
-      className: confirmingPause ? "btn-destructive" : "btn-secondary",
+      className: confirmingPause ? "destructive" : "",
       textContent: confirmingPause ? "Confirm pause learning" : "Pause learning",
+      disabled: busy,
     });
     pauseBtn.setAttribute("data-learning-action", "pause_learning");
     pauseBtn.addEventListener("click", async () => {
+      if (busy) return;
       if (!confirmingPause) {
         confirmingPause = true;
-        notice.textContent = "Click 'Confirm pause learning' to switch this repository to capture-only observe.";
+        notice.textContent = "Select Confirm pause learning to switch this repository to capture-only observe.";
         render(data);
         return;
       }
       confirmingPause = false;
+      busy = true;
+      render(data);
+      notice.textContent = "Pausing learning…";
       try {
         const res = await postLearningAction({
           action: "pause_learning",
@@ -167,22 +235,36 @@ export async function mountLearning(
           confirmed: true,
         }, get);
         notice.textContent = `Paused learning: ${res.containmentApplied}`;
+        busy = false;
         await load();
       } catch (err) {
+        busy = false;
         notice.textContent = `Could not pause learning: ${err instanceof Error ? err.message : String(err)}`;
+        render(data);
       }
     });
     controlsWrap.append(pauseBtn);
+
+    if (confirmingPause) {
+      const cancelBtn = el("button", {
+        type: "button",
+        textContent: "Cancel",
+        disabled: busy,
+      });
+      cancelBtn.setAttribute("data-learning-action", "cancel_pause");
+      cancelBtn.addEventListener("click", cancelConfirmPause);
+      controlsWrap.append(cancelBtn);
+    }
 
     // Benefit vs Spend on SEPARATE axes (Q16, Task 11).
     axesSection.replaceChildren();
     const benefitCard = el("article", { className: "learning-axis-card" });
     benefitCard.setAttribute("data-axis", "benefit");
     benefitCard.append(
-      el("span", { className: "eyebrow", textContent: `Observed benefit (${data.value.windowDays}d)` }),
+      el("span", { className: "learning-label", textContent: `Observed benefit (${data.value.windowDays}d)` }),
       el("p", {
         className: "learning-metric tabular",
-        textContent: `Human rescue delta: ${(data.value.humanRescueDelta * 100).toFixed(1)}%`,
+        textContent: `Human rescue delta: ${pctFmt.format(data.value.humanRescueDelta * 100)}%`,
       }),
       el("p", {
         className: "learning-submetric tabular",
@@ -197,14 +279,14 @@ export async function mountLearning(
     const spendCard = el("article", { className: "learning-axis-card" });
     spendCard.setAttribute("data-axis", "spend");
     spendCard.append(
-      el("span", { className: "eyebrow", textContent: "Learning spend (separate budget)" }),
+      el("span", { className: "learning-label", textContent: "Learning spend (separate budget)" }),
       el("p", {
         className: "learning-metric tabular",
-        textContent: `$${data.value.learningSpendUSD.toFixed(2)} spent`,
+        textContent: `${usdFmt.format(data.value.learningSpendUSD)} spent`,
       }),
       el("p", {
         className: "learning-submetric tabular",
-        textContent: `Daily cap $${data.value.dailyBudgetUSD.toFixed(2)} · Monthly cap $${data.value.monthlyBudgetUSD.toFixed(2)}`,
+        textContent: `Daily cap ${usdFmt.format(data.value.dailyBudgetUSD)} · Monthly cap ${usdFmt.format(data.value.monthlyBudgetUSD)}`,
       }),
       el("p", {
         className: "hint",
@@ -225,12 +307,12 @@ export async function mountLearning(
         const head = el("div", { className: "learning-item-head" });
         head.append(
           el("span", { className: `learning-chip status-${c.status}`, textContent: c.status }),
-          el("span", { className: "mono", textContent: `${c.kind} · ${c.role} · ${c.stage}` }),
-          el("span", { className: "mono hint", textContent: shortSHA(c.contentSHA) }),
+          noTranslate(el("span", { className: "learning-mono", textContent: `${c.kind} · ${c.role} · ${c.stage}` })),
+          noTranslate(el("span", { className: "learning-mono hint", textContent: shortSHA(c.contentSHA) })),
         );
         const body = el("p", { className: "learning-lesson-text", textContent: c.lesson });
         const rowActs = el("div", { className: "learning-action-row" });
-        const inspectBtn = el("button", { type: "button", className: "btn-secondary", textContent: "Inspect evidence" });
+        const inspectBtn = el("button", { type: "button", textContent: "Inspect evidence" });
         inspectBtn.addEventListener("click", () => {
           openExplainDrawer({
             repository: c.repository,
@@ -243,8 +325,12 @@ export async function mountLearning(
         rowActs.append(inspectBtn);
 
         if (c.status === "active") {
-          const stopBtn = el("button", { type: "button", className: "btn-destructive", textContent: "Stop" });
+          const stopBtn = el("button", { type: "button", className: "destructive", textContent: "Stop", disabled: busy });
           stopBtn.addEventListener("click", async () => {
+            if (busy) return;
+            busy = true;
+            render(data);
+            notice.textContent = `Stopping ${c.id}…`;
             try {
               const res = await postLearningAction({
                 action: "stop_lesson",
@@ -253,9 +339,12 @@ export async function mountLearning(
                 severity: "ambiguous",
               }, get);
               notice.textContent = `Stopped ${c.id}: ${res.containmentApplied}`;
+              busy = false;
               await load();
             } catch (err) {
+              busy = false;
               notice.textContent = err instanceof Error ? err.message : String(err);
+              render(data);
             }
           });
           rowActs.append(stopBtn);
@@ -273,14 +362,18 @@ export async function mountLearning(
       const li = el("li", { className: "learning-item" });
       const head = el("div", { className: "learning-item-head" });
       head.append(
-        el("span", { className: "mono", textContent: v.scopeKey }),
-        el("span", { className: "mono", textContent: `current ${shortSHA(v.currentSHA)}` }),
-        el("span", { className: "mono hint", textContent: `prev ${shortSHA(v.previousSHA)}` }),
+        noTranslate(el("span", { className: "learning-mono", textContent: v.scopeKey })),
+        noTranslate(el("span", { className: "learning-mono", textContent: `current ${shortSHA(v.currentSHA)}` })),
+        noTranslate(el("span", { className: "learning-mono hint", textContent: `prev ${shortSHA(v.previousSHA)}` })),
       );
       li.append(head);
       if (v.previousSHA) {
-        const rb = el("button", { type: "button", className: "btn-secondary", textContent: "Roll back to previous" });
+        const rb = el("button", { type: "button", textContent: "Roll back to previous", disabled: busy });
         rb.addEventListener("click", async () => {
+          if (busy) return;
+          busy = true;
+          render(data);
+          notice.textContent = `Rolling back ${v.scopeKey}…`;
           try {
             const res = await postLearningAction({
               action: "rollback_adaptation",
@@ -289,9 +382,12 @@ export async function mountLearning(
               scopeKey: v.scopeKey,
             }, get);
             notice.textContent = `Rolled back ${v.scopeKey}: ${res.containmentApplied}`;
+            busy = false;
             await load();
           } catch (err) {
+            busy = false;
             notice.textContent = err instanceof Error ? err.message : String(err);
+            render(data);
           }
         });
         li.append(rb);
@@ -303,10 +399,10 @@ export async function mountLearning(
       const bHead = el("div", { className: "learning-item-head" });
       bHead.append(
         el("span", { className: `learning-chip status-${b.state}`, textContent: `breaker: ${b.state}` }),
-        el("span", { className: "mono", textContent: b.scopeKey }),
+        noTranslate(el("span", { className: "learning-mono", textContent: b.scopeKey })),
         el("span", {
           className: "hint tabular",
-          textContent: `rejected streak ${b.rejectedStreak} · rollback ${(b.rollbackRate * 100).toFixed(0)}% · dispute ${(b.disputeRate * 100).toFixed(0)}%`,
+          textContent: `rejected streak ${b.rejectedStreak} · rollback ${intPctFmt.format(b.rollbackRate * 100)}% · dispute ${intPctFmt.format(b.disputeRate * 100)}%`,
         }),
       );
       li.append(bHead);
@@ -324,6 +420,7 @@ export async function mountLearning(
     if (evals.length === 0) {
       evalsSection.append(el("p", { className: "hint", textContent: "No completed independent evaluations yet." }));
     } else {
+      const tableWrap = el("div", { className: "learning-table-wrap" });
       const table = el("table", { className: "learning-table" });
       const thead = el("thead");
       const htr = el("tr");
@@ -335,18 +432,19 @@ export async function mountLearning(
       for (const ev of evals) {
         const tr = el("tr");
         tr.append(
-          el("td", { className: "mono", textContent: ev.id }),
-          el("td", { className: "mono", textContent: ev.candidateID }),
+          noTranslate(el("td", { className: "learning-mono", textContent: ev.id })),
+          noTranslate(el("td", { className: "learning-mono", textContent: ev.candidateID })),
           el("td", { textContent: ev.phase }),
-          el("td", { className: "mono tabular", textContent: `${ev.samplesCandidate}/${ev.samplesControl}` }),
-          el("td", { className: "mono tabular", textContent: `${(ev.effectEstimate * 100).toFixed(1)}%` }),
+          el("td", { className: "learning-mono tabular", textContent: `${ev.samplesCandidate}/${ev.samplesControl}` }),
+          el("td", { className: "learning-mono tabular", textContent: `${pctFmt.format(ev.effectEstimate * 100)}%` }),
           el("td", { textContent: ev.decision }),
-          el("td", { className: "mono", textContent: shortSHA(ev.experimentPolicyHash) }),
+          noTranslate(el("td", { className: "learning-mono", textContent: shortSHA(ev.experimentPolicyHash) })),
         );
         tbody.append(tr);
       }
       table.append(thead, tbody);
-      evalsSection.append(table);
+      tableWrap.append(table);
+      evalsSection.append(tableWrap);
     }
   };
 
@@ -354,6 +452,7 @@ export async function mountLearning(
     filter.status = statusSel.value;
     filter.stage = stageSel.value;
     filter.scope = scopeSel.value;
+    syncFilterURL(filter);
     void load();
   };
   statusSel.addEventListener("change", onFilterChange);
