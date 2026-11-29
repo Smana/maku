@@ -120,9 +120,13 @@ func TestConfig_HumanChat_LegacyDeprecationShim(t *testing.T) {
 		if !slices.Contains(c.Warnings, legacyChatWarning) {
 			t.Fatalf("a deprecation warning, got %v", c.Warnings)
 		}
-		// Native human.chat is half wired in Phase 1: the warning must not send operators to it yet.
-		if !strings.Contains(legacyChatWarning, "keep them for this release") || strings.Contains(legacyChatWarning, "instead") {
-			t.Fatalf("the warning tells operators to keep human.slack* this release: %q", legacyChatWarning)
+		// Native human.chat is served in full now: the warning says when to move (with an App that
+		// calls /api/chat/*, since a human.chat file serves no /api/slack/* route), and that the
+		// legacy blocks keep working until then.
+		for _, want := range []string{"move to human.chat", "/api/chat/*", "keep working"} {
+			if !strings.Contains(legacyChatWarning, want) {
+				t.Fatalf("the warning does not say %q: %q", want, legacyChatWarning)
+			}
 		}
 		if slices.Contains(c.EffectiveUnsafe(), UnsafeChatUnsignedDeputy) {
 			t.Fatal("legacy routes never consult the synthesized provider: a legacy slackDecide install raises no banner")

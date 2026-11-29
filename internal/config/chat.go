@@ -31,12 +31,12 @@ const (
 	ChatIntentsOff    = "off"
 )
 
-// legacyChatWarning is the deprecation sentence a legacy human.slack* file earns.
-// Native human.chat is only half wired in this release (no link page, no classifier from it), so
-// the sentence says to keep the legacy blocks: the release that ships the v5 adapter says when to
-// move.
+// legacyChatWarning is the deprecation sentence a legacy human.slack* file earns. The broker serves
+// native human.chat in full (the link page, the classifier and every chat route), but a human.chat
+// file serves no /api/slack/* route, so the move goes with a Slack App that calls /api/chat/*.
 const legacyChatWarning = "human.slackLink, slackDecide, slackStop, slackRetry, slackAnswer and slackIntents are deprecated: " +
-	"keep them for this release; the release that ships the v5 Slack adapter says when to move to human.chat"
+	"move to human.chat together with a Slack App that calls /api/chat/* (a human.chat file serves no /api/slack/* route); " +
+	"until then these blocks keep working"
 
 // ChatConfig is human.chat: every chat provider and the Tier-1 intent classifier they share. It
 // replaces the six human.slack* blocks, which stay accepted for one release (see applyLegacyChat).

@@ -87,9 +87,12 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   and are lost by it: those users link again.
 - **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
   from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
-  warning at start. Keep the `human.slack*` blocks for this release: a native `human.chat` block is
-  not fully served yet (no link page, no intent classifier from it), and the release that ships the
-  v5 Slack adapter says when to move. A file that declares `human.chat` as well is refused. Quote
+  warning at start. The broker now serves a native `human.chat` block in full: the link page (with
+  `providers.slack.linkRepository`), the link lookup the factory resolves `onBehalfOf` through, and
+  `intent_classify` from `human.chat.intents` (its `mode`, `internalURL` and caps). Move to
+  `human.chat` together with a Slack App that calls `/api/chat/*`: a `human.chat` file serves no
+  `/api/slack/*` route, so a Slack App that still calls those answers 404. Until you move, the
+  `human.slack*` blocks keep working. A file that declares `human.chat` as well is refused. Quote
   `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
   `on`, and `off` as `off`.
 - **The data class of an API filing is derived.** `POST /v1/tasks` no longer reads `dataClass`:
@@ -106,6 +109,14 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
 - **Who may stop or retry.** A chat or Slack stop or retry, and the room page's retry, now accept a
   maintainer or the task's own requester where `access.start` would let them start it, with write on
   GitHub either way. Before, a stop or retry from Slack needed a maintainer.
+- **Filing from a signed chat provider.** On a provider with `transport: events`, `run_create` (and
+  its `handoff` form) with an `on_behalf_of` from that provider's principal is refused
+  `proof_required`: the App files through `POST /api/chat/tasks`, which verifies the user's signed
+  Confirm click. A Socket Mode provider, and a principal that is no chat provider's, file as before.
+- **Private rooms read from chat.** While a provider's `allowPrivateRepos` is `false`, its principal
+  reads a room that is not public (`task`, `inbox`, `room_tail`) as `{room, restricted: true, url}`:
+  no title, repository, summary or log. Set `allowPrivateRepos: true` only where the chat platform may
+  keep that text.
 - **A chat filing's default ceiling.** `run_create` from a chat provider's principal without
   `max_cost` is no longer refused: it takes the DM ceiling, `min(workflow ceiling, principal
   maxCostUSD)`, from the factory's catalogue (and a plan's own ceiling when lower). Any other caller
