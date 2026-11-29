@@ -111,7 +111,7 @@ func TestConfig_HumanChat_LegacyDeprecationShim(t *testing.T) {
 		}
 		s := c.Human.Chat.Providers.Slack
 		if s == nil || !s.Enabled || s.Principal != "slack-intake" || s.WorkspaceID != "T01ABC" || s.LinkRepository != "Smana/ai-native-ref" ||
-			s.Transport != ChatTransportSocket || s.AllowPrivateRepos || !s.AllowUnsignedDecisions {
+			s.Transport != ChatTransportSocket || s.AllowPrivateRepos || s.AllowUnsignedDecisions {
 			t.Fatalf("synthesized: %+v", s)
 		}
 		if in, ok := c.ChatIntents(); !ok || in.URL != "http://gw/clients/classifier/v1" || in.DailyCalls != 7 {
@@ -120,8 +120,8 @@ func TestConfig_HumanChat_LegacyDeprecationShim(t *testing.T) {
 		if !slices.Contains(c.Warnings, legacyChatWarning) {
 			t.Fatalf("a deprecation warning, got %v", c.Warnings)
 		}
-		if !slices.Contains(c.EffectiveUnsafe(), UnsafeChatUnsignedDeputy) {
-			t.Fatal("a legacy slackDecide install is unsigned-decision socket, so the banner shows")
+		if slices.Contains(c.EffectiveUnsafe(), UnsafeChatUnsignedDeputy) {
+			t.Fatal("legacy routes never consult the synthesized provider: a legacy slackDecide install raises no banner")
 		}
 		if c.Human.SlackDecide == nil || c.Human.SlackLink == nil {
 			t.Fatal("the legacy blocks stay: the legacy routes keep working as today")

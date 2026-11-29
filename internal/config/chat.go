@@ -167,8 +167,9 @@ func (c Config) chatDeclared() bool {
 // does set a legacy human.slack* block, synthesizes human.chat from it (the one-release shim). The
 // legacy blocks stay as they are: the legacy routes keep working from them, the synthesized
 // provider is additive. The shim's transport is always socket (no legacy block carries a signing
-// secret), allowPrivateRepos false, and allowUnsignedDecisions true only if slackDecide was set,
-// which preserves the decisions a legacy install already serves.
+// secret), allowPrivateRepos false and allowUnsignedDecisions false: the legacy /api/slack/*
+// routes never consult the synthesized provider, so a legacy slackDecide install keeps deciding
+// as before and raises no chat_unsigned_deputy banner.
 func (c *Config) applyChatDefaults() {
 	h := &c.Human
 	if len(h.legacySlackBlocks()) > 0 && h.Chat.Providers.Slack == nil && h.Chat.Intents == nil {
@@ -187,8 +188,7 @@ func (c *Config) applyChatDefaults() {
 		}
 		s := &ChatSlackConfig{
 			Enabled: true, Principal: principal, WorkspaceID: team,
-			Transport:              ChatTransportSocket,
-			AllowUnsignedDecisions: h.SlackDecide != nil,
+			Transport: ChatTransportSocket,
 		}
 		if l := h.SlackLink; l != nil {
 			s.LinkRepository = l.Repository
