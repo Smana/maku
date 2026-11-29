@@ -240,9 +240,9 @@ Comparing `quick`, `standard`, and `careful` workflows by cost per merged pull r
 {{< status-refs >}}[Design](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-workflows-review-design.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Natural-language intents in Slack rooms" state="active" tag="#441" >}}
-Design open for routing conversational replies inside Slack room threads.
-{{< status-refs >}}[#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
+{{< status-row title="First-class chat and Slack v5" state="active" tag="Slack" >}}
+Four phases: Postgres chat storage, `human.chat` config, broker-verified proofs and the three-key budget ledger; a provider-agnostic `internal/chat` with Socket Mode DMs and App Home and no Kubernetes access; the full conversational loop (`plan`, `split`, `steer`, `amend`) with live Tier-1 natural-language intents; then Helm, `maku install`, and the AC1–AC12 acceptance proofs.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -275,7 +275,7 @@ Bind starter and custom routines (`dead-links`, `renovate-red`, `doc-drift`, and
 
 {{< status-row title="Slack security model and Socket Mode" tag="Slack" >}}
 Hybrid personal-bound principals over one workspace bot (no personal Slack user tokens): DM intake with dynamic per-user repository access and per-person USD budgets, author-only thread isolation, Socket Mode as the zero-public-ingress default, and broker-verified `X-Slack-Signature` in Events API mode.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Outcome analytics and live merge proof" tag="Analytics" >}}
