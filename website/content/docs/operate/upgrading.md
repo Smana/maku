@@ -70,6 +70,10 @@ No value changes. The broker's schema migration `chat_seam` adds the provider-ke
 `slack_links` into `chat_links` as provider `slack`. From this release the broker reads and writes
 links only there; `/link/slack` and `slack_link_code` keep working, on the new tables.
 
+- **Several rooms per chat thread.** A second migration, `chat_threads_per_room`, keys
+  `chat_threads` by room: a thread hosts several rooms, and each room's row adds its end line, done
+  mention and coordination marker. Every existing row is kept. `GET /api/chat/threads?channel&thread`
+  now answers `{"threads": [...]}`, every room of the thread, and an empty list rather than `404`.
 - **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
   place and no longer read. An unlink on the new broker deletes the user's `slack_links` row as well
   as the `chat_links` one. The next minor's cleanup migration copies `slack_links` into `chat_links`
