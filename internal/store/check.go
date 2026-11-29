@@ -20,13 +20,51 @@ import (
 // install cannot rename them (v4 D9).
 type Role string
 
-// The roles: the schema's owner (migrate), the broker (serve, intent-samples) and the retention
-// job (retention).
+// The roles: the schema's owner (migrate), the broker (serve, intent-samples), the retention
+// job (retention), and the six isolated learning roles (A3, A25).
 const (
-	RoleOwner     Role = ownerRole
-	RoleBroker    Role = "rooms_broker"
-	RoleRetention Role = "rooms_retention"
+	RoleOwner             Role = ownerRole
+	RoleBroker            Role = "rooms_broker"
+	RoleRetention         Role = "rooms_retention"
+	RoleLearningOwner     Role = "learning_owner"
+	RoleLearningAPI       Role = "learning_api"
+	RoleLearningReflect   Role = "learning_reflect"
+	RoleLearningEvaluate  Role = "learning_evaluate"
+	RoleLearningPromote   Role = "learning_promote"
+	RoleLearningRetention Role = "learning_retention"
 )
+
+// LearningRoles returns all six fixed learning roles in deterministic bootstrap order.
+func LearningRoles() []Role {
+	return []Role{
+		RoleLearningOwner,
+		RoleLearningAPI,
+		RoleLearningReflect,
+		RoleLearningEvaluate,
+		RoleLearningPromote,
+		RoleLearningRetention,
+	}
+}
+
+// LearningLoginRoles returns the five non-owner learning login roles that migrations grant to.
+func LearningLoginRoles() []Role {
+	return []Role{
+		RoleLearningAPI,
+		RoleLearningReflect,
+		RoleLearningEvaluate,
+		RoleLearningPromote,
+		RoleLearningRetention,
+	}
+}
+
+// IsLearningRole reports whether r is one of the six fixed learning database roles.
+func IsLearningRole(r Role) bool {
+	switch r {
+	case RoleLearningOwner, RoleLearningAPI, RoleLearningReflect, RoleLearningEvaluate, RoleLearningPromote, RoleLearningRetention:
+		return true
+	}
+	return false
+}
 
 // ErrUnavailable is a database Check could not ask: unreachable, not answering, starting up or out
 // of connections. Unlike a refusal (a wrong password, a missing database, a certificate the client
@@ -139,6 +177,84 @@ func Check(ctx context.Context, q querier, role Role) (Server, error) {
 	}
 	if role == RoleOwner && (!broker || !retainer) {
 		errs = append(errs, tag(ErrMissingRoles, errors.New("create the login roles rooms_broker and rooms_retention first (docs/database.md)")))
+	}
+	return s, errors.Join(errs...)
+}
+
+const checkLearningSQL = `SELECT current_setting('server_version_num')::int, current_setting('server_version'),
+	current_user::text, r.rolsuper, r.rolbypassrls,
+	coalesce(pg_has_role(current_user, to_regrole('rooms_owner'), 'MEMBER'), false),
+	coalesce(pg_has_role(current_user, to_regrole('learning_owner'), 'MEMBER'), false),
+	to_regrole('learning_api') IS NOT NULL,
+	to_regrole('learning_reflect') IS NOT NULL,
+	to_regrole('learning_evaluate') IS NOT NULL,
+	to_regrole('learning_promote') IS NOT NULL,
+	to_regrole('learning_retention') IS NOT NULL,
+	coalesce((SELECT s.ssl FROM pg_stat_ssl s WHERE s.pid = pg_backend_pid()), false),
+	coalesce((SELECT string_agg(x.rolname, ', ' ORDER BY x.rolname) FROM pg_roles x
+		WHERE (x.rolsuper OR x.rolbypassrls) AND x.oid <> r.oid AND pg_has_role(current_user, x.oid, 'MEMBER')), ''),
+	coalesce((SELECT string_agg(c.oid::regclass::text, ', ' ORDER BY c.oid::regclass::text) FROM pg_class c
+		WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relforcerowsecurity
+		AND pg_has_role(current_user, c.relowner, 'MEMBER')), '')
+	FROM pg_roles r WHERE r.rolname = current_user`
+
+// CheckLearning enforces the role and RLS isolation invariants for all six learning roles (A3, A25):
+// PostgreSQL 16+, exact expected login role, no superuser/BYPASSRLS, no membership in rooms_owner
+// (including learning_owner), no membership in learning_owner for non-owner roles, and for
+// learning_owner all five login roles must exist before migrations run.
+func CheckLearning(ctx context.Context, q querier, role Role) (Server, error) {
+	if !IsLearningRole(role) {
+		return Server{}, tag(ErrWrongRole, fmt.Errorf("%q is not a learning role", role))
+	}
+	var (
+		s                                                              Server
+		num                                                            int
+		super, bypass, roomsOwnerMember, learningOwnerMember           bool
+		hasAPI, hasReflect, hasEvaluate, hasPromote, hasRetention      bool
+		bypassRoles, unforced                                          string
+	)
+	if err := q.QueryRow(ctx, checkLearningSQL).Scan(
+		&num, &s.Version, &s.User, &super, &bypass,
+		&roomsOwnerMember, &learningOwnerMember,
+		&hasAPI, &hasReflect, &hasEvaluate, &hasPromote, &hasRetention,
+		&s.TLS, &bypassRoles, &unforced,
+	); err != nil {
+		if unavailable(err) {
+			return s, fmt.Errorf("learning database check: %w: %w", ErrUnavailable, err)
+		}
+		return s, fmt.Errorf("learning database check: %w", err)
+	}
+	var errs []error
+	if num < minServerVersion {
+		errs = append(errs, tag(ErrServerTooOld, fmt.Errorf("PostgreSQL %s: Maku needs 16 or later (D26)", s.Version)))
+	}
+	if s.User != string(role) {
+		errs = append(errs, tag(ErrWrongRole, fmt.Errorf("connected as %q: expected learning role %s", s.User, role)))
+	}
+	var why []string
+	if super {
+		why = append(why, "a superuser")
+	}
+	if bypass {
+		why = append(why, "BYPASSRLS")
+	}
+	if bypassRoles != "" && !super {
+		why = append(why, "a member of "+bypassRoles+", superuser or BYPASSRLS")
+	}
+	if roomsOwnerMember {
+		why = append(why, "a member of "+ownerRole)
+	}
+	if role != RoleLearningOwner && learningOwnerMember {
+		why = append(why, "a member of "+string(RoleLearningOwner))
+	}
+	if role != RoleLearningOwner && unforced != "" && !super {
+		why = append(why, "the owner of "+unforced+", without FORCE ROW LEVEL SECURITY")
+	}
+	if len(why) > 0 {
+		errs = append(errs, tag(ErrBypassesRLS, fmt.Errorf("%s violates learning role isolation (%s)", s.User, strings.Join(why, "; "))))
+	}
+	if role == RoleLearningOwner && (!hasAPI || !hasReflect || !hasEvaluate || !hasPromote || !hasRetention) {
+		errs = append(errs, tag(ErrMissingRoles, errors.New("create all five learning login roles (learning_api, learning_reflect, learning_evaluate, learning_promote, learning_retention) first")))
 	}
 	return s, errors.Join(errs...)
 }
