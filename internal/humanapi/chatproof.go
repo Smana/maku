@@ -89,6 +89,12 @@ type VerifiedAction struct {
 	// SignedAt is the provider's signed request timestamp (Slack's X-Slack-Request-Timestamp): what
 	// the replay fence's expiry follows. Zero when unsigned.
 	SignedAt time.Time
+	// BoundText is the text the clicked card displayed in its one bound block (Slack: the section
+	// whose block_id is maku_text, plain_text, Slack's three entity escapes undone), read from the
+	// signed snapshot of the message; Bound says the card had exactly one such block. Neither is set
+	// under an unsigned transport, where nothing is proven.
+	BoundText string
+	Bound     bool
 }
 
 // RawProof is a provider request as the provider sent it: its headers and its exact bytes.
@@ -263,9 +269,10 @@ func (c *ChatProof) counted(ctx context.Context, cfg ProviderConfig, kind ChatAc
 
 // chatRouteRefusals are the codes an action route refuses with after VerifyAction passed, each one
 // of rooms_chat_proof_total's results (v5 §3.3 step 4 and 5): the signed value binds another
-// target, room or thread, another user, or a card older than confirmTTL.
+// target, room or thread, another user, a card older than confirmTTL, or a card that showed another
+// text than the one the broker acts on.
 var chatRouteRefusals = map[string]bool{chatTargetMismatch: true, chatActionMismatch: true, chatNotRequester: true,
-	chatConfirmExpired: true}
+	chatConfirmExpired: true, chatTextHashMismatch: true}
 
 // settle counts a verified action once its route has answered code: the route's own refusal when
 // it is one of chatRouteRefusals, else ok. Every other answer counts ok, the route's post-proof
@@ -398,7 +405,7 @@ func (c *ChatProof) signedAction(ctx context.Context, cfg ProviderConfig, v Proo
 	if !inserted {
 		return VerifiedAction{}, errChatReplay
 	}
-	if err := checkTextHash(kind, va.Value, req.Text); err != nil {
+	if err := checkTextHash(kind, va, req.Text); err != nil {
 		return VerifiedAction{}, err
 	}
 	return va, nil
@@ -447,20 +454,26 @@ func chatActionMatches(id string, kind ChatActionKind) bool {
 	return slices.Contains(chatActions[kind], id)
 }
 
-// checkTextHash binds the request's text to the "th" the signed button value carries: required for
-// the text kinds and for any request with text, and checked whenever the value carries one.
-func checkTextHash(kind ChatActionKind, value []byte, text string) error {
+// checkTextHash binds the request's text to what the card showed and to the "th" the signed button
+// value carries: required for the text kinds and for any request with text, and th checked whenever
+// the value carries one. th alone proves nothing the adapter did not write, so a bound text must
+// also be the card's own maku_text block, as the signed snapshot holds it (v5 §3.3 step 5).
+func checkTextHash(kind ChatActionKind, va VerifiedAction, text string) error {
 	var v struct {
 		TH *string `json:"th"`
 	}
-	signed := json.Unmarshal(value, &v) == nil && v.TH != nil
+	signed := json.Unmarshal(va.Value, &v) == nil && v.TH != nil
+	bound := chatTextKinds[kind] || text != ""
 	if !signed {
-		if chatTextKinds[kind] || text != "" {
+		if bound {
 			return errChatTextHash
 		}
 		return nil
 	}
 	if subtle.ConstantTimeCompare([]byte(*v.TH), []byte(TextHash(text))) != 1 {
+		return errChatTextHash
+	}
+	if bound && (!va.Bound || subtle.ConstantTimeCompare([]byte(va.BoundText), []byte(text)) != 1) {
 		return errChatTextHash
 	}
 	return nil
@@ -762,8 +775,9 @@ type slackBlockActions struct {
 		ThreadTS  string `json:"thread_ts"`
 	} `json:"container"`
 	Message struct {
-		TS       string `json:"ts"`
-		ThreadTS string `json:"thread_ts"`
+		TS       string       `json:"ts"`
+		ThreadTS string       `json:"thread_ts"`
+		Blocks   []slackBlock `json:"blocks"`
 	} `json:"message"`
 	TriggerID string `json:"trigger_id"`
 	Actions   []struct {
@@ -771,6 +785,39 @@ type slackBlockActions struct {
 		Value    string `json:"value"`
 		ActionTS string `json:"action_ts"`
 	} `json:"actions"`
+}
+
+// slackBlock is what the display binding reads of one block of the clicked message.
+type slackBlock struct {
+	Type    string `json:"type"`
+	BlockID string `json:"block_id"`
+	Text    *struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"text"`
+}
+
+// chatBoundBlock is the block_id of a card's bound text (v5 §3.3 step 5).
+const chatBoundBlock = "maku_text"
+
+// slackUnescape undoes the three entity escapes Slack applies to message text, and only those.
+var slackUnescape = strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">")
+
+// slackBoundText is the card's bound text: its one plain_text section whose block_id is maku_text,
+// unescaped. A card with none, or with two, binds nothing.
+func slackBoundText(blocks []slackBlock) (string, bool) {
+	text, n := "", 0
+	for _, b := range blocks {
+		if b.BlockID != chatBoundBlock {
+			continue
+		}
+		n++
+		if b.Type != "section" || b.Text == nil || b.Text.Type != "plain_text" {
+			return "", false
+		}
+		text = slackUnescape.Replace(b.Text.Text)
+	}
+	return text, n == 1
 }
 
 // VerifyAction verifies an interactive payload and reads the action solely from its verified bytes:
@@ -797,6 +844,7 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		return VerifiedAction{}, errChatWorkspace
 	}
 	a := p.Actions[0]
+	bound, ok := slackBoundText(p.Message.Blocks)
 	return VerifiedAction{
 		Provider: cfg.Name, WorkspaceID: p.Team.ID,
 		ChannelID: cmp.Or(p.Channel.ID, p.Container.ChannelID),
@@ -806,6 +854,7 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		Signed:    true,
 		MessageAt: slackTSTime(cmp.Or(p.Container.MessageTS, p.Message.TS)),
 		SignedAt:  signedAt,
+		BoundText: bound, Bound: ok,
 	}, nil
 }
 

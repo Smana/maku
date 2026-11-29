@@ -1,0 +1,107 @@
+{
+  "type": "block_actions",
+  "user": {
+    "id": "U0123ABCD",
+    "username": "dana",
+    "name": "dana",
+    "team_id": "T0123ABCD"
+  },
+  "api_app_id": "A0123MAKU",
+  "container": {
+    "type": "message",
+    "message_ts": "1764419990.000200",
+    "channel_id": "D0123WXYZ",
+    "is_ephemeral": false,
+    "thread_ts": "1764419000.000100"
+  },
+  "trigger_id": "8211234567890.1234567890123.0123456789abcdef0123456789abcdef",
+  "team": {
+    "id": "T0123ABCD",
+    "domain": "maku-example"
+  },
+  "enterprise": null,
+  "is_enterprise_install": false,
+  "channel": {
+    "id": "D0123WXYZ",
+    "name": "directmessage"
+  },
+  "message": {
+    "type": "message",
+    "subtype": "bot_message",
+    "text": "Confirm this steer?",
+    "ts": "1764419990.000200",
+    "thread_ts": "1764419000.000100",
+    "parent_user_id": "U0123ABCD",
+    "bot_id": "B0123MAKU",
+    "app_id": "A0123MAKU",
+    "team": "T0123ABCD",
+    "blocks": [
+      {
+        "type": "context",
+        "block_id": "maku_head",
+        "elements": [
+          {
+            "type": "mrkdwn",
+            "text": "Steer task *k3f7q2cd* for <@U0123ABCD>",
+            "verbatim": false
+          }
+        ]
+      },
+      {
+        "type": "section",
+        "block_id": "maku_text",
+        "text": {
+          "type": "plain_text",
+          "text": "keep the café's &lt;legacy&gt; headers &amp; retry &gt; 2 times\nthen run task check ✓",
+          "emoji": true
+        }
+      },
+      {
+        "type": "actions",
+        "block_id": "maku_confirm",
+        "elements": [
+          {
+            "type": "button",
+            "action_id": "confirm:steer",
+            "text": {
+              "type": "plain_text",
+              "text": "Confirm",
+              "emoji": true
+            },
+            "style": "primary",
+            "value": "{\"room\":\"k3f7q2cd\",\"th\":\"526762277e7b6e73cad1f45b9a0d6cd7\",\"by\":\"U0123ABCD\"}"
+          },
+          {
+            "type": "button",
+            "action_id": "cancel",
+            "text": {
+              "type": "plain_text",
+              "text": "Cancel",
+              "emoji": true
+            },
+            "value": "{\"room\":\"k3f7q2cd\",\"by\":\"U0123ABCD\"}"
+          }
+        ]
+      }
+    ]
+  },
+  "state": {
+    "values": {}
+  },
+  "response_url": "https://hooks.slack.com/actions/T0123ABCD/8211234567890/placeholder",
+  "actions": [
+    {
+      "type": "button",
+      "block_id": "maku_confirm",
+      "action_id": "confirm:steer",
+      "text": {
+        "type": "plain_text",
+        "text": "Confirm",
+        "emoji": true
+      },
+      "value": "{\"room\":\"k3f7q2cd\",\"th\":\"526762277e7b6e73cad1f45b9a0d6cd7\",\"by\":\"U0123ABCD\"}",
+      "style": "primary",
+      "action_ts": "1764419999.123456"
+    }
+  ]
+}

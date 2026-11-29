@@ -12,6 +12,7 @@ import (
 
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -54,10 +55,20 @@ func chatPost(t *testing.T, e env, path string, req ChatActionRequest) (int, str
 }
 
 // signedClick is an Events API click by user on action id with the signed value, as the adapter
-// forwards it for room.
+// forwards it for room; a click carrying text is on a card that shows it in its maku_text block.
 func signedClick(t *testing.T, user, actionID, value, room, text string) ChatActionRequest {
 	t.Helper()
-	req := signedAction(blockActions(t, slackTeam, user, actionID, value), chatSecret, text)
+	var shown *string
+	if text != "" {
+		shown = &text
+	}
+	return shownClick(t, user, actionID, value, room, text, shown)
+}
+
+// shownClick is signedClick on a card whose maku_text block shows *shown (none when nil).
+func shownClick(t *testing.T, user, actionID, value, room, text string, shown *string) ChatActionRequest {
+	t.Helper()
+	req := signedAction(cardActions(t, slackTeam, user, actionID, value, shown), chatSecret, text)
 	req.Room = room
 	return req
 }
@@ -215,10 +226,22 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		rig := newChatRig(t, config.ChatTransportEvents, false)
 		e := setup(t, withSponsored(sponsoredP), chatActsOn(t, rig, links, nil, &decisions))
 		value := mustJSON(t, map[string]string{"room": roomID, "approval": ap1, "branch": slackBranch})
-		at := func(actionID, v, room, approval string) ChatActionRequest {
-			req := signedClick(t, "U02", actionID, v, room, "")
+		line := intent.DecideLine("Smana/a", slackBranch, "")
+		showing := func(actionID, v, room, approval string, shown *string) ChatActionRequest {
+			req := shownClick(t, "U02", actionID, v, room, "", shown)
 			req.Approval, req.Branch = approval, slackBranch
 			return req
+		}
+		at := func(actionID, v, room, approval string) ChatActionRequest {
+			return showing(actionID, v, room, approval, &line)
+		}
+		// The card a maintainer read must be the approval the value names (v5 §3.3 step 5).
+		lie := intent.DecideLine("Smana/b", slackBranch, "")
+		if got, res := chatPost(t, e, chatDecidePath, showing("decide:approve", value, roomID, ap1, &lie)); got != http.StatusBadRequest || res != "text_hash_mismatch" {
+			t.Fatalf("a card showing another push: %d %s", got, res)
+		}
+		if got, res := chatPost(t, e, chatDecidePath, showing("decide:approve", value, roomID, ap1, nil)); got != http.StatusBadRequest || res != "text_hash_mismatch" {
+			t.Fatalf("a card showing no push: %d %s", got, res)
 		}
 		if got, res := chatPost(t, e, chatDecidePath, at("confirm:decide", value, roomID, ap1)); got != http.StatusForbidden || res != "action_mismatch" {
 			t.Fatalf("confirm:decide: %d %s", got, res)

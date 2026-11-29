@@ -45,6 +45,8 @@ const (
 	chatNotRequester = "not_requester"
 	// chatConfirmExpired is a signed Confirm whose card is older than confirmTTL.
 	chatConfirmExpired = "confirm_expired"
+	// chatTextHashMismatch is a signed card whose bound block is not the text the broker acts on.
+	chatTextHashMismatch = "text_hash_mismatch"
 )
 
 // chatDecisions maps a decide button's sub-action to the decision it records. confirm:decide is
@@ -179,7 +181,8 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	switch kind {
 	case ChatDecide:
 		result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
-			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va)})
+			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),
+			shown: va.BoundText, bind: va.Signed})
 	case ChatAnswer:
 		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
 	default:
@@ -309,7 +312,7 @@ func (s *Server) chatSecretFree(ctx context.Context, text string) string {
 // and 200 for every closed refusal, as the legacy routes answer.
 func chatActStatus(result string) int {
 	switch result {
-	case slackBadRequest, chatSecretDetected:
+	case slackBadRequest, chatSecretDetected, chatTextHashMismatch:
 		return http.StatusBadRequest
 	case chatTargetMismatch, chatActionMismatch, chatNotRequester:
 		return http.StatusForbidden

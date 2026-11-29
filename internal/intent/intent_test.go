@@ -111,6 +111,22 @@ func TestConfirmHash(t *testing.T) {
 	}
 }
 
+// The bound lines a signed card shows in its maku_text block where the broker derives the text
+// itself (v5 §3.3 step 5): one definition for the broker and the adapter.
+func TestBoundLines(t *testing.T) {
+	digest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for _, tc := range []struct{ got, want string }{
+		{DecideLine("Smana/a", "agent/26zfnuxm", digest), "Push to Smana/a agent/26zfnuxm, bundle 0123456789ab"},
+		{DecideLine("Smana/a", "agent/26zfnuxm", ""), "Push to Smana/a agent/26zfnuxm"},
+		{DecideLine("Smana/a", "agent/x", "short"), "Push to Smana/a agent/x, bundle short"},
+		{TaskLine("Smana/a", "Fix the flaky test"), "Smana/a: Fix the flaky test"},
+	} {
+		if tc.got != tc.want {
+			t.Fatalf("line = %q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
 type sample struct {
 	Reply string `json:"reply"`
 	Label string `json:"label"`

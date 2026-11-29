@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/ghidentity"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/repoaccess"
@@ -274,6 +275,10 @@ type slackDecision struct {
 	sub, surface, room           string
 	approvalID, branch, decision string
 	proof                        string // the chat proof word the decided event records; "" for the legacy route
+	// shown is what a signed card displayed in its bound block, when the press was signed (bind
+	// set): it must be the line the broker derives from the approval (v5 §3.3 step 5).
+	shown string
+	bind  bool
 }
 
 // decideAs is §2's resolution from step 4 on, for a press whose human is already resolved: the one
@@ -313,6 +318,9 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 		return d.failed(ctx, "room", err)
 	case st.Sealed:
 		return slackSealed, ""
+	case in.bind && !sameID(intent.DecideLine(room.Spec.Repository, ap.BindingBranch, ap.BindingDigest), in.shown):
+		// The approval a maintainer read is the one the value names, or nothing is decided.
+		return chatTextHashMismatch, ""
 	}
 	// 7–10. The two standings, in one read bounded as the room page's gate is (accessWait). The
 	// zero Groups is D15: an empty group name never matches, so the role is exactly the CR's.

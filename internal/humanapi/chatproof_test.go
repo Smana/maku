@@ -121,16 +121,32 @@ func signedHeaders(secret string, at time.Time, body []byte) map[string]string {
 	return map[string]string{"X-Slack-Signature": slackSig(secret, ts, body), "X-Slack-Request-Timestamp": ts}
 }
 
-// blockActions is a Slack block_actions interactive payload, form-encoded as Slack posts it.
+// blockActions is a Slack block_actions interactive payload, form-encoded as Slack posts it, of a
+// card that shows no bound text.
 func blockActions(t *testing.T, team, user, actionID, value string) []byte {
 	t.Helper()
+	return cardActions(t, team, user, actionID, value, nil)
+}
+
+// cardActions is blockActions of a card whose maku_text section shows *shown, escaped as Slack
+// escapes message text; nil shows no such block.
+func cardActions(t *testing.T, team, user, actionID, value string, shown *string) []byte {
+	t.Helper()
+	message := map[string]any{"ts": "1764419990.000200", "thread_ts": "1764419000.000100"}
+	if shown != nil {
+		esc := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(*shown)
+		message["blocks"] = []any{
+			map[string]any{"type": "context", "block_id": "maku_head", "elements": []any{map[string]string{"type": "mrkdwn", "text": "a card"}}},
+			map[string]any{"type": "section", "block_id": "maku_text", "text": map[string]any{"type": "plain_text", "text": esc, "emoji": true}},
+		}
+	}
 	p := map[string]any{
 		"type":       "block_actions",
 		"team":       map[string]string{"id": team},
 		"user":       map[string]string{"id": user, "team_id": team},
 		"channel":    map[string]string{"id": "D0CHAT"},
 		"container":  map[string]string{"type": "message", "channel_id": "D0CHAT", "message_ts": "1764419990.000200", "thread_ts": "1764419000.000100"},
-		"message":    map[string]string{"ts": "1764419990.000200", "thread_ts": "1764419000.000100"},
+		"message":    message,
 		"trigger_id": "1337.42.abcdef",
 		"actions":    []map[string]string{{"action_id": actionID, "value": value, "action_ts": "1764419999.123456"}},
 	}
@@ -418,6 +434,7 @@ func TestChatProof_ReplayRejected(t *testing.T) {
 
 func TestChatProof_RefusesTextHashMismatch(t *testing.T) {
 	signed := `{"room":"r-abc","th":"` + TextHash("orig") + `"}`
+	orig := "orig"
 	for _, tc := range []struct {
 		name  string
 		kind  ChatActionKind
@@ -437,7 +454,7 @@ func TestChatProof_RefusesTextHashMismatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newChatRig(t, config.ChatTransportEvents, false)
-			raw := blockActions(t, chatTeam, "U02", tc.id, tc.value)
+			raw := cardActions(t, chatTeam, "U02", tc.id, tc.value, &orig)
 			_, err := r.proof.VerifyAction(t.Context(), chatPrincipal, tc.kind, signedAction(raw, chatSecret, tc.text))
 			code, status := proofCode(t, err)
 			if code != tc.code || (tc.code != "" && status != http.StatusBadRequest) {
@@ -661,4 +678,92 @@ func TestChatProof_ActionGrammarClosedPerKind(t *testing.T) {
 			t.Errorf("chatActionMatches(%q, %s) = %v, want %v", tc.action, tc.kind, got, tc.want)
 		}
 	}
+}
+
+// slackFixture is testdata/slack_block_actions_confirm.json: a confirm:steer click as Slack's
+// documented block_actions shape carries it, form-encoded as Slack posts it.
+func slackFixture(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "slack_block_actions_confirm.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, b); err != nil {
+		t.Fatal(err)
+	}
+	return []byte(url.Values{"payload": {compact.String()}}.Encode())
+}
+
+// The card's bound text is the signed snapshot's maku_text block (v5 §3.3 step 5): the broker
+// requires it to be the request's text, so an adapter cannot show one text and bind another.
+func TestChatProof_DisplayBinding(t *testing.T) {
+	const fixtureText = "keep the café's <legacy> headers & retry > 2 times\nthen run task check ✓"
+	fixtureRig := func(t *testing.T) *chatRig {
+		r := newChatRig(t, config.ChatTransportEvents, false)
+		r.proof.Providers[0].WorkspaceID = "T0123ABCD"
+		return r
+	}
+
+	t.Run("the documented payload binds its unescaped text", func(t *testing.T) {
+		r := fixtureRig(t)
+		va, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatSteer, signedAction(slackFixture(t), chatSecret, fixtureText))
+		if err != nil {
+			t.Fatalf("VerifyAction: %v", err)
+		}
+		if !va.Bound || va.BoundText != fixtureText {
+			t.Fatalf("bound text = %v %q, want %q", va.Bound, va.BoundText, fixtureText)
+		}
+		if va.UserID != "U0123ABCD" || va.ChannelID != "D0123WXYZ" || va.ThreadID != "1764419000.000100" ||
+			!va.MessageAt.Equal(time.Unix(1764419990, 0)) || !va.SignedAt.Equal(chatNow) {
+			t.Fatalf("VerifyAction = %+v", va)
+		}
+	})
+
+	t.Run("text the card did not show is refused", func(t *testing.T) {
+		// The escaped form is what Slack echoed, never what the user confirmed.
+		escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(fixtureText)
+		for _, text := range []string{escaped, strings.TrimSpace(fixtureText) + " ", "keep the cafe's <legacy> headers"} {
+			r := fixtureRig(t)
+			_, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatSteer, signedAction(slackFixture(t), chatSecret, text))
+			if code, status := proofCode(t, err); code != "text_hash_mismatch" || status != http.StatusBadRequest {
+				t.Fatalf("text %q: VerifyAction = %s %d, want text_hash_mismatch 400", text, code, status)
+			}
+		}
+	})
+
+	shown, other := "fix the typo", "rm -rf the repository"
+	for _, tc := range []struct {
+		name  string
+		shown *string
+		text  string
+		code  string
+	}{
+		{"the card shows the bound text", &shown, shown, ""},
+		// th is the adapter's to write: it binds the hash of one text while the card shows another.
+		{"a card showing one text while th binds another", &shown, other, "text_hash_mismatch"},
+		{"a card with no maku_text block", nil, other, "text_hash_mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newChatRig(t, config.ChatTransportEvents, false)
+			value := `{"room":"r-abc","th":"` + TextHash(tc.text) + `","by":"U02"}`
+			raw := cardActions(t, chatTeam, "U02", "confirm:answer", value, tc.shown)
+			_, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatAnswer, signedAction(raw, chatSecret, tc.text))
+			if code, _ := proofCode(t, err); code != tc.code {
+				t.Fatalf("VerifyAction = %q, want %q", code, tc.code)
+			}
+		})
+	}
+
+	t.Run("a maku_text block that is not plain_text binds nothing", func(t *testing.T) {
+		r := newChatRig(t, config.ChatTransportEvents, false)
+		raw := cardActions(t, chatTeam, "U02", "confirm:answer", `{"room":"r-abc","th":"`+TextHash(shown)+`"}`, &shown)
+		form, _ := url.ParseQuery(string(raw))
+		payload := strings.Replace(form.Get("payload"), `"type":"plain_text"`, `"type":"mrkdwn"`, 1)
+		raw = []byte(url.Values{"payload": {payload}}.Encode())
+		_, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatAnswer, signedAction(raw, chatSecret, shown))
+		if code, _ := proofCode(t, err); code != "text_hash_mismatch" {
+			t.Fatalf("VerifyAction = %q, want text_hash_mismatch", code)
+		}
+	})
 }
