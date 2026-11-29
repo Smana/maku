@@ -20,6 +20,9 @@ import (
 // Omitted repository configuration resolves to observe. Note that learning mode: observe is
 // unrelated to evaluation.mode: observe.
 const (
+	// PrincipalLearning is the ledger key for learning replay and shadow sandbox runs (A1, A15).
+	PrincipalLearning = "system:learning"
+
 	LearningModeOff     = "off"
 	LearningModeObserve = "observe"
 	LearningModeAssist  = "assist"
