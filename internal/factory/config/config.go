@@ -172,6 +172,8 @@ type Config struct {
 	Routines RoutinesConfig `json:"routines,omitzero"`
 	// Evaluation is the team evaluation's cohort and mode: observe unless set.
 	Evaluation Evaluation `json:"evaluation,omitzero"`
+	// Learning is the developer-journey learning control plane's install-wide configuration (Q17, Q42).
+	Learning FactoryLearning `json:"learning,omitzero"`
 	// MergeDefaults are the merge settings a repository omits, key by key (Q8): each top-level key
 	// is taken whole, so a set breaker or list replaces the default's. Parse applies them.
 	MergeDefaults *Merge `json:"mergeDefaults,omitempty"`
@@ -429,6 +431,8 @@ type Repository struct {
 	Runtime Runtime `json:"runtime,omitzero"`
 	// Workflow is the workflow a task runs when nothing else names one, and the tester's opt-in (WF3, WF7).
 	Workflow RepositoryWorkflow `json:"workflow,omitzero"`
+	// Learning is the repository's learning mode, tighter budgets, standing canary policy and federation settings.
+	Learning *RepositoryLearning `json:"learning,omitempty"`
 	// Bound and Bindings are a Repository object's mergePolicies, written by resources.Assemble
 	// alone (a config file setting them is refused): every binding's name, resolved or not, and the
 	// bindings as written. Classes holds the ones that resolved (B9), so the rules that name a class
@@ -1908,6 +1912,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	c.Scoper = c.Scoper.WithDefaults()
 	c.Coordination.ApplyDefaults()
 	c.Intake.Overlap.ApplyDefaults()
+	c.Learning.ApplyDefaults()
 	if c.Hardening.Mode == "" { // the block is absent: its UnmarshalJSON applied them otherwise
 		c.Hardening.ApplyDefaults()
 	}
@@ -2412,6 +2417,7 @@ func (c *Config) Validate() error {
 	c.validateLoops(bad)
 	c.validateMergePolicy(bad)
 	c.validateEvaluation(bad)
+	c.validateLearning(bad)
 	return errors.Join(errs...)
 }
 
@@ -2444,6 +2450,7 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	}
 	r.Access.validate(bad)
 	r.Runtime.validate(bad)
+	c.validateRepositoryLearning(r, bad)
 	cutOver := r.ClassAuthority == ClassAuthorityRepository // its file declares the classes, read at run time
 	for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
 		validateClass(name, r.Classes[name], bad)

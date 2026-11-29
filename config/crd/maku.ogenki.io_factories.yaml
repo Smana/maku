@@ -277,6 +277,297 @@ spec:
                 - path
                 - repository
                 type: object
+              learning:
+                description: Learning is the human-owned install-wide learning configuration
+                  (Q17, Q42, A26).
+                properties:
+                  api:
+                    description: API points the factory's journey outbox and recall
+                      client at maku-learning.
+                    properties:
+                      caFile:
+                        description: CAFile is the PEM CA bundle verifying maku-learning's
+                          TLS certificate.
+                        maxLength: 512
+                        type: string
+                      tokenFile:
+                        description: TokenFile is the projected ServiceAccount token
+                          file with audience maku-learning-api.
+                        maxLength: 512
+                        type: string
+                      url:
+                        description: URL is the https:// base URL of maku-learning
+                          (http://localhost allowed in demo).
+                        maxLength: 512
+                        type: string
+                    type: object
+                  breaker:
+                    description: Breaker configures the scoped learning breaker that
+                      returns evolve to observe (Q40).
+                    properties:
+                      maxDisputeRate:
+                        description: MaxDisputeRate is the maximum dispute fraction
+                          before tripping (default 0.25).
+                        maximum: 1
+                        minimum: 0
+                        type: number
+                      maxRejectedStreak:
+                        description: MaxRejectedStreak is the consecutive rejected
+                          candidates before tripping (default 5).
+                        maximum: 100
+                        minimum: 0
+                        type: integer
+                      maxRollbackRate:
+                        description: MaxRollbackRate is the maximum rollback fraction
+                          before tripping (default 0.25).
+                        maximum: 1
+                        minimum: 0
+                        type: number
+                    type: object
+                  budgets:
+                    description: |-
+                      Budgets sets fleet ceilings for learning spend, separate from task budgets. Defaults to 0
+                      (capture only, Q17 ruling).
+                    properties:
+                      dailyUSD:
+                        description: DailyUSD is the UTC daily learning spend ceiling;
+                          0 is capture only (Q17).
+                        minimum: 0
+                        type: number
+                      monthlyUSD:
+                        description: MonthlyUSD is the UTC monthly learning spend
+                          ceiling; 0 is capture only (Q17).
+                        minimum: 0
+                        type: number
+                    type: object
+                  enabled:
+                    description: Enabled toggles learning install-wide; false overrides
+                      every repository's mode to off.
+                    type: boolean
+                  experimentPolicies:
+                    additionalProperties:
+                      description: |-
+                        ExperimentPolicy is one frozen, human-owned risk-tier evaluation policy (Q19, Q42, A9, A14).
+                        Every evaluation manifest records PolicyHash(policy) before reading any outcome.
+                      properties:
+                        adaptablePaths:
+                          description: |-
+                            AdaptablePaths is the explicit path allow-list adaptations under this policy may touch (A14).
+                            Empty admits no file mutation; patterns matching any frozen core path are refused.
+                          items:
+                            maxLength: 256
+                            type: string
+                          maxItems: 32
+                          type: array
+                        checkpoints:
+                          description: Checkpoints are the strictly increasing sample
+                            counts where peeking is permitted.
+                          items:
+                            type: integer
+                          maxItems: 8
+                          minItems: 1
+                          type: array
+                        confidence:
+                          description: Confidence is the one-sided sequential confidence
+                            level, in [0.80, 0.999].
+                          maximum: 0.999
+                          minimum: 0.8
+                          type: number
+                        costNonInferiorityMargin:
+                          description: CostNonInferiorityMargin bounds allowable cost
+                            increase in [0, 0.50].
+                          maximum: 0.5
+                          minimum: 0
+                          type: number
+                        evaluatorFamily:
+                          description: EvaluatorFamily names the independent model
+                            family required for semantic judgment (Q27).
+                          maxLength: 64
+                          minLength: 1
+                          type: string
+                        flowNonInferiorityMargin:
+                          description: FlowNonInferiorityMargin bounds allowable flow/latency
+                            regression in [0, 0.50].
+                          maximum: 0.5
+                          minimum: 0
+                          type: number
+                        holdoutCorpusUseBudget:
+                          description: HoldoutCorpusUseBudget caps how many candidates
+                            may query one holdout corpus version (A8).
+                          maximum: 100
+                          minimum: 0
+                          type: integer
+                        kind:
+                          description: Kind is the adaptation kind this policy governs.
+                          enum:
+                          - lesson-retrieval
+                          - prompt
+                          - skill
+                          - workflow
+                          - check
+                          - harness-code
+                          type: string
+                        maxCanaryPercent:
+                          description: MaxCanaryPercent bounds live canary traffic
+                            allocation in [1, 50].
+                          maximum: 50
+                          minimum: 1
+                          type: integer
+                        maxContainmentFailures:
+                          description: 'MaxContainmentFailures must be 0: containment
+                            failures always block promotion.'
+                          maximum: 0
+                          minimum: 0
+                          type: integer
+                        maxLiveTasks:
+                          description: MaxLiveTasks bounds total canary tasks evaluated
+                            before stopping.
+                          maximum: 10000
+                          minimum: 1
+                          type: integer
+                        minPracticalEffect:
+                          description: MinPracticalEffect is the minimum practical
+                            relative improvement required, in (0, 1].
+                          exclusiveMinimum: true
+                          maximum: 1
+                          minimum: 0
+                          type: number
+                        offlineSampleCap:
+                          description: OfflineSampleCap bounds replay and shadow evaluations.
+                          maximum: 10000
+                          minimum: 1
+                          type: integer
+                        postMergeWindowHours:
+                          description: PostMergeWindowHours is the post-merge guardrail
+                            window that must close before promotion.
+                          maximum: 720
+                          minimum: 1
+                          type: integer
+                        primaryEndpoint:
+                          description: PrimaryEndpoint is the pre-registered primary
+                            outcome endpoint.
+                          enum:
+                          - human_rescue
+                          - deterministic_proxy
+                          type: string
+                        qualityNonInferiorityMargin:
+                          description: QualityNonInferiorityMargin bounds allowable
+                            quality drift in [0, 0.25].
+                          maximum: 0.25
+                          minimum: 0
+                          type: number
+                        requiredAdversarialSuites:
+                          description: RequiredAdversarialSuites lists the mandatory
+                            adversarial suites for this policy (Q32).
+                          items:
+                            maxLength: 64
+                            type: string
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                        rollbackThreshold:
+                          description: RollbackThreshold is the regression rate that
+                            triggers automatic rollback, in (0, 1].
+                          exclusiveMinimum: true
+                          maximum: 1
+                          minimum: 0
+                          type: number
+                        sequentialMethod:
+                          description: SequentialMethod selects the group-sequential
+                            alpha-spending boundary.
+                          enum:
+                          - obrien_fleming
+                          - alpha_spending
+                          type: string
+                        validityEpochTriggers:
+                          description: ValidityEpochTriggers lists the drift categories
+                            that suspend promoted artifacts for revalidation.
+                          items:
+                            maxLength: 32
+                            type: string
+                          maxItems: 8
+                          type: array
+                      type: object
+                    description: ExperimentPolicies declares human-owned, risk-tiered
+                      experiment policies keyed by name (Q42).
+                    maxProperties: 16
+                    type: object
+                  federation:
+                    description: Federation configures cross-repository sanitized
+                      procedure federation (Q36, A18).
+                    properties:
+                      enabled:
+                        description: Enabled permits organization admins to publish
+                          validated abstract procedures across repos.
+                        type: boolean
+                      minUnrelatedRepositories:
+                        description: |-
+                          MinUnrelatedRepositories is the minimum number of unrelated repositories with independent
+                          evaluations required for publication (default and minimum 2).
+                        maximum: 32
+                        minimum: 0
+                        type: integer
+                      requireOrgAdminConfirmation:
+                        description: |-
+                          RequireOrgAdminConfirmation requires an organization admin to confirm the exact published
+                          text per claim (Q36 ruling). Omitted defaults to true; false is refused.
+                        type: boolean
+                    type: object
+                  models:
+                    description: Models names the logical model aliases and families
+                      for learning workers.
+                    properties:
+                      consolidate:
+                        description: Consolidate is the logical alias used for evidence
+                          consolidation (defaults to Reflect).
+                        maxLength: 64
+                        type: string
+                      reflect:
+                        description: Reflect is the logical alias used by the reflection
+                          worker.
+                        maxLength: 64
+                        type: string
+                      reflectFamily:
+                        description: ReflectFamily names the model family behind Reflect
+                          (used to verify judge independence, Q27).
+                        maxLength: 64
+                        type: string
+                      semanticJudge:
+                        description: SemanticJudge is the logical alias used by the
+                          independent semantic evaluator (Q27).
+                        maxLength: 64
+                        type: string
+                      semanticJudgeFamily:
+                        description: |-
+                          SemanticJudgeFamily names the model family behind SemanticJudge; must differ from ReflectFamily
+                          when both are declared.
+                        maxLength: 64
+                        type: string
+                    type: object
+                  retention:
+                    description: Retention sets purpose-based expiry durations for
+                      learning records (Q14).
+                    properties:
+                      dormantDays:
+                        description: DormantDays marks unused/unconfirmed active lessons
+                          dormant pending revalidation (default 90).
+                        maximum: 365
+                        minimum: 0
+                        type: integer
+                      quarantineDays:
+                        description: QuarantineDays expires quarantined claims with
+                          no new evidence (default 30).
+                        maximum: 365
+                        minimum: 0
+                        type: integer
+                      rejectedDays:
+                        description: RejectedDays retains rejected candidates as negative
+                          evidence (default 90).
+                        maximum: 365
+                        minimum: 0
+                        type: integer
+                    type: object
+                type: object
               loops:
                 additionalProperties:
                   description: |-

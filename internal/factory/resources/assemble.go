@@ -78,7 +78,7 @@ type Result struct {
 }
 
 // CatalogueKeys are the top-level file keys a Factory replaces (D12), in the file's spelling.
-var CatalogueKeys = []string{"control", "defaults", "tiers", "templates", "caps", "budgets", "facts", "brief", "resume", "scoper", "loops", "workflows", "roles", "outcomes", "mergeGuardrails", "evaluation", "mergeDefaults"}
+var CatalogueKeys = []string{"control", "defaults", "tiers", "templates", "caps", "budgets", "facts", "brief", "resume", "scoper", "loops", "workflows", "roles", "outcomes", "mergeGuardrails", "evaluation", "learning", "mergeDefaults"}
 
 // candidate is one element of the candidate set: a Factory, or a Repository with its merge and
 // bindings.
@@ -435,7 +435,7 @@ func merge(base map[string]any, set []candidate, policies, routines []Object, op
 			continue
 		}
 		entry := map[string]any{"name": str(c.repo.Spec, "repository")}
-		for _, k := range []string{"maintainers", "triggerLabel", "checks", "schedules", "workflow", "classAuthority", "privateCode", "screenshots", "access", "runtime"} {
+		for _, k := range []string{"maintainers", "triggerLabel", "checks", "schedules", "workflow", "classAuthority", "privateCode", "screenshots", "access", "runtime", "learning"} {
 			if v, ok := c.repo.Spec[k]; ok {
 				entry[k] = v
 			}

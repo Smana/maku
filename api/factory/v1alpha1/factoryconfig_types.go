@@ -99,6 +99,9 @@ type FactorySpec struct {
 	MergeGuardrails config.MergeGuardrails `json:"mergeGuardrails,omitzero"`
 	// Evaluation is the team evaluation's cohort share and mode, read per decision.
 	Evaluation config.Evaluation `json:"evaluation,omitzero"`
+	// Learning is the human-owned install-wide learning configuration (Q17, Q42, A26).
+	// +optional
+	Learning config.FactoryLearning `json:"learning,omitzero"`
 	// MergeDefaults are the merge settings most repositories share (Q8): a Repository's merge
 	// overrides them key by key, each key whole.
 	MergeDefaults *config.Merge `json:"mergeDefaults,omitempty"`
@@ -210,6 +213,10 @@ type RepositorySpec struct {
 	// runtime.allowedImages; the network stays the named profiles of checks.egress.
 	// +optional
 	Runtime config.Runtime `json:"runtime,omitzero"`
+	// Learning is this repository's learning mode, tighter budgets, standing canary policy and
+	// federation opt-ins. Omitted resolves to capture-only observe (Q17, A6, A26).
+	// +optional
+	Learning *config.RepositoryLearning `json:"learning,omitempty"`
 }
 
 // RepositoryStatus is what the factory made of its Repository (D11, narrowed for v1).

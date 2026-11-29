@@ -102,6 +102,102 @@ spec:
                 maxLength: 63
                 minLength: 1
                 type: string
+              learning:
+                description: |-
+                  Learning is this repository's learning mode, tighter budgets, standing canary policy and
+                  federation opt-ins. Omitted resolves to capture-only observe (Q17, A6, A26).
+                properties:
+                  adaptations:
+                    description: |-
+                      Adaptations lists the adaptation kinds allowed on this repository. assist accepts
+                      lesson-retrieval only; evolve requires one or more kinds with matching experiment policies.
+                    items:
+                      maxLength: 32
+                      type: string
+                    maxItems: 8
+                    type: array
+                  canary:
+                    description: Canary is the repository's standing canary consent
+                      policy (required for assist and evolve).
+                    properties:
+                      allowHarnessCode:
+                        description: |-
+                          AllowHarnessCode explicitly opts into harness-code canaries when the later harness-code gate
+                          is enabled (Q2 ruling).
+                        type: boolean
+                      classes:
+                        description: Classes scopes which merge/task classes are eligible
+                          for live canary traffic.
+                        items:
+                          maxLength: 64
+                          type: string
+                        maxItems: 32
+                        type: array
+                      maxPercent:
+                        description: MaxPercent caps live canary traffic percentage
+                          for this repository in [1, 50].
+                        maximum: 50
+                        minimum: 1
+                        type: integer
+                      maxTasks:
+                        description: MaxTasks caps total live canary tasks for this
+                          repository.
+                        maximum: 10000
+                        minimum: 1
+                        type: integer
+                      roles:
+                        description: Roles scopes which run roles are eligible for
+                          live canary traffic.
+                        items:
+                          maxLength: 32
+                          type: string
+                        maxItems: 8
+                        type: array
+                    type: object
+                  dailyUSD:
+                    description: DailyUSD tightens Factory.spec.learning.budgets.dailyUSD
+                      for this repository.
+                    minimum: 0
+                    type: number
+                  experimentPolicies:
+                    additionalProperties:
+                      description: PolicyName names an experiment policy declared
+                        in Factory.spec.learning.experimentPolicies.
+                      maxLength: 64
+                      type: string
+                    description: |-
+                      ExperimentPolicies maps each enabled adaptation kind to a policy name in
+                      Factory.spec.learning.experimentPolicies.
+                    maxProperties: 8
+                    type: object
+                  federation:
+                    description: Federation opts this repository into receiving or
+                      publishing federated abstract procedures.
+                    properties:
+                      publish:
+                        description: Publish allows this repository's validated procedures
+                          to be nominated for federation.
+                        type: boolean
+                      receive:
+                        description: Receive allows this repository to receive federated
+                          candidate claims for local revalidation.
+                        type: boolean
+                    type: object
+                  mode:
+                    description: Mode is off, observe (default when omitted), assist,
+                      or evolve.
+                    enum:
+                    - "off"
+                    - observe
+                    - assist
+                    - evolve
+                    type: string
+                  monthlyUSD:
+                    description: MonthlyUSD tightens Factory.spec.learning.budgets.monthlyUSD
+                      for this repository.
+                    minimum: 0
+                    type: number
+                type: object
               maintainers:
                 items:
                   maxLength: 39
