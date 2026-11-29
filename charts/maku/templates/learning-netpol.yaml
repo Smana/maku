@@ -1,0 +1,87 @@
+{{- $l := .Values.learning | default dict -}}
+{{- $db := $l.database | default dict -}}
+{{- if and (eq .Values.networkPolicies.mode "kubernetes") $l.enabled $db.apiSecret $db.reflectSecret $db.evaluateSecret $db.promoteSecret -}}
+{{- $dns := .Values.networkPolicies.kubernetes.dns -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maku-learning-api
+  labels: {{- include "ap.labelsFor" (dict "root" $ "name" "maku-learning-api") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: maku-learning-api
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: room-broker
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-factory
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: maku-learning-reflect
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: maku-learning-evaluate
+      ports:
+        - {protocol: TCP, port: 8083}
+    {{- with .Values.networkPolicies.kubernetes.metricsFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 9090}
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $dns.namespace }}
+          podSelector:
+            matchLabels: {{- toYaml $dns.labels | nindent 14 }}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - ports:
+        - {protocol: TCP, port: 5432}
+{{- range $role := list "maku-learning-reflect" "maku-learning-evaluate" "maku-learning-promote" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $role }}
+  labels: {{- include "ap.labelsFor" (dict "root" $ "name" $role) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $role }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- with $.Values.networkPolicies.kubernetes.metricsFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 9090}
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $dns.namespace }}
+          podSelector:
+            matchLabels: {{- toYaml $dns.labels | nindent 14 }}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: maku-learning-api
+      ports:
+        - {protocol: TCP, port: 8083}
+    - ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 8443}
+{{- end }}
+{{- end }}

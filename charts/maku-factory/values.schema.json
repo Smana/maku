@@ -74,6 +74,17 @@
           }
         }
       }
+    },
+    "learning": {
+      "description": "Optional connection to maku-learning's internal API for the factory outbox and recall client.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "url": {"type": "string"},
+        "audience": {"type": "string"},
+        "caSecret": {"type": "string"}
+      }
     }
   }
 }

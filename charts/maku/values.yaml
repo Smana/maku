@@ -456,3 +456,32 @@ agentRunPolicies:
 # CI only: images `kind load`ed have no registry digest. Accepts a bare tag and never pulls.
 e2e:
   unpinnedImages: false
+
+# Developer-journey learning control plane (PR #830, Q17, A17).
+# Enabled by default with zero default learning budgets; enabled-but-unprovisioned is inert (when
+# database Secrets are empty, no learning workload, Service, CronJob, or NetworkPolicy renders so
+# existing upgrades change nothing until roles are provisioned).
+learning:
+  enabled: true
+  image:
+    repository: ghcr.io/smana/maku-learning
+    tag: ""
+  database:
+    ownerSecret: ""
+    apiSecret: ""
+    reflectSecret: ""
+    evaluateSecret: ""
+    promoteSecret: ""
+    retentionSecret: ""
+    secretKey: uri
+    caSecret: ""
+  tls:
+    secretName: ""
+  retention:
+    schedule: "30 3 * * *"
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 250m, memory: 256Mi}
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}
