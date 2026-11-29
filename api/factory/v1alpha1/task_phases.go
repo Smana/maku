@@ -53,6 +53,11 @@ const AnnotationStop = "agents.ogenki.io/stop"
 // sponsored route (SI23), formatted "<retries>:<login>".
 const AnnotationRetry = "agents.ogenki.io/retry"
 
+// AnnotationChatAct records the last chat action the sponsored stop, retry or answer route took on
+// the task and how it reached the broker, "<stop|retry|answer>:<signed|unsigned>" (v5 §3.1): the
+// task's facts carry it into the room, so an audit can tell a signed click from the adapter's word.
+const AnnotationChatAct = "agents.ogenki.io/chat-act"
+
 // AnnotationPlanDecision carries a plan-gate decision (approve, revise, split) posted to
 // POST /v1/tasks/{task}/plans (phase F3).
 const AnnotationPlanDecision = "agents.ogenki.io/plan-decision"

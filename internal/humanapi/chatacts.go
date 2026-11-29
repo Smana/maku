@@ -174,9 +174,9 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 		result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
 			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va)})
 	case ChatAnswer:
-		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text)
+		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
 	default:
-		result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, sub == "deeper")
+		result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, sub == "deeper", chatProofWord(va))
 	}
 	if bound && chatActionOutcome(result) == "ok" {
 		// Activity on the thread pushes its expiry out (v5 §1.1); a failure here costs nothing but a
@@ -240,7 +240,8 @@ func (s *Server) chatThreadBound(ctx context.Context, room string, va VerifiedAc
 
 // chatBound binds the request's room and target to the signed value (Task 4 ruling): under a signed
 // transport the value must name the room, and for a decision the approval, each equal to the
-// request's; a branch it names must equal the request's too. Under an unsigned transport there is
+// request's, and its branch (none included) must be the request's: the request can add no target
+// the click did not name. Under an unsigned transport there is
 // no signed value, and the request's own fields are the target the route still checks.
 func chatBound(kind ChatActionKind, req ChatActionRequest, va VerifiedAction) string {
 	if !va.Signed {
@@ -250,7 +251,8 @@ func chatBound(kind ChatActionKind, req ChatActionRequest, va VerifiedAction) st
 	if json.Unmarshal(va.Value, &v) != nil || !sameID(v.Room, req.Room) {
 		return chatTargetMismatch
 	}
-	if kind == ChatDecide && (!sameID(v.Approval, req.Approval) || (v.Branch != "" && !sameID(v.Branch, req.Branch))) {
+	if kind == ChatDecide && (!sameID(v.Approval, req.Approval) || (v.Branch == "" && req.Branch != "") ||
+		(v.Branch != "" && !sameID(v.Branch, req.Branch))) {
 		return chatTargetMismatch
 	}
 	return ""

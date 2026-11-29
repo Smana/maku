@@ -142,6 +142,38 @@ func (f Factory) CancelTask(ctx context.Context, task string, discard bool, acce
 	}{discard}, accessToken)
 }
 
+// ChatTaskAct is one chat action on a task for a linked chat user (v5 §1.2): its kind (stop, retry
+// or answer), the identity it acts for, an answer's text, whether a retry steps up, and the proof
+// word the factory records on the task (signed or unsigned).
+type ChatTaskAct struct {
+	Kind, Task, OnBehalfOf, Text, Proof string
+	Deeper                              bool
+}
+
+// chatActRoutes is each chat act kind's factory route.
+var chatActRoutes = map[string]string{"stop": "stops", "retry": "retries", "answer": "answers"}
+
+// ChatAct posts a chat action to its factory route with accessToken, carrying its proof word.
+func (f Factory) ChatAct(ctx context.Context, a ChatTaskAct, accessToken string) (RetryResult, error) {
+	route, ok := chatActRoutes[a.Kind]
+	if !ok || (a.Proof != envelope.ProofSigned && a.Proof != envelope.ProofUnsigned) {
+		return RetryResult{}, fmt.Errorf("runrequest: chat act %q with proof %q", a.Kind, a.Proof)
+	}
+	in := struct {
+		OnBehalfOf string `json:"onBehalfOf"`
+		Text       string `json:"text,omitempty"`
+		Deeper     bool   `json:"deeper,omitempty"`
+		Proof      string `json:"proof"`
+	}{OnBehalfOf: a.OnBehalfOf, Proof: a.Proof}
+	switch a.Kind {
+	case "answer":
+		in.Text = a.Text
+	case "retry":
+		in.Deeper = a.Deeper
+	}
+	return f.postActResult(ctx, route, a.Task, in, accessToken)
+}
+
 func (f Factory) actTask(ctx context.Context, subpath, task, onBehalfOf, text, accessToken string) (string, error) {
 	return f.postAct(ctx, subpath, task, struct {
 		OnBehalfOf string `json:"onBehalfOf"`

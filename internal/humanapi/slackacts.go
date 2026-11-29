@@ -188,13 +188,31 @@ func (a *SlackActor) resolve(ctx context.Context, s *Server, p authn.Principal, 
 	case !found || sub == "":
 		return slackNotLinked
 	}
-	return a.actAs(ctx, s, p.AccessToken, sub, "slack:"+in.Team+"/"+in.User, action, in.Room, in.Deeper)
+	return a.actAs(ctx, s, p.AccessToken, sub, "slack:"+in.Team+"/"+in.User, action, in.Room, in.Deeper, "")
+}
+
+// chatTaskActor is the factory call the chat routes make: one act carrying its proof word, which
+// the factory records on the task. runrequest.Factory has it.
+type chatTaskActor interface {
+	ChatAct(ctx context.Context, a runrequest.ChatTaskAct, accessToken string) (runrequest.RetryResult, error)
+}
+
+// chatTaskAct sends a through Tasks' chat call; a TaskActor without one cannot record the proof,
+// and the act fails closed rather than going unrecorded.
+func (a *SlackActor) chatTaskAct(ctx context.Context, act runrequest.ChatTaskAct, token string) (string, error) {
+	ca, ok := a.Tasks.(chatTaskActor)
+	if !ok {
+		return "", errors.New("the factory client records no chat proof")
+	}
+	r, err := ca.ChatAct(ctx, act, token)
+	return r.Result, err
 }
 
 // actAs is a stop or a retry for a person already resolved to sub, sent to the factory on behalf
 // of onBehalfOf with the App's token: the one core the legacy Slack routes and /api/chat/stops and
-// /api/chat/retries share.
-func (a *SlackActor) actAs(ctx context.Context, s *Server, token, sub, onBehalfOf, action, task string, deeper bool) string {
+// /api/chat/retries share. proof is the chat route's word, which the factory records on the task;
+// the legacy routes pass "" and record nothing new (R3).
+func (a *SlackActor) actAs(ctx context.Context, s *Server, token, sub, onBehalfOf, action, task string, deeper bool, proof string) string {
 	if a.Tasks == nil {
 		return slackUnavailable
 	}
@@ -245,7 +263,11 @@ func (a *SlackActor) actAs(ctx context.Context, s *Server, token, sub, onBehalfO
 
 	var res string
 	var err error
-	if action == "retry" {
+	switch {
+	case proof != "":
+		res, err = a.chatTaskAct(ctx, runrequest.ChatTaskAct{Kind: action, Task: task, OnBehalfOf: onBehalfOf,
+			Deeper: deeper, Proof: proof}, token)
+	case action == "retry":
 		if deeper {
 			if dr, ok := a.Tasks.(interface {
 				RetryTaskDeeper(ctx context.Context, task, onBehalfOf string, deeper bool, accessToken string) (runrequest.RetryResult, error)
@@ -259,7 +281,7 @@ func (a *SlackActor) actAs(ctx context.Context, s *Server, token, sub, onBehalfO
 		} else {
 			res, err = a.Tasks.RetryTask(ctx, task, onBehalfOf, token)
 		}
-	} else {
+	default:
 		res, err = a.Tasks.StopTask(ctx, task, onBehalfOf, token)
 	}
 	if err != nil {

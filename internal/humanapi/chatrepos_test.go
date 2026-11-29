@@ -145,7 +145,7 @@ func TestChatRepos_ResolvesLinkedUserEligibleRepos(t *testing.T) {
 	t.Run("caller's scope only", func(t *testing.T) {
 		cat := &starterCatalogue{repos: served, starters: starters}
 		e := setup(t, withSponsored(sponsoredP, otherBot), chatReposOn(cat, links, public, true, true))
-		if got, _ := chatDo(t, e, http.MethodGet, "/api/chat/repos?user=U02&workspace=T09PEER", "slack-app", ""); got != http.StatusForbidden {
+		if got, out := chatDo(t, e, http.MethodGet, "/api/chat/repos?user=U02&workspace=T09PEER", "slack-app", ""); got != http.StatusForbidden || out["result"] != "not_permitted" {
 			t.Fatalf("another workspace: %d, want 403", got)
 		}
 		if got, _ := chatDo(t, e, http.MethodGet, "/api/chat/repos?user=U02&provider=teams", "slack-app", ""); got != http.StatusForbidden {

@@ -27,6 +27,14 @@ import (
 type ActRequest struct {
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	Deeper     bool   `json:"deeper,omitempty"`
+	// Proof is how a chat action reached the broker, signed or unsigned (v5 §3.1): sponsored callers
+	// only, recorded on the task as AnnotationChatAct so its facts carry it. Empty records nothing.
+	Proof string `json:"proof,omitempty"`
+}
+
+// chatProofOK is a request's proof word: empty, or signed/unsigned from a sponsored caller.
+func chatProofOK(proof string, human bool) bool {
+	return proof == "" || (!human && envelope.ValidProof(proof))
 }
 
 // ActResult is the closed result vocabulary of POST /v1/tasks/{task}/stops and /retries.
@@ -450,7 +458,7 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
-	if !retry && in.Deeper {
+	if (!retry && in.Deeper) || !chatProofOK(in.Proof, humanRetry) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
@@ -561,6 +569,13 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 			}
 			t.Annotations[factoryv1.AnnotationStop] = "slack"
 			out = ActResult{Result: ActStopped}
+		}
+		if in.Proof != "" {
+			kind := "stop"
+			if retry {
+				kind = "retry"
+			}
+			t.Annotations[factoryv1.AnnotationChatAct] = kind + ":" + in.Proof
 		}
 
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))

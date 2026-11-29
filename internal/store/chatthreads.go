@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,13 +51,13 @@ func scanChatThread(r pgx.Row) (t ChatThread, err error) {
 func (s *Store) UpsertChatThread(ctx context.Context, t ChatThread, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("store: upsert chat thread: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// An expired row holding the room would otherwise trip the room index for a new thread.
 	if _, err := tx.Exec(ctx, `DELETE FROM chat_threads WHERE provider = $1 AND workspace_id = $2 AND room_id = $3
 		AND expires_at <= $4 AND (channel_id, thread_id) <> ($5, $6)`, t.Provider, t.Workspace, t.RoomID, now, t.Channel, t.Thread); err != nil {
-		return err
+		return fmt.Errorf("store: upsert chat thread: drop an expired binding: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO chat_threads (`+chatThreadColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15)
@@ -78,12 +79,15 @@ func (s *Store) UpsertChatThread(ctx context.Context, t ChatThread, now time.Tim
 		return ErrChatThreadConflict
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("store: upsert chat thread: %w", err)
 	}
 	if tag.RowsAffected() == 0 { // the thread is live under another identity
 		return ErrChatThreadConflict
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: upsert chat thread: %w", err)
+	}
+	return nil
 }
 
 // ChatThread reads a live (unexpired) binding by thread; found is false when there is none.

@@ -385,3 +385,22 @@ func TestPartFactEnrichedFieldsValidateAndRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// A task's chat act is one of three kinds and one of two proof words (v5 §3.1).
+func TestTaskFactsChatAct(t *testing.T) {
+	for _, c := range []struct {
+		act *ChatActFact
+		ok  bool
+	}{
+		{nil, true},
+		{&ChatActFact{Kind: "stop", Proof: ProofSigned}, true},
+		{&ChatActFact{Kind: "answer", Proof: ProofUnsigned}, true},
+		{&ChatActFact{Kind: "merge", Proof: ProofSigned}, false},
+		{&ChatActFact{Kind: "retry", Proof: "trusted"}, false},
+		{&ChatActFact{Kind: "retry"}, false},
+	} {
+		if err := (TaskFacts{Phase: "Running", ChatAct: c.act}).Validate(); (err == nil) != c.ok {
+			t.Errorf("%+v: %v, want ok %v", c.act, err, c.ok)
+		}
+	}
+}

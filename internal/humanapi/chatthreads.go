@@ -125,8 +125,10 @@ func (s *Server) chatThreadFound(w http.ResponseWriter, r *http.Request, t store
 }
 
 // chatThreadPut is PUT /api/chat/threads: bind one thread of the caller's at its first write. The
-// same binding again refreshes its expiry; a thread or room already bound to another identity is
-// 409 thread_conflict, and the presentation columns change only through PATCH.
+// room must exist (404 not_found otherwise): a binding squatted on a room not yet minted would lock
+// its real thread out for the row's lifetime. The same binding again refreshes its expiry; a thread
+// or room already bound to another identity is 409 thread_conflict, and the presentation columns
+// change only through PATCH.
 func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	_, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -135,6 +137,19 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	var in chatThreadIn
 	if !decodeChatBody(w, r, &in) || !chatThreadShapedIn(cfg.Name, in) {
 		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+		return
+	}
+	if s.Log == nil {
+		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+		return
+	}
+	switch _, err := s.Log.Room(r.Context(), in.Room); {
+	case errors.Is(err, store.ErrNoRoom):
+		chatAnswer(w, http.StatusNotFound, slackNotFound)
+		return
+	case err != nil:
+		s.log().WarnContext(r.Context(), "chat thread unreadable", "read", "room", "err", err)
+		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
 	}
 	err := s.ChatThreads.UpsertChatThread(r.Context(), store.ChatThread{Provider: cfg.Name, Workspace: cfg.WorkspaceID,

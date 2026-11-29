@@ -93,6 +93,12 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := callAnswer(t, e, ans); got != http.StatusOK || res != "answered" {
 			t.Fatalf("answer from a DM: %d %s", got, res)
 		}
+		// The legacy routes send no proof word: the factory records nothing new for them (R3).
+		for _, c := range ff.recorded() {
+			if c.proof != "" {
+				t.Fatalf("a legacy route sent a proof word: %+v", c)
+			}
+		}
 		dec := press(slackTeam, "U02", ap1, slackBranch, store.ApprovalApproved)
 		dec.Channel = dmChannel
 		if got, res := decide(t, e, dec); got != http.StatusOK || res != store.ApprovalApproved {
@@ -115,7 +121,8 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 			t.Fatalf("signed stop: %d %s", got, res)
 		}
 		calls := ff.recorded()
-		if len(calls) != 1 || calls[0].path != "/v1/tasks/"+roomID+"/stops" || calls[0].onBehalfOf != "chat:slack:"+slackTeam+"/U02" {
+		if len(calls) != 1 || calls[0].path != "/v1/tasks/"+roomID+"/stops" || calls[0].onBehalfOf != "chat:slack:"+slackTeam+"/U02" ||
+			calls[0].proof != "signed" {
 			t.Fatalf("factory calls = %+v", calls)
 		}
 		// The same signed bytes again: the fence refuses them.
@@ -169,7 +176,7 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := chatPost(t, e, chatRetryPath, signedClick(t, "U02", "retry:deeper", roomValue, roomID, "")); got != http.StatusOK || res != "stepped_up" {
 			t.Fatalf("retry deeper: %d %s", got, res)
 		}
-		if calls := ff.recorded(); len(calls) != 1 || calls[0].path != "/v1/tasks/"+roomID+"/retries" {
+		if calls := ff.recorded(); len(calls) != 1 || calls[0].path != "/v1/tasks/"+roomID+"/retries" || calls[0].proof != "signed" {
 			t.Fatalf("factory calls = %+v", calls)
 		}
 
@@ -187,8 +194,8 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := chatPost(t, e, chatAnswerPath, signedClick(t, "U07", "confirm:answer", sb, roomID, secret)); got != http.StatusBadRequest || res != "secret_detected" {
 			t.Fatalf("secret: %d %s", got, res)
 		}
-		if n := len(ff.recorded()); n != 2 {
-			t.Fatalf("factory calls = %d, want 2", n)
+		if calls := ff.recorded(); len(calls) != 2 || calls[1].path != "/v1/tasks/"+roomID+"/answers" || calls[1].proof != "signed" {
+			t.Fatalf("factory calls = %+v", calls)
 		}
 	})
 
@@ -211,6 +218,11 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		other := mustJSON(t, map[string]string{"room": roomID, "approval": ap5, "branch": slackBranch})
 		if got, res := chatPost(t, e, chatDecidePath, at("decide:approve", other, roomID, ap1)); got != http.StatusForbidden || res != "target_mismatch" {
 			t.Fatalf("approval swap: %d %s", got, res)
+		}
+		// A value that names no branch admits none in the request.
+		noBranch := mustJSON(t, map[string]string{"room": roomID, "approval": ap1})
+		if got, res := chatPost(t, e, chatDecidePath, at("decide:approve", noBranch, roomID, ap1)); got != http.StatusForbidden || res != "target_mismatch" {
+			t.Fatalf("a branch the value does not name: %d %s", got, res)
 		}
 		// The value and the request agree, but the approval is not the room's.
 		elsewhere := mustJSON(t, map[string]string{"room": roomB, "approval": ap1, "branch": slackBranch})
@@ -260,7 +272,7 @@ func TestChatActs_AcceptsDMChannelsAndProof(t *testing.T) {
 		if got, res := chatPost(t, e, chatStopPath, req); got != http.StatusOK || res != "stopped" {
 			t.Fatalf("socket stop: %d %s", got, res)
 		}
-		if calls := ff.recorded(); len(calls) != 1 || calls[0].onBehalfOf != "chat:slack:"+slackTeam+"/U02" {
+		if calls := ff.recorded(); len(calls) != 1 || calls[0].onBehalfOf != "chat:slack:"+slackTeam+"/U02" || calls[0].proof != "unsigned" {
 			t.Fatalf("factory calls = %+v", calls)
 		}
 		req.User = "bob"

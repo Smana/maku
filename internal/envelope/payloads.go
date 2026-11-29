@@ -163,6 +163,18 @@ type ApprovalDecidedPayload struct {
 	Proof string `json:"proof,omitempty"`
 }
 
+// ChatActFact is one chat action on a task: its kind (stop, retry or answer) and its proof word.
+type ChatActFact struct {
+	Kind  string `json:"kind"`
+	Proof string `json:"proof"`
+}
+
+// ChatActKinds are the chat actions the factory records on a task.
+func ChatActKinds() []string { return []string{"stop", "retry", "answer"} }
+
+// ValidProof reports whether p is a chat proof word.
+func ValidProof(p string) bool { return p == ProofSigned || p == ProofUnsigned }
+
 // The chat proof words an event records.
 const (
 	ProofSigned   = "signed"
@@ -298,6 +310,10 @@ type TaskFacts struct {
 	// RetryHeld: the task escalated at its task cap and a plain retry would be refused (F-4), so
 	// no view offers one; a deeper retry, when offered, is decided on its own ceiling.
 	RetryHeld bool `json:"retryHeld,omitempty"`
+	// ChatAct is the last chat action taken on the task through the factory's stop, retry or answer
+	// route, and how it reached the broker (v5 §3.1): an audit can tell a signed click from the
+	// adapter's word. Nil for every other surface.
+	ChatAct *ChatActFact `json:"chatAct,omitempty"`
 	// Source is the task's intake source kind (Task.spec.source.kind enum).
 	Source string `json:"source,omitempty"`
 	// Routine is the upkeep routine name when Source is "routine".
@@ -639,6 +655,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: the PR's approvalStale is older_commit or before_runs_ended")
 	case f.Origin != "" && !ValidID(f.Origin):
 		return errors.New("task facts: the origin is a room id")
+	case f.ChatAct != nil && (!slices.Contains(ChatActKinds(), f.ChatAct.Kind) || !ValidProof(f.ChatAct.Proof)):
+		return errors.New("task facts: chatAct is a stop, retry or answer, signed or unsigned")
 	case f.Monitor != "" && !slices.Contains(MonitorVerdicts(), f.Monitor):
 		return errors.New("task facts: the monitor verdict is healthy, regression or inconclusive")
 	case f.Outcome != "" && !slices.Contains([]string{"change", "plan-first", "review", "report"}, f.Outcome):

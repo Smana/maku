@@ -98,10 +98,24 @@ var peerApp = authn.Principal{Kind: envelope.ActorSystem, ID: "system:peer-app",
 
 const peerTeam = "T09PEER"
 
+// knownRooms is the log with only the rooms it names: any other is store.ErrNoRoom.
+type knownRooms struct {
+	Log
+	ids map[string]bool
+}
+
+func (k knownRooms) Room(ctx context.Context, id string) (store.RoomState, error) {
+	if !k.ids[id] {
+		return store.RoomState{}, store.ErrNoRoom
+	}
+	return k.Log.Room(ctx, id)
+}
+
 // chatThreadsOn serves the thread routes over threads for two providers: system:slack-app on
-// T01ABC and system:peer-app on T09PEER.
+// T01ABC and system:peer-app on T09PEER. The log knows rooms A and B only.
 func chatThreadsOn(threads *memThreads) option {
 	return func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Log = knownRooms{Log: s.Log, ids: map[string]bool{roomID: true, roomB: true}}
 		s.ChatProof = &ChatProof{Providers: []ProviderConfig{
 			{Name: "slack", Principal: "system:slack-app", WorkspaceID: slackTeam, Transport: config.ChatTransportSocket},
 			{Name: "slack", Principal: "system:peer-app", WorkspaceID: peerTeam, Transport: config.ChatTransportSocket},
@@ -245,6 +259,16 @@ func TestChatThreads_ScopedToCallerProviderWorkspace(t *testing.T) {
 		if got, _ := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", body); got != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", name, got)
 		}
+	}
+
+	// A room the broker does not hold cannot be bound: a squatted binding would lock its real thread out.
+	unknown := strings.NewReplacer(roomID, "7zzzzzzz", "1764419000.000100", "1764419777.000100").Replace(dmThread)
+	before := len(threads.rows)
+	if got, out := chatDo(t, e, http.MethodPut, "/api/chat/threads", "slack-app", unknown); got != http.StatusNotFound || out["result"] != "not_found" {
+		t.Fatalf("an unknown room: %d %v", got, out)
+	}
+	if len(threads.rows) != before {
+		t.Fatal("a PUT naming an unknown room wrote a row")
 	}
 
 	// Only a configured chat provider's principal reaches the routes.

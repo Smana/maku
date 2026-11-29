@@ -92,7 +92,7 @@ func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	if (q.Has("provider") && q.Get("provider") != cfg.Name) || (q.Has("workspace") && q.Get("workspace") != cfg.WorkspaceID) {
-		chatAnswer(w, http.StatusForbidden, "workspace_mismatch")
+		chatAnswer(w, http.StatusForbidden, slackNotPermitted)
 		return
 	}
 	user := q.Get("user")

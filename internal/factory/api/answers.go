@@ -41,6 +41,8 @@ type AnswerForge interface {
 type AnswerRequest struct {
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	Text       string `json:"text"`
+	// Proof is the chat proof word, as ActRequest's: recorded on the task as answer:<proof>.
+	Proof string `json:"proof,omitempty"`
 }
 
 // Closed result codes answered by POST /v1/tasks/{task}/answers.
@@ -102,7 +104,7 @@ func (s *Server) answerTask(w http.ResponseWriter, r *http.Request) {
 	var in AnswerRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxActBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil || dec.More() || len(in.Text) > maxAnswerText {
+	if err := dec.Decode(&in); err != nil || dec.More() || len(in.Text) > maxAnswerText || !chatProofOK(in.Proof, humanAnswer) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
@@ -229,6 +231,14 @@ func (s *Server) answerTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	iss.Body = newBody
+	if in.Proof != "" {
+		// The answer is written: the task records how it reached the broker before anything else
+		// can fail, so the issue never carries an answer the room's facts cannot account for.
+		if err := s.annotateTask(ctx, t.Name, factoryv1.AnnotationChatAct, "answer:"+in.Proof); err != nil {
+			s.failAct(ctx, w, p.ID, "tasks_unavailable", err)
+			return
+		}
+	}
 	if !isMaintainer {
 		reply(w, http.StatusOK, ActResult{Result: AnswerWritten})
 		return
@@ -443,7 +453,12 @@ func (s *Server) restartAnsweredIssue(ctx context.Context, cfg *config.Config, r
 }
 
 func (s *Server) annotateTaskStop(ctx context.Context, name, why string) error {
-	body, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{factoryv1.AnnotationStop: why}}})
+	return s.annotateTask(ctx, name, factoryv1.AnnotationStop, why)
+}
+
+// annotateTask merge-patches one annotation onto the task name.
+func (s *Server) annotateTask(ctx context.Context, name, key, value string) error {
+	body, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{key: value}}})
 	if err != nil {
 		return err
 	}
