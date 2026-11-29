@@ -89,18 +89,8 @@ type chatRepo struct {
 // workspace are the caller's configured ones, and a query naming others is refused. The answer is
 // {"linked", "login"?, "repositories"}.
 func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
-	p, cfg, ok := s.chatCaller(w, r)
+	p, cfg, user, ok := s.chatUserRead(w, r)
 	if !ok {
-		return
-	}
-	q := r.URL.Query()
-	if (q.Has("provider") && q.Get("provider") != cfg.Name) || (q.Has("workspace") && q.Get("workspace") != cfg.WorkspaceID) {
-		chatAnswer(w, http.StatusForbidden, slackNotPermitted)
-		return
-	}
-	user := q.Get("user")
-	if !chatUserShaped(cfg.Name, user) {
-		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
@@ -128,6 +118,26 @@ func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, answer{Linked: true, Login: s.chatLinkedLogin(ctx, sub, repos), Repositories: repos})
+}
+
+// chatUserRead is the caller and the chat user of a per-user chat read: ?user=<u>, and provider and
+// workspace, when given, the caller's own (403 not_permitted otherwise). It answers the refusal itself.
+func (s *Server) chatUserRead(w http.ResponseWriter, r *http.Request) (authn.Principal, ProviderConfig, string, bool) {
+	p, cfg, ok := s.chatCaller(w, r)
+	if !ok {
+		return authn.Principal{}, ProviderConfig{}, "", false
+	}
+	q := r.URL.Query()
+	if (q.Has("provider") && q.Get("provider") != cfg.Name) || (q.Has("workspace") && q.Get("workspace") != cfg.WorkspaceID) {
+		chatAnswer(w, http.StatusForbidden, slackNotPermitted)
+		return authn.Principal{}, ProviderConfig{}, "", false
+	}
+	user := q.Get("user")
+	if !chatUserShaped(cfg.Name, user) {
+		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+		return authn.Principal{}, ProviderConfig{}, "", false
+	}
+	return p, cfg, user, true
 }
 
 // chatLinkedLogin is the linked person's GitHub login, read through an installation repository:

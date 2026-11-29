@@ -57,6 +57,9 @@ type needsEnvelope struct {
 type needsFilter struct {
 	room, repo string
 	roomScoped bool
+	// stubAs is the chat principal whose Lock 3 decides which rooms are stubs, when the scan reads as
+	// another principal (the App Home reads as the linked person); nil means the scanning principal.
+	stubAs *authn.Principal
 }
 
 // needsScan is the one scan both doors read (CD21, CD28): every room p may read, its needs from needs/v1,
@@ -81,6 +84,10 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	// on one repository answer differently and the room is the key.
 	readable := map[string]bool{}
 	items, unread = []summary.Need{}, []string{}
+	stubAs := p
+	if f.stubAs != nil {
+		stubAs = *f.stubAs
+	}
 	for i := range rooms.Items {
 		room := &rooms.Items[i]
 		repo := room.Spec.Repository
@@ -118,7 +125,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			continue
 		}
 		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped)
-		if stub, ok := s.chatStubOf(p, room); ok {
+		if stub, ok := s.chatStubOf(stubAs, room); ok {
 			// A restricted room is named, never described: its needs carry its title and repository.
 			if len(need) > 0 {
 				restricted = append(restricted, stub)

@@ -85,6 +85,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET "+chatReposPath, s.chatRepos)
+	mux.HandleFunc("GET "+chatHomePath, s.chatHome)
 	if s.Handoffs != nil {
 		mux.HandleFunc("POST "+chatTasksPath, s.chatTasks)
 	}

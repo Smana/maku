@@ -1385,6 +1385,26 @@ when the person has no GitHub link or it cannot be read. Each repository is one 
 the principal and where the person may start a task: `{repository, private, eligible, reason?,
 allowChatPrivate, defaultWorkflow?, maxCostUSD?, dailyUSD?}`, a private one gated by the three locks.
 
+### `GET /api/chat/home`
+
+Served beside `GET /api/chat/repos`, to the same caller with the same `user`, `provider` and
+`workspace` rules: the App Home of one chat user. Answer: `200 {"linked", "login"?, "needs": [...],
+"needsMore"?, "rooms": [...]}`; an unlinked user is `{"linked": false, "needs": [], "rooms": []}`.
+For a linked user the broker reads as the person the chat link names, an agents member and never an
+admin, so every room passes the GitHub read gate for their own login:
+
+- `needs` is what `GET /api/needs` lists for them, in its order, at most 20 (`needsMore` counts the
+  rest). Each item is a needs/v1 item plus `channel` and `thread`, the room's chat thread binding for
+  the caller's provider and workspace, left out when the room has none.
+- `rooms` is up to 10 of their open rooms (the rooms `rooms_list {mine: true}` selects, an ended task
+  left out), the most recently moved first: `{room, repository, title, phase, url}`.
+
+While the provider's `allowPrivateRepos` is false, a non-public room is a stub in `rooms`, `{room,
+restricted: true, url}`, contributes no need, and names no thread; a coordination child's authorization, which names the
+child's repository, is left out too; a restricted room that has
+something waiting on the person is listed as a stub too. Errors: `400 bad_request`, `403
+not_permitted`, `429` and `503 unavailable`.
+
 ## `:8082` — the factory's task intake
 
 ### The factory's API

@@ -36,14 +36,22 @@ func (r restrictedRoom) Error() string { return "restricted: " + r.stub.Room }
 // chatStubOf is room as p may read it when p is a chat provider's principal with Lock 3 off and the
 // room is not public (an unclassified room counts as internal); false means p reads it in full.
 func (s *Server) chatStubOf(p authn.Principal, room *v1alpha1.Room) (chatStub, bool) {
-	if !p.Sponsored || room == nil {
+	if room == nil {
+		return chatStub{}, false
+	}
+	return s.chatStubFor(p, room.Name, room.Spec.DataClass)
+}
+
+// chatStubFor is chatStubOf for a room known by its id and dataClass, as a room row carries them.
+func (s *Server) chatStubFor(p authn.Principal, name, dataClass string) (chatStub, bool) {
+	if !p.Sponsored {
 		return chatStub{}, false
 	}
 	cfg, ok := s.chatProviderOf(p.ID)
-	if !ok || cfg.AllowPrivateRepos || room.Spec.DataClass == "public" {
+	if !ok || cfg.AllowPrivateRepos || dataClass == "public" {
 		return chatStub{}, false
 	}
-	return chatStub{Room: room.Name, Restricted: true, URL: s.PublicURL + "/r/" + room.Name}, true
+	return chatStub{Room: name, Restricted: true, URL: s.PublicURL + "/r/" + name}, true
 }
 
 // chatStubText is the one line a restricted read shows for stubs, each link the room page's.
