@@ -10,16 +10,17 @@
 
 | PR | Branch | Tasks | Depends on | Main surface |
 |---|---|---|---|---|
-| 1 | `feat/learning-foundation-store` | 1–3 | `main` | `api/factory/v1alpha1`, `internal/factory/config`, `internal/store`, migrations |
-| 2 | `feat/learning-control-plane` | 4–7 | PR 1 | `cmd/maku-learning`, `internal/app`, `internal/learning`, `charts/maku`, factory outbox |
+| 1 | `feat/learning-foundation-store` | 1–3 | `main` | `api/factory/v1alpha1`, `internal/factory/config`, `internal/store`, `internal/store/learningmigrations` |
+| 2 | `feat/learning-control-plane` | 4–7 | PR 1 | `cmd/maku-learning`, `internal/app`, `internal/learning`, `charts/maku`, `charts/maku-factory`, `charts/agent-factory`, factory outbox |
 | 3 | `feat/learning-stable-recall` | 8–11 | PR 2 | recall API, broker MCP, factory/run-controller/harness provenance |
 
 ## Global constraints
 
 - Execute each implementation PR in a clean worktree from the previous landed PR. `task check` exits 0 before every commit; lint only through `task lint`.
 - Every new Go file starts with `// SPDX-License-Identifier: Apache-2.0`; use stdlib `testing`, table-driven cases, hand-written fakes, and `-race` throughout.
-- API type changes run `task crd:gen && task crd:check`; chart changes run `task chart:check`; migrations run `atlas migrate hash --dir file://internal/store/migrations` and real-PostgreSQL store tests.
-- SQL stays in `internal/store`. A migration never widens `rooms_broker`, disables room RLS, or grants learning roles any room-event mutation. Store tests prove the negative grants, not only the positive schema.
+- API type changes run `task crd:gen && task crd:check`; chart changes run `task chart:check`; learning migrations run `atlas migrate hash --dir file://internal/store/learningmigrations` and real-PostgreSQL store tests.
+- SQL stays in `internal/store`. Learning migrations live in `internal/store/learningmigrations/` with their own ledger (`learning.revisions`) and owner (`learning_owner`); nothing is added to `internal/store/migrations/`, whose `atlas.sum`, `kustomization.yaml` and linear history stay the broker's (spec amendment A2). A migration never widens `rooms_broker`, disables room RLS, or grants a learning role anything on a room table. Store tests prove the negative grants, not only the positive schema.
+- Candidate or model-written code never executes in a learning role's process (spec amendment A1). Nothing in this plan executes any.
 - `cmd/maku-learning/main.go` only builds context/logger and calls `app.RunLearning`. Servers set all HTTP bounds; streaming exceptions use per-route deadlines. TLS uses `internal/tlsreload`; no `InsecureSkipVerify`.
 - Workers use injected clocks, strict config, bounded queues/workers, owned goroutines, and an audited `internal/httpx` client. No payload text in logs, traces, webhook payloads, errors, or metric labels.
 - `observe` may capture and evaluate but has zero behavioral influence. No code in this plan may serve quarantined content to a run. `without_recall` means no direct recall; it does not select a different factory adaptation.
@@ -27,7 +28,7 @@
 
 ## Review focus
 
-1. Learning roles cannot read or mutate room events through their own database grants, and `rooms_broker` is byte-for-byte unchanged in authority.
+1. Learning roles cannot read or mutate room events through their own database grants, and `rooms_broker` is byte-for-byte unchanged in authority. An install whose database has no learning roles still migrates and starts its broker exactly as before.
 2. Omitted repository learning config produces `observe`; global `learning.enabled: false` prevents all capture before upgrade.
 3. Recall is pinned by SHA at run creation. Later activation, rollback, or a mid-run resolve cannot change the snapshot.
 4. A learning outage never fails or mutates an ordinary task. Promotion is absent in this plan, so all new activation routes fail closed by construction.
@@ -48,8 +49,8 @@
 **Contract:** `Factory.spec.learning` holds enablement, models, references, budgets, retention and frozen experiment policies; `Repository.spec.learning` holds `mode`, tighter budgets, adaptation allow-list, standing canary policy and federation. Modes are `off`, `observe`, `assist`, `evolve`; omitted repository config resolves to `observe`.
 
 **Steps:**
-1. Write failing table tests for defaults and strict decode: omitted mode is `observe`; install-wide disabled wins over every repository; `evolve` requires a named frozen experiment policy, positive learning budget, adaptation list, and standing canary policy; `assist` rejects canary/adaptation activation settings; repository values can only tighten factory ceilings.
-2. Add tests for closed experiment-policy shapes: primary endpoint, practical effect, confidence/checkpoints, non-inferiority margins, offline/live caps, rollback thresholds, required adversarial suites and evaluator family are all required and bounded. Unknown endpoint, mode, adaptation kind, checkpoint, or federation scope fails startup.
+1. Write failing table tests for defaults and strict decode: omitted mode is `observe`; install-wide disabled wins over every repository; `evolve` requires a named frozen experiment policy, positive learning budget, adaptation list, and standing canary policy; `assist` requires a positive learning budget and a standing canary policy and accepts the `lesson-retrieval` kind only (a lesson is activated through a canary, spec amendment A6); `observe` with a zero budget is capture only; repository values can only tighten factory ceilings.
+2. Add tests for closed experiment-policy shapes: primary endpoint, practical effect, confidence/checkpoints, non-inferiority margins, offline/live caps, rollback thresholds, required adversarial suites, evaluator family and the adaptable-path allow-list are all required and bounded. An empty allow-list admits nothing; a pattern that matches the fence file, a steering note, a CI workflow, a Dockerfile or a dependency manifest fails validation. Unknown endpoint, mode, adaptation kind, checkpoint, or federation scope fails startup. Add `PolicyHash`, the one pure function over canonical JSON every component uses for `experimentPolicySHA`, with a test that field order and defaults do not change it.
 3. Add CEL/envtest cases proving optional oldSelf guards are correct, optimizer-mutable fields are absent from run/task requests, and existing Factory/Repository objects decode unchanged.
 4. Implement types, defaults and validation; run `task crd:gen`.
 5. Verify: `go test -race -count=1 ./internal/factory/config/... ./api/factory/v1alpha1/... && task crd:check`.
@@ -59,17 +60,19 @@
 
 **Files:**
 - Create: `internal/store/learning.go`, `internal/store/learning_test.go`, `internal/store/learning_models.go`
-- Create: `internal/store/migrations/<timestamp>_learning_schema.sql`
-- Modify: `internal/store/migrations/kustomization.yaml`, `internal/store/migrations/atlas.sum`
-- Modify: `internal/store/store.go` and the store's migration test helpers
+- Create: `internal/store/learningmigrations/<timestamp>_learning_schema.sql`, `internal/store/learningmigrations/atlas.sum`, `internal/store/learningmigrations/embed.go`
+- Create: `internal/store/learning_migrate.go`, `internal/store/learning_migrate_test.go`
+- Modify: `internal/store/bootstrap.go`, `internal/store/check.go`, `internal/app/maku_db.go` (the six learning roles and the empty schema, only when asked for)
+- Modify: `internal/store/store.go`, the store's migration test helpers, and `taskfile.yaml` (`migrations` validates both directories)
 
 **Steps:**
 1. Write testcontainers tests for episodes, claims/history, edges, retrievals, adaptations, evaluations, variants, disputes, budget days and breakers. Cover optimistic claim versions, closed edge/lifecycle enums, unique current variant per scope, compare-and-swap base hash, append-only evaluation/promotion/dispute history, and UTC budget reservation/settlement.
-2. Write negative-grant tests connecting as `maku_learning`: room `events` select/insert/update/delete is denied; learning retention cannot delete room events; `rooms_broker` has no new learning privileges. Verify room RLS and immutable-trigger tests still pass.
-3. Write holdout authorization tests at both database and store-service seams: evaluator grant/API can read, reflect/API roles cannot. Include expired attestation deletion without deleting source rooms.
-4. Add the migration and regenerate `atlas.sum`; implement consumer-side store interfaces in the packages that call them rather than leaking `*store.Store` into workers.
-5. Verify: `go test -race -count=1 ./internal/store/... && atlas migrate validate --dir file://internal/store/migrations`.
-6. Commit: `feat(store): add isolated learning evidence and lifecycle state`.
+2. Write negative-grant tests connecting as each of `learning_api`, `learning_reflect`, `learning_evaluate`, `learning_promote` and `learning_retention`: room `events` select/insert/update/delete is denied to all five and to `learning_owner`; `learning_retention` deletes only expired or tombstoned learning rows and no room row; `learning_reflect` has no `DELETE` anywhere; `rooms_broker` has no learning privilege. Verify room RLS and immutable-trigger tests still pass.
+3. Write the authority-table tests at the database: only `learning_evaluate` inserts into `learning.evaluations` and reads `learning.holdout_tasks`; only `learning_promote` moves a variant pointer forward; `learning_api` can set a pointer to its recorded `previous` hash with a rollback record in the same transaction and to nothing else; `learning_reflect` writes episodes and quarantined claims and cannot set a claim `active`. Include expired attestation deletion without deleting source rooms.
+4. Write migration-runner tests: `MigrateLearning` refuses any role but `learning_owner`, refuses to start while a learning role is missing, records into `learning.revisions` under its own advisory lock, and leaves `public.room_broker_revisions` untouched. Prove the broker's `Migrate` and `Check` pass unchanged on a database with no learning roles, and that `Bootstrap` without the learning option creates exactly the three roles it creates today.
+5. Add the migration and its `atlas.sum`; implement consumer-side store interfaces in the packages that call them rather than leaking `*store.Store` into workers. Every store method takes the repository scope as a required argument.
+6. Verify: `go test -race -count=1 ./internal/store/... && atlas migrate validate --dir file://internal/store/learningmigrations && atlas migrate validate --dir file://internal/store/migrations`.
+7. Commit: `feat(store): add isolated learning evidence and lifecycle state`.
 
 ### Task 3: store fakes and end-to-end migration fixtures
 
@@ -98,24 +101,28 @@
 - Create: `images/maku-learning/Dockerfile`
 
 **Steps:**
-1. Write startup tests for `api`, `reflect`, `evaluate`, `promote`, and `migrate`: each receives only its declared DSN, token files, model aliases, store client and logger. A role with another role's credential fails closed; unknown config fields fail startup.
+1. Write startup tests for `api`, `reflect`, `evaluate`, `promote`, `retention`, and `migrate`: each receives only its own login role's DSN (from a mounted file or the environment, never argv), token files, model aliases, store client and logger. A role started with another role's DSN fails closed on the connection's `current_user`; unknown config fields fail startup. `retention` and `migrate` run to completion and serve nothing.
 2. Implement the thin binary and role wiring. Use projected audiences `maku-learning-api`, `maku-learning-reflect`, `maku-learning-evaluate`, and `maku-learning-promote`; do not widen existing `room-broker` or `rooms-system` principals.
 3. Add the bounded HTTP server on `:8083` and metrics on `:9090`, optional `api.tls` through `tlsreload`, graceful SIGINT/SIGTERM drain, and strict health/readiness behavior. No route exists yet for promotion unless its role and evidence validator are wired.
-4. Add `agent_learning_build_info` and `metrics.MakuName` mapping to `maku_learning_build_info`, with tests that unknown prefixes are dropped.
+4. Add `learning_build_info` and a `learning_` case in `metrics.MakuName`, served as `maku_learning_build_info`, with a test of the new case. `MakuName` returns "" for a name it does not know and the family keeps its own name (`internal/metrics/metrics.go`), so there is no "dropped" behaviour to test.
 5. Verify: `go test -race -count=1 ./cmd/maku-learning/... ./internal/app/... ./internal/learning/config/... ./internal/learning/api/... ./internal/metrics/...`.
 6. Commit: `feat(learning): add isolated learning control-plane binary`.
 
 ### Task 5: chart, identities, database bootstrap, and network boundaries
 
 **Files:**
-- Create: `charts/maku/templates/learning-*.yaml`
-- Modify: `charts/maku/values.yaml`, `charts/maku/values.schema.json`, chart database bootstrap and preflight templates
-- Modify: `charts/maku/tests/render.sh`, `charts/maku/tests/monitoring.sh`, `hack/quickstart/` consistency fixtures as required
-- Modify: `.github/workflows/release.yaml`, `Taskfile` image/build targets
+- Create: `charts/maku/templates/learning-*.yaml` (four Deployments, the retention CronJob, the migrate init container)
+- Modify: `charts/maku/values.yaml`, `charts/maku/values.schema.json`, `charts/maku/templates/preflight*.yaml`
+- Modify: `charts/maku-factory/values.yaml`, `charts/maku-factory/values.schema.json`, its config and network-policy templates (the learning API URL, CA and token audience the factory's outbox and recall client use)
+- Modify: `charts/agent-factory/` (umbrella wiring, the demo database's learning roles, monitoring rules), `charts/agent-factory/tests/monitoring.sh`
+- Modify: `charts/maku/tests/render.sh`, `charts/maku-factory/tests/render.sh`, `hack/quickstart/` consistency fixtures as required
+- Modify: `.github/workflows/release.yaml`, `taskfile.yaml` image/build targets
+
+The roles themselves are created by `store.Bootstrap` (Task 2), by CNPG's managed roles, or by the umbrella's demo database; no chart template creates a role in an external database.
 
 **Steps:**
 1. Add failing render tests for four Deployments/ServiceAccounts, distinct token audiences and Secret references, learning API Service, TLS certificate, metrics, database role bootstrap, default-deny NetworkPolicies, bounded resources, and no `Repository`/`Factory` write RBAC.
-2. Test `learning.enabled: true` renders `observe` behavior and `false` renders no learning workloads, capture webhook subscription, database user, or egress. Test the pre-upgrade opt-out path explicitly.
+2. Test `learning.enabled: true` with its database Secrets renders `observe` behavior; `true` without them renders no learning workload, no factory outbox and a preflight message naming the missing step (enabled but unprovisioned is inert, spec amendment A17); `false` renders no learning workloads, capture webhook subscription or egress. Test the upgrade of an existing values file explicitly, and run `task chart:contract`: every added key is compatible.
 3. Implement chart and image wiring, default-deny except required broker/factory/model/DB hops, and preflight checks for DB, roles, model aliases, evaluator-family separation and unreachable learning API. `evolve` without a different semantic evaluator family stays inert when such judgment is required.
 4. Verify: `task chart:check && task quickstart:check`.
 5. Commit: `feat(chart): deploy isolated learning roles with least privilege`.
@@ -128,7 +135,7 @@
 - Modify: `internal/webhook/webhook.go`, `internal/factory/rooms/client.go`
 
 **Steps:**
-1. Write schema tests for closed journey events and id-only payloads: `scope_bounce`, `issue_revision`, `room_steer`, `review_changes`, `check_failed`, `ci_fix`, `human_review`, `human_commit`, `takeover`, `accepted_remediation`, `manual_dispute`, `variant_rollback`. Unknown stage/source and payload text are refused.
+1. Write schema tests for closed journey events and id-only payloads, each carrying its actor's standing as a closed enum (`maintainer`, `writer`, `other`, `system`) resolved by the existing author-trust and repository-access checks, never a principal string: `scope_bounce`, `issue_revision`, `room_steer`, `review_changes`, `check_failed`, `ci_fix`, `human_review`, `human_commit`, `takeover`, `accepted_remediation`, `manual_dispute`, `variant_rollback`. Unknown stage/source and payload text are refused.
 2. Write reconciler tests proving a learning outage or full outbox never changes phase, admission, review, merge, or task budget. A later success replays each id exactly once; oldest-first ordering and a hard capacity are preserved.
 3. Implement a consumer-side `LearningSink` and asynchronous bounded outbox. Do not add learning calls to the synchronous task path or raw room text to notifications.
 4. Add a Standard Webhooks subscriber for id-only delivery and an authenticated pull fallback for missed intervals. SQL or payload reconstruction remains in existing broker/factory boundaries.
@@ -140,11 +147,12 @@
 **Files:**
 - Create: `internal/learning/api/episodes.go`, `internal/learning/api/evidence.go`, corresponding `_test.go`
 - Create: `internal/learning/journey/evidence.go`, `internal/learning/journey/evidence_test.go`
-- Modify: `internal/authn/jwt.go`, `internal/bridgeapi/server.go`, `internal/app/broker.go`
+- Create: `internal/learning/client/client.go`, `internal/learning/client/client_test.go` (the one learning API client, over `internal/httpx`; the broker and the factory both use it through consumer-side interfaces)
+- Modify: `internal/authn/jwt.go`, `internal/bridgeapi/server.go`, `internal/app/broker.go`, `internal/config/config.go` (the broker's `learning:` block)
 
 **Steps:**
 1. Write API tests for idempotent `POST /v1/learning/episodes`, role-specific `POST /v1/learning/evidence:view`, strict bodies, caller/data-class/repository checks, redaction-before-storage, and no error-body echoes.
-2. Test purpose-limited views: initial structured metadata only; broader room ranges require a declared unresolved question, maximum span and the original data-class/model route. Reflect cannot request the holdout purpose; evaluate cannot mutate an episode.
+2. Test that an episode's data class is the task's server-derived `spec.dataClass` and that a view is refused when its declared model route is less restricted than any evidence in it. Test purpose-limited views: initial structured metadata only; broader room ranges require a declared unresolved question, maximum span and the original data-class/model route. Reflect cannot request the holdout purpose; evaluate cannot mutate an episode.
 3. Implement routes and broker evidence forwarding with short-lived credentials and all server/client bounds. Store only sanitized attestations and source hashes in this plan.
 4. Verify: `go test -race -count=1 ./internal/learning/... ./internal/authn/... ./internal/bridgeapi/... ./internal/app/...`.
 5. Commit: `feat(learning): serve authorized episodes and sanitized evidence views`.
@@ -159,10 +167,10 @@
 - Create: `internal/learning/recall/model.go`, `internal/learning/recall/compile.go`, `internal/learning/recall/resolve.go`, corresponding `_test.go`
 
 **Steps:**
-1. Write table tests for scope precedence, exact path/symbol matching, role/stage/task-class/data-class/epoch filters, conflicts, personal-versus-repository behavior, and `without_recall`.
+1. Write table tests for scope precedence, exact path/symbol matching, role/stage/task-class/data-class/epoch filters, conflicts, personal-versus-repository behavior, and `without_recall`. Data class is directional: an `internal` lesson never enters a `public` run's manifest; a `public` lesson may enter either.
 2. Prove quarantined, evaluating, disputed, suspended, dormant, rejected, codified and expired lessons never enter a production snapshot. Active claims with incompatible validity or superseded versions are excluded.
 3. Implement deterministic compilation with stable sorting, at most 20 entries and 64 KiB, content SHA over canonical JSON, and an explicit abstention reason enum. Semantic similarity is a later rank input only, never a way to bypass hard filters.
-4. Implement stage/path resolution against a supplied immutable manifest, not the live store. Actual changed paths can narrow, never broaden, the compiled entries.
+4. Implement stage/path resolution against a supplied immutable manifest. Each entry carries the `contentSHA` of the lesson text version it pins. Actual changed paths can narrow, never broaden, the compiled entries; the one live read is the set of entries stopped, disputed, suspended or forgotten since compile, which are withheld (spec amendment A11). Test that nothing activated after compile is ever returned.
 5. Verify: `go test -race -count=1 ./internal/learning/recall/...`.
 6. Commit: `feat(learning): compile bounded immutable recall manifests`.
 
@@ -171,14 +179,14 @@
 **Files:**
 - Create: `internal/learning/api/recall.go`, `internal/learning/api/recall_test.go`
 - Create: `internal/mcp/learning.go`, `internal/mcp/learning_test.go`
-- Create: `internal/runrequest/learning.go`, `internal/runrequest/learning_test.go`
+- Modify: `internal/learning/client/` (recall calls; `internal/runrequest` asks the factory for runs and is not the place for a learning client)
 - Modify: `internal/mcp/server.go`, `internal/mcp/tools.go`, `internal/mcpwire/`, `internal/runctl/pod.go`
 
 **Steps:**
 1. Write API tests for `recall:compile`, `recall:resolve`, and `recall:search`: no repository/data-class crossing, no quarantined content, required manifest SHA, stable response for an unchanged snapshot, and no direct run-to-learning-service network path.
-2. Add MCP `learning_search` and `learning_get` with strict schemas, snapshot and role checks, response caps, and closed outcomes. They appear only for eligible runs and are listed read-only to the bridge. There is no `learning_write`.
-3. Implement the broker proxy and `runrequest` client using the audited HTTP client, bounded responses, and existing run identity.
-4. Verify: `go test -race -count=1 ./internal/learning/api/... ./internal/mcp/... ./internal/mcpwire/... ./internal/runrequest/... ./internal/runctl/...`.
+2. Add MCP `learning_search` and `learning_get` with strict schemas, snapshot and role checks, response caps, and closed outcomes, and `learning_resolve` for the harness's stage resolution. They appear only for eligible runs and are listed read-only to the bridge. `learning_get` serves the text whose hash equals the entry's `contentSHA` or nothing. There is no `learning_write`.
+3. Implement the broker proxy through `internal/learning/client`, using the audited HTTP client, bounded responses, and existing run identity.
+4. Verify: `go test -race -count=1 ./internal/learning/api/... ./internal/learning/client/... ./internal/mcp/... ./internal/mcpwire/... ./internal/runctl/...`.
 5. Commit: `feat(learning): serve snapshot-bound read-only recall`.
 
 ### Task 10: factory and run-controller provenance
@@ -187,11 +195,13 @@
 - Create: `internal/factory/reconciler/learning.go`, `internal/factory/reconciler/learning_test.go`
 - Modify: `internal/factory/reconciler/implement.go`, `internal/factory/reconciler/team.go`, `internal/factory/reconciler/text.go`
 - Modify: `internal/factory/runs/runs.go`, `internal/factory/runs/runs_test.go`, `internal/runctl/objects.go`, `internal/runctl/pod.go`
+- Modify: `api/factory/v1alpha1/task_types.go` (`spec.learning.withoutRecall`, immutable), `internal/factory/api/tasks.go`, `internal/humanapi/runcreate.go`, `internal/runrequest/tasks.go` (the start option's path from a caller to the `Task`), then `task crd:gen`
+- Modify: `charts/maku/tests/admission/` (the two new annotations are CREATE-only under the existing `agentrun-policies.yaml`)
 
 **Steps:**
-1. Write tests that run creation pins `agents.ogenki.io/learning-manifest-sha` and `learning-variant-sha` at CREATE only. Later activation, rollback or annotation mutation fails without changing an existing run.
+1. Write tests that run creation pins `agents.ogenki.io/learning-manifest-sha` and `learning-variant-sha` at CREATE only. Later activation, rollback or annotation mutation fails without changing an existing run. Test the factory-local stop: with `learning.enabled: false` or the repository in `off`, no learning call is made and new runs pin the built-in baseline.
 2. Test `without_recall`: empty recall entries and hash, same stable variant, same acceptance checks and unchanged platform rules. A true pre-learning baseline cannot be requested through this flag.
-3. Implement manifest mounting separately from the 16 KiB task brief and render only the current stage's bounded sanitized block. If learning resolution fails before create, start the stable run with an empty optional recall block; if it fails after create, keep the pinned manifest.
+3. Implement manifest mounting separately from the 16 KiB task brief and render only the current stage's bounded sanitized block. The lesson block is built through `internal/factory/sanitize` and placed inside the brief's untrusted fence (`internal/brief`), never in a role or system prompt. If learning resolution fails before create, start the run on the release's built-in baseline with an empty optional recall block and record that in provenance (no cached pointer, spec amendment A12); if it fails after create, keep the pinned manifest.
 4. Record hashes and ids in room provenance without lesson statements or evidence text.
 5. Verify: `go test -race -count=1 ./internal/factory/reconciler/... ./internal/factory/runs/... ./internal/runctl/...`.
 6. Commit: `feat(factory): pin stable learning provenance into every run`.
@@ -207,7 +217,7 @@
 **Steps:**
 1. Write harness tests for scoping, implementation, pre-handoff and review resolution. Pre-handoff sends actual changed paths and the original SHA; a newly activated lesson is absent; a resolver timeout produces no optional hint and no run failure.
 2. Implement bounded snapshot resolution and optional read-only search. No memory write, mid-run refresh, or quarantined fallback is possible.
-3. Add an end-to-end fake-model run proving `off`, zero-config `observe`, and `without_recall`; assert stable task text and decisions are unchanged apart from provenance ids, and learning outage never blocks completion.
+3. Add an end-to-end fake-model run proving `off`, zero-config `observe`, and `without_recall`; assert stable task text and decisions are unchanged apart from provenance ids, and learning outage never blocks completion. Include an install whose database has no learning roles: the broker migrates and runs, and learning is inert.
 4. Document configuration, run provenance, read-only tools and new metric families; run `task harness:test`, the learning e2e, `task docs`, and `task check`.
 5. Commit: `feat(harness): resolve prior lessons only from pinned snapshots`.
 

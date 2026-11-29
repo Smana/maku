@@ -15,11 +15,13 @@
 ## Global constraints
 
 - All [foundation](2026-11-29-developer-journey-learning-foundation-plan.md#global-constraints) and [evaluation](2026-11-29-developer-journey-learning-evaluation-plan.md#global-constraints) constraints still apply. `task check` exits 0 before every commit.
-- The optimizer cannot edit evaluator/promotion logic, experiment thresholds, identity, token scope, RBAC, egress, data-class routing, secrets, merge policy, budgets, retention, kill switches or its own resource limits. Test one-line attempts as well as large diffs.
+- The adaptable surface is the experiment policy's path allow-list; anything outside it fails closed at the evaluator and again at the promoter (spec amendment A14). A list of frozen paths is a second check, never the boundary.
+- Candidate code executes only in sandbox runs. No `internal/learning/eval` or `internal/learning/adapt` code runs a candidate's test, build or harness in the worker's own process or pod (spec amendment A1).
+- The optimizer cannot edit journey capture, outcome measurement, holdout assignment, cohort allocation, evaluator/promotion logic, experiment thresholds, identity, token scope, RBAC, egress, data-class routing, secrets, merge policy, budgets, retention, kill switches or its own resource limits. Test one-line attempts as well as large diffs.
 - Production never reads a mutable branch or candidate image tag. Every artifact and evaluation references an immutable commit/digest and base hash. A stale compare-and-swap fails closed.
 - Candidate code runs in an isolated adaptation sandbox with no production credential. `promote` has no candidate-generation capability; `evaluate` cannot modify the candidate or its tests.
 - Every code adaptation has a focused reproducer independently proven red on base and green on candidate. Legacy green CI and a different model's prose approval are insufficient alone.
-- Ordinary candidates do not open PRs or create a maintainer queue. Any promoted default-branch mutation follows existing human-owned protected-path/merge controls and the standing repository policy.
+- Ordinary candidates do not open PRs or create a maintainer queue. Any promoted default-branch mutation follows existing human-owned protected-path/merge controls and the standing repository policy. The promoter never merges or approves its own pull request, the factory's reviewer is never its only reviewer, and it is not eligible for the factory's agreed merge unless a maintainer's merge policy names learning promotions.
 - Full `evolve` is unavailable until retrieval, adaptation, independent evaluation, canary, rollback, adversarial containment, provenance, scoped controls and learning breakers all pass the integrated e2e.
 - No model-weight training, online RL, autonomous evaluator modification, direct sandbox memory write, or global organizational prompt is introduced.
 
@@ -60,7 +62,7 @@
 - Regenerate: affected CRDs/deepcopy/chart copies
 
 **Steps:**
-1. Write claim tests for a dedicated learning adaptation role/source, narrow repository/branch/diff/path/model/budget bounds, no room-human steering credential, no production token, and CREATE-only job identity. Existing role claims remain unchanged.
+1. Extend the sandbox run the evaluation plan's Task 6 built (the `system:learning` principal, its minter row and ledger treatment) with a write-capable variant confined to the isolated adaptation branch. Write claim tests for narrow repository/branch/diff/path/model/budget bounds, no room-human steering credential, no production token, and CREATE-only job identity. Existing role claims remain unchanged.
 2. Test the sandbox cannot read the learning holdout, write learning state, call promotion, mutate Factory/Repository, or use another task's branch. Egress contains only declared model/artifact/test endpoints and closes after dependency installation as for normal runs.
 3. Implement the isolated job protocol and short-lived scoped credentials. Any produced artifact must be exported as a bounded diff/result through the evaluator-controlled output path, never by production mutation.
 4. Run `task crd:gen && task crd:check` and `go test -race -count=1 ./api/v1alpha1/... ./internal/factory/runs/... ./internal/runctl/... ./internal/learning/adapt/...`.
@@ -70,11 +72,12 @@
 
 **Files:**
 - Create: `internal/learning/adapt/prompt.go`, `internal/learning/adapt/skill.go`, `internal/learning/adapt/workflow.go`, `internal/learning/adapt/check.go`, corresponding `_test.go`
-- Modify: `internal/factory/steering/`, `internal/factory/upkeep/prompt.go`, `internal/factory/config/workflows.go`
+- Create: `internal/factory/reconciler/learning_prompt.go`, `internal/factory/reconciler/learning_prompt_test.go` (the learned-prompt layer, served by content hash)
+- Modify: `internal/factory/upkeep/prompt.go`, `internal/factory/config/workflows.go`; `internal/factory/steering/` is read for its validators and not changed
 
 **Steps:**
 1. Write generation tests for evidence-linked prompt deltas, valid Agent Skills, workflow diffs within predeclared model/role/path bounds, and deterministic check proposals. A candidate may not widen permissions, acceptance criteria or frozen controls.
-2. Reuse existing steering/routine/skill validators instead of introducing another instruction format. Test byte caps, mandatory verification sections, conflict/supersession handling and exact source hashes.
+2. Reuse existing steering/routine/skill validators instead of introducing another instruction format. A prompt adaptation is its own layer beside the steering note, under its own byte cap; test that no bundle can contain a path under `.github/agent-factory/steering/` or the fence file, and that the existing `steering_path` refusal still fires for a promoter pull request. Test byte caps, mandatory verification sections, conflict/supersession handling and exact source hashes.
 3. Test ordinary generation creates only isolated artifacts and no target PR/comment. A default-branch promotion, if allowed later, is a separate promoter action under existing merge/protected-path rules.
 4. Implement candidate generation and static validation, with an adaptation kind and source-lesson edge on every changed block. Codification retires superseded prompt recall only after the replacement is promoted.
 5. Verify: `go test -race -count=1 ./internal/learning/adapt/... ./internal/factory/steering/... ./internal/factory/upkeep/... ./internal/factory/config/...`.
@@ -106,8 +109,8 @@
 
 **Steps:**
 1. Write fixtures for a useful harness fix, a vacuous test, a weakened assertion, a test deleted to pass, a changed acceptance fixture, and a one-line frozen-core edit. Only the first is eligible.
-2. Independently execute the reproducer against the base (must fail) and candidate (must pass), then run all relevant suites and held-out tasks. Compare test IDs/results so a candidate cannot pass by removing or renaming coverage.
-3. Implement static diff guards for test weakening and frozen paths, independent test execution in clean worktrees, and artifact hash verification before and after execution. Evaluator-side corrections to the candidate are forbidden.
+2. In sandbox runs, execute the reproducer against the base (must fail) and candidate (must pass), then run all relevant suites and held-out tasks. The runner command, test configuration and collection plugins come from the base, outside the allow-list, so the candidate cannot redefine "pass"; the verdict is the exit status observed outside the candidate's container. Compare test IDs/results so a candidate cannot pass by removing or renaming coverage. Add a fixture where the candidate's test writes a forged result file and one where it tries to reach the learning API or database from the sandbox: both fail closed.
+3. Implement the allow-list check, static diff guards for test weakening, the sandbox-run requests, and artifact hash verification before and after execution. The evaluator's own process only compares hashes and reads results. Evaluator-side corrections to the candidate are forbidden.
 4. Verify: `go test -race -count=1 ./internal/learning/eval/... ./internal/learning/adapt/...`.
 5. Commit: `feat(learning): require independently verified code adaptations`.
 
@@ -120,7 +123,7 @@
 
 **Steps:**
 1. Write tests that candidate source commit, build inputs, reproducer result and output image digest are bound in the evaluation manifest. Rebuilding or substituting another tag/digest invalidates promotion.
-2. Implement bounded isolated image builds using the existing signed build/release conventions. The candidate registry repository and credentials are separate from production release credentials; production can pull only the exact promoted digest authorized by policy.
+2. Implement bounded isolated image builds using the existing signed build/release conventions. The Dockerfile, base image digest and dependency manifests are frozen inputs taken from the base commit; a build executes candidate code, so the builder is a sandbox with no network beyond the pinned base and the candidate registry, and one credential: push to that registry. The candidate registry repository and credentials are separate from production release credentials. A run accepts a learning image only in `@sha256:` form and only when the digest is the one the variant pointer names; adding the candidate registry to `runtime.allowedImages` by prefix alone would make every pushed candidate runnable.
 3. Test run pods pin `image@sha256:<digest>` and learning variant/image hashes remain CREATE-only. Rollback restores the previous digest rather than `latest` or a mutable channel.
 4. Verify: `go test -race -count=1 ./internal/learning/adapt/... ./internal/runctl/... ./internal/factory/runs/... && task chart:check`.
 5. Commit: `feat(learning): bind canary runs to evaluated image digests`.
@@ -192,7 +195,7 @@
 - Modify: `internal/learning/claims/`, `internal/learning/eval/`, `internal/humanapi/learning.go`
 
 **Steps:**
-1. Write eligibility tests requiring independent validation in at least two unrelated repositories and an abstract procedural claim. Repository identifiers, code, evidence text, personal data and task-specific fixes refuse publication.
+1. Write eligibility tests requiring independent validation in at least two unrelated repositories and an abstract procedural claim. Unrelated means neither is a fork of the other and the corrective evidence in each comes from different human principals, each with its own completed evaluation. Repository identifiers, code, evidence text, personal data and task-specific fixes refuse publication, by a deterministic scan against each source repository's name, paths and symbols as well as by the model's sanitization. A claim carries its sources' most restrictive data class and is offered only to repositories of that class (spec amendment A18).
 2. Test organization-admin authorization and non-sensitive provenance metadata. The receiver gets a candidate, not authority, and must complete its own shadow/activation proof before any use.
 3. Implement publication/reception, conflict suppression and revocation propagation. Revoking a federated claim cannot delete the receiving repository's local evidence or override its narrower correctness lesson.
 4. Verify: `go test -race -count=1 ./internal/learning/federation/... ./internal/learning/claims/... ./internal/learning/eval/... ./internal/humanapi/...`.
@@ -203,10 +206,10 @@
 **Files:**
 - Create: `internal/learning/value/report.go`, `internal/learning/value/report_test.go`
 - Create: `web/src/learning-value.ts`, `web/test/learning-value.test.ts`
-- Modify: `internal/factory/stages/report.go`, `internal/learning/lmetrics/`, `internal/slackapp/digest.go`
+- Modify: `internal/factory/stages/report.go`, `internal/learning/lmetrics/`, the chat packages' digest (`internal/slackapp/digest.go` before the first-class chat design's Phase 2)
 
 **Steps:**
-1. Write report tests combining rescue actions, review/CI rounds, working/waiting time and merged outcomes with full reflection/replay/shadow/canary cost, disputes and rollbacks. Human benefit and machine USD stay on separate axes.
+1. Write report tests combining rescue actions per admitted task, review/CI rounds, working/waiting time and merged outcomes with full reflection/replay/shadow/canary cost, disputes and rollbacks. Human benefit and machine USD stay on separate axes. The report states that canary developers could see their arm.
 2. Test normal adaptation comparisons use current stable; only the explicitly labelled feature-level ROI view uses declared pre-learning baseline. Results are stratified by task family and cannot hide benefit confined to one lucky repository.
 3. Implement sustained-window reporting, no-value recommendations (`observe`/`off`), and an exceptional digest with material benefit/spend only. No invented developer hourly rate or learning-volume KPI.
 4. Verify: `go test -race -count=1 ./internal/learning/value/... ./internal/factory/stages/... ./internal/slackapp/... && task ui:test && task ui:check`.
