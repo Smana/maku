@@ -381,6 +381,52 @@
           "items": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
         }
       }
+    },
+    "learning": {
+      "description": "Isolated maku-learning control plane (api, reflect, evaluate, promote, retention, migrate). Enabled-but-unprovisioned is inert (A17).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {"type": "string"},
+            "tag": {"type": "string"}
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ownerSecret": {"$ref": "#/definitions/secretName"},
+            "apiSecret": {"$ref": "#/definitions/secretName"},
+            "reflectSecret": {"$ref": "#/definitions/secretName"},
+            "evaluateSecret": {"$ref": "#/definitions/secretName"},
+            "promoteSecret": {"$ref": "#/definitions/secretName"},
+            "retentionSecret": {"$ref": "#/definitions/secretName"},
+            "secretKey": {"type": "string", "minLength": 1},
+            "caSecret": {"$ref": "#/definitions/secretName"}
+          }
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {"$ref": "#/definitions/secretName"}
+          }
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {"type": "string"},
+            "resources": {"type": "object"}
+          }
+        },
+        "resources": {"type": "object"}
+      }
     }
   },
   "definitions": {

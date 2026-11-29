@@ -948,5 +948,39 @@ go run ./tests/loadconfig run-controller-gateway "$tmp/rc-prices.yaml" || fail=1
 # a Repository with spec.runtime.services is refused at pod admission (seen live on gcp-0).
 out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set runController.images.postgres.tag=$digest)"
 ykind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-maku-run-pods") | (.spec.variables[] | select(.name == "images") | .expression) | contains("docker.io/library/postgres")' 'a pinned postgres service image joins the run-pod policy allow-list'
+# Developer-journey learning (PR #830, A17): enabled-but-unprovisioned is inert (renders zero
+# learning workloads), learning.enabled=false renders nothing even with secrets, and provisioning
+# all four role secrets renders four isolated Deployments, distinct projected audiences, read-only
+# Factory/Repository RBAC, migrate initContainer, retention CronJob, and default-deny NetworkPolicies.
+out="$q"
+ynone 'select(.kind=="Deployment" and (.metadata.name | test("^maku-learning-")))' 'learning default (enabled, unprovisioned): zero learning Deployments render (A17)'
+ynone 'select(.kind=="CronJob" and .metadata.name=="maku-learning-retention")' 'learning default (unprovisioned): zero retention CronJob renders'
+out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" \
+  --set learning.enabled=false \
+  --set learning.database.ownerSecret=learning-owner-dsn \
+  --set learning.database.apiSecret=learning-api-dsn \
+  --set learning.database.reflectSecret=learning-reflect-dsn \
+  --set learning.database.evaluateSecret=learning-evaluate-dsn \
+  --set learning.database.promoteSecret=learning-promote-dsn \
+  --set learning.database.retentionSecret=learning-retention-dsn)"
+ynone 'select(.kind=="Deployment" and (.metadata.name | test("^maku-learning-")))' 'learning.enabled=false: zero learning workloads render even with database secrets'
+out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" \
+  --set networkPolicies.mode=kubernetes \
+  --set learning.enabled=true \
+  --set learning.image.tag="$digest" \
+  --set learning.database.ownerSecret=learning-owner-dsn \
+  --set learning.database.apiSecret=learning-api-dsn \
+  --set learning.database.reflectSecret=learning-reflect-dsn \
+  --set learning.database.evaluateSecret=learning-evaluate-dsn \
+  --set learning.database.promoteSecret=learning-promote-dsn \
+  --set learning.database.retentionSecret=learning-retention-dsn)"
+for lr in api reflect evaluate promote; do
+  ykind ServiceAccount 'select(.metadata.name == "maku-learning-'"$lr"'")' "learning provisioned: ServiceAccount maku-learning-$lr renders"
+  ykind Deployment 'select(.metadata.name == "maku-learning-'"$lr"'") | .spec.template.spec.volumes[] | select(.name == "role-token") | .projected.sources[0].serviceAccountToken.audience == "maku-learning-'"$lr"'"' "learning provisioned: maku-learning-$lr projects audience maku-learning-$lr"
+  ykind NetworkPolicy 'select(.metadata.name == "maku-learning-'"$lr"'")' "learning provisioned: NetworkPolicy maku-learning-$lr renders"
+done
+ykind Deployment 'select(.metadata.name == "maku-learning-api") | .spec.template.spec.initContainers[0].args[0] == "migrate"' 'learning provisioned: api runs migrate initContainer'
+ykind CronJob 'select(.metadata.name == "maku-learning-retention") | .spec.jobTemplate.spec.template.spec.containers[0].args[0] == "retention"' 'learning provisioned: retention CronJob renders'
+ykind Role 'select(.metadata.name == "maku-learning-config-reader") | (.rules[0].verbs | join(",")) == "get,list,watch"' 'learning provisioned: Factory/Repository RBAC is strictly read-only'
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"
