@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
 - [The `golang` profile reaches the Go vulnerability database](#the-golang-profile-reaches-the-go-vulnerability-database)
 - [`evaluation.treatmentModel`](#evaluationtreatmentmodel)
@@ -61,6 +62,32 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Chat links and threads move to the chat tables
+
+No value changes. The broker's schema migration `chat_seam` adds the provider-keyed chat tables
+(`chat_links`, `chat_link_codes`, `chat_threads`, `chat_replay_fence`) and copies every row of
+`slack_links` into `chat_links` as provider `slack`. From this release the broker reads and writes
+links only there; `/link/slack` and `slack_link_code` keep working, on the new tables.
+
+- **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
+  place, unread. The next minor's cleanup migration copies `slack_links` into `chat_links` once more
+  (`ON CONFLICT DO NOTHING`), then drops both.
+- **During the rolling update.** The chart migrates in an init container, so replicas of the
+  previous release keep serving while the new ones start, against the legacy tables. A link someone
+  completes on an old replica in that window lands in `slack_links` only: the new broker answers
+  that user `not_linked` until they link again, or until the cleanup migration copies it. A link
+  code minted before the upgrade is not copied (a code lives 10 minutes): ask the App for a new one.
+- **Rolling back.** The previous release reads `slack_links`, which is intact, so every link made
+  before the upgrade survives a rollback. Links made after the upgrade live in `chat_links` only
+  and are lost by it: those users link again.
+- **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
+  from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
+  warning at start. A file that declares `human.chat` as well is refused. Quote
+  `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
+  `on`, and `off` as `off`.
+- **New metrics.** `maku_rooms_chat_proof_total`, `maku_rooms_chat_actions_total` and
+  `maku_rooms_chat_verify_duration_seconds` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
 
 ## Upkeep routines and `schedules[]` deprecation
 
