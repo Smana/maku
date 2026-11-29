@@ -637,12 +637,21 @@ func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.St
 		// The chat routes (v5 §1.2): the thread bindings, the links a clicker resolves through, and the
 		// same decide and act cores the legacy /api/slack/* routes run. Groups stays zero (D15).
 		humans.ChatThreads, humans.ChatLinks = st, st
-		humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
-			Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
-			OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
+		// A provider the legacy shim synthesized serves only the act routes whose legacy block is set
+		// (final review I2): an upgrade grants no authority the file did not already give.
+		synth := cfg.ChatSynthesized()
+		if !synth || cfg.Human.SlackDecide != nil {
+			humans.ChatDecide = &humanapi.SlackDecider{Store: st, Rooms: rooms, Namespace: ns,
+				Identity: humans.Identity, Access: humans.Access, Runs: humans.Runs, Metrics: m, Logger: log,
+				OnDecided: func(d time.Duration) { m.DecisionSeconds.Record(context.Background(), d.Seconds()) }}
+		}
 		humans.ChatAct = &humanapi.SlackActor{Store: st, Rooms: rooms, Namespace: ns,
 			Identity: humans.Identity, Access: humans.Access,
 			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
+		if synth {
+			humans.ChatActKinds = map[humanapi.ChatActionKind]bool{humanapi.ChatStop: cfg.Human.SlackStop != nil,
+				humanapi.ChatRetry: cfg.Human.SlackRetry != nil, humanapi.ChatAnswer: cfg.Human.SlackAnswer != nil}
+		}
 	}
 }
 

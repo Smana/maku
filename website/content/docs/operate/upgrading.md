@@ -87,7 +87,9 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   and are lost by it: those users link again.
 - **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
   from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
-  warning at start. A file that declares `human.chat` as well is refused. Quote
+  warning at start. Keep the `human.slack*` blocks for this release: a native `human.chat` block is
+  not fully served yet (no link page, no intent classifier from it), and the release that ships the
+  v5 Slack adapter says when to move. A file that declares `human.chat` as well is refused. Quote
   `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
   `on`, and `off` as `off`.
 - **New metrics.** `maku_rooms_chat_proof_total`, `maku_rooms_chat_actions_total` and

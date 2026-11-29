@@ -207,6 +207,9 @@ type Server struct {
 	ChatLinks   ChatLinkFinder
 	ChatDecide  *SlackDecider
 	ChatAct     *SlackActor
+	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer): a provider
+	// the legacy shim synthesized serves only those whose legacy block is set. nil serves all three.
+	ChatActKinds map[ChatActionKind]bool
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake

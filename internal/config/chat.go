@@ -32,8 +32,11 @@ const (
 )
 
 // legacyChatWarning is the deprecation sentence a legacy human.slack* file earns.
+// Native human.chat is only half wired in this release (no link page, no classifier from it), so
+// the sentence says to keep the legacy blocks: the release that ships the v5 adapter says when to
+// move.
 const legacyChatWarning = "human.slackLink, slackDecide, slackStop, slackRetry, slackAnswer and slackIntents are deprecated: " +
-	"declare human.chat.providers.slack and human.chat.intents instead; refused from the next minor"
+	"keep them for this release; the release that ships the v5 Slack adapter says when to move to human.chat"
 
 // ChatConfig is human.chat: every chat provider and the Tier-1 intent classifier they share. It
 // replaces the six human.slack* blocks, which stay accepted for one release (see applyLegacyChat).
@@ -161,6 +164,11 @@ func (h HumanConfig) legacySlackBlocks() []string {
 	}
 	return set
 }
+
+// ChatSynthesized reports whether human.chat.providers.slack was built by the legacy shim from the
+// human.slack* blocks rather than declared: such a provider serves an /api/chat/* act route only
+// where the matching legacy block is set.
+func (c Config) ChatSynthesized() bool { return c.chatSynthesized }
 
 // chatDeclared reports whether the file itself sets anything under human.chat, as opposed to a
 // provider the legacy shim synthesized.

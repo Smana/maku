@@ -83,3 +83,48 @@ func TestServer_NativeChatConfigServesNoLegacySlackRoutes(t *testing.T) {
 		}
 	}
 }
+
+// A provider the legacy shim synthesized serves an /api/chat/* act route only where its legacy
+// block is set (final review I2): upgrading a slackLink-only install grants no new authority.
+func TestServer_SynthesizedChatServesOnlyItsLegacyRoutes(t *testing.T) {
+	status := func(t *testing.T, cfg config.Config, path string) int {
+		t.Helper()
+		humans := &humanapi.Server{}
+		slackAndChatRoutes(humans, cfg, nil, nil, "agent-system", nil, nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		humans.Routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	block := func() *config.SlackDecideConfig {
+		return &config.SlackDecideConfig{Principal: "slack-app", TeamID: "T01ABC"}
+	}
+	linkOnly := config.Config{Human: config.HumanConfig{SlackLink: &config.SlackLinkConfig{Principal: "slack-app", TeamID: "T01ABC"}}}
+	linkOnly.ApplyDefaults()
+	if !linkOnly.ChatSynthesized() {
+		t.Fatal("a slackLink-only file synthesizes the provider")
+	}
+	for _, path := range []string{"/api/chat/decisions", "/api/chat/stops", "/api/chat/retries", "/api/chat/answers"} {
+		if got := status(t, linkOnly, path); got != http.StatusNotFound {
+			t.Errorf("slackLink only: %s = %d, want 404", path, got)
+		}
+	}
+	stopOnly := config.Config{Human: config.HumanConfig{SlackStop: block()}}
+	stopOnly.ApplyDefaults()
+	if got := status(t, stopOnly, "/api/chat/stops"); got == http.StatusNotFound {
+		t.Error("slackStop: /api/chat/stops is not served")
+	}
+	for _, path := range []string{"/api/chat/decisions", "/api/chat/retries", "/api/chat/answers"} {
+		if got := status(t, stopOnly, path); got != http.StatusNotFound {
+			t.Errorf("slackStop only: %s = %d, want 404", path, got)
+		}
+	}
+	all := config.Config{Human: config.HumanConfig{SlackDecide: block(), SlackStop: block(), SlackRetry: block(), SlackAnswer: block()}}
+	all.ApplyDefaults()
+	for _, path := range []string{"/api/chat/decisions", "/api/chat/stops", "/api/chat/retries", "/api/chat/answers"} {
+		if got := status(t, all, path); got == http.StatusNotFound {
+			t.Errorf("every legacy block: %s is not served", path)
+		}
+	}
+}

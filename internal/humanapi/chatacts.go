@@ -86,10 +86,16 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 	if s.ChatDecide != nil {
 		mux.HandleFunc("POST "+chatDecidePath, s.chatActRoute(ChatDecide))
 	}
-	if s.ChatAct != nil {
-		mux.HandleFunc("POST "+chatStopPath, s.chatActRoute(ChatStop))
-		mux.HandleFunc("POST "+chatRetryPath, s.chatActRoute(ChatRetry))
-		mux.HandleFunc("POST "+chatAnswerPath, s.chatActRoute(ChatAnswer))
+	if s.ChatAct == nil {
+		return
+	}
+	for _, r := range []struct {
+		path string
+		kind ChatActionKind
+	}{{chatStopPath, ChatStop}, {chatRetryPath, ChatRetry}, {chatAnswerPath, ChatAnswer}} {
+		if s.ChatActKinds == nil || s.ChatActKinds[r.kind] {
+			mux.HandleFunc("POST "+r.path, s.chatActRoute(r.kind))
+		}
 	}
 }
 
