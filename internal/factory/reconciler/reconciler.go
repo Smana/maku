@@ -42,6 +42,7 @@ import (
 	"github.com/Smana/maku/internal/factory/tracing"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/factory/upkeep"
+	"github.com/Smana/maku/internal/learning/journey"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/runwatch"
 )
@@ -233,7 +234,10 @@ type Reconciler struct {
 	// 4, mergepolicy.Watch.Authority): read once per pass, never cached here. nil: a cut-over
 	// repository's policy is unreadable, and its auto-merge pauses.
 	Authority func(repository string) (mergepolicy.Snapshot, error)
-	Runs      RunClient
+	Runs RunClient
+	// LearningSink emits id-only developer-journey events asynchronously into the bounded outbox;
+	// nil or a full outbox never affects task phase, admission, review, merge, or budgets (Q20, Task 6).
+	LearningSink journey.Sink
 	// Overlap retrieves outcome-overlap candidates; nil reads the factory's own sources.
 	Overlap overlapEvaluator
 	// Kind is the runs kind, required: SetupWithManager watches its AgentRuns.
