@@ -283,6 +283,16 @@ Join merge rate, revert rate, human wait time, and USD cost per merged pull requ
 {{< status-refs >}}[ADR-0058]({{< relref "/docs/decisions/0058-reviewer-on-another-model.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Local pre-push policy check (`maku policy check` + MCP)" tag="DevEx" >}}
+Fetch a repository's resolved `MergePolicy` rules and guardrails from the factory and evaluate the local `git diff` (branch commits, working tree, and untracked files) plus added-line `gitleaks` scanning 100% locally in `maku policy check` and the `policy_check` MCP tool before pushing.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-local-policy-check-design.md) · [Merge policies]({{< relref "/docs/use/merge-policies.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Zero-config file-hotspot and past-incident hints" tag="Review" >}}
+Match a pull request's changed files against recent reverts, regressions, `factory/wrong` calls, and RunLore fixes (90-day window, cached in memory) to inject bounded `FILE-HISTORY` context into reviewer briefs and a crisp advisory callout on maintainer hand-offs — silent when there is no overlap.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-file-hotspot-hints-design.md) · [Roles]({{< relref "/docs/concepts/roles.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Time-boxed `kagent` and Agent Substrate check" tag="Post-pilot" >}}
 After the first external team pilot ships, spend at most two days rerunning the substrate comparison against current releases and reconsideration triggers.
 {{< status-refs >}}[ADR-0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}){{< /status-refs >}}
