@@ -6,6 +6,11 @@ import (
 	"fmt"
 )
 
+// ReasonCoordinationChild is the NeedSource reason of a coordination child's authorization: the one
+// item whose What names a child's repository rather than the parent's. A surface that must not name
+// a private repository (chat under Lock 3) drops items carrying it.
+const ReasonCoordinationChild = "coordination_child"
+
 // CoordinationNeeds is what needs/v1 reads of a filtered family: the parent, its plan version and
 // primary, the flow's nodes (each child's pending confirmation) and the one recovery's code.
 type CoordinationNeeds struct {
@@ -56,7 +61,7 @@ func coordinationNeeds(in NeedsIn) []Need {
 		case n.RequiredConfirmation == ConfirmChild && may(in.CoordinationStanding[n.Repository].MayWrite):
 			out = append(out, stamp(Need{Kind: NeedPlanConfirmation, ID: fmt.Sprintf("%s/%s/v%d", v.ParentTask, n.ChildID, ver),
 				What:   clipWhat(fmt.Sprintf("a maintainer of %s authorizes child %s of plan v%d", n.Repository, n.ChildID, ver)),
-				Action: action("decide", "authorize")}, in, NeedSource{Kind: "room", Reason: "coordination_child"}))
+				Action: action("decide", "authorize")}, in, NeedSource{Kind: "room", Reason: ReasonCoordinationChild}))
 		}
 	}
 	if code := v.RecoveryCode; code != "" && may(in.GitHub.MayWrite) {

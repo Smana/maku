@@ -1389,21 +1389,36 @@ allowChatPrivate, defaultWorkflow?, maxCostUSD?, dailyUSD?}`, a private one gate
 
 Served beside `GET /api/chat/repos`, to the same caller with the same `user`, `provider` and
 `workspace` rules: the App Home of one chat user. Answer: `200 {"linked", "login"?, "needs": [...],
-"needsMore"?, "rooms": [...]}`; an unlinked user is `{"linked": false, "needs": [], "rooms": []}`.
-For a linked user the broker reads as the person the chat link names, an agents member and never an
-admin, so every room passes the GitHub read gate for their own login:
+"needsMore"?, "rooms": [...], "restrictedCount"?}`. An unlinked user, or one ZITADEL reports
+inactive, is `{"linked": false, "needs": [], "rooms": []}`. For a linked user the broker reads as the
+person the chat link names, an agents member and never an admin, so every room passes the GitHub
+read gate for their own login:
 
 - `needs` is what `GET /api/needs` lists for them, in its order, at most 20 (`needsMore` counts the
   rest). Each item is a needs/v1 item plus `channel` and `thread`, the room's chat thread binding for
-  the caller's provider and workspace, left out when the room has none.
+  the caller's provider and workspace, left out when the room has none. The ids are those of the
+  binding, which may be a channel the person is not in: Slack then refuses the link.
 - `rooms` is up to 10 of their open rooms (the rooms `rooms_list {mine: true}` selects, an ended task
   left out), the most recently moved first: `{room, repository, title, phase, url}`.
 
 While the provider's `allowPrivateRepos` is false, a non-public room is a stub in `rooms`, `{room,
-restricted: true, url}`, contributes no need, and names no thread; a coordination child's authorization, which names the
-child's repository, is left out too; a restricted room that has
-something waiting on the person is listed as a stub too. Errors: `400 bad_request`, `403
-not_permitted`, `429` and `503 unavailable`.
+restricted: true, url}`, contributes no need and names no thread. A coordination child's
+authorization names the child's repository, so it is left out too. A restricted room that has
+something waiting on the person is listed as a stub as well. `restrictedCount` counts every
+restricted room, including those whose stub did not fit in the 10 rooms. Errors: `400 bad_request`,
+`403 not_permitted`, `429` and `503 unavailable`.
+
+This read is delegated, and wider than every other chat read:
+
+- **Agents-group standing is assumed from link time.** The link page requires the agents group
+  when the person links; this route assumes it still holds and does not re-check it, since no live
+  group check exists. ZITADEL's active state is checked on every request.
+- **It is not bounded by the App's room membership.** Every other chat read sees only the
+  rooms the App's principal is a member of. This one sees the person's own rooms and needs across
+  every surface, rooms filed from the web UI or `maku` included. A stolen provider bearer can read
+  any linked user's Home; Lock 3 still stubs non-public rooms while `allowPrivateRepos` is false.
+- **Revoking it:** deactivate the person in ZITADEL, or remove their link (`chat_unlink`). Removing
+  them from the agents group alone does not stop it.
 
 ## `:8082` — the factory's task intake
 

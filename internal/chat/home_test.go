@@ -18,10 +18,10 @@ func TestBrokerClient_Home(t *testing.T) {
 	rs := newRouteServer(t, `{"linked":true,"login":"dana","needs":[{"kind":"merge","id":"2239","what":"merge PR #2239",`+
 		`"url":"https://github.com/Smana/a/pull/2239","room":"3kq7x2ma","pr":2239,"channel":"C0DOCS","thread":"1700000000.000100"}],`+
 		`"needsMore":3,"rooms":[{"room":"3kq7x2ma","repository":"Smana/a","title":"Fix the docs links","phase":"AwaitingHuman",`+
-		`"url":"https://rooms.test/r/3kq7x2ma"},{"room":"5kq7x2mc","restricted":true,"url":"https://rooms.test/r/5kq7x2mc"}]}`)
+		`"url":"https://rooms.test/r/3kq7x2ma"},{"room":"5kq7x2mc","restricted":true,"url":"https://rooms.test/r/5kq7x2mc"}],"restrictedCount":2}`)
 	b := rs.broker(t)
 	got, err := b.Home(context.Background(), "T01ABC", "U02DEF")
-	want := Home{Linked: true, Login: "dana", NeedsMore: 3,
+	want := Home{Linked: true, Login: "dana", NeedsMore: 3, RestrictedCount: 2,
 		Needs: []HomeNeed{{Need: summary.Need{Kind: "merge", ID: "2239", What: "merge PR #2239", URL: "https://github.com/Smana/a/pull/2239",
 			Room: "3kq7x2ma", PR: 2239}, Channel: "C0DOCS", Thread: "1700000000.000100"}},
 		Rooms: []HomeRoom{

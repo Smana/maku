@@ -5,14 +5,19 @@ package humanapi
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/summary"
 )
 
 // chatHomeOn is the App Home's world: system:slack-app on T01ABC (Lock 3 set to allowPrivate),
@@ -23,13 +28,16 @@ import (
 //     bound to a thread too.
 func chatHomeOn(t *testing.T, allowPrivate bool) option {
 	t.Helper()
-	w := world(nil)
+	return chatHomeIn(t, allowPrivate, world(nil))
+}
+
+// chatHomeIn is chatHomeOn on w's GitHub and ZITADEL, where dev writes Smana/a and Smana/secret.
+func chatHomeIn(t *testing.T, allowPrivate bool, w *gitHubWorld) option {
+	t.Helper()
 	w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}} })
 	return func(s *Server, h *fanout.Hub, v *hubView) {
+		chatHomeProvider(s, allowPrivate)
 		w.gate(s)
-		s.ChatProof = &ChatProof{Providers: []ProviderConfig{{Name: "slack", Principal: sponsoredP.ID, WorkspaceID: slackTeam,
-			Transport: config.ChatTransportSocket, AllowPrivateRepos: allowPrivate}}, Verifiers: map[string]ProofVerifier{"slack": SlackVerifier{}}}
-		s.ChatLinks = chatLinkTable{"slack/" + slackTeam + "/U02": "dev", "slack/" + slackTeam + "/U03": "eve"}
 		threads := &memThreads{}
 		for _, b := range []store.ChatThread{
 			{Provider: "slack", Workspace: slackTeam, Channel: "C0DOCS", Thread: "1700000000.000100", RoomID: roomID, Repository: "Smana/a"},
@@ -60,6 +68,13 @@ func chatHomeOn(t *testing.T, allowPrivate bool) option {
 	}
 }
 
+// chatHomeProvider makes system:slack-app the provider on T01ABC, U02 linked to dev and U03 to eve.
+func chatHomeProvider(s *Server, allowPrivate bool) {
+	s.ChatProof = &ChatProof{Providers: []ProviderConfig{{Name: "slack", Principal: sponsoredP.ID, WorkspaceID: slackTeam,
+		Transport: config.ChatTransportSocket, AllowPrivateRepos: allowPrivate}}, Verifiers: map[string]ProofVerifier{"slack": SlackVerifier{}}}
+	s.ChatLinks = chatLinkTable{"slack/" + slackTeam + "/U02": "dev", "slack/" + slackTeam + "/U03": "eve"}
+}
+
 // chatHomeBody is GET /api/chat/home's answer, decoded.
 type chatHomeBody struct {
 	Linked bool   `json:"linked"`
@@ -71,6 +86,8 @@ type chatHomeBody struct {
 		Room, Repository, Title, Phase, URL string
 		Restricted                          bool
 	} `json:"rooms"`
+	NeedsMore       int `json:"needsMore"`
+	RestrictedCount int `json:"restrictedCount"`
 }
 
 func chatHomeOf(t *testing.T, e env, q string) (int, chatHomeBody, string) {
@@ -196,4 +213,128 @@ func TestChatHome_CallersScopeOnly(t *testing.T) {
 	if got, _ := chatDo(t, e, http.MethodGet, "/api/chat/home?user=U02&workspace="+slackTeam+"&provider=slack", "slack-app", ""); got != http.StatusOK {
 		t.Fatalf("the caller's own scope: %d", got)
 	}
+}
+
+// ZITADEL's active state is checked explicitly: an inactive person reads as unlinked, and a state
+// that cannot be read is unavailable, never an empty Home.
+func TestChatHome_ChecksTheLinkedPersonIsActive(t *testing.T) {
+	for name, c := range map[string]struct {
+		w      func(*gitHubWorld)
+		code   int
+		linked bool
+	}{
+		"active":           {w: func(*gitHubWorld) {}, code: http.StatusOK, linked: true},
+		"inactive":         {w: func(w *gitHubWorld) { w.inactive["dev"] = true }, code: http.StatusOK},
+		"state unreadable": {w: func(w *gitHubWorld) { w.stateErr = true }, code: http.StatusServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := world(nil)
+			w.set(func() { c.w(w) })
+			e := setup(t, withSponsored(sponsoredP), chatHomeIn(t, true, w))
+			code, got, raw := chatHomeOf(t, e, "?user=U02")
+			if code != c.code || got.Linked != c.linked {
+				t.Fatalf("%d %s, want %d linked %v", code, raw, c.code, c.linked)
+			}
+			if !c.linked && (len(got.Needs) != 0 || len(got.Rooms) != 0 || strings.Contains(raw, "docs links")) {
+				t.Fatalf("an inactive person's Home: %s", raw)
+			}
+		})
+	}
+}
+
+// Under Lock 3 a coordination child's authorization is dropped: its sentence names the child's
+// repository. Every other need, and every need with Lock 3 open, is listed.
+func TestChatHomeShows(t *testing.T) {
+	for _, c := range []struct {
+		reason       string
+		allowPrivate bool
+		want         bool
+	}{
+		{summary.ReasonCoordinationChild, false, false},
+		{summary.ReasonCoordinationChild, true, true},
+		{"coordination_parent", false, true},
+		{"", false, true}, // a facts need
+		{"split_proposed", false, true},
+	} {
+		n := summary.Need{Kind: summary.NeedPlanConfirmation, Source: summary.NeedSource{Kind: "room", Reason: c.reason}}
+		if got := chatHomeShows(ProviderConfig{AllowPrivateRepos: c.allowPrivate}, n); got != c.want {
+			t.Errorf("reason %q, allowPrivate %v: %v, want %v", c.reason, c.allowPrivate, got, c.want)
+		}
+	}
+	if summary.ReasonCoordinationChild != "coordination_child" {
+		t.Fatalf("the reason coordinationNeeds stamps changed: %q", summary.ReasonCoordinationChild)
+	}
+}
+
+// homeID is the ith generated room id: eight base32 characters, as a room id is.
+func homeID(i int) string {
+	const a = "abcdefghijklmnopqrstuvwxyz234567"
+	return "homeaa" + string(a[i/32]) + string(a[i%32])
+}
+
+// chatHomeMany is n of dev's open rooms on Smana/a, each with a merge waiting on dev, room i having
+// moved i minutes after the first; a closed room and an ended task of dev's that moved last; and
+// eve's internal room on Smana/secret, where a merge waits on dev too. Lock 3 is closed.
+func chatHomeMany(t *testing.T, n int) option {
+	t.Helper()
+	w := world(nil)
+	w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}} })
+	return func(s *Server, _ *fanout.Hub, v *hubView) {
+		chatHomeProvider(s, false)
+		w.gate(s)
+		s.PublicURL = "https://rooms.test"
+		base := time.Now().Add(-time.Hour)
+		v.lastEventAt = map[string]time.Time{}
+		var objs []client.Object
+		room := func(id, repo, author, phase string, pr int, at time.Time) *v1alpha1.Room {
+			r := repoRoom(id, repo)
+			r.Status.Task = &v1alpha1.TaskStatus{Phase: phase, PR: int32(pr), IssueTitle: "task " + id, IssueAuthor: author}
+			v.evs = append(v.evs, needsFacts(id, int64(pr), envelope.TaskFacts{Phase: phase,
+				PR: &envelope.PRFact{Number: pr, URL: "https://github.com/" + repo + "/pull/" + strconv.Itoa(pr)}}))
+			v.lastEventAt[id] = at
+			objs = append(objs, r)
+			return r
+		}
+		for i := range n {
+			room(homeID(i), "Smana/a", "dev", "AwaitingHuman", 100+i, base.Add(time.Duration(i)*time.Minute))
+		}
+		room(homeID(40), "Smana/a", "dev", "AwaitingHuman", 140, base.Add(time.Hour)).Status.Phase = "Closed"
+		room(homeID(41), "Smana/a", "dev", "Done", 141, base.Add(time.Hour))
+		room(homeID(42), "Smana/secret", "eve", "AwaitingHuman", 142, base).Spec.DataClass = "internal"
+		s.Rooms = roomClient(t, objs...)
+	}
+}
+
+func TestChatHome_BoundsOrderAndRestrictedCount(t *testing.T) {
+	t.Run("past the bounds", func(t *testing.T) {
+		e := setup(t, withSponsored(sponsoredP), chatHomeMany(t, 22))
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || len(got.Needs) != chatHomeMaxNeeds || got.NeedsMore != 2 {
+			t.Fatalf("needs: %d listed, %d more: %s", len(got.Needs), got.NeedsMore, raw)
+		}
+		if len(got.Rooms) != chatHomeMaxRooms {
+			t.Fatalf("rooms: %d: %s", len(got.Rooms), raw)
+		}
+		// The most recently moved first; the closed room and the ended task take no slot.
+		for i, r := range got.Rooms {
+			if want := homeID(21 - i); r.Room != want || r.Restricted {
+				t.Fatalf("room %d is %s, want %s: %s", i, r.Room, want, raw)
+			}
+		}
+		// eve's internal room did not fit, and is still counted.
+		if got.RestrictedCount != 1 || strings.Contains(raw, homeID(42)) || strings.Contains(raw, "secret") {
+			t.Fatalf("restricted: %d: %s", got.RestrictedCount, raw)
+		}
+	})
+	t.Run("a restricted room with a need, not the person's", func(t *testing.T) {
+		e := setup(t, withSponsored(sponsoredP), chatHomeMany(t, 1))
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || len(got.Needs) != 1 || got.NeedsMore != 0 || got.RestrictedCount != 1 {
+			t.Fatalf("%d %s", code, raw)
+		}
+		if len(got.Rooms) != 2 || got.Rooms[0].Room != homeID(0) || got.Rooms[1].Room != homeID(42) || !got.Rooms[1].Restricted ||
+			got.Rooms[1].URL != "https://rooms.test/r/"+homeID(42) || strings.Contains(raw, "secret") {
+			t.Fatalf("rooms: %s", raw)
+		}
+	})
 }

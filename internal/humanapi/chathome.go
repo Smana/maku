@@ -5,11 +5,13 @@ package humanapi
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -55,6 +57,9 @@ type chatHomeAnswer struct {
 	Needs     []chatHomeNeed `json:"needs"`
 	NeedsMore int            `json:"needsMore,omitempty"`
 	Rooms     []chatHomeRoom `json:"rooms"`
+	// RestrictedCount is every restricted room of the person's, open or with a need waiting on
+	// them, whether or not its stub fit in Rooms: the Home's "N on a private repository" line.
+	RestrictedCount int `json:"restrictedCount,omitempty"`
 }
 
 // chatHome is GET /api/chat/home?user=<u>[&provider=<p>&workspace=<w>].
@@ -77,13 +82,26 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	unlinked := chatHomeAnswer{Needs: []chatHomeNeed{}, Rooms: []chatHomeRoom{}}
 	if !found || sub == "" {
-		writeJSON(w, chatHomeAnswer{Needs: []chatHomeNeed{}, Rooms: []chatHomeRoom{}})
+		writeJSON(w, unlinked)
 		return
 	}
+	// The agents-group standing is the one the link page required when they linked: no live group
+	// check exists, so it is assumed, never re-checked (disclosed in the API reference). ZITADEL's
+	// active state is checked here, as every delegated chat path checks it.
 	person := authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
 	if s.Groups.Member != "" {
 		person.Groups = []string{s.Groups.Member}
+	}
+	if err := s.active(ctx, person); err != nil {
+		if errors.Is(err, ghidentity.ErrInactive) {
+			writeJSON(w, unlinked)
+			return
+		}
+		s.log().WarnContext(ctx, "chat home unreadable", "read", "active", "err", err)
+		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+		return
 	}
 	items, _, restricted, _, err := s.needsScan(ctx, person, needsFilter{stubAs: &p})
 	if err != nil {
@@ -100,9 +118,7 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	out := chatHomeAnswer{Linked: true, Needs: []chatHomeNeed{}, Rooms: []chatHomeRoom{}}
 	threads := map[string][2]string{}
 	for _, n := range items {
-		// A coordination child's authorization names the child's repository, which may be private
-		// while its parent is public: under Lock 3 it is left out, as a restricted room's need is.
-		if !cfg.AllowPrivateRepos && n.Source.Reason == "coordination_child" {
+		if !chatHomeShows(cfg, n) {
 			continue
 		}
 		if len(out.Needs) == chatHomeMaxNeeds {
@@ -114,20 +130,30 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 		out.Needs = append(out.Needs, hn)
 	}
 
-	// The most recently moved rooms first; an ended task is no open room.
+	// The most recently moved rooms first; an ended task is no open room. A restricted room is
+	// counted whether or not its stub fits in the listed slots.
 	slices.SortStableFunc(rows, func(a, b roomRow) int { return b.LastEventAt.Compare(a.LastEventAt) })
-	listed := map[string]bool{}
+	stubbed := map[string]bool{}
+	stub := func(st chatStub) {
+		if stubbed[st.Room] {
+			return
+		}
+		stubbed[st.Room] = true
+		out.RestrictedCount++
+		if len(out.Rooms) < chatHomeMaxRooms {
+			out.Rooms = append(out.Rooms, chatHomeRoom{Room: st.Room, URL: st.URL, Restricted: true})
+		}
+	}
 	loginRepo := ""
 	for _, row := range rows {
-		if len(out.Rooms) == chatHomeMaxRooms {
-			break
-		}
 		if row.Phase == "Closed" || row.Phase == "Sealed" || summary.IsTerminalPhase(row.Task) {
 			continue
 		}
-		listed[row.ID] = true
 		if st, ok := s.chatStubFor(p, row.ID, row.DataClass); ok {
-			out.Rooms = append(out.Rooms, chatHomeRoom{Room: st.Room, URL: st.URL, Restricted: true})
+			stub(st)
+			continue
+		}
+		if len(out.Rooms) == chatHomeMaxRooms {
 			continue
 		}
 		if loginRepo == "" {
@@ -139,13 +165,7 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	// A restricted room with something waiting on the person is named too, as a stub: its need is
 	// not listed, so the Home's restricted count is where they learn of it.
 	for _, st := range restricted {
-		if len(out.Rooms) == chatHomeMaxRooms {
-			break
-		}
-		if !listed[st.Room] {
-			listed[st.Room] = true
-			out.Rooms = append(out.Rooms, chatHomeRoom{Room: st.Room, URL: st.URL, Restricted: true})
-		}
+		stub(st)
 	}
 	var through []chatRepo
 	if loginRepo != "" {
@@ -153,6 +173,13 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Login = s.chatLinkedLogin(ctx, sub, through)
 	writeJSON(w, out)
+}
+
+// chatHomeShows is whether the Home lists n for cfg's provider. A coordination child's authorization
+// names the child's repository, which may be private while its parent is public: under Lock 3 it is
+// left out, as a restricted room's need is.
+func chatHomeShows(cfg ProviderConfig, n summary.Need) bool {
+	return cfg.AllowPrivateRepos || n.Source.Reason != summary.ReasonCoordinationChild
 }
 
 // chatThreadOfRoom is room's thread binding for cfg's provider and workspace, read once per room

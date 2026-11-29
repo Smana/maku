@@ -17,7 +17,7 @@ const homePath = "/api/chat/home"
 
 // Home is one linked chat user's dashboard as /api/chat/home answers it: the needs waiting on them
 // (at most 20; NeedsMore counts the rest) and their open rooms (at most 10), a restricted room as a
-// stub. An unlinked user is Linked false with both lists empty.
+// stub (RestrictedCount counts them all). An unlinked user is Linked false with both lists empty.
 type Home struct {
 	Linked bool `json:"linked"`
 	// Login is the linked person's GitHub login, display only; "" when it cannot be read.
@@ -25,6 +25,8 @@ type Home struct {
 	Needs     []HomeNeed `json:"needs"`
 	NeedsMore int        `json:"needsMore,omitempty"`
 	Rooms     []HomeRoom `json:"rooms"`
+	// RestrictedCount is every restricted room of the person's, whether or not its stub fit in Rooms.
+	RestrictedCount int `json:"restrictedCount,omitempty"`
 }
 
 // HomeNeed is one needs/v1 item and the chat thread its room is followed in (Channel and Thread,

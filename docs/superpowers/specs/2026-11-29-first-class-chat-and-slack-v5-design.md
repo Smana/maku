@@ -264,7 +264,7 @@ The chat adapter pod (`maku-slack`) sits at the network boundary to an external 
 
 - **Events API (signed).** A write happens only if a real Slack user, linked and with standing on the target, clicked a button whose signed `value` names that target, at most once, within the card's lifetime, and (for free text and for a filing) the text the broker acts on is the text the signed snapshot of the card displayed (§3.3 step 5). What remains open to a compromised adapter is dressing: it can surround the bound line with misleading blocks, or post a card nobody asked for and wait for a click. It cannot act without a click, act as someone who did not click, act on a target the clicker has no standing on, reuse a click, or change the bound text.
 - **Socket Mode (unsigned).** Nothing is proven. A compromised adapter holding the sponsored bearer can make every lifecycle write (`plan`, `split`, `answer`, `stop`, `retry`, `steer`, `amend`) and file tasks as any linked user of the workspace, within that user's own standing, per-person budget and the principal's daily breaker. `steer` and `amend` text it invents reaches a later run's fenced brief, and an `amend` is mirrored to the GitHub issue under the user's login. What it cannot do is release anything: `forge.push` fails closed, and four-eyes still counts the named user as a prompter. Q5 accepts this for the zero-ingress default; the docs say it in these words, and every event a chat action appends records `proof: signed` or `proof: unsigned` in its sponsored-actor metadata so an audit can tell the two apart. The mirrored issue comment of an unsigned amend reads `via Slack (unverified transport)`.
-- **Both.** Reads (`rooms_list`, `room_summary`, `GET /api/chat/repos`, …) are made as a deputy for a user the adapter names. That is what Lock 3 bounds (§2.2).
+- **Both.** Reads (`rooms_list`, `room_summary`, `GET /api/chat/repos`, `GET /api/chat/home`, …) are made as a deputy for a user the adapter names. That is what Lock 3 bounds (§2.2). `GET /api/chat/home` (§5.3) is the one read made *as* the linked person rather than through the App's own room membership (R13): it assumes the agents-group standing the person had when they linked, without re-checking it (no live group check exists; ZITADEL's active state is checked), and it is not bounded by the rooms the App belongs to. A compromised adapter holding the sponsored bearer can therefore read any linked user's own rooms and needs, rooms filed from the web UI or `maku` included; Lock 3 still stubs non-public rooms while `allowPrivateRepos` is false. Revocation is ZITADEL deactivation or `chat_unlink`; removing the person from the agents group alone does not stop it (open item below).
 
 ### 3.2 Edge Verification (`POST /api/chat/verify`)
 
@@ -477,13 +477,13 @@ Every write action executes **only** on an explicit Confirm button click (never 
 ### 5.3 Lightweight Slack App Home Dashboard (`app_home_opened`)
 
 - Subscribes to Slack's `app_home_opened` event (`tab == "home"`).
-- Calls the broker's existing read-only `/mcp` tools (`needs_list` + `rooms_list`) on behalf of `chat:slack:<team>/<user>`, plus a fast `chat_link` status check.
+- Calls the broker's `GET /api/chat/home?user=<user>&workspace=<team>` (one delegated read, §3.1: the person's needs as `GET /api/needs` derives them, each with its room's `channel`/`thread` binding, and up to 10 of their open rooms as `rooms_list {mine}` selects them, Lock 3 stubs and a `restrictedCount`), plus the `GET /api/chat/repos` link status. `needs_list` and `rooms_list` could not serve it: the App's own reads are per room (R13), never per login.
 - Publishes a clean Block Kit Home View (`views.publish`) containing:
   1. **Account status:** linked GitHub `@login` + `[Unlink]` (or `[Link GitHub Account]` button if unlinked).
   2. **Needs your attention:** pending `forge.push`, `plan_review`, `split_proposed`, `needs_author` items with deep links to their Slack thread and Room UI.
   3. **Your active tasks:** up to 10 open rooms with phase badge, repo, PR link, and `[Open Room]` link.
   4. **Quick hint:** `"DM me any task to start, or type inbox / my tasks / help."`
-- Purely read-only UI inside `internal/chat/slack/home.go`; requires zero new broker APIs. Restricted rooms (§2.2, item 5) are shown as a count with the web UI link. The `[Unlink]` and `[Link GitHub Account]` buttons are the only writes on the view, and they go through the same `chat_unlink` / `chat_link_code` tools as the DM commands.
+- Purely read-only UI inside `internal/chat/slack/home.go`; its one new broker API is `GET /api/chat/home` (client `chat.Broker.Home`). Restricted rooms (§2.2, item 5) are shown as a count with the web UI link. The `[Unlink]` and `[Link GitHub Account]` buttons are the only writes on the view, and they go through the same `chat_unlink` / `chat_link_code` tools as the DM commands.
 
 ---
 
@@ -699,6 +699,10 @@ Work is decomposed into four independently shippable, PR-sized plans under `docs
 - **Teams and Matrix adapter implementations:** Their contracts, proof verification rules, and identity shapes are settled in §6; shipping `cmd/maku-teams` and `cmd/maku-matrix` belongs to separate follow-up implementation plans once Slack v5 is live.
 - **Historical `factory-slack-threads` ConfigMap migration:** In-flight 30-day threads keep clickable Room UI URLs in Slack and cycle out naturally without a one-off K8s-to-Postgres migration job.
 - **Slack Workflow Builder / Canvas / Huddles / voice notes:** Out of scope.
+
+## Open items
+
+- **App Home group standing (§3.1, §5.3):** `GET /api/chat/home` assumes the agents-group standing from link time. Follow-up: record the person's group standing on the `chat_links` row (or re-verify it at their next web sign-in), and unlink, or answer as unlinked, a person whose standing has lapsed.
 
 ---
 
