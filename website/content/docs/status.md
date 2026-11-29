@@ -30,9 +30,9 @@ One elastic Default Spec (`## What is wrong` / `## Goal`, optional `## Scope` & 
 {{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning (`observe` & `assist`)" tag="main" >}}
-Isolated `maku-learning` control plane (six PostgreSQL roles and separate `learning` schema), pinned recall manifests with `without_recall`, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary gates, atomic promotion/rollback, learning budgets, circuit breaker, and ambient provenance across Web UI (`/learning` and room drawer), Slack, CLI, and MCP.
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}){{< /status-refs >}}
+{{< status-row title="Developer-journey learning, bounded `evolve` & federation" tag="main" >}}
+Isolated `maku-learning` control plane (six PostgreSQL roles and separate `learning` schema), pinned recall manifests with `without_recall`, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary gates, immutable content-addressed prompt/skill/workflow/check adaptations, red-before-green `harness-code` proof and `@sha256:` image pinning (`allowHarnessCode: true`), 10-vector adversarial suite and containment revocation, scoped drift epochs and interaction bundles, opt-in owner-only personal preferences, org-admin-confirmed two-repository federation, separate-axis net DevEx value/spend reporting, and ambient provenance across Web UI (`/learning` and room drawer), Slack, CLI, and MCP.
+{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Upkeep routines & `/routines` UI" tag="v0.58" >}}
@@ -214,9 +214,9 @@ Runs end to end on kind or k3d; outside-user onboarding checks on fresh laptops 
 {{< status-refs >}}[Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning (`observe` and `assist`)" state="shipped" tag="opt-in" >}}
-Isolated `maku-learning` control plane (five runtime roles plus `learning_owner`, separate `learning` PostgreSQL schema), capture-only `observe` with zero default budget, snapshot-pinned recall with `without_recall` and baseline outage fallback, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary evaluation with 10 adversarial suites, atomic CAS promotion and previous-hash rollback, UTC learning budgets, circuit breaker, and ambient provenance across Web UI (`/learning` and room drawer), Slack, CLI, and MCP; bounded `evolve` remains gated for PRs 7–9.
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+{{< status-row title="Developer-journey learning, bounded `evolve`, personal preferences, and federation" state="shipped" tag="opt-in" >}}
+Full isolated `maku-learning` stack shipped across `observe` (zero default budget), `assist`, and bounded `evolve`: six PostgreSQL roles and separate `learning` schema, snapshot-pinned recall with `without_recall` and baseline outage fallback, quarantined reflection, holdout replay/shadow/canary with 10-vector adversarial proof, content-addressed prompt/skill/workflow/check adaptations and exact-hash `VariantLoader`, red-before-green `harness-code` proof with `@sha256:` candidate image pinning (`allowHarnessCode: true`), scoped drift epochs and interaction bundles, atomic CAS promotion/rollback and circuit breaker, owner-only presentation-only personal preferences, org-admin-confirmed two-repository federation with local activation proof, separate-axis net DevEx value/spend reporting, and Web/Slack/CLI/MCP parity; awaiting sustained external-team live cluster proof.
+{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -255,9 +255,9 @@ Four phases: Postgres chat storage, `human.chat` config, broker-verified proofs 
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Bounded self-evolution (`evolve`) and two-repository federation" state="active" tag="Learning" >}}
-Foundation, independent evaluation, and ambient `assist` shipped (awaiting live proof); next in PRs 7–9: bounded prompt, skill, workflow, and check adaptations (`evolve`), separately gated `harness-code` adaptations (`allowHarnessCode: true`), org-admin-confirmed two-repository federation, and external pilot readiness.
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+{{< status-row title="Developer-journey learning external pilot validation" state="active" tag="Learning" >}}
+All nine implementation phases (`observe`, `assist`, bounded `evolve`, opt-in personal preferences, two-repository federation, and separate-axis net value reporting) have shipped; next: run the sustained multi-repository external-team pilot and record live rescue/flow/spend proof.
+{{< status-refs >}}[Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -309,8 +309,8 @@ Match a pull request's changed files against recent reverts, regressions, `facto
 {{< /status-row >}}
 
 {{< status-row title="Developer-journey learning and bounded self-evolution" tag="Learning" >}}
-Foundation, independent evaluation, and ambient `assist` shipped (`maku-learning` control plane, zero-budget capture-only `observe`, pinned recall, holdout replay/shadow/canary, atomic promotion/rollback, and Web/Slack/CLI/MCP provenance); next: live cluster proof, bounded prompt/skill/workflow/check adaptations (`evolve`), and org-admin-confirmed two-repository federation.
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+All nine implementation phases shipped (`maku-learning` control plane, zero-budget capture-only `observe`, pinned recall `assist`, bounded `evolve` adaptations and `harness-code` proof, opt-in personal preferences, org-admin-confirmed two-repository federation, separate-axis net value reporting, and Web/Slack/CLI/MCP parity); next: sustained multi-repository external-team pilot proof.
+{{< status-refs >}}[Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Time-boxed `kagent` and Agent Substrate check" tag="Post-pilot" >}}
