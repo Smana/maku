@@ -43,11 +43,18 @@ Reference for the isolated `maku-learning` control plane, its `Factory` and `Rep
 
 | Surface | Endpoints / commands | Notes |
 |---|---|---|
-| Broker HTTP API | `GET /api/learning`, `GET /api/learning/lessons/{id}`, `GET /api/rooms/{id}/learning`, `POST /api/learning/actions` | Closed action enum (`not_relevant_here`, `stop_lesson`, `rollback_adaptation`, `undo_dispute`, `pause_learning`, `resume_learning`, `set_mode`, `federation_publish`); no raw claim text editing |
-| Web UI | `/learning` and quiet inline room provenance drawer | Five views (**Lesson**, **Evidence**, **Evaluation**, **Diff**, **History**); untrusted strings rendered via `textContent` only |
+| Broker HTTP API | `GET /api/learning`, `GET /api/learning/lessons/{id}`, `GET /api/rooms/{id}/learning`, `POST /api/learning/actions`, `GET/PUT/DELETE /api/learning/personal*` | Closed action enum (`not_relevant_here`, `stop_lesson`, `rollback_adaptation`, `undo_dispute`, `pause_learning`, `resume_learning`, `set_mode`, `federation_publish`); no raw claim text editing; personal routes strictly owner-only |
+| Web UI | `/learning` and quiet inline room provenance drawer | Five views (**Lesson**, **Evidence**, **Evaluation**, **Diff**, **History**), stratified net value vs spend panel, opt-in personal preferences panel; untrusted strings rendered via `textContent` only |
 | CLI | `maku learning list`, `explain`, `search`, `dispute`, `rollback` | Supports `--json` for bounded machine-readable output; `--yes` required for rollback |
 | Human MCP (`/mcp`) | `learning_list`, `learning_explain`, `learning_dispute`, `learning_rollback` | Reuses broker authorization and confirmation gates |
 | Run MCP (`:8090`) | `learning_search`, `learning_get`, `learning_resolve` (`HarnessOnly`) | Strictly read-only, snapshot-bound (`contentSHA` verified); no `learning_write` tool exists |
+
+## Bounded adaptations, code proof, and federation
+
+- **Immutable bundles (`internal/learning/adapt`):** Content-addressed Git bundles on isolated `learning/candidates/*` branches verified against `learning.adaptations` metadata by exact commit/content SHA; production loaders never read mutable branches and refuse malformed candidates before moving any pointer.
+- **Red-before-green code proof & digest pinning:** `harness-code` requires `canary.allowHarnessCode: true`, static test-weakening/fixture guards, sandboxed red-on-base and green-on-candidate reproducer proof, full test-ID retention, isolated candidate image registry with frozen base Dockerfile/lockfile SHAs, and exact `@sha256:` image pinning on `AgentRun` pods.
+- **Drift epochs & interaction bundles:** Scoped drift across `model_family`, `harness_release`, `toolchain`, or `steering` suspends only dependent artifacts for targeted post-drift shadow proof against current stable; interacting candidates share one bundle, evaluation, and atomic rollback.
+- **Two-repository federation (`internal/learning/federation`):** Enforces >= 2 unrelated repositories (non-fork), distinct human principals, deterministic source leak scanning, most-restrictive `dataClass` propagation, mandatory org-admin confirmation of the exact published text per claim, quarantined reception requiring local proof, local correctness precedence, and non-destructive revocation propagation.
 
 ## Metrics
 

@@ -14,6 +14,7 @@ import {
   type LearningHomeResponse,
 } from "./learning-api";
 import { openExplainDrawer } from "./learning-explain";
+import { mountPersonalPreferencesPanel } from "./learning-value";
 import { mountRoutinesLink, mountSettingsLink } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
 
@@ -161,8 +162,10 @@ export async function mountLearning(
   claimsSection.append(el("p", { className: "hint", textContent: "Loading learning state…" }));
   const variantsSection = el("section", { className: "learning-section" });
   const evalsSection = el("section", { className: "learning-section" });
+  const personalHost = el("div");
+  mountPersonalPreferencesPanel(personalHost, get);
 
-  main.append(headingRow, notice, axesSection, filterBar, claimsSection, variantsSection, evalsSection);
+  main.append(headingRow, notice, axesSection, filterBar, claimsSection, variantsSection, evalsSection, personalHost);
   app.replaceChildren(header, main);
 
   let confirmingPause = false;

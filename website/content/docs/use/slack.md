@@ -264,6 +264,10 @@ Channels with `upkeep` set receive scheduled routine activity without needing `@
 - **Breaker alerts:** `routine.paused` posts a channel alert naming the repository, routine, and breaker reason, with a direct link to `.github/agent-factory/upkeep/<name>.md` on the default branch.
 - **Weekly scorecard (`upkeep.digest.cron`):** when the 5-field UTC cron matches, the App calls `<brokerURL>/api/routines/digest?window=7d` over its existing `brokerURL` connection (zero new NetworkPolicy egress) and posts `Weekly upkeep scorecard (7d):` summarizing runs, merge rate, spend, and paused state per active routine, skipping weeks where all counts are zero.
 
+### Learning controls and exceptional digests
+
+Slack exposes the same broker-authorized typed learning actions (`not_relevant_here`, `stop_lesson`, `undo_dispute`, `rollback_adaptation`) on linked accounts without adding routine notifications to task threads. Learning posts an exceptional digest only when a promotion, rollback, circuit-breaker trip, no-value downgrade recommendation, or material benefit/spend change occurs — quiet windows post nothing ([Developer-journey learning]({{< relref "/docs/use/learning.md" >}})).
+
 ## State
 
 - The thread map is the ConfigMap `factory-slack-threads`, the only object the App's Role names (`channel`, `ts`, `at`, `author`, `filer`, `endTS`, `doneMentioned`, `coordination`). Entries older than 30 days are pruned on write, and the encoded map is bounded near 900 KiB (a ConfigMap holds 1 MiB).

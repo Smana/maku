@@ -190,6 +190,9 @@ type Server struct {
 	// Nil serves none of the learning routes.
 	Learning       LearningBackend
 	LearningAccess LearningAccessChecker
+	// PersonalLearning serves /api/learning/personal* strictly opt-in, owner-only presentation
+	// preferences (PR 9 Task 10). Nil serves none of the personal learning routes.
+	PersonalLearning PersonalLearningBackend
 	// SlackDecide is human.slackDecide: the App's one route that records a decision, for forge.push
 	// only (v3.x Slack push approval D2, D13). Nil serves nothing: the path is the mux's 404.
 	SlackDecide *SlackDecider
@@ -370,6 +373,9 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.Learning != nil {
 		s.learningRoutes(mux, index)
+	}
+	if s.PersonalLearning != nil {
+		s.personalLearningRoutes(mux)
 	}
 	if s.SlackDecide != nil {
 		// POST only, one path, no cookie: the route has no CSRF surface because it has none.

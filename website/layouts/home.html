@@ -158,9 +158,27 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7"/><path d="M7.5 8l3.5 7.5"/><path d="M16.5 8L13 15.5"/></svg>
             <div>
-              <h3>Earned auto-merge &amp; scheduled upkeep routines</h3>
-              <p>Every merge class begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven classes to <code>live</code> in GitOps with daily caps and an automatic post-merge revert breaker, and schedule recurring hygiene (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, custom CRDs) inside an isolated upkeep budget.</p>
-              <a href="{{ "docs/use/merge-policies/" | relURL }}">Merge policies &amp; upkeep →</a>
+              <h3>Earned auto-merge with GitOps revert breakers</h3>
+              <p>Every merge class begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven classes to <code>live</code> in GitOps with daily blast-radius caps, reviewer verdicts, and an automatic post-merge revert breaker if the default branch goes red.</p>
+              <a href="{{ "docs/use/merge-policies/" | relURL }}">Merge policies →</a>
+            </div>
+          </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <div>
+              <h3>Scheduled upkeep routines on an isolated budget</h3>
+              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
+              <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Upkeep routines →</a>
+            </div>
+          </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
+            <div>
+              <h3>Developer-journey learning &amp; bounded self-evolution</h3>
+              <p>An isolated <code>maku-learning</code> control plane (six PostgreSQL roles, separate <code>learning</code> schema, zero default spend) turns maintainer corrections into quarantined lessons and immutable prompt, skill, workflow, check, or opt-in harness adaptations—gated by independent holdout replay/shadow/canary proof, one-click stop or rollback, and separate-axis DevEx value vs. USD spend reporting.</p>
+              <a href="{{ "docs/use/learning/" | relURL }}">Developer-journey learning →</a>
             </div>
           </div>
         </div>

@@ -18,7 +18,8 @@ diataxis: reference
 | [Narration and task status]({{< relref "/docs/reference/narration.md" >}}) | Issue and PR event comments, live status comment, workflow pin refusals, and waiting/escalation/terminal reason codes |
 | [Budgets]({{< relref "/docs/reference/budgets.md" >}}) | Model pricing, `meter.query` PromQL, daily USD ledger ConfigMaps, failover accounting and per-person caps |
 | [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}) | Binaries, container images, listening ports, release tags, Kubernetes resources and Go package layout |
-| [Metrics]({{< relref "/docs/reference/metrics.md" >}}) | Prometheus metric series exported by the room broker and the factory |
+| [Metrics]({{< relref "/docs/reference/metrics.md" >}}) | Prometheus metric series exported by the room broker, factory, and learning control plane |
+| [Learning reference]({{< relref "/docs/reference/learning.md" >}}) | `maku-learning` subcommands, six PostgreSQL roles, `Factory`/`Repository` config fields, human/run APIs, adaptations, and federation |
 | [Alerts]({{< relref "/docs/reference/alerts.md" >}}) | PrometheusRule alert names, firing expressions, durations and actions |
 | [Security controls]({{< relref "/docs/reference/security-controls.md" >}}) | Role-table invariants, authorization matrix, TLS, redaction, database roles, network policies, admission, supply chain and hardening stages |
 | [Web UI settings and standings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/settings` pages, room header fields, forks, themes and error codes |
