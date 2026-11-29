@@ -4,6 +4,7 @@ package runs
 
 import (
 	"cmp"
+	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 )
@@ -28,10 +29,14 @@ func (r Run) Kind() string {
 	return KindRoom
 }
 
-// TaskPayer is the key the task's next run is charged to beside the fleet: an api task's principal
-// always (F4, R7), the person while per-person caps are on, system:upkeep for routine tasks without
-// a person payer (Q15), else the fleet's own (SI1).
+// TaskPayer is the key the task's next run is charged to beside the fleet: a linked human's chat
+// task's human while per-person caps are on (chat v5 §2.4), else an api task's principal always
+// (F4, R7), the person while per-person caps are on, system:upkeep for routine tasks without a
+// person payer (Q15), else the fleet's own (SI1).
 func TaskPayer(t *v1alpha1.Task, perPerson bool) string {
+	if TaskSponsor(t, perPerson) != "" {
+		return t.Spec.Source.Sponsor
+	}
 	if p := t.Sponsored(); p != "" && t.Status.RetriedBy == "" {
 		return p
 	}
@@ -44,4 +49,17 @@ func TaskPayer(t *v1alpha1.Task, perPerson bool) string {
 		return PrincipalUpkeep
 	}
 	return PrincipalFactory
+}
+
+// TaskSponsor is the third key the task's next run is charged to (chat v5 §2.4): the api task's
+// principal when the task was linked to a human (source.onBehalfOf resolved to source.sponsor,
+// github:<login>) and per-person caps are on, so that human's day and the principal's aggregate day
+// both bound it; "" for any other task, a retry included, whose payer is then TaskPayer's alone.
+func TaskSponsor(t *v1alpha1.Task, perPerson bool) string {
+	src := t.Spec.Source
+	p := t.Sponsored()
+	if !perPerson || p == "" || t.Status.RetriedBy != "" || src.OnBehalfOf == "" || !strings.HasPrefix(src.Sponsor, "github:") {
+		return ""
+	}
+	return p
 }

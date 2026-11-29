@@ -124,3 +124,57 @@ func TestASponsoredRunWithoutItsCapIsRevoked(t *testing.T) {
 		})
 	}
 }
+
+// Chat v5 §2.4: a linked human's chat run settles its cost to the fleet, the human and the chat
+// principal in the one ledger write; a new leader with no memory charges none of them again.
+func TestMeter_SettlesSponsorAndPersonTogether(t *testing.T) {
+	day := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{
+		{ID: "aaaaaaaa", TaskID: "3buqdlot", Phase: "Running", MaxTokens: 5_000_000, Principal: "system:factory",
+			ChargedTo: "github:alice", ChargedSponsor: "system:slack-intake", MaxMicroUSD: 5_000_000, Created: day},
+	}}
+	c := fake.NewClientBuilder().WithScheme(cmScheme()).WithObjects(ledgerDay(t, "20260927", nil, nil)).Build()
+	meter := func() *Meter {
+		return &Meter{Runs: st, Source: source{"aaaaaaaa": 100_000},
+			Cfg: priced(nil, nil, config.Budgets{FactoryDailyUSD: 42.50, HumanDailyUSD: 8.50,
+				PerPerson: config.PerPerson{Enabled: true, DailyUSD: 3.40}}),
+			Ledger: c, Namespace: "agent-system", Now: func() time.Time { return day }}
+	}
+	want := map[string]int64{"system:factory": 170_000, "github:alice": 170_000, "system:slack-intake": 170_000}
+	for _, leader := range []string{"first leader", "new leader"} {
+		if err := meter().Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		spent, _ := spentOf(t, c, "20260927")
+		if len(spent) != len(want) {
+			t.Fatalf("%s: ledger %v", leader, spent)
+		}
+		for k, n := range want {
+			if spent[k] != n {
+				t.Fatalf("%s: ledger %v, want %v", leader, spent, want)
+			}
+		}
+	}
+}
+
+// Chat v5 §2.4: the chat principal's aggregate day is the outer breaker: a linked human's run is
+// revoked when the principal's day is spent, though the human's own day has room.
+func TestMeter_ASpentSponsorDayRevokesALinkedRun(t *testing.T) {
+	day := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	cfg := sponsoredConfig(t)
+	cfg.Budgets.PerPerson = config.PerPerson{Enabled: true, DailyUSD: 3.40}
+	st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{
+		{ID: "aaaaaaaa", TaskID: "3buqdlot", Phase: "Running", MaxTokens: 5_000_000, Principal: "system:factory",
+			ChargedTo: "github:alice", ChargedSponsor: "system:slack-app", MaxMicroUSD: 666_666, Created: day},
+	}}
+	c := fake.NewClientBuilder().WithScheme(cmScheme()).WithObjects(
+		ledgerDay(t, "20260927", map[string]int64{"system:slack-app": 10_000_000}, nil)).Build()
+	m := &Meter{Runs: st, Source: source{"aaaaaaaa": 1_000}, Cfg: priced(nil, nil, cfg.Budgets),
+		Ledger: c, Namespace: "agent-system", Now: func() time.Time { return day }}
+	if err := m.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.patches["aaaaaaaa"][runs.AnnRevoked]; got != ReasonBudgetPrincipal {
+		t.Fatalf("revoked %q", got)
+	}
+}

@@ -239,6 +239,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		out(http.StatusTooManyRequests, "principal_task_cap")
 		return
 	}
+	switch over, err := s.personSpent(ctx, cfg, in, login, maxUSD); { // chat v5 §2.4: the linked human's day first
+	case err != nil:
+		fail(http.StatusServiceUnavailable, "ledger_unavailable", err)
+		return
+	case over:
+		out(http.StatusTooManyRequests, reasonPersonOver)
+		return
+	}
 	switch over, err := s.principalSpent(ctx, sp, maxUSD); {
 	case err != nil:
 		fail(http.StatusServiceUnavailable, "ledger_unavailable", err)
@@ -417,6 +425,22 @@ func (s *Server) principalSpent(ctx context.Context, sp *config.Sponsored, maxUS
 		return false, err
 	}
 	return used+maxUSD > config.MicroUSD(sp.DailyUSD), nil
+}
+
+// personSpent reads the linked human's use of the day as admission does (chat v5 §2.4): a request
+// whose onBehalfOf resolved to login, while per-person caps are on, is charged to that human beside
+// its principal, so its whole ceiling must also fit under the person's day. Any other request
+// charges no person: false.
+func (s *Server) personSpent(ctx context.Context, cfg *config.Config, in TaskRequest, login string, maxUSD int64) (bool, error) {
+	if in.OnBehalfOf == "" || login == "" || !cfg.Budgets.PerPerson.Enabled {
+		return false, nil
+	}
+	person := factoryv1.Person(login)
+	used, err := ledger.DayUsed(ctx, s.Rooms, s.Namespace, person, s.Now())
+	if err != nil {
+		return false, err
+	}
+	return ledger.OverDaily(used, maxUSD, cfg.Budgets.DailyMicroUSD(person)), nil
 }
 
 // admitTask creates the Task before the issue, as RunLore does: the name is the key's, so a racing

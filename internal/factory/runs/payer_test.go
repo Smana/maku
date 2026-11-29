@@ -66,3 +66,34 @@ func TestATaskPaysAsItsNextRunWouldBeCharged(t *testing.T) {
 		})
 	}
 }
+
+// Chat v5 §2.4: a linked human's chat task pays as that human while per-person caps are on, its
+// chat principal kept as the sponsor; a machine-only sponsored task, caps off or a retry keep
+// today's payer and no sponsor.
+func TestTaskPayer_ALinkedChatTaskPaysAsItsHuman(t *testing.T) {
+	linked := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Source: v1alpha1.Source{Kind: "api", RequestedBy: "system:slack-intake",
+		Sponsor: "github:alice", OnBehalfOf: "slack:T01ABC/U02DEF"}}}
+	machine := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Source: v1alpha1.Source{Kind: "api", RequestedBy: "system:runlore-bot",
+		Sponsor: "github:smana"}}}
+	retried := linked.DeepCopy()
+	retried.Status.RetriedBy = "github:bob"
+	for name, c := range map[string]struct {
+		task           *v1alpha1.Task
+		on             bool
+		payer, sponsor string
+	}{
+		"linked, caps on":       {linked, true, "github:alice", "system:slack-intake"},
+		"linked, caps off":      {linked, false, "system:slack-intake", ""},
+		"machine-only, caps on": {machine, true, "system:runlore-bot", ""},
+		"linked, retried":       {retried, true, "github:bob", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := TaskPayer(c.task, c.on); got != c.payer {
+				t.Errorf("payer %q, want %q", got, c.payer)
+			}
+			if got := TaskSponsor(c.task, c.on); got != c.sponsor {
+				t.Errorf("sponsor %q, want %q", got, c.sponsor)
+			}
+		})
+	}
+}

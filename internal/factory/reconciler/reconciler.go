@@ -1721,7 +1721,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		person := r.person(cfg, t)
 		over, err := r.reserveFactoryDay(ctx, cfg, t, limit)
 		switch {
-		case errors.Is(err, ledger.ErrPersonOverBudget): // D4/D5: the person's day, not the fleet's: refused, not queued
+		case errors.Is(err, ledger.ErrPersonOverBudget), errors.Is(err, ledger.ErrSponsorOverBudget):
+			// D4/D5: the person's day, not the fleet's: refused, not queued. A linked chat task's
+			// principal is refused as an unlinked one's is (chat v5 §2.4).
 			reason := "budget-person"
 			if person == config.PrincipalUpkeep {
 				reason = "budget-upkeep"

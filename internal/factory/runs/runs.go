@@ -56,6 +56,10 @@ const (
 	// The person the run is charged to beside the fleet (v2 per-person caps D2): the meter
 	// settles its tokens to both keys. CREATE only; absent, the run's principal pays alone.
 	AnnChargedTo = "agents.ogenki.io/charged-to"
+	// The chat principal a linked human's run is also charged to (chat v5 §2.4): the meter settles
+	// the run to it beside the fleet and the person, its aggregate day the outer breaker. CREATE
+	// only; absent, the run has no sponsor key.
+	AnnChargedSponsor = "agents.ogenki.io/charged-sponsor"
 	// The run's own USD cap in micro-USD (F4, C-1): an api task's run is held to a third of its
 	// ceiling, which AgentRun's spec.budget (maxTokens only) cannot carry. The meter reads it
 	// beside its tier's cap and takes the lower. CREATE only; absent, the tier's cap alone applies.
@@ -139,8 +143,10 @@ func Scheme(s *runtime.Scheme, k runwatch.Kind) {
 type Spec struct {
 	RunID, TaskID, Role, Persona, Repository, BaseRef, Branch, TaskText, TaskURL, Principal, DataClass, Model, RoomRef, Traceparent, Tier string
 	SourceURL, Head, RequestHash, ChargedTo, Cohort, Profile                                                                              string
-	MaxTokens, MaxMinutes, StartSeq, MaxMicroUSD                                                                                          int64
-	EgressProfiles                                                                                                                        []string
+	// ChargedSponsor is AnnChargedSponsor's source: set only beside a ChargedTo.
+	ChargedSponsor                               string
+	MaxTokens, MaxMinutes, StartSeq, MaxMicroUSD int64
+	EgressProfiles                               []string
 	// Suspendable is spec.suspendable (v2 suspend), written only when true: it is immutable.
 	Suspendable bool
 	// MeteredBy is spec.meteredBy, written only when set: MeteredByGateway when the factory prices
@@ -407,6 +413,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.ChargedTo != "" {
 		ann[AnnChargedTo] = s.ChargedTo
 	}
+	if s.ChargedSponsor != "" {
+		ann[AnnChargedSponsor] = s.ChargedSponsor
+	}
 	if s.MaxMicroUSD > 0 {
 		ann[AnnMaxMicroUSD] = strconv.FormatInt(s.MaxMicroUSD, 10)
 	}
@@ -465,6 +474,8 @@ func Terminal(phase string) bool { return runwatch.Terminal(phase) }
 type Run struct {
 	ID, TaskID, Role, Persona, Principal, Phase, Reason, PullRequest, Revoked, Branch, RoomRef, Repository string
 	Head, TaskText, RequestHash, Tier, Model, Harness, ChargedTo, Cohort, Profile, Canary                  string
+	// ChargedSponsor is the chat principal the run is charged to beside ChargedTo (chat v5 §2.4).
+	ChargedSponsor string
 	// What the run ran on (R10): the factory build that created the claim, the
 	// CompositionRevision Crossplane bound it to, and the harness image the composition read
 	// from its pod. Empty until known.
@@ -497,7 +508,8 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		RequestHash: u.GetAnnotations()[AnnRequestHash], Tier: u.GetLabels()[LabelTier], Model: str("spec", "model"),
 		Harness:  str("spec", "harness"),
 		TaskText: str("spec", "task", "text"), ChargedTo: u.GetAnnotations()[AnnChargedTo],
-		Cohort: u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
+		ChargedSponsor: u.GetAnnotations()[AnnChargedSponsor],
+		Cohort:         u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
 		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA]}
@@ -680,7 +692,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 	if err := validID("annotate", id); err != nil {
 		return err
 	}
-	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnFactoryVersion, AnnMaxMicroUSD,
+	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
 		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
