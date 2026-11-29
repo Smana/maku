@@ -160,6 +160,38 @@ func TestChatRepos_ResolvesLinkedUserEligibleRepos(t *testing.T) {
 	})
 }
 
+// The answer names the linked person's GitHub login (ruling R11), so App Home can show the handle
+// it is linked as; it is display only, so an identity that cannot be read leaves it out and still
+// answers the repositories. An unlinked chat user, or a person with no GitHub link, has none.
+func TestChatRepos_NamesTheLinkedLogin(t *testing.T) {
+	served := []string{"smana/pub"}
+	starters := map[string]bool{"smana/pub|" + alice: true}
+	links := chatLinkTable{"slack/" + slackTeam + "/U02": "dev1"}
+	public := publicRepos{"smana/pub": true}
+	for name, c := range map[string]struct {
+		w     *gitHubWorld
+		user  string
+		login any
+	}{
+		"linked":                {w: w0(), user: "U02", login: "dev1"},
+		"no GitHub link":        {w: world(nil, "dev1"), user: "U02", login: nil},
+		"identity unreadable":   {w: func() *gitHubWorld { w := w0(); w.down = true; return w }(), user: "U02", login: nil},
+		"unlinked chat account": {w: w0(), user: "U99", login: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cat := &starterCatalogue{repos: served, starters: starters}
+			e := setup(t, withSponsored(sponsoredP), chatReposOn(cat, links, public, true, true), c.w.option())
+			got, out := chatDo(t, e, http.MethodGet, "/api/chat/repos?user="+c.user, "slack-app", "")
+			if got != http.StatusOK || out["login"] != c.login {
+				t.Fatalf("%d %v, want login %v", got, out, c.login)
+			}
+			if c.user == "U02" && len(reposOf(t, out)) != 1 {
+				t.Fatalf("repositories = %v", out["repositories"])
+			}
+		})
+	}
+}
+
 func TestChatPrivateEligibility_FirstFailingLockNamesTheReason(t *testing.T) {
 	for _, c := range []struct {
 		locks  ChatPrivateLocks

@@ -18,7 +18,9 @@ import (
 // it to the principal's repositories, an exact list with no wildcard) and the repositories where the
 // linked person may start a task (the factory's catalogue standing for them); a private repository
 // is marked with the three-lock gate's verdict (v5 §2.2). The principal's caps are the factory's
-// too, read from the same catalogue: the broker holds none (v5 §2.3).
+// too, read from the same catalogue: the broker holds none (v5 §2.3). A linked caller's answer also
+// names the person's GitHub login (ruling R11), display only: App Home shows the handle it is
+// linked as.
 
 // chatReposPath is the route.
 const chatReposPath = "/api/chat/repos"
@@ -84,7 +86,8 @@ type chatRepo struct {
 }
 
 // chatRepos is GET /api/chat/repos?user=<u>[&provider=<p>&workspace=<w>]: the provider and the
-// workspace are the caller's configured ones, and a query naming others is refused.
+// workspace are the caller's configured ones, and a query naming others is refused. The answer is
+// {"linked", "login"?, "repositories"}.
 func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
 	p, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -110,6 +113,7 @@ func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
 	}
 	type answer struct {
 		Linked       bool       `json:"linked"`
+		Login        string     `json:"login,omitempty"`
 		Repositories []chatRepo `json:"repositories"`
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -123,7 +127,28 @@ func (s *Server) chatRepos(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
 	}
-	writeJSON(w, answer{Linked: true, Repositories: repos})
+	writeJSON(w, answer{Linked: true, Login: s.chatLinkedLogin(ctx, sub, repos), Repositories: repos})
+}
+
+// chatLinkedLogin is the linked person's GitHub login, read through an installation repository:
+// the first one answered, else the self-serve link's. It is display only, so a person with no
+// GitHub link, no repository to read through or an identity that cannot be read answers "", logged.
+func (s *Server) chatLinkedLogin(ctx context.Context, sub string, repos []chatRepo) string {
+	repository := ""
+	if len(repos) > 0 {
+		repository = repos[0].Repository
+	} else if s.SlackLink != nil {
+		repository = s.SlackLink.Repository
+	}
+	if repository == "" {
+		return ""
+	}
+	login, err := s.viewerGitHubLogin(ctx, authn.Principal{Sub: sub}, repository)
+	if err != nil {
+		s.log().WarnContext(ctx, "chat repos: GitHub login unreadable, left out", "err", err)
+		return ""
+	}
+	return login
 }
 
 // chatEligibleRepos is the intersection for onBehalfOf. A repository whose standing the factory
