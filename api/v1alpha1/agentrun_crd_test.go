@@ -54,13 +54,16 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 		"self.dataClass != 'internal' || !has(self.__loop__) || !has(self.__loop__.checks) || !self.__loop__.checks":                                                   "an internal run runs no repository checks",
 		"self.dataClass == 'public' || !has(self.model) || !(self.model in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard', 'gemini-light'])": "an internal run never names a provider alias",
 		"has(self.__loop__) == has(oldSelf.__loop__) && (!has(self.__loop__) || (has(self.__loop__.checks) == has(oldSelf.__loop__.checks) && (!has(self.__loop__.checks) || self.__loop__.checks == oldSelf.__loop__.checks) && has(self.__loop__.search) == has(oldSelf.__loop__.search) && (!has(self.__loop__.search) || self.__loop__.search == oldSelf.__loop__.search)))": "loop is immutable and cannot be added or removed after creation",
+		"has(self.learning) == has(oldSelf.learning) && (!has(self.learning) || self.learning == oldSelf.learning)":                                 "learning is immutable and cannot be added, removed, or modified after creation",
+		"!has(self.learning) || !has(self.learning.candidateBranch) || (self.principal == 'system:learning' && !has(self.roomRef))":                 "learning.candidateBranch is only allowed for system:learning runs with no roomRef",
+		"!has(self.learning) || !has(self.learning.artifactOutputOnly) || !self.learning.artifactOutputOnly || self.principal == 'system:learning'": "learning.artifactOutputOnly is only allowed for system:learning runs",
 	} {
 		if m, ok := got[rule]; !ok || m != msg {
 			t.Errorf("spec rule %q: message %q, want %q", rule, m, msg)
 		}
 	}
-	if len(spec.XValidations) != 13 {
-		t.Errorf("spec has %d rules, want 13", len(spec.XValidations))
+	if len(spec.XValidations) != 16 {
+		t.Errorf("spec has %d rules, want 16", len(spec.XValidations))
 	}
 	// review #518: a run the factory meters by its gateway identity says so, and only "gateway".
 	if mb := spec.Properties["meteredBy"]; len(mb.Enum) != 1 || string(mb.Enum[0].Raw) != `"gateway"` || slices.Contains(spec.Required, "meteredBy") {

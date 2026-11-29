@@ -731,3 +731,78 @@ func (v *RoleView) PruneExpiredLearning(_ context.Context) (store.PruneLearningR
 	v.root.retrievals = kept
 	return res, nil
 }
+
+// InsertAdaptation stores an adaptation metadata row (learning_reflect only).
+func (v *RoleView) InsertAdaptation(_ context.Context, repository string, a store.LearningAdaptation) (store.LearningAdaptation, error) {
+	if err := reqRepo(repository); err != nil {
+		return store.LearningAdaptation{}, err
+	}
+	if v.role != store.RoleLearningReflect {
+		return store.LearningAdaptation{}, fmt.Errorf("%w: only learning_reflect inserts adaptations", ErrForbiddenRole)
+	}
+	if len(a.Metadata) > store.MaxAdaptationMetadataBytes {
+		return store.LearningAdaptation{}, fmt.Errorf("metadata exceeds %d bytes", store.MaxAdaptationMetadataBytes)
+	}
+	v.root.mu.Lock()
+	defer v.root.mu.Unlock()
+	a.Repository = repository
+	if a.Status == "" {
+		a.Status = "draft"
+	}
+	now := v.root.now().UTC()
+	if a.CreatedAt.IsZero() {
+		a.CreatedAt = now
+	}
+	a.UpdatedAt = now
+	v.root.adaptations[a.ID] = a
+	return a, nil
+}
+
+// GetAdaptation reads one adaptation metadata row by ID.
+func (v *RoleView) GetAdaptation(_ context.Context, repository, id string) (store.LearningAdaptation, error) {
+	if err := reqRepo(repository); err != nil {
+		return store.LearningAdaptation{}, err
+	}
+	v.root.mu.Lock()
+	defer v.root.mu.Unlock()
+	a, ok := v.root.adaptations[id]
+	if !ok || a.Repository != repository {
+		return store.LearningAdaptation{}, store.ErrLearningNotFound
+	}
+	return a, nil
+}
+
+// GetAdaptationByContentSHA reads one adaptation metadata row by exact content SHA.
+func (v *RoleView) GetAdaptationByContentSHA(_ context.Context, repository, contentSHA string) (store.LearningAdaptation, error) {
+	if err := reqRepo(repository); err != nil {
+		return store.LearningAdaptation{}, err
+	}
+	v.root.mu.Lock()
+	defer v.root.mu.Unlock()
+	for _, a := range v.root.adaptations {
+		if a.Repository == repository && a.ContentSHA == contentSHA {
+			return a, nil
+		}
+	}
+	return store.LearningAdaptation{}, store.ErrLearningNotFound
+}
+
+// UpdateAdaptationStatus transitions an adaptation's status (learning_reflect or learning_promote).
+func (v *RoleView) UpdateAdaptationStatus(_ context.Context, repository, id, status string) (store.LearningAdaptation, error) {
+	if err := reqRepo(repository); err != nil {
+		return store.LearningAdaptation{}, err
+	}
+	if v.role != store.RoleLearningReflect && v.role != store.RoleLearningPromote {
+		return store.LearningAdaptation{}, fmt.Errorf("%w: %s cannot update adaptations", ErrForbiddenRole, v.role)
+	}
+	v.root.mu.Lock()
+	defer v.root.mu.Unlock()
+	a, ok := v.root.adaptations[id]
+	if !ok || a.Repository != repository {
+		return store.LearningAdaptation{}, store.ErrLearningNotFound
+	}
+	a.Status = status
+	a.UpdatedAt = v.root.now().UTC()
+	v.root.adaptations[id] = a
+	return a, nil
+}
