@@ -299,7 +299,8 @@ func TestSlackEvents_VerifiedRefusalLines(t *testing.T) {
 		{"text_hash_mismatch", actTextChangedLine, true},
 		{"target_mismatch", actTargetChangedLine, true},
 		{"not_requester", "Only <@U02DEF> confirms this.", false},
-		{"unavailable", actUnavailableLine, false},
+		// unavailable is no verified answer: the broker could not check the proof, so it is silent
+		// (TestEventsDecideAndActAreSilentWhenTheBrokerCannotVerify).
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			rig, _ := actsRig(t, "stop")

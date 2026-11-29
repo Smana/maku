@@ -385,3 +385,47 @@ func (f *fakeSlack) lastCardTS(t *testing.T) string {
 	t.Fatal("no Confirm card")
 	return ""
 }
+
+// I1 (final review): under the Events API a decide or act click the broker answers `unavailable`
+// (it could not verify anything) is as silent as a refused proof: no ephemeral, no card edit.
+func TestEventsDecideAndActAreSilentWhenTheBrokerCannotVerify(t *testing.T) {
+	t.Run("decide", func(t *testing.T) {
+		rig := approvalsRig(t)
+		eventsTransport(rig, newFakeVerify(t))
+		seedCard(t, rig, cardTS, cardApprovalID)
+		rig.broker.decideAnswer = "unavailable"
+		before := slackWrites(rig)
+		if st := rig.postInteraction(formBody(pressPayload(t, nil))); st != http.StatusOK {
+			t.Fatalf("%d", st)
+		}
+		if n := len(rig.broker.decided()); n != 1 {
+			t.Fatalf("decisions %d", n)
+		}
+		if after := slackWrites(rig); after != before {
+			t.Fatalf("%d Slack writes", after-before)
+		}
+	})
+	t.Run("stop", func(t *testing.T) {
+		rig, _ := actsRig(t, "stop")
+		eventsTransport(rig, newFakeVerify(t))
+		rig.replySaid("U02DEF", "1729.9001", "stop")
+		confirm := rig.lastPost()
+		id, value := confirmOf(t, confirm)
+		rig.broker.actAnswer = "unavailable"
+		before := slackWrites(rig)
+		press := formBody(pressPayload(t, func(m map[string]any) {
+			m["container"] = map[string]any{"type": "message", "message_ts": confirm.ts, "channel_id": "C03"}
+			m["message"] = map[string]any{"ts": confirm.ts, "blocks": confirm.blocks}
+			m["actions"] = []any{map[string]any{"action_id": id, "value": value, "action_ts": "1729.0711"}}
+		}))
+		if st := rig.postInteraction(press); st != http.StatusOK {
+			t.Fatalf("%d", st)
+		}
+		if n := len(rig.broker.stoppedCalls()); n != 1 {
+			t.Fatalf("stops %d", n)
+		}
+		if after := slackWrites(rig); after != before {
+			t.Fatalf("%d Slack writes", after-before)
+		}
+	})
+}

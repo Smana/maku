@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -407,6 +408,30 @@ func TestRunSlackApp_EventsModeServesEdgeWithoutSigningSecret(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: the broker was never asked", path)
 		}
+	}
+	// A button press comes form-encoded to the same /slack/events URL (Slack's Interactivity request
+	// URL is set to it): the door tells it by its content type, and a non-write click is verified too.
+	click := url.Values{"payload": {`{"type":"block_actions","team":{"id":"` + slackTeam + `"},"user":{"id":"U02DEF"},"channel":{"id":"C03"},` +
+		`"actions":[{"action_id":"factory_proposal_cancel","value":"v1|proposal|x|1","action_ts":"1.2"}],"container":{"message_ts":"1.1"},"message":{"ts":"1.1"}}`}}.Encode()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+run.Events.String()+"/slack/events", strings.NewReader(click))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Slack-Signature", "v0=forged")
+	req.Header.Set("X-Slack-Request-Timestamp", "1700000000")
+	resp, err := httpx.New(5*time.Second, nil).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a forged button press on /slack/events answered %d, want 401", resp.StatusCode)
+	}
+	select {
+	case got := <-verified:
+		if got.body != click {
+			t.Fatalf("the press's raw body did not reach the broker: %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the press was never verified")
 	}
 	cancel()
 	_ = run.Wait()

@@ -17,10 +17,12 @@ import (
 	"github.com/Smana/maku/internal/webhook"
 )
 
-// Interactivity (v3.x Slack push approval §6, D11): Slack's button presses come to the same
-// POST /slack/events door, through the same signature check, and are dispatched by content type.
-// There is no second public path, no response_url dialled (the App's egress stays slack.com), and
-// nothing here decides anything: a press is handed to the broker's decide route as the App's
+// Interactivity (v3.x Slack push approval §6, D11; v5): under the Events API, Slack's button presses
+// come to the same door as its events (POST /slack/events, /slack/interactions its alias) and are
+// told apart by content type; under Socket Mode they arrive over the WebSocket (SocketInteractive).
+// The App holds no signing secret: a write click's raw request rides to its broker route as proof,
+// any other click is verified by the broker first. No response_url is dialled (the App's egress stays
+// slack.com), and nothing here decides anything: a press is handed to the broker's route as the App's
 // principal, and the store keeps the single-decision fence (D7). What this file does own is the
 // answer: the clicker alone is told, in one fixed line (card.go), what became of the press, and a
 // recorded decision leaves the card inert behind it.
@@ -325,7 +327,7 @@ func (a *App) decide(ctx context.Context, in interaction) string {
 			a.log().Warn("slack signed decide not answered", "err", err)
 			return "error"
 		}
-		if proofRefusals[res.Result] {
+		if signedSilent(res.Result) {
 			a.log().Debug("slack click refused by the broker", "code", res.Result)
 			return "unverified"
 		}

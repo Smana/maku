@@ -525,7 +525,7 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 		a.log().Warn("slack signed act not answered", "action", act, "err", err)
 		return "error"
 	}
-	if proofRefusals[res.Result] {
+	if signedSilent(res.Result) {
 		a.log().Debug("slack click refused by the broker", "code", res.Result)
 		return "unverified"
 	}
