@@ -263,6 +263,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	}
 	env = append(env, tracingEnv(r, c)...)
 	harnessImage := cmp.Or(r.Spec.Image, c.Images.Harness) // admitted against runtime.allowedImages
+	if pinned := r.Annotations[runs.AnnLearningImageDigest]; pinned != "" && r.Spec.Image == pinned {
+		harnessImage = pinned
+	}
 	readyCmd, healthCmd := localGet("/ready"), localGet("/health")
 	if isOpenCode {
 		harnessImage = c.Images.Opencode

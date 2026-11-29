@@ -3148,6 +3148,10 @@ spec:
         variables.annotations[?k].orValue('') == variables.oldAnnotations[?k].orValue(''))
       message: "the maku.ogenki.io/egress-install and egress-install-until annotations are set at create, by the run-controller, and never change"
     - expression: >-
+        request.operation != 'UPDATE' || ['agents.ogenki.io/learning-variant-sha', 'agents.ogenki.io/learning-manifest-sha', 'agents.ogenki.io/learning-image-digest'].all(k,
+        variables.annotations[?k].orValue('') == variables.oldAnnotations[?k].orValue(''))
+      message: "learning variant, manifest, and image-digest annotations are CREATE-only and immutable"
+    - expression: >-
         variables.annotations[?'maku.ogenki.io/egress-install-closed'].orValue('true') == 'true' &&
         (!('maku.ogenki.io/egress-install-closed' in variables.oldAnnotations) || 'maku.ogenki.io/egress-install-closed' in variables.annotations)
       message: "maku.ogenki.io/egress-install-closed is \"true\" or absent, and once set it stays: an install set never reopens"
