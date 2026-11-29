@@ -55,7 +55,7 @@ const chatSkew = 5 * time.Minute
 // It is also the action label of rooms_chat_actions_total.
 type ChatActionKind string
 
-// The eight action routes' kinds (v5 §1.2).
+// The action routes' kinds (v5 §1.2, §3.3).
 const (
 	ChatDecide ChatActionKind = "decide"
 	ChatPlan   ChatActionKind = "plan"
@@ -65,6 +65,8 @@ const (
 	ChatRetry  ChatActionKind = "retry"
 	ChatSteer  ChatActionKind = "steer"
 	ChatAmend  ChatActionKind = "amend"
+	// ChatTask files a confirmed handoff plan (POST /api/chat/tasks).
+	ChatTask ChatActionKind = "task"
 )
 
 // chatTextKinds always carry user-authored free text, so their signed button must bind it. A plan
@@ -153,16 +155,20 @@ type ChatProofEnvelope struct {
 }
 
 // ChatActionRequest is the envelope every /api/chat/* action route reads (v5 §3.3). Under a signed
-// transport only Provider, Transport, Room, Approval, Branch, Text and Proof are read, and Room,
-// Approval and Branch must equal what the signed value names: Workspace, User, Channel, Thread,
-// Action and Value are the unsigned transport's identity envelope and are ignored.
+// transport only Provider, Transport, Room, Approval, Branch, Handoff, PlanHash, Text and Proof are
+// read, and the target fields must equal what the signed value names: Workspace, User, Channel,
+// Thread, Action and Value are the unsigned transport's identity envelope and are ignored.
 type ChatActionRequest struct {
 	Provider  string `json:"provider"`
 	Transport string `json:"transport"`
 	Room      string `json:"room,omitempty"`
 	// Approval and Branch are a decision's target: the approval's id and the branch hint it binds.
-	Approval  string             `json:"approval,omitempty"`
-	Branch    string             `json:"branch,omitempty"`
+	Approval string `json:"approval,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	// Handoff and PlanHash are a filing's target: the stored handoff and the hash of the plan the
+	// card showed (POST /api/chat/tasks).
+	Handoff   string             `json:"handoff,omitempty"`
+	PlanHash  string             `json:"planHash,omitempty"`
 	Action    string             `json:"action,omitempty"`
 	Text      string             `json:"text,omitempty"`
 	Workspace string             `json:"workspace,omitempty"`
@@ -443,6 +449,7 @@ var chatActions = map[ChatActionKind][]string{
 	ChatRetry:  {"confirm:retry", chatRetryDeeper},
 	ChatSteer:  {"confirm:steer"},
 	ChatAmend:  {"confirm:amend"},
+	ChatTask:   {"confirm:task"},
 }
 
 // chatRetryDeeper is the Confirm of a retry one tier up.
