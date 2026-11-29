@@ -45,6 +45,9 @@ type needsEnvelope struct {
 	// Unread names the rooms whose facts could not be read: they contribute no item, and the list says
 	// so in one line rather than passing them off as quiet (Review Focus 1).
 	Unread []string `json:"unread,omitempty"`
+	// Restricted are the rooms a chat principal reads as stubs (Lock 3 on reads, v5 §2.2): each one's
+	// id and link, in place of its items.
+	Restricted []chatStub `json:"restricted,omitempty"`
 }
 
 // needsFilter narrows one needs read: to a room, to a repository, or to neither (both). roomScoped is the
@@ -61,10 +64,10 @@ type needsFilter struct {
 // route, the tool and the panel cannot disagree — and the rooms whose state could not be read. access is
 // X-Rooms-Access' value for the caller: a list may be short, and the value says why without naming a room.
 // Its one error is errRoomsUnavailable.
-func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (items []summary.Need, unread []string, access string, err error) {
+func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (items []summary.Need, unread []string, restricted []chatStub, access string, err error) {
 	var rooms v1alpha1.RoomList
 	if err := s.Rooms.List(ctx, &rooms, client.InNamespace(s.Namespace)); err != nil {
-		return nil, nil, "", errRoomsUnavailable
+		return nil, nil, nil, "", errRoomsUnavailable
 	}
 	actx, acancel := context.WithTimeout(ctx, accessWait)
 	defer acancel()
@@ -115,6 +118,13 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			continue
 		}
 		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped)
+		if stub, ok := s.chatStubOf(p, room); ok {
+			// A restricted room is named, never described: its needs carry its title and repository.
+			if len(need) > 0 {
+				restricted = append(restricted, stub)
+			}
+			continue
+		}
 		if !read && room.Status.Task != nil {
 			// A room with no task has nothing to read, so it is quiet and not unread; one whose task's
 			// facts cannot be read is named, and contributes no item (Review Focus 1).
@@ -124,7 +134,7 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	}
 	// The one inbox order, over the whole list: five closed types (question, plan, review, blocked,
 	// failed) with at most one entry per task (phase G5).
-	return summary.Inbox(items), unread, access, nil
+	return summary.Inbox(items), unread, restricted, access, nil
 }
 
 // needsRoute is GET /api/needs: the human door onto needs/v1 (CD28), for the browser and the CLI. The
@@ -152,7 +162,7 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
-	items, unread, access, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo")})
+	items, unread, _, access, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo")})
 	if err != nil {
 		s.needsServed(ctx, p, needsOutcomeError)
 		http.Error(w, err.Error(), roomStatus(err))

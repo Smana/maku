@@ -143,6 +143,12 @@ func (s *Server) taskStatus(ctx context.Context, p authn.Principal, t tailTask) 
 	view := taskView{TaskID: t.id(), Status: taskWorking, CreatedAt: time.UnixMilli(t.Created).UTC(), LastUpdatedAt: now.UTC(),
 		TTL: t.TTL, PollInterval: taskPoll.Milliseconds()}
 	page, err := s.tail(ctx, p, t.Room, t.After, t.Kinds)
+	if r, ok := errors.AsType[restrictedRoom](err); ok {
+		// Nothing of a restricted room's log is waited on or shown: the stub is the whole answer.
+		res, err := mcpwire.ToolResult(r.stub)
+		view.Status, view.StatusMessage = taskCompleted, "the room is on a private repository"
+		return view, res, err
+	}
 	switch {
 	case errors.Is(err, errNoSuchRoom):
 		view.Status, view.StatusMessage = taskFailed, noSuchRoom
