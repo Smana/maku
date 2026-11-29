@@ -238,6 +238,9 @@ type Reconciler struct {
 	// LearningSink emits id-only developer-journey events asynchronously into the bounded outbox;
 	// nil or a full outbox never affects task phase, admission, review, merge, or budgets (Q20, Task 6).
 	LearningSink journey.Sink
+	// Learning compiles bounded immutable recall manifests before run start when mode is assist
+	// or evolve; nil or errors always fall back to the built-in baseline with no cached pointer (A12).
+	Learning LearningCompiler
 	// Overlap retrieves outcome-overlap candidates; nil reads the factory's own sources.
 	Overlap overlapEvaluator
 	// Kind is the runs kind, required: SetupWithManager watches its AgentRuns.

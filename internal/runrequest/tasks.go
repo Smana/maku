@@ -30,6 +30,8 @@ type TaskRequest struct {
 	Outcome string
 	// DependsOn lists earlier issue numbers in the same repository that must merge first (phase H2).
 	DependsOn []int32
+	// WithoutRecall skips direct prior-lesson recall while keeping the current factory variant (Q31).
+	WithoutRecall bool
 }
 
 // TaskResult is the factory's answer: the task and its room (the same id), the issue filed (0
@@ -253,20 +255,21 @@ func (f Factory) CreateTask(ctx context.Context, r TaskRequest) (TaskResult, err
 		return TaskResult{}, ErrNoKey
 	}
 	body, err := json.Marshal(struct {
-		Repository  string  `json:"repository"`
-		Title       string  `json:"title,omitempty"`
-		Text        string  `json:"text"`
-		DataClass   string  `json:"dataClass"`
-		MaxCostUSD  float64 `json:"maxCostUSD"`
-		OnBehalfOf  string  `json:"onBehalfOf,omitempty"`
-		Ref         string  `json:"ref,omitempty"`
-		Class       string  `json:"class,omitempty"`
-		Suggested   string  `json:"suggested,omitempty"`
-		Profile     string  `json:"profile,omitempty"`
-		StepUpShown bool    `json:"stepUpShown,omitempty"`
-		Outcome     string  `json:"outcome,omitempty"`
-		DependsOn   []int32 `json:"dependsOn,omitempty"`
-	}{r.Repository, r.Title, r.Text, r.DataClass, r.MaxCostUSD, r.OnBehalfOf, r.Ref, r.Class, r.Suggested, r.Profile, r.StepUpShown, r.Outcome, r.DependsOn})
+		Repository    string  `json:"repository"`
+		Title         string  `json:"title,omitempty"`
+		Text          string  `json:"text"`
+		DataClass     string  `json:"dataClass"`
+		MaxCostUSD    float64 `json:"maxCostUSD"`
+		OnBehalfOf    string  `json:"onBehalfOf,omitempty"`
+		Ref           string  `json:"ref,omitempty"`
+		Class         string  `json:"class,omitempty"`
+		Suggested     string  `json:"suggested,omitempty"`
+		Profile       string  `json:"profile,omitempty"`
+		StepUpShown   bool    `json:"stepUpShown,omitempty"`
+		Outcome       string  `json:"outcome,omitempty"`
+		DependsOn     []int32 `json:"dependsOn,omitempty"`
+		WithoutRecall bool    `json:"withoutRecall,omitempty"`
+	}{r.Repository, r.Title, r.Text, r.DataClass, r.MaxCostUSD, r.OnBehalfOf, r.Ref, r.Class, r.Suggested, r.Profile, r.StepUpShown, r.Outcome, r.DependsOn, r.WithoutRecall})
 	if err != nil {
 		return TaskResult{}, fmt.Errorf("runrequest: %w", err)
 	}

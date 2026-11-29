@@ -349,6 +349,16 @@ spec:
                 - coordination
                 - integration
                 type: string
+              learning:
+                description: Learning carries per-task learning controls fixed at
+                  creation (Q31).
+                properties:
+                  withoutRecall:
+                    description: |-
+                      WithoutRecall skips direct prior-lesson recall for this task while keeping the
+                      repository's currently promoted factory variant; it is not the pre-learning baseline.
+                    type: boolean
+                type: object
               loop:
                 description: |-
                   The loop policy its implementer runs get as spec.loop, resolved from its workflow's loops row
@@ -835,6 +845,9 @@ spec:
             - message: a coordination family is public only (MR16)
               rule: (!has(self.kind) && !has(self.coordinationParent)) || self.dataClass
                 == 'public'
+            - message: spec.learning is fixed at creation
+              rule: has(self.learning) == has(oldSelf.learning) && (!has(self.learning)
+                || self.learning == oldSelf.learning)
           status:
             description: |-
               TaskStatus is the task's audit record: the whole §4 record, including the fields later

@@ -65,6 +65,9 @@ type TaskRequest struct {
 	DependsOn []int32 `json:"dependsOn,omitempty"`
 	// Harness is an optional maintainer harness pin (openhands or opencode).
 	Harness string `json:"harness,omitempty"`
+	// WithoutRecall skips direct prior-lesson recall for this task while keeping the repository's
+	// currently promoted factory variant (Q31).
+	WithoutRecall bool `json:"withoutRecall,omitempty"`
 	// Incident is an internal principal's finding (RA3); a sponsored principal's request refuses it.
 	Incident *Incident `json:"incident,omitempty"`
 }
@@ -485,6 +488,9 @@ func (s *Server) admitTask(ctx context.Context, cfg *config.Config, sp *config.S
 			Repository: in.Repository, DependsOn: deps, Text: clean, DataClass: in.DataClass, Outcome: in.Outcome, MaxMicroUSD: maxUSD, IssueAuthor: login}}
 	if in.Class != "" || in.Suggested != "" || in.Profile != "" || in.StepUpShown || in.Outcome != "" || in.Harness != "" {
 		t.Spec.Intake = &factoryv1.TaskIntake{Class: in.Class, Suggested: in.Suggested, Profile: in.Profile, Login: login, StepUpShown: in.StepUpShown, Outcome: in.Outcome, Harness: in.Harness}
+	}
+	if in.WithoutRecall {
+		t.Spec.Learning = &factoryv1.TaskLearning{WithoutRecall: true}
 	}
 	if err := s.Rooms.Create(ctx, t); apierrors.IsAlreadyExists(err) {
 		reader := client.Reader(s.Rooms)
