@@ -43,11 +43,11 @@ type ConsolidationStore interface {
 
 // ConsolidationRequest runs one bounded, event-driven consolidation pass for repository.
 type ConsolidationRequest struct {
-	Repository      string
-	Trigger         string
-	ContradictEpID  string // set for TriggerContradiction
-	TargetClaimID   string // optional narrow target for contradiction or scope check
-	NarrowingPaths  []string
+	Repository     string
+	Trigger        string
+	ContradictEpID string // set for TriggerContradiction
+	TargetClaimID  string // optional narrow target for contradiction or scope check
+	NarrowingPaths []string
 }
 
 // ConsolidationResult summarizes the non-activating graph operations performed.

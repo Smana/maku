@@ -52,8 +52,8 @@ func (p RetentionPolicy) withDefaults() RetentionPolicy {
 
 // RetentionMarkResult summarizes rows marked during one non-deleting retention sweep.
 type RetentionMarkResult struct {
-	QuarantinedExpired int
-	RejectedExpired    int
+	QuarantinedExpired  int
+	RejectedExpired     int
 	ActiveMarkedDormant int
 }
 

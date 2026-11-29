@@ -3,6 +3,7 @@
 package journey
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/redact"
-	"context"
 )
 
 // Attestation bounds (Task 2).
@@ -22,14 +22,14 @@ const (
 
 // Closed correction types carried by minimal sanitized attestations.
 const (
-	CorrectionChartReview         = "chart_review_correction"
-	CorrectionReviewerRejected    = "reviewer_finding_rejected"
-	CorrectionMaintainerRevision  = "maintainer_revision"
-	CorrectionCheckAndFix         = "failed_check_accepted_fix"
-	CorrectionHumanSteering       = "human_steering"
-	CorrectionInfraFault          = "infrastructure_failure"
-	CorrectionWorkflowFriction    = "workflow_friction"
-	CorrectionHandoffGap          = "handoff_gap"
+	CorrectionChartReview        = "chart_review_correction"
+	CorrectionReviewerRejected   = "reviewer_finding_rejected"
+	CorrectionMaintainerRevision = "maintainer_revision"
+	CorrectionCheckAndFix        = "failed_check_accepted_fix"
+	CorrectionHumanSteering      = "human_steering"
+	CorrectionInfraFault         = "infrastructure_failure"
+	CorrectionWorkflowFriction   = "workflow_friction"
+	CorrectionHandoffGap         = "handoff_gap"
 )
 
 // Attestation is the minimal, purpose-limited, redacted fact summary attached to a journey

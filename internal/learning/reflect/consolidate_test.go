@@ -26,7 +26,7 @@ func TestConsolidatorEventDrivenMergeContradictionAndNoActivation(t *testing.T) 
 	c1 := store.LearningClaim{
 		ID: "les_dup_a", Repository: "Smana/maku", ScopeType: "repository", DataClass: "public",
 		Stage: "verify", Role: "implementer", Kind: claims.KindImplementerPrevention,
-		Paths: []string{"charts/maku/values.yaml", "charts/maku/README.md"},
+		Paths:    []string{"charts/maku/values.yaml", "charts/maku/README.md"},
 		Friction: "missing check", Lesson: "Run task chart:check before commit.", ContentSHA: "sha256:a", Status: claims.StatusQuarantined,
 	}
 	c2 := c1
