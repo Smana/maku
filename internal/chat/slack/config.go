@@ -70,9 +70,11 @@ type Config struct {
 	TokenURL string `json:"tokenURL,omitempty" yaml:"tokenURL,omitempty"`
 	// Scopes and Audience are the generic client-credentials request's: the audience is sent as a
 	// parameter (Auth0), and is the value the broker's and the factory's audience pin.
-	Scopes    []string           `json:"scopes,omitempty" yaml:"scopes,omitempty"`
-	Audience  string             `json:"audience,omitempty" yaml:"audience,omitempty"`
-	Namespace string             `json:"namespace" yaml:"namespace"`
+	Scopes   []string `json:"scopes,omitempty" yaml:"scopes,omitempty"`
+	Audience string   `json:"audience,omitempty" yaml:"audience,omitempty"`
+	// Namespace is accepted and unused: the thread map it named is the broker's now (Phase 2), and an
+	// older chart's config still carries it.
+	Namespace string             `json:"namespace,omitempty" yaml:"namespace,omitempty"`
 	Channels  map[string]Channel `json:"channels" yaml:"channels"`
 	// The three listeners (M11): Slack's events (public), the broker's webhooks (cluster only),
 	// and metrics with the probes. Defaults :8080, :8081 and :9090; a test passes 127.0.0.1:0.
@@ -257,7 +259,7 @@ var feedChannelRE = regexp.MustCompile(`^[CG][A-Z0-9]{2,20}$`)
 func (c Config) Validate() error {
 	var errs []error
 	for name, v := range map[string]string{"botUserIDFile": c.BotUserIDFile, "botTokenFile": c.BotTokenFile,
-		"webhookKeyFile": c.WebhookKeyFile, "namespace": c.Namespace, "brokerURL": c.BrokerURL, "roomsURL": c.RoomsURL} {
+		"webhookKeyFile": c.WebhookKeyFile, "brokerURL": c.BrokerURL, "roomsURL": c.RoomsURL} {
 		if v == "" {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}

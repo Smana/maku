@@ -478,6 +478,11 @@ func TestSlackConfig_SocketDefaultAndOptionalChannels(t *testing.T) {
 		len(c.Channels) != 0 || c.DMFeedChannel != "C0FEED" || !c.AllowUnsignedDecisions {
 		t.Fatalf("DM-only: %+v, %v", c, err)
 	}
+	// The thread map is the broker's: namespace is no longer required, and still accepted so an older
+	// chart's config loads.
+	if _, err := loadConfigText(t, strings.Replace(goodConfig, "namespace: agents\n", "", 1)); err != nil {
+		t.Fatalf("no namespace: %v", err)
+	}
 	events := strings.Replace(goodConfig, "appTokenFile: /s/app\n", "transport: events\n", 1)
 	if c, err := loadConfigText(t, events); err != nil || c.Transport != "events" {
 		t.Fatalf("events without an app token: %+v, %v", c.Transport, err)
