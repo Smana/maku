@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/narrate/notify"
 	"github.com/Smana/maku/internal/webhook"
@@ -113,11 +114,14 @@ func notEnabledLine(roomsURL string) string {
 // two sentences are the room page's own approval help, so a person reads the same thing on both
 // surfaces. Nothing here is room text, a reason, a GitHub login or another person's name (D5, D12).
 const (
-	cardTitle    = "Approval needed: push to the forge"
-	cardApprove  = "Allow the push"
-	cardDeny     = "Deny"
+	cardTitle    = chat.DecisionTitle
 	cardOpenRoom = "Open the room"
-	cardProse    = "If you approve: the push goes out and the run continues.\n" +
+	// cardReadOnly is the read-only card's pointer (SS4): no button, the decision is the room page's.
+	cardReadOnly = "Decide it on the room page: %s"
+	// cardBoundBlock is the block_id of the card's bound text, which the broker reads back from the
+	// signed click and compares with the line it derives from the approval (v5 §3.3 step 5).
+	cardBoundBlock = "maku_text"
+	cardProse      = "If you approve: the push goes out and the run continues.\n" +
 		"If you deny: nothing is pushed; the agent is told no and none of it runs."
 	// cardDeadline is Slack's own date token: the client renders it in the reader's timezone, so the
 	// App holds neither a clock nor a zone in the message.
@@ -130,6 +134,7 @@ const (
 // fields section carries Fields, and an actions or context block carries Elements.
 type cardBlock struct {
 	Type     string     `json:"type"`
+	BlockID  string     `json:"block_id,omitempty"`
 	Text     *cardText  `json:"text,omitempty"`
 	Fields   []cardText `json:"fields,omitempty"`
 	Elements []any      `json:"elements,omitempty"`
@@ -152,32 +157,32 @@ type cardButton struct {
 	URL      string   `json:"url,omitempty"`
 }
 
-// cardValue is a deciding button's value (§5): v1|forge.push|<approvalId>|<branch>, under two thousand
-// characters by construction — a ULID is 26 and a branch at most 107. The version and the class are
-// literals, so a value the App did not write is refused by parseCardValue rather than read as one of
-// its own.
-func cardValue(approvalID, branch string) string {
-	return pressVersion + "|" + pressClass + "|" + approvalID + "|" + branch
-}
-
-// parseCardValue reads a card button's value back: v1|forge.push|<approvalId>|<branch>. The branch is
-// the AgentRun's own pattern (envelope.ValidBranch), never a copy of it.
-func parseCardValue(v string) (approvalID, branch string, ok bool) {
-	parts := strings.Split(v, "|")
-	if len(parts) != 4 || parts[0] != pressVersion || parts[1] != pressClass ||
-		!approvalIDRE.MatchString(parts[2]) || !envelope.ValidBranch(parts[3]) {
-		return "", "", false
+// parseDecideValue reads a decide button's value back (v5 §3.3): the JSON the projector wrote,
+// {"room","approval","branch"} and nothing else, each in its own shape — the room's id, the
+// approval's ULID and the AgentRun's branch pattern (envelope.ValidBranch), never a copy of it. A
+// value the App did not write is refused rather than read as one of its own.
+func parseDecideValue(actionID, value string) (chat.ConfirmPayload, bool) {
+	if actionID != chat.ActionDecideApprove && actionID != chat.ActionDecideDeny {
+		return chat.ConfirmPayload{}, false
 	}
-	return parts[2], parts[3], true
+	v, err := chat.CheckConfirm(chat.ActionClick{ActionID: actionID, Value: value}, "", time.Time{}, 0)
+	if err != nil || v.Handoff != "" || v.PlanHash != "" || v.TH != "" || v.By != "" ||
+		!roomRE.MatchString(v.Room) || !approvalIDRE.MatchString(v.Approval) || !envelope.ValidBranch(v.Branch) {
+		return chat.ConfirmPayload{}, false
+	}
+	return v, true
 }
 
 // approvalCard is §5's card for one wait: the text Slack shows where blocks do not render, and the
-// blocks themselves, in the design's order. now decides only what is drawn, never what is decided:
-// past the deadline the card is drawn inert — the prose and the room link, no button — because the
-// store would refuse the press (review focus 5, D10). A nil text and no blocks is the one case the
-// caller answers with today's line: the App could not encode what it drew.
-func approvalCard(e webhook.Event, roomsURL string, now time.Time) (string, json.RawMessage) {
-	room := strings.TrimSuffix(roomsURL, "/") + "/r/" + e.Room
+// blocks themselves, in the design's order. view is the projector's decision (chat.DecisionCard):
+// with buttons, the card binds view.BoundText in its maku_text block and carries decide:approve and
+// decide:deny with their values; without, it is read-only (SS4), the summary and the room page's
+// link with no actions block at all. now decides only what is drawn, never what is decided: past the
+// deadline the card is drawn inert — the prose and the room link, no button — because the store would
+// refuse the press (review focus 5, D10). A nil text and no blocks is the one case the caller answers
+// with today's line: the App could not encode what it drew.
+func approvalCard(e webhook.Event, view chat.Card, roomsURL string, now time.Time) (string, json.RawMessage) {
+	room := chat.RoomURL(roomsURL, e.Room)
 	fields := []cardText{
 		{Type: cardMrkdwn, Text: "*Class*\n" + pressClass},
 		{Type: cardMrkdwn, Text: "*Branch*\n" + slackText(e.Branch)},
@@ -195,27 +200,39 @@ func approvalCard(e webhook.Event, roomsURL string, now time.Time) (string, json
 	if dated {
 		fields = append(fields, cardText{Type: cardMrkdwn, Text: fmt.Sprintf("*Deadline*\n"+cardDeadline, deadline, deadline)})
 	}
-	buttons := []any{}
-	if !expired {
-		buttons = append(buttons,
-			cardButton{Type: "button", Text: cardText{Type: "plain_text", Text: cardApprove},
-				ActionID: actionApprove, Value: cardValue(e.ApprovalID, e.Branch), Style: "primary"},
-			cardButton{Type: "button", Text: cardText{Type: "plain_text", Text: cardDeny},
-				ActionID: actionDeny, Value: cardValue(e.ApprovalID, e.Branch), Style: "danger"})
-	}
-	buttons = append(buttons, cardButton{Type: "button", Text: cardText{Type: "plain_text", Text: cardOpenRoom}, URL: room})
 	blocks := []cardBlock{
 		{Type: "header", Text: &cardText{Type: "plain_text", Text: cardTitle}},
 		{Type: "section", Fields: fields},
-		{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: cardProse}},
-		{Type: "actions", Elements: buttons},
-		{Type: "context", Elements: []any{cardText{Type: cardMrkdwn, Text: room}}},
 	}
+	switch {
+	case len(view.Buttons) == 0:
+		// Read-only (SS4): no actions block, so nothing on the card presses anything.
+		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: fmt.Sprintf(cardReadOnly, room)}})
+	case expired:
+		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: cardProse}},
+			cardBlock{Type: "actions", Elements: []any{openRoomButton(room)}})
+	default:
+		buttons := []any{}
+		for _, b := range view.Buttons {
+			buttons = append(buttons, cardButton{Type: "button", Text: cardText{Type: "plain_text", Text: b.Label},
+				ActionID: b.ActionID, Value: b.Value, Style: b.Style})
+		}
+		blocks = append(blocks,
+			cardBlock{Type: "section", BlockID: cardBoundBlock, Text: &cardText{Type: "plain_text", Text: view.BoundText}},
+			cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: cardProse}},
+			cardBlock{Type: "actions", Elements: append(buttons, openRoomButton(room))})
+	}
+	blocks = append(blocks, cardBlock{Type: "context", Elements: []any{cardText{Type: cardMrkdwn, Text: room}}})
 	raw, err := cardJSON(blocks)
 	if err != nil {
 		return "", nil // nothing the App builds can fail to encode; the caller keeps today's line
 	}
-	return cardTitle, raw
+	return view.Text, raw
+}
+
+// openRoomButton is the card's link to the room page: a URL, so it presses nothing.
+func openRoomButton(room string) cardButton {
+	return cardButton{Type: "button", Text: cardText{Type: "plain_text", Text: cardOpenRoom}, URL: room}
 }
 
 // shortDigest is a digest as the card shows it: its first 12 hex, as git abbreviates a commit.
@@ -414,7 +431,8 @@ func (a *App) cardWanted(e webhook.Event, th Thread) bool {
 // card_posted, card_updated or too_long; error when the thread or Slack could not be reached, which
 // the broker retries.
 func (a *App) postOrUpdateCard(ctx context.Context, th Thread, e webhook.Event) string {
-	text, blocks := approvalCard(e, a.RoomsURL, a.now())
+	view := chat.DecisionCard(e, a.transport(), a.AllowUnsignedDecisions, a.RoomsURL)
+	text, blocks := approvalCard(e, view, a.RoomsURL, a.now())
 	if blocks == nil {
 		a.log().Error("the card could not be encoded, the thread keeps today's line", "room", e.Room)
 		return a.postWaitLine(ctx, th, e)

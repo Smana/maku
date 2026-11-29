@@ -3,11 +3,17 @@
 package slack
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/summary"
@@ -497,3 +503,152 @@ func TestDoneMentionsOnce(t *testing.T) {
 		}
 	})
 }
+
+// SS4 / AC4 through the App: a forge.push wait in a channel whose approvals are on is drawn read-only
+// under Socket Mode by default — the room page's link, no actions block — and with its decide
+// buttons and bound text under the Events API or when unsigned decisions are allowed.
+func TestPushCardFollowsTheTransport(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		transport     string
+		allowUnsigned bool
+		buttons       bool
+	}{
+		{"socket by default", "", false, false},
+		{"socket", chat.TransportSocket, false, false},
+		{"socket allowing unsigned decisions", chat.TransportSocket, true, true},
+		{"events", chat.TransportEvents, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := filedRig(t)
+			rig.app.Transport, rig.app.AllowUnsignedDecisions = tc.transport, tc.allowUnsigned
+			rig.webhook(waitBody(nil))
+			posts := rig.posts()
+			if len(posts) != 1 || len(posts[0].blocks) == 0 {
+				t.Fatalf("want one card: %+v", posts)
+			}
+			blocks := string(posts[0].blocks)
+			drawn := strings.Contains(blocks, `"action_id":"decide:approve"`) && strings.Contains(blocks, `"action_id":"decide:deny"`) &&
+				strings.Contains(blocks, `"block_id":"maku_text"`)
+			if drawn != tc.buttons {
+				t.Fatalf("buttons drawn %v, want %v:\n%s", drawn, tc.buttons, blocks)
+			}
+			if !tc.buttons && (strings.Contains(blocks, `"actions"`) || !strings.Contains(blocks, "Decide it on the room page: https://rooms.example/r/"+cardRoom)) {
+				t.Fatalf("a read-only card has an actions block or no room link:\n%s", blocks)
+			}
+		})
+	}
+}
+
+// The decide press sends the broker the room its value names, and the card's thread from Slack's
+// container (or message) thread_ts, the message's own ts only when Slack names none.
+func TestDecidePressBindsRoomAndThread(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(map[string]any)
+		thread string
+	}{
+		{"the container's thread", func(m map[string]any) {
+			m["container"] = map[string]any{"type": "message", "message_ts": cardTS, "channel_id": "C03", "thread_ts": pressThread}
+		}, pressThread},
+		{"the message's thread", func(m map[string]any) {
+			m["message"] = map[string]any{"ts": cardTS, "thread_ts": pressThread}
+		}, pressThread},
+		{"no thread named", nil, cardTS},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := approvalsRig(t)
+			seedCard(t, rig, cardTS, cardApprovalID)
+			if st := rig.interact(pressPayload(t, tc.mutate)); st != http.StatusOK {
+				t.Fatalf("%d", st)
+			}
+			got := rig.broker.decided()
+			if len(got) != 1 || got[0].Room != cardRoom || got[0].Thread != tc.thread || got[0].Value != cardValue(cardApprovalID, cardBranch) {
+				t.Fatalf("decided %+v, want room %s thread %s", got, cardRoom, tc.thread)
+			}
+		})
+	}
+}
+
+// Bug #8a in the thread: room.pr_opened links the pull request when its repository is known.
+func TestPROpenedLinksThePullRequest(t *testing.T) {
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001"})
+	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","repo":"Smana/ai-native-ref","pr":7}`)
+	if p := rig.posts(); len(p) != 1 || !strings.Contains(p[0].text, "https://github.com/Smana/ai-native-ref/pull/7") {
+		t.Fatalf("the PR line is not a link: %+v", p)
+	}
+}
+
+// feedBroker answers one task read for FeedFacts.
+type feedBroker struct {
+	BrokerAPI
+	task TaskResult
+	err  error
+}
+
+func (b feedBroker) Task(context.Context, string) (TaskResult, error) { return b.task, b.err }
+
+// SS6: the feed's facts are the restricted flag, the issue and PR numbers and the filer's login — the
+// title and the summary's prose never leave the App's read.
+func TestFeedFactsReadsOnlyIdsAndTheLogin(t *testing.T) {
+	status, _ := json.Marshal(map[string]any{"issue": map[string]any{"number": 12, "title": "secret title"}, "pr": map[string]any{"number": 42}})
+	repos := &stubRepos{repos: map[string]chat.Repos{"U0FILER": {Linked: true, Login: "octo-cat"}}}
+	a := &App{Broker: feedBroker{task: TaskResult{Room: "aaaaaaaa", Status: status}}, Repos: repos}
+	th := chat.Thread{Room: "aaaaaaaa", Author: "U02DEF", Filer: "U0FILER", IsDM: true}
+	got, err := a.FeedFacts(context.Background(), th)
+	if want := (chat.FeedFacts{Issue: 12, PR: 42, Login: "octo-cat"}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("FeedFacts = %+v, %v; want %+v", got, err, want)
+	}
+	a.Broker = feedBroker{task: TaskResult{Room: "aaaaaaaa", URL: "https://rooms.example/r/aaaaaaaa", Restricted: true}}
+	if got, err := a.FeedFacts(context.Background(), th); err != nil || got != (chat.FeedFacts{Restricted: true}) {
+		t.Fatalf("a restricted room's facts: %+v, %v", got, err)
+	}
+	a.Broker = feedBroker{err: errors.New("broker down")}
+	if _, err := a.FeedFacts(context.Background(), th); err == nil {
+		t.Fatal("a failed read is not an error")
+	}
+}
+
+// The App's handler carries the feed: a DM-filed room's lifecycle event reaches the feed channel,
+// after the thread is told.
+func TestWebhooksWithFeedTellsTheFeed(t *testing.T) {
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	poster := &feedPoster{}
+	feed := &chat.Feed{Channel: "C0FEED01", RoomsURL: "https://rooms.example", Poster: poster,
+		Threads: feedThreads{"aaaaaaaa": {Room: "aaaaaaaa", Repository: "Smana/ai-native-ref", IsDM: true}},
+		Facts:   staticFacts{chat.FeedFacts{Issue: 3}}}
+	body := []byte(`{"type":"room.task_triaged","room":"aaaaaaaa"}`)
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "/webhooks", strings.NewReader(string(body)))
+	req.Header = webhook.Sign([][]byte{rig.key}, "evt_feed", rig.now, body)
+	w := httptest.NewRecorder()
+	rig.app.WebhooksWithFeed(feed).ServeHTTP(w, req)
+	if w.Code != http.StatusOK || len(poster.texts) != 1 || !strings.Contains(poster.texts[0], "https://github.com/Smana/ai-native-ref/issues/3") {
+		t.Fatalf("%d %v", w.Code, poster.texts)
+	}
+}
+
+type feedPoster struct{ texts []string }
+
+func (p *feedPoster) PostMessage(_ context.Context, _ chat.ThreadRef, m chat.Message) (string, error) {
+	p.texts = append(p.texts, m.Text)
+	return "1729.9000", nil
+}
+
+func (p *feedPoster) UpdateMessage(_ context.Context, _ chat.ThreadRef, _ string, m chat.Message) error {
+	p.texts = append(p.texts, m.Text)
+	return nil
+}
+
+type feedThreads map[string]chat.Thread
+
+func (f feedThreads) ByRoom(_ context.Context, room string) (chat.Thread, bool, error) {
+	th, ok := f[room]
+	return th, ok, nil
+}
+
+func (f feedThreads) Patch(context.Context, string, chat.ThreadPatch) (bool, error) { return true, nil }
+
+type staticFacts struct{ f chat.FeedFacts }
+
+func (s staticFacts) FeedFacts(context.Context, chat.Thread) (chat.FeedFacts, error) { return s.f, nil }

@@ -6,79 +6,90 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/factory/narrate/notify"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
 
-// Webhooks is the webhooks listener's handler: the delivery is verified with the broker's keys
-// (read at use) before it is decoded. It answers once the thread is told, so a Slack failure is a
-// 502 and the broker's at-least-once retry brings the event back.
-func (a *App) Webhooks() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
-		keys, kerr := a.WebhookKeys()
-		if kerr != nil {
-			// Our own key problem, not a bad signature: a 503 so it is told apart in the metrics. It is
-			// not a hold: the broker retries a non-2xx after 10s, 1m and 5m, then counts a failure, and
-			// three given-up deliveries disable the subscriber until its generation is bumped.
-			a.log().Error("webhook keys unreadable")
-			a.count(ctx, "webhooks", "no_key")
-			http.Error(w, "unavailable", http.StatusServiceUnavailable)
-			return
+// Webhooks is the webhooks listener's handler, with no team feed: WebhooksWithFeed(nil).
+func (a *App) Webhooks() http.Handler { return a.WebhooksWithFeed(nil) }
+
+// WebhooksWithFeed is the webhooks listener's handler: chat.Projector verifies a delivery with the
+// broker's keys (read at use) before it is decoded and dedups it by its webhook-id, the App tells the
+// room's thread, and feed, when not nil, tells the DM team feed. It answers once the thread is told,
+// so a Slack failure is a 502 and the broker's at-least-once retry brings the event back.
+func (a *App) WebhooksWithFeed(feed *chat.Feed) http.Handler {
+	return &chat.Projector{
+		Keys:    a.WebhookKeys,
+		Deliver: a.deliverEvent,
+		Feed:    feed,
+		Seen:    seenDedup{&a.deliveries},
+		Count:   func(ctx context.Context, outcome string) { a.count(ctx, "webhooks", outcome) },
+		Now:     a.now,
+		Logger:  a.log(),
+	}
+}
+
+// seenDedup is the App's delivery set as the projector dedups with it.
+type seenDedup struct{ s *seen }
+
+func (d seenDedup) Add(id string) bool { return d.s.add(id) }
+func (d seenDedup) Forget(id string)   { d.s.forget(id) }
+
+// FeedFacts is what the DM team feed reads of a room (chat.FeedFactsReader): the broker's task read
+// for the restricted stub and the issue and PR numbers, and the filer's linked GitHub login. Nothing
+// else of either answer reaches the feed.
+func (a *App) FeedFacts(ctx context.Context, th chat.Thread) (chat.FeedFacts, error) {
+	tv, err := a.Broker.Task(ctx, th.Room)
+	if err != nil {
+		return chat.FeedFacts{}, err
+	}
+	if tv.Restricted {
+		return chat.FeedFacts{Restricted: true}, nil
+	}
+	var facts chat.FeedFacts
+	st := tv.Summary().Status
+	if st.Issue != nil {
+		facts.Issue = st.Issue.Number
+	}
+	if st.PR != nil {
+		facts.PR = st.PR.Number
+	}
+	filer := th.Filer
+	if filer == "" {
+		filer = th.Author
+	}
+	if a.Repos != nil && userRE.MatchString(filer) {
+		if r, err := a.Repos.Repos(ctx, filer); err == nil {
+			facts.Login = r.Login
+		} else {
+			a.log().Warn("feed login unreadable", "room", th.Room, "err", err)
 		}
-		if err != nil || len(body) > maxWebhookBody {
-			a.count(ctx, "webhooks", "bad_signature")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		id, err := webhook.Verify(keys, r.Header, body, a.now())
-		if err != nil {
-			a.count(ctx, "webhooks", "bad_signature")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		// Known race (M3): two concurrent redeliveries of one id can both pass add before either
-		// finishes; the worst case is one duplicate thread line, and a failure forgets the id.
-		if !a.deliveries.add(id) {
-			a.count(ctx, "webhooks", "duplicate")
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), handleTimeout)
-		defer cancel()
-		outcome := a.deliver(hctx, body)
-		if outcome == "error" {
-			a.deliveries.forget(id)
-			a.count(ctx, "webhooks", outcome)
-			http.Error(w, "try again", http.StatusBadGateway)
-			return
-		}
-		// One request has one outcome: the approval-close path counts its own word where it happens
-		// (closeCard), so it hands back countedInPlace and has nothing left to add here.
-		if outcome != countedInPlace {
-			a.count(ctx, "webhooks", outcome)
-		}
-		w.WriteHeader(http.StatusOK)
-	})
+	}
+	return facts, nil
 }
 
 // countedInPlace is the outcome a path returns when it counted its own word instead of handing one
 // back: the approval-close path does (closeCard, counted in deliver, D10), so one request keeps one
 // outcome and its word never becomes the 502 the broker retries.
-const countedInPlace = ""
+const countedInPlace = chat.OutcomeCounted
 
+// deliver is one delivery's body as the thread hears it.
 func (a *App) deliver(ctx context.Context, body []byte) string {
 	var e webhook.Event
 	if json.Unmarshal(body, &e) != nil || !slices.Contains(webhook.Types(), e.Type) {
 		return "ignored"
 	}
+	return a.deliverEvent(ctx, e)
+}
+
+// deliverEvent is one decoded event as the thread hears it; its answer is the request's outcome.
+func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if e.Type == "routine.paused" {
 		return a.deliverRoutinePaused(ctx, e)
 	}
@@ -299,7 +310,9 @@ func (a *App) line(e webhook.Event) (string, bool) {
 		return fmt.Sprintf("Needs you (%s): answer it on the room page, %s. Nothing posted here reaches the run. %s",
 			reason, url, needsYouDefault(e, summary.Summary{}, a.escalationStop())), true
 	case "room.pr_opened":
-		return fmt.Sprintf("Pull request #%d opened.", e.PR), true
+		// Bug #8a: a link once the repository is known. The event carries one for an upkeep room; an
+		// interactive room's comes from its thread row, which the broker's thread store holds.
+		return chat.PROpenedLine(e.Repo, e.PR), true
 	case "room.verdict_posted":
 		return fmt.Sprintf("A review verdict is on #%d.", e.PR), true
 	case "room.merged":

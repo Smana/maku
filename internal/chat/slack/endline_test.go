@@ -568,12 +568,13 @@ func TestProposalSaysWorkflowAndBudget(t *testing.T) {
 func TestPushCardSaysAllowThePush(t *testing.T) {
 	e := webhook.Event{
 		Room:       "aaaaaaaa",
+		Repo:       "Smana/ai-native-ref",
 		ApprovalID: "01M4A1B2C3D4E5F6G7H8J9K0MN",
 		Class:      "forge.push",
 		Branch:     "agent/26zfnuxm",
 		ExpiresAt:  "2026-11-16T12:00:00Z",
 	}
-	_, raw := approvalCard(e, "https://rooms.example", time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
+	_, raw := approvalCard(e, decideView(e), "https://rooms.example", time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC))
 	if !strings.Contains(string(raw), `"text":"Allow the push"`) {
 		t.Fatalf("card lacks Allow the push button:\n%s", raw)
 	}

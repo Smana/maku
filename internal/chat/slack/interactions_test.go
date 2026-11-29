@@ -38,7 +38,7 @@ func pressPayload(t *testing.T, mutate func(map[string]any)) string {
 		"channel":               map[string]any{"id": "C03"},
 		"actions": []any{map[string]any{
 			"action_id": actionApprove,
-			"value":     "v1|forge.push|" + cardApprovalID + "|" + cardBranch,
+			"value":     cardValue(cardApprovalID, cardBranch),
 			"action_ts": "1729.0600",
 		}},
 		"container": map[string]any{"type": "message", "message_ts": cardTS, "channel_id": "C03"},
@@ -59,9 +59,13 @@ func action(actionID, value string) []any {
 	return []any{map[string]any{"action_id": actionID, "value": value, "action_ts": "1729.0600"}}
 }
 
+// approvalsRig is a channel whose approvals are on, on an install that allows unsigned decisions, so
+// its forge.push cards carry decide buttons under Socket Mode (SS4).
 func approvalsRig(t *testing.T) *appRig {
 	t.Helper()
-	return newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, Approvals: true})
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, Approvals: true})
+	rig.app.AllowUnsignedDecisions = true
+	return rig
 }
 
 // Invariant 5 over the second body shape: unsigned, stale and oversized interactivity posts are 401
@@ -164,8 +168,8 @@ func TestInteractivityShape(t *testing.T) {
 			name: "two actions",
 			body: func(t *testing.T) string {
 				return press(t, func(m map[string]any) {
-					m["actions"] = append(action(actionApprove, "v1|forge.push|"+cardApprovalID+"|"+cardBranch),
-						action(actionDeny, "v1|forge.push|"+cardApprovalID+"|"+cardBranch)...)
+					m["actions"] = append(action(actionApprove, cardValue(cardApprovalID, cardBranch)),
+						action(actionDeny, cardValue(cardApprovalID, cardBranch))...)
 				})
 			},
 			want: http.StatusOK, wantRoute: "interactions", wantOutcome: "ignored",
@@ -174,7 +178,7 @@ func TestInteractivityShape(t *testing.T) {
 			name: "an unknown action id",
 			body: func(t *testing.T) string {
 				return press(t, func(m map[string]any) {
-					m["actions"] = action("factory_approval_maybe", "v1|forge.push|"+cardApprovalID+"|"+cardBranch)
+					m["actions"] = action("factory_approval_maybe", cardValue(cardApprovalID, cardBranch))
 				})
 			},
 			want: http.StatusOK, wantRoute: "interactions", wantOutcome: "ignored",
@@ -192,7 +196,7 @@ func TestInteractivityShape(t *testing.T) {
 			name: "a value whose class is not forge.push",
 			body: func(t *testing.T) string {
 				return press(t, func(m map[string]any) {
-					m["actions"] = action(actionApprove, "v1|forge.pr|"+cardApprovalID+"|"+cardBranch)
+					m["actions"] = action(actionApprove, strings.TrimSuffix(cardValue(cardApprovalID, cardBranch), "}")+`,"class":"forge.pr"}`)
 				})
 			},
 			want: http.StatusOK, wantRoute: "interactions", wantOutcome: "ignored",
@@ -201,7 +205,7 @@ func TestInteractivityShape(t *testing.T) {
 			name: "a value whose branch is not an agent branch",
 			body: func(t *testing.T) string {
 				return press(t, func(m map[string]any) {
-					m["actions"] = action(actionApprove, "v1|forge.push|"+cardApprovalID+"|main")
+					m["actions"] = action(actionApprove, cardValue(cardApprovalID, "main"))
 				})
 			},
 			want: http.StatusOK, wantRoute: "interactions", wantOutcome: "ignored",
@@ -444,7 +448,7 @@ func pressOf(t *testing.T, ts, approvalID, actionID string) string {
 	return pressPayload(t, func(m map[string]any) {
 		m["container"] = map[string]any{"type": "message", "message_ts": ts, "channel_id": "C03"}
 		m["message"] = map[string]any{"ts": ts}
-		m["actions"] = action(actionID, pressVersion+"|"+pressClass+"|"+approvalID+"|"+cardBranch)
+		m["actions"] = action(actionID, cardValue(approvalID, cardBranch))
 	})
 }
 
@@ -460,7 +464,8 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 		}
 		got := rig.broker.decided()
 		want := chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Action: chat.ActionDecideApprove,
-			Workspace: "T01ABC", User: "U02DEF", Channel: "C03", Thread: cardTS, Approval: cardApprovalID, Branch: cardBranch}
+			Workspace: "T01ABC", User: "U02DEF", Channel: "C03", Thread: cardTS, Room: cardRoom, Approval: cardApprovalID,
+			Branch: cardBranch, Value: cardValue(cardApprovalID, cardBranch)}
 		if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Fatalf("the broker was asked to record %+v, want one %+v", got, want)
 		}
@@ -476,7 +481,7 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 		// deciding button and no actions block left in it.
 		u := rig.slack.updatesMade()
 		if len(u) != 1 || u[0].channel != "C03" || u[0].ts != cardTS || u[0].text != lineApproved ||
-			strings.Contains(string(u[0].blocks), "factory_approval_") {
+			strings.Contains(string(u[0].blocks), "decide:") {
 			t.Fatalf("the card was updated %+v, want one inert update of %s", u, cardTS)
 		}
 		for _, want := range []string{
@@ -576,7 +581,7 @@ func TestSlackInteractivityDedup(t *testing.T) {
 	rig.broker.answerWith("already_decided")
 	second := pressPayload(t, func(m map[string]any) {
 		m["actions"] = []any{map[string]any{"action_id": actionApprove,
-			"value": pressVersion + "|" + pressClass + "|" + cardApprovalID + "|" + cardBranch, "action_ts": "1729.0700"}}
+			"value": cardValue(cardApprovalID, cardBranch), "action_ts": "1729.0700"}}
 	})
 	if st := rig.interact(second); st != http.StatusOK {
 		t.Fatalf("the second press: %d, want 200", st)
@@ -772,6 +777,7 @@ func liveCardChannel() Channel {
 func filedRig(t *testing.T) *appRig {
 	t.Helper()
 	rig := newAppRig(t, liveCardChannel())
+	rig.app.AllowUnsignedDecisions = true // the card draws its decide buttons under Socket Mode (SS4)
 	rig.threads.put(cardRoom, Thread{Channel: "C03", TS: pressThread})
 	return rig
 }
@@ -845,10 +851,11 @@ func TestCardOnlyForForgePush(t *testing.T) {
 				`{"type":"mrkdwn","text":"*Deadline*\n` + deadline + `"}]}`,
 			`{"type":"section","text":{"type":"mrkdwn","text":"If you approve: the push goes out and the run continues.\n` +
 				`If you deny: nothing is pushed; the agent is told no and none of it runs."}}`,
-			`{"type":"button","text":{"type":"plain_text","text":"Allow the push"},"action_id":"factory_approval_approve","value":"` +
-				cardValue(cardApprovalID, cardBranch) + `","style":"primary"}`,
-			`{"type":"button","text":{"type":"plain_text","text":"Deny"},"action_id":"factory_approval_deny","value":"` +
-				cardValue(cardApprovalID, cardBranch) + `","style":"danger"}`,
+			`{"type":"section","block_id":"maku_text","text":{"type":"plain_text","text":"Push to Smana/ai-native-ref ` + cardBranch + `"}}`,
+			`{"type":"button","text":{"type":"plain_text","text":"Allow the push"},"action_id":"decide:approve","value":"` +
+				inJSON(cardValue(cardApprovalID, cardBranch)) + `","style":"primary"}`,
+			`{"type":"button","text":{"type":"plain_text","text":"Deny"},"action_id":"decide:deny","value":"` +
+				inJSON(cardValue(cardApprovalID, cardBranch)) + `","style":"danger"}`,
 			`{"type":"button","text":{"type":"plain_text","text":"Open the room"},"url":"https://rooms.example/r/aaaaaaaa"}`,
 			`{"type":"context","elements":[{"type":"mrkdwn","text":"https://rooms.example/r/aaaaaaaa"}]}`,
 		} {
@@ -944,7 +951,7 @@ func TestCardIsPostedInertPastItsDeadline(t *testing.T) {
 			t.Errorf("the inert card is missing %s\nin %s", want, blocks)
 		}
 	}
-	if strings.Contains(blocks, "factory_approval_") {
+	if strings.Contains(blocks, "decide:") {
 		t.Fatalf("an expired approval was drawn with live buttons: %s", blocks)
 	}
 	if n := strings.Count(blocks, `"type":"button"`); n != 1 {
@@ -994,28 +1001,6 @@ func TestAPressReadsTheCardOnce(t *testing.T) {
 	}
 }
 
-// The button's value round-trips, and a value the App did not write is refused rather than read.
-func TestCardValue(t *testing.T) {
-	v := cardValue(cardApprovalID, cardBranch)
-	if v != "v1|forge.push|"+cardApprovalID+"|"+cardBranch {
-		t.Fatalf("cardValue = %q", v)
-	}
-	if id, branch, ok := parseCardValue(v); !ok || id != cardApprovalID || branch != cardBranch {
-		t.Fatalf("parseCardValue(%q) = %q, %q, %v", v, id, branch, ok)
-	}
-	for _, bad := range []string{
-		"", "v2|forge.push|" + cardApprovalID + "|" + cardBranch,
-		"v1|forge.pr|" + cardApprovalID + "|" + cardBranch,
-		"v1|forge.push|" + cardApprovalID + "|main",
-		"v1|forge.push|" + cardApprovalID + "|" + cardBranch + "|x",
-		"v1|forge.push||" + cardBranch,
-	} {
-		if _, _, ok := parseCardValue(bad); ok {
-			t.Fatalf("parseCardValue(%q) accepted a value the App never wrote", bad)
-		}
-	}
-}
-
 // ---- the teardown (Task 16) ----
 
 // closeBody is one room.approval_closed delivery: §4's payload, which carries the decision and
@@ -1062,7 +1047,7 @@ func TestCardCloseIsInert(t *testing.T) {
 					t.Errorf("the closed card is missing %s\nin %s", want, blocks)
 				}
 			}
-			if strings.Contains(blocks, "factory_approval_") {
+			if strings.Contains(blocks, "decide:") {
 				t.Fatalf("a closed card kept a deciding button: %s", blocks)
 			}
 			if strings.Contains(blocks, `"type":"actions"`) {

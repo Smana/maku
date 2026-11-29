@@ -26,8 +26,9 @@ import (
 // The two action ids a card carries (§5), and the two a proposal message carries (CD7). No other
 // press is read: the dispatcher accepts the union and each family decodes its own value.
 const (
-	actionApprove = "factory_approval_approve"
-	actionDeny    = "factory_approval_deny"
+	// A card's two decisions are the write grammar's own ids (R3), valued as JSON (parseDecideValue).
+	actionApprove = chat.ActionDecideApprove
+	actionDeny    = chat.ActionDecideDeny
 	// The stop and retry thread buttons and the two controls on the confirmation they post.
 	actionActConfirm     = "factory_act_confirm"
 	actionActCancel      = "factory_act_cancel"
@@ -87,9 +88,11 @@ type interactionPayload struct {
 	} `json:"actions"`
 	Container struct {
 		MessageTS string `json:"message_ts"`
+		ThreadTS  string `json:"thread_ts"`
 	} `json:"container"`
 	Message struct {
-		TS string `json:"ts"`
+		TS       string `json:"ts"`
+		ThreadTS string `json:"thread_ts"`
 	} `json:"message"`
 }
 
@@ -98,9 +101,11 @@ type interactionPayload struct {
 // from Value, never from the message's text.
 type interaction struct {
 	Team, User, Channel, MessageTS string
-	ActionID, ActionTS, Value      string
-	// The card's own three, filled by approvalAction from Value: no other family reads them.
-	ApprovalID, Branch, Decision string
+	// ThreadTS is the thread the pressed message is in, "" when Slack did not say.
+	ThreadTS                  string
+	ActionID, ActionTS, Value string
+	// The card's own four, filled by approvalAction from Value: no other family reads them.
+	Room, ApprovalID, Branch, Decision string
 }
 
 // handleInteraction is §6's second body shape of the one door: the body is already verified, so
@@ -159,7 +164,7 @@ func (a *App) interaction(ctx context.Context, body []byte) string {
 // family cannot read is §6 step 3's ignored — 200, no broker call, no message — exactly as it was
 // when the parser read it.
 func (a *App) approvalAction(ctx context.Context, in interaction) string {
-	approvalID, branch, ok := parseCardValue(in.Value)
+	v, ok := parseDecideValue(in.ActionID, in.Value)
 	if !ok {
 		return "ignored"
 	}
@@ -167,7 +172,7 @@ func (a *App) approvalAction(ctx context.Context, in interaction) string {
 	if !ok {
 		return "ignored"
 	}
-	in.ApprovalID, in.Branch, in.Decision = approvalID, branch, decision
+	in.Room, in.ApprovalID, in.Branch, in.Decision = v.Room, v.Approval, v.Branch, decision
 	if !a.Channels[in.Channel].Approvals {
 		// Answered locally, with no broker call (§6 step 3): the flag is off, so no card with a
 		// button was drawn here and the clicker alone is told where the decision lives.
@@ -229,9 +234,12 @@ func (a *App) decide(ctx context.Context, in interaction) string {
 	if in.Decision == codeApproved {
 		action = chat.ActionDecideApprove
 	}
-	// The card's value names no room yet: the projector's decide:* value (T3) adds it.
-	req := a.actionRequest(in.Team, in.User, in.Channel, in.MessageTS, action, "", nil)
-	req.Approval, req.Branch = in.ApprovalID, in.Branch
+	thread := in.ThreadTS
+	if thread == "" {
+		thread = in.MessageTS
+	}
+	req := a.actionRequest(in.Team, in.User, in.Channel, thread, action, in.Value, nil)
+	req.Room, req.Approval, req.Branch = in.Room, in.ApprovalID, in.Branch
 	res, err := a.Broker.Decide(ctx, req)
 	if err != nil {
 		a.log().Warn("slack decide failed", "err", err)
@@ -283,14 +291,12 @@ func (a *App) answerPress(ctx context.Context, in interaction, line string) bool
 
 // inert takes the card's buttons off after a recorded decision (§6 step 7): the card becomes §5's
 // inert form — the header, the fields and the clicker's own line — and its blocks are replaced
-// wholesale, because a block list left as it is keeps the buttons. The fields come from the press,
-// which names the approval and the branch it bound and nothing that resolves a room, so the room
-// link is dropped by this write: the broker's room.approval_closed rewrites the same card a moment
-// later with the room in its context block (closeCard), and that write is where the link comes back.
+// wholesale, because a block list left as it is keeps the buttons. The fields and the room link come
+// from the press, whose decide value names the room, the approval and the branch it bound.
 // The class is the card's own constant — no card is drawn for another one. Blocks the App could not
 // encode fall back to emptied ones: no button may survive.
 func (a *App) inert(ctx context.Context, in interaction, line string) error {
-	text, blocks := inertCard(webhook.Event{ApprovalID: in.ApprovalID, Branch: in.Branch}, a.RoomsURL, line)
+	text, blocks := inertCard(webhook.Event{Room: in.Room, ApprovalID: in.ApprovalID, Branch: in.Branch}, a.RoomsURL, line)
 	if blocks == nil {
 		blocks = json.RawMessage("[]")
 	}
@@ -324,14 +330,23 @@ func parseInteraction(body []byte) (interaction, bool) {
 	if !userRE.MatchString(p.User.ID) || !channelRE.MatchString(p.Channel.ID) || !tsRE.MatchString(act.ActionTS) {
 		return interaction{}, false
 	}
-	if !knownAction(act.ActionID) || !strings.HasPrefix(act.Value, pressVersion+"|") {
+	// A value is the grammar's JSON (a decision's) or carries the version prefix (the other
+	// families'); which one an id may carry is its family's own decode.
+	if !knownAction(act.ActionID) || (!strings.HasPrefix(act.Value, "{") && !strings.HasPrefix(act.Value, pressVersion+"|")) {
 		return interaction{}, false
 	}
 	ts := messageTSOf(p)
 	if ts == "" {
 		return interaction{}, false
 	}
-	return interaction{Team: p.Team.ID, User: p.User.ID, Channel: p.Channel.ID, MessageTS: ts,
+	thread := p.Container.ThreadTS
+	if thread == "" {
+		thread = p.Message.ThreadTS
+	}
+	if !tsRE.MatchString(thread) {
+		thread = ""
+	}
+	return interaction{Team: p.Team.ID, User: p.User.ID, Channel: p.Channel.ID, MessageTS: ts, ThreadTS: thread,
 		ActionID: act.ActionID, ActionTS: act.ActionTS, Value: act.Value}, true
 }
 

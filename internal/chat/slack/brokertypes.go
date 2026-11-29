@@ -75,8 +75,11 @@ type TaskQuestion struct {
 // summary's, with the spend and the gate's decision), its runs, what it needs, its coordination view
 // when it is a parent, and the milestones since the cursor.
 type TaskResult struct {
-	Room         string               `json:"room"`
-	URL          string               `json:"url"`
+	Room string `json:"room"`
+	URL  string `json:"url"`
+	// Restricted is Lock 3's stub (v5 §2.2 item 5): an internal room read by a chat principal is its
+	// id and its URL only.
+	Restricted   bool                 `json:"restricted,omitempty"`
 	Text         string               `json:"text"`
 	Cursor       string               `json:"cursor"`
 	Runs         []envelope.RunFact   `json:"runs"`
