@@ -3,8 +3,14 @@
 package api_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 )
@@ -53,5 +59,28 @@ func TestChatAnswerProofIsRecordedOnTheTask(t *testing.T) {
 	}
 	if got := getActTask(t, env.client, "4buqdlot").Annotations[factoryv1.AnnotationChatAct]; got != "answer:signed" {
 		t.Fatalf("answer recorded %q", got)
+	}
+}
+
+// The answer has landed on the issue and the signed click is spent: a failed proof annotation is
+// logged, never answered tasks_unavailable, so the user is not told to retry an answer that landed
+// (final review M5).
+func TestChatAnswerLandsWhenTheProofAnnotationFails(t *testing.T) {
+	tk := makeActTask("4buqdlot", factoryv1.PhaseEscalated, "needs_author")
+	tk.Spec.IssueAuthor = "contributor"
+	env := newActEnv(t, tk)
+	env.forge.SetIssue(makeQuestionIssue("contributor"))
+	env.srv.Rooms = interceptor.NewClient(env.client.(client.WithWatch), interceptor.Funcs{
+		Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+			return errors.New("apiserver down")
+		},
+	})
+	rec := postAct(t, env.srv, "slack", "/v1/tasks/4buqdlot/answers",
+		`{"onBehalfOf":"slack:T01ABC/UCONTRIB","text":"use task check","proof":"signed"}`)
+	if got := actResult(t, rec); got != "answered" {
+		t.Fatalf("answer: %d %q", rec.Code, got)
+	}
+	if iss, _ := env.forge.Issue(t.Context(), tk.Spec.Issue); !strings.Contains(iss.Body, "use task check") {
+		t.Fatalf("the answer did not land: %q", iss.Body)
 	}
 }

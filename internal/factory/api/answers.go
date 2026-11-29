@@ -232,11 +232,11 @@ func (s *Server) answerTask(w http.ResponseWriter, r *http.Request) {
 	}
 	iss.Body = newBody
 	if in.Proof != "" {
-		// The answer is written: the task records how it reached the broker before anything else
-		// can fail, so the issue never carries an answer the room's facts cannot account for.
-		if err := s.annotateTask(ctx, t.Name, factoryv1.AnnotationChatAct, "answer:"+in.Proof); err != nil {
-			s.failAct(ctx, w, p.ID, "tasks_unavailable", err)
-			return
+		// The answer is written: the task records how it reached the broker. The answer has landed
+		// and a signed click is spent, so a failed annotation is logged, never answered: the user
+		// must not be told to retry an answer the issue already carries (final review M5).
+		if err := s.annotateTask(ctx, t.Name, factoryv1.AnnotationChatAct, "answer:"+in.Proof); err != nil && s.Log != nil {
+			s.Log.WarnContext(ctx, "answer: chat act not recorded", "principal", p.ID, "task", t.Name, "error", err)
 		}
 	}
 	if !isMaintainer {
