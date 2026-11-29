@@ -286,7 +286,7 @@ func claims(p authn.Principal, onBehalfOf string, ceiling float64) error {
 		return toolError("invalid_arguments: on_behalf_of is required: a sponsored principal plans for a linked Slack user")
 	}
 	if !validOnBehalf(onBehalfOf) {
-		return toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
+		return toolError("invalid_arguments: on_behalf_of is chat:<provider>:<workspace>/<user> or slack:<team>/<user>")
 	}
 	if ceiling < 0 {
 		return toolError("invalid_arguments: ceiling is a positive amount of dollars, or absent")
@@ -643,7 +643,10 @@ func (s *Server) requesterClassified(ctx context.Context, p authn.Principal, a i
 		if s.Intake.Links == nil {
 			return req, nil, false, intake.ReasonRefusal(intake.ReasonNotLinked)
 		}
-		team, user, _ := sponsored.SlackParts(a.OnBehalfOf)
+		team, user, ok := sponsored.SlackParts(a.OnBehalfOf)
+		if !ok { // not a Slack user: no link of this reader's kind exists for it
+			return req, nil, false, intake.ReasonRefusal(intake.ReasonNotLinked)
+		}
 		linked, found, err := s.Intake.Links.SlackLink(ctx, team, user)
 		switch {
 		case err != nil:

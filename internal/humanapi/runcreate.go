@@ -41,7 +41,7 @@ const maxIdempotencyKey = 128
 var runCreateSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["dataClass","max_cost"],` +
 	`"properties":{"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},"title":{"type":"string","maxLength":1024},` +
 	`"text":{"type":"string","minLength":1,"maxLength":16384},"dataClass":{"type":"string","enum":["public"]},"max_cost":{"type":"number","exclusiveMinimum":0},` +
-	`"on_behalf_of":{"type":"string","pattern":"^slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}$"},"ref":{"type":"string","maxLength":256},` +
+	`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"},"ref":{"type":"string","maxLength":256},` +
 	`"idempotency_key":{"type":"string","minLength":1,"maxLength":128},` +
 	`"plan":{"type":"object"},"plan_hash":{"type":"string","pattern":"` + hashRE.String() + `"},` +
 	`"handoff":{"type":"string","minLength":1,"maxLength":128}}}`)
@@ -218,7 +218,7 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 		return runrequest.TaskResult{}, nil, toolError("bad_ref: ref is a git ref of at most 256 characters")
 	}
 	if a.OnBehalfOf != "" && !validOnBehalf(a.OnBehalfOf) {
-		return runrequest.TaskResult{}, nil, toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
+		return runrequest.TaskResult{}, nil, toolError("invalid_arguments: on_behalf_of is chat:<provider>:<workspace>/<user> or slack:<team>/<user>")
 	}
 	if !planPresent(a.Plan) && a.PlanHash != "" {
 		// Half the pair names nothing to check: a hash is a claim about a plan, and there is no plan
@@ -373,7 +373,7 @@ func (s *Server) fromHandoff(ctx context.Context, p authn.Principal, a *runCreat
 	case a.OnBehalfOf == "":
 		return toolError("invalid_arguments: on_behalf_of is required with a handoff: it is the Slack user who confirmed it")
 	case !validOnBehalf(a.OnBehalfOf):
-		return toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
+		return toolError("invalid_arguments: on_behalf_of is chat:<provider>:<workspace>/<user> or slack:<team>/<user>")
 	case a.PlanHash != "" && !hashRE.MatchString(a.PlanHash):
 		return toolError("invalid_arguments: plan_hash is the sha256: value the plan was shown with")
 	}
