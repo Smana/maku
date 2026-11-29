@@ -272,6 +272,50 @@ func (v *RoleView) TransitionClaimStatus(_ context.Context, repository, id strin
 	return c, nil
 }
 
+// MarkClaimRetention mirrors LearningStore.MarkClaimRetention without deleting any row.
+func (v *RoleView) MarkClaimRetention(_ context.Context, repository, id string, expectedVersion int, newStatus string, expiresAt, tombstonedAt *time.Time, reasonCode string) (store.LearningClaim, error) {
+	if err := reqRepo(repository); err != nil {
+		return store.LearningClaim{}, err
+	}
+	if v.role != store.RoleLearningReflect && v.role != store.RoleLearningAPI && v.role != store.RoleLearningPromote {
+		return store.LearningClaim{}, fmt.Errorf("%w: %s cannot mark claim retention", ErrForbiddenRole, v.role)
+	}
+	v.root.mu.Lock()
+	defer v.root.mu.Unlock()
+	c, ok := v.root.claims[id]
+	if !ok || c.Repository != repository {
+		return store.LearningClaim{}, store.ErrLearningNotFound
+	}
+	if c.Version != expectedVersion {
+		return store.LearningClaim{}, store.ErrVersionConflict
+	}
+	if newStatus != "" {
+		if v.role == store.RoleLearningReflect && (newStatus == "active" || newStatus == "codified") {
+			return store.LearningClaim{}, fmt.Errorf("%w: reflect cannot set %s", ErrForbiddenRole, newStatus)
+		}
+		c.Status = newStatus
+	}
+	if expiresAt != nil {
+		t := expiresAt.UTC()
+		c.ExpiresAt = &t
+	}
+	if tombstonedAt != nil {
+		t := tombstonedAt.UTC()
+		c.TombstonedAt = &t
+	}
+	now := v.root.now().UTC()
+	c.Version++
+	c.UpdatedAt = now
+	v.root.claims[id] = c
+	v.root.seq++
+	v.root.claimHist[id] = append(v.root.claimHist[id], store.LearningClaimHistory{
+		Seq: v.root.seq, ClaimID: c.ID, Repository: repository, Version: c.Version,
+		Status: c.Status, ContentSHA: c.ContentSHA, Lesson: c.Lesson, Verification: c.Verification,
+		ActorRole: string(v.role), ReasonCode: reasonCode, CreatedAt: now,
+	})
+	return c, nil
+}
+
 // ListClaimHistory returns a copy of the claim's append-only history.
 func (v *RoleView) ListClaimHistory(_ context.Context, repository, claimID string) ([]store.LearningClaimHistory, error) {
 	if err := reqRepo(repository); err != nil {
