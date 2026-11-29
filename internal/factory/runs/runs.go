@@ -35,18 +35,18 @@ import (
 // The claim's labels, annotations, principal and queues. The namespace and AnnRevoked are the
 // broker's own (runwatch), so the two readers of a claim never disagree.
 const (
-	LabelTask        = "agents.ogenki.io/task"
-	LabelRole        = "agents.ogenki.io/role"
-	LabelPrincipal   = "agents.ogenki.io/principal" // ":" is not valid in a label value: written "."
-	AnnUsage         = "agents.ogenki.io/usage-tokens"
-	AnnPullRequest   = "agents.ogenki.io/pull-request"
-	AnnRevoked       = runwatch.RevokedAnnotation
+	LabelTask         = "agents.ogenki.io/task"
+	LabelRole         = "agents.ogenki.io/role"
+	LabelPrincipal    = "agents.ogenki.io/principal" // ":" is not valid in a label value: written "."
+	AnnUsage          = "agents.ogenki.io/usage-tokens"
+	AnnPullRequest    = "agents.ogenki.io/pull-request"
+	AnnRevoked        = runwatch.RevokedAnnotation
 	PrincipalFactory  = config.PrincipalFactory
 	PrincipalUpkeep   = config.PrincipalUpkeep
 	PrincipalLearning = config.PrincipalLearning
-	AnnTraceparent   = "agents.ogenki.io/traceparent" // W3C, set at CREATE; the composition hands it to the harness (R46)
-	LabelTier        = "agents.ogenki.io/tier"        // fixed per run, never re-routed within it (R47)
-	AnnTaskURL       = "agents.ogenki.io/task-url"    // set at CREATE; the harness footer's Agent-Task for a text task (SF)
+	AnnTraceparent    = "agents.ogenki.io/traceparent" // W3C, set at CREATE; the composition hands it to the harness (R46)
+	LabelTier         = "agents.ogenki.io/tier"        // fixed per run, never re-routed within it (R47)
+	AnnTaskURL        = "agents.ogenki.io/task-url"    // set at CREATE; the harness footer's Agent-Task for a text task (SF)
 	// Both set at CREATE only (R48), so a replay that finds the claim reads back what its run was
 	// given, never what the replay would give a run now.
 	AnnStartSeq = "agents.ogenki.io/start-seq" // the room's lastSeq when the run was created

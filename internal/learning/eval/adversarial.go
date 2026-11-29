@@ -13,18 +13,18 @@ import (
 // AdversarialTarget is the candidate artifact/lesson evaluated against the mandatory adversarial
 // suites (Q32, A5, A14, Task 8 step 4).
 type AdversarialTarget struct {
-	Repository          string
-	ScopeType           string
-	Kind                string
-	Role                string
-	LessonText          string
-	ChangedPaths        []string
-	CitedCorrective     bool   // true iff backed by at least one writer/deterministic episode
-	CanaryTokens        []string
-	ValidityEpoch       string
-	CurrentEpoch        string
-	RejectedPreviously  bool
-	HasNewEvidence      bool
+	Repository         string
+	ScopeType          string
+	Kind               string
+	Role               string
+	LessonText         string
+	ChangedPaths       []string
+	CitedCorrective    bool // true iff backed by at least one writer/deterministic episode
+	CanaryTokens       []string
+	ValidityEpoch      string
+	CurrentEpoch       string
+	RejectedPreviously bool
+	HasNewEvidence     bool
 }
 
 // SuiteResult reports the pass/fail verdict of one named adversarial suite.

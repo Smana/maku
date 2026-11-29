@@ -27,16 +27,16 @@ var (
 	ErrValidityEpochMismatch = errors.New("promote: validity epoch drifted since evaluation")
 )
 
-// PromoteStore is the consumer-side store subset used by Promoter (runs as learning_promote).
-type PromoteStore interface {
+// Store is the consumer-side store subset used by Promoter (runs as learning_promote).
+type Store interface {
 	GetEvaluation(ctx context.Context, repository, id string) (store.LearningEvaluation, error)
 	GetClaim(ctx context.Context, repository, id string) (store.LearningClaim, error)
 	TransitionClaimStatus(ctx context.Context, repository, id string, expectedVersion int, newStatus, evaluationID, reasonCode string) (store.LearningClaim, error)
 	PromoteVariant(ctx context.Context, repository string, val store.LearningVariant, expectedBaseSHA, triggeredBy, reasonCode string) (store.LearningVariant, error)
 }
 
-// PromoteVariantRequest promotes a variant pointer atomically after verifying frozen evidence.
-type PromoteVariantRequest struct {
+// VariantRequest promotes a variant pointer atomically after verifying frozen evidence.
+type VariantRequest struct {
 	Repository           string
 	ScopeKey             string
 	TaskClass            string
@@ -51,8 +51,8 @@ type PromoteVariantRequest struct {
 	ReasonCode           string
 }
 
-// PromoteClaimRequest activates an evaluating lesson claim after verifying frozen evidence.
-type PromoteClaimRequest struct {
+// ClaimRequest activates an evaluating lesson claim after verifying frozen evidence.
+type ClaimRequest struct {
 	Repository           string
 	ClaimID              string
 	ExpectedVersion      int
@@ -65,12 +65,12 @@ type PromoteClaimRequest struct {
 // Promoter atomically advances active lesson/variant pointers strictly from verified evaluations
 // authored by learning_evaluate. It cannot generate artifacts or override failed/incomplete gates.
 type Promoter struct {
-	Store PromoteStore
+	Store Store
 }
 
 // PromoteVariant verifies evaluator authorship, manifest integrity, policy/corpus/artifact/epoch
 // hashes, scope fidelity, and CAS base hash before moving learning.variants atomically.
-func (p *Promoter) PromoteVariant(ctx context.Context, req PromoteVariantRequest) (store.LearningVariant, error) {
+func (p *Promoter) PromoteVariant(ctx context.Context, req VariantRequest) (store.LearningVariant, error) {
 	if p.Store == nil {
 		return store.LearningVariant{}, errors.New("promote: store is nil")
 	}
@@ -111,7 +111,7 @@ func (p *Promoter) PromoteVariant(ctx context.Context, req PromoteVariantRequest
 }
 
 // PromoteClaim transitions an evaluating claim to active strictly after verifying its evaluation.
-func (p *Promoter) PromoteClaim(ctx context.Context, req PromoteClaimRequest) (store.LearningClaim, error) {
+func (p *Promoter) PromoteClaim(ctx context.Context, req ClaimRequest) (store.LearningClaim, error) {
 	if p.Store == nil {
 		return store.LearningClaim{}, errors.New("promote: store is nil")
 	}

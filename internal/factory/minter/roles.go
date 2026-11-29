@@ -43,7 +43,9 @@ const (
 )
 
 // RoleNames is every role a Table holds, in docs order.
-func RoleNames() []string { return []string{Implementer, Tester, Reviewer, Triager, Publisher, Learning} }
+func RoleNames() []string {
+	return []string{Implementer, Tester, Reviewer, Triager, Publisher, Learning}
+}
 
 // shared is every sandbox role's reads (R): issues, checks, workflow runs and metadata.
 func shared(p Permissions) Permissions {

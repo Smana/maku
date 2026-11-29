@@ -12,17 +12,17 @@ import (
 
 func sampleOfflinePolicy() config.ExperimentPolicy {
 	return config.ExperimentPolicy{
-		Kind:               config.AdaptationLessonRetrieval,
-		PrimaryEndpoint:    config.EndpointDeterministicProxy,
-		MinPracticalEffect: 0.25,
-		Confidence:         0.95,
-		SequentialMethod:   config.SequentialOBrienFleming,
-		Checkpoints:        []int{10, 20, 40},
-		OfflineSampleCap:   40,
-		MaxCanaryPercent:   10,
-		MaxLiveTasks:       40,
+		Kind:                 config.AdaptationLessonRetrieval,
+		PrimaryEndpoint:      config.EndpointDeterministicProxy,
+		MinPracticalEffect:   0.25,
+		Confidence:           0.95,
+		SequentialMethod:     config.SequentialOBrienFleming,
+		Checkpoints:          []int{10, 20, 40},
+		OfflineSampleCap:     40,
+		MaxCanaryPercent:     10,
+		MaxLiveTasks:         40,
 		PostMergeWindowHours: 24,
-		RollbackThreshold:  0.10,
+		RollbackThreshold:    0.10,
 	}
 }
 

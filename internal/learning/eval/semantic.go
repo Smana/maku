@@ -12,9 +12,9 @@ import (
 
 // Closed semantic evaluator errors.
 var (
-	ErrSameModelFamily          = errors.New("eval: semantic judge must belong to an independent model family (Q27)")
-	ErrJudgeRouteDataClass      = errors.New("eval: internal artifact cannot be sent to a public semantic judge (A4)")
-	ErrIndependentJudgeMissing  = errors.New("eval: independent semantic judge unavailable on data-class route")
+	ErrSameModelFamily           = errors.New("eval: semantic judge must belong to an independent model family (Q27)")
+	ErrJudgeRouteDataClass       = errors.New("eval: internal artifact cannot be sent to a public semantic judge (A4)")
+	ErrIndependentJudgeMissing   = errors.New("eval: independent semantic judge unavailable on data-class route")
 	ErrSemanticJudgeUncalibrated = errors.New("eval: semantic judge calibration below minimum agreement")
 )
 

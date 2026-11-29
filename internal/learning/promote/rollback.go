@@ -35,7 +35,7 @@ type RollbackRequest struct {
 
 // RollbackResult reports the restored variant pointer and any live runs revoked under security containment.
 type RollbackResult struct {
-	Variant        store.LearningVariant
+	Variant         store.LearningVariant
 	RevokedLiveRuns int
 }
 

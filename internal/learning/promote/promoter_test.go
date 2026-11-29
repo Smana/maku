@@ -72,7 +72,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 	prom := &Promoter{Store: fs.As(store.RoleLearningPromote)}
 
 	// Refuses policy hash drift!
-	if _, err := prom.PromoteVariant(t.Context(), PromoteVariantRequest{
+	if _, err := prom.PromoteVariant(t.Context(), VariantRequest{
 		Repository: "Smana/maku", ScopeKey: scope, EvaluationID: "eval_p1",
 		CandidateSHA: "sha256:v1", ExpectedBaseSHA: "", CurrentPolicyHash: "sha256:different",
 	}); !errors.Is(err, ErrPolicyHashMismatch) {
@@ -80,7 +80,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 	}
 
 	// Refuses broader scope than evaluated!
-	if _, err := prom.PromoteVariant(t.Context(), PromoteVariantRequest{
+	if _, err := prom.PromoteVariant(t.Context(), VariantRequest{
 		Repository: "Smana/maku", ScopeKey: "Smana/maku|*|*", EvaluationID: "eval_p1",
 		CandidateSHA: "sha256:v1", ExpectedBaseSHA: "", CurrentPolicyHash: policyHash,
 	}); !errors.Is(err, ErrScopeWideningRefused) {
@@ -88,7 +88,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 	}
 
 	// Refuses changed artifact hash!
-	if _, err := prom.PromoteVariant(t.Context(), PromoteVariantRequest{
+	if _, err := prom.PromoteVariant(t.Context(), VariantRequest{
 		Repository: "Smana/maku", ScopeKey: scope, EvaluationID: "eval_p1",
 		CandidateSHA: "sha256:tampered", ExpectedBaseSHA: "", CurrentPolicyHash: policyHash,
 	}); !errors.Is(err, ErrArtifactHashMismatch) {
@@ -96,7 +96,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 	}
 
 	// Valid promotion succeeds and records currentSHA=sha256:v1.
-	v1, err := prom.PromoteVariant(t.Context(), PromoteVariantRequest{
+	v1, err := prom.PromoteVariant(t.Context(), VariantRequest{
 		Repository: "Smana/maku", ScopeKey: scope, EvaluationID: "eval_p1",
 		CandidateSHA: "sha256:v1", ExpectedBaseSHA: "", CurrentPolicyHash: policyHash,
 		ExpectedCorpusHash: m1.CorpusHash, CurrentValidityEpoch: "ep_1",
@@ -107,7 +107,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 
 	// Stale base CAS fails with store.ErrBaseMismatch!
 	seedPassingEvaluation(t, fs, "eval_p2", scope, "les_2", "sha256:v2", "sha256:stale", "ep_1", pol)
-	if _, err := prom.PromoteVariant(t.Context(), PromoteVariantRequest{
+	if _, err := prom.PromoteVariant(t.Context(), VariantRequest{
 		Repository: "Smana/maku", ScopeKey: scope, EvaluationID: "eval_p2",
 		CandidateSHA: "sha256:v2", ExpectedBaseSHA: "sha256:stale", CurrentPolicyHash: policyHash,
 	}); !errors.Is(err, store.ErrBaseMismatch) {
@@ -128,7 +128,7 @@ func TestPromoterEnforcesAuthorshipHashesScopeAndCAS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	act, err := prom.PromoteClaim(t.Context(), PromoteClaimRequest{
+	act, err := prom.PromoteClaim(t.Context(), ClaimRequest{
 		Repository: c.Repository, ClaimID: c.ID, ExpectedVersion: evClaim.Version,
 		EvaluationID: "eval_p1", CurrentPolicyHash: policyHash, CurrentValidityEpoch: "ep_1",
 	})

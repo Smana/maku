@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/ledger"
 	"github.com/Smana/maku/internal/factory/minter"
@@ -106,7 +107,7 @@ func (s SandboxRunSpec) LedgerReservation() ledger.Reservation {
 // CheckRuntimeSupport verifies that the cluster uses maku.ogenki.io runs (A15).
 // Clusters using cloud-native-ref's composition report not_evaluable until supported.
 func CheckRuntimeSupport(kind runwatch.Kind) error {
-	if kind.Group != runwatch.DefaultKind.Group {
+	if kind.Group != v1alpha1.GroupVersion.Group {
 		return fmt.Errorf("%w: group %q does not support learning sandbox runs", ErrSandboxRuntimeUnsupported, kind.Group)
 	}
 	return nil
