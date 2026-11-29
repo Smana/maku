@@ -44,6 +44,9 @@ type AgentRunList struct {
 // +kubebuilder:validation:XValidation:rule="self.dataClass != 'internal' || !has(self.__loop__) || !has(self.__loop__.checks) || !self.__loop__.checks",message="an internal run runs no repository checks"
 // +kubebuilder:validation:XValidation:rule="has(self.__loop__) == has(oldSelf.__loop__) && (!has(self.__loop__) || (has(self.__loop__.checks) == has(oldSelf.__loop__.checks) && (!has(self.__loop__.checks) || self.__loop__.checks == oldSelf.__loop__.checks) && has(self.__loop__.search) == has(oldSelf.__loop__.search) && (!has(self.__loop__.search) || self.__loop__.search == oldSelf.__loop__.search)))",message="loop is immutable and cannot be added or removed after creation"
 // +kubebuilder:validation:XValidation:rule="self.dataClass == 'public' || !has(self.model) || !(self.model in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard', 'gemini-light'])",message="an internal run never names a provider alias"
+// +kubebuilder:validation:XValidation:rule="has(self.learning) == has(oldSelf.learning) && (!has(self.learning) || self.learning == oldSelf.learning)",message="learning is immutable and cannot be added, removed, or modified after creation"
+// +kubebuilder:validation:XValidation:rule="!has(self.learning) || !has(self.learning.candidateBranch) || (self.principal == 'system:learning' && !has(self.roomRef))",message="learning.candidateBranch is only allowed for system:learning runs with no roomRef"
+// +kubebuilder:validation:XValidation:rule="!has(self.learning) || !has(self.learning.artifactOutputOnly) || !self.learning.artifactOutputOnly || self.principal == 'system:learning'",message="learning.artifactOutputOnly is only allowed for system:learning runs"
 type AgentRunSpec struct {
 	// +kubebuilder:validation:Enum=implementer;reviewer;tester;triager
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="role is immutable"
@@ -140,6 +143,38 @@ type AgentRunSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="services is immutable"
 	// +optional
 	Services []AgentRunService `json:"services,omitempty"`
+	// Learning pins CREATE-only learning provenance and isolated adaptation sandbox bounds (PR 7 Task 2).
+	// +optional
+	Learning *AgentRunLearning `json:"learning,omitempty"`
+}
+
+// AgentRunLearning carries CREATE-only learning provenance and adaptation sandbox confinement.
+type AgentRunLearning struct {
+	// JobID uniquely identifies an isolated learning adaptation or evaluation job.
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[a-z0-9][a-z0-9._-]{1,63}$`
+	// +optional
+	JobID string `json:"jobId,omitempty"`
+	// VariantSHA pins the exact immutable factory variant hash served to this run.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	VariantSHA string `json:"variantSha,omitempty"`
+	// ManifestSHA pins the exact immutable recall snapshot hash served to this run.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	ManifestSHA string `json:"manifestSha,omitempty"`
+	// Arm records the experiment arm (stable, canary, control) fixed at creation.
+	// +kubebuilder:validation:Enum=stable;canary;control
+	// +optional
+	Arm string `json:"arm,omitempty"`
+	// CandidateBranch confines a write-capable adaptation sandbox strictly to learning/candidates/<id>.
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^learning/candidates/[a-z0-9][a-z0-9._-]{1,63}$`
+	// +optional
+	CandidateBranch string `json:"candidateBranch,omitempty"`
+	// ArtifactOutputOnly confines an adaptation job to exporting bounded diff/result artifacts only.
+	// +optional
+	ArtifactOutputOnly bool `json:"artifactOutputOnly,omitempty"`
 }
 
 // AgentRunService is one loopback service sidecar.

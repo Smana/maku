@@ -97,9 +97,12 @@ const (
 	AnnRoutinePromptSHA = "agents.ogenki.io/routine-prompt-sha"
 	// AnnLearningManifestSHA, AnnLearningVariantSHA, and AnnLearningArm pin the immutable learning
 	// recall snapshot, factory variant, and experiment arm at CREATE only (A12, A20).
-	AnnLearningManifestSHA = "agents.ogenki.io/learning-manifest-sha"
-	AnnLearningVariantSHA  = "agents.ogenki.io/learning-variant-sha"
-	AnnLearningArm         = "agents.ogenki.io/learning-arm"
+	AnnLearningManifestSHA     = "agents.ogenki.io/learning-manifest-sha"
+	AnnLearningVariantSHA      = "agents.ogenki.io/learning-variant-sha"
+	AnnLearningArm             = "agents.ogenki.io/learning-arm"
+	AnnLearningJobID           = "agents.ogenki.io/learning-job-id"
+	AnnLearningCandidateBranch = "agents.ogenki.io/learning-candidate-branch"
+	AnnLearningImageDigest     = "agents.ogenki.io/learning-image-digest"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -202,9 +205,13 @@ type Spec struct {
 	Size, Image string
 	// Services are spec.services: the loopback service sidecars of the repository's runtime.
 	Services []string
-	// LearningManifestSHA, LearningVariantSHA, and LearningArm pin the immutable learning snapshot
-	// and experiment arm at CREATE only; empty writes none.
+	// LearningManifestSHA, LearningVariantSHA, LearningArm, LearningJobID, LearningCandidateBranch,
+	// LearningImageDigest, and LearningArtifactOnly pin CREATE-only learning provenance and sandbox
+	// confinement; empty writes none.
 	LearningManifestSHA, LearningVariantSHA, LearningArm string
+	LearningJobID, LearningCandidateBranch               string
+	LearningImageDigest                                  string
+	LearningArtifactOnly                                 bool
 }
 
 // Loop is the claim's spec.loop; JudgeModel "" writes no judgeModel, which the composition reads
@@ -319,10 +326,24 @@ func (s Spec) Validate() error {
 		{"learningManifestSHA", s.LearningManifestSHA},
 		{"learningVariantSHA", s.LearningVariantSHA},
 		{"learningArm", s.LearningArm},
+		{"learningJobID", s.LearningJobID},
+		{"learningCandidateBranch", s.LearningCandidateBranch},
+		{"learningImageDigest", s.LearningImageDigest},
 	} {
 		if f.val != "" && (len(f.val) > 128 || strings.ContainsAny(f.val, "\r\n\t ")) {
 			errs = append(errs, fmt.Errorf("%s %q must be at most 128 non-whitespace bytes", f.name, f.val))
 		}
+	}
+	if s.LearningCandidateBranch != "" {
+		if !strings.HasPrefix(s.LearningCandidateBranch, "learning/candidates/") {
+			errs = append(errs, fmt.Errorf("learningCandidateBranch %q must sit under learning/candidates/", s.LearningCandidateBranch))
+		}
+		if s.Principal != PrincipalLearning || s.RoomRef != "" {
+			errs = append(errs, errors.New("learningCandidateBranch requires principal system:learning and empty roomRef"))
+		}
+	}
+	if s.LearningArtifactOnly && s.Principal != PrincipalLearning {
+		errs = append(errs, errors.New("learningArtifactOnly requires principal system:learning"))
 	}
 	return errors.Join(errs...)
 }
@@ -473,6 +494,37 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.LearningArm != "" {
 		ann[AnnLearningArm] = s.LearningArm
 	}
+	if s.LearningJobID != "" {
+		ann[AnnLearningJobID] = s.LearningJobID
+	}
+	if s.LearningCandidateBranch != "" {
+		ann[AnnLearningCandidateBranch] = s.LearningCandidateBranch
+	}
+	if s.LearningImageDigest != "" {
+		ann[AnnLearningImageDigest] = s.LearningImageDigest
+	}
+	if s.LearningJobID != "" || s.LearningVariantSHA != "" || s.LearningManifestSHA != "" || s.LearningArm != "" || s.LearningCandidateBranch != "" || s.LearningArtifactOnly {
+		learningSpec := map[string]any{}
+		if s.LearningJobID != "" {
+			learningSpec["jobId"] = s.LearningJobID
+		}
+		if s.LearningVariantSHA != "" {
+			learningSpec["variantSha"] = s.LearningVariantSHA
+		}
+		if s.LearningManifestSHA != "" {
+			learningSpec["manifestSha"] = s.LearningManifestSHA
+		}
+		if s.LearningArm != "" {
+			learningSpec["arm"] = s.LearningArm
+		}
+		if s.LearningCandidateBranch != "" {
+			learningSpec["candidateBranch"] = s.LearningCandidateBranch
+		}
+		if s.LearningArtifactOnly {
+			learningSpec["artifactOutputOnly"] = true
+		}
+		spec["learning"] = learningSpec
+	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
 		slices.Sort(types)
@@ -518,9 +570,11 @@ type Run struct {
 	// provenance annotations.
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
-	// LearningManifestSHA, LearningVariantSHA, and LearningArm mirror the CREATE-only learning
-	// provenance annotations.
+	// LearningManifestSHA, LearningVariantSHA, LearningArm, LearningJobID, LearningCandidateBranch,
+	// and LearningImageDigest mirror the CREATE-only learning provenance annotations.
 	LearningManifestSHA, LearningVariantSHA, LearningArm string
+	LearningJobID, LearningCandidateBranch               string
+	LearningImageDigest                                  string
 }
 
 // FromUnstructured reads a claim. ok is false for one that is not a run: not named
@@ -543,9 +597,12 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
 		RoutinePromptSHA:    u.GetAnnotations()[AnnRoutinePromptSHA],
-		LearningManifestSHA: u.GetAnnotations()[AnnLearningManifestSHA],
-		LearningVariantSHA:  u.GetAnnotations()[AnnLearningVariantSHA],
-		LearningArm:         u.GetAnnotations()[AnnLearningArm]}
+		LearningManifestSHA:     u.GetAnnotations()[AnnLearningManifestSHA],
+		LearningVariantSHA:      u.GetAnnotations()[AnnLearningVariantSHA],
+		LearningArm:             u.GetAnnotations()[AnnLearningArm],
+		LearningJobID:           u.GetAnnotations()[AnnLearningJobID],
+		LearningCandidateBranch: u.GetAnnotations()[AnnLearningCandidateBranch],
+		LearningImageDigest:     u.GetAnnotations()[AnnLearningImageDigest]}
 	r.PRDraft, _, _ = unstructured.NestedBool(u.Object, "spec", "prDraft")
 	// The CREATE-only start seq (R48): absent means the room was empty when the run was created.
 	if v, err := strconv.ParseInt(u.GetAnnotations()[AnnStartSeq], 10, 64); err == nil {

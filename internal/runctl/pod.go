@@ -181,6 +181,26 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if sha := r.Annotations[runs.AnnRoutinePromptSHA]; runs.ValidRoutinePromptSHA(sha) {
 		env = append(env, corev1.EnvVar{Name: "AGENT_ROUTINE_PROMPT_SHA", Value: sha})
 	}
+	if l := s.Learning; l != nil {
+		if l.VariantSHA != "" {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_VARIANT_SHA", Value: l.VariantSHA})
+		}
+		if l.ManifestSHA != "" {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_MANIFEST_SHA", Value: l.ManifestSHA})
+		}
+		if l.Arm != "" {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_ARM", Value: l.Arm})
+		}
+		if l.JobID != "" {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_JOB_ID", Value: l.JobID})
+		}
+		if l.CandidateBranch != "" {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_CANDIDATE_BRANCH", Value: l.CandidateBranch})
+		}
+		if l.ArtifactOutputOnly {
+			env = append(env, corev1.EnvVar{Name: "MAKU_LEARNING_ARTIFACT_ONLY", Value: "1"})
+		}
+	}
 	if forgeAPIDenied(r) { // HR37: the gh wrapper refuses forge reads; the run uses forge_read
 		env = append(env, corev1.EnvVar{Name: "FORGE_READ", Value: "1"})
 	}
