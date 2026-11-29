@@ -47,6 +47,13 @@ describe("the install banner", () => {
     expect(b.textContent).toContain("Scheduled backups are off");
     expect(b.textContent).not.toContain("Use this install for demos only.");
   });
+  it("warns about unsigned chat approvals without marking the install demo-only (chat_unsigned_deputy)", () => {
+    const b = renderInstallBanner(["chat_unsigned_deputy"])!;
+    expect(b.getAttribute("role")).toBe("alert");
+    expect(b.textContent).toBe("Chat push approvals run over an unsigned transport (allowUnsignedDecisions is set): " +
+      "a compromised chat adapter could forge forge.push decisions. Switch to Events API mode or approve pushes in the Room UI.");
+    expect(b.textContent).not.toContain("Use this install for demos only.");
+  });
   it("is mounted above the page from GET /api/install", async () => {
     document.body.innerHTML = `<div id="app"></div>`;
     const app = document.getElementById("app")!;

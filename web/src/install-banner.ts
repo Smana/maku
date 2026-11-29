@@ -15,6 +15,8 @@ const SAYS: Record<string, string> = {
     "Set it on the Repository: the next release refuses private code without it.",
   db_single_replica: "The rooms database runs as a single bundled replica (Tier-1 Pilot): " +
     "restarts or node drains briefly interrupt rooms until the pod returns.",
+  chat_unsigned_deputy: "Chat push approvals run over an unsigned transport (allowUnsignedDecisions is set): " +
+    "a compromised chat adapter could forge forge.push decisions. Switch to Events API mode or approve pushes in the Room UI.",
   db_backups_off: "Scheduled backups are off for the bundled rooms database: " +
     "enable postgres.backup or take CSI VolumeSnapshots.",
 };
