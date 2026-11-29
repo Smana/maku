@@ -184,7 +184,7 @@ func (s *Server) coordinationDraftTool() mcpTool {
 			"the parent and each child are confirmed by their maintainers on the parent's room page, and merges stay on GitHub.",
 		schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["plan","planHash","planning","on_behalf_of"],"properties":{` +
 			`"plan":{"type":"object"},"planHash":{"type":"string","pattern":"^[0-9a-f]{64}$"},"planning":{"type":"object"},` +
-			`"on_behalf_of":{"type":"string","pattern":"` + onBehalfRE.String() + `"}}}`),
+			`"on_behalf_of":{"type":"string","pattern":"` + onBehalfPattern + `"}}}`),
 		output: json.RawMessage(`{"type":"object","required":["parentTask","planHash","version"],"properties":{"parentTask":{"type":"string"},"planHash":{"type":"string"},"version":{"type":"integer"}}}`),
 		call: func(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 			var a struct {
@@ -193,7 +193,7 @@ func (s *Server) coordinationDraftTool() mcpTool {
 				Planning   coordination.PlanningReconciliation `json:"planning"`
 				OnBehalfOf string                              `json:"on_behalf_of"`
 			}
-			if !p.Sponsored || mcpwire.DecodeArgs(args, &a) != nil || !envelope.ValidID(a.Plan.ID) || !onBehalfRE.MatchString(a.OnBehalfOf) {
+			if !p.Sponsored || mcpwire.DecodeArgs(args, &a) != nil || !envelope.ValidID(a.Plan.ID) || !validOnBehalf(a.OnBehalfOf) {
 				return nil, toolError("invalid_arguments: plan, planHash, planning and on_behalf_of, from coordination_plan")
 			}
 			out, err := s.CoordinationWrites.CoordinationDraft(ctx, p.AccessToken, a.Plan.ID,

@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -37,21 +38,45 @@ const SlackLinkTTL = 10 * time.Minute
 
 // SlackLinkStore is the part of the store the link reads and writes; *store.Store has it.
 type SlackLinkStore interface {
-	MintSlackCode(ctx context.Context, codeSHA256 []byte, c store.SlackCode, now time.Time) error
-	SlackCode(ctx context.Context, codeSHA256 []byte, now time.Time) (store.SlackCode, error)
-	LinkSlack(ctx context.Context, codeSHA256 []byte, team, sub string, now time.Time) (store.SlackCode, error)
-	SlackLinksOf(ctx context.Context, sub string) ([]store.SlackLink, error)
-	UnlinkSlack(ctx context.Context, team, user, sub string) (bool, error)
+	MintChatCode(ctx context.Context, codeSHA256 []byte, c store.ChatCode, now time.Time) error
+	ChatCode(ctx context.Context, codeSHA256 []byte, now time.Time) (store.ChatCode, error)
+	LinkChat(ctx context.Context, codeSHA256 []byte, provider, workspace, sub string, now time.Time) (store.ChatCode, error)
+	ChatLinksOf(ctx context.Context, sub string) ([]store.ChatLink, error)
+	UnlinkChat(ctx context.Context, provider, workspace, user, sub string) (bool, error)
 }
 
-// SlackLinker is human.slackLink: who may mint codes (the Slack App's sponsored principal,
+// SlackLinker is human.slackLink: who may mint codes (the chat App's sponsored principal,
 // system:<name>), for which workspace, and the repository whose installation names a login.
+// TeamID is the Slack workspace; Workspaces names the workspace of each other provider that
+// links (a provider absent from it has no link page), so provider "slack" is TeamID alone.
 type SlackLinker struct {
 	Store      SlackLinkStore
 	Principal  string
 	TeamID     string
+	Workspaces map[string]string
 	Repository string
 	Rand       io.Reader // nil: crypto/rand
+}
+
+// workspace is the one workspace provider links serve, "" when the provider is not enabled.
+func (l *SlackLinker) workspace(provider string) string {
+	if provider == "slack" {
+		return l.TeamID
+	}
+	return l.Workspaces[provider]
+}
+
+// providerLabel is how the page names a provider.
+func providerLabel(provider string) string {
+	switch provider {
+	case "slack":
+		return "Slack"
+	case "teams":
+		return "Microsoft Teams"
+	case "matrix":
+		return "Matrix"
+	}
+	return provider
 }
 
 // The link's outcomes, rooms_slack_links_total{outcome}: a closed list.
@@ -111,9 +136,18 @@ func (s *Server) mintsLinks(p authn.Principal) bool {
 	return s.SlackLink != nil && p.Sponsored && p.ID == s.SlackLink.Principal
 }
 
-// slackLinkTools are the Slack App's two link tools, listed to it alone.
+// slackLinkTools are the chat App's link tools, listed to it alone: chat_link_code and chat_unlink
+// for any provider, slack_link_code and slack_unlink as their Slack-only aliases.
 func (s *Server) slackLinkTools() []mcpTool {
+	chatProps := `"provider":{"type":"string","enum":["slack","teams","matrix"]},"workspace":{"type":"string","minLength":1,"maxLength":128},"user":{"type":"string","minLength":1,"maxLength":128}`
 	return []mcpTool{
+		{name: "chat_link_code", call: s.chatLinkCode,
+			description: "Mint a one-time link for a chat user to link their chat user to their rooms account. Post the url to that user only.",
+			schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["provider","workspace","user"],"properties":{` + chatProps + `,` +
+				`"handle":{"type":"string","maxLength":256},"name":{"type":"string","maxLength":256}}}`)},
+		{name: "chat_unlink", call: s.chatUnlink,
+			description: "Remove a chat user's link, at that chat user's own request.",
+			schema:      json.RawMessage(`{"type":"object","additionalProperties":false,"required":["provider","workspace","user"],"properties":{` + chatProps + `}}`)},
 		{name: "slack_link_code", call: s.slackLinkCode,
 			description: "Mint a one-time link for a Slack user to link their Slack user to their rooms account. Post the url to that user only.",
 			schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["team","user"],"properties":{` +
@@ -126,30 +160,64 @@ func (s *Server) slackLinkTools() []mcpTool {
 	}
 }
 
-type slackUserArgs struct {
-	Team   string `json:"team"`
-	User   string `json:"user"`
-	Handle string `json:"handle"`
-	Name   string `json:"name"`
+type chatUserArgs struct {
+	Provider, Workspace, User string
+	Handle, Name              string
 }
 
-func (s *Server) slackUserArgs(args json.RawMessage) (slackUserArgs, error) {
-	var a slackUserArgs
-	if mcpwire.DecodeArgs(args, &a) != nil || !slackTeamRE.MatchString(a.Team) || !slackUserRE.MatchString(a.User) {
-		return a, toolError("invalid_arguments: team is T…, user is U… or W…")
+// chatArgs reads chat_link_code's and chat_unlink's arguments: a valid identity of a provider
+// this broker links, in its one workspace.
+func (s *Server) chatArgs(args json.RawMessage) (chatUserArgs, error) {
+	var a struct {
+		Provider  string `json:"provider"`
+		Workspace string `json:"workspace"`
+		User      string `json:"user"`
+		Handle    string `json:"handle"`
+		Name      string `json:"name"`
 	}
+	if mcpwire.DecodeArgs(args, &a) != nil || !sponsored.ValidChatParts(a.Provider, a.Workspace, a.User) {
+		return chatUserArgs{}, toolError("invalid_arguments: provider is slack, teams or matrix; workspace and user are that provider's ids")
+	}
+	out := chatUserArgs{Provider: a.Provider, Workspace: a.Workspace, User: a.User, Handle: a.Handle, Name: a.Name}
+	if want := s.SlackLink.workspace(a.Provider); want == "" || a.Workspace != want {
+		return out, toolError(linkWrongTeam + ": this workspace is not the one the factory serves")
+	}
+	return out, nil
+}
+
+// slackUserArgs is chatArgs for the Slack aliases: team and user, provider slack.
+func (s *Server) slackUserArgs(args json.RawMessage) (chatUserArgs, error) {
+	var a struct {
+		Team   string `json:"team"`
+		User   string `json:"user"`
+		Handle string `json:"handle"`
+		Name   string `json:"name"`
+	}
+	if mcpwire.DecodeArgs(args, &a) != nil || !sponsored.ValidChatParts("slack", a.Team, a.User) {
+		return chatUserArgs{}, toolError("invalid_arguments: team is T…, user is U… or W…")
+	}
+	out := chatUserArgs{Provider: "slack", Workspace: a.Team, User: a.User, Handle: a.Handle, Name: a.Name}
 	if a.Team != s.SlackLink.TeamID {
-		return a, toolError(linkWrongTeam + ": this workspace is not the one the factory serves")
+		return out, toolError(linkWrongTeam + ": this workspace is not the one the factory serves")
 	}
-	return a, nil
+	return out, nil
 }
 
-// slackLinkCode is slack_link_code: a fresh code for the Slack user, replacing their earlier one.
+// slackLinkCode is slack_link_code: chat_link_code for provider slack.
 func (s *Server) slackLinkCode(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
+	return s.mintCode(ctx, p, "slack_link_code", args, s.slackUserArgs)
+}
+
+// chatLinkCode is chat_link_code: a fresh code for the chat user, replacing their earlier one.
+func (s *Server) chatLinkCode(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
+	return s.mintCode(ctx, p, "chat_link_code", args, s.chatArgs)
+}
+
+func (s *Server) mintCode(ctx context.Context, p authn.Principal, tool string, args json.RawMessage, parse func(json.RawMessage) (chatUserArgs, error)) (any, error) {
 	if !s.mintsLinks(p) {
-		return nil, toolError("unknown tool: slack_link_code")
+		return nil, toolError("unknown tool: " + tool)
 	}
-	a, err := s.slackUserArgs(args)
+	a, err := parse(args)
 	if err != nil {
 		s.linkCounted(ctx, linkWrongTeam)
 		return nil, err
@@ -165,7 +233,7 @@ func (s *Server) slackLinkCode(ctx context.Context, p authn.Principal, args json
 	code := strings.ToLower(linkCode.EncodeToString(raw))
 	now := s.now()
 	exp := now.Add(SlackLinkTTL)
-	err = s.SlackLink.Store.MintSlackCode(ctx, codeSHA256(code), store.SlackCode{Team: a.Team, User: a.User, Handle: slackName(a.Handle), Name: slackName(a.Name), Expires: exp}, now)
+	err = s.SlackLink.Store.MintChatCode(ctx, codeSHA256(code), store.ChatCode{Provider: a.Provider, Workspace: a.Workspace, User: a.User, Handle: slackName(a.Handle), Name: slackName(a.Name), Expires: exp}, now)
 	if errors.Is(err, store.ErrTooManyCodes) {
 		s.linkCounted(ctx, linkTooManyCodes)
 		return nil, toolError(linkTooManyCodes + ": too many links are waiting; try again in a few minutes")
@@ -175,20 +243,33 @@ func (s *Server) slackLinkCode(ctx context.Context, p authn.Principal, args json
 		return nil, err
 	}
 	s.linkCounted(ctx, linkMinted)
-	return map[string]any{"url": strings.TrimSuffix(s.PublicURL, "/") + "/link/slack?code=" + code,
+	path := "/link/chat/" + a.Provider
+	if tool == "slack_link_code" {
+		path = "/link/slack" // the alias the Slack App has always posted
+	}
+	return map[string]any{"url": strings.TrimSuffix(s.PublicURL, "/") + path + "?code=" + code,
 		"expiresAt": exp.UTC().Format(time.RFC3339)}, nil
 }
 
-// slackUnlink is slack_unlink: the Slack user's link goes, whoever's account it was to.
+// slackUnlink is slack_unlink: chat_unlink for provider slack.
 func (s *Server) slackUnlink(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
+	return s.unlinkChat(ctx, p, "slack_unlink", args, s.slackUserArgs)
+}
+
+// chatUnlink is chat_unlink: the chat user's link goes, whoever's account it was to.
+func (s *Server) chatUnlink(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
+	return s.unlinkChat(ctx, p, "chat_unlink", args, s.chatArgs)
+}
+
+func (s *Server) unlinkChat(ctx context.Context, p authn.Principal, tool string, args json.RawMessage, parse func(json.RawMessage) (chatUserArgs, error)) (any, error) {
 	if !s.mintsLinks(p) {
-		return nil, toolError("unknown tool: slack_unlink")
+		return nil, toolError("unknown tool: " + tool)
 	}
-	a, err := s.slackUserArgs(args)
+	a, err := parse(args)
 	if err != nil {
 		return nil, err
 	}
-	gone, err := s.SlackLink.Store.UnlinkSlack(ctx, a.Team, a.User, "")
+	gone, err := s.SlackLink.Store.UnlinkChat(ctx, a.Provider, a.Workspace, a.User, "")
 	if err != nil {
 		s.linkCounted(ctx, linkError)
 		return nil, err
@@ -199,40 +280,42 @@ func (s *Server) slackUnlink(ctx context.Context, p authn.Principal, args json.R
 	return map[string]any{"unlinked": gone}, nil
 }
 
-// linkPage is what /link/slack renders.
+// linkPage is what /link/chat/{provider} (and its /link/slack alias) renders.
 type linkPage struct {
 	Notice, Refusal string
 	Confirm         *linkConfirm
-	Links           []store.SlackLink
+	Links           []store.ChatLink
 	Login           string
+	Provider, Label string // the provider and how the page names it
+	Base            string // the page's own path, where its forms post
 }
 
 type linkConfirm struct {
-	Code, Team, User, Handle, Name string
+	Code, Workspace, User, Handle, Name string
 }
 
 // The link page: no script, the room UI's CSP, and forms that post to this origin only.
 var linkTemplate = template.Must(template.New("link").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Link Slack</title><link rel="stylesheet" href="/link/slack.css"></head>
+<title>Link {{.Label}}</title><link rel="stylesheet" href="/link/chat.css"></head>
 <body><main>
-<h1>Link Slack to your account</h1>
+<h1>Link {{.Label}} to your account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
 {{with .Confirm}}
 <section class="confirm">
-<p>Link Slack user <strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong> in workspace {{.Team}} to your account (GitHub: <strong>@{{$.Login}}</strong>)?</p>
+<p>Link {{$.Label}} user <strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong> in workspace {{.Workspace}} to your account (GitHub: <strong>@{{$.Login}}</strong>)?</p>
 {{if .Name}}<p>Display name, set by that user: {{.Name}}</p>{{end}}
-<p class="warn">Never confirm a link someone sent you. Confirm only if you posted <code>@factory link</code> yourself and this Slack user is you:
-once linked, its check marks in Slack file factory tasks sponsored by @{{$.Login}}. Linking grants nothing else: you must still maintain the repository.</p>
-<form method="post" action="/link/slack"><input type="hidden" name="code" value="{{.Code}}"><button type="submit">Link</button></form>
+<p class="warn">Never confirm a link someone sent you. Confirm only if you posted <code>@factory link</code> yourself and this {{$.Label}} user is you:
+once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$.Login}}. Linking grants nothing else: you must still maintain the repository.</p>
+<form method="post" action="{{$.Base}}"><input type="hidden" name="code" value="{{.Code}}"><button type="submit">Link</button></form>
 </section>
 {{end}}
-<h2>Your Slack links</h2>
+<h2>Your {{.Label}} links</h2>
 {{if .Links}}<ul>{{range .Links}}
-<li>{{if .Handle}}@{{.Handle}} {{end}}({{.User}}){{if .Name}}, display name {{.Name}}{{end}}, workspace {{.Team}}, since {{.LinkedAt.Format "2006-01-02"}}
-<form method="post" action="/link/slack/unlink"><input type="hidden" name="team" value="{{.Team}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit">Unlink</button></form></li>
-{{end}}</ul>{{else}}<p>None. Mention <code>@factory link</code> in Slack to make one.</p>{{end}}
+<li>{{if .Handle}}@{{.Handle}} {{end}}({{.User}}){{if .Name}}, display name {{.Name}}{{end}}, workspace {{.Workspace}}, since {{.LinkedAt.Format "2006-01-02"}}
+<form method="post" action="{{$.Base}}/unlink"><input type="hidden" name="workspace" value="{{.Workspace}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit">Unlink</button></form></li>
+{{end}}</ul>{{else}}<p>None. Mention <code>@factory link</code> in {{.Label}} to make one.</p>{{end}}
 </main></body></html>
 `))
 
@@ -242,15 +325,40 @@ form{display:inline;margin-left:.5rem}button{font:inherit;padding:.3rem .9rem;cu
 @media (prefers-color-scheme:dark){body{background:#101418;color:#e6e6e6}.notice{color:#7ad48f}.refusal{color:#ff8a8a}.warn{color:#e0c060}}
 `
 
-// slackLinkRoutes adds /link/slack's routes.
+// slackLinkRoutes adds /link/chat/{provider}'s routes and the /link/slack alias of
+// /link/chat/slack.
 func (s *Server) slackLinkRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /link/slack", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkGet))))
-	mux.Handle("POST /link/slack", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkConfirm))))
-	mux.Handle("POST /link/slack/unlink", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkUnlink))))
-	mux.Handle("GET /link/slack.css", withCSP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	for _, base := range []string{"/link/chat/{provider}", "/link/slack"} {
+		mux.Handle("GET "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkGet))))
+		mux.Handle("POST "+base, withCSP(sameOriginReferrer(http.HandlerFunc(s.linkConfirm))))
+		mux.Handle("POST "+base+"/unlink", withCSP(sameOriginReferrer(http.HandlerFunc(s.linkUnlink))))
+	}
+	css := withCSP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = io.WriteString(w, linkCSS)
-	})))
+	}))
+	mux.Handle("GET /link/chat.css", css)
+	mux.Handle("GET /link/slack.css", css) // the page's earlier stylesheet path
+}
+
+// linkProvider is the provider a link route serves: "slack" on the /link/slack alias, else the
+// path's, which must be one this broker links. A refusal is written when it is not.
+func (s *Server) linkProvider(w http.ResponseWriter, r *http.Request) (provider, base string, ok bool) {
+	provider = r.PathValue("provider")
+	if provider == "" {
+		return "slack", "/link/slack", true
+	}
+	if s.SlackLink.workspace(provider) == "" || !sponsored.IsChatProvider(provider) {
+		http.NotFound(w, r)
+		return "", "", false
+	}
+	return provider, "/link/chat/" + provider, true
+}
+
+// page is a linkPage for provider with its labels set.
+func newLinkPage(provider, base string, p linkPage) linkPage {
+	p.Provider, p.Label, p.Base = provider, providerLabel(provider), base
+	return p
 }
 
 // linkHuman is the signed-in human behind a link page, or the refusal written. Only a web UI
@@ -314,14 +422,19 @@ func (s *Server) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Principal, page linkPage) {
-	links, err := s.SlackLink.Store.SlackLinksOf(r.Context(), p.Sub)
+func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, p authn.Principal, provider, base string, page linkPage) {
+	page = newLinkPage(provider, base, page)
+	links, err := s.SlackLink.Store.ChatLinksOf(r.Context(), p.Sub)
 	if err != nil {
 		s.log().Warn("slack links unreadable", "err", err)
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page.Links = links
+	for _, l := range links {
+		if l.Provider == provider {
+			page.Links = append(page.Links, l)
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a code rides the URL and the form
 	if err := linkTemplate.Execute(w, page); err != nil {
@@ -349,13 +462,13 @@ func (s *Server) githubLogin(w http.ResponseWriter, r *http.Request, p authn.Pri
 
 // linkCode checks a code for p: live, of the App's workspace, and p's account linked to GitHub.
 // It answers the page's refusal, or "" with the code and login.
-func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Principal, code string) (store.SlackCode, string, string, bool) {
+func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Principal, provider, code string) (store.ChatCode, string, string, bool) {
 	ctx := r.Context()
 	if !linkCodeRE.MatchString(code) {
 		s.linkCounted(ctx, linkCodeInvalid)
-		return store.SlackCode{}, "", refusalCodeInvalid, true
+		return store.ChatCode{}, "", refusalCodeInvalid, true
 	}
-	c, err := s.SlackLink.Store.SlackCode(ctx, codeSHA256(code), s.now())
+	c, err := s.SlackLink.Store.ChatCode(ctx, codeSHA256(code), s.now())
 	switch {
 	case errors.Is(err, store.ErrCodeInvalid):
 		s.linkCounted(ctx, linkCodeInvalid)
@@ -365,9 +478,9 @@ func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Princi
 		s.linkCounted(ctx, linkError)
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return c, "", "", false
-	case c.Team != s.SlackLink.TeamID:
+	case c.Provider != provider || c.Workspace != s.SlackLink.workspace(provider):
 		s.linkCounted(ctx, linkWrongTeam)
-		return c, "", "This link is for another Slack workspace than the one the factory serves.", true
+		return c, "", "This link is for another " + providerLabel(provider) + " workspace than the one the factory serves.", true
 	}
 	login, ok := s.githubLogin(w, r, p)
 	if !ok {
@@ -386,26 +499,30 @@ func (s *Server) linkCode(w http.ResponseWriter, r *http.Request, p authn.Princi
 // refusalNoGitHubLink sends a human with no GitHub account link to /link/github (v4 D8).
 const refusalNoGitHubLink = "Your account has no GitHub link: link your GitHub account on /link/github, then open this link again."
 
-const refusalCodeInvalid = "This link expired or was already used: mention @factory link in Slack for a new one."
+const refusalCodeInvalid = "This link expired or was already used: mention @factory link in chat for a new one."
 
 // linkGet is GET /link/slack: with a code, the confirmation; always, the account's links.
 func (s *Server) linkGet(w http.ResponseWriter, r *http.Request) {
+	provider, base, ok := s.linkProvider(w, r)
+	if !ok {
+		return
+	}
 	p, ok := s.linkHuman(w, r)
 	if !ok {
 		return
 	}
 	page := linkPage{}
 	if code := r.URL.Query().Get("code"); code != "" {
-		c, login, refusal, ok := s.linkCode(w, r, p, code)
+		c, login, refusal, ok := s.linkCode(w, r, p, provider, code)
 		if !ok {
 			return
 		}
 		page.Refusal, page.Login = refusal, login
 		if refusal == "" {
-			page.Confirm = &linkConfirm{Code: code, Team: c.Team, User: c.User, Handle: c.Handle, Name: c.Name}
+			page.Confirm = &linkConfirm{Code: code, Workspace: c.Workspace, User: c.User, Handle: c.Handle, Name: c.Name}
 		}
 	}
-	s.renderLink(w, r, p, page)
+	s.renderLink(w, r, p, provider, base, page)
 }
 
 // postForm parses a small urlencoded form.
@@ -420,7 +537,8 @@ func postForm(w http.ResponseWriter, r *http.Request) bool {
 
 // linkConfirm is POST /link/slack: the code is used once and its Slack user linked to p.
 func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
-	if !s.sameOrigin(w, r) {
+	provider, base, ok := s.linkProvider(w, r)
+	if !ok || !s.sameOrigin(w, r) {
 		return
 	}
 	p, ok := s.linkHuman(w, r)
@@ -429,27 +547,27 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	code := r.PostForm.Get("code")
-	_, login, refusal, ok := s.linkCode(w, r, p, code)
+	_, login, refusal, ok := s.linkCode(w, r, p, provider, code)
 	if !ok {
 		return
 	}
 	if refusal != "" {
-		s.renderLink(w, r, p, linkPage{Refusal: refusal})
+		s.renderLink(w, r, p, provider, base, linkPage{Refusal: refusal})
 		return
 	}
-	c, err := s.SlackLink.Store.LinkSlack(ctx, codeSHA256(code), s.SlackLink.TeamID, p.Sub, s.now())
+	c, err := s.SlackLink.Store.LinkChat(ctx, codeSHA256(code), provider, s.SlackLink.workspace(provider), p.Sub, s.now())
 	switch {
 	case errors.Is(err, store.ErrCodeInvalid): // used by a racing confirm
 		s.linkCounted(ctx, linkCodeInvalid)
-		s.renderLink(w, r, p, linkPage{Refusal: refusalCodeInvalid})
+		s.renderLink(w, r, p, provider, base, linkPage{Refusal: refusalCodeInvalid})
 		return
 	case errors.Is(err, store.ErrAlreadyLinked):
 		s.linkCounted(ctx, linkAlready)
-		s.renderLink(w, r, p, linkPage{Refusal: "This Slack user is linked to another account: it must mention @factory unlink first, then ask for a new link."})
+		s.renderLink(w, r, p, provider, base, linkPage{Refusal: "This " + providerLabel(provider) + " user is linked to another account: it must mention @factory unlink first, then ask for a new link."})
 		return
 	case errors.Is(err, store.ErrTooManyLinks):
 		s.linkCounted(ctx, linkTooMany)
-		s.renderLink(w, r, p, linkPage{Refusal: "Your account holds the most Slack users it may: unlink one below, then open the link again."})
+		s.renderLink(w, r, p, provider, base, linkPage{Refusal: "Your account holds the most " + providerLabel(provider) + " users it may: unlink one below, then open the link again."})
 		return
 	case err != nil:
 		s.log().Warn("slack link failed", "err", err)
@@ -462,35 +580,39 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 	if c.Handle != "" {
 		who = "@" + c.Handle + " (" + c.User + ")"
 	}
-	s.renderLink(w, r, p, linkPage{Notice: "Linked: Slack user " + who + " now files tasks sponsored by @" + login +
+	s.renderLink(w, r, p, provider, base, linkPage{Notice: "Linked: " + providerLabel(provider) + " user " + who + " now files tasks sponsored by @" + login +
 		", on the repositories @" + login + " maintains."})
 }
 
 // linkUnlink is POST /link/slack/unlink: one of p's own links goes.
 func (s *Server) linkUnlink(w http.ResponseWriter, r *http.Request) {
-	if !s.sameOrigin(w, r) {
+	provider, base, ok := s.linkProvider(w, r)
+	if !ok || !s.sameOrigin(w, r) {
 		return
 	}
 	p, ok := s.linkHuman(w, r)
 	if !ok || !postForm(w, r) {
 		return
 	}
-	team, user := r.PostForm.Get("team"), r.PostForm.Get("user")
-	if !slackTeamRE.MatchString(team) || !slackUserRE.MatchString(user) {
+	workspace, user := r.PostForm.Get("workspace"), r.PostForm.Get("user")
+	if workspace == "" { // the Slack page's earlier form field
+		workspace = r.PostForm.Get("team")
+	}
+	if !sponsored.ValidChatParts(provider, workspace, user) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	gone, err := s.SlackLink.Store.UnlinkSlack(r.Context(), team, user, p.Sub)
+	gone, err := s.SlackLink.Store.UnlinkChat(r.Context(), provider, workspace, user, p.Sub)
 	if err != nil {
 		s.log().Warn("slack unlink failed", "err", err)
 		s.linkCounted(r.Context(), linkError)
 		http.Error(w, "unavailable: try again", http.StatusServiceUnavailable)
 		return
 	}
-	page := linkPage{Notice: "Nothing to unlink: that Slack user is not linked to your account."}
+	page := linkPage{Notice: "Nothing to unlink: that " + providerLabel(provider) + " user is not linked to your account."}
 	if gone {
 		s.linkCounted(r.Context(), linkUnlinked)
-		page.Notice = "Unlinked: Slack user " + user + " no longer files as you."
+		page.Notice = "Unlinked: " + providerLabel(provider) + " user " + user + " no longer files as you."
 	}
-	s.renderLink(w, r, p, page)
+	s.renderLink(w, r, p, provider, base, page)
 }

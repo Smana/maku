@@ -313,21 +313,20 @@ func (s *Server) sponsorOf(ctx context.Context, cfg *config.Config, sp *config.S
 // self-serve link, never a login the caller sent. It does not ask whether the login maintains
 // anything: sponsorOf holds it to the maintainers, and the catalogue only reports whether it is one.
 func (s *Server) onBehalfLogin(ctx context.Context, sp *config.Sponsored, onBehalfOf, repository string) (string, int, string) {
-	id, found := strings.CutPrefix(onBehalfOf, "slack:")
-	if !found {
-		return "", http.StatusForbidden, "not_linked" // only slack:<team>/<user> links exist
+	team, user, ok := sponsored.SlackParts(onBehalfOf)
+	if !ok {
+		return "", http.StatusForbidden, "not_linked" // only Slack users link here so far
 	}
-	if login, ok := sp.OnBehalfOf.Slack[id]; ok {
+	if login, ok := sp.OnBehalfOf.Slack[team+"/"+user]; ok {
 		return login, 0, ""
 	}
-	return s.selfServeLogin(ctx, sp, id, repository)
+	return s.selfServeLogin(ctx, sp, team, user, repository)
 }
 
 // selfServeLogin is the GitHub login a Slack user's self-serve link resolves to on repository.
 // No link, an inactive account or an account with no GitHub link is not_linked; a lookup that
 // fails is link_unverified, never a guess.
-func (s *Server) selfServeLogin(ctx context.Context, sp *config.Sponsored, id, repository string) (string, int, string) {
-	team, user, _ := strings.Cut(id, "/")
+func (s *Server) selfServeLogin(ctx context.Context, sp *config.Sponsored, team, user, repository string) (string, int, string) {
 	if !sp.OnBehalfOf.SlackLinks || s.SlackLinks == nil || s.Logins == nil {
 		return "", http.StatusForbidden, "not_linked"
 	}

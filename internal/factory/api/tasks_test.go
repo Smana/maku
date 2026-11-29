@@ -630,3 +630,27 @@ func TestCreateTaskAlreadyExistsCacheLag(t *testing.T) {
 		}
 	})
 }
+
+// TestSponsorOfChatIdentity: the canonical chat:slack: form and the slack: alias sponsor alike,
+// and a provider with no link here is not_linked.
+func TestSponsorOfChatIdentity(t *testing.T) {
+	for name, c := range map[string]struct {
+		onBehalfOf string
+		status     int
+		reason     string
+	}{
+		"canonical":          {"chat:slack:T01ABC/U02DEF", 201, ""},
+		"alias":              {"slack:T01ABC/U02DEF", 201, ""},
+		"teams has no link":  {"chat:teams:tenant-1/oid-2", 403, "not_linked"},
+		"unknown provider":   {"chat:discord:g/u", 403, "not_linked"},
+		"canonical bad user": {"chat:slack:T01ABC/x", 403, "not_linked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTaskServer(t, slack, 0)
+			rec := postTask(s, strings.Replace(draft, "slack:T01ABC/U02DEF", c.onBehalfOf, 1), "k")
+			if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.reason) {
+				t.Fatalf("%d %s, want %d %s", rec.Code, rec.Body, c.status, c.reason)
+			}
+		})
+	}
+}

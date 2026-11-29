@@ -90,6 +90,7 @@ const (
 	ReasonTimedOut        = "timed_out"         // 503: the request's deadline passed before it was written; retry
 	ReasonStreamingFailed = "streaming_refused" // 500: the connection cannot stream
 	ReasonBadSlackUser    = "bad_slack_user"    // 400: a Slack link read without a T… team and a U…/W… user
+	ReasonBadChatUser     = "bad_chat_user"     // 400: a chat link read with no valid provider, workspace and user
 	ReasonNotLinked       = "not_linked"        // 404: the Slack user has no self-serve link, or the sub no GitHub link
 	ReasonBadSub          = "bad_sub"           // 400: a GitHub link read without a sub of 1 to 128 bytes
 	ReasonBadGrant        = "bad_grant"         // 400: a grant lookup or move that is not one: a bad id, repository, class, hash or version

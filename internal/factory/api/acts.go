@@ -18,6 +18,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/sponsored"
 )
 
 // ActRequest is the POST /v1/tasks/{task}/stops and /retries body (SI23, WR4). Unknown fields are
@@ -147,9 +148,8 @@ func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}
@@ -330,9 +330,8 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}
@@ -493,9 +492,8 @@ func (s *Server) actTask(w http.ResponseWriter, r *http.Request, retry bool) {
 					refuse(w, http.StatusForbidden, "repository_not_allowed")
 					return
 				}
-				id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-				team, user, slash := strings.Cut(id, "/")
-				if !ok || !slash || team == "" || user == "" {
+				_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+				if !ok {
 					reply(w, http.StatusOK, ActResult{Result: ActNotLinked})
 					return
 				}

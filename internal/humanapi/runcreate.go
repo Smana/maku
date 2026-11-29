@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,7 +46,15 @@ var runCreateSchema = json.RawMessage(`{"type":"object","additionalProperties":f
 	`"plan":{"type":"object"},"plan_hash":{"type":"string","pattern":"` + hashRE.String() + `"},` +
 	`"handoff":{"type":"string","minLength":1,"maxLength":128}}}`)
 
-var onBehalfRE = regexp.MustCompile(`^slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}$`)
+// onBehalfPattern is validOnBehalf as a JSON Schema pattern (the tools' on_behalf_of).
+const onBehalfPattern = `^(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|chat:(slack:T[A-Z0-9]{2,20}/[UW][A-Z0-9]{2,20}|(teams|matrix):[A-Za-z0-9._=@+-]{1,128}/[A-Za-z0-9._=@+-]{1,128}))$`
+
+// validOnBehalf is whether s names a chat user: chat:<provider>:<workspace>/<user>, or the
+// slack:<team>/<user> alias.
+func validOnBehalf(s string) bool {
+	_, err := sponsored.ParseChatIdentity(s)
+	return err == nil
+}
 
 type runCreateArgs struct {
 	Repo           string  `json:"repo"`
@@ -210,7 +217,7 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 	if !sponsored.ValidRef(a.Ref) {
 		return runrequest.TaskResult{}, nil, toolError("bad_ref: ref is a git ref of at most 256 characters")
 	}
-	if a.OnBehalfOf != "" && !onBehalfRE.MatchString(a.OnBehalfOf) {
+	if a.OnBehalfOf != "" && !validOnBehalf(a.OnBehalfOf) {
 		return runrequest.TaskResult{}, nil, toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
 	}
 	if !planPresent(a.Plan) && a.PlanHash != "" {
@@ -365,7 +372,7 @@ func (s *Server) fromHandoff(ctx context.Context, p authn.Principal, a *runCreat
 		return toolError("invalid_arguments: handoff replaces plan, title and text: the broker files the plan it stored")
 	case a.OnBehalfOf == "":
 		return toolError("invalid_arguments: on_behalf_of is required with a handoff: it is the Slack user who confirmed it")
-	case !onBehalfRE.MatchString(a.OnBehalfOf):
+	case !validOnBehalf(a.OnBehalfOf):
 		return toolError("invalid_arguments: on_behalf_of is slack:<team>/<user>")
 	case a.PlanHash != "" && !hashRE.MatchString(a.PlanHash):
 		return toolError("invalid_arguments: plan_hash is the sha256: value the plan was shown with")

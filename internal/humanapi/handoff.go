@@ -24,6 +24,7 @@ import (
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/roomview"
+	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -586,7 +587,7 @@ func (s *Server) draftRequester(ctx context.Context, p authn.Principal, a intake
 		if s.Intake == nil || s.Intake.Links == nil {
 			return req, nil, intake.ReasonRefusal(intake.ReasonNotLinked)
 		}
-		team, user, _ := strings.Cut(strings.TrimPrefix(a.OnBehalfOf, "slack:"), "/")
+		team, user, _ := sponsored.SlackParts(a.OnBehalfOf)
 		linked, found, err := s.Intake.Links.SlackLink(ctx, team, user)
 		switch {
 		case err != nil:

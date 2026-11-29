@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/factory/issuebody"
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/factory/taskid"
+	"github.com/Smana/maku/internal/sponsored"
 )
 
 // AnswerForge reads and updates an issue's body as the factory App for POST /v1/tasks/{task}/answers.
@@ -173,9 +174,8 @@ func (s *Server) answerTask(w http.ResponseWriter, r *http.Request) {
 	if humanAnswer {
 		login, code, reason = s.linkedLogin(ctx, p, repo)
 	} else {
-		id, ok := strings.CutPrefix(in.OnBehalfOf, "slack:")
-		team, user, slash := strings.Cut(id, "/")
-		if !ok || !slash || team == "" || user == "" {
+		_, _, ok := sponsored.SlackParts(in.OnBehalfOf)
+		if !ok {
 			reply(w, http.StatusOK, ActResult{Result: AnswerNotLinked})
 			return
 		}
