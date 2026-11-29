@@ -1,7 +1,7 @@
 # Zero-config file-hotspot and past-incident hints: implementation plan
 
 **Spec:** [`docs/superpowers/specs/2026-11-29-file-hotspot-hints-design.md`](../specs/2026-11-29-file-hotspot-hints-design.md)
-(Calls H1–H6).
+(Decisions Q1–Q6).
 
 **Goal:** Build a zero-config, in-memory cached trouble index (`internal/factory/hotspots`) over
 existing `Task` CRs and bounded GitHub failure signals (non-drill reverts, monitor regressions,
@@ -108,7 +108,7 @@ PR hand-offs — completely silent when there is no file overlap, with zero new 
 2. Write failing tests in `internal/factory/reconciler`:
    - A PR touching a recently reverted file gets the advisory callout on its hand-off comment.
    - A live `MergePolicy` touching a recently reverted file still arms normally (advisory-only
-     invariant H3 — zero gate refusal added).
+     invariant Q3 — zero gate refusal added).
 3. Implement `narrate.WithHotspots` and call it before `r.withRecord` on PR hand-off events in
    `internal/factory/reconciler/merge.go` and on `ReviewPosted` in `internal/factory/reconciler/team.go`,
    reusing the already-read `ArmInputs.Stats` / `PullFiles` paths so no extra diff read occurs.
