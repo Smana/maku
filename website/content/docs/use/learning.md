@@ -9,6 +9,18 @@ aliases:
 
 Developer-journey learning turns real friction across Maku's lifecycle — review corrections, check failures, and maintainer revisions — into bounded repository lessons that are quarantined first, evaluated independently before activating, and inspectable or stoppable in one click.
 
+```mermaid
+flowchart LR
+  factory["maku-factory<br/>(observe / assist / evolve)"] -->|"redacted attestations"| api["maku-learning api<br/>(:8083 TLS · learning_api)"]
+  api -->|"snapshot recall<br/>(contentSHA pinned)"| factory
+  api --> db[("PostgreSQL learning schema<br/>6 isolated roles + RLS")]
+  reflect["maku-learning reflect<br/>(learning_reflect)"] -->|"quarantined claims<br/>(no holdout access)"| db
+  eval["maku-learning evaluate<br/>(learning_evaluate)"] -->|"holdout replay/shadow<br/>+ 10-vector adversarial"| db
+  promote["maku-learning promote<br/>(learning_promote)"] -->|"CAS activation<br/>& variant pointer"| db
+  humans["Web UI (/learning) · Slack<br/>CLI · Human MCP"] -->|"inspect · stop lesson<br/>rollback variant"| broker["maku-broker :8080"]
+  broker -->|"previous-hash rollback<br/>& provenance views"| api
+```
+
 ## Modes and progressive opt-in
 
 | Mode | Behavior | Default |

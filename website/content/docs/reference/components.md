@@ -24,6 +24,8 @@ Binaries, container images, listening ports, release tags, Kubernetes resources 
 | `:8080` | maku-slack | Slack's events, `POST /slack/events` |
 | `:8081` | maku-slack | The broker's webhooks, `POST /webhooks`, cluster only |
 | `:9090` | maku-slack | Metrics and probes |
+| `:8083` | maku-learning | Reloaded TLS 1.3 internal learning API (`api` subcommand): episode ingestion, provenance views, snapshot recall, and previous-hash rollbacks |
+| `:9090` | maku-learning | Learning metrics (`maku_learning_*`) and probes |
 
 ## Binaries and images
 
@@ -32,6 +34,7 @@ Binaries, container images, listening ports, release tags, Kubernetes resources 
 | `maku-broker` | Stateless service in `agent-system`; owns the `Room` CRD (`maku.ogenki.io/v1alpha1`); subcommands `serve`, `retention`, `migrate` | `ghcr.io/smana/maku-broker` |
 | `maku-bridge` | Native sidecar in every `AgentRun` pod that names a room; relays harness events, carries the room token | `ghcr.io/smana/maku-bridge` |
 | `maku-factory` | The factory's orchestrator in `agent-system`, two replicas, one leading; owns the `Task` CRD; chart `oci://ghcr.io/smana/charts/maku-factory` | `ghcr.io/smana/maku-factory` |
+| `maku-learning` | Opt-in isolated learning control plane in `agent-system`; one PostgreSQL login role per container (`migrate`, `api`, `reflect`, `evaluate`, `promote`, `retention`) ([Learning reference]({{< relref "/docs/reference/learning.md" >}})) | `ghcr.io/smana/maku-learning` |
 | `maku-harness` | Main container of every `AgentRun` pod: OpenHands agent-server plus `agent-run`, the git credential helper, `gh` with the PR footer and the trailer hook ([`images/maku-harness`](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md)) | `ghcr.io/smana/maku-harness` |
 | `maku-run-controller` | A Deployment, on clusters without cloud-native-ref's Crossplane runtime; reconciles `maku.ogenki.io` AgentRuns into gVisor pods | `ghcr.io/smana/maku-run-controller` |
 | `maku-slack` | The factory's Slack App, a Deployment beside the factory; its config is `--config` or `SLACK_APP_CONFIG` ([Slack App]({{< relref "/docs/use/slack.md" >}})) | `ghcr.io/smana/maku-slack` |
@@ -188,3 +191,4 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Out | `internal/factory/rooms` | The broker's system API over TLS |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | The run meter; the metrics; one root span per task |
 | API | `internal/factory/api` | `POST /v1/runs` |
+| Learning | `cmd/maku-learning`, `internal/learning/*`, `internal/store/learningmigrations/` | Isolated learning control plane (`api`, `reflect`, `evaluate`, `promote`, `retention`), snapshot-pinned recall, content-addressed adaptations, code proof, drift epochs, opt-in personal preferences, two-repository federation, and net DevEx value reporting ([Learning reference]({{< relref "/docs/reference/learning.md" >}})) |
