@@ -54,11 +54,10 @@ Check the **Issue** section first: the agents read nothing else, and the planner
 
 **4. Edit by replying.** Reply in the thread to revise the plan (for example `the acceptance check should also verify no other page links to the old name`). The proposal updates in place with `‹changed›` markers.
 
-**5. Confirm.** A maintainer clicks **Confirm** or reacts ✅. The app files the issue and posts the room URL:
+**5. Confirm.** You, the author, click **Confirm**: the app posts a Confirm card naming the exact line it files; click its **Confirm** within ten minutes. The app files the issue and posts the room URL:
 
 ```text
-Filed #N for @you, sponsored by GitHub @your-login; the factory starts it.
-Room: https://rooms.example/r/<room>
+Filed #N for @you; the factory starts it. Room: https://rooms.example/r/<room>
 ```
 
 **6. Follow in the thread.** The thread posts `Triaged.`, `Pull request #… opened.`, and `The work waits for a human (…)`. Reply `status`, `needs me`, or `the pull request` anytime; thread replies do not steer the agent.

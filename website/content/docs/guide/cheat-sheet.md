@@ -62,7 +62,7 @@ Every way to talk to Maku, on one page. Labels and comments go on the GitHub iss
 | `@factory link` / `@factory unlink` | A one-time page that links your Slack user to your GitHub login / removes the link |
 | `@factory <request>` | One plan message: issue, Workflow select, Budget |
 | A reply in the plan's thread, or a workflow choice | The same plan message, updated in place |
-| **Confirm**, or a ✅ reaction (a maintainer) | The issue filed and the task started |
+| **Confirm**, then the Confirm card's **Confirm** (the author) | The issue filed and the task started |
 | `status`, `needs me`, `what changed`, `the pull request` | State, budget, and gate decision, read from the broker |
 | Reply to a question, then **Confirm** | Writes the decision record to the issue; restarts the task when you are a maintainer |
 | `stop` or **Stop**, then **Confirm** (a maintainer) | Ends the task's run; the pull request stays open (`Ended: stopped`) |
