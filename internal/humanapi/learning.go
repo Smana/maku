@@ -13,6 +13,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	lclient "github.com/Smana/maku/internal/learning/client"
+	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -320,7 +321,7 @@ func (s *Server) authorizeLearningAction(ctx context.Context, p authn.Principal,
 	if p.Sponsored {
 		// Only a linked chat human may act via sponsored principal; any other sponsored principal or
 		// unlinked chat user is refused (A16).
-		if req.OnBehalfOf == "" || !onBehalfRE.MatchString(req.OnBehalfOf) || s.LearningAccess == nil {
+		if _, err := sponsored.ParseChatIdentity(req.OnBehalfOf); err != nil || s.LearningAccess == nil {
 			return http.StatusForbidden, "sponsored_chat_unlinked", ""
 		}
 		sub, linked := s.LearningAccess.ResolveLinkedChatSubject(ctx, req.OnBehalfOf)
