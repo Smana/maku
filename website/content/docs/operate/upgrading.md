@@ -71,13 +71,17 @@ No value changes. The broker's schema migration `chat_seam` adds the provider-ke
 links only there; `/link/slack` and `slack_link_code` keep working, on the new tables.
 
 - **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
-  place, unread. The next minor's cleanup migration copies `slack_links` into `chat_links` once more
-  (`ON CONFLICT DO NOTHING`), then drops both.
+  place and no longer read. An unlink on the new broker deletes the user's `slack_links` row as well
+  as the `chat_links` one. The next minor's cleanup migration copies `slack_links` into `chat_links`
+  once more (`ON CONFLICT DO NOTHING`), then drops both, so it brings back no link removed after the
+  upgrade.
 - **During the rolling update.** The chart migrates in an init container, so replicas of the
   previous release keep serving while the new ones start, against the legacy tables. A link someone
   completes on an old replica in that window lands in `slack_links` only: the new broker answers
-  that user `not_linked` until they link again, or until the cleanup migration copies it. A link
-  code minted before the upgrade is not copied (a code lives 10 minutes): ask the App for a new one.
+  that user `not_linked` until they link again, or until the cleanup migration copies it. An unlink
+  made on an old replica in that window is not honoured by the new broker, which still holds the
+  copied link: the user unlinks again. A link code minted before the upgrade is not copied (a code
+  lives 10 minutes): ask the App for a new one.
 - **Rolling back.** The previous release reads `slack_links`, which is intact, so every link made
   before the upgrade survives a rollback. Links made after the upgrade live in `chat_links` only
   and are lost by it: those users link again.

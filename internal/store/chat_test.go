@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,19 +34,20 @@ func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	last := files[len(files)-1]
-	if !strings.HasSuffix(last.Name, "_chat_seam.sql") {
-		t.Skipf("a later migration follows chat_seam: %s", last.Name)
+	// Located by name and migrated up to, so a later migration never skips this test.
+	seam := slices.IndexFunc(files, func(f migrations.File) bool { return strings.HasSuffix(f.Name, "_chat_seam.sql") })
+	if seam < 0 {
+		t.Fatal("no chat_seam migration")
 	}
 	dsn := emptyOwnedDB(t)
-	if _, err := migrate(t.Context(), dsn, files[:len(files)-1], log); err != nil {
+	if _, err := migrate(t.Context(), dsn, files[:seam], log); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, dsn, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at)
 		VALUES ('T01ABC', 'U02DEF', 'dana', 'Dana', 'zsub1', '2026-11-01T10:00:00Z')`)
 	exec(t, dsn, `INSERT INTO slack_link_codes (code_sha256, team_id, user_id, expires_at)
 		VALUES (sha256('x'::bytea), 'T01ABC', 'U02DEF', now() + interval '5 minutes')`)
-	if _, err := migrate(t.Context(), dsn, files, log); err != nil {
+	if _, err := migrate(t.Context(), dsn, files[:seam+1], log); err != nil {
 		t.Fatal(err)
 	}
 	if got := query(t, dsn, `SELECT provider || '/' || workspace_id || '/' || user_id || '/' || sub || '/' || handle || '/' || display_name
@@ -60,6 +62,49 @@ func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	}
 	if got := query(t, dsn, `SELECT count(*)::text FROM chat_link_codes`); got != "0" {
 		t.Fatalf("chat_link_codes rows: %s, want no copy", got)
+	}
+}
+
+// An unlink on the new broker also removes the user's legacy slack_links row (v5 §1.1): the next
+// minor's cleanup migration copies slack_links into chat_links once more, and a stale row would
+// bring back a link its user or an admin removed after the upgrade.
+func TestStore_UnlinkChat_RemovesTheLegacySlackRow(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, super := open(t)
+	seed := func(team, user, sub string) {
+		t.Helper()
+		exec(t, super, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at)
+			VALUES ('`+team+`', '`+user+`', 'h', 'N', '`+sub+`', now()) ON CONFLICT DO NOTHING`)
+		exec(t, super, `INSERT INTO chat_links (provider, workspace_id, user_id, sub, linked_at, updated_at)
+			VALUES ('slack', '`+team+`', '`+user+`', '`+sub+`', now(), now()) ON CONFLICT DO NOTHING`)
+	}
+	legacy := func(team, user string) string {
+		return query(t, super, `SELECT count(*)::text FROM slack_links WHERE team_id = '`+team+`' AND user_id = '`+user+`'`)
+	}
+	seed("T01ABC", "U01", "dana")
+	seed("T01ABC", "U02", "dana")
+	seed("T01ABC", "U03", "eve")
+
+	// Another account's unlink removes neither row.
+	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U03", "dana"); err != nil || gone || legacy("T01ABC", "U03") != "1" {
+		t.Fatalf("another account's: %v %v, legacy %s", gone, err, legacy("T01ABC", "U03"))
+	}
+	// The account's own, and the chat user's own (sub ""), remove both.
+	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U01", "dana"); err != nil || !gone || legacy("T01ABC", "U01") != "0" {
+		t.Fatalf("account unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U01"))
+	}
+	if gone, err := s.UnlinkSlack(ctx, "T01ABC", "U02", ""); err != nil || !gone || legacy("T01ABC", "U02") != "0" {
+		t.Fatalf("user unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U02"))
+	}
+	// A link made on an old replica during the rolling update lives in slack_links only: unlinking
+	// it on the new broker removes it too.
+	exec(t, super, `INSERT INTO slack_links (team_id, user_id, handle, display_name, sub, linked_at) VALUES ('T01ABC', 'U04', '', '', 'eve', now())`)
+	if gone, err := s.UnlinkChat(ctx, "slack", "T01ABC", "U04", "eve"); err != nil || !gone || legacy("T01ABC", "U04") != "0" {
+		t.Fatalf("legacy-only unlink: %v %v, legacy %s", gone, err, legacy("T01ABC", "U04"))
+	}
+	// Another provider never touches slack_links.
+	if _, err := s.UnlinkChat(ctx, "teams", "T01ABC", "U03", ""); err != nil || legacy("T01ABC", "U03") != "1" {
+		t.Fatalf("teams unlink touched slack_links: %v %s", err, legacy("T01ABC", "U03"))
 	}
 }
 

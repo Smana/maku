@@ -64,7 +64,8 @@ CREATE INDEX chat_replay_fence_expiry ON chat_replay_fence (expires_at);
 -- Existing Slack links carry over. slack_links and slack_link_codes both stay for one release:
 -- the chart migrates in an init container, so replicas of the previous release keep serving their
 -- link routes against them during the rolling update. slack_link_codes is not copied (its codes
--- live 10 minutes). The next minor's cleanup migration copies slack_links once more, then drops both.
+-- live 10 minutes). The next minor's cleanup migration copies slack_links once more, then drops both;
+-- the new broker's unlinks delete the slack_links row too, so that copy brings back no removed link.
 INSERT INTO chat_links (provider, workspace_id, user_id, sub, handle, display_name, linked_at, updated_at)
   SELECT 'slack', team_id, user_id, sub, handle, display_name, linked_at, linked_at FROM slack_links
   ON CONFLICT DO NOTHING;

@@ -65,3 +65,29 @@ func TestChatProofMetric_CountsRouteRefusalsOnce(t *testing.T) {
 		}
 	})
 }
+
+// A successful signed action counts exactly one ok: VerifyAction counts no success, and the route's
+// settle adds the one count with its answer. A replay of it is one replay, never a second ok.
+func TestChatProofMetric_OneOkPerSignedAction(t *testing.T) {
+	links := chatLinkTable{"slack/" + slackTeam + "/U02": "own"}
+	_, tasks := newFakeFactoryActs(t, "stopped")
+	rig := newChatRig(t, config.ChatTransportEvents, false)
+	withMetrics := func(s *Server, _ *fanout.Hub, _ *hubView) { s.ChatProof.Metrics = s.Metrics }
+	e := setup(t, withSponsored(sponsoredP), chatActsOn(t, rig, links, tasks, nil), withMetrics)
+	click := signedClick(t, "U02", "confirm:stop", mustJSON(t, map[string]string{"room": roomID, "by": "U02"}), roomID, "")
+	if got, res := chatPost(t, e, chatStopPath, click); got != http.StatusOK || res != "stopped" {
+		t.Fatalf("signed stop: %d %s", got, res)
+	}
+	if got, res := chatPost(t, e, chatStopPath, click); got != http.StatusConflict || res != "replay_detected" {
+		t.Fatalf("replay: %d %s", got, res)
+	}
+	got := scrape(t, e)
+	for _, want := range []string{
+		`maku_rooms_chat_proof_total{provider="slack",result="ok",transport="events"} 1`,
+		`maku_rooms_chat_proof_total{provider="slack",result="replay",transport="events"} 1`,
+	} {
+		if !strings.Contains(got, want+"\n") {
+			t.Fatalf("missing %s:\n%s", want, got)
+		}
+	}
+}

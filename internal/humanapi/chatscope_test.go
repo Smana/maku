@@ -43,9 +43,9 @@ func TestChat_RefusesForeignProviderOrWorkspace(t *testing.T) {
 			"another provider's unlink":       {"chat_unlink", map[string]any{"provider": "teams", "workspace": "tenant-1", "user": "oid-2"}},
 			"another Slack workspace":         {"chat_link_code", map[string]any{"provider": "slack", "workspace": "T09OTHER", "user": "U02DEF"}},
 			"another team on the slack alias": {"slack_link_code", map[string]any{"team": "T09OTHER", "user": "U02DEF"}},
-			"on behalf of a Teams user":       {"run_create", map[string]any{"repository": "Smana/ai-native-ref", "on_behalf_of": "chat:teams:tenant-1/oid-2"}},
-			"on behalf of another workspace":  {"run_create", map[string]any{"repository": "Smana/ai-native-ref", "on_behalf_of": "slack:T09OTHER/U02DEF"}},
-			"a handoff for another workspace": {"handoff", map[string]any{"on_behalf_of": "chat:slack:T09OTHER/U02DEF"}},
+			"on behalf of a Teams user":       {"run_create", scopeRunCreate("chat:teams:tenant-1/oid-2")},
+			"on behalf of another workspace":  {"run_create", scopeRunCreate("slack:T09OTHER/U02DEF")},
+			"a handoff for another workspace": {"handoff", scopeHandoff("chat:slack:T09OTHER/U02DEF")},
 		} {
 			t.Run(name, func(t *testing.T) {
 				got := call(t, e, bearer("slack-app"), tc.tool, tc.args)
@@ -57,6 +57,15 @@ func TestChat_RefusesForeignProviderOrWorkspace(t *testing.T) {
 		// Its own provider and workspace are served.
 		if got := call(t, e, bearer("slack-app"), "chat_link_code", map[string]any{"provider": "slack", "workspace": "T01ABC", "user": "U02DEF"}); got.isError {
 			t.Fatalf("own workspace: %+v", got)
+		}
+		// Its own workspace's users, in either form, pass the scope: whatever the tool answers next,
+		// it is not not_permitted.
+		for _, who := range []string{"slack:T01ABC/U02DEF", "chat:slack:T01ABC/U02DEF"} {
+			for tool, args := range map[string]map[string]any{"run_create": scopeRunCreate(who), "handoff": scopeHandoff(who)} {
+				if got := call(t, e, bearer("slack-app"), tool, args); strings.HasPrefix(got.text, "not_permitted") || strings.HasPrefix(got.text, "invalid_arguments") {
+					t.Fatalf("%s for own %s: %+v, want past the scope and the schema", tool, who, got)
+				}
+			}
 		}
 	})
 
@@ -94,4 +103,15 @@ func TestChat_RefusesForeignProviderOrWorkspace(t *testing.T) {
 			})
 		}
 	})
+}
+
+// scopeRunCreate is a run_create call valid in every field but on_behalf_of's scope.
+func scopeRunCreate(onBehalfOf string) map[string]any {
+	return map[string]any{"repo": "Smana/ai-native-ref", "text": "Fix the typo in the README", "dataClass": "public",
+		"max_cost": 1, "on_behalf_of": onBehalfOf}
+}
+
+// scopeHandoff is a handoff call valid in every field but on_behalf_of's scope.
+func scopeHandoff(onBehalfOf string) map[string]any {
+	return map[string]any{"text": "The README has a typo in its first heading.", "on_behalf_of": onBehalfOf}
 }

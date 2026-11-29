@@ -167,10 +167,32 @@ func (s *Store) ChatLinksOf(ctx context.Context, sub string) ([]ChatLink, error)
 
 // UnlinkChat removes a chat user's link: only when it is sub's, or whoever's it is when sub is ""
 // (the chat user's own request, through the adapter). gone is false when there was nothing to remove.
+//
+// For provider slack it also removes the user's legacy slack_links row, in the same transaction:
+// the next minor's cleanup migration copies slack_links into chat_links once more before dropping
+// it, and a stale row would bring back a link removed after the upgrade. That release, which drops
+// slack_links, removes the second statement.
 func (s *Store) UnlinkChat(ctx context.Context, provider, workspace, user, sub string) (gone bool, err error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM chat_links WHERE provider = $1 AND workspace_id = $2 AND user_id = $3
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `DELETE FROM chat_links WHERE provider = $1 AND workspace_id = $2 AND user_id = $3
 		AND ($4 = '' OR sub = $4)`, provider, workspace, user, sub)
-	return tag.RowsAffected() > 0, err
+	if err != nil {
+		return false, err
+	}
+	gone = tag.RowsAffected() > 0
+	if provider == slackProvider {
+		legacy, err := tx.Exec(ctx, `DELETE FROM slack_links WHERE team_id = $1 AND user_id = $2 AND ($3 = '' OR sub = $3)`,
+			workspace, user, sub)
+		if err != nil {
+			return false, err
+		}
+		gone = gone || legacy.RowsAffected() > 0
+	}
+	return gone, tx.Commit(ctx)
 }
 
 // PurgeChatLinkCodes deletes the codes that expired more than a day before now: what the

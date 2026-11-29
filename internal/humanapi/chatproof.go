@@ -267,8 +267,11 @@ var chatRouteRefusals = map[string]bool{chatTargetMismatch: true, chatActionMism
 	chatConfirmExpired: true}
 
 // settle counts a verified action once its route has answered code: the route's own refusal when
-// it is one of chatRouteRefusals, else ok. VerifyAction counts only its refusals, so every request
-// is counted once; a route that calls VerifyAction calls settle with its answer.
+// it is one of chatRouteRefusals, else ok. Every other answer counts ok, the route's post-proof
+// refusals (bad_request, secret_detected, not_linked, ...) included: the proof and its binding
+// passed, and rooms_chat_actions_total carries the route's outcome. VerifyAction counts only its
+// refusals, so every request is counted once; a route that calls VerifyAction calls settle with its
+// answer.
 func (c *ChatProof) settle(ctx context.Context, principal string, kind ChatActionKind, code string) {
 	cfg, _, ok := c.provider(principal)
 	if !ok {
