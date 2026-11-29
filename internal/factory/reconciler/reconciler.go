@@ -234,7 +234,7 @@ type Reconciler struct {
 	// 4, mergepolicy.Watch.Authority): read once per pass, never cached here. nil: a cut-over
 	// repository's policy is unreadable, and its auto-merge pauses.
 	Authority func(repository string) (mergepolicy.Snapshot, error)
-	Runs RunClient
+	Runs      RunClient
 	// LearningSink emits id-only developer-journey events asynchronously into the bounded outbox;
 	// nil or a full outbox never affects task phase, admission, review, merge, or budgets (Q20, Task 6).
 	LearningSink journey.Sink

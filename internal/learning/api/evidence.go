@@ -25,10 +25,10 @@ type EvidenceViewItem struct {
 
 // EvidenceViewResponse is the response of POST /v1/learning/evidence:view.
 type EvidenceViewResponse struct {
-	Repository      string             `json:"repository"`
-	Purpose         string             `json:"purpose"`
-	EffectiveClass  string             `json:"effectiveDataClass"`
-	Items           []EvidenceViewItem `json:"items"`
+	Repository     string             `json:"repository"`
+	Purpose        string             `json:"purpose"`
+	EffectiveClass string             `json:"effectiveDataClass"`
+	Items          []EvidenceViewItem `json:"items"`
 }
 
 // RegisterEvidenceRoutes registers POST /v1/learning/evidence:view for reflect and evaluate roles.

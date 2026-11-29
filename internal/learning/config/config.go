@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -183,7 +184,7 @@ func Parse(raw []byte, role string) (*Config, error) {
 
 // Load reads path and parses it strictly for role.
 func Load(path, role string) (*Config, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("learning config: read %s: %w", path, err)
 	}

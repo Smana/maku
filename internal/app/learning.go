@@ -123,7 +123,7 @@ func RunLearning(ctx context.Context, log *slog.Logger, args []string, getenv fu
 			IdleTimeout:       60 * time.Second,
 			MaxHeaderBytes:    1 << 20,
 		}
-		ml, err := net.Listen("tcp", cfg.MetricsListen)
+		ml, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.MetricsListen)
 		if err != nil {
 			return fmt.Errorf("maku-learning %s: metrics listen: %w", role, err)
 		}
@@ -157,6 +157,7 @@ func RunLearning(ctx context.Context, log *slog.Logger, args []string, getenv fu
 			Rollbacks:     ls,
 			Redactor:      red,
 		})
+		apiSrv.RegisterEvidenceRoutes()
 		httpSrv := apiSrv.NewHTTPServer(cfg.Listen)
 		if cfg.TLS != nil {
 			tlsCfg, err := tlsreload.Config(cfg.TLS.CertFile, cfg.TLS.KeyFile, log)
@@ -165,7 +166,7 @@ func RunLearning(ctx context.Context, log *slog.Logger, args []string, getenv fu
 			}
 			httpSrv.TLSConfig = tlsCfg
 		}
-		ln, err := net.Listen("tcp", cfg.Listen)
+		ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Listen)
 		if err != nil {
 			return fmt.Errorf("maku-learning api: listen: %w", err)
 		}
