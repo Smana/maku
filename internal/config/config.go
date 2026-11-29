@@ -1192,8 +1192,9 @@ func (c *Config) ApplyDefaults() {
 
 // Validate reports every problem at once. The run issuers' patterns compile here,
 // so the broker's own regexp.MustCompile cannot panic.
+//
+// Validate leaves Warnings alone: they are the load's, appended by ApplyDefaults.
 func (c *Config) Validate() error {
-	c.Warnings = nil
 	var errs []error
 	if c.Human.MCP.SessionStart != nil {
 		errs = append(errs, errors.New("human.mcp.sessionStart was removed: use human.mcp.start"))

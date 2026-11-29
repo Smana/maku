@@ -89,10 +89,15 @@ type ChatIntentsConfig struct {
 }
 
 // withDefaults fills only the absent values, as SlackIntentsConfig's does, so a negative stays
-// negative and is refused. Mode defaults to on (the block exists to classify).
+// negative and is refused. Mode defaults to on (the block exists to classify). YAML 1.1 reads a
+// bare on or off as a boolean, which the decode hands over as "true" or "false": the switch means
+// what the operator wrote, so it is read back as on or off before it is checked.
 func (c ChatIntentsConfig) withDefaults() ChatIntentsConfig {
-	if c.Mode == "" {
+	switch c.Mode {
+	case "", "true":
 		c.Mode = ChatIntentsOn
+	case "false":
+		c.Mode = ChatIntentsOff
 	}
 	if c.MinConfidence == 0 {
 		c.MinConfidence = DefaultMinConfidence
@@ -194,6 +199,9 @@ func (c *Config) applyChatDefaults() {
 			s.LinkRepository = l.Repository
 		}
 		h.Chat.Providers.Slack = s
+		// Once per load: a provider is synthesized only while human.chat is empty, so a second
+		// ApplyDefaults finds it set and adds nothing.
+		c.Warnings = append(c.Warnings, legacyChatWarning)
 		if i := h.SlackIntents; i != nil {
 			h.Chat.Intents = &ChatIntentsConfig{
 				URL: i.URL, APIKeyFile: i.APIKeyFile, MinConfidence: i.MinConfidence, ConfirmTTL: i.ConfirmTTL,
@@ -231,7 +239,6 @@ func (c *Config) validateChat() []error {
 	h := c.Human
 	var errs []error
 	if c.chatSynthesized {
-		c.Warnings = append(c.Warnings, legacyChatWarning)
 		return nil
 	}
 	if h.EffectiveMode() == HumanModeLocal {
@@ -247,8 +254,38 @@ func (c *Config) validateChat() []error {
 	if s := h.Chat.Providers.Slack; s != nil && s.Enabled {
 		errs = append(errs, s.validate(h)...)
 	}
+	errs = append(errs, chatPrincipalsUnique(c.chatProviders())...)
 	if i := h.Chat.Intents; i != nil {
 		errs = append(errs, i.withDefaults().validate()...)
+	}
+	return errs
+}
+
+// chatProvider is one enabled provider's key and the sponsored principal its adapter acts as.
+type chatProvider struct{ name, principal string }
+
+// chatProviders lists the enabled providers in key order. Only slack decodes today: a provider key
+// needs a registered ProofVerifier, so the strict decode refuses any other (v5 §7.1).
+func (c Config) chatProviders() []chatProvider {
+	var out []chatProvider
+	if s := c.Human.Chat.Providers.Slack; s != nil && s.Enabled {
+		out = append(out, chatProvider{name: "slack", principal: s.Principal})
+	}
+	return out
+}
+
+// chatPrincipalsUnique refuses a principal named by two providers: the broker scopes a caller to
+// the one provider and workspace its principal is the adapter of (v5 §1.2), which a shared
+// principal would make ambiguous.
+func chatPrincipalsUnique(ps []chatProvider) []error {
+	var errs []error
+	first := map[string]string{}
+	for _, p := range ps {
+		if prev, ok := first[p.principal]; ok {
+			errs = append(errs, fmt.Errorf("human.chat.providers.%s.principal: %q is already human.chat.providers.%s's: one principal per provider", p.name, p.principal, prev))
+			continue
+		}
+		first[p.principal] = p.name
 	}
 	return errs
 }

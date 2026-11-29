@@ -193,3 +193,91 @@ func TestConfig_HumanChat_ModeLocalRefused(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// The deprecation warning is the load's, appended once by ApplyDefaults when it synthesizes the
+// provider: validating again, or defaulting again, adds no second copy.
+func TestConfig_HumanChat_LegacyWarningOncePerLoad(t *testing.T) {
+	c, err := Load(write(t, valid+slackLink+chatFactory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		n := 0
+		for _, w := range c.Warnings {
+			if w == legacyChatWarning {
+				n++
+			}
+		}
+		return n
+	}
+	if count() != 1 {
+		t.Fatalf("after Load: %v", c.Warnings)
+	}
+	for range 2 {
+		if err := c.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		c.ApplyDefaults()
+	}
+	if count() != 1 {
+		t.Fatalf("after Validate and ApplyDefaults again: %v", c.Warnings)
+	}
+	// Defaulting is what warns, with no Validate behind it.
+	c.Warnings, c.chatSynthesized, c.Human.Chat = nil, false, ChatConfig{}
+	c.ApplyDefaults()
+	if count() != 1 {
+		t.Fatalf("ApplyDefaults alone: %v", c.Warnings)
+	}
+}
+
+// A bare on or off is a YAML 1.1 boolean, decoded as "true" or "false": mode reads it back as the
+// switch the operator wrote.
+func TestConfig_HumanChat_IntentsModeYAMLBoolean(t *testing.T) {
+	base := chatSlack("") + "    intents:\n      url: http://gw/clients/classifier/v1\n      apiKeyFile: /k\n"
+	for raw, want := range map[string]string{
+		"on": ChatIntentsOn, "off": ChatIntentsOff, "true": ChatIntentsOn, "false": ChatIntentsOff,
+		`"on"`: ChatIntentsOn, "shadow": ChatIntentsShadow,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			c, err := Load(write(t, valid+base+"      mode: "+raw+"\n"+chatFactory))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if in, _ := c.ChatIntents(); in.Mode != want {
+				t.Fatalf("mode %s read as %q, want %q", raw, in.Mode, want)
+			}
+		})
+	}
+}
+
+// One principal, one provider (v5 §1.2, §7.1): a provider key needs a registered verifier, so only
+// slack decodes, and no two providers may share a principal.
+func TestConfig_HumanChat_ProviderRules(t *testing.T) {
+	t.Run("only slack is a provider key", func(t *testing.T) {
+		for _, key := range []string{"teams", "matrix", "Slack"} {
+			body := chatBase + "  chat:\n    providers:\n      " + key + ":\n        enabled: true\n        principal: slack-intake\n"
+			_, err := Load(write(t, valid+body+chatFactory))
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("%s: got %v", key, err)
+			}
+		}
+	})
+	t.Run("principals are unique across providers", func(t *testing.T) {
+		errs := chatPrincipalsUnique([]chatProvider{{name: "slack", principal: "intake"}, {name: "teams", principal: "intake"}})
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "human.chat.providers.teams.principal") || !strings.Contains(errs[0].Error(), "slack") {
+			t.Fatalf("got %v", errs)
+		}
+		if errs := chatPrincipalsUnique([]chatProvider{{name: "slack", principal: "a"}, {name: "teams", principal: "b"}}); len(errs) != 0 {
+			t.Fatalf("distinct principals: %v", errs)
+		}
+	})
+	t.Run("the enabled slack provider is listed", func(t *testing.T) {
+		c, err := Load(write(t, valid+chatSlack("")+chatFactory))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.chatProviders(); !slices.Equal(got, []chatProvider{{name: "slack", principal: "slack-intake"}}) {
+			t.Fatalf("%v", got)
+		}
+	})
+}
