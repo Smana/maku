@@ -23,8 +23,10 @@ func chatRetention(t *testing.T, dsn string) *Store {
 	return r
 }
 
-// The migration copies slack_links into chat_links as provider slack, leaves slack_links in
-// place and drops slack_link_codes without a copy.
+// The migration copies slack_links into chat_links as provider slack and leaves both legacy
+// tables in place for one release (ruling R1 reversed): replicas of the previous release keep
+// minting and redeeming codes in slack_link_codes during the rolling update. slack_link_codes is
+// not copied: its codes live 10 minutes. The next minor's cleanup migration drops both.
 func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	files, err := migrations.Files()
@@ -53,8 +55,11 @@ func TestChatSeamMigrationCopiesSlackLinks(t *testing.T) {
 	if got := query(t, dsn, `SELECT count(*)::text FROM slack_links`); got != "1" {
 		t.Fatalf("slack_links rows: %s", got)
 	}
-	if got := query(t, dsn, `SELECT (to_regclass('public.slack_link_codes') IS NULL)::text`); got != "true" {
-		t.Fatal("slack_link_codes still exists")
+	if got := query(t, dsn, `SELECT count(*)::text FROM slack_link_codes`); got != "1" {
+		t.Fatalf("slack_link_codes rows: %s", got)
+	}
+	if got := query(t, dsn, `SELECT count(*)::text FROM chat_link_codes`); got != "0" {
+		t.Fatalf("chat_link_codes rows: %s, want no copy", got)
 	}
 }
 
