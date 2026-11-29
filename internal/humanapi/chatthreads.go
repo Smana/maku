@@ -158,8 +158,8 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 		PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID}, s.now())
 	switch {
 	case errors.Is(err, store.ErrChatThreadConflict):
-		s.ChatProof.countedResult(r.Context(), cfg, "", "thread_conflict", nil)
-		chatAnswer(w, http.StatusConflict, "thread_conflict")
+		s.ChatProof.countedResult(r.Context(), cfg, "", chatThreadConflict, nil)
+		chatAnswer(w, http.StatusConflict, chatThreadConflict)
 	case err != nil:
 		s.log().WarnContext(r.Context(), "chat thread unwritable", "err", err)
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)

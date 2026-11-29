@@ -1330,7 +1330,7 @@ Under a signed transport the broker verifies the signature and the replay fence 
 
 Answer: `{"result": "filed", task, room, issue, url, duplicate?}`, or `{"result": <code>}` with `200`
 for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
-once in `rooms_chat_proof_total`.
+once in `maku_rooms_chat_proof_total`.
 
 ## `:8082` — the factory's task intake
 
