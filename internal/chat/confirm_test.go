@@ -110,6 +110,9 @@ func TestConfirm_ValueHoldsOnlyTheKeysThatApply(t *testing.T) {
 	if _, err := ButtonValue(ActionConfirmStop, ConfirmPayload{Room: "26zfnuxm"}, "", ""); !errors.Is(err, ErrNotRequester) {
 		t.Fatalf("a Confirm naming no one: %v", err)
 	}
+	if _, err := ConfirmCard(ActionDecideApprove, ConfirmPayload{Room: "26zfnuxm", Approval: "01M4A1B2C3D4E5F6G7H8J9K0MN"}, "", "U02DEF"); !errors.Is(err, ErrUnknownAction) {
+		t.Fatalf("a decide Confirm card: %v", err)
+	}
 	if _, err := ButtonValue("factory_act_confirm", ConfirmPayload{Room: "26zfnuxm"}, "", "U02DEF"); !errors.Is(err, ErrUnknownAction) {
 		t.Fatalf("an adapter-local id: %v", err)
 	}

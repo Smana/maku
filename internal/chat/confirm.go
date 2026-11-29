@@ -58,6 +58,10 @@ func ButtonValue(action string, target ConfirmPayload, text, by string) (string,
 // ButtonValue, and the card binds text, the exact words the click will send, in its bound block.
 // The adapter adds its own Cancel and renders the card.
 func ConfirmCard(action string, target ConfirmPayload, text, by string) (Card, error) {
+	if !NeedsRequester(action) {
+		// A decision is its card's own button, never a Confirm.
+		return Card{}, fmt.Errorf("%w: %q has no Confirm", ErrUnknownAction, action)
+	}
 	v, err := ButtonValue(action, target, text, by)
 	if err != nil {
 		return Card{}, err

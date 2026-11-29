@@ -368,12 +368,6 @@ func (b *stubBroker) FileTask(_ context.Context, r chat.ActionRequest) (chat.Act
 		URL: "https://rooms.example/r/" + room}, nil
 }
 
-func (b *stubBroker) taskCalls() []chat.ActionRequest {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.tasks)
-}
-
 func (b *stubBroker) Verify(_ context.Context, p chat.RawProof) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -401,6 +395,12 @@ func (b *stubBroker) retriedCalls() []chat.ActionRequest {
 	defer b.mu.Unlock()
 	return slices.Clone(b.retries)
 }
+
+// The fakes are the App's own interfaces; T2 and T6 drive FileTask and Repos through them.
+var (
+	_ BrokerAPI = (*stubBroker)(nil)
+	_ ReposAPI  = (*stubRepos)(nil)
+)
 
 // stubRepos is the App's /api/chat/repos reader: repos per user, err instead when set.
 type stubRepos struct {
@@ -1200,7 +1200,7 @@ func socketAct(action, room, text string) chat.ActionRequest {
 
 // R5: the App's transport is socket unless set to events. Under socket a click carries the identity
 // envelope and the button's value; under events only the provider's raw proof, which the broker
-// verifies. The stubs serve the chat routes the flows call.
+// verifies.
 func TestAppActionRequestFollowsTheTransport(t *testing.T) {
 	proof := &chat.RawProof{Headers: map[string]string{"X-Slack-Signature": "v0=abc"}, Body: []byte("payload=x")}
 	value := `{"room":"26zfnuxm","by":"U02DEF"}`
@@ -1226,18 +1226,4 @@ func TestAppActionRequestFollowsTheTransport(t *testing.T) {
 		})
 	}
 
-	b := &stubBroker{deny: map[string]string{}, keys: map[string]bool{}, unlinked: map[string]bool{}}
-	repos := &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{{Repository: "Smana/x", Eligible: true}}}}}
-	a := &App{Broker: b, Repos: repos}
-	task := chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Handoff: defaultHandoffID, PlanHash: "sha256:00",
-		Action: chat.ActionConfirmTask}
-	if res, err := a.Broker.FileTask(context.Background(), task); err != nil || res.Result != "filed" || res.Room != "aaaaaaaa" {
-		t.Fatalf("file: %+v %v", res, err)
-	}
-	if got := b.taskCalls(); len(got) != 1 || !reflect.DeepEqual(got[0], task) {
-		t.Fatalf("tasks %+v", got)
-	}
-	if got, err := a.Repos.Repos(context.Background(), "U02DEF"); err != nil || !got.Linked || len(got.Repositories) != 1 {
-		t.Fatalf("repos %+v %v", got, err)
-	}
 }

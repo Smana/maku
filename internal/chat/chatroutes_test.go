@@ -250,6 +250,10 @@ func TestBrokerClient_Verify(t *testing.T) {
 	if _, err := b.Verify(context.Background(), proof); !errors.Is(err, ErrUnverified) {
 		t.Fatalf("refused: %v", err)
 	}
+	rs.set(http.StatusForbidden, "Forbidden\n")
+	if _, err := b.Verify(context.Background(), proof); !errors.Is(err, ErrUnverified) {
+		t.Fatalf("a plain 403 is permanent: %v", err)
+	}
 	rs.set(http.StatusServiceUnavailable, `{"ok":false}`)
 	if _, err := b.Verify(context.Background(), proof); err == nil || errors.Is(err, ErrUnverified) {
 		t.Fatalf("an unavailable broker is transport, not a refusal: %v", err)
@@ -262,12 +266,12 @@ func TestBrokerClient_Verify(t *testing.T) {
 
 // Repos reads /api/chat/repos for one chat user: linked, and each repository with its gate's verdict.
 func TestBrokerClient_Repos(t *testing.T) {
-	rs := newRouteServer(t, `{"linked":true,"repositories":[{"repository":"Smana/x","private":false,"eligible":true,`+
+	rs := newRouteServer(t, `{"linked":true,"login":"dana","repositories":[{"repository":"Smana/x","private":false,"eligible":true,`+
 		`"allowChatPrivate":false,"defaultWorkflow":"standard","maxCostUSD":2,"dailyUSD":20},`+
 		`{"repository":"Smana/secret","private":true,"eligible":false,"reason":"chat_private_repos_disabled","allowChatPrivate":false}]}`)
 	b := rs.broker(t)
 	got, err := b.Repos(context.Background(), "U02DEF")
-	want := Repos{Linked: true, Repositories: []Repo{
+	want := Repos{Linked: true, Login: "dana", Repositories: []Repo{
 		{Repository: "Smana/x", Eligible: true, DefaultWorkflow: "standard", MaxCostUSD: 2, DailyUSD: 20},
 		{Repository: "Smana/secret", Private: true, Reason: "chat_private_repos_disabled"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {

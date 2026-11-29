@@ -66,12 +66,28 @@ type BrokerThreadStore struct {
 	Broker Broker
 }
 
+// threadPut is PUT /api/chat/threads's body, exactly the fields the broker's strict decoder takes: a
+// row read back carries end, done and coordination state, which only Patch sets.
+type threadPut struct {
+	Channel       string `json:"channel"`
+	Thread        string `json:"thread"`
+	Room          string `json:"room"`
+	Repository    string `json:"repository"`
+	Author        string `json:"author,omitempty"`
+	Filer         string `json:"filer,omitempty"`
+	FeedChannel   string `json:"feedChannel,omitempty"`
+	FeedMessage   string `json:"feedMessage,omitempty"`
+	PinnedMessage string `json:"pinnedMessage,omitempty"`
+	TaskID        string `json:"taskID,omitempty"`
+}
+
 // Put binds a room to its thread at the room's first write (PUT /api/chat/threads, keyed by room);
-// the same binding again refreshes its expiry. The presentation fields change only through Patch.
+// the same binding again refreshes its expiry. EndMessage, DoneMentioned and Coordination are never
+// sent (the broker refuses them on PUT): they change only through Patch.
 func (s BrokerThreadStore) Put(ctx context.Context, t Thread) error {
-	in := t
-	in.IsDM, in.ExpiresAt = false, time.Time{}
-	body, err := json.Marshal(in)
+	body, err := json.Marshal(threadPut{Channel: t.Channel, Thread: t.Thread, Room: t.Room, Repository: t.Repository,
+		Author: t.Author, Filer: t.Filer, FeedChannel: t.FeedChannel, FeedMessage: t.FeedMessage,
+		PinnedMessage: t.PinnedMessage, TaskID: t.TaskID})
 	if err != nil {
 		return err
 	}

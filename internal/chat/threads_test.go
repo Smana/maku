@@ -177,6 +177,20 @@ func TestBrokerThreadStore_UpsertLookupPatch(t *testing.T) {
 	if _, err := s.ByThread(ctx, "D0123ABC", "1729.0001"); err == nil {
 		t.Fatal("an unavailable broker read as no binding")
 	}
+	// I1: a full row read back puts only the PUT fields; the PATCH-only state and the broker's own
+	// fields stay out, so the strict decoder takes it.
+	answer["PUT /api/chat/threads"] = struct {
+		status int
+		body   string
+	}{http.StatusOK, `{"result":"ok"}`}
+	if err := s.Put(ctx, want); err != nil {
+		t.Fatalf("re-put a read-back row: %v", err)
+	}
+	if r := last(); !reflect.DeepEqual(r.body, map[string]any{"channel": "D0123ABC", "thread": "1729.0001", "room": "26zfnuxm",
+		"repository": "Smana/x", "author": "U02DEF", "filer": "U02DEF", "feedChannel": "C0FEED", "feedMessage": "1729.0002",
+		"taskID": "t-26zfnuxm"}) {
+		t.Fatalf("re-put sent %v", r.body)
+	}
 	// An upkeep row is put with no author or filer: neither key is sent.
 	answer["PUT /api/chat/threads"] = struct {
 		status int

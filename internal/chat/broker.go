@@ -754,8 +754,9 @@ var ErrUnverified = errors.New("chat: the broker did not verify the provider's e
 
 // Verify forwards a non-action provider event to POST /api/chat/verify exactly as it came: its raw
 // bytes as the body and its headers as headers. It answers the verified workspace; ErrUnverified is
-// the broker's refusal, any other error transport (503 included), so the caller answers the provider
-// with a retryable status.
+// the broker's permanent refusal (a 403 included, plain or not: the App's principal is not this
+// provider's), any other error transport (503 included), so the caller answers the provider with a
+// retryable status.
 func (b Broker) Verify(ctx context.Context, p RawProof) (string, error) {
 	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: verifyPath, body: p.Body, header: p.Headers})
 	if err != nil {
@@ -764,6 +765,10 @@ func (b Broker) Verify(ctx context.Context, p RawProof) (string, error) {
 	var out struct {
 		OK        *bool  `json:"ok"`
 		Workspace string `json:"workspace"`
+	}
+	if status == http.StatusForbidden {
+		// Plain or not, a 403 is permanent: another provider's principal, or a workspace not ours.
+		return "", ErrUnverified
 	}
 	if json.Unmarshal(raw, &out) != nil || out.OK == nil || status == http.StatusServiceUnavailable {
 		return "", fmt.Errorf("chat: verify answered %d", status)
@@ -795,10 +800,12 @@ func routeError(path string, status int, raw []byte) error {
 	return fmt.Errorf("chat: %s answered %d", path, status)
 }
 
-// Repos is GET /api/chat/repos's answer: whether the chat user is linked, and the repositories they
+// Repos is GET /api/chat/repos's answer: whether the chat user is linked, their GitHub login, and the repositories they
 // may file into with each one's gate verdict.
 type Repos struct {
-	Linked       bool   `json:"linked"`
+	Linked bool `json:"linked"`
+	// Login is the linked person's GitHub login, display only (R11); "" when unlinked or unreadable.
+	Login        string `json:"login,omitempty"`
 	Repositories []Repo `json:"repositories"`
 }
 
