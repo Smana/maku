@@ -209,6 +209,7 @@ func (g *GitRegistry) verifyCommitExists(ctx context.Context, sha string) error 
 }
 
 func (g *GitRegistry) runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	// #nosec G204 -- fixed git binary with validated repository-relative arguments; no shell execution.
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer

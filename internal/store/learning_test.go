@@ -285,9 +285,9 @@ func TestLearningRoleGrantsAndAuthorityBoundaries(t *testing.T) {
 		// insert but can update status, and learning_api/learning_evaluate are read-only.
 		ad, err := env.lReflect.InsertAdaptation(t.Context(), repo, LearningAdaptation{
 			ID: "ad_01", Kind: "prompt", DataClass: "public",
-			BaseCommit: "0123456789abcdef0123456789abcdef01234567",
-			CommitSHA:  "fedcba9876543210fedcba9876543210fedcba98",
-			ContentSHA: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			BaseCommit:           "0123456789abcdef0123456789abcdef01234567",
+			CommitSHA:            "fedcba9876543210fedcba9876543210fedcba98",
+			ContentSHA:           "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 			ExperimentPolicyHash: "pol1", ValidityEpoch: "ep1", Status: "draft",
 			Metadata: []byte(`{"scope":"charts"}`),
 		})

@@ -596,7 +596,7 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		Cohort:         u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
-		RoutinePromptSHA:    u.GetAnnotations()[AnnRoutinePromptSHA],
+		RoutinePromptSHA:        u.GetAnnotations()[AnnRoutinePromptSHA],
 		LearningManifestSHA:     u.GetAnnotations()[AnnLearningManifestSHA],
 		LearningVariantSHA:      u.GetAnnotations()[AnnLearningVariantSHA],
 		LearningArm:             u.GetAnnotations()[AnnLearningArm],

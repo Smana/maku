@@ -43,12 +43,12 @@ type JobLease struct {
 
 // JobOutput is the bounded artifact payload exported through the evaluator-controlled output path.
 type JobOutput struct {
-	JobID      string       `json:"jobID"`
-	Repository string       `json:"repository"`
-	BaseCommit string       `json:"baseCommit"`
-	Kind       string       `json:"kind"`
-	Summary    string       `json:"summary"`
-	Files      []FileChange `json:"files"`
+	JobID      string         `json:"jobID"`
+	Repository string         `json:"repository"`
+	BaseCommit string         `json:"baseCommit"`
+	Kind       string         `json:"kind"`
+	Summary    string         `json:"summary"`
+	Files      []FileChange   `json:"files"`
 	Reproducer *ReproducerRef `json:"reproducer,omitempty"`
 }
 

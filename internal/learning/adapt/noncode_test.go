@@ -72,9 +72,9 @@ func TestGenerateNonCodeAdaptations(t *testing.T) {
 			ID: "cand-skill-01", Repository: "Smana/maku", DataClass: "public",
 			SkillName: "chart-schema-sync", ScopeKey: "Smana/maku|charts|implementer",
 			BaseCommit: base, ExperimentPolicyHash: policy, ValidityEpoch: "ep-1",
-			Description: "Keep embedded schemas aligned with Helm charts.",
-			Procedure:   "Run task chart:check and commit updated internal/install/schema/*.json.",
-			VerifyChecks: []string{"task chart:check exits 0"},
+			Description:     "Keep embedded schemas aligned with Helm charts.",
+			Procedure:       "Run task chart:check and commit updated internal/install/schema/*.json.",
+			VerifyChecks:    []string{"task chart:check exits 0"},
 			SourceLessonIDs: []string{"les_chart_1"},
 		}, allow)
 		if err != nil {
