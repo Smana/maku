@@ -46,6 +46,8 @@ func TestTableHR12(t *testing.T) {
 			Permissions{"contents": "read", "pull_requests": "write", "issues": "write", "metadata": "read"}},
 		{"publisher, push enforced", Publisher, enf(hardening.Push),
 			Permissions{"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}},
+		{"learning sandbox is read-only", Learning, hardening.Types(),
+			Permissions{"contents": "read", "pull_requests": "read", "metadata": "read"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -55,7 +57,7 @@ func TestTableHR12(t *testing.T) {
 			}
 		})
 	}
-	for _, role := range []string{Reviewer, Triager} {
+	for _, role := range []string{Reviewer, Triager, Learning} {
 		for _, set := range subsets() {
 			p, _ := TableHR12.For(role, set)
 			for k, v := range p {

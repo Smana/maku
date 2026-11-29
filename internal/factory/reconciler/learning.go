@@ -11,7 +11,9 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/sanitize"
+	"github.com/Smana/maku/internal/factory/triage"
 	learningapi "github.com/Smana/maku/internal/learning/api"
+	"github.com/Smana/maku/internal/learning/eval"
 	"github.com/Smana/maku/internal/learning/recall"
 )
 
@@ -168,4 +170,27 @@ func RenderLearningHintBlock(hints []recall.StageHint) string {
 	}
 	b.WriteString("<!-- /maku-learning-advisory -->\n")
 	return b.String()
+}
+
+// AssignCanaryForTask evaluates standing canary cohort assignment for t while enforcing A10
+// exclusivity with the task's existing evaluation treatment cohort.
+func AssignCanaryForTask(t *v1alpha1.Task, role string, scopeHasEvalTreatment bool, exp eval.CanaryExperiment) eval.CanaryAssignment {
+	existingCohort := ""
+	if t != nil && t.Status.Profile != nil {
+		existingCohort = t.Status.Profile.Cohort
+	}
+	if existingCohort == triage.CohortTreatment {
+		scopeHasEvalTreatment = true
+	}
+	withoutRecall := t != nil && t.Spec.Learning != nil && t.Spec.Learning.WithoutRecall
+	return eval.AllocateCanary(eval.CanaryAllocationInput{
+		TaskID:                t.Name,
+		Repository:            t.Spec.Repository,
+		TaskClass:             t.Spec.PredictedClass,
+		Role:                  role,
+		ExistingEvalCohort:    existingCohort,
+		ScopeHasEvalTreatment: scopeHasEvalTreatment,
+		WithoutRecall:         withoutRecall,
+		Experiment:            exp,
+	})
 }
