@@ -32,6 +32,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
+	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/repoaccess"
@@ -209,6 +210,11 @@ type Server struct {
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake
+	// Visibility is the broker's own GitHub visibility read (the factory App), set whether or not
+	// the planner is on: a chat filing's dataClass and /api/chat/repos' private flag are derived from
+	// it (v5 §2.2), so a broker without human.intake.plan still files public repositories from chat.
+	// Nil falls back to the planner's read, and with neither every chat filing is access_unverified.
+	Visibility intake.Publicity
 	// Handoffs stores in-progress handoff plans for 24 hours; nil refuses handoff calls as unavailable.
 	Handoffs HandoffStore
 	// IssueStarter files a handoff's issue on GitHub and applies its labels for POST /api/handoffs/{id}/start.

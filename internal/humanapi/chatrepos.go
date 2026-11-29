@@ -183,10 +183,15 @@ func dmCeiling(cat catalogue.Catalogue, workflow string) float64 {
 	return ceiling
 }
 
-// chatRepoPublic is the planner's visibility read; without a planner nothing can say.
+// chatRepoPublic is the broker's visibility read (Server.Visibility), else the planner's; without
+// either nothing can say, and the caller fails closed.
 func (s *Server) chatRepoPublic(ctx context.Context, repo string) (bool, error) {
-	if s.Intake == nil || s.Intake.Public == nil {
-		return false, errors.New("no visibility read: human.intake.plan is not configured")
+	vis := s.Visibility
+	if vis == nil && s.Intake != nil {
+		vis = s.Intake.Public
 	}
-	return s.Intake.Public.Public(ctx, repo)
+	if vis == nil {
+		return false, errors.New("no visibility read: the factory App is not configured")
+	}
+	return vis.Public(ctx, repo)
 }

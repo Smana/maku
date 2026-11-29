@@ -532,6 +532,12 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	if err != nil {
 		return nil, err
 	}
+	// The chat gate's visibility read is the broker's, not the planner's (v5 §2.2): the planner's
+	// own when it is on, so both share one cache, else one built over the same App.
+	visibility := intakePublicity(vis, accessTTL(cfg.Human))
+	if in != nil {
+		visibility = in.Public
+	}
 	// coordination_plan rides the planner's route and allowance, so it exists only beside it.
 	var coord *humanapi.CoordinationPlanner
 	if in != nil {
@@ -545,7 +551,7 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 	}
 	wp := cfg.IntakeWholePlans()
 	return &humanapi.Server{Humans: humans, Groups: policy.Groups{Admin: groups.Admin, Member: groups.Member},
-		Intake: in, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
+		Intake: in, Visibility: visibility, WholePlans: &wp, Coordination: coord, Catalogue: catalogueCache(cfg, m), Stages: factoryStages(cfg), Routines: factoryRoutines(cfg), SponsoredRepositories: sponsoredRepos,
 		HumanMode: mode, Origins: origins,
 		WebClient: webClient, PublicURL: cfg.PublicURL, Issuer: h.Issuer, RoomctlClient: roomctlClient,
 		ProjectID: projectID, Audience: audience, Preset: h.EffectivePreset(), TokenUse: h.EffectiveTokenUse(), Scopes: h.Scopes,
