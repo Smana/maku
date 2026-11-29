@@ -24,6 +24,9 @@ type BootstrapOptions struct {
 	Database string
 	// RotatePasswords resets the passwords of existing Maku roles instead of refusing them.
 	RotatePasswords bool
+	// IncludeLearning also creates the six isolated learning roles and the empty learning schema
+	// owned by learning_owner (A2, A25). When false, only the three rooms_* roles are touched.
+	IncludeLearning bool
 	// Rand is the source of generated passwords (default crypto/rand.Reader).
 	Rand io.Reader
 }
@@ -56,14 +59,26 @@ var fixedRoles = []Role{RoleOwner, RoleBroker, RoleRetention}
 // so Go never interpolates values into SQL.
 var (
 	createRoleSQL = map[Role]string{
-		RoleOwner:     `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
-		RoleBroker:    `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_broker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
-		RoleRetention: `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_retention LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleOwner:             `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleBroker:            `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_broker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleRetention:         `DO $$ BEGIN EXECUTE format('CREATE ROLE rooms_retention LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningOwner:     `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningAPI:       `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningReflect:   `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_reflect LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningEvaluate:  `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_evaluate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningPromote:   `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_promote LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningRetention: `DO $$ BEGIN EXECUTE format('CREATE ROLE learning_retention LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
 	}
 	alterRoleSQL = map[Role]string{
-		RoleOwner:     `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_owner WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
-		RoleBroker:    `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_broker WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
-		RoleRetention: `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_retention WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleOwner:             `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_owner WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleBroker:            `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_broker WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleRetention:         `DO $$ BEGIN EXECUTE format('ALTER ROLE rooms_retention WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningOwner:     `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_owner WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningAPI:       `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_api WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningReflect:   `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_reflect WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningEvaluate:  `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_evaluate WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningPromote:   `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_promote WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
+		RoleLearningRetention: `DO $$ BEGIN EXECUTE format('ALTER ROLE learning_retention WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L', current_setting('maku.pw')); END $$;`,
 	}
 )
 
@@ -115,13 +130,18 @@ func Bootstrap(ctx context.Context, adminURL string, opts BootstrapOptions) (Boo
 		return BootstrapResult{}, tag(ErrServerTooOld, fmt.Errorf("bootstrap: PostgreSQL %s: Maku needs 16 or later (D26)", versionStr))
 	}
 
-	existing, err := existingMakuRoles(ctx, conn)
+	targetRoles := fixedRoles
+	if opts.IncludeLearning {
+		targetRoles = append(append([]Role(nil), fixedRoles...), LearningRoles()...)
+	}
+
+	existing, err := existingMakuRoles(ctx, conn, targetRoles)
 	if err != nil {
 		return BootstrapResult{}, fmt.Errorf("bootstrap: check roles: %w", err)
 	}
 	if len(existing) > 0 && !opts.RotatePasswords {
 		names := make([]string, 0, len(existing))
-		for _, r := range fixedRoles {
+		for _, r := range targetRoles {
 			if existing[r] {
 				names = append(names, string(r))
 			}
@@ -129,8 +149,8 @@ func Bootstrap(ctx context.Context, adminURL string, opts BootstrapOptions) (Boo
 		return BootstrapResult{}, tag(ErrRolesExist, fmt.Errorf("bootstrap: roles already exist (%s): pass --rotate-passwords to rotate their passwords and keep the database", strings.Join(names, ", ")))
 	}
 
-	passwords := make(map[Role]string, len(fixedRoles))
-	for _, role := range fixedRoles {
+	passwords := make(map[Role]string, len(targetRoles))
+	for _, role := range targetRoles {
 		pw, err := generatePassword(rng, 32)
 		if err != nil {
 			return BootstrapResult{}, fmt.Errorf("bootstrap: generate password for %s: %w", role, err)
@@ -144,7 +164,7 @@ func Bootstrap(ctx context.Context, adminURL string, opts BootstrapOptions) (Boo
 		Passwords:     passwords,
 	}
 
-	if err := applyRoles(ctx, conn, existing, passwords, &res); err != nil {
+	if err := applyRoles(ctx, conn, targetRoles, existing, passwords, &res); err != nil {
 		return BootstrapResult{}, err
 	}
 
@@ -186,14 +206,33 @@ func Bootstrap(ctx context.Context, adminURL string, opts BootstrapOptions) (Boo
 	if _, err := dbConn.Exec(ctx, `GRANT CREATE, USAGE ON SCHEMA public TO rooms_owner`); err != nil {
 		return BootstrapResult{}, fmt.Errorf("bootstrap: grant schema public to rooms_owner: %w", err)
 	}
-	if err := verifyBootstrappedRoles(ctx, dbConn); err != nil {
+	if opts.IncludeLearning {
+		if !isSuper {
+			if _, err := conn.Exec(ctx, `GRANT learning_owner TO CURRENT_USER`); err != nil {
+				return BootstrapResult{}, fmt.Errorf("bootstrap: grant learning_owner to %s: %w", adminUser, err)
+			}
+		}
+		grantConnectSQL := "GRANT CONNECT ON DATABASE " + pgx.Identifier{dbName}.Sanitize() +
+			" TO learning_owner, learning_api, learning_reflect, learning_evaluate, learning_promote, learning_retention"
+		if _, err := dbConn.Exec(ctx, grantConnectSQL); err != nil { //nolint:gosec // dbName is validated by dbIdentRE and sanitized with pgx.Identifier
+			return BootstrapResult{}, fmt.Errorf("bootstrap: grant connect to learning roles: %w", err)
+		}
+		if _, err := dbConn.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS learning AUTHORIZATION learning_owner`); err != nil {
+			return BootstrapResult{}, fmt.Errorf("bootstrap: create learning schema: %w", err)
+		}
+	}
+	if err := verifyBootstrappedRoles(ctx, dbConn, opts.IncludeLearning); err != nil {
 		return BootstrapResult{}, err
 	}
 	return res, nil
 }
 
-func existingMakuRoles(ctx context.Context, conn *pgx.Conn) (map[Role]bool, error) {
-	rows, err := conn.Query(ctx, `SELECT rolname::text FROM pg_roles WHERE rolname IN ('rooms_owner', 'rooms_broker', 'rooms_retention')`)
+func existingMakuRoles(ctx context.Context, conn *pgx.Conn, roles []Role) (map[Role]bool, error) {
+	names := make([]string, len(roles))
+	for i, r := range roles {
+		names[i] = string(r)
+	}
+	rows, err := conn.Query(ctx, `SELECT rolname::text FROM pg_roles WHERE rolname = ANY($1::text[])`, names)
 	if err != nil {
 		return nil, err
 	}
@@ -209,14 +248,14 @@ func existingMakuRoles(ctx context.Context, conn *pgx.Conn) (map[Role]bool, erro
 	return out, rows.Err()
 }
 
-func applyRoles(ctx context.Context, conn *pgx.Conn, existing map[Role]bool, passwords map[Role]string, res *BootstrapResult) error {
+func applyRoles(ctx context.Context, conn *pgx.Conn, roles []Role, existing map[Role]bool, passwords map[Role]string, res *BootstrapResult) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("bootstrap: begin role transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	for _, role := range fixedRoles {
+	for _, role := range roles {
 		if _, err := tx.Exec(ctx, `SELECT set_config('maku.pw', $1, true)`, passwords[role]); err != nil {
 			return fmt.Errorf("bootstrap: stage password for %s: %w", role, err)
 		}
@@ -238,16 +277,23 @@ func applyRoles(ctx context.Context, conn *pgx.Conn, existing map[Role]bool, pas
 	return nil
 }
 
-// verifyBootstrappedRoles checks every T12 role invariant against pg_roles before Bootstrap
-// returns credentials: none of the three roles may be a superuser, BYPASSRLS, CREATEROLE, CREATEDB,
-// or a member of a superuser/BYPASSRLS role, and neither rooms_broker nor rooms_retention may be a
-// member of rooms_owner.
-func verifyBootstrappedRoles(ctx context.Context, conn *pgx.Conn) error {
+// verifyBootstrappedRoles checks every T12 and A25 role invariant against pg_roles before Bootstrap
+// returns credentials.
+func verifyBootstrappedRoles(ctx context.Context, conn *pgx.Conn, includeLearning bool) error {
+	targetRoles := fixedRoles
+	if includeLearning {
+		targetRoles = append(append([]Role(nil), fixedRoles...), LearningRoles()...)
+	}
+	names := make([]string, len(targetRoles))
+	for i, r := range targetRoles {
+		names[i] = string(r)
+	}
 	rows, err := conn.Query(ctx, `SELECT r.rolname::text, r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
 		coalesce(pg_has_role(r.oid, to_regrole('rooms_owner'), 'MEMBER'), false),
+		coalesce(pg_has_role(r.oid, to_regrole('learning_owner'), 'MEMBER'), false),
 		coalesce((SELECT string_agg(x.rolname, ', ' ORDER BY x.rolname) FROM pg_roles x
 			WHERE (x.rolsuper OR x.rolbypassrls) AND x.oid <> r.oid AND pg_has_role(r.oid, x.oid, 'MEMBER')), '')
-		FROM pg_roles r WHERE r.rolname IN ('rooms_owner', 'rooms_broker', 'rooms_retention')`)
+		FROM pg_roles r WHERE r.rolname = ANY($1::text[])`, names)
 	if err != nil {
 		return fmt.Errorf("bootstrap: verify roles: %w", err)
 	}
@@ -259,10 +305,10 @@ func verifyBootstrappedRoles(ctx context.Context, conn *pgx.Conn) error {
 		var (
 			name                                       string
 			canLogin, super, bypass, createR, createDB bool
-			ownerMember                                bool
+			ownerMember, learningOwnerMember           bool
 			privRoles                                  string
 		)
-		if err := rows.Scan(&name, &canLogin, &super, &bypass, &createR, &createDB, &ownerMember, &privRoles); err != nil {
+		if err := rows.Scan(&name, &canLogin, &super, &bypass, &createR, &createDB, &ownerMember, &learningOwnerMember, &privRoles); err != nil {
 			return fmt.Errorf("bootstrap: scan role verification: %w", err)
 		}
 		role := Role(name)
@@ -279,11 +325,14 @@ func verifyBootstrappedRoles(ctx context.Context, conn *pgx.Conn) error {
 		if role != RoleOwner && ownerMember {
 			errs = append(errs, fmt.Errorf("role %s is a member of %s", role, RoleOwner))
 		}
+		if role != RoleLearningOwner && learningOwnerMember {
+			errs = append(errs, fmt.Errorf("role %s is a member of %s", role, RoleLearningOwner))
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("bootstrap: verify roles: %w", err)
 	}
-	for _, role := range fixedRoles {
+	for _, role := range targetRoles {
 		if !seen[role] {
 			errs = append(errs, fmt.Errorf("role %s was not found after bootstrap", role))
 		}
