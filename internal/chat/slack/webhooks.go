@@ -3,6 +3,7 @@
 package slack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -284,7 +285,7 @@ func (a *App) upsertEndLine(ctx context.Context, room string, th Thread, text st
 
 // line is the event's thread template. Every value is clipped to the broker's own vocabulary
 // first (M4), so no free text reaches Slack (invariant 7).
-func (a *App) line(e webhook.Event) (string, bool) {
+func (a *App) line(e webhook.Event, th Thread) (string, bool) {
 	url := strings.TrimSuffix(a.RoomsURL, "/") + "/r/" + e.Room
 	reason, limit, state := webhook.Clip("reason", e.Reason), webhook.Clip("limit", e.Limit), webhook.Clip("state", e.State)
 	switch e.Type {
@@ -298,7 +299,7 @@ func (a *App) line(e webhook.Event) (string, bool) {
 	case "room.pr_opened":
 		// Bug #8a: a link once the repository is known. The event carries one for an upkeep room; an
 		// interactive room's comes from its thread row, which the broker's thread store holds.
-		return chat.PROpenedLine(e.Repo, e.PR), true
+		return chat.PROpenedLine(cmp.Or(e.Repo, th.Repository), e.PR), true
 	case "room.verdict_posted":
 		return fmt.Sprintf("A review verdict is on #%d.", e.PR), true
 	case "room.merged":

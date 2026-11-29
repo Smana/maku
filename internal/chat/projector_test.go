@@ -393,3 +393,40 @@ type fakeFacts struct {
 }
 
 func (f *fakeFacts) FeedFacts(context.Context, Thread) (FeedFacts, error) { return f.facts, nil }
+
+// slowPoster is fakePoster whose first post waits, so a second event for the room arrives while the
+// first is still being posted.
+type slowPoster struct {
+	fakePoster
+	gate chan struct{}
+}
+
+func (p *slowPoster) PostMessage(ctx context.Context, ref ThreadRef, msg Message) (string, error) {
+	<-p.gate
+	return p.fakePoster.PostMessage(ctx, ref, msg)
+}
+
+// Lifecycle events of one room arrive concurrently (the broker delivers at least once, from several
+// workers): the feed is one message per room all the same, posted once and then updated in place.
+func TestFeed_ConcurrentEventsOfARoomPostOnce(t *testing.T) {
+	th := Thread{Channel: "D0123ABC", Thread: "1729.0001", Room: "26zfnuxm", Repository: "acme/widgets", IsDM: true}
+	p := &slowPoster{gate: make(chan struct{})}
+	f := &Feed{Channel: "C0FEED01", RoomsURL: "https://rooms.example", Poster: p,
+		Threads: &fakeFeedThreads{rows: map[string]Thread{th.Room: th}}, Facts: &fakeFacts{}}
+	var wg sync.WaitGroup
+	for _, typ := range []string{"room.task_triaged", "room.pr_opened", "room.merged"} {
+		wg.Go(func() {
+			if err := f.Project(context.Background(), webhook.Event{Type: typ, Room: th.Room, PR: 4}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	time.Sleep(50 * time.Millisecond) // let all three reach the poster
+	close(p.gate)
+	wg.Wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.posts) != 1 || len(p.updates) != 2 {
+		t.Fatalf("%d posts and %d updates, want one post updated twice", len(p.posts), len(p.updates))
+	}
+}

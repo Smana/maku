@@ -472,7 +472,7 @@ func (a *App) postOrUpdateCard(ctx context.Context, th Thread, e webhook.Event) 
 // postWaitLine is what the wait would have been without a card: the thread's own line. It is the one
 // caller of approvalCard's impossible failure, so a card the App cannot encode still tells the thread.
 func (a *App) postWaitLine(ctx context.Context, th Thread, e webhook.Event) string {
-	line, ok := a.line(e)
+	line, ok := a.line(e, th)
 	if !ok {
 		return "ignored"
 	}

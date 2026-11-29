@@ -351,7 +351,7 @@ func (c Config) Validate() error {
 			// A type the App draws no line for (room.task_received, room.run_ended,
 			// room.monitor_verdict) would be accepted and never post: line is the one table of what
 			// renders, so it is asked rather than copied here.
-			if _, renders := (&App{}).line(webhook.Event{Type: typ}); !renders {
+			if _, renders := (&App{}).line(webhook.Event{Type: typ}, Thread{}); !renders {
 				errs = append(errs, fmt.Errorf("channels.%s: notify %q has no line the App posts", id, typ))
 				continue
 			}

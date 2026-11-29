@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
@@ -274,6 +275,44 @@ type Feed struct {
 	Threads   FeedThreads
 	Facts     FeedFactsReader
 	Logger    *slog.Logger
+
+	rooms roomLocks // one Project per room at a time: its read, post and patch are one step
+}
+
+// roomLocks serialises work per room without holding unrelated rooms: an entry lives while a holder
+// or a waiter needs it, so the map holds the rooms in flight only.
+type roomLocks struct {
+	mu    sync.Mutex
+	locks map[string]*roomLock
+}
+
+type roomLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lock takes room's lock and answers its release.
+func (l *roomLocks) lock(room string) func() {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = map[string]*roomLock{}
+	}
+	e := l.locks[room]
+	if e == nil {
+		e = &roomLock{}
+		l.locks[room] = e
+	}
+	e.refs++
+	l.mu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		l.mu.Lock()
+		if e.refs--; e.refs == 0 {
+			delete(l.locks, room)
+		}
+		l.mu.Unlock()
+	}
 }
 
 // feedPhase is a lifecycle event's phase word, from the event's closed values; false for an event the
@@ -303,6 +342,8 @@ func (f *Feed) Project(ctx context.Context, e webhook.Event) error {
 	if !ok {
 		return nil
 	}
+	// Two events of one room at once would both read no feed message and both post one.
+	defer f.rooms.lock(e.Room)()
 	th, found, err := f.Threads.ByRoom(ctx, e.Room)
 	if err != nil {
 		return err

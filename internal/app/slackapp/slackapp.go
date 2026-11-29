@@ -106,7 +106,7 @@ func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv 
 	if err != nil {
 		return nil, err
 	}
-	a := newSlackApp(cfg, rec, log)
+	a, feed := newSlackApp(cfg, rec, log)
 	events := cfg.Transport == chat.TransportEvents
 
 	// Under Socket Mode nothing public is served: the connection is outbound, so the events listener
@@ -170,7 +170,7 @@ func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv 
 			}
 		})
 	}
-	serve(&front, runCtx, routed("POST /webhooks", a.Webhooks()), hooksLn)
+	serve(&front, runCtx, routed("POST /webhooks", a.WebhooksWithFeed(feed)), hooksLn)
 	serve(&bak, opsCtx, ops, opsLn)
 	a.StartDigest(runCtx)
 	log.Info("maku-slack starting", "version", version.Version, "transport", a.Transport,
@@ -312,17 +312,19 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2
 	return cc.Token(context.WithValue(ctx, oauth2.HTTPClient, hc))
 }
 
-// newSlackApp wires the App from its config. TeamID must come from the config: an empty one
-// drops every event.
-func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) *slack.App {
+// newSlackApp wires the App from its config, and the DM team feed its webhooks tell (AC6): one line
+// per DM-filed room in dmFeedChannel, none when it is unset. TeamID must come from the config: an
+// empty one drops every event.
+func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) (*slack.App, *chat.Feed) {
 	hc := httpx.New(slackTimeout, nil)
 	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
 	broker := chat.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc}
 	client := &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log}
-	return &slack.App{
+	threads := chat.BrokerThreadStore{Broker: broker}
+	a := &slack.App{
 		Slack:   client,
 		Broker:  slack.Broker{Broker: broker},
-		Threads: slack.BrokerThreads{Store: chat.BrokerThreadStore{Broker: broker}},
+		Threads: slack.BrokerThreads{Store: threads},
 		Repos:   broker,
 		Home: slack.Home{Repos: broker, Reader: slack.BrokerHome{Broker: broker}, Publisher: client, RoomsURL: cfg.RoomsURL,
 			Logger: log},
@@ -334,6 +336,9 @@ func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) *slack.
 		FeedChannel: cfg.DMFeedChannel, EscalatedHours: cfg.EscalatedHours,
 		Now: time.Now, Metrics: rec, Logger: log,
 	}
+	feed := &chat.Feed{Channel: cfg.DMFeedChannel, Workspace: cfg.TeamID, RoomsURL: cfg.RoomsURL,
+		Poster: &slack.Provider{Client: client}, Threads: threads, Facts: a, Logger: log}
+	return a, feed
 }
 
 // slackRecorder is maku_slack_app_requests_total{route, outcome}, plus the App's two proposal families

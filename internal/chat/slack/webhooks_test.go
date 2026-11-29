@@ -218,7 +218,7 @@ func TestNotifyProjection(t *testing.T) {
 
 	t.Run("the table keeps run_started for a subscriber that asks", func(t *testing.T) {
 		rig := newAppRig(t, base)
-		if line, ok := rig.app.line(webhook.Event{Type: "room.run_started", Room: "aaaaaaaa"}); !ok || line != "A run started." {
+		if line, ok := rig.app.line(webhook.Event{Type: "room.run_started", Room: "aaaaaaaa"}, Thread{}); !ok || line != "A run started." {
 			t.Fatalf("line(run_started) = %q, %v", line, ok)
 		}
 	})
@@ -575,6 +575,17 @@ func TestPROpenedLinksThePullRequest(t *testing.T) {
 	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
 	rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001"})
 	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","repo":"Smana/ai-native-ref","pr":7}`)
+	if p := rig.posts(); len(p) != 1 || !strings.Contains(p[0].text, "https://github.com/Smana/ai-native-ref/pull/7") {
+		t.Fatalf("the PR line is not a link: %+v", p)
+	}
+}
+
+// Bug #8a: an interactive room's room.pr_opened carries no repo; the line links the pull request from
+// the thread row's repository.
+func TestPROpenedLinksFromTheThreadsRepository(t *testing.T) {
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001", Repository: "Smana/ai-native-ref"})
+	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","pr":7}`)
 	if p := rig.posts(); len(p) != 1 || !strings.Contains(p[0].text, "https://github.com/Smana/ai-native-ref/pull/7") {
 		t.Fatalf("the PR line is not a link: %+v", p)
 	}

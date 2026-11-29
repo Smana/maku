@@ -3,8 +3,10 @@
 package slackapp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
+	"github.com/Smana/maku/internal/webhook"
 )
 
 const slackTeam = "T01ABC"
@@ -130,7 +133,7 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := newSlackApp(cfg, nil, slackLog())
+	a, feed := newSlackApp(cfg, nil, slackLog())
 	if a.TeamID != slackTeam || a.RoomsURL != cfg.RoomsURL || len(a.Channels) != 1 {
 		t.Fatalf("%+v", a)
 	}
@@ -143,6 +146,86 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	}
 	if keys, err := a.WebhookKeys(); err != nil || len(keys) != 1 {
 		t.Fatalf("%v %v", keys, err)
+	}
+	if feed == nil || feed.Poster == nil || feed.Threads == nil || feed.Facts == nil || feed.Workspace != slackTeam {
+		t.Fatalf("the DM feed is unwired: %+v", feed)
+	}
+}
+
+// AC6 through the binary's own wiring: a DM-filed room's lifecycle event, delivered signed to
+// /webhooks, is told in its DM thread and posted once in dmFeedChannel, with no DM text, and the feed
+// message is recorded on the room's binding.
+func TestRunSlackApp_DMFeedIsWired(t *testing.T) {
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"tok","token_type":"Bearer","expires_in":3600}`)
+	}))
+	defer issuer.Close()
+	var (
+		mu      sync.Mutex
+		patches []string
+	)
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/chat/threads/aaaaaaaa":
+			_, _ = io.WriteString(w, `{"thread":{"channel":"D0123ABC","thread":"1729.0001","room":"aaaaaaaa","repository":"Smana/ai-native-ref",`+
+				`"author":"U02DEF","isDM":true}}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/chat/threads/aaaaaaaa":
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			patches = append(patches, string(b))
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"result":"ok"}`)
+		default: // the task read: refused, so the feed line is the restricted one
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer broker.Close()
+	var posts []map[string]any
+	slackAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		mu.Lock()
+		posts = append(posts, m)
+		n := len(posts)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"ok":true,"ts":"1800.%04d"}`, n)
+	}))
+	defer slackAPI.Close()
+	cfg := slackFiles(t, slackChannels+"dmFeedChannel: C0FEED01\napiBaseURL: "+slackAPI.URL+"/\n")
+	sub(t, filepath.Dir(cfg), "https://issuer.example", issuer.URL)
+	sub(t, filepath.Dir(cfg), "https://room-broker.agents.svc.cluster.local", broker.URL)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, slackHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"type":"room.task_triaged","room":"aaaaaaaa"}`)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+run.Webhooks.String()+"/webhooks", bytes.NewReader(body))
+	for k, v := range webhook.Sign([][]byte{make([]byte, 32)}, "msg_1", time.Now(), body) {
+		req.Header[k] = v
+	}
+	resp, err := httpx.New(10*time.Second, nil).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delivery: %d", resp.StatusCode)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(posts) != 2 || posts[0]["channel"] != "D0123ABC" || posts[1]["channel"] != "C0FEED01" {
+		t.Fatalf("posts %v", posts)
+	}
+	if line, _ := posts[1]["text"].(string); line != "filed · https://rooms.example/r/aaaaaaaa" {
+		t.Fatalf("feed line %q", line)
+	}
+	if len(patches) != 1 || !strings.Contains(patches[0], `"feedChannel":"C0FEED01"`) || !strings.Contains(patches[0], `"feedMessage":"1800.0002"`) {
+		t.Fatalf("patches %v", patches)
 	}
 }
 
