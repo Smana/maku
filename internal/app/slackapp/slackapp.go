@@ -26,9 +26,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/internal/authn/discovery"
 	"github.com/Smana/maku/internal/chat"
@@ -57,33 +54,23 @@ type slackRunning struct {
 // RunSlackApp runs factory-slack-app: Slack's events, the broker's webhooks and the ops
 // listener, until ctx ends. args is `--config <file>` (SLACK_APP_CONFIG when absent).
 func RunSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) error {
-	run, err := startSlackApp(ctx, log, args, getenv, inClusterClient)
+	run, err := startSlackApp(ctx, log, args, getenv)
 	if err != nil {
 		return fmt.Errorf("factory-slack-app: %w", err)
 	}
 	return run.Wait()
 }
 
-func inClusterClient() (client.Client, error) {
-	cfg, err := ctrl.GetConfig()
-	if err != nil {
-		return nil, err
-	}
-	return client.New(cfg, client.Options{Scheme: clientgoscheme.Scheme})
-}
-
-// startSlackApp reads the config, wires the App and returns once the three listeners are bound.
-// newClient builds the cluster client the thread map lives behind.
-func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string,
-	newClient func() (client.Client, error),
-) (*slackRunning, error) {
+// startSlackApp reads the config, wires the App and returns once the listeners are bound. It needs no
+// cluster: the thread map is the broker's.
+func startSlackApp(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) (*slackRunning, error) {
 	var lc net.ListenConfig
-	return startSlackAppOn(ctx, log, args, getenv, newClient, lc.Listen)
+	return startSlackAppOn(ctx, log, args, getenv, lc.Listen)
 }
 
 // startSlackAppOn is startSlackApp with its listeners opened by listen.
 func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string,
-	newClient func() (client.Client, error), listen func(ctx context.Context, network, address string) (net.Listener, error),
+	listen func(ctx context.Context, network, address string) (net.Listener, error),
 ) (*slackRunning, error) {
 	fs := flag.NewFlagSet("factory-slack-app", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -112,11 +99,7 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 	if err != nil {
 		return nil, err
 	}
-	cl, err := newClient()
-	if err != nil {
-		return nil, fmt.Errorf("cluster client: %w", err)
-	}
-	a := newSlackApp(cfg, cl, rec, log)
+	a := newSlackApp(cfg, rec, log)
 
 	lns := make([]net.Listener, 0, 3)
 	for _, addr := range []string{cfg.EventsAddr, cfg.WebhooksAddr, cfg.OpsAddr} {
@@ -304,13 +287,14 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2
 
 // newSlackApp wires the App from its config. TeamID must come from the config: an empty one
 // drops every event.
-func newSlackApp(cfg slack.Config, cl client.Client, rec slack.Recorder, log *slog.Logger) *slack.App {
+func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) *slack.App {
 	hc := httpx.New(slackTimeout, nil)
 	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
+	broker := chat.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc}
 	return &slack.App{
 		Slack:   &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
-		Broker:  slack.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc},
-		Threads: slack.ConfigMapThreads{C: cl, Namespace: cfg.Namespace, Now: time.Now, Logger: log},
+		Broker:  slack.Broker{Broker: broker},
+		Threads: slack.BrokerThreads{Store: chat.BrokerThreadStore{Broker: broker}},
 		WebhookKeys: func() ([][]byte, error) {
 			return webhook.ReadKeys(cfg.WebhookKeyFile)
 		},

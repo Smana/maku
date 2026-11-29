@@ -147,6 +147,8 @@ type App struct {
 	Metrics        Recorder
 	Logger         *slog.Logger
 
+	bindBackoff []time.Duration // the waits between a coordination parent's binding attempts; nil is 1 s, 2 s, 4 s
+
 	events, deliveries seen        // event_id and webhook-id
 	stepped            seen        // rooms whose step-up line was already posted (WR4)
 	digestSent         seen        // channel+UTC-minute digest slots already attempted

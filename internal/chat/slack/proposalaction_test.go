@@ -112,7 +112,7 @@ func TestProposalConfirm(t *testing.T) {
 			t.Fatalf("the Confirm card was not made inert: %+v", u)
 		}
 		if th, ok := rig.threads.get("26zfnuxm"); !ok || th.Channel != "C03" || th.TS != proposalThreadTS ||
-			th.Author != proposalAuthor || th.Filer != proposalAuthor {
+			th.Author != proposalAuthor || th.Filer != proposalAuthor || th.Repository == "" {
 			t.Fatalf("the thread map: %+v %v", th, ok)
 		}
 		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != proposalAuthor || e[0].text != filed {

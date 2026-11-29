@@ -78,7 +78,7 @@ func TestUpkeepPROpensThreadAndSubsequentEventsUpdateInPlace(t *testing.T) {
 		t.Fatalf("unexpected marker payload: %+v %v", mark, ok)
 	}
 	th, found, err := rig.threads.Get(t.Context(), "aaaaaaaa")
-	if err != nil || !found || th.Channel != "C03UP" || th.TS != root.ts {
+	if err != nil || !found || th.Channel != "C03UP" || th.TS != root.ts || th.Repository != "Smana/ai-native-ref" {
 		t.Fatalf("thread not persisted: found=%v err=%v th=%+v", found, err, th)
 	}
 

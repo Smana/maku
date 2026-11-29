@@ -609,18 +609,18 @@ func (a *App) fileInPlace(ctx context.Context, ev chat.IncomingEvent, in interac
 // errUnfollowableRoom is a filed room id the thread map refuses.
 var errUnfollowableRoom = errors.New("slack: the room id cannot be followed")
 
-// slackRooms is the App's thread map as the chat filing reads and writes it, until the broker's
-// thread store replaces it (T7): a room the map already follows is left as it is.
+// slackRooms is the App's thread map as the chat filing reads and writes it: a room the map already
+// follows is left as it is.
 type slackRooms struct{ a *App }
 
 func (r slackRooms) ByRoom(ctx context.Context, room string) (chat.Thread, bool, error) {
 	t, ok, err := r.a.Threads.Get(ctx, room)
-	return chat.Thread{Channel: t.Channel, Thread: t.TS, Room: room, Author: t.Author, Filer: t.Filer}, ok, err
+	return chat.Thread{Channel: t.Channel, Thread: t.TS, Room: room, Repository: t.Repository, Author: t.Author, Filer: t.Filer}, ok, err
 }
 
 func (r slackRooms) Put(ctx context.Context, t chat.Thread) error {
 	if !roomRE.MatchString(t.Room) {
 		return errUnfollowableRoom // a room id off the shape is never mapped
 	}
-	return r.a.Threads.Put(ctx, t.Room, Thread{Channel: t.Channel, TS: t.Thread, At: r.a.now(), Author: t.Author, Filer: t.Filer})
+	return r.a.Threads.Put(ctx, t.Room, Thread{Channel: t.Channel, TS: t.Thread, Repository: t.Repository, Author: t.Author, Filer: t.Filer})
 }

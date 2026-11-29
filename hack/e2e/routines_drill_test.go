@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -40,6 +41,7 @@ import (
 	"github.com/Smana/maku/internal/app"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/api"
@@ -1204,7 +1206,7 @@ repositories: []
 				},
 			},
 		},
-		Threads:     slack.ConfigMapThreads{C: h.cl, Namespace: drillNS, Now: h.now},
+		Threads:     &drillThreads{m: map[string]slack.Thread{}},
 		WebhookKeys: func() ([][]byte, error) { return [][]byte{whKey}, nil },
 		TeamID:      "T01DRILL",
 		BotUserID:   "U0BOT",
@@ -1713,4 +1715,43 @@ func TestRoutinesClosedLoopDrill(t *testing.T) {
 	if stRecovered.BreakerState != upkeep.BreakerOK || stRecovered.BreakerReason != "" || stRecovered.TrippedPromptSHA != "" || stRecovered.BreakerResetAt == nil {
 		t.Fatalf("expected breaker recovered to ok, got %+v", stRecovered)
 	}
+}
+
+// drillThreads is the broker's thread map in memory: the drill's broker serves no /api/chat/threads.
+type drillThreads struct {
+	mu sync.Mutex
+	m  map[string]slack.Thread
+}
+
+func (d *drillThreads) Put(_ context.Context, room string, t slack.Thread) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	old := d.m[room]
+	t.EndTS, t.DoneMentioned, t.Coordination = old.EndTS, old.DoneMentioned, old.Coordination
+	d.m[room] = t
+	return nil
+}
+
+func (d *drillThreads) Get(_ context.Context, room string) (slack.Thread, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.m[room]
+	return t, ok, nil
+}
+
+func (d *drillThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.m[room]
+	if !ok {
+		return errors.New("drill: no binding")
+	}
+	if p.EndMessage != nil {
+		t.EndTS = *p.EndMessage
+	}
+	if p.DoneMentioned != nil {
+		t.DoneMentioned = *p.DoneMentioned
+	}
+	d.m[room] = t
+	return nil
 }

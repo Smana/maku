@@ -644,11 +644,16 @@ func (b *stubBroker) all() []any {
 	return append([]any(nil), b.calls...)
 }
 
+// fakeThreads is the broker's thread store as the App sees it: Put writes the binding only (a row read
+// back keeps its end line, done mention and coordination marker), Patch the per-room state; put, the
+// test's own seed, writes a whole row.
 type fakeThreads struct {
 	mu      sync.Mutex
 	m       map[string]Thread
-	putFail int // the next n Puts fail
+	putFail int   // the next n Puts fail
+	putErr  error // the error a failing Put answers; nil is a conflict
 	puts    int
+	patches int
 }
 
 func (f *fakeThreads) Put(_ context.Context, room string, t Thread) error {
@@ -657,8 +662,13 @@ func (f *fakeThreads) Put(_ context.Context, room string, t Thread) error {
 	f.puts++
 	if f.putFail > 0 {
 		f.putFail--
+		if f.putErr != nil {
+			return f.putErr
+		}
 		return errors.New("conflict")
 	}
+	old := f.m[room]
+	t.EndTS, t.DoneMentioned, t.Coordination, t.IsDM = old.EndTS, old.DoneMentioned, old.Coordination, old.IsDM
 	f.m[room] = t
 	return nil
 }
@@ -670,11 +680,37 @@ func (f *fakeThreads) Get(_ context.Context, room string) (Thread, bool, error) 
 	return t, ok, nil
 }
 
+func (f *fakeThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.patches++
+	t, ok := f.m[room]
+	if !ok {
+		return errNoBinding
+	}
+	if p.EndMessage != nil {
+		t.EndTS = *p.EndMessage
+	}
+	if p.DoneMentioned != nil {
+		t.DoneMentioned = *p.DoneMentioned
+	}
+	if p.Coordination != nil {
+		t.Coordination = *p.Coordination == coordinationParent
+	}
+	f.m[room] = t
+	return nil
+}
+
 func (f *fakeThreads) get(room string) (Thread, bool) {
 	t, ok, _ := f.Get(context.Background(), room)
 	return t, ok
 }
-func (f *fakeThreads) put(room string, t Thread) { _ = f.Put(context.Background(), room, t) }
+
+func (f *fakeThreads) put(room string, t Thread) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.m[room] = t
+}
 
 type fakeMetrics struct {
 	mu sync.Mutex

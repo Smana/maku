@@ -493,13 +493,7 @@ func (a *App) postWaitLine(ctx context.Context, th Thread, e webhook.Event) stri
 				return "error"
 			}
 			if markDone {
-				th.DoneMentioned = true
-				if th.At.IsZero() {
-					th.At = a.now()
-				}
-				if err := a.Threads.Put(ctx, e.Room, th); err != nil {
-					a.log().Warn("thread map put failed", "room", e.Room, "err", err)
-				}
+				a.markDone(ctx, e.Room)
 			}
 			return "posted"
 		}
@@ -509,13 +503,7 @@ func (a *App) postWaitLine(ctx context.Context, th Thread, e webhook.Event) stri
 		return "error"
 	}
 	if markDone {
-		th.DoneMentioned = true
-		if th.At.IsZero() {
-			th.At = a.now()
-		}
-		if err := a.Threads.Put(ctx, e.Room, th); err != nil {
-			a.log().Warn("thread map put failed", "room", e.Room, "err", err)
-		}
+		a.markDone(ctx, e.Room)
 	}
 	return "posted"
 }

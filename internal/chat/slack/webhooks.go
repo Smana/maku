@@ -168,13 +168,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 				return "error"
 			}
 			if !th.DoneMentioned {
-				th.DoneMentioned = true
-				if th.At.IsZero() {
-					th.At = a.now()
-				}
-				if err := a.Threads.Put(ctx, e.Room, th); err != nil {
-					a.log().Warn("thread map put failed", "room", e.Room, "err", err)
-				}
+				a.markDone(ctx, e.Room)
 			}
 		}
 		if wantLine {
@@ -260,13 +254,7 @@ func (a *App) upsertEndLine(ctx context.Context, room string, th Thread, text st
 			return "error"
 		}
 		if isDone && !th.DoneMentioned {
-			th.DoneMentioned = true
-			if th.At.IsZero() {
-				th.At = a.now()
-			}
-			if err := a.Threads.Put(ctx, room, th); err != nil {
-				a.log().Warn("thread map put failed", "room", room, "err", err)
-			}
+			a.markDone(ctx, room)
 		}
 		return "posted"
 	}
@@ -283,15 +271,13 @@ func (a *App) upsertEndLine(ctx context.Context, room string, th Thread, text st
 		a.log().Warn("slack post failed", "room", room, "err", err)
 		return "error"
 	}
-	th.EndTS = ts
-	if isDone {
-		th.DoneMentioned = true
+	p := chat.ThreadPatch{EndMessage: &ts}
+	if isDone && !th.DoneMentioned {
+		done := true
+		p.DoneMentioned = &done
 	}
-	if th.At.IsZero() {
-		th.At = a.now()
-	}
-	if err := a.Threads.Put(ctx, room, th); err != nil {
-		a.log().Warn("thread map put failed", "room", room, "err", err)
+	if err := a.Threads.Patch(ctx, room, p); err != nil {
+		a.log().Warn("thread map patch failed", "room", room, "err", err)
 	}
 	return "posted"
 }

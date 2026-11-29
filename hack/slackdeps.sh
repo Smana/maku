@@ -23,11 +23,9 @@ residual_pkgs=(
   "$mod/internal/factory/coordination"
   "$mod/internal/roomview"
 )
-# Kubernetes packages the adapter may import directly, per file: the ConfigMap thread store (removed by
-# Phase 2 T7).
-declare -A residual_direct=(
-  [threads.go]="k8s.io/api/core/v1 k8s.io/apimachinery/pkg/api/errors k8s.io/apimachinery/pkg/apis/meta/v1 sigs.k8s.io/controller-runtime/pkg/client"
-)
+# Kubernetes packages the adapter may import directly, per file: none since the thread map moved to the
+# broker (Phase 2 T7).
+declare -A residual_direct=()
 
 imports=$(go list -f '{{join .Imports "\n"}}' ./internal/chat/slack)
 fail=0

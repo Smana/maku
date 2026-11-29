@@ -16,9 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
 )
@@ -61,8 +58,6 @@ opsAddr: 127.0.0.1:0
 
 const slackChannels = "channels:\n  C03:\n    repositories: [Smana/ai-native-ref]\n    maxCostUSD: 2\n"
 
-func fakeCluster() (client.Client, error) { return fake.NewClientBuilder().Build(), nil }
-
 func slackLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func httpDo(t *testing.T, method string, addr net.Addr, path string) (int, string) {
@@ -86,7 +81,7 @@ func TestStartSlackApp(t *testing.T) {
 	cfg := slackFiles(t, slackChannels)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, fakeCluster)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +125,7 @@ func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := newSlackApp(cfg, fake.NewClientBuilder().Build(), nil, slackLog())
+	a := newSlackApp(cfg, nil, slackLog())
 	if a.TeamID != slackTeam || a.RoomsURL != cfg.RoomsURL || len(a.Channels) != 1 {
 		t.Fatalf("%+v", a)
 	}
@@ -155,7 +150,7 @@ func TestRunSlackAppRefusesABadConfig(t *testing.T) {
 }
 
 func TestStartSlackAppNeedsAConfigFlag(t *testing.T) {
-	if _, err := startSlackApp(t.Context(), slackLog(), nil, func(string) string { return "" }, fakeCluster); err == nil {
+	if _, err := startSlackApp(t.Context(), slackLog(), nil, func(string) string { return "" }); err == nil {
 		t.Fatal("no --config and no env must fail")
 	}
 }
@@ -187,7 +182,7 @@ func TestStartSlackAppRefusesAnUnusableInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := slackFiles(t, slackChannels)
 			tc.mutate(t, filepath.Dir(cfg))
-			_, err := startSlackApp(t.Context(), slackLog(), []string{"--config", cfg}, os.Getenv, fakeCluster)
+			_, err := startSlackApp(t.Context(), slackLog(), []string{"--config", cfg}, os.Getenv)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "SUPERSECRET") {
 				t.Fatalf("want a refusal naming %s: %v", tc.want, err)
 			}
@@ -201,7 +196,7 @@ func TestStartSlackAppServesNoEventsDoorUnderSocket(t *testing.T) {
 	sub(t, filepath.Dir(cfg), "transport: events", "transport: socket")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, fakeCluster)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +213,7 @@ func TestStartSlackAppAllowsALoopbackHTTPIssuer(t *testing.T) {
 	sub(t, filepath.Dir(cfg), "https://issuer.example", "http://127.0.0.1:9")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv, fakeCluster)
+	run, err := startSlackApp(ctx, slackLog(), []string{"--config", cfg}, os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}

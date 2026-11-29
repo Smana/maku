@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/summary"
@@ -79,8 +81,38 @@ func TestSlackCoordinationOriginUsesTheSharedPlanner(t *testing.T) {
 	if !strings.Contains(blocks, "https://rooms.example/r/pppppppp") || strings.Contains(blocks, actionProposalConfirm) || strings.Contains(blocks, actionProposalCancel) {
 		t.Fatalf("the proposal must link the parent room and carry no Slack decision: %s", blocks)
 	}
-	if th, found, _ := rig.threads.Get(context.Background(), "pppppppp"); !found || th.TS != "1729.0001" || !th.Coordination {
+	if th, found, _ := rig.threads.Get(context.Background(), "pppppppp"); !found || th.TS != "1729.0001" || !th.Coordination ||
+		th.Repository != repoContracts {
 		t.Fatalf("thread map %+v %v", th, found)
+	}
+}
+
+// The parent's room is minted from its draft a moment later: a binding the broker refuses for a room
+// it does not have yet is retried, then marked a coordination parent; any other refusal is not retried.
+func TestSlackCoordinationBindsOnceTheParentRoomIsMinted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err        error
+		fail       int
+		puts       int
+		bound, par bool
+	}{
+		"minted after two refusals": {chat.ErrNoRoom, 2, 3, true, true},
+		"never minted":              {chat.ErrNoRoom, 9, 4, false, false},
+		"a conflict is final":       {chat.ErrThreadConflict, 1, 1, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := coordRig(t)
+			rig.app.bindBackoff = []time.Duration{0, 0, 0}
+			rig.threads.putFail, rig.threads.putErr = tc.fail, tc.err
+			rig.mention("C03", "1729.0001", "<@U0BOT> publish the v1 schema in "+repoContracts+" and consume it in "+repoConsumer)
+			th, found := rig.threads.get("pppppppp")
+			if rig.threads.puts != tc.puts || found != tc.bound || th.Coordination != tc.par {
+				t.Fatalf("puts %d, row %+v %v", rig.threads.puts, th, found)
+			}
+			if len(rig.posts()) != 1 {
+				t.Fatalf("the proposal is posted whatever the binding: %d posts", len(rig.posts()))
+			}
+		})
 	}
 }
 
@@ -161,7 +193,7 @@ func TestSlackCoordinationDeliveryFollowsTheChannelRule(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := coordRig(t, c.served...)
-			_ = rig.threads.Put(context.Background(), "pppppppp", Thread{Channel: "C03", TS: "1729.0001", Coordination: true})
+			rig.threads.put("pppppppp", Thread{Channel: "C03", TS: "1729.0001", Coordination: true})
 			rig.broker.summary = view(c.restricted)
 			rig.app.deliver(context.Background(), []byte(`{"type":"room.merged","room":"pppppppp","pr":2}`))
 			posts := rig.posts()
@@ -179,7 +211,7 @@ func TestSlackCoordinationDeliveryFollowsTheChannelRule(t *testing.T) {
 // line from the next delivery on: nothing is kept from an earlier full message.
 func TestSlackProjectionRecomputedAfterChannelOrAccessChange(t *testing.T) {
 	rig := coordRig(t)
-	_ = rig.threads.Put(context.Background(), "pppppppp", Thread{Channel: "C03", TS: "1729.0001", Coordination: true})
+	rig.threads.put("pppppppp", Thread{Channel: "C03", TS: "1729.0001", Coordination: true})
 	full := summary.Summary{Room: "pppppppp"}
 	v := coordinationview.View{CoordinationView: coordination.CoordinationView{ParentTask: "pppppppp", Phase: "Coordinating", PlanHash: "h",
 		Plan: v1alpha1.CoordinationPlan{ID: "pppppppp", Version: 1, Primary: v1alpha1.CoordinationPrimary{Repository: repoContracts},

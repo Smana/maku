@@ -3,128 +3,96 @@
 package slack
 
 import (
-	"bytes"
 	"context"
-	"fmt"
-	"log/slog"
-	"strings"
+	"errors"
+	"reflect"
 	"testing"
-	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"github.com/Smana/maku/internal/chat"
 )
 
-func threadScheme() *runtime.Scheme {
-	s := runtime.NewScheme()
-	_ = corev1.AddToScheme(s)
-	return s
+// memStore is chat.ThreadStore in memory, recording what each call was sent.
+type memStore struct {
+	rows    map[string]chat.Thread
+	puts    []chat.Thread
+	patches []chat.ThreadPatch
 }
 
-// R25: the map is the ConfigMap factory-slack-threads; an entry over 30 days old goes on the next
-// Put; a conflict retries three times.
-func TestThreadMap(t *testing.T) {
-	now := time.Unix(1_790_000_000, 0)
-	c := fake.NewClientBuilder().WithScheme(threadScheme()).Build()
-	th := ConfigMapThreads{C: c, Namespace: "agents", Now: func() time.Time { return now }}
-	ctx := context.Background()
-	if _, ok, err := th.Get(ctx, "aaaaaaaa"); ok || err != nil {
-		t.Fatalf("empty map: %v %v", ok, err)
+func (m *memStore) Put(_ context.Context, t chat.Thread) error {
+	m.puts = append(m.puts, t)
+	old := m.rows[t.Room]
+	t.EndMessage, t.DoneMentioned, t.Coordination = old.EndMessage, old.DoneMentioned, old.Coordination
+	m.rows[t.Room] = t
+	return nil
+}
+
+func (m *memStore) ByThread(context.Context, string, string) ([]chat.Thread, error) { return nil, nil }
+
+func (m *memStore) ByRoom(_ context.Context, room string) (chat.Thread, bool, error) {
+	t, ok := m.rows[room]
+	return t, ok, nil
+}
+
+func (m *memStore) Patch(_ context.Context, room string, p chat.ThreadPatch) (bool, error) {
+	m.patches = append(m.patches, p)
+	t, ok := m.rows[room]
+	if !ok {
+		return false, nil
 	}
-	old := Thread{Channel: "C03", TS: "1.0", At: now.Add(-31 * 24 * time.Hour)}
-	if err := th.Put(ctx, "oldroom1", old); err != nil {
+	if p.EndMessage != nil {
+		t.EndMessage = *p.EndMessage
+	}
+	if p.DoneMentioned != nil {
+		t.DoneMentioned = *p.DoneMentioned
+	}
+	if p.Coordination != nil {
+		t.Coordination = *p.Coordination
+	}
+	m.rows[room] = t
+	return true, nil
+}
+
+// The adapter's thread map is the broker's store: Put sends the binding alone, whatever state the
+// caller's row carries; the end line, the done mention and the coordination marker go by Patch; a row
+// read back maps the wire's "parent" token to a coordination thread.
+func TestBrokerThreads(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{rows: map[string]chat.Thread{}}
+	th := BrokerThreads{Store: st}
+
+	full := Thread{Channel: "C03", TS: "1729.0001", Repository: "Smana/a", Author: "U01REQ", Filer: "U02DEF",
+		EndTS: "1729.0009", DoneMentioned: true, Coordination: true}
+	if err := th.Put(ctx, "aaaaaaaa", full); err != nil {
 		t.Fatal(err)
 	}
-	fresh := Thread{Channel: "C03", TS: "1729.0001", At: now}
-	if err := th.Put(ctx, "aaaaaaaa", fresh); err != nil {
+	want := chat.Thread{Channel: "C03", Thread: "1729.0001", Room: "aaaaaaaa", Repository: "Smana/a", Author: "U01REQ", Filer: "U02DEF"}
+	if !reflect.DeepEqual(st.puts, []chat.Thread{want}) {
+		t.Fatalf("put sent %+v, want the binding only %+v", st.puts, want)
+	}
+	if got, ok, _ := th.Get(ctx, "aaaaaaaa"); !ok || got.EndTS != "" || got.DoneMentioned || got.Coordination {
+		t.Fatalf("a Put set state: %+v %v", got, ok)
+	}
+
+	end, done, marker := "1729.0009", true, coordinationParent
+	if err := th.Patch(ctx, "aaaaaaaa", chat.ThreadPatch{EndMessage: &end, DoneMentioned: &done, Coordination: &marker}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := th.Get(ctx, "aaaaaaaa")
-	if err != nil || !ok || got.Channel != "C03" || got.TS != "1729.0001" {
-		t.Fatalf("%+v %v %v", got, ok, err)
+	if err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
 	}
-	if _, ok, _ := th.Get(ctx, "oldroom1"); ok {
-		t.Fatal("an entry over 30 days survived the next Put")
+	if want := full; got != want {
+		t.Fatalf("read back %+v, want %+v", got, want)
 	}
-	var cm corev1.ConfigMap
-	if err := c.Get(ctx, client.ObjectKey{Namespace: "agents", Name: "factory-slack-threads"}, &cm); err != nil {
-		t.Fatal(err)
-	}
-}
 
-func conflictClient(failures int) (client.Client, *int) {
-	n := 0
-	c := fake.NewClientBuilder().WithScheme(threadScheme()).WithInterceptorFuncs(interceptor.Funcs{
-		Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-			n++
-			if n <= failures {
-				return apierrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, obj.GetName(), nil)
-			}
-			return cl.Update(ctx, obj, opts...)
-		},
-	}).Build()
-	return c, &n
-}
-
-func TestThreadMapRetriesConflicts(t *testing.T) {
-	now := time.Unix(1_790_000_000, 0)
-	ctx := context.Background()
-	for _, tc := range []struct {
-		failures int
-		wantErr  bool
-		attempts int
-	}{{2, false, 3}, {3, true, 3}} {
-		c, n := conflictClient(tc.failures)
-		// the map already exists, so Put takes the Update path
-		th := ConfigMapThreads{C: c, Namespace: "agents", Now: func() time.Time { return now }}
-		if err := c.Create(ctx, newThreadCM("agents")); err != nil {
-			t.Fatal(err)
-		}
-		err := th.Put(ctx, "aaaaaaaa", Thread{Channel: "C03", TS: "1.0", At: now})
-		if (err != nil) != tc.wantErr || *n != tc.attempts {
-			t.Fatalf("failures=%d: err=%v attempts=%d", tc.failures, err, *n)
-		}
+	if _, ok, err := th.Get(ctx, "bbbbbbbb"); ok || err != nil {
+		t.Fatalf("an unbound room: %v %v", ok, err)
 	}
-}
-
-// The ConfigMap is bounded: when the encoded map passes MaxBytes the oldest entries go until it
-// fits, the newest stays, and the log carries a count, never a room id.
-func TestThreadMapStaysBounded(t *testing.T) {
-	now := time.Unix(1_790_000_000, 0)
-	c := fake.NewClientBuilder().WithScheme(threadScheme()).Build()
-	var logs bytes.Buffer
-	th := ConfigMapThreads{C: c, Namespace: "agents", Now: func() time.Time { return now }, MaxBytes: 1500,
-		Logger: slog.New(slog.NewTextHandler(&logs, nil))}
-	ctx := context.Background()
-	for i := range 40 {
-		at := now.Add(-time.Duration(40-i) * time.Hour)
-		if err := th.Put(ctx, fmt.Sprintf("room%04d", i), Thread{Channel: "C03", TS: "1.0", At: at}); err != nil {
-			t.Fatal(err)
-		}
+	if err := th.Patch(ctx, "bbbbbbbb", chat.ThreadPatch{EndMessage: &end}); !errors.Is(err, errNoBinding) {
+		t.Fatalf("a patch of an unbound room: %v", err)
 	}
-	var cm corev1.ConfigMap
-	if err := c.Get(ctx, client.ObjectKey{Namespace: "agents", Name: "factory-slack-threads"}, &cm); err != nil {
-		t.Fatal(err)
-	}
-	size := 0
-	for k, v := range cm.Data {
-		size += len(k) + len(v)
-	}
-	if size > 1500 || len(cm.Data) == 0 || len(cm.Data) >= 40 {
-		t.Fatalf("size %d, %d entries", size, len(cm.Data))
-	}
-	if _, ok := cm.Data["room0039"]; !ok {
-		t.Fatal("the newest entry was dropped")
-	}
-	if _, ok := cm.Data["room0000"]; ok {
-		t.Fatal("the oldest entry survived")
-	}
-	if !strings.Contains(logs.String(), "dropped=") || strings.Contains(logs.String(), "room00") {
-		t.Fatalf("log: %s", logs.String())
+	st.rows["cccccccc"] = chat.Thread{Channel: "C03", Thread: "1.0", Room: "cccccccc", Coordination: "child"}
+	if got, _, _ := th.Get(ctx, "cccccccc"); got.Coordination {
+		t.Fatal("a child's row is not a coordination parent's thread")
 	}
 }

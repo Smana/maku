@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
@@ -91,16 +92,14 @@ func (a *App) deliverUpkeep(ctx context.Context, e webhook.Event) string {
 	if firstTS == "" {
 		return "error"
 	}
-	th := Thread{
-		Channel: firstCh,
-		TS:      firstTS,
-		At:      a.now(),
+	if err := a.Threads.Put(ctx, e.Room, Thread{Channel: firstCh, TS: firstTS, Repository: e.Repo}); err != nil {
+		a.log().Warn("thread map put failed", "room", e.Room, "err", err)
+		return "posted"
 	}
 	if e.Type == "room.ended" {
-		th.EndTS = firstTS
-	}
-	if err := a.Threads.Put(ctx, e.Room, th); err != nil {
-		a.log().Warn("thread map put failed", "room", e.Room, "err", err)
+		if err := a.Threads.Patch(ctx, e.Room, chat.ThreadPatch{EndMessage: &firstTS}); err != nil {
+			a.log().Warn("thread map patch failed", "room", e.Room, "err", err)
+		}
 	}
 	return "posted"
 }

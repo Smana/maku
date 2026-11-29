@@ -4,43 +4,39 @@ package slack
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"log/slog"
-	"sort"
-	"time"
+	"errors"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"github.com/Smana/maku/internal/chat"
 )
 
-const (
-	threadMapName = "factory-slack-threads"
-	threadTTL     = 30 * 24 * time.Hour
-	putAttempts   = 3
-)
+// coordinationParent is the coordination marker a parent's row carries on the broker's wire
+// (chat.Thread.Coordination): the thread is told the family, recomputed at every event.
+const coordinationParent = "parent"
 
-// Thread is where a room filed from Slack is followed (R25). At is when it was put, for the
-// 30-day prune.
+// errNoBinding is a Patch for a room the thread store does not bind.
+var errNoBinding = errors.New("slack: the room has no thread binding")
+
+// Thread is where a room filed from Slack is followed (R25): the binding Put writes (channel, thread,
+// repository, who asked and who filed) and the per-room state only Patch changes (its end line, its
+// done mention, its coordination marker). IsDM is the broker's, derived from the channel.
 type Thread struct {
-	Channel string    `json:"channel"`
-	TS      string    `json:"ts"`
-	At      time.Time `json:"at"`
+	Channel    string
+	TS         string
+	Repository string
 	// Author is the Slack user id of the requester; Filer is the Slack user id of the maintainer
 	// who confirmed/filed the task (G6). Both are validated against userRE before any mention.
-	Author string `json:"author,omitempty"`
-	Filer  string `json:"filer,omitempty"`
+	Author string
+	Filer  string
 	// EndTS is the ts of the thread's one end line (UX7): posted on room.ended (or room.merged when it
 	// arrives first) and rewritten in place on a later merge or revert.
-	EndTS string `json:"endTS,omitempty"`
+	EndTS string
 	// DoneMentioned records that the thread's done notification has already mentioned once (G6),
 	// so later end-line updates (room.merged after room.ended, or a revert) do not mention again.
-	DoneMentioned bool `json:"doneMentioned,omitempty"`
+	DoneMentioned bool
 	// Coordination marks a coordination parent's thread (v4): its deliveries are recomputed against
 	// the channel at every event (projectCoordination), never posted as a single room's line.
-	Coordination bool `json:"coordination,omitempty"`
+	Coordination bool
+	IsDM         bool
 }
 
 // actorFor returns the one Slack user id who can act on a notification in this thread, or "" when
@@ -60,128 +56,51 @@ func (t Thread) actorFor(reason string) string {
 	return ""
 }
 
-// Threads is the thread map, the ConfigMap factory-slack-threads in production.
+// Threads is the thread map, the broker's /api/chat/threads in production (BrokerThreads). Put binds
+// a room at its first write and sends only the binding (channel, thread, repository, author, filer);
+// the end line, the done mention and the coordination marker change only through Patch.
 type Threads interface {
 	Put(ctx context.Context, room string, t Thread) error
 	Get(ctx context.Context, room string) (Thread, bool, error)
+	Patch(ctx context.Context, room string, p chat.ThreadPatch) error
 }
 
-// ConfigMapThreads keeps the map in one ConfigMap: a key per room, the thread as JSON.
-type ConfigMapThreads struct {
-	C         client.Client
-	Namespace string
-	Now       func() time.Time
-	MaxBytes  int          // the encoded map's cap; defaults to 900 KiB (a ConfigMap holds 1 MiB)
-	Logger    *slog.Logger // optional
+// BrokerThreads is Threads over the broker's thread store: one row per room, so a thread hosts many
+// rooms, scoped to the App's workspace by its principal.
+type BrokerThreads struct {
+	Store chat.ThreadStore
 }
 
-func newThreadCM(ns string) *corev1.ConfigMap {
-	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: threadMapName, Namespace: ns}}
+// Put binds room to t's thread; the same binding again refreshes its expiry.
+func (b BrokerThreads) Put(ctx context.Context, room string, t Thread) error {
+	return b.Store.Put(ctx, chat.Thread{Channel: t.Channel, Thread: t.TS, Room: room, Repository: t.Repository,
+		Author: t.Author, Filer: t.Filer})
 }
 
-// Put records the thread and drops every entry older than 30 days. A conflict (another replica
-// or a restart racing) re-reads and retries, three attempts in all.
-func (m ConfigMapThreads) Put(ctx context.Context, room string, t Thread) error {
-	raw, err := json.Marshal(t)
-	if err != nil {
-		return err
+// Get is the thread a room is followed in, if any.
+func (b BrokerThreads) Get(ctx context.Context, room string) (Thread, bool, error) {
+	t, ok, err := b.Store.ByRoom(ctx, room)
+	if err != nil || !ok {
+		return Thread{}, false, err
 	}
-	var last error
-	for range putAttempts {
-		cm := newThreadCM(m.Namespace)
-		err := m.C.Get(ctx, client.ObjectKeyFromObject(cm), cm)
-		create := apierrors.IsNotFound(err)
-		if err != nil && !create {
-			return fmt.Errorf("slackapp: thread map: %w", err)
-		}
-		m.prune(cm)
-		if cm.Data == nil {
-			cm.Data = map[string]string{}
-		}
-		cm.Data[room] = string(raw)
-		m.bound(cm, room)
-		if create {
-			err = m.C.Create(ctx, cm)
-		} else {
-			err = m.C.Update(ctx, cm)
-		}
-		if err == nil {
-			return nil
-		}
-		if !apierrors.IsConflict(err) && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("slackapp: thread map: %w", err)
-		}
-		last = err
-	}
-	return fmt.Errorf("slackapp: thread map: %w", last)
+	return Thread{Channel: t.Channel, TS: t.Thread, Repository: t.Repository, Author: t.Author, Filer: t.Filer,
+		EndTS: t.EndMessage, DoneMentioned: t.DoneMentioned, Coordination: t.Coordination == coordinationParent, IsDM: t.IsDM}, true, nil
 }
 
-// prune drops what is older than the TTL, and what cannot be read.
-func (m ConfigMapThreads) prune(cm *corev1.ConfigMap) {
-	for room, v := range cm.Data {
-		var t Thread
-		if json.Unmarshal([]byte(v), &t) != nil || m.Now().Sub(t.At) > threadTTL {
-			delete(cm.Data, room)
-		}
+// Patch sets the room's per-thread state; a room with no binding is errNoBinding.
+func (b BrokerThreads) Patch(ctx context.Context, room string, p chat.ThreadPatch) error {
+	found, err := b.Store.Patch(ctx, room, p)
+	if err == nil && !found {
+		return errNoBinding
 	}
+	return err
 }
 
-// bound keeps the encoded map under MaxBytes (a ConfigMap holds 1 MiB) by dropping the oldest
-// entries, never the one just put. It logs how many, never which.
-func (m ConfigMapThreads) bound(cm *corev1.ConfigMap, keep string) {
-	limit := m.MaxBytes
-	if limit <= 0 {
-		limit = 900 << 10
+// markDone records that the thread's done notification mentioned, once; a failure is logged, as a
+// second mention is the worst it costs.
+func (a *App) markDone(ctx context.Context, room string) {
+	done := true
+	if err := a.Threads.Patch(ctx, room, chat.ThreadPatch{DoneMentioned: &done}); err != nil {
+		a.log().Warn("thread map patch failed", "room", room, "err", err)
 	}
-	size := 0
-	type entry struct {
-		room string
-		at   time.Time
-	}
-	entries := make([]entry, 0, len(cm.Data))
-	for room, v := range cm.Data {
-		size += len(room) + len(v)
-		var t Thread
-		_ = json.Unmarshal([]byte(v), &t)
-		entries = append(entries, entry{room, t.At})
-	}
-	if size <= limit {
-		return
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
-	dropped := 0
-	for _, e := range entries {
-		if size <= limit {
-			break
-		}
-		if e.room == keep {
-			continue
-		}
-		size -= len(e.room) + len(cm.Data[e.room])
-		delete(cm.Data, e.room)
-		dropped++
-	}
-	if m.Logger != nil {
-		m.Logger.Warn("thread map over its cap, oldest entries dropped", "dropped", dropped)
-	}
-}
-
-// Get is the thread a room was filed from, if any.
-func (m ConfigMapThreads) Get(ctx context.Context, room string) (Thread, bool, error) {
-	cm := newThreadCM(m.Namespace)
-	if err := m.C.Get(ctx, client.ObjectKeyFromObject(cm), cm); err != nil {
-		if apierrors.IsNotFound(err) {
-			return Thread{}, false, nil
-		}
-		return Thread{}, false, fmt.Errorf("slackapp: thread map: %w", err)
-	}
-	v, ok := cm.Data[room]
-	if !ok {
-		return Thread{}, false, nil
-	}
-	var t Thread
-	if err := json.Unmarshal([]byte(v), &t); err != nil {
-		return Thread{}, false, nil
-	}
-	return t, true, nil
 }
