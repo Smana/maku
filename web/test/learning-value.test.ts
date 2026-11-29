@@ -89,6 +89,13 @@ describe("learning net value & personal preferences UI", () => {
       expect(host.querySelector('[data-personal-action="delete-all"]')).not.toBeNull();
     });
 
+    // Delete-all requires explicit two-step confirmation and supports cancel.
+    host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
+    expect(calls).not.toContain("DELETE /api/learning/personal/preferences/all");
+    host.querySelector<HTMLButtonElement>('[data-personal-action="cancel-delete-all"]')!.click();
+    expect(host.querySelector('[data-personal-action="cancel-delete-all"]')).toBeNull();
+
+    host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
     host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
     await vi.waitFor(() => {
       expect(calls).toContain("DELETE /api/learning/personal/preferences/all");

@@ -189,6 +189,7 @@ export function mountPersonalPreferencesPanel(
   host.append(section);
 
   let busy = false;
+  let confirmingDeleteAll = false;
 
   const render = (state: PersonalPreferencesState) => {
     body.replaceChildren();
@@ -228,12 +229,19 @@ export function mountPersonalPreferencesPanel(
       const clearBtn = el("button", {
         type: "button",
         className: "destructive",
-        textContent: "Delete all personal preferences",
+        textContent: confirmingDeleteAll ? "Confirm delete all" : "Delete all personal preferences",
         disabled: busy,
       });
       clearBtn.setAttribute("data-personal-action", "delete-all");
       clearBtn.addEventListener("click", async () => {
         if (busy) return;
+        if (!confirmingDeleteAll) {
+          confirmingDeleteAll = true;
+          statusLine.textContent = "Select Confirm delete all to permanently erase all personal preferences (no shadow copy is kept).";
+          render(state);
+          return;
+        }
+        confirmingDeleteAll = false;
         busy = true;
         render(state);
         statusLine.textContent = "Deleting personal preferences…";
@@ -250,6 +258,21 @@ export function mountPersonalPreferencesPanel(
         }
       });
       controls.append(clearBtn);
+
+      if (confirmingDeleteAll) {
+        const cancelBtn = el("button", {
+          type: "button",
+          textContent: "Cancel",
+          disabled: busy,
+        });
+        cancelBtn.setAttribute("data-personal-action", "cancel-delete-all");
+        cancelBtn.addEventListener("click", () => {
+          confirmingDeleteAll = false;
+          statusLine.textContent = "Delete cancelled.";
+          render(state);
+        });
+        controls.append(cancelBtn);
+      }
     }
 
     body.append(controls);

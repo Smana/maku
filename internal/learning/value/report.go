@@ -36,33 +36,33 @@ var ErrPreLearningBaselineNotDeclared = errors.New("value: pre_learning_baseline
 // FamilyMetrics captures observed human-facing DevEx outcomes for one (repository, taskFamily)
 // slice compared against its baseline.
 type FamilyMetrics struct {
-	Repository               string  `json:"repository"`
-	TaskFamily               string  `json:"taskFamily"`
-	AdmittedTasks            int     `json:"admittedTasks"`
-	MergedTasks              int     `json:"mergedTasks"`
-	RescuePerTask            float64 `json:"rescuePerTask"`
-	BaselineRescuePerTask    float64 `json:"baselineRescuePerTask"`
-	ReviewRoundsAvg          float64 `json:"reviewRoundsAvg"`
-	BaselineReviewRoundsAvg  float64 `json:"baselineReviewRoundsAvg"`
-	CIRoundsAvg              float64 `json:"ciRoundsAvg"`
-	BaselineCIRoundsAvg      float64 `json:"baselineCIRoundsAvg"`
-	WorkingSecondsAvg        float64 `json:"workingSecondsAvg"`
-	BaselineWorkingSecAvg    float64 `json:"baselineWorkingSecAvg"`
-	WaitingSecondsAvg        float64 `json:"waitingSecondsAvg"`
-	BaselineWaitingSecAvg    float64 `json:"baselineWaitingSecAvg"`
-	Disputes                 int     `json:"disputes"`
-	Rollbacks                int     `json:"rollbacks"`
+	Repository              string  `json:"repository"`
+	TaskFamily              string  `json:"taskFamily"`
+	AdmittedTasks           int     `json:"admittedTasks"`
+	MergedTasks             int     `json:"mergedTasks"`
+	RescuePerTask           float64 `json:"rescuePerTask"`
+	BaselineRescuePerTask   float64 `json:"baselineRescuePerTask"`
+	ReviewRoundsAvg         float64 `json:"reviewRoundsAvg"`
+	BaselineReviewRoundsAvg float64 `json:"baselineReviewRoundsAvg"`
+	CIRoundsAvg             float64 `json:"ciRoundsAvg"`
+	BaselineCIRoundsAvg     float64 `json:"baselineCIRoundsAvg"`
+	WorkingSecondsAvg       float64 `json:"workingSecondsAvg"`
+	BaselineWorkingSecAvg   float64 `json:"baselineWorkingSecAvg"`
+	WaitingSecondsAvg       float64 `json:"waitingSecondsAvg"`
+	BaselineWaitingSecAvg   float64 `json:"baselineWaitingSecAvg"`
+	Disputes                int     `json:"disputes"`
+	Rollbacks               int     `json:"rollbacks"`
 }
 
 // LearningSpend aggregates full machine USD spend across all four learning stages (separate axis
 // from human benefit; never converted into a synthetic dollar-per-developer-hour rate).
 type LearningSpend struct {
-	ReflectionUSD  float64 `json:"reflectionUSD"`
-	ReplayUSD      float64 `json:"replayUSD"`
-	ShadowUSD      float64 `json:"shadowUSD"`
-	CanaryUSD      float64 `json:"canaryUSD"`
-	DailyCapUSD    float64 `json:"dailyCapUSD"`
-	MonthlyCapUSD  float64 `json:"monthlyCapUSD"`
+	ReflectionUSD float64 `json:"reflectionUSD"`
+	ReplayUSD     float64 `json:"replayUSD"`
+	ShadowUSD     float64 `json:"shadowUSD"`
+	CanaryUSD     float64 `json:"canaryUSD"`
+	DailyCapUSD   float64 `json:"dailyCapUSD"`
+	MonthlyCapUSD float64 `json:"monthlyCapUSD"`
 }
 
 // TotalUSD returns the sum of all learning spend components.
@@ -73,18 +73,18 @@ func (s LearningSpend) TotalUSD() float64 {
 // FamilyReport is one stratified row in a NetValueReport, preventing benefit confined to a single
 // repository or task family from masking regressions elsewhere.
 type FamilyReport struct {
-	Repository           string  `json:"repository"`
-	TaskFamily           string  `json:"taskFamily"`
-	AdmittedTasks        int     `json:"admittedTasks"`
-	MergedRate           float64 `json:"mergedRate"`
-	RescueDeltaPerTask   float64 `json:"rescueDeltaPerTask"`   // positive = fewer human rescues
-	ReviewRoundsDelta    float64 `json:"reviewRoundsDelta"`    // positive = fewer review rounds
-	CIRoundsDelta        float64 `json:"ciRoundsDelta"`        // positive = fewer CI rounds
-	WorkingSecondsDelta  float64 `json:"workingSecondsDelta"`  // positive = faster working time
-	WaitingSecondsDelta  float64 `json:"waitingSecondsDelta"`  // positive = less waiting time
-	Disputes             int     `json:"disputes"`
-	Rollbacks            int     `json:"rollbacks"`
-	PositiveBenefit      bool    `json:"positiveBenefit"`
+	Repository          string  `json:"repository"`
+	TaskFamily          string  `json:"taskFamily"`
+	AdmittedTasks       int     `json:"admittedTasks"`
+	MergedRate          float64 `json:"mergedRate"`
+	RescueDeltaPerTask  float64 `json:"rescueDeltaPerTask"`  // positive = fewer human rescues
+	ReviewRoundsDelta   float64 `json:"reviewRoundsDelta"`   // positive = fewer review rounds
+	CIRoundsDelta       float64 `json:"ciRoundsDelta"`       // positive = fewer CI rounds
+	WorkingSecondsDelta float64 `json:"workingSecondsDelta"` // positive = faster working time
+	WaitingSecondsDelta float64 `json:"waitingSecondsDelta"` // positive = less waiting time
+	Disputes            int     `json:"disputes"`
+	Rollbacks           int     `json:"rollbacks"`
+	PositiveBenefit     bool    `json:"positiveBenefit"`
 }
 
 // NetValueReport presents sustained DevEx benefit (human axis) beside full learning spend (machine
