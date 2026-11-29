@@ -80,8 +80,8 @@ The six tools behind them ([Maku CLI › MCP server]({{< relref "/docs/use/cli.m
 
 | Tool | Does |
 |---|---|
-| `handoff` | Plan work from your words and answer at most one question; stores the plan on the broker |
-| `start` | Show a confirmation form with the issue, workflow, and budget; files with your `gh` and starts the task |
+| `handoff` | Plan work from your words (`{text}`) or validate 1–5 locally compiled Default Spec slices (`{issues}`), answering at most one question; stores the plan on the broker |
+| `start` | Show a confirmation form with the issue(s), workflow, and budget; files with your `gh` (all slices in `dependsOn` order by default) and starts the task |
 | `inbox` | List what is waiting for you across your tasks |
 | `task` | Read one task's state, needs, changes since your last call, budget, and merge gate decision |
 | `wait` | Wait in a background task until a task needs you, opens a pull request, or ends |
