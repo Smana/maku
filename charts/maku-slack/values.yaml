@@ -10,7 +10,7 @@ image:
 e2e:
   unpinnedImages: false
 
-# The App's own config, verbatim (internal/slackapp): teamID and channels. The chart
+# The App's own config, verbatim (internal/chat/slack): teamID and channels. The chart
 # derives the file paths, the three addresses and the namespace; setting one here fails the render.
 config: {}
 #  teamID: T0123ABCD

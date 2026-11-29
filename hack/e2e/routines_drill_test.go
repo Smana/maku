@@ -40,6 +40,7 @@ import (
 	"github.com/Smana/maku/internal/app"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
+	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/config"
@@ -63,7 +64,6 @@ import (
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
-	"github.com/Smana/maku/internal/slackapp"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -709,7 +709,7 @@ type drillHarness struct {
 	runs      *drillRuns
 	memBroker *memBroker
 	slackAPI  *fakeSlackAPI
-	slackApp  *slackapp.App
+	slackApp  *slack.App
 	bindings  *upkeep.BindingsStore
 	state     *upkeep.StateStore
 	breaker   *upkeep.Breaker
@@ -1015,7 +1015,7 @@ repositories: []
 	h.memBroker = newMemBroker(h.cl, h.now)
 	h.slackAPI = newFakeSlackAPI(t)
 
-	var slackRef *slackapp.App
+	var slackRef *slack.App
 	slackWH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		slackRef.Webhooks().ServeHTTP(w, r)
 	}))
@@ -1189,31 +1189,31 @@ repositories: []
 	h.humanTS = httptest.NewServer(humanSrv.Routes())
 	t.Cleanup(h.humanTS.Close)
 
-	h.slackApp = &slackapp.App{
-		Slack: &slackapp.SlackClient{
+	h.slackApp = &slack.App{
+		Slack: &slack.SlackClient{
 			BaseURL: h.slackAPI.srv.URL + "/",
 			Token:   func() string { return "xoxb-test" },
 			HC:      h.slackAPI.srv.Client(),
 		},
-		Broker: slackapp.Broker{
+		Broker: slack.Broker{
 			URL: h.humanTS.URL,
 			HC:  h.humanTS.Client(),
-			Tokens: &slackapp.Tokens{
+			Tokens: &slack.Tokens{
 				Fetch: func(context.Context) (*oauth2.Token, error) {
 					return &oauth2.Token{AccessToken: "slack", Expiry: h.now().Add(time.Hour)}, nil
 				},
 			},
 		},
-		Threads:     slackapp.ConfigMapThreads{C: h.cl, Namespace: drillNS, Now: h.now},
+		Threads:     slack.ConfigMapThreads{C: h.cl, Namespace: drillNS, Now: h.now},
 		WebhookKeys: func() ([][]byte, error) { return [][]byte{whKey}, nil },
 		TeamID:      "T01DRILL",
 		BotUserID:   "U0BOT",
 		RoomsURL:    "https://rooms.example.com",
-		Channels: map[string]slackapp.Channel{
+		Channels: map[string]slack.Channel{
 			"C03UP": {
-				Upkeep: &slackapp.UpkeepChannel{
+				Upkeep: &slack.UpkeepChannel{
 					Repositories: []string{drillRepo},
-					Digest:       &slackapp.DigestSchedule{Cron: "0 9 * * 1"},
+					Digest:       &slack.DigestSchedule{Cron: "0 9 * * 1"},
 				},
 			},
 		},

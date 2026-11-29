@@ -19,8 +19,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
-	"github.com/Smana/maku/internal/slackapp"
 )
 
 const slackTeam = "T01ABC"
@@ -125,7 +125,7 @@ func TestStartSlackApp(t *testing.T) {
 
 // An empty TeamID drops every event, so the wiring sets it from the config.
 func TestSlackAppIsWiredWithTheConfigsTeam(t *testing.T) {
-	cfg, err := slackapp.LoadConfig(slackFiles(t, slackChannels))
+	cfg, err := slack.LoadConfig(slackFiles(t, slackChannels))
 	if err != nil {
 		t.Fatal(err)
 	}

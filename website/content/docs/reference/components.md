@@ -132,7 +132,7 @@ Broker, bridge and CLI, by pipeline stage:
 | `cmd/maku-bridge` | The sidecar binary |
 | `cmd/maku-run-controller` | The AgentRun controller binary |
 | `cmd/maku`, `internal/maku` | The human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
-| `cmd/maku-slack`, `internal/slackapp` | The factory's Slack App: intake from a thread, webhooks to the thread ([Slack App]({{< relref "/docs/use/slack.md" >}})) |
+| `cmd/maku-slack`, `internal/chat/slack` | The factory's Slack App: intake from a thread, webhooks to the thread ([Slack App]({{< relref "/docs/use/slack.md" >}})) |
 | `internal/maku/skill` | The embedded maku-handoff Agent Skill (MCP first, shell fallback), released with maku; `maku setup` and `skill install` write it, `skill.Version` reads its stamp for the doctor's `skill` drift check |
 | `internal/app` | Wiring per binary, the only importer of every adapter |
 | `internal/config` | The broker's config file: strict decode, defaults, validation |

@@ -16,7 +16,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- printf "%s:%s" .Values.image.repository $t -}}
 {{- end }}
 
-{{/* The App's config file (internal/slackapp's Config), as YAML: the derived files, addresses and
+{{/* The App's config file (internal/chat/slack's Config), as YAML: the derived files, addresses and
 namespace, then config verbatim. A derived key set in config fails, naming it. */}}
 {{- define "mslack.config" -}}
 {{- $v := .Values -}}

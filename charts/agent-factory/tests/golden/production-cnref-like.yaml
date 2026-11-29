@@ -587,7 +587,7 @@ metadata:
     app.kubernetes.io/part-of: agent-factory
     app.kubernetes.io/managed-by: Helm
 data:
-  # Strictly decoded by the App (internal/slackapp): an unknown key fails its start. Read once at
+  # Strictly decoded by the App (internal/chat/slack): an unknown key fails its start. Read once at
   # start: the Deployment's checksum rolls the pod on a change.
   config.yaml: |
     botTokenFile: /etc/factory-slack-app/slack/bot-token

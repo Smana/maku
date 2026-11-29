@@ -5,7 +5,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels: {{- include "mslack.labels" . | nindent 4 }}
 data:
-  # Strictly decoded by the App (internal/slackapp): an unknown key fails its start. Read once at
+  # Strictly decoded by the App (internal/chat/slack): an unknown key fails its start. Read once at
   # start: the Deployment's checksum rolls the pod on a change.
   config.yaml: |
     {{- include "mslack.config" . | nindent 4 }}

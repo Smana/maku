@@ -27,9 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/metrics"
-	"github.com/Smana/maku/internal/slackapp"
 	"github.com/Smana/maku/internal/version"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -89,7 +89,7 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 	if *path == "" {
 		return nil, errors.New("--config (or SLACK_APP_CONFIG) is required")
 	}
-	cfg, err := slackapp.LoadConfig(*path)
+	cfg, err := slack.LoadConfig(*path)
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
@@ -183,7 +183,7 @@ func startSlackAppOn(ctx context.Context, log *slog.Logger, args []string, geten
 // checkSlackInputs refuses to start on a file the App reads later and cannot: each secret file
 // must be readable and non-empty, the webhook key must parse, the issuer must be an https URL
 // (http only on loopback, for tests). It names the field, never the content.
-func checkSlackInputs(cfg slackapp.Config) error {
+func checkSlackInputs(cfg slack.Config) error {
 	var errs []error
 	for _, f := range []struct{ field, path string }{
 		{"signingSecretFile", cfg.SigningSecretFile}, {"botTokenFile", cfg.BotTokenFile},
@@ -194,7 +194,7 @@ func checkSlackInputs(cfg slackapp.Config) error {
 			errs = append(errs, fmt.Errorf("%s is empty or unreadable", f.field))
 		}
 	}
-	if cfg.EffectivePreset() == slackapp.PresetZITADEL && fileValue(cfg.ProjectIDFile) == "" {
+	if cfg.EffectivePreset() == slack.PresetZITADEL && fileValue(cfg.ProjectIDFile) == "" {
 		errs = append(errs, errors.New("projectIDFile is empty or unreadable"))
 	}
 	if _, err := webhook.ReadKeys(cfg.WebhookKeyFile); err != nil && fileValue(cfg.WebhookKeyFile) != "" {
@@ -246,11 +246,11 @@ func fileValue(path string) string {
 
 // slackRequired names the identity keys the App cannot start without: projectIDFile under the
 // zitadel preset only (v4 D8).
-func slackRequired(cfg slackapp.Config) error {
+func slackRequired(cfg slack.Config) error {
 	if cfg.IssuerURL == "" || cfg.ClientIDFile == "" || cfg.ClientSecretFile == "" {
 		return errors.New("config: issuerURL, clientIDFile and clientSecretFile are required")
 	}
-	if cfg.EffectivePreset() == slackapp.PresetZITADEL && cfg.ProjectIDFile == "" {
+	if cfg.EffectivePreset() == slack.PresetZITADEL && cfg.ProjectIDFile == "" {
 		return errors.New("config: projectIDFile is required under the zitadel preset")
 	}
 	return nil
@@ -260,9 +260,9 @@ func slackRequired(cfg slackapp.Config) error {
 // today's request: ZITADEL's fixed token path and the project's audience scope. Under generic, the
 // token endpoint is tokenURL, else the issuer's discovery document's, with the configured scopes
 // and the audience as a parameter (Auth0). The ids are read at use, so a rotation applies.
-func slackToken(ctx context.Context, hc *http.Client, cfg slackapp.Config) (*oauth2.Token, error) {
+func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2.Token, error) {
 	cc := clientcredentials.Config{ClientID: fileValue(cfg.ClientIDFile), ClientSecret: fileValue(cfg.ClientSecretFile)}
-	if cfg.EffectivePreset() == slackapp.PresetZITADEL {
+	if cfg.EffectivePreset() == slack.PresetZITADEL {
 		cc.TokenURL = strings.TrimSuffix(cfg.IssuerURL, "/") + "/oauth/v2/token"
 		cc.Scopes = []string{"openid", "urn:zitadel:iam:org:project:id:" + fileValue(cfg.ProjectIDFile) + ":aud"}
 	} else {
@@ -290,14 +290,14 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slackapp.Config) (*oau
 
 // newSlackApp wires the App from its config. TeamID must come from the config: an empty one
 // drops every event.
-func newSlackApp(cfg slackapp.Config, cl client.Client, rec slackapp.Recorder, log *slog.Logger) *slackapp.App {
+func newSlackApp(cfg slack.Config, cl client.Client, rec slack.Recorder, log *slog.Logger) *slack.App {
 	hc := httpx.New(slackTimeout, nil)
-	tokens := &slackapp.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
-	return &slackapp.App{
-		Slack:    &slackapp.SlackClient{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
-		Broker:   slackapp.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc},
-		Threads:  slackapp.ConfigMapThreads{C: cl, Namespace: cfg.Namespace, Now: time.Now, Logger: log},
-		Verifier: slackapp.Verifier{Secret: func() string { return fileValue(cfg.SigningSecretFile) }, Now: time.Now},
+	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
+	return &slack.App{
+		Slack:    &slack.SlackClient{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log},
+		Broker:   slack.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc},
+		Threads:  slack.ConfigMapThreads{C: cl, Namespace: cfg.Namespace, Now: time.Now, Logger: log},
+		Verifier: slack.Verifier{Secret: func() string { return fileValue(cfg.SigningSecretFile) }, Now: time.Now},
 		WebhookKeys: func() ([][]byte, error) {
 			return webhook.ReadKeys(cfg.WebhookKeyFile)
 		},

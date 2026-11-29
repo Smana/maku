@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Smana/maku/internal/slackapp"
+	"github.com/Smana/maku/internal/chat/slack"
 )
 
 // tokenIssuer serves a discovery document and a client-credentials token endpoint, recording each
@@ -55,17 +55,17 @@ func secretFiles(t *testing.T, vals map[string]string) string {
 func TestSlackTokenRequest(t *testing.T) {
 	srv, got := tokenIssuer(t)
 	dir := secretFiles(t, map[string]string{"cid": "slack", "csec": "s3cret", "pid": "29184"})
-	zitadel := slackapp.Config{IssuerURL: srv.URL, ClientIDFile: dir + "/cid", ClientSecretFile: dir + "/csec", ProjectIDFile: dir + "/pid"}
-	generic := slackapp.Config{IssuerURL: srv.URL, ClientIDFile: dir + "/cid", ClientSecretFile: dir + "/csec",
+	zitadel := slack.Config{IssuerURL: srv.URL, ClientIDFile: dir + "/cid", ClientSecretFile: dir + "/csec", ProjectIDFile: dir + "/pid"}
+	generic := slack.Config{IssuerURL: srv.URL, ClientIDFile: dir + "/cid", ClientSecretFile: dir + "/csec",
 		Preset: "generic", Audience: "maku-api", Scopes: []string{}}
 	for name, c := range map[string]struct {
-		cfg  slackapp.Config
+		cfg  slack.Config
 		want []string
 		not  []string
 	}{
 		"zitadel": {zitadel, []string{"/oauth/v2/token ", "urn%3Azitadel%3Aiam%3Aorg%3Aproject%3Aid%3A29184%3Aaud"}, []string{"audience="}},
 		"generic": {generic, []string{"/v1/token ", "audience=maku-api", "grant_type=client_credentials"}, []string{"zitadel", "scope="}},
-		"generic, a set tokenURL": {func() slackapp.Config { g := generic; g.TokenURL = srv.URL + "/custom"; return g }(),
+		"generic, a set tokenURL": {func() slack.Config { g := generic; g.TokenURL = srv.URL + "/custom"; return g }(),
 			[]string{"/custom "}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestSlackPresetConfig(t *testing.T) {
 				}
 				_ = os.WriteFile(cfg, []byte(strings.Join(kept, "\n")), 0o600)
 			}
-			_, err := slackapp.LoadConfig(cfg)
+			_, err := slack.LoadConfig(cfg)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
@@ -121,7 +121,7 @@ func TestSlackPresetConfig(t *testing.T) {
 	cfg := slackFiles(t, slackChannels+"preset: generic\naudience: maku-api\n")
 	raw, _ := os.ReadFile(cfg)
 	_ = os.WriteFile(cfg, []byte(strings.Replace(string(raw), "projectIDFile: "+filepath.Dir(cfg)+"/pid\n", "", 1)), 0o600)
-	if _, err := slackapp.LoadConfig(cfg); err != nil {
+	if _, err := slack.LoadConfig(cfg); err != nil {
 		t.Fatalf("generic without projectIDFile: %v", err)
 	}
 	if err := slackRequired(mustLoad(t, cfg)); err != nil {
@@ -129,9 +129,9 @@ func TestSlackPresetConfig(t *testing.T) {
 	}
 }
 
-func mustLoad(t *testing.T, path string) slackapp.Config {
+func mustLoad(t *testing.T, path string) slack.Config {
 	t.Helper()
-	c, err := slackapp.LoadConfig(path)
+	c, err := slack.LoadConfig(path)
 	if err != nil {
 		t.Fatal(err)
 	}
