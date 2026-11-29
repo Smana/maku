@@ -137,7 +137,7 @@ func TestUnresolvedMarkerInPlainWords(t *testing.T) {
 		!strings.Contains(text, "the plan needs one answer first") {
 		t.Fatalf("notProposed: %q", text)
 	}
-	if _, text, _ := notFiled("rejected: unresolved_marker", "U02DEF", "Smana/ai-native-ref", true); strings.Contains(text, "unresolved_marker") ||
+	if _, text, _ := notFiled("rejected: unresolved_marker", "U02DEF", "Smana/ai-native-ref"); strings.Contains(text, "unresolved_marker") ||
 		!strings.Contains(text, "the plan needs one answer first") {
 		t.Fatalf("notFiled: %q", text)
 	}

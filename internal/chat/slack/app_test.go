@@ -452,12 +452,6 @@ func (b *stubBroker) SlackUnlink(_ context.Context, team, user string) (bool, er
 	return was, nil
 }
 
-func (b *stubBroker) refuse(onBehalfOf, text string) {
-	b.mu.Lock()
-	b.deny[onBehalfOf] = text
-	b.mu.Unlock()
-}
-
 func (b *stubBroker) RunCreate(_ context.Context, c RunCreate) (RunResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -667,7 +661,6 @@ func (b *stubBroker) decided() []chat.ActionRequest {
 }
 
 func (b *stubBroker) newIssues() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.keys) }
-func (b *stubBroker) created() int   { b.mu.Lock(); defer b.mu.Unlock(); return len(b.accepted) }
 func (b *stubBroker) runCreates() []RunCreate {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -866,11 +859,6 @@ func (r *appRig) mention(channel, ts, text string) {
 	r.event(`{"type":"app_mention","channel":"` + channel + `","user":"U02DEF","ts":"` + ts + `","text":` + jsonString(text) + `}`)
 }
 
-func (r *appRig) react(channel, itemTS, user, reaction string) {
-	r.t.Helper()
-	r.event(`{"type":"reaction_added","user":"` + user + `","reaction":"` + reaction + `","item":{"type":"message","channel":"` + channel + `","ts":"` + itemTS + `"}}`)
-}
-
 func (r *appRig) message(channel, threadTS, user, text string) {
 	r.t.Helper()
 	r.event(`{"type":"message","channel":"` + channel + `","user":"` + user + `","thread_ts":"` + threadTS + `","ts":"1729.5000","text":` + jsonString(text) + `}`)
@@ -929,23 +917,6 @@ func (r *appRig) eventTeam(team, event string) {
 }
 
 const draftText = "<@U0BOT> Smana/ai-native-ref docs(agents): the link is dead\n## What is wrong\nx\n## What it should be\ny\n## Acceptance check\nz"
-
-// M1: a thread-map failure after run_create must not leave the room unfollowed forever: the next
-// ✅ is a duplicate and puts the thread again.
-func TestDuplicateReactionPutsTheThread(t *testing.T) {
-	rig, _, ts := proposalSeeded(t)
-	rig.broker.room = "aaaaaaaa"
-	rig.slack.failProposalUpdates, rig.slack.failPosts = 1, 1 // the proposal still reads as one: a second ✅ is a duplicate
-	rig.threads.putFail = 1
-	rig.react("C03", ts, "U02DEF", "white_check_mark")
-	if _, ok := rig.threads.get("aaaaaaaa"); ok {
-		t.Fatal("the failed Put left an entry")
-	}
-	rig.react("C03", ts, "U07GHI", "white_check_mark")
-	if th, ok := rig.threads.get("aaaaaaaa"); !ok || th.TS != "1729.0001" {
-		t.Fatalf("a duplicate did not restore the thread: %+v", th)
-	}
-}
 
 // ---- draft editing in the thread ----
 
@@ -1063,7 +1034,17 @@ func TestAppCallsOnlyNewTools(t *testing.T) {
 	var runCreateArgs map[string]any
 	curPlan := clonePlan(t, plan)
 
+	var filing chat.ActionRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/chat/tasks" { // v5 R-B3b: the Confirm files through the chat route
+			mu.Lock()
+			tools = append(tools, "chat_tasks")
+			_ = json.NewDecoder(r.Body).Decode(&filing)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":"filed","task":"26zfnuxm","room":"26zfnuxm","issue":42,"url":"https://rooms.example/r/26zfnuxm"}`)
+			return
+		}
 		var req rpc
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Errorf("decode rpc: %v", err)
@@ -1146,9 +1127,12 @@ func TestAppCallsOnlyNewTools(t *testing.T) {
 		t.Fatalf("pinned payload: %+v (%v)", p3, ok)
 	}
 
-	// 4. Confirm -> run_create {handoff, plan_hash}
+	// 4. Confirm -> the signed Confirm card -> POST /api/chat/tasks {handoff, planHash}
 	if st := rig.interact(proposalPressOf(t, propTS, proposalPresser, actionProposalConfirm, proposalValue(p3.Hash, 3))); st != http.StatusOK {
 		t.Fatalf("confirm status: %d", st)
+	}
+	if got := pressTask(t, rig, confirmCardPost(t, rig), proposalAuthor); got != "filed" {
+		t.Fatalf("confirm:task: %q", got)
 	}
 
 	// 5. Thread questions -> task and inbox
@@ -1159,20 +1143,24 @@ func TestAppCallsOnlyNewTools(t *testing.T) {
 	mu.Lock()
 	called := slices.Clone(tools)
 	rc := maps.Clone(runCreateArgs)
+	filed := filing
 	mu.Unlock()
 
-	for _, must := range []string{"handoff", "handoff_check", "run_create", "task", "inbox"} {
+	for _, must := range []string{"handoff", "handoff_check", "chat_tasks", "task", "inbox"} {
 		if !slices.Contains(called, must) {
 			t.Errorf("flow never called %q; called %v", must, called)
 		}
 	}
-	for _, replaced := range []string{"intake_plan", "classes_list", "room_summary", "room_changes", "needs_list", "rooms_list", "issue_draft"} {
+	for _, replaced := range []string{"run_create", "intake_plan", "classes_list", "room_summary", "room_changes", "needs_list", "rooms_list", "issue_draft"} {
 		if slices.Contains(called, replaced) {
 			t.Errorf("flow called replaced tool %q; called %v", replaced, called)
 		}
 	}
-	if rc["handoff"] != defaultHandoffID || rc["plan"] != nil || rc["text"] != nil || rc["title"] != nil {
+	if rc != nil {
 		t.Fatalf("run_create args: %+v", rc)
+	}
+	if filed.Action != chat.ActionConfirmTask || filed.Handoff != defaultHandoffID || filed.PlanHash != p3.Hash || filed.Room != "" {
+		t.Fatalf("the filing: %+v", filed)
 	}
 }
 

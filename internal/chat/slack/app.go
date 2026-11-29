@@ -148,9 +148,7 @@ type App struct {
 
 	events, deliveries seen        // event_id and webhook-id
 	stepped            seen        // rooms whose step-up line was already posted (WR4)
-	answered           seen        // the ✅ refusals said, by draft, user and reason: each is said once
 	digestSent         seen        // channel+UTC-minute digest slots already attempted
-	retried            throttle    // the ✅ passing failures said, by draft, user and reason: once per retryEvery
 	edits              threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
 
 	poolOnce sync.Once
@@ -240,37 +238,6 @@ func (s *seen) add(id string) bool {
 	}
 	s.set[id] = struct{}{}
 	s.order = append(s.order, id)
-	return true
-}
-
-// retryEvery is how often one passing failure is said again for a draft, user and reason.
-const retryEvery = 5 * time.Minute
-
-// throttle is a bounded map of when each key was last allowed.
-type throttle struct {
-	mu    sync.Mutex
-	order []string
-	at    map[string]time.Time
-}
-
-// allow reports whether key was not allowed within retryEvery of now, and records now if so.
-func (t *throttle) allow(key string, now time.Time) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if last, ok := t.at[key]; ok && now.Sub(last) < retryEvery {
-		return false
-	}
-	if t.at == nil {
-		t.at = map[string]time.Time{}
-	}
-	if _, ok := t.at[key]; !ok {
-		if len(t.order) >= seenCap {
-			delete(t.at, t.order[0])
-			t.order = t.order[1:]
-		}
-		t.order = append(t.order, key)
-	}
-	t.at[key] = now
 	return true
 }
 

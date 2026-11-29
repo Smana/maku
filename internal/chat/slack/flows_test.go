@@ -7,18 +7,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 )
 
 // Invariant 8, as the `forge.push` card amends it: no tool and no Slack *reply* approves or steers.
 // The App reads no reply in a thread as a command, so the four replies a person would try reach no
-// broker and decide nothing, and a ✅ reply keeps doing the one thing a reply may: it files the
-// thread's latest draft, which decides nothing either. A thread that holds a card changes none of
+// broker and decide nothing, and a ✅ reply files nothing either (v5 R-B3b: only the author's signed
+// Confirm files). A thread that holds a card changes none of
 // that: its replies and its reactions act on nothing, and only a card's two action ids decide.
 func TestSlackNeverDecidesOnAThreadReply(t *testing.T) {
 	t.Run("a reply is never a decision", func(t *testing.T) {
@@ -35,12 +37,15 @@ func TestSlackNeverDecidesOnAThreadReply(t *testing.T) {
 		}
 	})
 
-	// The check mark's own case, kept: a ✅ reply files, and filing is not deciding.
-	t.Run("a ✅ reply files a proposal", func(t *testing.T) {
+	// v5 R-B3b: a ✅ reply is a word like any other; it files nothing and decides nothing.
+	t.Run("a ✅ reply files nothing", func(t *testing.T) {
 		rig, _, _ := proposalSeeded(t)
 		rig.reply("U02DEF", "✅")
-		if n := len(rig.broker.runCreates()); n != 1 {
-			t.Fatalf("a ✅ reply filed %d proposals, want 1", n)
+		rig.broker.mu.Lock()
+		filed := len(rig.broker.tasks)
+		rig.broker.mu.Unlock()
+		if n := len(rig.broker.runCreates()); n != 0 || filed != 0 {
+			t.Fatalf("a ✅ reply filed %d+%d proposals, want none", n, filed)
 		}
 		if d := rig.broker.decided(); len(d) != 0 {
 			t.Fatalf("a ✅ reply decided %+v", d)
@@ -72,7 +77,7 @@ func TestSlackNeverDecidesOnAThreadReply(t *testing.T) {
 		rig := approvalsRig(t)
 		seedCard(t, rig, cardTS, cardApprovalID)
 		for _, reaction := range []string{"white_check_mark", "+1", "thumbsup"} {
-			rig.react("C03", cardTS, "U02DEF", reaction)
+			rig.event(`{"type":"reaction_added","user":"U02DEF","reaction":"` + reaction + `","item":{"type":"message","channel":"C03","ts":"` + cardTS + `"}}`)
 		}
 		if calls := rig.broker.all(); len(calls) != 0 {
 			t.Fatalf("a reaction on the card reached the broker: %+v", calls)
@@ -99,9 +104,12 @@ func TestMentionSenderChecks(t *testing.T) {
 
 // M7: a task was filed under a room id that cannot be followed: say so, with no free text.
 func TestUnfollowableRoomIsSaid(t *testing.T) {
-	rig, _, ts := proposalSeeded(t)
+	rig, plan, ts := proposalAt(t, 1)
 	rig.broker.room = "../evil <!channel>"
-	rig.react("C03", ts, "U02DEF", "white_check_mark")
+	card := openConfirm(t, rig, ts, plan, 1)
+	if got := pressTask(t, rig, card, proposalAuthor); got != "error" {
+		t.Fatalf("confirm:task: %q", got)
+	}
 	p := rig.lastPost().text
 	if !strings.Contains(p, "filed") || !strings.Contains(p, "cannot be followed") || strings.Contains(p, "evil") || strings.Contains(p, "channel>") {
 		t.Fatalf("%q", p)
@@ -125,134 +133,6 @@ func TestLongProposalThreadSaysNoDraft(t *testing.T) {
 	if got := rig.metrics.count("events", "refused"); got != 1 {
 		t.Fatalf("events/refused counted %d times, want 1", got)
 	}
-}
-
-// CD8's fallback and acceptance 10's last row: a ✅ on a proposal files it through the same
-// run_create validation the Confirm uses, and the proposal message becomes the Filed line in place.
-func TestCheckMarkFilesAProposal(t *testing.T) {
-	t.Run("a maintainer's ✅ files the plan the message showed", func(t *testing.T) {
-		rig, plan, ts := proposalSeeded(t)
-		rig.react("C03", ts, "U02DEF", "white_check_mark")
-
-		calls := rig.broker.runCreates()
-		if len(calls) != 1 {
-			t.Fatalf("%d run_create calls, want one: %+v", len(calls), rig.broker.all())
-		}
-		c := calls[0]
-		if c.Handoff != defaultHandoffID || c.PlanHash != intake.Hash(plan) {
-			t.Fatalf("the call's handoff/hash is %q/%q, want %q/%q", c.Handoff, c.PlanHash, defaultHandoffID, intake.Hash(plan))
-		}
-		if c.Repo != plan.Repository || c.Title != "" || c.Body != "" ||
-			c.MaxCostUSD != 2 || c.OnBehalfOf != "slack:T01ABC/U02DEF" ||
-			c.Ref != "slack/T01ABC/C03/1729.0001" || c.Key != "T01ABC/C03/1729.0001" {
-			t.Fatalf("the call: %+v", c)
-		}
-
-		// The proposal message is the Filed line, in place: one message, no second line.
-		edits := rig.slack.proposalEdits()
-		if len(edits) != 1 || edits[0].ts != ts || edits[0].channel != "C03" {
-			t.Fatalf("the proposal was not rewritten in place: %+v", edits)
-		}
-		if edits[0].meta == nil || edits[0].meta.EventType != filedEventType {
-			t.Fatalf("the rewritten message's tag: %+v", edits[0].meta)
-		}
-		if mark, ok := edits[0].meta.markerPayload(); !ok || mark.Room != "26zfnuxm" || mark.Repo != plan.Repository {
-			t.Fatalf("the rewritten message's marker: %+v %v", mark, ok)
-		}
-		// No button survives the filing (Review Focus 1): an emptied block list is Slack's way to take
-		// a message's blocks off, and an absent key would leave Confirm and Cancel live on a message
-		// whose plan is filed.
-		if string(edits[0].blocks) != "[]" {
-			t.Fatalf("the filed message's blocks are %q, want an emptied list", edits[0].blocks)
-		}
-		if want := "Filed #42 for <@U02DEF>; the factory starts it. Room: https://rooms.example/r/26zfnuxm"; edits[0].text != want {
-			t.Fatalf("the filed line is %q, want %q", edits[0].text, want)
-		}
-		if n := len(rig.posts()); n != 0 {
-			t.Fatalf("%d posts: filing rewrites the message, it does not post beside it", n)
-		}
-		if th, ok := rig.threads.get("26zfnuxm"); !ok || th.Channel != "C03" || th.TS != "1729.0001" {
-			t.Fatalf("the thread map: %+v %v", th, ok)
-		}
-	})
-
-	// The duplicate the store answers, reached the way it is reached today: the message could not be
-	// rewritten and the Filed line it falls back to was lost too, so the thread still reads the
-	// proposal and a second ✅ files the same key again. One issue, whatever the revision.
-	t.Run("a second ✅ the store already knows answers Already filed", func(t *testing.T) {
-		rig, _, ts := proposalSeeded(t)
-		rig.slack.failProposalUpdates, rig.slack.failPosts = 1, 1
-		rig.react("C03", ts, "U02DEF", "white_check_mark")
-		if n := len(rig.broker.runCreates()); n != 1 || rig.broker.newIssues() != 1 {
-			t.Fatalf("%d calls, %d issues", n, rig.broker.newIssues())
-		}
-		rig.react("C03", ts, "U07GHI", "white_check_mark")
-		if n := len(rig.broker.runCreates()); n != 2 || rig.broker.newIssues() != 1 {
-			t.Fatalf("%d calls, %d issues: a duplicate filed a second task", n, rig.broker.newIssues())
-		}
-		edits := rig.slack.proposalEdits()
-		if len(edits) != 1 || !strings.Contains(edits[0].text, "Already filed: https://rooms.example/r/26zfnuxm") {
-			t.Fatalf("the duplicate's line: %+v", edits)
-		}
-	})
-
-	// CD20: the message's metadata is the proposal, and its hash is the whole of the check. A payload
-	// whose hash does not bind its plan is refused with its own line and nothing is called.
-	t.Run("a proposal whose hash does not hold is refused, nothing called", func(t *testing.T) {
-		rig, plan, _ := proposalSeeded(t)
-		forged := ProposalPayload{ID: defaultHandoffID, Repo: plan.Repository, Hash: "sha256:bad", Author: "U02DEF", Rev: 2}
-		rig.slack.seed(Message{TS: "1729.0003", ThreadTS: "1729.0001", User: "U0BOT", Text: "Proposal v2",
-			Metadata: metaOf(t, proposalEventType, forged)})
-		rig.react("C03", "1729.0003", "U02DEF", "white_check_mark")
-		if len(rig.broker.all()) != 0 {
-			t.Fatalf("a stale proposal reached the broker: %+v", rig.broker.all())
-		}
-		if p := rig.lastPost(); !strings.HasPrefix(p.text, "Not filed: this proposal no longer matches its check") || p.meta != nil {
-			t.Fatalf("%+v", p)
-		}
-	})
-
-	// A thread whose proposal was already filed or cancelled says so in the message itself: a ✅ on it
-	// is ignored, with no line and no broker call, exactly as today's ✅ on a message that is not the
-	// App's draft.
-	t.Run("a ✅ on a proposal whose thread closed it is ignored", func(t *testing.T) {
-		rig, _, ts := proposalSeeded(t)
-		rig.slack.seed(Message{TS: "1729.0003", ThreadTS: "1729.0001", User: "U0BOT",
-			Text:     "Proposal cancelled by <@U02DEF>",
-			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref"})})
-		ignored := rig.metrics.count("events", "ignored")
-		rig.react("C03", ts, "U02DEF", "white_check_mark")
-		if len(rig.broker.all()) != 0 || len(rig.posts()) != 0 || len(rig.slack.proposalEdits()) != 0 {
-			t.Fatalf("a closed proposal was filed or answered: %+v %+v", rig.posts(), rig.slack.proposalEdits())
-		}
-		if rig.metrics.count("events", "ignored") != ignored+1 {
-			t.Fatal("the ✅ on a closed thread was not ignored")
-		}
-	})
-
-	// §Failure and refusal cases: the broker's own plan check, said with its own line.
-	t.Run("the broker's plan_changed has its own line", func(t *testing.T) {
-		rig, _, ts := proposalSeeded(t)
-		rig.broker.refuse("slack:T01ABC/U02DEF", "rejected: plan_changed")
-		rig.react("C03", ts, "U02DEF", "white_check_mark")
-		if rig.broker.newIssues() != 0 {
-			t.Fatal("a refused plan filed an issue")
-		}
-		want := "Not filed: the plan changed after this was drawn; mention me again to re-plan it."
-		if p := rig.lastPost(); p.text != want || p.meta != nil {
-			t.Fatalf("%q", p.text)
-		}
-	})
-
-	// The same fallback, typed: a ✅ reply in a proposal's thread finds the proposal and files it, so
-	// the two shapes of the check mark are one behaviour.
-	t.Run("a ✅ typed as a reply files the proposal too", func(t *testing.T) {
-		rig, _, _ := proposalSeeded(t)
-		rig.reply("U02DEF", "✅")
-		if n := len(rig.broker.runCreates()); n != 1 || rig.broker.newIssues() != 1 {
-			t.Fatalf("%d calls, %d issues", n, rig.broker.newIssues())
-		}
-	})
 }
 
 // CD1 and the Slack journey: with proposals on, a mention in plain words is planned by the broker and
@@ -744,11 +624,15 @@ func TestReplyBounds(t *testing.T) {
 		}
 	})
 
-	t.Run("a reply that is not the author's is ignored", func(t *testing.T) {
+	// v5 §4.5: someone else's reply changes nothing, and they alone are told to start their own.
+	t.Run("a reply that is not the author's is told so, alone", func(t *testing.T) {
 		rig, _, _ := proposalAt(t, 1)
 		rig.replySaid("U07GHI", "1729.9001", "it belongs in owner/docs")
 		if n := len(rig.posts()); n != 0 {
-			t.Fatalf("someone else's reply was answered: %+v", rig.posts())
+			t.Fatalf("someone else's reply was answered in the thread: %+v", rig.posts())
+		}
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
+			t.Fatalf("the replier saw %+v", e)
 		}
 		if n := len(rig.broker.handoffCalls()); n != 0 {
 			t.Fatalf("someone else's reply planned %d times", n)
@@ -756,8 +640,8 @@ func TestReplyBounds(t *testing.T) {
 		if n := len(rig.slack.proposalEdits()); n != 0 {
 			t.Fatalf("someone else's reply edited the proposal %d times", n)
 		}
-		if got := rig.metrics.count("events", "ignored"); got != 1 {
-			t.Fatalf("the reply was counted %d times as ignored", got)
+		if got := rig.metrics.count("events", "not_author"); got != 1 {
+			t.Fatalf("the reply was counted %d times as not_author", got)
 		}
 	})
 
@@ -976,12 +860,12 @@ func TestProposalActionsCounted(t *testing.T) {
 			want: map[string]int{"reply": 1},
 		},
 		{
-			// Someone else's reply answered nothing: no line, no plan, and so no action to count.
+			// Someone else's reply is told the proposal is not theirs: no plan, and so no action to count.
 			name: "a reply that is not the author's counts nothing",
 			run: func(t *testing.T) *appRig {
 				rig, plan, _ := proposalAt(t, 1)
 				moved(t, rig, plan)
-				rig.replySaid(proposalPresser, "1729.9001", "it belongs in owner/docs")
+				rig.replySaid("U07GHI", "1729.9001", "it belongs in owner/docs")
 				return rig
 			},
 			want: map[string]int{},
@@ -1017,9 +901,9 @@ func TestProposalActionsCounted(t *testing.T) {
 			run: func(t *testing.T) *appRig {
 				rig, plan, ts := proposalAt(t, 1)
 				rig.broker.room = "26zfnuxm"
+				card := openConfirm(t, rig, ts, plan, 1)
 				rig.slack.failProposalUpdates = 1
-				rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
-					proposalValue(intake.Hash(plan), 1)))
+				pressTask(t, rig, card, proposalAuthor)
 				return rig
 			},
 			want: map[string]int{"confirm": 1, "unrewritten": 1},
@@ -1085,5 +969,80 @@ func TestMetadataShapes(t *testing.T) {
 		if _, ok := meta.approvalPayload(); ok {
 			t.Fatalf("%s decoded as a card", name)
 		}
+	}
+}
+
+// v5 §5.2 and §2.3: a 1:1 DM needs no channels: entry. One eligible repository is the plan's with no
+// question, under the principal's cap; several are the planner's candidates; none says why, naming
+// the private repository chat may not file in and the Room UI that can.
+func TestDMProposesOverTheUsersRepositories(t *testing.T) {
+	dm := func(text string) slackEvent {
+		return slackEvent{Type: "message", Channel: "D0123ABC", User: "U02DEF", TS: "1729.0001", Text: text}
+	}
+	t.Run("one eligible repository", func(t *testing.T) {
+		rig, _ := withProposals(t)
+		rig.app.Repos = &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{
+			{Repository: "Smana/ai-native-ref", Eligible: true, MaxCostUSD: 3},
+			{Repository: "Smana/secret", Private: true, Reason: chat.ReasonPrivateDisabled}}}}}
+		if got := rig.app.dm(t.Context(), dm(mentionWords)); got != "proposed" {
+			t.Fatalf("dm: %q; posts %+v", got, rig.posts())
+		}
+		calls := rig.broker.handoffCalls()
+		if len(calls) != 1 || !slices.Equal(calls[0].Candidates, []string{"Smana/ai-native-ref"}) || calls[0].CeilingUSD != 3 ||
+			calls[0].Text != mentionWords {
+			t.Fatalf("handoff = %+v", calls)
+		}
+		if p := rig.lastPost(); p.channel != "D0123ABC" || p.thread != "1729.0001" {
+			t.Fatalf("the proposal is not in the DM's own thread: %+v", p)
+		} else if _, ok := p.meta.proposalPayload(); !ok {
+			t.Fatalf("not a proposal: %+v", p)
+		}
+	})
+	t.Run("several eligible repositories are the planner's candidates", func(t *testing.T) {
+		rig, _ := withProposals(t)
+		rig.app.Repos = &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{
+			{Repository: "Smana/ai-native-ref", Eligible: true, MaxCostUSD: 3},
+			{Repository: "Smana/cloud-native-ref", Eligible: true, MaxCostUSD: 2}}}}}
+		rig.app.dm(t.Context(), dm(mentionWords))
+		calls := rig.broker.handoffCalls()
+		if len(calls) != 1 || len(calls[0].Candidates) != 2 || calls[0].CeilingUSD != 2 {
+			t.Fatalf("handoff = %+v", calls)
+		}
+	})
+	t.Run("no eligible repository", func(t *testing.T) {
+		rig, _ := withProposals(t)
+		rig.app.Repos = &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{
+			{Repository: "Smana/secret", Private: true, Reason: chat.ReasonPrivateDisabled}}}}}
+		if got := rig.app.dm(t.Context(), dm(mentionWords)); got != "refused" {
+			t.Fatalf("dm: %q", got)
+		}
+		if p := rig.lastPost().text; !strings.Contains(p, "Smana/secret") || !strings.Contains(p, "https://rooms.example") {
+			t.Fatalf("the line: %q", p)
+		}
+		if n := len(rig.broker.handoffCalls()); n != 0 {
+			t.Fatalf("planned %d times", n)
+		}
+	})
+}
+
+// v5 §4.5 (Bug #4): a mention in someone else's open proposal thread never revises it; the
+// mentioner alone is told to start their own.
+func TestMentionInAnotherUsersProposalChangesNothing(t *testing.T) {
+	rig, _, _ := proposalAt(t, 1)
+	rig.event(`{"type":"app_mention","channel":"C03","user":"U07GHI","ts":"1729.9001","thread_ts":"` + proposalThreadTS +
+		`","text":"<@U0BOT> make it about the quickstart"}`)
+	if n := len(rig.broker.handoffCalls()); n != 0 {
+		t.Fatalf("someone else's mention planned %d times", n)
+	}
+	if n := len(rig.slack.proposalEdits()); n != 0 || len(rig.posts()) != 0 {
+		t.Fatalf("someone else's mention wrote %d edits, %d posts", n, len(rig.posts()))
+	}
+	if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotAuthorLine {
+		t.Fatalf("the mentioner saw %+v", e)
+	}
+	if live := liveProposals(t, rig.slack); len(live) != 1 {
+		t.Fatalf("%d live proposals", len(live))
+	} else if p, _ := live[0].Metadata.proposalPayload(); p.Author != proposalAuthor {
+		t.Fatalf("the proposal's author moved to %q", p.Author)
 	}
 }

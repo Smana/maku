@@ -8,10 +8,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Smana/maku/internal/chat"
 )
 
 func (a *App) mention(ctx context.Context, ev slackEvent) string {
 	ch, ok := a.Channels[ev.Channel]
+	if !ok && dmRE.MatchString(ev.Channel) {
+		return a.dm(ctx, ev)
+	}
 	thread := ev.ThreadTS
 	if thread == "" {
 		thread = ev.TS
@@ -31,6 +36,72 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 	code := a.propose(ctx, ev, ch, thread, commandless(ev.Text, a.BotUserID), 1)
 	a.proposalUpdate(ctx, countMention)
 	return code
+}
+
+// dmRE is a Slack direct-message channel id: a 1:1 DM needs no channels: entry (v5 §5.2).
+var dmRE = regexp.MustCompile(`^D[A-Z0-9]{2,20}$`)
+
+// dm answers a message in the user's 1:1 DM with the App (v5 §5.2): `link` and `unlink` as in a
+// channel, a reply in a thread as a reply, and anything else is a request planned over the
+// repositories the broker answers for this user (§2.3), under the DM ceiling (§2.4).
+func (a *App) dm(ctx context.Context, ev slackEvent) string {
+	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
+		return a.reply(ctx, ev)
+	}
+	thread := ev.TS
+	if !dmRE.MatchString(ev.Channel) || ev.User == a.BotUserID || ev.Subtype != "" || !userRE.MatchString(ev.User) ||
+		!tsRE.MatchString(thread) || strings.TrimSpace(ev.Text) == "" {
+		return "ignored"
+	}
+	text := commandless(ev.Text, a.BotUserID)
+	switch strings.ToLower(text) {
+	case "link":
+		return a.link(ctx, ev, thread)
+	case "unlink":
+		return a.unlink(ctx, ev, thread)
+	}
+	ch, line, ok := a.dmChannel(ctx, ev.User)
+	if !ok {
+		if line == "" {
+			return "ignored"
+		}
+		return a.refusedLine(ctx, ev.Channel, thread, line)
+	}
+	code := a.propose(ctx, ev, ch, thread, text, 1)
+	a.proposalUpdate(ctx, countMention)
+	return code
+}
+
+// dmChannel is a DM's binding, read from GET /api/chat/repos: the repositories the user may file in
+// from chat and the lowest of their principal caps. One repository is the plan's with no question;
+// several are the planner's candidates, which it infers from or asks about. Not ok comes with the line
+// the thread says, or none when DMs are not set up here.
+func (a *App) dmChannel(ctx context.Context, user string) (Channel, string, bool) {
+	if a.Repos == nil {
+		return Channel{}, "", false
+	}
+	repos, err := a.Repos.Repos(ctx, user)
+	switch {
+	case err != nil:
+		a.log().Warn("chat repositories unread", "err", err)
+		return Channel{}, "Not proposed: your repositories could not be read just now; message me again in a minute.", false
+	case !repos.Linked:
+		_, line, _ := notProposed("not_linked", user)
+		return Channel{}, line, false
+	}
+	choice := chat.ChooseRepos(repos)
+	if len(choice.Eligible) == 0 {
+		return Channel{}, strings.TrimSpace("Not proposed: you may file in no repository from Slack. " +
+			chat.LockedLine(choice.Locked, a.RoomsURL)), false
+	}
+	ch := Channel{}
+	caps := make([]float64, 0, len(choice.Eligible))
+	for _, r := range choice.Eligible {
+		ch.Repositories = append(ch.Repositories, r.Repository)
+		caps = append(caps, r.MaxCostUSD)
+	}
+	ch.MaxCostUSD = chat.MaxCost(caps...) // the planner bounds it by the workflow's ceiling (§2.4)
+	return ch, "", true
 }
 
 // command is the mention's one-word command, "link" or "unlink", or "" for a proposal.
@@ -88,7 +159,7 @@ func (a *App) link(ctx context.Context, ev slackEvent, thread string) string {
 	}
 	return a.whisper(ctx, ev, thread, "Open the link page: <"+u+"|link your Slack user>\n"+u+"\n"+
 		"It works once, within 10 minutes, after you sign in. Keep it to yourself and never send it to anyone: "+
-		"whoever confirms it is who your :white_check_mark: files as.", "link")
+		"whoever confirms it is who your Confirm files as.", "link")
 }
 
 // unlink answers `@factory unlink`: this Slack user's self-serve link goes.
@@ -107,49 +178,26 @@ func (a *App) unlink(ctx context.Context, ev slackEvent, thread string) string {
 		return a.whisper(ctx, ev, thread, "Nothing to unlink: your Slack user has no self-serve link. "+
 			"A link in the factory's config stays until an operator removes it.", "ignored")
 	}
-	return a.whisper(ctx, ev, thread, "Unlinked: your :white_check_mark: no longer files through your rooms account.", "unlinked")
-}
-
-// isCheckMark is a reply that is only a ✅ or a heavy check mark, as an emoji or its Slack code.
-func isCheckMark(text string) bool {
-	switch strings.TrimSpace(text) {
-	case "✅", "✔️", "✔", ":white_check_mark:", ":heavy_check_mark:":
-		return true
-	}
-	return false
-}
-
-// checkMarkReply files the thread's live proposal for the replier, like a ✅ reaction on it. Who may
-// file is the broker's call (the linked maintainer check), as for the reaction. A thread with no
-// proposal is silent: the reply is about nothing the App posted.
-func (a *App) checkMarkReply(ctx context.Context, ev slackEvent) string {
-	msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS)
-	if err != nil {
-		a.log().Warn("slack thread fetch failed", "channel", ev.Channel, "err", err)
-		if a.retried.allow(ev.ThreadTS+"/"+ev.User+"/slack", a.now()) {
-			if _, perr := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, "Not filed: Slack could not be read just now; reply :white_check_mark: again to retry.", nil); perr != nil {
-				a.log().Warn("slack post failed", "channel", ev.Channel, "err", perr)
-			}
-		}
-		return "error"
-	}
-	if prop, closed := a.threadProposal(msgs); prop != nil && !closed {
-		return a.file(ctx, a.TeamID, ev.Channel, prop.TS, ev.User, true)
-	}
-	return "ignored"
+	return a.whisper(ctx, ev, thread, "Unlinked: your Confirm no longer files through your rooms account.", "unlinked")
 }
 
 // reply revises the thread's live proposal with a reply from the author of the mention, or answers
 // the five read questions once the proposal's task is filed (CD25).
 func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	ch, ok := a.Channels[ev.Channel]
+	isDM := !ok && dmRE.MatchString(ev.Channel)
+	if isDM && userRE.MatchString(ev.User) && ev.User != a.BotUserID {
+		// A DM thread's binding is the user's own repositories (v5 §2.3), read at the reply.
+		var line string
+		ch, line, ok = a.dmChannel(ctx, ev.User)
+		if !ok && line != "" {
+			return a.refusedLine(ctx, ev.Channel, ev.ThreadTS, line)
+		}
+	}
 	if !ok || ev.Subtype != "" || ev.ThreadTS == "" || ev.ThreadTS == ev.TS || ev.User == a.BotUserID ||
-		!channelRE.MatchString(ev.Channel) || !userRE.MatchString(ev.User) || !tsRE.MatchString(ev.ThreadTS) ||
+		(!channelRE.MatchString(ev.Channel) && !isDM) || !userRE.MatchString(ev.User) || !tsRE.MatchString(ev.ThreadTS) ||
 		strings.TrimSpace(ev.Text) == "" || strings.Contains(ev.Text, "<@"+a.BotUserID+">") {
 		return "ignored" // a mention in a reply is the mention flow's, through app_mention
-	}
-	if isCheckMark(ev.Text) {
-		return a.checkMarkReply(ctx, ev)
 	}
 	unlock := a.edits.lock(ev.Channel, ev.ThreadTS)
 	defer unlock()
@@ -215,54 +263,24 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	return "ignored"
 }
 
-// reaction files the proposal a ✅ is on.
-func (a *App) reaction(ctx context.Context, team string, ev slackEvent) string {
-	return a.file(ctx, team, ev.Item.Channel, ev.Item.TS, ev.User, false)
-}
-
-// file files the proposal at itemTS for user, as a ✅ reaction on it does or, with viaReply, as a ✅
-// reply in its thread does.
-func (a *App) file(ctx context.Context, _ string, channel, itemTS, user string, _ bool) string {
-	if !channelRE.MatchString(channel) || !userRE.MatchString(user) || !tsRE.MatchString(itemTS) || user == a.BotUserID {
-		return "ignored"
-	}
-	msg, err := a.Slack.Message(ctx, channel, itemTS)
-	if err != nil {
-		a.log().Warn("slack message fetch failed", "channel", channel, "err", err)
-		return "error"
-	}
-	m := msg.Metadata
-	if msg.User == "" || msg.User != a.BotUserID || m == nil {
-		return "ignored"
-	}
-	thread := msg.ThreadTS
-	if thread == "" {
-		thread = msg.TS
-	}
-	if !tsRE.MatchString(thread) {
-		return "ignored"
-	}
-	if p, ok := m.proposalTaggedPayload(); ok {
-		code, _ := a.fileProposal(ctx, channel, thread, itemTS, user, p, false)
-		return code
-	}
-	return "ignored"
-}
+// reaction is a reaction on one of the App's messages. A ✅ files nothing (v5 R-B3b): a task is
+// filed only by its author's Confirm, through the signed confirm:task.
+func (*App) reaction(context.Context, string, slackEvent) string { return "ignored" }
 
 // githubLoginRE is a GitHub login, the only sponsor the Filed line names.
 var githubLoginRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 
-// notFiled is a run_create refusal as the thread says it: the reason and its fix in one line. A
-// passing one (the factory could not check just now) is said on every ✅, since reacting again is
-// its fix; any other is said once. Codes outside the list are shown as the broker gave them.
-//
-// confirm is the surface's verb, not a second vocabulary: a ✅ is reacted and a Confirm is pressed, so
-// the one line that names who may file names it in the caller's own word (CD8's two callers are one
-// code path).
+// refusalCodeRE is a closed refusal code's shape.
 var refusalCodeRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-func notFiled(refusal, user, repo string, confirm bool) (code, text string, passing bool) {
+// notFiled is a filing refusal as its presser reads it: the reason and its fix in one line. passing
+// marks the ones whose fix is to press Confirm again. Codes outside the list are shown as the broker
+// gave them.
+func notFiled(refusal, user, repo string) (code, text string, passing bool) {
 	code, coded := strings.CutPrefix(refusal, "rejected: ")
+	if !coded && refusalCodeRE.MatchString(refusal) { // a chat route's closed code, bare
+		code, coded = refusal, true
+	}
 	if !coded {
 		if head, _, ok := strings.Cut(refusal, ": "); ok && refusalCodeRE.MatchString(head) {
 			code, coded = head, true
@@ -273,17 +291,23 @@ func notFiled(refusal, user, repo string, confirm bool) (code, text string, pass
 	case !coded:
 		return "refused", "Not filed: " + shown(refusal), false
 	case code == "not_linked":
-		return code, "Not filed: " + who + " is not linked to a GitHub account here; mention me with `link` to link it, then react again.", false
+		return code, "Not filed: " + who + " is not linked to a GitHub account here; mention me with `link` to link it, then press Confirm again.", false
 	case code == "not_a_maintainer":
-		must := "a maintainer must react."
-		if confirm {
-			must = "a maintainer must confirm it."
-		}
-		return code, "Not filed: " + who + "'s GitHub account is not a maintainer of " + slackText(repo) + "; " + must, false
+		return code, "Not filed: " + who + "'s GitHub account may not start tasks in " + slackText(repo) + "; ask a maintainer.", false
 	case code == "repository_not_allowed" || code == "repository_not_owned":
 		return code, "Not filed: the factory does not take tasks on " + slackText(repo) + " from Slack; ask an operator to add it to the Slack App's repositories.", false
 	case code == "kill_switch":
-		return code, "Not filed: the factory is paused (kill switch); react again once an operator resumes it.", true
+		return code, "Not filed: the factory is paused (kill switch); press Confirm again once an operator resumes it.", true
+	case code == "not_requester":
+		return code, chat.NotRequesterLine, false
+	case code == "confirm_expired":
+		return code, "Not filed: this confirmation expired; press Confirm on the proposal again.", false
+	case code == "text_hash_mismatch":
+		return code, "Not filed: this card no longer matches the proposal; press Confirm on the proposal again.", false
+	case code == "replay_detected":
+		return code, "Already handled: that click was received once.", false
+	case code == "unavailable" || code == "rate_limited":
+		return code, "Not filed: the broker could not take this just now; press Confirm again.", true
 	case code == "plan_changed":
 		// The broker checks the stored handoff against the hash shown (UX2, CD27): the message's plan is
 		// no longer the one it was asked about, so nothing is filed from it. The same sentence this
@@ -294,13 +318,13 @@ func notFiled(refusal, user, repo string, confirm bool) (code, text string, pass
 	case code == "handoff_expired":
 		return code, "Not filed: this proposal expired; mention me again to plan it.", false
 	case code == "principal_budget_exhausted":
-		return code, "Not filed: the Slack App's budget for today is spent; react again tomorrow.", false
+		return code, "Not filed: the Slack App's budget for today is spent; press Confirm again tomorrow.", false
 	case code == "daily_task_cap":
-		return code, "Not filed: the factory's daily task cap is reached; react again after 00:00 UTC.", false
+		return code, "Not filed: the factory's daily task cap is reached; press Confirm again after 00:00 UTC.", false
 	case code == "principal_task_cap":
-		return code, "Not filed: the Slack App has the most tasks open it may; react again once one ends.", true
+		return code, "Not filed: the Slack App has the most tasks open it may; press Confirm again once one ends.", true
 	case slices.Contains([]string{"link_unverified", "ledger_unavailable", "tasks_unavailable", "intake_failed", "meter_unpriced"}, code):
-		return code, "Not filed: the factory could not check this just now; react again to retry.", true
+		return code, "Not filed: the factory could not check this just now; press Confirm again.", true
 	}
 	return code, "Not filed: " + shown(refusal), false
 }

@@ -3,11 +3,12 @@
 package slack
 
 import (
-	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/intent"
 )
 
 func TestCanonicalRepo(t *testing.T) {
@@ -33,7 +34,8 @@ func TestCanonicalRepo(t *testing.T) {
 
 // The live case on gcp-0 (v0.43.0): the planner lowercases the repository, the channel lists it as
 // GitHub spells it, and the Confirm was refused as "isn't served in this channel any more". The plan
-// keeps the planner's form (its hash covers it); what is filed is the channel's spelling.
+// keeps the planner's form (its hash and the bound line cover it); the Filed marker is the channel's
+// spelling.
 func TestProposalConfirmRepositoryCase(t *testing.T) {
 	for name, listed := range map[string]string{
 		"canonical in the channel": "Smana/ai-native-ref",
@@ -52,16 +54,19 @@ func TestProposalConfirmRepositoryCase(t *testing.T) {
 			rig.slack.seed(Message{TS: ts, ThreadTS: proposalThreadTS, User: "U0BOT",
 				Text: "Proposal v1 · " + p.Hash, Metadata: metaOf(t, proposalEventType, p)})
 			rig.broker.room = "26zfnuxm"
-			if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
-				proposalValue(p.Hash, 1))); st != http.StatusOK {
-				t.Fatalf("%d, want 200", st)
+			rig.broker.setPlan(plan, false, nil)
+			card := openConfirm(t, rig, ts, plan, 1)
+			if got := makuText(t, card); got != intent.TaskLine(plan.Repository, plan.Issues[0].Title) {
+				t.Fatalf("maku_text %q: the bound line is the stored plan's own", got)
 			}
-			calls := rig.broker.runCreates()
-			if len(calls) != 1 {
-				t.Fatalf("%d run_create calls, want one; the presser saw %+v", len(calls), rig.slack.whispers())
+			if got := pressTask(t, rig, card, proposalAuthor); got != "filed" {
+				t.Fatalf("confirm:task: %q; the presser saw %+v", got, rig.slack.whispers())
 			}
-			if calls[0].Repo != listed || calls[0].PlanHash != p.Hash {
-				t.Fatalf("filed %q with hash %s; want the channel's %q and the plan's own hash", calls[0].Repo, calls[0].PlanHash, listed)
+			rig.broker.mu.Lock()
+			tasks := slices.Clone(rig.broker.tasks)
+			rig.broker.mu.Unlock()
+			if len(tasks) != 1 || tasks[0].PlanHash != p.Hash {
+				t.Fatalf("filings %+v; want one under the plan's own hash", tasks)
 			}
 			edits := rig.slack.proposalEdits()
 			if len(edits) != 1 || edits[0].meta == nil {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 )
 
@@ -114,7 +115,8 @@ func (a *App) ask(ctx context.Context, channel, thread string, stale *Message, p
 // remains, or posted as the proposal with Confirm once none does. Anyone else's reply is "ignored".
 func (a *App) answerAsked(ctx context.Context, ev slackEvent, ch Channel, thread string, q AskedPayload) string {
 	if q.Author != ev.User {
-		return "ignored"
+		// v5 §4.5: only the author answers their planner's question.
+		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
 	}
 	a.proposalUpdate(ctx, countReply)
 	if q.Rev >= maxProposalRevisions {

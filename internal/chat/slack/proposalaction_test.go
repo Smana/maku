@@ -4,21 +4,24 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/intent"
 )
 
-// The id that presses a button in the tests below and the two that own the seeded proposal: the
-// plan's author is the mention's user, and a presser who is not the author is the maintainer a
-// Confirm is for.
+// The id that presses a button in the tests below and the one that owns the seeded proposal: v5 §4.5
+// makes every control of a proposal its author's, so the presser is the author unless a case says.
 const (
 	proposalAuthor  = "U02DEF"
-	proposalPresser = "U07GHI"
+	proposalPresser = "U02DEF"
 )
 
 // fixtureHash is a hash of the right shape that binds no plan: the value a button drawn for another
@@ -53,53 +56,76 @@ func pressSaid(t *testing.T, rig *appRig, user, thread, want string) {
 // CD7 and the live proof's row 9: a maintainer's Confirm files the plan the metadata holds and turns
 // the message into the Filed line; the hash in the button must equal the hash in the metadata.
 func TestProposalConfirm(t *testing.T) {
-	t.Run("a maintainer's Confirm files the plan the message showed", func(t *testing.T) {
+	t.Run("the author's Confirm opens the signed Confirm card, whose Confirm files the plan", func(t *testing.T) {
 		rig, plan, ts := proposalAt(t, 1)
 		rig.broker.room = "26zfnuxm"
-		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
-			proposalValue(intake.Hash(plan), 1))); st != http.StatusOK {
-			t.Fatalf("%d, want 200", st)
+		card := openConfirm(t, rig, ts, plan, 1)
+		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
+		if card.thread != proposalThreadTS || card.text != "Confirm filing "+line+"?" {
+			t.Fatalf("the Confirm card: %+v", card)
 		}
-		calls := rig.broker.runCreates()
-		if len(calls) != 1 {
-			t.Fatalf("%d run_create calls, want one: %+v", len(calls), rig.broker.all())
+		if got := makuText(t, card); got != line {
+			t.Fatalf("maku_text = %q, want %q", got, line)
 		}
-		c := calls[0]
-		if c.Handoff != defaultHandoffID || c.PlanHash != intake.Hash(plan) ||
-			c.OnBehalfOf != "slack:T01ABC/"+proposalPresser ||
-			c.Key != "T01ABC/C03/"+proposalThreadTS || c.Repo != plan.Repository ||
-			c.Title != "" || c.Body != "" {
-			t.Fatalf("the call: %+v", c)
+		var v chat.ConfirmPayload
+		if err := json.Unmarshal([]byte(confirmValue(t, card)), &v); err != nil {
+			t.Fatal(err)
+		}
+		if v.Handoff != defaultHandoffID || v.PlanHash != intake.Hash(plan) || v.By != proposalAuthor ||
+			v.TH != intent.ConfirmHash(line) || v.Room != "" {
+			t.Fatalf("the Confirm's value: %+v", v)
+		}
+		if e := rig.slack.whispers(); len(e) != 0 {
+			t.Fatalf("opening the Confirm said %+v", e)
 		}
 
-		// The message becomes the Filed line in place, with the tag that closes the thread and no
-		// button left on it: one message from the mention to the room.
-		filed := "Filed #42 for <@" + proposalPresser + ">; the factory starts it. Room: https://rooms.example/r/26zfnuxm"
-		edits := rig.slack.proposalEdits()
-		if len(edits) != 1 || edits[0].ts != ts || edits[0].channel != "C03" || edits[0].text != filed {
-			t.Fatalf("the message was not turned into the Filed line: %+v", edits)
+		if got := pressTask(t, rig, card, proposalAuthor); got != "filed" {
+			t.Fatalf("confirm:task: %q", got)
 		}
-		if edits[0].meta == nil || edits[0].meta.EventType != filedEventType {
-			t.Fatalf("the rewritten message's tag: %+v", edits[0].meta)
+		if n := len(rig.broker.runCreates()); n != 0 {
+			t.Fatalf("a Confirm called run_create %d times", n)
+		}
+		rig.broker.mu.Lock()
+		tasks := slices.Clone(rig.broker.tasks)
+		rig.broker.mu.Unlock()
+		if len(tasks) != 1 {
+			t.Fatalf("%d filings, want one", len(tasks))
+		}
+		if c := tasks[0]; c.Action != chat.ActionConfirmTask || c.Handoff != defaultHandoffID || c.PlanHash != intake.Hash(plan) ||
+			c.Room != "" || c.Transport != chat.TransportSocket || c.User != proposalAuthor || c.Channel != "C03" ||
+			c.Thread != proposalThreadTS || c.Value != confirmValue(t, card) {
+			t.Fatalf("the filing: %+v", c)
+		}
+
+		// The proposal becomes the Filed line in place, with the tag that closes the thread and no
+		// button left on it: one message from the mention to the room.
+		filed := "Filed #42 for <@" + proposalAuthor + ">; the factory starts it. Room: https://rooms.example/r/26zfnuxm"
+		edits := rig.slack.proposalEdits()
+		if len(edits) != 1 || edits[0].ts != ts || edits[0].channel != "C03" || edits[0].text != filed || string(edits[0].blocks) != "[]" {
+			t.Fatalf("the message was not turned into the Filed line: %+v", edits)
 		}
 		if mark, ok := edits[0].meta.markerPayload(); !ok || mark.Room != "26zfnuxm" || mark.Repo != plan.Repository {
 			t.Fatalf("the rewritten message's marker: %+v %v", mark, ok)
 		}
-		if string(edits[0].blocks) != "[]" {
-			t.Fatalf("the filed message's blocks are %q, want an emptied list", edits[0].blocks)
+		// The Confirm card has done its job: its buttons go.
+		if u := rig.slack.updatesMade(); len(u) != 1 || u[0].ts != card.ts || string(u[0].blocks) != "[]" {
+			t.Fatalf("the Confirm card was not made inert: %+v", u)
 		}
-		if th, ok := rig.threads.get("26zfnuxm"); !ok || th.Channel != "C03" || th.TS != proposalThreadTS {
+		if th, ok := rig.threads.get("26zfnuxm"); !ok || th.Channel != "C03" || th.TS != proposalThreadTS ||
+			th.Author != proposalAuthor || th.Filer != proposalAuthor {
 			t.Fatalf("the thread map: %+v %v", th, ok)
 		}
-		pressSaid(t, rig, proposalPresser, proposalThreadTS, filed)
-		if n := rig.metrics.count("interactions", "filed"); n != 1 {
-			t.Fatalf("the filing was counted %d times", n)
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != proposalAuthor || e[0].text != filed {
+			t.Fatalf("the presser saw %+v", e)
+		}
+		if n := rig.metrics.count("interactions", "confirm_posted"); n != 1 {
+			t.Fatalf("the open-confirm was counted %d times", n)
 		}
 	})
 
 	// §6 step 4's dedup, on this family's own key: Slack's retry of one press answers 200 and does
-	// nothing else, so one press is one filing.
-	t.Run("a second press of the same button answers 200 and calls nothing", func(t *testing.T) {
+	// nothing else, so one press is one Confirm card.
+	t.Run("a second press of the same button answers 200 and posts one Confirm card", func(t *testing.T) {
 		rig, plan, ts := proposalAt(t, 1)
 		press := formBody(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
 			proposalValue(intake.Hash(plan), 1)))
@@ -108,14 +134,85 @@ func TestProposalConfirm(t *testing.T) {
 				t.Fatalf("press %d: %d, want 200", i, st)
 			}
 		}
-		if n := len(rig.broker.runCreates()); n != 1 {
-			t.Fatalf("a retried press filed %d issues", n)
-		}
-		if e := rig.slack.whispers(); len(e) != 1 {
-			t.Fatalf("the presser was answered %d times, want 1: %+v", len(e), e)
+		if n := len(rig.posts()); n != 1 {
+			t.Fatalf("a retried press posted %d cards", n)
 		}
 		if n := rig.metrics.count("interactions", "duplicate"); n != 1 {
 			t.Fatalf("interactions/duplicate counted %d times, want 1", n)
+		}
+	})
+
+	// v5 §4.5: a Confirm binds its requester; anyone else's click files nothing.
+	t.Run("another user's click on the Confirm card files nothing", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		card := openConfirm(t, rig, ts, plan, 1)
+		if got := pressTask(t, rig, card, "U07GHI"); got != "not_requester" {
+			t.Fatalf("a bystander's Confirm: %q", got)
+		}
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].user != "U07GHI" || e[0].text != chat.NotRequesterLine {
+			t.Fatalf("the bystander saw %+v", e)
+		}
+		rig.broker.mu.Lock()
+		n := len(rig.broker.tasks)
+		rig.broker.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("a bystander's Confirm filed %d tasks", n)
+		}
+	})
+
+	// The signed transport: the Confirm carries the raw click to the broker and nothing else, and the
+	// proposal's own controls act only once the broker verified them (R-B3).
+	t.Run("events transport forwards the proof and verifies the open-confirm", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.app.Transport = chat.TransportEvents
+		proof := &chat.RawProof{Headers: map[string]string{"X-Slack-Signature": "v0=abc"}, Body: []byte("payload=%7B%7D")}
+		open := chat.IncomingEvent{Kind: chat.EventAction, Transport: chat.TransportEvents, Ref: chat.ThreadRef{Workspace: "T01ABC", Channel: "C03"},
+			Actor: chat.Actor{Workspace: "T01ABC", User: proposalAuthor}, MessageID: ts,
+			Action: &chat.ActionClick{ActionID: actionProposalConfirm, Value: proposalValue(intake.Hash(plan), 1), MessageID: ts}}
+		if got := rig.app.proposalClick(t.Context(), open); got != "unverified" || len(rig.posts()) != 0 {
+			t.Fatalf("an unproved control: %q, %d posts", got, len(rig.posts()))
+		}
+		open.Proof = proof
+		if got := rig.app.proposalClick(t.Context(), open); got != "confirm_posted" {
+			t.Fatalf("a verified open-confirm: %q", got)
+		}
+		rig.broker.mu.Lock()
+		verified := len(rig.broker.verified)
+		rig.broker.mu.Unlock()
+		if verified != 1 {
+			t.Fatalf("%d verifies, want the one proved click", verified)
+		}
+		card := confirmCardPost(t, rig)
+		click := taskClick(t, rig, card, proposalAuthor)
+		if got := rig.app.proposalClick(t.Context(), click); got != "unverified" {
+			t.Fatalf("an unproved confirm:task: %q", got)
+		}
+		click.Proof = proof
+		if got := rig.app.proposalClick(t.Context(), click); got != "filed" {
+			t.Fatalf("a proved confirm:task: %q", got)
+		}
+		rig.broker.mu.Lock()
+		tasks := slices.Clone(rig.broker.tasks)
+		rig.broker.mu.Unlock()
+		if len(tasks) != 1 || tasks[0].Proof == nil || tasks[0].User != "" || tasks[0].Transport != chat.TransportEvents ||
+			tasks[0].Handoff != defaultHandoffID || tasks[0].PlanHash != intake.Hash(plan) {
+			t.Fatalf("the events filing: %+v", tasks)
+		}
+	})
+
+	// Bug #8b: a whole plan's secondary rooms are followed in the thread with their author and filer.
+	t.Run("a whole plan's rooms are all followed with their author and filer", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.broker.taskResult = &chat.ActionResult{Result: "filed", Room: "aaaaaaaa", Issue: 41, Issues: []chat.FiledIssue{
+			{Room: "aaaaaaaa", Issue: 41}, {Room: "bbbbbbbb", Issue: 42}, {Room: "cccccccc", Issue: 43}}}
+		card := openConfirm(t, rig, ts, plan, 1)
+		if got := pressTask(t, rig, card, proposalAuthor); got != "filed" {
+			t.Fatalf("confirm:task: %q", got)
+		}
+		for _, room := range []string{"aaaaaaaa", "bbbbbbbb", "cccccccc"} {
+			if th, ok := rig.threads.get(room); !ok || th.TS != proposalThreadTS || th.Author != proposalAuthor || th.Filer != proposalAuthor {
+				t.Fatalf("room %s: %+v %v", room, th, ok)
+			}
 		}
 	})
 
@@ -148,37 +245,20 @@ func TestProposalConfirm(t *testing.T) {
 		}
 	})
 
-	// P14: a proposal made before profiles is never filed. The broker answers the plan/v2 to show, and
-	// the message is redrawn with it under its new hash; the presser is told to confirm again.
-	t.Run("a Confirm the broker answers replanned redraws the message and files nothing", func(t *testing.T) {
+	// A plan/v1 or a plan edited after it was shown is the broker's plan_changed (/api/chat/tasks
+	// answers it for both): nothing is filed and the proposal stays as it is.
+	t.Run("a filing the broker answers plan_changed files nothing", func(t *testing.T) {
 		rig, plan, ts := proposalAt(t, 1)
-		next := plan
-		next.Issues = []intake.Issue{plan.Issues[0]}
-		next.Issues[0].Suggestion = &intake.Suggestion{Merge: intake.MergeShown{Outcome: "auto"}}
-		next.Issues[0].Roles = []string{"implementer"}
-		next.Hash = intake.Hash(next)
-		rig.broker.replanned = &next
-		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
-			proposalValue(intake.Hash(plan), 1))); st != http.StatusOK {
-			t.Fatalf("%d, want 200", st)
+		rig.broker.taskResult = &chat.ActionResult{Result: "plan_changed"}
+		card := openConfirm(t, rig, ts, plan, 1)
+		if got := pressTask(t, rig, card, proposalAuthor); got != "refused" {
+			t.Fatalf("confirm:task: %q", got)
 		}
-		if n := len(rig.broker.accepted); n != 0 {
-			t.Fatalf("filed %d", n)
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].text != planChangedLine {
+			t.Fatalf("the presser saw %+v", e)
 		}
-		pressSaid(t, rig, proposalPresser, proposalThreadTS, replannedLine)
-		edits := rig.slack.proposalEdits()
-		if len(edits) != 1 || edits[0].ts != ts {
-			t.Fatalf("the message was not redrawn once: %+v", edits)
-		}
-		p, ok := edits[0].meta.proposalPayload()
-		if !ok || p.Hash != next.Hash || p.Hash == intake.Hash(plan) {
-			t.Fatalf("the redrawn message's payload: %+v (%v)", p, ok)
-		}
-		if !strings.Contains(string(edits[0].blocks), proposalValue(next.Hash, 1)) {
-			t.Fatalf("the redrawn buttons do not bind the new hash: %s", edits[0].blocks)
-		}
-		if n := rig.metrics.count("interactions", "replanned"); n != 1 {
-			t.Fatalf("interactions/replanned counted %d times, want 1", n)
+		if n := len(rig.slack.proposalEdits()); n != 0 {
+			t.Fatalf("a refused filing rewrote the proposal %d times", n)
 		}
 	})
 }
@@ -189,16 +269,14 @@ func TestProposalConfirm(t *testing.T) {
 func TestProposalConfirmRefusals(t *testing.T) {
 	t.Run("the broker refuses the presser as not a maintainer", func(t *testing.T) {
 		rig, plan, ts := proposalAt(t, 1)
-		rig.broker.refuse("slack:T01ABC/"+proposalPresser, "rejected: not_a_maintainer")
-		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalConfirm,
-			proposalValue(intake.Hash(plan), 1))); st != http.StatusOK {
-			t.Fatalf("%d, want 200", st)
+		rig.broker.taskResult = &chat.ActionResult{Result: "not_a_maintainer"}
+		card := openConfirm(t, rig, ts, plan, 1)
+		if got := pressTask(t, rig, card, proposalAuthor); got != "refused" {
+			t.Fatalf("confirm:task: %q", got)
 		}
-		want := "Not filed: <@" + proposalPresser + ">'s GitHub account is not a maintainer of " +
-			plan.Repository + "; a maintainer must confirm it."
-		pressSaid(t, rig, proposalPresser, proposalThreadTS, want)
-		if n := rig.broker.newIssues(); n != 0 {
-			t.Fatalf("a refused press filed %d issues", n)
+		want := "Not filed: <@" + proposalAuthor + ">'s GitHub account may not start tasks in " + plan.Repository + "; ask a maintainer."
+		if e := rig.slack.whispers(); len(e) != 1 || e[0].text != want {
+			t.Fatalf("the presser saw %+v, want %q", e, want)
 		}
 		if n := len(rig.slack.proposalEdits()); n != 0 {
 			t.Fatalf("a refusal rewrote the message %d times", n)
@@ -389,32 +467,13 @@ func TestProposalCancel(t *testing.T) {
 		}
 	})
 
-	// PR 5 Task 5's rule: a closed thread files nothing and says nothing, whatever shape the check
-	// mark arrives in — the message itself already says the proposal is cancelled.
-	t.Run("a check mark on a cancelled proposal is ignored", func(t *testing.T) {
-		rig, plan, ts := proposalAt(t, 1)
-		rig.interact(proposalPressOf(t, ts, proposalAuthor, actionProposalCancel, proposalValue(intake.Hash(plan), 1)))
-		posts, edits := len(rig.posts()), len(rig.slack.proposalEdits())
-		rig.react("C03", ts, proposalAuthor, "white_check_mark")
-		if n := len(rig.broker.all()); n != 0 {
-			t.Fatalf("a ✅ on a cancelled proposal reached the broker: %+v", rig.broker.all())
-		}
-		if len(rig.posts()) != posts || len(rig.slack.proposalEdits()) != edits {
-			t.Fatalf("a ✅ on a cancelled proposal wrote something: %+v %+v", rig.posts(), rig.slack.proposalEdits())
-		}
-		if n := rig.metrics.count("events", "ignored"); n != 1 {
-			t.Fatalf("events/ignored counted %d times, want 1", n)
-		}
-	})
-
 	t.Run("a press by anyone else keeps the buttons", func(t *testing.T) {
 		rig, plan, ts := proposalAt(t, 1)
-		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalCancel,
+		if st := rig.interact(proposalPressOf(t, ts, "U07GHI", actionProposalCancel,
 			proposalValue(intake.Hash(plan), 1))); st != http.StatusOK {
 			t.Fatalf("%d, want 200", st)
 		}
-		want := "Only <@" + proposalAuthor + "> cancels this proposal; a maintainer confirms it."
-		pressSaid(t, rig, proposalPresser, proposalThreadTS, want)
+		pressSaid(t, rig, "U07GHI", proposalThreadTS, chat.NotAuthorLine)
 		if n := len(rig.slack.proposalEdits()); n != 0 {
 			t.Fatalf("a bystander's cancel rewrote the message %d times", n)
 		}
@@ -480,8 +539,8 @@ func TestProposalInteractionDispatch(t *testing.T) {
 			proposalValue(intake.Hash(plan), 1))); st != http.StatusOK {
 			t.Fatalf("%d, want 200", st)
 		}
-		if n := len(rig.broker.runCreates()); n != 1 {
-			t.Fatalf("%d filings: the card branch's flag gated the proposal's", n)
+		if _, ok := rig.lastPost().meta.taskConfirmPayload(); !ok {
+			t.Fatalf("no Confirm card: the card branch's flag gated the proposal's")
 		}
 		if got := rig.broker.decided(); len(got) != 0 {
 			t.Fatalf("a proposal press reached the decide route: %+v", got)
@@ -613,23 +672,92 @@ func TestProposalPlanChangedUnderTheLock(t *testing.T) {
 			t.Fatalf("interactions/refused counted %d times, want 1", n)
 		}
 	})
+}
 
-	t.Run("a ✅ refuses a plan the thread re-planned under it", func(t *testing.T) {
-		rig, plan, ts := proposalAt(t, 1)
-		replanned(t, rig, plan, ts)
-		rig.react("C03", ts, proposalAuthor, "white_check_mark")
-		posts := rig.posts()
-		if len(posts) != 1 || posts[0].text != planChangedLine || posts[0].thread != proposalThreadTS {
-			t.Fatalf("the thread was told %+v, want one %q in its thread", posts, planChangedLine)
+// openConfirm presses the Confirm of the proposal at ts as its author and answers the Confirm card
+// the press posted.
+func openConfirm(t *testing.T, rig *appRig, ts string, plan intake.Plan, rev int) post {
+	t.Helper()
+	if st := rig.interact(proposalPressOf(t, ts, proposalAuthor, actionProposalConfirm, proposalValue(intake.Hash(plan), rev))); st != http.StatusOK {
+		t.Fatalf("open-confirm: %d", st)
+	}
+	return confirmCardPost(t, rig)
+}
+
+// confirmCardPost is the newest Confirm card posted.
+func confirmCardPost(t *testing.T, rig *appRig) post {
+	t.Helper()
+	posts := rig.posts()
+	for i := len(posts) - 1; i >= 0; i-- {
+		if _, ok := posts[i].meta.taskConfirmPayload(); ok {
+			return posts[i]
 		}
-		if calls := rig.broker.all(); len(calls) != 0 {
-			t.Fatalf("the plan moved under the ✅ and %+v was filed", calls)
+	}
+	t.Fatalf("no Confirm card among %+v (whispers %+v)", posts, rig.slack.whispers())
+	return post{}
+}
+
+// confirmBlock is one block of a posted card's blocks as Slack reads them.
+type confirmBlock struct {
+	Type    string `json:"type"`
+	BlockID string `json:"block_id"`
+	Text    *struct {
+		Type, Text string
+	} `json:"text"`
+	Elements []struct {
+		ActionID string `json:"action_id"`
+		Value    string `json:"value"`
+	} `json:"elements"`
+}
+
+func cardBlocksOf(t *testing.T, card post) []confirmBlock {
+	t.Helper()
+	var bs []confirmBlock
+	if err := json.Unmarshal(card.blocks, &bs); err != nil {
+		t.Fatalf("blocks: %v", err)
+	}
+	return bs
+}
+
+// makuText is the Confirm card's bound line: the plain_text section the broker reads back.
+func makuText(t *testing.T, card post) string {
+	t.Helper()
+	for _, b := range cardBlocksOf(t, card) {
+		if b.BlockID == "maku_text" {
+			if b.Type != "section" || b.Text == nil || b.Text.Type != "plain_text" {
+				t.Fatalf("maku_text block: %+v", b)
+			}
+			return b.Text.Text
 		}
-		if n := len(rig.slack.proposalEdits()); n != 0 {
-			t.Fatalf("a refused ✅ rewrote the message %d times", n)
+	}
+	t.Fatal("no maku_text block")
+	return ""
+}
+
+// confirmValue is the confirm:task button's value.
+func confirmValue(t *testing.T, card post) string {
+	t.Helper()
+	for _, b := range cardBlocksOf(t, card) {
+		for _, e := range b.Elements {
+			if e.ActionID == chat.ActionConfirmTask {
+				return e.Value
+			}
 		}
-		if n := rig.metrics.count("events", "refused"); n != 1 {
-			t.Fatalf("events/refused counted %d times, want 1", n)
-		}
-	})
+	}
+	t.Fatal("no confirm:task button")
+	return ""
+}
+
+// taskClick is a confirm:task click on card by user, as the door hands it over.
+func taskClick(t *testing.T, rig *appRig, card post, user string) chat.IncomingEvent {
+	t.Helper()
+	return chat.IncomingEvent{Kind: chat.EventAction, Transport: rig.app.transport(),
+		Ref: chat.ThreadRef{Workspace: "T01ABC", Channel: "C03"}, Actor: chat.Actor{Workspace: "T01ABC", User: user}, MessageID: card.ts,
+		Action: &chat.ActionClick{ActionID: chat.ActionConfirmTask, Value: confirmValue(t, card), MessageID: card.ts, MessageAt: rig.app.now()}}
+}
+
+// pressTask clicks card's Confirm as user and answers the outcome.
+func pressTask(t *testing.T, rig *appRig, card post, user string) string {
+	t.Helper()
+	return rig.app.proposalClick(t.Context(), taskClick(t, rig, card, user))
 }

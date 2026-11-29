@@ -13,7 +13,8 @@ import (
 	"github.com/Smana/maku/internal/roomview"
 )
 
-// A maintainer pins a workflow (a harness profile) from the proposal (P5, UX2, spec "Slack plan"): a
+// The proposal's author, when they maintain the repository, pins a workflow (a harness profile) from
+// the proposal (P5, UX2, spec "Slack plan"; v5 §4.5 makes every control the author's): a
 // static select lists the factory's choice and the repository's offered workflows, choosing one calls
 // handoff_check with {id, on_behalf_of, workflow} and no model call, and the message becomes that
 // revision with its new hash. Confirm binds the hash shown, as it always did.

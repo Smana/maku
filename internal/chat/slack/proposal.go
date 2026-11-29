@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/roomview"
 )
@@ -563,6 +564,7 @@ type slackBlockText struct {
 // block carries mrkdwn elements, whose text is the string itself.
 type slackBlock struct {
 	Type     string          `json:"type"`
+	BlockID  string          `json:"block_id,omitempty"`
 	Text     *slackBlockText `json:"text,omitempty"`
 	Elements any             `json:"elements,omitempty"`
 }
@@ -820,8 +822,8 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 	}
 	// The read, the plan and the write are one step, as a filing is: two mentions that both read "no
 	// proposal" would post two live ones, and the whole point of the branch below is that a thread has
-	// one. The lock is held across the planner call, exactly as fileProposal holds it across
-	// run_create — the cost is that a slow plan waits out its predecessor, and the alternative is two
+	// one. The lock is held across the planner call, exactly as a filing holds it across
+	// /api/chat/tasks — the cost is that a slow plan waits out its predecessor, and the alternative is two
 	// cards binding two hashes.
 	unlock := a.edits.lock(ev.Channel, thread)
 	defer unlock()
@@ -860,6 +862,12 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 	}
 	if coordThread {
 		return a.refusedLine(ctx, ev.Channel, thread, coordinationTooManyLine)
+	}
+	// v5 §4.5: an open proposal is its author's alone. Anyone else's mention changes nothing, and they
+	// alone are told to start their own.
+	if author := threadAuthor(prev, msgs, a); author != "" && author != ev.User {
+		unlock()
+		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
 	}
 	if prev != nil && prev.Rev >= maxProposalRevisions {
 		if !say(proposalCappedLine) {
@@ -1132,8 +1140,12 @@ func parentRequest(msgs []Message, thread, bot string) (string, bool) {
 // "too_large"), "refused" for a refusal whose fix is a new mention, "error" for a passing one, and
 // "ignored" for a reply that is not this proposal's author's.
 func (a *App) replan(ctx context.Context, ev slackEvent, ch Channel, thread string, msgs []Message, latest *Message, p ProposalPayload) string {
-	if p.Author == "" || p.Author != ev.User {
-		return "ignored" // only the mention's author's replies edit it, as the draft path's do
+	if p.Author == "" {
+		return "ignored"
+	}
+	if p.Author != ev.User {
+		// v5 §4.5: only the author's replies edit their proposal; anyone else is told so, alone.
+		return a.orient(ctx, ev.Channel, thread, ev.User, chat.NotAuthorLine, "not_author")
 	}
 	// The reply is the proposal's own from here on: one action, counted before the cap and the planner
 	// are met, since a refusal answers the person who replied and the flow still ran (CD7).
@@ -1648,211 +1660,19 @@ func proposalMeta(p ProposalPayload) (*Metadata, error) {
 	return meta, nil
 }
 
-// ---- filing a proposal: the ✅ fallback and, from PR 6, the Confirm ----
-
-// fileProposal files the thread's proposal through run_create's plan validation (CD8, acceptance 10):
-// a maintainer's ✅ on the message (confirm false) and the Confirm button (confirm true) are one code
-// path, differing only in where the verdict goes — the thread for a ✅, the presser alone for a press
-// — and in the verb of the passing failures' line, since a check mark is reacted and a button is
-// pressed.
-//
-// The plan is the message's own metadata, re-checked here before anything is sent: a hash that does not
-// bind the plan is refused with its own line rather than filed, and the repository the plan names must
-// still be one the channel serves (CD24: a channel re-pointed under a live proposal refuses, it does not
-// file). Then the thread is read, and it decides: a thread whose proposal was already filed or
-// cancelled is ignored — its message already says so, and a second line would be noise — and only the
-// thread's newest proposal files, so a ✅ or a press on a message an edit replaced files nothing. That
-// read is under the App's edit lock, and so is the comparison of the thread's own payload with the
-// caller's: a re-plan that landed between the caller's read and this one keeps the ts and changes the
-// plan, so the hash is what tells them apart (CD14, CD20) — a plan that moved is refused, never filed.
-//
-// The filing carries the plan and its hash, so the broker recomposes and re-hashes it before it acts: a
-// plan edited after it was shown is `plan_changed` and files nothing, whatever this App believes. On
-// success the proposal message becomes the Filed line in place, which is what makes a thread one
-// message from its mention to its room.
-//
-// The two returns are the outcome the caller counts and the line its author is owed: for a ✅ the line
-// has already been posted into the thread (answer is empty), for a press it is the one
-// chat.postEphemeral the caller sends to the person who pressed.
-func (a *App) fileProposal(ctx context.Context, channel, thread, itemTS, user string, p ProposalPayload, confirm bool) (outcome, answer string) {
-	// say is where a verdict goes: a ✅'s into the thread, which watched the plan and reacted on it;
-	// a press's into answer — one line to the presser alone, because a press is one person's act on
-	// one message and nothing it decides or refuses belongs in the thread.
-	say := func(text string, meta *Metadata) {
-		if confirm {
-			answer = text
-			return
-		}
-		if _, err := a.Slack.Post(ctx, channel, thread, text, meta); err != nil {
-			a.log().Warn("slack post failed", "channel", channel, "err", err)
-		}
+// threadAuthor is who the thread's open proposal, or its open planner question, belongs to: "" when
+// the thread holds neither.
+func threadAuthor(prev *ProposalPayload, msgs []Message, a *App) string {
+	if prev != nil {
+		return prev.Author
 	}
-	// refuse says a refusal once per message, user and reason: a re-added ✅ does not repeat it. A
-	// press is answered every time it is made — its own dedup key is what stops a repeat — and its
-	// line is the caller's to send.
-	refuse := func(reason, text string) (string, string) {
-		if confirm || a.answered.add(itemTS+"/"+user+"/"+reason) {
-			say(text, nil)
-		}
-		return "refused", answer
+	if _, q, ok := a.threadAsked(msgs); ok {
+		return q.Author
 	}
-	// retry says a passing failure, the fix being to react again: at most once per retryEvery for a
-	// message, user and reason, so a burst of ✅ does not spam the thread. Pressing again is its own
-	// retry, so a press is never throttled.
-	retry := func(reason, text string) (string, string) {
-		if confirm || a.retried.allow(itemTS+"/"+user+"/"+reason, a.now()) {
-			say(text, nil)
-		}
-		return "error", answer
-	}
-
-	// again is the verb of the passing failures below: a ✅ is reacted, a Confirm is pressed, and that
-	// is the whole of what confirm changes about the two callers' wording (CD8's fallback and PR 6's
-	// button).
-	again := "react again to retry"
-	if confirm {
-		again = "press Confirm again to retry"
-	}
-
-	ch, served := a.Channels[channel]
-	switch {
-	case !served:
-		return refuse("channel", "Not filed: this channel is no longer served; ask an operator to add it to the Slack App's channels.")
-	case !proposalHashHolds(p):
-		return refuse("hash", "Not filed: this proposal no longer matches its check; mention me again to re-plan it.")
-	case !servesRepo(ch.Repositories, p.Repo):
-		return refuse("repository", fmt.Sprintf("Not filed: %s isn't served in this channel; ask an operator to add it to the channel's repositories.",
-			slackText(p.Repo)))
-	case p.Plan.APIVersion != "" && len(p.Plan.Issues) == 0:
-		return refuse("issue", "Not filed: this proposal carries no issue; mention me again to re-plan it.")
-	case p.Plan.APIVersion != "" && len(p.Plan.Issues) != 1 && !p.WholePlans: // Slack files one issue unless wholePlans is enabled
-		return refuse("issue", "Not filed: this proposal does not carry exactly one issue; mention me again to re-plan it.")
-	}
-
-	unlock := a.edits.lock(channel, thread) // a re-plan in flight finishes first, so the thread's newest proposal is the one filed
-	defer unlock()
-	msgs, err := a.Slack.Thread(ctx, channel, thread)
-	if err != nil {
-		a.log().Warn("slack thread fetch failed", "channel", channel, "err", err)
-		if errors.Is(err, ErrThreadTooLong) {
-			return refuse("too_long", "Not filed: this thread is too long to find its latest proposal; mention me again in a new thread.")
-		}
-		return retry("slack", "Not filed: Slack could not be read just now; "+again+".")
-	}
-	latest, closed := a.threadProposal(msgs)
-	if closed {
-		// The thread's proposal was filed or cancelled and its message says so: nothing to file, no
-		// line to add, exactly as a ✅ on a message that is not the App's draft. A press was still
-		// made, so its presser is told that the message no longer means anything.
-		if confirm {
-			return refuse("closed", proposalClosedPressLine)
-		}
-		return "ignored", ""
-	}
-	if latest == nil || latest.TS != itemTS {
-		// Only the thread's newest proposal files: an earlier one was replaced by an edit or a repost
-		// whose inert write Slack refused, and its buttons bind a hash its metadata no longer holds
-		// (Review Focus 1). A ✅ says which message is the live one; a press is refused in the
-		// presser's own line, which is the same sentence proposalPress reads for the same reason.
-		if confirm {
-			return refuse("replaced", proposalStaleLine)
-		}
-		refuse("replaced", "This draft was replaced by a newer one: react on the latest draft.")
-		return "ignored", ""
-	}
-	// The thread is the truth about which plan is live (CD14, CD20). A revision is written in place, so
-	// the ts this ✅ or press names is the same ts a re-plan that landed after the caller's read used:
-	// the ts check above cannot tell the plan the person acted on from the one the message now shows.
-	// The payload read here, under the lock, is what is compared with the caller's — a plan that moved
-	// is refused rather than filed blind, and nothing is filed from either version of it.
-	current, ok := latest.Metadata.proposalPayload()
-	if !ok || current.Hash != p.Hash || current.ID != p.ID {
-		a.log().Info("proposal plan changed under the filing", "channel", channel, "ts", itemTS)
-		return refuse("hash", planChangedLine)
-	}
-
-	// The filed tag is what closes the thread to further edits, so a payload that will not marshal is
-	// logged with that consequence named rather than dropped: the tag still goes out, with the empty
-	// object every decoder refuses.
-	repo, _ := canonicalRepo(ch.Repositories, p.Repo) // served: checked above
-	mark := func(room string) *Metadata {
-		payload, perr := metaPayload(MarkerPayload{Repo: repo, Room: room})
-		if perr != nil {
-			a.log().Error("filed mark payload: the proposal stays editable", "err", perr)
-			payload = json.RawMessage(`{}`)
-		}
-		return &Metadata{EventType: filedEventType, EventPayload: payload}
-	}
-	res, err := a.Broker.RunCreate(ctx, RunCreate{
-		Repo:       repo,
-		Handoff:    p.ID,
-		PlanHash:   p.Hash,
-		MaxCostUSD: ch.MaxCostUSD,
-		OnBehalfOf: "slack:" + a.TeamID + "/" + user,
-		Ref:        "slack/" + a.TeamID + "/" + channel + "/" + thread,
-		Key:        a.TeamID + "/" + channel + "/" + thread, // one issue per thread, whatever the revision
-	})
-	var r Refused
-	if errors.As(err, &r) {
-		code, text, passing := notFiled(string(r), user, repo, confirm)
-		if passing {
-			return retry(code, text)
-		}
-		return refuse(code, text)
-	}
-	if err != nil {
-		a.log().Warn("run_create failed", "err", err)
-		return retry("unreachable", "Not filed: the factory could not be reached; "+again+".")
-	}
-	if res.Replanned != nil {
-		// P14: the proposal was made before profiles. Nothing was filed: the message is redrawn with the
-		// plan/v2 the broker answered, under its new hash, and that is the one to confirm.
-		prev := p
-		prev.Plan = *res.Replanned
-		next := ProposalPayload{ID: p.ID, Plan: *res.Replanned, Hash: res.Replanned.Hash, Author: p.Author, Rev: p.Rev, Repo: res.Replanned.Repository, Degraded: p.Degraded}
-		if code := a.updateProposal(ctx, channel, itemTS, prev, next, nil); code == "error" {
-			return retry("replanned", "Not filed: this proposal was made before workflows could be chosen and could not be redrawn; "+again+".")
-		}
-		say(replannedLine, nil)
-		return "replanned", answer
-	}
-	if !roomRE.MatchString(res.Room) {
-		a.log().Warn("run_create answered an unusable room id")
-		say(fmt.Sprintf("The task is filed (#%d, for <@%s>), but its room cannot be followed here.", res.Issue, user), mark(""))
-		return "error", answer
-	}
-	// Put on a duplicate too (idempotent): a Put that failed the first time is retried by the next ✅.
-	if err := a.Threads.Put(ctx, res.Room, Thread{Channel: channel, TS: thread, At: a.now(), Author: p.Author, Filer: user}); err != nil {
-		a.log().Warn("thread map put failed", "room", res.Room, "err", err)
-	}
-	for _, it := range res.Issues {
-		if it.Room != "" && it.Room != res.Room && roomRE.MatchString(it.Room) {
-			if err := a.Threads.Put(ctx, it.Room, Thread{Channel: channel, TS: thread, At: a.now()}); err != nil {
-				a.log().Warn("thread map put failed", "room", it.Room, "err", err)
-			}
-		}
-	}
-	// The Filed line replaces the proposal in place: one message from the mention to the room. An
-	// emptied block list, not none — chat.update leaves a message's blocks as they are when the key is
-	// absent, so nil would keep Confirm and Cancel live on the message that filed the plan (Review
-	// Focus 1, the same write repostProposal and App.inert make).
-	filed, line := mark(res.Room), a.filedText(res, user)
-	if err := a.Slack.UpdateProposal(ctx, channel, itemTS, line, json.RawMessage("[]"), filed); err != nil {
-		// Slack refused the edit: today's separate Filed line still tells the thread, and the outcome
-		// says the message was not the one that said it.
-		a.log().Warn("proposal filed update failed", "channel", channel, "ts", itemTS, "err", err)
-		a.proposalUpdate(ctx, countUnrewritten)
-		say(line, filed)
-		return "unrewritten", line
-	}
-	if res.Duplicate {
-		return "duplicate", line
-	}
-	return "filed", line
+	return ""
 }
 
-// filedText is the thread's line for a filed run: today's Filed line, or the duplicate's one, built
-// here so the ✅ fallback and PR 6's Confirm say exactly what the draft path has always said. It is a
+// filedText is the thread's line for a filed run: the Filed line, or the duplicate's one. It is a
 // method because the room link comes from the App's own rooms URL.
 func (a *App) filedText(res RunResult, user string) string {
 	root := strings.TrimSuffix(a.RoomsURL, "/")
