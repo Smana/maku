@@ -1,5 +1,7 @@
 # The factory's Slack App (D20; docs/slack.md). Installed through the umbrella as `slack`
-# (slack.enabled), or alone. One replica (R26): its dedupe and its thread map's writes assume it.
+# (slack.enabled), or alone. One replica (R26): its dedupe and its one Socket Mode connection assume it.
+# It reads and writes no Kubernetes object (no token, no Role) and never holds Slack's signing secret,
+# which is maku-broker's: a signingSecret value, or config.signingSecretFile, fails the render.
 
 image:
   repository: ghcr.io/smana/maku-slack
@@ -10,12 +12,24 @@ image:
 e2e:
   unpinnedImages: false
 
-# The App's own config, verbatim (internal/chat/slack): teamID and channels. The chart
-# derives the file paths, the three addresses and the namespace; setting one here fails the render.
+# How Slack's events reach the App:
+#   socket  Socket Mode (the default): an outbound WebSocket opened with slackSecret's app-token. No
+#           public port, no Service port 8080, no ingress policy, no expose.slack route needed.
+#   events  the Events API: Slack posts to POST /slack/events and /slack/interactions on :8080, which
+#           expose.slack makes public; the App verifies nothing itself, the broker does (human.chat).
+#           Consider a request-rate limit at your gateway or ingress controller on that route.
+transport: socket
+
+# The App's own config, verbatim (internal/chat/slack): teamID, channels (optional: DMs are served
+# without one), dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours. The chart derives the
+# transport, the file paths and the three addresses; setting one here fails the render. A channel's
+# intents may be written bare (on, off): the chart renders the word quoted.
 config: {}
 #  teamID: T0123ABCD
+#  dmFeedChannel: C0123FEED   # where a DM-filed task's lifecycle line is posted; empty posts none
+#  confirmTTL: 10m            # the broker's human.chat confirmTTL
 #  channels:
-#    C0123ABCD: {repositories: [owner/repo], maxCostUSD: 2, approvals: true}
+#    C0123ABCD: {repositories: [owner/repo], maxCostUSD: 2, approvals: true, intents: "on"}
 #    C0123UPKEEP:
 #      upkeep:
 #        repositories: [owner/repo]
@@ -40,8 +54,9 @@ audience: ""
 # checks both name it).
 principal: slack-app
 
-# Secrets by name (D14), each mounted whole at /etc/factory-slack-app/<dir>, mode 0440, read at use:
-#   slackSecret      signing-secret, bot-token, bot-user-id
+# Secrets by name (D14), mounted at /etc/factory-slack-app/<dir>, mode 0440, read at use:
+#   slackSecret      bot-token, bot-user-id, and app-token (xapp-, connections:write) under socket;
+#                    projected key by key, so nothing else in it (an older signing-secret) is mounted
 #   principalSecret  client-id, client-secret, and project-id under the zitadel preset
 #   webhookSecret    signing-key: the broker's webhook signing key (its broker.webhooks entry)
 # The names default to cloud-native-ref's.
@@ -62,22 +77,19 @@ resources:
 clusterDomain: cluster.local
 
 # The App's default-deny (D6; v4 step 6, Task 16). The umbrella requires mode to equal
-# maku.networkPolicies.mode. Ingress: Slack's events (:8080) from the gateway or ingress controller,
-# the webhooks (:8081) from the broker, the metrics (:9090) from the scraper and the kubelet. Egress:
-# DNS, the apiserver (the thread map), the broker's :8080, Slack (slack.com) and the IdP, on 443.
+# maku.networkPolicies.mode. Ingress: the webhooks (:8081) from the broker, the metrics (:9090) from
+# the scraper and the kubelet, and under transport events only Slack's events (:8080) from the gateway
+# or ingress controller. Egress: DNS, the broker's :8080, Slack on 443 (slack.com's Web API, and
+# wss-primary.slack.com and wss-backup.slack.com under socket) and the IdP. Never the apiserver.
 networkPolicy:
   mode: none # none | kubernetes | cilium
-  # kubernetes: NetworkPolicy peers of the gateway's or ingress controller's pods, for :8080.
+  # kubernetes, transport events: NetworkPolicy peers of the gateway's or ingress controller's pods, for :8080.
   from: []
   # kubernetes: the scraper's peers, for :9090.
   metricsFrom: []
   dns:
     namespace: kube-system
     labels: {k8s-app: kube-dns}
-  # The apiserver after service translation (empty cidrs: any address on these ports).
-  apiServer:
-    cidrs: []
-    ports: [443, 6443]
   # kubernetes: Slack and the IdP are public addresses, these excepted (NetworkPolicy has no FQDN).
   privateCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
   # The IdP's egress, on the issuer's port (port 0: the URL's). Empty: public addresses (kubernetes),
@@ -88,7 +100,7 @@ networkPolicy:
   # kubernetes: more egress rules, verbatim.
   extraEgress: []
   cilium:
-    # Cilium's own Gateway and Ingress are the ingress entity.
+    # transport events: Cilium's own Gateway and Ingress are the ingress entity, for :8080.
     fromEntities: [ingress]
     # The scraper's endpoint selectors, for :9090.
     metricsFromEndpoints: []

@@ -869,7 +869,7 @@ ynone 'select(.metadata.name == "factory-slack-app") | .kind' 'slack off renders
 slk=("${idv[@]}" -f values-slack.example.yaml --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set expose.mode=none --set slack.networkPolicy.mode=none)
 out="$(helm template af . -n maku "${slk[@]}")" || { echo 'FAIL: values-slack.example.yaml does not render' >&2; fail=1; out=''; }
 jkind Deployment 'select(.metadata.name == "factory-slack-app") | .spec.replicas == 1' 'slack.enabled renders the App'
-jkind ConfigMap 'select(.metadata.name == "factory-slack-threads") | has("data") | not' 'and its thread map'
+ynone 'select(.metadata.name == "factory-slack-threads" or .kind == "Role" and .metadata.name == "factory-slack-app") | .kind' 'slack.enabled renders no thread map and no Role: the App has no Kubernetes API access'
 jkind Deployment 'select(.metadata.name == "room-broker") | [.spec.template.spec.volumes[] | select(.name == "webhook-slack-app") | .secret.secretName] == ["room-broker-webhook-slack-app"]' "the broker mounts the App's webhook key"
 bad "slack.enabled needs the App's subscriber in maku.broker.webhooks: name slack-app, network cluster, url http://factory-slack-app.maku.svc.cluster.local:8081/webhooks, existingSecret room-broker-webhook-slack-app" "${slk[@]}" --set-json 'maku.broker.webhooks=[]'
 bad 'maku.broker.webhooks[slack-app].url "http://factory-slack-app.maku.svc.cluster.local:8080/webhooks" must be http://factory-slack-app.maku.svc.cluster.local:8081/webhooks' "${slk[@]}" --set 'maku.broker.webhooks[0].url=http://factory-slack-app.maku.svc.cluster.local:8080/webhooks'

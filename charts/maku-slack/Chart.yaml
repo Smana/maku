@@ -1,6 +1,6 @@
 apiVersion: v2
 name: maku-slack
-description: "The factory's Slack App: one replica serving Slack's events, the broker's webhooks and its metrics, its Secrets by name, its thread map kept across upgrades."
+description: "The factory's Slack App: one replica on Slack's Socket Mode (or the Events API), the broker's webhooks and its metrics, its Secrets by name, no Kubernetes API access and no signing secret."
 type: application
 # Set by `helm package --version` from the tag (release) or the PR pre-release (R20).
 version: 0.0.0

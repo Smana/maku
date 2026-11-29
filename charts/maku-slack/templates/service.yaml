@@ -8,8 +8,10 @@ spec:
   selector:
     app.kubernetes.io/name: factory-slack-app
   ports:
-    # Slack's events and interactivity (public, through expose.slack), the broker's webhooks
-    # (cluster only), and the metrics with the probes.
+    # Slack's events and interactivity under the Events API only (public, through expose.slack; Socket
+    # Mode's connection is outbound), the broker's webhooks (cluster only), the metrics with the probes.
+    {{- if eq .Values.transport "events" }}
     - {name: events, port: 8080, targetPort: events, protocol: TCP}
+    {{- end }}
     - {name: webhooks, port: 8081, targetPort: webhooks, protocol: TCP}
     - {name: metrics, port: 9090, targetPort: metrics, protocol: TCP}
