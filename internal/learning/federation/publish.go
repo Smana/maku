@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -84,7 +85,6 @@ var (
 
 	fencedCodeRE     = regexp.MustCompile("(?:```|~~~)")
 	issueOrPRRefRE   = regexp.MustCompile(`#\d+`)
-	githubURLRE      = regexp.MustCompile(`(?i)github\.com/`)
 	personalMarkerRE = regexp.MustCompile(`(?i)(?:\bpersonal_preference\b|\bpersonal_memory\b|\bpersonal\s+preference\b|\bscope(?:type|_type)?\s*[:=]\s*personal\b|\bowner_?subject\b|\boidc:[a-z0-9._:@/\-]+|\bchat:[a-z0-9._:@/\-]+)`)
 	emailRE          = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b`)
 	sourcePathRE     = regexp.MustCompile(`(?i)(?:^|[\s(` + "`" + `"'\[])(?:\.?/)?(?:[a-z0-9_.\-]+/)+(?:[a-z0-9_.\-]+\.(?:go|ts|tsx|js|jsx|mjs|cjs|py|rs|java|kt|rb|c|cc|cpp|h|hpp|cs|php|yaml|yml|json|toml|sql|sh|bash|tf|hcl|proto|md)|dockerfile|makefile)\b`)
@@ -205,7 +205,7 @@ func scanCleanText(clean string, sources []SourceProof, extraActorSubject string
 	if issueOrPRRefRE.MatchString(clean) {
 		return fmt.Errorf("%w: issue_or_pr_reference", ErrSourceLeakDetected)
 	}
-	if githubURLRE.MatchString(clean) {
+	if containsGitHubURL(clean) {
 		return fmt.Errorf("%w: github_url", ErrSourceLeakDetected)
 	}
 	if personalMarkerRE.MatchString(clean) || emailRE.MatchString(clean) {
@@ -684,4 +684,36 @@ func containsToken(haystack, needle string) bool {
 
 func isAlphaNum(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+// containsGitHubURL reports whether text embeds a github.com URL or host/path reference. Parsing
+// URL candidates with net/url and checking u.Hostname() avoids unanchored hostname regexes.
+func containsGitHubURL(text string) bool {
+	fields := strings.FieldsFunc(text, func(r rune) bool {
+		switch r {
+		case ' ', '\t', '\n', '\r', '(', ')', '[', ']', '<', '>', '"', '\'', '`', ',', ';':
+			return true
+		default:
+			return false
+		}
+	})
+	for _, tok := range fields {
+		tok = strings.TrimRight(tok, ".:!?")
+		if tok == "" || !strings.Contains(tok, "/") {
+			continue
+		}
+		candidate := tok
+		if !strings.Contains(candidate, "://") {
+			candidate = "https://" + candidate
+		}
+		u, err := url.Parse(candidate)
+		if err != nil {
+			continue
+		}
+		host := strings.ToLower(u.Hostname())
+		if host == "github.com" || strings.HasSuffix(host, ".github.com") {
+			return true
+		}
+	}
+	return false
 }

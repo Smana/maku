@@ -469,6 +469,18 @@ func TestScanAbstractProcedureLeakDetection(t *testing.T) {
 			neverEcho: "github.com",
 		},
 		{
+			name:      "bare github.com path reference",
+			text:      "Compare against (github.com/org/repo/issues/12) before merging.",
+			wantErr:   ErrSourceLeakDetected,
+			neverEcho: "github.com",
+		},
+		{
+			name:      "subdomain github.com markdown link reference",
+			text:      "Inspect [reference](https://enterprise.github.com/org/repo) first.",
+			wantErr:   ErrSourceLeakDetected,
+			neverEcho: "github.com",
+		},
+		{
 			name:      "source evidence quote",
 			text:      "Prevent failures where contributors forgot to run render check on values schema.",
 			wantErr:   ErrSourceLeakDetected,
