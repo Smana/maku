@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
 - [The `golang` profile reaches the Go vulnerability database](#the-golang-profile-reaches-the-go-vulnerability-database)
@@ -62,6 +63,36 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm
+
+`maku-slack` is rewired onto the chat core: it holds no signing secret, needs no Kubernetes access,
+and files through the broker's chat routes. Upgrade the broker first: the adapter needs a broker with
+the chat routes of the previous section and this release's (`/api/chat/tasks`, `/api/chat/threads`,
+`/api/chat/verify`, `/api/chat/repos`, `/api/chat/home` and the `/api/chat/*` action routes), served
+to the App's principal under `human.chat`.
+
+- **Socket Mode is the default.** `transport` defaults to `socket`, which needs `appTokenFile`: an
+  app-level token (`xapp-…`, scope `connections:write`), with Socket Mode turned on in the Slack App's
+  settings. Without it the App refuses to start, naming `appTokenFile`. To keep the Events API, set
+  `transport: events`.
+- **`signingSecretFile` is refused.** The App refuses to start with it, naming `maku-broker`. Under the
+  Events API the broker verifies every request: set `human.chat.providers.slack.transport: events` and
+  its `signingSecretFile` on the broker, and remove the key from the App's config. The broker's and the
+  App's `transport` must agree.
+- **The thread map moves to the broker.** The ConfigMap `factory-slack-threads` is no longer read or
+  written; rooms are bound in the broker's `chat_threads`. Nothing is migrated: a thread filed before
+  the upgrade stops getting follow-ups (thread lines, the end line, cards); its room page still has
+  everything. The ConfigMap can be deleted once those tasks have ended.
+- **`namespace` is optional.** It named the ConfigMap's namespace; it is still accepted and ignored.
+- **No more ✅ filing.** A reaction or a ✅ reply files nothing. Filing is the proposal author's
+  two-step Confirm: the proposal's Confirm opens a Confirm card naming the exact line, and that card's
+  Confirm, within `confirmTTL` (10 minutes by default), files it. A maintainer can no longer file
+  someone else's proposal from Slack.
+- **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
+  `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
+  `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
+- **New series.** `maku_slack_socket_state` and `maku_slack_coordination_bind_abandoned_total`.
 
 ## Chat links and threads move to the chat tables
 

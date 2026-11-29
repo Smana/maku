@@ -51,7 +51,11 @@ func projectionView(restricted int) coordinationwire.View {
 	if restricted > 0 {
 		v.Plan.Children, v.Children, v.Recovery = v.Plan.Children[:1], v.Children[:1], nil
 	}
-	return coordinationview.Wire(coordinationview.View{CoordinationView: v, RestrictedChildren: restricted})
+	w, err := coordinationview.Wire(coordinationview.View{CoordinationView: v, RestrictedChildren: restricted})
+	if err != nil {
+		panic(err) // a fixture that does not round-trip
+	}
+	return w
 }
 
 func TestSlackProjectionFullServesEveryChild(t *testing.T) {

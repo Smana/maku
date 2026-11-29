@@ -703,6 +703,7 @@ Work is decomposed into four independently shippable, PR-sized plans under `docs
 ## Open items
 
 - **App Home group standing (§3.1, §5.3):** `GET /api/chat/home` assumes the agents-group standing from link time. Follow-up: record the person's group standing on the `chat_links` row (or re-verify it at their next web sign-in), and unlink, or answer as unlinked, a person whose standing has lapsed.
+- **DM thread policy (§5.2):** Phase 2 narrates a DM-filed task's thread as a channel with no settings: the default notify list, no act buttons, no decision cards (and a signed act clicked in a DM is dropped). Follow-up: a `dm:` block in the adapter's config (`notify`, `intentActions`) so an install can turn on Stop, Retry and Answer in DMs.
 
 ---
 

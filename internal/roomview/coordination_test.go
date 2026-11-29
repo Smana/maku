@@ -9,9 +9,20 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/coordinationview"
+	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/summary"
 )
+
+// wire is v as roomview reads it.
+func wire(t *testing.T, v coordinationview.View) coordinationwire.View {
+	t.Helper()
+	w, err := coordinationview.Wire(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
 
 func coordFamily() coordinationview.View {
 	v := coordination.CoordinationView{
@@ -40,7 +51,7 @@ func coordFamily() coordinationview.View {
 
 func TestCoordinationLines(t *testing.T) {
 	o := Options{Format: Markdown, Rooms: "https://rooms.example"}
-	got := strings.Join(CoordinationLines(coordinationview.Wire(coordFamily()), o), "\n")
+	got := strings.Join(CoordinationLines(wire(t, coordFamily()), o), "\n")
 	for _, want := range []string{
 		"Coordination: plan v3 0123456 · 2 children",
 		"contract (acme/api): Merged · merged · [PR](https://github.com/acme/api/pull/2)",
@@ -58,7 +69,7 @@ func TestCoordinationLines(t *testing.T) {
 		t.Fatalf("hostile reason formed markup:\n%s", got)
 	}
 
-	slack := strings.Join(CoordinationLines(coordinationview.Wire(coordFamily()), Options{Format: Slack}), "\n")
+	slack := strings.Join(CoordinationLines(wire(t, coordFamily()), Options{Format: Slack}), "\n")
 	if strings.Contains(slack, "<!here>") {
 		t.Fatalf("a Slack mention survived:\n%s", slack)
 	}
@@ -71,7 +82,7 @@ func TestCoordinationLinesRestricted(t *testing.T) {
 	v.Budget = coordination.CoordinationBudgetView{}
 	v.Recovery = nil
 	v.RestrictedChildren = 1
-	got := strings.Join(CoordinationLines(coordinationview.Wire(v), Options{Format: Text}), "\n")
+	got := strings.Join(CoordinationLines(wire(t, v), Options{Format: Text}), "\n")
 	if !strings.Contains(got, "1 child restricted") || strings.Contains(got, "consumer") || strings.Contains(got, "acme/web") || strings.Contains(got, "ceiling") {
 		t.Fatalf("restricted lines:\n%s", got)
 	}
@@ -102,7 +113,7 @@ func TestCoordinationBriefUsesPlanAndOneRecovery(t *testing.T) {
 	v.Children = v.Children[:1]
 	v.Recovery = &v1alpha1.RecoveryProposal{Code: "retry_child", ChildID: "contract"}
 	v.RestrictedChildren = 1
-	w := coordinationview.Wire(v)
+	w := wire(t, v)
 	in := BriefIn{Room: "parent-1", Coordination: &w,
 		Plan: PlanVersion{Source: "coordination", Rev: 3, Hash: "0123456", CeilingMicroUSD: 12_750_000}}
 	var b bytes.Buffer

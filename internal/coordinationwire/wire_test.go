@@ -90,3 +90,16 @@ func jsonPaths(t reflect.Type, prefix string) map[string]bool {
 	}
 	return out
 }
+
+// Wire converts the filtered view without loss of what the read model reads, and says when it cannot.
+func TestWireConvertsTheFilteredView(t *testing.T) {
+	v, ok := coordinationview.Of(summary.Summary{Coordination: []byte(`{"parentTask":"pppppppp","planHash":"h","restrictedChildren":1,` +
+		`"plan":{"id":"pppppppp","version":3,"primary":{"repository":"a/b"},"children":[{"id":"c","repository":"a/b"}]}}`)})
+	if !ok {
+		t.Fatal("fixture")
+	}
+	w, err := coordinationview.Wire(v)
+	if err != nil || w.ParentTask != "pppppppp" || w.Plan.Version != 3 || w.RestrictedChildren != 1 || len(w.Plan.Children) != 1 {
+		t.Fatalf("%+v %v", w, err)
+	}
+}

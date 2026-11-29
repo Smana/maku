@@ -156,8 +156,11 @@ func (s *Server) briefOf(ctx context.Context, id string, p authn.Principal, sinc
 			hash = hash[:7]
 		}
 		in.Plan = roomview.PlanVersion{Source: "coordination", Rev: int(v.Plan.Version), Hash: hash, CeilingMicroUSD: v.Budget.TotalMicroUSD}
-		w := coordinationview.Wire(v)
-		in.Coordination = &w
+		if w, err := coordinationview.Wire(v); err == nil {
+			in.Coordination = &w
+		} else {
+			s.log().WarnContext(ctx, "coordination family not rendered in the brief", "room", id, "err", err)
+		}
 	}
 	web := sub
 	web.WebUI = true

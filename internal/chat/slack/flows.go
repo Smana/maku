@@ -280,10 +280,6 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	return "ignored"
 }
 
-// reaction is a reaction on one of the App's messages. A ✅ files nothing (v5 R-B3b): a task is
-// filed only by its author's Confirm, through the signed confirm:task.
-func (*App) reaction(context.Context, string, slackEvent) string { return "ignored" }
-
 // githubLoginRE is a GitHub login, the only sponsor the Filed line names.
 var githubLoginRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
 

@@ -217,8 +217,6 @@ func (a *App) handle(ctx context.Context, env slackEnvelope) string {
 	switch {
 	case ev.Type == "app_mention":
 		return a.mention(ctx, ev)
-	case ev.Type == "reaction_added" && ev.Reaction == "white_check_mark" && ev.Item.Type == "message":
-		return a.reaction(ctx, env.TeamID, ev)
 	case ev.Type == "message" && isDM(ev.Channel):
 		return a.dm(ctx, ev)
 	case ev.Type == "app_home_opened":
