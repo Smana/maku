@@ -313,6 +313,61 @@ func (s *LearningStore) TransitionClaimStatus(ctx context.Context, repository, i
 	return c, nil
 }
 
+// MarkClaimRetention updates a claim's status, expires_at, and/or tombstoned_at under optimistic
+// concurrency without deleting the row; physical deletion happens exclusively under
+// learning_retention + RLS (two-half retention, Q14, A3).
+func (s *LearningStore) MarkClaimRetention(ctx context.Context, repository, id string, expectedVersion int, newStatus string, expiresAt, tombstonedAt *time.Time, reasonCode string) (LearningClaim, error) {
+	if err := requireRepo(repository); err != nil {
+		return LearningClaim{}, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return LearningClaim{}, fmt.Errorf("mark claim retention: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	var c LearningClaim
+	err = tx.QueryRow(ctx, `UPDATE learning.claims
+		SET status = CASE WHEN $3 <> '' THEN $3 ELSE status END,
+			expires_at = COALESCE($4, expires_at),
+			tombstoned_at = COALESCE($5, tombstoned_at),
+			version = version + 1,
+			updated_at = now()
+		WHERE repository = $1 AND id = $2 AND version = $6
+		RETURNING id, repository, scope_type, owner_subject, data_class, stage, role, kind,
+			paths, symbols, task_class, friction, lesson, verification, content_sha,
+			status, version, validity_epoch, last_evaluation_id,
+			created_at, updated_at, last_confirmed_at, last_used_at, expires_at, tombstoned_at`,
+		repository, id, newStatus, expiresAt, tombstonedAt, expectedVersion,
+	).Scan(
+		&c.ID, &c.Repository, &c.ScopeType, &c.OwnerSubject, &c.DataClass, &c.Stage, &c.Role, &c.Kind,
+		&c.Paths, &c.Symbols, &c.TaskClass, &c.Friction, &c.Lesson, &c.Verification, &c.ContentSHA,
+		&c.Status, &c.Version, &c.ValidityEpoch, &c.LastEvaluationID,
+		&c.CreatedAt, &c.UpdatedAt, &c.LastConfirmedAt, &c.LastUsedAt, &c.ExpiresAt, &c.TombstonedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var exists bool
+		if qErr := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM learning.claims WHERE repository = $1 AND id = $2)`, repository, id).Scan(&exists); qErr == nil && exists {
+			return LearningClaim{}, ErrVersionConflict
+		}
+		return LearningClaim{}, ErrLearningNotFound
+	}
+	if err != nil {
+		return LearningClaim{}, fmt.Errorf("mark claim retention: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO learning.claim_history (
+		claim_id, repository, version, status, content_sha, lesson, verification, actor_role, evaluation_id, reason_code
+	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'',$9)`,
+		c.ID, c.Repository, c.Version, c.Status, c.ContentSHA, c.Lesson, c.Verification, string(s.role), reasonCode,
+	); err != nil {
+		return LearningClaim{}, fmt.Errorf("append retention history: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return LearningClaim{}, fmt.Errorf("mark claim retention: commit: %w", err)
+	}
+	return c, nil
+}
+
 // TombstoneClaim marks a claim tombstoned for later deletion by learning_retention (A13).
 func (s *LearningStore) TombstoneClaim(ctx context.Context, repository, id string, expectedVersion int, reasonCode string) error {
 	if err := requireRepo(repository); err != nil {
