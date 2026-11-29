@@ -194,6 +194,10 @@ type Server struct {
 	SlackStop   *SlackActor
 	SlackRetry  *SlackActor
 	SlackAnswer *SlackActor
+	// ChatProof is the broker-authoritative chat proof (v5 §3): every /api/chat/* action route
+	// verifies through it, and POST /api/chat/verify is served when a provider runs a signed
+	// transport. nil serves neither.
+	ChatProof *ChatProof
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake
@@ -355,6 +359,10 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.SlackAnswer != nil {
 		mux.HandleFunc("POST "+slackAnswerPath, s.slackAnswer)
+	}
+	if s.ChatProof != nil && s.ChatProof.edge() {
+		// POST only, no cookie: the provider's signature and the adapter's bearer are its whole surface.
+		mux.HandleFunc("POST "+chatVerifyPath, s.chatVerify)
 	}
 	if s.MCP {
 		mux.HandleFunc("POST /mcp", s.mcp)

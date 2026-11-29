@@ -389,6 +389,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			Rooms: mgr.GetClient(), Namespace: ns, Identity: humans.Identity, Access: humans.Access,
 			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
 	}
+	if p := chatProof(cfg, st, m, log); p != nil { // v5 chat: the broker-authoritative proof, and /api/chat/verify under events
+		humans.ChatProof = p
+	}
 	if sc, on := cfg.SlackIntents(); on { // intent_classify: the App's read-only classification (natural-language intents)
 		humans.Intents = intentClassifier(sc, st, red)
 	}
@@ -615,6 +618,23 @@ func catalogueCache(cfg config.Config, m *metrics.Set) *humanapi.CatalogueCache 
 		reads = m
 	}
 	return humanapi.NewCatalogueCache(runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, reads, nil)
+}
+
+// chatProof is human.chat's providers as the broker verifies them (v5 §3, §6.1), nil when none is
+// enabled. The signing secret is passed as its path, read at every verification.
+func chatProof(cfg config.Config, replay humanapi.ChatReplayStore, m *metrics.Set, log *slog.Logger) *humanapi.ChatProof {
+	sc := cfg.Human.Chat.Providers.Slack
+	if sc == nil || !sc.Enabled {
+		return nil
+	}
+	return &humanapi.ChatProof{
+		Providers: []humanapi.ProviderConfig{{
+			Name: "slack", Principal: "system:" + sc.Principal, WorkspaceID: sc.WorkspaceID, Transport: sc.Transport,
+			SigningSecretFile: sc.SigningSecretFile, AllowUnsignedDecisions: sc.AllowUnsignedDecisions,
+		}},
+		Verifiers: map[string]humanapi.ProofVerifier{"slack": humanapi.SlackVerifier{}},
+		Replay:    replay, Metrics: m, Logger: log,
+	}
 }
 
 // intentClassifier is human.slackIntents as the human API serves it: the one bounded call through the

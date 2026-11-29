@@ -851,3 +851,45 @@ func TestHumanRolesClaimRefused(t *testing.T) {
 		}
 	}
 }
+
+// v5 chat: the proof, action and verify series are served under their maku_ names, every label
+// from a closed list, so an attacker-chosen provider, transport or result never mints a series.
+func TestChatInstruments(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ChatProof(ctx, "slack", "events", "ok")
+	s.ChatProof(ctx, "slack", "events", "replay")
+	s.ChatProof(ctx, "evil-provider", "carrier-pigeon", "U0SECRET")
+	s.ChatAction(ctx, "slack", "steer", "refused")
+	s.ChatAction(ctx, "slack", "exfiltrate", "ok")
+	s.ChatVerifySeconds(ctx, "slack", 3*time.Millisecond)
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_chat_proof_total{provider="slack",result="ok",transport="events"} 1`,
+		`maku_rooms_chat_proof_total{provider="slack",result="replay",transport="events"} 1`,
+		`maku_rooms_chat_proof_total{provider="other",result="other",transport="other"} 1`,
+		`maku_rooms_chat_actions_total{action="steer",provider="slack",result="refused"} 1`,
+		`maku_rooms_chat_actions_total{action="other",provider="slack",result="ok"} 1`,
+		`maku_rooms_chat_verify_duration_seconds_bucket{provider="slack",le="0.005"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for _, unwanted := range []string{"evil-provider", "carrier-pigeon", "U0SECRET", "exfiltrate"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("an unbounded value reached a label: %s", unwanted)
+		}
+	}
+	if t.Failed() {
+		t.Log(body)
+	}
+}
