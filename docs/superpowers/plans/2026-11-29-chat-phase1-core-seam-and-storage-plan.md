@@ -51,17 +51,17 @@
   Run: `go test -race -count=1 ./internal/store -run TestStore_Chat`
 - [ ] **Step 3: Write SQL migration `20261129120000_chat_seam.sql` & re-hash**
   - Create `chat_links`, `chat_link_codes`, `chat_threads`, `chat_replay_fence` with RLS enabled and explicit policies/grants matching `20261028120000_slack_links.sql`.
-  - Copy existing `slack_links` into `chat_links` (`provider = 'slack'`, `ON CONFLICT DO NOTHING`); drop `slack_link_codes` (ephemeral 10-min codes); leave `slack_links` intact for one-release rollback safety.
+  - Copy existing `slack_links` into `chat_links` (`provider = 'slack'`, `ON CONFLICT DO NOTHING`); do not copy `slack_link_codes` (ephemeral 10-min codes); leave both `slack_links` and `slack_link_codes` intact for one release (R1 reversed), so old replicas keep serving their link routes during the rolling update and a rollback keeps the links made before the upgrade. The next minor's cleanup migration re-copies `slack_links`, then drops both.
   - Run `atlas migrate hash --dir file://internal/store/migrations` and `task migrations`.
 - [ ] **Step 4: Implement `chatlinks.go`, `chatthreads.go`, `chatreplay.go` and wire `runRetention` in `internal/app/broker.go`**
   - Add `PurgeChatLinkCodes`, `PurgeChatThreads`, and `PurgeChatReplayFence` (plus opportunistic cleanup of expired replay keys on insert).
   - Keep `slacklinks.go` methods thin wrappers over `chatlinks.go` (`provider = "slack"`) until all callers switch in Task 3.
 - **Rulings and review notes (spec §1.1):**
-  - R1: `slack_link_codes` is dropped without copying its rows; `slack_links` is kept untouched. `chat_links` and `chat_link_codes` keep `slack_links`' display-only `handle` and `display_name` columns, so the copy is lossless.
+  - R1 (reversed after the spec review): neither legacy table is dropped; `slack_link_codes` is not copied, and both stay untouched until the next minor's cleanup migration. `chat_links` and `chat_link_codes` keep `slack_links`' display-only `handle` and `display_name` columns, so the copy is lossless.
   - Thread rows are bound at their first write: a second upsert that would change a row's room, thread, repository, author or filer returns a store sentinel (`store.ErrChatThreadConflict`), never the raw unique-violation error; only the presentation columns are patched. `is_dm` is the broker's to derive, not a caller's argument to trust.
   - The fence row's `expires_at` is the later of `seen_at + 10m` and the signed timestamp `+ 6m`; `RecordChatReplay` takes the signed timestamp. A row then outlives its payload's window on every replica, whatever their clocks.
   - The migration-copy test selects the `chat_seam` migration by name, so it does not skip itself once a later migration lands.
-  - Release note: `slack_link_codes` is gone (old replicas cannot mint a code during the rolling update), and a rollback loses the links made after the upgrade.
+  - Release note: both legacy tables stay for one release; a link completed on an old replica during the rolling update lands in `slack_links` only (the user links again, or the cleanup migration copies it), and a rollback loses the links made after the upgrade.
 - [ ] **Step 5: Run store tests and retention tests**
   Run: `go test -race -count=1 ./internal/store/... ./internal/app -run 'TestStore_Chat|TestGrants|TestRetention'`
 - [ ] **Step 6: Commit**
