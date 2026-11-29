@@ -176,8 +176,21 @@ func Span(reply, text string) string {
 
 // TextHash is the value the confirm binds to: "sha256:" and the hex of the span's SHA-256.
 func TextHash(text string) string {
+	return "sha256:" + textDigest(text)
+}
+
+// ConfirmHash is th, the free-text binding a chat Confirm button's signed value carries (v5 §3.3):
+// the first 32 hex characters of the digest TextHash names, over the exact UTF-8 bytes sent as
+// text, with no trimming, folding or unescaping. The broker and the chat adapter both call it, so
+// neither carries its own copy.
+func ConfirmHash(text string) string {
+	return textDigest(text)[:32]
+}
+
+// textDigest is the hex of text's SHA-256.
+func textDigest(text string) string {
 	sum := sha256.Sum256([]byte(text))
-	return "sha256:" + hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:])
 }
 
 // Phases is the closed list of words a thread's phase may be sent as (SI3): the kinds of

@@ -895,3 +895,34 @@ func TestChatInstruments(t *testing.T) {
 		t.Log(body)
 	}
 }
+
+// rooms_chat_proof_total{result} is the spec's closed list (v5 Observability), every refusal of
+// §3.3 one value, plus the scope refusal of §1.2 and the thread binding's conflict of §1.1; a
+// value outside it is other.
+func TestChatProofResultsAreTheClosedList(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"ok", "invalid_sig", "stale", "replay", "text_hash_mismatch", "action_mismatch", "target_mismatch",
+		"not_requester", "confirm_expired", "downgrade_refused", "unsigned_refused", "too_large", "malformed", "unavailable",
+		"not_permitted", "thread_conflict"}
+	for _, r := range append(append([]string{}, want...), "workspace_mismatch", "secret_detected") {
+		s.ChatProof(ctx, "slack", "events", r)
+	}
+	body := scrape(t, exp.Handler())
+	for _, r := range want {
+		if line := `maku_rooms_chat_proof_total{provider="slack",result="` + r + `",transport="events"} 1`; !strings.Contains(body, line+"\n") {
+			t.Errorf("missing %s", line)
+		}
+	}
+	if line := `maku_rooms_chat_proof_total{provider="slack",result="other",transport="events"} 2`; !strings.Contains(body, line+"\n") {
+		t.Errorf("values outside the list are other: missing %s", line)
+	}
+}

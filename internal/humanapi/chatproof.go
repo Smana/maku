@@ -25,6 +25,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/metrics"
 )
 
@@ -84,6 +85,9 @@ type VerifiedAction struct {
 	// MessageAt is when the clicked card was posted, read from the signed payload: what confirmTTL is
 	// measured from. Zero when unsigned or unreadable.
 	MessageAt time.Time
+	// SignedAt is the provider's signed request timestamp (Slack's X-Slack-Request-Timestamp): what
+	// the replay fence's expiry follows. Zero when unsigned.
+	SignedAt time.Time
 }
 
 // RawProof is a provider request as the provider sent it: its headers and its exact bytes.
@@ -115,7 +119,9 @@ type ProofVerifier interface {
 
 // ChatReplayStore is the durable replay fence; *store.Store has it.
 type ChatReplayStore interface {
-	RecordChatReplay(ctx context.Context, provider, workspace, key string, now time.Time) (inserted bool, err error)
+	// RecordChatReplay fences key; signedAt is the request's signed timestamp, which the row's
+	// expiry follows.
+	RecordChatReplay(ctx context.Context, provider, workspace, key string, signedAt, now time.Time) (inserted bool, err error)
 }
 
 // ChatProof is the verifier registry: the configured providers, each provider's verifier by name,
@@ -186,7 +192,7 @@ var (
 	errChatTooLarge          = &chatProofError{Status: http.StatusRequestEntityTooLarge, Code: "too_large", result: "too_large"}
 	errChatInvalidSignature  = &chatProofError{Status: http.StatusUnauthorized, Code: "invalid_signature", result: "invalid_sig"}
 	errChatStale             = &chatProofError{Status: http.StatusUnauthorized, Code: "stale_timestamp", result: "stale"}
-	errChatWorkspace         = &chatProofError{Status: http.StatusForbidden, Code: "workspace_mismatch", result: "workspace_mismatch"}
+	errChatWorkspace         = &chatProofError{Status: http.StatusForbidden, Code: "workspace_mismatch", result: chatNotPermitted}
 	errChatAction            = &chatProofError{Status: http.StatusForbidden, Code: "action_mismatch", result: "action_mismatch"}
 	errChatReplay            = &chatProofError{Status: http.StatusConflict, Code: "replay_detected", result: "replay"}
 	errChatTextHash          = &chatProofError{Status: http.StatusBadRequest, Code: "text_hash_mismatch", result: "text_hash_mismatch"}
@@ -202,12 +208,9 @@ func chatUnavailable(cause error) error {
 	return &e
 }
 
-// TextHash is the free-text binding a Confirm button's signed value carries as "th": the first 32
-// hex characters of hex(sha256(text)), over the exact text the adapter will send.
-func TextHash(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])[:32]
-}
+// TextHash is the free-text binding a Confirm button's signed value carries as "th":
+// intent.ConfirmHash, the one definition.
+func TextHash(text string) string { return intent.ConfirmHash(text) }
 
 // provider is the provider whose sponsored principal principal is, and its verifier.
 func (c *ChatProof) provider(principal string) (ProviderConfig, ProofVerifier, bool) {
@@ -254,12 +257,39 @@ func (c *ChatProof) counted(ctx context.Context, cfg ProviderConfig, kind ChatAc
 	} else if err != nil {
 		result = "unavailable"
 	}
+	c.countedResult(ctx, cfg, kind, result, err)
+}
+
+// chatRouteRefusals are the codes an action route refuses with after VerifyAction passed, each one
+// of rooms_chat_proof_total's results (v5 §3.3 step 4 and 5): the signed value binds another
+// target, room or thread, another user, or a card older than confirmTTL.
+var chatRouteRefusals = map[string]bool{chatTargetMismatch: true, chatActionMismatch: true, chatNotRequester: true,
+	chatConfirmExpired: true}
+
+// settle counts a verified action once its route has answered code: the route's own refusal when
+// it is one of chatRouteRefusals, else ok. VerifyAction counts only its refusals, so every request
+// is counted once; a route that calls VerifyAction calls settle with its answer.
+func (c *ChatProof) settle(ctx context.Context, principal string, kind ChatActionKind, code string) {
+	cfg, _, ok := c.provider(principal)
+	if !ok {
+		return
+	}
+	result := "ok"
+	if chatRouteRefusals[code] {
+		result = code
+	}
+	c.countedResult(ctx, cfg, kind, result, nil)
+}
+
+// countedResult is counted for a result already closed; err, when set, is logged as the cause of
+// an unavailable result.
+func (c *ChatProof) countedResult(ctx context.Context, cfg ProviderConfig, kind ChatActionKind, result string, err error) {
 	if c.Metrics != nil {
 		c.Metrics.ChatProof(ctx, cfg.Name, cfg.Transport, result)
 	}
-	switch {
-	case err == nil:
-	case result == "unavailable":
+	switch result {
+	case "ok":
+	case "unavailable":
 		c.logger().WarnContext(ctx, "chat proof unavailable", "provider", cfg.Name, "transport", cfg.Transport,
 			"action", string(kind), "error", err)
 	default:
@@ -289,15 +319,17 @@ func (c *ChatProof) VerifyEdge(ctx context.Context, principal string, proof RawP
 // VerifyAction is the strict pipeline every action route runs before any side effect (v5 §3.3):
 // the transport policy, the provider's proof, the route's kind against the verified action, the
 // durable replay fence and the signed text binding. kind is the route's constant. The error is a
-// closed refusal the route answers with writeChatRefusal.
+// closed refusal the route answers with writeChatRefusal. A refusal is counted here; a verified
+// request is counted by the route's settle, with its answer.
 func (c *ChatProof) VerifyAction(ctx context.Context, principal string, kind ChatActionKind, req ChatActionRequest) (VerifiedAction, error) {
 	cfg, v, ok := c.provider(principal)
 	if !ok {
 		return VerifiedAction{}, errChatForbidden
 	}
 	va, err := c.verifyAction(ctx, cfg, v, kind, req)
-	c.counted(ctx, cfg, kind, err)
 	if err != nil {
+		// Only the refusal: a verified request is counted once its route has answered (settle).
+		c.counted(ctx, cfg, kind, err)
 		return VerifiedAction{}, err
 	}
 	return va, nil
@@ -355,7 +387,7 @@ func (c *ChatProof) signedAction(ctx context.Context, cfg ProviderConfig, v Proo
 	if c.Replay == nil || va.ReplayKey == "" {
 		return VerifiedAction{}, chatUnavailable(errors.New("no replay fence"))
 	}
-	inserted, err := c.Replay.RecordChatReplay(ctx, cfg.Name, va.WorkspaceID, va.ReplayKey, c.now())
+	inserted, err := c.Replay.RecordChatReplay(ctx, cfg.Name, va.WorkspaceID, va.ReplayKey, va.SignedAt, c.now())
 	if err != nil {
 		return VerifiedAction{}, chatUnavailable(err)
 	}
@@ -539,8 +571,8 @@ type chatVerifyAnswer struct {
 // headers, and the broker answers whether the provider signed it. The adapter never holds the
 // signing secret.
 func (s *Server) chatVerify(w http.ResponseWriter, r *http.Request) {
-	start := time.Now()
 	c := s.ChatProof
+	start := c.now()
 	p, ok := s.sponsoredPrincipal(r)
 	if !ok {
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
@@ -565,7 +597,7 @@ func (s *Server) chatVerify(w http.ResponseWriter, r *http.Request) {
 		ws, err = c.VerifyEdge(r.Context(), p.ID, RawProof{Header: r.Header, Body: body})
 	}
 	if c.Metrics != nil {
-		c.Metrics.ChatVerifySeconds(r.Context(), cfg.Name, time.Since(start))
+		c.Metrics.ChatVerifySeconds(r.Context(), cfg.Name, c.now().Sub(start))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
@@ -589,37 +621,38 @@ func (SlackVerifier) Provider() string { return "slack" }
 
 // verify is the size, clock and signature check, in that order: the cheap checks first, and the
 // secret read only for a request inside the window.
-func (v SlackVerifier) verify(cfg ProviderConfig, proof RawProof) (signature string, err error) {
+func (v SlackVerifier) verify(cfg ProviderConfig, proof RawProof) (signature string, signedAt time.Time, err error) {
 	if len(proof.Body) > chatRawBodyMax {
-		return "", errChatTooLarge
+		return "", time.Time{}, errChatTooLarge
 	}
 	ts, sig := proof.Header.Get("X-Slack-Request-Timestamp"), proof.Header.Get("X-Slack-Signature")
 	if ts == "" || sig == "" {
-		return "", errChatInvalidSignature
+		return "", time.Time{}, errChatInvalidSignature
 	}
 	sec, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
-		return "", errChatInvalidSignature
+		return "", time.Time{}, errChatInvalidSignature
 	}
 	now := time.Now
 	if v.Now != nil {
 		now = v.Now
 	}
-	if skew := now().Sub(time.Unix(sec, 0)); skew > chatSkew || skew < -chatSkew {
-		return "", errChatStale
+	signedAt = time.Unix(sec, 0)
+	if skew := now().Sub(signedAt); skew > chatSkew || skew < -chatSkew {
+		return "", time.Time{}, errChatStale
 	}
 	secret, err := readSigningSecret(cfg.SigningSecretFile)
 	if err != nil {
-		return "", chatUnavailable(err)
+		return "", time.Time{}, chatUnavailable(err)
 	}
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte("v0:" + ts + ":"))
 	mac.Write(proof.Body)
 	want := "v0=" + hex.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(sig), []byte(want)) {
-		return "", errChatInvalidSignature
+		return "", time.Time{}, errChatInvalidSignature
 	}
-	return sig, nil
+	return sig, signedAt, nil
 }
 
 // readSigningSecret reads the secret at use, so a rotation needs no restart. An empty secret is
@@ -639,44 +672,58 @@ func readSigningSecret(path string) ([]byte, error) {
 	return b, nil
 }
 
-// slackEdgeEvent is what /verify reads of a verified edge body: its type and its team.
+// slackEdgeEvent is what /verify reads of a verified edge body: its type, its team and, for an
+// Events API callback, the inner event's type.
 type slackEdgeEvent struct {
 	Type   string `json:"type"`
 	TeamID string `json:"team_id"`
 	Team   struct {
 		ID string `json:"id"`
 	} `json:"team"`
+	Event struct {
+		Type string `json:"type"`
+	} `json:"event"`
 }
 
-// VerifyEdge verifies an Events API, slash command or interactive body and answers its team, which
-// must be the configured workspace. Slack's url_verification challenge names none and answers "".
+// slackEdgeEvents are the Events API callbacks /api/chat/verify answers (v5 §3.2).
+var slackEdgeEvents = map[string]bool{"app_mention": true, "message": true, "app_home_opened": true}
+
+// VerifyEdge verifies a non-action edge body and answers its team, which must be the configured
+// workspace: an Events API callback of slackEdgeEvents (JSON), a slash command (form-encoded, no
+// payload) or Slack's url_verification challenge, which alone may name no team and answers "".
+// An interactive payload (payload=<json>, or any other JSON type) is refused action_mismatch: a
+// click is verified only by an action route, which fences it (v5 §3.2).
 func (v SlackVerifier) VerifyEdge(_ context.Context, cfg ProviderConfig, proof RawProof) (string, error) {
-	if _, err := v.verify(cfg, proof); err != nil {
+	if _, _, err := v.verify(cfg, proof); err != nil {
 		return "", err
 	}
-	var ev slackEdgeEvent
+	var team string
 	if trimmed := bytes.TrimSpace(proof.Body); len(trimmed) > 0 && trimmed[0] == '{' {
+		var ev slackEdgeEvent
 		if json.Unmarshal(trimmed, &ev) != nil {
 			return "", errChatMalformed
 		}
+		switch {
+		case ev.Type == "url_verification":
+			if ev.TeamID == "" && ev.Team.ID == "" {
+				return "", nil
+			}
+		case ev.Type == "event_callback" && slackEdgeEvents[ev.Event.Type]:
+		default:
+			return "", errChatAction
+		}
+		team = cmp.Or(ev.TeamID, ev.Team.ID)
 	} else {
 		form, err := url.ParseQuery(string(proof.Body))
 		if err != nil {
 			return "", errChatMalformed
 		}
-		ev.TeamID = form.Get("team_id")
-		if p := form.Get("payload"); p != "" && json.Unmarshal([]byte(p), &ev) != nil {
-			return "", errChatMalformed
+		if form.Has("payload") || form.Get("command") == "" {
+			return "", errChatAction
 		}
+		team = form.Get("team_id")
 	}
-	team := ev.TeamID
-	if team == "" {
-		team = ev.Team.ID
-	}
-	if team == "" && ev.Type == "url_verification" {
-		return "", nil
-	}
-	if team != cfg.WorkspaceID {
+	if team == "" || team != cfg.WorkspaceID {
 		return "", errChatWorkspace
 	}
 	return team, nil
@@ -712,21 +759,20 @@ type slackBlockActions struct {
 }
 
 // VerifyAction verifies an interactive payload and reads the action solely from its verified bytes:
-// form-encoded payload=<json> as Slack posts it (a bare JSON body is read the same way). It must be
+// form-encoded payload=<json> as Slack posts it, and nothing else. It must be
 // one block_actions click by a user of the configured workspace.
 func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof RawProof) (VerifiedAction, error) {
-	sig, err := v.verify(cfg, proof)
+	sig, signedAt, err := v.verify(cfg, proof)
 	if err != nil {
 		return VerifiedAction{}, err
 	}
-	raw := bytes.TrimSpace(proof.Body)
-	if len(raw) == 0 || raw[0] != '{' {
-		form, err := url.ParseQuery(string(proof.Body))
-		if err != nil {
-			return VerifiedAction{}, errChatMalformed
-		}
-		raw = []byte(form.Get("payload"))
+	// Slack posts an interactive payload form-encoded, payload=<json>, and only so: a bare JSON
+	// body is no click of Slack's.
+	form, err := url.ParseQuery(string(proof.Body))
+	if err != nil || !form.Has("payload") {
+		return VerifiedAction{}, errChatMalformed
 	}
+	raw := []byte(form.Get("payload"))
 	var p slackBlockActions
 	if err := json.Unmarshal(raw, &p); err != nil || p.Type != "block_actions" || len(p.Actions) != 1 ||
 		p.User.ID == "" || p.Actions[0].ActionID == "" {
@@ -744,6 +790,7 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		ReplayKey: chatReplayKey(cfg.Name, p.Team.ID, sig, a.ActionTS, p.TriggerID),
 		Signed:    true,
 		MessageAt: slackTSTime(cmp.Or(p.Container.MessageTS, p.Message.TS)),
+		SignedAt:  signedAt,
 	}, nil
 }
 

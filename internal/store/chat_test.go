@@ -254,21 +254,46 @@ func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
 	}
 }
 
+// A fence row outlives the last instant its payload would still verify (v5 §1.1): expires_at is the
+// later of seen_at + 10m and the signed timestamp + 6m, whatever the skew between replicas.
+func TestStore_ChatReplayFence_ExpiryFollowsSignedTimestamp(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, super := open(t)
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		key      string
+		signedAt time.Time
+		want     time.Time
+	}{
+		{"past", now.Add(-5 * time.Minute), now.Add(ChatReplayTTL)},
+		{"now", now, now.Add(ChatReplayTTL)},
+		{"ahead", now.Add(5 * time.Minute), now.Add(11 * time.Minute)},
+	} {
+		if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", tc.key, tc.signedAt, now); err != nil || !ok {
+			t.Fatalf("%s: %v %v", tc.key, ok, err)
+		}
+		got := query(t, super, `SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') FROM chat_replay_fence WHERE replay_key = '`+tc.key+`'`)
+		if want := tc.want.Format("2006-01-02T15:04:05"); got != want {
+			t.Fatalf("%s: expires_at %s, want %s", tc.key, got, want)
+		}
+	}
+}
+
 func TestStore_ChatReplayFence_RejectsDuplicate(t *testing.T) {
 	ctx := t.Context()
 	s, _, retention, super := open(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now); err != nil || !ok {
+	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now, now); err != nil || !ok {
 		t.Fatalf("first: %v %v", ok, err)
 	}
-	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now.Add(time.Minute)); err != nil || ok {
+	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now, now.Add(time.Minute)); err != nil || ok {
 		t.Fatalf("replay: %v %v", ok, err)
 	}
-	if ok, err := s.RecordChatReplay(ctx, "slack", "T02XYZ", "k1", now); err != nil || !ok {
+	if ok, err := s.RecordChatReplay(ctx, "slack", "T02XYZ", "k1", now, now); err != nil || !ok {
 		t.Fatalf("another workspace: %v %v", ok, err)
 	}
 	// After the TTL the insert prunes the old row and the key is fresh again.
-	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now.Add(ChatReplayTTL+time.Second)); err != nil || !ok {
+	if ok, err := s.RecordChatReplay(ctx, "slack", "T01ABC", "k1", now.Add(ChatReplayTTL+time.Second), now.Add(ChatReplayTTL+time.Second)); err != nil || !ok {
 		t.Fatalf("after expiry: %v %v", ok, err)
 	}
 	if got := query(t, super, `SELECT count(*)::text FROM chat_replay_fence`); got != "1" {

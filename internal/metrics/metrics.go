@@ -514,9 +514,13 @@ var (
 	coordCheckoutOutcomes = map[string]bool{"served": true, "restricted": true, "not_ready": true, "unavailable": true}
 	chatProviders         = map[string]bool{"slack": true, "teams": true, "matrix": true}
 	chatTransports        = map[string]bool{"socket": true, "events": true}
-	chatProofResults      = map[string]bool{"ok": true, "invalid_sig": true, "stale": true, "replay": true,
-		"text_hash_mismatch": true, "downgrade_refused": true, "unsigned_refused": true, "workspace_mismatch": true,
-		"action_mismatch": true, "malformed": true, "too_large": true, "unavailable": true}
+	// chatProofResults is the spec's closed list (v5 Observability): every refusal of §3.3, the
+	// scope refusal of §1.2 (not_permitted, a foreign provider or workspace, verified or claimed) and
+	// the thread binding's conflict of §1.1.
+	chatProofResults = map[string]bool{"ok": true, "invalid_sig": true, "stale": true, "replay": true,
+		"text_hash_mismatch": true, "action_mismatch": true, "target_mismatch": true, "not_requester": true,
+		"confirm_expired": true, "downgrade_refused": true, "unsigned_refused": true, "too_large": true,
+		"malformed": true, "unavailable": true, "not_permitted": true, "thread_conflict": true}
 	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
 	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
 	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
@@ -561,10 +565,11 @@ func (s *Set) CoordinationView(ctx context.Context, outcome string) {
 	s.coordViews.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(coordViewOutcomes, outcome))))
 }
 
-// ChatProof counts one chat proof verification: provider slack, teams or matrix; transport socket or
-// events (the provider's configured one); result ok or the closed refusal (invalid_sig, stale,
-// replay, text_hash_mismatch, downgrade_refused, unsigned_refused, workspace_mismatch,
-// action_mismatch, malformed, too_large, unavailable). Anything else is counted as other.
+// ChatProof counts one chat request's verification, once: provider slack, teams or matrix;
+// transport socket or events (the provider's configured one); result ok or the closed refusal of
+// chatProofResults (invalid_sig, stale, replay, text_hash_mismatch, action_mismatch,
+// target_mismatch, not_requester, confirm_expired, downgrade_refused, unsigned_refused, too_large,
+// malformed, unavailable, not_permitted, thread_conflict). Anything else is counted as other.
 func (s *Set) ChatProof(ctx context.Context, provider, transport, result string) {
 	s.chatProofs.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider)),
 		attribute.String("transport", closed(chatTransports, transport)), attribute.String("result", closed(chatProofResults, result))))

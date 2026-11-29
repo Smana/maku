@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/metrics"
 )
 
 // The chat proof fixtures: the provider's workspace, its sponsored principal and the clock every
@@ -38,12 +40,13 @@ var chatNow = time.Unix(1_764_420_000, 0)
 // memReplay is the fence: what was recorded, keyed by provider/workspace/key, and an error a case
 // sets to stand for a database that cannot be reached.
 type memReplay struct {
-	mu   sync.Mutex
-	seen map[string]bool
-	err  error
+	mu       sync.Mutex
+	seen     map[string]bool
+	signedAt time.Time // the last recorded key's signed timestamp
+	err      error
 }
 
-func (m *memReplay) RecordChatReplay(_ context.Context, provider, workspace, key string, _ time.Time) (bool, error) {
+func (m *memReplay) RecordChatReplay(_ context.Context, provider, workspace, key string, signedAt, _ time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
@@ -52,6 +55,7 @@ func (m *memReplay) RecordChatReplay(_ context.Context, provider, workspace, key
 	if m.seen == nil {
 		m.seen = map[string]bool{}
 	}
+	m.signedAt = signedAt
 	k := provider + "/" + workspace + "/" + key
 	if m.seen[k] {
 		return false, nil
@@ -329,6 +333,11 @@ func TestChatProof_EventsModeParsesVerifiedBytesOnly(t *testing.T) {
 		{"a signed stop click on the decide route", ChatDecide, blockActions(t, chatTeam, "U0REAL", "confirm:stop", "{}"), nil, "action_mismatch", http.StatusForbidden},
 		{"a plan click on the split route", ChatSplit, blockActions(t, chatTeam, "U0REAL", "plan:split", "{}"), nil, "action_mismatch", http.StatusForbidden},
 		{"a signed click from a peer workspace", ChatStop, blockActions(t, "T0PEER", "U0REAL", "confirm:stop", "{}"), nil, "workspace_mismatch", http.StatusForbidden},
+		// Slack posts an interactive payload form-encoded: bare JSON is no click of Slack's.
+		{"a bare JSON click", ChatStop, func() []byte {
+			form, _ := url.ParseQuery(string(blockActions(t, chatTeam, "U0REAL", "confirm:stop", "{}")))
+			return []byte(form.Get("payload"))
+		}(), nil, "bad_request", http.StatusBadRequest},
 		{"signed bytes that are not a block_actions payload", ChatStop, []byte(`{"type":"event_callback","team_id":"T0123"}`), nil, "bad_request", http.StatusBadRequest},
 		{"bytes the signature does not cover", ChatStop, blockActions(t, chatTeam, "U0REAL", "confirm:stop", "{}"), func(r *ChatActionRequest) {
 			r.Proof.RawBodyBase64 = base64.StdEncoding.EncodeToString(blockActions(t, chatTeam, "U0ADMIN", "confirm:stop", "{}"))
@@ -526,5 +535,91 @@ func TestChatProof_SocketModeDecideFailClosed(t *testing.T) {
 				t.Fatalf("VerifyAction = %s, want %s", code, tc.code)
 			}
 		})
+	}
+}
+
+// The fence row's expiry follows the signed timestamp (v5 §1.1): VerifyAction hands the store the
+// request's signed X-Slack-Request-Timestamp, and answers it as SignedAt.
+func TestChatProof_FenceTakesTheSignedTimestamp(t *testing.T) {
+	r := newChatRig(t, config.ChatTransportEvents, false)
+	signedAt := chatNow.Add(4 * time.Minute) // inside the window, ahead of this replica's clock
+	raw := blockActions(t, chatTeam, "U02", "confirm:stop", `{"room":"r-abc","by":"U02"}`)
+	req := signedAction(raw, chatSecret, "")
+	req.Proof.Headers = signedHeaders(chatSecret, signedAt, raw)
+	va, err := r.proof.VerifyAction(t.Context(), chatPrincipal, ChatStop, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.replay.signedAt.Equal(signedAt) || !va.SignedAt.Equal(signedAt) {
+		t.Fatalf("fence signedAt %s, SignedAt %s, want %s", r.replay.signedAt, va.SignedAt, signedAt)
+	}
+}
+
+// /api/chat/verify answers edge events only (v5 §3.2): an interactive payload is never verified
+// there, so a click cannot be "verified" without being fenced; a missing team is allowed on
+// url_verification only.
+func TestChatVerify_AnswersEdgeEventsOnly(t *testing.T) {
+	click := blockActions(t, chatTeam, "U02", "confirm:stop", `{"room":"r-abc"}`)
+	form, _ := url.ParseQuery(string(click))
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want int
+	}{
+		{"an app mention", []byte(`{"type":"event_callback","team_id":"T0123","event":{"type":"app_mention"}}`), http.StatusOK},
+		{"a DM message", []byte(`{"type":"event_callback","team_id":"T0123","event":{"type":"message"}}`), http.StatusOK},
+		{"app home opened", []byte(`{"type":"event_callback","team_id":"T0123","event":{"type":"app_home_opened"}}`), http.StatusOK},
+		{"a challenge, no team", []byte(`{"type":"url_verification","challenge":"c"}`), http.StatusOK},
+		{"a slash command", []byte("command=%2Fmaku&team_id=T0123&user_id=U02&text=status"), http.StatusOK},
+		{"a form-encoded click", click, http.StatusForbidden},
+		{"a bare JSON click", []byte(form.Get("payload")), http.StatusForbidden},
+		{"a view submission", []byte(url.Values{"payload": {`{"type":"view_submission","team":{"id":"T0123"}}`}}.Encode()), http.StatusForbidden},
+		{"an event with no team", []byte(`{"type":"event_callback","event":{"type":"message"}}`), http.StatusForbidden},
+		{"an unknown event type", []byte(`{"type":"event_callback","team_id":"T0123","event":{"type":"reaction_added"}}`), http.StatusForbidden},
+		{"a slash command with no team", []byte("command=%2Fmaku&user_id=U02"), http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newChatRig(t, config.ChatTransportEvents, false)
+			code, out := postVerify(t, verifyServer(r), "slack-app", tc.body, signedHeaders(chatSecret, chatNow, tc.body))
+			if code != tc.want || (out["ok"] == true) != (tc.want == http.StatusOK) {
+				t.Fatalf("verify = %d %v, want %d", code, out, tc.want)
+			}
+		})
+	}
+}
+
+// The verify histogram reads ChatProof's clock, not the wall clock.
+func TestChatVerify_DurationUsesTheInjectedClock(t *testing.T) {
+	exp, err := metrics.NewExporter(metrics.BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := metrics.New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newChatRig(t, config.ChatTransportEvents, false)
+	var mu sync.Mutex
+	at := chatNow
+	r.proof.Now = func() time.Time { // every read moves the clock 30 ms on
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(30 * time.Millisecond)
+		return at
+	}
+	r.proof.Verifiers = map[string]ProofVerifier{"slack": SlackVerifier{Now: func() time.Time { return chatNow }}}
+	r.proof.Metrics = m
+	event := []byte(`{"type":"event_callback","team_id":"T0123","event":{"type":"message"}}`)
+	if code, _ := postVerify(t, verifyServer(r), "slack-app", event, signedHeaders(chatSecret, chatNow, event)); code != http.StatusOK {
+		t.Fatalf("verify = %d", code)
+	}
+	rec := httptest.NewRecorder()
+	exp.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	sum := regexp.MustCompile(`maku_rooms_chat_verify_duration_seconds_sum\{[^}]*\} ([0-9.e+-]+)`).FindStringSubmatch(rec.Body.String())
+	if sum == nil {
+		t.Fatalf("no verify histogram:\n%s", rec.Body)
+	}
+	if v, _ := strconv.ParseFloat(sum[1], 64); v < 0.029 || v > 0.2 {
+		t.Fatalf("verify duration %s, want the injected clock's steps (30 ms each)", sum[1])
 	}
 }

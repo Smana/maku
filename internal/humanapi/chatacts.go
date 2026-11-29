@@ -101,6 +101,7 @@ func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 			return
 		}
 		result := s.chatResolve(r.Context(), p, kind, req, va)
+		s.ChatProof.settle(r.Context(), p.ID, kind, result)
 		if m := s.ChatProof.Metrics; m != nil {
 			m.ChatAction(r.Context(), va.Provider, string(kind), chatProofWord(va), chatActionOutcome(result))
 		}

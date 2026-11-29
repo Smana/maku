@@ -158,6 +158,7 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 		PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID}, s.now())
 	switch {
 	case errors.Is(err, store.ErrChatThreadConflict):
+		s.ChatProof.countedResult(r.Context(), cfg, "", "thread_conflict", nil)
 		chatAnswer(w, http.StatusConflict, "thread_conflict")
 	case err != nil:
 		s.log().WarnContext(r.Context(), "chat thread unwritable", "err", err)
