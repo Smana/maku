@@ -921,6 +921,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"MonitorVerdict":         {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false), ClassChanged},
 		"FollowUpFound":          {FollowUpFound(tk, 12, 14, false), ClassChanged},
 		"Ended":                  {Ended(tk, v1alpha1.PhaseDone, "merged"), ClassDone},
+		"EndedFor":               {EndedFor(tk, v1alpha1.PhaseDone, "merged", ""), ClassDone},
 		"MergedUnverified":       {MergedUnverified(tk, now.Add(time.Hour)), ClassDone},
 		"StopIgnored":            {StopIgnored(7, "unauthorised_labeller", now), ClassChanged},
 		"Refused":                {Refused(7, "edited_after_label", now), ClassChanged},

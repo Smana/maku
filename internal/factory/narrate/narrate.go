@@ -1009,17 +1009,27 @@ const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it 
 // and the run count, so a task that ends, is retried and ends again narrates both. An Escalated
 // ending mentions the maintainers given: §6.3 puts a named human on every escalation.
 func Ended(t *v1alpha1.Task, phase, reason string, maintainers ...string) Event {
+	return EndedFor(t, phase, reason, t.Payer(), maintainers...)
+}
+
+// EndedFor is Ended naming payer as the key whose day a budget-person ending spent: the ledger's
+// over key, which for a linked human's chat task is the human or its chat principal (chat v5 §2.4),
+// where t.Payer() would name the principal either way. An empty payer is t.Payer().
+func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...string) Event {
+	if payer == "" {
+		payer = t.Payer()
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Agent factory task `%s` %s", t.Name, headlines()[phase])
 	why := Reason(reason)
-	if p := t.Payer(); reason == "budget-person" && strings.HasPrefix(p, "system:") {
+	if reason == "budget-person" && strings.HasPrefix(payer, "system:") {
 		why = strings.Replace(why, "the person", "the principal", 1) // a sponsored principal pays, not a person
 	}
 	if why != "" {
 		fmt.Fprintf(&b, ": %s", why)
 	}
-	if p := t.Payer(); reason == "budget-person" && p != "" {
-		fmt.Fprintf(&b, ", `%s`; it resets at 00:00 UTC", p)
+	if reason == "budget-person" && payer != "" {
+		fmt.Fprintf(&b, ", `%s`; it resets at 00:00 UTC", payer)
 	}
 	b.WriteString(".")
 	if p := t.Status.Profile; p != nil && p.Source == "escalation" && phase == v1alpha1.PhaseEscalated {

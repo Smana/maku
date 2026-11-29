@@ -1285,13 +1285,15 @@ func charged(r runs.Run) []string {
 // reads nothing spent.
 //
 // Unless EnforcePrincipal (R3's shadow), only a sponsored principal's or system:upkeep's day
-// counts: both are bounds whatever that flag says (F4, R7, P1-R4).
+// counts: both are bounds whatever that flag says (F4, R7, P1-R4), and so is a linked human's day
+// on a run that carries a chat principal (chat v5 §2.4): admission enforced it, so does the meter.
 func daySpent(b config.Budgets, r runs.Run, spent map[string]int64) (reason, limit string) {
 	if spent == nil {
 		return "", ""
 	}
 	for _, k := range charged(r) {
-		if !b.EnforcePrincipal && !b.Sponsored(k) && k != config.PrincipalUpkeep {
+		linkedPerson := r.ChargedSponsor != "" && k == r.ChargedTo
+		if !b.EnforcePrincipal && !b.Sponsored(k) && k != config.PrincipalUpkeep && !linkedPerson {
 			continue
 		}
 		if spent[k] >= b.DailyMicroUSD(k) {

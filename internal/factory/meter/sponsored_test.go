@@ -178,3 +178,33 @@ func TestMeter_ASpentSponsorDayRevokesALinkedRun(t *testing.T) {
 		t.Fatalf("revoked %q", got)
 	}
 }
+
+// Chat v5 §2.4: a linked human's own day revokes their live chat run though
+// budgets.enforcePrincipal is off: the person cap that gated admission also bounds the run. An
+// unlinked person's run on a spent day is still left running (R3's shadow).
+func TestMeter_ASpentHumanDayRevokesALinkedRun(t *testing.T) {
+	day := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	cfg := sponsoredConfig(t)
+	cfg.Budgets.PerPerson = config.PerPerson{Enabled: true, DailyUSD: 3.40}
+	if cfg.Budgets.EnforcePrincipal {
+		t.Fatal("the fixture's flag is off")
+	}
+	st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{
+		{ID: "aaaaaaaa", TaskID: "3buqdlot", Phase: "Running", MaxTokens: 5_000_000, Principal: "system:factory",
+			ChargedTo: "github:alice", ChargedSponsor: "system:slack-app", MaxMicroUSD: 666_666, Created: day},
+		{ID: "bbbbbbbb", TaskID: "4buqdlot", Phase: "Running", MaxTokens: 5_000_000, Principal: "system:factory",
+			ChargedTo: "github:bob", Created: day},
+	}}
+	c := fake.NewClientBuilder().WithScheme(cmScheme()).WithObjects(
+		ledgerDay(t, "20260927", map[string]int64{"github:alice": 3_400_000, "github:bob": 3_400_000}, nil)).Build()
+	m := &Meter{Runs: st, Source: source{"aaaaaaaa": 1_000, "bbbbbbbb": 1_000}, Cfg: priced(nil, nil, cfg.Budgets),
+		Ledger: c, Namespace: "agent-system", Now: func() time.Time { return day }}
+	if err := m.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"aaaaaaaa": ReasonBudgetPrincipal, "bbbbbbbb": ""} {
+		if got := st.patches[id][runs.AnnRevoked]; got != want {
+			t.Errorf("%s: revoked %q, want %q", id, got, want)
+		}
+	}
+}

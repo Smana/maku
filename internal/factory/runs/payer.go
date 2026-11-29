@@ -34,7 +34,7 @@ func (r Run) Kind() string {
 // (F4, R7), the person while per-person caps are on, system:upkeep for routine tasks without a
 // person payer (Q15), else the fleet's own (SI1).
 func TaskPayer(t *v1alpha1.Task, perPerson bool) string {
-	if TaskSponsor(t, perPerson) != "" {
+	if TaskSponsor(t, perPerson) != "" && t.Status.RetriedBy == "" {
 		return t.Spec.Source.Sponsor
 	}
 	if p := t.Sponsored(); p != "" && t.Status.RetriedBy == "" {
@@ -54,11 +54,12 @@ func TaskPayer(t *v1alpha1.Task, perPerson bool) string {
 // TaskSponsor is the third key the task's next run is charged to (chat v5 §2.4): the api task's
 // principal when the task was linked to a human (source.onBehalfOf resolved to source.sponsor,
 // github:<login>) and per-person caps are on, so that human's day and the principal's aggregate day
-// both bound it; "" for any other task, a retry included, whose payer is then TaskPayer's alone.
+// both bound it. A retry keeps it: the retrier pays as the person (D2), the principal's day still
+// bounds the run. "" for any other task, whose payer is then TaskPayer's alone.
 func TaskSponsor(t *v1alpha1.Task, perPerson bool) string {
 	src := t.Spec.Source
 	p := t.Sponsored()
-	if !perPerson || p == "" || t.Status.RetriedBy != "" || src.OnBehalfOf == "" || !strings.HasPrefix(src.Sponsor, "github:") {
+	if !perPerson || p == "" || src.OnBehalfOf == "" || !strings.HasPrefix(src.Sponsor, "github:") {
 		return ""
 	}
 	return p

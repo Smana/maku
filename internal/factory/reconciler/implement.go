@@ -352,7 +352,7 @@ func runMicroUSD(b v1alpha1.Budget) int64 {
 // system:upkeep for routine tasks unless per-person caps charge a GitHub payer (Q15),
 // otherwise the person while per-person caps are on.
 func (r *Reconciler) person(cfg *config.Config, t *v1alpha1.Task) string {
-	if r.sponsor(cfg, t) != "" {
+	if r.sponsor(cfg, t) != "" && t.Status.RetriedBy == "" {
 		return t.Spec.Source.Sponsor
 	}
 	if p := t.Sponsored(); p != "" && t.Status.RetriedBy == "" {
