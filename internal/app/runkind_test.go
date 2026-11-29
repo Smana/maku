@@ -44,7 +44,7 @@ func TestProductionCodeNeverWiresTheDefaultKind(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if n := d.Name(); n == ".git" || n == "node_modules" || n == "web" || n == "testdata" || n == ".claude" {
+			if n := d.Name(); n == ".git" || n == "node_modules" || n == "web" || n == "testdata" || n == ".claude" || n == ".worktrees" {
 				return fs.SkipDir
 			}
 			return nil

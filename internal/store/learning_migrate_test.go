@@ -105,7 +105,7 @@ func TestBootstrapAndMigrateLearningIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer conn.Close(t.Context())
+		defer func() { _ = conn.Close(t.Context()) }()
 		var lrCount int
 		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM learning.revisions`).Scan(&lrCount); err != nil {
 			t.Fatal(err)

@@ -207,11 +207,11 @@ func CheckLearning(ctx context.Context, q querier, role Role) (Server, error) {
 		return Server{}, tag(ErrWrongRole, fmt.Errorf("%q is not a learning role", role))
 	}
 	var (
-		s                                                              Server
-		num                                                            int
-		super, bypass, roomsOwnerMember, learningOwnerMember           bool
-		hasAPI, hasReflect, hasEvaluate, hasPromote, hasRetention      bool
-		bypassRoles, unforced                                          string
+		s                                                         Server
+		num                                                       int
+		super, bypass, roomsOwnerMember, learningOwnerMember      bool
+		hasAPI, hasReflect, hasEvaluate, hasPromote, hasRetention bool
+		bypassRoles, unforced                                     string
 	)
 	if err := q.QueryRow(ctx, checkLearningSQL).Scan(
 		&num, &s.Version, &s.User, &super, &bypass,

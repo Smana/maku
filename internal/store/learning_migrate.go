@@ -197,7 +197,7 @@ func applyLearning(ctx context.Context, conn *pgx.Conn, f learningmigrations.Fil
 	return err
 }
 
-// LearningSchemaCurrent verifies that learning.revisions matches the newest embedded learning
+// SchemaCurrent verifies that learning.revisions matches the newest embedded learning
 // migration shipped by this binary.
 func (s *LearningStore) SchemaCurrent(ctx context.Context) error {
 	files, err := learningmigrations.Files()

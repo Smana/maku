@@ -10,12 +10,12 @@ import (
 
 // Sentinel errors returned by LearningStore operations.
 var (
-	ErrLearningNotFound  = errors.New("learning record not found")
-	ErrVersionConflict   = errors.New("learning optimistic version conflict")
-	ErrBaseMismatch      = errors.New("learning variant base hash mismatch")
-	ErrBudgetExceeded    = errors.New("learning daily budget exceeded")
-	ErrHoldoutExhausted  = errors.New("learning holdout corpus use budget exhausted")
-	ErrRepositoryScope   = errors.New("learning repository scope is required")
+	ErrLearningNotFound = errors.New("learning record not found")
+	ErrVersionConflict  = errors.New("learning optimistic version conflict")
+	ErrBaseMismatch     = errors.New("learning variant base hash mismatch")
+	ErrBudgetExceeded   = errors.New("learning daily budget exceeded")
+	ErrHoldoutExhausted = errors.New("learning holdout corpus use budget exhausted")
+	ErrRepositoryScope  = errors.New("learning repository scope is required")
 )
 
 // LearningEpisode is one sanitized developer-journey event row in learning.episodes.

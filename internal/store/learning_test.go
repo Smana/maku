@@ -74,7 +74,7 @@ func expectDenied(t *testing.T, dsn, desc, sql string) {
 	if err != nil {
 		t.Fatalf("%s: connect: %v", desc, err)
 	}
-	defer conn.Close(t.Context())
+	defer func() { _ = conn.Close(t.Context()) }()
 	if _, err := conn.Exec(t.Context(), sql); err == nil {
 		t.Fatalf("%s: expected permission/trigger refusal, but SQL succeeded:\n%s", desc, sql)
 	}
