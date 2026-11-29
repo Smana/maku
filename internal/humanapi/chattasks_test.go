@@ -172,6 +172,41 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 		})
 	}
 
+	t.Run("a thread already hosting a task files nothing", func(t *testing.T) {
+		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID, Issue: 42}}
+		threads := &memThreads{}
+		if err := threads.UpsertChatThread(t.Context(), store.ChatThread{Provider: "slack", Workspace: slackTeam, Channel: "D0CHAT",
+			Thread: "1764419000.000100", RoomID: roomB}, chatNow); err != nil {
+			t.Fatal(err)
+		}
+		e, plan := chatTaskRig(t, newChatRig(t, config.ChatTransportEvents, false), f, threads)
+		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
+		if status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line)); status != http.StatusConflict ||
+			out["result"] != "thread_conflict" || len(f.got) != 0 {
+			t.Fatalf("%d %v %+v, want 409 thread_conflict before the factory", status, out, f.got)
+		}
+	})
+
+	t.Run("a binding that loses a race still answers filed", func(t *testing.T) {
+		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID, Issue: 42}}
+		// The room is already bound elsewhere when the broker writes the row: the task is filed either
+		// way, and the row is left as it was.
+		threads := &memThreads{}
+		if err := threads.UpsertChatThread(t.Context(), store.ChatThread{Provider: "slack", Workspace: slackTeam, Channel: "C0ELSEWHR",
+			Thread: "1764418000.000100", RoomID: roomID}, chatNow); err != nil {
+			t.Fatal(err)
+		}
+		e, plan := chatTaskRig(t, newChatRig(t, config.ChatTransportEvents, false), f, threads)
+		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
+		if status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line)); status != http.StatusOK ||
+			out["result"] != "filed" || len(f.got) != 1 {
+			t.Fatalf("%d %v", status, out)
+		}
+		if row, _, _ := threads.ChatThreadByRoom(t.Context(), "slack", slackTeam, roomID, chatNow); row.Channel != "C0ELSEWHR" {
+			t.Fatalf("the earlier binding was overwritten: %+v", row)
+		}
+	})
+
 	t.Run("socket files on the identity envelope", func(t *testing.T) {
 		f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomB, Room: roomB, Issue: 43}}
 		threads := &memThreads{}

@@ -54,7 +54,11 @@ func (s *Server) chatTasks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, result := s.chatFile(r.Context(), p, req, va)
+	// Bounded as a /mcp call is: a filing that outlives the write deadline would be filed and then
+	// answered as a failure, and the adapter's retry is a replay.
+	ctx, cancel := context.WithTimeout(r.Context(), mcpTimeout)
+	defer cancel()
+	res, result := s.chatFile(ctx, p, req, va)
 	s.ChatProof.settle(r.Context(), p.ID, ChatTask, result)
 	if m := s.ChatProof.Metrics; m != nil {
 		m.ChatAction(r.Context(), va.Provider, string(ChatTask), chatProofWord(va), chatActionOutcome(result))
