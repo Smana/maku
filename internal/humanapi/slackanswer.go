@@ -115,17 +115,25 @@ func (a *SlackActor) resolveAnswer(ctx context.Context, s *Server, p authn.Princ
 	case !found || sub == "":
 		return slackNotLinked
 	}
+	return a.answerAs(ctx, s, p.AccessToken, sub, "slack:"+in.Team+"/"+in.User, in.Room, in.Text)
+}
 
+// answerAs is an answer for a person already resolved to sub, sent to the factory on behalf of
+// onBehalfOf with the App's token: the one core the legacy Slack route and /api/chat/answers share.
+func (a *SlackActor) answerAs(ctx context.Context, s *Server, token, sub, onBehalfOf, task, text string) string {
+	if a.Tasks == nil {
+		return slackUnavailable
+	}
 	var room *v1alpha1.Room
 	if a.Rooms != nil {
 		r := &v1alpha1.Room{}
-		err := a.Rooms.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: in.Room}, r)
+		err := a.Rooms.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: task}, r)
 		switch {
 		case err == nil:
 			room = r
 		case apierrors.IsNotFound(err):
 			if s != nil {
-				closed, cerr := s.closedRoom(ctx, in.Room)
+				closed, cerr := s.closedRoom(ctx, task)
 				if cerr != nil {
 					return a.failed(ctx, "answer", "closed room", cerr)
 				}
@@ -152,8 +160,7 @@ func (a *SlackActor) resolveAnswer(ctx context.Context, s *Server, p authn.Princ
 		}
 	}
 
-	onBehalfOf := "slack:" + in.Team + "/" + in.User
-	res, err := a.Tasks.AnswerTask(ctx, in.Room, onBehalfOf, in.Text, p.AccessToken)
+	res, err := a.Tasks.AnswerTask(ctx, task, onBehalfOf, text, token)
 	if err != nil {
 		var refused runrequest.ErrRefused
 		if errors.As(err, &refused) {

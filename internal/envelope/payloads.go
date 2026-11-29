@@ -157,7 +157,17 @@ type ApprovalDecidedPayload struct {
 	ApprovalID string `json:"approvalId"`
 	Decision   string `json:"decision"` // approved | denied | expired | superseded
 	Reason     string `json:"reason,omitempty"`
+	// Proof is how a chat decision reached the broker (v5 §3.1): "signed" when the broker verified
+	// the provider's signature over the click, "unsigned" over a transport that signs nothing.
+	// Empty for every other surface.
+	Proof string `json:"proof,omitempty"`
 }
+
+// The chat proof words an event records.
+const (
+	ProofSigned   = "signed"
+	ProofUnsigned = "unsigned"
+)
 
 // ParticipantPayload is a participant event's payload.
 type ParticipantPayload struct {

@@ -73,6 +73,7 @@ var classApprovals = []string{
 type decided struct {
 	by, decision, reason, originClient string
 	seq                                int64
+	proof                              string // the chat proof word the draft carried for the store
 }
 
 // slackLinks is the rig's link table. U03 has no row; U04's account has no GitHub identity; U05's
@@ -216,8 +217,10 @@ func (m *memDecides) Decide(_ context.Context, id, decision, by, reason string, 
 	}
 	a.State = decision
 	m.rows[id] = a
+	var via envelope.ApprovalDecidedPayload
+	_ = json.Unmarshal(d.Payload, &via)
 	*m.decided = append(*m.decided, decided{by: by, decision: decision, reason: reason,
-		originClient: d.OriginClient, seq: d.OriginSeq})
+		originClient: d.OriginClient, seq: d.OriginSeq, proof: via.Proof})
 	d.RoomID, d.RunID, d.Type = a.RoomID, a.RunID, envelope.ApprovalDecided
 	d.Payload = envelope.Must(envelope.ApprovalDecidedPayload{ApprovalID: id, Decision: decision, Reason: reason})
 	ev := m.appendLocked(d)

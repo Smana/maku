@@ -517,8 +517,9 @@ var (
 	chatProofResults      = map[string]bool{"ok": true, "invalid_sig": true, "stale": true, "replay": true,
 		"text_hash_mismatch": true, "downgrade_refused": true, "unsigned_refused": true, "workspace_mismatch": true,
 		"action_mismatch": true, "malformed": true, "too_large": true, "unavailable": true}
-	chatActionNames    = map[string]bool{"plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
+	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
 	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
+	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
 	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
 	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
@@ -569,11 +570,13 @@ func (s *Set) ChatProof(ctx context.Context, provider, transport, result string)
 		attribute.String("transport", closed(chatTransports, transport)), attribute.String("result", closed(chatProofResults, result))))
 }
 
-// ChatAction counts one chat action: action is plan, split, answer, stop, retry, steer, amend or
-// decide, result ok, refused or error.
-func (s *Set) ChatAction(ctx context.Context, provider, action, result string) {
+// ChatAction counts one chat action: action is task, plan, split, answer, stop, retry, steer, amend
+// or decide, proof signed or unsigned (whether the broker verified the click), result ok, refused
+// or error.
+func (s *Set) ChatAction(ctx context.Context, provider, action, proof, result string) {
 	s.chatActions.Add(ctx, 1, metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider)),
-		attribute.String("action", closed(chatActionNames, action)), attribute.String("result", closed(chatActionResults, result))))
+		attribute.String("action", closed(chatActionNames, action)), attribute.String("proof", closed(chatActionProofs, proof)),
+		attribute.String("result", closed(chatActionResults, result))))
 }
 
 // ChatVerifySeconds records one POST /api/chat/verify's duration.

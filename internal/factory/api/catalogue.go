@@ -128,6 +128,11 @@ func (s *Server) catalogue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Starter = login != "" && rc.MayStart(login, cfg.Budgets)
+	if p.Sponsored {
+		if sp := cfg.SponsoredBy(p.ID); sp != nil {
+			c.Principal = &catalogue.PrincipalCaps{MaxCostUSD: sp.MaxCostUSD, DailyUSD: sp.DailyUSD}
+		}
+	}
 	if s.StagesCache != nil {
 		for i := range c.Classes {
 			if usd, of, ok := s.StagesCache.Typical(asked, c.Classes[i].Name); ok {

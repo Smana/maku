@@ -68,10 +68,11 @@ const (
 )
 
 var (
-	// slackChannelRE, slackMessageTSRE and slackApprovalIDRE are §1's remaining field shapes.
-	// slackTeamRE and slackUserRE are the link's (slacklink.go), reused so the App's two surfaces
-	// cannot disagree about who or which workspace a click names.
-	slackChannelRE   = regexp.MustCompile(`^[CG][A-Z0-9]{2,20}$`)
+	// slackChannelRE, slackMessageTSRE and slackApprovalIDRE are §1's remaining field shapes: a
+	// channel (C), a private channel (G) or a direct message (D, the v5 DM cockpit). slackTeamRE and
+	// slackUserRE are the link's (slacklink.go), reused so the App's two surfaces cannot disagree
+	// about who or which workspace a click names.
+	slackChannelRE   = regexp.MustCompile(`^[CGD][A-Z0-9]{2,20}$`)
 	slackMessageTSRE = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,8}$`)
 	// slackApprovalIDRE is a ULID: bridgeapi is the only producer of an approval id.
 	slackApprovalIDRE = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
@@ -104,7 +105,9 @@ type SlackDecideStore interface {
 // SlackDecider is human.slackDecide: who may call, for which workspace, and the readings standing
 // is resolved from. Groups is left zero on purpose (D15): the broker holds no token for the linked
 // human, so standing is exactly the Room CR's, and an agents-admin who is neither the room's owner
-// nor one of its approvers is refused here and decides on the room page.
+// nor one of its approvers is refused here and decides on the room page. Principal and TeamID are
+// the legacy route's: the instance behind /api/chat/decisions leaves them empty, since ChatProof
+// names its principal and workspace.
 type SlackDecider struct {
 	Store     SlackDecideStore
 	Principal string // "system:slack-app"
@@ -260,14 +263,33 @@ func (d *SlackDecider) resolve(ctx context.Context, p authn.Principal, in SlackD
 	case !found || sub == "":
 		return slackNotLinked, ""
 	}
+	return d.decideAs(ctx, slackDecision{sub: sub, surface: "slack", approvalID: in.ApprovalID, branch: in.Branch,
+		decision: in.Decision})
+}
+
+// slackDecision is one resolved press: the linked human, the surface whose idempotency scope it
+// takes, the approval, the branch hint and the decision. room, when set, is the room the press was
+// bound to: an approval of any other room decides nothing (v5 chat, target_mismatch).
+type slackDecision struct {
+	sub, surface, room           string
+	approvalID, branch, decision string
+	proof                        string // the chat proof word the decided event records; "" for the legacy route
+}
+
+// decideAs is §2's resolution from step 4 on, for a press whose human is already resolved: the one
+// core the legacy Slack route and /api/chat/decisions share.
+func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, decided string) {
+	sub := in.sub
 	// 4. The room: the approval row names it, and the body cannot, so a card cannot be pointed at
 	// another room's approval. The log's state says whether the room is sealed.
-	ap, err := d.Store.Approval(ctx, in.ApprovalID)
+	ap, err := d.Store.Approval(ctx, in.approvalID)
 	switch {
 	case errors.Is(err, store.ErrNoApproval):
 		return slackNotFound, ""
 	case err != nil:
 		return d.failed(ctx, "approval", err)
+	case in.room != "" && ap.RoomID != in.room:
+		return chatTargetMismatch, ""
 	}
 	st, err := d.Store.Room(ctx, ap.RoomID)
 	switch {
@@ -341,7 +363,7 @@ func (d *SlackDecider) resolve(ctx context.Context, p authn.Principal, in SlackD
 		// binding is the branch; while the watch still holds the run, the run's must agree.
 		expected = ap.BindingBranch
 	}
-	if ap.BindingBranch == "" || expected == "" || in.Branch != expected || ap.BindingBranch != expected {
+	if ap.BindingBranch == "" || expected == "" || in.branch != expected || ap.BindingBranch != expected {
 		return slackBindingMismatch, ""
 	}
 	// 12. Four eyes (OD-16), on the row's own prompters: the room page compares the same field, so
@@ -357,11 +379,14 @@ func (d *SlackDecider) resolve(ctx context.Context, p authn.Principal, in SlackD
 		Origin: envelope.OriginClient,
 		// The surface is in the scope, not the actor: one key per approval, and one per decision
 		// within it (D7), so a replayed click replays and the opposite decision is not a replay.
-		OriginClient: "human:" + sub + ":slack:" + ap.ID,
-		OriginSeq:    decisionSeq[in.Decision],
+		OriginClient: "human:" + sub + ":" + in.surface + ":" + ap.ID,
+		OriginSeq:    decisionSeq[in.decision],
+	}
+	if in.proof != "" { // the store keeps the proof word alone of this payload
+		dr.Payload = envelope.Must(envelope.ApprovalDecidedPayload{Proof: in.proof})
 	}
 	// The reason is empty, always (D12): this surface carries a decision and never a sentence.
-	_, _, err = d.Store.Decide(ctx, ap.ID, in.Decision, "human:"+sub, "", dr)
+	_, _, err = d.Store.Decide(ctx, ap.ID, in.decision, "human:"+sub, "", dr)
 	switch {
 	case errors.Is(err, store.ErrAlreadyDecided):
 		return slackAlreadyDecided, ""
@@ -379,7 +404,7 @@ func (d *SlackDecider) resolve(ctx context.Context, p authn.Principal, in SlackD
 	if ap.State == store.ApprovalPending && d.OnDecided != nil { // a replay was already observed once
 		d.OnDecided(time.Since(ap.RequestedAt))
 	}
-	return in.Decision, in.Decision
+	return in.decision, in.decision
 }
 
 // decisionSeq is the idempotency key's seq: one key per (approval, decision), so an approval's

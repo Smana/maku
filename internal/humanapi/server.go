@@ -198,6 +198,14 @@ type Server struct {
 	// verifies through it, and POST /api/chat/verify is served when a provider runs a signed
 	// transport. nil serves neither.
 	ChatProof *ChatProof
+	// ChatThreads is the chat thread bindings (/api/chat/threads), ChatLinks the chat links the
+	// repos and action routes resolve a clicker through, and ChatDecide and ChatAct the shared cores
+	// behind /api/chat/decisions and /api/chat/{stops,retries,answers} (v5 §1.2). Each is served
+	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
+	ChatThreads ChatThreadStore
+	ChatLinks   ChatLinkFinder
+	ChatDecide  *SlackDecider
+	ChatAct     *SlackActor
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake
@@ -363,6 +371,9 @@ func (s *Server) Routes() http.Handler {
 	if s.ChatProof != nil && s.ChatProof.edge() {
 		// POST only, no cookie: the provider's signature and the adapter's bearer are its whole surface.
 		mux.HandleFunc("POST "+chatVerifyPath, s.chatVerify)
+	}
+	if s.ChatProof != nil { // v5 chat: a provider's sponsored bearer, scoped to its configured workspace
+		s.chatRoutes(mux)
 	}
 	if s.MCP {
 		mux.HandleFunc("POST /mcp", s.mcp)

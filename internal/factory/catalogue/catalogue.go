@@ -55,6 +55,15 @@ type Catalogue struct {
 	Profiles map[string]Profile `json:"profiles"`
 	// Outcomes are the task outcomes this factory offers (phase F): change by default.
 	Outcomes []string `json:"outcomes,omitempty"`
+	// Principal is a sponsored caller's own caps (api.sponsored), set only when one asks: the
+	// broker reads them here and holds none of its own (v5 §2.3).
+	Principal *PrincipalCaps `json:"principal,omitempty"`
+}
+
+// PrincipalCaps are a sponsored principal's per-request ceiling and daily breaker, in USD.
+type PrincipalCaps struct {
+	MaxCostUSD float64 `json:"maxCostUSD"`
+	DailyUSD   float64 `json:"dailyUSD"`
 }
 
 // Generations are the object generations the catalogue was built from: the Factory's, the

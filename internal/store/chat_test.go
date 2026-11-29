@@ -195,6 +195,60 @@ func TestStore_ChatThreads_UpsertGetByThreadAndRoom(t *testing.T) {
 	}
 }
 
+// A thread row is bound at its first write (v5 §1.1): a second write that names the same thread or
+// the same room with another identity is ErrChatThreadConflict, never a raw driver error; the same
+// binding again only refreshes the expiry, and never rewrites the presentation columns, which are
+// PATCH's. An expired row no longer binds anything.
+func TestStore_ChatThreads_BoundAtFirstWrite(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, super := open(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	first := ChatThread{Provider: "slack", Workspace: "T01ABC", Channel: "D01", Thread: "1.1", RoomID: "room-1",
+		Repository: "Smana/maku", AuthorUser: "U1", FilerUser: "U1", IsDM: true, FeedMessageID: "m1"}
+	if err := s.UpsertChatThread(ctx, first, now); err != nil {
+		t.Fatal(err)
+	}
+	for name, mut := range map[string]func(*ChatThread){
+		"same room, another thread": func(c *ChatThread) { c.Thread = "2.2" },
+		"same thread, another room": func(c *ChatThread) { c.RoomID = "room-9" },
+		"another repository":        func(c *ChatThread) { c.Repository = "Smana/other" },
+		"another author":            func(c *ChatThread) { c.AuthorUser = "U9" },
+		"another filer":             func(c *ChatThread) { c.FilerUser = "U9" },
+	} {
+		c := first
+		mut(&c)
+		if err := s.UpsertChatThread(ctx, c, now); !errors.Is(err, ErrChatThreadConflict) {
+			t.Errorf("%s: %v, want ErrChatThreadConflict", name, err)
+		}
+	}
+	later := now.Add(time.Hour)
+	again := first
+	again.FeedMessageID = "m2"
+	if err := s.UpsertChatThread(ctx, again, later); err != nil {
+		t.Fatalf("same binding again: %v", err)
+	}
+	got, found, err := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1.1", later)
+	if err != nil || !found || got.RoomID != "room-1" || got.FeedMessageID != "m1" || !got.ExpiresAt.Equal(later.Add(ChatThreadTTL)) {
+		t.Fatalf("after the same binding: %+v %v %v", got, found, err)
+	}
+	// Expired, the thread and the room may be bound anew.
+	exec(t, super, `UPDATE chat_threads SET expires_at = now() - interval '1 minute' WHERE room_id = 'room-1'`)
+	fresh := time.Now().UTC()
+	moved := first
+	moved.Thread, moved.FeedMessageID = "3.3", ""
+	if err := s.UpsertChatThread(ctx, moved, fresh); err != nil {
+		t.Fatalf("room of an expired row: %v", err)
+	}
+	reused := first
+	reused.RoomID = "room-2"
+	if err := s.UpsertChatThread(ctx, reused, fresh); err != nil {
+		t.Fatalf("thread of an expired row: %v", err)
+	}
+	if got, _, _ := s.ChatThread(ctx, "slack", "T01ABC", "D01", "1.1", fresh); got.RoomID != "room-2" || got.FeedMessageID != "m1" {
+		t.Fatalf("rebound thread: %+v", got)
+	}
+}
+
 func TestStore_ChatReplayFence_RejectsDuplicate(t *testing.T) {
 	ctx := t.Context()
 	s, _, retention, super := open(t)

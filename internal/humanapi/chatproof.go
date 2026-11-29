@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/metrics"
 )
@@ -80,6 +81,9 @@ type VerifiedAction struct {
 	Value       []byte // provider-echoed button/card payload (holds handoffID/planHash/textHash/approvalID)
 	ReplayKey   string // deterministic unique key inserted into chat_replay_fence; empty when unsigned
 	Signed      bool   // true when cryptographically verified by the broker; false on unsigned transports
+	// MessageAt is when the clicked card was posted, read from the signed payload: what confirmTTL is
+	// measured from. Zero when unsigned or unreadable.
+	MessageAt time.Time
 }
 
 // RawProof is a provider request as the provider sent it: its headers and its exact bytes.
@@ -97,6 +101,7 @@ type ProviderConfig struct {
 	Transport              string // config.ChatTransportSocket or config.ChatTransportEvents
 	SigningSecretFile      string // read at every verification, so a rotation needs no restart
 	AllowUnsignedDecisions bool   // a forge.push decision over an unsigned transport (SS4)
+	AllowPrivateRepos      bool   // Lock 3: a private repository may be filed from this provider (v5 §2.2)
 }
 
 // ProofVerifier is one provider's cryptographic check. VerifyEdge answers a non-action event's
@@ -123,6 +128,9 @@ type ChatProof struct {
 	Metrics   *metrics.Set
 	Now       func() time.Time
 	Logger    *slog.Logger
+	// ConfirmTTL is how long a signed Confirm card stays clickable (human.chat.intents.confirmTTL);
+	// zero takes config.DefaultConfirmTTL.
+	ConfirmTTL time.Duration
 }
 
 // ChatProofEnvelope is an action request's proof: the provider's headers and its raw body in base64.
@@ -132,12 +140,16 @@ type ChatProofEnvelope struct {
 }
 
 // ChatActionRequest is the envelope every /api/chat/* action route reads (v5 §3.3). Under a signed
-// transport only Provider, Transport, Room, Text and Proof are read: Workspace, User, Channel,
-// Thread, Action and Value are the unsigned transport's identity envelope and are ignored.
+// transport only Provider, Transport, Room, Approval, Branch, Text and Proof are read, and Room,
+// Approval and Branch must equal what the signed value names: Workspace, User, Channel, Thread,
+// Action and Value are the unsigned transport's identity envelope and are ignored.
 type ChatActionRequest struct {
-	Provider  string             `json:"provider"`
-	Transport string             `json:"transport"`
-	Room      string             `json:"room,omitempty"`
+	Provider  string `json:"provider"`
+	Transport string `json:"transport"`
+	Room      string `json:"room,omitempty"`
+	// Approval and Branch are a decision's target: the approval's id and the branch hint it binds.
+	Approval  string             `json:"approval,omitempty"`
+	Branch    string             `json:"branch,omitempty"`
 	Action    string             `json:"action,omitempty"`
 	Text      string             `json:"text,omitempty"`
 	Workspace string             `json:"workspace,omitempty"`
@@ -436,30 +448,54 @@ func writeChatRefusal(w http.ResponseWriter, err error) {
 // the envelope (application/json, one value, 2 MiB) and VerifyAction for the route's kind. false
 // means the refusal is written and the route must return.
 func (s *Server) chatAction(w http.ResponseWriter, r *http.Request, kind ChatActionKind) (ChatActionRequest, VerifiedAction, bool) {
+	_, req, va, ok := s.chatActionAs(w, r, kind)
+	return req, va, ok
+}
+
+// chatActionAs is chatAction that also answers the sponsored principal, whose token the routes
+// forward to the factory.
+func (s *Server) chatActionAs(w http.ResponseWriter, r *http.Request, kind ChatActionKind) (authn.Principal, ChatActionRequest, VerifiedAction, bool) {
 	c := s.ChatProof
 	p, ok := s.sponsoredPrincipal(r)
 	if c == nil || !ok {
 		writeChatRefusal(w, errChatForbidden)
-		return ChatActionRequest{}, VerifiedAction{}, false
+		return authn.Principal{}, ChatActionRequest{}, VerifiedAction{}, false
 	}
 	cfg, _, ok := c.provider(p.ID)
 	if !ok {
 		// A human's, a machine's or another App's token: nothing of the body read.
 		writeChatRefusal(w, errChatForbidden)
-		return ChatActionRequest{}, VerifiedAction{}, false
+		return authn.Principal{}, ChatActionRequest{}, VerifiedAction{}, false
 	}
 	req, err := decodeChatAction(w, r)
 	if err != nil {
 		c.counted(r.Context(), cfg, kind, err)
 		writeChatRefusal(w, err)
-		return ChatActionRequest{}, VerifiedAction{}, false
+		return authn.Principal{}, ChatActionRequest{}, VerifiedAction{}, false
 	}
 	va, err := c.VerifyAction(r.Context(), p.ID, kind, req)
 	if err != nil {
 		writeChatRefusal(w, err)
-		return ChatActionRequest{}, VerifiedAction{}, false
+		return authn.Principal{}, ChatActionRequest{}, VerifiedAction{}, false
 	}
-	return req, va, true
+	return p, req, va, true
+}
+
+// chatCaller is the sponsored principal of a configured chat provider and that provider: the scope
+// every non-action /api/chat/* route reads and writes under, never the request's. false means a 403
+// is written.
+func (s *Server) chatCaller(w http.ResponseWriter, r *http.Request) (authn.Principal, ProviderConfig, bool) {
+	p, ok := s.sponsoredPrincipal(r)
+	if !ok || s.ChatProof == nil {
+		writeChatRefusal(w, errChatForbidden)
+		return authn.Principal{}, ProviderConfig{}, false
+	}
+	cfg, _, ok := s.ChatProof.provider(p.ID)
+	if !ok {
+		writeChatRefusal(w, errChatForbidden)
+		return authn.Principal{}, ProviderConfig{}, false
+	}
+	return p, cfg, true
 }
 
 // decodeChatAction reads an action envelope strictly: application/json, one value, no unknown field.
@@ -697,7 +733,18 @@ func (v SlackVerifier) VerifyAction(_ context.Context, cfg ProviderConfig, proof
 		UserID:    p.User.ID, ActionID: a.ActionID, Value: []byte(a.Value),
 		ReplayKey: chatReplayKey(cfg.Name, p.Team.ID, sig, a.ActionTS, p.TriggerID),
 		Signed:    true,
+		MessageAt: slackTSTime(cmp.Or(p.Container.MessageTS, p.Message.TS)),
 	}, nil
+}
+
+// slackTSTime is a Slack message ts ("<seconds>.<micros>") as a time; zero when it is not one.
+func slackTSTime(ts string) time.Time {
+	sec, _, _ := strings.Cut(ts, ".")
+	n, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil || n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
 }
 
 // chatReplayKey is sha256(provider || workspace || signature || action_ts || trigger_id) in hex
