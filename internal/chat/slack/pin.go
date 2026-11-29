@@ -4,7 +4,6 @@ package slack
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -27,34 +26,6 @@ const (
 	pinRefusedPrefix   = "Workflow not changed: "
 	pinUnreachableLine = "Workflow not changed: the planner could not be reached; try again in a minute."
 )
-
-// pinOption is one offered workflow in the plan's select, with its description and ceiling.
-// UnmarshalJSON accepts both a plain string (release A's metadata) and the structured object.
-type pinOption struct {
-	Name             string   `json:"name"`
-	Description      string   `json:"description,omitempty"`
-	CeilingUSD       float64  `json:"ceilingUSD,omitempty"`
-	StepUpCeilingUSD float64  `json:"stepUpCeilingUSD,omitempty"`
-	Path             []string `json:"path,omitempty"`
-}
-
-func (o *pinOption) UnmarshalJSON(b []byte) error {
-	if len(b) > 0 && b[0] == '"' {
-		var name string
-		if err := json.Unmarshal(b, &name); err != nil {
-			return err
-		}
-		*o = pinOption{Name: name}
-		return nil
-	}
-	type plain pinOption
-	var p plain
-	if err := json.Unmarshal(b, &p); err != nil {
-		return err
-	}
-	*o = pinOption(p)
-	return nil
-}
 
 // pinSelect is what the select shows: the offered workflows, the one the plan pins ("" for the
 // factory's choice), and the plan's resolved workflow name.
@@ -266,7 +237,7 @@ func (a *App) pinInPlace(ctx context.Context, in interaction, thread string, p P
 	next.ID = p.ID
 	next.Degraded = p.Degraded
 	next.Pins = p.Pins
-	if opts := checked.pinOptions(); len(opts) > 0 {
+	if opts := checked.Choices(); len(opts) > 0 {
 		next.Pins = opts
 	}
 	next.DefaultDescription, next.DefaultCeilingUSD = p.DefaultDescription, p.DefaultCeilingUSD
@@ -353,7 +324,7 @@ func (a *App) planFirstInPlace(ctx context.Context, in interaction, thread strin
 	next.ID = p.ID
 	next.Degraded = p.Degraded
 	next.Pins = p.Pins
-	if opts := checked.pinOptions(); len(opts) > 0 {
+	if opts := checked.Choices(); len(opts) > 0 {
 		next.Pins = opts
 	}
 	next.DefaultDescription, next.DefaultCeilingUSD = p.DefaultDescription, p.DefaultCeilingUSD

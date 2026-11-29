@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package slack
+package chat
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,9 +22,13 @@ import (
 	"golang.org/x/oauth2/clientcredentials"
 
 	"github.com/Smana/maku/internal/httpx"
-	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/sponsored"
 )
+
+// testHandoffID is a handoff id in the broker's shape.
+const testHandoffID = "abcdefghijklmnopqrstuvwxyz"
+
+func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 type rpc struct {
 	Method string `json:"method"`
@@ -49,7 +52,7 @@ type fakeBroker struct {
 func newFakeBroker(t *testing.T, accept, result string) *fakeBroker {
 	t.Helper()
 	f := &fakeBroker{accept: accept, result: result}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var c rpc
 		_ = json.Unmarshal(b, &c)
@@ -114,7 +117,7 @@ func TestBrokerRunCreate(t *testing.T) {
 func TestBrokerRoutineDigestAndRetry401(t *testing.T) {
 	var attempts int
 	var gotMethod, gotPath, gotQuery, gotAuth, gotCT string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempts++
 		gotMethod = r.Method
 		gotPath = r.URL.Path
@@ -170,16 +173,16 @@ func TestRunCreateSendsTheHandoff(t *testing.T) {
 		t.Fatalf("the draft's arguments moved: %+v", got)
 	}
 
-	plan := planFixture(t, "slack-one-issue")
+	const planHash = "sha256:0d6c3b1b"
 	proposal := RunCreate{
 		Repo:       "Smana/ai-native-ref",
-		Handoff:    defaultHandoffID,
-		PlanHash:   intake.Hash(plan),
+		Handoff:    testHandoffID,
+		PlanHash:   planHash,
 		MaxCostUSD: 2, OnBehalfOf: "slack:T01ABC/U02DEF", Ref: "slack/T01ABC/C03/1729.0001", Key: "T01ABC/C03/1729.0001"}
 	if _, err := b.RunCreate(context.Background(), proposal); err != nil {
 		t.Fatalf("run_create with a handoff: %v", err)
 	}
-	want := map[string]any{"repo": "Smana/ai-native-ref", "handoff": defaultHandoffID, "plan_hash": intake.Hash(plan),
+	want := map[string]any{"repo": "Smana/ai-native-ref", "handoff": testHandoffID, "plan_hash": planHash,
 		"dataClass": "public", "max_cost": 2.0, "on_behalf_of": "slack:T01ABC/U02DEF",
 		"ref": "slack/T01ABC/C03/1729.0001", "idempotency_key": "T01ABC/C03/1729.0001"}
 	got := f.calls[1].Params.Arguments
@@ -195,78 +198,6 @@ func TestBrokerNeverSendsTasks(t *testing.T) {
 	for _, c := range f.calls {
 		if strings.HasPrefix(c.Method, "tasks/") {
 			t.Fatalf("sent %s", c.Method)
-		}
-	}
-}
-
-// §1: Decide posts §1's body to the decide route as the App's principal — not to /mcp, no tools
-// envelope — reads the closed code back, retries once on a 401, and reads a non-200 (or an answer
-// that names no code) as transport rather than as a decision. This is the route's own test: the
-// worker that calls it is interactions_test.go's.
-func TestDecideCall(t *testing.T) {
-	var mu sync.Mutex
-	var bodies []map[string]string
-	var paths, auth []string
-	answer := `{"result":"approved"}`
-	setAnswer := func(a string) { mu.Lock(); answer = a; mu.Unlock() }
-	var asks atomic.Int32
-	var fails atomic.Int32 // the next n answers are 401
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&m)
-		mu.Lock()
-		bodies, paths, auth = append(bodies, m), append(paths, r.URL.Path), append(auth, r.Header.Get("Authorization"))
-		now := answer
-		mu.Unlock()
-		asks.Add(1)
-		if fails.Load() > 0 {
-			fails.Add(-1)
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		_, _ = io.WriteString(w, now)
-	}))
-	t.Cleanup(srv.Close)
-	b := Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
-	d := Decision{Team: "T01ABC", User: "U02DEF", Channel: "C03", MessageTS: "1729.0500",
-		ApprovalID: "01M4A1B2C3D4E5F6G7H8J9K0MN", Branch: "agent/26zfnuxm", Decision: "approved"}
-
-	res, err := b.Decide(context.Background(), d)
-	if err != nil || res != (DecisionResult{Result: "approved"}) {
-		t.Fatalf("%+v %v", res, err)
-	}
-	want := map[string]string{"team": "T01ABC", "user": "U02DEF", "channel": "C03", "messageTS": "1729.0500",
-		"approvalId": "01M4A1B2C3D4E5F6G7H8J9K0MN", "branch": "agent/26zfnuxm", "decision": "approved"}
-	if !maps.Equal(bodies[0], want) || paths[0] != "/api/slack/decisions" || auth[0] != "Bearer tok" {
-		t.Fatalf("%+v %s %s", bodies[0], paths[0], auth[0])
-	}
-
-	// Every closed code is read back as is: the route answers 200 for all of them, and the App's
-	// worker is what gives one its line.
-	for _, code := range []string{"denied", "already_decided", "four_eyes", "not_supported", "sealed"} {
-		setAnswer(`{"result":"` + code + `"}`)
-		if res, err := b.Decide(context.Background(), d); err != nil || res.Result != code {
-			t.Fatalf("%s: %+v %v", code, res, err)
-		}
-	}
-	setAnswer(`{"result":"approved"}`)
-
-	// A 401 drops the cached token and retries once, as every other call does.
-	fails.Store(1)
-	if _, err := b.Decide(context.Background(), d); err != nil || asks.Load() != 8 {
-		t.Fatalf("err %v after %d asks, want a retried press", err, asks.Load())
-	}
-
-	// The route answers a closed code with 200; anything else is transport, never a decision.
-	fails.Store(2)
-	if _, err := b.Decide(context.Background(), d); err == nil {
-		t.Fatal("two 401s were read as a decision")
-	}
-	// An answer that names no code is not a decision either.
-	for _, body := range []string{`{}`, `{"result":""}`, `not json`} {
-		setAnswer(body)
-		if _, err := b.Decide(context.Background(), d); err == nil {
-			t.Fatalf("%s was read as a decision", body)
 		}
 	}
 }
@@ -354,7 +285,7 @@ func TestBrokerSlackLink(t *testing.T) {
 	if gone, err := b.SlackUnlink(context.Background(), "T01ABC", "U02DEF"); err != nil || !gone {
 		t.Fatalf("%v %v", gone, err)
 	}
-	off := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	off := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"unknown tool: slack_link_code"}}`)
 	}))
 	t.Cleanup(off.Close)
@@ -367,12 +298,12 @@ func TestBrokerSlackLink(t *testing.T) {
 // handoff's schema exactly: a mention sends text and candidates, a reply continues by id and answer;
 // handoff_check reads or pins the stored plan's workflow.
 func TestHandoffCall(t *testing.T) {
-	f := newFakeBroker(t, "", `{"structuredContent":{"id":"`+defaultHandoffID+`","text":"Repository Smana/ai-native-ref","question":{"text":"Which repository should this go to?","recommended":"Smana/ai-native-ref"},"ready":false,"workflow":"links-solo","budget":1.5}}`)
+	f := newFakeBroker(t, "", `{"structuredContent":{"id":"`+testHandoffID+`","text":"Repository Smana/ai-native-ref","question":{"text":"Which repository should this go to?","recommended":"Smana/ai-native-ref"},"ready":false,"workflow":"links-solo","budget":1.5}}`)
 	b := Broker{URL: f.srv.URL, Tokens: staticTokens("tok"), HC: f.srv.Client()}
 
 	got, err := b.Handoff(context.Background(), HandoffRequest{Text: "the install link in the README is dead",
 		OnBehalfOf: "slack:T01ABC/U02DEF", Candidates: []string{"Smana/ai-native-ref"}, CeilingUSD: 1.5})
-	want := HandoffResult{ID: defaultHandoffID, Text: "Repository Smana/ai-native-ref",
+	want := HandoffResult{ID: testHandoffID, Text: "Repository Smana/ai-native-ref",
 		Question: &HandoffQuestion{Text: "Which repository should this go to?", Recommended: "Smana/ai-native-ref"},
 		Ready:    false, Workflow: "links-solo", Budget: 1.5}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -388,140 +319,15 @@ func TestHandoffCall(t *testing.T) {
 		t.Fatalf("the arguments are %+v, want exactly %+v", c.Params.Arguments, wantArgs)
 	}
 
-	if _, err := b.Handoff(context.Background(), HandoffRequest{ID: defaultHandoffID, Answer: "the README in root",
+	if _, err := b.Handoff(context.Background(), HandoffRequest{ID: testHandoffID, Answer: "the README in root",
 		OnBehalfOf: "slack:T01ABC/U02DEF", CeilingUSD: 1.5}); err != nil {
 		t.Fatalf("handoff continuation: %v", err)
 	}
 	cont := f.calls[1].Params.Arguments
-	wantCont := map[string]any{"id": defaultHandoffID, "answer": "the README in root",
+	wantCont := map[string]any{"id": testHandoffID, "answer": "the README in root",
 		"on_behalf_of": "slack:T01ABC/U02DEF", "ceiling": 1.5}
 	if !reflect.DeepEqual(cont, wantCont) {
 		t.Fatalf("continuation arguments: %+v, want %+v", cont, wantCont)
-	}
-}
-
-// UX2, UX4: over a mention, revise, workflow select, confirm, and status / needs me / what changed
-// flow, the App calls handoff, handoff_check, run_create, task, and inbox — never intake_plan,
-// classes_list, room_summary, room_changes, or needs_list.
-func TestAppCallsOnlyNewTools(t *testing.T) {
-	plan := planFixture(t, "slack-one-issue")
-	plan.Issues[0].Suggestion = &intake.Suggestion{Profile: "links-solo", Roles: []string{"implementer"}}
-
-	var mu sync.Mutex
-	var tools []string
-	var runCreateArgs map[string]any
-	curPlan := clonePlan(t, plan)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req rpc
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Errorf("decode rpc: %v", err)
-			http.Error(w, "bad", http.StatusBadRequest)
-			return
-		}
-		mu.Lock()
-		tools = append(tools, req.Params.Name)
-		var out string
-		switch req.Params.Name {
-		case "handoff":
-			if req.Params.Arguments["id"] != nil {
-				curPlan.Issues[0].Title = "docs: fix the install and quickstart links"
-			}
-			out = `{"structuredContent":{"id":"` + defaultHandoffID + `","text":"Repository Smana/ai-native-ref","ready":true,"workflow":"links-solo","budget":2}}`
-		case "handoff_check":
-			if wf, ok := req.Params.Arguments["workflow"].(string); ok {
-				curPlan.Issues[0].Profile = wf
-			}
-			raw, err := curPlan.JSON()
-			if err != nil {
-				t.Errorf("plan json: %v", err)
-			}
-			hash := intake.Hash(curPlan)
-			out = `{"structuredContent":{"plan":` + string(raw) + `,"hash":"` + hash + `","workflows":["links-solo","links-pair"],"repository":` + jsonString(curPlan.Repository) + `,"title":` + jsonString(curPlan.Issues[0].Title) + `}}`
-		case "run_create":
-			runCreateArgs = maps.Clone(req.Params.Arguments)
-			out = `{"structuredContent":{"room":"26zfnuxm","issue":42,"sponsor":"dana"}}`
-		case "task":
-			out = `{"structuredContent":{"room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Running","state":"running","issue":{"number":42,"title":"docs: fix the install and quickstart links"}},"items":[{"seq":1,"kind":"run_started","text":"run 1 started"}]}}`
-		case "inbox":
-			out = `{"structuredContent":{"items":[{"kind":"review","id":"7","what":"review PR #7","action":{"kind":"review","label":"review PR #7","url":"https://github.com/Smana/ai-native-ref/pull/7"}}]}}`
-		default:
-			t.Errorf("unexpected tool call %q", req.Params.Name)
-			out = `{"structuredContent":{}}`
-		}
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+out+`}`)
-	}))
-	t.Cleanup(srv.Close)
-
-	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
-	rig.app.Broker = Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
-
-	// 1. Mention -> handoff + handoff_check
-	rig.slack.seed(Message{TS: proposalThreadTS, User: "U02DEF", Text: "<@U0BOT> " + mentionWords})
-	rig.mention("C03", proposalThreadTS, "<@U0BOT> "+mentionWords)
-	posts := rig.posts()
-	if len(posts) != 1 {
-		t.Fatalf("posts after mention: %+v", posts)
-	}
-	propTS := posts[0].ts
-	p1, ok := posts[0].meta.proposalPayload()
-	if !ok || p1.ID != defaultHandoffID {
-		t.Fatalf("proposal payload: %+v (%v)", p1, ok)
-	}
-
-	// 2. Revise reply -> handoff {id, answer} + handoff_check
-	rig.replySaid("U02DEF", "1729.9001", "also fix the quickstart link")
-	edits := rig.slack.proposalEdits()
-	if len(edits) != 1 {
-		t.Fatalf("edits after reply: %+v", edits)
-	}
-	p2, ok := edits[0].meta.proposalPayload()
-	if !ok || p2.Rev != 2 {
-		t.Fatalf("revised payload: %+v (%v)", p2, ok)
-	}
-
-	// 3. Workflow select -> handoff_check {id, workflow}
-	if st := rig.interact(selectPressOf(t, propTS, proposalPresser, profileValue(p2.Hash, 2, "links-pair"))); st != http.StatusOK {
-		t.Fatalf("select status: %d", st)
-	}
-	edits = rig.slack.proposalEdits()
-	if len(edits) != 2 {
-		t.Fatalf("edits after workflow select: %+v", edits)
-	}
-	p3, ok := edits[1].meta.proposalPayload()
-	if !ok || p3.Rev != 3 {
-		t.Fatalf("pinned payload: %+v (%v)", p3, ok)
-	}
-
-	// 4. Confirm -> run_create {handoff, plan_hash}
-	if st := rig.interact(proposalPressOf(t, propTS, proposalPresser, actionProposalConfirm, proposalValue(p3.Hash, 3))); st != http.StatusOK {
-		t.Fatalf("confirm status: %d", st)
-	}
-
-	// 5. Thread questions -> task and inbox
-	rig.replySaid("U02DEF", "1729.9002", "status")
-	rig.replySaid("U02DEF", "1729.9003", "what changed")
-	rig.replySaid("U02DEF", "1729.9004", "needs me")
-
-	mu.Lock()
-	called := slices.Clone(tools)
-	rc := maps.Clone(runCreateArgs)
-	mu.Unlock()
-
-	for _, must := range []string{"handoff", "handoff_check", "run_create", "task", "inbox"} {
-		if !slices.Contains(called, must) {
-			t.Errorf("flow never called %q; called %v", must, called)
-		}
-	}
-	for _, replaced := range []string{"intake_plan", "classes_list", "room_summary", "room_changes", "needs_list", "rooms_list", "issue_draft"} {
-		if slices.Contains(called, replaced) {
-			t.Errorf("flow called replaced tool %q; called %v", replaced, called)
-		}
-	}
-	if rc["handoff"] != defaultHandoffID || rc["plan"] != nil || rc["text"] != nil || rc["title"] != nil {
-		t.Fatalf("run_create args: %+v", rc)
 	}
 }
 

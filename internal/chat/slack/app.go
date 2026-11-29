@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/summary"
 )
@@ -54,17 +55,23 @@ type BrokerAPI interface {
 	// model call. Neither files anything, and ErrUnknownTool is a broker without the tool.
 	Handoff(ctx context.Context, in HandoffRequest) (HandoffResult, error)
 	HandoffCheck(ctx context.Context, id, onBehalfOf string, workflow *string) (HandoffChecked, error)
-	// Decide records one press of an approval's card, on the broker's decide route (§1): the only
-	// thing the App decides, and only for forge.push.
-	Decide(ctx context.Context, d Decision) (DecisionResult, error)
+	// Decide records one decide:approve or decide:deny click on the broker's /api/chat/decisions:
+	// the only thing the App decides, and only for forge.push.
+	Decide(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
 	// Task and Inbox are the reads a filed thread makes (UX4): Task for status, coordination, changes
 	// and PR, Inbox for what needs a person in that room.
 	Task(ctx context.Context, room string) (TaskResult, error)
 	Inbox(ctx context.Context, room string) ([]summary.Need, error)
-	// Stop, Retry and Answer record one confirmed press on the broker's stop, retry and answer routes.
-	Stop(ctx context.Context, a Act) (ActResult, error)
-	Retry(ctx context.Context, a Act) (ActResult, error)
-	Answer(ctx context.Context, a Answer) (ActResult, error)
+	// Stop, Retry and Answer record one confirmed click on /api/chat/{stops,retries,answers}.
+	Stop(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Retry(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Answer(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	// FileTask files a confirmed handoff plan from its confirm:task click (POST /api/chat/tasks): the
+	// broker files the stored plan and binds the thread the click came from.
+	FileTask(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	// Verify forwards a non-action Events API event to /api/chat/verify and answers its workspace;
+	// chat.ErrUnverified is the broker's refusal.
+	Verify(ctx context.Context, p chat.RawProof) (string, error)
 	// IntentClassify is tier 1's one read-only classification of a reply tier 0 does not know
 	// (natural-language intents): a label, never an action. ErrUnknownTool is a broker without it.
 	IntentClassify(ctx context.Context, in IntentRequest) (IntentResult, error)
@@ -74,6 +81,12 @@ type BrokerAPI interface {
 	CoordinationDraft(ctx context.Context, parent string, in coordination.CoordinationConfirmation, onBehalfOf string) (coordination.CoordinationConfirmation, error)
 	// RoutineDigest reads GET /api/routines/digest for an upkeep channel's weekly scorecard.
 	RoutineDigest(ctx context.Context, repos []string, window string) (RoutineDigest, error)
+}
+
+// ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
+// file into (GET /api/chat/repos). chat.Broker has it.
+type ReposAPI interface {
+	Repos(ctx context.Context, user string) (chat.Repos, error)
 }
 
 // Recorder counts requests for maku_slack_app_requests_total{route, outcome}, the proposal actions
@@ -106,15 +119,25 @@ const (
 // where the channel's approvals flag is on — a card's button decides. A thread reply is read only
 // to amend an unfiled draft; none is ever a command (invariant 8) and no reply is ever a decision.
 type App struct {
-	Slack          Slack
-	Broker         BrokerAPI
-	Threads        Threads
-	Verifier       Verifier
-	WebhookKeys    func() ([][]byte, error)
-	TeamID         string
-	BotUserID      string
-	RoomsURL       string
-	Channels       map[string]Channel
+	Slack       Slack
+	Broker      BrokerAPI
+	Threads     Threads
+	Verifier    Verifier
+	WebhookKeys func() ([][]byte, error)
+	TeamID      string
+	BotUserID   string
+	RoomsURL    string
+	Channels    map[string]Channel
+	// Transport is how Slack's events reach the App: chat.TransportSocket (Socket Mode, the default
+	// when empty) or chat.TransportEvents (the Events API, whose clicks the broker verifies).
+	Transport string
+	// AllowUnsignedDecisions mirrors the broker's provider setting (R5): under Socket Mode a forge.push
+	// card shows its decide buttons only when it is true; the broker refuses them otherwise.
+	AllowUnsignedDecisions bool
+	// FeedChannel is the channel a DM-filed task's feed line is posted in; "" posts none.
+	FeedChannel string
+	// Repos reads the repositories a chat user may file into; nil when the broker serves none.
+	Repos          ReposAPI
 	EscalatedHours *int          // the factory's caps.escalatedHours; nil is its default, 0 no limit
 	PlanningAfter  time.Duration // how long a plan runs before the thread shows a "planning…" status; zero means 4s
 	DigestEvery    time.Duration // optional override for StartDigest ticker interval; zero means 30s
@@ -251,6 +274,28 @@ func (t *throttle) allow(key string, now time.Time) bool {
 	return true
 }
 
+// transport is the App's transport, socket when unset.
+func (a *App) transport() string {
+	if a.Transport == chat.TransportEvents {
+		return chat.TransportEvents
+	}
+	return chat.TransportSocket
+}
+
+// actionRequest is the broker's envelope for one click by user in channel's thread, with the grammar
+// action id. Under socket it carries the identity envelope and the button's value, which the broker
+// takes as the click; under events it carries proof, the click's raw request, and the broker reads
+// the identity from the verified bytes alone. The caller adds the target.
+func (a *App) actionRequest(team, user, channel, thread, action, value string, proof *chat.RawProof) chat.ActionRequest {
+	r := chat.ActionRequest{Provider: "slack", Transport: a.transport(), Action: action}
+	if r.Transport == chat.TransportEvents {
+		r.Proof = proof
+		return r
+	}
+	r.Workspace, r.User, r.Channel, r.Thread, r.Value = team, user, channel, thread, value
+	return r
+}
+
 func (a *App) now() time.Time {
 	if a.Now != nil {
 		return a.Now()
@@ -366,7 +411,8 @@ func slackText(s string) string {
 
 // shown is a refusal as the thread shows it: inert and short.
 func shown(s string) string {
-	s = strings.TrimPrefix(s, "slackapp: ") // the package's internal prefix is not for people
+	s = strings.TrimPrefix(s, "slackapp: ") // the packages' internal prefixes are not for people
+	s = strings.TrimPrefix(s, "chat: ")
 	if r := []rune(s); len(r) > maxShown {
 		s = string(r[:maxShown]) + "…"
 	}

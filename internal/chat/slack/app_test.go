@@ -7,9 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,6 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
@@ -259,8 +266,8 @@ type stubBroker struct {
 	linkErr   error
 	links     []string // team/user/name of each slack_link_code
 	unlinked  map[string]bool
-	decisions []Decision // every Decide call, oldest first
-	answers   []string   // every closed code the broker answered, oldest first
+	decisions []chat.ActionRequest // every Decide call, oldest first
+	answers   []string             // every closed code the broker answered, oldest first
 	// decideAnswer is what the route answers instead of the recorded decision; fence answers
 	// already_decided to every press after the first, as the store does.
 	decideAnswer string
@@ -292,13 +299,21 @@ type stubBroker struct {
 	intents      []IntentRequest
 	intentResult IntentResult
 	intentErr    error
-	stops        []Act
-	retries      []Act
-	answeredActs []Answer
+	stops        []chat.ActionRequest
+	retries      []chat.ActionRequest
+	answeredActs []chat.ActionRequest
 	actAnswer    string
 	actErr       error
-	digest       RoutineDigest
-	digestErr    error
+	// tasks is every FileTask, oldest first; taskResult is the answer ({"result":"filed"} with the
+	// stub's room when unset) and taskErr the failure it answers instead.
+	tasks      []chat.ActionRequest
+	taskResult *chat.ActionResult
+	taskErr    error
+	// verified is every Verify, oldest first; verifyErr the refusal it answers instead of TeamID.
+	verified  []chat.RawProof
+	verifyErr error
+	digest    RoutineDigest
+	digestErr error
 }
 
 func (b *stubBroker) RoutineDigest(_ context.Context, _ []string, _ string) (RoutineDigest, error) {
@@ -310,61 +325,99 @@ func (b *stubBroker) RoutineDigest(_ context.Context, _ []string, _ string) (Rou
 	return b.digest, nil
 }
 
-func (b *stubBroker) Stop(_ context.Context, a Act) (ActResult, error) {
+func (b *stubBroker) act(calls *[]chat.ActionRequest, r chat.ActionRequest, ok string) (chat.ActionResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.stops = append(b.stops, a)
+	*calls = append(*calls, r)
 	if b.actErr != nil {
-		return ActResult{}, b.actErr
+		return chat.ActionResult{}, b.actErr
 	}
 	if b.actAnswer != "" {
-		return ActResult{Result: b.actAnswer}, nil
+		return chat.ActionResult{Result: b.actAnswer, Status: http.StatusOK}, nil
 	}
-	return ActResult{Result: "stopped"}, nil
+	return chat.ActionResult{Result: ok, Status: http.StatusOK}, nil
 }
 
-func (b *stubBroker) Retry(_ context.Context, a Act) (ActResult, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.retries = append(b.retries, a)
-	if b.actErr != nil {
-		return ActResult{}, b.actErr
-	}
-	if b.actAnswer != "" {
-		return ActResult{Result: b.actAnswer}, nil
-	}
-	return ActResult{Result: "retried"}, nil
+func (b *stubBroker) Stop(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.stops, r, "stopped")
 }
 
-func (b *stubBroker) Answer(_ context.Context, a Answer) (ActResult, error) {
+func (b *stubBroker) Retry(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.retries, r, "retried")
+}
+
+func (b *stubBroker) Answer(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.answeredActs, r, "answered_restarted")
+}
+
+func (b *stubBroker) FileTask(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.answeredActs = append(b.answeredActs, a)
-	if b.actErr != nil {
-		return ActResult{}, b.actErr
+	b.tasks = append(b.tasks, r)
+	switch {
+	case b.taskErr != nil:
+		return chat.ActionResult{}, b.taskErr
+	case b.taskResult != nil:
+		return *b.taskResult, nil
 	}
-	if b.actAnswer != "" {
-		return ActResult{Result: b.actAnswer}, nil
+	room := b.room
+	if room == "" {
+		room = "aaaaaaaa"
 	}
-	return ActResult{Result: "answered_restarted"}, nil
+	return chat.ActionResult{Result: "filed", Status: http.StatusOK, Task: "t-" + room, Room: room, Issue: 42,
+		URL: "https://rooms.example/r/" + room}, nil
 }
 
-func (b *stubBroker) answeredCalls() []Answer {
+func (b *stubBroker) taskCalls() []chat.ActionRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]Answer(nil), b.answeredActs...)
+	return slices.Clone(b.tasks)
 }
 
-func (b *stubBroker) stoppedCalls() []Act {
+func (b *stubBroker) Verify(_ context.Context, p chat.RawProof) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]Act(nil), b.stops...)
+	b.verified = append(b.verified, p)
+	if b.verifyErr != nil {
+		return "", b.verifyErr
+	}
+	return "T01ABC", nil
 }
 
-func (b *stubBroker) retriedCalls() []Act {
+func (b *stubBroker) answeredCalls() []chat.ActionRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]Act(nil), b.retries...)
+	return slices.Clone(b.answeredActs)
+}
+
+func (b *stubBroker) stoppedCalls() []chat.ActionRequest {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.stops)
+}
+
+func (b *stubBroker) retriedCalls() []chat.ActionRequest {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.retries)
+}
+
+// stubRepos is the App's /api/chat/repos reader: repos per user, err instead when set.
+type stubRepos struct {
+	mu    sync.Mutex
+	repos map[string]chat.Repos
+	asked []string
+	err   error
+}
+
+func (r *stubRepos) Repos(_ context.Context, user string) (chat.Repos, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, user)
+	if r.err != nil {
+		return chat.Repos{}, r.err
+	}
+	return r.repos[user], nil
 }
 
 func (b *stubBroker) IntentClassify(_ context.Context, in IntentRequest) (IntentResult, error) {
@@ -434,25 +487,29 @@ func (b *stubBroker) RunCreate(_ context.Context, c RunCreate) (RunResult, error
 // transport error. fence is the store's own single-decision fence (D7): the first press is recorded
 // and every later one answers already_decided, which is what makes the concurrent redelivery case
 // one decision.
-func (b *stubBroker) Decide(_ context.Context, d Decision) (DecisionResult, error) {
+func (b *stubBroker) Decide(_ context.Context, d chat.ActionRequest) (chat.ActionResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.decisions = append(b.decisions, d)
 	switch {
 	case b.decideErr != nil:
-		return DecisionResult{}, b.decideErr
+		return chat.ActionResult{}, b.decideErr
 	case b.fence:
 		if b.fenced {
 			b.answers = append(b.answers, "already_decided")
-			return DecisionResult{Result: "already_decided"}, nil
+			return chat.ActionResult{Result: "already_decided", Status: http.StatusOK}, nil
 		}
 		b.fenced = true
 	case b.decideAnswer != "":
 		b.answers = append(b.answers, b.decideAnswer)
-		return DecisionResult{Result: b.decideAnswer}, nil
+		return chat.ActionResult{Result: b.decideAnswer, Status: http.StatusOK}, nil
 	}
-	b.answers = append(b.answers, d.Decision)
-	return DecisionResult{Result: d.Decision}, nil
+	code := codeDenied
+	if d.Action == chat.ActionDecideApprove {
+		code = codeApproved
+	}
+	b.answers = append(b.answers, code)
+	return chat.ActionResult{Result: code, Status: http.StatusOK}, nil
 }
 
 type handoffCheckCall struct {
@@ -603,10 +660,10 @@ func (b *stubBroker) decideAnswers() []string {
 }
 
 // decided is every press the broker was asked to record, oldest first.
-func (b *stubBroker) decided() []Decision {
+func (b *stubBroker) decided() []chat.ActionRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]Decision(nil), b.decisions...)
+	return slices.Clone(b.decisions)
 }
 
 func (b *stubBroker) newIssues() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.keys) }
@@ -992,4 +1049,195 @@ func liveProposals(t *testing.T, f *fakeSlack) []Message {
 		}
 	}
 	return out
+}
+
+// UX2, UX4: over a mention, revise, workflow select, confirm, and status / needs me / what changed
+// flow, the App calls handoff, handoff_check, run_create, task, and inbox — never intake_plan,
+// classes_list, room_summary, room_changes, or needs_list.
+func TestAppCallsOnlyNewTools(t *testing.T) {
+	plan := planFixture(t, "slack-one-issue")
+	plan.Issues[0].Suggestion = &intake.Suggestion{Profile: "links-solo", Roles: []string{"implementer"}}
+
+	var mu sync.Mutex
+	var tools []string
+	var runCreateArgs map[string]any
+	curPlan := clonePlan(t, plan)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req rpc
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode rpc: %v", err)
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		tools = append(tools, req.Params.Name)
+		var out string
+		switch req.Params.Name {
+		case "handoff":
+			if req.Params.Arguments["id"] != nil {
+				curPlan.Issues[0].Title = "docs: fix the install and quickstart links"
+			}
+			out = `{"structuredContent":{"id":"` + defaultHandoffID + `","text":"Repository Smana/ai-native-ref","ready":true,"workflow":"links-solo","budget":2}}`
+		case "handoff_check":
+			if wf, ok := req.Params.Arguments["workflow"].(string); ok {
+				curPlan.Issues[0].Profile = wf
+			}
+			raw, err := curPlan.JSON()
+			if err != nil {
+				t.Errorf("plan json: %v", err)
+			}
+			hash := intake.Hash(curPlan)
+			out = `{"structuredContent":{"plan":` + string(raw) + `,"hash":"` + hash + `","workflows":["links-solo","links-pair"],"repository":` + jsonString(curPlan.Repository) + `,"title":` + jsonString(curPlan.Issues[0].Title) + `}}`
+		case "run_create":
+			runCreateArgs = maps.Clone(req.Params.Arguments)
+			out = `{"structuredContent":{"room":"26zfnuxm","issue":42,"sponsor":"dana"}}`
+		case "task":
+			out = `{"structuredContent":{"room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Running","state":"running","issue":{"number":42,"title":"docs: fix the install and quickstart links"}},"items":[{"seq":1,"kind":"run_started","text":"run 1 started"}]}}`
+		case "inbox":
+			out = `{"structuredContent":{"items":[{"kind":"review","id":"7","what":"review PR #7","action":{"kind":"review","label":"review PR #7","url":"https://github.com/Smana/ai-native-ref/pull/7"}}]}}`
+		default:
+			t.Errorf("unexpected tool call %q", req.Params.Name)
+			out = `{"structuredContent":{}}`
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+out+`}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	rig.app.Broker = Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
+
+	// 1. Mention -> handoff + handoff_check
+	rig.slack.seed(Message{TS: proposalThreadTS, User: "U02DEF", Text: "<@U0BOT> " + mentionWords})
+	rig.mention("C03", proposalThreadTS, "<@U0BOT> "+mentionWords)
+	posts := rig.posts()
+	if len(posts) != 1 {
+		t.Fatalf("posts after mention: %+v", posts)
+	}
+	propTS := posts[0].ts
+	p1, ok := posts[0].meta.proposalPayload()
+	if !ok || p1.ID != defaultHandoffID {
+		t.Fatalf("proposal payload: %+v (%v)", p1, ok)
+	}
+
+	// 2. Revise reply -> handoff {id, answer} + handoff_check
+	rig.replySaid("U02DEF", "1729.9001", "also fix the quickstart link")
+	edits := rig.slack.proposalEdits()
+	if len(edits) != 1 {
+		t.Fatalf("edits after reply: %+v", edits)
+	}
+	p2, ok := edits[0].meta.proposalPayload()
+	if !ok || p2.Rev != 2 {
+		t.Fatalf("revised payload: %+v (%v)", p2, ok)
+	}
+
+	// 3. Workflow select -> handoff_check {id, workflow}
+	if st := rig.interact(selectPressOf(t, propTS, proposalPresser, profileValue(p2.Hash, 2, "links-pair"))); st != http.StatusOK {
+		t.Fatalf("select status: %d", st)
+	}
+	edits = rig.slack.proposalEdits()
+	if len(edits) != 2 {
+		t.Fatalf("edits after workflow select: %+v", edits)
+	}
+	p3, ok := edits[1].meta.proposalPayload()
+	if !ok || p3.Rev != 3 {
+		t.Fatalf("pinned payload: %+v (%v)", p3, ok)
+	}
+
+	// 4. Confirm -> run_create {handoff, plan_hash}
+	if st := rig.interact(proposalPressOf(t, propTS, proposalPresser, actionProposalConfirm, proposalValue(p3.Hash, 3))); st != http.StatusOK {
+		t.Fatalf("confirm status: %d", st)
+	}
+
+	// 5. Thread questions -> task and inbox
+	rig.replySaid("U02DEF", "1729.9002", "status")
+	rig.replySaid("U02DEF", "1729.9003", "what changed")
+	rig.replySaid("U02DEF", "1729.9004", "needs me")
+
+	mu.Lock()
+	called := slices.Clone(tools)
+	rc := maps.Clone(runCreateArgs)
+	mu.Unlock()
+
+	for _, must := range []string{"handoff", "handoff_check", "run_create", "task", "inbox"} {
+		if !slices.Contains(called, must) {
+			t.Errorf("flow never called %q; called %v", must, called)
+		}
+	}
+	for _, replaced := range []string{"intake_plan", "classes_list", "room_summary", "room_changes", "needs_list", "rooms_list", "issue_draft"} {
+		if slices.Contains(called, replaced) {
+			t.Errorf("flow called replaced tool %q; called %v", replaced, called)
+		}
+	}
+	if rc["handoff"] != defaultHandoffID || rc["plan"] != nil || rc["text"] != nil || rc["title"] != nil {
+		t.Fatalf("run_create args: %+v", rc)
+	}
+}
+
+// rpc is one tools/call as the fake broker reads it.
+type rpc struct {
+	Method string `json:"method"`
+	Params struct {
+		Name      string         `json:"name"`
+		Arguments map[string]any `json:"arguments"`
+	} `json:"params"`
+}
+
+func staticTokens(tok string) *Tokens {
+	return &Tokens{Fetch: func(context.Context) (*oauth2.Token, error) {
+		return &oauth2.Token{AccessToken: tok, Expiry: time.Now().Add(time.Hour)}, nil
+	}}
+}
+
+// socketAct is the envelope a confirmed click by U02DEF in the C03 proposal thread sends under the
+// default socket transport: the identity envelope, the grammar action, the room and the bound text.
+func socketAct(action, room, text string) chat.ActionRequest {
+	return chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Room: room, Action: action, Text: text,
+		Workspace: "T01ABC", User: "U02DEF", Channel: "C03", Thread: proposalThreadTS}
+}
+
+// R5: the App's transport is socket unless set to events. Under socket a click carries the identity
+// envelope and the button's value; under events only the provider's raw proof, which the broker
+// verifies. The stubs serve the chat routes the flows call.
+func TestAppActionRequestFollowsTheTransport(t *testing.T) {
+	proof := &chat.RawProof{Headers: map[string]string{"X-Slack-Signature": "v0=abc"}, Body: []byte("payload=x")}
+	value := `{"room":"26zfnuxm","by":"U02DEF"}`
+	cases := []struct {
+		name      string
+		transport string
+		want      chat.ActionRequest
+	}{
+		{name: "unset is socket", want: chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Action: chat.ActionConfirmStop,
+			Workspace: "T01ABC", User: "U02DEF", Channel: "D0123ABC", Thread: "1729.0001", Value: value}},
+		{name: "socket", transport: chat.TransportSocket, want: chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket,
+			Action: chat.ActionConfirmStop, Workspace: "T01ABC", User: "U02DEF", Channel: "D0123ABC", Thread: "1729.0001", Value: value}},
+		{name: "events sends the proof alone", transport: chat.TransportEvents, want: chat.ActionRequest{Provider: "slack",
+			Transport: chat.TransportEvents, Action: chat.ActionConfirmStop, Proof: proof}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := &App{Transport: c.transport}
+			got := a.actionRequest("T01ABC", "U02DEF", "D0123ABC", "1729.0001", chat.ActionConfirmStop, value, proof)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("%+v, want %+v", got, c.want)
+			}
+		})
+	}
+
+	b := &stubBroker{deny: map[string]string{}, keys: map[string]bool{}, unlinked: map[string]bool{}}
+	repos := &stubRepos{repos: map[string]chat.Repos{"U02DEF": {Linked: true, Repositories: []chat.Repo{{Repository: "Smana/x", Eligible: true}}}}}
+	a := &App{Broker: b, Repos: repos}
+	task := chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Handoff: defaultHandoffID, PlanHash: "sha256:00",
+		Action: chat.ActionConfirmTask}
+	if res, err := a.Broker.FileTask(context.Background(), task); err != nil || res.Result != "filed" || res.Room != "aaaaaaaa" {
+		t.Fatalf("file: %+v %v", res, err)
+	}
+	if got := b.taskCalls(); len(got) != 1 || !reflect.DeepEqual(got[0], task) {
+		t.Fatalf("tasks %+v", got)
+	}
+	if got, err := a.Repos.Repos(context.Background(), "U02DEF"); err != nil || !got.Linked || len(got.Repositories) != 1 {
+		t.Fatalf("repos %+v %v", got, err)
+	}
 }

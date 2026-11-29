@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package slack
+package chat
 
 import (
 	"bytes"
@@ -19,13 +19,9 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 
-	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
-	"github.com/Smana/maku/internal/envelope"
-	"github.com/Smana/maku/internal/factory/coordination"
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
-	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -57,7 +53,7 @@ func (s *Tokens) Token(ctx context.Context) (string, error) {
 	}
 	s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("slackapp: token: %w", err)
+		return "", fmt.Errorf("chat: token: %w", err)
 	}
 
 	ch := s.sf.DoChan("token", func() (any, error) {
@@ -74,7 +70,7 @@ func (s *Tokens) Token(ctx context.Context) (string, error) {
 		defer cancel()
 		t, err := s.Fetch(fctx)
 		if err != nil {
-			return "", fmt.Errorf("slackapp: token: %w", err)
+			return "", fmt.Errorf("chat: token: %w", err)
 		}
 		s.mu.Lock()
 		if s.gen == gen {
@@ -90,7 +86,7 @@ func (s *Tokens) Token(ctx context.Context) (string, error) {
 		}
 		return res.Val.(string), nil
 	case <-ctx.Done():
-		return "", fmt.Errorf("slackapp: token: %w", ctx.Err())
+		return "", fmt.Errorf("chat: token: %w", ctx.Err())
 	}
 }
 
@@ -155,136 +151,7 @@ type RunResult struct {
 }
 
 // ErrUnknownTool is the broker without the tool asked: the self-serve link is off there.
-var ErrUnknownTool = errors.New("slackapp: the broker does not offer this tool")
-
-// decidePath is the route human.slackDecide registers on the broker's human listener (D2); unset
-// there, it is the mux's 404, so a press answers not_supported-class transport and nothing happens.
-const decidePath = "/api/slack/decisions"
-
-// Decision is one press, as POST /api/slack/decisions takes it (§1 of the design). The App fills it
-// from the signed click only; no field comes from the card's text.
-type Decision struct {
-	Team, User, Channel, MessageTS, ApprovalID, Branch, Decision string
-}
-
-// DecisionResult is the broker's closed code; Result is the decision when it recorded one.
-type DecisionResult struct{ Result string }
-
-// Decide posts one press to the broker's human listener as the App's principal, with the same token
-// cache and the same 401 retry every other call uses. The route answers a closed code with 200 for
-// every refusal, so anything but 200 is transport, not a decision.
-func (b Broker) Decide(ctx context.Context, d Decision) (DecisionResult, error) {
-	body, err := json.Marshal(map[string]string{"team": d.Team, "user": d.User, "channel": d.Channel,
-		"messageTS": d.MessageTS, "approvalId": d.ApprovalID, "branch": d.Branch, "decision": d.Decision})
-	if err != nil {
-		return DecisionResult{}, err
-	}
-	for attempt := 0; ; attempt++ {
-		raw, status, err := b.send(ctx, decidePath, body, false)
-		if err != nil {
-			return DecisionResult{}, err
-		}
-		if status == http.StatusUnauthorized && attempt == 0 {
-			b.Tokens.Invalidate()
-			continue
-		}
-		if status != http.StatusOK {
-			return DecisionResult{}, fmt.Errorf("slackapp: broker answered %d", status)
-		}
-		var out struct {
-			Result string `json:"result"`
-		}
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return DecisionResult{}, fmt.Errorf("slackapp: decide result: %w", err)
-		}
-		if out.Result == "" {
-			return DecisionResult{}, errors.New("slackapp: broker reply has no result")
-		}
-		return DecisionResult{Result: out.Result}, nil
-	}
-}
-
-const (
-	stopPath   = "/api/slack/stops"
-	retryPath  = "/api/slack/retries"
-	answerPath = "/api/slack/answers"
-)
-
-// Act is one confirmed stop or retry press, as POST /api/slack/stops and POST /api/slack/retries
-// take it: the ids Slack signed on the click and the room the confirmation's metadata bound.
-type Act struct {
-	Team, User, Channel, MessageTS, Room string
-	Deeper                               bool
-}
-
-// Answer is one confirmed answer press, as POST /api/slack/answers takes it: the ids Slack signed
-// on the click, the room the confirmation's metadata bound, and the exact words the confirmation
-// showed.
-type Answer struct {
-	Team, User, Channel, MessageTS, Room, Text string
-}
-
-// ActResult is the closed code the broker's stop, retry or answer route answered.
-type ActResult struct{ Result string }
-
-// Stop posts one confirmed stop press to the broker's human listener as the App's principal.
-func (b Broker) Stop(ctx context.Context, a Act) (ActResult, error) {
-	return b.act(ctx, stopPath, a)
-}
-
-// Retry posts one confirmed retry press to the broker's human listener as the App's principal.
-func (b Broker) Retry(ctx context.Context, a Act) (ActResult, error) {
-	return b.act(ctx, retryPath, a)
-}
-
-// Answer posts one confirmed answer press to the broker's human listener as the App's principal.
-func (b Broker) Answer(ctx context.Context, a Answer) (ActResult, error) {
-	return b.actMap(ctx, answerPath, map[string]any{
-		"team": a.Team, "user": a.User, "channel": a.Channel,
-		"messageTS": a.MessageTS, "room": a.Room, "text": a.Text,
-	})
-}
-
-func (b Broker) act(ctx context.Context, path string, a Act) (ActResult, error) {
-	payload := map[string]any{
-		"team": a.Team, "user": a.User, "channel": a.Channel,
-		"messageTS": a.MessageTS, "room": a.Room,
-	}
-	if a.Deeper {
-		payload["deeper"] = true
-	}
-	return b.actMap(ctx, path, payload)
-}
-
-func (b Broker) actMap(ctx context.Context, path string, payload map[string]any) (ActResult, error) {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return ActResult{}, err
-	}
-	for attempt := 0; ; attempt++ {
-		raw, status, err := b.send(ctx, path, body, false)
-		if err != nil {
-			return ActResult{}, err
-		}
-		if status == http.StatusUnauthorized && attempt == 0 {
-			b.Tokens.Invalidate()
-			continue
-		}
-		if status != http.StatusOK && status != http.StatusTooManyRequests {
-			return ActResult{}, fmt.Errorf("slackapp: broker answered %d", status)
-		}
-		var out struct {
-			Result string `json:"result"`
-		}
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return ActResult{}, fmt.Errorf("slackapp: act result: %w", err)
-		}
-		if out.Result == "" {
-			return ActResult{}, errors.New("slackapp: broker reply has no result")
-		}
-		return ActResult{Result: out.Result}, nil
-	}
-}
+var ErrUnknownTool = errors.New("chat: the broker does not offer this tool")
 
 // RunCreate files the run. Its arguments are run_create's schema exactly: `text` is the draft's
 // body and dataClass is always public. A proposal sends `handoff` (and `plan_hash`, the hash it
@@ -304,7 +171,7 @@ func (b Broker) RunCreate(ctx context.Context, c RunCreate) (RunResult, error) {
 	} else {
 		args["title"], args["text"] = c.Title, c.Body
 	}
-	sc, err := b.call(ctx, "run_create", args)
+	sc, err := b.Call(ctx, "run_create", args)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -319,12 +186,12 @@ func (b Broker) RunCreate(ctx context.Context, c RunCreate) (RunResult, error) {
 		Issues    []FiledIssue `json:"issues"`
 	}
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return RunResult{}, fmt.Errorf("slackapp: run_create result: %w", err)
+		return RunResult{}, fmt.Errorf("chat: run_create result: %w", err)
 	}
 	if out.Status == "replanned" {
 		// The App's copy is checked like any proposal's: the hash binds the plan it came with.
 		if out.Hash == "" || intake.Hash(out.Plan) != out.Hash {
-			return RunResult{}, errors.New("slackapp: run_create replanned with a hash that does not bind its plan")
+			return RunResult{}, errors.New("chat: run_create replanned with a hash that does not bind its plan")
 		}
 		plan := out.Plan
 		plan.Hash = out.Hash
@@ -381,45 +248,76 @@ func (b Broker) Handoff(ctx context.Context, in HandoffRequest) (HandoffResult, 
 	default:
 		args["id"], args["answer"] = in.ID, in.Answer
 	}
-	sc, err := b.call(ctx, mcpwire.Handoff, args)
+	sc, err := b.Call(ctx, mcpwire.Handoff, args)
 	if err != nil {
 		return HandoffResult{}, err
 	}
 	var out HandoffResult
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return HandoffResult{}, fmt.Errorf("slackapp: handoff result: %w", err)
+		return HandoffResult{}, fmt.Errorf("chat: handoff result: %w", err)
 	}
-	if !linkCodeRE.MatchString(out.ID) {
-		return HandoffResult{}, errors.New("slackapp: handoff answered no handoff id")
+	if !handoffIDRE.MatchString(out.ID) {
+		return HandoffResult{}, errors.New("chat: handoff answered no handoff id")
 	}
 	return out, nil
+}
+
+// WorkflowChoice is one workflow the stored plan may be pinned to, with its description and ceiling.
+// UnmarshalJSON accepts both a plain string (release A's metadata) and the structured object.
+type WorkflowChoice struct {
+	Name             string   `json:"name"`
+	Description      string   `json:"description,omitempty"`
+	CeilingUSD       float64  `json:"ceilingUSD,omitempty"`
+	StepUpCeilingUSD float64  `json:"stepUpCeilingUSD,omitempty"`
+	Path             []string `json:"path,omitempty"`
+}
+
+// UnmarshalJSON reads a plain name or the structured object.
+func (o *WorkflowChoice) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var name string
+		if err := json.Unmarshal(b, &name); err != nil {
+			return err
+		}
+		*o = WorkflowChoice{Name: name}
+		return nil
+	}
+	type plain WorkflowChoice
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*o = WorkflowChoice(p)
+	return nil
 }
 
 // HandoffChecked is handoff_check's answer: the stored plan re-validated as start and run_create
 // validate it, the hash it is stored under, the workflows the Slack user may choose (none unless
 // they maintain the repository) and the issue it files.
 type HandoffChecked struct {
-	Plan            intake.Plan `json:"plan"`
-	Hash            string      `json:"hash"`
-	Workflows       []string    `json:"workflows"`
-	WorkflowChoices []pinOption `json:"workflowChoices,omitempty"`
-	DefaultChoice   *pinOption  `json:"defaultChoice,omitempty"`
-	ActiveChoice    *pinOption  `json:"activeChoice,omitempty"`
-	Repository      string      `json:"repository"`
-	Title           string      `json:"title"`
-	WholePlans      bool        `json:"wholePlans,omitempty"`
+	Plan            intake.Plan      `json:"plan"`
+	Hash            string           `json:"hash"`
+	Workflows       []string         `json:"workflows"`
+	WorkflowChoices []WorkflowChoice `json:"workflowChoices,omitempty"`
+	DefaultChoice   *WorkflowChoice  `json:"defaultChoice,omitempty"`
+	ActiveChoice    *WorkflowChoice  `json:"activeChoice,omitempty"`
+	Repository      string           `json:"repository"`
+	Title           string           `json:"title"`
+	WholePlans      bool             `json:"wholePlans,omitempty"`
 }
 
-func (h HandoffChecked) pinOptions() []pinOption {
+// Choices is the workflows the Slack user may choose, each with its description and ceiling when the
+// broker sent them, else their names alone.
+func (h HandoffChecked) Choices() []WorkflowChoice {
 	if len(h.WorkflowChoices) > 0 {
 		return h.WorkflowChoices
 	}
 	if len(h.Workflows) == 0 {
 		return nil
 	}
-	out := make([]pinOption, len(h.Workflows))
+	out := make([]WorkflowChoice, len(h.Workflows))
 	for i, name := range h.Workflows {
-		out[i] = pinOption{Name: name}
+		out[i] = WorkflowChoice{Name: name}
 	}
 	return out
 }
@@ -447,84 +345,25 @@ func (b Broker) handoffCheck(ctx context.Context, id, onBehalfOf string, workflo
 	if outcome != nil {
 		args["outcome"] = *outcome
 	}
-	sc, err := b.call(ctx, handoffCheckTool, args)
+	sc, err := b.Call(ctx, handoffCheckTool, args)
 	if err != nil {
 		return HandoffChecked{}, err
 	}
 	var out HandoffChecked
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return HandoffChecked{}, fmt.Errorf("slackapp: handoff_check result: %w", err)
+		return HandoffChecked{}, fmt.Errorf("chat: handoff_check result: %w", err)
 	}
 	if out.Hash == "" || intake.Hash(out.Plan) != out.Hash {
-		return HandoffChecked{}, errors.New("slackapp: handoff_check answered a hash that does not bind its plan")
+		return HandoffChecked{}, errors.New("chat: handoff_check answered a hash that does not bind its plan")
 	}
 	out.Plan.Hash = out.Hash
-	return out, nil
-}
-
-// TaskQuestion is task/v1's open question from the scoper's handoff.
-type TaskQuestion struct {
-	Text        string `json:"text"`
-	Recommended string `json:"recommended,omitempty"`
-}
-
-// TaskResult is task/v1 as a thread reads it (UX4): the task's room, its page, its status (the
-// summary's, with the spend and the gate's decision), its runs, what it needs, its coordination view
-// when it is a parent, and the milestones since the cursor.
-type TaskResult struct {
-	Room         string               `json:"room"`
-	URL          string               `json:"url"`
-	Text         string               `json:"text"`
-	Cursor       string               `json:"cursor"`
-	Runs         []envelope.RunFact   `json:"runs"`
-	NeedsYou     []summary.Need       `json:"needsYou"`
-	Question     *TaskQuestion        `json:"question,omitempty"`
-	Coordination json.RawMessage      `json:"coordination"`
-	Items        []roomview.Milestone `json:"items"`
-	More         int                  `json:"more"`
-	// Status is summary/v1's status object, decoded into a summary so the thread's answers read the
-	// same fields the room page renders.
-	Status json.RawMessage `json:"status"`
-}
-
-// Summary is the task as summary/v1: the room, its page, its status, its runs, its needs and its
-// coordination view — the fields a thread's answers, coordination updates and the end line read.
-// A status that does not decode is left empty.
-func (t TaskResult) Summary() summary.Summary {
-	var s summary.Summary
-	s.Room, s.URL, s.Runs, s.NeedsYou, s.Coordination = t.Room, t.URL, t.Runs, t.NeedsYou, t.Coordination
-	if len(t.Status) > 0 {
-		_ = json.Unmarshal(t.Status, &s.Status)
-	}
-	if t.Question != nil && s.Status.Question == "" {
-		s.Status.Question = t.Question.Text
-	}
-	return s
-}
-
-// Changes is the task's milestones as the changes view's set.
-func (t TaskResult) Changes() roomview.ChangeSet {
-	return roomview.ChangeSet{Items: t.Items, More: t.More, Cursor: t.Cursor}
-}
-
-// Task is task: one read of where the task stands, what it needs and what changed (UX4). The room is
-// the id the thread's Filed line named; the App never asks for a room it guessed.
-func (b Broker) Task(ctx context.Context, room string) (TaskResult, error) {
-	sc, err := b.call(ctx, mcpwire.Task, map[string]any{"task": room})
-	if err != nil {
-		return TaskResult{}, err
-	}
-	var out TaskResult
-	if err := json.Unmarshal(sc, &out); err != nil {
-		return TaskResult{}, fmt.Errorf("slackapp: task result: %w", err)
-	}
 	return out, nil
 }
 
 // Inbox is inbox for one room: the needs/v1 items alone. A sponsored caller reads a room's needs,
 // never a login's, and each item's action is a link it cannot follow for anyone (CD26).
 func (b Broker) Inbox(ctx context.Context, room string) ([]summary.Need, error) {
-	sc, err := b.call(ctx, mcpwire.Inbox, map[string]any{"room": room})
+	sc, err := b.Call(ctx, mcpwire.Inbox, map[string]any{"room": room})
 	if err != nil {
 		return nil, err
 	}
@@ -532,7 +371,7 @@ func (b Broker) Inbox(ctx context.Context, room string) ([]summary.Need, error) 
 		Items []summary.Need `json:"items"`
 	}
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return nil, fmt.Errorf("slackapp: inbox result: %w", err)
+		return nil, fmt.Errorf("chat: inbox result: %w", err)
 	}
 	return out.Items, nil
 }
@@ -562,14 +401,14 @@ type IntentResult struct {
 // Refused is one of the closed words (not_linked, capped, ...): the caller branches on neither more than
 // to fall back to today's line.
 func (b Broker) IntentClassify(ctx context.Context, in IntentRequest) (IntentResult, error) {
-	sc, err := b.call(ctx, mcpwire.IntentClassify, map[string]any{"team": in.Team, "user": in.User, "channel": in.Channel,
+	sc, err := b.Call(ctx, mcpwire.IntentClassify, map[string]any{"team": in.Team, "user": in.User, "channel": in.Channel,
 		"reply": in.Reply, "phase": in.Phase, "collect": in.Collect})
 	if err != nil {
 		return IntentResult{}, err
 	}
 	var out IntentResult
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return IntentResult{}, fmt.Errorf("slackapp: intent_classify result: %w", err)
+		return IntentResult{}, fmt.Errorf("chat: intent_classify result: %w", err)
 	}
 	return out, nil
 }
@@ -580,7 +419,7 @@ const linkPath = "/link/slack"
 // SlackLinkCode asks the broker for a one-time link for the Slack user, handle and name shown on
 // the page. The answer must be the link page with one code, or it is not passed on to the user.
 func (b Broker) SlackLinkCode(ctx context.Context, team, user, handle, name string) (string, error) {
-	sc, err := b.call(ctx, "slack_link_code", map[string]any{"team": team, "user": user, "handle": handle, "name": name})
+	sc, err := b.Call(ctx, "slack_link_code", map[string]any{"team": team, "user": user, "handle": handle, "name": name})
 	if err != nil {
 		return "", err
 	}
@@ -588,21 +427,24 @@ func (b Broker) SlackLinkCode(ctx context.Context, team, user, handle, name stri
 		URL string `json:"url"`
 	}
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return "", fmt.Errorf("slackapp: slack_link_code result: %w", err)
+		return "", fmt.Errorf("chat: slack_link_code result: %w", err)
 	}
 	u, err := url.Parse(out.URL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Path != linkPath || u.User != nil ||
-		u.Fragment != "" || len(u.Query()) != 1 || !linkCodeRE.MatchString(u.Query().Get("code")) {
-		return "", errors.New("slackapp: slack_link_code answered no link page")
+		u.Fragment != "" || len(u.Query()) != 1 || !handoffIDRE.MatchString(u.Query().Get("code")) {
+		return "", errors.New("chat: slack_link_code answered no link page")
 	}
 	return u.String(), nil
 }
 
-var linkCodeRE = regexp.MustCompile(`^[a-z2-7]{26}$`)
+// HandoffIDPattern is a handoff id's and a link code's shape: 26 base32 characters.
+const HandoffIDPattern = `^[a-z2-7]{26}$`
+
+var handoffIDRE = regexp.MustCompile(HandoffIDPattern)
 
 // SlackUnlink asks the broker to remove the Slack user's link; unlinked is false when none was.
 func (b Broker) SlackUnlink(ctx context.Context, team, user string) (bool, error) {
-	sc, err := b.call(ctx, "slack_unlink", map[string]any{"team": team, "user": user})
+	sc, err := b.Call(ctx, "slack_unlink", map[string]any{"team": team, "user": user})
 	if err != nil {
 		return false, err
 	}
@@ -610,66 +452,100 @@ func (b Broker) SlackUnlink(ctx context.Context, team, user string) (bool, error
 		Unlinked bool `json:"unlinked"`
 	}
 	if err := json.Unmarshal(sc, &out); err != nil {
-		return false, fmt.Errorf("slackapp: slack_unlink result: %w", err)
+		return false, fmt.Errorf("chat: slack_unlink result: %w", err)
 	}
 	return out.Unlinked, nil
 }
 
-// call is one stateless tools/call. A 401 drops the token and retries once with a new one.
-func (b Broker) call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
+// Call is one stateless tools/call, answering the tool's structuredContent. A 401 drops the token and
+// retries once with a new one; ErrUnknownTool is a broker without the tool and a Refused its refusal.
+func (b Broker) Call(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error) {
 	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": map[string]any{"name": tool, "arguments": args}})
 	if err != nil {
 		return nil, err
 	}
-	for attempt := 0; ; attempt++ {
-		raw, status, err := b.post(ctx, body)
-		if err != nil {
-			return nil, err
-		}
-		if status == http.StatusUnauthorized && attempt == 0 {
-			b.Tokens.Invalidate()
-			continue
-		}
-		if status != http.StatusOK {
-			return nil, fmt.Errorf("slackapp: broker answered %d", status)
-		}
-		return decodeResult(raw)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: "/mcp", body: body, json: true, mcp: true})
+	if err != nil {
+		return nil, err
 	}
-}
-
-func (b Broker) post(ctx context.Context, body []byte) ([]byte, int, error) {
-	return b.send(ctx, "/mcp", body, true)
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("chat: broker answered %d", status)
+	}
+	return decodeResult(raw)
 }
 
 var defaultBrokerHTTPClient = sync.OnceValue(func() *http.Client {
 	return httpx.New(30*time.Second, nil)
 })
 
-// send is one POST to the broker, as the App's principal: path is the listener's route, mcp adds
-// the tools endpoint's own headers (the decide route takes none).
-func (b Broker) send(ctx context.Context, path string, body []byte, mcp bool) ([]byte, int, error) {
-	return b.sendMethod(ctx, http.MethodPost, path, body, mcp)
+// request is one call to the broker: the route, its body, whether the body is JSON, whether it is
+// the tools endpoint (which takes its own protocol header), and the provider headers a verification
+// forwards.
+type request struct {
+	method, path string
+	body         []byte
+	json, mcp    bool
+	header       map[string]string
 }
 
-func (b Broker) sendMethod(ctx context.Context, method, path string, body []byte, mcp bool) ([]byte, int, error) {
+// unforwarded are the headers a forwarded provider request never sets: the App's own bearer and
+// what the client computes.
+var unforwarded = map[string]bool{"Authorization": true, "Host": true, "Content-Length": true, "Connection": true,
+	"Transfer-Encoding": true, "Cookie": true}
+
+// roundTrip is one request as the App's principal. A 401 that carries no closed code is the token's
+// refusal: it drops the token and retries once on a new one. A 401 with a code ({"result"} or
+// {"ok"}) is the provider proof's refusal and is answered as is: resending a click spends it twice.
+func (b Broker) roundTrip(ctx context.Context, r request) ([]byte, int, error) {
+	for attempt := 0; ; attempt++ {
+		raw, status, err := b.do(ctx, r)
+		if err != nil {
+			return nil, 0, err
+		}
+		if status == http.StatusUnauthorized && attempt == 0 && !closedAnswer(raw) {
+			b.Tokens.Invalidate()
+			continue
+		}
+		return raw, status, nil
+	}
+}
+
+// closedAnswer reports whether raw is one of the chat routes' closed answers.
+func closedAnswer(raw []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	_, result := m["result"]
+	_, ok := m["ok"]
+	return result || ok
+}
+
+// do is one attempt.
+func (b Broker) do(ctx context.Context, r request) ([]byte, int, error) {
 	tok, err := b.Tokens.Token(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 	var reqBody io.Reader = http.NoBody
-	if body != nil {
-		reqBody = bytes.NewReader(body)
+	if r.body != nil {
+		reqBody = bytes.NewReader(r.body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(b.URL, "/")+path, reqBody)
+	req, err := http.NewRequestWithContext(ctx, r.method, strings.TrimSuffix(b.URL, "/")+r.path, reqBody)
 	if err != nil {
 		return nil, 0, err
 	}
-	if body != nil {
+	for k, v := range r.header {
+		if !unforwarded[http.CanonicalHeaderKey(k)] {
+			req.Header.Set(k, v)
+		}
+	}
+	if r.json {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	if mcp {
+	if r.mcp {
 		req.Header.Set("MCP-Protocol-Version", protocolVersion)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
@@ -679,12 +555,12 @@ func (b Broker) sendMethod(ctx context.Context, method, path string, body []byte
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, 0, fmt.Errorf("slackapp: broker: %w", err)
+		return nil, 0, fmt.Errorf("chat: broker: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := httpx.ReadBody(resp.Body, maxReply)
 	if err != nil {
-		return nil, 0, fmt.Errorf("slackapp: broker reply: %w", err)
+		return nil, 0, fmt.Errorf("chat: broker reply: %w", err)
 	}
 	return raw, resp.StatusCode, nil
 }
@@ -732,24 +608,18 @@ func (b Broker) RoutineDigest(ctx context.Context, repos []string, window string
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
-	for attempt := 0; ; attempt++ {
-		raw, status, err := b.sendMethod(ctx, http.MethodGet, path, nil, false)
-		if err != nil {
-			return RoutineDigest{}, err
-		}
-		if status == http.StatusUnauthorized && attempt == 0 {
-			b.Tokens.Invalidate()
-			continue
-		}
-		if status != http.StatusOK {
-			return RoutineDigest{}, fmt.Errorf("slackapp: routine digest answered %d", status)
-		}
-		var out RoutineDigest
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return RoutineDigest{}, fmt.Errorf("slackapp: routine digest decode: %w", err)
-		}
-		return out, nil
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return RoutineDigest{}, err
 	}
+	if status != http.StatusOK {
+		return RoutineDigest{}, fmt.Errorf("chat: routine digest answered %d", status)
+	}
+	var out RoutineDigest
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return RoutineDigest{}, fmt.Errorf("chat: routine digest decode: %w", err)
+	}
+	return out, nil
 }
 
 func decodeResult(raw []byte) (json.RawMessage, error) {
@@ -764,15 +634,15 @@ func decodeResult(raw []byte) (json.RawMessage, error) {
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(raw, &msg); err != nil {
-		return nil, fmt.Errorf("slackapp: broker reply: %w", err)
+		return nil, fmt.Errorf("chat: broker reply: %w", err)
 	}
 	switch {
 	case msg.Error != nil && strings.HasPrefix(msg.Error.Message, "unknown tool"):
 		return nil, ErrUnknownTool
 	case msg.Error != nil:
-		return nil, fmt.Errorf("slackapp: broker: %s", msg.Error.Message)
+		return nil, fmt.Errorf("chat: broker: %s", msg.Error.Message)
 	case msg.Result == nil:
-		return nil, errors.New("slackapp: broker reply has no result")
+		return nil, errors.New("chat: broker reply has no result")
 	case msg.Result.IsError:
 		text := "rejected"
 		if len(msg.Result.Content) > 0 {
@@ -780,60 +650,184 @@ func decodeResult(raw []byte) (json.RawMessage, error) {
 		}
 		return nil, Refused(text)
 	case len(msg.Result.StructuredContent) == 0:
-		return nil, errors.New("slackapp: broker result has no structuredContent")
+		return nil, errors.New("chat: broker result has no structuredContent")
 	}
 	return msg.Result.StructuredContent, nil
 }
 
-// CoordinationPlanRequest is coordination_plan's arguments: the mention's words, the user's primary
-// first, the two candidates, the user it plans for and, to replan, the draft's id and next version.
-type CoordinationPlanRequest struct {
-	Text, Context, Primary string
-	Candidates             []string
-	OnBehalfOf             string
-	ID                     string `json:"id,omitempty"`
-	Version                int32  `json:"version,omitempty"`
+// The broker's /api/chat/* routes (v5 §1.2, §3.3), each as the App's sponsored principal.
+const (
+	verifyPath    = "/api/chat/verify"
+	reposPath     = "/api/chat/repos"
+	threadsPath   = "/api/chat/threads"
+	tasksPath     = "/api/chat/tasks"
+	decisionsPath = "/api/chat/decisions"
+	stopsPath     = "/api/chat/stops"
+	retriesPath   = "/api/chat/retries"
+	answersPath   = "/api/chat/answers"
+)
+
+// ActionRequest is the broker's ChatActionRequest, the one envelope every action route reads. Under
+// the events transport the broker reads only Provider, Transport, the target (Room, Approval, Branch,
+// Handoff, PlanHash), Text and Proof, and the target must equal what the signed value names; under
+// socket there is no proof and Workspace, User, Channel, Thread, Action and Value are the identity
+// envelope the route checks. A filing (FileTask) names Handoff and PlanHash and never a Room (R1).
+type ActionRequest struct {
+	Provider  string    `json:"provider"`
+	Transport string    `json:"transport"`
+	Room      string    `json:"room,omitempty"`
+	Approval  string    `json:"approval,omitempty"`
+	Branch    string    `json:"branch,omitempty"`
+	Handoff   string    `json:"handoff,omitempty"`
+	PlanHash  string    `json:"planHash,omitempty"`
+	Action    string    `json:"action,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	Workspace string    `json:"workspace,omitempty"`
+	User      string    `json:"user,omitempty"`
+	Channel   string    `json:"channel,omitempty"`
+	Thread    string    `json:"thread,omitempty"`
+	Value     string    `json:"value,omitempty"`
+	Proof     *RawProof `json:"proof,omitempty"`
 }
 
-// CoordinationPlanResult is coordination_plan's answer, as the broker serves it.
-type CoordinationPlanResult struct {
-	Plan        v1alpha1.CoordinationPlan           `json:"plan"`
-	Hash        string                              `json:"hash"`
-	Diagnostics []coordination.Diagnostic           `json:"diagnostics"`
-	Planning    coordination.PlanningReconciliation `json:"planning"`
+// ActionResult is an action route's answer: the closed code and the HTTP status it came with (the
+// routes answer refusals with 400, 403, 409, 429 or 503 and a code, and the code is what the
+// adapter's line reads). A filing that filed carries the factory's task, its room, issue and page.
+type ActionResult struct {
+	Result    string `json:"result"`
+	Status    int    `json:"-"`
+	Task      string `json:"task,omitempty"`
+	Room      string `json:"room,omitempty"`
+	Issue     int    `json:"issue,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Duplicate bool   `json:"duplicate,omitempty"`
 }
 
-// CoordinationPlan is coordination_plan, the broker's governed multi-repository planner: it files
-// nothing.
-func (b Broker) CoordinationPlan(ctx context.Context, in CoordinationPlanRequest) (CoordinationPlanResult, error) {
-	args := map[string]any{"text": in.Text, "primary": in.Primary, "candidates": in.Candidates, "on_behalf_of": in.OnBehalfOf}
-	if in.Context != "" {
-		args["context"] = in.Context
-	}
-	if in.ID != "" {
-		args["id"], args["version"] = in.ID, in.Version
-	}
-	sc, err := b.call(ctx, mcpwire.CoordinationPlan, args)
+// Decide records one decide:approve or decide:deny click (POST /api/chat/decisions).
+func (b Broker) Decide(ctx context.Context, r ActionRequest) (ActionResult, error) {
+	return b.action(ctx, decisionsPath, r)
+}
+
+// Stop records one confirm:stop click (POST /api/chat/stops).
+func (b Broker) Stop(ctx context.Context, r ActionRequest) (ActionResult, error) {
+	return b.action(ctx, stopsPath, r)
+}
+
+// Retry records one confirm:retry or confirm:retry_deeper click (POST /api/chat/retries).
+func (b Broker) Retry(ctx context.Context, r ActionRequest) (ActionResult, error) {
+	return b.action(ctx, retriesPath, r)
+}
+
+// Answer records one confirm:answer click with the text the card bound (POST /api/chat/answers).
+func (b Broker) Answer(ctx context.Context, r ActionRequest) (ActionResult, error) {
+	return b.action(ctx, answersPath, r)
+}
+
+// FileTask files the stored handoff plan one confirm:task click names (POST /api/chat/tasks): the
+// broker files the plan it stored under Handoff and PlanHash and binds the click's thread itself.
+func (b Broker) FileTask(ctx context.Context, r ActionRequest) (ActionResult, error) {
+	return b.action(ctx, tasksPath, r)
+}
+
+// action posts r to path and reads the closed code back, whatever its status. Anything without a
+// code is transport: an error, never a result.
+func (b Broker) action(ctx context.Context, path string, r ActionRequest) (ActionResult, error) {
+	body, err := json.Marshal(r)
 	if err != nil {
-		return CoordinationPlanResult{}, err
+		return ActionResult{}, err
 	}
-	var out CoordinationPlanResult
-	if err := json.Unmarshal(sc, &out); err != nil {
-		return CoordinationPlanResult{}, fmt.Errorf("slackapp: coordination_plan result: %w", err)
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: path, body: body, json: true})
+	if err != nil {
+		return ActionResult{}, err
 	}
+	var out ActionResult
+	if err := json.Unmarshal(raw, &out); err != nil || out.Result == "" {
+		return ActionResult{}, fmt.Errorf("chat: %s answered %d with no result", path, status)
+	}
+	out.Status = status
 	return out, nil
 }
 
-// CoordinationDraft is coordination_draft: the plan stored as its parent's draft, for the user. It
-// confirms nothing; the parent is confirmed on its room page.
-func (b Broker) CoordinationDraft(ctx context.Context, parent string, in coordination.CoordinationConfirmation, onBehalfOf string) (coordination.CoordinationConfirmation, error) {
-	if parent != in.Plan.ID {
-		return coordination.CoordinationConfirmation{}, fmt.Errorf("slackapp: coordination_draft: %q is not the plan's parent", parent)
-	}
-	_, err := b.call(ctx, mcpwire.CoordinationDraft, map[string]any{"plan": in.Plan, "planHash": in.PlanHash, "planning": in.Planning,
-		"on_behalf_of": onBehalfOf})
+// ErrUnverified is a provider event the broker did not verify: a bad or stale signature, another
+// workspace, an event kind it does not answer, or a provider not on a signed transport.
+var ErrUnverified = errors.New("chat: the broker did not verify the provider's event")
+
+// Verify forwards a non-action provider event to POST /api/chat/verify exactly as it came: its raw
+// bytes as the body and its headers as headers. It answers the verified workspace; ErrUnverified is
+// the broker's refusal, any other error transport (503 included), so the caller answers the provider
+// with a retryable status.
+func (b Broker) Verify(ctx context.Context, p RawProof) (string, error) {
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: verifyPath, body: p.Body, header: p.Headers})
 	if err != nil {
-		return coordination.CoordinationConfirmation{}, err
+		return "", err
 	}
-	return in, nil
+	var out struct {
+		OK        *bool  `json:"ok"`
+		Workspace string `json:"workspace"`
+	}
+	if json.Unmarshal(raw, &out) != nil || out.OK == nil || status == http.StatusServiceUnavailable {
+		return "", fmt.Errorf("chat: verify answered %d", status)
+	}
+	if status != http.StatusOK || !*out.OK || out.Workspace == "" {
+		return "", ErrUnverified
+	}
+	return out.Workspace, nil
+}
+
+// RouteError is a non-action route's closed refusal: its status and code.
+type RouteError struct {
+	Status int
+	Code   string
+}
+
+func (e *RouteError) Error() string {
+	return fmt.Sprintf("chat: broker answered %d %s", e.Status, e.Code)
+}
+
+// routeError reads a non-200 answer: a *RouteError when it carries a code, else a transport error.
+func routeError(path string, status int, raw []byte) error {
+	var out struct {
+		Result string `json:"result"`
+	}
+	if json.Unmarshal(raw, &out) == nil && out.Result != "" {
+		return &RouteError{Status: status, Code: out.Result}
+	}
+	return fmt.Errorf("chat: %s answered %d", path, status)
+}
+
+// Repos is GET /api/chat/repos's answer: whether the chat user is linked, and the repositories they
+// may file into with each one's gate verdict.
+type Repos struct {
+	Linked       bool   `json:"linked"`
+	Repositories []Repo `json:"repositories"`
+}
+
+// Repo is one repository as /api/chat/repos answers it (v5 §2.2, §2.3): Eligible says whether chat
+// may file into it and Reason why not; the ceilings are the factory's.
+type Repo struct {
+	Repository       string  `json:"repository"`
+	Private          bool    `json:"private"`
+	Eligible         bool    `json:"eligible"`
+	Reason           string  `json:"reason,omitempty"`
+	AllowChatPrivate bool    `json:"allowChatPrivate"`
+	DefaultWorkflow  string  `json:"defaultWorkflow,omitempty"`
+	MaxCostUSD       float64 `json:"maxCostUSD,omitempty"`
+	DailyUSD         float64 `json:"dailyUSD,omitempty"`
+}
+
+// Repos reads the repositories one chat user of the App's own provider and workspace may file into.
+func (b Broker) Repos(ctx context.Context, user string) (Repos, error) {
+	path := reposPath + "?" + url.Values{"user": {user}}.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Repos{}, err
+	}
+	if status != http.StatusOK {
+		return Repos{}, routeError(reposPath, status, raw)
+	}
+	var out Repos
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Repos{}, fmt.Errorf("chat: repos decode: %w", err)
+	}
+	return out, nil
 }

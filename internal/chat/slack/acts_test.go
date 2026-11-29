@@ -4,17 +4,17 @@ package slack
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/chat"
 )
 
 func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
@@ -252,8 +252,8 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|stop|"+answerRoom, "1729.0601")
 
 			calls := rig.broker.stoppedCalls()
-			wantAct := Act{Team: "T01ABC", User: "U02DEF", Channel: "C03", MessageTS: confirm.ts, Room: answerRoom}
-			if len(calls) != 1 || calls[0] != wantAct {
+			wantAct := socketAct(chat.ActionConfirmStop, answerRoom, "")
+			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAct) {
 				t.Fatalf("stoppedCalls = %+v, want [%+v]", calls, wantAct)
 			}
 			edits := rig.slack.proposalEdits()
@@ -287,8 +287,8 @@ func TestStopConfirmedCallsRoute(t *testing.T) {
 			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|retry|"+answerRoom, "1729.0601")
 
 			calls := rig.broker.retriedCalls()
-			wantAct := Act{Team: "T01ABC", User: "U02DEF", Channel: "C03", MessageTS: confirm.ts, Room: answerRoom}
-			if len(calls) != 1 || calls[0] != wantAct {
+			wantAct := socketAct(chat.ActionConfirmRetry, answerRoom, "")
+			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAct) {
 				t.Fatalf("retriedCalls = %+v, want [%+v]", calls, wantAct)
 			}
 			edits := rig.slack.proposalEdits()
@@ -353,67 +353,6 @@ func TestTheDeeperConfirmNamesTheCeiling(t *testing.T) {
 	}
 }
 
-func TestBrokerStopAndRetry(t *testing.T) {
-	var (
-		mu     sync.Mutex
-		bodies []map[string]string
-		paths  []string
-		answer = `{"result":"stopped"}`
-		status = http.StatusOK
-		fails  atomic.Int32
-	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&m)
-		mu.Lock()
-		bodies = append(bodies, m)
-		paths = append(paths, r.URL.Path)
-		ans, st := answer, status
-		mu.Unlock()
-		if fails.Load() > 0 {
-			fails.Add(-1)
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(st)
-		_, _ = io.WriteString(w, ans)
-	}))
-	t.Cleanup(srv.Close)
-
-	b := Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
-	act := Act{Team: "T01ABC", User: "U02DEF", Channel: "C03", MessageTS: "1729.1001", Room: answerRoom}
-
-	res, err := b.Stop(context.Background(), act)
-	if err != nil || res != (ActResult{Result: "stopped"}) {
-		t.Fatalf("Stop = %+v, %v", res, err)
-	}
-	wantBody := map[string]string{
-		"team": "T01ABC", "user": "U02DEF", "channel": "C03",
-		"messageTS": "1729.1001", "room": answerRoom,
-	}
-	if !maps.Equal(bodies[0], wantBody) || paths[0] != "/api/slack/stops" {
-		t.Fatalf("body=%+v path=%s", bodies[0], paths[0])
-	}
-
-	mu.Lock()
-	answer = `{"result":"retried"}`
-	mu.Unlock()
-	fails.Store(1)
-	res, err = b.Retry(context.Background(), act)
-	if err != nil || res != (ActResult{Result: "retried"}) || paths[len(paths)-1] != "/api/slack/retries" {
-		t.Fatalf("Retry = %+v, %v (paths=%v)", res, err, paths)
-	}
-
-	mu.Lock()
-	answer = `{"result":"rate_limited"}`
-	status = http.StatusTooManyRequests
-	mu.Unlock()
-	res, err = b.Stop(context.Background(), act)
-	if err != nil || res.Result != "rate_limited" {
-		t.Fatalf("429 Stop = %+v, %v", res, err)
-	}
-}
-
 type blockingStopBroker struct {
 	BrokerAPI
 	entered chan struct{}
@@ -421,12 +360,12 @@ type blockingStopBroker struct {
 	calls   atomic.Int32
 }
 
-func (b *blockingStopBroker) Stop(_ context.Context, _ Act) (ActResult, error) {
+func (b *blockingStopBroker) Stop(_ context.Context, _ chat.ActionRequest) (chat.ActionResult, error) {
 	if b.calls.Add(1) == 1 {
 		close(b.entered)
 		<-b.release
 	}
-	return ActResult{Result: "stopped"}, nil
+	return chat.ActionResult{Result: "stopped"}, nil
 }
 
 func TestActPressSerializesDoubleClick(t *testing.T) {

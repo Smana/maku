@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Smana/maku/internal/chat"
 )
 
 // The card's own values, as §5 writes them into the button's value and the message's timestamp.
@@ -301,7 +304,7 @@ func TestInteractivityShape(t *testing.T) {
 				}
 				return
 			}
-			if len(got) != 1 || got[0].MessageTS != tc.want {
+			if len(got) != 1 || got[0].Thread != tc.want {
 				t.Fatalf("the press named %+v, want the message %s", got, tc.want)
 			}
 		})
@@ -456,9 +459,9 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 			t.Fatalf("%d, want 200", st)
 		}
 		got := rig.broker.decided()
-		want := Decision{Team: "T01ABC", User: "U02DEF", Channel: "C03", MessageTS: cardTS,
-			ApprovalID: cardApprovalID, Branch: cardBranch, Decision: "approved"}
-		if len(got) != 1 || got[0] != want {
+		want := chat.ActionRequest{Provider: "slack", Transport: chat.TransportSocket, Action: chat.ActionDecideApprove,
+			Workspace: "T01ABC", User: "U02DEF", Channel: "C03", Thread: cardTS, Approval: cardApprovalID, Branch: cardBranch}
+		if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Fatalf("the broker was asked to record %+v, want one %+v", got, want)
 		}
 		e := rig.slack.whispers()
@@ -501,7 +504,7 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 			t.Fatalf("%d, want 200", st)
 		}
 		got := rig.broker.decided()
-		if len(got) != 1 || got[0].ApprovalID != otherID || got[0].MessageTS != otherTS {
+		if len(got) != 1 || got[0].Approval != otherID || got[0].Thread != otherTS {
 			t.Fatalf("pressing the second card decided %+v", got)
 		}
 		u := rig.slack.updatesMade()
@@ -530,7 +533,7 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 			t.Fatalf("%d, want 200", st)
 		}
 		got := rig.broker.decided()
-		if len(got) != 1 || got[0].Decision != "denied" {
+		if len(got) != 1 || got[0].Action != chat.ActionDecideDeny {
 			t.Fatalf("the broker was asked to record %+v, want one denied press", got)
 		}
 		if e := rig.slack.whispers(); len(e) != 1 || e[0].text != lineDenied {
@@ -953,7 +956,7 @@ func TestCardIsPostedInertPastItsDeadline(t *testing.T) {
 	if st := rig.interact(pressPayload(t, nil)); st != http.StatusOK {
 		t.Fatalf("%d, want 200", st)
 	}
-	if got := rig.broker.decided(); len(got) != 1 || got[0].ApprovalID != cardApprovalID {
+	if got := rig.broker.decided(); len(got) != 1 || got[0].Approval != cardApprovalID {
 		t.Fatalf("the App became a fence over its own clock: %+v", got)
 	}
 }

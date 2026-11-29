@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/webhook"
 )
 
@@ -224,8 +225,14 @@ func (a *App) pageRoot() string {
 // the refusal lines themselves say to press again.
 func (a *App) decide(ctx context.Context, in interaction) string {
 	page := a.pageRoot()
-	res, err := a.Broker.Decide(ctx, Decision{Team: in.Team, User: in.User, Channel: in.Channel,
-		MessageTS: in.MessageTS, ApprovalID: in.ApprovalID, Branch: in.Branch, Decision: in.Decision})
+	action := chat.ActionDecideDeny
+	if in.Decision == codeApproved {
+		action = chat.ActionDecideApprove
+	}
+	// The card's value names no room yet: the projector's decide:* value (T3) adds it.
+	req := a.actionRequest(in.Team, in.User, in.Channel, in.MessageTS, action, "", nil)
+	req.Approval, req.Branch = in.ApprovalID, in.Branch
+	res, err := a.Broker.Decide(ctx, req)
 	if err != nil {
 		a.log().Warn("slack decide failed", "err", err)
 		a.answerPress(ctx, in, refusalLine("unavailable", in.User, page)) // false is already this outcome

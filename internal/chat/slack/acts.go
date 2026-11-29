@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -314,31 +315,22 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 			return "cancelled"
 		}
 
-		req := Act{
-			Team:      in.Team,
-			User:      in.User,
-			Channel:   in.Channel,
-			MessageTS: in.MessageTS,
-			Room:      p.Room,
-		}
-		var res ActResult
+		req := a.actionRequest(in.Team, in.User, in.Channel, thread, "", "", nil)
+		req.Room = p.Room
+		var res chat.ActionResult
 		switch p.Action {
 		case actStop:
+			req.Action = chat.ActionConfirmStop
 			res, err = a.Broker.Stop(ctx, req)
 		case actRetry:
+			req.Action = chat.ActionConfirmRetry
 			res, err = a.Broker.Retry(ctx, req)
 		case actRetryDeeper:
-			req.Deeper = true
+			req.Action = chat.ActionConfirmRetryDeeper
 			res, err = a.Broker.Retry(ctx, req)
 		case actAnswer:
-			res, err = a.Broker.Answer(ctx, Answer{
-				Team:      in.Team,
-				User:      in.User,
-				Channel:   in.Channel,
-				MessageTS: in.MessageTS,
-				Room:      p.Room,
-				Text:      p.Text,
-			})
+			req.Action, req.Text = chat.ActionConfirmAnswer, p.Text
+			res, err = a.Broker.Answer(ctx, req)
 		}
 		if err != nil {
 			a.log().Warn("slack act failed", "action", p.Action, "err", err)

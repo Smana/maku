@@ -3,16 +3,12 @@
 package slack
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"maps"
-	"net/http"
-	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -154,15 +150,8 @@ func TestAnswerResultLines(t *testing.T) {
 			pressAct(t, rig, "U02DEF", confirm.ts, actionActConfirm, "v1|act|answer|"+answerRoom, "1729.0601")
 
 			calls := rig.broker.answeredCalls()
-			wantAns := Answer{
-				Team:      "T01ABC",
-				User:      "U02DEF",
-				Channel:   "C03",
-				MessageTS: confirm.ts,
-				Room:      answerRoom,
-				Text:      "task check passes",
-			}
-			if len(calls) != 1 || calls[0] != wantAns {
+			wantAns := socketAct(chat.ActionConfirmAnswer, answerRoom, "task check passes")
+			if len(calls) != 1 || !reflect.DeepEqual(calls[0], wantAns) {
 				t.Fatalf("answeredCalls = %+v, want [%+v]", calls, wantAns)
 			}
 			edits := rig.slack.proposalEdits()
@@ -177,32 +166,4 @@ func TestAnswerResultLines(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("broker Answer route wire shape", func(t *testing.T) {
-		var gotBody map[string]string
-		var gotPath string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			gotPath = r.URL.Path
-			_ = json.NewDecoder(r.Body).Decode(&gotBody)
-			w.WriteHeader(http.StatusOK)
-			_, _ = io.WriteString(w, `{"result":"answered_restarted"}`)
-		}))
-		t.Cleanup(srv.Close)
-
-		b := Broker{URL: srv.URL, Tokens: staticTokens("tok"), HC: srv.Client()}
-		res, err := b.Answer(context.Background(), Answer{
-			Team: "T01ABC", User: "U02DEF", Channel: "C03",
-			MessageTS: "1729.1001", Room: answerRoom, Text: "task check passes",
-		})
-		if err != nil || res != (ActResult{Result: "answered_restarted"}) {
-			t.Fatalf("Answer = %+v, %v", res, err)
-		}
-		wantBody := map[string]string{
-			"team": "T01ABC", "user": "U02DEF", "channel": "C03",
-			"messageTS": "1729.1001", "room": answerRoom, "text": "task check passes",
-		}
-		if gotPath != "/api/slack/answers" || !maps.Equal(gotBody, wantBody) {
-			t.Fatalf("path=%s body=%+v", gotPath, gotBody)
-		}
-	})
 }

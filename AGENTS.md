@@ -153,6 +153,7 @@ flowchart LR
 | Entry | `cmd/maku-broker` | `serve`, `retention` and `migrate` (the schema, the chart's init container) subcommands |
 | Entry | `cmd/maku-bridge` | the sidecar binary |
 | Entry | `cmd/maku-slack`, `internal/chat/slack` | the factory's Slack App: intake from a thread, webhooks to the thread (docs/slack.md) |
+| Entry | `internal/chat` | the provider-agnostic chat core: `Provider`, the write grammar's action ids, the pure Confirm rules (`th` from `intent.ConfirmHash`), the broker client for `/mcp` and `/api/chat/*` and the thread store over `/api/chat/threads`; no provider SDK, no Kubernetes |
 | Entry | `cmd/maku`, `internal/maku` | the human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
 | Entry | `internal/maku/skill` | the embedded maku-handoff Agent Skill, released with maku; `maku skill install` writes it |
 | Entry | `internal/app` | wiring per binary, the only importer of every adapter |

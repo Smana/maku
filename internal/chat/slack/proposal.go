@@ -1294,7 +1294,7 @@ func (a *App) plan(ctx context.Context, channel, thread string, st *planStatus, 
 			Hash:       checked.Hash,
 			Question:   q,
 			Degraded:   strings.Contains(hres.Text, intake.TemplateLabel),
-			Pins:       checked.pinOptions(),
+			Pins:       checked.Choices(),
 			Workflow:   hres.Workflow,
 			WholePlans: checked.WholePlans,
 		}
