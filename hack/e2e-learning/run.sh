@@ -21,8 +21,8 @@ go test -race -count=1 ./internal/factory/config -run 'TestLearning'
 echo "[e2e-learning] 2/5 verifying isolated learning packages, metrics, and read-only MCP"
 go test -race -count=1 ./internal/learning/... ./internal/mcp -run 'Test'
 
-echo "[e2e-learning] 3/5 verifying complete evidence-gated assist end-to-end loop"
-go test -race -count=1 -v ./internal/learning -run TestAssistEndToEnd
+echo "[e2e-learning] 3/5 verifying complete evidence-gated assist and bounded evolve end-to-end loops"
+go test -race -count=1 -v ./internal/learning -run 'TestAssistEndToEnd|TestEvolveEndToEnd'
 
 echo "[e2e-learning] 4/5 verifying factory reconciler provenance, off/observe/without_recall, and outage fallback"
 go test -race -count=1 ./internal/factory/reconciler -run 'TestPrepareRunLearning|TestRenderLearningHintBlock'
