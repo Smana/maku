@@ -40,3 +40,10 @@ chart renders none.
 Earlier versions rendered a Role and the `factory-slack-threads` ConfigMap. The upgrade removes the
 Role and RoleBinding; the ConfigMap carried `helm.sh/resource-policy: keep`, so it stays, unused, until
 you delete it. Drop any Flux or Argo CD ignore rule written for it.
+
+```bash
+kubectl -n <namespace> delete configmap factory-slack-threads
+```
+
+The `networkPolicy.apiServer` value is gone: the adapter no longer talks to the Kubernetes API, and a
+values file that still sets it fails schema validation. Remove it.
