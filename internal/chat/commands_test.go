@@ -102,8 +102,8 @@ func TestTopLevelCommands_MyTasksRendersOpenRooms(t *testing.T) {
 		{Room: "r2", URL: "https://ui/r2", Restricted: true},
 	}}
 	r := Respond(CmdTasks, h)
-	if len(r.Items) != 2 {
-		t.Fatalf("items = %d, want 2", len(r.Items))
+	if len(r.Items) != 1 {
+		t.Fatalf("items = %d, want 1 (restricted rooms are only counted)", len(r.Items))
 	}
 	it := r.Items[0]
 	for _, s := range []string{"Fix flaky", "o/api", "working"} {
@@ -113,9 +113,6 @@ func TestTopLevelCommands_MyTasksRendersOpenRooms(t *testing.T) {
 	}
 	if it.URL != "https://ui/r1" || it.Thread != "" {
 		t.Errorf("item = %+v", it)
-	}
-	if strings.Contains(r.Items[1].Text, "o/api") || r.Items[1].URL != "https://ui/r2" {
-		t.Errorf("restricted stub = %+v", r.Items[1])
 	}
 	if !strings.Contains(r.Footer, "2 restricted") {
 		t.Errorf("footer = %q", r.Footer)

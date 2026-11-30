@@ -28,7 +28,8 @@ var commandPhrases = map[string]Command{
 
 // TopLevel reports which command text is, ignoring case, surrounding and repeated whitespace and
 // trailing . ! ? punctuation. The caller strips the bot mention first. An unknown phrase is not a
-// command (false) and belongs to handoff planning.
+// command (false) and belongs to handoff planning. "status" maps to my tasks only at top level:
+// inside a filed thread the caller routes "status" to that thread's room instead.
 func TopLevel(text string) (Command, bool) {
 	s := strings.ToLower(strings.Join(strings.Fields(text), " "))
 	s = strings.TrimSpace(strings.TrimRight(s, ".!?"))
@@ -101,15 +102,9 @@ func inbox(r *Reply, h Home) {
 }
 
 func tasks(r *Reply, h Home) {
-	if len(h.Rooms) == 0 {
-		r.Text = "You have no open rooms."
-	} else {
-		r.Text = "Your open rooms:"
-	}
 	for _, rm := range h.Rooms {
 		if rm.Restricted {
-			r.Items = append(r.Items, Item{Text: "restricted room", URL: rm.URL})
-			continue
+			continue // counted once, by the footer
 		}
 		parts := make([]string, 0, 3)
 		for _, p := range []string{rm.Title, rm.Repository, rm.Phase} {
@@ -122,7 +117,11 @@ func tasks(r *Reply, h Home) {
 		}
 		r.Items = append(r.Items, Item{Text: strings.Join(parts, " | "), URL: rm.URL})
 	}
+	r.Text = "Your open rooms:"
+	if len(r.Items) == 0 {
+		r.Text = "You have no open rooms you can list here."
+	}
 	if h.RestrictedCount > 0 {
-		r.Footer = fmt.Sprintf("%d restricted rooms you can open in the Room UI", h.RestrictedCount)
+		r.Footer = fmt.Sprintf("%d restricted rooms, open them in the Room UI", h.RestrictedCount)
 	}
 }
