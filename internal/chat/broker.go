@@ -376,18 +376,23 @@ func (b Broker) Inbox(ctx context.Context, room string) ([]summary.Need, error) 
 	return out.Items, nil
 }
 
-// IntentRequest is intent_classify's arguments: the reply alone, its author, the channel and the
-// thread's phase as one closed word. Collect is true only for a channel that opted in to collecting
-// replies; the App never sends thread history.
+// IntentRequest is intent_classify's arguments: the reply alone, its author, the channel, the room the
+// thread names and the thread's phase as one closed word. Room is required: the broker reads its
+// dataClass for the route and its task's pause for the plan, split and answer labels; Phase is prompt
+// context only. Collect is true only for a channel that opted in to collecting replies; the App never
+// sends thread history.
 type IntentRequest struct {
 	Team, User, Channel string
+	Room                string
 	Reply, Phase        string
 	Collect             bool
 }
 
 // IntentResult is intent_classify's answer: a label, never an action. Text is the span of the reply a
-// steer or an amend acts on, TextHash its hash, Expires when a confirm for it lapses and SampleID the
-// stored sample's id when the channel collects.
+// steer, an amend, an answer or a plan revision acts on, TextHash its hash, Expires when a confirm for
+// it lapses and SampleID the stored sample's id when the channel collects. Shadow is the broker's mode
+// saying the answer is recorded and never acted on; Reason, set on an unknown the broker decided, is
+// private_classifier_unavailable or phase_gated.
 type IntentResult struct {
 	Intent     string  `json:"intent"`
 	Text       string  `json:"text"`
@@ -395,6 +400,8 @@ type IntentResult struct {
 	Confidence float64 `json:"confidence"`
 	Expires    string  `json:"expires"`
 	SampleID   int64   `json:"sampleId"`
+	Shadow     bool    `json:"shadow"`
+	Reason     string  `json:"reason"`
 }
 
 // IntentClassify is that tool's one call. ErrUnknownTool is a broker without human.slackIntents, and a
@@ -402,7 +409,7 @@ type IntentResult struct {
 // to fall back to today's line.
 func (b Broker) IntentClassify(ctx context.Context, in IntentRequest) (IntentResult, error) {
 	sc, err := b.Call(ctx, mcpwire.IntentClassify, map[string]any{"team": in.Team, "user": in.User, "channel": in.Channel,
-		"reply": in.Reply, "phase": in.Phase, "collect": in.Collect})
+		"room": in.Room, "reply": in.Reply, "phase": in.Phase, "collect": in.Collect})
 	if err != nil {
 		return IntentResult{}, err
 	}

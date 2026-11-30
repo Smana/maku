@@ -32,9 +32,9 @@ func TestIntentSpanIsSubstring(t *testing.T) {
 	}
 }
 
-func TestParseRefusesOutsideTheNine(t *testing.T) {
+func TestParseRefusesOutsideAll(t *testing.T) {
 	tests := []struct{ name, raw string }{
-		{"intent outside the nine", `{"intent":"merge","text":"","confidence":0.9}`},
+		{"intent outside All", `{"intent":"merge","text":"","confidence":0.9}`},
 		{"missing intent", `{"text":"","confidence":0.9}`},
 		{"missing text", `{"intent":"stop","confidence":0.9}`},
 		{"missing confidence", `{"intent":"stop","text":""}`},
@@ -66,7 +66,7 @@ func TestLowConfidenceIsUnknown(t *testing.T) {
 }
 
 func TestReadIntentsCarryNoText(t *testing.T) {
-	for _, i := range []Intent{Status, Needs, Changes, PR, Stop, Retry, RetryDeeper} {
+	for _, i := range []Intent{Status, Needs, Changes, PR, Stop, Retry, RetryDeeper, PlanApprove, PlanSplit, SplitAccept, SplitDecline} {
 		raw := `{"intent":"` + string(i) + `","text":"whatever it quoted","confidence":0.9}`
 		res, out := Parse([]byte(raw), "whatever it quoted", 0.7)
 		if out != OutcomeOK || res.Intent != i || res.Text != "" {
@@ -80,10 +80,84 @@ func TestReadIntentsCarryNoText(t *testing.T) {
 }
 
 func TestWriteIntents(t *testing.T) {
-	want := map[Intent]bool{Steer: true, Amend: true, Stop: true, Retry: true, RetryDeeper: true}
+	want := map[Intent]bool{Steer: true, Amend: true, Stop: true, Retry: true, RetryDeeper: true, Answer: true,
+		PlanApprove: true, PlanRevise: true, PlanSplit: true, SplitAccept: true, SplitDecline: true}
 	for _, i := range All {
 		if i.Write() != want[i] {
 			t.Errorf("%s.Write() = %v", i, i.Write())
+		}
+	}
+}
+
+// All is the one closed vocabulary: the schema the model is held to, the broker's output schema and
+// Parse all read it, so a label cannot exist in one and not the others (Bug #3b).
+func TestIntent_AllIsTheClosedVocabulary(t *testing.T) {
+	want := []Intent{"status", "needs", "changes", "pr", "stop", "retry", "retry_deeper", "answer", "plan_approve",
+		"plan_revise", "plan_split", "split_accept", "split_decline", "steer", "amend", "unknown"}
+	if len(All) != len(want) {
+		t.Fatalf("All = %v, want %v", All, want)
+	}
+	for k, i := range want {
+		if All[k] != i {
+			t.Fatalf("All[%d] = %q, want %q", k, All[k], i)
+		}
+		raw := `{"intent":"` + string(i) + `","text":"","confidence":0.9}`
+		if res, out := Parse([]byte(raw), "a reply", 0.7); out != OutcomeOK || res.Intent != i {
+			t.Errorf("Parse(%s) = %+v, %s", i, res, out)
+		}
+	}
+}
+
+// SI4 for every intent that carries text: the model chooses what to quote, never writes it. A span
+// it did not copy is discarded for the whole reply, and the hash is over the text returned.
+func TestIntent_SpanRuleCoversSteerAmendAndPlanRevise(t *testing.T) {
+	reply := "OK so  Use the Staging DB, and keep the API stable"
+	for _, i := range []Intent{Answer, PlanRevise, Steer, Amend} {
+		t.Run(string(i), func(t *testing.T) {
+			for _, tc := range []struct{ text, want string }{
+				{"use the staging db", "Use the Staging DB"},
+				{"switch to the staging database", reply},
+				{"", reply},
+			} {
+				raw, _ := json.Marshal(map[string]any{"intent": i, "text": tc.text, "confidence": 0.9})
+				res, out := Parse(raw, reply, 0.7)
+				if out != OutcomeOK || res.Intent != i || res.Text != tc.want {
+					t.Fatalf("text %q: %+v, %s; want %q", tc.text, res, out, tc.want)
+				}
+				if TextHash(res.Text) != TextHash(tc.want) {
+					t.Fatalf("the hash is not over the text returned")
+				}
+			}
+		})
+	}
+}
+
+// The pause each phase-bound label needs, read from the task facts the broker folds (R7): a plan
+// decision only in plan_review, a split decision only in split_proposed, an answer only in
+// needs_author. Every other label has no pause.
+func TestIntent_PauseGate(t *testing.T) {
+	for _, tc := range []struct {
+		i             Intent
+		phase, reason string
+		want          bool
+	}{
+		{PlanApprove, "AwaitingHuman", "plan_review", true},
+		{PlanRevise, "AwaitingHuman", "plan_review", true},
+		{PlanSplit, "AwaitingHuman", "plan_review", true},
+		{PlanApprove, "Escalated", "plan_review", false},
+		{PlanApprove, "AwaitingHuman", "", false},
+		{SplitAccept, "Escalated", "split_proposed", true},
+		{SplitDecline, "Escalated", "split_proposed", true},
+		{SplitAccept, "AwaitingHuman", "plan_review", false},
+		{Answer, "Escalated", "needs_author", true},
+		{Answer, "Escalated", "split_proposed", false},
+		{Answer, "", "", false},
+		{Stop, "", "", true},
+		{Steer, "Running", "", true},
+		{Unknown, "", "", true},
+	} {
+		if got := tc.i.InPause(tc.phase, tc.reason); got != tc.want {
+			t.Errorf("%s.InPause(%q, %q) = %v, want %v", tc.i, tc.phase, tc.reason, got, tc.want)
 		}
 	}
 }
@@ -155,7 +229,7 @@ func TestSyntheticSet(t *testing.T) {
 		n++
 		i := Intent(s.Label)
 		if !i.Valid() {
-			t.Fatalf("line %d: label %q is not one of the nine", n, s.Label)
+			t.Fatalf("line %d: label %q is not one of All", n, s.Label)
 		}
 		per[i]++
 		if s.Reply == "" {

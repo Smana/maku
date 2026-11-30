@@ -866,7 +866,7 @@ notification is `202`. Each person makes 10 requests a second, burst 20, per rep
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
-| `intent_classify` | the Slack App's sponsored principal alone, when `human.slackIntents` is set | `team`, `user`, `channel` (Slack ids), `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads no room and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
+| `intent_classify` | the Slack App's sponsored principal alone, when `human.slackIntents` is set | `team`, `user`, `channel` (Slack ids), `room`, `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?, shadow?, reason?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads the room's data class and task pause, never its text, and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
 | `coordination_plan` | any caller, when `human.intake.plan.enabled` and `coordination.mode` is not `off` | `text`, `candidates` (2 to 20), `primary`, `context?`, `id?`, `version?`, and a sponsored principal's `on_behalf_of` | A validated two-repository `CoordinationPlan`, its hash, diagnostics and the attempt's planning record. One call on the planner's route; it files nothing ([coordination](#coordination-on-mcp)) |
 
 `start`, `wait` and `answer` are `maku mcp`'s own tools: it serves them on the developer's machine, and the broker lists none of them. They are described under [the MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}); they reach the broker through the tools above and its actions.
@@ -1163,28 +1163,49 @@ from its creation, then `failed` (`no such room`). A slow triage can flip a `fai
 ### `intent_classify` on `/mcp`
 
 `intent_classify` is the second reading of a reply in a filed Slack thread ([Slack]({{< relref "/docs/use/slack.md#understanding-a-reply" >}})):
-the App sends the reply alone, with the thread's phase, and gets back one of nine labels. It is listed to
+the App sends the reply alone, with the thread's room and phase, and gets back one label. It is listed to
 the one sponsored principal that `human.slackIntents.principal` names and to nobody else, and only while
-`human.slackIntents` is set; off, it is `unknown tool: intent_classify`. It reads no room, holds no tool,
-stores nothing unless the caller says the channel opted in, and decides nothing: a label is never an action.
+`human.slackIntents` is set; off, it is `unknown tool: intent_classify`. It reads two facts of the room and
+none of its text, holds no tool, stores nothing unless the caller says the channel opted in, and decides
+nothing: a label is never an action.
 
 | Argument | Meaning |
 |---|---|
 | `team`, `user` | The Slack ids of the reply's author. `team` must be `human.slackIntents.teamID` and the user must be linked (`not_linked` otherwise, with no model call) |
-| `channel` | The channel's id, for the opt-in sample and the log line |
+| `channel` | The channel's id (`C`, `G` or a DM's `D`), for the opt-in sample and the log line |
+| `room` | The room the reply's thread names. The broker reads the Room's `dataClass` for the route and the task's pause from the room's own log. An older App that sends no `room` gets `invalid_arguments` |
 | `reply` | The reply as Slack decoded it, at most 64 KiB. The model is shown at most `maxInputChars` of it |
-| `phase` | One of `queued`, `running`, `waiting-you`, `waiting-other`, `waiting-pr`, `waiting`, `done`, `failed`, `stopped`, `unknown`: the kind of the one status line of the room's summary the App already read. Any other word is `invalid_arguments` |
+| `phase` | One of `queued`, `running`, `waiting-you`, `waiting-other`, `waiting-pr`, `waiting`, `done`, `failed`, `stopped`, `unknown`: the kind of the one status line of the room's summary the App already read. It is shown to the model and gates nothing. Any other word is `invalid_arguments` |
 | `collect` | `true` only for a channel with `collectReplies`: the reply is stored, redacted, for `retentionDays` |
 
 The checks run in one order, and nothing reaches the model before all of them pass: the arguments, the
 caller (`not_permitted`), the link (`not_linked`, or `link_unverified` when the link table cannot be read),
-then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App, `perUserPerHour` for the author;
-neither is the author's own budget). The answer's `intent` is one of `status`, `needs`, `changes`, `pr`,
-`steer`, `amend`, `stop`, `retry` or `unknown`. A model answer that is not the closed shape, names another
-intent or carries a `confidence` under `minConfidence` is `unknown`. For `steer` and `amend`, `text` is a
-contiguous span of the reply (case and whitespace folded), or the whole reply; every other intent carries no
-text. `textHash` is the SHA-256 of `text`, and `expires` is now plus `confirmTTL`, set here so the App holds no
-copy of the lifetime. A model that times out or cannot be reached is `unavailable`.
+the room's route, then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App,
+`perUserPerHour` for the author; neither is the author's own budget).
+
+The route follows the Room's `dataClass`. Only a `public` Room's reply goes to `human.chat.intents.url`; an
+`internal` one, or a Room the broker cannot read, goes to `internalURL` alone. With no `internalURL`, the
+answer is `unknown` with `reason: private_classifier_unavailable`, no gateway is called and no cap is spent.
+
+The answer's `intent` is one of `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`,
+`answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend` or
+`unknown`. A model answer that is not the closed shape, names another intent or carries a `confidence` under
+`minConfidence` is `unknown`. Some labels are read only while the room's task waits on that decision, as
+the factory's facts in the room's log state it:
+
+| Labels | Read only while the task is |
+|---|---|
+| `plan_approve`, `plan_revise`, `plan_split` | `AwaitingHuman`, `plan_review` |
+| `split_accept`, `split_decline` | `Escalated`, `split_proposed` |
+| `answer` | `Escalated`, `needs_author` |
+
+Outside its pause, such a label is `unknown` with `reason: phase_gated`. For `steer`, `amend`, `answer` and
+`plan_revise`, `text` is a contiguous span of the reply (case and whitespace folded), or the whole reply.
+Every other intent carries no text. `textHash` is the SHA-256 of `text`, and `expires` is now plus
+`confirmTTL`, set here so the App holds no copy of the lifetime. `shadow: true` means
+`human.chat.intents.mode` is `shadow`, and the App records the answer without acting on it. A sample is
+never stored for an `internal` Room or a DM, whatever `collect` says. A model that times out or cannot be
+reached is `unavailable`.
 
 Every call leaves one log line with the channel, the label, the confidence, the latency, the alias, and the
 reply's SHA-256 and length, never the reply, and counts `maku_intent_classify_total{outcome}` and

@@ -387,3 +387,24 @@ func TestTokensSingleflightAndInvalidateDuringFetch(t *testing.T) {
 		t.Fatalf("Fetch calls after Invalidate = %d, want 2", calls.Load())
 	}
 }
+
+// intent_classify's wire, both ends one task's (R9): the room the guards read is sent, and the
+// broker's shadow and reason come back.
+func TestBrokerIntentClassify(t *testing.T) {
+	f := newFakeBroker(t, "", `{"structuredContent":{"intent":"unknown","text":"","textHash":"sha256:x","confidence":0,`+
+		`"expires":"2026-11-12T09:10:00Z","shadow":true,"reason":"private_classifier_unavailable"}}`)
+	b := Broker{URL: f.srv.URL, Tokens: staticTokens("tok"), HC: f.srv.Client()}
+	res, err := b.IntentClassify(context.Background(), IntentRequest{Team: "T01ABC", User: "U02DEF", Channel: "D01ABC",
+		Room: "abcdefgh", Reply: "approve the plan", Phase: "waiting-you"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Intent != "unknown" || !res.Shadow || res.Reason != "private_classifier_unavailable" {
+		t.Fatalf("%+v", res)
+	}
+	want := map[string]any{"team": "T01ABC", "user": "U02DEF", "channel": "D01ABC", "room": "abcdefgh",
+		"reply": "approve the plan", "phase": "waiting-you", "collect": false}
+	if c := f.calls[0]; c.Params.Name != "intent_classify" || !maps.Equal(c.Params.Arguments, want) {
+		t.Fatalf("%+v", c.Params)
+	}
+}

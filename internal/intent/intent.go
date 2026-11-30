@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package intent is the vocabulary of a Slack reply's second reading (spec SI3, SI4): the closed nine
-// intents, the schema check that turns a model's answer into one of them or into unknown, and the
-// span rule that lets the model choose what to quote but never write it. It does no I/O: the one
-// model call is model.go's, and who may be classified is the broker's.
+// Package intent is the vocabulary of a Slack reply's second reading (spec SI3, SI4): the closed
+// intents (All), the schema check that turns a model's answer into one of them or into unknown, the
+// span rule that lets the model choose what to quote but never write it, and the pause each
+// phase-bound label needs. It does no I/O: the one model call is model.go's, and who may be
+// classified, and which room's facts the pause is read from, is the broker's.
 package intent
 
 import (
@@ -18,27 +19,35 @@ import (
 	"unicode"
 )
 
-// Intent is one of the nine labels a reply can carry.
+// Intent is one of the labels in All a reply can carry.
 type Intent string
 
 // The closed vocabulary. A model answer outside it is Unknown with OutcomeInvalidOutput.
 const (
-	Status      Intent = "status"
-	Needs       Intent = "needs"
-	Changes     Intent = "changes"
-	PR          Intent = "pr"
-	Steer       Intent = "steer"
-	Amend       Intent = "amend"
-	Stop        Intent = "stop"
-	Retry       Intent = "retry"
-	RetryDeeper Intent = "retry_deeper"
-	Unknown     Intent = "unknown"
+	Status       Intent = "status"
+	Needs        Intent = "needs"
+	Changes      Intent = "changes"
+	PR           Intent = "pr"
+	Steer        Intent = "steer"
+	Amend        Intent = "amend"
+	Stop         Intent = "stop"
+	Retry        Intent = "retry"
+	RetryDeeper  Intent = "retry_deeper"
+	Answer       Intent = "answer"
+	PlanApprove  Intent = "plan_approve"
+	PlanRevise   Intent = "plan_revise"
+	PlanSplit    Intent = "plan_split"
+	SplitAccept  Intent = "split_accept"
+	SplitDecline Intent = "split_decline"
+	Unknown      Intent = "unknown"
 )
 
-// All is the ten intents, in the order the schema lists them.
-var All = []Intent{Status, Needs, Changes, PR, Steer, Amend, Stop, Retry, RetryDeeper, Unknown}
+// All is every intent, in the order the schemas list them: the model's response format, the broker's
+// output schema and Parse all read this one list, so none of them can drift from the others.
+var All = []Intent{Status, Needs, Changes, PR, Stop, Retry, RetryDeeper, Answer, PlanApprove, PlanRevise, PlanSplit,
+	SplitAccept, SplitDecline, Steer, Amend, Unknown}
 
-// Valid reports whether i is one of the nine.
+// Valid reports whether i is one of All.
 func (i Intent) Valid() bool {
 	for _, k := range All {
 		if i == k {
@@ -48,19 +57,43 @@ func (i Intent) Valid() bool {
 	return false
 }
 
-// Write reports whether the intent acts on a task once confirmed: stop, retry, steer and amend. The
-// rest are reads or nothing.
+// Write reports whether the intent acts on a task once confirmed: stop, retry, steer, amend, an
+// answer and the plan and split decisions. The rest are reads or nothing.
 func (i Intent) Write() bool {
 	switch i {
-	case Steer, Amend, Stop, Retry, RetryDeeper:
+	case Steer, Amend, Stop, Retry, RetryDeeper, Answer, PlanApprove, PlanRevise, PlanSplit, SplitAccept, SplitDecline:
 		return true
 	}
 	return false
 }
 
-// carriesText is the two intents whose extracted text survives parsing: it is what the human is
+// carriesText is the four intents whose extracted text survives parsing: it is what the human is
 // asked to confirm. Every other intent drops any text the model returned.
-func (i Intent) carriesText() bool { return i == Steer || i == Amend }
+func (i Intent) carriesText() bool { return i == Steer || i == Amend || i == Answer || i == PlanRevise }
+
+// The task pauses a phase-bound label needs: the factory's phase and reason while it waits.
+const (
+	pausePlanReview    = "plan_review"
+	pauseSplitProposed = "split_proposed"
+	pauseNeedsAuthor   = "needs_author"
+)
+
+// InPause reports whether i may be read in a task at taskPhase with reason, the room's own task facts
+// (never a word the caller sent): a plan decision only while the plan waits for review
+// (AwaitingHuman, plan_review), a split decision only while a split is proposed (Escalated,
+// split_proposed), an answer only while the scoper's question waits on the author (Escalated,
+// needs_author). Every other intent has no pause and is always in one.
+func (i Intent) InPause(taskPhase, reason string) bool {
+	switch i {
+	case PlanApprove, PlanRevise, PlanSplit:
+		return taskPhase == "AwaitingHuman" && reason == pausePlanReview
+	case SplitAccept, SplitDecline:
+		return taskPhase == "Escalated" && reason == pauseSplitProposed
+	case Answer:
+		return taskPhase == "Escalated" && reason == pauseNeedsAuthor
+	}
+	return true
+}
 
 // Outcome is how a classification ended, as maku_intent_classify_total{outcome} counts it.
 type Outcome string
@@ -75,8 +108,8 @@ const (
 	OutcomeError         Outcome = "error"
 )
 
-// Result is a classification: the label, the span of the reply it acts on (steer and amend only) and
-// the model's confidence.
+// Result is a classification: the label, the span of the reply it acts on (steer, amend, answer and
+// plan_revise only) and the model's confidence.
 type Result struct {
 	Intent     Intent
 	Text       string
@@ -91,9 +124,9 @@ type wire struct {
 }
 
 // Parse reads the model's raw answer against reply. Anything that is not the closed shape, names an
-// intent outside the nine or carries a confidence outside 0 to 1 is Unknown with OutcomeInvalidOutput;
-// a confidence under minConfidence is Unknown with OutcomeLowConfidence. Steer and amend keep the
-// span of reply the model quoted (Span), every other intent drops its text.
+// intent outside All or carries a confidence outside 0 to 1 is Unknown with OutcomeInvalidOutput;
+// a confidence under minConfidence is Unknown with OutcomeLowConfidence. Steer, amend, answer and
+// plan_revise keep the span of reply the model quoted (Span), every other intent drops its text.
 func Parse(raw []byte, reply string, minConfidence float64) (Result, Outcome) {
 	invalid := Result{Intent: Unknown}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -153,7 +186,7 @@ func fold(s string) (string, []int) {
 	return strings.TrimRight(b.String(), " "), at
 }
 
-// Span is what a steer or an amend acts on: text if it is a contiguous span of reply once case and
+// Span is what a text-bearing intent (steer, amend, answer, plan_revise) acts on: text if it is a contiguous span of reply once case and
 // whitespace are folded, returned as the reply spelled it; otherwise, an empty text included, the
 // whole reply. The model chooses what to quote and never writes it (SI4).
 func Span(reply, text string) string {

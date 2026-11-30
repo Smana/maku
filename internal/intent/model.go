@@ -83,12 +83,20 @@ Answer with one JSON object {"intent": ..., "text": ..., "confidence": ...} and 
 - "stop": asks to stop or cancel the task.
 - "retry": asks to try the task again.
 - "retry_deeper": asks to run the task again deeper or with a richer workflow (for example, "run it again deeper" or "retry with careful").
+- "answer": answers a question the task asked them (for example, "it should return 404" after being asked which status to return).
+- "plan_approve": approves the plan the task proposed as it is (for example, "the plan looks good, go ahead").
+- "plan_revise": asks for the proposed plan to change before any work starts (for example, "revise the plan to skip the migration").
+- "plan_split": asks for the proposed plan to be split into smaller tasks.
+- "split_accept": accepts the split into parts that was proposed.
+- "split_decline": declines the proposed split and keeps the task whole.
 - "unknown": anything else, including questions about workflow or merge policy, thanks and chit-chat.
-"text" is, for "steer" and "amend" only, the words of the reply that carry the guidance or the
-correction, copied exactly as written and never paraphrased; otherwise it is "".
+A plan, split or answer label only fits a reply to a plan, a split or a question; when unsure, use "unknown".
+"text" is, for "steer", "amend", "answer" and "plan_revise" only, the words of the reply that carry the
+guidance, the correction, the answer or the change asked for, copied exactly as written and never
+paraphrased, or "" when the whole reply is that text; otherwise it is "".
 "confidence" is a number from 0 to 1.`
 
-// schema is the response format: a closed object whose intent enum is the nine.
+// schema is the response format: a closed object whose intent enum is All.
 func schema() map[string]any {
 	enum := make([]string, len(All))
 	for i, k := range All {
