@@ -10,16 +10,19 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
 )
 
 // The generalized chat action routes (v5 §1.2, §3.3): a decision, a stop, a retry and an answer,
-// for any configured chat provider. Each verifies its request through ChatProof first, then binds
+// and the conversational loop's plan, split, steer and amend (chatloop.go), for any configured chat
+// provider. Each verifies its request through ChatProof first, then binds
 // the request's room and target to the signed button value, redacts its text, resolves the clicker
 // through chat_links, and only then runs the same core the legacy /api/slack/* route runs: one
 // business logic, two request shapes.
@@ -55,7 +58,8 @@ var chatDecisions = map[string]string{"approve": store.ApprovalApproved, "deny":
 
 // chatOK are the results an action route counts as ok; unavailable is an error, the rest refused.
 var chatOK = []string{store.ApprovalApproved, store.ApprovalDenied, "stopped", "retried", "stepped_up",
-	"answered", "answered_restarted", chatFiled}
+	"answered", "answered_restarted", chatFiled,
+	"plan_approved", "plan_revised", "plan_split", "split_accepted", "split_declined", chatQueued, chatAmended}
 
 // ChatLinkFinder resolves a chat user to the account linked to it; *store.Store has it.
 type ChatLinkFinder interface {
@@ -98,21 +102,30 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 	for _, r := range []struct {
 		path string
 		kind ChatActionKind
-	}{{chatStopPath, ChatStop}, {chatRetryPath, ChatRetry}, {chatAnswerPath, ChatAnswer}} {
+	}{{chatStopPath, ChatStop}, {chatRetryPath, ChatRetry}, {chatAnswerPath, ChatAnswer},
+		{chatPlanPath, ChatPlan}, {chatSplitPath, ChatSplit}, {chatSteerPath, ChatSteer}, {chatAmendPath, ChatAmend}} {
 		if s.ChatActKinds == nil || s.ChatActKinds[r.kind] {
 			mux.HandleFunc("POST "+r.path, s.chatActRoute(r.kind))
 		}
 	}
 }
 
-// chatActRoute serves one of the four action routes for kind.
+// chatActAnswer is an action route's whole answer: the closed code, and for an amendment what
+// became of its issue comment.
+type chatActAnswer struct {
+	Result string `json:"result"`
+	Mirror string `json:"mirror,omitempty"`
+}
+
+// chatActRoute serves one of the action routes for kind.
 func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, req, va, ok := s.chatActionAs(w, r, kind)
 		if !ok {
 			return
 		}
-		result := s.chatResolve(r.Context(), p, kind, req, va)
+		ans := s.chatResolve(r.Context(), p, kind, req, va)
+		result := ans.Result
 		s.ChatProof.settle(r.Context(), p.ID, kind, result)
 		if m := s.ChatProof.Metrics; m != nil {
 			m.ChatAction(r.Context(), va.Provider, string(kind), chatProofWord(va), chatActionOutcome(result))
@@ -122,77 +135,80 @@ func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 		if code := chatActStatus(result); code != http.StatusOK {
 			w.WriteHeader(code)
 		}
-		writeJSON(w, slackDecisionResult{Result: result})
+		writeJSON(w, ans)
 	}
 }
 
 // chatResolve is everything after the proof: the binding, the shapes, the text, the link, the
 // limiter and the shared core. It returns the closed code the route answers.
-func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatActionKind, req ChatActionRequest, va VerifiedAction) string {
+func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatActionKind, req ChatActionRequest, va VerifiedAction) chatActAnswer {
+	code := func(c string) chatActAnswer { return chatActAnswer{Result: c} }
 	if p.AccessToken == "" {
-		return slackNotPermitted
+		return code(slackNotPermitted)
 	}
 	_, sub, _ := strings.Cut(va.ActionID, ":")
 	decision := ""
 	if kind == ChatDecide {
 		var ok bool
 		if decision, ok = chatDecisions[sub]; !ok || !strings.HasPrefix(va.ActionID, "decide:") {
-			return chatActionMismatch
+			return code(chatActionMismatch)
 		}
 	}
-	if code := chatBound(kind, req, va); code != "" {
-		return code
+	if c := chatBound(kind, req, va); c != "" {
+		return code(c)
 	}
-	if code := s.chatFresh(va); code != "" {
-		return code
+	if c := s.chatFresh(va); c != "" {
+		return code(c)
 	}
 	if !chatActShaped(kind, req, va) {
-		return slackBadRequest
+		return code(slackBadRequest)
 	}
-	if kind == ChatAnswer {
-		if code := s.chatSecretFree(ctx, req.Text); code != "" {
-			return code
+	if req.Text != "" { // an answer, a revise note, a steer or an amendment: refused before anything reads it
+		if c := s.chatSecretFree(ctx, req.Text); c != "" {
+			return code(c)
 		}
 	}
 	if s.ChatLinks == nil {
-		return slackUnavailable
+		return code(slackUnavailable)
 	}
-	row, bound, code := s.chatThreadBound(ctx, req.Room, va)
-	if code != "" {
-		return code
+	row, bound, c := s.chatThreadBound(ctx, req.Room, va)
+	if c != "" {
+		return code(c)
 	}
 	key := va.Provider + "/" + va.WorkspaceID + "/" + va.UserID
 	switch kind {
 	case ChatDecide:
 		if !s.ChatDecide.allow(key) {
-			return slackRateLimited
+			return code(slackRateLimited)
 		}
 	default:
 		if !s.ChatAct.allow(key) {
-			return slackRateLimited
+			return code(slackRateLimited)
 		}
 	}
 	human, found, err := s.ChatLinks.ChatLink(ctx, va.Provider, va.WorkspaceID, va.UserID)
 	switch {
 	case err != nil:
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "chat link", "err", err)
-		return slackUnavailable
+		return code(slackUnavailable)
 	case !found || human == "":
-		return slackNotLinked
+		return code(slackNotLinked)
 	}
 	onBehalfOf := sponsored.FormatChatIdentity(va.Provider, va.WorkspaceID, va.UserID)
-	var result string
+	var ans chatActAnswer
 	switch kind {
+	case ChatPlan, ChatSplit, ChatSteer, ChatAmend:
+		ans = s.chatLoop(ctx, p, chatLoopAct{kind: kind, human: human, onBehalfOf: onBehalfOf, req: req, va: va})
 	case ChatDecide:
-		result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
+		ans.Result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
 			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),
 			shown: va.BoundText, bind: va.Signed})
 	case ChatAnswer:
-		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
+		ans.Result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
 	default:
-		result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, va.ActionID == chatRetryDeeper, chatProofWord(va))
+		ans.Result = s.ChatAct.actAs(ctx, s, p.AccessToken, human, onBehalfOf, string(kind), req.Room, va.ActionID == chatRetryDeeper, chatProofWord(va))
 	}
-	if bound && chatActionOutcome(result) == "ok" {
+	if bound && chatActionOutcome(ans.Result) == "ok" {
 		// Activity on the thread pushes its expiry out (v5 §1.1); a failure here costs nothing but a
 		// row that ages out sooner.
 		if _, err := s.ChatThreads.PatchChatThread(ctx, va.Provider, va.WorkspaceID, row.RoomID,
@@ -200,7 +216,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 			s.log().WarnContext(ctx, "chat thread expiry not refreshed", "err", err)
 		}
 	}
-	return result
+	return ans
 }
 
 // chatProofWord is how an action reached the broker, as its metric and its event record it.
@@ -289,19 +305,39 @@ func sameID(signed, claimed string) bool {
 }
 
 // chatActShaped checks every field the core reads, before any read: the room, the clicker, the
-// decision's approval and branch, and the answer's text. A route that carries no text refuses one.
+// decision's approval and branch, and each text within the bound the adapter capped it to (R15): an
+// answer's, a plan revise's note (one line, as the factory records it), a steer's and an
+// amendment's. A route or a sub-action that carries no text refuses one.
 func chatActShaped(kind ChatActionKind, req ChatActionRequest, va VerifiedAction) bool {
 	if !envelope.ValidID(req.Room) || !chatUserShaped(va.Provider, va.UserID) {
 		return false
 	}
-	switch kind {
-	case ChatDecide:
+	if kind == ChatDecide {
 		return req.Text == "" && slackApprovalIDRE.MatchString(req.Approval) && envelope.ValidBranch(req.Branch)
-	case ChatAnswer:
-		return req.Approval == "" && req.Branch == "" && len(req.Text) <= slackAnswerMaxText && strings.TrimSpace(req.Text) != ""
-	default:
-		return req.Text == "" && req.Approval == "" && req.Branch == ""
 	}
+	if req.Approval != "" || req.Branch != "" {
+		return false
+	}
+	switch kind {
+	case ChatAnswer:
+		return chatTextShaped(req.Text, slackAnswerMaxText)
+	case ChatPlan:
+		if va.ActionID == "plan:revise" {
+			return intent.PlanNoteOK(req.Text)
+		}
+		return req.Text == ""
+	case ChatSteer:
+		return chatTextShaped(req.Text, intent.MaxSteerText)
+	case ChatAmend:
+		return chatTextShaped(req.Text, envelope.MaxAmendText)
+	default:
+		return req.Text == ""
+	}
+}
+
+// chatTextShaped is a confirmed text: valid UTF-8, not blank, at most limit bytes.
+func chatTextShaped(text string, limit int) bool {
+	return len(text) <= limit && strings.TrimSpace(text) != "" && utf8.ValidString(text)
 }
 
 // chatSecretFree refuses a text the redactor flags, failing closed without a redactor. The rules it
@@ -330,7 +366,7 @@ func chatActStatus(result string) int {
 		return http.StatusBadRequest
 	case chatTargetMismatch, chatActionMismatch, chatNotRequester:
 		return http.StatusForbidden
-	case chatConfirmExpired, chatThreadConflict:
+	case chatConfirmExpired, chatThreadConflict, chatTaskEnded:
 		return http.StatusConflict
 	case slackRateLimited:
 		return http.StatusTooManyRequests
