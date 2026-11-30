@@ -1183,8 +1183,10 @@ caller (`not_permitted`), the link (`not_linked`, or `link_unverified` when the 
 the room's route, then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App,
 `perUserPerHour` for the author; neither is the author's own budget).
 
-The route follows the Room's `dataClass`. Only a `public` Room's reply goes to `human.chat.intents.url`; an
-`internal` one, or a Room the broker cannot read, goes to `internalURL` alone. With no `internalURL`, the
+The room is read once, as the App reads any room: only a room of its own tasks, where it is a member. The
+route follows that Room's `dataClass`. Only a `public` Room's reply goes to `human.chat.intents.url`. An
+`internal` one, one with no `dataClass`, or a Room the App may not or cannot read goes to `internalURL`
+alone, and is in no pause. With no `internalURL`, the
 answer is `unknown` with `reason: private_classifier_unavailable`, no gateway is called and no cap is spent.
 
 The answer's `intent` is one of `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`,
@@ -1207,7 +1209,8 @@ Every other intent carries no text. `textHash` is the SHA-256 of `text`, and `ex
 never stored for an `internal` Room or a DM, whatever `collect` says. A model that times out or cannot be
 reached is `unavailable`.
 
-Every call leaves one log line with the channel, the label, the confidence, the latency, the alias, and the
+Every call leaves one log line with the channel, the room, the label (with `model_intent`, the model's own
+label, when the pause gate changed it), the confidence, the latency, the alias, and the
 reply's SHA-256 and length, never the reply, and counts `maku_intent_classify_total{outcome}` and
 `maku_intent_classify_duration_seconds`.
 

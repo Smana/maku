@@ -78,6 +78,16 @@ const (
 	pauseNeedsAuthor   = "needs_author"
 )
 
+// PhaseBound reports whether i is read only in a pause (InPause): the plan and split decisions and
+// an answer.
+func (i Intent) PhaseBound() bool {
+	switch i {
+	case PlanApprove, PlanRevise, PlanSplit, SplitAccept, SplitDecline, Answer:
+		return true
+	}
+	return false
+}
+
 // InPause reports whether i may be read in a task at taskPhase with reason, the room's own task facts
 // (never a word the caller sent): a plan decision only while the plan waits for review
 // (AwaitingHuman, plan_review), a split decision only while a split is proposed (Escalated,
@@ -98,7 +108,8 @@ func (i Intent) InPause(taskPhase, reason string) bool {
 // Outcome is how a classification ended, as maku_intent_classify_total{outcome} counts it.
 type Outcome string
 
-// The outcomes Parse decides; the caller adds timeout, capped and error.
+// The outcomes Parse decides; the caller adds timeout, capped, error, private_unavailable and
+// phase_gated.
 const (
 	OutcomeOK            Outcome = "ok"
 	OutcomeLowConfidence Outcome = "low_confidence"
@@ -106,6 +117,10 @@ const (
 	OutcomeTimeout       Outcome = "timeout"
 	OutcomeCapped        Outcome = "capped"
 	OutcomeError         Outcome = "error"
+	// OutcomePrivateUnavailable is a private repository's reply with no internal route: no call made.
+	OutcomePrivateUnavailable Outcome = "private_unavailable"
+	// OutcomePhaseGated is a phase-bound label the model gave outside its pause, answered unknown.
+	OutcomePhaseGated Outcome = "phase_gated"
 )
 
 // Result is a classification: the label, the span of the reply it acts on (steer, amend, answer and

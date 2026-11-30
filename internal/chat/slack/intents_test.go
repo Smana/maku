@@ -64,7 +64,7 @@ func TestShadowAnswersAsToday(t *testing.T) {
 		t.Fatalf("%d classifications, want one", n)
 	}
 	got := rig.broker.intents[0]
-	if got.Team != "T01ABC" || got.User != "U02DEF" || got.Channel != "C03" || got.Phase != "running" || got.Collect ||
+	if got.Team != "T01ABC" || got.User != "U02DEF" || got.Channel != "C03" || got.Room != answerRoom || got.Phase != "running" || got.Collect ||
 		got.Reply != "could you please stop the task, it is going the wrong way & I am out of patience" {
 		t.Fatalf("the request = %+v", got)
 	}

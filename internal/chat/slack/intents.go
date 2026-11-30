@@ -66,7 +66,7 @@ func (a *App) tierOne(ctx context.Context, ev slackEvent, ch Channel, room strin
 		}
 	}
 	reply := slackDecode(ev.Text)
-	res, err := a.Broker.IntentClassify(ctx, IntentRequest{Team: a.TeamID, User: ev.User, Channel: ev.Channel,
+	res, err := a.Broker.IntentClassify(ctx, IntentRequest{Team: a.TeamID, User: ev.User, Channel: ev.Channel, Room: room,
 		Reply: reply, Phase: phase, Collect: ch.CollectReplies})
 	if err != nil {
 		outcome, why := intentRefused, "error"

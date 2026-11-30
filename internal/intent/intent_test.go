@@ -156,6 +156,10 @@ func TestIntent_PauseGate(t *testing.T) {
 		{Steer, "Running", "", true},
 		{Unknown, "", "", true},
 	} {
+		if tc.i.PhaseBound() != (tc.i == PlanApprove || tc.i == PlanRevise || tc.i == PlanSplit || tc.i == SplitAccept ||
+			tc.i == SplitDecline || tc.i == Answer) {
+			t.Errorf("%s.PhaseBound() = %v", tc.i, tc.i.PhaseBound())
+		}
 		if got := tc.i.InPause(tc.phase, tc.reason); got != tc.want {
 			t.Errorf("%s.InPause(%q, %q) = %v, want %v", tc.i, tc.phase, tc.reason, got, tc.want)
 		}

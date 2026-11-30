@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/intent"
@@ -281,12 +282,15 @@ func (s *Server) intentClassify(ctx context.Context, p authn.Principal, args jso
 	case !found:
 		return nil, toolError(intentNotLinked)
 	}
-	// The route before the caps: a reply that may go nowhere spends nothing.
-	public := s.intentRoomPublic(ctx, a.Room)
+	// The route before the caps: a reply that may go nowhere spends nothing. The room is read once,
+	// as the App may read it: a room of its own tasks, by membership (R13, spec §3.1).
+	room := s.intentRoomOf(ctx, a.Room, p)
+	public := room.public()
 	model := c.Model
 	if !public {
 		if c.Internal == nil {
-			s.intentLogged(a, a.Reply, 0, c.Alias, intentPrivateUnavailable, nil)
+			s.intentCounted(ctx, string(intent.OutcomePrivateUnavailable), 0)
+			s.intentLogged(a, a.Reply, 0, c.Alias, string(intent.OutcomePrivateUnavailable), nil, "")
 			return c.answer(intent.Result{Intent: intent.Unknown}, intentPrivateUnavailable), nil
 		}
 		model = c.Internal
@@ -311,25 +315,24 @@ func (s *Server) intentClassify(ctx context.Context, p authn.Principal, args jso
 	switch {
 	case errors.Is(err, intent.ErrTimeout):
 		s.intentCounted(ctx, string(intent.OutcomeTimeout), took)
-		s.intentLogged(a, reply, took, c.Alias, string(intent.OutcomeTimeout), nil)
+		s.intentLogged(a, reply, took, c.Alias, string(intent.OutcomeTimeout), nil, "")
 		return nil, toolError(intentUnavailable)
 	case errors.Is(err, intent.ErrInvalid):
 		res, outcome = intent.Result{Intent: intent.Unknown}, intent.OutcomeInvalidOutput
 	case err != nil:
 		s.intentCounted(ctx, string(intent.OutcomeError), took)
-		s.intentLogged(a, reply, took, c.Alias, string(intent.OutcomeError), nil)
+		s.intentLogged(a, reply, took, c.Alias, string(intent.OutcomeError), nil, "")
 		return nil, toolError(intentUnavailable)
 	default:
 		res, outcome = intent.Parse(raw, reply, c.MinConfidence)
 	}
-	// A label with no pause is in every one, so the room's log is folded only for a plan, split or
-	// answer label.
-	reason := ""
-	if !res.Intent.InPause("", "") && !s.intentInPause(ctx, a.Room, res.Intent) {
-		res, reason = intent.Result{Intent: intent.Unknown, Confidence: res.Confidence}, intentPhaseGated
+	// The room's log is folded only for a phase-bound label; the model's label is kept for the log.
+	reason, said := "", res.Intent
+	if res.Intent.PhaseBound() && !s.intentInPause(ctx, room, res.Intent) {
+		res, reason, outcome = intent.Result{Intent: intent.Unknown, Confidence: res.Confidence}, intentPhaseGated, intent.OutcomePhaseGated
 	}
 	s.intentCounted(ctx, string(outcome), took)
-	s.intentLogged(a, reply, took, c.Alias, string(outcome), &res)
+	s.intentLogged(a, reply, took, c.Alias, string(outcome), &res, said)
 
 	ans := c.answer(res, reason)
 	// A private repository's reply and a DM's are never kept, whatever the App says (SI19).
@@ -345,31 +348,38 @@ func (c *IntentClassifier) answer(res intent.Result, reason string) intentAnswer
 		Expires: c.now().UTC().Add(c.ConfirmTTL).Format(time.RFC3339), Shadow: c.Mode == intentModeShadow, Reason: reason}
 }
 
-// intentRoomPublic reports whether room's Room says its dataClass is public. Every other answer, an
-// unreadable or missing Room included, is internal: a reply the broker cannot place is held to the
-// private route (v5 §2.2 item 4).
-func (s *Server) intentRoomPublic(ctx context.Context, id string) bool {
-	room, found, err := s.room(ctx, id)
-	if err != nil {
-		s.log().Warn("intent_classify: room unreadable, held internal", "room", id, "err", err)
-	}
-	return found && err == nil && room.Spec.DataClass == "public"
+// intentRoom is the named room as the caller may read it: nil room for any refusal.
+type intentRoom struct {
+	room *v1alpha1.Room
+	row  store.RoomState
 }
 
-// intentInPause reports whether label may be read in room now: the pause comes from the factory's task
-// facts the room's own log carries, folded as room_summary folds them (R7), never from the caller. An
-// unreadable room or log, or a sealed one, is in no pause.
-func (s *Server) intentInPause(ctx context.Context, id string, label intent.Intent) bool {
-	room, found, err := s.room(ctx, id)
-	if err != nil || !found {
-		return false
-	}
-	row, err := s.Log.Room(ctx, id)
+// intentRoomOf reads room id once, through readRoom as p (the App, admitted to its own tasks' rooms
+// by membership, then the Read check): a room it may not read, a missing one and one that cannot be
+// read are all refused alike, so naming another room neither routes public nor reveals a pause.
+func (s *Server) intentRoomOf(ctx context.Context, id string, p authn.Principal) intentRoom {
+	room, row, _, err := s.readRoom(ctx, id, p)
 	if err != nil {
-		s.log().Warn("intent_classify: room log unreadable, no pause", "room", id, "err", err)
+		if !errors.Is(err, errNoSuchRoom) {
+			s.log().Warn("intent_classify: room unreadable, held internal", "room", id, "err", err)
+		}
+		return intentRoom{}
+	}
+	return intentRoom{room: room, row: row}
+}
+
+// public reports whether the Room says its dataClass is public. Every other answer, a refused read
+// included, is internal: a reply the broker cannot place is held to the private route (v5 §2.2 item 4).
+func (r intentRoom) public() bool { return r.room != nil && r.room.Spec.DataClass == "public" }
+
+// intentInPause reports whether label may be read in r now: the pause comes from the factory's task
+// facts the room's own log carries, folded as room_summary folds them (R7), never from the caller. A
+// refused room, an unreadable log or a sealed one is in no pause.
+func (s *Server) intentInPause(ctx context.Context, r intentRoom, label intent.Intent) bool {
+	if r.room == nil {
 		return false
 	}
-	fold, err := s.foldOf(ctx, room, row)
+	fold, err := s.foldOf(ctx, r.room, r.row)
 	if err != nil || fold.Sealed != "" || fold.Facts == nil {
 		return false
 	}
@@ -422,14 +432,18 @@ func (s *Server) intentCounted(ctx context.Context, outcome string, took time.Du
 	}
 }
 
-// intentLogged is the one structured line a classification leaves: the channel, the label, the
-// confidence, the latency, the alias, and the reply's sha256 and length. Never the reply.
-func (s *Server) intentLogged(a intentArgs, reply string, took time.Duration, alias, outcome string, res *intent.Result) {
+// intentLogged is the one structured line a classification leaves: the channel, the label, the label
+// the model gave when the gate changed it, the confidence, the latency, the alias, and the reply's
+// sha256 and length. Never the reply.
+func (s *Server) intentLogged(a intentArgs, reply string, took time.Duration, alias, outcome string, res *intent.Result, said intent.Intent) {
 	sum := sha256.Sum256([]byte(a.Reply))
 	line := []any{"channel", a.Channel, "room", a.Room, "phase", a.Phase, "outcome", outcome, "latency", took, "model", alias,
 		"sha256", hex.EncodeToString(sum[:]), "length", utf8.RuneCountInString(a.Reply), "sent", utf8.RuneCountInString(reply)}
 	if res != nil {
 		line = append(line, "intent", string(res.Intent), "confidence", res.Confidence)
+		if said != res.Intent {
+			line = append(line, "model_intent", string(said))
+		}
 	}
 	s.log().Log(context.Background(), slog.LevelInfo, "intent classified", line...)
 }
