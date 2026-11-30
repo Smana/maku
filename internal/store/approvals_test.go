@@ -817,3 +817,56 @@ func TestApprovalBinding(t *testing.T) {
 		})
 	}
 }
+
+// SI17 (R16): a human's task_amended message makes them a prompter of every run the room asks
+// for after it, so four-eyes keeps them from deciding those runs' approvals. Prompters is read
+// when an approval is requested and snapshotted on its row: an approval requested before the
+// amendment keeps the prompters it had.
+func TestStore_PromptersIncludeAmenders(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	holdBridge(t, s, room, approvalRun)
+	before, err := s.Prompters(ctx, room, approvalRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	early := approval("ap-early", "e-early", "c-early", time.Hour)
+	early.Prompters = before
+	if _, _, err := s.RequestApproval(ctx, early, approvalDraft()); err != nil {
+		t.Fatal(err)
+	}
+	amend := func(who string, kind envelope.ActorKind, n int64) {
+		t.Helper()
+		d := deciderDraft(who, n)
+		d.Actor.Kind = kind
+		d.RoomID, d.Type = room, envelope.Message
+		d.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: "also cover the CLI",
+			Delivery: envelope.DeliveryNone})
+		if _, _, err := s.Append(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	amend("human:amender", envelope.ActorHuman, 1)
+	// A plain chat message prompts nobody, and an agent's task_amended is not a human's change.
+	put := deciderDraft("human:chatter", 1)
+	put.RoomID, put.Type = room, envelope.Message
+	put.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "x", Delivery: envelope.DeliveryNone})
+	if _, _, err := s.Append(ctx, put); err != nil {
+		t.Fatal(err)
+	}
+	amend("agent:"+approvalRun, envelope.ActorAgent, 2)
+
+	for _, run := range []string{approvalRun, "bbbbbbbb"} {
+		got, err := s.Prompters(ctx, room, run)
+		if err != nil || !slices.Contains(got, "human:amender") {
+			t.Fatalf("prompters of %s = %v, %v; want the amender among them", run, got, err)
+		}
+		if slices.Contains(got, "human:chatter") || slices.Contains(got, "agent:"+approvalRun) {
+			t.Fatalf("prompters of %s = %v: only a human's amendment prompts", run, got)
+		}
+	}
+	ap, err := s.Approval(ctx, "ap-early")
+	if err != nil || slices.Contains(ap.Prompters, "human:amender") {
+		t.Fatalf("an approval requested before the amendment: prompters %v, %v", ap.Prompters, err)
+	}
+}
