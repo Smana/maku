@@ -46,7 +46,11 @@ func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, dm bool
 		f.Requester = a.isRequester(ctx, room, ev.User, ev.ThreadTS, msgs)
 	}
 	if chat.NeedsPause(p, f) {
-		f.Pause = pauseOf(a.taskSummary(ctx, room))
+		tv, ok := a.taskView(ctx, room)
+		if !ok { // a pause that cannot be read is neither guessed at nor taken as none
+			return a.threadLine(ctx, th, actUnavailableLine)
+		}
+		f.Pause = pauseOf(tv.Summary())
 	}
 	d := chat.RouteReply(p, f)
 	if d.Route == chat.RouteClassify {
@@ -76,7 +80,7 @@ func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string,
 }
 
 // confirmIntent draws d's Confirm for user: stop and retry through actConfirm, an answer through
-// answerConfirm, every loop act through T6's loopConfirm.
+// answerConfirm, every loop act through loopConfirm, whose refusals the thread is told.
 func (a *App) confirmIntent(ctx context.Context, th Thread, room, user string, d chat.Decision) string {
 	switch d.Intent {
 	case intent.Stop, intent.Retry, intent.RetryDeeper:
@@ -85,8 +89,15 @@ func (a *App) confirmIntent(ctx context.Context, th Thread, room, user string, d
 		return a.answerConfirm(ctx, th, room, user, d.Text)
 	}
 	out := a.loopConfirm(ctx, th, string(d.Intent), room, user, d.Text)
-	if out == "not_enabled" {
+	switch out {
+	case "not_enabled":
 		return a.threadLine(ctx, th, actDisabledLine(string(d.Intent)))
+	case "unavailable":
+		a.threadLine(ctx, th, actUnavailableLine)
+		return "error"
+	case "restricted":
+		a.threadLine(ctx, th, actPrivateLine)
+		return "refused"
 	}
 	return out
 }

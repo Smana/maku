@@ -410,3 +410,19 @@ func TestTopLevelCommands(t *testing.T) {
 		}
 	})
 }
+
+// loopConfirm's refusals reach the thread: a task the broker could not read, or a restricted room.
+func TestRouterLoopConfirmRefusalsAreSaid(t *testing.T) {
+	rig, ab := routerRig(t, IntentsOff, chat.PausePlanReview, "plan")
+	ab.sumErr = errLogUnreadable
+	rig.replySaid("U02DEF", "1729.9001", "approve plan")
+	if len(confirms(rig)) != 0 || rig.lastPost().text != actUnavailableLine {
+		t.Fatalf("unreadable task: %+v", rig.posts())
+	}
+	rig2, ab2 := routerRig(t, IntentsOff, chat.PausePlanReview, "plan")
+	rig2.app.Broker = restrictedBroker{ab2}
+	rig2.replySaid("U02DEF", "1729.9001", "approve plan")
+	if len(confirms(rig2)) != 0 || rig2.lastPost().text != actPrivateLine {
+		t.Fatalf("restricted task: %+v", rig2.posts())
+	}
+}
