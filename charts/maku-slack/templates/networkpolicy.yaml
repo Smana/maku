@@ -1,7 +1,8 @@
 {{- /* v4 step 6 Task 16 (D6): the App's default-deny in mode kubernetes. */ -}}
 {{- $np := .Values.networkPolicy -}}
 {{- if eq $np.mode "kubernetes" }}
-{{- if not $np.from }}{{ fail "networkPolicy.from is empty: default-deny would drop Slack's events on :8080; name your gateway's or ingress controller's pods" }}{{ end -}}
+{{- $events := eq .Values.transport "events" -}}
+{{- if and $events (not $np.from) }}{{ fail "networkPolicy.from is empty: default-deny would drop Slack's events on :8080; name your gateway's or ingress controller's pods" }}{{ end -}}
 {{- $u := urlParse (.Values.issuerURL | default "https://idp.invalid") -}}
 {{- $idpPort := int ($np.idp.port | default 0) -}}
 {{- if not $idpPort }}{{ $idpPort = ternary 443 80 (eq $u.scheme "https") }}{{ if regexMatch ":[0-9]+$" $u.host }}{{ $idpPort = regexFind "[0-9]+$" $u.host | int }}{{ end }}{{ end -}}
@@ -17,9 +18,9 @@ spec:
       app.kubernetes.io/name: factory-slack-app
   policyTypes: [Ingress, Egress]
   ingress:
-    {{- with $np.from }}
-    # Slack's events, through the gateway or ingress controller (expose.slack).
-    - from: {{- toYaml . | nindent 8 }}
+    {{- if $events }}
+    # Slack's events (transport events), through the gateway or ingress controller (expose.slack).
+    - from: {{- toYaml $np.from | nindent 8 }}
       ports: [{port: 8080, protocol: TCP}]
     {{- end }}
     # The broker's webhooks.
@@ -38,23 +39,13 @@ spec:
           podSelector:
             matchLabels: {{- toYaml $np.dns.labels | nindent 14 }}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
-    # The apiserver: the thread map.
-    - {{- with $np.apiServer.cidrs }}
-      to:
-        {{- range . }}
-        - ipBlock: {cidr: {{ . }}}
-        {{- end }}
-      {{- end }}
-      ports:
-        {{- range $np.apiServer.ports }}
-        - {port: {{ . }}, protocol: TCP}
-        {{- end }}
     # The broker's human listener: /mcp and the link routes.
     - to:
         - podSelector:
             matchLabels: {app.kubernetes.io/name: room-broker}
       ports: [{port: 8080, protocol: TCP}]
-    # Slack (slack.com, a public address: NetworkPolicy has no FQDN rule).
+    # Slack: slack.com's Web API, and Socket Mode's wss-primary and wss-backup.slack.com (public
+    # addresses: NetworkPolicy has no FQDN rule).
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

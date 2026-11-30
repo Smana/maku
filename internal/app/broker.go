@@ -33,6 +33,7 @@ import (
 	factoryv1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/coordinationview"
 	fconfig "github.com/Smana/maku/internal/factory/config"
@@ -351,10 +352,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	if a.sponsored != nil { // only a non-nil value: the interface is never a typed nil
 		humans.Sponsored = a.sponsored
 	}
-	if l := cfg.Human.SlackLink; l != nil { // the self-serve link: the App mints, a human confirms, the factory reads
-		humans.SlackLink = &humanapi.SlackLinker{Store: st, Principal: "system:" + l.Principal, TeamID: l.TeamID, Repository: l.Repository}
-		api.SlackLinks, api.ChatLinks, api.LinkReader = st, st, fconfig.PrincipalFactory
-	}
+	wireChatLink(cfg, humans, api, st)
 	if l := cfg.Human.GitHubLink; l != nil { // the GitHub account link (v4 D8): a human links, the factory reads
 		if humans.GitHubLink, err = githubLinker(l, st, humans.Identity); err != nil {
 			return fmt.Errorf("room-broker: %w", err)
@@ -367,9 +365,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
 	}
 	slackAndChatRoutes(humans, cfg, st, mgr.GetClient(), ns, m, log)
-	if sc, on := cfg.SlackIntents(); on { // intent_classify: the App's read-only classification (natural-language intents)
-		humans.Intents = intentClassifier(sc, st, red)
-	}
+	wireChatIntents(cfg, humans, st, red)
 	if v := coordinationViews(cfg, mgr.GetAPIReader(), ns); v != nil {
 		humans.CoordinationViews = v
 		if g := coordinationWrites(cfg); g != nil {
@@ -682,10 +678,97 @@ func confirmTTL(cfg config.Config) time.Duration {
 	return 0
 }
 
+// chatLinkStore is what the self-serve link reads and writes, on both listeners; *store.Store has it.
+type chatLinkStore interface {
+	humanapi.SlackLinkStore
+	bridgeapi.SlackLinks
+	bridgeapi.ChatLinks
+}
+
+// wireChatLink serves the self-serve link (chatLink): the App mints, a human confirms on the link
+// page, and the factory reads the link to resolve onBehalfOf.
+func wireChatLink(cfg config.Config, humans *humanapi.Server, api *bridgeapi.Server, st chatLinkStore) {
+	if l, on := chatLink(cfg); on {
+		humans.SlackLink = &humanapi.SlackLinker{Store: st, Principal: "system:" + l.principal, TeamID: l.team, Repository: l.repository}
+		api.SlackLinks, api.ChatLinks, api.LinkReader = st, st, fconfig.PrincipalFactory
+	}
+}
+
+// intentStore is what intent_classify reads and writes: the links its author resolves through and
+// the opt-in samples; *store.Store has it.
+type intentStore interface {
+	humanapi.SlackLinkFinder
+	humanapi.IntentSamples
+}
+
+// wireChatIntents serves intent_classify (chatIntents), the App's read-only classification.
+func wireChatIntents(cfg config.Config, humans *humanapi.Server, st intentStore, red humanapi.Redactor) {
+	if ci, on := chatIntents(cfg); on {
+		humans.Intents = ci.classifier(st, red)
+	}
+}
+
+// chatLinkConfig is the self-serve link a broker serves: the adapter's principal, its workspace and
+// the link page's repository.
+type chatLinkConfig struct{ principal, team, repository string }
+
+// chatLink is the self-serve link: human.slackLink when the file has it, else a native
+// human.chat.providers.slack (final review I1), so a native install's onBehalfOf resolves instead of
+// answering not_linked. A provider the legacy shim synthesized grants no link its file did not set.
+func chatLink(cfg config.Config) (chatLinkConfig, bool) {
+	if l := cfg.Human.SlackLink; l != nil {
+		return chatLinkConfig{principal: l.Principal, team: l.TeamID, repository: l.Repository}, true
+	}
+	if s := cfg.Human.Chat.Providers.Slack; s != nil && s.Enabled && !cfg.ChatSynthesized() {
+		return chatLinkConfig{principal: s.Principal, team: s.WorkspaceID, repository: s.LinkRepository}, true
+	}
+	return chatLinkConfig{}, false
+}
+
+// chatIntentsConfig is intent_classify's wiring: the route, principal and caps in the legacy
+// block's shape, the mode, and the internal route private repositories' replies are held to.
+type chatIntentsConfig struct {
+	sc                           config.SlackIntentsConfig
+	mode                         string
+	internalURL, internalKeyFile string
+}
+
+// chatIntents is intent_classify's wiring: human.slackIntents when the file has it, else a native
+// human.chat.intents for the native provider's principal and workspace (final review I1), off under
+// mode off.
+func chatIntents(cfg config.Config) (chatIntentsConfig, bool) {
+	if sc, on := cfg.SlackIntents(); on {
+		return chatIntentsConfig{sc: sc, mode: config.ChatIntentsOn}, true
+	}
+	ci, on := cfg.ChatIntents()
+	s := cfg.Human.Chat.Providers.Slack
+	if !on || cfg.ChatSynthesized() || s == nil || !s.Enabled || ci.Mode == config.ChatIntentsOff {
+		return chatIntentsConfig{}, false
+	}
+	return chatIntentsConfig{
+		sc: config.SlackIntentsConfig{Principal: s.Principal, TeamID: s.WorkspaceID, URL: ci.URL, APIKeyFile: ci.APIKeyFile,
+			Model: config.ClassifyModel, Deadline: config.Duration{Duration: config.DefaultClassifyDeadline},
+			MinConfidence: ci.MinConfidence, ConfirmTTL: ci.ConfirmTTL, MaxInputChars: ci.MaxInputChars,
+			DailyCalls: ci.DailyCalls, PerUserPerHour: ci.PerUserPerHour, RetentionDays: ci.RetentionDays},
+		mode: ci.Mode, internalURL: ci.InternalURL, internalKeyFile: ci.InternalAPIKeyFile,
+	}, true
+}
+
+// classifier is the wiring as the human API serves it.
+func (c chatIntentsConfig) classifier(st intentStore, red humanapi.Redactor) *humanapi.IntentClassifier {
+	ic := intentClassifier(c.sc, st, red)
+	ic.Mode = c.mode
+	if c.internalURL != "" {
+		ic.Internal = intent.Model{URL: c.internalURL, Alias: c.sc.Model, KeyFile: c.internalKeyFile, Deadline: c.sc.Deadline.Duration,
+			HC: httpx.New(c.sc.Deadline.Duration, nil)}
+	}
+	return ic
+}
+
 // intentClassifier is human.slackIntents as the human API serves it: the one bounded call through the
 // audited egress client to the gateway's `classifier` client, the link tables the author is resolved
 // through, and the opt-in sample store behind the redactor (SI3, SI12, SI19).
-func intentClassifier(sc config.SlackIntentsConfig, st *store.Store, red humanapi.Redactor) *humanapi.IntentClassifier {
+func intentClassifier(sc config.SlackIntentsConfig, st intentStore, red humanapi.Redactor) *humanapi.IntentClassifier {
 	return &humanapi.IntentClassifier{
 		Principal: "system:" + sc.Principal, TeamID: sc.TeamID, Alias: sc.Model,
 		Model: intent.Model{URL: sc.URL, Alias: sc.Model, KeyFile: sc.APIKeyFile, Deadline: sc.Deadline.Duration,

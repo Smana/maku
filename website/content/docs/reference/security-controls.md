@@ -391,12 +391,12 @@ secret, never in the config. The key file is re-read at each delivery.
 
 ## The Slack App
 
-The factory's Slack App (`cmd/maku-slack`, [docs/slack.md]({{< relref "/docs/use/slack.md" >}})) is the only component with a public route: `POST /slack/events`, matched exactly. The invariants, each held by a named test:
+The Slack adapter (`cmd/maku-slack`, [docs/slack.md]({{< relref "/docs/use/slack.md" >}})) holds no Slack signing secret and no Kubernetes access. Under Socket Mode, its default, it serves nothing public: Slack reaches it over the WebSocket the app-level token opens. Under `transport: events` it serves `POST /slack/events` (events and button presses, told apart by content type; `POST /slack/interactions` is an alias), matched exactly, and the broker verifies every request it acts on. The invariants, each held by a named test:
 
 | # | Invariant | Test |
 |---|---|---|
-| 5 | A bad Slack signature or a stale timestamp is `401` before the body is parsed. The signature is `v0=` + HMAC-SHA256 over `v0:<timestamp>:<raw body>`, compared in constant time, within 5 minutes, on a body capped at 1 MiB | `TestSlackSignature` |
-| 6 | A check mark from an unlinked user or a non-maintainer files nothing | `TestReactionFlow` |
+| 5 | Under the Events API nothing is acted on before the broker verified it: an event goes to `POST /api/chat/verify` with its raw body and Slack's two headers (a refusal is `401`, nothing acted on), a write click rides to its action route as proof, and a write click with no signature or a timestamp more than 5 minutes off takes no queue slot. Bodies are capped at 1 MiB | `TestSlackEvents_CallsBrokerVerifyAndNeverHoldsSecret`, `TestEventsWriteClickNeedsAFreshSignature` |
+| 6 | Only a proposal's author files it, in two steps: the proposal's Confirm opens a Confirm card, whose `confirm:task` the App and then the broker hold to the requester, the card's age and its bound line. A reaction files nothing | `TestProposalConfirm` |
 | 7 | No Slack message carries room text: thread lines are templates of ids, states, closed codes and the room's URL | `TestThreadMessagesCarryNoText` |
 | 8 | No tool and no Slack *reply* approves or steers: the App reads no reply in a thread as a command, and no sponsored tool decides. The one Slack path that decides is a signed **button** on a broker-posted card, for `forge.push` only, resolved to the linked human's room standing and repository write, four-eyes included, and recorded as that human's decision | `TestSlackNeverDecidesOnAThreadReply`, `TestSponsoredToolList`, `TestSlackDecidesForgePushOnly` |
 
@@ -419,11 +419,12 @@ The factory's Slack App (`cmd/maku-slack`, [docs/slack.md]({{< relref "/docs/use
   | `sealed` | The room is sealed |
 
 - **One workspace.** `teamID` is required; an event from any other workspace is dropped.
-- **A check mark files only when** the reacting user is linked, in the factory's `onBehalfOf.slack` or by a self-serve link, the message is the bot's own draft (its user is the bot's, and its metadata hash matches), and the channel is configured. A second check mark on the same draft is a duplicate and files nothing.
+- **A Confirm card files only when** its presser is the proposal's author and is linked, in the factory's `onBehalfOf.slack` or by a self-serve link, the card is the bot's own and binds the thread's latest proposal (its metadata hash matches), it is younger than `confirmTTL`, and its line is the one it showed; the broker checks the same again on `POST /api/chat/tasks`. A second Confirm on the same plan is a duplicate and files nothing.
 - **A self-serve link is proved on both sides** ([design and threat model](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-10-28-slack-self-serve-link-design.md)): Slack proves the Slack user (a signed mention, answered ephemerally), ZITADEL the account (the rooms web UI's session only, never a maku or MCP token, and a same-origin POST). A link never moves to another account silently. The code is single use, 10 minutes, stored as its sha256 only, for the App's one workspace. The record names a ZITADEL account, read by `system:factory` alone; the factory resolves the account's current GitHub login itself and still holds it to the maintainers, and the Filed line names the sponsor. The App can mint codes and unlink, never create or read a link.
 - **Secrets stay in the App.** The bot token and the client-credentials secret are mounted files, read at use. Neither reaches the broker or a run: the broker gets a ZITADEL access token, never Slack's, and a run never sees either.
 - **The App's token** is a client-credentials grant with the project-audience scope, the same scope `maku` uses. The factory proves the principal itself from that token and the `on_behalf_of` it names.
 - **A key problem is not a bad signature.** A webhook key the App cannot read answers `503 no_key`, counted apart from `bad_signature`. It is not a hold: the broker retries after 10s, 1m and 5m, then counts a failure, and three given-up deliveries disable the subscriber until its `generation` is bumped, so events are lost meanwhile ([recovery]({{< relref "/docs/use/slack.md#state" >}})).
+- **No Kubernetes, no thread state of its own.** The binary links no `k8s.io` or controller-runtime package (`hack/slackdeps.sh`), and the thread map is the broker's `/api/chat/threads`, scoped to the App's workspace by its principal.
 - **Redelivery.** Slack events and broker webhooks are deduplicated in memory (one replica). Two concurrent redeliveries of one id can both pass the check before either finishes; the worst case is one duplicate thread line.
 
 ## maku on the developer's machine

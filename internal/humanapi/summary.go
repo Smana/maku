@@ -50,6 +50,9 @@ func (s *Server) summaryOf(ctx context.Context, id string, p authn.Principal, af
 	if err != nil {
 		return summary.Summary{}, err
 	}
+	if stub, ok := s.chatStubOf(p, room); ok {
+		return summary.Summary{}, restrictedRoom{stub}
+	}
 	fold, err := s.foldOf(ctx, room, row)
 	if err != nil {
 		return summary.Summary{}, err

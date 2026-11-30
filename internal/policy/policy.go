@@ -3,6 +3,8 @@
 // Package policy is SP2 §1's authorization matrix: the one enforcement point (T7).
 // Allowed decides an action for a Subject; Groups admits a human and Resolves their
 // standing in one room. The group names are config, never constants here (Seams).
+// The matrix itself lives in policy/matrix, free of the Room CRD and token verification;
+// every name of it is re-exported here.
 package policy
 
 import (
@@ -11,11 +13,8 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/policy/matrix"
 )
-
-// policyEngine is the broker's approval-policy principal, the only system caller that
-// decides an approval (S10).
-const policyEngine = "system:policy"
 
 // Groups names the identity provider's two agent groups, taken from config.
 type Groups struct {
@@ -24,123 +23,46 @@ type Groups struct {
 }
 
 // Role is a human's cumulative standing in a room: None < Watcher < Collaborator < Owner.
-type Role int
+type Role = matrix.Role
 
 // The roles, in increasing order of what they allow.
 const (
-	None Role = iota
-	Watcher
-	Collaborator
-	Owner
+	None         = matrix.None
+	Watcher      = matrix.Watcher
+	Collaborator = matrix.Collaborator
+	Owner        = matrix.Owner
 )
 
 // ParseRole maps a Room member's role to a Role; anything unknown is None.
-func ParseRole(s string) Role {
-	switch s {
-	case "watcher":
-		return Watcher
-	case "collaborator":
-		return Collaborator
-	case "owner":
-		return Owner
-	}
-	return None
-}
+func ParseRole(s string) Role { return matrix.ParseRole(s) }
 
 // Subject is who acts, with their standing in one room.
-type Subject struct {
-	Kind     envelope.ActorKind
-	ID       string
-	Role     Role
-	Approver bool // the room's approver flag
-	Driver   bool // holds the driver token
-	WebUI    bool // came through the web client, not a CLI token (ruling P18)
-	// Sponsored marks a sponsored principal (R13): it reads, whatever else its kind is granted.
-	Sponsored bool
-}
+type Subject = matrix.Subject
 
 // Action is one thing a Subject may do in a room.
-type Action string
+type Action = matrix.Action
 
 // The §1 actions.
 const (
-	Read          Action = "read"
-	Chat          Action = "chat"
-	Queue         Action = "queue"
-	Steer         Action = "steer"
-	Interrupt     Action = "interrupt"
-	StartRun      Action = "start_run"
-	Decide        Action = "decide"
-	DriverRequest Action = "driver_request"
-	DriverGive    Action = "driver_give"
-	DriverTake    Action = "driver_take"
-	Fork          Action = "fork"
-	Invite        Action = "invite"
-	Close         Action = "close"
-	PromoteQueued Action = "promote_queued"
-	RemoveQueued  Action = "remove_queued" // the author check is the caller's
+	Read          = matrix.Read
+	Chat          = matrix.Chat
+	Queue         = matrix.Queue
+	Steer         = matrix.Steer
+	Interrupt     = matrix.Interrupt
+	StartRun      = matrix.StartRun
+	Decide        = matrix.Decide
+	DriverRequest = matrix.DriverRequest
+	DriverGive    = matrix.DriverGive
+	DriverTake    = matrix.DriverTake
+	Fork          = matrix.Fork
+	Invite        = matrix.Invite
+	Close         = matrix.Close
+	PromoteQueued = matrix.PromoteQueued
+	RemoveQueued  = matrix.RemoveQueued
 )
 
-// uiOnly is never allowed from a CLI token, which a local agent can drive (§8, ruling P18).
-func uiOnly(a Action) bool {
-	switch a {
-	case Steer, Interrupt, Decide, DriverRequest, DriverGive, DriverTake, PromoteQueued:
-		return true
-	}
-	return false
-}
-
 // Allowed reports whether s may perform a in the room s was resolved for.
-func Allowed(s Subject, a Action) bool {
-	if s.Sponsored { // R13: a sponsored principal reads rooms it watches, whatever its kind is granted
-		return a == Read && s.Role >= Watcher
-	}
-	switch s.Kind {
-	case envelope.ActorAgent:
-		return a == Read || a == Chat // room_read, room_post; handoff and verdict are gated per tool
-	case envelope.ActorSystem:
-		switch a {
-		case Decide:
-			return s.ID == policyEngine // never an agent, never the factory (S10)
-		case Steer, Interrupt, PromoteQueued, DriverGive:
-			// A give from a non-holder is a take, and promoting a queued message
-			// is steering (review I1).
-			return s.Driver
-		case DriverRequest, DriverTake:
-			return false // a system holder gives, and yields to humans
-		case Read, Chat, Queue, StartRun, Fork, Invite, Close:
-			// The section 1 matrix's system grants, kept explicit: the system API's
-			// reads, posts and queued messages, the factory's run request, and the
-			// matrix's fork, invite and close. A new Action is not granted by omission.
-			return true
-		default:
-			return false
-		}
-	case envelope.ActorHuman:
-	default:
-		return false
-	}
-	if uiOnly(a) && !s.WebUI {
-		return false
-	}
-	switch a {
-	case Read, Fork:
-		return s.Role >= Watcher || s.Driver
-	case Chat, Queue, RemoveQueued:
-		return s.Role >= Collaborator || s.Driver
-	case Steer, Interrupt, PromoteQueued, DriverGive:
-		return s.Driver
-	case StartRun:
-		return s.Driver || s.Role == Owner
-	case Decide:
-		return s.Approver || s.Role == Owner
-	case DriverRequest:
-		return s.Role >= Collaborator && !s.Driver
-	case DriverTake, Invite, Close:
-		return s.Role == Owner
-	}
-	return false
-}
+func Allowed(s Subject, a Action) bool { return matrix.Allowed(s, a) }
 
 // in reports whether p carries the group name; an unset name never matches.
 func in(p authn.Principal, name string) bool {

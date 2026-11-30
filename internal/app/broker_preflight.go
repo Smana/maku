@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -289,4 +291,13 @@ func brokerPreflight(cfg config.Config, db preflightDB) brokerChecks {
 		b.Models = append(b.Models, modelClient{Name: "classifier", URL: s.URL, KeyFile: s.APIKeyFile, Alias: cmp.Or(s.Model, config.ClassifyModel)})
 	}
 	return b
+}
+
+// fileValue reads a one-line secret file at use, so a rotated Secret applies; "" when unreadable.
+func fileValue(path string) string {
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }

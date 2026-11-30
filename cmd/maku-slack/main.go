@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command maku-slack is the factory's Slack App: a mention drafts a run, a maintainer's
-// check mark files it, and the broker's webhooks tell the thread. `maku-slack --config
-// <file>` runs it; its wiring is app.RunSlackApp.
+// Command maku-slack is Maku's Slack adapter: a mention or a DM plans a task, its author confirms it,
+// and the broker's webhooks narrate the thread. `maku-slack --config <file>` runs it; its wiring is
+// slackapp.RunSlackApp.
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Smana/maku/internal/app"
+	"github.com/Smana/maku/internal/app/slackapp"
 	"github.com/Smana/maku/internal/logging"
 )
 
@@ -26,7 +26,7 @@ func run() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	if err := app.RunSlackApp(ctx, log, os.Args[1:], os.Getenv); err != nil {
+	if err := slackapp.RunSlackApp(ctx, log, os.Args[1:], os.Getenv); err != nil {
 		log.Error("maku-slack stopped", "err", err)
 		return 1
 	}

@@ -7,9 +7,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/Smana/maku/internal/factory/config"
 )
+
+// PrivateCodeSentence is v4 D3's sentence: what privateCode.acknowledged states. The Repository's
+// PrivateCode condition, the docs and the banner say it; config re-exports it. It lives here so this
+// table imports no factory config, and with it no Kubernetes package.
+const PrivateCodeSentence = "A Repository serving private code needs spec.privateCode.acknowledged: true. " +
+	"That field states the code is sent to the configured models, which are usually SaaS."
 
 // Words are the short label, long explanation and next step for one reason.
 type Words struct {
@@ -143,7 +147,7 @@ var table = map[string]Words{
 	"policy_unavailable":            {Short: "waiting to read the merge policy", Long: "the repository's merge policy could not be read recently, so auto-merge waits", Next: ""},
 	"pr_closed":                     {Short: "the pull request was closed", Long: "the pull request was closed", Next: ""},
 	"principal_unknown":             {Short: "the API principal that requested it is …", Long: "the API principal that requested it is no longer in the factory's configuration", Next: ""},
-	"private_code_unacknowledged":   {Short: "this repository is private code; a fact…", Long: "this repository is private code. " + config.PrivateCodeSentence + " A maintainer of the factory sets it on the Repository, then labels the issue again", Next: ""},
+	"private_code_unacknowledged":   {Short: "this repository is private code; a fact…", Long: "this repository is private code. " + PrivateCodeSentence + " A maintainer of the factory sets it on the Repository, then labels the issue again", Next: ""},
 	"private_repository":            {Short: "This factory runs as a demo, which serv…", Long: "This factory runs as a demo, which serves public repositories only: in the demo, an agent can read the model key and the GitHub token", Next: ""},
 	"prompt_invalid":                {Short: "the routine prompt failed validation", Long: "the repo-owned routine prompt failed validation or could not be read as a regular file", Next: "a maintainer fixes the routine prompt on the default branch and retries"},
 	"proposal_filed":                {Short: "the triager filed a public proposal", Long: "the triager filed a public proposal for a maintainer to review (factory/ready)", Next: ""},

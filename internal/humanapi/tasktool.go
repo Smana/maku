@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -35,7 +36,7 @@ const (
 
 var (
 	taskInputSchema  = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","pattern":"^[a-z2-7]{8}$"},"since":{"type":"string","pattern":"^(seq:[0-9]{1,18}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))$"}}}`)
-	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room","text","cursor","status","canStart","untrusted"],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
+	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
 	taskRoomPathRE   = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
 )
 
@@ -84,6 +85,9 @@ func (s *Server) taskTool(ctx context.Context, p authn.Principal, args json.RawM
 		return nil, bad
 	}
 	env, err := s.readTask(ctx, a.Task, p, since)
+	if r, ok := errors.AsType[restrictedRoom](err); ok {
+		return viewResult{text: chatStubText([]chatStub{r.stub}), data: taskStub{APIVersion: taskVersion, chatStub: r.stub}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +98,9 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 	room, row, sub, err := s.readRoom(ctx, id, p)
 	if err != nil {
 		return taskEnvelope{}, err
+	}
+	if stub, ok := s.chatStubOf(p, room); ok {
+		return taskEnvelope{}, restrictedRoom{stub}
 	}
 	fold, err := s.foldOf(ctx, room, row)
 	if err != nil {

@@ -17,7 +17,9 @@ import (
 )
 
 // The chat thread bindings (v5 §1.2, Q7): which provider thread (or DM) a room's task is narrated
-// in, kept in Postgres rather than an adapter's ConfigMap. Every read and write is scoped to the
+// in, kept in Postgres rather than an adapter's ConfigMap. A row is one room's: a thread hosts
+// several rooms (a wholePlans plan's secondary rooms, a coordination family, ruling R-B2), and a
+// room is bound to its thread at its first write. Every read and write is scoped to the
 // caller's configured (provider, workspace), taken from its sponsored principal and never from the
 // request: a body that names a workspace is refused as an unknown field.
 
@@ -34,13 +36,14 @@ var chatIDRE = regexp.MustCompile(`^[A-Za-z0-9._=@:!+-]{1,128}$`)
 // ChatThreadStore is the part of the store the thread routes read and write; *store.Store has it.
 type ChatThreadStore interface {
 	UpsertChatThread(ctx context.Context, t store.ChatThread, now time.Time) error
-	ChatThread(ctx context.Context, provider, workspace, channel, thread string, now time.Time) (store.ChatThread, bool, error)
+	ChatThreads(ctx context.Context, provider, workspace, channel, thread string, now time.Time) ([]store.ChatThread, error)
 	ChatThreadByRoom(ctx context.Context, provider, workspace, roomID string, now time.Time) (store.ChatThread, bool, error)
-	PatchChatThread(ctx context.Context, provider, workspace, channel, thread string, p store.ChatThreadPatch, now time.Time) (bool, error)
+	PatchChatThread(ctx context.Context, provider, workspace, roomID string, p store.ChatThreadPatch, now time.Time) (bool, error)
 }
 
-// chatThreadIn is PUT /api/chat/threads's body: one thread's binding, without its scope and
-// without isDM, which the broker derives from the channel id (v5 §1.1).
+// chatThreadIn is PUT /api/chat/threads's body: one room's binding to its thread, without its
+// scope and without isDM, which the broker derives from the channel id (v5 §1.1). Author and filer
+// may be empty: an upkeep room has neither.
 type chatThreadIn struct {
 	Channel       string `json:"channel"`
 	Thread        string `json:"thread"`
@@ -54,11 +57,23 @@ type chatThreadIn struct {
 	TaskID        string `json:"taskID,omitempty"`
 }
 
-// chatThreadOut is one binding as the routes answer it.
+// chatThreadOut is one binding as the routes answer it: the room's per-thread state (its end line,
+// whether its done notification mentioned, a coordination parent's marker) when set.
 type chatThreadOut struct {
 	chatThreadIn
-	IsDM      bool      `json:"isDM"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	EndMessage    string    `json:"endMessage,omitempty"`
+	DoneMentioned bool      `json:"doneMentioned,omitempty"`
+	Coordination  string    `json:"coordination,omitempty"`
+	IsDM          bool      `json:"isDM"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+}
+
+// chatThreadOutOf is t as the routes answer it.
+func chatThreadOutOf(t store.ChatThread) chatThreadOut {
+	return chatThreadOut{chatThreadIn: chatThreadIn{Channel: t.Channel, Thread: t.Thread, Room: t.RoomID, Repository: t.Repository,
+		Author: t.AuthorUser, Filer: t.FilerUser, FeedChannel: t.FeedChannelID, FeedMessage: t.FeedMessageID,
+		PinnedMessage: t.PinnedMessageID, TaskID: t.TaskID}, EndMessage: t.EndMessageID, DoneMentioned: t.DoneMentioned,
+		Coordination: t.Coordination, IsDM: t.IsDM, ExpiresAt: t.ExpiresAt}
 }
 
 // chatThreadPatch is PATCH /api/chat/threads/{room}'s body: the fields it sets, absent ones kept.
@@ -67,6 +82,9 @@ type chatThreadPatch struct {
 	FeedMessage   *string `json:"feedMessage,omitempty"`
 	PinnedMessage *string `json:"pinnedMessage,omitempty"`
 	TaskID        *string `json:"taskID,omitempty"`
+	EndMessage    *string `json:"endMessage,omitempty"`
+	DoneMentioned *bool   `json:"doneMentioned,omitempty"`
+	Coordination  *string `json:"coordination,omitempty"`
 }
 
 // chatThreadRoutes registers the four thread routes.
@@ -77,7 +95,8 @@ func (s *Server) chatThreadRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH "+chatThreadsPath+"/{room}", s.chatThreadPatch)
 }
 
-// chatThreadGet is GET /api/chat/threads?channel=&thread=: the caller's binding of that thread.
+// chatThreadGet is GET /api/chat/threads?channel=&thread=: every room the caller's thread hosts,
+// {"threads": [...]}, oldest binding first; an unbound thread is an empty list, not a 404.
 func (s *Server) chatThreadGet(w http.ResponseWriter, r *http.Request) {
 	_, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -88,8 +107,20 @@ func (s *Server) chatThreadGet(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
 		return
 	}
-	t, found, err := s.ChatThreads.ChatThread(r.Context(), cfg.Name, cfg.WorkspaceID, channel, thread, s.now())
-	s.chatThreadFound(w, r, t, found, err)
+	rows, err := s.ChatThreads.ChatThreads(r.Context(), cfg.Name, cfg.WorkspaceID, channel, thread, s.now())
+	if err != nil {
+		s.log().WarnContext(r.Context(), "chat thread unreadable", "err", err)
+		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+		return
+	}
+	out := make([]chatThreadOut, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, chatThreadOutOf(t))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, struct {
+		Threads []chatThreadOut `json:"threads"`
+	}{out})
 }
 
 // chatThreadGetRoom is GET /api/chat/threads/{room}: the caller's binding of that room.
@@ -118,17 +149,15 @@ func (s *Server) chatThreadFound(w http.ResponseWriter, r *http.Request, t store
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, struct {
 			Thread chatThreadOut `json:"thread"`
-		}{chatThreadOut{chatThreadIn: chatThreadIn{Channel: t.Channel, Thread: t.Thread, Room: t.RoomID, Repository: t.Repository,
-			Author: t.AuthorUser, Filer: t.FilerUser, FeedChannel: t.FeedChannelID, FeedMessage: t.FeedMessageID,
-			PinnedMessage: t.PinnedMessageID, TaskID: t.TaskID}, IsDM: t.IsDM, ExpiresAt: t.ExpiresAt}})
+		}{chatThreadOutOf(t)})
 	}
 }
 
-// chatThreadPut is PUT /api/chat/threads: bind one thread of the caller's at its first write. The
-// room must exist (404 not_found otherwise): a binding squatted on a room not yet minted would lock
-// its real thread out for the row's lifetime. The same binding again refreshes its expiry; a thread
-// or room already bound to another identity is 409 thread_conflict, and the presentation columns
-// change only through PATCH.
+// chatThreadPut is PUT /api/chat/threads: bind one room to a thread of the caller's at its first
+// write. The room must exist (404 not_found otherwise): a binding squatted on a room not yet minted
+// would lock its real thread out for the row's lifetime. The same binding again refreshes its
+// expiry; a room already bound to another thread or identity is 409 thread_conflict, another room
+// of the same thread is not, and the presentation and state columns change only through PATCH.
 func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	_, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -158,8 +187,8 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 		PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID}, s.now())
 	switch {
 	case errors.Is(err, store.ErrChatThreadConflict):
-		s.ChatProof.countedResult(r.Context(), cfg, "", "thread_conflict", nil)
-		chatAnswer(w, http.StatusConflict, "thread_conflict")
+		s.ChatProof.countedResult(r.Context(), cfg, "", chatThreadConflict, nil)
+		chatAnswer(w, http.StatusConflict, chatThreadConflict)
 	case err != nil:
 		s.log().WarnContext(r.Context(), "chat thread unwritable", "err", err)
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
@@ -168,8 +197,8 @@ func (s *Server) chatThreadPut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// chatThreadPatch is PATCH /api/chat/threads/{room}: set the feed, pinned message or task of the
-// caller's binding of that room, refreshing its expiry.
+// chatThreadPatch is PATCH /api/chat/threads/{room}: set the feed, pinned message, task, end line,
+// done mention or coordination marker of the caller's binding of that room, refreshing its expiry.
 func (s *Server) chatThreadPatch(w http.ResponseWriter, r *http.Request) {
 	_, cfg, ok := s.chatCaller(w, r)
 	if !ok {
@@ -181,13 +210,9 @@ func (s *Server) chatThreadPatch(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
 		return
 	}
-	now := s.now()
-	t, found, err := s.ChatThreads.ChatThreadByRoom(r.Context(), cfg.Name, cfg.WorkspaceID, room, now)
-	if err == nil && found {
-		found, err = s.ChatThreads.PatchChatThread(r.Context(), cfg.Name, cfg.WorkspaceID, t.Channel, t.Thread,
-			store.ChatThreadPatch{FeedChannelID: in.FeedChannel, FeedMessageID: in.FeedMessage,
-				PinnedMessageID: in.PinnedMessage, TaskID: in.TaskID}, now)
-	}
+	found, err := s.ChatThreads.PatchChatThread(r.Context(), cfg.Name, cfg.WorkspaceID, room,
+		store.ChatThreadPatch{FeedChannelID: in.FeedChannel, FeedMessageID: in.FeedMessage, PinnedMessageID: in.PinnedMessage,
+			TaskID: in.TaskID, EndMessageID: in.EndMessage, DoneMentioned: in.DoneMentioned, Coordination: in.Coordination}, s.now())
 	switch {
 	case err != nil:
 		s.log().WarnContext(r.Context(), "chat thread unwritable", "err", err)
@@ -216,24 +241,28 @@ func chatAnswer(w http.ResponseWriter, status int, code string) {
 	writeJSON(w, slackDecisionResult{Result: code})
 }
 
-// chatThreadShapedIn checks every id of a binding against its provider's shape; the optional ones
-// may be empty.
+// chatThreadShapedIn checks every id of a binding against its provider's shape; the optional ones,
+// author and filer included (an upkeep room has neither), may be empty.
 func chatThreadShapedIn(provider string, in chatThreadIn) bool {
 	return chatChannelShaped(provider, in.Channel) && chatThreadShaped(provider, in.Thread) && envelope.ValidID(in.Room) &&
-		repositoryRE.MatchString(in.Repository) && chatUserShaped(provider, in.Author) && chatUserShaped(provider, in.Filer) &&
+		repositoryRE.MatchString(in.Repository) && (in.Author == "" || chatUserShaped(provider, in.Author)) &&
+		(in.Filer == "" || chatUserShaped(provider, in.Filer)) &&
 		(in.FeedChannel == "" || chatChannelShaped(provider, in.FeedChannel)) &&
 		(in.FeedMessage == "" || chatThreadShaped(provider, in.FeedMessage)) &&
 		(in.PinnedMessage == "" || chatThreadShaped(provider, in.PinnedMessage)) &&
 		(in.TaskID == "" || envelope.ValidID(in.TaskID))
 }
 
-// chatPatchShaped is chatThreadShapedIn for the fields a patch sets; an empty value clears one.
+// chatPatchShaped is chatThreadShapedIn for the fields a patch sets; an empty value clears one. The
+// end line is a message id; the coordination marker an opaque token of the chat id charset.
 func chatPatchShaped(provider string, in chatThreadPatch) bool {
 	ok := func(p *string, shaped func(string) bool) bool { return p == nil || *p == "" || shaped(*p) }
 	return ok(in.FeedChannel, func(v string) bool { return chatChannelShaped(provider, v) }) &&
 		ok(in.FeedMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
 		ok(in.PinnedMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
-		ok(in.TaskID, envelope.ValidID)
+		ok(in.TaskID, envelope.ValidID) &&
+		ok(in.EndMessage, func(v string) bool { return chatThreadShaped(provider, v) }) &&
+		ok(in.Coordination, chatIDRE.MatchString)
 }
 
 // chatChannelShaped is a provider's channel (or DM) id: Slack's C…/G…/D….

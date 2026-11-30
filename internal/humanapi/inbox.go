@@ -34,7 +34,7 @@ func (s *Server) needsServedTool(ctx context.Context, p authn.Principal, outcome
 
 var inboxInputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"since":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},"room":{"type":"string","pattern":"^[a-z2-7]{8}$"},"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}}}`)
 
-var needsOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","items","cursor","access"],"properties":{"apiVersion":{"type":"string"},"cursor":{"type":"string"},"access":{"type":"string"},"unread":{"type":"array","items":{"type":"string"}},"items":{"type":"array","items":{"type":"object","required":["kind","id","what","url","room"],"properties":{"kind":{"type":"string"},"type":{"type":"string"},"act":{"type":"string"},"id":{"type":"string"},"what":{"type":"string"},"url":{"type":"string"},"room":{"type":"string"},"why":{"type":"string"},"issue":{"type":"integer"},"pr":{"type":"integer"},"deadline":{"type":"string"},"at":{"type":"string"},"author":{"type":"string"},"approve":{"type":"boolean"},"action":{"type":"object","required":["kind","label"],"properties":{"kind":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"}}}}}}}}`)
+var needsOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","items","cursor","access"],"properties":{"apiVersion":{"type":"string"},"cursor":{"type":"string"},"access":{"type":"string"},"unread":{"type":"array","items":{"type":"string"}},"restricted":{"type":"array","items":{"type":"object","required":["room","restricted","url"],"properties":{"room":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"}}}},"items":{"type":"array","items":{"type":"object","required":["kind","id","what","url","room"],"properties":{"kind":{"type":"string"},"type":{"type":"string"},"act":{"type":"string"},"id":{"type":"string"},"what":{"type":"string"},"url":{"type":"string"},"room":{"type":"string"},"why":{"type":"string"},"issue":{"type":"integer"},"pr":{"type":"integer"},"deadline":{"type":"string"},"at":{"type":"string"},"author":{"type":"string"},"approve":{"type":"boolean"},"action":{"type":"object","required":["kind","label"],"properties":{"kind":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"}}}}}}}}`)
 
 func (s *Server) inboxToolEntry() mcpTool {
 	return mcpTool{
@@ -71,7 +71,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 	cursor := s.now().UTC().Truncate(time.Second).Format(time.RFC3339)
 
 	if p.Sponsored || s.Needs {
-		items, unread, access, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, roomScoped: p.Sponsored})
+		items, unread, restricted, access, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, roomScoped: p.Sponsored})
 		if err != nil {
 			s.needsServedTool(ctx, p, needsOutcomeError)
 			return nil, err
@@ -88,6 +88,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 			if err := roomview.Needs(&text, items, unread, s.viewOptions(false)); err != nil {
 				return nil, err
 			}
+			text.WriteString(chatStubText(restricted))
 			return viewResult{
 				text: text.String(),
 				data: needsEnvelope{
@@ -96,6 +97,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 					Access:     access,
 					Unread:     unread,
 					Cursor:     cursor,
+					Restricted: restricted,
 				},
 			}, nil
 		}

@@ -80,6 +80,12 @@ type IntentClassifier struct {
 	DailyCalls     int
 	PerUserPerHour int
 	RetentionDays  int
+	// Mode is human.chat.intents.mode: on or shadow (off serves no classifier at all). Under shadow
+	// the adapter records an answer and never acts on it (v5 §4.2).
+	Mode string
+	// Internal is human.chat.intents.internalURL's route, the only one a private repository's reply
+	// may be classified over (v5 §2.2 item 4); nil when the file names none.
+	Internal IntentModel
 	// Now is the clock the caps and the expiry read; nil means time.Now.
 	Now func() time.Time
 

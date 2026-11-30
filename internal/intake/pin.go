@@ -3,7 +3,7 @@
 package intake
 
 import (
-	"github.com/Smana/maku/internal/factory/catalogue"
+	"github.com/Smana/maku/internal/factory/catalogue/offer"
 )
 
 // CheckPin is intake's early check of a pinned workflow (P6), against the plan repository's
@@ -13,7 +13,7 @@ import (
 //
 // A workflow the catalogue does not list is unknown here: the catalogue lists every workflow a pin
 // could name.
-func CheckPin(c catalogue.Catalogue, class, profile string) *ProfileRefusal {
+func CheckPin(c offer.Catalogue, class, profile string) *ProfileRefusal {
 	if profile == "" {
 		return nil
 	}

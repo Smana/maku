@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,7 +94,11 @@ func (s *Server) roomTail(ctx context.Context, p authn.Principal, args json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return s.tail(ctx, p, a.Room, after, a.Kinds)
+	page, err := s.tail(ctx, p, a.Room, after, a.Kinds)
+	if r, ok := errors.AsType[restrictedRoom](err); ok {
+		return viewResult{text: chatStubText([]chatStub{r.stub}), data: r.stub}, nil
+	}
+	return page, err
 }
 
 // tailArguments reads room_tail's arguments; after is -1 without a cursor.
@@ -124,6 +129,9 @@ func (s *Server) tail(ctx context.Context, p authn.Principal, id string, after i
 	room, st, _, err := s.readRoom(ctx, id, p)
 	if err != nil {
 		return tailPage{}, err
+	}
+	if stub, ok := s.chatStubOf(p, room); ok {
+		return tailPage{}, restrictedRoom{stub}
 	}
 	if after < 0 {
 		after = max(st.LastSeq-tailFirst, 0)

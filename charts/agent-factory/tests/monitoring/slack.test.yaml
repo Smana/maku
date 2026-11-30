@@ -42,3 +42,18 @@ tests:
       - {series: 'maku_slack_app_requests_total{namespace="maku", pod="factory-slack-app-0", route="events", outcome="error"}', values: '0x20 1+1x100'}
     alert_rule_test:
       - {eval_time: 90m, alertname: SlackCardUpdatesFailing, exp_alerts: []}
+  # The Socket Mode connection down for five minutes fires; a connection that comes back resolves it.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_slack_socket_state{namespace="maku", pod="factory-slack-app-0"}', values: '1x10 0x10 1x10'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SlackSocketDown, exp_alerts: []}
+      - {eval_time: 14m, alertname: SlackSocketDown, exp_alerts: []}
+      - {eval_time: 17m, alertname: SlackSocketDown, exp_alerts: [{exp_labels: {severity: warning}}]}
+      - {eval_time: 25m, alertname: SlackSocketDown, exp_alerts: []}
+  # An Events API install never sets the gauge: no series, no alert.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_slack_app_requests_total{namespace="maku", pod="factory-slack-app-0", route="events", outcome="ok"}', values: '0+1x30'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: SlackSocketDown, exp_alerts: []}

@@ -2,10 +2,12 @@
 
 package config
 
+import "github.com/Smana/maku/internal/factory/reasons"
+
 // PrivateCodeSentence is v4 D3's sentence: what privateCode.acknowledged states. The Repository's
-// PrivateCode condition, the docs and the banner say it.
-const PrivateCodeSentence = "A Repository serving private code needs spec.privateCode.acknowledged: true. " +
-	"That field states the code is sent to the configured models, which are usually SaaS."
+// PrivateCode condition, the docs and the banner say it. Its wording lives in reasons, which the
+// Slack adapter's read models use without this package's Kubernetes dependencies.
+const PrivateCodeSentence = reasons.PrivateCodeSentence
 
 // PrivateCode acknowledges that a private repository's code is sent to the configured models (v4
 // D3). Acknowledged is true or absent: an explicit false says nothing and is refused.

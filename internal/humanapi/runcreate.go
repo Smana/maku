@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
@@ -202,6 +203,18 @@ func (s *Server) createTask(ctx context.Context, p authn.Principal, args json.Ra
 }
 
 func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.RawMessage) (runrequest.TaskResult, []runrequest.TaskResult, error) {
+	return s.fileTasks(ctx, p, args, false)
+}
+
+// errChatFilingProof is run_create's refusal of a filing for a chat user by a signed (events)
+// provider's principal (v5 §3.3): the unproofed /mcp tool would otherwise file for anyone the
+// adapter names, so that filing goes through POST /api/chat/tasks, which verifies the click.
+var errChatFilingProof = toolError("proof_required: this chat provider is signed (transport events), so a filing for a chat user " +
+	"goes through POST /api/chat/tasks with the user's signed Confirm click")
+
+// fileTasks is run_create's whole path. proven is set by POST /api/chat/tasks alone, whose request
+// the chat proof has already verified; every /mcp call passes false.
+func (s *Server) fileTasks(ctx context.Context, p authn.Principal, args json.RawMessage, proven bool) (runrequest.TaskResult, []runrequest.TaskResult, error) {
 	if !p.Sponsored {
 		return runrequest.TaskResult{}, nil, toolError("unknown tool: run_create")
 	}
@@ -211,6 +224,9 @@ func (s *Server) createTasks(ctx context.Context, p authn.Principal, args json.R
 	chat, isChat := s.chatProviderOf(p.ID)
 	if mcpwire.DecodeArgs(args, &a) != nil || a.MaxCost < 0 || (a.MaxCost == 0 && !isChat) || len(a.IdempotencyKey) > maxIdempotencyKey {
 		return runrequest.TaskResult{}, nil, bad
+	}
+	if isChat && !proven && a.OnBehalfOf != "" && chat.Transport == config.ChatTransportEvents {
+		return runrequest.TaskResult{}, nil, errChatFilingProof
 	}
 	// v5 §2.2 (R6): the client's dataClass is never read. A chat filing's is derived below; any other
 	// sponsored caller's is the factory's to derive, and "public" is only what an older factory

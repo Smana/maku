@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -40,6 +41,8 @@ import (
 	"github.com/Smana/maku/internal/app"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/bridgeapi"
+	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/config"
@@ -63,7 +66,6 @@ import (
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
-	"github.com/Smana/maku/internal/slackapp"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -709,7 +711,7 @@ type drillHarness struct {
 	runs      *drillRuns
 	memBroker *memBroker
 	slackAPI  *fakeSlackAPI
-	slackApp  *slackapp.App
+	slackApp  *slack.App
 	bindings  *upkeep.BindingsStore
 	state     *upkeep.StateStore
 	breaker   *upkeep.Breaker
@@ -1015,7 +1017,7 @@ repositories: []
 	h.memBroker = newMemBroker(h.cl, h.now)
 	h.slackAPI = newFakeSlackAPI(t)
 
-	var slackRef *slackapp.App
+	var slackRef *slack.App
 	slackWH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		slackRef.Webhooks().ServeHTTP(w, r)
 	}))
@@ -1189,31 +1191,31 @@ repositories: []
 	h.humanTS = httptest.NewServer(humanSrv.Routes())
 	t.Cleanup(h.humanTS.Close)
 
-	h.slackApp = &slackapp.App{
-		Slack: &slackapp.SlackClient{
+	h.slackApp = &slack.App{
+		Slack: &slack.Client{
 			BaseURL: h.slackAPI.srv.URL + "/",
 			Token:   func() string { return "xoxb-test" },
 			HC:      h.slackAPI.srv.Client(),
 		},
-		Broker: slackapp.Broker{
+		Broker: slack.Broker{
 			URL: h.humanTS.URL,
 			HC:  h.humanTS.Client(),
-			Tokens: &slackapp.Tokens{
+			Tokens: &slack.Tokens{
 				Fetch: func(context.Context) (*oauth2.Token, error) {
 					return &oauth2.Token{AccessToken: "slack", Expiry: h.now().Add(time.Hour)}, nil
 				},
 			},
 		},
-		Threads:     slackapp.ConfigMapThreads{C: h.cl, Namespace: drillNS, Now: h.now},
+		Threads:     &drillThreads{m: map[string]slack.Thread{}},
 		WebhookKeys: func() ([][]byte, error) { return [][]byte{whKey}, nil },
 		TeamID:      "T01DRILL",
 		BotUserID:   "U0BOT",
 		RoomsURL:    "https://rooms.example.com",
-		Channels: map[string]slackapp.Channel{
+		Channels: map[string]slack.Channel{
 			"C03UP": {
-				Upkeep: &slackapp.UpkeepChannel{
+				Upkeep: &slack.UpkeepChannel{
 					Repositories: []string{drillRepo},
-					Digest:       &slackapp.DigestSchedule{Cron: "0 9 * * 1"},
+					Digest:       &slack.DigestSchedule{Cron: "0 9 * * 1"},
 				},
 			},
 		},
@@ -1713,4 +1715,43 @@ func TestRoutinesClosedLoopDrill(t *testing.T) {
 	if stRecovered.BreakerState != upkeep.BreakerOK || stRecovered.BreakerReason != "" || stRecovered.TrippedPromptSHA != "" || stRecovered.BreakerResetAt == nil {
 		t.Fatalf("expected breaker recovered to ok, got %+v", stRecovered)
 	}
+}
+
+// drillThreads is the broker's thread map in memory: the drill's broker serves no /api/chat/threads.
+type drillThreads struct {
+	mu sync.Mutex
+	m  map[string]slack.Thread
+}
+
+func (d *drillThreads) Put(_ context.Context, room string, t slack.Thread) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	old := d.m[room]
+	t.EndTS, t.DoneMentioned, t.Coordination = old.EndTS, old.DoneMentioned, old.Coordination
+	d.m[room] = t
+	return nil
+}
+
+func (d *drillThreads) Get(_ context.Context, room string) (slack.Thread, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.m[room]
+	return t, ok, nil
+}
+
+func (d *drillThreads) Patch(_ context.Context, room string, p chat.ThreadPatch) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.m[room]
+	if !ok {
+		return errors.New("drill: no binding")
+	}
+	if p.EndMessage != nil {
+		t.EndTS = *p.EndMessage
+	}
+	if p.DoneMentioned != nil {
+		t.DoneMentioned = *p.DoneMentioned
+	}
+	d.m[room] = t
+	return nil
 }

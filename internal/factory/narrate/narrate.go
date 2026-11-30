@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/finding"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
+	"github.com/Smana/maku/internal/factory/narrate/notify"
 	reasonwords "github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
@@ -38,29 +39,15 @@ const MaxNarrated = 512
 // roomPrefix marks a room message's key in status.narrated: room/<clientSeq>/<key>.
 const roomPrefix = "room/"
 
-// Class is a narration event's notification class (Task G6):
-//   - ClassNeedsYou: mentions the one person who can act, names one recommended action, and says
-//     what happens if nothing is done.
-//   - ClassChanged: records a state change with no mention.
-//   - ClassDone: closes the task and mentions once.
-type Class string
+// Class is a narration event's notification class (Task G6); see the notify package.
+type Class = notify.Class
 
 // The three notification classes a narration event may carry.
 const (
-	ClassNeedsYou Class = "needs_you"
-	ClassChanged  Class = "changed"
-	ClassDone     Class = "done"
+	ClassNeedsYou = notify.NeedsYou
+	ClassChanged  = notify.Changed
+	ClassDone     = notify.Done
 )
-
-// Valid reports whether c is one of the three notification classes.
-func (c Class) Valid() bool {
-	return c == ClassNeedsYou || c == ClassChanged || c == ClassDone
-}
-
-// Mentions reports whether an event of class c mentions a person.
-func (c Class) Mentions() bool {
-	return c == ClassNeedsYou || c == ClassDone
-}
 
 // Event is one narration: its idempotency key, its notification class, and its markdown body.
 type Event struct {

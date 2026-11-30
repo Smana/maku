@@ -51,7 +51,9 @@ packages that need a newer one.
 - **`cmd/<bin>/main.go` stays thin.** It builds the root context and logger and calls
   `app.Run<Bin>(ctx, args, stdout) error`; constructing the store, manager and servers lives in
   `internal/app`, one file per binary or subcommand, where tests can call it. `main` alone calls
-  `os.Exit`.
+  `os.Exit`. A binary that must not link the others' Kubernetes clients gets its own wiring package
+  under `internal/app/`: `maku-slack` calls `slackapp.RunSlackApp` (`internal/app/slackapp`), and
+  `hack/slackdeps.sh` holds it to zero `k8s.io` and controller-runtime packages.
 - **Interfaces belong to the consumer and stay minimal.** `roomctrl` declares the two store
   methods it calls, not `*store.Store`. Often unexported; duplicating a one-method interface in
   two packages is fine. Constructors return concrete types.
@@ -152,10 +154,13 @@ flowchart LR
 |---|---|---|
 | Entry | `cmd/maku-broker` | `serve`, `retention` and `migrate` (the schema, the chart's init container) subcommands |
 | Entry | `cmd/maku-bridge` | the sidecar binary |
-| Entry | `cmd/maku-slack`, `internal/slackapp` | the factory's Slack App: intake from a thread, webhooks to the thread (docs/slack.md) |
+| Entry | `cmd/maku-slack`, `internal/chat/slack` | the Slack adapter (v5): Socket Mode (default) or the broker-verified Events API door, channel and DM intake, the author-only two-step Confirm, App Home, the DM team feed, webhooks to the thread; no signing secret, no Kubernetes, the thread map is the broker's (docs/use/slack.md) |
+| Entry | `internal/chat` | the provider-agnostic chat core: `Provider`, the write grammar's action ids, the pure Confirm rules (`th` from `intent.ConfirmHash`), the broker client for `/mcp` and `/api/chat/*` and the thread store over `/api/chat/threads`; no provider SDK, no Kubernetes |
 | Entry | `cmd/maku`, `internal/maku` | the human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
 | Entry | `internal/maku/skill` | the embedded maku-handoff Agent Skill, released with maku; `maku skill install` writes it |
 | Entry | `internal/app` | wiring per binary, the only importer of every adapter |
+| Entry | `internal/app/slackapp` | `maku-slack`'s wiring, its own package so the binary links no Kubernetes: config, the App over `internal/chat` and `internal/chat/slack`, Socket Mode or the Events API door, webhooks, ops |
+| Entry | `internal/authn/discovery` | an issuer's OIDC discovery document, a Kubernetes-free leaf; `authn` aliases it |
 | Entry | `internal/config` | the broker's config file: strict decode, defaults, validation |
 | Entry | `internal/logging` | a binary's `*slog.Logger`: JSON or text, level by env |
 | Entry | `internal/version` | build version stamped by `-ldflags` |
@@ -183,9 +188,10 @@ flowchart LR
 | API | `internal/prpattern` | a repository's pull-request URL patterns, compiled once per repository in a bounded cache |
 | API | `internal/webhook` | the broker's outbound events (F6): id-only payloads, signed as Standard Webhooks sign them; the broker and the Slack App use it |
 | Viewers | `internal/fanout` | LISTEN/NOTIFY hub: coalesced per-room reads, a 1 s poll while the listener is down |
-| Viewers | `internal/policy` | the §1 permission matrix |
+| Viewers | `internal/policy`, `internal/policy/matrix` | the §1 permission matrix; `matrix` is its Kubernetes-free leaf (Subject, Action, Allowed), re-exported by `policy` |
 | Viewers | `internal/summary` | the pure fold of a room's log into `summary/v1`, the one object the room page and `maku status` render |
 | Viewers | `internal/roomview` | the factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
+| Viewers | `internal/coordinationwire` | a coordination parent's filtered view as its JSON reads, free of the Task CRD's types: the one `FlowOf`, the read model `roomview` and the Slack adapter render (`coordinationview.Wire` converts) |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |
 | Viewers | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, actions, embedded UI; `POST /mcp`, the humans' MCP server |
 | Viewers | `web/` | TypeScript UI and its vitest suite |
@@ -202,6 +208,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | untrusted text defused to a fixpoint; task names and room ids |
 | Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
+| Intake | `internal/factory/catalogue`, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
 | Tasks | `api/factory/v1alpha1` | `Task` types and deepcopy; CRD generated into `config/crd/` |
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | the `AgentRun` claim; the stop object |
@@ -211,6 +218,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
+| Out | `internal/factory/narrate/notify` | a narration event's notification class (needs_you, changed, done), Kubernetes-free; `narrate` re-exports it |
 | Out | `internal/factory/minter` | per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |
 | Out | `internal/factory/rooms` | the broker's system API over TLS |
 | Out | `internal/factory/applier` | hardening H2's safe-output applier: checks each `output_requested` and applies it as the publisher (the agents App, its token from `PublisherTokens`, the minter's) or the factory App, answered exactly once; not started until `enforceOutputs` exists |

@@ -11,9 +11,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/runctl"
-	"github.com/Smana/maku/internal/slackapp"
 )
 
 func main() {
@@ -65,7 +65,7 @@ func main() {
 		}
 	case "slack-app":
 		// charts/maku-slack (v4 step 6, Task 14): the App's own loader, strict, defaulted, validated.
-		load = func(p string) error { _, err := slackapp.LoadConfig(p); return err }
+		load = func(p string) error { _, err := slack.LoadConfig(p); return err }
 	case "broker-parity":
 		// v4 step 6 Task 13 (EX9): cloud-native-ref's webhooks, suspend, policyManagement and
 		// coordination, rendered from values, decode strictly and keep their meaning.

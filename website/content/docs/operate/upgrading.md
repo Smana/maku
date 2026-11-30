@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
 - [The `golang` profile reaches the Go vulnerability database](#the-golang-profile-reaches-the-go-vulnerability-database)
@@ -63,6 +64,50 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm
+
+`maku-slack` is rewired onto the chat core: it holds no signing secret, needs no Kubernetes access,
+and files through the broker's chat routes. Upgrade the broker first: the adapter needs a broker with
+the chat routes of the previous section and this release's (`/api/chat/tasks`, `/api/chat/threads`,
+`/api/chat/verify`, `/api/chat/repos`, `/api/chat/home` and the `/api/chat/*` action routes), served
+to the App's principal under `human.chat`.
+
+- **Socket Mode is the default.** `transport` defaults to `socket`, which needs `appTokenFile`: an
+  app-level token (`xapp-…`, scope `connections:write`), with Socket Mode turned on in the Slack App's
+  settings. Without it the App refuses to start, naming `appTokenFile`. To keep the Events API, set
+  `transport: events`.
+- **`signingSecretFile` is refused.** The App refuses to start with it, naming `maku-broker`. Under the
+  Events API the broker verifies every request: set `human.chat.providers.slack.transport: events` and
+  its `signingSecretFile` on the broker, and remove the key from the App's config. The broker's and the
+  App's `transport` must agree.
+- **The thread map moves to the broker.** The ConfigMap `factory-slack-threads` is no longer read or
+  written; rooms are bound in the broker's `chat_threads`. Nothing is migrated: a thread filed before
+  the upgrade stops getting follow-ups (thread lines, the end line, cards); its room page still has
+  everything. The ConfigMap can be deleted once those tasks have ended.
+- **`namespace` is optional.** It named the ConfigMap's namespace; it is still accepted and ignored.
+- **No more ✅ filing.** A reaction or a ✅ reply files nothing. Filing is the proposal author's
+  two-step Confirm: the proposal's Confirm opens a Confirm card naming the exact line, and that card's
+  Confirm, within `confirmTTL` (10 minutes by default), files it. A maintainer can no longer file
+  someone else's proposal from Slack.
+- **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
+  `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
+  `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
+- **Umbrella installs under Socket Mode** set `expose.slack.enabled: false`: the App serves no public
+  route, and the umbrella's `factory-slack-events` route would point at a Service port that no longer
+  exists ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
+- **`slackSecret` needs `app-token` under Socket Mode.** The chart projects the Secret key by key, so
+  without the key the pod stays in `ContainerCreating` (the mount fails before the App can name
+  `appTokenFile`). Add it before upgrading.
+- **`forge.push` cards lose their Approve and Deny buttons under Socket Mode** unless both sides allow
+  unsigned decisions: the App's `allowUnsignedDecisions` and the broker's
+  `human.chat.providers.slack`. `charts/maku` renders no `human.chat` yet, so a chart install's broker
+  keeps it off and its cards are read-only, linking the room page, until a later release.
+- **Messages posted before the upgrade are dead.** A card's or a proposal's buttons and an open
+  Confirm carry the previous values: a press on one is ignored or refused. Mention the App again to
+  plan a new proposal; decide waits on the room page.
+- **New series and alert.** `maku_slack_socket_state` and `maku_slack_coordination_bind_abandoned_total`;
+  `SlackSocketDown` fires when the Socket Mode connection stays down for five minutes.
+
 ## Chat links and threads move to the chat tables
 
 No value changes. The broker's schema migration `chat_seam` adds the provider-keyed chat tables
@@ -70,6 +115,10 @@ No value changes. The broker's schema migration `chat_seam` adds the provider-ke
 `slack_links` into `chat_links` as provider `slack`. From this release the broker reads and writes
 links only there; `/link/slack` and `slack_link_code` keep working, on the new tables.
 
+- **Several rooms per chat thread.** A second migration, `chat_threads_per_room`, keys
+  `chat_threads` by room: a thread hosts several rooms, and each room's row adds its end line, done
+  mention and coordination marker. Every existing row is kept. `GET /api/chat/threads?channel&thread`
+  now answers `{"threads": [...]}`, every room of the thread, and an empty list rather than `404`.
 - **The legacy tables stay for one release.** `slack_links` and `slack_link_codes` are left in
   place and no longer read. An unlink on the new broker deletes the user's `slack_links` row as well
   as the `chat_links` one. The next minor's cleanup migration copies `slack_links` into `chat_links`
@@ -87,9 +136,12 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   and are lost by it: those users link again.
 - **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
   from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
-  warning at start. Keep the `human.slack*` blocks for this release: a native `human.chat` block is
-  not fully served yet (no link page, no intent classifier from it), and the release that ships the
-  v5 Slack adapter says when to move. A file that declares `human.chat` as well is refused. Quote
+  warning at start. The broker now serves a native `human.chat` block in full: the link page (with
+  `providers.slack.linkRepository`), the link lookup the factory resolves `onBehalfOf` through, and
+  `intent_classify` from `human.chat.intents` (its `mode`, `internalURL` and caps). Move to
+  `human.chat` together with a Slack App that calls `/api/chat/*`: a `human.chat` file serves no
+  `/api/slack/*` route, so a Slack App that still calls those answers 404. Until you move, the
+  `human.slack*` blocks keep working. A file that declares `human.chat` as well is refused. Quote
   `human.chat.intents.mode` (`"on"`): a bare `on` is a YAML boolean, which the broker reads back as
   `on`, and `off` as `off`.
 - **The data class of an API filing is derived.** `POST /v1/tasks` no longer reads `dataClass`:
@@ -106,6 +158,14 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
 - **Who may stop or retry.** A chat or Slack stop or retry, and the room page's retry, now accept a
   maintainer or the task's own requester where `access.start` would let them start it, with write on
   GitHub either way. Before, a stop or retry from Slack needed a maintainer.
+- **Filing from a signed chat provider.** On a provider with `transport: events`, `run_create` (and
+  its `handoff` form) with an `on_behalf_of` from that provider's principal is refused
+  `proof_required`: the App files through `POST /api/chat/tasks`, which verifies the user's signed
+  Confirm click. A Socket Mode provider, and a principal that is no chat provider's, file as before.
+- **Private rooms read from chat.** While a provider's `allowPrivateRepos` is `false`, its principal
+  reads a room that is not public (`task`, `inbox`, `room_tail`) as `{room, restricted: true, url}`:
+  no title, repository, summary or log. Set `allowPrivateRepos: true` only where the chat platform may
+  keep that text.
 - **A chat filing's default ceiling.** `run_create` from a chat provider's principal without
   `max_cost` is no longer refused: it takes the DM ceiling, `min(workflow ceiling, principal
   maxCostUSD)`, from the factory's catalogue (and a plan's own ceiling when lower). Any other caller

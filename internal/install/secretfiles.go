@@ -127,7 +127,7 @@ func secretFiles(in Inputs) map[string][]byte {
 	if a.Bool("slack.enabled") {
 		out["templates/slack.yaml"] = join(ns,
 			secretManifest{name: secretSlackApp, comment: "The Slack App's own credentials (docs/slack.md#install).",
-				keys: []kv{{"signing-secret", ""}, {"bot-token", ""}, {"bot-user-id", ""}}},
+				keys: []kv{{"bot-token", ""}, {"bot-user-id", ""}, {"app-token", ""}}},
 			secretManifest{name: secretSlackPrinc, comment: "The Slack App's machine client at your issuer (client credentials).",
 				keys: []kv{{"client-id", a.String("slack.clientID")}, {"client-secret", ""}}})
 	}

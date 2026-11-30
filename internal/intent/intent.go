@@ -187,6 +187,23 @@ func ConfirmHash(text string) string {
 	return textDigest(text)[:32]
 }
 
+// DecideLine is the text a signed decide card shows in its maku_text block, which the broker derives
+// from the approval itself (v5 §3.3 step 5): "Push to <repository> <branch>, bundle <first 12 of
+// digest>", the bundle left out for an approval that binds no digest.
+func DecideLine(repository, branch, digest string) string {
+	line := "Push to " + repository + " " + branch
+	if digest != "" {
+		line += ", bundle " + digest[:min(12, len(digest))]
+	}
+	return line
+}
+
+// TaskLine is the text a signed confirm:task card shows in its maku_text block: "<repository>:
+// <title>", the stored plan's repository and its (first) issue's title (v5 §3.3 step 5).
+func TaskLine(repository, title string) string {
+	return repository + ": " + title
+}
+
 // textDigest is the hex of text's SHA-256.
 func textDigest(text string) string {
 	sum := sha256.Sum256([]byte(text))

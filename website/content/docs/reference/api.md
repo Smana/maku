@@ -1089,10 +1089,23 @@ reaches `/mcp` with its own client-credentials token, whose audience must hold t
 audience (`human.audience` or `human.audienceFile`; [preset: ZITADEL]({{< relref "/docs/install/identity.md#the-presets" >}}): the project, `human.projectIDFile`). Nothing
 else serves it: every other route refuses it, and it never reaches `/v1/runs`. It sees `run_create`,
 `handoff`, `task`, `inbox` and `room_tail`, plus `coordination_plan` when `human.intake.plan.enabled`
-and the top-level `coordination.mode` allow it, `intent_classify` when `human.slackIntents` names it, and the
-link tools to `human.slackLink.principal`; every other tool, `room_fork` among them, is an unknown tool to it.
+and the top-level `coordination.mode` allow it, `intent_classify` when `human.slackIntents` names it (or the native
+`human.chat.intents`, unless its `mode` is `off`), and the link tools to `human.slackLink.principal`
+(or the native `human.chat.providers.slack.principal`); every other tool, `room_fork` among them, is an unknown tool to it.
 It reads a room only as one of its `watcher` members, which the factory adds when it creates its task's
 room, with no GitHub check.
+
+**A chat provider's principal and private rooms.** While the provider's `allowPrivateRepos` is
+`false` (Lock 3), `task`, `inbox` and `room_tail` answer a room that is not `public` as a stub:
+`{room, restricted: true, url}` (`task` adds its `apiVersion`; `inbox` lists stubs under `restricted`
+in place of the room's items), and the text says the task is on a private repository, with the room
+page's link. No title, repository, summary or log reaches the chat platform. With
+`allowPrivateRepos: true`, or for a principal that is no chat provider's, the answer is unchanged.
+
+**Filing on a signed chat provider.** On a provider with `transport: events`, `run_create` with an
+`on_behalf_of` from that provider's principal (the `handoff` form included) is refused
+`proof_required`: the unproofed tool would file for anyone the adapter names. That filing goes through
+[`POST /api/chat/tasks`](#post-apichattasks).
 
 `inbox` is its room-scoped read (CD28): the room's needs, not a login's, so the merge it cannot
 perform is listed with a link to the pull request and no field that could carry a decision — the schema
@@ -1286,6 +1299,129 @@ user)` with burst `5` (`429 {"result": "rate_limited"}`). The broker checks `sla
 (`not_permitted`) and resolves a task (`unknown_task`), then forwards `{onBehalfOf:
 "slack:<team>/<user>"}` (with `answer` on `/answers`) with the App's own bearer token to the
 factory's stop, retry or answer route and returns its `{"result"}`.
+
+### `POST /api/chat/tasks`
+
+Served beside the other `/api/chat/*` action routes when a chat provider is enabled. It files a
+confirmed `handoff` plan from the user's Confirm click (`confirm:task`), as the provider's sponsored
+principal alone. Body: the chat action envelope (`application/json`, at most 2 MiB, unknown fields
+refused) with `provider`, `transport`, `handoff` and `planHash`, and no `room`, `text`, `approval` or
+`branch`. Under `transport: events` it carries `proof: {headers, rawBodyBase64}`, Slack's signed
+interactive payload as Slack posted it; under `transport: socket`, the identity envelope (`workspace`,
+`user`, `channel`, `thread`, `action`, `value`).
+
+Under a signed transport the broker verifies the signature and the replay fence first
+(`invalid_signature`, `stale_timestamp`, `replay_detected`: a signed click is single-use), then:
+
+1. **The action.** The verified `action_id` must be `confirm:task` (`403 action_mismatch`).
+2. **The target.** The signed button `value` must name the request's `handoff` and `planHash`
+   (`403 target_mismatch`), and its `by` must be the verified user (`403 not_requester`); a card older
+   than `confirmTTL` is `409 confirm_expired`.
+3. **The clicker.** The verified user must be linked (`not_linked`). A thread may already host other
+   rooms: a plan's secondary rooms and a coordination family are followed in the thread they were
+   asked for.
+4. **The plan.** The handoff must be the clicker's own and live (`handoff_expired`), and the card's
+   `maku_text` section (`plain_text`, Slack's `&amp;`, `&lt;`, `&gt;` undone) must read
+   `<repository>: <stored plan title>` (`400 text_hash_mismatch`).
+5. **The filing.** The broker files the plan it stored, exactly as `run_create {handoff}` does: no
+   title or text comes from the request, the stored plan's hash must be `planHash` (`plan_changed`),
+   and the private-repository locks and the DM ceiling apply. A factory refusal answers its reason.
+6. **The thread.** The broker binds every room the filing made to the verified channel and thread
+   itself, the verified user as author and filer: a `wholePlans` plan's rooms 2..N are bound and
+   attributed like its first. A room already bound to another thread keeps its binding, and the task
+   is filed either way.
+
+Answer: `{"result": "filed", task, room, issue, url, duplicate?, issues}`, where `room` is the first
+task's and `issues` lists every filed task in plan order as `{task, room, issue, repository, url,
+duplicate?}` (one entry for a one-issue plan), or `{"result": <code>}` with `200`
+for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
+once in `maku_rooms_chat_proof_total`.
+
+### `GET`, `PUT` and `PATCH /api/chat/threads`
+
+Served when a chat provider is enabled, to that provider's sponsored principal only (`403`
+otherwise). Every read and write is scoped to the caller's configured provider and workspace: a body
+or query that names another is refused. A row binds one room to the provider thread (or DM) its task
+is followed in. A thread hosts several rooms, and a room is bound to its thread at its first write.
+
+| Route | Answer |
+|---|---|
+| `GET /api/chat/threads?channel=<c>&thread=<t>` | `200 {"threads": [<thread>…]}`: every live room the thread hosts, oldest binding first; `[]` when none |
+| `GET /api/chat/threads/{room}` | `200 {"thread": <thread>}`, or `404 not_found` |
+| `PUT /api/chat/threads` | binds `room` (body: `channel`, `thread`, `room`, `repository`, `author`, `filer`, and optional `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`); `200 ok`. `author` and `filer` may be `""` for an upkeep room. The room must exist (`404 not_found`). The same binding again refreshes the expiry and leaves the other fields to `PATCH`; the room bound to another thread or identity is `409 thread_conflict`; another room of the same thread is not |
+| `PATCH /api/chat/threads/{room}` | sets the fields the body names, among `feedChannel`, `feedMessage`, `pinnedMessage`, `taskID`, `endMessage` (the room's end line), `doneMentioned` (a boolean: its done notification already mentioned) and `coordination` (a coordination parent's marker); `""` clears one. `200 ok`, or `404 not_found` |
+
+A `<thread>` is `{channel, thread, room, repository, author, filer, feedChannel?, feedMessage?,
+pinnedMessage?, taskID?, endMessage?, doneMentioned?, coordination?, isDM, expiresAt}`. `isDM` is the
+broker's, from the channel id. Each write pushes the row's expiry 30 days out. Bodies are
+`application/json`, at most 8 KiB, unknown fields refused (`400 bad_request`).
+
+### `POST /api/chat/verify`
+
+Served when a provider runs `transport: events`, to its sponsored principal only. The adapter forwards
+a Slack request it must act on without a write through the broker: the raw body as the request body
+(at most 1 MiB) and Slack's `X-Slack-Signature` and `X-Slack-Request-Timestamp` headers as they came.
+The adapter never holds the signing secret. The broker accepts:
+
+- An Events API callback (`app_mention`, `message`, `app_home_opened`), a slash command, or Slack's
+  `url_verification` challenge.
+- A `block_actions` click (form-encoded `payload=`) whose every `action_id` is outside the action
+  routes' grammar: cancel, a profile pin, plan-first, or a Stop or Retry button that only opens its
+  Confirm. An Events API adapter verifies each such click here before it acts. A click that an action
+  route accepts (`confirm:*`, `decide:*`, `plan:*`, `split:*`) is refused `403`: a write is verified,
+  fenced and acted on by its own route only.
+
+The signature, the ±5-minute timestamp window and the size are checked as for any chat proof, and the
+team must be the configured workspace. Nothing is fenced: Slack retries a slow ACK with the same
+bytes. Answer: `200 {"ok": true, "workspace"}` (no `workspace` for a challenge), or `{"ok": false}`
+with `401` (signature or timestamp), `403` (another workspace, or an event or click this route does
+not answer), `400` (malformed), `413` or `503`. Each request counts once in
+`maku_rooms_chat_proof_total`.
+
+### `GET /api/chat/repos`
+
+Served when a chat provider is enabled, to its sponsored principal only. `?user=<u>` names the chat
+user; `provider` and `workspace`, when given, must be the caller's own (`403 not_permitted`). Answer:
+`200 {"linked", "login"?, "repositories": [...]}`. An unlinked user is `{"linked": false,
+"repositories": []}`. For a linked user, `login` is their GitHub login, display only: it is left out
+when the person has no GitHub link or it cannot be read. Each repository is one the factory serves
+the principal and where the person may start a task: `{repository, private, eligible, reason?,
+allowChatPrivate, defaultWorkflow?, maxCostUSD?, dailyUSD?}`, a private one gated by the three locks.
+
+### `GET /api/chat/home`
+
+Served beside `GET /api/chat/repos`, to the same caller with the same `user`, `provider` and
+`workspace` rules: the App Home of one chat user. Answer: `200 {"linked", "login"?, "needs": [...],
+"needsMore"?, "rooms": [...], "restrictedCount"?}`. An unlinked user, or one ZITADEL reports
+inactive, is `{"linked": false, "needs": [], "rooms": []}`. For a linked user the broker reads as the
+person the chat link names, an agents member and never an admin, so every room passes the GitHub
+read gate for their own login:
+
+- `needs` is what `GET /api/needs` lists for them, in its order, at most 20 (`needsMore` counts the
+  rest). Each item is a needs/v1 item plus `channel` and `thread`, the room's chat thread binding for
+  the caller's provider and workspace, left out when the room has none. The ids are those of the
+  binding, which may be a channel the person is not in: Slack then refuses the link.
+- `rooms` is up to 10 of their open rooms (the rooms `rooms_list {mine: true}` selects, an ended task
+  left out), the most recently moved first: `{room, repository, title, phase, url}`.
+
+While the provider's `allowPrivateRepos` is false, a non-public room is a stub in `rooms`, `{room,
+restricted: true, url}`, contributes no need and names no thread. A coordination child's
+authorization names the child's repository, so it is left out too. A restricted room that has
+something waiting on the person is listed as a stub as well. `restrictedCount` counts every
+restricted room, including those whose stub did not fit in the 10 rooms. Errors: `400 bad_request`,
+`403 not_permitted`, `429` and `503 unavailable`.
+
+This read is delegated, and wider than every other chat read:
+
+- **Agents-group standing is assumed from link time.** The link page requires the agents group
+  when the person links; this route assumes it still holds and does not re-check it, since no live
+  group check exists. ZITADEL's active state is checked on every request.
+- **It is not bounded by the App's room membership.** Every other chat read sees only the
+  rooms the App's principal is a member of. This one sees the person's own rooms and needs across
+  every surface, rooms filed from the web UI or `maku` included. A stolen provider bearer can read
+  any linked user's Home; Lock 3 still stubs non-public rooms while `allowPrivateRepos` is false.
+- **Revoking it:** deactivate the person in ZITADEL, or remove their link (`chat_unlink`). Removing
+  them from the agents group alone does not stop it.
 
 ## `:8082` — the factory's task intake
 

@@ -1,6 +1,7 @@
 {{- /* v4 step 6 Task 16 (D6): the App's default-deny in mode cilium. */ -}}
 {{- $np := .Values.networkPolicy -}}
 {{- if eq $np.mode "cilium" }}
+{{- $events := eq .Values.transport "events" -}}
 {{- $u := urlParse (.Values.issuerURL | default "https://idp.invalid") -}}
 {{- $idpPort := int ($np.idp.port | default 0) -}}
 {{- if not $idpPort }}{{ $idpPort = ternary 443 80 (eq $u.scheme "https") }}{{ if regexMatch ":[0-9]+$" $u.host }}{{ $idpPort = regexFind "[0-9]+$" $u.host | int }}{{ end }}{{ end -}}
@@ -15,11 +16,13 @@ spec:
     matchLabels:
       app.kubernetes.io/name: factory-slack-app
   ingress:
+    {{- if $events }}
     {{- with $np.cilium.fromEntities }}
-    # Slack's events, through the gateway or ingress (expose.slack).
+    # Slack's events (transport events), through the gateway or ingress (expose.slack).
     - fromEntities: {{- toYaml . | nindent 8 }}
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
+    {{- end }}
     {{- end }}
     # The broker's webhooks.
     - fromEndpoints:
@@ -46,13 +49,6 @@ spec:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
           rules:
             dns: [{matchPattern: "*"}]
-    # The thread map.
-    - toEntities: [kube-apiserver]
-      toPorts:
-        - ports:
-            {{- range $np.apiServer.ports }}
-            - {port: {{ . | quote }}, protocol: TCP}
-            {{- end }}
     # The broker's human listener: /mcp and the link routes.
     - toEndpoints:
         - matchLabels:
@@ -60,8 +56,13 @@ spec:
             app.kubernetes.io/name: room-broker
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
-    # Slack.
-    - toFQDNs: [{matchName: slack.com}]
+    # Slack: the Web API, and under Socket Mode its two WebSocket hosts (apps.connections.open's URL).
+    - toFQDNs:
+        - {matchName: slack.com}
+        {{- if not $events }}
+        - {matchName: wss-primary.slack.com}
+        - {matchName: wss-backup.slack.com}
+        {{- end }}
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
     # The IdP (networkPolicy.idp: whole peers; empty, the issuer's host).

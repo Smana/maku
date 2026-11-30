@@ -30,9 +30,9 @@ var vocabularyAllow = map[string]string{
 	"factory/narrate/narrate.go|profile-escalated-%d": "narration outbox dedup key",
 	"factory/narrate/narrate.go|profile-escalated-":   "narration pending key prefix",
 	"factory/narrate/narrate.go|profile-refused":      "narration outbox dedup key",
-	"slackapp/proposal.go|factory_proposal_profile":   "Slack action_id kept for Release A select compatibility",
-	"slackapp/pin.go|factory_proposal_profile":        "Slack action_id",
-	"slackapp/app.go|profile":                         "internal key",
+	"chat/slack/proposal.go|factory_proposal_profile": "Slack action_id kept for Release A select compatibility",
+	"chat/slack/pin.go|factory_proposal_profile":      "Slack action_id",
+	"chat/slack/app.go|profile":                       "internal key",
 	"maku/auth.go|profile":                            "OIDC standard scope name",
 	"maku/start.go|profile":                           "JSON key on plan issue",
 	"roomview/card.go|profile":                        "internal key",
@@ -40,7 +40,7 @@ var vocabularyAllow = map[string]string{
 
 func TestHumanVisibleVocabulary(t *testing.T) {
 	dirs := []string{
-		"slackapp",
+		"chat/slack",
 		"roomview",
 		"factory/narrate",
 		"maku",

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/fanout"
@@ -812,3 +813,42 @@ func (c capsCatalogue) Catalogue(_ context.Context, _, repository, _ string) (ca
 }
 
 func (capsCatalogue) Repositories(context.Context, string) ([]string, error) { return nil, nil }
+
+// v5 §3.3: on an events provider, the unproofed /mcp filing would be a way to file for anyone, so
+// run_create and the handoff start with a chat on_behalf_of are refused proof_required for that
+// provider's principal; a socket provider's principal, a call naming nobody and a principal that is
+// no chat provider's (RunLore) file as before.
+func TestRunCreate_EventsProviderRequiresProof(t *testing.T) {
+	transport := func(tr string) option {
+		return func(s *Server, _ *fanout.Hub, _ *hubView) { s.ChatProof.Providers[0].Transport = tr }
+	}
+	handoff := map[string]any{"handoff": "abcdefghijklmnopqrstuvwxyz", "on_behalf_of": "slack:" + slackTeam + "/U02", "max_cost": 1}
+	for _, c := range []struct {
+		name      string
+		transport string
+		bearer    string
+		args      map[string]any
+		refused   bool
+	}{
+		{"events: a filing for a chat user", config.ChatTransportEvents, "slack-app", chatFiling("Smana/pub", ""), true},
+		{"events: the handoff start", config.ChatTransportEvents, "slack-app", handoff, true},
+		{"socket: a filing for a chat user", config.ChatTransportSocket, "slack-app", chatFiling("Smana/pub", ""), false},
+		{"events: RunLore, no chat provider's", config.ChatTransportEvents, "other-bot", chatFiling("Smana/pub", ""), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakeTaskFactory{answer: runrequest.TaskResult{Task: roomID, Room: roomID}}
+			e := setup(t, mcpOn, actorOn(&actLog{}), withSponsored(sponsoredP, otherBot), withTaskFactory(f),
+				chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false), transport(c.transport))
+			got := call(t, e, bearer(c.bearer), "run_create", c.args)
+			if c.refused {
+				if !got.isError || !strings.Contains(got.text, "proof_required") || len(f.got) != 0 {
+					t.Fatalf("%+v %+v, want proof_required before the factory", got, f.got)
+				}
+				return
+			}
+			if got.isError || len(f.got) != 1 {
+				t.Fatalf("%+v %+v, want one filing", got, f.got)
+			}
+		})
+	}
+}

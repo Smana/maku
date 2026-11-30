@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/policy/matrix"
 )
 
 // ApprovalCounts is a room's live approvals as its status line counts them for a viewer.
@@ -20,13 +20,13 @@ type ApprovalCounts struct {
 // Decidable reports whether web, the viewer as the web UI, may decide an approval its prompters
 // prompted: the Decide right, and under four-eyes not one of them (OD-16), as the page's
 // decideStatus and the act's check say.
-func Decidable(web policy.Subject, fourEyes bool, prompters []string) bool {
-	return policy.Allowed(web, policy.Decide) && (!fourEyes || !slices.Contains(prompters, web.ID))
+func Decidable(web matrix.Subject, fourEyes bool, prompters []string) bool {
+	return matrix.Allowed(web, matrix.Decide) && (!fourEyes || !slices.Contains(prompters, web.ID))
 }
 
 // CountApprovals counts the live approvals of st for web: one past its deadline that the sweep
 // has not decided is none, as needsYou drops it. nil when none is live.
-func (st State) CountApprovals(web policy.Subject, fourEyes bool, now time.Time) *ApprovalCounts {
+func (st State) CountApprovals(web matrix.Subject, fourEyes bool, now time.Time) *ApprovalCounts {
 	var c ApprovalCounts
 	for _, a := range st.Pending {
 		switch {

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Smana/maku/internal/coordinationview"
+	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -15,7 +15,7 @@ import (
 // visible budget and the one recovery. It reads the viewer's filtered view only, so a withheld
 // child is a count; it says what the family is doing, never that a child merged unless its phase
 // says so.
-func CoordinationLines(v coordinationview.View, o Options) []string {
+func CoordinationLines(v coordinationwire.View, o Options) []string {
 	c := &card{o: o}
 	hash := v.PlanHash
 	if len(hash) > 7 {
@@ -28,7 +28,7 @@ func CoordinationLines(v coordinationview.View, o Options) []string {
 	}
 	lines := []string{c.bold(head)}
 
-	f := coordinationview.FlowOf(v)
+	f := coordinationwire.FlowOf(v)
 	for _, n := range f.Nodes {
 		if n.Kind != summary.NodeChild {
 			continue
@@ -85,7 +85,7 @@ func CoordinationLines(v coordinationview.View, o Options) []string {
 
 // coordination writes a parent's family after its facts.
 func (c *card) coordination(s summary.Summary) {
-	v, ok := coordinationview.Of(s)
+	v, ok := coordinationwire.Of(s.Coordination)
 	if !ok {
 		return
 	}

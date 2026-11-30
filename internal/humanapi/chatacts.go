@@ -45,6 +45,8 @@ const (
 	chatNotRequester = "not_requester"
 	// chatConfirmExpired is a signed Confirm whose card is older than confirmTTL.
 	chatConfirmExpired = "confirm_expired"
+	// chatTextHashMismatch is a signed card whose bound block is not the text the broker acts on.
+	chatTextHashMismatch = "text_hash_mismatch"
 )
 
 // chatDecisions maps a decide button's sub-action to the decision it records. confirm:decide is
@@ -53,7 +55,7 @@ var chatDecisions = map[string]string{"approve": store.ApprovalApproved, "deny":
 
 // chatOK are the results an action route counts as ok; unavailable is an error, the rest refused.
 var chatOK = []string{store.ApprovalApproved, store.ApprovalDenied, "stopped", "retried", "stepped_up",
-	"answered", "answered_restarted"}
+	"answered", "answered_restarted", chatFiled}
 
 // ChatLinkFinder resolves a chat user to the account linked to it; *store.Store has it.
 type ChatLinkFinder interface {
@@ -83,6 +85,10 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET "+chatReposPath, s.chatRepos)
+	mux.HandleFunc("GET "+chatHomePath, s.chatHome)
+	if s.Handoffs != nil {
+		mux.HandleFunc("POST "+chatTasksPath, s.chatTasks)
+	}
 	if s.ChatDecide != nil {
 		mux.HandleFunc("POST "+chatDecidePath, s.chatActRoute(ChatDecide))
 	}
@@ -179,7 +185,8 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	switch kind {
 	case ChatDecide:
 		result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
-			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va)})
+			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),
+			shown: va.BoundText, bind: va.Signed})
 	case ChatAnswer:
 		result = s.ChatAct.answerAs(ctx, s, p.AccessToken, human, onBehalfOf, req.Room, req.Text, chatProofWord(va))
 	default:
@@ -188,7 +195,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	if bound && chatActionOutcome(result) == "ok" {
 		// Activity on the thread pushes its expiry out (v5 §1.1); a failure here costs nothing but a
 		// row that ages out sooner.
-		if _, err := s.ChatThreads.PatchChatThread(ctx, va.Provider, va.WorkspaceID, row.Channel, row.Thread,
+		if _, err := s.ChatThreads.PatchChatThread(ctx, va.Provider, va.WorkspaceID, row.RoomID,
 			store.ChatThreadPatch{}, s.now()); err != nil {
 			s.log().WarnContext(ctx, "chat thread expiry not refreshed", "err", err)
 		}
@@ -248,15 +255,25 @@ func (s *Server) chatThreadBound(ctx context.Context, room string, va VerifiedAc
 
 // chatBound binds the request's room and target to the signed value (Task 4 ruling): under a signed
 // transport the value must name the room, and for a decision the approval, each equal to the
-// request's, and its branch (none included) must be the request's: the request can add no target
-// the click did not name. Under an unsigned transport there is
+// request's, and its branch (none included) must be the request's; a filing's handoff and planHash
+// likewise: the request can add no target the click did not name. Under an unsigned transport there is
 // no signed value, and the request's own fields are the target the route still checks.
 func chatBound(kind ChatActionKind, req ChatActionRequest, va VerifiedAction) string {
 	if !va.Signed {
 		return ""
 	}
 	var v chatTarget
-	if json.Unmarshal(va.Value, &v) != nil || !sameID(v.Room, req.Room) {
+	if json.Unmarshal(va.Value, &v) != nil {
+		return chatTargetMismatch
+	}
+	if kind == ChatTask {
+		// A filing has no room yet: the click names the stored handoff and the plan's hash.
+		if req.Room != "" || !sameID(v.Handoff, req.Handoff) || !sameID(v.PlanHash, req.PlanHash) {
+			return chatTargetMismatch
+		}
+		return ""
+	}
+	if !sameID(v.Room, req.Room) {
 		return chatTargetMismatch
 	}
 	if kind == ChatDecide && (!sameID(v.Approval, req.Approval) || (v.Branch == "" && req.Branch != "") ||
@@ -309,11 +326,11 @@ func (s *Server) chatSecretFree(ctx context.Context, text string) string {
 // and 200 for every closed refusal, as the legacy routes answer.
 func chatActStatus(result string) int {
 	switch result {
-	case slackBadRequest, chatSecretDetected:
+	case slackBadRequest, chatSecretDetected, chatTextHashMismatch:
 		return http.StatusBadRequest
 	case chatTargetMismatch, chatActionMismatch, chatNotRequester:
 		return http.StatusForbidden
-	case chatConfirmExpired:
+	case chatConfirmExpired, chatThreadConflict:
 		return http.StatusConflict
 	case slackRateLimited:
 		return http.StatusTooManyRequests

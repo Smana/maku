@@ -5,8 +5,15 @@
 #   - maku.broker.webhooks: the App's subscriber, its URL and signing key the App's;
 #   - maku.broker.human.mcp.sponsored and maku-factory.config.api.sponsored: the App's principal.
 # Replace each CHANGE; the namespace in the URL is the release's (maku here).
+#
+# This is the Socket Mode install (transport: socket, the default): the App dials Slack, nothing of it
+# is public. Its Secret factory-slack-app (slackSecret) holds bot-token, bot-user-id and app-token (the
+# app-level xapp- token with connections:write): without app-token the pod stays ContainerCreating.
+# Forge.push cards are read-only under Socket Mode unless both the broker and the App allow unsigned
+# decisions. For the Events API, see the commented transport and expose blocks.
 slack:
   enabled: true
+  # transport: events                       # the Events API instead: then also the expose block below
   image:
     tag: v0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000 # CHANGE: the release's maku-slack
   issuerURL: https://idp.example.com          # CHANGE: maku.broker.human.issuer
@@ -22,15 +29,18 @@ slack:
       #     routines: []
       #     notify: [room.pr_opened, room.waiting_for_human, room.ended, routine.paused]
       #     digest: {cron: "0 9 * * 1"}
-  # Must equal maku.networkPolicies.mode (cilium, maku's default). In mode cilium the ingress entity
-  # (Cilium's Gateway and Ingress) reaches the App's :8080; in mode kubernetes, set from to your
-  # gateway's or ingress controller's pods, as expose.networkPolicy.from: empty, the render fails.
+  # Must equal maku.networkPolicies.mode (cilium, maku's default). Under transport events, in mode
+  # cilium the ingress entity (Cilium's Gateway and Ingress) reaches the App's :8080; in mode kubernetes,
+  # set from to your gateway's or ingress controller's pods, as expose.networkPolicy.from.
   networkPolicy:
     mode: cilium                              # CHANGE: maku.networkPolicies.mode
     # from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
 expose:
   slack:
-    hostnames: [factory-slack.example.com]    # CHANGE: the one public path is POST /slack/events
+    enabled: false                            # Socket Mode: no public route
+    # Under transport events instead: enabled: true, and the one public path is POST /slack/events
+    # (Slack's Event Subscriptions and Interactivity request URLs both point at it).
+    # hostnames: [factory-slack.example.com]  # CHANGE
 maku:
   broker:
     webhooks:

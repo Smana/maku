@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Smana/maku/internal/coordinationview"
+	"github.com/Smana/maku/internal/coordinationwire"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
 )
@@ -50,7 +50,7 @@ type BriefIn struct {
 	Cause string
 	// Coordination is a coordination parent's family as the caller may read it (v4): its children,
 	// links and the restricted count, written as the card writes them. Nil for any other room.
-	Coordination *coordinationview.View
+	Coordination *coordinationwire.View
 	Now          time.Time
 }
 

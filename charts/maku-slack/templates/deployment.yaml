@@ -1,4 +1,4 @@
-# One replica (R26): the in-memory dedupe and the thread map's writes assume it, so a rollout
+# One replica (R26): the in-memory dedupe and the one Socket Mode connection assume it, so a rollout
 # recreates the pod rather than run two.
 apiVersion: apps/v1
 kind: Deployment
@@ -19,8 +19,8 @@ spec:
         checksum/config: {{ include "mslack.config" . | sha256sum }}
     spec:
       serviceAccountName: factory-slack-app
-      # The thread map's get and update (rbac.yaml).
-      automountServiceAccountToken: true
+      # No Kubernetes API access: the thread map is the broker's.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -33,7 +33,9 @@ spec:
           imagePullPolicy: {{ ternary "Never" .Values.image.pullPolicy .Values.e2e.unpinnedImages }}
           args: ["--config", "/etc/factory-slack-app/config/config.yaml"]
           ports:
+            {{- if eq .Values.transport "events" }}
             - {name: events, containerPort: 8080, protocol: TCP}
+            {{- end }}
             - {name: webhooks, containerPort: 8081, protocol: TCP}
             - {name: metrics, containerPort: 9090, protocol: TCP}
           livenessProbe:
@@ -58,13 +60,23 @@ spec:
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-      # Whole-Secret mounts (no subPath, no items), so a rotation reaches the files without a
-      # restart: the App re-reads each at use except botUserIDFile.
+      # Secret volumes, never subPath, so a rotation reaches the files without a restart: the App
+      # re-reads each at use except botUserIDFile. slackSecret is projected key by key, so a Secret
+      # that still holds an older install's Slack signing secret never puts it in the pod: that is
+      # maku-broker's. A missing key keeps the pod from starting, naming it.
       volumes:
         - name: config
           configMap: {name: factory-slack-app-config}
         - name: slack
-          secret: {secretName: {{ .Values.slackSecret }}, defaultMode: 0440}
+          secret:
+            secretName: {{ .Values.slackSecret }}
+            defaultMode: 0440
+            items:
+              {{- if eq .Values.transport "socket" }}
+              - {key: app-token, path: app-token}
+              {{- end }}
+              - {key: bot-token, path: bot-token}
+              - {key: bot-user-id, path: bot-user-id}
         - name: principal
           secret: {secretName: {{ .Values.principalSecret }}, defaultMode: 0440}
         - name: webhook
