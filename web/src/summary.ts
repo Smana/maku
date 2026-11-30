@@ -143,6 +143,8 @@ export interface Summary {
   step?: { kind: "approve" | "pr" | "answer"; label: string; url?: string; approve?: boolean };
   actions: { kind: string; what: string; cli?: string }[];
   notes: { untrusted: true; items: { at: string; run: string; text: string }[] };
+  // The task's amendments, each a human's change to the task, oldest first; absent when none (omitzero).
+  amendments?: { untrusted: true; items: { seq: number; at: string; by: string; text: string }[] };
   // The notes queued for the next run, oldest first; absent when none waits (omitzero).
   queued?: { untrusted: true; items: { ref: number; author: string; text: string }[] };
   flow?: Flow;
@@ -171,7 +173,7 @@ export function changesSummary(e: RoomEvent): boolean {
   const kind = e.payload?.kind;
   switch (e.type) {
     case "state_changed": return kind === "task" || kind === "room_phase" || kind === "limit" || kind === "run_phase" || kind === "queued_removed" || kind === "queued_consumed";
-    case "message": return e.actor?.kind === "human" || e.payload?.delivery === "queued" || kind === "progress" || kind === "review_verdict" || kind === "judge_verdict";
+    case "message": return e.actor?.kind === "human" || e.payload?.delivery === "queued" || kind === "progress" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended";
     case "handoff": case "participant": return true;
     case "approval_requested": case "approval_decided": return true;
   }

@@ -200,6 +200,7 @@ describe("changesSummary", () => {
     ["handoff", {}, true],
     ["participant", {}, true],
     ["message", { kind: "chat" }, false],
+    ["message", { kind: "task_amended" }, true],
     ["tool_call", {}, false],
     ["tool_result", {}, false],
     ["turn", {}, false],
