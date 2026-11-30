@@ -139,8 +139,12 @@ func TestStopPhraseDrawsConfirm(t *testing.T) {
 				t.Fatalf("blocks = %+v", blocks)
 			}
 			btns := blocks[1].buttons(t)
-			wantVal := `{"room":"` + answerRoom + `","by":"U02DEF"}`
-			if len(btns) != 2 ||
+			if len(btns) != 2 {
+				t.Fatalf("buttons = %+v", btns)
+			}
+			nonce := loopValue(t, btns[0].Value).Nonce
+			wantVal := `{"room":"` + answerRoom + `","by":"U02DEF","n":"` + nonce + `"}`
+			if nonce == "" ||
 				btns[0].Text.Text != tc.confirmText || btns[0].ActionID != actGrammar[tc.action] || btns[0].Value != wantVal ||
 				btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != "v1|act|"+tc.action+"|"+answerRoom {
 				t.Fatalf("buttons = %+v", btns)

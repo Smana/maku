@@ -64,6 +64,12 @@ type BrokerAPI interface {
 	Stop(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
 	Retry(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
 	Answer(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	// Plan, Split, Steer and Amend record one confirmed loop click on /api/chat/{plans,splits,steers,
+	// amends} (Phase 3); slack.Broker has them through chat.Broker.
+	Plan(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Split(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Steer(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Amend(ctx context.Context, r chat.ActionRequest) (chat.AmendResult, error)
 	// FileTask files a confirmed handoff plan from its confirm:task click (POST /api/chat/tasks): the
 	// broker files the stored plan and binds the thread the click came from.
 	FileTask(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)

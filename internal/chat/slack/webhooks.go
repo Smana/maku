@@ -221,7 +221,13 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		return "posted"
 	case "room.waiting_for_human":
 		// ClassNeedsYou: mention the one actor, state the action and what happens if nothing is done.
-		sum := a.taskSummary(ctx, e.Room)
+		tv, read := a.taskView(ctx, e.Room)
+		sum := tv.Summary()
+		// Phase 3 (R2): a plan review or a proposed split is the pause card where its act is on. A task
+		// that could not be read is drawn as a restricted one: the Room UI link alone.
+		if kind := pauseKind(e, sum); kind != "" && a.channelActsOn(th.Channel, kind) {
+			return a.postPauseCard(ctx, th, e, kind, sum, tv.Restricted || !read)
+		}
 		text := waitingLine(e, sum, th, a.RoomsURL, a.escalationStop())
 		if blocks := actLineBlocks(e, ch, text); len(blocks) > 0 {
 			if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil); err != nil {
@@ -240,12 +246,19 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 }
 
 func (a *App) taskSummary(ctx context.Context, room string) summary.Summary {
+	tv, _ := a.taskView(ctx, room)
+	return tv.Summary()
+}
+
+// taskView is the broker's task read of room, and whether it answered: a failed read is logged and
+// is the empty task.
+func (a *App) taskView(ctx context.Context, room string) (TaskResult, bool) {
 	tv, err := a.Broker.Task(ctx, room)
 	if err != nil {
 		a.log().Warn("task read for webhook failed", "room", room, "err", err)
-		return summary.Summary{}
+		return TaskResult{}, false
 	}
-	return tv.Summary()
+	return tv, true
 }
 
 func (a *App) upsertEndLine(ctx context.Context, room string, th Thread, text string, blocks json.RawMessage, isDone bool) string {

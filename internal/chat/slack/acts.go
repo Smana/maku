@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,28 @@ const (
 	actUnavailableLine        = "The factory could not be reached just now; try again in a minute."
 	actTextChangedLine        = "This confirmation no longer matches what it showed; ask again."
 	actTargetChangedLine      = "This confirmation no longer matches its task; ask again."
+
+	// The loop's result lines (Phase 3, M9): plan and split, and steer and amend's own until the reply
+	// flow words them.
+	actPlanApprovedLine       = "Plan approved. The task runs as planned."
+	actPlanRevisedLine        = "Revision sent. The scoper plans again with it."
+	actPlanSplitLine          = "Split as planned. Each part becomes its own task."
+	actSplitAcceptedLine      = "Split accepted. Each part becomes its own task."
+	actSplitDeclinedLine      = "Kept as one task. It runs whole."
+	actAlreadyDecidedLine     = "This was already decided. To change it, comment `/factory plan` on the issue on GitHub."
+	actNoPlanLine             = "This task has no plan waiting for review."
+	actNoSplitLine            = "This task has no split waiting for a decision."
+	actTaskEndedLine          = "This task has ended."
+	actPlanNotAllowedLine     = "Only the issue's author or a maintainer of this repository can decide this plan."
+	actSplitNotMaintainerLine = "Only a maintainer of this repository can accept or decline a split."
+	actSteerNotPermittedLine  = "Only a member of this room who may write to the repository can queue a note."
+	actAmendNotAllowedLine    = "Only a maintainer of this repository or the task's requester can amend it."
+	actQueuedLine             = "Queued for the task's next run."
+	actAmendedLine            = "Amended, and posted on the issue."
+	actAmendedPendingLine     = "Amended. The issue comment was not posted; the room has the amendment."
+	actAmendedNoIssueLine     = "Amended."
+	actSecretLine             = "That text looks like it holds a secret, so it was not sent."
+	actPrivateLine            = "This task's repository is private, which chat does not serve here. Use the Room UI."
 )
 
 // deeperConfirm formats the confirmation line for a deeper retry, naming the target workflow and
@@ -81,8 +104,7 @@ func actValue(action, room string) string {
 
 func parseActValue(v string) (action, room string, ok bool) {
 	parts := strings.Split(v, "|")
-	if len(parts) != 4 || parts[0] != pressVersion || parts[1] != "act" ||
-		(parts[2] != actStop && parts[2] != actRetry && parts[2] != actRetryDeeper && parts[2] != actAnswer) || !roomRE.MatchString(parts[3]) {
+	if len(parts) != 4 || parts[0] != pressVersion || parts[1] != "act" || actGrammar[parts[2]] == "" || !roomRE.MatchString(parts[3]) {
 		return "", "", false
 	}
 	return parts[2], parts[3], true
@@ -205,22 +227,49 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 
 // actGrammar is the Confirm's grammar id for each act (R3: one id per kind, never factory_act_confirm).
 var actGrammar = map[string]string{
-	actStop:        chat.ActionConfirmStop,
-	actRetry:       chat.ActionConfirmRetry,
-	actRetryDeeper: chat.ActionConfirmRetryDeeper,
-	actAnswer:      chat.ActionConfirmAnswer,
+	actStop:         chat.ActionConfirmStop,
+	actRetry:        chat.ActionConfirmRetry,
+	actRetryDeeper:  chat.ActionConfirmRetryDeeper,
+	actAnswer:       chat.ActionConfirmAnswer,
+	actPlanApprove:  chat.ActionPlanApprove,
+	actPlanRevise:   chat.ActionPlanRevise,
+	actPlanSplit:    chat.ActionPlanSplit,
+	actSplitAccept:  chat.ActionSplitAccept,
+	actSplitDecline: chat.ActionSplitDecline,
+	actSteer:        chat.ActionConfirmSteer,
+	actAmend:        chat.ActionConfirmAmend,
+}
+
+// actGate is the intentActions word that turns act on.
+func actGate(act string) string {
+	switch act {
+	case actRetryDeeper:
+		return actRetry
+	case actPlanApprove, actPlanRevise, actPlanSplit:
+		return gatePlan
+	case actSplitAccept, actSplitDecline:
+		return gateSplit
+	}
+	return act
 }
 
 // postActConfirm posts the ten-minute Confirm card for action on room, for user, in th's thread
 // (never ephemeral): head names the act, words — the answer's exact text, "" for stop and retry, whose
-// routes carry no text — sit in the maku_text block and are bound by the Confirm's th. The Confirm's
-// value is chat.ButtonValue's {room, th, by}; the Cancel is adapter-local and never forwarded.
+// routes carry no text — sit in the maku_text block and are bound by the Confirm's th. A pause's
+// fixed line (fixedLine) sits in the maku_text block unbound: its route carries no text, and the
+// broker compares the block with the same line. The Confirm's value is chat.ButtonValue's
+// {room, th, by, n}, n a fresh nonce per card; the Cancel is adapter-local and never forwarded.
 func (a *App) postActConfirm(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style string) string {
-	card, err := chat.ConfirmCard(actGrammar[action], chat.ConfirmPayload{Room: room}, words, user)
+	bind := words
+	if fixedLine(action) {
+		bind = ""
+	}
+	card, err := chat.ConfirmCard(actGrammar[action], chat.ConfirmPayload{Room: room, Nonce: confirmNonce()}, bind, user)
 	if err != nil {
 		a.log().Error("act confirm value failed", "action", action, "err", err)
 		return "error"
 	}
+	card.BoundText = words
 	card.Text = head
 	card.Buttons[0].Label, card.Buttons[0].Style = confirmLabel, style
 	card.Buttons = append(card.Buttons, chat.Button{ActionID: actionActCancel, Label: actCancelLabel, Value: actValue(action, room)})
@@ -310,7 +359,12 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 		}
 		return "cancelled"
 
-	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer:
+	case actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
+		return a.pauseOpen(ctx, in, thread)
+
+	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
+		chat.ActionPlanApprove, chat.ActionPlanRevise, chat.ActionPlanSplit, chat.ActionSplitAccept, chat.ActionSplitDecline,
+		chat.ActionConfirmSteer, chat.ActionConfirmAmend:
 		return a.actConfirmed(ctx, in, msg, thread)
 	}
 	return "ignored"
@@ -339,32 +393,18 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 	case err != nil || v.Room != p.Room:
 		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
 	}
-	gate := p.Action
-	if gate == actRetryDeeper {
-		gate = actRetry
-	}
-	if !a.channelActsOn(in.Channel, gate) {
+	if !a.channelActsOn(in.Channel, actGate(p.Action)) {
 		return a.pressAnswer(ctx, in, thread, actDisabledLine(p.Action), "not_enabled")
 	}
 
 	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
 	req.Room = v.Room
-	var res chat.ActionResult
-	switch p.Action {
-	case actStop:
-		res, err = a.Broker.Stop(ctx, req)
-	case actRetry, actRetryDeeper:
-		res, err = a.Broker.Retry(ctx, req)
-	case actAnswer:
-		// The words the card showed, which th binds and the broker compares with the signed block.
-		req.Text = in.BoundText
-		res, err = a.Broker.Answer(ctx, req)
-	}
+	code, mirror, err := a.runAct(ctx, p.Action, req, in.BoundText)
 	if err != nil {
 		a.log().Warn("slack act failed", "action", p.Action, "err", err)
 		return a.pressAnswer(ctx, in, thread, actUnavailableLine, "error")
 	}
-	outcome, line, keep := actResultLine(p.Action, res.Result, in.User, p.Presser)
+	outcome, line, keep := loopResultLine(p.Action, code, mirror, in.User, p.Presser)
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}
@@ -376,8 +416,49 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 	return outcome
 }
 
-// channelActsOn is whether act is turned on where the press was made; a DM has no channels: entry.
-func (a *App) channelActsOn(channel, act string) bool { return a.Channels[channel].actsOn(act) }
+// dmActs are the acts a DM thread serves (R4): the DM is its author's alone, so the loop's plan,
+// split, answer, steer and amend are on there; stop and retry, which spend money, stay off until a
+// DM has a configuration of its own.
+var dmActs = []string{gatePlan, gateSplit, actAnswer, actSteer, actAmend}
+
+// channelActsOn is whether act (an intentActions word, actGate's) is turned on where the press was
+// made: a served channel's intentActions, or dmActs in a DM, which has no channels: entry.
+func (a *App) channelActsOn(channel, act string) bool {
+	if ch, ok := a.Channels[channel]; ok {
+		return ch.actsOn(act)
+	}
+	return isDM(channel) && slices.Contains(dmActs, act)
+}
+
+// runAct is a confirmed act's one broker call: its route, with the Confirm's bound text as the
+// request's text for a text act (the words th binds, which the broker compares with the signed
+// block). It answers the closed code and, for an amendment, its mirror.
+func (a *App) runAct(ctx context.Context, act string, req chat.ActionRequest, bound string) (code, mirror string, err error) {
+	if textAct(act) {
+		req.Text = bound
+	}
+	var res chat.ActionResult
+	switch act {
+	case actStop:
+		res, err = a.Broker.Stop(ctx, req)
+	case actRetry, actRetryDeeper:
+		res, err = a.Broker.Retry(ctx, req)
+	case actAnswer:
+		res, err = a.Broker.Answer(ctx, req)
+	case actPlanApprove, actPlanRevise, actPlanSplit:
+		res, err = a.Broker.Plan(ctx, req)
+	case actSplitAccept, actSplitDecline:
+		res, err = a.Broker.Split(ctx, req)
+	case actSteer:
+		res, err = a.Broker.Steer(ctx, req)
+	case actAmend:
+		ar, aerr := a.Broker.Amend(ctx, req)
+		return ar.Result, ar.Mirror, aerr
+	default:
+		return "", "", fmt.Errorf("slack: no route for act %q", act)
+	}
+	return res.Result, "", err
+}
 
 func (a *App) closeActMessage(ctx context.Context, channel, ts, line string) error {
 	return a.Slack.UpdateProposal(ctx, channel, ts, line, json.RawMessage("[]"), &Metadata{
@@ -387,14 +468,72 @@ func (a *App) closeActMessage(ctx context.Context, channel, ts, line string) err
 }
 
 func actDisabledLine(action string) string {
-	switch action {
-	case actRetry, actRetryDeeper:
+	switch actGate(action) {
+	case actRetry:
 		return actRetryDisabledLine
 	case actAnswer:
 		return actAnswerDisabledLine
+	case gatePlan:
+		return actPlanDisabledLine
+	case gateSplit:
+		return actSplitDisabledLine
+	case actSteer:
+		return actSteerDisabledLine
+	case actAmend:
+		return actAmendDisabledLine
 	default:
 		return actStopDisabledLine
 	}
+}
+
+// loopResultLine is actResultLine with the loop's own codes first (M9): the plan and split decisions,
+// the steer's queue and the amendment, whose line says what became of its issue comment (mirror).
+func loopResultLine(action, code, mirror, user, by string) (outcome, line string, keep bool) {
+	plan, split := actGate(action) == gatePlan, actGate(action) == gateSplit
+	switch {
+	case code == "plan_approved":
+		return "decided", actPlanApprovedLine, false
+	case code == "plan_revised":
+		return "decided", actPlanRevisedLine, false
+	case code == "plan_split":
+		return "decided", actPlanSplitLine, false
+	case code == "split_accepted":
+		return "decided", actSplitAcceptedLine, false
+	case code == "split_declined":
+		return "decided", actSplitDeclinedLine, false
+	case code == "queued":
+		return "decided", actQueuedLine, false
+	case code == "amended":
+		switch mirror {
+		case chat.MirrorPosted, chat.MirrorDuplicate:
+			return "decided", actAmendedLine, false
+		case chat.MirrorNoIssue:
+			return "decided", actAmendedNoIssueLine, false
+		default:
+			return "decided", actAmendedPendingLine, false
+		}
+	case code == "already_decided":
+		return "duplicate", actAlreadyDecidedLine, false
+	case code == "no_plan":
+		return "refused", actNoPlanLine, false
+	case code == "no_split":
+		return "refused", actNoSplitLine, false
+	case code == "task_ended", code == "sealed":
+		return "refused", actTaskEndedLine, false
+	case code == "secret_detected":
+		return "refused", actSecretLine, false
+	case code == "chat_private_repos_disabled":
+		return "refused", actPrivateLine, false
+	case plan && (code == "not_allowed" || code == "not_maintainer"):
+		return "refused", actPlanNotAllowedLine, false
+	case split && (code == "not_allowed" || code == "not_maintainer"):
+		return "refused", actSplitNotMaintainerLine, false
+	case action == actAmend && (code == "not_allowed" || code == "not_maintainer"):
+		return "refused", actAmendNotAllowedLine, false
+	case action == actSteer && (code == "not_permitted" || code == "repository_permission" || code == "not_allowed"):
+		return "refused", actSteerNotPermittedLine, false
+	}
+	return actResultLine(action, code, user, by)
 }
 
 func actResultLine(action, code, user, by string) (outcome, line string, keep bool) {
@@ -498,40 +637,26 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 	if !ok || dec.Decode(&v) != nil || !roomRE.MatchString(v.Room) {
 		return "ignored"
 	}
-	gate := act
-	if gate == actRetryDeeper {
-		gate = actRetry
-	}
-	if !a.channelActsOn(in.Channel, gate) {
-		// M1: the channel turned the act off (or never on: a DM has no channels: entry, so its acts are
-		// the default, none). The bytes are unverified, so nothing is said and the broker is not asked.
+	if !a.channelActsOn(in.Channel, actGate(act)) {
+		// M1: the channel turned the act off (or never on: a DM serves dmActs only). The bytes are
+		// unverified, so nothing is said and the broker is not asked.
 		return "not_enabled"
 	}
 	thread := cmp.Or(in.ThreadTS, in.MessageTS)
 	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
 	req.Room = v.Room
-	var res chat.ActionResult
-	var err error
-	switch act {
-	case actStop:
-		res, err = a.Broker.Stop(ctx, req)
-	case actRetry, actRetryDeeper:
-		res, err = a.Broker.Retry(ctx, req)
-	case actAnswer:
-		req.Text = in.BoundText
-		res, err = a.Broker.Answer(ctx, req)
-	}
+	code, mirror, err := a.runAct(ctx, act, req, in.BoundText)
 	if err != nil {
 		a.log().Warn("slack signed act not answered", "action", act, "err", err)
 		return "error"
 	}
-	if signedSilent(res.Result) {
-		a.log().Debug("slack click refused by the broker", "code", res.Result)
+	if signedSilent(code) {
+		a.log().Debug("slack click refused by the broker", "code", code)
 		return "unverified"
 	}
 	unlock := a.edits.lock(in.Channel, in.MessageTS)
 	defer unlock()
-	outcome, line, keep := actResultLine(act, res.Result, in.User, v.By)
+	outcome, line, keep := loopResultLine(act, code, mirror, in.User, v.By)
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}

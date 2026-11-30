@@ -297,8 +297,12 @@ type stubBroker struct {
 	stops        []chat.ActionRequest
 	retries      []chat.ActionRequest
 	answeredActs []chat.ActionRequest
-	actAnswer    string
-	actErr       error
+	// plans, splits, steers and amends are the loop's acts (Phase 3), oldest first; amendMirror is
+	// the mirror an amendment answers beside actAnswer.
+	plans, splits, steers, amends []chat.ActionRequest
+	amendMirror                   string
+	actAnswer                     string
+	actErr                        error
 	// tasks is every FileTask, oldest first; taskResult is the answer ({"result":"filed"} with the
 	// stub's room when unset) and taskErr the failure it answers instead.
 	tasks      []chat.ActionRequest
@@ -343,6 +347,32 @@ func (b *stubBroker) Retry(_ context.Context, r chat.ActionRequest) (chat.Action
 
 func (b *stubBroker) Answer(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
 	return b.act(&b.answeredActs, r, "answered_restarted")
+}
+
+func (b *stubBroker) Plan(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.plans, r, "plan_approved")
+}
+
+func (b *stubBroker) Split(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.splits, r, "split_accepted")
+}
+
+func (b *stubBroker) Steer(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
+	return b.act(&b.steers, r, "queued")
+}
+
+func (b *stubBroker) Amend(_ context.Context, r chat.ActionRequest) (chat.AmendResult, error) {
+	res, err := b.act(&b.amends, r, "amended")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return chat.AmendResult{ActionResult: res, Mirror: b.amendMirror}, err
+}
+
+// loopCalls is a copy of the loop acts recorded in *calls.
+func (b *stubBroker) loopCalls(calls *[]chat.ActionRequest) []chat.ActionRequest {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(*calls)
 }
 
 func (b *stubBroker) FileTask(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {

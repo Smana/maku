@@ -74,11 +74,15 @@ func TestAnswerConfirmShowsExactWords(t *testing.T) {
 		t.Fatalf("blocks = %s", confirm.blocks)
 	}
 	btns := blocks[2].buttons(t)
-	wantVal, err := chat.ButtonValue(chat.ActionConfirmAnswer, chat.ConfirmPayload{Room: answerRoom}, words, "U02DEF")
+	if len(btns) != 2 {
+		t.Fatalf("buttons = %+v", btns)
+	}
+	// The value is ButtonValue's with the card's own nonce (Phase 3).
+	wantVal, err := chat.ButtonValue(chat.ActionConfirmAnswer, chat.ConfirmPayload{Room: answerRoom, Nonce: loopValue(t, btns[0].Value).Nonce}, words, "U02DEF")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(btns) != 2 ||
+	if loopValue(t, btns[0].Value).Nonce == "" ||
 		btns[0].Text.Text != "Confirm" || btns[0].ActionID != chat.ActionConfirmAnswer || btns[0].Value != wantVal ||
 		btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != "v1|act|answer|"+answerRoom {
 		t.Fatalf("buttons = %+v", btns)
