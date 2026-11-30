@@ -1361,6 +1361,72 @@ duplicate?}` (one entry for a one-issue plan), or `{"result": <code>}` with `200
 for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
 once in `maku_rooms_chat_proof_total`.
 
+### `POST /api/chat/plans`, `/splits`, `/steers` and `/amends`
+
+The conversational loop's routes, served beside the other `/api/chat/*` action routes when a chat
+provider is enabled and the act core is wired. A provider the legacy `human.slack*` shim synthesized
+serves none of them (`404`): no legacy block grants them. Each takes the chat action envelope of
+[`POST /api/chat/tasks`](#post-apichattasks) with `room` and, where it carries one, `text`, and no
+`approval`, `branch`, `handoff` or `planHash`. Each runs the same proof first: the signature and the
+replay fence under `transport: events` (a signed click is single-use), the identity envelope under
+`transport: socket`.
+
+| Route | Action ids | `text` | Bound text (`maku_text`, events only) |
+|---|---|---|---|
+| `/plans` | `plan:approve`, `plan:revise`, `plan:split` | the note on `plan:revise`: one line (whitespace runs collapsed, no leading or trailing space), at most 1 024 bytes; none otherwise | the note on `plan:revise`; otherwise the fixed line `Approve plan for #<issue>` or `Split task #<issue> as planned` |
+| `/splits` | `split:accept`, `split:decline` | none | `Accept split for #<issue>` or `Decline split for #<issue>` |
+| `/steers` | `confirm:steer` | required, at most 1 024 bytes | the text |
+| `/amends` | `confirm:amend` | required, at most 2 048 bytes | the text |
+
+The fixed lines name the task's issue from the room's own task facts (`this task` in place of
+`#<issue>` when it has none); a card that showed anything else is `400 text_hash_mismatch`. Every
+button value carries `by` and the card is held to `confirmTTL`, as on the other Confirms. Then, in
+order:
+
+1. **The text.** Shape above (`400 bad_request`), and the redactor: a text it flags is
+   `400 secret_detected` before anything reads it.
+2. **The clicker.** The thread binding (`403 target_mismatch`), the limiter (`429 rate_limited`) and
+   the chat link (`not_linked`).
+3. **The room.** It must exist (`unknown_task`) and not be sealed (`sealed`). A room whose
+   `dataClass` is not `public` is acted on only by a provider with `allowPrivateRepos`
+   (`chat_private_repos_disabled`).
+4. **The act.**
+   - `/plans` and `/splits` are read in their pause only, from the room's own task facts:
+     `AwaitingHuman` with `plan_review` (else `no_plan`), `Escalated` with `split_proposed` (else
+     `no_split`). The factory then decides who may (the issue's author or a maintainer with write for
+     a plan, `not_allowed`; a maintainer with write for a split, `not_maintainer`) and refuses a
+     second decision of the same plan round or split with `already_decided`. Under Socket Mode, which
+     has no replay fence, these two checks are what make a second click change nothing.
+   - `/steers` queues the text for the task's **next** run, as the room page's queue does: a
+     `message` with `delivery: queued` whose author is the person (`human:<sub>`), never a live turn
+     to a running agent. Its standing is the room page's: the person may queue in the room
+     (collaborator or owner, `not_permitted`), has an active GitHub link (`not_linked`,
+     `link_unverified`) and writes the room's repository (`repository_permission`). The run whose
+     brief consumes the message counts the person among its prompters, so with four eyes on they do
+     not decide that run's approvals.
+   - `/amends` asks the factory first ([`POST /v1/tasks/{task}/amends`](#post-v1taskstaskamends) with
+     `check: true`; `not_linked`, `not_allowed`, `unknown_task`, `409 task_ended`). On its yes the
+     broker appends the person's `task_amended` message (`delivery: none`): this is the commit
+     point, and every later run's brief quotes it. It then asks the factory to mirror that event's
+     `seq` onto the issue, and answers `amended` whatever the mirror says. A human who amended a
+     room's task is a prompter of every run whose approval is requested after it.
+
+Answers are `{"result": <code>}`, and on `/amends` `{"result": "amended", "mirror": <outcome>}`:
+
+| `mirror` | Meaning |
+|---|---|
+| `posted` | The comment is on the issue |
+| `duplicate` | This `seq` was mirrored before; nothing new was posted |
+| `no_issue` | The task has no issue |
+| `pending` | The factory's three attempts failed, or it could not be reached: the amendment is recorded only, and the click is not asked for again |
+| `not_allowed` | The person's standing changed between the check and the mirror: the amendment stands (the room log is authoritative) and nothing is posted |
+
+The `200` results are `plan_approved`, `plan_revised`, `plan_split`, `split_accepted`,
+`split_declined`, `queued` and `amended`, and the closed refusals above; the statuses are those of the
+other action routes, `409 task_ended` included. Every answer counts once in
+`maku_rooms_chat_proof_total` and in `maku_rooms_chat_actions_total{action}` with `plan`, `split`,
+`steer` or `amend`. No text is logged, traced or counted.
+
 ### `GET`, `PUT` and `PATCH /api/chat/threads`
 
 Served when a chat provider is enabled, to that provider's sponsored principal only (`403`
@@ -1571,17 +1637,40 @@ Served whenever the API is, for either an authenticated human caller with their 
 by the broker's `split` / `plan` room acts and `maku split` / `maku plan`) or a sponsored caller
 with `onBehalfOf`. Body (`application/json`, at most 4 KiB, unknown fields refused):
 
-- `/splits`: `{onBehalfOf?, decision: "accept" | "decline"}`. Requires a maintainer with write on
+- `/splits`: `{onBehalfOf?, decision: "accept" | "decline", proof?}`. Requires a maintainer with write on
   GitHub (`not_maintainer`) and a task in `Escalated` (`split_proposed`, else `no_split`). Writes
   `agents.ogenki.io/split-decision` with the approver's login so the reconciler charges the
   approver's daily budget on `accept` (moving to `Split`) or queues the task whole on `decline`.
   Answers `200 {"result"}` in `{split_accepted, split_declined, no_split, not_linked,
-  not_maintainer, unknown_task}`.
-- `/plans`: `{onBehalfOf?, decision: "approve" | "revise" | "split", note?}` (`note` required and
+  not_maintainer, unknown_task, already_decided}`.
+- `/plans`: `{onBehalfOf?, decision: "approve" | "revise" | "split", note?, proof?}` (`note` required and
   non-empty on `revise`, refused on `approve`/`split`). Requires the issue's author or a maintainer
   with write (`not_allowed`) and a task in `AwaitingHuman` (`plan_review`, else `no_plan`). Writes
   `agents.ogenki.io/plan-decision`. Answers `200 {"result"}` in `{plan_approved, plan_revised,
-  plan_split, no_plan, not_linked, not_allowed, unknown_task}`.
+  plan_split, no_plan, not_linked, not_allowed, unknown_task, already_decided}`.
+- `proof` is a sponsored caller's only (a human caller sending it is `400 bad_json`), as on
+  `/stops`. `already_decided` is a second decision of the same plan round or split, from anyone over
+  any transport: nothing is written.
+
+### `POST /v1/tasks/{task}/amends`
+
+Served while `api.sponsored` is non-empty, for a sponsored principal's bearer alone
+(`403 sponsored_only`). The broker's [`POST /api/chat/amends`](#post-apichatplans-splits-steers-and-amends)
+calls it twice. Body (`application/json`, at most 16 KiB, unknown fields refused):
+
+- `{onBehalfOf, check: true, text?, proof}`: the standing alone, nothing posted. The amender must be
+  a maintainer of the repository or the task's requester where `access.start` would let them start
+  it, with write on GitHub either way (`not_allowed`). A `text`, when sent, is checked as the mirror
+  will check it (at most 2 KiB of UTF-8, not blank, `400 invalid_draft` when the redactor flags it).
+  Answers `{"result": "amend_allowed"}`.
+- `{onBehalfOf, seq, text, proof}`: the mirror of the appended `task_amended` event `seq`, once per
+  `seq`. Standing is re-checked. The factory posts the text inertly quoted under an attribution line,
+  retrying three times inside the request (at most 22.5 s), and answers `{"result": "amended",
+  "mirror": "posted" | "duplicate" | "pending" | "no_issue"}`.
+
+Other answers: `200` `not_linked`, `not_allowed`, `unknown_task`; `400 bad_json` / `invalid_draft`;
+`403` `not_permitted`, `sponsored_only`, `repository_not_allowed`; `409 task_ended`; `503`
+`tasks_unavailable`, `access_unverified`, `intake_failed`, `link_unverified`.
 
 ### `POST /v1/tasks/{task}/cancellations`
 

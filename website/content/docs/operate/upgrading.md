@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
@@ -63,6 +64,22 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## The chat loop's routes, and amenders as prompters
+
+The broker serves four more chat action routes to a natively configured chat provider:
+[`/api/chat/plans`, `/splits`, `/steers` and `/amends`]({{< relref "/docs/reference/api.md#post-apichatplans-splits-steers-and-amends" >}}).
+A provider the legacy `human.slack*` shim synthesized serves none of them. Upgrade the factory before
+or with the broker: `/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and
+split routes send a `proof` word an older factory refuses.
+
+- **Amenders are prompters.** A human who amends a room's task is counted among the prompters of
+  every run whose approval is requested afterwards, as a steerer already is through the queue, so a
+  room with `approvals.fourEyes` no longer lets them decide those runs' approvals. An approval
+  requested before the amendment keeps the prompters it had.
+- **An amendment stands even when its mirror does not post.** The room log is authoritative: a
+  `mirror: "pending"` or `"not_allowed"` answer means the issue comment is missing, never that the
+  amendment was dropped.
 
 ## The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm
 
