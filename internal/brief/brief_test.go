@@ -324,3 +324,16 @@ func TestBriefBuild_TaskAmendmentContinuationLinesAreIndented(t *testing.T) {
 		t.Fatalf("Amendments = %q", got)
 	}
 }
+
+// The budget is the section's whole size, its header and its room_read pointer included.
+func TestAmendmentsFitTheirBudgetWhole(t *testing.T) {
+	var evs []envelope.Event
+	for i := range 10 {
+		evs = append(evs, amended(int64(i+1), "human:291", strings.Repeat("a", 300)))
+	}
+	for _, budget := range []int{400, 1000, 2500} {
+		if got := Amendments(evs, budget); len(got) > budget || !strings.Contains(got, "call room_read") {
+			t.Errorf("budget %d: %d bytes:\n%s", budget, len(got), got)
+		}
+	}
+}

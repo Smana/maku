@@ -406,8 +406,9 @@ func TestTheFirstRunWaitsForBrokerPermission(t *testing.T) {
 }
 
 // I2: a revision reads the room's handoffs and verdicts from the finished run's start, and a run's
-// end from its own. The one whole read is the task's amendments (SI9), which every later brief
-// quotes whenever they were made: a revision reads the room once, plus its tail.
+// end from its own: neither ever reads a long room from its first event. The one read from the
+// first event is the task's amendments (SI9), which every later brief quotes whenever they were
+// made, and it keeps nothing else.
 func TestReadsStartAtTheRunsStart(t *testing.T) {
 	tk := awaiting()
 	tk.Status.Runs[0].StartSeq = 11_990
@@ -418,8 +419,39 @@ func TestReadsStartAtTheRunsStart(t *testing.T) {
 	}
 	g.f.SetPR(pr12(changes(901, "Smana", "x", time.Minute)))
 	g.reconcile(t, "3buqdlot", 2)
-	if g.log.read > 12_000+50 {
-		t.Fatalf("the revision read %d events", g.log.read)
+	// A roomTail is a chain of reads, each from the last one's cursor, until one reads nothing new.
+	type tail struct {
+		from    int64
+		scanned int
+		kept    []envelope.Event
+	}
+	var tails []tail
+	open := false
+	for _, rd := range g.log.reads {
+		if !open {
+			tails = append(tails, tail{from: rd.after})
+		}
+		cur := &tails[len(tails)-1]
+		cur.scanned += rd.scanned
+		cur.kept = append(cur.kept, rd.kept...)
+		open = rd.cursor > rd.after
+	}
+	whole := 0
+	for _, tl := range tails {
+		switch {
+		case tl.from == 0:
+			whole++
+			for _, e := range tl.kept {
+				if !amendEvent(e) {
+					t.Fatalf("the read from the first event kept a non-amendment: %+v", e)
+				}
+			}
+		case tl.from != 11_990 || tl.scanned > 50:
+			t.Fatalf("a tail from seq %d read %d events", tl.from, tl.scanned)
+		}
+	}
+	if whole != 1 || len(tails) < 2 {
+		t.Fatalf("%d reads from the first event in %d tails, want the one amendment read", whole, len(tails))
 	}
 	g.log.read = 0
 	g.runs.set(rid(1), "Succeeded")

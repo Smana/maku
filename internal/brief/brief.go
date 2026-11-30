@@ -121,12 +121,15 @@ func forkedFrom(evs []envelope.Event) string {
 }
 
 // Amendments is a brief's section of the task's amendments (chat v5 §4.4, SI9): every human's
-// task_amended message in evs, oldest first, at most budget bytes, each line after an
+// task_amended message in evs, oldest first, at most budget bytes in all, its header and pointer
+// included, each line after an
 // amendment's first indented under it so no amendment forges a line or a heading. When they do
 // not all fit, the newest are kept and a line points at room_read for the rest. An agent's
 // message of that kind is not one: only the broker's amend route writes it, as the human. The
 // caller fences the section as untrusted data.
 func Amendments(evs []envelope.Event, budget int) string {
+	const head, more = "Task amendments since the task was filed:\n", "- […] earlier amendments in the room; call room_read.\n"
+	budget -= len(head) + len(more) + 1 // the section's own text, and its closing blank line
 	var lines []string
 	size, dropped := 0, false
 	for i := len(evs) - 1; i >= 0; i-- {
@@ -149,9 +152,9 @@ func Amendments(evs []envelope.Event, budget int) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Task amendments since the task was filed:\n")
+	b.WriteString(head)
 	if dropped {
-		b.WriteString("- […] earlier amendments in the room; call room_read.\n")
+		b.WriteString(more)
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		b.WriteString(lines[i])

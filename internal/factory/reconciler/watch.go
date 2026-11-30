@@ -190,6 +190,10 @@ func amendEvent(e envelope.Event) bool {
 // quotes each of them, whenever it was made (SI9). This is the one read of a whole room a brief
 // makes, bounded by roomTail as every other.
 func (r *Reconciler) amendments(ctx context.Context, t *v1alpha1.Task) ([]envelope.Event, error) {
+	// roomTail's complete is ignored: a room holds at most store.MaxEvents (100,000) events, which
+	// is exactly what maxTailReads pages of 10,000 read, so the read never stops short of the room's
+	// end today. If either cap moves, an incomplete read would miss the newest amendments: serve
+	// them from the broker's indexed query instead (the spec's Open items).
 	evs, _, err := r.roomTail(ctx, t.Status.RoomRef, 0, amendEvent)
 	return evs, err
 }
