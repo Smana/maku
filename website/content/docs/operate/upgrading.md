@@ -80,6 +80,33 @@ split routes send a `proof` word an older factory refuses.
 - **An amendment stands even when its mirror does not post.** The room log is authoritative: a
   `mirror: "pending"` or `"not_allowed"` answer means the issue comment is missing, never that the
   amendment was dropped.
+- **One migration, an index only.** `20261130120000_amendment_index` builds `events_amendments` with
+  `CREATE INDEX CONCURRENTLY`, outside a transaction: no table is locked and no grant or row-level
+  security changes. On a large `events` table the chart's migrate init container takes as long as the
+  index build.
+- **A second plan or split decision is refused for everyone.** The factory's plan and split routes
+  answer `already_decided` to a second decision of the same plan round or split, whoever sends it:
+  the room page (which shows "Another approver decided first."), `maku plan`, `maku split` and chat
+  alike. It used to be last-write-wins. To change a decision, comment `/factory plan` or
+  `/factory split` on the issue.
+- **Stop and Retry from a Slack thread are the requester's.** In a filed thread, the Stop and Retry
+  confirmations (phrase or button), the plan card's buttons and every new loop act are now the
+  task's requester's or filer's alone; before, anyone in the thread could draw Stop or Retry and the
+  factory checked their standing. Another maintainer applies the `factory/stop` label, comments
+  `/factory retry` or `/factory plan` on the issue, or uses the room page. A split decision stays
+  open to anyone in the thread, and the factory decides whether they maintain the repository.
+- **A channel set to `intents: on` now acts.** The App's `channels.<id>.intents: on` used to behave as
+  `shadow`. With the broker's `human.chat.intents.mode` at `on`, the default once `human.chat.intents`
+  is configured, a label in such a channel now answers a read at once and draws a write's
+  confirmation (never the act itself). Set the channel, or the broker's mode, to `shadow` to keep the
+  old behaviour.
+- **DM threads ask the classifier.** A DM has no channel settings and follows the broker's mode: a
+  requester's free-text reply in a DM-filed thread now goes to `intent_classify` when the broker
+  serves it. Before, a DM never asked. The broker's `shadow` mode, or no `human.chat.intents`, keeps
+  DMs unclassified in effect.
+- **Version skew.** Upgrade the broker with the Slack App: an older App sends `intent_classify` no
+  `room` and gets `invalid_arguments`, so its tier 1 falls back to the unknown line; an older broker
+  serves none of the loop routes the new App's cards call.
 
 ## The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm
 
