@@ -1378,8 +1378,8 @@ replay fence under `transport: events` (a signed click is single-use), the ident
 | `/steers` | `confirm:steer` | required, at most 1 024 bytes | the text |
 | `/amends` | `confirm:amend` | required, at most 2 048 bytes | the text |
 
-The fixed lines name the task's issue from the room's own task facts (`this task` in place of
-`#<issue>` when it has none); a card that showed anything else is `400 text_hash_mismatch`. Every
+The fixed lines name the task's issue from the room's own task facts, `facts.issue.number` as
+`room_summary` carries it (`this task` in place of `#<issue>` when it has none); a card that showed anything else is `400 text_hash_mismatch`. Every
 button value carries `by` and the card is held to `confirmTTL`, as on the other Confirms. Then, in
 order:
 
@@ -1405,11 +1405,20 @@ order:
      brief consumes the message counts the person among its prompters, so with four eyes on they do
      not decide that run's approvals.
    - `/amends` asks the factory first ([`POST /v1/tasks/{task}/amends`](#post-v1taskstaskamends) with
-     `check: true`; `not_linked`, `not_allowed`, `unknown_task`, `409 task_ended`). On its yes the
+     `check: true`; `not_linked`, `not_allowed`, `unknown_task`, `409 task_ended`; a check that takes
+     more than 5 s is `503 unavailable`, and nothing is appended). On its yes the
      broker appends the person's `task_amended` message (`delivery: none`): this is the commit
      point, and every later run's brief quotes it. It then asks the factory to mirror that event's
-     `seq` onto the issue, and answers `amended` whatever the mirror says. A human who amended a
+     `seq` onto the issue, and answers `amended` whatever the mirror says. The whole route answers
+     within 27 s of the request: a mirror still running then is cut and answers `pending`. A human who amended a
      room's task is a prompter of every run whose approval is requested after it.
+
+The steer's queued message and the amendment's `task_amended` record how the click reached the
+broker, `proof: signed` or `proof: unsigned`; a bridge or a room act that sends a `proof` is refused.
+A repeated click is one event: under the Events API the replay fence refuses it, and under Socket
+Mode the event's idempotency key is derived from the Confirm's value and text, so the same card
+clicked twice queues once, and appends once and mirrors with `duplicate`. Each Confirm's value
+carries its own nonce, so two Confirms of the same text are two acts.
 
 Answers are `{"result": <code>}`, and on `/amends` `{"result": "amended", "mirror": <outcome>}`:
 
