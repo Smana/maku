@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
@@ -238,7 +239,7 @@ func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kin
 	text, blocks := pauseCard(e, kind, th, sum, restricted, a.RoomsURL, needsYouDefault(e, sum, a.escalationStop()))
 	digest := sha256.Sum256(append([]byte(text), blocks...))
 	key := "pause|" + e.Room + "|" + kind + "|" + hex.EncodeToString(digest[:8])
-	if !a.pauses.add(key) {
+	if !a.pauses.claim(e.Room, key) {
 		return "duplicate"
 	}
 	var err error
@@ -248,11 +249,56 @@ func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kin
 		_, err = a.Slack.Post(ctx, th.Channel, th.TS, text, nil)
 	}
 	if err != nil {
-		a.pauses.forget(key)
+		a.pauses.release(e.Room, key)
 		a.log().Warn("slack post pause card failed", "room", e.Room, "err", err)
 		return "error"
 	}
 	return "posted"
+}
+
+// pauseMemo is the key of the pause card each room shows now: a pause announced again with the same
+// key is not a second card. A room's key is replaced by its next round's card, and dropped once its
+// pause settles (a decision from Slack, or any later room event), so an identical pause in a later
+// round (a split declined then proposed again) is a new card. Bounded by seenCap rooms.
+type pauseMemo struct {
+	mu     sync.Mutex
+	byRoom map[string]string
+}
+
+// claim reports whether key is not room's current card, and makes it so.
+func (m *pauseMemo) claim(room, key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byRoom[room] == key {
+		return false
+	}
+	if m.byRoom == nil {
+		m.byRoom = map[string]string{}
+	}
+	if _, ok := m.byRoom[room]; !ok && len(m.byRoom) >= seenCap {
+		for r := range m.byRoom { // drop one: at worst its pause is posted once more
+			delete(m.byRoom, r)
+			break
+		}
+	}
+	m.byRoom[room] = key
+	return true
+}
+
+// release drops key when it is still room's card: its post failed, so a retry posts it.
+func (m *pauseMemo) release(room, key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byRoom[room] == key {
+		delete(m.byRoom, room)
+	}
+}
+
+// settle drops room's card: its pause is over.
+func (m *pauseMemo) settle(room string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.byRoom, room)
 }
 
 // pauseOpen is an opener's press on the pause card msg: the card must still be open and the opener
@@ -339,6 +385,10 @@ func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code
 	if !fixedLine(p.Action) || !pauseSettled(code) || !tsRE.MatchString(p.Card) {
 		return
 	}
+	// The round is over: the room's next pause, identical or not, is a new card.
+	a.pauses.settle(p.Room)
+	unlock := a.edits.lock(channel, p.Card)
+	defer unlock()
 	if err := a.closeActMessage(ctx, channel, p.Card, line); err != nil {
 		a.log().Warn("pause card close failed", "channel", channel, "ts", p.Card, "err", err)
 	}

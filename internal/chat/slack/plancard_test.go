@@ -363,6 +363,36 @@ func TestRepeatedPauseIsOneCard(t *testing.T) {
 	if n := len(rig.posts()); n != 2 {
 		t.Fatalf("a revised plan posted %d cards in all, want 2", n)
 	}
+	// N1: a later round's identical pause, after the task moved on (any other room event), is a card.
+	rig.webhook(`{"type":"room.run_started","room":"` + answerRoom + `"}`)
+	rig.webhook(pauseEvent("plan_review"))
+	if n := countPauseCards(t, rig); n != 3 {
+		t.Fatalf("an identical pause in a later round posted %d cards in all, want 3", n)
+	}
+
+	// N1: a split decided from Slack, then proposed again identically, is a second card.
+	rig2, _ := pauseRig(t, "split_proposed", "split")
+	rig2.webhook(pauseEvent("split_proposed"))
+	card := rig2.lastPost()
+	pressAct(t, rig2, "U02DEF", card.ts, actionSplitDecline, pauseButtons(t, card)[1].Value, "1729.0601")
+	rig2.broker.actAnswer = "split_declined"
+	pressConfirm(t, rig2, "U02DEF", rig2.lastPost(), "1729.0602")
+	rig2.webhook(pauseEvent("split_proposed"))
+	if n := countPauseCards(t, rig2); n != 2 {
+		t.Fatalf("a split proposed again after its decision posted %d cards in all, want 2", n)
+	}
+}
+
+// countPauseCards is how many pause cards the rig posted: posts whose blocks end in openers.
+func countPauseCards(t *testing.T, rig *appRig) int {
+	t.Helper()
+	n := 0
+	for _, p := range rig.posts() {
+		if strings.Contains(string(p.blocks), pauseBlockID) {
+			n++
+		}
+	}
+	return n
 }
 
 // restrictedBroker answers Lock 3's stub for every task read.

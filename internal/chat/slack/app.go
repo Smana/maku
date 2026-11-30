@@ -161,11 +161,13 @@ type App struct {
 
 	binds binder // coordination parents waiting for their room to be minted (coordbind.go)
 
-	events, deliveries seen        // event_id and webhook-id
-	stepped            seen        // rooms whose step-up line was already posted (WR4)
-	pauses             seen        // pause cards already posted, by room, kind and content (Phase 3)
-	digestSent         seen        // channel+UTC-minute digest slots already attempted
-	edits              threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
+	events, deliveries seen // event_id and webhook-id
+	stepped            seen // rooms whose step-up line was already posted (WR4)
+	// pauses is the pause card each room shows now (Phase 3), in this process only: a restart may
+	// post a pending pause's card once more, as Phase 2's stepped may repeat a step-up line.
+	pauses     pauseMemo
+	digestSent seen        // channel+UTC-minute digest slots already attempted
+	edits      threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
 
 	poolOnce sync.Once
 	poolMu   sync.Mutex  // guards draining and every send on queue
