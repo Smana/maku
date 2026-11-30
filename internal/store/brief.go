@@ -19,8 +19,8 @@ const MaxBriefAmendments = 64
 // briefSourcesSQL reads the room's latest agent handoff and latest agent
 // review_verdict at or before seq $2, each a backward scan of events_brief that
 // stops at its first row, and the newest human task_amended messages, a backward
-// scan that stops at its MaxBriefAmendments-th. Each branch's predicate implies the
-// index's.
+// scan of events_amendments that stops at its MaxBriefAmendments-th. Each branch's
+// predicate implies its index's.
 var briefSourcesSQL = `(SELECT ` + cols + ` FROM events e WHERE e.room_id = $1 AND e.seq <= $2 AND e.type = 'handoff'
 		AND e.actor_kind = 'agent' ORDER BY e.seq DESC LIMIT 1)
 	UNION ALL
