@@ -422,12 +422,28 @@ func TestMessagePayload_KindTaskAmendedValidation(t *testing.T) {
 		{"an oversized amendment", MessagePayload{Kind: KindTaskAmended, Text: strings.Repeat("x", MaxAmendText+1), Delivery: DeliveryNone}, false},
 		{"an amendment that is not UTF-8", MessagePayload{Kind: KindTaskAmended, Text: "\xff", Delivery: DeliveryNone}, false},
 		{"a chat message is no amendment", MessagePayload{Kind: KindChat, Text: "x", Delivery: DeliveryNone}, false},
+		{"a signed amendment", MessagePayload{Kind: KindTaskAmended, Text: "x", Delivery: DeliveryNone, Proof: ProofSigned}, true},
+		{"an unsigned amendment", MessagePayload{Kind: KindTaskAmended, Text: "x", Delivery: DeliveryNone, Proof: ProofUnsigned}, true},
+		{"an amendment with another proof word", MessagePayload{Kind: KindTaskAmended, Text: "x", Delivery: DeliveryNone, Proof: "forged"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if err := c.p.ValidateTaskAmended(); (err == nil) != c.ok {
 				t.Fatalf("ValidateTaskAmended() = %v, want ok %v", err, c.ok)
 			}
 		})
+	}
+}
+
+// A message's proof word is additive: absent from every payload that does not set it, and kept
+// as "proof" on one that does (v5 §3.1).
+func TestMessagePayload_ProofIsAdditive(t *testing.T) {
+	if got := string(Must(MessagePayload{Kind: KindChat, Text: "x", Delivery: DeliveryNone})); strings.Contains(got, "proof") {
+		t.Fatalf("an unset proof was written: %s", got)
+	}
+	var back MessagePayload
+	raw := Must(MessagePayload{Kind: KindChat, Text: "x", Delivery: DeliveryQueued, Proof: ProofUnsigned})
+	if err := json.Unmarshal(raw, &back); err != nil || back.Proof != ProofUnsigned || !strings.Contains(string(raw), `"proof":"unsigned"`) {
+		t.Fatalf("%s -> %+v %v", raw, back, err)
 	}
 }
 

@@ -367,6 +367,23 @@ func act(a *Actor, room *v1alpha1.Room, who string, seq int64, epoch *int64, act
 	return a.Handle(context.Background(), p, true, "s1", room, wire.ClientFrame{Type: "act", ClientSeq: seq, Action: raw, DriverEpoch: epoch})
 }
 
+// Only the broker's chat routes record a proof word on a message (v5 §3.1): a room act that sends
+// one is a bad action, and nothing is appended.
+func TestARoomActCarriesNoProofWord(t *testing.T) {
+	a, log, room := fixture("human:own")
+	for i, raw := range []string{`{"kind":"message","text":"hi","delivery":"none","proof":"signed"}`,
+		`{"kind":"message","text":"hi","delivery":"queued","Proof":"unsigned"}`} {
+		p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:own", Groups: []string{"agents-member"}}
+		f := a.Handle(context.Background(), p, true, "s1", room, wire.ClientFrame{Type: "act", ClientSeq: int64(i + 1), Action: []byte(raw)})
+		if f.Rejected != rejectBadAction {
+			t.Fatalf("%s: %+v", raw, f)
+		}
+	}
+	if n := len(log.drafts); n != 0 {
+		t.Fatalf("appended %d", n)
+	}
+}
+
 // SC-3: only the driver steers; after driver_give it is accepted; driver{epoch n+1}.
 func TestOnlyTheDriverSteers(t *testing.T) {
 	a, log, room := fixture("human:own")

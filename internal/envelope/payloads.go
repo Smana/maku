@@ -49,6 +49,8 @@ func (p MessagePayload) ValidateTaskAmended() error {
 		return errors.New("a task amendment is delivered to no run")
 	case strings.TrimSpace(p.Text) == "" || len(p.Text) > MaxAmendText || !utf8.ValidString(p.Text):
 		return fmt.Errorf("a task amendment is 1 to %d bytes of UTF-8 text", MaxAmendText)
+	case p.Proof != "" && p.Proof != ProofSigned && p.Proof != ProofUnsigned:
+		return fmt.Errorf("a task amendment's proof is %s or %s", ProofSigned, ProofUnsigned)
 	}
 	return nil
 }
@@ -85,6 +87,11 @@ type MessagePayload struct {
 	Output *OutputRecord `json:"output,omitempty"`
 	// Input is an input_read record (hardening UH7, HR35): counts and levels, never text.
 	Input *InputReadRecord `json:"input,omitempty"`
+	// Proof is how a chat action that wrote this message reached the broker (v5 §3.1), as
+	// ApprovalDecidedPayload.Proof: "signed" or "unsigned" on a chat steer's queued message and a
+	// chat amendment's task_amended. Additive; only the broker's chat routes set it, and every other
+	// writer (a bridge, a room act) is refused one.
+	Proof string `json:"proof,omitempty"`
 }
 
 // The integration states, as the Task CRD's status.result enumerates them. A run reports only a

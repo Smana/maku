@@ -283,7 +283,7 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	if a.limited(p.ID) {
 		return reject(rejectRateLimited)
 	}
-	if json.Unmarshal(f.Action, &act) != nil || f.ClientSeq <= 0 {
+	if json.Unmarshal(f.Action, &act) != nil || f.ClientSeq <= 0 || claimsProof(f.Action) {
 		return reject(rejectBadAction)
 	}
 	if a.Redactor == nil {
@@ -352,6 +352,21 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	}
 	ack.Seq = ev.Seq
 	return ack
+}
+
+// claimsProof reports whether an act frame names a proof word, in any spelling encoding/json would
+// fold onto one: a message's proof is the broker's chat routes' alone (v5 §3.1), never a room act's.
+func claimsProof(raw json.RawMessage) bool {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(raw, &keys) != nil {
+		return false
+	}
+	for k := range keys {
+		if strings.EqualFold(k, "proof") {
+			return true
+		}
+	}
+	return false
 }
 
 // retry asks the factory to retry the room's task, or with deeper to step it up once (WR4). The
