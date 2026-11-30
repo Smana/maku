@@ -24,6 +24,7 @@ func shadowRig(t *testing.T, ch Channel) (*appRig, *answerBroker, *bytes.Buffer)
 	c.Intents, c.CollectReplies = ch.Intents, ch.CollectReplies
 	rig.app.Channels["C03"] = c
 	filedThread(rig, answerRoom)
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 	// The broker serves the summary with its coarse state set, as the room page reads it.
 	sum := answerSummary()
 	sum.Status.State = summary.StateRunning

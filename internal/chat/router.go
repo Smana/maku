@@ -81,8 +81,8 @@ type ThreadFacts struct {
 
 func (f ThreadFacts) on(i intent.Intent) bool { return f.Acts != nil && f.Acts(i) }
 
-// Phrase is a reply as tier 0 reads it: an intent from the closed table, the text after `steer:`
-// or `amend:`, or intent.Unknown with the whole reply.
+// Phrase is a reply as tier 0 reads it: an intent from the closed table, the text after one of the
+// text prefixes, or intent.Unknown with the whole reply.
 type Phrase struct {
 	Intent intent.Intent
 	Text   string
@@ -105,11 +105,12 @@ var tier0 = map[string]intent.Intent{
 	"decline split": intent.SplitDecline, "decline the split": intent.SplitDecline,
 }
 
-// The prefixes whose text is the act's: `steer: …` and `amend: …`.
+// The prefixes whose text is the act's (spec §4.3): `steer: …` and `next run: …` (a note queued for
+// the next run), `amend: …`, and `answer: …` (read only while the task waits on its author).
 var textPrefixes = []struct {
 	prefix string
 	intent intent.Intent
-}{{"steer:", intent.Steer}, {"amend:", intent.Amend}}
+}{{"steer:", intent.Steer}, {"next run:", intent.Steer}, {"amend:", intent.Amend}, {"answer:", intent.Answer}}
 
 // ReadPhrase reads text, already decoded from its transport, against tier 0.
 func ReadPhrase(text string) Phrase {
@@ -175,7 +176,7 @@ func RouteReply(p Phrase, f ThreadFacts) Decision {
 	case !p.Intent.Write():
 		return Decision{Route: RouteAnswer, Intent: p.Intent}
 	}
-	return write(p.Intent, p.Text, f, true)
+	return write(p.Intent, p.Text, f, false)
 }
 
 // Graduate routes tier 1's answer to reply (Bug #3a). A label the broker marks shadow, or one read
@@ -196,10 +197,10 @@ func Graduate(res IntentResult, reply string, f ThreadFacts) Decision {
 		return Decision{Route: RouteAnswer, Intent: i}
 	}
 	text := res.Text
-	if strings.TrimSpace(text) == "" {
+	if Bound(i, text) == "" { // no span, or one that bounds to nothing: the whole reply (SI4)
 		text = reply
 	}
-	return write(i, text, f, false)
+	return write(i, text, f, true)
 }
 
 func freeText(text string, f ThreadFacts) Decision {
@@ -229,17 +230,20 @@ func freeText(text string, f ThreadFacts) Decision {
 	return Decision{Route: RouteClassify, Intent: intent.Unknown}
 }
 
-func write(i intent.Intent, text string, f ThreadFacts, checkPause bool) Decision {
+// write routes a write intent. tier1 is a label the broker read: its phase gate was the broker's,
+// and a stop or retry whose act is off says so as the loop acts do, where tier 0's phrase keeps the
+// line that says where it is done.
+func write(i intent.Intent, text string, f ThreadFacts, tier1 bool) Decision {
 	switch {
-	case !f.on(i) && (i == intent.Stop || i == intent.Retry || i == intent.RetryDeeper):
-		return Decision{Route: RouteAnswer, Intent: i} // the line that says where it is done
+	case !f.on(i) && !tier1 && (i == intent.Stop || i == intent.Retry || i == intent.RetryDeeper):
+		return Decision{Route: RouteAnswer, Intent: i}
 	case !f.on(i):
 		return Decision{Route: RouteNotEnabled, Intent: i}
 	case !f.Requester:
 		return Decision{Route: RouteRequesterOnly, Intent: i}
 	case f.Rooms > 1:
 		return Decision{Route: RouteManyRooms, Intent: i}
-	case checkPause && i.PhaseBound() && f.Pause != pauseOf(i):
+	case !tier1 && i.PhaseBound() && f.Pause != pauseOf(i):
 		return Decision{Route: RouteNotPaused, Intent: i}
 	}
 	if !textIntent(i) {

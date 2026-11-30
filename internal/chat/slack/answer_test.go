@@ -30,7 +30,7 @@ func TestQuestionLineQuotesBrokerQuestion(t *testing.T) {
 	rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"needs_author"}`)
 
 	p := rig.lastPost()
-	if !strings.HasPrefix(p.text, "The scoper asks: Which command proves it? &lt;!channel&gt; &lt;@U07GHI&gt; ") {
+	if !strings.HasPrefix(p.text, "<@U02DEF> The scoper asks: Which command proves it? &lt;!channel&gt; &lt;@U07GHI&gt; ") {
 		t.Fatalf("question line prefix = %q", p.text)
 	}
 	if !strings.HasSuffix(p.text, "…. Reply to answer. If nothing is done, it stops in 7 days.") {

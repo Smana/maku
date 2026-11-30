@@ -28,7 +28,7 @@ func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
 	ch.IntentActions = intentActions
 	rig.app.Channels["C03"] = ch
 	filedThread(rig, answerRoom)
-	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS})
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 	ab := &answerBroker{stubBroker: rig.broker, sum: answerSummary()}
 	rig.app.Broker = ab
 	return rig, ab

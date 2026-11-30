@@ -139,6 +139,12 @@ func TestRouter_Tier0Writes(t *testing.T) {
 			t.Errorf("%q = %+v, want %+v", text, d, want)
 		}
 	}
+	if d := route("answer: use 17", author, PauseNeedsAuthor); d != (Decision{Route: RouteConfirm, Intent: intent.Answer, Text: "use 17"}) {
+		t.Errorf("answer: in its pause = %+v", d)
+	}
+	if d := route("answer: use 17", author, ""); d != (Decision{Route: RouteNotPaused, Intent: intent.Answer}) {
+		t.Errorf("answer: outside its pause = %+v", d)
+	}
 	if d := route("accept split", author, PausePlanReview); d != (Decision{Route: RouteNotPaused, Intent: intent.SplitAccept}) {
 		t.Errorf("accept split outside its pause = %+v", d)
 	}
@@ -192,6 +198,19 @@ func TestRouter_Tier1LiveGraduatesReadAndWrite(t *testing.T) {
 	narrowed.Acts = acts(intent.Stop)
 	if d := Graduate(IntentResult{Intent: "amend", Text: "x"}, "x", narrowed); d.Route != RouteNotEnabled {
 		t.Fatalf("amend with the act off = %+v", d)
+	}
+	// A span that bounds to nothing falls back to the whole reply (SI4).
+	if d := Graduate(IntentResult{Intent: "steer", Text: "\u200b"}, "use the CLI", live); d != (Decision{Route: RouteConfirm, Intent: intent.Steer, Text: "use the CLI"}) {
+		t.Fatalf("empty-bound span = %+v", d)
+	}
+	// A tier 1 stop with its act off says it is off (counted act_off), not tier 0's help line.
+	if d := Graduate(IntentResult{Intent: "stop"}, "x", narrowed); d.Route != RouteConfirm {
+		t.Fatalf("stop with its act on = %+v", d)
+	}
+	noStop := live
+	noStop.Acts = acts()
+	if d := Graduate(IntentResult{Intent: "retry"}, "x", noStop); d != (Decision{Route: RouteNotEnabled, Intent: intent.Retry}) {
+		t.Fatalf("retry label with the act off = %+v", d)
 	}
 	reader := live
 	reader.Requester = false

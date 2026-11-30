@@ -830,15 +830,16 @@ func (p *SlackProposals) ProposalUpdate(ctx context.Context, action string) {
 	p.updates.Add(ctx, 1, metric.WithAttributes(attribute.String("action", action)))
 }
 
-// ThreadAnswer counts one answer a filed proposal's thread gave (CD25): status, needs, changes, pr,
-// stop or unknown, one word per question asked.
+// ThreadAnswer counts one reply a filed proposal's thread read (CD25): its tier 0 reading, one word of
+// intent.All per reply (status, needs, changes, pr, stop, retry, retry_deeper, answer, the plan and
+// split decisions, steer, amend or unknown).
 func (p *SlackProposals) ThreadAnswer(ctx context.Context, question string) {
 	p.answers.Add(ctx, 1, metric.WithAttributes(attribute.String("question", question)))
 }
 
-// SlackIntent counts one reply read by the second tier (natural-language intents): tier is "0" or
-// "1", intent one of the nine, outcome from the closed list (answered, shadowed, proposed, confirmed,
-// cancelled, expired, refused, not_enabled, not_author). No reply text ever labels a series.
+// SlackIntent counts one reply read by the second tier (natural-language intents): tier is "1",
+// intent one of intent.All's sixteen labels, outcome from the closed list (shadowed, refused,
+// not_enabled, answered, proposed, hinted, act_off). No reply text ever labels a series.
 func (p *SlackProposals) SlackIntent(ctx context.Context, tier, intent, outcome string) {
 	p.intents.Add(ctx, 1, metric.WithAttributes(attribute.String("tier", tier),
 		attribute.String("intent", intent), attribute.String("outcome", outcome)))

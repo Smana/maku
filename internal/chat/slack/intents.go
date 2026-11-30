@@ -62,14 +62,19 @@ func reviewMention(text string) (repo string, pr int, ok bool) {
 }
 
 // tierOne classifies one unknown reply of the thread's requester and graduates the label (f is the
-// thread's facts, room the latest marker's). The phase is the kind of the task's status line, read here
-// and sent as prompt context only; an unreadable room is the phase `unknown`. Any failure is the
-// shadow decision: today's line.
-func (a *App) tierOne(ctx context.Context, ev slackEvent, ch Channel, room, reply string, f chat.ThreadFacts) chat.Decision {
+// thread's facts, room the latest marker's). The phase is the kind of the task's status line, from
+// task when the reply already read it, else read here, and sent as prompt context only; an unreadable
+// room is the phase `unknown`. Any failure is the shadow decision: today's line.
+func (a *App) tierOne(ctx context.Context, ev slackEvent, ch Channel, room, reply string, f chat.ThreadFacts, task *TaskResult) chat.Decision {
 	shadow := chat.Decision{Route: chat.RouteShadow, Intent: intent.Unknown}
 	phase := "unknown"
-	if tv, err := a.Broker.Task(ctx, room); err == nil {
-		if kind := summary.StatusOf(tv.Summary(), a.now()).Kind; intent.ValidPhase(kind) {
+	if task == nil {
+		if tv, err := a.Broker.Task(ctx, room); err == nil {
+			task = &tv
+		}
+	}
+	if task != nil {
+		if kind := summary.StatusOf(task.Summary(), a.now()).Kind; intent.ValidPhase(kind) {
 			phase = kind
 		}
 	}

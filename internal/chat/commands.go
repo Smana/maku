@@ -42,7 +42,9 @@ func TopLevel(text string) (Command, bool) {
 func (c Command) NeedsHome() bool { return c == CmdInbox || c == CmdTasks }
 
 // Item is one listed need or room. Text is UNTRUSTED (a title or a need's words): the caller must
-// render it as plain text, never as mrkdwn or markdown. URL is the Room UI link; Channel and
+// render it inert, so no link, mention or broadcast in it fires. The Slack adapter follows its
+// answerText convention: Slack's three escapes, one line, no control character; emphasis marks (*, _,
+// ~, a single backtick) may still render, which carries no link or mention. URL is the Room UI link; Channel and
 // Thread, when set, are the chat thread the room is followed in, for the caller to turn into a
 // permalink.
 type Item struct {

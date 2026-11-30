@@ -84,8 +84,10 @@ func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
 		t.Fatalf("a reader spent %d intent_classify calls", n)
 	}
 	w := rig.slack.whispers()
-	if len(w) != 2 || w[0].user != readerUser || w[0].thread != proposalThreadTS || w[0].text != requesterOnlyLine || w[1].text != requesterOnlyLine {
-		t.Fatalf("whispers = %+v, want the requester-only line twice, to the reader alone", w)
+	stopLine := "Only <@U02DEF> or <@U05FIL> can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine
+	steerLine := "Only <@U02DEF> or <@U05FIL> can do this from Slack. Maintainers: queue a note on the room page." + readsStayLine
+	if len(w) != 2 || w[0].user != readerUser || w[0].thread != proposalThreadTS || w[0].text != stopLine || w[1].text != steerLine {
+		t.Fatalf("whispers = %+v, want the requester-only lines, to the reader alone", w)
 	}
 	if p := rig.lastPost(); !strings.HasPrefix(p.text, "I only understand these here") {
 		t.Fatalf("a reader's free text = %q, want the unknown line", p.text)
@@ -144,6 +146,7 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 		rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "answer", "stop")
 		rig.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Filed #43",
 			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: otherRoom})})
+		rig.threads.put(otherRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 		rig.replySaid("U02DEF", "1729.9001", "use postgres 17")
 		rig.replySaid("U02DEF", "1729.9002", "stop")
 		rig.replySaid("U02DEF", "1729.9003", "status")
@@ -159,6 +162,7 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 		rig2, _ := routerRig(t, IntentsOn, "", "stop")
 		rig2.slack.seed(Message{TS: "1729.0003", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Filed #43",
 			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: otherRoom})})
+		rig2.threads.put(otherRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 		rig2.replySaid("U02DEF", "1729.9001", "how about the other one")
 		if len(rig2.broker.intents) != 0 || !strings.HasPrefix(rig2.lastPost().text, "I only understand these here") {
 			t.Fatalf("two rooms asked tier 1: %d", len(rig2.broker.intents))
@@ -424,5 +428,49 @@ func TestRouterLoopConfirmRefusalsAreSaid(t *testing.T) {
 	rig2.replySaid("U02DEF", "1729.9001", "approve plan")
 	if len(confirms(rig2)) != 0 || rig2.lastPost().text != actPrivateLine {
 		t.Fatalf("restricted task: %+v", rig2.posts())
+	}
+}
+
+// R13 fails closed: no binding, a binding naming no one, or a thread map that could not be read gives
+// nobody standing — not even the thread's root author — so nothing is captured, confirmed or classified.
+func TestRouterRequesterFailsClosed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		bind func(*appRig)
+		line string
+	}{
+		"no binding":            {func(r *appRig) { r.threads.m = map[string]Thread{} }, "Only the task's requester can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine},
+		"a binding of no one":   {func(r *appRig) { r.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS}) }, "Only the task's requester can do this from Slack. Maintainers: apply the `factory/stop` label on the issue." + readsStayLine},
+		"an unreadable binding": {func(r *appRig) { r.app.Threads = failingThreads{r.threads} }, actUnavailableLine},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig, _ := routerRig(t, IntentsOn, chat.PauseNeedsAuthor, "stop", "answer")
+			rig.broker.intentResult = IntentResult{Intent: "stop", Confidence: 0.99}
+			tc.bind(rig)
+			rig.replySaid("U02DEF", "1729.9001", "use postgres 17") // the thread's root author
+			rig.replySaid("U02DEF", "1729.9002", "stop")
+			if len(confirms(rig)) != 0 || len(rig.broker.intents) != 0 {
+				t.Fatalf("confirms %d, classifications %d", len(confirms(rig)), len(rig.broker.intents))
+			}
+			if w := rig.slack.whispers(); len(w) != 1 || w[0].text != tc.line {
+				t.Fatalf("whispers = %+v, want %q", w, tc.line)
+			}
+		})
+	}
+}
+
+// spec §4.3: `answer: …` and `next run: …` are tier 0 phrases.
+func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
+	rig, _ := routerRig(t, IntentsOff, chat.PauseNeedsAuthor, "answer", "steer")
+	rig.replySaid("U02DEF", "1729.9001", "answer: postgres 17")
+	rig.replySaid("U02DEF", "1729.9002", "next run: prefer the smaller diff")
+	c := confirms(rig)
+	if len(c) != 2 {
+		t.Fatalf("Confirms = %d", len(c))
+	}
+	if id, _ := confirmOf(t, c[0]); id != chat.ActionConfirmAnswer || boundOf(t, c[0]) != "postgres 17" {
+		t.Fatalf("answer: Confirm %s %q", id, boundOf(t, c[0]))
+	}
+	if id, _ := confirmOf(t, c[1]); id != chat.ActionConfirmSteer || boundOf(t, c[1]) != "prefer the smaller diff" {
+		t.Fatalf("next run: Confirm %s %q", id, boundOf(t, c[1]))
 	}
 }
