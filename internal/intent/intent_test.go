@@ -198,10 +198,43 @@ func TestBoundLines(t *testing.T) {
 		{DecideLine("Smana/a", "agent/26zfnuxm", ""), "Push to Smana/a agent/26zfnuxm"},
 		{DecideLine("Smana/a", "agent/x", "short"), "Push to Smana/a agent/x, bundle short"},
 		{TaskLine("Smana/a", "Fix the flaky test"), "Smana/a: Fix the flaky test"},
+		{PauseLine("plan:approve", 42), "Approve plan for #42"},
+		{PauseLine("plan:split", 42), "Split task #42 as planned"},
+		{PauseLine("split:accept", 7), "Accept split for #7"},
+		{PauseLine("split:decline", 7), "Decline split for #7"},
+		{PauseLine("plan:approve", 0), "Approve plan for this task"},
+		{PauseLine("plan:revise", 42), ""},   // a revise binds its note, never a fixed line
+		{PauseLine("confirm:steer", 42), ""}, // nor does any other action
 	} {
 		if tc.got != tc.want {
 			t.Fatalf("line = %q, want %q", tc.got, tc.want)
 		}
+	}
+}
+
+// A plan revise's note is bound and sent as one line, as the factory records it (R15); a
+// note over the cap, or one that is not its own one-line form, is not one the broker forwards.
+func TestLoopTextBounds(t *testing.T) {
+	if got := OneLine("  keep\tthe   cache\n\nuntouched "); got != "keep the cache untouched" {
+		t.Fatalf("OneLine = %q", got)
+	}
+	for _, tc := range []struct {
+		note string
+		ok   bool
+	}{
+		{"keep the cache untouched", true},
+		{"keep the cache\nuntouched", false},
+		{" leading", false},
+		{"", false},
+		{strings.Repeat("a", MaxPlanNote), true},
+		{strings.Repeat("a", MaxPlanNote+1), false},
+	} {
+		if got := PlanNoteOK(tc.note); got != tc.ok {
+			t.Errorf("PlanNoteOK(%.20q) = %v, want %v", tc.note, got, tc.ok)
+		}
+	}
+	if MaxSteerText != 1<<10 || MaxPlanNote != 1<<10 {
+		t.Fatalf("caps = %d, %d", MaxSteerText, MaxPlanNote)
 	}
 }
 

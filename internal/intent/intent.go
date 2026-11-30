@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -250,6 +251,52 @@ func DecideLine(repository, branch, digest string) string {
 // <title>", the stored plan's repository and its (first) issue's title (v5 §3.3 step 5).
 func TaskLine(repository, title string) string {
 	return repository + ": " + title
+}
+
+// PauseLine is the fixed text a signed plan or split Confirm shows in its maku_text block (R2):
+// "Approve plan for #<issue>", "Split task #<issue> as planned", "Accept split for #<issue>" or
+// "Decline split for #<issue>", "this task" in place of "#<issue>" when the task has no issue. The
+// broker derives it from the room's own task facts and refuses a signed click on a card that showed
+// anything else. "" for every other action: a plan revise binds its note, not a fixed line.
+func PauseLine(action string, issue int) string {
+	target := "this task"
+	if issue > 0 {
+		target = "#" + strconv.Itoa(issue)
+	}
+	switch action {
+	case "plan:approve":
+		return "Approve plan for " + target
+	case "plan:split":
+		if issue > 0 {
+			return "Split task " + target + " as planned"
+		}
+		return "Split this task as planned"
+	case "split:accept":
+		return "Accept split for " + target
+	case "split:decline":
+		return "Decline split for " + target
+	}
+	return ""
+}
+
+// The bounds a chat loop text is confirmed and sent within (R15): the adapter caps before it draws
+// the Confirm, so the bound text is what is sent, and the broker re-checks. An amendment's is
+// envelope.MaxAmendText.
+const (
+	// MaxPlanNote is a plan revise's note, as the factory caps it.
+	MaxPlanNote = 1 << 10
+	// MaxSteerText is a steer, as the next run's brief quotes a queued message.
+	MaxSteerText = 1 << 10
+)
+
+// OneLine is s with every run of whitespace collapsed to one space and the ends trimmed: a plan
+// revise's note as the factory records it.
+func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// PlanNoteOK reports whether note is a plan revise's note as it must be bound: non-empty, at most
+// MaxPlanNote bytes, and already its own OneLine form, so the factory records the text confirmed.
+func PlanNoteOK(note string) bool {
+	return note != "" && len(note) <= MaxPlanNote && note == OneLine(note)
 }
 
 // textDigest is the hex of text's SHA-256.
