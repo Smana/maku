@@ -263,7 +263,8 @@ func (s *seen) add(id string) bool {
 }
 
 // channelOf is where a thread's channel stands: its channels: entry, or for a DM, which has none, the
-// zero binding (v5 §5.2): the default notify list, no act buttons, no decision cards.
+// zero binding (v5 §5.2): the default notify list and no decision cards; its acts are dmActs
+// (channelActsOn), not this binding's intentActions.
 func (a *App) channelOf(id string) (Channel, bool) {
 	if ch, ok := a.Channels[id]; ok {
 		return ch, true
