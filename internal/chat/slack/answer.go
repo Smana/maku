@@ -6,9 +6,9 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/Smana/maku/internal/chat"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -21,8 +21,6 @@ const (
 	actAnsweredLine          = "Answered. A maintainer must restart the task."
 	actAnswerNotAllowedLine  = "Only the issue's author or a maintainer of this repository can answer a question."
 	actNoQuestionLine        = "This task has no open question."
-
-	maxSlackAnswerBytes = 2 << 10
 )
 
 // waitingLine renders a room.waiting_for_human thread line under the needs_you class (G6):
@@ -66,32 +64,11 @@ func hasOpenQuestion(sum summary.Summary) bool {
 	})
 }
 
-func oneLineAnswer(raw string) string {
-	s := slackDecode(raw)
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\r' || r == '\t':
-			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
-			return -1
-		}
-		return r
-	}, s)
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > maxSlackAnswerBytes {
-		s = strings.ToValidUTF8(s[:maxSlackAnswerBytes], "")
-	}
-	return s
-}
-
 // answerConfirm posts a ten-minute confirmation showing the reply author's exact words with Confirm
-// and Cancel buttons. Only the reply's author may press Confirm or Cancel (SI5).
-func (a *App) answerConfirm(ctx context.Context, th Thread, room, user, rawReply string) string {
-	if !roomRE.MatchString(room) || !userRE.MatchString(user) {
-		return "ignored"
-	}
-	words := oneLineAnswer(rawReply)
-	if words == "" {
+// and Cancel buttons. Only the reply's author may press Confirm or Cancel (SI5). words are the
+// answer as chat.Bound bound it (R15): one line, at most chat.MaxAnswerText bytes.
+func (a *App) answerConfirm(ctx context.Context, th Thread, room, user, words string) string {
+	if !roomRE.MatchString(room) || !userRE.MatchString(user) || words == "" || words != chat.Bound(intent.Answer, words) {
 		return "ignored"
 	}
 	return a.postActConfirm(ctx, th, actAnswer, room, user, actAnswerHead, words, actConfirmAnswerLabel, chat.StylePrimary)

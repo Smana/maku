@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/summary"
@@ -37,7 +38,7 @@ func shadowRig(t *testing.T, ch Channel) (*appRig, *answerBroker, *bytes.Buffer)
 func intentCounts(rig *appRig) map[string]int { return rig.metrics.counted("intent") }
 
 func TestTierZeroNeverReachesTheClassifier(t *testing.T) {
-	for phrase := range questionPhrases {
+	for _, phrase := range chat.Phrases() {
 		t.Run(phrase, func(t *testing.T) {
 			rig, _, _ := shadowRig(t, Channel{Intents: IntentsShadow})
 			rig.replySaid("U02DEF", "1729.9001", phrase)

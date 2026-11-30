@@ -13,9 +13,9 @@ import (
 	"github.com/Smana/maku/internal/summary"
 )
 
-// Question is one of the five things a filed proposal's thread answers, or the one word for everything
-// else (CD25). The values are the counter's closed label set: one word per question, never a person's
-// phrase, so slack_thread_answers_total{question} stays six series.
+// Question is the tier 0 reading of a filed thread's reply (CD25): the intent chat.ReadPhrase's table
+// names, or the one word for everything else. The values are the counter's closed label set, a
+// subset of intent.All: one word per question, never a person's phrase.
 type Question string
 
 const (
@@ -67,46 +67,7 @@ const (
 	maxChangesLines = 10
 )
 
-// questionPhrases is the closed vocabulary a thread reply is read against (CD25): the words a person
-// might reasonably type for each question, and nothing else. A phrase outside it is not a command and
-// not a guess; it is QuestionUnknown, which says where things happen.
-var questionPhrases = map[string]Question{
-	"status":              QuestionStatus,
-	"how is it going":     QuestionStatus,
-	"how's it going":      QuestionStatus,
-	"where is it":         QuestionStatus,
-	"what's the status":   QuestionStatus,
-	"needs me":            QuestionNeeds,
-	"what needs me":       QuestionNeeds,
-	"what changed":        QuestionChanges,
-	"what has changed":    QuestionChanges,
-	"the pull request":    QuestionPR,
-	"pr":                  QuestionPR,
-	"the pr":              QuestionPR,
-	"stop":                QuestionStop,
-	"stop it":             QuestionStop,
-	"how do i stop it":    QuestionStop,
-	"retry":               QuestionRetry,
-	"try again":           QuestionRetry,
-	"run it again deeper": QuestionRetryDeeper,
-	"retry deeper":        QuestionRetryDeeper,
-	"retry with careful":  QuestionRetryDeeper,
-}
-
-// questionOf reads a reply as one of the five questions (CD25). It lowercases, strips the punctuation a
-// person ends a question with and collapses the whitespace between words, then looks the phrase up in
-// the closed map above. Every other reply is QuestionUnknown: the App reads no reply as a command, and
-// nothing in a reply reaches the plan, an approval or a run.
-func questionOf(text string) Question {
-	s := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(text))), " ")
-	s = strings.TrimRight(s, "?.!")
-	if q, ok := questionPhrases[s]; ok {
-		return q
-	}
-	return QuestionUnknown
-}
-
-// answer reads ev as one of the five questions and answers it from the room the thread filed (CD25),
+// answer answers q from the room the thread filed (CD25),
 // or says where the question is answered instead. It reads the broker at most once — the stop and the
 // unknown answers not at all, since the App can no more stop a run than it can decide an approval —
 // and every answer goes through capLines, so twelve lines is the most a thread ever gets.
@@ -114,9 +75,7 @@ func questionOf(text string) Question {
 // Nothing here is an instruction: every value the room supplies is answerText'd, and the only links the
 // answer builds are the App's own room page and the URLs the broker built (summary.Summary,
 // summary.Need.Action and roomview.Milestone carry the ones its own views link).
-func (a *App) answer(ctx context.Context, ev slackEvent, room string) string {
-	q := questionOf(ev.Text)
-	a.answerCount(ctx, q)
+func (a *App) answer(ctx context.Context, ev slackEvent, room string, q Question) string {
 	if !roomRE.MatchString(room) { // no marker names a room, or one this App could not have minted
 		return unknownRoomLine
 	}
@@ -124,7 +83,7 @@ func (a *App) answer(ctx context.Context, ev slackEvent, room string) string {
 	switch q {
 	case QuestionStop:
 		return capLines([]string{stopLine + page})
-	case QuestionRetry:
+	case QuestionRetry, QuestionRetryDeeper:
 		return capLines([]string{retryLine + page})
 	case QuestionUnknown:
 		return capLines([]string{fmt.Sprintf(unknownQuestionLine, page)})

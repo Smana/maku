@@ -85,6 +85,9 @@ type BrokerAPI interface {
 	CoordinationDraft(ctx context.Context, parent string, res CoordinationPlanResult, onBehalfOf string) error
 	// RoutineDigest reads GET /api/routines/digest for an upkeep channel's weekly scorecard.
 	RoutineDigest(ctx context.Context, repos []string, window string) (RoutineDigest, error)
+	// Home is one linked user's needs and open rooms (GET /api/chat/home), what the top-level
+	// `inbox` and `my tasks` answer from (R10).
+	Home(ctx context.Context, team, user string) (chat.Home, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
