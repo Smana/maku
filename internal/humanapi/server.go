@@ -219,6 +219,11 @@ type Server struct {
 	// steer, amend): a provider the legacy shim synthesized serves only those whose legacy block is
 	// set, so none of the loop's. nil serves them all.
 	ChatActKinds map[ChatActionKind]bool
+	// ChatAmendCheckWait bounds /api/chat/amends's factory check, and ChatAmendBudget the whole
+	// route from the handler's entry, its mirror included; zero takes DefaultChatAmendCheckWait and
+	// DefaultChatAmendBudget.
+	ChatAmendCheckWait time.Duration
+	ChatAmendBudget    time.Duration
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake

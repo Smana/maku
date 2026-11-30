@@ -10,6 +10,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -76,6 +77,31 @@ type chatLoopAct struct {
 	human, onBehalfOf string
 	req               ChatActionRequest
 	va                VerifiedAction
+	// deadline is the route's budget end, counted from the handler's entry: an amendment's mirror
+	// runs under it.
+	deadline time.Time
+}
+
+// The amendment's time bounds (I1): its check posts nothing and is cut at DefaultChatAmendCheckWait;
+// the whole route, mirror included, answers within DefaultChatAmendBudget of the handler's entry,
+// under routeTimeout and the adapter's 30 s client. A mirror cut by the budget answers pending.
+const (
+	DefaultChatAmendCheckWait = 5 * time.Second
+	DefaultChatAmendBudget    = 27 * time.Second
+)
+
+func (s *Server) chatAmendCheckWait() time.Duration {
+	if s.ChatAmendCheckWait > 0 {
+		return s.ChatAmendCheckWait
+	}
+	return DefaultChatAmendCheckWait
+}
+
+func (s *Server) chatAmendBudget() time.Duration {
+	if s.ChatAmendBudget > 0 {
+		return s.ChatAmendBudget
+	}
+	return DefaultChatAmendBudget
 }
 
 // sub is the click's sub-action: approve, revise or split for a plan, accept or decline for a split.
@@ -151,9 +177,6 @@ func (s *Server) chatDecidePause(ctx context.Context, token string, a chatLoopAc
 			issue = f.Issue.Number
 		}
 	}
-	if issue == 0 && room.Status.Task != nil {
-		issue = int(room.Status.Task.Issue)
-	}
 	label, outside, allowed := intent.PlanApprove, chatNoPlan, chatPlanResults
 	if a.kind == ChatSplit {
 		label, outside, allowed = intent.SplitAccept, chatNoSplit, chatSplitResults
@@ -194,8 +217,8 @@ func (s *Server) chatSteer(ctx context.Context, a chatLoopAct, room *v1alpha1.Ro
 	if c := s.chatLoopStanding(ctx, a.human, room, st); c != "" {
 		return c
 	}
-	d := s.chatLoopDraft(a, envelope.MessagePayload{Kind: envelope.KindChat, Text: a.req.Text,
-		Delivery: envelope.DeliveryQueued})
+	d := s.chatLoopDraft(ctx, a, envelope.MessagePayload{Kind: envelope.KindChat, Text: a.req.Text,
+		Delivery: envelope.DeliveryQueued, Proof: chatProofWord(a.va)})
 	d, err := s.Actor.redacted(ctx, d)
 	if err != nil {
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "redaction", "err", err)
@@ -256,15 +279,21 @@ func (s *Server) chatLoopStanding(ctx context.Context, sub string, room *v1alpha
 // amendment stands and the route answers amended with the mirror's outcome: a signed click is never
 // asked for again. The factory retries the comment inside the mirror's request (R6).
 func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) chatActAnswer {
+	if a.deadline.IsZero() {
+		a.deadline = time.Now().Add(s.chatAmendBudget())
+	}
 	code := func(c string) chatActAnswer { return chatActAnswer{Result: c} }
 	if s.Actor == nil || s.Actor.Log == nil || s.Actor.Redactor == nil {
 		return code(slackUnavailable)
 	}
 	act := runrequest.ChatTaskAct{Kind: string(ChatAmend), Task: a.req.Room, OnBehalfOf: a.onBehalfOf, Text: a.req.Text,
 		Proof: chatProofWord(a.va), Check: true}
-	res, err := s.ChatAct.chatLoopAct(ctx, act, token)
+	cctx, cancel := context.WithTimeout(ctx, s.chatAmendCheckWait())
+	res, err := s.ChatAct.chatLoopAct(cctx, act, token)
+	cancel()
 	switch {
 	case err != nil:
+		// A check cut short appends nothing: unavailable, and the person may try again.
 		return code(s.chatFactoryRefusal(ctx, string(ChatAmend), err, slackNotAllowed))
 	case res.Result == slackNotLinked || res.Result == slackNotAllowed || res.Result == chatUnknownTask:
 		return code(res.Result)
@@ -272,11 +301,12 @@ func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) cha
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "factory result", "action", "amend", "result", res.Result)
 		return code(slackUnavailable)
 	}
-	payload := envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: a.req.Text, Delivery: envelope.DeliveryNone}
+	payload := envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: a.req.Text, Delivery: envelope.DeliveryNone,
+		Proof: chatProofWord(a.va)}
 	if payload.ValidateTaskAmended() != nil {
 		return code(slackBadRequest)
 	}
-	d, err := s.Actor.redacted(ctx, s.chatLoopDraft(a, payload))
+	d, err := s.Actor.redacted(ctx, s.chatLoopDraft(ctx, a, payload))
 	if err != nil {
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "redaction", "err", err)
 		return code(slackUnavailable)
@@ -294,7 +324,11 @@ func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) cha
 		return code(slackUnavailable)
 	}
 	act.Check, act.Seq, act.Text = false, ev.Seq, stored.Text
-	res, err = s.ChatAct.chatLoopAct(ctx, act, token)
+	// The mirror runs under the route's budget, counted from the handler's entry: one cut short
+	// answers pending, and the factory releases the seq it reserved.
+	mctx, cancel := context.WithDeadline(ctx, a.deadline)
+	res, err = s.ChatAct.chatLoopAct(mctx, act, token)
+	cancel()
 	mirror := chatMirrorPending
 	switch {
 	case err != nil:
@@ -313,18 +347,33 @@ func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) cha
 }
 
 // chatLoopDraft is a loop write's draft: the room, the person as the actor (D8: never the App), and
-// an idempotency key of its own. A signed click's seq is derived from its replay key, so the same
-// click is the same event; an unsigned click's is the clock's.
-func (s *Server) chatLoopDraft(a chatLoopAct, p envelope.MessagePayload) envelope.Draft {
-	seq := s.now().UnixNano()
-	if a.va.ReplayKey != "" {
-		sum := sha256.Sum256([]byte(a.va.ReplayKey))
-		seq = int64(binary.BigEndian.Uint64(sum[:8])>>1) | 1 //nolint:gosec // the shift keeps it positive
+// an idempotency key of its own, so a repeated click is one event (spec §3.3): the store answers the
+// same key with the stored event. A signed click's seq is derived from its replay key. An unsigned
+// click's is derived from what the adapter sent (provider, workspace, user, action, the Confirm's
+// value and the text): the same Confirm clicked twice collapses, and two Confirms of the same text
+// stay two acts because each card's value carries its own nonce. With no value, the clock's, logged.
+func (s *Server) chatLoopDraft(ctx context.Context, a chatLoopAct, p envelope.MessagePayload) envelope.Draft {
+	var seq int64
+	switch {
+	case a.va.ReplayKey != "":
+		seq = positiveSeq(a.va.ReplayKey)
+	case len(a.va.Value) > 0:
+		seq = positiveSeq(strings.Join([]string{a.va.Provider, a.va.WorkspaceID, a.va.UserID, a.va.ActionID,
+			string(a.va.Value), a.req.Text}, "\x00"))
+	default:
+		seq = s.now().UnixNano()
+		s.log().WarnContext(ctx, "chat action has no idempotency key", "action", string(a.kind), "room", a.req.Room)
 	}
 	return envelope.Draft{RoomID: a.req.Room, Type: envelope.Message, Payload: envelope.Must(p),
 		Actor:  envelope.Actor{Kind: envelope.ActorHuman, ID: "human:" + a.human},
 		Origin: envelope.OriginClient, OriginClient: "human:" + a.human + ":" + a.va.Provider + ":" + string(a.kind),
 		OriginSeq: seq}
+}
+
+// positiveSeq is key's sha256 as a positive, non-zero int64.
+func positiveSeq(key string) int64 {
+	sum := sha256.Sum256([]byte(key))
+	return int64(binary.BigEndian.Uint64(sum[:8])>>1) | 1 //nolint:gosec // the shift keeps it positive
 }
 
 // chatFactoryRefusal maps a factory refusal of a loop call to the route's code, as actAs maps a

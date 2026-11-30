@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/authn"
@@ -120,11 +121,12 @@ type chatActAnswer struct {
 // chatActRoute serves one of the action routes for kind.
 func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		p, req, va, ok := s.chatActionAs(w, r, kind)
 		if !ok {
 			return
 		}
-		ans := s.chatResolve(r.Context(), p, kind, req, va)
+		ans := s.chatResolve(r.Context(), p, kind, req, va, start)
 		result := ans.Result
 		s.ChatProof.settle(r.Context(), p.ID, kind, result)
 		if m := s.ChatProof.Metrics; m != nil {
@@ -141,7 +143,8 @@ func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 
 // chatResolve is everything after the proof: the binding, the shapes, the text, the link, the
 // limiter and the shared core. It returns the closed code the route answers.
-func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatActionKind, req ChatActionRequest, va VerifiedAction) chatActAnswer {
+func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatActionKind, req ChatActionRequest, va VerifiedAction,
+	start time.Time) chatActAnswer {
 	code := func(c string) chatActAnswer { return chatActAnswer{Result: c} }
 	if p.AccessToken == "" {
 		return code(slackNotPermitted)
@@ -198,7 +201,8 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	var ans chatActAnswer
 	switch kind {
 	case ChatPlan, ChatSplit, ChatSteer, ChatAmend:
-		ans = s.chatLoop(ctx, p, chatLoopAct{kind: kind, human: human, onBehalfOf: onBehalfOf, req: req, va: va})
+		ans = s.chatLoop(ctx, p, chatLoopAct{kind: kind, human: human, onBehalfOf: onBehalfOf, req: req, va: va,
+			deadline: start.Add(s.chatAmendBudget())})
 	case ChatDecide:
 		ans.Result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
 			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),

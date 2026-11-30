@@ -523,6 +523,11 @@ func (s *Store) OldestPending(ctx context.Context) (time.Duration, int, error) {
 	return time.Duration(secs * float64(time.Second)), n, nil
 }
 
+// prompterAmendersSQL is Prompters' amendment branch: the human authors of the room's
+// task_amended messages, read through events_amendments (TestBriefReadsUseTheirIndex pins it).
+const prompterAmendersSQL = `SELECT actor_id FROM events WHERE room_id = $1 AND type = 'message' AND actor_kind = 'human'
+			AND payload->>'kind' = 'task_amended'`
+
 // Prompters are the humans who prompted a run, whom OD-16's four-eyes rule keeps
 // from deciding its approvals: whoever requested it, steered it, wrote a queued
 // message its brief consumed or that was promoted to it, or amended the room's
@@ -536,8 +541,7 @@ func (s *Store) Prompters(ctx context.Context, roomID, runID string) ([]string, 
 		UNION SELECT actor_id FROM events WHERE room_id = $1 AND type = 'state_changed' AND actor_kind = 'human'
 			AND payload->>'kind' = 'run_requested' AND payload->>'runId' = $2
 		UNION SELECT author FROM queue WHERE room_id = $1 AND run_id = $2
-		UNION SELECT actor_id FROM events WHERE room_id = $1 AND type = 'message' AND actor_kind = 'human'
-			AND payload->>'kind' = 'task_amended'
+		UNION `+prompterAmendersSQL+`
 		ORDER BY 1`, roomID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("store: prompters of run %s: %w", runID, err)

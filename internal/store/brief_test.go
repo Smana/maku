@@ -111,9 +111,14 @@ func TestBriefReadsUseTheirIndex(t *testing.T) {
 		{"brief sources", briefSourcesSQL, []any{room, int64(math.MaxInt64)}},
 		{"brief sources through a fork point", briefSourcesSQL, []any{room, int64(10000)}},
 		{"pending runs", pendingRunsSQL, []any{room, 600.0}},
+		{"prompters' amenders", prompterAmendersSQL, []any{room}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if text := plan(t, s, c.sql, c.args...); !strings.Contains(text, "events_brief") || strings.Contains(text, "Seq Scan on events") ||
+			index := "events_brief"
+			if c.sql == prompterAmendersSQL {
+				index = "events_amendments"
+			}
+			if text := plan(t, s, c.sql, c.args...); !strings.Contains(text, index) || strings.Contains(text, "Seq Scan on events") ||
 				(c.sql == briefSourcesSQL && !strings.Contains(text, "events_amendments")) {
 				t.Fatalf("%s does not read through events_brief:\n%s", c.name, text)
 			}

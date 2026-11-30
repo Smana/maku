@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
@@ -50,6 +52,10 @@ func newLoopFactory(t *testing.T) (*loopFactory, runrequest.Factory) {
 		if answer != nil {
 			status, raw = answer(r.URL.Path, body)
 		}
+		if status == 0 { // hold the call until the caller gives up on it
+			<-r.Context().Done()
+			return
+		}
 		if raw == "" {
 			raw = loopDefault(r.URL.Path, body)
 		}
@@ -89,6 +95,24 @@ func (f *loopFactory) answering(a func(path string, body map[string]any) (int, s
 	f.answer = a
 }
 
+// dedupLog is the act log with the store's idempotency: a draft whose (origin client, origin seq)
+// was stored before answers the stored event and writes nothing, as Append and Enqueue do.
+type dedupLog struct{ *actLog }
+
+func (l dedupLog) Append(ctx context.Context, d envelope.Draft) (envelope.Event, bool, error) {
+	if ev, ok, _ := l.Stored(ctx, d); ok {
+		return ev, true, nil
+	}
+	return l.actLog.Append(ctx, d)
+}
+
+func (l dedupLog) Enqueue(ctx context.Context, d envelope.Draft, author, text string) (envelope.Event, error) {
+	if ev, ok, _ := l.Stored(ctx, d); ok {
+		return ev, nil
+	}
+	return l.actLog.Enqueue(ctx, d, author, text)
+}
+
 // loopEnv is one broker serving the loop routes: the factory behind them, the act log steers and
 // amendments are written to, and the decide store a four-eyes check reads.
 type loopEnv struct {
@@ -113,7 +137,7 @@ func newLoop(t *testing.T, transport, phase, reason string, more ...option) loop
 		func(s *Server, h *fanout.Hub, v *hubView) {
 			slackDecideRig(t, decides)(s, h, v)
 			s.ChatDecide, s.SlackDecide = s.SlackDecide, nil
-			s.Actor.Log = acts
+			s.Actor.Log = dedupLog{acts}
 			if phase != "" {
 				v.evs = append(v.evs, needsFacts(roomID, 11, envelope.TaskFacts{Phase: phase, Reason: reason,
 					Issue: &envelope.IssueFact{Number: loopIssue}}))
@@ -136,6 +160,15 @@ func loopValue(t *testing.T, text string) string {
 func lineClick(t *testing.T, actionID, line string) ChatActionRequest {
 	t.Helper()
 	return shownClick(t, "U02", actionID, loopValue(t, ""), roomID, "", &line)
+}
+
+// socketCard is socketClick on a Confirm card whose value carries nonce, as the adapter writes one
+// per card.
+func socketCard(t *testing.T, user, actionID, text, nonce string) ChatActionRequest {
+	t.Helper()
+	r := socketClick(user, actionID, text)
+	r.Value = mustJSON(t, map[string]string{"room": roomID, "by": user, "n": nonce})
+	return r
 }
 
 // socketClick is a Socket Mode click by user on actionID in roomID carrying text.
@@ -270,7 +303,8 @@ func TestChatSteer_AppendsQueuedMessageAndTriggersFourEyes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d := drafts[0]; d.Type != envelope.Message || d.Actor != (envelope.Actor{Kind: envelope.ActorHuman, ID: "human:own"}) ||
-		p.Kind != envelope.KindChat || p.Delivery != envelope.DeliveryQueued || len(p.To) != 0 || p.Text != text {
+		p.Kind != envelope.KindChat || p.Delivery != envelope.DeliveryQueued || len(p.To) != 0 || p.Text != text ||
+		p.Proof != envelope.ProofSigned {
 		t.Fatalf("draft = %+v, payload %+v", d, p)
 	}
 	if q := queue[0]; q.Author != "human:own" || q.Text != text {
@@ -300,9 +334,11 @@ func TestChatSteer_AppendsQueuedMessageAndTriggersFourEyes(t *testing.T) {
 		t.Fatalf("refusals wrote %d drafts", n-1)
 	}
 
-	// The run whose brief consumed the note is prompted by its author (store.Prompters reads the
-	// queue row's author): its push approval, requested now, lists the steerer, and four-eyes
-	// refuses the steerer's own approval of it.
+	// The run whose brief consumed the note is prompted by its author. What is faked here is the
+	// store: store.Prompters reads the queue row's author for the consuming run (TestPrompters pins
+	// that on Postgres), so the approval row is given that author by hand. What this proves is the
+	// rest: the author the route wrote is the human:<sub> four-eyes compares, and the steerer's own
+	// approval of that run is refused.
 	e.decides.mu.Lock()
 	row := e.decides.rows[ap1]
 	row.Prompters = []string{queue[0].Author}
@@ -340,7 +376,8 @@ func TestChatAmend_AppendsKindTaskAmendedAndMirrorsIssue(t *testing.T) {
 		if err := json.Unmarshal(drafts[0].Payload, &p); err != nil {
 			t.Fatal(err)
 		}
-		if drafts[0].Actor.ID != "human:own" || drafts[0].Actor.Kind != envelope.ActorHuman || p.ValidateTaskAmended() != nil || p.Text != text {
+		if drafts[0].Actor.ID != "human:own" || drafts[0].Actor.Kind != envelope.ActorHuman || p.ValidateTaskAmended() != nil ||
+			p.Text != text || p.Proof != envelope.ProofSigned {
 			t.Fatalf("draft = %+v, payload %+v", drafts[0], p)
 		}
 		calls := e.factory.recorded()
@@ -492,5 +529,122 @@ func TestChatLoop_LegacyProviderServesNoLoopRoute(t *testing.T) {
 		if got, raw := postAct(t, e.env, path, bearer("slack-app"), mustJSON(t, socketClick("U02", "plan:approve", ""))); got != http.StatusNotFound {
 			t.Fatalf("%s: %d %q", path, got, raw)
 		}
+	}
+}
+
+// I1: an amendment answers within its budget. A factory check that hangs is cut and appends
+// nothing; a mirror that hangs past the route's budget answers amended with mirror pending, the
+// amendment standing.
+func TestChatAmend_AnswersWithinItsBudget(t *testing.T) {
+	text := "also cover the CLI flags"
+	click := func(n string) ChatActionRequest { return socketCard(t, "U02", "confirm:amend", text, n) }
+	short := func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.ChatAmendCheckWait, s.ChatAmendBudget = 200*time.Millisecond, 600*time.Millisecond
+	}
+	e := newLoop(t, config.ChatTransportSocket, "Implementing", "", short)
+	e.factory.answering(func(_ string, body map[string]any) (int, string) {
+		if body["check"] == true {
+			return 0, "" // the check hangs
+		}
+		return http.StatusOK, ""
+	})
+	start := time.Now()
+	if got, res, _ := loopPost(t, e.env, chatAmendPath, click("1")); got != http.StatusServiceUnavailable || res != slackUnavailable {
+		t.Fatalf("a hung check: %d %s", got, res)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("a hung check took %v", took)
+	}
+	e.acts.mu.Lock()
+	n := len(e.acts.drafts)
+	e.acts.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("a hung check appended %d", n)
+	}
+
+	e.factory.answering(func(_ string, body map[string]any) (int, string) {
+		if body["check"] == true {
+			return http.StatusOK, ""
+		}
+		return 0, "" // the mirror hangs
+	})
+	start = time.Now()
+	if got, res, mirror := loopPost(t, e.env, chatAmendPath, click("2")); got != http.StatusOK || res != chatAmended || mirror != chatMirrorPending {
+		t.Fatalf("a hung mirror: %d %s %s", got, res, mirror)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("a hung mirror took %v", took)
+	}
+	e.acts.mu.Lock()
+	n = len(e.acts.drafts)
+	e.acts.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("a hung mirror's amendment: %d drafts", n)
+	}
+}
+
+// I3, spec §3.3: under Socket Mode, which has no replay fence, the same Confirm clicked twice is one
+// event, and the amendment's second mirror names the same seq, so the factory answers duplicate.
+// Two Confirms of the same text are two acts. Each event records the unsigned proof word.
+func TestChatLoop_SocketRepeatIsOneEvent(t *testing.T) {
+	e := newLoop(t, config.ChatTransportSocket, "Implementing", "")
+	steer := socketCard(t, "U02", "confirm:steer", "also cover the CLI", "card-1")
+	for range 2 {
+		if got, res, _ := loopPost(t, e.env, chatSteerPath, steer); got != http.StatusOK || res != chatQueued {
+			t.Fatalf("steer: %d %s", got, res)
+		}
+	}
+	e.acts.mu.Lock()
+	queue := slices.Clone(e.acts.queue)
+	e.acts.mu.Unlock()
+	if len(queue) != 1 {
+		t.Fatalf("a repeated steer queued %d rows", len(queue))
+	}
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, socketCard(t, "U02", "confirm:steer", "also cover the CLI", "card-2")); got != http.StatusOK || res != chatQueued {
+		t.Fatalf("another card: %d %s", got, res)
+	}
+	e.acts.mu.Lock()
+	queue = slices.Clone(e.acts.queue)
+	e.acts.mu.Unlock()
+	if len(queue) != 2 {
+		t.Fatalf("two cards queued %d rows", len(queue))
+	}
+
+	var seqs []any
+	e.factory.answering(func(_ string, body map[string]any) (int, string) {
+		if body["check"] == true {
+			return http.StatusOK, ""
+		}
+		if len(seqs) > 0 && body["seq"] == seqs[0] {
+			seqs = append(seqs, body["seq"])
+			return http.StatusOK, `{"result":"amended","mirror":"duplicate"}`
+		}
+		seqs = append(seqs, body["seq"])
+		return http.StatusOK, ""
+	})
+	amend := socketCard(t, "U02", "confirm:amend", "drop the README", "card-3")
+	for i, want := range []string{"posted", "duplicate"} {
+		if got, res, mirror := loopPost(t, e.env, chatAmendPath, amend); got != http.StatusOK || res != chatAmended || mirror != want {
+			t.Fatalf("amend %d: %d %s %s", i, got, res, mirror)
+		}
+	}
+	e.acts.mu.Lock()
+	drafts := slices.Clone(e.acts.drafts)
+	e.acts.mu.Unlock()
+	var amendments int
+	for _, d := range drafts {
+		var p envelope.MessagePayload
+		if err := json.Unmarshal(d.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Proof != envelope.ProofUnsigned {
+			t.Fatalf("a socket event recorded proof %q", p.Proof)
+		}
+		if p.Kind == envelope.KindTaskAmended {
+			amendments++
+		}
+	}
+	if amendments != 1 || len(seqs) != 2 || seqs[0] != seqs[1] {
+		t.Fatalf("amendments %d, mirror seqs %v", amendments, seqs)
 	}
 }
