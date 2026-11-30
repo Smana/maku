@@ -71,6 +71,16 @@ func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
 			t.Errorf("reader %q = %+v, want an answer", text, d)
 		}
 	}
+	// Final review I2: a split decision is a maintainer card (spec §4.5): anyone in the thread may
+	// draw its Confirm, which stays bound to them; the factory decides their standing.
+	for _, text := range []string{"accept split", "decline split"} {
+		if !NeedsPause(ReadPhrase(text), reader) {
+			t.Errorf("a reader's %q did not ask for the pause", text)
+		}
+		if d := route(text, reader, PauseSplitProposed); d.Route != RouteConfirm {
+			t.Errorf("reader %q = %+v, want its Confirm", text, d)
+		}
+	}
 	for _, text := range []string{"stop", "steer: x", "amend: y", "approve plan", "retry deeper"} {
 		if d := route(text, reader, PausePlanReview); d.Route != RouteRequesterOnly {
 			t.Errorf("reader %q = %+v, want requester_only", text, d)

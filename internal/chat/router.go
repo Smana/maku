@@ -156,7 +156,7 @@ func pauseOf(i intent.Intent) string {
 // only then: a requester's phase-bound write whose act is on, or a requester's free text where a
 // capture (answer, plan revise) is on.
 func NeedsPause(p Phrase, f ThreadFacts) bool {
-	if !f.Requester {
+	if !f.Requester && !OpenToThread(p.Intent) {
 		return false
 	}
 	if p.Intent == intent.Unknown {
@@ -165,7 +165,14 @@ func NeedsPause(p Phrase, f ThreadFacts) bool {
 	return p.Intent.PhaseBound() && f.on(p.Intent) && f.Rooms <= 1
 }
 
-// RouteReply routes a tier 0 reading. A read answers anyone. A write is the requester's, in a
+// OpenToThread reports whether anyone in the thread may draw i's Confirm, not only its requester:
+// the split decisions, a maintainer's card (spec §4.5's exemption from author isolation). The
+// Confirm stays bound to whoever drew it, and the factory decides their standing (a maintainer with
+// write). Every other write is the requester's or the filer's (R13).
+func OpenToThread(i intent.Intent) bool { return i == intent.SplitAccept || i == intent.SplitDecline }
+
+// RouteReply routes a tier 0 reading. A read answers anyone. A write is the requester's (a split
+// decision anyone's, OpenToThread), in a
 // single-room thread, in its pause, behind its Confirm. Free text from the requester is captured
 // while the task waits on it (needs_author: an answer; plan_review: a revise note), else goes to
 // tier 1 where it is served; anything else is the unknown line.
@@ -239,7 +246,7 @@ func write(i intent.Intent, text string, f ThreadFacts, tier1 bool) Decision {
 		return Decision{Route: RouteAnswer, Intent: i}
 	case !f.on(i):
 		return Decision{Route: RouteNotEnabled, Intent: i}
-	case !f.Requester:
+	case !f.Requester && !OpenToThread(i):
 		return Decision{Route: RouteRequesterOnly, Intent: i}
 	case f.Rooms > 1:
 		return Decision{Route: RouteManyRooms, Intent: i}

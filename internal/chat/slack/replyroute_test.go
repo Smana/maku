@@ -474,3 +474,22 @@ func TestRouterAnswerAndNextRunPrefixes(t *testing.T) {
 		t.Fatalf("next run: Confirm %s %q", id, boundOf(t, c[1]))
 	}
 }
+
+// Final review I2: anyone in the thread may say `accept split` or `decline split`; the Confirm is
+// theirs, and a plan decision stays the requester's.
+func TestRouterSplitPhrasesAreOpenToTheThread(t *testing.T) {
+	rig, ab := routerRig(t, IntentsOff, "", "split", "plan")
+	ab.sum.Status.Phase, ab.sum.Status.ReasonCode = "Escalated", "split_proposed"
+	rig.replySaid(readerUser, "1729.9001", "decline split")
+	c := confirms(rig)
+	if len(c) != 1 {
+		t.Fatalf("Confirms = %d, whispers %+v", len(c), rig.slack.whispers())
+	}
+	if id, v := confirmOf(t, c[0]); id != chat.ActionSplitDecline || loopValue(t, v).By != readerUser {
+		t.Fatalf("Confirm %s %s", id, v)
+	}
+	rig.replySaid(readerUser, "1729.9002", "approve plan")
+	if w := rig.slack.whispers(); len(w) != 1 || !strings.Contains(w[0].text, "/factory plan") {
+		t.Fatalf("a reader's approve plan: %+v", w)
+	}
+}

@@ -298,7 +298,6 @@ func TestOpenersAnswerTheRequesterOnly(t *testing.T) {
 		acts                              []string
 	}{
 		{"plan", "plan_review", actionPlanApprove, pauseValue(actPlanApprove, answerRoom), "/factory plan", []string{"plan"}},
-		{"split", "split_proposed", actionSplitAccept, pauseValue(actSplitAccept, answerRoom), "/factory split", []string{"split"}},
 		{"stop", "plan_review", actionActStop, actValue(actStop, answerRoom), "factory/stop", []string{"stop"}},
 		{"retry", "plan_review", actionActRetry, actValue(actRetry, answerRoom), "/factory retry", []string{"retry"}},
 	} {
@@ -322,6 +321,28 @@ func TestOpenersAnswerTheRequesterOnly(t *testing.T) {
 				t.Fatalf("an unreadable thread: whispers %+v, %d posts", w, len(rig.posts()))
 			}
 		})
+	}
+}
+
+// Final review I2: a split card is a maintainer's card (spec §4.5): anyone in the thread opens its
+// Confirm, which is bound to them (by); the factory decides whether they maintain the repository.
+func TestSplitOpenerIsOpenToTheThread(t *testing.T) {
+	for _, tc := range []struct{ opener, act string }{{actionSplitAccept, actSplitAccept}, {actionSplitDecline, actSplitDecline}} {
+		rig, _ := pauseRig(t, "split_proposed", "split")
+		rig.slack.seed(Message{TS: "1729.3000", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "a line"})
+		pressAct(t, rig, "U09XYZ", "1729.3000", tc.opener, pauseValue(tc.act, answerRoom), "1729.0601")
+		if w := rig.slack.whispers(); len(w) != 0 {
+			t.Fatalf("%s: whispers %+v", tc.act, w)
+		}
+		confirm := rig.lastPost()
+		id, v := confirmOf(t, confirm)
+		if id != actGrammar[tc.act] || loopValue(t, v).By != "U09XYZ" {
+			t.Fatalf("%s: Confirm %s %s, want one bound to the clicker", tc.act, id, v)
+		}
+		pressConfirm(t, rig, "U09XYZ", confirm, "1729.0602")
+		if calls := rig.broker.loopCalls(&rig.broker.splits); len(calls) != 1 || calls[0].User != "U09XYZ" {
+			t.Fatalf("%s: splits %+v", tc.act, calls)
+		}
 	}
 }
 

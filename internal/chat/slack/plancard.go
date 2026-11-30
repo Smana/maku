@@ -313,8 +313,10 @@ func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread
 	if !a.channelActsOn(in.Channel, actGate(act)) {
 		return a.pressAnswer(ctx, in, thread, actDisabledLine(act), "not_enabled")
 	}
-	if line, ok := a.requesterOnly(ctx, room, act, in.User); !ok {
-		return a.pressAnswer(ctx, in, thread, line, "refused")
+	if !chat.OpenToThread(intent.Intent(act)) { // a split is a maintainer's card: anyone may open it (spec §4.5)
+		if line, ok := a.requesterOnly(ctx, room, act, in.User); !ok {
+			return a.pressAnswer(ctx, in, thread, line, "refused")
+		}
 	}
 	out := a.loopConfirmFrom(ctx, Thread{Channel: in.Channel, TS: thread}, act, room, in.User, "", in.MessageTS)
 	switch out {
