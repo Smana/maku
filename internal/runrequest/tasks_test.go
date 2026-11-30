@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCreateTask(t *testing.T) {
@@ -176,5 +177,98 @@ func TestChatTaskActCarriesTheProof(t *testing.T) {
 		if _, err := f.ChatAct(t.Context(), bad, "tok"); err == nil {
 			t.Errorf("%+v: no error", bad)
 		}
+	}
+}
+
+// Phase 3's chat loop: a plan or split decision, and an amendment's check then mirror, each carry
+// their own fields and the proof word, and the factory's new closed answers are read back.
+func TestChatTaskActLoopKinds(t *testing.T) {
+	var path, raw, answer string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		raw = string(b)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	f := Factory{URL: srv.URL}
+	who := "chat:slack:T01ABC/U02"
+	for _, c := range []struct {
+		act                ChatTaskAct
+		answer, path, body string
+		want               RetryResult
+	}{
+		{ChatTaskAct{Kind: "plan", Task: "abcd2345", OnBehalfOf: who, Decision: "approve", Text: "ignored", Proof: "signed"},
+			`{"result":"plan_approved"}`, "/v1/tasks/abcd2345/plans",
+			`{"onBehalfOf":"` + who + `","decision":"approve","proof":"signed"}`, RetryResult{Result: "plan_approved"}},
+		{ChatTaskAct{Kind: "plan", Task: "abcd2345", OnBehalfOf: who, Decision: "revise", Text: "keep the cache", Proof: "unsigned"},
+			`{"result":"already_decided"}`, "/v1/tasks/abcd2345/plans",
+			`{"onBehalfOf":"` + who + `","decision":"revise","note":"keep the cache","proof":"unsigned"}`, RetryResult{Result: "already_decided"}},
+		{ChatTaskAct{Kind: "split", Task: "abcd2345", OnBehalfOf: who, Decision: "decline", Proof: "signed"},
+			`{"result":"split_declined"}`, "/v1/tasks/abcd2345/splits",
+			`{"onBehalfOf":"` + who + `","decision":"decline","proof":"signed"}`, RetryResult{Result: "split_declined"}},
+		{ChatTaskAct{Kind: "amend", Task: "abcd2345", OnBehalfOf: who, Check: true, Text: "also the CLI", Proof: "signed"},
+			`{"result":"amend_allowed"}`, "/v1/tasks/abcd2345/amends",
+			`{"onBehalfOf":"` + who + `","check":true,"text":"also the CLI","proof":"signed"}`, RetryResult{Result: "amend_allowed"}},
+		{ChatTaskAct{Kind: "amend", Task: "abcd2345", OnBehalfOf: who, Seq: 42, Text: "also the CLI", Proof: "signed"},
+			`{"result":"amended","mirror":"pending"}`, "/v1/tasks/abcd2345/amends",
+			`{"onBehalfOf":"` + who + `","seq":42,"text":"also the CLI","proof":"signed"}`, RetryResult{Result: "amended", Mirror: "pending"}},
+	} {
+		answer = c.answer
+		got, err := f.ChatAct(t.Context(), c.act, "tok")
+		if err != nil || path != c.path || raw != c.body || got != c.want {
+			t.Errorf("%s %s: %+v %v %q %q", c.act.Kind, c.act.Decision, got, err, path, raw)
+		}
+	}
+	// An amended answer whose mirror is outside the closed list is not an answer.
+	answer = `{"result":"amended","mirror":"maybe"}`
+	if _, err := f.ChatAct(t.Context(), ChatTaskAct{Kind: "amend", Task: "abcd2345", OnBehalfOf: who, Seq: 1, Text: "x",
+		Proof: "signed"}, "tok"); err == nil {
+		t.Error("an unknown mirror was accepted")
+	}
+	for _, bad := range []ChatTaskAct{
+		{Kind: "plan", Task: "abcd2345", Decision: "merge", Proof: "signed"},
+		{Kind: "split", Task: "abcd2345", Decision: "approve", Proof: "signed"},
+		{Kind: "amend", Task: "abcd2345", Text: "x", Proof: "signed"},                      // neither check nor seq
+		{Kind: "amend", Task: "abcd2345", Text: "x", Check: true, Seq: 3, Proof: "signed"}, // both
+	} {
+		if _, err := f.ChatAct(t.Context(), bad, "tok"); err == nil {
+			t.Errorf("%+v: no error", bad)
+		}
+	}
+	// The factory's task_ended refusal is read back as its code.
+	srv409 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"task_ended"}`))
+	}))
+	defer srv409.Close()
+	_, err := Factory{URL: srv409.URL}.ChatAct(t.Context(), ChatTaskAct{Kind: "amend", Task: "abcd2345", OnBehalfOf: who,
+		Check: true, Proof: "signed"}, "tok")
+	var refused ErrRefused
+	if !errors.As(err, &refused) || refused.Reason != "task_ended" {
+		t.Fatalf("task_ended: %v", err)
+	}
+}
+
+// The amendment's mirror call waits on the factory's in-request retries (three bounded attempts,
+// 22.5 s worst case): its client outlasts them, header wait included; every other call keeps the
+// factory client's own bound.
+func TestAmendMirrorClientOutlastsTheFactoryRetries(t *testing.T) {
+	for _, mirror := range []bool{false, true} {
+		hc, err := Factory{}.clientFor(mirror)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, ok := hc.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("transport %T", hc.Transport)
+		}
+		long := hc.Timeout >= AmendMirrorTimeout && tr.ResponseHeaderTimeout >= AmendMirrorTimeout
+		if long != mirror {
+			t.Errorf("mirror %v: timeout %v, header wait %v", mirror, hc.Timeout, tr.ResponseHeaderTimeout)
+		}
+	}
+	if AmendMirrorTimeout < 25*time.Second {
+		t.Fatalf("AmendMirrorTimeout = %v, under the factory's 22.5 s worst case plus slack", AmendMirrorTimeout)
 	}
 }

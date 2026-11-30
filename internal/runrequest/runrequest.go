@@ -41,6 +41,11 @@ const (
 	maxResponse    = 64 << 10
 )
 
+// AmendMirrorTimeout bounds an amendment's mirror call, header wait included: the factory retries
+// the issue comment inside the request (three attempts of at most 7 s and 1.5 s of backoff, 22.5 s
+// worst case), and the answer must outlast them.
+const AmendMirrorTimeout = 25 * time.Second
+
 // Request is one run to start: the claim's fields, the principal asking, and
 // that principal's own access token for the factory (C4). IdempotencyKey names
 // the act that asks (review 4.4 I1): the same key always means the same run.
@@ -144,13 +149,18 @@ type cachedClient struct {
 // any superseded transport when a CA rotates or an entry is evicted. Factory is passed by value
 // across callers, so the cache lives at package scope keyed by CAFile.
 type transportCache struct {
+	timeout       time.Duration // each client's whole-exchange and header bound
 	mu            sync.Mutex
 	defaultClient *http.Client
 	entries       map[string]*cachedClient
 	order         []string
 }
 
-var factoryClients transportCache
+// factoryClients serve every factory call; mirrorClients the amendment mirror's longer one.
+var (
+	factoryClients = transportCache{timeout: factoryTimeout}
+	mirrorClients  = transportCache{timeout: AmendMirrorTimeout}
+)
 
 func cloneClient(hc *http.Client) *http.Client {
 	cp := *hc
@@ -161,7 +171,7 @@ func (c *transportCache) get(caFile string) (*http.Client, error) {
 	if caFile == "" {
 		c.mu.Lock()
 		if c.defaultClient == nil {
-			c.defaultClient = httpx.New(factoryTimeout, nil)
+			c.defaultClient = httpx.New(c.timeout, nil)
 		}
 		hc := cloneClient(c.defaultClient)
 		c.mu.Unlock()
@@ -199,7 +209,7 @@ func (c *transportCache) get(caFile string) (*http.Client, error) {
 		c.mu.Unlock()
 		return nil, fmt.Errorf("runrequest: factoryCAFile %s holds no PEM certificate", caFile)
 	}
-	hc := httpx.New(factoryTimeout, roots)
+	hc := httpx.New(c.timeout, roots)
 	var old, evicted *http.Client
 	if e, ok := c.entries[clean]; ok {
 		old = e.client
@@ -241,9 +251,16 @@ func (c *transportCache) putLocked(key string, entry *cachedClient) *http.Client
 func (f Factory) HTTPClient() (*http.Client, error) { return f.client() }
 
 // client is f's HTTP client, sharing the cached transport for f.CAFile.
-func (f Factory) client() (*http.Client, error) {
+func (f Factory) client() (*http.Client, error) { return f.clientFor(false) }
+
+// clientFor is client, or with mirror the amendment mirror's client bounded by AmendMirrorTimeout.
+// HC, when set, serves both.
+func (f Factory) clientFor(mirror bool) (*http.Client, error) {
 	if f.HC != nil {
 		return f.HC, nil
+	}
+	if mirror {
+		return mirrorClients.get(f.CAFile)
 	}
 	return factoryClients.get(f.CAFile)
 }

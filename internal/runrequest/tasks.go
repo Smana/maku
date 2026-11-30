@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -64,24 +65,30 @@ var refusalCodes = []string{"kill_switch", "bad_json", "idempotency_key_required
 	"repository_not_allowed", "repository_not_owned", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
 	"max_cost_over_class", "unauthenticated", "not_permitted", "not_linked", "link_unverified", "access_unverified", "not_a_maintainer", "sponsored_only", "invalid_draft", "invalid_decisions", "bad_text", "tasks_unavailable",
 	"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "intake_failed", "idempotency_conflict",
-	"human_only"}
+	"human_only", "task_ended"}
 
 var actResults = []string{
 	"stopped", "retried", "stepped_up", "cancelled", "discarded",
 	"answered_restarted", "answered",
 	"split_accepted", "split_declined", "no_split",
-	"plan_approved", "plan_revised", "plan_split", "no_plan",
+	"plan_approved", "plan_revised", "plan_split", "no_plan", "already_decided",
+	"amend_allowed", "amended",
 	"not_linked", "not_maintainer", "not_allowed",
 	"not_running", "not_escalated", "no_question", "unknown_task",
 	"no_deeper_workflow", "deeper_over_cap", "task_cap_holds",
 }
 
-// RetryResult is the factory's answer to POST /v1/tasks/{task}/retries (WR4).
+// RetryResult is the factory's answer to a task act: POST /v1/tasks/{task}/retries (WR4) and the
+// others. Mirror is an amendment's: what became of its issue comment (one of amendMirrors).
 type RetryResult struct {
 	Result          string `json:"result"`
 	Workflow        string `json:"workflow,omitempty"`
 	CeilingMicroUSD int64  `json:"ceilingMicroUSD,omitempty"`
+	Mirror          string `json:"mirror,omitempty"`
 }
+
+// amendMirrors is POST /v1/tasks/{task}/amends's closed list of mirror outcomes for "amended".
+var amendMirrors = []string{"posted", "duplicate", "pending", "no_issue"}
 
 // StopTask posts onBehalfOf to the factory's POST /v1/tasks/{task}/stops with accessToken.
 func (f Factory) StopTask(ctx context.Context, task, onBehalfOf, accessToken string) (string, error) {
@@ -144,18 +151,29 @@ func (f Factory) CancelTask(ctx context.Context, task string, discard bool, acce
 	}{discard}, accessToken)
 }
 
-// ChatTaskAct is one chat action on a task for a linked chat user (v5 §1.2): its kind (stop, retry
-// or answer), the identity it acts for, an answer's text, whether a retry steps up, and the proof
-// word the factory records on the task (signed or unsigned).
+// ChatTaskAct is one chat action on a task for a linked chat user (v5 §1.2): its kind (stop,
+// retry, answer, plan, split or amend), the identity it acts for, the proof word the factory
+// records on the task (signed or unsigned), and each kind's own fields: an answer's or an
+// amendment's Text, a plan revise's note (Text again), a retry's Deeper, a plan or split Decision,
+// and an amendment's Check (standing only, nothing posted) or Seq (the appended event to mirror).
 type ChatTaskAct struct {
 	Kind, Task, OnBehalfOf, Text, Proof string
 	Deeper                              bool
+	Decision                            string
+	Check                               bool
+	Seq                                 int64
 }
 
 // chatActRoutes is each chat act kind's factory route.
-var chatActRoutes = map[string]string{"stop": "stops", "retry": "retries", "answer": "answers"}
+var chatActRoutes = map[string]string{"stop": "stops", "retry": "retries", "answer": "answers",
+	"plan": "plans", "split": "splits", "amend": "amends"}
 
-// ChatAct posts a chat action to its factory route with accessToken, carrying its proof word.
+// chatActDecisions is the decisions a plan and a split may carry.
+var chatActDecisions = map[string][]string{"plan": {"approve", "revise", "split"}, "split": {"accept", "decline"}}
+
+// ChatAct posts a chat action to its factory route with accessToken, carrying its proof word. An
+// amendment's mirror call (Seq set) waits on the factory's in-request retries: it goes through the
+// client bounded by AmendMirrorTimeout, every other call through the factory client's own.
 func (f Factory) ChatAct(ctx context.Context, a ChatTaskAct, accessToken string) (RetryResult, error) {
 	route, ok := chatActRoutes[a.Kind]
 	if !ok || (a.Proof != envelope.ProofSigned && a.Proof != envelope.ProofUnsigned) {
@@ -163,6 +181,10 @@ func (f Factory) ChatAct(ctx context.Context, a ChatTaskAct, accessToken string)
 	}
 	in := struct {
 		OnBehalfOf string `json:"onBehalfOf"`
+		Decision   string `json:"decision,omitempty"`
+		Note       string `json:"note,omitempty"`
+		Check      bool   `json:"check,omitempty"`
+		Seq        int64  `json:"seq,omitempty"`
 		Text       string `json:"text,omitempty"`
 		Deeper     bool   `json:"deeper,omitempty"`
 		Proof      string `json:"proof"`
@@ -172,8 +194,28 @@ func (f Factory) ChatAct(ctx context.Context, a ChatTaskAct, accessToken string)
 		in.Text = a.Text
 	case "retry":
 		in.Deeper = a.Deeper
+	case "plan", "split":
+		if !slices.Contains(chatActDecisions[a.Kind], a.Decision) {
+			return RetryResult{}, fmt.Errorf("runrequest: chat %s decision %q", a.Kind, a.Decision)
+		}
+		in.Decision = a.Decision
+		if a.Decision == "revise" {
+			in.Note = a.Text
+		}
+	case "amend":
+		if a.Check == (a.Seq > 0) {
+			return RetryResult{}, errors.New("runrequest: an amendment is either its check or its mirror")
+		}
+		in.Check, in.Seq, in.Text = a.Check, a.Seq, a.Text
 	}
-	return f.postActResult(ctx, route, a.Task, in, accessToken)
+	res, err := f.postActResultVia(ctx, route, a.Task, in, accessToken, a.Kind == "amend" && a.Seq > 0)
+	if err != nil {
+		return RetryResult{}, err
+	}
+	if res.Result == "amended" && !slices.Contains(amendMirrors, res.Mirror) {
+		return RetryResult{}, fmt.Errorf("runrequest: factory answer: unknown mirror %q", res.Mirror)
+	}
+	return res, nil
 }
 
 func (f Factory) actTask(ctx context.Context, subpath, task, onBehalfOf, text, accessToken string) (string, error) {
@@ -193,6 +235,11 @@ func (f Factory) postRetry(ctx context.Context, task string, in any, accessToken
 }
 
 func (f Factory) postActResult(ctx context.Context, subpath, task string, in any, accessToken string) (RetryResult, error) {
+	return f.postActResultVia(ctx, subpath, task, in, accessToken, false)
+}
+
+// postActResultVia is postActResult through the mirror's longer-bounded client when mirror is set.
+func (f Factory) postActResultVia(ctx context.Context, subpath, task string, in any, accessToken string, mirror bool) (RetryResult, error) {
 	if accessToken == "" {
 		return RetryResult{}, ErrForbidden
 	}
@@ -209,7 +256,7 @@ func (f Factory) postActResult(ctx context.Context, subpath, task string, in any
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "application/json")
-	hc, err := f.client()
+	hc, err := f.clientFor(mirror)
 	if err != nil {
 		return RetryResult{}, err
 	}
