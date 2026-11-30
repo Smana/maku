@@ -66,7 +66,10 @@ type Reply struct {
 }
 
 const helpText = "I answer these without a model: `inbox` (what needs you), `my tasks` (your open rooms), " +
-	"`link` and `unlink` (your GitHub account), `help`. Anything else is handed to the factory as a task."
+	"`link` and `unlink` (your GitHub account), `help`. Anything else is handed to the factory as a task.\n" +
+	"In a filed task's thread: `status`, `needs me`, `what changed`, `the pull request`; and, for the task's " +
+	"requester, `stop`, `retry`, `retry deeper`, `approve plan`, `split`, `steer: …`, `amend: …` and `answer: …`, " +
+	"each behind a confirmation."
 
 // Respond builds c's reply from home (ignored unless c.NeedsHome). For CmdLink and CmdUnlink the
 // reply only carries the Command: the caller performs the link flow.

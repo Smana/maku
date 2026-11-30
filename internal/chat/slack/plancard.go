@@ -242,16 +242,22 @@ func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kin
 	if !a.pauses.claim(e.Room, key) {
 		return "duplicate"
 	}
-	var err error
+	var (
+		ts  string
+		err error
+	)
 	if len(blocks) > 0 {
-		_, err = a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil)
+		ts, err = a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil)
 	} else {
-		_, err = a.Slack.Post(ctx, th.Channel, th.TS, text, nil)
+		ts, err = a.Slack.Post(ctx, th.Channel, th.TS, text, nil)
 	}
 	if err != nil {
 		a.pauses.release(e.Room, key)
 		a.log().Warn("slack post pause card failed", "room", e.Room, "err", err)
 		return "error"
+	}
+	if len(blocks) > 0 {
+		a.pauses.posted(e.Room, key, th.Channel, ts)
 	}
 	return "posted"
 }
@@ -262,18 +268,22 @@ func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kin
 // round (a split declined then proposed again) is a new card. Bounded by seenCap rooms.
 type pauseMemo struct {
 	mu     sync.Mutex
-	byRoom map[string]string
+	byRoom map[string]pauseCardRef
 }
+
+// pauseCardRef is a room's current pause card: its key, and where it was posted once it was (a
+// card with buttons), so a decision made elsewhere in the thread can close it.
+type pauseCardRef struct{ key, channel, ts string }
 
 // claim reports whether key is not room's current card, and makes it so.
 func (m *pauseMemo) claim(room, key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.byRoom[room] == key {
+	if m.byRoom[room].key == key {
 		return false
 	}
 	if m.byRoom == nil {
-		m.byRoom = map[string]string{}
+		m.byRoom = map[string]pauseCardRef{}
 	}
 	if _, ok := m.byRoom[room]; !ok && len(m.byRoom) >= seenCap {
 		for r := range m.byRoom { // drop one: at worst its pause is posted once more
@@ -281,24 +291,35 @@ func (m *pauseMemo) claim(room, key string) bool {
 			break
 		}
 	}
-	m.byRoom[room] = key
+	m.byRoom[room] = pauseCardRef{key: key}
 	return true
+}
+
+// posted records where room's card key was posted, while it is still room's card.
+func (m *pauseMemo) posted(room, key, channel, ts string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byRoom[room].key == key {
+		m.byRoom[room] = pauseCardRef{key: key, channel: channel, ts: ts}
+	}
 }
 
 // release drops key when it is still room's card: its post failed, so a retry posts it.
 func (m *pauseMemo) release(room, key string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.byRoom[room] == key {
+	if m.byRoom[room].key == key {
 		delete(m.byRoom, room)
 	}
 }
 
-// settle drops room's card: its pause is over.
-func (m *pauseMemo) settle(room string) {
+// settle drops room's card, its pause being over, and answers where it was posted ("" when not).
+func (m *pauseMemo) settle(room string) (channel, ts string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	c := m.byRoom[room]
 	delete(m.byRoom, room)
+	return c.channel, c.ts
 }
 
 // pauseOpen is an opener's press on the pause card msg: the card must still be open and the opener
@@ -384,6 +405,18 @@ func pauseSettled(code string) bool {
 // outcome line, its openers removed and its metadata closed. A card the App cannot rewrite is logged:
 // its openers then answer the same settled code.
 func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code, line string) {
+	if p.Action == actPlanRevise && code == "plan_revised" {
+		// A revise from a reply settles the round too (final review M1): the card it leaves would
+		// approve the next round's plan. It names no card, so the room's memo says which.
+		if ch, ts := a.pauses.settle(p.Room); tsRE.MatchString(ts) {
+			unlock := a.edits.lock(ch, ts)
+			defer unlock()
+			if err := a.closeActMessage(ctx, ch, ts, line); err != nil {
+				a.log().Warn("pause card close failed", "channel", ch, "ts", ts, "err", err)
+			}
+		}
+		return
+	}
 	if !fixedLine(p.Action) || !pauseSettled(code) || !tsRE.MatchString(p.Card) {
 		return
 	}

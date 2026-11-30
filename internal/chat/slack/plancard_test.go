@@ -647,3 +647,45 @@ func TestLoopIDsAreDispatched(t *testing.T) {
 		}
 	}
 }
+
+// Final review M1: a revise settles the round, so its pause card is closed (no stale opener approves
+// the next round's plan) and the next plan_review is a new card even with the same text.
+func TestReviseClosesThePauseCard(t *testing.T) {
+	rig, _ := pauseRig(t, "plan_review", "plan")
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+	rig.webhook(pauseEvent("plan_review"))
+	card := rig.lastPost()
+	rig.broker.actAnswer = "plan_revised"
+	rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+	confirm := rig.lastPost()
+	if id, _ := confirmOf(t, confirm); id != chat.ActionPlanRevise {
+		t.Fatalf("Confirm %s", id)
+	}
+	pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
+	var closed bool
+	for _, e := range rig.slack.proposalEdits() {
+		if e.ts == card.ts && string(e.blocks) == "[]" {
+			closed = true
+		}
+	}
+	if !closed {
+		t.Fatalf("the pause card %s was not closed: %+v", card.ts, rig.slack.proposalEdits())
+	}
+	before := len(rig.posts())
+	rig.webhook(pauseEvent("plan_review"))
+	if len(rig.posts()) != before+1 {
+		t.Fatal("the next round's identical pause posted no card")
+	}
+}
+
+// Final review M2: a standing refusal on a plan, split or amend says who may, never the stop line.
+func TestLoopStandingRefusalLines(t *testing.T) {
+	for _, code := range []string{"not_allowed", "not_maintainer", "not_permitted", "repository_permission"} {
+		for act, want := range map[string]string{actPlanApprove: actPlanNotAllowedLine, actPlanRevise: actPlanNotAllowedLine,
+			actSplitAccept: actSplitNotMaintainerLine, actAmend: actAmendNotAllowedLine} {
+			if _, line, _ := loopResultLine(act, code, "", "U02DEF", "U02DEF"); line != want {
+				t.Errorf("%s %s = %q, want %q", act, code, line, want)
+			}
+		}
+	}
+}

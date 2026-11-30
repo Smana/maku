@@ -121,7 +121,7 @@ type chatActAnswer struct {
 // chatActRoute serves one of the action routes for kind.
 func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
+		start := s.now()
 		p, req, va, ok := s.chatActionAs(w, r, kind)
 		if !ok {
 			return
@@ -202,7 +202,7 @@ func (s *Server) chatResolve(ctx context.Context, p authn.Principal, kind ChatAc
 	switch kind {
 	case ChatPlan, ChatSplit, ChatSteer, ChatAmend:
 		ans = s.chatLoop(ctx, p, chatLoopAct{kind: kind, human: human, onBehalfOf: onBehalfOf, req: req, va: va,
-			deadline: start.Add(s.chatAmendBudget())})
+			start: start})
 	case ChatDecide:
 		ans.Result, _ = s.ChatDecide.decideAs(ctx, slackDecision{sub: human, surface: va.Provider, room: req.Room,
 			approvalID: req.Approval, branch: req.Branch, decision: decision, proof: chatProofWord(va),

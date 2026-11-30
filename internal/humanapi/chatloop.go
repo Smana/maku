@@ -77,9 +77,9 @@ type chatLoopAct struct {
 	human, onBehalfOf string
 	req               ChatActionRequest
 	va                VerifiedAction
-	// deadline is the route's budget end, counted from the handler's entry: an amendment's mirror
-	// runs under it.
-	deadline time.Time
+	// start is the handler's entry on the Server's clock: an amendment's mirror runs under what is
+	// left of the route's budget counted from it.
+	start time.Time
 }
 
 // The amendment's time bounds (I1): its check posts nothing and is cut at DefaultChatAmendCheckWait;
@@ -280,8 +280,8 @@ func (s *Server) chatLoopStanding(ctx context.Context, sub string, room *v1alpha
 // amendment stands and the route answers amended with the mirror's outcome: a signed click is never
 // asked for again. The factory retries the comment inside the mirror's request (R6).
 func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) chatActAnswer {
-	if a.deadline.IsZero() {
-		a.deadline = time.Now().Add(s.chatAmendBudget())
+	if a.start.IsZero() {
+		a.start = s.now()
 	}
 	code := func(c string) chatActAnswer { return chatActAnswer{Result: c} }
 	if s.Actor == nil || s.Actor.Log == nil || s.Actor.Redactor == nil {
@@ -327,7 +327,7 @@ func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) cha
 	act.Check, act.Seq, act.Text = false, ev.Seq, stored.Text
 	// The mirror runs under the route's budget, counted from the handler's entry: one cut short
 	// answers pending, and the factory releases the seq it reserved.
-	mctx, cancel := context.WithDeadline(ctx, a.deadline)
+	mctx, cancel := context.WithTimeout(ctx, s.chatAmendBudget()-s.now().Sub(a.start))
 	res, err = s.ChatAct.chatLoopAct(mctx, act, token)
 	cancel()
 	mirror := chatMirrorPending

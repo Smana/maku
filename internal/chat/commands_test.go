@@ -121,7 +121,7 @@ func TestTopLevelCommands_MyTasksRendersOpenRooms(t *testing.T) {
 
 func TestTopLevelCommands_HelpListsCommands(t *testing.T) {
 	r := Respond(CmdHelp, Home{})
-	for _, w := range []string{"inbox", "my tasks", "link", "unlink"} {
+	for _, w := range []string{"inbox", "my tasks", "link", "unlink", "`status`", "`the pull request`", "`steer: …`", "`amend: …`"} {
 		if !strings.Contains(r.Text, w) {
 			t.Errorf("help lacks %q", w)
 		}

@@ -5,6 +5,7 @@ package slack
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -223,11 +224,14 @@ func (a *App) tellSpeaker(ctx context.Context, ev slackEvent, line string) strin
 }
 
 // topLevelCommand reads a top-level message (a mention, its mention stripped, or a DM) as one of
-// chat.TopLevel's commands. Inside a thread, `status` is that thread's own question, never `my tasks`.
+// chat.TopLevel's commands. Inside a thread, a phrase that is also the thread's own question
+// (`status`, `needs me`, `what needs me`) is the thread's, never `my tasks` or `inbox`.
 func topLevelCommand(ev slackEvent, text string) (chat.Command, bool) {
 	c, ok := chat.TopLevel(text)
-	if ok && c == chat.CmdTasks && ev.ThreadTS != "" && ev.ThreadTS != ev.TS && chat.ReadPhrase(text).Intent == intent.Status {
-		return "", false
+	if ok && ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
+		if i := chat.ReadPhrase(text).Intent; i == intent.Status || i == intent.Needs {
+			return "", false
+		}
 	}
 	return c, ok
 }
@@ -263,21 +267,37 @@ func (a *App) commandText(ctx context.Context, user string, c chat.Command) (str
 		}
 		home = h
 	}
-	return commandReply(chat.Respond(c, home)), "answered"
+	text := commandReply(chat.Respond(c, home))
+	if c == chat.CmdHelp {
+		if u, err := url.Parse(a.RoomsURL); err == nil {
+			if link := brokerLink(a.RoomsURL, u.Host); link != "" {
+				text += "\nRoom UI: " + link
+			}
+		}
+	}
+	return text, "answered"
 }
 
 // commandReply renders r: its fixed text and footer as written, each item's untrusted text inert
-// (answerText), the channel it is followed in as Slack's own channel link and its Room UI URL only
-// when the broker built an https one.
+// (answerText), its Room UI URL only when the broker built an https one, and the Slack thread it is
+// followed in (the channel alone when no thread is named).
 func commandReply(r chat.Reply) string {
 	lines := []string{r.Text}
 	for _, it := range r.Items {
 		line := "• " + answerText(it.Text)
-		if channelRE.MatchString(it.Channel) && !isDM(it.Channel) {
+		thread := homeThreadURL(it.Channel, it.Thread)
+		if thread == "" && channelRE.MatchString(it.Channel) && !isDM(it.Channel) {
 			line += " in <#" + it.Channel + ">"
 		}
+		var links []string
 		if link := brokerLink(it.URL, "open"); link != "" {
-			line += ": " + link
+			links = append(links, link)
+		}
+		if thread != "" {
+			links = append(links, "<"+thread+"|thread>")
+		}
+		if len(links) > 0 {
+			line += ": " + strings.Join(links, " | ")
 		}
 		lines = append(lines, line)
 	}

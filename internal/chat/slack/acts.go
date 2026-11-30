@@ -539,16 +539,25 @@ func loopResultLine(action, code, mirror, user, by string) (outcome, line string
 		return "refused", actSecretLine, false
 	case code == "chat_private_repos_disabled":
 		return "refused", actPrivateLine, false
-	case plan && (code == "not_allowed" || code == "not_maintainer"):
+	case plan && standingCode(code):
 		return "refused", actPlanNotAllowedLine, false
-	case split && (code == "not_allowed" || code == "not_maintainer"):
+	case split && standingCode(code):
 		return "refused", actSplitNotMaintainerLine, false
-	case action == actAmend && (code == "not_allowed" || code == "not_maintainer"):
+	case action == actAmend && standingCode(code):
 		return "refused", actAmendNotAllowedLine, false
 	case action == actSteer && (code == "not_permitted" || code == "repository_permission" || code == "not_allowed"):
 		return "refused", actSteerNotPermittedLine, false
 	}
 	return actResultLine(action, code, user, by)
+}
+
+// standingCode is a refusal of who the presser is, as the factory or the broker words it.
+func standingCode(code string) bool {
+	switch code {
+	case "not_allowed", "not_maintainer", "not_permitted", "repository_permission":
+		return true
+	}
+	return false
 }
 
 func actResultLine(action, code, user, by string) (outcome, line string, keep bool) {

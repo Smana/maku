@@ -371,7 +371,7 @@ func TestTopLevelCommands(t *testing.T) {
 		if len(dms) != 1 || len(cb.asked) != 1 || len(rig.broker.handoffCalls()) != 0 {
 			t.Fatalf("dms %+v, home reads %v, handoffs %d", dms, cb.asked, len(rig.broker.handoffCalls()))
 		}
-		want := "Waiting on you:\n• approve &lt;!channel&gt; push in <#C03>: <https://rooms.example/r/aaaaaaaa|open>"
+		want := "Waiting on you:\n• approve &lt;!channel&gt; push: <https://rooms.example/r/aaaaaaaa|open> | <https://slack.com/archives/C03/p17290001|thread>"
 		if dms[0].text != want {
 			t.Fatalf("inbox = %q, want %q", dms[0].text, want)
 		}
@@ -397,6 +397,13 @@ func TestTopLevelCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("help names the Room UI", func(t *testing.T) {
+		rig, _ := rigOf(t)
+		rig.app.dm(t.Context(), slackEvent{Type: "message", Channel: dmChan, User: "U02DEF", TS: "1729.0001", Text: "help"})
+		if p := rig.lastPost(); !strings.Contains(p.text, "`steer: …`") || !strings.HasSuffix(p.text, "Room UI: <https://rooms.example|rooms.example>") {
+			t.Fatalf("help = %q", p.text)
+		}
+	})
 	t.Run("an unreadable home says so", func(t *testing.T) {
 		rig, cb := rigOf(t)
 		cb.err = errors.New("down")
@@ -408,6 +415,11 @@ func TestTopLevelCommands(t *testing.T) {
 	t.Run("status inside a thread is not a command", func(t *testing.T) {
 		if _, ok := topLevelCommand(slackEvent{TS: "1729.0101", ThreadTS: "1729.0001"}, "status"); ok {
 			t.Fatal("a threaded status read as my tasks")
+		}
+		for _, text := range []string{"needs me", "what needs me?"} {
+			if _, ok := topLevelCommand(slackEvent{TS: "1729.0101", ThreadTS: "1729.0001"}, text); ok {
+				t.Fatalf("a threaded %q read as inbox", text)
+			}
 		}
 		if c, ok := topLevelCommand(slackEvent{TS: "1729.0101", ThreadTS: "1729.0001"}, "inbox"); !ok || c != chat.CmdInbox {
 			t.Fatal("a threaded inbox is still a command")
