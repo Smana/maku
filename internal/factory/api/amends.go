@@ -70,7 +70,13 @@ const (
 	maxAmendBody     = 16 << 10 // a 2 KiB text of escaped characters, the rest of the body
 	amendAttempts    = 3
 	amendBackoff     = 500 * time.Millisecond
+	amendRelease     = 5 * time.Second
 	amendWithheldMsg = "(the amendment's text could not be quoted safely here; read it in the task's room)"
+
+	// DefaultAmendAttemptTimeout bounds one mirror attempt: three attempts and the two waits
+	// between them (1.5 s) take at most 22.5 s, under the API's 30 s WriteTimeout. A caller's
+	// client timeout for the mirror call should allow 25 s.
+	DefaultAmendAttemptTimeout = 7 * time.Second
 )
 
 func (s *Server) amendTask(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +193,12 @@ func (s *Server) amendTask(w http.ResponseWriter, r *http.Request) {
 			s.Log.WarnContext(ctx, "amend: mirror pending", "principal", p.ID, "task", taskName, "seq", in.Seq, "error", err)
 		}
 		// The seq is released, so a later call with it posts: a held one would never be mirrored.
-		if _, err := s.markAmendMirrored(ctx, taskName, in.Seq, false); err != nil && s.Log != nil {
+		// The request's context may be what ended the mirror (the broker gave up), so the release
+		// runs on its own bounded one.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), amendRelease)
+		_, err := s.markAmendMirrored(rctx, taskName, in.Seq, false)
+		cancel()
+		if err != nil && s.Log != nil {
 			s.Log.WarnContext(ctx, "amend: mirror seq not released", "principal", p.ID, "task", taskName, "seq", in.Seq, "error", err)
 		}
 		reply(w, http.StatusOK, AmendResult{Result: AmendAmended, Mirror: MirrorPending})
@@ -196,8 +207,9 @@ func (s *Server) amendTask(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, AmendResult{Result: AmendAmended, Mirror: MirrorPosted})
 }
 
-// postAmendment posts body on issue in at most amendAttempts attempts, waiting between them (R6):
-// the retry stays inside the request, which owns it, so no worker outlives the call.
+// postAmendment posts body on issue in at most amendAttempts attempts, each bounded by
+// AmendAttemptTimeout, waiting between them (R6): the retry stays inside the request, which owns
+// it, so no worker outlives the call.
 func (s *Server) postAmendment(ctx context.Context, repo string, issue int, body string) error {
 	var c IssueCommenter
 	if s.Commenters != nil {
@@ -210,6 +222,10 @@ func (s *Server) postAmendment(ctx context.Context, repo string, issue int, body
 	if wait == nil {
 		wait = waitBackoff
 	}
+	bound := s.AmendAttemptTimeout
+	if bound <= 0 {
+		bound = DefaultAmendAttemptTimeout
+	}
 	var err error
 	for attempt := 1; attempt <= amendAttempts; attempt++ {
 		if attempt > 1 {
@@ -217,7 +233,10 @@ func (s *Server) postAmendment(ctx context.Context, repo string, issue int, body
 				return errors.Join(err, werr)
 			}
 		}
-		if err = c.Comment(ctx, issue, body); err == nil {
+		actx, cancel := context.WithTimeout(ctx, bound)
+		err = c.Comment(actx, issue, body)
+		cancel()
+		if err == nil {
 			return nil
 		}
 	}
@@ -299,11 +318,16 @@ func amendComment(login string, seq int64, text, proof string) string {
 	if rep.Withheld {
 		clean = amendWithheldMsg
 	}
+	who := "a linked GitHub user" // a self-serve login is GitHub's word: only a well-formed one is spliced in
+	if envelope.ValidLogin(login) {
+		who = "@" + login
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Task amended by @%s from chat (room event %d):\n\n", login, seq)
+	fmt.Fprintf(&b, "Task amended by %s from chat (room event %d):\n\n", who, seq)
 	for line := range strings.SplitSeq(strings.TrimRight(clean, "\n"), "\n") {
 		b.WriteString(strings.TrimRight("> "+line, " ") + "\n")
 	}
+	// "Slack": the route takes only a slack: onBehalfOf today; a second provider names its own.
 	via := "via Slack (unverified transport)"
 	if proof == envelope.ProofSigned {
 		via = "via Slack (signed)"

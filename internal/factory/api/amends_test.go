@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/api"
@@ -229,5 +231,117 @@ func TestFactoryAPI_AmendMirrorRetriesThenPending(t *testing.T) {
 	}
 	if res, mirror := amendResult(t, postAct(t, down.srv, "slack", amendPath, body)); res != api.AmendAmended || mirror != api.MirrorPosted {
 		t.Fatalf("a later call: %q %q", res, mirror)
+	}
+}
+
+// blockingCommenter waits for each attempt's context to end, and records whether it had a deadline.
+type blockingCommenter struct {
+	mu        sync.Mutex
+	attempts  int
+	deadlines int
+}
+
+func (b *blockingCommenter) Comment(ctx context.Context, _ int, _ string) error {
+	b.mu.Lock()
+	b.attempts++
+	if _, ok := ctx.Deadline(); ok {
+		b.deadlines++
+	}
+	b.mu.Unlock()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// I2: each attempt is bounded on its own, so three attempts and their waits fit under the factory
+// API's 30 s write deadline: a GitHub call that hangs ends the attempt, not the request.
+func TestFactoryAPI_AmendMirrorBoundsEachAttempt(t *testing.T) {
+	env := newAmendEnv(t, makeActTask("3buqdlot", factoryv1.PhaseImplementing, ""))
+	slow := &blockingCommenter{}
+	env.srv.Commenters = func(string) api.IssueCommenter { return slow }
+	env.srv.AmendAttemptTimeout = 10 * time.Millisecond
+	body := `{"onBehalfOf":"slack:T01ABC/UMAINT","seq":8,"text":"drop the CLI change","proof":"signed"}`
+	if res, mirror := amendResult(t, postAct(t, env.srv, "slack", amendPath, body)); res != api.AmendAmended || mirror != api.MirrorPending {
+		t.Fatalf("a hanging GitHub: %q %q", res, mirror)
+	}
+	if slow.attempts != 3 || slow.deadlines != 3 {
+		t.Fatalf("attempts %d, with a deadline %d", slow.attempts, slow.deadlines)
+	}
+	if 3*api.DefaultAmendAttemptTimeout+3*time.Second > 25*time.Second {
+		t.Fatalf("the default mirror budget %s does not fit under 25 s", 3*api.DefaultAmendAttemptTimeout)
+	}
+}
+
+// I1: a request whose context ends mid-retry (the broker gave up) releases its seq all the same, so
+// the broker's next call with it posts the comment.
+func TestFactoryAPI_AmendMirrorReleasesTheSeqOnACancelledRequest(t *testing.T) {
+	env := newAmendEnv(t, makeActTask("3buqdlot", factoryv1.PhaseImplementing, ""))
+	env.commenter.fail = 1
+	// The API server's client refuses a call on an ended context, as a real one does.
+	env.srv.Rooms = interceptor.NewClient(env.client.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	env.srv.AmendRetryWait = func(context.Context, int) error { cancel(); return context.Canceled }
+	body := `{"onBehalfOf":"slack:T01ABC/UMAINT","seq":8,"text":"drop the CLI change","proof":"signed"}`
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, amendPath, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer slack")
+	rec := httptest.NewRecorder()
+	env.srv.Handler().ServeHTTP(rec, req)
+	if res, mirror := amendResult(t, rec); res != api.AmendAmended || mirror != api.MirrorPending {
+		t.Fatalf("cancelled: %q %q", res, mirror)
+	}
+	if got := getActTask(t, env.client, "3buqdlot").Annotations[factoryv1.AnnotationAmendMirrored]; got != "" {
+		t.Fatalf("the cancelled request kept seq 8 reserved: %q", got)
+	}
+	env.srv.AmendRetryWait = func(context.Context, int) error { return nil }
+	if res, mirror := amendResult(t, postAct(t, env.srv, "slack", amendPath, body)); res != api.AmendAmended || mirror != api.MirrorPosted {
+		t.Fatalf("the next call: %q %q", res, mirror)
+	}
+}
+
+// R11, m7: text sanitize.Public withholds is not quoted, a fixed line stands for it; markdown with
+// headings, blank lines and a fence stays inside the blockquote, line by line.
+func TestFactoryAPI_AmendCommentQuotesEveryShape(t *testing.T) {
+	for name, c := range map[string]struct {
+		text, want string
+		absent     []string
+	}{
+		"text Public withholds": {text: "text\n\n```\ncode", want: "> (the amendment's text could not be quoted safely here; read it in the task's room)"},
+		"markdown over many lines": {text: "# Heading\n\nfirst paragraph @mallory\n\n```\nfenced @x\n```\n\n- item #9", want: "> # Heading",
+			absent: []string{"\n# Heading", " @mallory", " #9"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newAmendEnv(t, makeActTask("3buqdlot", factoryv1.PhaseImplementing, ""))
+			raw, _ := json.Marshal(map[string]any{"onBehalfOf": "slack:T01ABC/UMAINT", "seq": 5, "text": c.text, "proof": "signed"})
+			if res, mirror := amendResult(t, postAct(t, env.srv, "slack", amendPath, string(raw))); res != api.AmendAmended || mirror != api.MirrorPosted {
+				t.Fatalf("mirror: %q %q", res, mirror)
+			}
+			got := env.commenter.posted[0]
+			if !strings.Contains(got, c.want) {
+				t.Errorf("no %q:\n%s", c.want, got)
+			}
+			for _, a := range c.absent {
+				if strings.Contains(got, a) {
+					t.Errorf("%q is live:\n%s", a, got)
+				}
+			}
+			quoted := strings.TrimSuffix(strings.SplitN(got, "\n\n", 2)[1], "\n\nvia Slack (signed)")
+			for line := range strings.SplitSeq(quoted, "\n") {
+				if !strings.HasPrefix(line, ">") {
+					t.Errorf("a quoted line outside the blockquote: %q\n%s", line, got)
+				}
+			}
+		})
 	}
 }

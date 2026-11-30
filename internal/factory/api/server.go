@@ -129,6 +129,8 @@ type Server struct {
 	Commenters func(repository string) IssueCommenter
 	// AmendRetryWait waits before the mirror's attempt-th retry (R6); nil waits amendBackoff.
 	AmendRetryWait func(ctx context.Context, attempt int) error
+	// AmendAttemptTimeout bounds each mirror attempt; 0 is DefaultAmendAttemptTimeout.
+	AmendAttemptTimeout time.Duration
 	// Log records the causes the intake never answers; nil records none.
 	Log *slog.Logger
 	// Redact is the broker's secret redactor (*redact.Redactor), applied to an api task's issue
