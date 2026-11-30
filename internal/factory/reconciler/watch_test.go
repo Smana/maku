@@ -405,8 +405,9 @@ func TestTheFirstRunWaitsForBrokerPermission(t *testing.T) {
 	}
 }
 
-// I2: a revision reads the room from the finished run's start, and a run's end from its own: a
-// long room is never read from its first event.
+// I2: a revision reads the room's handoffs and verdicts from the finished run's start, and a run's
+// end from its own. The one whole read is the task's amendments (SI9), which every later brief
+// quotes whenever they were made: a revision reads the room once, plus its tail.
 func TestReadsStartAtTheRunsStart(t *testing.T) {
 	tk := awaiting()
 	tk.Status.Runs[0].StartSeq = 11_990
@@ -417,7 +418,7 @@ func TestReadsStartAtTheRunsStart(t *testing.T) {
 	}
 	g.f.SetPR(pr12(changes(901, "Smana", "x", time.Minute)))
 	g.reconcile(t, "3buqdlot", 2)
-	if g.log.read > 50 {
+	if g.log.read > 12_000+50 {
 		t.Fatalf("the revision read %d events", g.log.read)
 	}
 	g.log.read = 0

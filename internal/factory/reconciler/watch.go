@@ -79,15 +79,27 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		if err != nil {
 			return runs.Spec{}, nil, "", err
 		}
+		amends, err := r.amendments(ctx, t)
+		if err != nil {
+			return runs.Spec{}, nil, "", err
+		}
 		nonce := r.Nonce()
-		text, refs := forThisRun(resumed(t, trigger)+FirstBriefWithRoutineHistory(t, nonce, sc, rp, history), q, nonce)
+		text := resumed(t, trigger) + FirstBriefWithRoutineHistory(t, nonce, sc, rp, history)
+		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		return r.implementerSpec(cfg, t, text), refs, trigger, nil
 	}
-	// The finished run's handoff and verdict are after its start; brief.Build reads only those.
+	// The finished run's handoff and verdict are after its start; brief.Build reads only those,
+	// and every amendment of the task, from the room's first event (SI9).
 	evs, _, err := r.roomTail(ctx, t.Status.RoomRef, briefSince(t), briefEvent)
 	if err != nil {
 		return runs.Spec{}, nil, "", err
 	}
+	amends, err := r.amendments(ctx, t)
+	if err != nil {
+		return runs.Spec{}, nil, "", err
+	}
+	evs = append(evs, amends...)
+	slices.SortStableFunc(evs, func(a, b envelope.Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	q, err := r.Rooms.Queue(ctx, t.Status.RoomRef)
 	if err != nil {
 		return runs.Spec{}, nil, "", err
@@ -160,6 +172,26 @@ func briefEvent(e envelope.Event) bool {
 		Kind envelope.MessageKind `json:"kind"`
 	}
 	return e.Type == envelope.Message && json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindReviewVerdict
+}
+
+// amendEvent is a task amendment as a brief quotes it (chat v5 §4.4, SI9): a human's task_amended
+// message, which only the broker's amend route appends, as the human.
+func amendEvent(e envelope.Event) bool {
+	if e.Type != envelope.Message || e.Actor.Kind != envelope.ActorHuman {
+		return false
+	}
+	var p struct {
+		Kind envelope.MessageKind `json:"kind"`
+	}
+	return json.Unmarshal(e.Payload, &p) == nil && p.Kind == envelope.KindTaskAmended
+}
+
+// amendments is the task's amendments, read from the room's first event: every later run's brief
+// quotes each of them, whenever it was made (SI9). This is the one read of a whole room a brief
+// makes, bounded by roomTail as every other.
+func (r *Reconciler) amendments(ctx context.Context, t *v1alpha1.Task) ([]envelope.Event, error) {
+	evs, _, err := r.roomTail(ctx, t.Status.RoomRef, 0, amendEvent)
+	return evs, err
 }
 
 // readPR reads the task's pull request, and keeps who wrote and who reviewed it for the room's facts.

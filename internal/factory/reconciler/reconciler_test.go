@@ -1093,12 +1093,14 @@ func TestAStopCountsEachRunItRevokesOnce(t *testing.T) {
 	}
 }
 
-// Review M2: a reconciler built without a logger logs nowhere, and never panics.
+// Review M2: a reconciler built without a logger logs nowhere, and never panics. The first run
+// starts on a log it can read (its brief quotes the task's amendments, SI9); its end, unread,
+// leaves the task where it is.
 func TestANilLoggerIsQuiet(t *testing.T) {
 	g := newRig(t, issueTask("3buqdlot", 7, "x"))
 	g.r.Log = nil
-	g.r.Rooms = &failingLog{}
 	g.reconcile(t, "3buqdlot", 3)
+	g.r.Rooms = &failingLog{}
 	g.runs.set(rid(0), "Failed")
 	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseImplementing {
 		t.Fatal(tk.Status.Phase)
