@@ -64,25 +64,26 @@ const (
 
 	// The loop's result lines (Phase 3, M9): plan and split, and steer and amend's own until the reply
 	// flow words them.
-	actPlanApprovedLine       = "Plan approved. The task runs as planned."
-	actPlanRevisedLine        = "Revision sent. The scoper plans again with it."
-	actPlanSplitLine          = "Split as planned. Each part becomes its own task."
-	actSplitAcceptedLine      = "Split accepted. Each part becomes its own task."
-	actSplitDeclinedLine      = "Kept as one task. It runs whole."
-	actAlreadyDecidedLine     = "This was already decided. To change it, comment `/factory plan` on the issue on GitHub."
-	actNoPlanLine             = "This task has no plan waiting for review."
-	actNoSplitLine            = "This task has no split waiting for a decision."
-	actTaskEndedLine          = "This task has ended."
-	actPlanNotAllowedLine     = "Only the issue's author or a maintainer of this repository can decide this plan."
-	actSplitNotMaintainerLine = "Only a maintainer of this repository can accept or decline a split."
-	actSteerNotPermittedLine  = "Only a member of this room who may write to the repository can queue a note."
-	actAmendNotAllowedLine    = "Only a maintainer of this repository or the task's requester can amend it."
-	actQueuedLine             = "Queued for the task's next run."
-	actAmendedLine            = "Amended, and posted on the issue."
-	actAmendedPendingLine     = "Amended. The issue comment was not posted; the room has the amendment."
-	actAmendedNoIssueLine     = "Amended."
-	actSecretLine             = "That text looks like it holds a secret, so it was not sent."
-	actPrivateLine            = "This task's repository is private, which chat does not serve here. Use the Room UI."
+	actPlanApprovedLine        = "Plan approved. The task runs as planned."
+	actPlanRevisedLine         = "Revision sent. The scoper plans again with it."
+	actPlanSplitLine           = "Split as planned. Each part becomes its own task."
+	actSplitAcceptedLine       = "Split accepted. Each part becomes its own task."
+	actSplitDeclinedLine       = "Kept as one task. It runs whole."
+	actAlreadyDecidedLine      = "This was already decided. To change it, comment `/factory plan` on the issue on GitHub."
+	actSplitAlreadyDecidedLine = "This split was already decided. To change it, comment `/factory split` or `/factory retry` on the issue on GitHub."
+	actNoPlanLine              = "This task has no plan waiting for review."
+	actNoSplitLine             = "This task has no split waiting for a decision."
+	actTaskEndedLine           = "This task has ended."
+	actPlanNotAllowedLine      = "Only the issue's author or a maintainer of this repository can decide this plan."
+	actSplitNotMaintainerLine  = "Only a maintainer of this repository can accept or decline a split."
+	actSteerNotPermittedLine   = "Only a member of this room who may write to the repository can queue a note."
+	actAmendNotAllowedLine     = "Only a maintainer of this repository or the task's requester can amend it."
+	actQueuedLine              = "Queued for the task's next run."
+	actAmendedLine             = "Amended, and posted on the issue."
+	actAmendedPendingLine      = "Amended. The issue comment was not posted; the room has the amendment."
+	actAmendedNoIssueLine      = "Amended."
+	actSecretLine              = "That text looks like it holds a secret, so it was not sent."
+	actPrivateLine             = "This task's repository is private, which chat does not serve here. Use the Room UI."
 )
 
 // deeperConfirm formats the confirmation line for a deeper retry, naming the target workflow and
@@ -260,6 +261,12 @@ func actGate(act string) string {
 // broker compares the block with the same line. The Confirm's value is chat.ButtonValue's
 // {room, th, by, n}, n a fresh nonce per card; the Cancel is adapter-local and never forwarded.
 func (a *App) postActConfirm(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style string) string {
+	return a.postActConfirmFrom(ctx, th, action, room, user, head, words, confirmLabel, style, "")
+}
+
+// postActConfirmFrom is postActConfirm for a Confirm opened from the pause card at card (its ts),
+// which the Confirm's metadata carries so a decision can close it.
+func (a *App) postActConfirmFrom(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style, pauseTS string) string {
 	bind := words
 	if fixedLine(action) {
 		bind = ""
@@ -285,6 +292,7 @@ func (a *App) postActConfirm(ctx context.Context, th Thread, action, room, user,
 		Presser: user,
 		Text:    words,
 		Expires: expires,
+		Card:    pauseTS,
 	})
 	if err != nil {
 		a.log().Error("act confirm metadata marshal failed", "err", err)
@@ -341,6 +349,9 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 		if !a.Channels[in.Channel].actsOn(gate) {
 			return a.pressAnswer(ctx, in, thread, actDisabledLine(action), "not_enabled")
 		}
+		if line, ok := a.requesterOnly(ctx, room, action, in.User); !ok {
+			return a.pressAnswer(ctx, in, thread, line, "refused")
+		}
 		return a.actConfirm(ctx, Thread{Channel: in.Channel, TS: thread}, action, room, in.User)
 
 	case actionActCancel:
@@ -360,7 +371,7 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 		return "cancelled"
 
 	case actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
-		return a.pauseOpen(ctx, in, thread)
+		return a.pauseOpen(ctx, in, msg, thread)
 
 	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
 		chat.ActionPlanApprove, chat.ActionPlanRevise, chat.ActionPlanSplit, chat.ActionSplitAccept, chat.ActionSplitDecline,
@@ -408,7 +419,9 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}
-	if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
+	err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	a.closePause(ctx, in.Channel, p, code, line)
+	if err != nil {
 		a.log().Warn("act confirm update failed", "action", p.Action, "channel", in.Channel, "ts", in.MessageTS, "err", err)
 		_ = a.pressAnswer(ctx, in, thread, line, outcome)
 		return "error"
@@ -512,6 +525,8 @@ func loopResultLine(action, code, mirror, user, by string) (outcome, line string
 		default:
 			return "decided", actAmendedPendingLine, false
 		}
+	case code == "already_decided" && split:
+		return "duplicate", actSplitAlreadyDecidedLine, false
 	case code == "already_decided":
 		return "duplicate", actAlreadyDecidedLine, false
 	case code == "no_plan":
@@ -660,7 +675,16 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}
-	if err := a.closeActMessage(ctx, in.Channel, in.MessageTS, line); err != nil {
+	var opened ActPayload
+	if fixedLine(act) && pauseSettled(code) {
+		// Verified: the Confirm's own metadata names the pause card it was opened from.
+		if msg, err := a.Slack.Message(ctx, in.Channel, in.MessageTS); err == nil {
+			opened, _ = msg.Metadata.actPayload()
+		}
+	}
+	err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	a.closePause(ctx, in.Channel, opened, code, line)
+	if err != nil {
 		a.log().Warn("act confirm update failed", "action", act, "channel", in.Channel, "ts", in.MessageTS, "err", err)
 		_ = a.pressAnswer(ctx, in, thread, line, outcome)
 		return "error"

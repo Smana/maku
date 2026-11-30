@@ -196,6 +196,7 @@ func TestStopPhraseWithoutSwitch(t *testing.T) {
 
 func TestStopButtonNamesPresser(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
+	asRequested(rig)
 	rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"review_requested"}`)
 
 	waitPost := rig.lastPost()

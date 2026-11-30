@@ -5,8 +5,11 @@ package slack
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Smana/maku/internal/chat"
@@ -81,6 +84,7 @@ const (
 	actSplitDisabledLine = "Deciding a split from Slack is not turned on in this channel. Comment `/factory split` or `/factory retry` on the issue."
 	actSteerDisabledLine = "Queuing a note for the next run from Slack is not turned on in this channel. Use the room page."
 	actAmendDisabledLine = "Amending a task from Slack is not turned on in this channel. Edit the issue on GitHub."
+	actOnlyRequesterLine = "Only %s can do this from Slack. Maintainers: %s."
 )
 
 // loopConfirmText is one loop act's Confirm: its prompt (the requester, then the task), its Confirm
@@ -227,9 +231,16 @@ func planSummary(p *summary.ProposedPlan) string {
 	return b.String()
 }
 
-// postPauseCard posts the pause card for kind in th's thread.
+// postPauseCard posts the pause card for kind in th's thread, once per room, kind and content: a
+// pause announced again (a re-sent event, another webhook id) is not a second card, while a revised
+// plan, whose text differs, is.
 func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kind string, sum summary.Summary, restricted bool) string {
 	text, blocks := pauseCard(e, kind, th, sum, restricted, a.RoomsURL, needsYouDefault(e, sum, a.escalationStop()))
+	digest := sha256.Sum256(append([]byte(text), blocks...))
+	key := "pause|" + e.Room + "|" + kind + "|" + hex.EncodeToString(digest[:8])
+	if !a.pauses.add(key) {
+		return "duplicate"
+	}
 	var err error
 	if len(blocks) > 0 {
 		_, err = a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil)
@@ -237,24 +248,100 @@ func (a *App) postPauseCard(ctx context.Context, th Thread, e webhook.Event, kin
 		_, err = a.Slack.Post(ctx, th.Channel, th.TS, text, nil)
 	}
 	if err != nil {
+		a.pauses.forget(key)
 		a.log().Warn("slack post pause card failed", "room", e.Room, "err", err)
 		return "error"
 	}
 	return "posted"
 }
 
-// pauseOpen is an opener's press: the opener and its value must agree, then the Confirm is posted
-// for the clicker, or the clicker alone is told where the decision lives when the act is off here.
-func (a *App) pauseOpen(ctx context.Context, in interaction, thread string) string {
+// pauseOpen is an opener's press on the pause card msg: the card must still be open and the opener
+// and its value must agree; the act must be on here; and the clicker must be the thread's requester
+// or filer (R13). Only then is the Confirm posted for the clicker. Every refusal is told to the
+// clicker alone, and posts nothing in the thread.
+func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread string) string {
 	act, room, ok := parsePauseValue(in.Value)
-	if !ok || pauseOpeners[in.ActionID] != act {
+	if !ok || pauseOpeners[in.ActionID] != act || (msg.Metadata != nil && msg.Metadata.EventType == actClosedEventType) {
 		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
 	}
-	out := a.loopConfirm(ctx, Thread{Channel: in.Channel, TS: thread}, act, room, in.User, "")
-	if out == "not_enabled" {
+	if !a.channelActsOn(in.Channel, actGate(act)) {
+		return a.pressAnswer(ctx, in, thread, actDisabledLine(act), "not_enabled")
+	}
+	if line, ok := a.requesterOnly(ctx, room, act, in.User); !ok {
+		return a.pressAnswer(ctx, in, thread, line, "refused")
+	}
+	out := a.loopConfirmFrom(ctx, Thread{Channel: in.Channel, TS: thread}, act, room, in.User, "", in.MessageTS)
+	switch out {
+	case "not_enabled":
 		return a.pressAnswer(ctx, in, thread, actDisabledLine(act), out)
+	case "unavailable":
+		return a.pressAnswer(ctx, in, thread, actUnavailableLine, "error")
+	case "restricted":
+		return a.pressAnswer(ctx, in, thread, actPrivateLine, "refused")
 	}
 	return out
+}
+
+// requesterOnly is R13's check on an opener: user must be the requester (Author) or the filer
+// (Filer) of room's thread. Otherwise it answers the line the clicker alone is told, naming who may
+// and where a maintainer decides instead. A thread that cannot be read refuses (fail closed).
+func (a *App) requesterOnly(ctx context.Context, room, act, user string) (string, bool) {
+	th, found, err := a.Threads.Get(ctx, room)
+	if err != nil {
+		a.log().Warn("thread map get failed", "room", room, "err", err)
+		return actUnavailableLine, false
+	}
+	if found && userRE.MatchString(user) && (user == th.Author || user == th.Filer) {
+		return "", true
+	}
+	var who []string
+	for _, u := range []string{th.Author, th.Filer} {
+		if found && userRE.MatchString(u) && !slices.Contains(who, "<@"+u+">") {
+			who = append(who, "<@"+u+">")
+		}
+	}
+	name := "the task's requester"
+	if len(who) > 0 {
+		name = strings.Join(who, " or ")
+	}
+	return fmt.Sprintf(actOnlyRequesterLine, name, maintainerHint(act)), false
+}
+
+// maintainerHint is where a maintainer takes act on GitHub instead.
+func maintainerHint(act string) string {
+	switch actGate(act) {
+	case gatePlan:
+		return "comment `/factory plan` on the issue"
+	case gateSplit:
+		return "comment `/factory split` or `/factory retry` on the issue"
+	case actRetry:
+		return "comment `/factory retry` on the issue"
+	default:
+		return "apply the `factory/stop` label on the issue"
+	}
+}
+
+// pauseSettled reports whether code leaves no decision for the pause card's openers to open: a
+// decision recorded, one recorded before, no pause any more, or a task that ended.
+func pauseSettled(code string) bool {
+	switch code {
+	case "plan_approved", "plan_split", "split_accepted", "split_declined",
+		"already_decided", "no_plan", "no_split", "task_ended", "sealed":
+		return true
+	}
+	return false
+}
+
+// closePause rewrites the pause card a settled fixed Confirm was opened from (p.Card) to the one
+// outcome line, its openers removed and its metadata closed. A card the App cannot rewrite is logged:
+// its openers then answer the same settled code.
+func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code, line string) {
+	if !fixedLine(p.Action) || !pauseSettled(code) || !tsRE.MatchString(p.Card) {
+		return
+	}
+	if err := a.closeActMessage(ctx, channel, p.Card, line); err != nil {
+		a.log().Warn("pause card close failed", "channel", channel, "ts", p.Card, "err", err)
+	}
 }
 
 // loopConfirm posts the ten-minute Confirm card of one loop act on room for user in th's thread, and
@@ -264,8 +351,15 @@ func (a *App) pauseOpen(ctx context.Context, in interaction, thread string) stri
 // intent.PauseLine(its grammar id, the task's issue) as its maku_text with no th; a text act binds
 // text as both th and maku_text. It answers "proposed" once the card is posted, "not_enabled" when
 // the act is off where th is (no card, nothing said), "ignored" for a target or text out of bounds,
-// and "error" when Slack refused the card. One task read supplies the issue.
+// "unavailable" when the task could not be read and "restricted" when it is a restricted room (fixed
+// acts only: their line needs the task's issue, which a restricted read does not give), "error" when
+// Slack refused the card. One task read supplies the issue.
 func (a *App) loopConfirm(ctx context.Context, th Thread, act, room, user, text string) string {
+	return a.loopConfirmFrom(ctx, th, act, room, user, text, "")
+}
+
+// loopConfirmFrom is loopConfirm for a Confirm opened from the pause card at card (its ts).
+func (a *App) loopConfirmFrom(ctx context.Context, th Thread, act, room, user, text, card string) string {
 	l, ok := loopConfirms[act]
 	if !ok || !roomRE.MatchString(room) || !userRE.MatchString(user) {
 		return "ignored"
@@ -286,11 +380,18 @@ func (a *App) loopConfirm(ctx context.Context, th Thread, act, room, user, text 
 	if !ok {
 		return "ignored"
 	}
-	issue := issueOf(a.taskSummary(ctx, room))
+	tv, read := a.taskView(ctx, room)
+	switch {
+	case !read:
+		return "unavailable"
+	case tv.Restricted && fixedLine(act):
+		return "restricted"
+	}
+	issue := issueOf(tv.Summary())
 	words := text
 	if fixedLine(act) {
 		words = intent.PauseLine(actGrammar[act], issue)
 	}
 	head := fmt.Sprintf(l.prompt, user, taskTarget(issue, "task "))
-	return a.postActConfirm(ctx, th, act, room, user, head, words, l.label, l.style)
+	return a.postActConfirmFrom(ctx, th, act, room, user, head, words, l.label, l.style, card)
 }

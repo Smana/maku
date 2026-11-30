@@ -163,6 +163,7 @@ type App struct {
 
 	events, deliveries seen        // event_id and webhook-id
 	stepped            seen        // rooms whose step-up line was already posted (WR4)
+	pauses             seen        // pause cards already posted, by room, kind and content (Phase 3)
 	digestSent         seen        // channel+UTC-minute digest slots already attempted
 	edits              threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
 

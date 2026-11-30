@@ -5,6 +5,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 func pauseRig(t *testing.T, reason string, intentActions ...string) (*appRig, *answerBroker) {
 	t.Helper()
 	rig, ab := actsRig(t, intentActions...)
+	asRequested(rig)
 	ab.sum.Status.ReasonCode = reason
 	switch reason {
 	case "plan_review":
@@ -30,6 +32,12 @@ func pauseRig(t *testing.T, reason string, intentActions ...string) (*appRig, *a
 		ab.sum.Status.Phase = "Escalated"
 	}
 	return rig, ab
+}
+
+// asRequested binds the rig's room to a thread U02DEF asked for and U07GHI filed (R13: an opener
+// answers those two only).
+func asRequested(rig *appRig) {
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF", Filer: "U07GHI"})
 }
 
 func pauseEvent(reason string) string {
@@ -133,9 +141,28 @@ func TestPlanReviewPostsInteractiveCard(t *testing.T) {
 		calls[0].Text != "" || calls[0].Value != value || calls[0].User != "U07GHI" {
 		t.Fatalf("plans = %+v, want one plan:approve with no text", calls)
 	}
+	settled(t, rig, confirm, card, actPlanApprovedLine)
+
+	// m2: the closed pause card's opener, pressed from a stale client, opens nothing.
+	posts := len(rig.posts())
+	pressAct(t, rig, "U07GHI", card.ts, actionPlanApprove, btns[0].Value, "1729.0603")
+	if len(rig.posts()) != posts {
+		t.Fatalf("a closed pause card's opener posted a Confirm")
+	}
+}
+
+// settled asserts a decision closed both the Confirm and the pause card it was opened from: each
+// rewritten to the one outcome line, its buttons removed.
+func settled(t *testing.T, rig *appRig, confirm, card post, line string) {
+	t.Helper()
 	edits := rig.slack.proposalEdits()
-	if len(edits) != 1 || edits[0].ts != confirm.ts || edits[0].text != actPlanApprovedLine || string(edits[0].blocks) != "[]" {
-		t.Fatalf("edits = %+v, want %q", edits, actPlanApprovedLine)
+	if len(edits) != 2 || edits[0].ts != confirm.ts || edits[1].ts != card.ts {
+		t.Fatalf("edits = %+v, want the Confirm then the pause card", edits)
+	}
+	for _, e := range edits {
+		if e.text != line || string(e.blocks) != "[]" {
+			t.Fatalf("edit = %+v, want %q with no blocks", e, line)
+		}
 	}
 }
 
@@ -196,9 +223,7 @@ func TestSplitProposedPostsInteractiveCard(t *testing.T) {
 			if len(calls) != 1 || calls[0].Action != tc.grammar || calls[0].Text != "" {
 				t.Fatalf("splits = %+v", calls)
 			}
-			if edits := rig.slack.proposalEdits(); len(edits) != 1 || edits[0].text != tc.line {
-				t.Fatalf("edits = %+v, want %q", edits, tc.line)
-			}
+			settled(t, rig, confirm, card, tc.line)
 		})
 	}
 }
@@ -238,13 +263,105 @@ func TestPauseRefusals(t *testing.T) {
 			if n := len(rig.broker.loopCalls(tc.calls(rig.broker))); n != 1 {
 				t.Fatalf("broker calls = %d, want 1", n)
 			}
-			if edits := rig.slack.proposalEdits(); len(edits) != 1 || edits[0].text != tc.line {
-				t.Fatalf("edits = %+v, want %q", edits, tc.line)
+			if !pauseSettled(tc.answer) {
+				// A refusal of this person leaves the pause card open for someone who may decide.
+				if edits := rig.slack.proposalEdits(); len(edits) != 1 || edits[0].ts != confirm.ts || edits[0].text != tc.line {
+					t.Fatalf("edits = %+v, want %q on the Confirm only", edits, tc.line)
+				}
+				return
 			}
+			settled(t, rig, confirm, card, tc.line)
 		})
 	}
 	if !strings.Contains(actAlreadyDecidedLine, "/factory plan") {
 		t.Fatalf("already_decided line %q does not point to /factory plan", actAlreadyDecidedLine)
+	}
+}
+
+// m5: a split decided twice points to the split's own GitHub commands, not /factory plan.
+func TestSplitAlreadyDecidedNamesTheSplitCommands(t *testing.T) {
+	_, line, _ := loopResultLine(actSplitAccept, "already_decided", "", "U02DEF", "U02DEF")
+	if line != actSplitAlreadyDecidedLine || strings.Contains(line, "/factory plan") || !strings.Contains(line, "/factory split") {
+		t.Fatalf("split already_decided = %q", line)
+	}
+	if _, line, _ := loopResultLine(actPlanApprove, "already_decided", "", "U02DEF", "U02DEF"); line != actAlreadyDecidedLine {
+		t.Fatalf("plan already_decided = %q", line)
+	}
+}
+
+// I1 (R13): an opener answers the thread's requester or filer only. Anyone else is told, alone, who
+// may and where a maintainer decides instead: no Confirm, no broker call. A thread that cannot be
+// read refuses too. Phase 2's Stop and Retry openers follow the same rule.
+func TestOpenersAnswerTheRequesterOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, opener, value, hint string
+		acts                              []string
+	}{
+		{"plan", "plan_review", actionPlanApprove, pauseValue(actPlanApprove, answerRoom), "/factory plan", []string{"plan"}},
+		{"split", "split_proposed", actionSplitAccept, pauseValue(actSplitAccept, answerRoom), "/factory split", []string{"split"}},
+		{"stop", "plan_review", actionActStop, actValue(actStop, answerRoom), "factory/stop", []string{"stop"}},
+		{"retry", "plan_review", actionActRetry, actValue(actRetry, answerRoom), "/factory retry", []string{"retry"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig, _ := pauseRig(t, tc.reason, tc.acts...)
+			rig.slack.seed(Message{TS: "1729.3000", ThreadTS: proposalThreadTS, User: "U0BOT", Text: "a line"})
+			pressAct(t, rig, "U09XYZ", "1729.3000", tc.opener, tc.value, "1729.0601")
+			w := rig.slack.whispers()
+			if len(w) != 1 || w[0].user != "U09XYZ" || !strings.Contains(w[0].text, "<@U02DEF> or <@U07GHI>") ||
+				!strings.Contains(w[0].text, tc.hint) {
+				t.Fatalf("whispers = %+v, want the requester-only line naming %s", w, tc.hint)
+			}
+			if n := len(rig.posts()); n != 0 {
+				t.Fatalf("a non-requester's opener posted %d messages", n)
+			}
+
+			// Fail closed: a thread the App cannot read refuses the requester too.
+			rig.app.Threads = failingThreads{rig.app.Threads}
+			pressAct(t, rig, "U02DEF", "1729.3000", tc.opener, tc.value, "1729.0602")
+			if w := rig.slack.whispers(); len(w) != 2 || w[1].text != actUnavailableLine || len(rig.posts()) != 0 {
+				t.Fatalf("an unreadable thread: whispers %+v, %d posts", w, len(rig.posts()))
+			}
+		})
+	}
+}
+
+// failingThreads is a thread store whose reads fail.
+type failingThreads struct{ Threads }
+
+func (failingThreads) Get(context.Context, string) (Thread, bool, error) {
+	return Thread{}, false, errors.New("broker down")
+}
+
+// m1: a fixed Confirm needs the task's issue, so a failed or restricted task read draws none.
+func TestLoopConfirmFailsClosedOnTheTaskRead(t *testing.T) {
+	th := Thread{Channel: "C03", TS: proposalThreadTS}
+	rig, ab := pauseRig(t, "plan_review", "plan")
+	ab.sumErr = errors.New("broker down")
+	if got := rig.app.loopConfirm(t.Context(), th, actPlanApprove, answerRoom, "U02DEF", ""); got != "unavailable" {
+		t.Fatalf("failed read = %q, want unavailable", got)
+	}
+	rig2, ab2 := pauseRig(t, "plan_review", "plan")
+	rig2.app.Broker = restrictedBroker{ab2}
+	if got := rig2.app.loopConfirm(t.Context(), th, actPlanApprove, answerRoom, "U02DEF", ""); got != "restricted" {
+		t.Fatalf("restricted read = %q, want restricted", got)
+	}
+	if len(rig.posts())+len(rig2.posts()) != 0 {
+		t.Fatal("a Confirm was drawn without the task's issue")
+	}
+}
+
+// m3: the same pause announced again (another webhook id) is one card; a revised plan is a new one.
+func TestRepeatedPauseIsOneCard(t *testing.T) {
+	rig, ab := pauseRig(t, "plan_review", "plan")
+	rig.webhook(pauseEvent("plan_review"))
+	rig.webhook(pauseEvent("plan_review"))
+	if n := len(rig.posts()); n != 1 {
+		t.Fatalf("a repeated pause posted %d cards, want 1", n)
+	}
+	ab.sum.Status.ProposedPlan = &summary.ProposedPlan{Task: "Fix the link, revised"}
+	rig.webhook(pauseEvent("plan_review"))
+	if n := len(rig.posts()); n != 2 {
+		t.Fatalf("a revised plan posted %d cards in all, want 2", n)
 	}
 }
 
@@ -447,8 +564,14 @@ func TestSignedPauseConfirmIsSilentUntilVerified(t *testing.T) {
 			if len(calls) != 1 || calls[0].Proof == nil || calls[0].User != "" || calls[0].Text != "" {
 				t.Fatalf("plans = %+v, want the click's proof alone", calls)
 			}
-			if n := len(rig.slack.readsMade()) - reads; n != 0 {
+			// Nothing is read before the broker answered a verified outcome; after one, the Confirm's
+			// metadata is read to close its pause card.
+			if n := len(rig.slack.readsMade()) - reads; (tc.wantEdits == 0 && n != 0) || n > 1 {
 				t.Fatalf("a signed click read Slack %d times", n)
+			}
+			if tc.wantEdits > 0 {
+				settled(t, rig, confirm, card, actPlanApprovedLine)
+				return
 			}
 			if got := len(rig.slack.proposalEdits()) + len(rig.slack.whispers()); got != tc.wantEdits {
 				t.Fatalf("%s: %d visible effects, want %d", tc.answer, got, tc.wantEdits)
