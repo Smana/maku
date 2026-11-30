@@ -61,7 +61,7 @@ func newAmendEnv(t *testing.T, tasks ...*factoryv1.Task) *amendEnv {
 		}
 		return ae.commenter
 	}
-	env.srv.AmendRetryWait = func(ctx context.Context, attempt int) error {
+	env.srv.AmendRetryWait = func(ctx context.Context, _ int) error {
 		ae.waits++
 		return ctx.Err()
 	}
