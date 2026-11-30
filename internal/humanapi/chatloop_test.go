@@ -3,6 +3,7 @@
 package humanapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -646,5 +647,40 @@ func TestChatLoop_SocketRepeatIsOneEvent(t *testing.T) {
 	}
 	if amendments != 1 || len(seqs) != 2 || seqs[0] != seqs[1] {
 		t.Fatalf("amendments %d, mirror seqs %v", amendments, seqs)
+	}
+}
+
+// Final review I1: under the Events API a second signed click of the same amend card (Slack sends a
+// new request, so a new replay key) collapses onto the first click's event: one task_amended, one
+// mirror post. The card's value carries its nonce and is signed, so one card is one event.
+func TestChatLoop_EventsRepeatOfOneCardIsOneEvent(t *testing.T) {
+	e := newLoop(t, config.ChatTransportEvents, "Implementing", "")
+	var seqs []any
+	e.factory.answering(func(_ string, body map[string]any) (int, string) {
+		if body["check"] == true {
+			return http.StatusOK, ""
+		}
+		seqs = append(seqs, body["seq"])
+		if len(seqs) > 1 && body["seq"] == seqs[0] {
+			return http.StatusOK, `{"result":"amended","mirror":"duplicate"}`
+		}
+		return http.StatusOK, ""
+	})
+	text := "drop the README"
+	v := mustJSON(t, map[string]string{"room": roomID, "by": "U02", "th": TextHash(text), "n": "card-1"})
+	raw := cardActions(t, slackTeam, "U02", "confirm:amend", v, &text)
+	for i, body := range [][]byte{raw, bytes.Replace(raw, []byte("1764419999.123456"), []byte("1764419999.654321"), 1)} {
+		req := signedAction(body, chatSecret, text)
+		req.Room = roomID
+		want := []string{"posted", "duplicate"}[i]
+		if got, res, mirror := loopPost(t, e.env, chatAmendPath, req); got != http.StatusOK || res != chatAmended || mirror != want {
+			t.Fatalf("click %d: %d %s %s", i, got, res, mirror)
+		}
+	}
+	e.acts.mu.Lock()
+	n := len(e.acts.drafts)
+	e.acts.mu.Unlock()
+	if n != 1 || len(seqs) != 2 || seqs[0] != seqs[1] {
+		t.Fatalf("drafts %d, mirror seqs %v, want one event mirrored under one seq", n, seqs)
 	}
 }

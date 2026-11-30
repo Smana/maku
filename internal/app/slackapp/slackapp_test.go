@@ -26,6 +26,7 @@ import (
 
 	"github.com/Smana/maku/internal/chat/slack"
 	"github.com/Smana/maku/internal/httpx"
+	"github.com/Smana/maku/internal/humanapi"
 	"github.com/Smana/maku/internal/webhook"
 )
 
@@ -539,5 +540,26 @@ func TestMakuSlackLinksNoKubernetes(t *testing.T) {
 		if strings.HasPrefix(p, "k8s.io/") || strings.Contains(p, "controller-runtime") || p == "github.com/Smana/maku/internal/app" {
 			t.Fatalf("cmd/maku-slack links %s", p)
 		}
+	}
+}
+
+// Final review I1: the amend route answers within humanapi.DefaultChatAmendBudget, so the App's amend
+// call must outlast it, or a slow mirror reads as a transport error after the commit point. Every
+// other broker call keeps slackTimeout.
+func TestSlackAppAmendClientOutlastsTheAmendBudget(t *testing.T) {
+	cfg, err := slack.LoadConfig(slackFiles(t, slackChannels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := newSlackApp(cfg, nil, slackLog())
+	b, ok := a.Broker.(slack.Broker)
+	if !ok {
+		t.Fatalf("broker is %T", a.Broker)
+	}
+	if b.AmendHC == nil || b.AmendHC.Timeout <= humanapi.DefaultChatAmendBudget {
+		t.Fatalf("amend client %+v, want a timeout above %s", b.AmendHC, humanapi.DefaultChatAmendBudget)
+	}
+	if b.HC.Timeout != slackTimeout {
+		t.Fatalf("the other calls' timeout = %s, want %s", b.HC.Timeout, slackTimeout)
 	}
 }

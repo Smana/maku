@@ -4,6 +4,8 @@ package chat
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 )
 
@@ -69,5 +71,26 @@ func TestBrokerClient_LoopRoutes(t *testing.T) {
 		if _, err := b.Plan(ctx, with(ActionPlanApprove, "")); err == nil {
 			t.Fatalf("%s was read as a plan result", body)
 		}
+	}
+}
+
+// refusingTransport fails every request: a client that cannot reach the broker.
+type refusingTransport struct{}
+
+func (refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("refused")
+}
+
+// AmendHC carries Amend alone (final review I1): the other calls keep HC.
+func TestBrokerClient_AmendUsesItsOwnClient(t *testing.T) {
+	rs := newRouteServer(t, `{"result":"amended","mirror":"posted"}`)
+	b := rs.broker(t)
+	b.AmendHC, b.HC = b.HC, &http.Client{Transport: refusingTransport{}}
+	r := ActionRequest{Provider: "slack", Transport: TransportSocket, Room: "26zfnuxm", Action: ActionConfirmAmend, Text: "x"}
+	if res, err := b.Amend(context.Background(), r); err != nil || res.Result != "amended" {
+		t.Fatalf("amend through AmendHC: %+v %v", res, err)
+	}
+	if _, err := b.Steer(context.Background(), r); err == nil {
+		t.Fatal("a steer used AmendHC")
 	}
 }

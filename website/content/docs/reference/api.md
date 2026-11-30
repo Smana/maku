@@ -1410,14 +1410,16 @@ order:
      broker appends the person's `task_amended` message (`delivery: none`): this is the commit
      point, and every later run's brief quotes it. It then asks the factory to mirror that event's
      `seq` onto the issue, and answers `amended` whatever the mirror says. The whole route answers
-     within 27 s of the request: a mirror still running then is cut and answers `pending`. A human who amended a
+     within 27 s of the request, under the Slack App's 30 s client for this one call (its other
+     broker calls keep 15 s): a mirror still running then is cut and answers `pending`. A human who amended a
      room's task is a prompter of every run whose approval is requested after it.
 
 The steer's queued message and the amendment's `task_amended` record how the click reached the
 broker, `proof: signed` or `proof: unsigned`; a bridge or a room act that sends a `proof` is refused.
-A repeated click is one event: under the Events API the replay fence refuses it, and under Socket
-Mode the event's idempotency key is derived from the Confirm's value and text, so the same card
-clicked twice queues once, and appends once and mirrors with `duplicate`. Each Confirm's value
+A repeated click is one event. The same signed request again is refused by the replay fence; and on
+both transports the event's idempotency key is derived from the Confirm's value and text, so the same
+card clicked twice (under the Events API, two signed requests) queues once, and appends once and
+mirrors with `duplicate`. Each Confirm's value
 carries its own nonce, so two Confirms of the same text are two acts.
 
 Answers are `{"result": <code>}`, and on `/amends` `{"result": "amended", "mirror": <outcome>}`:

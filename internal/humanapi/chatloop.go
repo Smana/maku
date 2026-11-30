@@ -84,7 +84,8 @@ type chatLoopAct struct {
 
 // The amendment's time bounds (I1): its check posts nothing and is cut at DefaultChatAmendCheckWait;
 // the whole route, mirror included, answers within DefaultChatAmendBudget of the handler's entry,
-// under routeTimeout and the adapter's 30 s client. A mirror cut by the budget answers pending.
+// under routeTimeout and the Slack App's 30 s amend client (slackapp's slackAmendTimeout, whose
+// test pins it above this budget). A mirror cut by the budget answers pending.
 const (
 	DefaultChatAmendCheckWait = 5 * time.Second
 	DefaultChatAmendBudget    = 27 * time.Second
@@ -348,18 +349,23 @@ func (s *Server) chatAmend(ctx context.Context, token string, a chatLoopAct) cha
 
 // chatLoopDraft is a loop write's draft: the room, the person as the actor (D8: never the App), and
 // an idempotency key of its own, so a repeated click is one event (spec §3.3): the store answers the
-// same key with the stored event. A signed click's seq is derived from its replay key. An unsigned
-// click's is derived from what the adapter sent (provider, workspace, user, action, the Confirm's
-// value and the text): the same Confirm clicked twice collapses, and two Confirms of the same text
-// stay two acts because each card's value carries its own nonce. With no value, the clock's, logged.
+// same key with the stored event. Whenever the click carries the Confirm's value, on either
+// transport, the seq is derived from provider, workspace, user, action, that value and the text: the
+// same Confirm clicked twice collapses (a signed second click is a new request with a new replay key,
+// so the replay key alone would make it a second event), and two Confirms of the same text stay two
+// acts because each card's value carries its own nonce. A click with no value falls back to its
+// replay key, then to the clock's, logged.
 func (s *Server) chatLoopDraft(ctx context.Context, a chatLoopAct, p envelope.MessagePayload) envelope.Draft {
 	var seq int64
 	switch {
-	case a.va.ReplayKey != "":
-		seq = positiveSeq(a.va.ReplayKey)
 	case len(a.va.Value) > 0:
+		// One Confirm card is one event, on both transports: its value carries the per-card nonce
+		// (and is signed under the Events API), so a second click of the same card, which Slack sends
+		// as a new request with a new replay key, collapses onto the first click's event and mirror.
 		seq = positiveSeq(strings.Join([]string{a.va.Provider, a.va.WorkspaceID, a.va.UserID, a.va.ActionID,
 			string(a.va.Value), a.req.Text}, "\x00"))
+	case a.va.ReplayKey != "":
+		seq = positiveSeq(a.va.ReplayKey)
 	default:
 		seq = s.now().UnixNano()
 		s.log().WarnContext(ctx, "chat action has no idempotency key", "action", string(a.kind), "room", a.req.Room)

@@ -62,6 +62,9 @@ func (b Broker) Amend(ctx context.Context, r ActionRequest) (AmendResult, error)
 	if err != nil {
 		return AmendResult{}, err
 	}
+	if b.AmendHC != nil {
+		b.HC = b.AmendHC // this call only: b is a copy
+	}
 	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPost, path: amendsPath, body: body, json: true})
 	if err != nil {
 		return AmendResult{}, err

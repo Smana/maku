@@ -110,6 +110,9 @@ type Broker struct {
 	URL    string // the broker's base URL, from config only
 	Tokens *Tokens
 	HC     *http.Client // httpx.New in production
+	// AmendHC, when set, is the client Amend alone uses: the amend route answers within its own
+	// budget (humanapi.DefaultChatAmendBudget, a check plus a mirror), which outlasts HC's bound.
+	AmendHC *http.Client
 }
 
 // RunCreate is a draft filed as a run for the person who asked. Handoff is set when the run is a
