@@ -65,6 +65,9 @@ const (
 	ActSplitDeclined    = "split_declined"
 	ActNoSplit          = "no_split"
 	ActTaskCapHolds     = "task_cap_holds" // F-4: the task cap leaves less than a run; raise it on a new task
+	// ActAlreadyDecided answers a second plan or split decision for the same plan round or split
+	// seq (R3): the first stands, from whichever caller or transport it came.
+	ActAlreadyDecided = "already_decided"
 
 	maxActBody  = 4 << 10
 	maxPlanNote = 1024
@@ -74,6 +77,23 @@ const (
 type SplitRequest struct {
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	Decision   string `json:"decision"`
+	// Proof is the chat proof word, as ActRequest's: recorded on the task as split:<proof>.
+	Proof string `json:"proof,omitempty"`
+}
+
+// decidedRound reports whether raw, a plan or split decision annotation, already holds a decision
+// for round: the reconciler reads only the decision of the current round or seq, and keeps the
+// annotation once it has acted, so a second write would replace a decision it has yet to read.
+func decidedRound(raw string, round int64) bool {
+	var d struct {
+		By    string `json:"by"`
+		Round *int64 `json:"round"`
+		Seq   *int64 `json:"seq"`
+	}
+	if raw == "" || json.Unmarshal([]byte(raw), &d) != nil || d.By == "" {
+		return false
+	}
+	return (d.Round != nil && *d.Round == round) || (d.Seq != nil && *d.Seq == round)
 }
 
 func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +134,7 @@ func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
-	if in.Decision != "accept" && in.Decision != "decline" {
+	if (in.Decision != "accept" && in.Decision != "decline") || !chatProofOK(in.Proof, humanSplit) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
@@ -192,6 +212,10 @@ func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
 			reply(w, http.StatusOK, ActResult{Result: ActNoSplit})
 			return
 		}
+		if decidedRound(t.Annotations[factoryv1.AnnotationSplitDecision], t.Status.Split.Seq) {
+			reply(w, http.StatusOK, ActResult{Result: ActAlreadyDecided})
+			return
+		}
 		payload, err := json.Marshal(struct {
 			Decision string `json:"decision"`
 			By       string `json:"by"`
@@ -206,6 +230,9 @@ func (s *Server) splitTask(w http.ResponseWriter, r *http.Request) {
 			t.Annotations = map[string]string{}
 		}
 		t.Annotations[factoryv1.AnnotationSplitDecision] = string(payload)
+		if in.Proof != "" {
+			t.Annotations[factoryv1.AnnotationChatAct] = "split:" + in.Proof
+		}
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
 			resCode := ActSplitAccepted
@@ -228,6 +255,8 @@ type PlanRequest struct {
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
 	Decision   string `json:"decision"`
 	Note       string `json:"note,omitempty"`
+	// Proof is the chat proof word, as ActRequest's: recorded on the task as plan:<proof>.
+	Proof string `json:"proof,omitempty"`
 }
 
 func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +294,10 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if in.OnBehalfOf == "" {
+		refuse(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	if !chatProofOK(in.Proof, humanPlan) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
@@ -378,6 +411,10 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 		if t.Status.Plan != nil {
 			round = t.Status.Plan.Revisions
 		}
+		if decidedRound(t.Annotations[factoryv1.AnnotationPlanDecision], int64(round)) {
+			reply(w, http.StatusOK, ActResult{Result: ActAlreadyDecided})
+			return
+		}
 		payload, err := json.Marshal(struct {
 			Decision string `json:"decision"`
 			Note     string `json:"note,omitempty"`
@@ -393,6 +430,9 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 			t.Annotations = map[string]string{}
 		}
 		t.Annotations[factoryv1.AnnotationPlanDecision] = string(payload)
+		if in.Proof != "" {
+			t.Annotations[factoryv1.AnnotationChatAct] = "plan:" + in.Proof
+		}
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
 			resCode := ActPlanApproved

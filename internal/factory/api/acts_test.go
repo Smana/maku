@@ -704,18 +704,32 @@ func TestPlanRouteApproveReviseSplit(t *testing.T) {
 	if !strings.Contains(updated.Annotations[factoryv1.AnnotationPlanDecision], `"decision":"approve"`) {
 		t.Fatalf("annotation = %q", updated.Annotations[factoryv1.AnnotationPlanDecision])
 	}
-	// Revise with note succeeds and writes the note.
-	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"revise","note":"keep cache untouched"}`)); got != api.ActPlanRevised {
+	// The round is decided: a second decision in it is answered already_decided (R3).
+	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/3buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"revise","note":"keep cache untouched"}`)); got != api.ActAlreadyDecided {
+		t.Fatalf("second decision: got %q, want %q", got, api.ActAlreadyDecided)
+	}
+	// Revise with note succeeds on an undecided round and writes the note.
+	fresh := waiting.DeepCopy()
+	fresh.Name, fresh.ResourceVersion = "5buqdlot", ""
+	if err := env.client.Create(t.Context(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got := actResult(t, postAct(t, env.srv, "slack", "/v1/tasks/5buqdlot/plans", `{"onBehalfOf":"slack:T01ABC/UMAINT","decision":"revise","note":"keep cache untouched"}`)); got != api.ActPlanRevised {
 		t.Fatalf("maintainer revise: got %q, want %q", got, api.ActPlanRevised)
 	}
-	if err := env.client.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: "3buqdlot"}, &updated); err != nil {
+	if err := env.client.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: "5buqdlot"}, &updated); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(updated.Annotations[factoryv1.AnnotationPlanDecision], `"note":"keep cache untouched"`) {
 		t.Fatalf("annotation = %q", updated.Annotations[factoryv1.AnnotationPlanDecision])
 	}
 	// Authenticated human caller also works on /plans.
-	if got := actResult(t, postAct(t, env.srv, "human", "/v1/tasks/3buqdlot/plans", `{"decision":"approve"}`)); got != api.ActPlanApproved {
+	human := waiting.DeepCopy()
+	human.Name, human.ResourceVersion = "6buqdlot", ""
+	if err := env.client.Create(t.Context(), human); err != nil {
+		t.Fatal(err)
+	}
+	if got := actResult(t, postAct(t, env.srv, "human", "/v1/tasks/6buqdlot/plans", `{"decision":"approve"}`)); got != api.ActPlanApproved {
 		t.Fatalf("human approve: got %q, want %q", got, api.ActPlanApproved)
 	}
 }
