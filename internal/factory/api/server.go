@@ -124,6 +124,11 @@ type Server struct {
 	// Answers reads and edits an issue's body for POST /v1/tasks/{task}/answers (SI24); when nil,
 	// Forges or Readers is used when it implements AnswerForge.
 	Answers func(repository string) AnswerForge
+	// Commenters posts POST /v1/tasks/{task}/amends' mirror comment on a task's issue as the
+	// factory App (SI9); nil, or a nil commenter for a repository, leaves every mirror pending.
+	Commenters func(repository string) IssueCommenter
+	// AmendRetryWait waits before the mirror's attempt-th retry (R6); nil waits amendBackoff.
+	AmendRetryWait func(ctx context.Context, attempt int) error
 	// Log records the causes the intake never answers; nil records none.
 	Log *slog.Logger
 	// Redact is the broker's secret redactor (*redact.Redactor), applied to an api task's issue
@@ -251,6 +256,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/tasks/{task}/plans", s.planTask)
 	mux.HandleFunc("POST /v1/tasks/{task}/splits", s.splitTask)
 	mux.HandleFunc("POST /v1/tasks/{task}/answers", s.answerTask)
+	mux.HandleFunc(AmendsRoute, gate(sponsoredOn, s.amendTask))
 	// #644: a human's cancel or discard, mounted whenever the API is. /stops above is the Slack
 	// App's alone, on behalf of a linked Slack user: a 404 until api.sponsored declares one.
 	mux.HandleFunc(CancelRoute, s.cancelTask)
