@@ -61,16 +61,18 @@ type State struct {
 	Facts *envelope.TaskFacts
 	// FactsAt is the ts of the event that carried Facts: when the room last heard what its task waits on,
 	// which a needs/v1 item's At carries (a member's row and the room summary date an item alike).
-	FactsAt   time.Time
-	Scope     *envelope.Scope
-	Verdict   *Verdict
-	Judge     *JudgeVerdict
-	Pending   map[string]Approval // approval id -> still open
-	Notes     []Note              // oldest first, the last maxNotes
-	Sealed    string              // "" while open; "Closed" (CloseRoom) or "Sealed" (MaxEvents)
-	LastSeq   int64
-	RoomPhase string
-	Agents    map[string]bool // agent principals that joined and have not left: the runs present now
+	FactsAt time.Time
+	Scope   *envelope.Scope
+	Verdict *Verdict
+	Judge   *JudgeVerdict
+	Pending map[string]Approval // approval id -> still open
+	Notes   []Note              // oldest first, the last maxNotes
+	// Amendments is the humans' task_amended messages, oldest first, the last maxNotes.
+	Amendments []Amendment
+	Sealed     string // "" while open; "Closed" (CloseRoom) or "Sealed" (MaxEvents)
+	LastSeq    int64
+	RoomPhase  string
+	Agents     map[string]bool // agent principals that joined and have not left: the runs present now
 	// LLM is the model and effort of the latest run the log told them of; PrevLLM, the run's before
 	// it. The model is the broker's run_phase{Running, model}, the effort the run's harness_status.
 	LLM, PrevLLM *RunModel
@@ -85,6 +87,7 @@ func (st State) Clone() State {
 	c.Pending = maps.Clone(st.Pending)
 	c.Agents = maps.Clone(st.Agents)
 	c.Notes = slices.Clone(st.Notes)
+	c.Amendments = slices.Clone(st.Amendments)
 	if st.LLM != nil {
 		m := *st.LLM
 		c.LLM = &m
@@ -141,6 +144,15 @@ type Note struct {
 	Seq  int64     `json:"-"`
 	At   time.Time `json:"at"`
 	Run  string    `json:"run"`
+	Text string    `json:"text"`
+}
+
+// Amendment is a human's change to the task (chat v5 §4.4): their words, stored redacted, which
+// every later run's brief quotes as data. By is the human's principal.
+type Amendment struct {
+	Seq  int64     `json:"seq"`
+	At   time.Time `json:"at"`
+	By   string    `json:"by"`
 	Text string    `json:"text"`
 }
 
@@ -275,6 +287,11 @@ type Summary struct {
 		Untrusted bool   `json:"untrusted"`
 		Items     []Note `json:"items"`
 	} `json:"notes"`
+	// Amendments is the task's amendments, oldest first: absent when the task has none (omitzero).
+	Amendments struct {
+		Untrusted bool        `json:"untrusted"`
+		Items     []Amendment `json:"items"`
+	} `json:"amendments,omitzero"`
 	// Queued is the notes waiting for the next run, oldest first. The caller of View sets it: the
 	// fold does not hold the queue.
 	Queued struct {
@@ -353,6 +370,13 @@ func (st *State) Add(evs []envelope.Event) {
 				st.Judge = &JudgeVerdict{Verdict: m.Verdict, Reason: m.Text, Evidence: m.Evidence, At: ev.TS}
 			case envelope.KindReviewVerdict:
 				st.Verdict = &Verdict{By: ev.Actor.Role, Verdict: m.Verdict, At: ev.TS}
+			case envelope.KindTaskAmended:
+				if ev.Actor.Kind == envelope.ActorHuman { // only the broker's amend route writes one, as the human
+					st.Amendments = append(st.Amendments, Amendment{Seq: ev.Seq, At: ev.TS, By: ev.Actor.ID, Text: m.Text})
+					if len(st.Amendments) > maxNotes {
+						st.Amendments = st.Amendments[len(st.Amendments)-maxNotes:]
+					}
+				}
 			}
 		}
 		foldFlow(st, ev) // after the switch: a forked_from has reset st, and st.Facts is the new task facts
@@ -560,6 +584,9 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 		if n.Seq > after {
 			s.Notes.Items = append(s.Notes.Items, n)
 		}
+	}
+	if len(st.Amendments) > 0 {
+		s.Amendments.Untrusted, s.Amendments.Items = true, slices.Clone(st.Amendments)
 	}
 	if st.Sealed != "" {
 		s.Status.Phase = st.Sealed // the sealed room refuses new facts, so the last task phase would be stale

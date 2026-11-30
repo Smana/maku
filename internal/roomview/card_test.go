@@ -905,3 +905,23 @@ func TestCardRendersParentSplitParts(t *testing.T) {
 		}
 	}
 }
+
+// maku status shows the task's amendments, attributed and quoted as inert as the queue.
+func TestCardListsTaskAmendments(t *testing.T) {
+	s, n := foldGolden(t, "normal")
+	hostile := "# heading **bold** [x](https://evil.example) <img onerror=1>"
+	s.Amendments.Untrusted = true
+	s.Amendments.Items = []summary.Amendment{{Seq: 9, By: "human:smana", At: n, Text: "also cover the README"}, {Seq: 10, By: "human:smana", At: n, Text: hostile}}
+	md := card1(t, s, Options{Format: Markdown, Now: n, Rooms: rooms})
+	txt := card1(t, s, Options{Format: Text, Now: n, Rooms: rooms})
+	for _, w := range []string{"Task amendments", "human:smana", "also cover the README"} {
+		if !strings.Contains(md, w) || !strings.Contains(txt, w) {
+			t.Errorf("no %q:\n%s\n%s", w, md, txt)
+		}
+	}
+	assertInert(t, md, rooms, []string{"evil.example", "# heading", "**bold**", "onerror"})
+	s.Amendments.Items = nil
+	if out := card1(t, s, Options{Format: Text, Now: n, Rooms: rooms}); strings.Contains(out, "Task amendments") {
+		t.Errorf("no amendments shows a block:\n%s", out)
+	}
+}

@@ -40,7 +40,9 @@ type Milestone struct {
 	Kind  string    `json:"kind"`
 	Run   string    `json:"run,omitempty"`
 	Role  string    `json:"role,omitempty"`
-	Text  string    `json:"text,omitempty"`
+	// By is an amended milestone's human principal.
+	By   string `json:"by,omitempty"`
+	Text string `json:"text,omitempty"`
 	// Verdict is a judge milestone's verdict as words (met, not yet, impossible); Text is its reason.
 	Verdict string `json:"verdict,omitempty"`
 	URL     string `json:"url,omitempty"`
@@ -56,6 +58,7 @@ const (
 	kindActivity          = "activity"
 	kindHandoff           = "handoff"
 	kindNote              = "note"
+	kindAmended           = "amended"
 	kindApprovalRequested = "approval_requested"
 	kindApprovalDecided   = "approval_decided"
 	kindVerdict           = "verdict"
@@ -163,6 +166,10 @@ func Milestones(in MilestoneInput) ChangeSet {
 			switch p.Kind {
 			case envelope.KindProgress:
 				ms = append(ms, Milestone{Seq: e.Seq, At: e.TS, Kind: kindNote, Run: e.RunID, Role: clean(e.Actor.Role), Text: clean(p.Text)})
+			case envelope.KindTaskAmended:
+				if e.Actor.Kind == envelope.ActorHuman { // only the broker's amend route writes one, as the human
+					ms = append(ms, Milestone{Seq: e.Seq, At: e.TS, Kind: kindAmended, By: clean(e.Actor.ID), Text: clean(p.Text)})
+				}
 			case envelope.KindJudgeVerdict:
 				ms = append(ms, Milestone{Seq: e.Seq, At: e.TS, Kind: kindJudge, Run: e.RunID, Verdict: judgeWords(p.Verdict), Text: clean(p.Text)})
 			case envelope.KindReviewVerdict:
@@ -424,6 +431,8 @@ func (c *card) milestone(m Milestone) string {
 	switch m.Kind {
 	case kindNote:
 		return "note " + c.quoted(m.Text, false)
+	case kindAmended:
+		return c.bold("task amended") + " by " + c.token(m.By, false) + ": " + c.quoted(m.Text, false)
 	case kindActivity:
 		who := "the room"
 		if m.Run != "" {
