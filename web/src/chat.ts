@@ -101,7 +101,7 @@ function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
   head.append(...who(ev, you));
   const delivery = deliveryChip(p);
   if (delivery) head.append(delivery);
-  const change = kindChip(p);
+  const change = kindChip(ev);
   if (change) head.append(change);
   if (p.kind === "review_verdict" && p.verdict) {
     head.append(el("span", `chip verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
