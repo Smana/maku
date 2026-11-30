@@ -404,3 +404,38 @@ func TestTaskFactsChatAct(t *testing.T) {
 		}
 	}
 }
+
+// A task_amended message is the human's change to the task (chat v5 §4.4, SI9): never delivered to
+// a running harness, never empty, at most MaxAmendText bytes.
+func TestMessagePayload_KindTaskAmendedValidation(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		p    MessagePayload
+		ok   bool
+	}{
+		{"an amendment delivered to no run", MessagePayload{Kind: KindTaskAmended, Text: "also cover the README", Delivery: DeliveryNone}, true},
+		{"an amendment at the bound", MessagePayload{Kind: KindTaskAmended, Text: strings.Repeat("x", MaxAmendText), Delivery: DeliveryNone}, true},
+		{"a steering amendment", MessagePayload{Kind: KindTaskAmended, Text: "x", Delivery: DeliverySteering}, false},
+		{"a queued amendment", MessagePayload{Kind: KindTaskAmended, Text: "x", Delivery: DeliveryQueued}, false},
+		{"an amendment with no delivery", MessagePayload{Kind: KindTaskAmended, Text: "x"}, false},
+		{"an empty amendment", MessagePayload{Kind: KindTaskAmended, Text: "  \n", Delivery: DeliveryNone}, false},
+		{"an oversized amendment", MessagePayload{Kind: KindTaskAmended, Text: strings.Repeat("x", MaxAmendText+1), Delivery: DeliveryNone}, false},
+		{"an amendment that is not UTF-8", MessagePayload{Kind: KindTaskAmended, Text: "\xff", Delivery: DeliveryNone}, false},
+		{"a chat message is no amendment", MessagePayload{Kind: KindChat, Text: "x", Delivery: DeliveryNone}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.p.ValidateTaskAmended(); (err == nil) != c.ok {
+				t.Fatalf("ValidateTaskAmended() = %v, want ok %v", err, c.ok)
+			}
+		})
+	}
+}
+
+// The plan and split routes record their chat proof like stop, retry and answer (R3).
+func TestChatActKindsIncludePlanAndSplit(t *testing.T) {
+	for _, k := range []string{"plan", "split"} {
+		if err := (TaskFacts{Phase: "AwaitingHuman", ChatAct: &ChatActFact{Kind: k, Proof: ProofSigned}}).Validate(); err != nil {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+}

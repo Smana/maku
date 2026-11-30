@@ -30,7 +30,28 @@ const (
 	// Integration carries it. Only the factory reads it, and only from the broker-stamped run it
 	// started; Text is never part of the result.
 	KindIntegrationResult MessageKind = "integration_result"
+	// KindTaskAmended is a human's change to the task (chat v5 §4.4, SI9): the broker's amend route
+	// alone appends it, as the human, with DeliveryNone. It reaches no running harness; every later
+	// run's brief quotes it as data, and the factory mirrors it onto the task's issue.
+	KindTaskAmended MessageKind = "task_amended"
 )
+
+// MaxAmendText bounds a task_amended message's text, in bytes.
+const MaxAmendText = 2 << 10
+
+// ValidateTaskAmended refuses a payload that is not a task_amended message delivered to no run,
+// with non-empty valid UTF-8 text of at most MaxAmendText bytes.
+func (p MessagePayload) ValidateTaskAmended() error {
+	switch {
+	case p.Kind != KindTaskAmended:
+		return fmt.Errorf("message kind %q is not %s", p.Kind, KindTaskAmended)
+	case p.Delivery != DeliveryNone:
+		return errors.New("a task amendment is delivered to no run")
+	case strings.TrimSpace(p.Text) == "" || len(p.Text) > MaxAmendText || !utf8.ValidString(p.Text):
+		return fmt.Errorf("a task amendment is 1 to %d bytes of UTF-8 text", MaxAmendText)
+	}
+	return nil
+}
 
 // Delivery is how a message reaches a running agent.
 type Delivery string
@@ -163,14 +184,15 @@ type ApprovalDecidedPayload struct {
 	Proof string `json:"proof,omitempty"`
 }
 
-// ChatActFact is one chat action on a task: its kind (stop, retry or answer) and its proof word.
+// ChatActFact is one chat action on a task: its kind (stop, retry, answer, plan or split) and its
+// proof word.
 type ChatActFact struct {
 	Kind  string `json:"kind"`
 	Proof string `json:"proof"`
 }
 
 // ChatActKinds are the chat actions the factory records on a task.
-func ChatActKinds() []string { return []string{"stop", "retry", "answer"} }
+func ChatActKinds() []string { return []string{"stop", "retry", "answer", "plan", "split"} }
 
 // ValidProof reports whether p is a chat proof word.
 func ValidProof(p string) bool { return p == ProofSigned || p == ProofUnsigned }
@@ -310,8 +332,8 @@ type TaskFacts struct {
 	// RetryHeld: the task escalated at its task cap and a plain retry would be refused (F-4), so
 	// no view offers one; a deeper retry, when offered, is decided on its own ceiling.
 	RetryHeld bool `json:"retryHeld,omitempty"`
-	// ChatAct is the last chat action taken on the task through the factory's stop, retry or answer
-	// route, and how it reached the broker (v5 §3.1): an audit can tell a signed click from the
+	// ChatAct is the last chat action taken on the task through the factory's stop, retry, answer,
+	// plan or split route, and how it reached the broker (v5 §3.1): an audit can tell a signed click from the
 	// adapter's word. Nil for every other surface.
 	ChatAct *ChatActFact `json:"chatAct,omitempty"`
 	// Source is the task's intake source kind (Task.spec.source.kind enum).
@@ -656,7 +678,7 @@ func (f TaskFacts) Validate() error {
 	case f.Origin != "" && !ValidID(f.Origin):
 		return errors.New("task facts: the origin is a room id")
 	case f.ChatAct != nil && (!slices.Contains(ChatActKinds(), f.ChatAct.Kind) || !ValidProof(f.ChatAct.Proof)):
-		return errors.New("task facts: chatAct is a stop, retry or answer, signed or unsigned")
+		return errors.New("task facts: chatAct is a stop, retry, answer, plan or split, signed or unsigned")
 	case f.Monitor != "" && !slices.Contains(MonitorVerdicts(), f.Monitor):
 		return errors.New("task facts: the monitor verdict is healthy, regression or inconclusive")
 	case f.Outcome != "" && !slices.Contains([]string{"change", "plan-first", "review", "report"}, f.Outcome):

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package brief builds the next run's task from the room's log (§1 The brief):
-// the previous handoff and review_verdict, plus the queued messages, fenced as
+// the previous handoff and review_verdict, the task's amendments, plus the queued messages, fenced as
 // untrusted data (T2). Agents never prompt each other; this is the only path.
 // Everything it quotes was redacted before it was stored, the queued text
 // included (humanapi.Actor redacts every human write).
@@ -120,6 +120,43 @@ func forkedFrom(evs []envelope.Event) string {
 	return ""
 }
 
+// amendments is the brief's section of the task's amendments (chat v5 §4.4, SI9): every human's
+// task_amended message, oldest first, at most budget bytes. When they do not all fit, the newest
+// are kept and a line points at room_read for the rest. An agent's message of that kind is not
+// one: only the broker's amend route writes it, as the human.
+func amendments(evs []envelope.Event, budget int) string {
+	var lines []string
+	size, dropped := 0, false
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		var m envelope.MessagePayload
+		if e.Type != envelope.Message || e.Actor.Kind != envelope.ActorHuman ||
+			json.Unmarshal(e.Payload, &m) != nil || m.Kind != envelope.KindTaskAmended {
+			continue
+		}
+		line := fmt.Sprintf("- %s (seq %d): %s\n", clip(e.Actor.ID, 2*maxField), e.Seq, clip(m.Text, envelope.MaxAmendText))
+		if size+len(line) > budget {
+			dropped = true
+			break
+		}
+		size += len(line)
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 && !dropped {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Task amendments since the task was filed:\n")
+	if dropped {
+		b.WriteString("- […] earlier amendments in the room; call room_read.\n")
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		b.WriteString(lines[i])
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
 // Build is the task of the next run of role in roomID: a preamble, then the
 // quoted data between two lines carrying nonce, which none of its authors could
 // know. At most MaxBytes. quoted is how many of queued, from the first, it
@@ -151,6 +188,7 @@ func Build(roomID, role string, evs []envelope.Event, queued []store.Queued, non
 		fmt.Fprintf(&data, "Last review verdict (%s, commit %s):\n%s\n\n", clip(verdict.Verdict, maxField), clip(verdict.Commit, maxField),
 			clip(verdict.Text, maxQuote))
 	}
+	data.WriteString(amendments(evs, min(maxQuote, MaxBytes-1<<10-data.Len())))
 	if len(queued) > 0 {
 		data.WriteString("Messages humans queued for this run:\n")
 		for _, q := range queued {

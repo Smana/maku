@@ -708,6 +708,7 @@ Work is decomposed into four independently shippable, PR-sized plans under `docs
 - **Maintainer filing dropped (R-B3b):** a maintainer can no longer file someone else's proposal from Slack (no ✅, author-only Confirm). Follow-up if wanted: a delegated Confirm for maintainers, held to the same proof.
 - **Filed line without its sponsor (§4.6):** `/api/chat/tasks` does not answer the GitHub sponsor, so the Filed line no longer names it. Follow-up: return the sponsor's login from the route and restore the line.
 - **DM thread policy (§5.2):** Phase 2 narrates a DM-filed task's thread as a channel with no settings: the default notify list, no act buttons, no decision cards (and a signed act clicked in a DM is dropped). Follow-up: a `dm:` block in the adapter's config (`notify`, `intentActions`) so an install can turn on Stop, Retry and Answer in DMs.
+- **The scoper does not see amendments (§4.4, SI9):** the scoper's brief (`reconciler.ScoperBrief`) is built from the task's spec and the room's queue, not the room's log, so a `task_amended` message appended before any run has started reaches the implementer's brief but not the scoper's. Phase 3 leaves it there (pre-flight M5). Follow-up: quote the room's amendments in the scoper's brief as `brief.Build`'s section does.
 
 ---
 
