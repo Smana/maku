@@ -24,7 +24,7 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { mountSettingsLink } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
 import { mountRoomLearningProvenance } from "./learning-explain";
 
 // mountRoom renders room id into app. get and socket are parameters so tests
@@ -32,6 +32,7 @@ import { mountRoomLearningProvenance } from "./learning-explain";
 // passes fetchDashboards); absent, the strip shows none.
 export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   o: Options & { get?: typeof fetch; dashboards?: () => Promise<Dashboard[]>; roomActs?: string[] | (() => Promise<string[]>) } = {}) {
+  ensureSkipLink("main");
   const header = document.createElement("header");
   header.className = "page-header";
   mountBrand(header);
@@ -71,6 +72,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   skeleton.setAttribute("aria-hidden", "true");
   for (let i = 0; i < 3; i++) skeleton.append(Object.assign(document.createElement("div"), { className: "sk-msg" }));
   const main = document.createElement("main");
+  main.id = "main";
   const section = document.createElement("section");
   section.className = "controls";
   // The session: Run, Driver, the queue and Room, behind a toggle in the dock (P7). Its
@@ -87,7 +89,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   const forkPanel = document.createElement("section");
   // The dock: the session, the composer (mounted with the first state frame), then the
-  // page's act notice, the theme button and the connection.
+  // page's act notice and the connection.
   const footer = document.createElement("footer");
   footer.className = "page-dock";
   const composerEl = document.createElement("div");
@@ -101,9 +103,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const status = document.createElement("span");
   status.className = "status";
   status.textContent = "connecting…";
-  meta.append(notice);
-  mountThemeButton(meta, theme);
-  meta.append(status);
+  meta.append(notice, status);
   footer.append(session, composerEl, meta);
   // The rail beside the conversation, not in main: mountViews wipes main's children.
   const coordinationRegion = document.createElement("div");
@@ -152,8 +152,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   let enabledActs = new Set<string>(Array.isArray(o.roomActs) ? o.roomActs : []);
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
+  mountPrimaryNav(headerActions, "rooms", o.get);
   const stopControl = mountStop(headerActions, sender, state, () => snap?.you, () => enabledActs.has("stop"));
-  mountSettingsLink(headerActions);
+  mountThemeButton(headerActions, theme);
   if (roomActsPromise) {
     void roomActsPromise.then((acts) => {
       enabledActs = new Set(acts);

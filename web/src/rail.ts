@@ -92,9 +92,28 @@ function edge(from: string, to: string, label: string | undefined, ghost: boolea
   return li;
 }
 
+const stampFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "UTC",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const usdFmt = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 function stamp(iso: string | undefined): string {
   const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? "" : `${new Date(t).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  if (Number.isNaN(t)) return "";
+  const p = Object.fromEntries(stampFmt.formatToParts(t).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} UTC`;
 }
 
 function roundMark(n: FlowNode): string {
@@ -179,19 +198,25 @@ export function mountRail(h: RailHandlers): Rail {
   // clip it: below the button, or above when more room is there, its height capped to that room.
   // The room is the window less the pinned header and dock (room.ts sets their heights): the sticky
   // rail is a stacking context under both, so a card reaching them would slide beneath.
+  // All layout reads are batched before any style writes to avoid forced synchronous reflow.
   function place(b: HTMLElement): void {
     const r = b.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
     const cs = getComputedStyle(card);
     // The drawer (railpane.ts: .open) is fixed above both, so it keeps the whole window.
-    const inset = (v: string) => root.classList.contains("open") ? 0 : parseFloat(cs.getPropertyValue(v)) || 0;
+    const isOpen = root.classList.contains("open");
+    const dockH = isOpen ? 0 : parseFloat(cs.getPropertyValue("--dock-h")) || 0;
+    const headerH = isOpen ? 0 : parseFloat(cs.getPropertyValue("--header-h")) || 0;
+    const cardHeight = card.scrollHeight;
+
     const width = Math.min(Math.max(r.width, 280), vw - 2 * edgeGap);
-    const below = vh - inset("--dock-h") - r.bottom - cardGap - edgeGap;
-    const above = r.top - inset("--header-h") - cardGap - edgeGap;
+    const left = Math.max(edgeGap, Math.min(r.left, vw - width - edgeGap));
+    const below = vh - dockH - r.bottom - cardGap - edgeGap;
+    const above = r.top - headerH - cardGap - edgeGap;
+    const up = cardHeight > below && above > below;
+
     card.style.width = `${width}px`;
-    card.style.left = `${Math.max(edgeGap, Math.min(r.left, vw - width - edgeGap))}px`;
-    card.style.maxHeight = "none";
-    const up = card.scrollHeight > below && above > below;
+    card.style.left = `${left}px`;
     card.dataset.side = up ? "above" : "below";
     card.style.top = up ? "" : `${r.bottom + cardGap}px`;
     card.style.bottom = up ? `${vh - r.top + cardGap}px` : "";
@@ -199,9 +224,25 @@ export function mountRail(h: RailHandlers): Rail {
   }
 
   let leaving: ReturnType<typeof setTimeout> | undefined;
+  let placeFrame: number | undefined;
+  const cancelPlace = () => {
+    if (placeFrame !== undefined) {
+      cancelAnimationFrame(placeFrame);
+      placeFrame = undefined;
+    }
+  };
+  const schedulePlace = () => {
+    if (placeFrame !== undefined) return;
+    placeFrame = requestAnimationFrame(() => {
+      placeFrame = undefined;
+      const b = carded && buttons.get(carded);
+      if (b && !card.hidden) place(b);
+    });
+  };
 
   function showCard(run: string): void {
     clearTimeout(leaving);
+    cancelPlace();
     const n = nodeOf(run);
     const b = buttons.get(run);
     if (!n || !b) return;
@@ -213,15 +254,16 @@ export function mountRail(h: RailHandlers): Rail {
 
   function hideCard(): void {
     clearTimeout(leaving);
+    cancelPlace();
     carded = undefined;
     card.hidden = true;
   }
   card.onmouseenter = () => clearTimeout(leaving);
   card.onmouseleave = (e) => { if (!carded || e.relatedTarget !== buttons.get(carded)) hideCard(); };
-  // A fixed card follows its node as the rail or the page scrolls (focus scrolls the rail too).
+  // A fixed card follows its node as the rail or the page scrolls (focus scrolls the rail too),
+  // coalesced to at most one placement per animation frame.
   const follow = (e: Event) => {
-    const b = carded && buttons.get(carded);
-    if (b && e.target !== card) place(b);
+    if (carded && !card.hidden && e.target !== card) schedulePlace();
   };
   addEventListener("scroll", follow, { capture: true, passive: true });
 
@@ -238,7 +280,14 @@ export function mountRail(h: RailHandlers): Rail {
     chipEl.dataset.kind = c.kind;
     const line = el("span", { className: "rail-line" });
     line.append(glyph(glyphFor(n.persona, n.role)), persona, chipEl);
-    if (n.judge?.count) line.append(el("span", { className: "rail-judge", textContent: `◇×${n.judge.count}`, title: `${n.judge.count} judge verdicts` }));
+    if (n.judge?.count) {
+      const verdictLabel = `${n.judge.count} judge verdict${n.judge.count === 1 ? "" : "s"}`;
+      const judge = el("span", { className: "rail-judge", title: verdictLabel });
+      const sym = el("span", { textContent: `◇×${n.judge.count}` });
+      sym.setAttribute("aria-hidden", "true");
+      judge.append(sym, el("span", { className: "sr-only cli-live", textContent: verdictLabel }));
+      line.append(judge);
+    }
     const age = el("span", { className: "rail-detail" });
     fillDetail(age, n, clock);
     if (isLive(n)) ages.set(n.run, age);
@@ -442,7 +491,7 @@ export function mountRail(h: RailHandlers): Rail {
             const chipEl = el("span", { className: "rail-chip", textContent: c.text });
             chipEl.dataset.kind = c.kind;
             rli.append(glyph(glyphFor(r.persona || r.role, r.role)), el("span", { className: "rail-part-persona", textContent: name }), chipEl);
-            if (r.microUSD) rli.append(el("span", { className: "rail-part-run-cost", textContent: `$${(r.microUSD / 1e6).toFixed(2)}` }));
+            if (r.microUSD) rli.append(el("span", { className: "rail-part-run-cost", textContent: usdFmt.format(r.microUSD / 1e6) }));
             runsOl.append(rli);
           }
           li.append(runsOl);
@@ -540,6 +589,7 @@ export function mountRail(h: RailHandlers): Rail {
       applyMarks();
     },
     dispose() {
+      cancelPlace();
       removeEventListener("scroll", follow, { capture: true });
     },
   };

@@ -143,25 +143,40 @@ type githubConfirm struct {
 // start's 303 goes there), and forms that post to this origin only.
 var githubTemplate = template.Must(template.New("github").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Link GitHub</title><link rel="stylesheet" href="/link/github.css"></head>
-<body><main>
+<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
+<title>Link GitHub · Maku</title><link rel="stylesheet" href="/link/github.css"></head>
+<body>` + linkHeaderHTML + `<main id="main">
 <h1>Link your GitHub account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
 {{with .Confirm}}
-<section class="confirm">
+<section class="confirm card" aria-labelledby="confirm-heading">
+<h2 id="confirm-heading">Confirm this link</h2>
 <p>GitHub says you are <strong>@{{.Login}}</strong> (id {{.ID}}). Link this GitHub account to the account you are signed in to the rooms with?</p>
 <p class="warn">Confirm only if you started this link yourself, a moment ago. Rooms and the factory then treat you as @{{.Login}}: you see a repository's rooms and file its tasks only if @{{.Login}} may.</p>
-<form method="post" action="/link/github/confirm"><input type="hidden" name="state" value="{{.State}}"><button type="submit">Link</button></form>
+<div class="actions">
+<form method="post" action="/link/github/confirm"><input type="hidden" name="state" value="{{.State}}"><button type="submit" class="btn btn-primary">Confirm link</button></form>
+<a class="btn" href="/">Cancel</a>
+</div>
 </section>
 {{end}}
 {{if .SignedIn}}
-<h2>Your GitHub link</h2>
-{{with .Link}}<p>Linked to @{{.Login}} (id {{.GitHubID}}) since {{.LinkedAt.Format "2006-01-02"}}.</p>
-<form method="post" action="/link/github/unlink"><button type="submit">Unlink</button></form>
-<form method="post" action="/link/github/start"><button type="submit">Link another GitHub account</button></form>
-{{else}}<p>None yet.</p>
-<form method="post" action="/link/github/start"><button type="submit">Link GitHub</button></form>{{end}}
+{{if .Confirm}}<details class="existing-links"><summary>Your current GitHub link</summary><div class="existing-links-body">{{else}}<section class="links-section" aria-labelledby="links-heading"><h2 id="links-heading">Your GitHub link</h2>{{end}}
+{{with .Link}}<div class="card link-item">
+<p class="link-summary">Linked to @{{.Login}} (id {{.GitHubID}}) since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time>.</p>
+<div class="actions">
+<form method="post" action="/link/github/start"><button type="submit" class="btn">Link another GitHub account</button></form>
+<details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="/link/github/unlink"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
+</div>
+</div>
+{{else}}<div class="card empty-state"><p>None yet.</p>
+<div class="actions">
+<form method="post" action="/link/github/start"><button type="submit" class="btn btn-primary">Link GitHub</button></form>
+</div>
+</div>{{end}}
+{{if .Confirm}}</div></details>{{else}}</section>{{end}}
 {{end}}
 </main></body></html>
 `))

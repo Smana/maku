@@ -50,10 +50,10 @@ describe("routing (PR15)", () => {
     expect(isSettings("/settings/merge-policies/policies/x")).toBe(true);
     const calls: string[] = [];
     await mountSettings(document.createElement("div"), "/settings/merge-policies/policies/x", fakeFetch({}, calls));
-    expect(calls).toEqual(["GET /api/policy/policies/x"]);
+    expect(calls.filter((c) => c.includes("/api/policy/"))).toEqual(["GET /api/policy/policies/x"]);
     calls.length = 0;
     await mountSettings(document.createElement("div"), "/settings/merge-policies/Smana/runlore", fakeFetch({}, calls));
-    expect(calls).toEqual(["GET /api/policy/repositories/Smana/runlore"]);
+    expect(calls.filter((c) => c.includes("/api/policy/"))).toEqual(["GET /api/policy/repositories/Smana/runlore"]);
   });
 });
 
@@ -64,12 +64,47 @@ describe("requiresApproval in the binding editor (review of #551)", () => {
     const p = boundPage();
     p.report.bindings![0].parameters.requiresApproval = [{ changedFiles: ["^infra/"] }, { changedFiles: ["^security/", "^flux/"] }];
     const box = bindingEditor(p.report, {}, true, get);
-    const area = box.querySelector<HTMLTextAreaElement>('textarea[aria-label="docs-links requiresApproval"]')!;
+    const area = box.querySelector<HTMLTextAreaElement>('textarea[data-field="docs-links requiresApproval"]')!;
+    expect(area.getAttribute("aria-label")).toBeNull();
+    expect(area.name).toBe("docs-links.requiresApproval");
+    expect(area.spellcheck).toBe(false);
+    expect(area.autocomplete).toBe("off");
+    expect(box.querySelector(".binding-preview")?.getAttribute("role")).toBe("status");
+    expect(box.querySelector(".binding-preview")?.getAttribute("aria-live")).toBe("polite");
     expect(area.value).toBe("^infra/\n\n^security/\n^flux/");
     area.value = "^infra/\n\n^security/\n^flux/\n\n^apps/";
     area.dispatchEvent(new Event("input"));
     box.querySelector<HTMLButtonElement>("button.primary")!.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(calls.at(-1)).toContain(`"requiresApproval":[{"changedFiles":["^infra/"]},{"changedFiles":["^security/","^flux/"]},{"changedFiles":["^apps/"]}]`);
+  });
+
+  it("guards against accidental navigation when dirty and shows Checking… while in flight", async () => {
+    let finish!: (r: Response) => void;
+    const get = (() => new Promise<Response>((r) => { finish = r; })) as typeof fetch;
+    const box = bindingEditor(boundPage().report, {}, true, get);
+    document.body.append(box);
+    try {
+      const cleanEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(cleanEv);
+      expect(cleanEv.defaultPrevented).toBe(false);
+
+      const area = box.querySelector<HTMLTextAreaElement>('textarea[data-field="docs-links holdoutChecks"]')!;
+      area.value = "lint\ntest";
+      area.dispatchEvent(new Event("input"));
+
+      const dirtyEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(dirtyEv);
+      expect(dirtyEv.defaultPrevented).toBe(true);
+
+      const check = box.querySelector<HTMLButtonElement>("button.primary")!;
+      check.click();
+      expect(check.disabled).toBe(true);
+      expect(check.textContent).toBe("Checking\u2026");
+      finish(new Response(JSON.stringify({ valid: true, manifest: MANIFEST, bindings: [] })));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(check.disabled).toBe(false);
+      expect(check.textContent).toBe("Check the bindings");
+    } finally { box.remove(); }
   });
 });

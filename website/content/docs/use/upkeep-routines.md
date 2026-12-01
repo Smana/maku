@@ -79,13 +79,13 @@ To replace a shipped catalog routine with your own manifest, add its name to `ro
 
 Monitor every bound routine across repositories you can read on GitHub. Cards sort attention items (`paused`, `half-open`) first and show 14-day outcome sparklines, rolling merge rate, `$/merged`, open PR count, and next UTC run. Maintainers with write access can override the mode and click **Run now**, **Pause**, **Resume**, or **Configure**.
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" alt="Routines overview showing three bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure controls" >}}
+{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1100" alt="Routines overview showing three bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure controls" >}}
 
 ### Routine catalog (`/routines/catalog`)
 
 Browse shipped (`catalog`) and cluster-authored (`custom`) `Routine` definitions, pick a target repository, inspect ceilings and active consumers, and click **Enable on repository →** or **Configure on repository →**.
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" alt="Routine catalog listing the six starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1490" alt="Routine catalog listing the six starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
 
 ### Guided configurator (`/routines/<owner>/<repo>/<name>/edit`)
 
@@ -93,7 +93,7 @@ Configure delivery mode (`propose`, `draft`, `pr`, `disabled`), pick a UTC cron 
 
 Click **Check & Generate YAML** to validate against the factory and copy or download `repository-<name>.yaml` for GitOps. When `routines.uiWrite: true` is enabled on the factory, **Save to cluster** persists UI-managed bindings into ConfigMap `agent-factory-routine-bindings`; GitOps-defined bindings stay read-only in the cluster (`409 defined_twice`).
 
-{{< themed-img light="/images/web-ui/routines-configurator-1280-light.png" dark="/images/web-ui/routines-configurator-1280-dark.png" alt="Guided Routine Configurator showing delivery mode cards, UTC cron schedule with next three runs preview, bounds and parameters, split-view prompt editor, and Check and Generate YAML action" >}}
+{{< themed-img light="/images/web-ui/routines-configurator-1280-light.png" dark="/images/web-ui/routines-configurator-1280-dark.png" width="1280" height="2494" alt="Guided Routine Configurator showing delivery mode cards, UTC cron schedule with next three runs preview, bounds and parameters, split-view prompt editor, and Check and Generate YAML action" >}}
 
 ## CLI, prompts, and Slack
 

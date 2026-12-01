@@ -21,63 +21,73 @@
 </div>
 <script>
 (function () {
-  var bar = document.querySelector("[data-maku-status-filter]");
-  if (!bar) return;
-  var scope = document.getElementById("maku-capabilities-scope");
-  if (!scope) return;
-  var buttons = Array.prototype.slice.call(bar.querySelectorAll(".maku-status-seg"));
-  var rows = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-row[data-state]"));
-  var groups = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-group"));
-  var announce = bar.querySelector("[data-maku-status-announce]");
+  function init() {
+    var bar = document.querySelector("[data-maku-status-filter]");
+    if (!bar) return;
+    var scope = document.getElementById("maku-capabilities-scope");
+    if (!scope) return;
+    var buttons = Array.prototype.slice.call(bar.querySelectorAll(".maku-status-seg"));
+    var rows = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-row[data-state]"));
+    var groups = Array.prototype.slice.call(scope.querySelectorAll(".maku-status-group"));
+    var announce = bar.querySelector("[data-maku-status-announce]");
 
-  var counts = { all: rows.length, live: 0, shipped: 0 };
-  rows.forEach(function (r) {
-    var st = r.getAttribute("data-state");
-    if (st === "live") counts.live++;
-    else if (st === "shipped") counts.shipped++;
-  });
-  Object.keys(counts).forEach(function (k) {
-    var el = bar.querySelector('[data-count="' + k + '"]');
-    if (el) el.textContent = String(counts[k]);
-  });
-
-  function apply(filter, announceChange) {
-    buttons.forEach(function (b) {
-      b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false");
-    });
-    var shown = 0;
+    var counts = { all: rows.length, live: 0, shipped: 0 };
     rows.forEach(function (r) {
-      var match = filter === "all" || r.getAttribute("data-state") === filter;
-      r.hidden = !match;
-      if (match) shown++;
+      var st = r.getAttribute("data-state");
+      if (st === "live") counts.live++;
+      else if (st === "shipped") counts.shipped++;
     });
-    groups.forEach(function (g) {
-      var visible = g.querySelectorAll(".maku-status-row:not([hidden])").length;
-      g.hidden = visible === 0;
-      var gc = g.querySelector("[data-group-count]");
-      if (gc) gc.textContent = String(visible);
+    Object.keys(counts).forEach(function (k) {
+      var el = bar.querySelector('[data-count="' + k + '"]');
+      if (el) el.textContent = String(counts[k]);
     });
-    if (announceChange && announce) {
-      var label = filter === "all" ? "all" : (filter === "live" ? "proven live" : "awaiting live proof");
-      announce.textContent = "Showing " + shown + " " + label + " capabilities.";
+
+    function apply(filter, announceChange) {
+      buttons.forEach(function (b) {
+        b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false");
+      });
+      var shown = 0;
+      rows.forEach(function (r) {
+        var match = filter === "all" || r.getAttribute("data-state") === filter;
+        r.hidden = !match;
+        if (match) shown++;
+      });
+      groups.forEach(function (g) {
+        var visible = g.querySelectorAll(".maku-status-row:not([hidden])").length;
+        g.hidden = visible === 0;
+        var gc = g.querySelector("[data-group-count]");
+        if (gc) gc.textContent = String(visible);
+      });
+      if (announceChange && announce) {
+        var label = filter === "all" ? "all" : (filter === "live" ? "proven live" : "awaiting live proof");
+        announce.textContent = "Showing " + shown + " " + label + " capabilities.";
+      }
     }
+
+    buttons.forEach(function (btn, idx) {
+      btn.addEventListener("click", function () {
+        apply(btn.getAttribute("data-filter"), true);
+      });
+      btn.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowRight") { e.preventDefault(); buttons[(idx + 1) % buttons.length].focus(); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); buttons[(idx - 1 + buttons.length) % buttons.length].focus(); }
+        else if (e.key === "Home") { e.preventDefault(); buttons[0].focus(); }
+        else if (e.key === "End") { e.preventDefault(); buttons[buttons.length - 1].focus(); }
+      });
+    });
+
+    function syncFromHash() {
+      if (window.location.hash === "#experimental") apply("shipped", false);
+      else if (window.location.hash === "#landed") apply("all", false);
+    }
+    window.addEventListener("hashchange", syncFromHash);
+    apply(window.location.hash === "#experimental" ? "shipped" : "all", false);
   }
 
-  buttons.forEach(function (btn, idx) {
-    btn.addEventListener("click", function () {
-      apply(btn.getAttribute("data-filter"), true);
-    });
-    btn.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowRight") { e.preventDefault(); buttons[(idx + 1) % buttons.length].focus(); }
-      else if (e.key === "ArrowLeft") { e.preventDefault(); buttons[(idx - 1 + buttons.length) % buttons.length].focus(); }
-    });
-  });
-
-  function syncFromHash() {
-    if (window.location.hash === "#experimental") apply("shipped", false);
-    else if (window.location.hash === "#landed") apply("all", false);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
   }
-  window.addEventListener("hashchange", syncFromHash);
-  apply(window.location.hash === "#experimental" ? "shipped" : "all", false);
 })();
 </script>

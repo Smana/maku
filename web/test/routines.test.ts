@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  formatCooldown,
   isRoutines,
   mountRoutines,
   sparklineOutcome,
@@ -9,6 +10,7 @@ import {
   type RoutineOverview,
   type RoutineSparklineDay,
 } from "../src/routines";
+import { formatCronFact } from "../src/routine-detail";
 
 function makeSparkline(overrides: Record<number, Partial<RoutineSparklineDay>> = {}): RoutineSparklineDay[] {
   return Array.from({ length: 14 }, (_, i) => ({
@@ -142,12 +144,28 @@ describe("routine routes", () => {
 
     const popApp = document.createElement("div");
     await mountRoutines(popApp, "/routines", fakeFetch({ "/api/routines": { routines: [overview()] } }));
-    const popCTA = popApp.querySelector<HTMLAnchorElement>('a.routine-catalog-cta[href="/routines/catalog"]');
+    const popCTA = popApp.querySelector<HTMLAnchorElement>('.routines-filters a.routine-catalog-cta[href="/routines/catalog"]');
     expect(popCTA).not.toBeNull();
     expect(popCTA?.textContent).toContain("Browse catalog");
+    expect(popApp.querySelector(".routines-toolbar")).toBeNull();
     const cfgLink = popApp.querySelector<HTMLAnchorElement>('a.routine-configure-link[href="/routines/Smana/cloud-native-ref/dead-links/edit"]');
     expect(cfgLink).not.toBeNull();
     expect(cfgLink?.textContent).toContain("Configure");
+  });
+
+  it("formats Go cooldown durations and common 5-field UTC crons into human-readable labels", () => {
+    expect(formatCooldown(undefined)).toBe("none");
+    expect(formatCooldown("")).toBe("none");
+    expect(formatCooldown("0s")).toBe("none");
+    expect(formatCooldown("24h0m0s")).toBe("1 d");
+    expect(formatCooldown("12h0m0s")).toBe("12 h");
+    expect(formatCooldown("1h30m0s")).toBe("1 h 30 min");
+    expect(formatCooldown("30m0s")).toBe("30 min");
+
+    expect(formatCronFact("0 7 * * *")).toBe("Daily at 07:00 UTC (0 7 * * *)");
+    expect(formatCronFact("0 */6 * * *")).toBe("Every 6 hours (0 */6 * * *)");
+    expect(formatCronFact("0 9 * * 1")).toBe("Mondays at 09:00 UTC (0 9 * * 1)");
+    expect(formatCronFact("0 3 * * 1,4")).toBe("Mon & Thu at 03:00 UTC (0 3 * * 1,4)");
   });
 
   it("renders a safe error message on malformed percent-encoded detail URLs", async () => {
@@ -189,8 +207,9 @@ describe("routines overview", () => {
     const app = document.createElement("div");
     await mountRoutines(app, "/routines", fakeFetch({ "/api/routines": { routines: [r1, r2] } }, calls));
 
-    expect(calls[0].credentials).toBe("same-origin");
-    expect(app.querySelector('nav.settings-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
+    expect(calls.some((c) => c.path === "/api/routines" && c.credentials === "same-origin")).toBe(true);
+    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
+    expect(app.querySelector("nav.settings-nav")).toBeNull();
 
     const cards = [...app.querySelectorAll<HTMLElement>(".routine-card")];
     expect(cards).toHaveLength(2);
@@ -336,9 +355,28 @@ describe("routines overview", () => {
     );
     expect(declApp.querySelector<HTMLButtonElement>('button[data-act="resume"]')?.disabled).toBe(true);
     expect(declApp.textContent).toContain("Paused in config");
+    // Paused badge + reason does not repeat "Paused:" when the state badge already says "paused".
+    expect(declApp.querySelector(".routine-paused-reason")?.textContent).toBe("declarative");
     const propSel = declApp.querySelector<HTMLSelectElement>("select.routine-mode-select")!;
     expect([...propSel.options].find((o) => o.value === "pr")?.disabled).toBe(true);
     expect([...propSel.options].find((o) => o.value === "draft")?.disabled).toBe(true);
+
+    // Inline Confirm run warns explicitly when paused or yield breaker is tripped.
+    declApp.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
+    expect(declApp.querySelector(".routine-inline-confirm")?.textContent).toContain("Routine is paused; this runs once immediately.");
+
+    const trippedApp = document.createElement("div");
+    await mountRoutines(
+      trippedApp,
+      "/routines",
+      fakeFetch({
+        "/api/routines": {
+          routines: [overview({ canWrite: true, paused: true, breakerState: "tripped" })],
+        },
+      }),
+    );
+    trippedApp.querySelector<HTMLButtonElement>('button[data-act="run-now"]')!.click();
+    expect(trippedApp.querySelector(".routine-inline-confirm")?.textContent).toContain("Warning: yield breaker is tripped");
   });
 
   it("renders Retry button on overview fetch error and reloads cleanly", async () => {
@@ -417,14 +455,33 @@ describe("routine detail and security", () => {
     expect(hrefs).toContain("/r/3kq7x2ma");
     expect(hrefs).toContain("https://github.com/Smana/cloud-native-ref/pull/42");
 
-    // Prompt SHA change marker between rt-2 and rt-1.
+    // Prompt SHA change marker between rt-2 and rt-1 (combined inline group).
     const changed = app.querySelectorAll('[data-prompt-changed="true"]');
     expect(changed).toHaveLength(1);
     expect(app.textContent).toContain("prompt changed");
+    expect(app.querySelector(".prompt-changed-note")).toBeNull();
+
+    // Humanized schedule, mono Room/PR links, cleaned principals.
+    expect(app.querySelector(".routine-detail-facts")?.textContent).toContain("Daily at 07:00 UTC (0 7 * * *)");
+    expect(app.querySelector('a.routine-mono[href="/r/3kq7x2ma"]')).not.toBeNull();
+    expect(app.querySelector('a.routine-mono[href="https://github.com/Smana/cloud-native-ref/pull/42"]')).not.toBeNull();
+    expect(app.querySelector('span[title="github:Smana"]')?.textContent).toBe("Smana");
+    expect(app.querySelector('span[title="system:scheduler"]')?.textContent).toBe("Scheduler");
 
     // Skip diagnostics.
     expect(app.textContent).toContain("open_cap");
     expect(app.textContent).toContain("upkeep_budget");
     expect(app.textContent).toContain("probe_refused");
+
+    // Valid promptEditURL sits beside prompt disclosures, not in .routine-actions.
+    const cleanApp = document.createElement("div");
+    await mountRoutines(
+      cleanApp,
+      "/routines/Smana/cloud-native-ref/dead-links",
+      fakeFetch({ "/api/routines/Smana/cloud-native-ref/dead-links": detail({ cooldown: "24h0m0s" }) }),
+    );
+    expect(cleanApp.querySelector(".routine-actions a.routine-edit-link")).toBeNull();
+    expect(cleanApp.querySelector(".routine-prompts-wrap a.routine-github-prompt-link")?.textContent).toContain("Edit prompt on GitHub");
+    expect(cleanApp.querySelector(".routine-detail-facts")?.textContent).toContain("cooldown: 1 d");
   });
 });

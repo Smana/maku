@@ -13,6 +13,8 @@ export type ThemeMode = "light" | "dark" | "system";
 export const THEME_STORAGE_KEY = "app-wizard:theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
+const THEME_COLOR_DARK = "#0d1330";
+const THEME_COLOR_LIGHT = "#f5f6fc";
 
 function isThemeMode(value: unknown): value is ThemeMode {
   return value === "light" || value === "dark" || value === "system";
@@ -42,9 +44,18 @@ export function systemPrefersDark(): boolean {
   return typeof matchMedia === "function" && matchMedia(DARK_QUERY).matches;
 }
 
-// applyTheme toggles the `dark` class on <html>, which is what the CSS keys off.
+// applyTheme toggles the `dark` class on <html>, which is what the CSS keys off,
+// and syncs <meta name="theme-color"> for browser chrome.
 export function applyTheme(mode: ThemeMode): void {
-  document.documentElement.classList.toggle("dark", mode === "dark" || (mode === "system" && systemPrefersDark()));
+  const dark = mode === "dark" || (mode === "system" && systemPrefersDark());
+  document.documentElement.classList.toggle("dark", dark);
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta && document.head) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.append(meta);
+  }
+  if (meta) meta.content = dark ? THEME_COLOR_DARK : THEME_COLOR_LIGHT;
 }
 
 export function nextMode(mode: ThemeMode): ThemeMode {

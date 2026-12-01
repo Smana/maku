@@ -419,3 +419,97 @@ func TestChatLinkRoutesAndTools(t *testing.T) {
 		}
 	}
 }
+
+// TestLinkPageMarkupAndDesignTokens checks the Ogenki Night & Day stylesheet, accessible chrome,
+// folded existing links during confirmation, and zero-JS two-step Unlink without scripts or inline styles.
+func TestLinkPageMarkupAndDesignTokens(t *testing.T) {
+	links := newMemLinks()
+	e := setup(t, mcpOn, withSponsored(sponsoredP), slackLinkOn(links))
+
+	for _, cssPath := range []string{"/link/chat.css", "/link/slack.css"} {
+		status, css := linkReq(t, e, http.MethodGet, cssPath, header("dana"), nil)
+		if status != http.StatusOK {
+			t.Fatalf("%s: %d", cssPath, status)
+		}
+		for _, want := range []string{
+			"color-scheme:light dark",
+			"--bg:#f5f6fc", "--card:#fdfdff", "--raised:#eceef8", "--border:#b9bfdc",
+			"--ink:#12163a", "--muted:#545b85", "--primary:#1d63b0", "--primary-fg:#fdfdff",
+			"--success:#11795a", "--warn-border:#965800", "--warn-fg:#6b3f00", "--danger:#c2306f", "--ring:#1d63b0",
+			"@media (prefers-color-scheme:dark)",
+			"--bg:#0d1330", "--card:#161c42", "--raised:#1f2754", "--border:#3a4478",
+			"--ink:#eef0fa", "--muted:#a9b1d6", "--primary:#5aa9f0", "--primary-fg:#0d1330",
+			"--success:#3ddc97", "--warn-border:#ffb547", "--warn-fg:#ffcf85", "--danger:#ff6fb5", "--ring:#5aa9f0",
+			"-webkit-font-smoothing:antialiased",
+			"text-wrap:balance",
+			"text-wrap:pretty",
+			":focus-visible{outline:2px solid var(--ring);outline-offset:2px}",
+			"font-size:32px;line-height:40px",
+			"font-size:22px;line-height:30px",
+			"min-height:44px",
+		} {
+			if !strings.Contains(css, want) {
+				t.Fatalf("%s missing %q", cssPath, want)
+			}
+		}
+		for _, bad := range []string{"#1b1b1b", "#101418", "margin-left:.5rem", "border-left:"} {
+			if strings.Contains(css, bad) {
+				t.Fatalf("%s still contains %q", cssPath, bad)
+			}
+		}
+	}
+
+	// Confirm view: existing links fold into <details class="existing-links">; confirm card has Cancel.
+	code := mint(t, e, "U02DEF", "dana")
+	status, confirmPage := linkReq(t, e, http.MethodGet, "/link/slack?code="+code, header("dana"), nil)
+	if status != http.StatusOK {
+		t.Fatalf("confirm page: %d", status)
+	}
+	for _, want := range []string{
+		`<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">`,
+		`<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">`,
+		`<a class="skip-link" href="#main">Skip to main content</a>`,
+		`<header class="page-header">`,
+		`fill="#8B5CF6"`,
+		`stroke="currentColor"`,
+		`<span class="brand-wordmark">maku</span>`,
+		`<a class="back-link" href="/">← Rooms</a>`,
+		`<main id="main">`,
+		`<section class="confirm card"`,
+		`<button type="submit" class="btn btn-primary">Confirm link</button>`,
+		`<a class="btn" href="/">Cancel</a>`,
+		`<details class="existing-links"><summary>Your current Slack links</summary>`,
+	} {
+		if !strings.Contains(confirmPage, want) {
+			t.Fatalf("confirm page missing %q:\n%s", want, confirmPage)
+		}
+	}
+	if strings.Contains(confirmPage, "<script") || strings.Contains(confirmPage, " style=") {
+		t.Fatalf("confirm page violates no-script/no-inline-style CSP:\n%s", confirmPage)
+	}
+
+	// After confirming, GET /link/slack shows existing links open with a two-step Unlink disclosure.
+	if status, _ := linkReq(t, e, http.MethodPost, "/link/slack", header("dana", "Origin", linkOrigin), url.Values{"code": {code}}); status != http.StatusOK {
+		t.Fatalf("confirm post: %d", status)
+	}
+	status, listPage := linkReq(t, e, http.MethodGet, "/link/slack", header("dana"), nil)
+	if status != http.StatusOK {
+		t.Fatalf("list page: %d", status)
+	}
+	for _, want := range []string{
+		`<section class="links-section"`,
+		`<details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary>`,
+		`<p>Remove this link immediately?</p>`,
+		`action="/link/slack/unlink"`,
+		`<input type="hidden" name="workspace" value="T01ABC">`,
+		`<input type="hidden" name="user" value="U02DEF">`,
+		`<button type="submit" class="btn btn-destructive">Confirm unlink</button>`,
+	} {
+		if !strings.Contains(listPage, want) {
+			t.Fatalf("list page missing %q:\n%s", want, listPage)
+		}
+	}
+	if strings.Contains(listPage, `<details class="existing-links">`) || strings.Contains(listPage, "<script") || strings.Contains(listPage, " style=") {
+		t.Fatalf("list page unexpected fold or CSP violation:\n%s", listPage)
+	}
+}

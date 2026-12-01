@@ -37,8 +37,6 @@ module:
       target: static/images/social
     - source: ../docs/assets/web-ui
       target: static/images/web-ui
-    - source: ../docs/assets/room-light.png
-      target: static/images/web-ui/room-light.png
 
 markup:
   goldmark:

@@ -28,4 +28,10 @@ describe("How merge policies decide (correctness signals W9)", () => {
     expect(explainerSource("see [the stage](concepts/factory.md#the-tester-stage) and [here](#x)"))
       .toBe("see [the stage](https://maku.ogenki.io/docs/concepts/factory/#the-tester-stage) and [here](https://maku.ogenki.io/docs/use/merge-policies/#x)");
   });
+  it("promotes ### headings to h2 to avoid skipped heading levels and strips emoji", () => {
+    const box = policyExplainer();
+    expect(box.querySelector("h2")?.textContent).toBe("What checks the meaning");
+    expect(box.querySelector("h3")).toBeNull();
+    expect(box.textContent).not.toContain("\u{1F517}");
+  });
 });

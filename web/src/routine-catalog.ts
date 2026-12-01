@@ -4,6 +4,7 @@ import { api, SignInRequired } from "./api";
 import {
   el,
   explainRoutineError,
+  formatCooldown,
   formatUSD,
   refusalCode,
   renderBreadcrumb,
@@ -79,6 +80,18 @@ function editHrefFor(repo: string, routine: string): string {
   return `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}/edit?from=catalog`;
 }
 
+const PARAM_LABELS: Record<string, string> = {
+  oracleClass: "Merge policy class",
+  probeWorkflow: "CI workflow",
+  probeArtifact: "CI artifact",
+  probeFile: "Findings file",
+  probeAuthor: "PR author",
+};
+
+export function humanizeRoutineParam(key: string): string {
+  return PARAM_LABELS[key] ?? key;
+}
+
 function setArrowLabel(anchor: HTMLAnchorElement, label: string): void {
   anchor.replaceChildren(label, " ", el("span", "→", "routine-arrow"));
   anchor.lastElementChild!.setAttribute("aria-hidden", "true");
@@ -103,14 +116,6 @@ function renderCatalogCard(
   catBadge.dataset.catalog = String(r.catalog);
   badges.append(catBadge);
 
-  const probeBadge = el("span", `probe: ${r.probeKind || "none"}`, "routine-fact-badge");
-  badges.append(probeBadge);
-  if (r.workflow) {
-    badges.append(el("span", `workflow: ${r.workflow}`, "routine-fact-badge"));
-  }
-  if (r.dataClass) {
-    badges.append(el("span", r.dataClass, "routine-fact-badge"));
-  }
   const boundBadge = el("span", "bound on repository", "routine-bound-badge");
   boundBadge.hidden = true;
   badges.append(boundBadge);
@@ -130,17 +135,32 @@ function renderCatalogCard(
   };
   addMetric("Max open PRs", String(r.maxOpenPRs));
   addMetric("Max cost / run", formatUSD(r.maxCostUSD));
-  addMetric("Cooldown", r.cooldown || "none");
+  addMetric("Cooldown", formatCooldown(r.cooldown));
   addMetric("Consumers", String(r.consumerCount));
   card.append(dl);
 
   const specs = el("div", undefined, "routine-catalog-specs");
+  const factsRow = el("div", undefined, "routine-catalog-spec-row routine-catalog-facts");
+  const factEntries: [string, string][] = [["Probe", r.probeKind || "none"]];
+  if (r.workflow) factEntries.push(["Workflow", r.workflow]);
+  if (r.dataClass) factEntries.push(["Data class", r.dataClass]);
+  factEntries.forEach(([label, val], idx) => {
+    if (idx > 0) factsRow.append(el("span", "·", "routine-fact-sep"));
+    const item = el("span", undefined, "routine-catalog-fact");
+    item.append(el("span", `${label}: `, "routine-spec-label"), val);
+    factsRow.append(item);
+  });
+  specs.append(factsRow);
+
   if (r.requires && r.requires.length > 0) {
     const reqLine = el("div", undefined, "routine-catalog-spec-row");
     reqLine.append(el("span", "Requires: ", "routine-spec-label"));
     const chips = el("span", undefined, "routine-requires-list");
     for (const req of r.requires) {
-      chips.append(el("code", req, "routine-req-chip"));
+      const label = humanizeRoutineParam(req);
+      const chip = el("span", label, "routine-req-chip");
+      if (label !== req) chip.title = req;
+      chips.append(chip);
     }
     reqLine.append(chips);
     specs.append(reqLine);
@@ -151,11 +171,11 @@ function renderCatalogCard(
     specs.append(egLine);
   }
   const fixedParams: string[] = [];
-  if (r.probeWorkflow) fixedParams.push(`probeWorkflow: ${r.probeWorkflow}`);
-  if (r.probeArtifact) fixedParams.push(`probeArtifact: ${r.probeArtifact}`);
-  if (r.probeFile) fixedParams.push(`probeFile: ${r.probeFile}`);
-  if (r.probeAuthor) fixedParams.push(`probeAuthor: ${r.probeAuthor}`);
-  if (r.oracleClass) fixedParams.push(`oracleClass: ${r.oracleClass}`);
+  if (r.probeWorkflow) fixedParams.push(`${humanizeRoutineParam("probeWorkflow")}: ${r.probeWorkflow}`);
+  if (r.probeArtifact) fixedParams.push(`${humanizeRoutineParam("probeArtifact")}: ${r.probeArtifact}`);
+  if (r.probeFile) fixedParams.push(`${humanizeRoutineParam("probeFile")}: ${r.probeFile}`);
+  if (r.probeAuthor) fixedParams.push(`${humanizeRoutineParam("probeAuthor")}: ${r.probeAuthor}`);
+  if (r.oracleClass) fixedParams.push(`${humanizeRoutineParam("oracleClass")}: ${r.oracleClass}`);
   if (fixedParams.length > 0) {
     const pLine = el("div", undefined, "routine-catalog-spec-row");
     pLine.append(el("span", "Parameters: ", "routine-spec-label"), el("span", fixedParams.join(" · ")));
@@ -211,6 +231,9 @@ function renderCatalogCard(
     }
     ctaLink.href = editHrefFor(repo, r.name);
     ctaLink.dataset.readonly = String(!canWrite);
+    ctaLink.dataset.bound = String(isBound);
+    ctaLink.classList.toggle("primary", canWrite && !isBound);
+    ctaLink.classList.toggle("routine-configure-link", canWrite && isBound);
     const baseLabel = !canWrite
       ? "View configuration"
       : isBound
@@ -230,7 +253,7 @@ export async function mountRoutineCatalog(
   get: typeof fetch = fetch,
   theme?: ThemeController,
 ): Promise<void> {
-  const main = settingsFrame(app, "Routine catalog", "/routines", theme);
+  const main = settingsFrame(app, "Routine catalog", "/routines", theme, get);
   document.title = "Maku · Routine catalog";
 
   const crumbs = renderBreadcrumb([
@@ -296,7 +319,7 @@ export async function mountRoutineCatalog(
     const metaBar = el("div", undefined, "routine-catalog-meta");
     metaBar.append(
       el("span", `Upkeep daily budget: ${formatUSD(resp.upkeepDailyUSD)}`, "routine-fact-badge"),
-      el("span", resp.uiWrite ? "Direct cluster save (uiWrite)" : "GitOps YAML export", "routine-fact-badge"),
+      el("span", resp.uiWrite ? "Cluster-managed saves enabled" : "GitOps YAML export", "routine-fact-badge"),
     );
 
     const repoStatus = el("p", "", "routine-catalog-repo-status");

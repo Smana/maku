@@ -4,6 +4,7 @@
 // independent evaluation evidence, variants, breakers, and benefit vs spend on separate axes.
 // No routine approval queue and no private chain-of-thought. Every string enters DOM as text.
 
+import { api } from "./api";
 import { mountBrand } from "./brand";
 import { el } from "./controls";
 import {
@@ -15,7 +16,7 @@ import {
 } from "./learning-api";
 import { openExplainDrawer } from "./learning-explain";
 import { mountPersonalPreferencesPanel } from "./learning-value";
-import { mountRoutinesLink, mountSettingsLink } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
 
 const usdFmt = new Intl.NumberFormat("en-US", {
@@ -37,6 +38,32 @@ const intPctFmt = new Intl.NumberFormat("en-US", {
 function noTranslate<T extends HTMLElement>(node: T): T {
   node.setAttribute("translate", "no");
   return node;
+}
+
+function formatRescueDelta(delta: number): string {
+  const pct = delta * 100;
+  if (pct > 0) return `+${pctFmt.format(pct)}% (fewer human rescues)`;
+  if (pct < 0) return `${pctFmt.format(pct)}% (more human rescues)`;
+  return "0.0% (no change)";
+}
+
+function formatFlowDelta(sec: number): string {
+  const rounded = Math.round(sec);
+  if (rounded > 0) return `+${rounded} s`;
+  if (rounded < 0) return `${rounded} s`;
+  return "0 s";
+}
+
+async function fetchAvailableRepositories(get: typeof fetch): Promise<string[]> {
+  try {
+    const r = await api("/api/policy/repositories", {}, get);
+    if (!r.ok) return [];
+    const body = (await r.json().catch(() => ({}))) as { repositories?: unknown };
+    if (!Array.isArray(body.repositories)) return [];
+    return body.repositories.filter((v): v is string => typeof v === "string" && v.trim() !== "");
+  } catch {
+    return [];
+  }
 }
 
 export function isLearning(pathname: string): boolean {
@@ -74,19 +101,17 @@ export async function mountLearning(
     scope: params.get("scope") ?? "repository",
   };
 
+  document.title = filter.repo ? `${filter.repo} · Learning · Maku` : "Learning · Maku";
+
   const header = el("header", { className: "page-header" });
   mountBrand(header);
   header.append(el("h1", { className: "page-title", textContent: "Learning" }));
   const headerActions = el("div", { className: "header-actions" });
-  const roomsLink = el("a", { className: "settings-link", textContent: "Rooms" });
-  roomsLink.href = "/";
-  headerActions.append(roomsLink);
-  mountRoutinesLink(headerActions, "/routines", get);
-  mountSettingsLink(headerActions, "/settings", get);
+  mountPrimaryNav(headerActions, "learning", get);
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
 
-  const main = el("main", { className: "learning-home" });
+  const main = el("main", { id: "main", className: "learning-home" });
   const headingRow = el("div", { className: "learning-home-head" });
   const headingCopy = el("div", { className: "learning-home-copy" });
   const repoHeading = noTranslate(el("h2", {
@@ -100,7 +125,18 @@ export async function mountLearning(
       textContent: "Evidence-gated repository recall. Quarantined lessons never influence runs until independent evaluation passes.",
     }),
   );
+
+  const repoField = el("label", { className: "learning-repo-picker" });
+  repoField.style.display = "inline-flex";
+  repoField.style.alignItems = "center";
+  repoField.style.gap = "var(--space-2)";
+  const repoSelect = el("select", { name: "repo", className: "learning-select" });
+  repoSelect.setAttribute("aria-label", "Repository");
+  repoField.append(el("span", { className: "hint", textContent: "Repository" }), repoSelect);
+
   const controlsWrap = el("div", { className: "learning-home-controls" });
+  const stateControls = el("div", { className: "learning-home-controls" });
+  controlsWrap.append(repoField, stateControls);
   headingRow.append(headingCopy, controlsWrap);
 
   const notice = el("p", { className: "learning-action-status" });
@@ -113,7 +149,7 @@ export async function mountLearning(
   const filterBar = el("form", { className: "learning-filters" });
   filterBar.setAttribute("aria-label", "Filter lessons");
 
-  const statusSel = el("select", { className: "learning-select" });
+  const statusSel = el("select", { name: "status", className: "learning-select" });
   statusSel.setAttribute("aria-label", "Lesson status");
   for (const [val, label] of [
     ["", "All statuses"],
@@ -130,7 +166,7 @@ export async function mountLearning(
     statusSel.append(opt);
   }
 
-  const stageSel = el("select", { className: "learning-select" });
+  const stageSel = el("select", { name: "stage", className: "learning-select" });
   stageSel.setAttribute("aria-label", "Run stage");
   for (const [val, label] of [
     ["", "All stages"],
@@ -145,7 +181,7 @@ export async function mountLearning(
     stageSel.append(opt);
   }
 
-  const scopeSel = el("select", { className: "learning-select" });
+  const scopeSel = el("select", { name: "scope", className: "learning-select" });
   scopeSel.setAttribute("aria-label", "Memory scope");
   for (const [val, label] of [
     ["repository", "Repository shared"],
@@ -167,10 +203,35 @@ export async function mountLearning(
 
   main.append(headingRow, notice, axesSection, filterBar, claimsSection, variantsSection, evalsSection, personalHost);
   app.replaceChildren(header, main);
+  ensureSkipLink("main");
 
   let confirmingPause = false;
+  let confirmingStopID: string | null = null;
+  let confirmingRollbackScope: string | null = null;
   let busy = false;
   let lastData: LearningHomeResponse | null = null;
+  let knownRepos: string[] = [];
+
+  const syncRepoOptions = (activeRepo: string) => {
+    const selected = filter.repo || activeRepo;
+    const merged = [...new Set([
+      ...knownRepos,
+      ...(filter.repo ? [filter.repo] : []),
+      ...(activeRepo ? [activeRepo] : []),
+    ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    repoSelect.replaceChildren();
+    if (merged.length === 0) {
+      repoSelect.append(el("option", { value: "", textContent: "Default repository" }));
+      repoSelect.disabled = true;
+      return;
+    }
+    repoSelect.disabled = false;
+    for (const repo of merged) {
+      const opt = noTranslate(el("option", { value: repo, textContent: repo }));
+      if (repo === selected) opt.selected = true;
+      repoSelect.append(opt);
+    }
+  };
 
   const cancelConfirmPause = () => {
     if (!confirmingPause) return;
@@ -179,11 +240,31 @@ export async function mountLearning(
     if (lastData) render(lastData);
   };
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && confirmingPause && !document.querySelector(".learning-drawer")) {
-      cancelConfirmPause();
+  const cancelConfirmStop = () => {
+    if (!confirmingStopID) return;
+    confirmingStopID = null;
+    notice.textContent = "Stop cancelled.";
+    if (lastData) render(lastData);
+  };
+
+  const cancelConfirmRollback = () => {
+    if (!confirmingRollbackScope) return;
+    confirmingRollbackScope = null;
+    notice.textContent = "Rollback cancelled.";
+    if (lastData) render(lastData);
+  };
+
+  const onEscape = (e: KeyboardEvent) => {
+    if (!main.isConnected) {
+      document.removeEventListener("keydown", onEscape);
+      return;
     }
-  });
+    if (e.key !== "Escape" || document.querySelector(".learning-drawer")) return;
+    if (confirmingPause) cancelConfirmPause();
+    else if (confirmingStopID) cancelConfirmStop();
+    else if (confirmingRollbackScope) cancelConfirmRollback();
+  };
+  document.addEventListener("keydown", onEscape);
 
   const load = async () => {
     try {
@@ -200,14 +281,16 @@ export async function mountLearning(
   const render = (data: LearningHomeResponse) => {
     if (data.repository) {
       repoHeading.textContent = data.repository;
+      document.title = `${data.repository} · Learning · Maku`;
     }
+    syncRepoOptions(data.repository || "");
 
-    controlsWrap.replaceChildren();
+    stateControls.replaceChildren();
     const modeChip = noTranslate(el("span", { className: "learning-mode-badge", textContent: `mode: ${data.mode}` }));
-    controlsWrap.append(modeChip);
+    stateControls.append(modeChip);
 
     if (!data.evolveReady) {
-      controlsWrap.append(
+      stateControls.append(
         el("span", { className: "hint", textContent: "evolve gated until self-evolution lands" }),
       );
     }
@@ -223,6 +306,8 @@ export async function mountLearning(
       if (busy) return;
       if (!confirmingPause) {
         confirmingPause = true;
+        confirmingStopID = null;
+        confirmingRollbackScope = null;
         notice.textContent = "Select Confirm pause learning to switch this repository to capture-only observe.";
         render(data);
         return;
@@ -246,7 +331,7 @@ export async function mountLearning(
         render(data);
       }
     });
-    controlsWrap.append(pauseBtn);
+    stateControls.append(pauseBtn);
 
     if (confirmingPause) {
       const cancelBtn = el("button", {
@@ -256,7 +341,7 @@ export async function mountLearning(
       });
       cancelBtn.setAttribute("data-learning-action", "cancel_pause");
       cancelBtn.addEventListener("click", cancelConfirmPause);
-      controlsWrap.append(cancelBtn);
+      stateControls.append(cancelBtn);
     }
 
     // Benefit vs Spend on SEPARATE axes (Q16, Task 11).
@@ -267,11 +352,11 @@ export async function mountLearning(
       el("span", { className: "learning-label", textContent: `Observed benefit (${data.value.windowDays}d)` }),
       el("p", {
         className: "learning-metric tabular",
-        textContent: `Human rescue delta: ${pctFmt.format(data.value.humanRescueDelta * 100)}%`,
+        textContent: `Human rescue delta: ${formatRescueDelta(data.value.humanRescueDelta)}`,
       }),
       el("p", {
         className: "learning-submetric tabular",
-        textContent: `Flow duration delta: ${data.value.flowDurationDeltaSec.toFixed(0)}s`,
+        textContent: `Flow duration delta: ${formatFlowDelta(data.value.flowDurationDeltaSec)}`,
       }),
       el("p", { className: "hint", textContent: `Compared against: ${data.value.baselineLabel || "current stable variant"}` }),
     );
@@ -310,7 +395,7 @@ export async function mountLearning(
         const head = el("div", { className: "learning-item-head" });
         head.append(
           el("span", { className: `learning-chip status-${c.status}`, textContent: c.status }),
-          noTranslate(el("span", { className: "learning-mono", textContent: `${c.kind} · ${c.role} · ${c.stage}` })),
+          noTranslate(el("span", { className: "learning-mono", textContent: `${c.kind.replaceAll("_", " ")} · ${c.role} · ${c.stage}` })),
           noTranslate(el("span", { className: "learning-mono hint", textContent: shortSHA(c.contentSHA) })),
         );
         const body = el("p", { className: "learning-lesson-text", textContent: c.lesson });
@@ -328,9 +413,26 @@ export async function mountLearning(
         rowActs.append(inspectBtn);
 
         if (c.status === "active") {
-          const stopBtn = el("button", { type: "button", className: "destructive", textContent: "Stop", disabled: busy });
+          const isConfirmingStop = confirmingStopID === c.id;
+          const stopBtn = el("button", {
+            type: "button",
+            className: "destructive",
+            textContent: isConfirmingStop ? "Confirm stop" : "Stop",
+            disabled: busy,
+          });
+          stopBtn.setAttribute("data-learning-action", "stop_lesson");
+          stopBtn.dataset.lessonId = c.id;
           stopBtn.addEventListener("click", async () => {
             if (busy) return;
+            if (!isConfirmingStop) {
+              confirmingPause = false;
+              confirmingRollbackScope = null;
+              confirmingStopID = c.id;
+              notice.textContent = `Select Confirm stop to immediately stop lesson ${c.id}.`;
+              render(data);
+              return;
+            }
+            confirmingStopID = null;
             busy = true;
             render(data);
             notice.textContent = `Stopping ${c.id}…`;
@@ -351,6 +453,16 @@ export async function mountLearning(
             }
           });
           rowActs.append(stopBtn);
+          if (isConfirmingStop) {
+            const cancelStopBtn = el("button", {
+              type: "button",
+              textContent: "Cancel",
+              disabled: busy,
+            });
+            cancelStopBtn.setAttribute("data-learning-action", "cancel_stop");
+            cancelStopBtn.addEventListener("click", cancelConfirmStop);
+            rowActs.append(cancelStopBtn);
+          }
         }
         li.append(head, body, rowActs);
         list.append(li);
@@ -371,9 +483,27 @@ export async function mountLearning(
       );
       li.append(head);
       if (v.previousSHA) {
-        const rb = el("button", { type: "button", textContent: "Roll back to previous", disabled: busy });
+        const isConfirmingRollback = confirmingRollbackScope === v.scopeKey;
+        const rbRow = el("div", { className: "learning-action-row" });
+        const rb = el("button", {
+          type: "button",
+          className: "destructive",
+          textContent: isConfirmingRollback ? "Confirm rollback" : "Roll back to previous",
+          disabled: busy,
+        });
+        rb.setAttribute("data-learning-action", "rollback_adaptation");
+        rb.dataset.scopeKey = v.scopeKey;
         rb.addEventListener("click", async () => {
           if (busy) return;
+          if (!isConfirmingRollback) {
+            confirmingPause = false;
+            confirmingStopID = null;
+            confirmingRollbackScope = v.scopeKey;
+            notice.textContent = `Select Confirm rollback to revert ${v.scopeKey} to ${shortSHA(v.previousSHA)}.`;
+            render(data);
+            return;
+          }
+          confirmingRollbackScope = null;
           busy = true;
           render(data);
           notice.textContent = `Rolling back ${v.scopeKey}…`;
@@ -393,7 +523,18 @@ export async function mountLearning(
             render(data);
           }
         });
-        li.append(rb);
+        rbRow.append(rb);
+        if (isConfirmingRollback) {
+          const cancelRbBtn = el("button", {
+            type: "button",
+            textContent: "Cancel",
+            disabled: busy,
+          });
+          cancelRbBtn.setAttribute("data-learning-action", "cancel_rollback");
+          cancelRbBtn.addEventListener("click", cancelConfirmRollback);
+          rbRow.append(cancelRbBtn);
+        }
+        li.append(rbRow);
       }
       vList.append(li);
     }
@@ -428,7 +569,7 @@ export async function mountLearning(
       const thead = el("thead");
       const htr = el("tr");
       for (const col of ["Evaluation", "Candidate", "Phase", "Samples", "Effect", "Decision", "Policy"]) {
-        htr.append(el("th", { textContent: col }));
+        htr.append(el("th", { scope: "col", textContent: col }));
       }
       thead.append(htr);
       const tbody = el("tbody");
@@ -451,6 +592,16 @@ export async function mountLearning(
     }
   };
 
+  repoSelect.addEventListener("change", () => {
+    filter.repo = repoSelect.value;
+    confirmingPause = false;
+    confirmingStopID = null;
+    confirmingRollbackScope = null;
+    document.title = filter.repo ? `${filter.repo} · Learning · Maku` : "Learning · Maku";
+    syncFilterURL(filter);
+    void load();
+  });
+
   const onFilterChange = () => {
     filter.status = statusSel.value;
     filter.stage = stageSel.value;
@@ -462,5 +613,11 @@ export async function mountLearning(
   stageSel.addEventListener("change", onFilterChange);
   scopeSel.addEventListener("change", onFilterChange);
 
-  await load();
+  await Promise.all([
+    fetchAvailableRepositories(get).then((repos) => {
+      knownRepos = repos;
+      syncRepoOptions(lastData?.repository || "");
+    }),
+    load(),
+  ]);
 }

@@ -15,7 +15,9 @@ import type { PolicyFile } from "./policy-editor";
 import { describeGuardrails, modeMeaning } from "./policy-describe";
 import { filterField } from "./filter";
 import { decisionCounts, recentDecisions, type Recent } from "./decisions";
+import { REASONS } from "./reasons";
 import { mountBrand } from "./brand";
+import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
 import { mountThemeButton, type ThemeController } from "./theme";
 
 export interface Step { merges: number; maxBad: number; reached: boolean }
@@ -132,16 +134,51 @@ function link(href: string, text: string): HTMLAnchorElement {
   return a;
 }
 
-// The settings' sections, as tabs: every settings page and approval memory carry the same row.
-const SECTIONS: [href: string, label: string][] = [["/", "Rooms"], ["/routines", "Routines"], ["/settings", "Settings"], ["/settings/merge-policies", "Merge policies"],
-  ["/settings/evidence", "Evidence"], ["/settings/approval-memory", "Approval memory"]];
-export type Section = (typeof SECTIONS)[number][0];
+export type StateTone = "ok" | "warn" | "bad" | "muted" | "info";
 
-// settingsNav is the tab row, the section the page belongs to marked aria-current="page": one
-// state the screen reader and the stylesheet read alike.
+// statePill renders a Word-and-Colour state badge (.state-pill[data-tone=...]).
+export function statePill(text: string, tone: StateTone, title?: string): HTMLSpanElement {
+  const s = el("span", text, "state-pill");
+  s.dataset.tone = tone;
+  if (title) s.title = title;
+  return s;
+}
+
+// breadcrumb renders a shared <nav class="breadcrumb" aria-label="Breadcrumb"> trail.
+export function breadcrumb(items: [label: string, href?: string][]): HTMLElement {
+  const nav = el("nav", undefined, "breadcrumb");
+  nav.setAttribute("aria-label", "Breadcrumb");
+  items.forEach(([label, href], i) => {
+    if (i > 0) {
+      const sep = el("span", "/", "breadcrumb-sep");
+      sep.setAttribute("aria-hidden", "true");
+      nav.append(sep);
+    }
+    if (href) {
+      nav.append(link(href, label));
+    } else {
+      const cur = el("span", label);
+      cur.setAttribute("aria-current", "page");
+      nav.append(cur);
+    }
+  });
+  return nav;
+}
+
+// The settings' sections, as sub-tabs on Settings pages.
+const SECTIONS: [href: string, label: string][] = [
+  ["/settings", "Overview"],
+  ["/settings/merge-policies", "Merge policies"],
+  ["/settings/evidence", "Evidence"],
+  ["/settings/approval-memory", "Approval memory"],
+];
+export type Section = (typeof SECTIONS)[number][0] | "/routines";
+
+// settingsNav is the Settings sub-tab row, the section the page belongs to marked
+// aria-current="page": one state the screen reader and the stylesheet read alike.
 export function settingsNav(current: Section): HTMLElement {
   const nav = el("nav", undefined, "settings-nav");
-  nav.setAttribute("aria-label", "Sections");
+  nav.setAttribute("aria-label", "Settings");
   for (const [href, label] of SECTIONS) {
     const a = link(href, label);
     if (href === current) a.setAttribute("aria-current", "page");
@@ -150,14 +187,25 @@ export function settingsNav(current: Section): HTMLElement {
   return nav;
 }
 
-// settingsFrame is a settings page's chrome: the header (the brand, the page's title, the theme), the
-// tabs, then the page's own main, which it returns.
-export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController): HTMLElement {
+// settingsFrame is a settings (or routines) page's chrome: the header (the brand, the page's
+// title, primary nav, the theme), the Settings sub-tabs on Settings pages, then the page's own
+// main, which it returns.
+export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch): HTMLElement {
+  document.title = `${title} \u00b7 Maku`;
+  ensureSkipLink("main");
   const header = el("header", undefined, "page-header");
   mountBrand(header);
   header.append(el("h1", title, "page-title"));
-  if (theme) mountThemeButton(header, theme);
+  const headerActions = el("div", undefined, "header-actions");
+  mountPrimaryNav(headerActions, section === "/routines" ? "routines" : "settings", get);
+  if (theme) mountThemeButton(headerActions, theme);
+  header.append(headerActions);
   const main = el("main", undefined, "settings");
+  main.id = "main";
+  if (section === "/routines") {
+    app.replaceChildren(header, main);
+    return main;
+  }
   const nav = settingsNav(section);
   app.replaceChildren(header, nav, main);
   // A phone's row scrolls sideways: the current tab starts in view, never past the edge.
@@ -166,14 +214,20 @@ export function settingsFrame(app: HTMLElement, title: string, section: Section,
   return main;
 }
 
-function table(head: string[], rows: (string | Node)[][], cls = ""): HTMLTableElement {
+function table(head: string[], rows: (string | Node)[][], cls = "", rowClass?: (index: number) => string | undefined): HTMLTableElement {
   const t = el("table", undefined, `rooms settings-table ${cls}`.trim());
   const tr = el("tr");
-  for (const h of head) tr.append(el("th", h));
+  for (const h of head) {
+    const th = el("th", h);
+    th.scope = "col";
+    tr.append(th);
+  }
   t.append(el("thead"), el("tbody"));
   t.tHead!.append(tr);
-  for (const r of rows) {
+  for (const [ri, r] of rows.entries()) {
     const row = el("tr");
+    const extra = rowClass?.(ri);
+    if (extra) row.className = extra;
     for (const [i, c] of r.entries()) {
       const td = el("td");
       td.dataset.label = head[i] ?? ""; // a stacked phone table shows it
@@ -258,7 +312,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function card(href: string, title: string, purpose: string, counts: string): HTMLAnchorElement {
   const a = link(href, "");
   a.className = "settings-card";
-  a.append(el("h2", title), el("p", purpose), el("p", counts, "settings-card-counts"));
+  const h2 = el("h2");
+  const arrow = el("span", "\u2192", "settings-card-arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  h2.append(el("span", title), arrow);
+  a.append(h2, el("p", purpose), el("p", counts, "settings-card-counts"));
   return a;
 }
 
@@ -292,6 +350,21 @@ export interface InstallInfo {
     broker?: InstallBrokerEnv;
     factory?: InstallFactoryEnv;
   };
+}
+
+const INSTALL_NOTICE_LABELS: Record<string, string> = {
+  unsafe_allow_runc: "unsandboxed runs (runc)",
+  network_policy_none: "network policies off",
+  shared_git_token: "shared Git write token",
+  model_key_in_sandbox: "model key in sandbox",
+  private_code_unacknowledged: "private code unacknowledged",
+  db_single_replica: "single-replica database",
+  chat_unsigned_deputy: "unsigned chat approvals",
+  db_backups_off: "database backups off",
+};
+
+function installNoticeLabel(code: string): string {
+  return INSTALL_NOTICE_LABELS[code] ?? code.replaceAll("_", " ");
 }
 
 function authModeText(mode: string): string {
@@ -365,7 +438,7 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
   }
   if (Array.isArray(info.unsafe)) {
     if (info.unsafe.length === 0) add("Install notices", "None");
-    else add("Install notices", `${plural(info.unsafe.length, "notice")}: ${info.unsafe.join(", ")}`, "settings-env-warn");
+    else add("Install notices", `${plural(info.unsafe.length, "notice")}: ${info.unsafe.map(installNoticeLabel).join(", ")}`, "settings-env-warn");
   }
 
   sec.append(dl);
@@ -373,7 +446,7 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
 }
 
 async function home(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Settings", "/settings", theme);
+  const main = settingsFrame(app, "Settings", "/settings", theme, get);
   const box = el("div", undefined, "settings-cards");
   main.append(box);
   let repos: string[] | undefined;
@@ -418,8 +491,20 @@ function bindingHealth(r: Report): string | undefined {
   }).join(" ");
 }
 
+function closestCell(r: Report): string | Node {
+  const best = r.classes
+    .filter((c) => c.mode === "shadow" && c.evidence)
+    .sort((x, y) => Number(y.evidence!.eligible) - Number(x.evidence!.eligible) || y.evidence!.clean - x.evidence!.clean)[0];
+  if (!best) return "-";
+  const summary = `${best.class} ${cleanCount(best.evidence!, true)}`;
+  if (!best.evidence!.eligible) return summary;
+  const wrap = el("span", undefined, "closest-cell");
+  wrap.append(summary, " ", statePill("Eligible", "ok"));
+  return wrap;
+}
+
 async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Merge policies", "/settings/merge-policies", theme);
+  const main = settingsFrame(app, "Merge policies", "/settings/merge-policies", theme, get);
   try {
     const { repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get);
     const policies = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined);
@@ -437,14 +522,28 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       const r = p.report;
       const name = el("div");
       name.append(link(`/settings/merge-policies/${repo}`, repo));
+      const refused = (r.bindings ?? []).filter((b) => !b.accepted);
       const health = bindingHealth(r);
-      if (health) name.append(el("p", health, "repository-health"));
-      const best = r.classes.filter((c) => c.mode === "shadow" && c.evidence).sort((x, y) => y.evidence!.clean - x.evidence!.clean)[0];
-      return [name, reading(), reading(), reading(), best ? `${best.class} ${cleanCount(best.evidence!, true)}` : "-"];
+      if (health && refused.length) {
+        const details = el("details", undefined, "repository-health");
+        const summary = el("summary");
+        summary.title = health;
+        summary.append(statePill(plural(refused.length, "refused binding"), "warn"));
+        details.append(summary, el("p", health));
+        name.append(details);
+      }
+      return [name, reading(), reading(), reading(), closestCell(r)];
     }), "repo-table");
     pages.forEach((p, i) => { if (!(p instanceof Error)) repoTable.tBodies[0].rows[i].dataset.object = p.report.repositoryObject ?? ""; });
     const { box } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
-      items: () => [...repoTable.tBodies[0].rows], text: (tr) => `${tr.cells[0].textContent} ${tr.dataset.object ?? ""}` });
+      items: () => [...repoTable.tBodies[0].rows], text: (tr) => `${tr.cells[0].querySelector("a")?.textContent ?? tr.cells[0].textContent} ${tr.dataset.object ?? ""}` });
+    const filterInput = box.querySelector<HTMLInputElement>('input[type="search"]');
+    if (filterInput) {
+      filterInput.name = "q";
+      filterInput.placeholder = "Filter by owner/name\u2026";
+      filterInput.spellcheck = false;
+      filterInput.autocomplete = "off";
+    }
     main.append(box, repoTable);
     tail();
     // The decision counts fill in per repository once the table is on screen.
@@ -466,40 +565,192 @@ function loadingCell(): HTMLElement {
   return s;
 }
 
+function modeBadge(mode: string): HTMLElement {
+  const m = modeMeaning(mode);
+  const b = el("span", m.label, "mode-badge");
+  b.dataset.mode = mode;
+  b.title = m.meaning;
+  return b;
+}
+
+function refusedBinding(r: Report, cls: string): { detail: string } | undefined {
+  const b = r.bindings?.find((x) => x.name === cls);
+  const st = r.repositoryStatus?.status.classes?.find((x) => x.name === cls);
+  if ((b && !b.accepted) || (st && !st.accepted)) {
+    return { detail: st?.message || b?.reason || st?.reason || "binding refused" };
+  }
+  return undefined;
+}
+
+function pendingCount(r: Report): number {
+  return r.classes.filter((c) => !c.evidence && !refusedBinding(r, c.class)).length;
+}
+
+type EvidenceFilter = "all" | "eligible" | "shadow" | "live";
+
 async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Evidence", "/settings/evidence", theme);
+  const main = settingsFrame(app, "Evidence", "/settings/evidence", theme, get);
   let repositories: string[];
   let pages: (RepositoryPage | Error)[];
   try {
     ({ repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get));
     pages = await readAll(repositories, get);
   } catch (e) { failed(main, e); return; }
+
+  let statusFilter: EvidenceFilter = "all";
+  const filterBar = el("div", undefined, "filter evidence-filter");
+  const search = el("input");
+  search.type = "search";
+  search.id = `filter-ev-${Math.random().toString(36).slice(2, 8)}`;
+  search.name = "q";
+  search.placeholder = "Filter by repository or class\u2026";
+  search.spellcheck = false;
+  search.autocomplete = "off";
+  const searchLabel = el("label", "Filter evidence");
+  searchLabel.htmlFor = search.id;
+  const statusGroup = el("div", undefined, "evidence-status-filter");
+  statusGroup.setAttribute("role", "group");
+  statusGroup.setAttribute("aria-label", "Filter by status");
+  const statusButtons: HTMLButtonElement[] = [];
+  const statusChoices: [EvidenceFilter, string][] = [["all", "All"], ["eligible", "Eligible"], ["shadow", "Shadow"], ["live", "Live"]];
+  for (const [value, label] of statusChoices) {
+    const btn = el("button", label);
+    btn.type = "button";
+    btn.dataset.status = value;
+    btn.setAttribute("aria-pressed", String(value === statusFilter));
+    btn.onclick = () => {
+      statusFilter = value;
+      for (const b of statusButtons) b.setAttribute("aria-pressed", String(b.dataset.status === statusFilter));
+      applyFilter();
+    };
+    statusButtons.push(btn);
+    statusGroup.append(btn);
+  }
+  const filterCount = el("span", "", "filter-count");
+  filterCount.setAttribute("aria-live", "polite");
+  const filterEmpty = el("p", undefined, "filter-empty");
+  filterEmpty.hidden = true;
+  filterBar.append(searchLabel, search, statusGroup, filterCount, filterEmpty);
+
   const box = el("div", undefined, "evidence-list");
-  main.append(box);
+  main.append(filterBar, box);
+
+  const applyFilter = () => {
+    const rows = [...box.querySelectorAll<HTMLTableRowElement>("table.evidence-table tbody tr")];
+    filterBar.hidden = rows.length === 0;
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const tr of rows) {
+      const hay = (tr.dataset.search ?? "").toLowerCase();
+      const matchText = words.every((w) => hay.includes(w));
+      const matchStatus = statusFilter === "all"
+        || (statusFilter === "eligible" && tr.dataset.eligible === "true")
+        || (statusFilter === "shadow" && tr.dataset.mode === "shadow")
+        || (statusFilter === "live" && tr.dataset.mode === "live");
+      tr.hidden = !(matchText && matchStatus);
+      if (!tr.hidden) shown++;
+    }
+    filterCount.textContent = `${shown} of ${plural(rows.length, "class", "classes")}`;
+    filterEmpty.replaceChildren();
+    filterEmpty.hidden = rows.length === 0 || shown > 0;
+    if (rows.length > 0 && shown === 0) {
+      const clear = el("button", "Clear");
+      clear.type = "button";
+      clear.onclick = () => {
+        search.value = "";
+        statusFilter = "all";
+        for (const b of statusButtons) b.setAttribute("aria-pressed", String(b.dataset.status === "all"));
+        applyFilter();
+        search.focus();
+      };
+      filterEmpty.append("No class matches the current filter. ", clear);
+    }
+  };
+
+  search.addEventListener("input", applyFilter);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && search.value) { search.value = ""; applyFilter(); }
+  });
+  const onSlash = (e: KeyboardEvent) => {
+    if (!search.isConnected) { document.removeEventListener("keydown", onSlash); return; }
+    const t = e.target;
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    search.focus();
+  };
+  document.addEventListener("keydown", onSlash);
+
+  let exhausted = false;
+  // cold is the repositories whose non-refused classes still lack evidence: a pod that had none
+  // cached is reading it, so they are asked again until it lands, as the repository page does (#629).
+  const cold = () => repositories.filter((_, i) => { const p = pages[i]; return !(p instanceof Error) && pending(p.report); });
+  const totalPending = () => pages.reduce((sum, p) => sum + (p instanceof Error ? 0 : pendingCount(p.report)), 0);
+
   const draw = () => {
     const rows: (string | Node)[][] = [];
+    const meta: { mode: string; eligible: boolean; search: string }[] = [];
     const errors: HTMLElement[] = [];
     for (const [i, r] of repositories.entries()) {
       const page = pages[i];
       if (page instanceof Error) {
         rows.push([link(`/settings/merge-policies/${r}`, r), "-", "-", "Not readable", explain(page.message)]);
+        meta.push({ mode: "error", eligible: false, search: r });
         continue;
       }
       if (page.report.evidenceError) errors.push(el("p", `${r}: the last evidence read failed: ${page.report.evidenceError.replaceAll("_", " ")}.`, "evidence-error"));
       for (const c of page.report.classes) {
         const e = c.evidence;
-        // A row still being read says so in its own cells, never in the words of data.
-        const blocks = !e ? loadingCell() : e.eligible ? "eligible" : blockerActions(e).join(", ") || "no reason given";
-        rows.push([link(`/settings/merge-policies/${r}`, r), c.class, c.mode, e ? trackRecord(e) : loadingCell(), blocks]);
+        const refused = refusedBinding(page.report, c.class);
+        let track: string | Node;
+        let blocks: string | Node;
+        if (refused) {
+          track = e ? trackRecord(e) : "-";
+          blocks = statePill("Binding refused", "warn", refused.detail);
+        } else if (!e) {
+          track = loadingCell();
+          blocks = loadingCell();
+        } else if (c.mode === "live") {
+          track = trackRecord(e);
+          blocks = statePill("Already live", "muted");
+        } else if (c.mode === "off" || c.mode === "disabled") {
+          track = trackRecord(e);
+          blocks = statePill("Off", "muted");
+        } else if (e.eligible) {
+          track = trackRecord(e);
+          const promote = link(`/settings/merge-policies/${r}#class-${encodeURIComponent(c.class)}`, "Eligible to promote");
+          promote.className = "state-pill";
+          promote.dataset.tone = "ok";
+          blocks = promote;
+        } else {
+          track = trackRecord(e);
+          blocks = blockerActions(e).join(", ") || "no reason given";
+        }
+        rows.push([link(`/settings/merge-policies/${r}`, r), c.class, modeBadge(c.mode), track, blocks]);
+        meta.push({ mode: c.mode, eligible: c.mode === "shadow" && !refused && !!e?.eligible, search: `${r} ${c.class} ${c.mode}` });
       }
     }
-    // A row being read says so in its cells; the page says once that the evidence is being read.
-    box.replaceChildren(...(cold().length ? [el("p", READING, "evidence-age")] : []), ...errors,
-      el("p", LADDER_LEGEND, "ladder-legend"), table(["Repository", "Class", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table"));
+    const statusNodes: HTMLElement[] = [];
+    const nPending = totalPending();
+    if (nPending > 0) {
+      const p = el("p", exhausted
+        ? "Evidence is still updating \u2014 reload to check again."
+        : `Reading evidence for ${plural(nPending, "class", "classes")}\u2026`, exhausted ? "evidence-age notice" : "evidence-age");
+      p.setAttribute("role", "status");
+      p.setAttribute("aria-live", "polite");
+      statusNodes.push(p);
+    }
+    const legend = el("details", undefined, "ladder-legend");
+    legend.append(el("summary", "How confidence is calculated"), el("p", LADDER_LEGEND));
+    const evTable = table(["Repository", "Class", "Mode", "Track record", "Blocks promotion"], rows, "evidence-table");
+    [...evTable.tBodies[0].rows].forEach((tr, idx) => {
+      tr.dataset.mode = meta[idx].mode;
+      tr.dataset.eligible = String(meta[idx].eligible);
+      tr.dataset.search = meta[idx].search;
+    });
+    box.replaceChildren(...statusNodes, ...errors, legend, evTable);
+    applyFilter();
   };
-  // cold is the repositories whose classes still lack evidence: a pod that had none cached is
-  // reading it, so they are asked again until it lands, as the repository page does (#629).
-  const cold = () => repositories.filter((_, i) => { const p = pages[i]; return !(p instanceof Error) && pending(p.report); });
   draw();
   void (async () => {
     for (let n = 0; n < poll.times && cold().length; n++) {
@@ -511,11 +762,16 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       again.forEach((r, j) => { const p = fresh[j]; if (!(p instanceof Error)) pages[repositories.indexOf(r)] = p; });
       draw();
     }
+    if (poll.times > 0 && cold().length && app.contains(box)) {
+      exhausted = true;
+      draw();
+    }
   })();
 }
 
 async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, repository, "/settings/merge-policies", theme);
+  const main = settingsFrame(app, repository, "/settings/merge-policies", theme, get);
+  const crumb = breadcrumb([["Merge policies", "/settings/merge-policies"], [repository]]);
   let page: RepositoryPage;
   try {
     const pages = await readAll([repository], get);
@@ -523,25 +779,24 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     page = pages[0];
     page.policySpecs = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
       .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({}));
-  } catch (e) { failed(main, e); return; }
+  } catch (e) { failed(main, e); main.prepend(crumb); return; }
   // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
   const recent = readRecent(page, repository, get);
   const reload = () => void repositoryPage(app, repository, get, theme);
   const say = el("p", "", "notice");
+  say.setAttribute("role", "status");
+  say.setAttribute("aria-live", "polite");
   const r = page.report;
   const state = policyState(r);
-  main.append(el("h2", "Recent decisions"));
-  const decisions = el("p", "Reading recent decisions\u2026", "reading");
-  main.append(decisions);
-  const filled = recent.then(() => decisions.replaceWith(
-    page.recent?.decisions.length ? recentDecisions(page.recent)
-      : page.recentUnavailable ? el("p", "Recent decisions are not available from this factory. The policies below still work.", "notice")
-        : el("p", "No decision was recorded in this window.")));
-  main.append(policyHeader(r), modeLegend(), say);
+  main.append(crumb, policyHeader(r), modeLegend(), say);
   const file = fileLine(r);
-  const fl = el("p", file.text, "file-line");
-  fl.dataset.prominent = String(file.prominent);
-  main.append(fl);
+  const headerShowsDrift = state === "central" && !file.prominent && file.text.includes("differs from")
+    && conditionWords(servingStatus(r)).some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
+  if (!headerShowsDrift) {
+    const fl = el("p", file.text, "file-line");
+    fl.dataset.prominent = String(file.prominent);
+    main.append(fl);
+  }
 
   if (r.hardening) {
     const h = el("p", hardeningLine(r.hardening), "hardening-readiness");
@@ -564,6 +819,13 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   const filter = filterField({ label: "Filter policies", noun: ["policy", "policies"],
     items: () => [...classes.querySelectorAll<HTMLElement>("article.class-card")],
     text: (c) => ["h3", ".mode-badge"].map((q) => c.querySelector(q)?.textContent ?? "").join(" ") });
+  const classFilterInput = filter.box.querySelector<HTMLInputElement>('input[type="search"]');
+  if (classFilterInput) {
+    classFilterInput.name = "q";
+    classFilterInput.placeholder = "Filter by name or mode\u2026";
+    classFilterInput.spellcheck = false;
+    classFilterInput.autocomplete = "off";
+  }
   classes.before(filter.box);
   void (async () => {
     let cur = page;
@@ -578,10 +840,19 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
     }
   })();
 
+  main.append(el("h2", "Recent decisions"));
+  const decisions = el("p", "Reading recent decisions\u2026", "reading");
+  main.append(decisions);
+  const filled = recent.then(() => decisions.replaceWith(
+    page.recent?.decisions.length ? recentDecisions(page.recent)
+      : page.recentUnavailable ? el("p", "Recent decisions are not available from this factory. The policies below still work.", "notice")
+        : el("p", "No decision was recorded in this window.")));
+
   main.append(el("h2", "Decision timeline"));
   const tl = el("form", undefined, "timeline-form");
   const pr = el("input");
   pr.type = "number";
+  pr.name = "pr";
   pr.min = "1";
   pr.placeholder = "PR #";
   pr.setAttribute("aria-label", "pull request number");
@@ -681,23 +952,93 @@ function modeLegend(): HTMLElement {
 }
 
 function pending(r: Report): boolean {
-  return r.classes.some((c) => !c.evidence);
+  return pendingCount(r) > 0;
+}
+
+const timelineTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function formattedDateTime(iso: string): HTMLTimeElement {
+  const t = el("time");
+  t.dateTime = iso;
+  const ms = Date.parse(iso);
+  t.textContent = isNaN(ms) ? iso : timelineTimeFmt.format(new Date(ms));
+  if (!isNaN(ms)) t.title = new Date(ms).toLocaleString();
+  return t;
+}
+
+function verdictSummary(d: Decision): { label: string; tone: StateTone; reason: string } {
+  let label: string;
+  let tone: StateTone;
+  if (["arm", "auto", "merge", "merged"].includes(d.verdict)) {
+    label = "Merged automatically";
+    tone = "ok";
+  } else if (d.verdict === "shadow" && d.reason === "shadow_would_arm") {
+    label = "Would merge (shadow)";
+    tone = "info";
+  } else if (d.verdict === "shadow") {
+    label = "Shadow decision";
+    tone = "muted";
+  } else if (d.verdict === "human") {
+    label = "Waited for a maintainer";
+    tone = "warn";
+  } else {
+    label = d.verdict.replaceAll("_", " ");
+    tone = "muted";
+  }
+  const reason = d.reason && d.reason !== "clean" && d.reason !== "armed"
+    ? (REASONS[d.reason]?.long ?? d.reason.replaceAll("_", " "))
+    : "";
+  return { label, tone, reason };
+}
+
+function stepTone(status: string): "ok" | "bad" | "muted" {
+  const s = status.toLowerCase();
+  if (s === "pass" || s === "passed" || s === "ok") return "ok";
+  if (s === "fail" || s === "failed" || s === "refused" || s === "blocked" || s === "error" || s === "denied") return "bad";
+  return "muted";
 }
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/settings/merge-policies", theme);
+  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/settings/merge-policies", theme, get);
+  const crumb = breadcrumb([
+    ["Merge policies", "/settings/merge-policies"],
+    [repository, `/settings/merge-policies/${repository}`],
+    [`PR #${pr}`],
+  ]);
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);
-    main.append(link(`/settings/merge-policies/${repository}`, `Back to ${repository}`));
+    main.append(crumb);
     if (t.decisions.length === 0) main.append(el("p", "The factory recorded no decision on this pull request."));
     for (const d of t.decisions) {
       const sec = el("section", undefined, "timeline");
-      sec.append(el("h2", `${d.at} · ${d.class} · ${d.verdict}:${d.reason} · head ${d.head}`));
+      const h2 = el("h2", undefined, "timeline-heading");
+      const v = verdictSummary(d);
+      const headCode = el("code", `head ${d.head.slice(0, 7)}`);
+      headCode.title = d.head;
+      h2.append(
+        statePill(v.label, v.tone),
+        ` ${d.class}${v.reason ? ` \u2014 ${v.reason}` : ""} \u00b7 `,
+        formattedDateTime(d.at),
+        " \u00b7 ",
+        headCode,
+      );
+      sec.append(h2);
       const links = el("p");
       links.append(link(d.commentURL, "the decision's PR comment"), " · ", link(d.policyURL, "the policy file's commits"));
-      sec.append(links, table(["Row", "Status", "Detail"], d.steps.map((s) => [s.row, s.status, s.detail ?? ""])),
-        el("h3", "Bound to"), table(["Input", "Status", "Revision"], d.revisions.map((s) => [s.row, s.status, s.detail ?? ""])));
+      const stepsTable = table(
+        ["Row", "Status", "Detail"],
+        d.steps.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        "",
+        (idx) => stepTone(d.steps[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+      );
+      const revTable = table(
+        ["Input", "Status", "Revision"],
+        d.revisions.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),
+        "",
+        (idx) => stepTone(d.revisions[idx].status) === "bad" ? "timeline-row-fail" : undefined,
+      );
+      sec.append(links, stepsTable, el("h3", "Bound to"), revTable);
       main.append(sec);
     }
-  } catch (e) { failed(main, e); }
+  } catch (e) { failed(main, e); main.prepend(crumb); }
 }

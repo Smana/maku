@@ -6,8 +6,9 @@
 {{- $clip := .Get "clip" | default "agent-factory" -}}
 {{- $w := .Get "width" | default 720 -}}
 {{- $h := .Get "height" | default 900 -}}
+{{- $class := .Get "class" | default "" -}}
 {{- $id := printf "maku-clip-alt-%s" $clip -}}
-<div class="maku-clip">
+<div class="maku-clip{{ with $class }} {{ . }}{{ end }}">
   <figure class="maku-clip-media">
     <video class="maku-clip-video" autoplay muted loop playsinline preload="metadata"
            width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}"
@@ -15,7 +16,7 @@
       <source src="{{ printf "media/%s.mp4" $clip | relURL }}" type="video/mp4">
     </video>
     <img class="maku-clip-poster" src="{{ printf "media/%s-poster.jpg" $clip | relURL }}"
-         width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}" alt="" loading="lazy">
+         width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}" alt="" loading="lazy" decoding="async">
     <figcaption id="{{ $id }}">{{ .Get "alt" | default "" }}</figcaption>
   </figure>
 </div>

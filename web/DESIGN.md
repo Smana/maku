@@ -311,8 +311,13 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   pink.
 
 ### Navigation
-- **Settings nav:** small 500 text in muted ink; the current page in full ink with a 2 px blue
-  bar under it. Below 640 px it is a single row that scrolls sideways under a fade.
+- **Primary nav:** one horizontal link group (`.primary-nav`) inside `.page-header .header-actions`
+  across every route (`Rooms`, `Routines`, `Learning`, `Settings`), each with its 1.5 px-stroke icon
+  and full header foreground ink; the active section takes a `--primary` border and subtle tint with
+  `aria-current="page"`. Below 640 px, `.header-actions` drops cleanly to row 2 beneath `maku | Title`.
+- **Settings nav:** sub-section tabs on Settings routes only (`Overview`, `Merge policies`,
+  `Evidence`, `Approval memory`), small 500 text in muted ink; the current page in full ink with a
+  2 px blue bar under it. Below 640 px it is a single row that scrolls sideways under a fade.
 - **Theme button:** in the header or the dock, cycles `theme: light` (Day), `theme: dark`
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
@@ -372,6 +377,6 @@ time on hover. Never a third formatter.
     a step's calls together.
 - **Don't** add a font size, a font family literal or a second gradient.
 - **Don't** put literal white text on an accent, or a colour outside the tokens.
-- **Don't** use emoji; icons are 2 px-stroke line SVGs in one ink.
+- **Don't** use emoji; icons are 1.5 px-stroke line SVGs in one ink (2.5 px on bold Send).
 - **Don't** give a card a shadow, or nest a card in a card.
 - **Don't** transition `background` or a layout property on hover; fade a layer's opacity instead.

@@ -490,3 +490,75 @@ func TestGitHubLinkTouchedByTheHumansRequests(t *testing.T) {
 		t.Fatalf("an unlinked human: %d", status)
 	}
 }
+
+// TestGitHubLinkPageMarkupAndTwoStepUnlink verifies /link/github's Ogenki stylesheet, header chrome,
+// Cancel link during confirmation, zero-JS two-step Unlink disclosure, and folded existing link.
+func TestGitHubLinkPageMarkupAndTwoStepUnlink(t *testing.T) {
+	e, _, gh, _, _ := ghEnv(t)
+
+	status, css, _ := ghReq(t, e, http.MethodGet, "/link/github.css", http.Header{}, nil)
+	if status != http.StatusOK || !strings.Contains(css, "color-scheme:light dark") || !strings.Contains(css, "--bg:#0d1330") || !strings.Contains(css, "--primary:#1d63b0") {
+		t.Fatalf("/link/github.css: %d\n%s", status, css)
+	}
+
+	// Confirmation view: header, skip link, confirm card, Confirm link + Cancel, no script or inline style.
+	f := ghStart(t, e, "dana")
+	status, confirmPage := ghCallback(t, e, gh.authorize(f.challenge, 4242), f.state, f.cookie)
+	if status != http.StatusOK {
+		t.Fatalf("callback: %d", status)
+	}
+	for _, want := range []string{
+		`<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">`,
+		`<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">`,
+		`<a class="skip-link" href="#main">Skip to main content</a>`,
+		`<header class="page-header">`,
+		`fill="#8B5CF6"`,
+		`stroke="currentColor"`,
+		`<a class="back-link" href="/">← Rooms</a>`,
+		`<main id="main">`,
+		`<section class="confirm card"`,
+		`<button type="submit" class="btn btn-primary">Confirm link</button>`,
+		`<a class="btn" href="/">Cancel</a>`,
+	} {
+		if !strings.Contains(confirmPage, want) {
+			t.Fatalf("confirm page missing %q:\n%s", want, confirmPage)
+		}
+	}
+	if strings.Contains(confirmPage, "<script") || strings.Contains(confirmPage, " style=") {
+		t.Fatalf("confirm page violates CSP:\n%s", confirmPage)
+	}
+
+	// Linked view: open existing link section with zero-JS two-step Unlink disclosure.
+	status, linkedPage, _ := ghPost(t, e, "/link/github/confirm", "dana", f.cookie, url.Values{"state": {f.state}})
+	if status != http.StatusOK {
+		t.Fatalf("confirm: %d", status)
+	}
+	for _, want := range []string{
+		`<section class="links-section"`,
+		`<details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary>`,
+		`<p>Remove this link immediately?</p>`,
+		`action="/link/github/unlink"`,
+		`<button type="submit" class="btn btn-destructive">Confirm unlink</button>`,
+	} {
+		if !strings.Contains(linkedPage, want) {
+			t.Fatalf("linked page missing %q:\n%s", want, linkedPage)
+		}
+	}
+	if strings.Contains(linkedPage, `<details class="existing-links">`) || strings.Contains(linkedPage, "<script") || strings.Contains(linkedPage, " style=") {
+		t.Fatalf("linked page unexpected fold or CSP violation:\n%s", linkedPage)
+	}
+
+	// When both Confirm and SignedIn are rendered together, existing links fold into <details>.
+	var folded bytes.Buffer
+	err := githubTemplate.Execute(&folded, githubPage{
+		SignedIn: true,
+		Confirm:  &githubConfirm{State: "s", Login: "newgh", ID: 99},
+		Link:     &store.GitHubLink{Login: "oldgh", GitHubID: 42, LinkedAt: time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(folded.String(), `<details class="existing-links"><summary>Your current GitHub link</summary>`) {
+		t.Fatalf("folded existing link missing:\n%s", folded.String())
+	}
+}

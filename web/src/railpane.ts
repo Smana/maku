@@ -4,6 +4,7 @@
 // and the drawer a narrow screen opens. room.ts and the offline preview mount it the same way.
 
 import { chip, isLive, personaLabel, tone } from "./flow";
+import { icon } from "./icons";
 import { mountRail, type Rail, type RailHandlers } from "./rail";
 import type { Flow } from "./summary";
 
@@ -17,15 +18,17 @@ function stripItem(f: Flow, i: number): { who: string; role: string; glyph: stri
   if (isLive(n)) return { who, role, glyph: "●", word: "running", st: "live" };
   switch (chip(n).kind) {
     case "ok": return { who, role, glyph: "✓", word: "done", st: "done" };
-    case "changes": return { who, role, glyph: "✗", word: "changes requested", st: "done" };
-    case "fail": return { who, role, glyph: "✗", word: "failed", st: "done" };
-    case "stop": return { who, role, glyph: "✗", word: "stopped", st: "done" };
+    case "changes": return { who, role, glyph: "✗", word: "changes requested", st: "failed" };
+    case "fail": return { who, role, glyph: "✗", word: "failed", st: "failed" };
+    case "stop": return { who, role, glyph: "✗", word: "stopped", st: "failed" };
     default: return { who, role, glyph: "–", word: "ended", st: "done" };
   }
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export interface RailPane {
-  body: HTMLElement; // div.room-body: dots, the regions, then the rail
+  body: HTMLElement; // div.room-body: dots, the regions, backdrop, then the rail
   rail: Rail;
   show(flow: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number): void;
 }
@@ -42,20 +45,65 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   rail.el.id = "task-rail";
   dots.setAttribute("aria-controls", rail.el.id);
   dots.setAttribute("aria-expanded", "false");
-  const setOpen = (open: boolean) => { rail.el.classList.toggle("open", open); dots.setAttribute("aria-expanded", String(open)); };
+  const backdrop = document.createElement("div");
+  backdrop.className = "rail-backdrop";
+  backdrop.setAttribute("aria-hidden", "true");
+  backdrop.hidden = true;
+  const setOpen = (open: boolean) => {
+    rail.el.classList.toggle("open", open);
+    dots.setAttribute("aria-expanded", String(open));
+    backdrop.hidden = !open;
+    if (open) {
+      rail.el.setAttribute("role", "dialog");
+      rail.el.setAttribute("aria-modal", "true");
+      rail.el.setAttribute("aria-label", "Run progress");
+    } else {
+      rail.el.removeAttribute("role");
+      rail.el.removeAttribute("aria-modal");
+      rail.el.removeAttribute("aria-label");
+    }
+  };
+  const closeDrawer = () => {
+    setOpen(false);
+    dots.focus();
+  };
   const drawerClose = document.createElement("button");
   drawerClose.type = "button";
   drawerClose.className = "rail-close";
   drawerClose.textContent = "Close";
   rail.el.prepend(drawerClose);
   dots.onclick = () => { setOpen(true); drawerClose.focus(); };
-  drawerClose.onclick = () => { setOpen(false); dots.focus(); };
+  drawerClose.onclick = closeDrawer;
+  backdrop.onclick = closeDrawer;
   rail.el.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && rail.el.classList.contains("open")) { setOpen(false); dots.focus(); }
+    if (!rail.el.classList.contains("open")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeDrawer();
+      return;
+    }
+    if (e.key === "Tab") {
+      const items = [...rail.el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hidden && !el.closest("[hidden]"));
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !rail.el.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !rail.el.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   });
   const body = document.createElement("div");
   body.className = "room-body";
-  body.append(dots, ...regions, rail.el);
+  body.append(dots, ...regions, backdrop, rail.el);
   return {
     body, rail,
     show(f, phase, now, cursor, queued) {
@@ -66,19 +114,26 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
       const items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];
       // The name starts with the strip's own words, so a voice user can say what they see.
       dots.setAttribute("aria-label", items.length ? `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path` : "Show the task path");
-      dots.replaceChildren(...items.flatMap((x, i) => {
+      const nodes: (Node | string)[] = items.flatMap((x, i) => {
         const d = document.createElement("span");
         d.className = "rail-dot";
         d.dataset.tone = tone(x.role);
         d.dataset.state = x.st;
         const g = document.createElement("span");
         g.className = "rail-dot-glyph";
+        g.dataset.state = x.st;
         g.textContent = x.glyph;
         // A no-break space keeps a name with its glyph; items wrap at the separators, and
         // .rail-dots' overflow-wrap still breaks a name too long for the line.
         d.append(`${x.who}\u00a0`, g);
         return i ? [" · ", d] : [d];
-      }));
+      });
+      if (items.length > 0) {
+        const chev = icon("chevron");
+        chev.classList.add("rail-dots-chevron");
+        nodes.push(chev);
+      }
+      dots.replaceChildren(...nodes);
     },
   };
 }

@@ -488,4 +488,63 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     await settle();
     expect(app.querySelector(".routine-notice")?.textContent).toContain("not written to GitHub");
   });
+
+  it("renders sticky actions bar with Cancel, dirty indicator, two-step Reset confirmation, plain copy, and non-breaking breadcrumbs", async () => {
+    const app = document.createElement("div");
+    await mountRoutineEditor(
+      app,
+      "Smana",
+      "cloud-native-ref",
+      "dead-links",
+      fakeFetch({
+        "/api/routines/Smana/cloud-native-ref/dead-links": detailFixture({ uiWrite: true, definedIn: "ui" }),
+        "/api/routines/catalog": catalogFixture({ uiWrite: true }),
+      }),
+    );
+
+    // Plain copy without internal jargon.
+    expect(app.textContent).toContain("Direct cluster saves");
+    expect(app.textContent).not.toContain("(uiWrite)");
+    expect(app.textContent).toContain("Pause scheduled runs (manual runs still allowed)");
+    expect(app.textContent).toContain("no issue when no work is found");
+    expect(app.textContent).not.toContain("silent on NoOp");
+    expect(app.textContent).toContain("live merge policy");
+    expect(app.textContent).not.toContain("live MergePolicy");
+
+    // Breadcrumb separators carry a non-breaking space so "/" never orphans on mobile.
+    const seps = [...app.querySelectorAll(".routine-breadcrumb-sep")];
+    expect(seps.length).toBeGreaterThan(0);
+    for (const sep of seps) {
+      expect(sep.textContent).toBe("\u00A0/");
+    }
+
+    // Sticky actions bar has Cancel link to detail and hidden dirty indicator initially.
+    const bar = app.querySelector(".routine-editor-actions-sticky")!;
+    expect(bar).not.toBeNull();
+    expect(bar.querySelector<HTMLAnchorElement>('a[data-act="cancel"]')?.getAttribute("href")).toBe(
+      "/routines/Smana/cloud-native-ref/dead-links",
+    );
+    const dirty = bar.querySelector<HTMLElement>(".routine-dirty-indicator")!;
+    expect(dirty.hidden).toBe(true);
+
+    // Editing marks form dirty; Reset requires two-step inline confirmation.
+    const costInput = app.querySelector<HTMLInputElement>('input[name="maxCostUSD"]')!;
+    costInput.value = "1.25";
+    costInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(dirty.hidden).toBe(false);
+    expect(dirty.textContent).toBe("Unsaved changes");
+
+    bar.querySelector<HTMLButtonElement>('button[data-act="reset"]')!.click();
+    const keepBtn = bar.querySelector<HTMLButtonElement>('button[data-act="keep-editing"]')!;
+    expect(keepBtn).not.toBeNull();
+    expect(costInput.value).toBe("1.25");
+    keepBtn.click();
+    expect(bar.querySelector('button[data-act="confirm-reset"]')).toBeNull();
+    expect(costInput.value).toBe("1.25");
+
+    bar.querySelector<HTMLButtonElement>('button[data-act="reset"]')!.click();
+    bar.querySelector<HTMLButtonElement>('button[data-act="confirm-reset"]')!.click();
+    await settle();
+    expect(app.querySelector<HTMLInputElement>('input[name="maxCostUSD"]')!.value).toBe("2");
+  });
 });

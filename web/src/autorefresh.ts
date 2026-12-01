@@ -6,10 +6,18 @@
 // A background tab slows to HIDDEN_SECONDS rather than stopping, so its title's needs-you count
 // still moves; shown again, an overdue refresh runs at once.
 
+import { icon } from "./icons";
+
 export const REFRESH_STORAGE_KEY = "maku:list-refresh";
 export const DEFAULT_SECONDS = 10;
 export const HIDDEN_SECONDS = 60;
-const CHOICES: [number, string][] = [[0, "Off"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]];
+const CHOICES: [number, string][] = [
+  [0, "Refresh: Off"],
+  [5, "Refresh: 5 s"],
+  [10, "Refresh: 10 s"],
+  [30, "Refresh: 30 s"],
+  [60, "Refresh: 1 min"],
+];
 
 // Clock is the timers and time the control runs on; tests drive it by hand.
 export interface Clock { now(): number; set(f: () => void, ms: number): unknown; clear(h: unknown): void }
@@ -75,13 +83,19 @@ export function mountAutoRefresh(host: HTMLElement, refresh: () => Promise<boole
   let seconds = readInterval(store);
   select.value = String(seconds);
   let paused = false, running = false, stopped = false, failed = false;
+  let lastPaused: boolean | undefined;
   let last = clock.now(); // the list on the page was read just now
   let updated = 0; // when a refresh last read the list; 0 until one has
   let timer: unknown;
 
   const show = () => {
     pause.hidden = seconds === 0;
-    pause.textContent = paused ? "▶ Resume" : "⏸ Pause";
+    if (lastPaused !== paused) {
+      lastPaused = paused;
+      const label = document.createElement("span");
+      label.textContent = paused ? "Resume" : "Pause";
+      pause.replaceChildren(icon(paused ? "play" : "pause"), label);
+    }
     pause.setAttribute("aria-pressed", String(paused));
     const at = updated ? time(updated) : "";
     const lead = paused ? "Paused" : failed ? "Refresh failed" : "";

@@ -278,15 +278,19 @@ describe("the room page", () => {
   const listed = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   // The summary fetch is not a list call: it gets a 503 and is not counted.
   const noSummary = Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) });
-  // The needs panel reads /api/needs beside the summary (needs.ts): the scripts here answer it, so a
-  // fake counts only the calls its test is about. The panel's own read is needs.test.ts's.
+  // The needs panel reads /api/needs beside the summary (needs.ts), and primary nav probes
+  // /api/routines, /api/learning and /api/policy/repositories: the scripts here answer them so a
+  // fake counts only the calls its test is about.
   const noNeeds = () => Promise.resolve(new Response(JSON.stringify({ apiVersion: "needs/v1", items: [] }), { status: 200 }));
   const isNeeds = (url: string) => String(url).startsWith("/api/needs");
+  const isNav = (url: string) => /^\/api\/(routines|learning|policy\/repositories)$/.test(String(url));
+  const noNav = () => Promise.resolve(new Response("", { status: 404 }));
   const lists = (...script: string[][]) => {
     const calls: number[] = [];
     const get = ((url: string) => {
       if (url.includes("/summary")) return noSummary;
       if (isNeeds(url)) return noNeeds();
+      if (isNav(url)) return noNav();
       calls.push(calls.length);
       return listed(script[Math.min(calls.length - 1, script.length - 1)].map((id) => ({ id })));
     }) as unknown as typeof fetch;
@@ -325,6 +329,7 @@ describe("the room page", () => {
     const p = page(((url: string) => {
       if (url.includes("/summary")) return noSummary;
       if (isNeeds(url)) return noNeeds();
+      if (isNav(url)) return noNav();
       asked++;
       return asked < 3 ? listed([]) : new Promise((r) => { answer = r; });
     }) as unknown as typeof fetch);
@@ -438,10 +443,10 @@ describe("the room page", () => {
     const calls: string[] = [];
     const get = vi.fn(async (url: string) => {
       calls.push(String(url));
-      return isNeeds(url) ? noNeeds() : new Response(JSON.stringify(sum), { status: 200 });
+      return isNeeds(url) ? noNeeds() : isNav(url) ? noNav() : new Response(JSON.stringify(sum), { status: 200 });
     }) as unknown as typeof fetch;
-    // The summary's reads alone: the needs panel reads the route beside it, on its own cadence.
-    const summaryCalls = () => calls.filter((u) => !isNeeds(u)).length;
+    // The summary's reads alone: the needs panel and nav probes read their own routes beside it.
+    const summaryCalls = () => calls.filter((u) => !isNeeds(u) && !isNav(u)).length;
     const p = page(get);
     await vi.advanceTimersByTimeAsync(0);
     expect(summaryCalls()).toBe(1);
@@ -557,8 +562,11 @@ describe("the room page", () => {
     p.join(snapshot(), 0, event(1, "message", { kind: "chat", text: "a", delivery: "none" }), event(2, "message", { kind: "chat", text: "b", delivery: "none" }));
     expect(p.app.querySelector("footer .status")?.textContent).toBe("live · 2 events");
     expect(p.app.querySelector("details.raw-events > summary")?.textContent).toBe("Raw events · seq 2 · gaps 0 · dups 0");
-    expect(p.app.querySelector("footer .theme-toggle")).not.toBeNull(); // the theme button moved to the dock
-    expect(p.app.querySelector("header .theme-toggle")).toBeNull();
+    expect(p.app.querySelector("header .header-actions nav.primary-nav")).not.toBeNull();
+    expect(p.app.querySelector("header .header-actions .theme-toggle")).not.toBeNull(); // unified chrome in header
+    expect(p.app.querySelector("footer .theme-toggle")).toBeNull();
+    expect(p.app.querySelector("main#main")).not.toBeNull();
+    expect(document.body.querySelector('a.skip-link[href="#main"]')).not.toBeNull();
   });
 
   // Review focus 5.
@@ -713,7 +721,7 @@ describe("the room page", () => {
 
     it("keeps the blocks and adds an error line when a refresh fails", async () => {
       const replies = [() => ok(sum("Running", "seq:1")), () => new Response("", { status: 503 })];
-      const p = page((async (url: string) => isNeeds(url) ? noNeeds() : replies.shift()!()) as unknown as typeof fetch);
+      const p = page((async (url: string) => isNeeds(url) ? noNeeds() : isNav(url) ? noNav() : replies.shift()!()) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
       p.join(snapshot(), 0);
       note(p, 1);
@@ -726,7 +734,7 @@ describe("the room page", () => {
 
     it("drops a response older than the one already rendered", async () => {
       const late: ((r: Response) => void)[] = [];
-      const p = page(((url: string) => isNeeds(url) ? noNeeds() : new Promise<Response>((r) => late.push(r))) as unknown as typeof fetch);
+      const p = page(((url: string) => isNeeds(url) ? noNeeds() : isNav(url) ? noNav() : new Promise<Response>((r) => late.push(r))) as unknown as typeof fetch);
       p.join(snapshot(), 0);
       note(p, 1);
       await tick(); // request 2 is out beside request 1
@@ -793,13 +801,13 @@ describe("the room page", () => {
       const calls: string[] = [];
       const get = vi.fn(async (url: string) => {
         calls.push(url);
-        return isNeeds(url) ? noNeeds() : { ok: true, status: 200, json: async () => sumWith(flow) };
+        return isNeeds(url) ? noNeeds() : isNav(url) ? noNav() : { ok: true, status: 200, json: async () => sumWith(flow) };
       }) as unknown as typeof fetch;
       const p = page(get);
       p.join(snapshot(), 0);
       await vi.advanceTimersByTimeAsync(0);
-      // The summary's reads alone: the needs panel reads the route beside it (needs.ts).
-      const summaryCalls = () => calls.filter((u) => !isNeeds(u)).length;
+      // The summary's reads alone: the needs panel and nav probes read their own routes beside it.
+      const summaryCalls = () => calls.filter((u) => !isNeeds(u) && !isNav(u)).length;
       return { p, summaryCalls };
     };
     const flow = { nodes: [node({})], ghosts: ["reviewer"] };

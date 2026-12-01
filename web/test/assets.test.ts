@@ -1,5 +1,7 @@
+// @vitest-environment node
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { buildSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 // One source tree, web/src/assets, feeds production (dist/assets), the preview and the demo.
@@ -37,11 +39,12 @@ describe("static assets", () => {
     for (const l of licences) expect(read(src, l).toString(), l).toContain("SIL Open Font License");
   });
 
-  it("builds into dist/assets: index.html alone at the root, every asset byte-identical", () => {
+  it("builds into dist/assets: index.html alone at the root, static assets byte-identical and app.css minified", () => {
     expect(readdirSync(dist).sort()).toEqual(["assets", "index.html"]);
     expect(files(join(dist, "assets"))).toEqual(["app.css", "app.js", ...brand, ...fonts].sort());
     for (const f of [...brand, ...fonts]) expect(read(dist, "assets", f).equals(read(src, f)), f).toBe(true);
-    expect(read(dist, "assets", "app.css").equals(read(web, "src", "app.css"))).toBe(true);
+    const builtCSS = buildSync({ entryPoints: [join(web, "src", "app.css")], minify: true, write: false }).outputFiles[0].contents;
+    expect(read(dist, "assets", "app.css").equals(Buffer.from(builtCSS))).toBe(true);
     expect(read(dist, "index.html").equals(read(web, "src", "index.html"))).toBe(true);
   });
 

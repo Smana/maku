@@ -125,6 +125,12 @@ const pairs = (t: Tokens) => [
   ["the focus ring on the page", t["--ring"], t["--muted"], 3],
   ["the focus ring on a card", t["--ring"], t["--card"], 3],
   ["the focus ring on a raised surface", t["--ring"], t["--surface-raised"], 3],
+  // Unified primary nav active tint, semantic state pills and failed decision rows.
+  ["the active primary nav label on its tint", t["--brand-header-foreground"], mix(t["--primary"], t["--brand-header"], 0.16), 4.5],
+  ["the warning state pill text on its 12% tint", t["--warning-foreground"], mix(t["--warning"], t["--card"], 0.12), 4.5],
+  ["body text on a failed timeline row", t["--card-foreground"], mix(t["--destructive"], t["--card"], 0.08), 4.5],
+  ["muted text on a failed timeline row", t["--muted-foreground"], mix(t["--destructive"], t["--card"], 0.08), 4.5],
+  ["link text on a failed timeline row", t["--link"], mix(t["--destructive"], t["--card"], 0.08), 4.5],
 ] as const;
 
 // The matrices: [description, foreground, background, minimum, expectedRatio].

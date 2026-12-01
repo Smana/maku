@@ -97,8 +97,15 @@ interface RefusalBody {
   message?: string;
 }
 
+const usdFmt = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 function fmtUSD(usd: number): string {
-  return `$${usd.toFixed(2)}`;
+  return usdFmt.format(usd);
 }
 
 function outcomeWords(outcome?: string): string {

@@ -132,10 +132,29 @@ describe("Learning home", () => {
 
     await mountLearning(app, get, undefined, "?repo=Smana/maku");
 
-    // Separate benefit vs spend axes + cohort bias disclosure.
-    expect(app.querySelector('[data-axis="benefit"]')?.textContent).toContain("Human rescue delta: 22.0%");
+    // Document title, skip link + main#main, and unified primary nav.
+    expect(document.title).toBe("Smana/maku · Learning · Maku");
+    expect(app.querySelector("main#main")).not.toBeNull();
+    expect(document.querySelector('a.skip-link[href="#main"]')).not.toBeNull();
+    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/learning");
+
+    // Separate benefit vs spend axes + cohort bias disclosure + plain delta & spaced duration.
+    expect(app.querySelector('[data-axis="benefit"]')?.textContent).toContain("Human rescue delta: +22.0% (fewer human rescues)");
+    expect(app.querySelector('[data-axis="benefit"]')?.textContent).toContain("Flow duration delta: -45 s");
     expect(app.querySelector('[data-axis="benefit"]')?.textContent).toContain("Visible canary cohort bias");
     expect(app.querySelector('[data-axis="spend"]')?.textContent).toContain("$4.50 spent");
+
+    // Humanized claim kind on lesson cards, named filter selects, and scope="col" on table headers.
+    expect(app.textContent).toContain("implementer prevention");
+    expect(app.querySelector('select[name="status"]')).not.toBeNull();
+    expect(app.querySelector('select[name="stage"]')).not.toBeNull();
+    expect(app.querySelector('select[name="scope"]')).not.toBeNull();
+    expect(app.querySelector('select[name="repo"]')).not.toBeNull();
+    const ths = [...app.querySelectorAll(".learning-table th")];
+    expect(ths.length).toBeGreaterThan(0);
+    for (const th of ths) {
+      expect(th.getAttribute("scope")).toBe("col");
+    }
 
     // Single H1 inside .page-header, no banned eyebrow above headings, responsive table wrapper.
     expect(app.querySelectorAll("h1")).toHaveLength(1);
@@ -158,12 +177,47 @@ describe("Learning home", () => {
     expect(confirmBtn.textContent).toContain("Confirm pause");
     expect(confirmBtn.classList.contains("destructive")).toBe(true);
     confirmBtn.click();
-    await vi.waitFor(() => expect(posted.length).toBe(1));
+    await vi.waitFor(() => {
+      expect(posted.length).toBe(1);
+      expect(app.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')?.disabled).toBe(false);
+    });
     expect(posted[0]).toMatchObject({ action: "pause_learning", confirmed: true });
+
+    // Lesson Stop requires two-step inline confirmation and supports cancel.
+    const stopBtn = app.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!;
+    stopBtn.click();
+    expect(posted.length).toBe(1);
+    expect(app.querySelector('[data-learning-action="stop_lesson"]')?.textContent).toBe("Confirm stop");
+    app.querySelector<HTMLButtonElement>('[data-learning-action="cancel_stop"]')!.click();
+    expect(app.querySelector('[data-learning-action="cancel_stop"]')).toBeNull();
+    app.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
+    app.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
+    await vi.waitFor(() => {
+      expect(posted.length).toBe(2);
+      expect(app.querySelector<HTMLButtonElement>('.learning-action-row [data-learning-action="rollback_adaptation"]')?.disabled).toBe(false);
+    });
+    expect(posted[1]).toMatchObject({ action: "stop_lesson", targetID: "les_active_1" });
+
+    // Variant Roll back sits inside .learning-action-row, carries .destructive, and requires two-step confirmation.
+    const rbBtn = app.querySelector<HTMLButtonElement>('.learning-action-row [data-learning-action="rollback_adaptation"]')!;
+    expect(rbBtn).not.toBeNull();
+    expect(rbBtn.classList.contains("destructive")).toBe(true);
+    rbBtn.click();
+    expect(posted.length).toBe(2);
+    expect(app.querySelector('[data-learning-action="rollback_adaptation"]')?.textContent).toBe("Confirm rollback");
+    app.querySelector<HTMLButtonElement>('[data-learning-action="cancel_rollback"]')!.click();
+    expect(app.querySelector('[data-learning-action="cancel_rollback"]')).toBeNull();
+    app.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')!.click();
+    app.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')!.click();
+    await vi.waitFor(() => {
+      expect(posted.length).toBe(3);
+      expect(app.querySelector<HTMLButtonElement>('[data-learning-action="pause_learning"]')?.disabled).toBe(false);
+    });
+    expect(posted[2]).toMatchObject({ action: "rollback_adaptation", scopeKey: "Smana/maku|charts|implementer" });
 
     // Status filter refetches with query string and syncs URL.
     const replaceSpy = vi.spyOn(window.history, "replaceState");
-    const statusSel = app.querySelector<HTMLSelectElement>('select[aria-label="Lesson status"]')!;
+    const statusSel = app.querySelector<HTMLSelectElement>('select[name="status"]')!;
     statusSel.value = "quarantined";
     statusSel.dispatchEvent(new Event("change"));
     await vi.waitFor(() => {
@@ -171,6 +225,39 @@ describe("Learning home", () => {
     });
     expect(replaceSpy).toHaveBeenCalled();
     expect(String(replaceSpy.mock.calls.at(-1)?.[2])).toContain("status=quarantined");
+    replaceSpy.mockRestore();
+  });
+
+  it("populates repository switcher from /api/policy/repositories and reloads on switch", async () => {
+    const app = document.createElement("div");
+    document.body.append(app);
+    const urls: string[] = [];
+    const get = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url === "/api/policy/repositories") {
+        return new Response(JSON.stringify({ repositories: ["Smana/maku", "Smana/cloud-native-ref"] }), { status: 200 });
+      }
+      if (url.startsWith("/api/learning")) {
+        const repo = new URL(url, "http://localhost").searchParams.get("repo") || "Smana/maku";
+        return new Response(JSON.stringify({ ...sampleHome, repository: repo }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    await mountLearning(app, get, undefined, "?repo=Smana/maku");
+    const repoSel = app.querySelector<HTMLSelectElement>('.learning-home-head select[name="repo"]')!;
+    expect(repoSel).not.toBeNull();
+    expect([...repoSel.options].map((o) => o.value)).toEqual(["Smana/cloud-native-ref", "Smana/maku"]);
+
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    repoSel.value = "Smana/cloud-native-ref";
+    repoSel.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => {
+      expect(urls.some((u) => u.includes("repo=Smana%2Fcloud-native-ref"))).toBe(true);
+    });
+    expect(document.title).toBe("Smana/cloud-native-ref · Learning · Maku");
+    expect(String(replaceSpy.mock.calls.at(-1)?.[2])).toContain("repo=Smana%2Fcloud-native-ref");
     replaceSpy.mockRestore();
   });
 

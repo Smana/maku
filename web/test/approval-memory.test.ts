@@ -28,7 +28,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe("approval memory", () => {
   it("offers what each status allows: revoked and disabled are for good", () => {
-    expect(actionsFor("active")).toEqual(["revoke", "renew"]);
+    expect(actionsFor("active")).toEqual(["renew", "revoke"]);
     expect(actionsFor("suspended")).toEqual(["reconfirm", "revoke"]);
     expect(actionsFor("expired")).toEqual(["renew", "revoke"]);
     expect(actionsFor("revoked")).toEqual([]);
@@ -52,7 +52,7 @@ describe("approval memory", () => {
     const odd = fake({ "/api/approval-memory/grants/": { status: 409, body: { error: "<b>not a code</b>" } } });
     await expect(moveGrant(grant.id, "renew", {}, odd)).rejects.toThrow("HTTP 409");
   });
-  it("renders each grant as text, with its actions, and revokes on confirmation", async () => {
+  it("renders each grant as text, with its actions, and revokes on inline two-step confirmation", async () => {
     const calls: Call[] = [];
     const evil = { ...grant, id: "bbbbbbbbbbbbbbbbbbbbbbbbbb", createdBy: "<img src=x onerror=alert(1)>", status: "suspended" };
     const get = fake({
@@ -62,19 +62,42 @@ describe("approval memory", () => {
     const root = document.createElement("div");
     mountApprovalMemory(root, get);
     await flush();
+    expect(root.querySelector("h1")).toBeNull();
+    const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
+    expect(search.getAttribute("aria-label")).toBe("Search grants");
+    expect(search.spellcheck).toBe(false);
+    expect(search.autocomplete).toBe("off");
+    expect(root.querySelector('select[name="status"]')?.getAttribute("aria-label")).toBe("Filter by status");
+    expect(root.querySelector('.grants-note[role="status"]')?.getAttribute("aria-live")).toBe("polite");
+
     const rows = root.querySelectorAll<HTMLLIElement>("li.grant");
     expect(rows.length).toBe(2);
     expect(root.querySelector("img")).toBeNull();
     expect(rows[1].textContent).toContain("<img src=x onerror=alert(1)>");
-    expect([...rows[0].querySelectorAll("button")].map((b) => b.dataset.act)).toEqual(["revoke", "renew", "history"]);
-    expect([...rows[1].querySelectorAll("button")].map((b) => b.dataset.act)).toEqual(["reconfirm", "revoke", "history"]);
+    expect(rows[0].querySelector(".grant-title")?.textContent).toBe("smana/cloud-native-ref \u00b7 docs-broad");
+    expect(rows[0].querySelector('.state-pill[data-tone="ok"]')?.textContent).toBe("Active");
+    expect(rows[1].querySelector('.state-pill[data-tone="warn"]')?.textContent).toBe("Suspended");
+    expect([...rows[0].querySelectorAll("button")].map((b) => b.dataset.act)).toEqual(["renew", "history", "revoke"]);
+    expect([...rows[0].querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Renew", "History", "Revoke"]);
+    expect([...rows[1].querySelectorAll("button")].map((b) => b.dataset.act)).toEqual(["reconfirm", "history", "revoke"]);
+    expect(rows[0].querySelector("button[data-act=revoke]")?.classList.contains("destructive")).toBe(true);
+    expect(rows[0].querySelector("button[data-act=history]")?.getAttribute("aria-expanded")).toBe("false");
     expect(root.querySelector<HTMLAnchorElement>("a")!.getAttribute("href")).toBe("/api/approval-memory/export");
-    vi.stubGlobal("confirm", () => false);
-    rows[0].querySelector<HTMLButtonElement>("button[data-act=revoke]")!.click();
+
+    // Inline two-step confirm (no window.confirm): first click arms, Cancel disarms without POST.
+    const revoke = rows[0].querySelector<HTMLButtonElement>("button[data-act=revoke]")!;
+    revoke.click();
     await flush();
+    expect(revoke.textContent).toBe("Confirm revoke");
     expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
-    vi.stubGlobal("confirm", () => true);
-    rows[0].querySelector<HTMLButtonElement>("button[data-act=revoke]")!.click();
+    rows[0].querySelector<HTMLButtonElement>("button[data-act=revoke-cancel]")!.click();
+    expect(revoke.textContent).toBe("Revoke");
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+
+    // Arm again and confirm revoke.
+    revoke.click();
+    expect(revoke.textContent).toBe("Confirm revoke");
+    revoke.click();
     await flush();
     await flush();
     const post = calls.find((c) => c.init?.method === "POST")!;
@@ -113,10 +136,16 @@ describe("approval memory", () => {
     const root = document.createElement("div");
     mountApprovalMemory(root, get);
     await flush();
-    root.querySelector<HTMLButtonElement>("button[data-act=history]")!.click();
+    const historyBtn = root.querySelector<HTMLButtonElement>("button[data-act=history]")!;
+    expect(historyBtn.getAttribute("aria-expanded")).toBe("false");
+    historyBtn.click();
     await flush();
     await flush();
+    expect(historyBtn.getAttribute("aria-expanded")).toBe("true");
     expect(root.querySelector(".grant-history")!.textContent).toContain("used (v2) by system:factory on #7");
+    historyBtn.click();
+    expect(historyBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector(".grant-history")).toBeNull();
   });
   it("prefills merge and create rule from a decision's link", () => {
     expect(ruleFromQuery("?repository=smana/x&class=docs-broad&pr=12&policy=0123456789ab&file=a.md&file=b.md")).toEqual({
@@ -131,9 +160,12 @@ describe("approval memory", () => {
     const p: Proposal = { predicate: { repository: "smana/x", class: "docs-broad", files: ["docs/a\\.md"], policyHash: "0123456789ab" },
       matches: "a future pull request of smana/x …", outside: ["the breaker and the daily caps"], expiresAt: "2027-02-06T00:00:00Z",
       revoke: "POST /api/approval-memory/grants/<id>/revoke, once saved", mergeOnce: "approve the pull request's head on GitHub" };
-    const t = proposalView(p).textContent!;
+    const view = proposalView(p);
+    const t = view.textContent!;
+    const expectedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date("2027-02-06T00:00:00Z"));
+    expect(view.querySelector("time")?.getAttribute("datetime")).toBe("2027-02-06T00:00:00Z");
     for (const want of ["every caught file matches docs/a\\.md", "Future pull requests it would match", "a future pull request of smana/x",
-      "the breaker and the daily caps", "Expires 2027-02-06", "/revoke, once saved", "Merge once instead: approve"]) expect(t).toContain(want);
+      "the breaker and the daily caps", `Expires ${expectedDate}`, "/revoke, once saved", "Merge once instead: approve"]) expect(t).toContain(want);
   });
   it("previews before it saves, then saves the previewed rule and lists it", async () => {
     const calls: Call[] = [];
@@ -164,14 +196,64 @@ describe("approval memory", () => {
     expect(calls.some((c) => c.path === "/api/approval-memory/grants" && c.init?.method === "POST")).toBe(true);
     expect(root.querySelector(".rule-preview")!.textContent).toContain("Rule saved: aaaaaaaa");
   });
-  it("says why a preview was refused, and offers no save", async () => {
+  it("says why a preview was refused in plain English, wraps rule inputs in a form, and offers no save", async () => {
     const root = document.createElement("div");
     mountApprovalMemory(root, fake({ "/api/approval-memory/preview": { status: 403, body: { error: "repository_permission" } },
       "/api/approval-memory/grants": { status: 200, body: { grants: [] } } }));
     await flush();
+    const ruleForm = root.querySelector("section.rule form");
+    expect(ruleForm).not.toBeNull();
+    expect(ruleForm?.querySelector<HTMLInputElement>('input[name="repository"]')?.spellcheck).toBe(false);
+    expect(ruleForm?.querySelector<HTMLInputElement>('input[name="repository"]')?.autocomplete).toBe("off");
     root.querySelector<HTMLButtonElement>("button[data-act=preview]")!.click();
     await flush();
-    expect(root.querySelector(".rule-out")!.textContent).toBe("No preview: repository_permission");
+    expect(root.querySelector(".rule-out")!.textContent).toBe("No preview: Only a maintainer with write access to this repository may do this.");
     expect(root.querySelector<HTMLButtonElement>("button[data-act=create]")!.hidden).toBe(true);
+  });
+
+  it("debounces search input and discards out-of-order responses", async () => {
+    vi.useFakeTimers();
+    const pending: Array<{ q: string; resolve: (r: Response) => void }> = [];
+    const get = ((path: string) => new Promise<Response>((resolve) => {
+      const q = new URL(path, "http://localhost").searchParams.get("q") ?? "";
+      pending.push({ q, resolve });
+    })) as unknown as typeof fetch;
+    try {
+      const root = document.createElement("div");
+      mountApprovalMemory(root, get);
+      // Resolve initial load
+      pending.shift()!.resolve(new Response(JSON.stringify({ grants: [grant] }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
+      search.value = "a";
+      search.dispatchEvent(new Event("input"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(pending).toHaveLength(0); // still debouncing
+
+      await vi.advanceTimersByTimeAsync(60);
+      expect(pending).toHaveLength(1);
+      expect(pending[0].q).toBe("a");
+
+      search.value = "ab";
+      search.dispatchEvent(new Event("input"));
+      await vi.advanceTimersByTimeAsync(160);
+      expect(pending).toHaveLength(2);
+      expect(pending[1].q).toBe("ab");
+
+      // Newer response ("ab") arrives first, older ("a") arrives second and must be discarded.
+      const newer = { ...grant, id: "cccccccccccccccccccccccccc", class: "newer-class" };
+      const stale = { ...grant, id: "dddddddddddddddddddddddddd", class: "stale-class" };
+      pending[1].resolve(new Response(JSON.stringify({ grants: [newer] }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(root.querySelector("li.grant")?.textContent).toContain("newer-class");
+
+      pending[0].resolve(new Response(JSON.stringify({ grants: [stale] }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(root.querySelector("li.grant")?.textContent).toContain("newer-class");
+      expect(root.querySelector("li.grant")?.textContent).not.toContain("stale-class");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

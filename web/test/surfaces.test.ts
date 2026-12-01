@@ -27,12 +27,13 @@ describe("the aurora gradient", () => {
 
 describe("cards", () => {
   const cards = [".class-card", ".settings-card", ".cli-card", ".policy-header", ".settings .proposal",
-    ".approval", ".needs-other li.need", ".tool", ".not-migrated", ".grant", ".sk-msg"];
+    ".approval", ".needs-other li.need", ".tool", ".not-migrated", ".grant", ".sk-msg",
+    ".routine-card", ".learning-axis-card", ".learning-item", ".learning-table-wrap"];
   it.each(cards)("%s takes the card shape", (sel) => {
     const b = rule(sel);
     expect(b).toMatch(/border-radius:\s*var\(--radius-md\)/);
-    // a .tool is a dense one-line row: its summary keeps its own padding, the card shape is the frame
-    if (sel !== ".tool" && sel !== ".sk-msg") expect(b).toMatch(/padding:\s*var\(--space-4\)/);
+    // a .tool is a dense one-line row and .learning-table-wrap wraps a full-bleed table
+    if (sel !== ".tool" && sel !== ".sk-msg" && sel !== ".learning-table-wrap") expect(b).toMatch(/padding:\s*var\(--space-4\)/);
     expect(b).toMatch(/border:\s*1px solid var\(--border\)/);
     expect(b).not.toMatch(/box-shadow:\s*var\(--shadow-border/);
   });
@@ -84,11 +85,15 @@ describe("the next-step box", () => {
 describe("a status", () => {
   // A status is a word plus a colour; the colour sits on the card's own 1 px border or on the
   // status icon, never on a side stripe curving round a 16 px corner.
-  const noStripe = [".tool.st-rejected", ".tool.st-error", ".rooms .row-status"];
+  const noStripe = [".tool.st-rejected", ".tool.st-error", ".rooms .row-status", ".routine-card",
+    '.routine-card[data-attention="paused"]', '.routine-card[data-attention="breaker"]'];
   it.each(noStripe)("%s draws no side stripe", (sel) => {
     const b = rule(sel);
     expect(b).not.toMatch(/inset\s+-?\d+px\s+0\s+0/);
     expect(b).not.toMatch(/border-(left|right|inline)/);
+  });
+  it("draws no ::before side stripe on routine cards", () => {
+    expect(css).not.toMatch(/\.routine-card\[data-attention=[^\]]+\]::before/);
   });
   // The one allowed status stripe: the approval and need cards keep the owner's warning bar
   // (#345), a ::before drawn straight between the 16 px corners, not a border or an inset shadow.
@@ -106,6 +111,8 @@ describe("a status", () => {
   it.each([
     [".tool.st-rejected", "--warning-border"],
     [".tool.st-error", "--destructive"],
+    ['.routine-card[data-attention="paused"]', "--warning-border"],
+    ['.routine-card[data-attention="breaker"]', "--destructive"],
   ])("%s tones its border with %s", (sel, tok) => {
     expect(rule(sel)).toMatch(new RegExp(`border-color:\\s*var\\(${tok}\\)`));
   });

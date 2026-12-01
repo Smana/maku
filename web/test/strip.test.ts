@@ -255,23 +255,32 @@ describe("the title strip", () => {
   // D5: NEXT says only what the room waits on; what Needs you holds, the pill takes you to.
   describe("NEXT", () => {
     const yourMove = (h: HTMLElement) => [...h.querySelectorAll(".strip-next .waiting")].map((d) => d.textContent);
-    it("holds only the waiting line while approvals wait in Needs you", () => {
+    it("suppresses the NEXT box while approvals or Needs-you cards already hold the action", () => {
       const { h, strip } = mount();
       strip.update(input({ approvals: { total: 2, mine: 2 }, needs: 2, summary: { ...summary(), step: { kind: "approve", label: "approve here" } } }));
-      expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides"]);
+      expect(yourMove(h)).toEqual([]);
+      expect(h.querySelector(".strip-next")).toBeNull();
+      expect(h.querySelector(".next-label")).toBeNull();
       expect(h.querySelector(".approvals-banner")).toBeNull();
+      // Even when the viewer cannot decide (needs: 0), pending approvals still suppress duplicate NEXT copy.
+      strip.update(input({ approvals: { total: 1, mine: 0 }, needs: 0, summary: summary() }));
+      expect(h.querySelector(".strip-next")).toBeNull();
     });
-    it("keeps a step that is no Needs-you item, and drops one that is", () => {
+    it("keeps a step that is no Needs-you item when needs is zero, and drops NEXT once Needs you holds it", () => {
       const { h, strip } = mount();
       const step = { kind: "pr" as const, label: "review and merge or close PR #77", url: "https://github.com/o/r/pull/77" };
       strip.update(input({ summary: { ...summary(), step } }));
       expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides", "Your move: review and merge or close PR #77"]);
       const merge = { kind: "merge" as const, id: "77", what: "merge it", url: step.url };
-      strip.update(input({ needs: 1, summary: { ...summary(), step, needsYou: [merge] } }));
+      // Still drops a step already listed in summary.needsYou even when needs is 0.
+      strip.update(input({ needs: 0, summary: { ...summary(), step, needsYou: [merge] } }));
       expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides"]);
+      // Once Needs-you holds the card (needs > 0), the NEXT box is suppressed altogether.
+      strip.update(input({ needs: 1, summary: { ...summary(), step, needsYou: [merge] } }));
+      expect(h.querySelector(".strip-next")).toBeNull();
       const answer = { kind: "answer" as const, label: "answer the question on issue #3", url: "https://github.com/o/r/issues/3" };
       const question = { kind: "question" as const, id: "3", what: "a question", url: answer.url };
-      strip.update(input({ needs: 1, summary: { ...summary(), step: answer, needsYou: [question] } }));
+      strip.update(input({ needs: 0, summary: { ...summary(), step: answer, needsYou: [question] } }));
       expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides"]);
     });
     it("is absent with nothing to say", () => {
@@ -282,7 +291,8 @@ describe("the title strip", () => {
       expect(h.querySelector(".next-label")).toBeNull();
     });
   });
-  it("sets a backticked command as code with a copy button, and the rest as text", async () => {
+  it("sets a backticked command as code with a copy button that announces and resets after 2s, and the rest as text", async () => {
+    vi.useFakeTimers();
     const { h, strip } = mount();
     let copied = "";
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (t: string) => { copied = t; return Promise.resolve(); } } });
@@ -293,13 +303,23 @@ describe("the title strip", () => {
       expect([...line.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["/factory retry", "<img src=x>"]);
       expect(line.querySelector("img")).toBeNull();
       const copy = line.querySelector<HTMLButtonElement>("button.copy-code")!;
+      const live = line.querySelector<HTMLElement>(".copy-live")!;
+      expect(live.getAttribute("role")).toBe("status");
+      expect(live.getAttribute("aria-live")).toBe("polite");
       expect(copy.getAttribute("aria-label")).toBe("Copy /factory retry");
       copy.click();
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
       expect(copied).toBe("/factory retry");
       expect(copy.textContent).toBe("Copied");
+      expect(live.textContent).toBe("Copied /factory retry");
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(copy.textContent).toBe("Copied");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(copy.textContent).toBe("Copy");
+      expect(live.textContent).toBe("");
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
+      vi.useRealTimers();
     }
   });
   it("names a step no Needs-you card holds, and links the PR for a room held on GitHub", () => {

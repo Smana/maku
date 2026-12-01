@@ -171,6 +171,11 @@ describe("room inline provenance and 5-view drawer", () => {
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     expect(lessonTab.getAttribute("aria-selected")).toBe("true");
 
+    // Status renders as a toned .state-pill instead of flat unstyled text.
+    const statusPill = document.querySelector<HTMLElement>('.learning-kv .state-pill[data-tone="ok"]');
+    expect(statusPill).not.toBeNull();
+    expect(statusPill?.textContent).toBe("active");
+
     // Technical tokens carry translate="no".
     expect(document.querySelector(".learning-code")?.getAttribute("translate")).toBe("no");
 
@@ -181,18 +186,45 @@ describe("room inline provenance and 5-view drawer", () => {
     expect(document.querySelector(".learning-drawer")?.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(closeBtn);
 
-    // One-click scoped stop and undo.
+    // Two-step scoped stop (with cancel) and undo.
+    document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
+    expect(actions.length).toBe(0);
+    expect(document.querySelector('[data-learning-action="stop_lesson"]')?.textContent).toBe("Confirm stop");
+    document.querySelector<HTMLButtonElement>('[data-learning-action="cancel_stop"]')!.click();
+    expect(document.querySelector('[data-learning-action="cancel_stop"]')).toBeNull();
+
+    document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
     document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-learning-action="undo_dispute"]')).not.toBeNull();
+      const undo = document.querySelector<HTMLButtonElement>('[data-learning-action="undo_dispute"]');
+      expect(undo).not.toBeNull();
+      expect(undo?.disabled).toBe(false);
     });
     expect(actions[0]).toMatchObject({ action: "stop_lesson", targetID: "les_chart_1" });
 
     document.querySelector<HTMLButtonElement>('[data-learning-action="undo_dispute"]')!.click();
     await vi.waitFor(() => {
       expect(actions.length).toBe(2);
+      expect(document.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')?.disabled).toBe(false);
     });
     expect(actions[1]).toMatchObject({ action: "undo_dispute", originalDisputeID: "disp_42" });
+
+    // Roll back variant carries .destructive and requires two-step confirmation.
+    const rbBtn = document.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')!;
+    expect(rbBtn.classList.contains("destructive")).toBe(true);
+    rbBtn.click();
+    expect(actions.length).toBe(2);
+    expect(document.querySelector('[data-learning-action="rollback_adaptation"]')?.textContent).toBe("Confirm rollback");
+    document.querySelector<HTMLButtonElement>('[data-learning-action="cancel_rollback"]')!.click();
+    expect(document.querySelector('[data-learning-action="cancel_rollback"]')).toBeNull();
+
+    document.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')!.click();
+    await vi.waitFor(() => {
+      expect(actions.length).toBe(3);
+      expect(document.querySelector<HTMLButtonElement>('[data-learning-action="rollback_adaptation"]')?.disabled).toBe(false);
+    });
+    expect(actions[2]).toMatchObject({ action: "rollback_adaptation", scopeKey: "Smana/maku|charts|implementer" });
 
     // Escape closes drawer and restores body overflow.
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -236,8 +268,9 @@ describe("room inline provenance and 5-view drawer", () => {
       expect(document.querySelector('[data-learning-action="stop_lesson"]')).not.toBeNull();
     });
 
-    const stopBtn = document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!;
-    stopBtn.click();
+    // Arm then confirm stop_lesson -> buttons disable while request is in flight.
+    document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')!.click();
     expect(document.querySelector<HTMLButtonElement>('[data-learning-action="stop_lesson"]')?.disabled).toBe(true);
 
     resolveAction!(new Response(JSON.stringify({
