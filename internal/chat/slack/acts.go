@@ -545,7 +545,7 @@ func loopResultLine(action, code, mirror, user, by string) (outcome, line string
 		return "refused", actSplitNotMaintainerLine, false
 	case action == actAmend && standingCode(code):
 		return "refused", actAmendNotAllowedLine, false
-	case action == actSteer && (code == "not_permitted" || code == "repository_permission" || code == "not_allowed"):
+	case action == actSteer && standingCode(code):
 		return "refused", actSteerNotPermittedLine, false
 	}
 	return actResultLine(action, code, user, by)
@@ -684,11 +684,13 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}
-	var opened ActPayload
+	opened := ActPayload{Action: act, Room: v.Room}
 	if fixedLine(act) && pauseSettled(code) {
 		// Verified: the Confirm's own metadata names the pause card it was opened from.
 		if msg, err := a.Slack.Message(ctx, in.Channel, in.MessageTS); err == nil {
-			opened, _ = msg.Metadata.actPayload()
+			if meta, ok := msg.Metadata.actPayload(); ok {
+				opened = meta
+			}
 		}
 	}
 	err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)

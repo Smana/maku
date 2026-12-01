@@ -323,9 +323,10 @@ func (m *pauseMemo) settle(room string) (channel, ts string) {
 }
 
 // pauseOpen is an opener's press on the pause card msg: the card must still be open and the opener
-// and its value must agree; the act must be on here; and the clicker must be the thread's requester
-// or filer (R13). Only then is the Confirm posted for the clicker. Every refusal is told to the
-// clicker alone, and posts nothing in the thread.
+// and its value must agree; the act must be on here; and, except for split decisions (which anyone
+// in the thread may open under spec §4.5), the clicker must be the thread's requester or filer
+// (R13). Only then is the Confirm posted for the clicker. Every refusal is told to the clicker
+// alone, and posts nothing in the thread.
 func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread string) string {
 	act, room, ok := parsePauseValue(in.Value)
 	if !ok || pauseOpeners[in.ActionID] != act || (msg.Metadata != nil && msg.Metadata.EventType == actClosedEventType) {
@@ -401,31 +402,28 @@ func pauseSettled(code string) bool {
 	return false
 }
 
-// closePause rewrites the pause card a settled fixed Confirm was opened from (p.Card) to the one
-// outcome line, its openers removed and its metadata closed. A card the App cannot rewrite is logged:
-// its openers then answer the same settled code.
+// closePause settles the room's pause round and rewrites its pause card to the one outcome line,
+// its openers removed and its metadata closed. A Confirm opened from a card names it in p.Card; a
+// phrase-opened Confirm or a revise names none, so the room's pause memo names it. A card the App
+// cannot rewrite is logged: its openers then answer the same settled code.
 func (a *App) closePause(ctx context.Context, channel string, p ActPayload, code, line string) {
-	if p.Action == actPlanRevise && code == "plan_revised" {
-		// A revise from a reply settles the round too (final review M1): the card it leaves would
-		// approve the next round's plan. It names no card, so the room's memo says which.
-		if ch, ts := a.pauses.settle(p.Room); tsRE.MatchString(ts) {
-			unlock := a.edits.lock(ch, ts)
-			defer unlock()
-			if err := a.closeActMessage(ctx, ch, ts, line); err != nil {
-				a.log().Warn("pause card close failed", "channel", ch, "ts", ts, "err", err)
-			}
-		}
-		return
-	}
-	if !fixedLine(p.Action) || !pauseSettled(code) || !tsRE.MatchString(p.Card) {
+	settled := (p.Action == actPlanRevise && code == "plan_revised") || (fixedLine(p.Action) && pauseSettled(code))
+	if !settled {
 		return
 	}
 	// The round is over: the room's next pause, identical or not, is a new card.
-	a.pauses.settle(p.Room)
-	unlock := a.edits.lock(channel, p.Card)
+	memoCh, memoTS := a.pauses.settle(p.Room)
+	ch, ts := channel, p.Card
+	if !tsRE.MatchString(ts) {
+		ch, ts = memoCh, memoTS
+	}
+	if ch == "" || !tsRE.MatchString(ts) {
+		return
+	}
+	unlock := a.edits.lock(ch, ts)
 	defer unlock()
-	if err := a.closeActMessage(ctx, channel, p.Card, line); err != nil {
-		a.log().Warn("pause card close failed", "channel", channel, "ts", p.Card, "err", err)
+	if err := a.closeActMessage(ctx, ch, ts, line); err != nil {
+		a.log().Warn("pause card close failed", "channel", ch, "ts", ts, "err", err)
 	}
 }
 

@@ -648,34 +648,81 @@ func TestLoopIDsAreDispatched(t *testing.T) {
 	}
 }
 
-// Final review M1: a revise settles the round, so its pause card is closed (no stale opener approves
-// the next round's plan) and the next plan_review is a new card even with the same text.
+// Final review M1: a revise (on either transport) or a phrase-opened decision settles the round,
+// so its pause card is closed (no stale opener approves the next round's plan) and the next
+// plan_review is a new card even with the same text.
 func TestReviseClosesThePauseCard(t *testing.T) {
-	rig, _ := pauseRig(t, "plan_review", "plan")
-	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
-	rig.webhook(pauseEvent("plan_review"))
-	card := rig.lastPost()
-	rig.broker.actAnswer = "plan_revised"
-	rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
-	confirm := rig.lastPost()
-	if id, _ := confirmOf(t, confirm); id != chat.ActionPlanRevise {
-		t.Fatalf("Confirm %s", id)
-	}
-	pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
-	var closed bool
-	for _, e := range rig.slack.proposalEdits() {
-		if e.ts == card.ts && string(e.blocks) == "[]" {
-			closed = true
+	assertClosed := func(t *testing.T, rig *appRig, cardTS string) {
+		t.Helper()
+		var closed bool
+		for _, e := range rig.slack.proposalEdits() {
+			if e.ts == cardTS && string(e.blocks) == "[]" {
+				closed = true
+			}
+		}
+		if !closed {
+			t.Fatalf("the pause card %s was not closed: %+v", cardTS, rig.slack.proposalEdits())
+		}
+		before := len(rig.posts())
+		rig.webhook(pauseEvent("plan_review"))
+		if len(rig.posts()) != before+1 {
+			t.Fatal("the next round's identical pause posted no card")
 		}
 	}
-	if !closed {
-		t.Fatalf("the pause card %s was not closed: %+v", card.ts, rig.slack.proposalEdits())
-	}
-	before := len(rig.posts())
-	rig.webhook(pauseEvent("plan_review"))
-	if len(rig.posts()) != before+1 {
-		t.Fatal("the next round's identical pause posted no card")
-	}
+
+	t.Run("socket revise", func(t *testing.T) {
+		rig, _ := pauseRig(t, "plan_review", "plan")
+		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+		rig.webhook(pauseEvent("plan_review"))
+		card := rig.lastPost()
+		rig.broker.actAnswer = "plan_revised"
+		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		confirm := rig.lastPost()
+		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanRevise {
+			t.Fatalf("Confirm %s", id)
+		}
+		pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
+		assertClosed(t, rig, card.ts)
+	})
+
+	t.Run("events revise", func(t *testing.T) {
+		rig, _ := pauseRig(t, "plan_review", "plan")
+		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+		rig.webhook(pauseEvent("plan_review"))
+		card := rig.lastPost()
+		rig.replySaid("U02DEF", "1729.9001", "use the v2 link instead")
+		confirm := rig.lastPost()
+		id, value := confirmOf(t, confirm)
+		if id != chat.ActionPlanRevise {
+			t.Fatalf("Confirm %s", id)
+		}
+		eventsTransport(rig, newFakeVerify(t))
+		rig.broker.actAnswer = "plan_revised"
+		body := formBody(pressPayload(t, func(m map[string]any) {
+			m["container"] = map[string]any{"type": "message", "message_ts": confirm.ts, "channel_id": "C03"}
+			m["message"] = map[string]any{"ts": confirm.ts, "blocks": confirm.blocks}
+			m["actions"] = action(id, value)
+		}))
+		if st := rig.postInteraction(body); st != http.StatusOK {
+			t.Fatalf("press: %d", st)
+		}
+		assertClosed(t, rig, card.ts)
+	})
+
+	t.Run("phrase approve closes pause card", func(t *testing.T) {
+		rig, _ := pauseRig(t, "plan_review", "plan")
+		rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
+		rig.webhook(pauseEvent("plan_review"))
+		card := rig.lastPost()
+		rig.broker.actAnswer = "plan_approved"
+		rig.replySaid("U02DEF", "1729.9001", "approve plan")
+		confirm := rig.lastPost()
+		if id, _ := confirmOf(t, confirm); id != chat.ActionPlanApprove {
+			t.Fatalf("Confirm %s", id)
+		}
+		pressConfirm(t, rig, "U02DEF", confirm, "1729.0601")
+		assertClosed(t, rig, card.ts)
+	})
 }
 
 // Final review M2: a standing refusal on a plan, split or amend says who may, never the stop line.
