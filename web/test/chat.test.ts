@@ -610,3 +610,22 @@ describe("a brief", () => {
       .toBe("Agent factory task g: the original task, snapshotted when it was accepted.");
   });
 });
+
+// Chat v5 §4.4: a task_amended message is the human's change to the task, shown as theirs and marked
+// as one; a message of a kind the page does not know still renders.
+describe("ChatView task amendments", () => {
+  it("renders an amendment as the human's change to the task", () => {
+    const { el } = view([ev(1, "message", { kind: "task_amended", text: "also cover the **README**", delivery: "none" }, { kind: "human", id: "human:291" })]);
+    const msg = el.querySelector(".msg")!;
+    expect(msg.className).toContain("from-human");
+    expect(msg.querySelector("header")?.textContent).toContain("291");
+    expect(msg.querySelector(".chip-amended")?.textContent).toBe("changed the task");
+    expect(msg.querySelector(".bubble strong")?.textContent).toBe("README");
+    inert(el);
+  });
+  it("never drops a message of an unknown kind", () => {
+    const { el } = view([ev(1, "message", { kind: "kind_from_the_future", text: "still here", delivery: "none" }, { kind: "human", id: "human:291" })]);
+    expect(el.querySelector(".msg .bubble")?.textContent).toContain("still here");
+    expect(el.querySelector(".chip-amended")).toBeNull();
+  });
+});

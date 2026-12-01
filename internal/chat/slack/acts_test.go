@@ -28,7 +28,7 @@ func actsRig(t *testing.T, intentActions ...string) (*appRig, *answerBroker) {
 	ch.IntentActions = intentActions
 	rig.app.Channels["C03"] = ch
 	filedThread(rig, answerRoom)
-	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS})
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 	ab := &answerBroker{stubBroker: rig.broker, sum: answerSummary()}
 	rig.app.Broker = ab
 	return rig, ab
@@ -139,8 +139,12 @@ func TestStopPhraseDrawsConfirm(t *testing.T) {
 				t.Fatalf("blocks = %+v", blocks)
 			}
 			btns := blocks[1].buttons(t)
-			wantVal := `{"room":"` + answerRoom + `","by":"U02DEF"}`
-			if len(btns) != 2 ||
+			if len(btns) != 2 {
+				t.Fatalf("buttons = %+v", btns)
+			}
+			nonce := loopValue(t, btns[0].Value).Nonce
+			wantVal := `{"room":"` + answerRoom + `","by":"U02DEF","n":"` + nonce + `"}`
+			if nonce == "" ||
 				btns[0].Text.Text != tc.confirmText || btns[0].ActionID != actGrammar[tc.action] || btns[0].Value != wantVal ||
 				btns[1].Text.Text != "Cancel" || btns[1].ActionID != actionActCancel || btns[1].Value != "v1|act|"+tc.action+"|"+answerRoom {
 				t.Fatalf("buttons = %+v", btns)
@@ -192,6 +196,7 @@ func TestStopPhraseWithoutSwitch(t *testing.T) {
 
 func TestStopButtonNamesPresser(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
+	asRequested(rig)
 	rig.webhook(`{"type":"room.waiting_for_human","room":"` + answerRoom + `","reason":"review_requested"}`)
 
 	waitPost := rig.lastPost()

@@ -53,8 +53,8 @@ const AnnotationStop = "agents.ogenki.io/stop"
 // sponsored route (SI23), formatted "<retries>:<login>".
 const AnnotationRetry = "agents.ogenki.io/retry"
 
-// AnnotationChatAct records the last chat action the sponsored stop, retry or answer route took on
-// the task and how it reached the broker, "<stop|retry|answer>:<signed|unsigned>" (v5 §3.1): the
+// AnnotationChatAct records the last chat action the sponsored stop, retry, answer, plan or split
+// route took on the task and how it reached the broker, "<kind>:<signed|unsigned>" (v5 §3.1): the
 // task's facts carry it into the room, so an audit can tell a signed click from the adapter's word.
 const AnnotationChatAct = "agents.ogenki.io/chat-act"
 
@@ -65,6 +65,14 @@ const AnnotationPlanDecision = "agents.ogenki.io/plan-decision"
 // AnnotationSplitDecision carries a split decision (accept, decline) posted to
 // POST /v1/tasks/{task}/splits (phase G1).
 const AnnotationSplitDecision = "agents.ogenki.io/split-decision"
+
+// AnnotationAmendMirrored is the room event seqs of the task amendments POST
+// /v1/tasks/{task}/amends has mirrored onto the task's issue (SI9), comma-separated, newest last,
+// at most MaxAmendMirrored: a seq sent twice posts one comment.
+const AnnotationAmendMirrored = "agents.ogenki.io/amend-mirrored"
+
+// MaxAmendMirrored bounds AnnotationAmendMirrored's list.
+const MaxAmendMirrored = 64
 
 // AnnotationRevert records a maintainer's factory/revert on an auto-merged PR, within the window (§6.4).
 const AnnotationRevert = "agents.ogenki.io/revert"

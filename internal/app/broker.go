@@ -645,8 +645,11 @@ func slackAndChatRoutes(humans *humanapi.Server, cfg config.Config, st *store.St
 			Identity: humans.Identity, Access: humans.Access,
 			Tasks: runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}, Metrics: m, Logger: log}
 		if synth {
+			// The conversational loop's routes (plan, split, steer, amend) have no legacy block, so a
+			// synthesized provider serves none of them.
 			humans.ChatActKinds = map[humanapi.ChatActionKind]bool{humanapi.ChatStop: cfg.Human.SlackStop != nil,
-				humanapi.ChatRetry: cfg.Human.SlackRetry != nil, humanapi.ChatAnswer: cfg.Human.SlackAnswer != nil}
+				humanapi.ChatRetry: cfg.Human.SlackRetry != nil, humanapi.ChatAnswer: cfg.Human.SlackAnswer != nil,
+				humanapi.ChatPlan: false, humanapi.ChatSplit: false, humanapi.ChatSteer: false, humanapi.ChatAmend: false}
 		}
 	}
 }

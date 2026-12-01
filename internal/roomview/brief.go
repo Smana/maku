@@ -308,9 +308,9 @@ func (c *card) briefLinks(in BriefIn) {
 	c.line("Links: " + strings.Join(parts, " · "))
 }
 
-// Untrusted is the strings of in that an agent wrote: the blocker's words, and the changed items whose
-// text is an agent's — a note, a handoff, an approval's question, a judge's reason (ChangeSet's own
-// rule). Each belongs in a code span or in escaped prose, never in a structural node, and the goldens
+// Untrusted is the strings of in that an agent or a person wrote: the blocker's words, and the
+// changed items whose text is an agent's — a note, a handoff, an approval's question, a judge's
+// reason — or a human's task amendment (ChangeSet's own rule). Each belongs in a code span or in escaped prose, never in a structural node, and the goldens
 // hold it there (offline proof 8). The issue's title is not listed: the brief escapes it into its bold
 // title line, as the card escapes it into a heading.
 func (in BriefIn) Untrusted() []string {
@@ -320,7 +320,7 @@ func (in BriefIn) Untrusted() []string {
 	}
 	for _, m := range in.Changed.Items {
 		switch m.Kind {
-		case kindNote, kindHandoff, kindJudge, kindApprovalRequested:
+		case kindNote, kindHandoff, kindJudge, kindApprovalRequested, kindAmended:
 			out = append(out, m.Text)
 		}
 	}

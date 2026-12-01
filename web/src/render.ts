@@ -114,6 +114,14 @@ export function deliveryChip(p: any): HTMLElement | null {
   return el("span", `chip chip-delivery dl-${cls(p.delivery)}`, label);
 }
 
+// kindChip marks a message whose kind changes what it is (chat v5 §4.4): a human's task_amended
+// message is their change to the task, quoted to every later run; only the broker's amend route
+// writes one, as the human, so another actor's is not marked. Any other message gets none (null)
+// and renders as any other: a kind the page does not know is never dropped.
+export function kindChip(ev: RoomEvent): HTMLElement | null {
+  return ev.payload?.kind === "task_amended" && ev.actor?.kind === "human" ? el("span", "chip chip-amended", "changed the task") : null;
+}
+
 // handoffHead names a handoff's roles and the commit it hands over.
 export function handoffHead(p: any): string {
   return `handoff ${p.fromRole ?? "?"} → ${p.toRole ?? "?"}${p.commit ? " @ " + String(p.commit).slice(0, 7) : ""}`;
@@ -137,6 +145,8 @@ export function renderEvent(ev: RoomEvent): HTMLElement {
       {
         const chip = deliveryChip(p);
         if (chip) head.append(chip);
+        const kind = kindChip(ev);
+        if (kind) head.append(kind);
       }
       if (p.kind === "review_verdict") row.append(el("div", `verdict verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
       row.append(markdown(String(p.text ?? "")));

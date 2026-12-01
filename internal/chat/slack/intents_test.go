@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/summary"
@@ -23,6 +24,7 @@ func shadowRig(t *testing.T, ch Channel) (*appRig, *answerBroker, *bytes.Buffer)
 	c.Intents, c.CollectReplies = ch.Intents, ch.CollectReplies
 	rig.app.Channels["C03"] = c
 	filedThread(rig, answerRoom)
+	rig.threads.put(answerRoom, Thread{Channel: "C03", TS: proposalThreadTS, Author: "U02DEF"})
 	// The broker serves the summary with its coarse state set, as the room page reads it.
 	sum := answerSummary()
 	sum.Status.State = summary.StateRunning
@@ -37,7 +39,7 @@ func shadowRig(t *testing.T, ch Channel) (*appRig, *answerBroker, *bytes.Buffer)
 func intentCounts(rig *appRig) map[string]int { return rig.metrics.counted("intent") }
 
 func TestTierZeroNeverReachesTheClassifier(t *testing.T) {
-	for phrase := range questionPhrases {
+	for _, phrase := range chat.Phrases() {
 		t.Run(phrase, func(t *testing.T) {
 			rig, _, _ := shadowRig(t, Channel{Intents: IntentsShadow})
 			rig.replySaid("U02DEF", "1729.9001", phrase)
@@ -64,7 +66,7 @@ func TestShadowAnswersAsToday(t *testing.T) {
 		t.Fatalf("%d classifications, want one", n)
 	}
 	got := rig.broker.intents[0]
-	if got.Team != "T01ABC" || got.User != "U02DEF" || got.Channel != "C03" || got.Phase != "running" || got.Collect ||
+	if got.Team != "T01ABC" || got.User != "U02DEF" || got.Channel != "C03" || got.Room != answerRoom || got.Phase != "running" || got.Collect ||
 		got.Reply != "could you please stop the task, it is going the wrong way & I am out of patience" {
 		t.Fatalf("the request = %+v", got)
 	}

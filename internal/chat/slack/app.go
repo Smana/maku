@@ -64,6 +64,12 @@ type BrokerAPI interface {
 	Stop(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
 	Retry(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
 	Answer(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	// Plan, Split, Steer and Amend record one confirmed loop click on /api/chat/{plans,splits,steers,
+	// amends} (Phase 3); slack.Broker has them through chat.Broker.
+	Plan(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Split(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Steer(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
+	Amend(ctx context.Context, r chat.ActionRequest) (chat.AmendResult, error)
 	// FileTask files a confirmed handoff plan from its confirm:task click (POST /api/chat/tasks): the
 	// broker files the stored plan and binds the thread the click came from.
 	FileTask(ctx context.Context, r chat.ActionRequest) (chat.ActionResult, error)
@@ -79,6 +85,9 @@ type BrokerAPI interface {
 	CoordinationDraft(ctx context.Context, parent string, res CoordinationPlanResult, onBehalfOf string) error
 	// RoutineDigest reads GET /api/routines/digest for an upkeep channel's weekly scorecard.
 	RoutineDigest(ctx context.Context, repos []string, window string) (RoutineDigest, error)
+	// Home is one linked user's needs and open rooms (GET /api/chat/home), what the top-level
+	// `inbox` and `my tasks` answer from (R10).
+	Home(ctx context.Context, team, user string) (chat.Home, error)
 }
 
 // ReposAPI is the one read App Home and DM intake make of the broker: the repositories a chat user may
@@ -155,10 +164,13 @@ type App struct {
 
 	binds binder // coordination parents waiting for their room to be minted (coordbind.go)
 
-	events, deliveries seen        // event_id and webhook-id
-	stepped            seen        // rooms whose step-up line was already posted (WR4)
-	digestSent         seen        // channel+UTC-minute digest slots already attempted
-	edits              threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
+	events, deliveries seen // event_id and webhook-id
+	stepped            seen // rooms whose step-up line was already posted (WR4)
+	// pauses is the pause card each room shows now (Phase 3), in this process only: a restart may
+	// post a pending pause's card once more, as Phase 2's stepped may repeat a step-up line.
+	pauses     pauseMemo
+	digestSent seen        // channel+UTC-minute digest slots already attempted
+	edits      threadLocks // one edit per thread at a time, so two quick replies do not branch a proposal
 
 	poolOnce sync.Once
 	poolMu   sync.Mutex  // guards draining and every send on queue
@@ -251,7 +263,8 @@ func (s *seen) add(id string) bool {
 }
 
 // channelOf is where a thread's channel stands: its channels: entry, or for a DM, which has none, the
-// zero binding (v5 §5.2): the default notify list, no act buttons, no decision cards.
+// zero binding (v5 §5.2): the default notify list and no decision cards; its acts are dmActs
+// (channelActsOn), not this binding's intentActions.
 func (a *App) channelOf(id string) (Channel, bool) {
 	if ch, ok := a.Channels[id]; ok {
 		return ch, true

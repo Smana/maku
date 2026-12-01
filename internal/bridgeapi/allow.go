@@ -72,8 +72,9 @@ func bridgePayload(t envelope.Type, redacted json.RawMessage, runID string) (jso
 		return redacted, ""
 	case envelope.Message:
 		var m envelope.MessagePayload
+		// A proof word is the broker's chat routes' alone (v5 §3.1): a run never claims one.
 		if decodeStrict(bytes.NewReader(redacted), &m) != nil || m.Kind != envelope.KindChat ||
-			(m.Delivery != envelope.DeliveryNone && m.Delivery != "") {
+			(m.Delivery != envelope.DeliveryNone && m.Delivery != "") || m.Proof != "" {
 			return nil, wire.ReasonBadItem
 		}
 		// Reconstruct a clean chat payload so a bridge can never inject verdict, output, input,

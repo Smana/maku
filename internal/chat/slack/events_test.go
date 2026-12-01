@@ -102,6 +102,7 @@ func eventsTransport(rig *appRig, f *fakeVerify) {
 // write's chat.RawProof, where the broker verifies and fences them.
 func TestSlackEvents_CallsBrokerVerifyAndNeverHoldsSecret(t *testing.T) {
 	rig, _ := actsRig(t, "stop")
+	asRequested(rig)
 	f := newFakeVerify(t)
 	eventsTransport(rig, f)
 

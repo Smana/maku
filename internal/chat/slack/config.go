@@ -95,15 +95,17 @@ type Channel struct {
 	// approval D14). Off, the thread keeps today's line and a press answers not_enabled.
 	Approvals bool `json:"approvals,omitempty" yaml:"approvals,omitempty"`
 	// Intents is the second reading of a filed thread's replies (natural-language intents, SI20):
-	// off (the default), shadow or on. Shadow classifies a reply tier 0 does not know, counts and logs
-	// it, and posts today's unknown line; until the read intents ship, on behaves as shadow.
+	// off (the default), shadow or on. It narrows the broker's own mode, which stays the authority.
+	// Shadow classifies a requester's reply tier 0 does not know, counts and logs it, and posts today's
+	// unknown line. On lets a label the broker does not mark shadow act: a read answers, a write posts
+	// its author-only Confirm (behind IntentActions), never an action.
 	Intents string `json:"intents,omitempty" yaml:"intents,omitempty"`
 	// CollectReplies is the channel's agreement that its replies are stored with their label for
 	// retentionDays (SI19). Without it nothing a person typed here is kept. It needs intents.
 	CollectReplies bool `json:"collectReplies,omitempty" yaml:"collectReplies,omitempty"`
 	// IntentActions is the App's per-action switch for the write intents (SI21): any of stop, retry,
-	// answer, steer, amend, each once. stop, retry and answer are served without needing intents: on;
-	// steer and amend remain ignored.
+	// answer, steer, amend, plan and split, each once. Each turns on its tier 0 phrase or capture and
+	// its Confirm without needing intents: on; a tier 1 label needs both.
 	IntentActions []string `json:"intentActions,omitempty" yaml:"intentActions,omitempty"`
 	// Notify is which webhook transitions post a line in this channel (UX8, CD11). Absent means
 	// defaultNotify — the four transitions a person is told about by default; an explicit empty list
@@ -153,12 +155,13 @@ const (
 // intentsServed reports whether tier 1 reads this channel's unknown replies: shadow or on.
 func (c Channel) intentsServed() bool { return c.Intents == IntentsShadow || c.Intents == IntentsOn }
 
-// actsOn reports whether act ("stop", "retry" or "answer") is turned on in this channel's
+// actsOn reports whether act (one of intentActionNames) is turned on in this channel's
 // intentActions, independent of the channel's intents switch.
 func (c Channel) actsOn(act string) bool { return slices.Contains(c.IntentActions, act) }
 
-// intentActionNames are the write intents a channel may list (SI21).
-var intentActionNames = []string{"stop", "retry", "answer", "steer", "amend"}
+// intentActionNames are the write intents a channel may list (SI21); plan and split turn on the pause
+// cards and their Confirms (Phase 3, R4).
+var intentActionNames = []string{"stop", "retry", "answer", "steer", "amend", "plan", "split"}
 
 // notifies reports whether t posts a line in this channel. nil and empty are different answers: nil
 // is a deployment that said nothing (defaultNotify), empty is a channel where nothing is news.

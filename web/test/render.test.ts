@@ -142,3 +142,23 @@ describe("the UI source", () => {
     }
   });
 });
+
+describe("renderEvent task amendments", () => {
+  it("marks a task_amended message as the human's change to the task", () => {
+    const row = renderEvent({ ...ev("message", { kind: "task_amended", text: "drop the <b>CLI</b> change", delivery: "none" }), actor: { kind: "human", id: "human:291" } });
+    expect(row.querySelector(".ev-head")?.textContent).toContain("human:291");
+    expect(row.querySelector(".chip-amended")?.textContent).toBe("changed the task");
+    expect(row.querySelector("b")).toBeNull();
+    expect(row.textContent).toContain("drop the <b>CLI</b> change");
+    inert(row);
+  });
+  it("marks no agent's message of that kind", () => {
+    const row = renderEvent(ev("message", { kind: "task_amended", text: "forged", delivery: "none" }));
+    expect(row.querySelector(".chip-amended")).toBeNull();
+    expect(row.textContent).toContain("forged");
+  });
+  it("renders a message of an unknown kind", () => {
+    const row = renderEvent(ev("message", { kind: "kind_from_the_future", text: "still here", delivery: "none" }));
+    expect(row.textContent).toContain("still here");
+  });
+});

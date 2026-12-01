@@ -113,6 +113,15 @@ func (f *fakeRuns) set(id, phase string) { r := f.runs[id]; r.Phase = phase; f.r
 // broker's: a row's Ref is a room seq, a clientSeq is deduped per stream, and only rows still
 // queued are listed. task_state messages and task facts are kept apart, one per clientSeq, so no
 // seq moves.
+// logRead is one EventsSince call: where it started and ended, how many events it read and what it
+// kept.
+type logRead struct {
+	after   int64
+	cursor  int64
+	scanned int
+	kept    []envelope.Event
+}
+
 type fakeLog struct {
 	evs        []envelope.Event
 	queue      []rooms.Queued
@@ -121,12 +130,13 @@ type fakeLog struct {
 	consumed   map[int64]string
 	states     map[int64]string
 	facts      map[int64]envelope.TaskFacts
-	factsSeqs  []int64 // every TaskFacts call's clientSeq, in order, refused ones included
-	failFacts  error   // TaskFacts' answer while set
-	noRoom     bool    // the broker has no log for the room yet
-	noPermit   bool    // the broker does not allow system:factory yet (FR-1)
-	failEvents error   // EventsSince's answer while set
-	read       int     // events EventsSince returned, all calls
+	factsSeqs  []int64   // every TaskFacts call's clientSeq, in order, refused ones included
+	failFacts  error     // TaskFacts' answer while set
+	noRoom     bool      // the broker has no log for the room yet
+	noPermit   bool      // the broker does not allow system:factory yet (FR-1)
+	failEvents error     // EventsSince's answer while set
+	read       int       // events EventsSince returned, all calls
+	reads      []logRead // each EventsSince call, in order
 	// outputs are the output answers the broker stored, stamped as it stamps them, one per kind and
 	// output id; outputCalls counts every Output call, refused or replayed ones included.
 	outputs     []envelope.Event
@@ -269,6 +279,7 @@ func (l *fakeLog) EventsSince(_ context.Context, _ string, after int64, keep fun
 		}
 	}
 	l.read += scanned
+	l.reads = append(l.reads, logRead{after: after, cursor: cursor, scanned: scanned, kept: out})
 	return out, cursor, nil
 }
 
@@ -1093,12 +1104,14 @@ func TestAStopCountsEachRunItRevokesOnce(t *testing.T) {
 	}
 }
 
-// Review M2: a reconciler built without a logger logs nowhere, and never panics.
+// Review M2: a reconciler built without a logger logs nowhere, and never panics. The first run
+// starts on a log it can read (its brief quotes the task's amendments, SI9); its end, unread,
+// leaves the task where it is.
 func TestANilLoggerIsQuiet(t *testing.T) {
 	g := newRig(t, issueTask("3buqdlot", 7, "x"))
 	g.r.Log = nil
-	g.r.Rooms = &failingLog{}
 	g.reconcile(t, "3buqdlot", 3)
+	g.r.Rooms = &failingLog{}
 	g.runs.set(rid(0), "Failed")
 	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseImplementing {
 		t.Fatal(tk.Status.Phase)

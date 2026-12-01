@@ -7,12 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/store"
@@ -113,6 +119,7 @@ func withIntents(t *testing.T, rig *intentRig, set func(*IntentClassifier)) opti
 		if set != nil {
 			set(c)
 		}
+		s.Rooms = roomClient(t, intentRoomObj("public", true))
 		s.Intents = c
 		s.Logger = slog.New(slog.NewJSONHandler(rig.logs, nil))
 	}
@@ -124,8 +131,12 @@ func newIntentRig() *intentRig {
 }
 
 func classifyArgs(over map[string]any) map[string]any {
-	a := map[string]any{"team": "T01ABC", "user": "U02DEF", "channel": "C01ABC", "reply": "please stop the task", "phase": "running"}
+	a := map[string]any{"team": "T01ABC", "user": "U02DEF", "channel": "C01ABC", "reply": "please stop the task", "phase": "running", "room": roomID}
 	for k, v := range over {
+		if v == nil {
+			delete(a, k)
+			continue
+		}
 		a[k] = v
 	}
 	return a
@@ -199,6 +210,8 @@ func TestIntentClassifyGuardOrder(t *testing.T) {
 		"a field outside the set": {args: classifyArgs(map[string]any{"history": "x"}), want: "invalid_arguments"},
 		"an empty reply":          {args: classifyArgs(map[string]any{"reply": "  "}), want: "invalid_arguments"},
 		"a malformed user":        {args: classifyArgs(map[string]any{"user": "bob"}), want: "invalid_arguments"},
+		"no room":                 {args: classifyArgs(map[string]any{"room": nil}), want: "invalid_arguments"},
+		"a malformed room":        {args: classifyArgs(map[string]any{"room": "ROOM-1"}), want: "invalid_arguments"},
 		"a peer workspace":        {args: classifyArgs(map[string]any{"team": "T09ZZZ"}), want: "not_linked"},
 		"an unlinked user":        {args: classifyArgs(map[string]any{"user": "U09ZZZ"}), want: "not_linked"},
 		"an unreadable link":      {args: classifyArgs(nil), links: brokenLinks{}, want: "link_unverified"},
@@ -465,6 +478,286 @@ func TestIntentClassifyMetrics(t *testing.T) {
 	for _, want := range []string{`maku_intent_classify_total{outcome="ok"} 2`, `maku_intent_classify_duration_seconds_count 2`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+// The answer's declared enum is intent.All, every label of which Parse takes: the two cannot drift
+// (Bug #3b: retry_deeper was answered but not declared).
+func TestIntent_SchemaMatchesAllIntents(t *testing.T) {
+	var out struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(intentClassifyOutput, &out); err != nil {
+		t.Fatal(err)
+	}
+	enum := out.Properties["intent"].Enum
+	if len(enum) != len(intent.All) {
+		t.Fatalf("the output schema declares %v, want intent.All %v", enum, intent.All)
+	}
+	for k, i := range intent.All {
+		if enum[k] != string(i) {
+			t.Fatalf("enum[%d] = %q, want %q", k, enum[k], i)
+		}
+		if res, o := intent.Parse([]byte(`{"intent":"`+string(i)+`","text":"","confidence":0.9}`), "x", 0.7); o != intent.OutcomeOK || res.Intent != i {
+			t.Errorf("Parse refuses the declared %q: %+v %s", i, res, o)
+		}
+	}
+	if _, ok := out.Properties["shadow"]; !ok {
+		t.Error("the output schema does not declare shadow")
+	}
+	if _, ok := out.Properties["reason"]; !ok {
+		t.Error("the output schema does not declare reason")
+	}
+	var in struct {
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(intentClassifySchema, &in); err != nil || !slices.Contains(in.Required, "room") {
+		t.Fatalf("room is not a required argument: %v (%v)", in.Required, err)
+	}
+}
+
+// classified is one intent_classify answer as the App reads it.
+type classified struct {
+	Intent   string
+	Text     string
+	TextHash string
+	Shadow   bool
+	Reason   string
+	SampleID int64
+}
+
+func classifyOK(t *testing.T, e env, args map[string]any) classified {
+	t.Helper()
+	got := call(t, e, bearer("slack-app"), "intent_classify", args)
+	var ans classified
+	if got.isError || json.Unmarshal(got.structured, &ans) != nil {
+		t.Fatalf("%+v", got)
+	}
+	return ans
+}
+
+// withTaskFacts puts the factory's task facts for roomID at the end of its log.
+func withTaskFacts(phase, reason string) option {
+	return func(_ *Server, _ *fanout.Hub, v *hubView) {
+		v.evs = append(v.evs, needsFacts(roomID, 11, envelope.TaskFacts{Phase: phase, Reason: reason}))
+	}
+}
+
+// intentRoomObj is roomID on Smana/secret with dataClass, the App a watcher of it when member (R13).
+func intentRoomObj(dataClass string, member bool) *v1alpha1.Room {
+	r := repoRoom(roomID, "Smana/secret")
+	r.Spec.DataClass = dataClass
+	if member {
+		r.Spec.Members = []v1alpha1.Member{{Principal: sponsoredP.ID, Role: "watcher"}}
+	}
+	return r
+}
+
+// withRoomClass makes roomID's Room, one of the App's, carry dataClass.
+func withRoomClass(t *testing.T, dataClass string) option {
+	t.Helper()
+	return func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = roomClient(t, intentRoomObj(dataClass, true)) }
+}
+
+// withRoomNotTheApps makes roomID a public Room the App is no member of.
+func withRoomNotTheApps(t *testing.T) option {
+	t.Helper()
+	return func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = roomClient(t, intentRoomObj("public", false)) }
+}
+
+// R7: a phase-bound label is read only in its pause, which the broker folds from the room's own task
+// facts. The adapter's phase word is prompt context and unlocks nothing.
+func TestIntentClassify_PhaseGatesNewLabels(t *testing.T) {
+	for _, c := range []struct {
+		label, phase, reason string
+		want                 string
+	}{
+		{"plan_approve", "AwaitingHuman", "plan_review", "plan_approve"},
+		{"plan_revise", "AwaitingHuman", "plan_review", "plan_revise"},
+		{"plan_split", "AwaitingHuman", "plan_review", "plan_split"},
+		{"plan_approve", "Running", "", "unknown"},
+		{"plan_split", "Escalated", "split_proposed", "unknown"},
+		{"split_accept", "Escalated", "split_proposed", "split_accept"},
+		{"split_decline", "Escalated", "split_proposed", "split_decline"},
+		{"split_accept", "AwaitingHuman", "plan_review", "unknown"},
+		{"answer", "Escalated", "needs_author", "answer"},
+		{"answer", "AwaitingHuman", "plan_review", "unknown"},
+		{"answer", "", "", "unknown"},
+		{"stop", "Running", "", "stop"},
+	} {
+		t.Run(c.label+" in "+c.phase+"/"+c.reason, func(t *testing.T) {
+			rig := newIntentRig()
+			rig.model.raw = `{"intent":"` + c.label + `","text":"","confidence":0.9}`
+			opts := []option{mcpOn, withSponsored(sponsoredP), withIntents(t, rig, nil)}
+			if c.phase != "" {
+				opts = append(opts, withTaskFacts(c.phase, c.reason))
+			}
+			e := setup(t, opts...)
+			// waiting-you is what the adapter sends for every pause: it must not unlock a label.
+			ans := classifyOK(t, e, classifyArgs(map[string]any{"phase": "waiting-you", "reply": "go ahead"}))
+			if ans.Intent != c.want {
+				t.Fatalf("intent = %q, want %q", ans.Intent, c.want)
+			}
+			if c.want == "unknown" && (ans.Reason != "phase_gated" || ans.Text != "" || ans.TextHash != intent.TextHash("")) {
+				t.Fatalf("a gated label: %+v", ans)
+			}
+		})
+	}
+}
+
+// Shadow is the broker's mode, carried on the answer; an internal room's and a DM's reply are never
+// stored as samples, whatever collect says (SI19).
+func TestIntentClassify_ShadowModeAndSamples(t *testing.T) {
+	for _, mode := range []string{"on", "shadow"} {
+		rig := newIntentRig()
+		e := mcpIntents(t, rig, func(ic *IntentClassifier) { ic.Mode = mode })
+		if ans := classifyOK(t, e, classifyArgs(nil)); ans.Shadow != (mode == "shadow") {
+			t.Fatalf("mode %s: shadow = %v", mode, ans.Shadow)
+		}
+	}
+	t.Run("a DM", func(t *testing.T) {
+		rig := newIntentRig()
+		e := mcpIntents(t, rig, nil)
+		if ans := classifyOK(t, e, classifyArgs(map[string]any{"collect": true, "channel": "D01ABC"})); ans.SampleID != 0 {
+			t.Fatalf("%+v", ans)
+		}
+		if n := len(rig.samples.stored()); n != 0 {
+			t.Fatalf("a DM's reply was stored: %d samples", n)
+		}
+	})
+	t.Run("an internal room", func(t *testing.T) {
+		rig := newIntentRig()
+		internal := &fakeIntentModel{raw: stopRaw}
+		e := setup(t, mcpOn, withSponsored(sponsoredP), withIntents(t, rig, func(ic *IntentClassifier) { ic.Internal = internal }),
+			withRoomClass(t, "internal"))
+		if ans := classifyOK(t, e, classifyArgs(map[string]any{"collect": true})); ans.Intent != "stop" || ans.SampleID != 0 {
+			t.Fatalf("%+v", ans)
+		}
+		if n := len(rig.samples.stored()); n != 0 {
+			t.Fatalf("an internal room's reply was stored: %d samples", n)
+		}
+	})
+}
+
+// AC9: a private repository's reply goes over the internal route alone. With none configured the
+// answer is unknown with private_classifier_unavailable, and the public gateway sees no request; an
+// unreadable room counts as internal.
+func TestIntentClassify_PrivateRepoRequiresInternalRoute(t *testing.T) {
+	for name, private := range map[string]option{
+		"internal dataClass": withRoomClass(t, "internal"),
+		"no dataClass":       withRoomClass(t, ""),
+		"missing room":       func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = roomClient(t) },
+		"room lookup error":  func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = failingRooms{s.Rooms} },
+		// R13 (spec §3.1): a public room the App is no member of is held internal.
+		"a room the App cannot read": withRoomNotTheApps(t),
+	} {
+		t.Run(name+", no internal route", func(t *testing.T) {
+			rig := newIntentRig()
+			e := setup(t, mcpOn, withSponsored(sponsoredP), withIntents(t, rig, func(ic *IntentClassifier) { ic.DailyCalls = 1 }), private)
+			for range 2 { // a guarded reply spends no cap: the second is answered the same
+				ans := classifyOK(t, e, classifyArgs(nil))
+				if ans.Intent != "unknown" || ans.Reason != "private_classifier_unavailable" {
+					t.Fatalf("%+v", ans)
+				}
+			}
+			if n := rig.model.count(); n != 0 {
+				t.Fatalf("the public gateway was called %d times", n)
+			}
+			if !strings.Contains(scrape(t, e), `maku_intent_classify_total{outcome="private_unavailable"} 2`) {
+				t.Fatal("the guarded replies are not counted as private_unavailable")
+			}
+		})
+		t.Run(name+", internal route", func(t *testing.T) {
+			rig := newIntentRig()
+			internal := &fakeIntentModel{raw: stopRaw}
+			e := setup(t, mcpOn, withSponsored(sponsoredP), withIntents(t, rig, func(ic *IntentClassifier) { ic.Internal = internal }), private)
+			if ans := classifyOK(t, e, classifyArgs(nil)); ans.Intent != "stop" || ans.Reason != "" {
+				t.Fatalf("%+v", ans)
+			}
+			if rig.model.count() != 0 || internal.count() != 1 {
+				t.Fatalf("public %d calls, internal %d; want 0 and 1", rig.model.count(), internal.count())
+			}
+		})
+	}
+	t.Run("a public room uses the public route", func(t *testing.T) {
+		rig := newIntentRig()
+		internal := &fakeIntentModel{raw: stopRaw}
+		e := mcpIntents(t, rig, func(ic *IntentClassifier) { ic.Internal = internal })
+		classifyOK(t, e, classifyArgs(nil))
+		if rig.model.count() != 1 || internal.count() != 0 {
+			t.Fatalf("public %d calls, internal %d; want 1 and 0", rig.model.count(), internal.count())
+		}
+	})
+}
+
+// failingRooms is a Room reader that cannot be read.
+type failingRooms struct{ client.Reader }
+
+func (failingRooms) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
+	return errors.New("apiserver down")
+}
+
+// I1: the room is read through readRoom as the App: a room it cannot read reveals no pause. A plan
+// label in it is gated even while its task waits on plan review, and nothing routes public.
+func TestIntentClassify_RoomTheAppCannotReadRevealsNoPause(t *testing.T) {
+	for name, c := range map[string]struct {
+		member bool
+		want   string
+	}{
+		"the App's room": {member: true, want: "plan_approve"},
+		"another's room": {member: false, want: "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newIntentRig()
+			rig.model.raw = `{"intent":"plan_approve","text":"","confidence":0.9}`
+			internal := &fakeIntentModel{raw: rig.model.raw}
+			e := setup(t, mcpOn, withSponsored(sponsoredP), withIntents(t, rig, func(ic *IntentClassifier) { ic.Internal = internal }),
+				func(s *Server, _ *fanout.Hub, _ *hubView) { s.Rooms = roomClient(t, intentRoomObj("public", c.member)) },
+				withTaskFacts("AwaitingHuman", "plan_review"))
+			ans := classifyOK(t, e, classifyArgs(nil))
+			if ans.Intent != c.want {
+				t.Fatalf("%+v, want %s", ans, c.want)
+			}
+			if c.want == "unknown" && (ans.Reason != "phase_gated" || rig.model.count() != 0 || internal.count() != 1) {
+				t.Fatalf("%+v: public %d, internal %d calls", ans, rig.model.count(), internal.count())
+			}
+			if c.want == "unknown" && !strings.Contains(scrape(t, e), `maku_intent_classify_total{outcome="phase_gated"} 1`) {
+				t.Fatal("a gated label is not counted as phase_gated")
+			}
+		})
+	}
+}
+
+// A gated label's log line keeps what the model said, so shadow can measure it.
+func TestIntentClassify_LogsTheModelsLabel(t *testing.T) {
+	rig := newIntentRig()
+	rig.model.raw = `{"intent":"split_accept","text":"","confidence":0.9}`
+	e := mcpIntents(t, rig, nil)
+	if ans := classifyOK(t, e, classifyArgs(nil)); ans.Intent != "unknown" {
+		t.Fatalf("%+v", ans)
+	}
+	if logs := rig.logs.String(); !strings.Contains(logs, `"model_intent":"split_accept"`) || !strings.Contains(logs, `"intent":"unknown"`) {
+		t.Fatalf("the line: %s", logs)
+	}
+}
+
+// The pauses intent reads are the factory's own words: a rename there fails here.
+func TestIntent_PausesAreTheFactorysConstants(t *testing.T) {
+	for _, c := range []struct {
+		labels        []intent.Intent
+		phase, reason string
+	}{
+		{[]intent.Intent{intent.PlanApprove, intent.PlanRevise, intent.PlanSplit}, factoryv1.PhaseAwaitingHuman, reconciler.ReasonPlanReview},
+		{[]intent.Intent{intent.SplitAccept, intent.SplitDecline}, factoryv1.PhaseEscalated, reconciler.ReasonSplitProposed},
+		{[]intent.Intent{intent.Answer}, factoryv1.PhaseEscalated, reconciler.ReasonNeedsAuthor},
+	} {
+		for _, i := range c.labels {
+			if !i.PhaseBound() || !i.InPause(c.phase, c.reason) {
+				t.Errorf("%s is not read in %s/%s", i, c.phase, c.reason)
+			}
 		}
 	}
 }

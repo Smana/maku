@@ -24,11 +24,8 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 	if !ok || ev.User == a.BotUserID || !userRE.MatchString(ev.User) || !tsRE.MatchString(thread) {
 		return "ignored"
 	}
-	switch command(ev.Text, a.BotUserID) {
-	case "link":
-		return a.link(ctx, ev, thread)
-	case "unlink":
-		return a.unlink(ctx, ev, thread)
+	if c, ok := topLevelCommand(ev, commandless(ev.Text, a.BotUserID)); ok {
+		return a.topLevel(ctx, ev, thread, c, false)
 	}
 	if len(ch.Repositories) == 0 || ch.MaxCostUSD < minMaxCost {
 		return "ignored"
@@ -41,9 +38,10 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 // dmRE is a Slack direct-message channel id: a 1:1 DM needs no channels: entry (v5 §5.2).
 var dmRE = regexp.MustCompile(`^D[A-Z0-9]{2,20}$`)
 
-// dm answers a message in the user's 1:1 DM with the App (v5 §5.2): `link` and `unlink` as in a
-// channel, a reply in a thread as a reply, and anything else is a request planned over the
-// repositories the broker answers for this user (§2.3), under the DM ceiling (§2.4).
+// dm answers a message in the user's 1:1 DM with the App (v5 §5.2): the top-level commands (`link`,
+// `unlink`, `help`, `inbox`, `my tasks`) answered inline, a reply in a thread as a reply, and anything
+// else is a request planned over the repositories the broker answers for this user (§2.3), under the
+// DM ceiling (§2.4).
 func (a *App) dm(ctx context.Context, ev slackEvent) string {
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
 		return a.reply(ctx, ev)
@@ -54,11 +52,8 @@ func (a *App) dm(ctx context.Context, ev slackEvent) string {
 		return "ignored"
 	}
 	text := commandless(ev.Text, a.BotUserID)
-	switch strings.ToLower(text) {
-	case "link":
-		return a.link(ctx, ev, thread)
-	case "unlink":
-		return a.unlink(ctx, ev, thread)
+	if c, ok := topLevelCommand(ev, text); ok {
+		return a.topLevel(ctx, ev, thread, c, true)
 	}
 	ch, line, ok := a.dmChannel(ctx, ev.User)
 	if !ok {
@@ -115,19 +110,6 @@ func (a *App) dmChannel(ctx context.Context, user string) (dmBinding, string, bo
 type dmBinding struct {
 	Channel
 	locked string
-}
-
-// command is the mention's one-word command, "link" or "unlink", or "" for a proposal.
-func command(text, bot string) string {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "<@"+bot+">")
-	if !ok {
-		return ""
-	}
-	switch c := strings.ToLower(strings.TrimSpace(rest)); c {
-	case "link", "unlink":
-		return c
-	}
-	return ""
 }
 
 // whisper answers the user alone, as a direct message from the bot (chat.postMessage with the
@@ -194,8 +176,8 @@ func (a *App) unlink(ctx context.Context, ev slackEvent, thread string) string {
 	return a.whisper(ctx, ev, thread, "Unlinked: your Confirm no longer files through your rooms account.", "unlinked")
 }
 
-// reply revises the thread's live proposal with a reply from the author of the mention, or answers
-// the five read questions once the proposal's task is filed (CD25).
+// reply revises the thread's live proposal with a reply from the author of the mention, or, once the
+// proposal's task is filed, routes the reply through filedReply (CD25, Phase 3).
 func (a *App) reply(ctx context.Context, ev slackEvent) string {
 	ch, ok := a.Channels[ev.Channel]
 	isDM := !ok && dmRE.MatchString(ev.Channel)
@@ -241,33 +223,7 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 		if a.threadCancelled(msgs) {
 			return "ignored"
 		}
-		room := a.threadRoom(msgs)
-		q := questionOf(ev.Text)
-		if (q == QuestionStop && ch.actsOn(actStop)) || ((q == QuestionRetry || q == QuestionRetryDeeper) && ch.actsOn(actRetry)) {
-			a.answerCount(ctx, q)
-			if !roomRE.MatchString(room) {
-				if _, err := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, unknownRoomLine, nil); err != nil {
-					a.log().Warn("slack post failed", "channel", ev.Channel, "err", err)
-					return "error"
-				}
-				return "answered"
-			}
-			return a.actConfirm(ctx, Thread{Channel: ev.Channel, TS: ev.ThreadTS}, string(q), room, ev.User)
-		}
-		if q == QuestionUnknown && ch.actsOn(actAnswer) && roomRE.MatchString(room) {
-			if hasOpenQuestion(a.taskSummary(ctx, room)) {
-				return a.answerConfirm(ctx, Thread{Channel: ev.Channel, TS: ev.ThreadTS}, room, ev.User, ev.Text)
-			}
-		}
-		line := a.answer(ctx, ev, room)
-		if _, err := a.Slack.Post(ctx, ev.Channel, ev.ThreadTS, line, nil); err != nil {
-			a.log().Warn("slack post failed", "channel", ev.Channel, "err", err)
-			return "error"
-		}
-		if q == QuestionUnknown {
-			a.tierOne(ctx, ev, ch, room)
-		}
-		return "answered"
+		return a.filedReply(ctx, ev, ch, isDM, msgs)
 	}
 	if _, q, ok := a.threadAsked(msgs); ok {
 		return a.answerAsked(ctx, ev, ch, ev.ThreadTS, q)

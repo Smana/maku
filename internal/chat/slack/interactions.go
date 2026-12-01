@@ -230,7 +230,11 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 		// CD7's controls and the Confirm card's confirm:task: one family, the same door (proposalClick)
 		return a.proposalAction(ctx, in)
 	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
-		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
+		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
+		// The loop's Confirms (Phase 3) and the pause card's openers: the same family.
+		chat.ActionPlanApprove, chat.ActionPlanRevise, chat.ActionPlanSplit, chat.ActionSplitAccept, chat.ActionSplitDecline,
+		chat.ActionConfirmSteer, chat.ActionConfirmAmend,
+		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
 		return a.actAction(ctx, in)
 	}
 	return "ignored"
@@ -444,12 +448,14 @@ func parseInteraction(body []byte) (interaction, bool) {
 		ActionID: act.ActionID, ActionTS: act.ActionTS, Value: act.Value, BoundText: bound, TriggerID: p.TriggerID}, true
 }
 
-// knownAction is the union the common checks accept: the card's two decisions and the proposal's two
-// controls (CD7). Any other id is §6 step 3's ignored, as it always was.
+// knownAction is the union the common checks accept: the write grammar, the proposal's controls
+// (CD7), the act lines' openers and Cancel, and the pause card's openers. Any other id is §6 step 3's
+// ignored, as it always was.
 func knownAction(actionID string) bool {
 	switch actionID {
 	case actionProposalConfirm, actionProposalPlanFirst, actionProposalCancel, actionProposalProfile,
-		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper:
+		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
+		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
 		return true
 	}
 	return chat.IsWriteAction(actionID)

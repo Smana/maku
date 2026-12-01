@@ -144,6 +144,7 @@ func Card(w io.Writer, s summary.Summary, o Options) error {
 	c.needs(s)
 	c.runs(s)
 	c.notes(s)
+	c.amendments(s)
 	c.queued(s)
 	c.ranOn(s)
 	c.actions(s)
@@ -733,6 +734,23 @@ func (c *card) notes(s summary.Summary) {
 	c.line(c.head("Agents' notes") + ", their claims, not checked")
 	for _, n := range items {
 		c.line("- " + stamp(n.At, c.o.Now) + " " + c.token(n.Run, false) + " " + c.quoted(n.Text, false))
+	}
+}
+
+// amendments lists the task's amendments, the latest maxCardNotes: each human's own change to the
+// task, attributed, and quoted as inert as the agents' notes.
+func (c *card) amendments(s summary.Summary) {
+	items := s.Amendments.Items
+	if len(items) == 0 {
+		return
+	}
+	if len(items) > maxCardNotes {
+		items = items[len(items)-maxCardNotes:]
+	}
+	c.line("")
+	c.line(c.head("Task amendments") + ", read by every later run as data")
+	for _, a := range items {
+		c.line("- " + stamp(a.At, c.o.Now) + " " + c.token(a.By, false) + " " + c.quoted(a.Text, false))
 	}
 }
 

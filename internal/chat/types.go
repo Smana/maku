@@ -160,7 +160,8 @@ func (p RawProof) MarshalJSON() ([]byte, error) {
 
 // ConfirmPayload is the one signed button value (v5 §3.3), each key present only where it applies:
 // the room; a decision's approval and branch; a filing's handoff and planHash; th, the bound text's
-// hash; by, the requester the card was posted for.
+// hash; by, the requester the card was posted for; n, the Confirm card's own nonce, so two cards of the
+// same act and text are two values (the broker keys an unsigned click's idempotency on the value).
 type ConfirmPayload struct {
 	Room     string `json:"room,omitempty"`
 	Approval string `json:"approval,omitempty"`
@@ -169,4 +170,5 @@ type ConfirmPayload struct {
 	PlanHash string `json:"planHash,omitempty"`
 	TH       string `json:"th,omitempty"`
 	By       string `json:"by,omitempty"`
+	Nonce    string `json:"n,omitempty"`
 }

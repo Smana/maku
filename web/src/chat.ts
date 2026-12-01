@@ -11,7 +11,7 @@
 
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
-import { deliveryChip, handoffHead, markdown, stateHead } from "./render";
+import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
@@ -101,6 +101,8 @@ function bubble(ev: RoomEvent, clips: Clips, you?: string): HTMLElement {
   head.append(...who(ev, you));
   const delivery = deliveryChip(p);
   if (delivery) head.append(delivery);
+  const change = kindChip(ev);
+  if (change) head.append(change);
   if (p.kind === "review_verdict" && p.verdict) {
     head.append(el("span", `chip verdict-${cls(p.verdict)}`, `verdict: ${p.verdict}`));
   }

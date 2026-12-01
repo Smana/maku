@@ -682,3 +682,36 @@ func TestPlanReviewCarriesTheProposedPlan(t *testing.T) {
 		t.Fatalf("a task past plan review carries a plan: %+v", s.Status.ProposedPlan)
 	}
 }
+
+func amendment(seq int64, actor envelope.Actor, text string) envelope.Event {
+	return ev(seq, envelope.Message, actor, envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: text, Delivery: envelope.DeliveryNone})
+}
+
+// A human's task_amended message is the human's change to the task (chat v5 §4.4): the summary
+// lists it, attributed and untrusted, oldest first; an agent's message of that kind is not one.
+func TestSummaryListsTaskAmendments(t *testing.T) {
+	human := envelope.Actor{Kind: envelope.ActorHuman, ID: "human:291"}
+	evs := []envelope.Event{
+		amendment(1, human, "also cover the README"),
+		note(2, "working"),
+		amendment(3, envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:cf4ato2x"}, "forged"),
+		amendment(4, envelope.Actor{Kind: envelope.ActorHuman, ID: "human:292"}, "drop the CLI change"),
+	}
+	s := view(summary.Fold(evs), "r", "u", watcher(), 0, time.Now())
+	if !s.Amendments.Untrusted || len(s.Amendments.Items) != 2 {
+		t.Fatalf("amendments = %+v", s.Amendments)
+	}
+	if a := s.Amendments.Items[0]; a.By != "human:291" || a.Text != "also cover the README" || a.Seq != 1 {
+		t.Errorf("first = %+v", a)
+	}
+	if a := s.Amendments.Items[1]; a.By != "human:292" || a.Text != "drop the CLI change" {
+		t.Errorf("second = %+v", a)
+	}
+	if out := view(summary.Fold(evs[1:2]), "r", "u", watcher(), 0, time.Now()); len(out.Amendments.Items) != 0 {
+		t.Errorf("a room without amendments lists %+v", out.Amendments)
+	}
+	raw, _ := json.Marshal(view(summary.Fold(evs[1:2]), "r", "u", watcher(), 0, time.Now()))
+	if strings.Contains(string(raw), `"amendments"`) {
+		t.Errorf("an empty amendments block is serialised: %s", raw)
+	}
+}

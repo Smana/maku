@@ -73,3 +73,33 @@
 {"reply":"please run this again deeper","label":"retry_deeper","text":""}
 {"reply":"try again with a deeper workflow","label":"retry_deeper","text":""}
 {"reply":"step it up and retry","label":"retry_deeper","text":""}
+{"reply":"it should return 404 when the user is missing","label":"answer","text":"it should return 404 when the user is missing"}
+{"reply":"to your question: yes, keep the old flag for one release","label":"answer","text":"yes, keep the old flag for one release"}
+{"reply":"the answer is the staging cluster, not prod","label":"answer","text":"the staging cluster, not prod"}
+{"reply":"we only support Postgres 16 and later","label":"answer","text":"we only support Postgres 16 and later"}
+{"reply":"re your question, the limit is 50 items per page","label":"answer","text":"the limit is 50 items per page"}
+{"reply":"the plan looks good, go ahead","label":"plan_approve","text":""}
+{"reply":"approve the plan","label":"plan_approve","text":""}
+{"reply":"plan is fine, ship it","label":"plan_approve","text":""}
+{"reply":"lgtm on the plan, start the work","label":"plan_approve","text":""}
+{"reply":"yes, go with that plan","label":"plan_approve","text":""}
+{"reply":"revise the plan to skip the migration","label":"plan_revise","text":"skip the migration"}
+{"reply":"change the plan: do the CLI first, then the API","label":"plan_revise","text":"do the CLI first, then the API"}
+{"reply":"the plan should not touch the database schema","label":"plan_revise","text":"should not touch the database schema"}
+{"reply":"please rework the plan so it adds tests before the refactor","label":"plan_revise","text":"adds tests before the refactor"}
+{"reply":"update the plan to keep the old endpoint","label":"plan_revise","text":"keep the old endpoint"}
+{"reply":"split the plan into smaller tasks","label":"plan_split","text":""}
+{"reply":"this plan is too big, break it up","label":"plan_split","text":""}
+{"reply":"can you split this plan into parts","label":"plan_split","text":""}
+{"reply":"please split the plan","label":"plan_split","text":""}
+{"reply":"divide the plan into separate issues","label":"plan_split","text":""}
+{"reply":"accept the split","label":"split_accept","text":""}
+{"reply":"yes, split it into those parts","label":"split_accept","text":""}
+{"reply":"the proposed split works for me","label":"split_accept","text":""}
+{"reply":"go ahead with the split","label":"split_accept","text":""}
+{"reply":"approve the split into parts","label":"split_accept","text":""}
+{"reply":"no, do not split it","label":"split_decline","text":""}
+{"reply":"decline the split, keep it as one task","label":"split_decline","text":""}
+{"reply":"keep the task whole","label":"split_decline","text":""}
+{"reply":"reject the proposed split","label":"split_decline","text":""}
+{"reply":"no split please, run it as is","label":"split_decline","text":""}

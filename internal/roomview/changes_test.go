@@ -410,3 +410,26 @@ func TestMilestonesListTheJudgesVerdict(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+// A human's task amendment is a milestone, attributed and quoted (chat v5 §4.4).
+func TestMilestonesIncludeTaskAmendments(t *testing.T) {
+	amend := ev(2, at(1, 0), "", envelope.Message, envelope.MessagePayload{Kind: envelope.KindTaskAmended,
+		Text: "# also [cover](https://evil.example) the README", Delivery: envelope.DeliveryNone})
+	amend.Actor = envelope.Actor{Kind: envelope.ActorHuman, ID: "human:291"}
+	forged := ev(3, at(2, 0), "cf4ato2x", envelope.Message, envelope.MessagePayload{Kind: envelope.KindTaskAmended, Text: "forged", Delivery: envelope.DeliveryNone})
+	c := milestones(nil, note(1, at(0, 0), "working"), amend, forged)
+	if got := strings.Join(kindsAndText(c), " | "); got != "note: working | amended: # also [cover](https://evil.example) the README" {
+		t.Fatalf("milestones = %s", got)
+	}
+	if c.Items[1].By != "human:291" {
+		t.Errorf("by = %q", c.Items[1].By)
+	}
+	md := changes1(t, c, Options{Format: Markdown, Now: at(5, 0), Rooms: rooms})
+	txt := changes1(t, c, Options{Format: Text, Now: at(5, 0), Rooms: rooms})
+	for _, out := range []string{md, txt} {
+		if !strings.Contains(out, "task amended") || !strings.Contains(out, " by ") || !strings.Contains(out, "human:291") || !strings.Contains(out, "the README") {
+			t.Errorf("no attributed amendment:\n%s", out)
+		}
+	}
+	assertInert(t, md, rooms, []string{"evil.example", "# also"})
+}

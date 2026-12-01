@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
@@ -63,6 +64,49 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## The chat loop's routes, and amenders as prompters
+
+The broker serves four more chat action routes to a natively configured chat provider:
+[`/api/chat/plans`, `/splits`, `/steers` and `/amends`]({{< relref "/docs/reference/api.md#post-apichatplans-splits-steers-and-amends" >}}).
+A provider the legacy `human.slack*` shim synthesized serves none of them. Upgrade the factory before
+or with the broker: `/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and
+split routes send a `proof` word an older factory refuses.
+
+- **Amenders are prompters.** A human who amends a room's task is counted among the prompters of
+  every run whose approval is requested afterwards, as a steerer already is through the queue, so a
+  room with `approvals.fourEyes` no longer lets them decide those runs' approvals. An approval
+  requested before the amendment keeps the prompters it had.
+- **An amendment stands even when its mirror does not post.** The room log is authoritative: a
+  `mirror: "pending"` or `"not_allowed"` answer means the issue comment is missing, never that the
+  amendment was dropped.
+- **One migration, an index only.** `20261130120000_amendment_index` builds `events_amendments` with
+  `CREATE INDEX CONCURRENTLY`, outside a transaction: no table is locked and no grant or row-level
+  security changes. On a large `events` table the chart's migrate init container takes as long as the
+  index build.
+- **A second plan or split decision is refused for everyone.** The factory's plan and split routes
+  answer `already_decided` to a second decision of the same plan round or split, whoever sends it:
+  the room page (which shows "Another approver decided first."), `maku plan`, `maku split` and chat
+  alike. It used to be last-write-wins. To change a decision, comment `/factory plan` or
+  `/factory split` on the issue.
+- **Stop and Retry from a Slack thread are the requester's.** In a filed thread, the Stop and Retry
+  confirmations (phrase or button), the plan card's buttons and every new loop act are now the
+  task's requester's or filer's alone; before, anyone in the thread could draw Stop or Retry and the
+  factory checked their standing. Another maintainer applies the `factory/stop` label, comments
+  `/factory retry` or `/factory plan` on the issue, or uses the room page. A split decision stays
+  open to anyone in the thread, and the factory decides whether they maintain the repository.
+- **A channel set to `intents: on` now acts.** The App's `channels.<id>.intents: on` used to behave as
+  `shadow`. With the broker's `human.chat.intents.mode` at `on`, the default once `human.chat.intents`
+  is configured, a label in such a channel now answers a read at once and draws a write's
+  confirmation (never the act itself). Set the channel, or the broker's mode, to `shadow` to keep the
+  old behaviour.
+- **DM threads ask the classifier.** A DM has no channel settings and follows the broker's mode: a
+  requester's free-text reply in a DM-filed thread now goes to `intent_classify` when the broker
+  serves it. Before, a DM never asked. The broker's `shadow` mode, or no `human.chat.intents`, keeps
+  DMs unclassified in effect.
+- **Version skew.** Upgrade the broker with the Slack App: an older App sends `intent_classify` no
+  `room` and gets `invalid_arguments`, so its tier 1 falls back to the unknown line; an older broker
+  serves none of the loop routes the new App's cards call.
 
 ## The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm
 

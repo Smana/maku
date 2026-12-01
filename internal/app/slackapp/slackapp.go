@@ -38,7 +38,10 @@ import (
 
 const (
 	slackTimeout = 15 * time.Second
-	slackDrain   = 10 * time.Second
+	// slackAmendTimeout bounds the App's one amend call, which outlasts slackTimeout: the broker's
+	// amend route answers within humanapi.DefaultChatAmendBudget (27 s), check and mirror included.
+	slackAmendTimeout = 30 * time.Second
+	slackDrain        = 10 * time.Second
 	// slackEventsDrain bounds the wait for events already answered 200; with slackDrain it stays
 	// under the pod's 30 s grace.
 	slackEventsDrain = 15 * time.Second
@@ -318,7 +321,7 @@ func slackToken(ctx context.Context, hc *http.Client, cfg slack.Config) (*oauth2
 func newSlackApp(cfg slack.Config, rec slack.Recorder, log *slog.Logger) (*slack.App, *chat.Feed) {
 	hc := httpx.New(slackTimeout, nil)
 	tokens := &slack.Tokens{Fetch: func(ctx context.Context) (*oauth2.Token, error) { return slackToken(ctx, hc, cfg) }}
-	broker := chat.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc}
+	broker := chat.Broker{URL: cfg.BrokerURL, Tokens: tokens, HC: hc, AmendHC: httpx.New(slackAmendTimeout, nil)}
 	client := &slack.Client{BaseURL: cfg.APIBaseURL, Token: func() string { return fileValue(cfg.BotTokenFile) }, HC: hc, Logger: log}
 	threads := chat.BrokerThreadStore{Broker: broker}
 	a := &slack.App{

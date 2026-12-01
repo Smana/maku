@@ -208,15 +208,22 @@ type Server struct {
 	ChatProof *ChatProof
 	// ChatThreads is the chat thread bindings (/api/chat/threads), ChatLinks the chat links the
 	// repos and action routes resolve a clicker through, and ChatDecide and ChatAct the shared cores
-	// behind /api/chat/decisions and /api/chat/{stops,retries,answers} (v5 §1.2). Each is served
+	// behind /api/chat/decisions and /api/chat/{stops,retries,answers,plans,splits,steers,amends}
+	// (v5 §1.2; the loop's four write through Actor and read the Room through ChatAct). Each is served
 	// only beside ChatProof, and a nil one serves nothing: its paths are the mux's 404.
 	ChatThreads ChatThreadStore
 	ChatLinks   ChatLinkFinder
 	ChatDecide  *SlackDecider
 	ChatAct     *SlackActor
-	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer): a provider
-	// the legacy shim synthesized serves only those whose legacy block is set. nil serves all three.
+	// ChatActKinds, when non-nil, is the act routes ChatAct serves (stop, retry, answer, plan, split,
+	// steer, amend): a provider the legacy shim synthesized serves only those whose legacy block is
+	// set, so none of the loop's. nil serves them all.
 	ChatActKinds map[ChatActionKind]bool
+	// ChatAmendCheckWait bounds /api/chat/amends's factory check, and ChatAmendBudget the whole
+	// route from the handler's entry, its mirror included; zero takes DefaultChatAmendCheckWait and
+	// DefaultChatAmendBudget.
+	ChatAmendCheckWait time.Duration
+	ChatAmendBudget    time.Duration
 	// Intake is the governed planner (human.intake.plan). Nil is the switch off: neither intake_plan
 	// nor plan_check exists on any /mcp list, so the list a deployment sees is the list it has.
 	Intake *Intake

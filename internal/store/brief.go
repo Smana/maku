@@ -6,24 +6,36 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
 )
 
+// MaxBriefAmendments bounds the task amendments BriefSources returns: the newest. brief.Build
+// quotes the newest of those that fit its bound and points at room_read for the rest.
+const MaxBriefAmendments = 64
+
 // briefSourcesSQL reads the room's latest agent handoff and latest agent
 // review_verdict at or before seq $2, each a backward scan of events_brief that
-// stops at its first row. Each branch's predicate implies the index's.
+// stops at its first row, and the newest human task_amended messages, a backward
+// scan of events_amendments that stops at its MaxBriefAmendments-th. Each branch's
+// predicate implies its index's.
 var briefSourcesSQL = `(SELECT ` + cols + ` FROM events e WHERE e.room_id = $1 AND e.seq <= $2 AND e.type = 'handoff'
 		AND e.actor_kind = 'agent' ORDER BY e.seq DESC LIMIT 1)
 	UNION ALL
 	(SELECT ` + cols + ` FROM events e WHERE e.room_id = $1 AND e.seq <= $2 AND e.type = 'message' AND e.actor_kind = 'agent'
 		AND e.payload->>'kind' = 'review_verdict' ORDER BY e.seq DESC LIMIT 1)
+	UNION ALL
+	(SELECT ` + cols + ` FROM events e WHERE e.room_id = $1 AND e.seq <= $2 AND e.type = 'message' AND e.actor_kind = 'human'
+		AND e.payload->>'kind' = 'task_amended' ORDER BY e.seq DESC LIMIT ` + strconv.Itoa(MaxBriefAmendments) + `)
 	ORDER BY seq`
 
 // BriefSources returns what the next run's brief may quote from the log: the
-// room's latest agent handoff and latest agent review_verdict, in seq order
-// (review 4.4 M3 and I3). Only agents wrote them; no window of the log is read.
+// room's latest agent handoff and latest agent review_verdict (review 4.4 M3 and
+// I3), and the newest MaxBriefAmendments human task amendments (chat v5 §4.4,
+// SI9), in seq order. Agents wrote the first two, and only the broker's amend
+// route appends the third, as the human; no other window of the log is read.
 func (s *Store) BriefSources(ctx context.Context, roomID string) ([]envelope.Event, error) {
 	return s.BriefSourcesThrough(ctx, roomID, math.MaxInt64)
 }

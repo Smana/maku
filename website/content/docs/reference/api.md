@@ -866,7 +866,7 @@ notification is `202`. Each person makes 10 requests a second, burst 20, per rep
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
-| `intent_classify` | the Slack App's sponsored principal alone, when `human.slackIntents` is set | `team`, `user`, `channel` (Slack ids), `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads no room and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
+| `intent_classify` | the Slack App's sponsored principal alone, when `human.slackIntents` is set | `team`, `user`, `channel` (Slack ids), `room`, `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?, shadow?, reason?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads the room's data class and task pause, never its text, and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
 | `coordination_plan` | any caller, when `human.intake.plan.enabled` and `coordination.mode` is not `off` | `text`, `candidates` (2 to 20), `primary`, `context?`, `id?`, `version?`, and a sponsored principal's `on_behalf_of` | A validated two-repository `CoordinationPlan`, its hash, diagnostics and the attempt's planning record. One call on the planner's route; it files nothing ([coordination](#coordination-on-mcp)) |
 
 `start`, `wait` and `answer` are `maku mcp`'s own tools: it serves them on the developer's machine, and the broker lists none of them. They are described under [the MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}); they reach the broker through the tools above and its actions.
@@ -1163,30 +1163,54 @@ from its creation, then `failed` (`no such room`). A slow triage can flip a `fai
 ### `intent_classify` on `/mcp`
 
 `intent_classify` is the second reading of a reply in a filed Slack thread ([Slack]({{< relref "/docs/use/slack.md#understanding-a-reply" >}})):
-the App sends the reply alone, with the thread's phase, and gets back one of nine labels. It is listed to
+the App sends the reply alone, with the thread's room and phase, and gets back one label. It is listed to
 the one sponsored principal that `human.slackIntents.principal` names and to nobody else, and only while
-`human.slackIntents` is set; off, it is `unknown tool: intent_classify`. It reads no room, holds no tool,
-stores nothing unless the caller says the channel opted in, and decides nothing: a label is never an action.
+`human.slackIntents` is set; off, it is `unknown tool: intent_classify`. It reads two facts of the room and
+none of its text, holds no tool, stores nothing unless the caller says the channel opted in, and decides
+nothing: a label is never an action.
 
 | Argument | Meaning |
 |---|---|
 | `team`, `user` | The Slack ids of the reply's author. `team` must be `human.slackIntents.teamID` and the user must be linked (`not_linked` otherwise, with no model call) |
-| `channel` | The channel's id, for the opt-in sample and the log line |
+| `channel` | The channel's id (`C`, `G` or a DM's `D`), for the opt-in sample and the log line |
+| `room` | The room the reply's thread names. The broker reads the Room's `dataClass` for the route and the task's pause from the room's own log. An older App that sends no `room` gets `invalid_arguments` |
 | `reply` | The reply as Slack decoded it, at most 64 KiB. The model is shown at most `maxInputChars` of it |
-| `phase` | One of `queued`, `running`, `waiting-you`, `waiting-other`, `waiting-pr`, `waiting`, `done`, `failed`, `stopped`, `unknown`: the kind of the one status line of the room's summary the App already read. Any other word is `invalid_arguments` |
+| `phase` | One of `queued`, `running`, `waiting-you`, `waiting-other`, `waiting-pr`, `waiting`, `done`, `failed`, `stopped`, `unknown`: the kind of the one status line of the room's summary the App already read. It is shown to the model and gates nothing. Any other word is `invalid_arguments` |
 | `collect` | `true` only for a channel with `collectReplies`: the reply is stored, redacted, for `retentionDays` |
 
 The checks run in one order, and nothing reaches the model before all of them pass: the arguments, the
 caller (`not_permitted`), the link (`not_linked`, or `link_unverified` when the link table cannot be read),
-then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App, `perUserPerHour` for the author;
-neither is the author's own budget). The answer's `intent` is one of `status`, `needs`, `changes`, `pr`,
-`steer`, `amend`, `stop`, `retry` or `unknown`. A model answer that is not the closed shape, names another
-intent or carries a `confidence` under `minConfidence` is `unknown`. For `steer` and `amend`, `text` is a
-contiguous span of the reply (case and whitespace folded), or the whole reply; every other intent carries no
-text. `textHash` is the SHA-256 of `text`, and `expires` is now plus `confirmTTL`, set here so the App holds no
-copy of the lifetime. A model that times out or cannot be reached is `unavailable`.
+the room's route, then the App's own caps (`capped`: `dailyCalls` a UTC day for the whole App,
+`perUserPerHour` for the author; neither is the author's own budget).
 
-Every call leaves one log line with the channel, the label, the confidence, the latency, the alias, and the
+The room is read once, as the App reads any room: only a room of its own tasks, where it is a member. The
+route follows that Room's `dataClass`. Only a `public` Room's reply goes to `human.chat.intents.url`. An
+`internal` one, one with no `dataClass`, or a Room the App may not or cannot read goes to `internalURL`
+alone, and is in no pause. With no `internalURL`, the
+answer is `unknown` with `reason: private_classifier_unavailable`, no gateway is called and no cap is spent.
+
+The answer's `intent` is one of `status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`,
+`answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend` or
+`unknown`. A model answer that is not the closed shape, names another intent or carries a `confidence` under
+`minConfidence` is `unknown`. Some labels are read only while the room's task waits on that decision, as
+the factory's facts in the room's log state it:
+
+| Labels | Read only while the task is |
+|---|---|
+| `plan_approve`, `plan_revise`, `plan_split` | `AwaitingHuman`, `plan_review` |
+| `split_accept`, `split_decline` | `Escalated`, `split_proposed` |
+| `answer` | `Escalated`, `needs_author` |
+
+Outside its pause, such a label is `unknown` with `reason: phase_gated`. For `steer`, `amend`, `answer` and
+`plan_revise`, `text` is a contiguous span of the reply (case and whitespace folded), or the whole reply.
+Every other intent carries no text. `textHash` is the SHA-256 of `text`, and `expires` is now plus
+`confirmTTL`, set here so the App holds no copy of the lifetime. `shadow: true` means
+`human.chat.intents.mode` is `shadow`, and the App records the answer without acting on it. A sample is
+never stored for an `internal` Room or a DM, whatever `collect` says. A model that times out or cannot be
+reached is `unavailable`.
+
+Every call leaves one log line with the channel, the room, the label (with `model_intent`, the model's own
+label, when the pause gate changed it), the confidence, the latency, the alias, and the
 reply's SHA-256 and length, never the reply, and counts `maku_intent_classify_total{outcome}` and
 `maku_intent_classify_duration_seconds`.
 
@@ -1336,6 +1360,83 @@ task's and `issues` lists every filed task in plan order as `{task, room, issue,
 duplicate?}` (one entry for a one-issue plan), or `{"result": <code>}` with `200`
 for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
 once in `maku_rooms_chat_proof_total`.
+
+### `POST /api/chat/plans`, `/splits`, `/steers` and `/amends`
+
+The conversational loop's routes, served beside the other `/api/chat/*` action routes when a chat
+provider is enabled and the act core is wired. A provider the legacy `human.slack*` shim synthesized
+serves none of them (`404`): no legacy block grants them. Each takes the chat action envelope of
+[`POST /api/chat/tasks`](#post-apichattasks) with `room` and, where it carries one, `text`, and no
+`approval`, `branch`, `handoff` or `planHash`. Each runs the same proof first: the signature and the
+replay fence under `transport: events` (a signed click is single-use), the identity envelope under
+`transport: socket`.
+
+| Route | Action ids | `text` | Bound text (`maku_text`, events only) |
+|---|---|---|---|
+| `/plans` | `plan:approve`, `plan:revise`, `plan:split` | the note on `plan:revise`: one line (whitespace runs collapsed, no leading or trailing space), at most 1 024 bytes; none otherwise | the note on `plan:revise`; otherwise the fixed line `Approve plan for #<issue>` or `Split task #<issue> as planned` |
+| `/splits` | `split:accept`, `split:decline` | none | `Accept split for #<issue>` or `Decline split for #<issue>` |
+| `/steers` | `confirm:steer` | required, at most 1 024 bytes | the text |
+| `/amends` | `confirm:amend` | required, at most 2 048 bytes | the text |
+
+The fixed lines name the task's issue from the room's own task facts, `facts.issue.number` as
+`room_summary` carries it (`this task` in place of `#<issue>` when it has none); a card that showed anything else is `400 text_hash_mismatch`. Every
+button value carries `by` and the card is held to `confirmTTL`, as on the other Confirms. Then, in
+order:
+
+1. **The text.** Shape above (`400 bad_request`), and the redactor: a text it flags is
+   `400 secret_detected` before anything reads it.
+2. **The clicker.** The thread binding (`403 target_mismatch`), the limiter (`429 rate_limited`) and
+   the chat link (`not_linked`).
+3. **The room.** It must exist (`unknown_task`) and not be sealed (`sealed`). A room whose
+   `dataClass` is not `public` is acted on only by a provider with `allowPrivateRepos`
+   (`chat_private_repos_disabled`).
+4. **The act.**
+   - `/plans` and `/splits` are read in their pause only, from the room's own task facts:
+     `AwaitingHuman` with `plan_review` (else `no_plan`), `Escalated` with `split_proposed` (else
+     `no_split`). The factory then decides who may (the issue's author or a maintainer with write for
+     a plan, `not_allowed`; a maintainer with write for a split, `not_maintainer`) and refuses a
+     second decision of the same plan round or split with `already_decided`. Under Socket Mode, which
+     has no replay fence, these two checks are what make a second click change nothing.
+   - `/steers` queues the text for the task's **next** run, as the room page's queue does: a
+     `message` with `delivery: queued` whose author is the person (`human:<sub>`), never a live turn
+     to a running agent. Its standing is the room page's: the person may queue in the room
+     (collaborator or owner, `not_permitted`), has an active GitHub link (`not_linked`,
+     `link_unverified`) and writes the room's repository (`repository_permission`). The run whose
+     brief consumes the message counts the person among its prompters, so with four eyes on they do
+     not decide that run's approvals.
+   - `/amends` asks the factory first ([`POST /v1/tasks/{task}/amends`](#post-v1taskstaskamends) with
+     `check: true`; `not_linked`, `not_allowed`, `unknown_task`, `409 task_ended`; a check that takes
+     more than 5 s is `503 unavailable`, and nothing is appended). On its yes the
+     broker appends the person's `task_amended` message (`delivery: none`): this is the commit
+     point, and every later run's brief quotes it. It then asks the factory to mirror that event's
+     `seq` onto the issue, and answers `amended` whatever the mirror says. The whole route answers
+     within 27 s of the request, under the Slack App's 30 s client for this one call (its other
+     broker calls keep 15 s): a mirror still running then is cut and answers `pending`. A human who amended a
+     room's task is a prompter of every run whose approval is requested after it.
+
+The steer's queued message and the amendment's `task_amended` record how the click reached the
+broker, `proof: signed` or `proof: unsigned`; a bridge or a room act that sends a `proof` is refused.
+A repeated click is one event. The same signed request again is refused by the replay fence; and on
+both transports the event's idempotency key is derived from the Confirm's value and text, so the same
+card clicked twice (under the Events API, two signed requests) queues once, and appends once and
+mirrors with `duplicate`. Each Confirm's value
+carries its own nonce, so two Confirms of the same text are two acts.
+
+Answers are `{"result": <code>}`, and on `/amends` `{"result": "amended", "mirror": <outcome>}`:
+
+| `mirror` | Meaning |
+|---|---|
+| `posted` | The comment is on the issue |
+| `duplicate` | This `seq` was mirrored before; nothing new was posted |
+| `no_issue` | The task has no issue |
+| `pending` | The factory's three attempts failed, or it could not be reached: the amendment is recorded only, and the click is not asked for again |
+| `not_allowed` | The person's standing changed between the check and the mirror: the amendment stands (the room log is authoritative) and nothing is posted |
+
+The `200` results are `plan_approved`, `plan_revised`, `plan_split`, `split_accepted`,
+`split_declined`, `queued` and `amended`, and the closed refusals above; the statuses are those of the
+other action routes, `409 task_ended` included. Every answer counts once in
+`maku_rooms_chat_proof_total` and in `maku_rooms_chat_actions_total{action}` with `plan`, `split`,
+`steer` or `amend`. No text is logged, traced or counted.
 
 ### `GET`, `PUT` and `PATCH /api/chat/threads`
 
@@ -1547,17 +1648,40 @@ Served whenever the API is, for either an authenticated human caller with their 
 by the broker's `split` / `plan` room acts and `maku split` / `maku plan`) or a sponsored caller
 with `onBehalfOf`. Body (`application/json`, at most 4 KiB, unknown fields refused):
 
-- `/splits`: `{onBehalfOf?, decision: "accept" | "decline"}`. Requires a maintainer with write on
+- `/splits`: `{onBehalfOf?, decision: "accept" | "decline", proof?}`. Requires a maintainer with write on
   GitHub (`not_maintainer`) and a task in `Escalated` (`split_proposed`, else `no_split`). Writes
   `agents.ogenki.io/split-decision` with the approver's login so the reconciler charges the
   approver's daily budget on `accept` (moving to `Split`) or queues the task whole on `decline`.
   Answers `200 {"result"}` in `{split_accepted, split_declined, no_split, not_linked,
-  not_maintainer, unknown_task}`.
-- `/plans`: `{onBehalfOf?, decision: "approve" | "revise" | "split", note?}` (`note` required and
+  not_maintainer, unknown_task, already_decided}`.
+- `/plans`: `{onBehalfOf?, decision: "approve" | "revise" | "split", note?, proof?}` (`note` required and
   non-empty on `revise`, refused on `approve`/`split`). Requires the issue's author or a maintainer
   with write (`not_allowed`) and a task in `AwaitingHuman` (`plan_review`, else `no_plan`). Writes
   `agents.ogenki.io/plan-decision`. Answers `200 {"result"}` in `{plan_approved, plan_revised,
-  plan_split, no_plan, not_linked, not_allowed, unknown_task}`.
+  plan_split, no_plan, not_linked, not_allowed, unknown_task, already_decided}`.
+- `proof` is a sponsored caller's only (a human caller sending it is `400 bad_json`), as on
+  `/stops`. `already_decided` is a second decision of the same plan round or split, from anyone over
+  any transport: nothing is written.
+
+### `POST /v1/tasks/{task}/amends`
+
+Served while `api.sponsored` is non-empty, for a sponsored principal's bearer alone
+(`403 sponsored_only`). The broker's [`POST /api/chat/amends`](#post-apichatplans-splits-steers-and-amends)
+calls it twice. Body (`application/json`, at most 16 KiB, unknown fields refused):
+
+- `{onBehalfOf, check: true, text?, proof}`: the standing alone, nothing posted. The amender must be
+  a maintainer of the repository or the task's requester where `access.start` would let them start
+  it, with write on GitHub either way (`not_allowed`). A `text`, when sent, is checked as the mirror
+  will check it (at most 2 KiB of UTF-8, not blank, `400 invalid_draft` when the redactor flags it).
+  Answers `{"result": "amend_allowed"}`.
+- `{onBehalfOf, seq, text, proof}`: the mirror of the appended `task_amended` event `seq`, once per
+  `seq`. Standing is re-checked. The factory posts the text inertly quoted under an attribution line,
+  retrying three times inside the request (at most 22.5 s), and answers `{"result": "amended",
+  "mirror": "posted" | "duplicate" | "pending" | "no_issue"}`.
+
+Other answers: `200` `not_linked`, `not_allowed`, `unknown_task`; `400 bad_json` / `invalid_draft`;
+`403` `not_permitted`, `sponsored_only`, `repository_not_allowed`; `409 task_ended`; `503`
+`tasks_unavailable`, `access_unverified`, `intake_failed`, `link_unverified`.
 
 ### `POST /v1/tasks/{task}/cancellations`
 

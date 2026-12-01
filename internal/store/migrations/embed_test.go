@@ -46,18 +46,19 @@ func TestEmbeddedMigrationCatalog(t *testing.T) {
 		"20261124120000_policy_promotion_pull_requests.sql",
 		"20261125120000_handoff_starts.sql", "20261126120000_run_screenshots.sql",
 		"20261129120000_chat_seam.sql", "20261129130000_chat_threads_per_room.sql",
+		"20261130120000_amendment_index.sql",
 	}
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("files = %q, want %q", names, wantNames)
 	}
-	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261129130000" {
-		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261129130000", versions)
+	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261130120000" {
+		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261130120000", versions)
 	}
 	// The txmode-none files are the ones with CREATE INDEX CONCURRENTLY; a change here changes how
 	// they are applied.
 	wantNoTx := []string{"20260929120000_verdicts.sql", "20261001130000_delivery_indexes.sql",
 		"20261001140000_brief_index.sql", "20261005130000_approval_indexes.sql", "20261008120000_task_facts_index.sql",
-		"20261123120000_query_indexes.sql"}
+		"20261123120000_query_indexes.sql", "20261130120000_amendment_index.sql"}
 	if !slices.Equal(noTx, wantNoTx) {
 		t.Fatalf("txmode none = %q, want %q", noTx, wantNoTx)
 	}
