@@ -424,6 +424,22 @@ helm template af . -n maku "${args[@]}" -f "$tmp/gateway.yaml" \
   { echo "FAIL: umbrella with plannerInternal enabled on an internal-class provider does not render" >&2; fail=1; }
 gwbad 'maku.broker.human.slackIntents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false' \
   --set maku.broker.human.slackIntents.principal=slack-app
+gwbad 'maku.broker.chat.intents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false' \
+  --set maku.broker.human.mode=oidc --set maku.broker.chat.intents.enabled=true
+gwbad 'maku.broker.chat.intents.internal routes through maku-gateway (no internalURL set), but maku-gateway.clients.classifierInternal.enabled is false' \
+  --set maku.broker.human.mode=oidc --set maku-gateway.clients.classifier.enabled=true --set maku-gateway.clients.classifier.provider=zai --set maku-gateway.clients.classifier.model=glm-4.5-air \
+  --set maku.broker.chat.intents.enabled=true --set maku.broker.chat.intents.internal.enabled=true
+out_ci="$(helm template af . -n maku "${args[@]}" -f "$tmp/gateway.yaml" \
+  --set maku.broker.human.mode=oidc \
+  --set 'maku-gateway.providers.anthropic.dataClasses={public,internal}' \
+  --set maku-gateway.clients.classifier.enabled=true --set maku-gateway.clients.classifier.provider=zai --set maku-gateway.clients.classifier.model=glm-4.5-air \
+  --set maku-gateway.clients.classifierInternal.enabled=true --set maku-gateway.clients.classifierInternal.provider=anthropic --set maku-gateway.clients.classifierInternal.model=claude-haiku-4-5 \
+  --set maku.broker.chat.intents.enabled=true --set maku.broker.chat.intents.internal.enabled=true --set maku.broker.chat.intents.mode=on)" ||
+  { echo "FAIL: umbrella with classifierInternal enabled on an internal-class provider does not render" >&2; fail=1; out_ci=''; }
+yq ea -e 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml" | from_yaml | (.human.chat.intents.url == "http://model-gateway.maku.svc.cluster.local:8082/clients/classifier/v1" and .human.chat.intents.internalURL == "http://model-gateway.maku.svc.cluster.local:8082/clients/classifier-internal/v1" and .human.chat.intents.mode == "on")' - <<<"$out_ci" >/dev/null 2>&1 ||
+  { echo "FAIL: umbrella classifierInternal did not wire human.chat.intents.internalURL" >&2; fail=1; }
+yq ea -e 'select(.kind == "Deployment" and .metadata.name == "room-broker") | [.spec.template.spec.volumes[] | select(.name == "model-gateway") | .projected.sources[].serviceAccountToken.audience] | contains(["maku-gateway.client.classifier-internal"])' - <<<"$out_ci" >/dev/null 2>&1 ||
+  { echo "FAIL: umbrella classifierInternal did not mount classifier-internal projected token" >&2; fail=1; }
 # a block with its own url and apiKeyFile keeps working beside the gateway (D25)
 helm template af . -n maku "${args[@]}" -f "$tmp/gateway.yaml" --set maku-gateway.clients.planner.enabled=false \
   --set maku.broker.human.intake.plan.enabled=true --set maku.broker.human.intake.plan.url=http://gw.ai.svc:8080/v1 \
@@ -700,9 +716,11 @@ out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.broker.ro
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-rooms") | .rules[] | select(.alert == "RoomKnowledgeFailing") | (.expr | test("maku_rooms_knowledge_calls_total"))' 'roomTools.knowledge.url: RoomKnowledgeFailing'
 out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.broker.human.issuer=https://idp.example.test)"
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "RoomAuthnHumanIssuerNeverFetched") | .alert' 'human.mode local renders RoomAuthnHumanIssuerNeverFetched, though an issuer is set'
-# slack.enabled adds maku-slack; maku-gateway adds no group until PR B2; maku-factory off drops its group
-out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" -f values-slack.example.yaml --set expose.mode=none --set slack.networkPolicy.mode=none)"
+# slack.enabled / global.slack.enabled adds maku-slack; maku-gateway adds no group until PR B2; maku-factory off drops its group
+out="$(helm template af . -n maku "${idv[@]}" "${rule[@]}" -f values-slack.example.yaml --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set expose.mode=none --set slack.networkPolicy.mode=none)"
 [[ "$(groups)" == "maku-rooms maku-factory maku-run-path maku-slack" ]] || { echo "FAIL: slack.enabled: groups '$(groups)'" >&2; fail=1; }
+ykind PrometheusRule '.spec.groups[] | select(.name == "maku-rooms") | .rules[] | select(.alert == "RoomChatProofRefusalsHigh") | (.expr | test("maku_rooms_chat_proof_total"))' 'maku-rooms carries RoomChatProofRefusalsHigh'
+ykind PrometheusRule '.spec.groups[] | select(.name == "maku-slack") | .rules[] | select(.alert == "SlackSocketDown") | (.expr == "max(maku_slack_socket_state) == 0")' 'maku-slack carries SlackSocketDown'
 # PR B2 (Task 22): maku-gateway.enabled adds maku-gateway, on the gateway's job and the runs' subject.
 # The gateway demo prices nothing and has no meter: no lookup to judge, no ledger to cross-check.
 out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}")"
@@ -823,9 +841,10 @@ bad "expose.web needs maku.networkPolicies.mode cilium or kubernetes: in mode no
 bad 'expose.networkPolicy.cilium.fromEntities is empty: name the Cilium identity of your gateway or ingress controller' "${exw[@]}" --set maku.networkPolicies.mode=cilium --set-json 'expose.networkPolicy.cilium.fromEntities=[]'
 bad 'expose.web needs maku.enabled: the web surface is the broker' "${exw[@]}" --set maku.enabled=false
 helm template af . -n maku "${exw[@]}" --set expose.web.enabled=false >/dev/null || { echo 'FAIL: expose.web.enabled false does not render' >&2; fail=1; }
-# values-slack.example.yaml is the Socket Mode install (expose.slack off); slev turns it into the Events
-# API install the exposure checks below are about.
-slev=(--set slack.transport=events --set expose.slack.enabled=true --set-json 'expose.slack.hostnames=["factory-slack.example.com"]')
+# values-slack.example.yaml is the Socket Mode install (expose.slack omitted automatically); slev
+# turns it into the Tier-2 Hardened Events API install the exposure checks below are about.
+slev=(--set global.slack.transport=events --set global.slack.signingSecret.existingSecret=factory-slack-signing
+      --set expose.slack.enabled=true --set-json 'expose.slack.hostnames=["factory-slack.example.com"]')
 bad 'expose.slack.hostnames is empty: name the host Slack posts its events to' "${exw[@]}" -f values-slack.example.yaml "${slev[@]}" --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set slack.networkPolicy.mode=kubernetes --set-json "slack.networkPolicy.from=$exnp" --set-json 'expose.slack.hostnames=[]'
 helm template af . -n maku "${exw[@]}" -f values-slack.example.yaml --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set slack.networkPolicy.mode=kubernetes --set-json "slack.networkPolicy.from=$exnp" --set expose.slack.enabled=false >/dev/null ||
   { echo 'FAIL: slack.enabled with expose.slack.enabled false does not render' >&2; fail=1; }
@@ -880,7 +899,7 @@ bad 'maku.broker.webhooks[slack-app].existingSecret "other" must equal slack.web
 bad 'slack.principal "slack-app" must be named by maku.broker.human.mcp.sponsored and maku-factory.config.api.sponsored: the broker lacks it' "${slk[@]}" --set-json 'maku.broker.human.mcp.sponsored=[]'
 bad 'slack.principal "slack-app" must be named by maku.broker.human.mcp.sponsored and maku-factory.config.api.sponsored: the factory lacks it' "${slk[@]}" --set-json 'maku-factory.config.api.sponsored=[]'
 bad 'slack.brokerURL "http://room-broker.other.svc.cluster.local:8080" must be the broker'"'"'s human listener, http://room-broker.maku.svc.cluster.local:8080' "${slk[@]}" --set slack.brokerURL=http://room-broker.other.svc.cluster.local:8080
-bad 'maku.broker.webhooks[slack-app] targets factory-slack-app, but slack.enabled is false: every event would go to a subscriber that does not exist' "${slk[@]}" --set slack.enabled=false
+bad 'maku.broker.webhooks[slack-app] targets factory-slack-app, but slack.enabled is false: every event would go to a subscriber that does not exist' "${slk[@]}" --set global.slack.enabled=false
 # the example with monitoring and the Slack surface: its route, its ServiceMonitor, its rule group
 out="$(helm template af . -n maku "${slk[@]}" "${slev[@]}" --set monitoring.serviceMonitor.enabled=true --set monitoring.prometheusRule.enabled=true \
   --set-json 'monitoring.serviceMonitor.cilium.fromEndpoints=[{"matchLabels":{"app":"prom"}}]' --set maku.networkPolicies.mode=cilium --set slack.networkPolicy.mode=cilium \
@@ -901,7 +920,7 @@ bad 'maku.broker.webhooks[slack-app].secretFile "/x" must be unset' "${slk[@]}" 
 bad 'slack.issuerURL "https://other.example.test" must equal maku.broker.human.issuer "https://e2e-stub.e2e.svc.cluster.local"' "${slk[@]}" --set slack.issuerURL=https://other.example.test
 helm template af . -n maku "${slk[@]}" --set 'maku.broker.webhooks[0].key=signing-key' --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local/ >/dev/null ||
   { echo 'FAIL: key signing-key and the issuer with a trailing slash must render' >&2; fail=1; }
-bad 'maku.broker.webhooks[short] targets factory-slack-app, but slack.enabled is false' "${slk[@]}" --set slack.enabled=false --set-json 'maku.broker.webhooks=[{"name":"short","network":"cluster","url":"http://factory-slack-app:8081/webhooks","events":["room.merged"],"secretFile":"/k","repositories":["owner/repo"],"networkPolicy":{"to":[{"matchLabels":{"a":"b"}}]}}]'
+bad 'maku.broker.webhooks[short] targets factory-slack-app, but slack.enabled is false' "${slk[@]}" --set global.slack.enabled=false --set-json 'maku.broker.webhooks=[{"name":"short","network":"cluster","url":"http://factory-slack-app:8081/webhooks","events":["room.merged"],"secretFile":"/k","repositories":["owner/repo"],"networkPolicy":{"to":[{"matchLabels":{"a":"b"}}]}}]'
 # Slack's events through expose.slack need the App's ingress from the gateway under default-deny
 skx=("${exw[@]}" -f values-slack.example.yaml "${slev[@]}" --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set slack.networkPolicy.mode=kubernetes)
 # the umbrella's check or the subchart's own, whichever renders first: both name the empty from
@@ -1021,6 +1040,94 @@ pbad 'postgres.tls.issuerRef.name: required when postgres.tls.mode is cert-manag
 pbad 'maku.broker.database.singleReplica: set true with bundled Postgres' "${pilot[@]}" --set maku.broker.database.singleReplica=false
 pbad 'maku.broker.database.backupsOff: set true when postgres.backup.enabled is false' "${pilot[@]}" --set maku.broker.database.backupsOff=false
 pbad 'postgres.backup.destination: set the S3 or GCS target' "${pilot[@]}" --set postgres.backup.enabled=true --set maku.broker.database.backupsOff=false
+
+# Slack v5 umbrella consolidation (Phase 4 Task 3, spec §7.2, AC1, AC2, AC7):
+# 1. Tier-1 Pilot + Socket Mode via one toggle (global.slack.enabled + global.slack.teamID):
+#    zero expose.slack HTTPRoute/Ingress even when expose.mode=httproute is on for web;
+#    zero signing-secret in maku-slack OR maku-broker; automountServiceAccountToken: false;
+#    no egress from maku-slack to agent-factory or kube-apiserver; ServiceMonitor scrapes :9090;
+#    both room-broker and factory-slack-app configs load strictly.
+pilot_slack=("${pilot[@]}" -f values-slack.example.yaml
+  --set global.slack.enabled=true --set global.slack.teamID=T01234567
+  --set global.slack.dmFeedChannel=C0123FEED --set global.slack.allowUnsignedDecisions=true
+  --set maku.broker.human.audience=maku-api --set maku-factory.config.api.audience=maku-api
+  --set maku.broker.human.access.ttl=5m --set maku.broker.githubLink.existingSecret=rooms-github-link
+  --set maku.broker.factoryURL=https://agent-factory.maku.svc.cluster.local:8082
+  --set slack.issuerURL=https://idp.example.test --set slack.roomsURL=https://rooms.example.test
+  --set slack.preset=generic --set slack.audience=maku-api
+  --set slack.networkPolicy.mode=kubernetes
+  --set webProxy.enabled=true --set webProxy.existingSecret=rooms-proxy --set maku.broker.webProxy=true
+  --set expose.mode=httproute --set-json 'expose.web.hostnames=["rooms.example.test"]'
+  --set-json 'expose.httproute.parentRefs=[{"name":"gw","namespace":"infra","sectionName":"https"}]'
+  --set-json "expose.networkPolicy.from=$exnp"
+  --set-json 'maku.networkPolicies.kubernetes.metricsFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]'
+  --set-json 'slack.networkPolicy.metricsFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]'
+  --set monitoring.serviceMonitor.enabled=true --set monitoring.prometheusRule.enabled=true)
+out="$(helm template af . -n maku "${pilot_slack[@]}")" || { echo "FAIL: Tier-1 Pilot + Socket Mode Slack v5 does not render" >&2; fail=1; out=''; }
+jkind HTTPRoute 'select(.metadata.name == "rooms-web") | true' 'Pilot + Socket Mode: web HTTPRoute renders'
+ynone 'select((.kind == "HTTPRoute" or .kind == "Ingress") and .metadata.name == "factory-slack-events") | .kind' 'Pilot + Socket Mode: zero expose.slack route even with expose.mode=httproute'
+jkind ServiceAccount 'select(.metadata.name == "factory-slack-app") | .automountServiceAccountToken == false' 'Pilot + Socket Mode: maku-slack ServiceAccount automountServiceAccountToken is false'
+jkind Deployment 'select(.metadata.name == "factory-slack-app") | .spec.template.spec.automountServiceAccountToken == false' 'Pilot + Socket Mode: maku-slack Deployment automountServiceAccountToken is false'
+ynone 'select((.kind == "Role" or .kind == "RoleBinding") and .metadata.name == "factory-slack-app") | .kind' 'Pilot + Socket Mode: zero Role/RoleBinding for maku-slack'
+ynone 'select(.metadata.name == "factory-slack-threads") | .kind' 'Pilot + Socket Mode: zero factory-slack-threads ConfigMap'
+! yq ea 'select(.kind == "Deployment" and .metadata.name == "factory-slack-app")' - <<<"$out" | grep -qF 'signing-secret' ||
+  { echo "FAIL: Pilot + Socket Mode: signing-secret appeared in maku-slack Deployment" >&2; fail=1; }
+! yq ea 'select(.kind == "Deployment" and .metadata.name == "room-broker")' - <<<"$out" | grep -qF 'signing-secret' ||
+  { echo "FAIL: Pilot + Socket Mode: signing-secret appeared in room-broker Deployment" >&2; fail=1; }
+jkind NetworkPolicy 'select(.metadata.name == "factory-slack-app") | ([.spec.egress[].to[]? | select(.podSelector.matchLabels."app.kubernetes.io/name" == "agent-factory")] | length) == 0 and ([.spec.egress[].ports[]? | select(.port == 6443 or .port == 8082)] | length) == 0' 'Pilot + Socket Mode: maku-slack NetworkPolicy has zero egress to agent-factory or kube-apiserver'
+jkind ServiceMonitor 'select(.metadata.name == "factory-slack-app") | .spec.endpoints[0].port == "metrics"' 'Pilot + Socket Mode: ServiceMonitor scrapes factory-slack-app ops port :9090'
+jkind PrometheusRule '[.spec.groups[] | select(.name == "maku-slack") | .rules[].alert] | index("SlackSocketDown") != null' 'Pilot + Socket Mode: SlackSocketDown alert renders'
+jkind PrometheusRule '[.spec.groups[] | select(.name == "maku-rooms") | .rules[].alert] | index("RoomChatProofRefusalsHigh") != null' 'Pilot + Socket Mode: RoomChatProofRefusalsHigh alert renders'
+yq 'select(.metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" >"$tmp/pilot-slack-broker.yaml"
+yq 'select(.metadata.name == "factory-slack-app-config") | .data."config.yaml"' - <<<"$out" >"$tmp/pilot-slack-app.yaml"
+yq -e '.human.chat.providers.slack | (.enabled == true and .transport == "socket" and .principal == "slack-app" and .workspaceID == "T01234567" and .allowUnsignedDecisions == true)' "$tmp/pilot-slack-broker.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: Pilot + Socket Mode: broker config did not inherit global.slack" >&2; fail=1; }
+yq -e '.transport == "socket" and .teamID == "T01234567" and .dmFeedChannel == "C0123FEED" and .allowUnsignedDecisions == true and .appTokenFile == "/etc/factory-slack-app/slack/app-token"' "$tmp/pilot-slack-app.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: Pilot + Socket Mode: slack-app config did not inherit global.slack" >&2; fail=1; }
+(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/pilot-slack-broker.yaml" && go run ./charts/maku/tests/loadconfig slack-app "$tmp/pilot-slack-app.yaml") ||
+  { echo "FAIL: Pilot + Socket Mode: broker or slack-app config does not load strictly" >&2; fail=1; }
+
+# 2. Tier-2 Hardened Events API via global.slack.transport=events:
+#    renders expose.slack HTTPRoute; mounts signing-secret on maku-broker ONLY (zero in maku-slack);
+#    ExternalSecret for brokerChatSlackSigning renders in events and fails in socket;
+#    ExternalSecret for slackApp works under global.slack.enabled and requires app-token in socket.
+pilot_events=("${pilot_slack[@]}"
+  --set global.slack.transport=events
+  --set global.slack.allowUnsignedDecisions=false
+  --set global.slack.signingSecret.existingSecret=factory-slack-signing
+  --set-json 'expose.slack.hostnames=["factory-slack.example.test"]'
+  --set-json "slack.networkPolicy.from=$exnp")
+out="$(helm template af . -n maku "${pilot_events[@]}")" || { echo "FAIL: Tier-1 Pilot + Events API Slack v5 does not render" >&2; fail=1; out=''; }
+jkind HTTPRoute 'select(.metadata.name == "factory-slack-events") | .spec.hostnames == ["factory-slack.example.test"]' 'Events API: expose.slack HTTPRoute renders'
+jkind Deployment 'select(.metadata.name == "room-broker") | ([.spec.template.spec.volumes[] | select(.name == "chat-slack-signing" and .secret.secretName == "factory-slack-signing" and .secret.items[0].key == "signing-secret")] | length) == 1' 'Events API: maku-broker mounts signing-secret'
+! yq ea 'select(.kind == "Deployment" and .metadata.name == "factory-slack-app")' - <<<"$out" | grep -qF 'signing-secret' ||
+  { echo "FAIL: Events API: signing-secret appeared in maku-slack Deployment" >&2; fail=1; }
+! yq ea 'select(.kind == "Deployment" and .metadata.name == "factory-slack-app")' - <<<"$out" | grep -qF 'app-token' ||
+  { echo "FAIL: Events API: app-token appeared in maku-slack Deployment" >&2; fail=1; }
+yq 'select(.metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" >"$tmp/events-slack-broker.yaml"
+yq 'select(.metadata.name == "factory-slack-app-config") | .data."config.yaml"' - <<<"$out" >"$tmp/events-slack-app.yaml"
+yq -e '.human.chat.providers.slack | (.transport == "events" and .signingSecretFile == "/etc/room-broker/chat-slack/signing-secret")' "$tmp/events-slack-broker.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: Events API: broker config lacks transport events or signingSecretFile" >&2; fail=1; }
+yq -e '.transport == "events" and (has("appTokenFile") | not)' "$tmp/events-slack-app.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: Events API: slack-app config lacks transport events or still has appTokenFile" >&2; fail=1; }
+(cd ../.. && go run ./charts/maku/tests/loadconfig broker "$tmp/events-slack-broker.yaml" && go run ./charts/maku/tests/loadconfig slack-app "$tmp/events-slack-app.yaml") ||
+  { echo "FAIL: Events API: broker or slack-app config does not load strictly" >&2; fail=1; }
+
+# ExternalSecrets for Slack seams under global.slack.enabled
+eso_ev=(--set externalSecrets.enabled=true --set externalSecrets.storeRef.name=store
+  --set-json 'externalSecrets.secrets={"brokerChatSlackSigning":{"data":[{"secretKey":"signing-secret","remoteRef":{"key":"maku/slack","property":"signing-secret"}}]},"slackApp":{"data":[{"secretKey":"bot-token","remoteRef":{"key":"maku/slack","property":"bot-token"}},{"secretKey":"bot-user-id","remoteRef":{"key":"maku/slack","property":"bot-user-id"}}]}}')
+out="$(helm template af . -n maku "${pilot_events[@]}" "${eso_ev[@]}")" || { echo "FAIL: ExternalSecrets for Events API Slack seams do not render" >&2; fail=1; out=''; }
+jkind ExternalSecret 'select(.metadata.name == "factory-slack-signing") | .metadata.labels."app.kubernetes.io/component" == "brokerChatSlackSigning"' 'Events API: ExternalSecret targets broker signing secret'
+jkind ExternalSecret 'select(.metadata.name == "factory-slack-app") | .metadata.labels."app.kubernetes.io/component" == "slackApp"' 'Events API: ExternalSecret targets slackApp under global.slack.enabled'
+pbad 'externalSecrets.secrets.brokerChatSlackSigning: broker Slack transport is "socket"' "${pilot_slack[@]}" "${eso_ev[@]}"
+pbad 'externalSecrets.secrets.slackApp: key app-token is required' "${pilot_slack[@]}" --set externalSecrets.enabled=true --set externalSecrets.storeRef.name=store \
+  --set-json 'externalSecrets.secrets={"slackApp":{"data":[{"secretKey":"bot-token","remoteRef":{"key":"k","property":"a"}},{"secretKey":"bot-user-id","remoteRef":{"key":"k","property":"b"}}]}}'
+
+# 3. Consolidated Slack agreement refusals
+pbad 'maku.broker.chat.providers.slack.transport "socket" must equal slack.transport "events"' "${pilot_slack[@]}" --set slack.transport=events --set-json 'expose.slack.hostnames=["factory-slack.example.test"]' --set-json "slack.networkPolicy.from=$exnp"
+pbad 'maku.broker.chat.providers.slack.workspaceID "T99999999" must equal Slack teamID "T01234567"' "${pilot_slack[@]}" --set maku.broker.chat.providers.slack.workspaceID=T99999999
+pbad 'maku.broker.chat.providers.slack.signingSecret.existingSecret is required under transport events' "${pilot_events[@]}" --set global.slack.signingSecret.existingSecret=
+pbad 'maku.broker.chat.providers.slack.signingSecret.existingSecret is refused under transport socket' "${pilot_slack[@]}" --set global.slack.signingSecret.existingSecret=factory-slack-signing
 
 [[ $fail == 0 ]] || exit 1
 echo "agent-factory chart render checks passed"

@@ -142,3 +142,31 @@ tests:
       - {series: 'maku_rooms_knowledge_calls_total{namespace="maku", tool="kb_get", outcome="timeout"}', values: '0+1x60'}
     alert_rule_test:
       - {eval_time: 45m, alertname: RoomKnowledgeFailing, exp_alerts: []}
+  # RoomChatProofRefusalsHigh: 5 refusals in 10 minutes stay silent; 6 across the security-relevant
+  # codes fire and resolve once aged out; non-matching results stay silent.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="invalid_sig"}', values: '0x10 5x40'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: RoomChatProofRefusalsHigh, exp_alerts: []}
+      - {eval_time: 15m, alertname: RoomChatProofRefusalsHigh, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="invalid_sig"}', values: '0x10 3x40'}
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="replay"}', values: '0x10 3x40'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: RoomChatProofRefusalsHigh, exp_alerts: []}
+      - {eval_time: 15m, alertname: RoomChatProofRefusalsHigh, exp_alerts: [{exp_labels: {severity: warning, provider: slack}}]}
+      - {eval_time: 22m, alertname: RoomChatProofRefusalsHigh, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="ok"}', values: '0x10 20x40'}
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="confirm_expired"}', values: '0x10 20x40'}
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="socket", result="unsigned_refused"}', values: '0x10 20x40'}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: RoomChatProofRefusalsHigh, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'maku_rooms_chat_proof_total{provider="slack", transport="events", result="downgrade_refused"}', values: '0x10 6x40'}
+    alert_rule_test:
+      - {eval_time: 15m, alertname: RoomChatProofRefusalsHigh, exp_alerts: [{exp_labels: {severity: warning, provider: slack}}]}

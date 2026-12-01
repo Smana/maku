@@ -286,7 +286,7 @@ to serve that client: otherwise every plan or classification would answer 404. *
 {{- $human := .Values.maku.broker.human | default dict -}}
 {{- $clients := $gw.clients | default dict -}}
 {{- $served := list -}}
-{{- range $c := list "planner" "plannerInternal" "classifier" -}}
+{{- range $c := list "planner" "plannerInternal" "classifier" "classifierInternal" -}}
 {{- if (index $clients $c | default dict).enabled -}}{{- $served = append $served $c -}}{{- end -}}
 {{- end -}}
 {{- if and $served (ne ($mg.service | default "") $gw.name) -}}
@@ -309,6 +309,26 @@ to serve that client: otherwise every plan or classification would answer 404. *
 {{- $pi := $plan.internal | default dict -}}
 {{- if and $plan.enabled $pi.enabled (not $pi.url) (not (has "plannerInternal" $served)) -}}
 {{- fail "maku.broker.human.intake.plan.internal routes through maku-gateway (no url set), but maku-gateway.clients.plannerInternal.enabled is false: give the internal planner an internal-class provider and model there" -}}
+{{- end -}}
+{{- $ci := dig "chat" "intents" dict (.Values.maku.broker | default dict) -}}
+{{- $ciInternal := dig "internal" "enabled" false $ci -}}
+{{- $ciModeSet := or (kindIs "bool" $ci.mode) (ne ($ci.mode | default "") "") -}}
+{{- $ciActive := or ($ci.enabled | default false) (ne ($ci.url | default "") "") (ne ($ci.apiKeyFile | default "") "")
+  $ciInternal (ne ($ci.internalURL | default "") "") (ne ($ci.internalAPIKeyFile | default "") "")
+  $ciModeSet (and (not (kindIs "invalid" $ci.minConfidence)) (ne (float64 $ci.minConfidence) 0.0))
+  (ne ($ci.confirmTTL | default "") "") (and (not (kindIs "invalid" $ci.maxInputChars)) (ne (int $ci.maxInputChars) 0))
+  (and (not (kindIs "invalid" $ci.dailyCalls)) (ne (int $ci.dailyCalls) 0))
+  (and (not (kindIs "invalid" $ci.perUserPerHour)) (ne (int $ci.perUserPerHour) 0))
+  (and (not (kindIs "invalid" $ci.retentionDays)) (ne (int $ci.retentionDays) 0)) -}}
+{{- if and $ciActive (not $ci.url) (not (has "classifier" $served)) -}}
+{{- fail "maku.broker.chat.intents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false: give the classifier its provider and model there" -}}
+{{- end -}}
+{{- if and $ciInternal (not $ci.internalURL) (not (has "classifierInternal" $served)) -}}
+{{- fail "maku.broker.chat.intents.internal routes through maku-gateway (no internalURL set), but maku-gateway.clients.classifierInternal.enabled is false: give the internal classifier an internal-class provider and model there" -}}
+{{- end -}}
+{{- $hci := dig "chat" "intents" dict $human -}}
+{{- if and $hci (not $hci.url) (not (has "classifier" $served)) -}}
+{{- fail "maku.broker.human.chat.intents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false: give the classifier its provider and model there" -}}
 {{- end -}}
 {{- if and $human.slackIntents (not $human.slackIntents.url) (not (has "classifier" $served)) -}}
 {{- fail "maku.broker.human.slackIntents routes through maku-gateway (no url set), but maku-gateway.clients.classifier.enabled is false: give the classifier its provider and model there" -}}
@@ -399,13 +419,36 @@ maku-metrics admits cilium.fromEndpoints. maku-gateway: its policy admits metric
 {{- end -}}
 {{- end }}
 
-{{/* Exposure (plan v4 step 6, EX2, EX6; D19): the surfaces expose.mode renders, as JSON
-{"web": bool, "slack": bool}. Read it with `include "afumbrella.exposed" . | fromJson`. */}}
+{{/* Resolved Slack state across global.slack and slack.* (v5 §7.2), matching Chart.yaml's
+condition (global.slack.enabled,slack.enabled) and maku-slack's fallback. Returns JSON:
+{"enabled": bool, "transport": "socket"|"events", "principal": string, "teamID": string}. */}}
+{{- define "afumbrella.slackState" -}}
+{{- $g := (.Values.global | default dict).slack | default dict -}}
+{{- $s := .Values.slack | default dict -}}
+{{- $enabled := false -}}
+{{- if not (kindIs "invalid" $g.enabled) -}}
+{{- $enabled = $g.enabled -}}
+{{- else -}}
+{{- $enabled = dig "enabled" false $s -}}
+{{- end -}}
+{{- $gOn := and $enabled (dig "enabled" false $g) -}}
+{{- $transport := $s.transport | default (ternary ($g.transport | default "socket") "socket" $gOn) -}}
+{{- $principal := $s.principal | default (ternary ($g.principal | default "slack-app") "slack-app" $gOn) -}}
+{{- $scfg := $s.config | default dict -}}
+{{- $teamID := $scfg.teamID | default (ternary ($g.teamID | default ($g.workspaceID | default "")) "" $gOn) -}}
+{{- dict "enabled" $enabled "transport" $transport "principal" $principal "teamID" $teamID | toJson -}}
+{{- end }}
+
+{{/* Exposure (plan v4 step 6, EX2, EX6; D19; v5 §7.2): the surfaces expose.mode renders, as JSON
+{"web": bool, "slack": bool}. Read it with `include "afumbrella.exposed" . | fromJson`. Under Socket
+Mode (transport: socket, the default), the Slack App dials outbound and needs no public route, so
+expose.slack is omitted automatically. */}}
 {{- define "afumbrella.exposed" -}}
 {{- $x := .Values.expose | default dict -}}
 {{- $on := ne ($x.mode | default "none") "none" -}}
 {{- $web := and $on (ne (toString (dig "web" "enabled" true $x)) "false") -}}
-{{- $slack := and $on (dig "enabled" false (.Values.slack | default dict)) (ne (toString (dig "slack" "enabled" true $x)) "false") -}}
+{{- $st := include "afumbrella.slackState" . | fromJson -}}
+{{- $slack := and $on $st.enabled (eq $st.transport "events") (ne (toString (dig "slack" "enabled" true $x)) "false") -}}
 {{- dict "web" $web "slack" $slack | toJson -}}
 {{- end }}
 
@@ -625,13 +668,15 @@ subscriber may still point at the App: every event would end in RoomWebhookDisab
 {{- define "afumbrella.slackErrors" -}}
 {{- $errs := list -}}
 {{- $s := .Values.slack | default dict -}}
+{{- $g := (.Values.global | default dict).slack | default dict -}}
+{{- $st := include "afumbrella.slackState" . | fromJson -}}
 {{- $maku := .Values.maku | default dict -}}
 {{- $b := $maku.broker | default dict -}}
 {{- $hooks := $b.webhooks | default list -}}
 {{- $ns := .Release.Namespace -}}
 {{- $want := printf "http://factory-slack-app.%s.svc.%s:8081/webhooks" $ns .Values.clusterDomain -}}
-{{- if $s.enabled -}}
-{{- $principal := $s.principal | default "slack-app" -}}
+{{- if $st.enabled -}}
+{{- $principal := $st.principal -}}
 {{- $secret := $s.webhookSecret | default "room-broker-webhook-slack-app" -}}
 {{- if $maku.enabled -}}
 {{- $hook := dict -}}
@@ -669,6 +714,43 @@ a key the App never reads, and every delivery is refused. */ -}}
 {{- $broker := printf "http://room-broker.%s.svc.%s:8080" $ns .Values.clusterDomain -}}
 {{- if and $s.brokerURL (ne $s.brokerURL $broker) -}}
 {{- $errs = append $errs (printf "slack.brokerURL %q must be the broker's human listener, %s" $s.brokerURL $broker) -}}
+{{- end -}}
+{{- /* Consolidated broker.chat.providers.slack agreement (v5 §7.2); legacy human.slack* installs stay supported. */ -}}
+{{- $gOn := dig "enabled" false $g -}}
+{{- $bs := dig "chat" "providers" "slack" dict $b -}}
+{{- $bhs := dig "human" "chat" "providers" "slack" dict $b -}}
+{{- $bChatEnabled := false -}}
+{{- if not (kindIs "invalid" $bs.enabled) -}}
+{{- $bChatEnabled = $bs.enabled -}}
+{{- else if $gOn -}}
+{{- $bChatEnabled = true -}}
+{{- else if dig "enabled" false $bhs -}}
+{{- $bChatEnabled = true -}}
+{{- end -}}
+{{- if $bChatEnabled -}}
+{{- $bPrincipal := $bs.principal | default ($bhs.principal | default (ternary ($g.principal | default "") "" $gOn)) -}}
+{{- if not $bPrincipal -}}
+{{- $errs = append $errs (printf "maku.broker.chat.providers.slack.principal is empty: set it (or global.slack.principal) to %q to match the Slack App" $principal) -}}
+{{- else if ne $bPrincipal $principal -}}
+{{- $errs = append $errs (printf "maku.broker.chat.providers.slack.principal %q must equal slack.principal %q" $bPrincipal $principal) -}}
+{{- end -}}
+{{- $bWorkspace := $bs.workspaceID | default ($bhs.workspaceID | default (ternary ($g.workspaceID | default ($g.teamID | default "")) "" $gOn)) -}}
+{{- if not $bWorkspace -}}
+{{- $errs = append $errs "maku.broker.chat.providers.slack.workspaceID is empty: set it (or global.slack.teamID) to your Slack workspace ID" -}}
+{{- else if and $st.teamID (ne $bWorkspace $st.teamID) -}}
+{{- $errs = append $errs (printf "maku.broker.chat.providers.slack.workspaceID %q must equal Slack teamID %q" $bWorkspace $st.teamID) -}}
+{{- end -}}
+{{- $bTransport := $bs.transport | default ($bhs.transport | default (ternary ($g.transport | default "socket") "socket" $gOn)) -}}
+{{- if ne $bTransport $st.transport -}}
+{{- $errs = append $errs (printf "maku.broker.chat.providers.slack.transport %q must equal slack.transport %q: both ends must use the same transport" $bTransport $st.transport) -}}
+{{- end -}}
+{{- $bSigningSecret := dig "signingSecret" "existingSecret" "" $bs | default (ternary (dig "signingSecret" "existingSecret" "" $g) "" $gOn) -}}
+{{- if and (eq $bTransport "events") (not $bSigningSecret) (not ($bhs.signingSecretFile | default "")) -}}
+{{- $errs = append $errs "maku.broker.chat.providers.slack.signingSecret.existingSecret is required under transport events (mounted in maku-broker alone, never in maku-slack)" -}}
+{{- end -}}
+{{- if and (eq $bTransport "socket") $bSigningSecret -}}
+{{- $errs = append $errs "maku.broker.chat.providers.slack.signingSecret.existingSecret is refused under transport socket (Slack signs nothing in Socket Mode)" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $maku.enabled -}}

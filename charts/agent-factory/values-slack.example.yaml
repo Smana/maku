@@ -1,25 +1,44 @@
-# The Slack App beside the broker and the factory (v4 step 6, EX7, EX8; docs/slack.md#install), layered
-# over your own values. Helm cannot set one subchart's values from another's, so these four blocks
-# must agree, and the render fails naming both keys where they do not:
-#   - slack (the App): its Secrets by name, its sign-in, its channels;
-#   - maku.broker.webhooks: the App's subscriber, its URL and signing key the App's;
-#   - maku.broker.human.mcp.sponsored and maku-factory.config.api.sponsored: the App's principal.
-# Replace each CHANGE; the namespace in the URL is the release's (maku here).
+# Slack v5 alongside the broker and the factory (docs/use/slack.md#install), layered over your
+# production or Tier-1 Pilot values file.
 #
-# This is the Socket Mode install (transport: socket, the default): the App dials Slack, nothing of it
-# is public. Its Secret factory-slack-app (slackSecret) holds bot-token, bot-user-id and app-token (the
-# app-level xapp- token with connections:write): without app-token the pod stays ContainerCreating.
-# Forge.push cards are read-only under Socket Mode unless both the broker and the App allow unsigned
-# decisions. For the Events API, see the commented transport and expose blocks.
+# One toggle (`global.slack`) wires both maku (broker `human.chat.providers.slack`) and maku-slack
+# (the adapter), plus the umbrella's exposure, monitoring, and seam checks:
+#   - Default transport is Socket Mode (`transport: socket`): outbound WebSocket only, zero public
+#     ingress (`expose.slack` is omitted automatically), and no signing secret.
+#   - `maku-slack` runs with `automountServiceAccountToken: false`, zero RBAC, zero apiserver egress,
+#     and never holds Slack's signing secret in either transport.
+#   - `forge.push` approval cards are read-only in Socket Mode unless `allowUnsignedDecisions: true`
+#     (which surfaces `chat_unsigned_deputy` on the install banner).
+#   - DM intake works with zero static `channels:` config; add `slack.config.channels` only for
+#     channel mentions or upkeep digests.
+#
+# Replace each CHANGE; the namespace in the webhook URL is the release's (`maku` here).
+
+global:
+  slack:
+    enabled: true
+    teamID: T0123ABCD                         # CHANGE: your Slack workspace ID
+    transport: socket                         # socket (default, zero ingress) | events (Tier-2 Hardened)
+    principal: slack-app
+    # dmFeedChannel: C0123FEED                # optional: read-only lifecycle lines for DM-filed tasks (no prompt text)
+    # allowPrivateRepos: false                # Lock 3: requires privateCode.acknowledged + internal planner too
+    # allowUnsignedDecisions: false           # SS4: true under socket enables forge.push buttons + chat_unsigned_deputy banner
+    #
+    # --- Tier-2 Hardened Events API (optional upgrade) ---
+    # Switch transport to `events`, provide Slack's signing secret to maku-broker ONLY (never maku-slack),
+    # and uncomment the expose.slack block below:
+    # transport: events
+    # signingSecret:
+    #   existingSecret: factory-slack-signing # Secret in the release namespace with key `signing-secret`
+    #   key: signing-secret
+
 slack:
-  enabled: true
-  # transport: events                       # the Events API instead: then also the expose block below
   image:
     tag: v0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000 # CHANGE: the release's maku-slack
   issuerURL: https://idp.example.com          # CHANGE: maku.broker.human.issuer
   roomsURL: https://rooms.example.com         # CHANGE: maku.broker.publicURL
+  # Optional: channel-level overrides (DMs work without any channels block).
   config:
-    teamID: T0123ABCD                         # CHANGE: your Slack workspace
     channels:
       C0123ABCD: {repositories: [owner/repo], maxCostUSD: 2, approvals: true} # CHANGE
       # Optional dedicated upkeep channel (silent on NoOp, threads PRs/escalations/breaker alerts, weekly scorecard via brokerURL):
@@ -29,20 +48,27 @@ slack:
       #     routines: []
       #     notify: [room.pr_opened, room.waiting_for_human, room.ended, routine.paused]
       #     digest: {cron: "0 9 * * 1"}
-  # Must equal maku.networkPolicies.mode (cilium, maku's default). Under transport events, in mode
-  # cilium the ingress entity (Cilium's Gateway and Ingress) reaches the App's :8080; in mode kubernetes,
-  # set from to your gateway's or ingress controller's pods, as expose.networkPolicy.from.
+  # Must equal maku.networkPolicies.mode (cilium or kubernetes). Under transport: events in mode
+  # kubernetes, also set `from` to your gateway's or ingress controller's pods (as expose.networkPolicy.from).
   networkPolicy:
     mode: cilium                              # CHANGE: maku.networkPolicies.mode
     # from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
-expose:
-  slack:
-    enabled: false                            # Socket Mode: no public route
-    # Under transport events instead: enabled: true, and the one public path is POST /slack/events
-    # (Slack's Event Subscriptions and Interactivity request URLs both point at it).
-    # hostnames: [factory-slack.example.com]  # CHANGE
+
+# --- Tier-2 Hardened Events API exposure (ignored automatically under transport: socket) ---
+# expose:
+#   slack:
+#     enabled: true
+#     hostnames: [factory-slack.example.com]  # CHANGE: Slack Event Subscriptions + Interactivity target (POST /slack/events)
+
 maku:
   broker:
+    # Optional Tier-1 natural-language intent classification (uses maku-gateway's classifier client):
+    # chat:
+    #   intents:
+    #     enabled: true
+    #     mode: "on"                          # quote "on" / "off" (YAML 1.1 booleans)
+    #     internal:
+    #       enabled: true                     # private repos: requires maku-gateway.clients.classifierInternal.enabled
     webhooks:
       - name: slack-app
         network: cluster
@@ -55,6 +81,7 @@ maku:
         enabled: true
         sponsored:
           - {name: slack-app, clientIDFile: /etc/room-broker/sponsored/slack-app-client-id}
+
 maku-factory:
   config:
     api:
