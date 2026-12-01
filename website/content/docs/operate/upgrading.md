@@ -143,13 +143,13 @@ to the App's principal under `human.chat`.
 - **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
   `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
   `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
-- **Umbrella installs under Socket Mode** need no public `expose.slack` route: the umbrella chart omits `expose.slack` automatically when `slack.transport` is `socket` (the default), and the App serves no public listener ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
+- **Umbrella installs under Socket Mode** need no public `expose.slack` route: the umbrella chart omits `expose.slack` automatically when `global.slack.transport` (or `slack.transport`) is `socket` (the default), and the App serves no public listener ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
 - **`slackSecret` needs `app-token` under Socket Mode.** The chart projects the Secret key by key, so
   without the key the pod stays in `ContainerCreating` (the mount fails before the App can name
   `appTokenFile`). Add it before upgrading.
 - **`forge.push` cards lose their Approve and Deny buttons under Socket Mode** unless both sides allow
   unsigned decisions: the App's `allowUnsignedDecisions` and the broker's
-  `human.chat.providers.slack.allowUnsignedDecisions` (`broker.chat.providers.slack.allowUnsignedDecisions` in `charts/maku`, or `slack.allowUnsignedDecisions` in the umbrella chart). Leaving it `false` (default) keeps `forge.push` read-only, linking to the Room Web UI; enabling it under Socket Mode surfaces the `chat_unsigned_deputy` install banner warning.
+  `human.chat.providers.slack.allowUnsignedDecisions` (`broker.chat.providers.slack.allowUnsignedDecisions` in `charts/maku`, or `global.slack.allowUnsignedDecisions` in the umbrella chart — and `slack.config.allowUnsignedDecisions` when configuring `maku-slack` directly). Leaving it `false` (default) keeps `forge.push` read-only, linking to the Room Web UI; enabling it under Socket Mode surfaces the `chat_unsigned_deputy` install banner warning.
 - **Messages posted before the upgrade are dead.** A card's or a proposal's buttons and an open
   Confirm carry the previous values: a press on one is ignored or refused. Mention the App again to
   plan a new proposal; decide waits on the room page.

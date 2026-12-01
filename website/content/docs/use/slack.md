@@ -104,33 +104,33 @@ expose:
 
 ```mermaid
 sequenceDiagram
-  participant U as "Slack user"
-  participant S as "Slack"
-  participant A as "maku-slack (no signing-secret)"
-  participant B as "maku-broker"
-  participant PG as "Postgres"
+  participant U as Slack user
+  participant S as Slack
+  participant A as maku-slack (no signing-secret)
+  participant B as maku-broker
+  participant PG as Postgres
 
-  alt "Socket Mode (transport: socket, default)"
-    A->>S: "Outbound WSS (xapp- connections:write)"
-    U->>S: "Click Confirm / Decide"
-    S->>A: "block_actions over WSS (no HMAC)"
-    A->>B: "POST /api/chat/* (Bearer JWT + identity envelope)"
-    B->>B: "Check chat_links, GitHub standing, budgets, four-eyes"
-    Note over B: "Lifecycle writes record proof: unsigned; forge.push fails closed (403) unless allowUnsignedDecisions: true"
-  else "Hardened Events API (transport: events)"
-    U->>S: "Mention / message or click Confirm / Decide"
-    S->>A: "HTTPS POST /slack/events (raw body + X-Slack-Signature)"
-    opt "Non-write event or non-write click"
-      A->>B: "POST /api/chat/verify (raw body + headers)"
-      B->>B: "Verify HMAC-SHA256 with broker-only signing-secret (+/-5m)"
-      B-->>A: "200 ok"
+  alt Socket Mode (transport: socket, default)
+    A->>S: Outbound WSS (xapp- connections:write)
+    U->>S: Click Confirm / Decide
+    S->>A: block_actions over WSS (no HMAC)
+    A->>B: POST /api/chat/* (Bearer JWT + identity envelope)
+    B->>B: Check chat_links, GitHub standing, budgets, four-eyes
+    Note over B: Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true
+  else Hardened Events API (transport: events)
+    U->>S: Mention / message or click Confirm / Decide
+    S->>A: HTTPS POST /slack/events (raw body + X-Slack-Signature)
+    opt Non-write event or non-write click
+      A->>B: POST /api/chat/verify (raw body + headers)
+      B->>B: Verify HMAC-SHA256 with broker-only signing-secret (+/-5m)
+      B-->>A: 200 ok
     end
-    opt "Write click (Confirm or forge.push Decide)"
-      A->>B: "POST /api/chat/* (rawBodyBase64 + headers)"
-      B->>B: "Verify HMAC-SHA256, route/action/target/by/TTL, th + maku_text"
-      B->>PG: "INSERT chat_replay_fence (single-use across replicas)"
-      B->>B: "Check chat_links, GitHub standing, budgets, four-eyes"
-      Note over B: "Records proof: signed; downgrade to socket refused 403"
+    opt Write click (Confirm or forge.push Decide)
+      A->>B: POST /api/chat/* (rawBodyBase64 + headers)
+      B->>B: Verify HMAC-SHA256, route/action/target/by/TTL, th + maku_text
+      B->>PG: INSERT chat_replay_fence (single-use across replicas)
+      B->>B: Check chat_links, GitHub standing, budgets, four-eyes
+      Note over B: Records proof: signed — downgrade to socket refused 403
     end
   end
 ```

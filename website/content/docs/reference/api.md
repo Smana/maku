@@ -1326,8 +1326,8 @@ head on GitHub.
 
 Each legacy block is shaped like `human.slackDecide` (`principal`, `teamID`, `repositories`; unset is the mux's `404`).
 Body (`application/json`, at most 4 KiB on `/stops` and `/retries`, 8 KiB on `/answers`, unknown
-fields refused): `{team, user, channel, messageTS, room}` (plus `answer` on `/answers`, 1..4 000
-bytes with no control characters; `channel` accepts `^[CGD][A-Z0-9]{2,20}$`), all validated by shape before any read. Bearer: the App's
+fields refused): `{team, user, channel, messageTS, room}` (plus `answer` on `/answers`, 1–2 048
+bytes (2 KiB) of valid UTF-8 with no control characters; `channel` accepts `^[CGD][A-Z0-9]{2,20}$`), all validated by shape before any read. Bearer: the App's
 configured sponsored principal alone; `team` must match `teamID`; `10` requests a minute per `(team,
 user)` with burst `5` (`429 {"result": "rate_limited"}`). The broker checks `chat_links`
 (`not_linked`, `link_unverified`), checks that the room's repository is in the route's `repositories`
@@ -1381,7 +1381,7 @@ Served beside [`POST /api/chat/tasks`](#post-apichattasks) when a chat provider 
 | `/decisions` | `decide:approve`, `decide:deny` (never `confirm:decide`) | `approval`, `branch` | `Push to <repository> <branch>, bundle <first 12 of digest>` (derived by the broker from the approval) |
 | `/stops` | `confirm:stop` | none | fixed line |
 | `/retries` | `confirm:retry`, `confirm:retry_deeper` | none | fixed line |
-| `/answers` | `confirm:answer` | `text` (1–4 000 bytes, no control chars, `th` required) | the answer text |
+| `/answers` | `confirm:answer` | `text` (1–2 048 bytes (2 KiB), valid UTF-8, `th` required) | the answer text |
 
 - **Socket Mode `forge.push` fail-closed:** under `transport: socket`, `POST /api/chat/decisions` returns `403 unsigned_decisions_disabled` unless `human.chat.providers.<name>.allowUnsignedDecisions: true` is set (which raises `chat_unsigned_deputy` on `GET /api/install`). A `transport: socket` request against a configured `events` provider, or vice versa, is always refused `403 proof_required`.
 - **Requester and card TTL:** `/stops`, `/retries` and `/answers` check signed button `by == user` (`403 not_requester`) and signed `message.ts` age ≤ `confirmTTL` (`409 confirm_expired`). `/decisions` carries neither `by` nor card TTL: any approver/maintainer with standing may decide until the approval's own expiry.

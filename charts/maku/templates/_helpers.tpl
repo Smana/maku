@@ -621,9 +621,13 @@ release namespace whose value names a Secret, with its required keys as the valu
 {{- $chat := include "ap.chat" . | fromJson -}}
 {{- range (include "ap.seams" . | fromJson).seams -}}
 {{- if and (eq .namespace "release") .value (not .mountOptional) -}}
-{{- $name := (include "ap.at" (dict "v" $.Values "path" .value) | fromJson).v | default "" -}}
-{{- if and (not $name) (eq .id "brokerChatSlackSigning") $chat.signingMount -}}
+{{- $name := "" -}}
+{{- if eq .id "brokerChatSlackSigning" -}}
+{{- if $chat.signingMount -}}
 {{- $name = $chat.signingMount.secret -}}
+{{- end -}}
+{{- else -}}
+{{- $name = (include "ap.at" (dict "v" $.Values "path" .value) | fromJson).v | default "" -}}
 {{- end -}}
 {{- if $name -}}
 {{- $keys := list -}}

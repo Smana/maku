@@ -93,7 +93,7 @@ Exported by `maku-slack` on its ops port (`:9090`). Labels are closed sets only;
 | `maku_slack_proposal_updates_total` | counter | `action` | Proposal lifecycle actions (`mention`, `reply`, `confirm`, `cancel`, `repost`, `unrewritten`) |
 | `maku_slack_coordination_projection_total` | counter | `outcome` | Coordination webhook deliveries by what the thread's channel may see (`full`, `coarse`, `dropped`, `other`) |
 | `maku_slack_coordination_bind_abandoned_total` | counter | — | Coordination parents whose room could not be bound to their Slack thread within the retry budget |
-| `maku_slack_app_requests_total` | counter | `route`, `outcome` | Inbound HTTP requests handled by `maku-slack` (`events`, `webhooks`) by closed outcome |
+| `maku_slack_app_requests_total` | counter | `route`, `outcome` | Slack events, button interactions, and broker webhooks handled by `maku-slack` (`route`: `events`, `interactions`, `webhooks`) by closed outcome |
 
 
 ## Factory metrics
