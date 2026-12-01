@@ -85,6 +85,10 @@ spec:
     externalSecrets:
       enabled: true
       secrets:
+        brokerChatSlackSigning:
+          dataFrom:
+          - extract:
+              key: maku/room-broker-chat-slack
         databaseBroker:
           dataFrom:
           - extract:
@@ -112,6 +116,15 @@ spec:
       storeRef:
         kind: ClusterSecretStore
         name: openbao
+    global:
+      slack:
+        enabled: true
+        principal: slack-app
+        signingSecret:
+          existingSecret: room-broker-chat-slack
+          key: signing-secret
+        teamID: T07J97G2K2P
+        transport: events
     maku:
       agentRunPolicies:
         creators:
@@ -348,12 +361,14 @@ spec:
             maxCostUSD: 2
             repositories:
             - Example/platform
-        teamID: T07J97G2K2P
-      enabled: true
       image:
         tag: v0.48.0@sha256:6666666666666666666666666666666666666666666666666666666666666666
       issuerURL: https://auth.example.com
       networkPolicy:
+        cilium:
+          metricsFromEndpoints:
+          - matchLabels:
+              io.kubernetes.pod.namespace: observability
         mode: cilium
       preset: zitadel
       principalSecret: factory-slack-principal

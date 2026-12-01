@@ -38,14 +38,15 @@ type Inputs struct {
 
 // The Secret names the wizard chooses for what it generates; an existing App's are the answers'.
 const (
-	secretWebProxy     = "rooms-web-proxy"
-	secretBrokerOIDC   = "rooms-oidc"
-	secretFactoryOIDC  = "agent-factory-oidc"
-	secretSponsored    = "agent-factory-sponsored"
-	secretGitHubLink   = "maku-github-link" //nolint:gosec // a Secret's name, not a credential
-	secretSlackApp     = "factory-slack-app"
-	secretSlackPrinc   = "factory-slack-principal"
-	secretSlackWebhook = "room-broker-webhook-slack-app" //nolint:gosec // a Secret's name, not a credential
+	secretWebProxy           = "rooms-web-proxy"
+	secretBrokerOIDC         = "rooms-oidc"
+	secretFactoryOIDC        = "agent-factory-oidc"
+	secretSponsored          = "agent-factory-sponsored"
+	secretGitHubLink         = "maku-github-link" //nolint:gosec // a Secret's name, not a credential
+	secretSlackApp           = "factory-slack-app"
+	secretSlackPrinc         = "factory-slack-principal"
+	secretSlackWebhook       = "room-broker-webhook-slack-app" //nolint:gosec // a Secret's name, not a credential
+	secretBrokerSlackSigning = "room-broker-chat-slack"        //nolint:gosec // a Secret's name, not a credential
 	// secretFactoryCA holds ca.crt, the CA that signs the factory API's certificate: the broker trusts
 	// it (broker.factoryCA). cert-manager writes only the leaf's Secret.
 	secretFactoryCA = "agent-factory-ca" //nolint:gosec // a Secret's name, not a credential
@@ -227,12 +228,24 @@ func networkFactory(in Inputs, put func(string, any)) {
 	}
 }
 
-// slackValues wires the Slack App (EX7, EX8): its subchart, the broker's subscriber, both sponsored
-// entries, and its route's peers.
+// slackTransport is the Slack App's transport: socket (default) or events.
+func slackTransport(a Answers) string { return defaultStr(a, "slack.transport", "socket") }
+
+// slackValues wires the Slack App (EX7, EX8, v5 §7.2): the single-source global.slack block,
+// adapter-only subchart values, the broker's subscriber, both sponsored entries, and (under
+// events only) the broker-only signing secret and ingress peers.
 func slackValues(in Inputs, put func(string, any)) {
 	a := in.Answers
 	ns := in.ns()
 	mode := defaultStr(a, "network.mode", "kubernetes")
+	transport := slackTransport(a)
+	put("global.slack.principal", slackPrincipal)
+	if transport == "events" {
+		put("global.slack.signingSecret", map[string]any{
+			"existingSecret": secretBrokerSlackSigning,
+			"key":            "signing-secret",
+		})
+	}
 	put("slack.image.tag", in.Pins["maku-slack"])
 	put("slack.issuerURL", a.String("identity.issuer"))
 	put("slack.roomsURL", strings.TrimSuffix(a.String("web.url"), "/"))
@@ -240,11 +253,21 @@ func slackValues(in Inputs, put func(string, any)) {
 	put("slack.slackSecret", secretSlackApp)
 	put("slack.principalSecret", secretSlackPrinc)
 	put("slack.webhookSecret", secretSlackWebhook)
-	put("slack.config.channels", map[string]any{a.String("slack.channel"): map[string]any{
-		"repositories": anys(a.List("repositories")), "maxCostUSD": 2, "approvals": true}})
+	if ch := a.String("slack.channel"); ch != "" {
+		put("slack.config.channels", map[string]any{ch: map[string]any{
+			"repositories": anys(a.List("repositories")), "maxCostUSD": 2, "approvals": true}})
+	}
 	put("slack.networkPolicy.mode", mode)
-	if mode == "kubernetes" && a.String("network.gatewayNamespace") != "" {
+	if transport == "events" && mode == "kubernetes" && a.String("network.gatewayNamespace") != "" {
 		put("slack.networkPolicy.from", peers("kubernetes", a.String("network.gatewayNamespace")))
+	}
+	if a.Bool("monitoring.enabled") {
+		monNS := defaultStr(a, "monitoring.namespace", "monitoring")
+		if mode == "cilium" {
+			put("slack.networkPolicy.cilium.metricsFromEndpoints", peers("cilium", monNS))
+		} else {
+			put("slack.networkPolicy.metricsFrom", peers("kubernetes", monNS))
+		}
 	}
 	put("maku.broker.webhooks", []any{map[string]any{
 		"name": slackPrincipal, "network": "cluster",
@@ -286,6 +309,9 @@ func externalSecrets(in Inputs) map[string]any {
 	if a.Bool("slack.enabled") {
 		es["slackApp"] = from(secretSlackApp)
 		es["slackPrincipal"] = from(secretSlackPrinc)
+		if slackTransport(a) == "events" {
+			es["brokerChatSlackSigning"] = from(secretBrokerSlackSigning)
+		}
 	}
 	return es
 }

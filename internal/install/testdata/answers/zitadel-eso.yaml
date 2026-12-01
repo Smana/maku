@@ -33,6 +33,7 @@ meter.url: http://vmsingle.observability.svc.cluster.local:8428
 meter.namespace: observability
 expose.gateway: infrastructure/platform-tailscale-general/https
 slack.enabled: true
+slack.transport: events
 slack.host: factory-slack.example.com
 slack.gateway: infrastructure/platform-public/factory-slack
 slack.clientID: "300000000000000003"

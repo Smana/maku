@@ -281,6 +281,13 @@ func Names(umbrella map[string]any) map[string]string {
 			continue
 		}
 		name, _ := dig(vals, s.Value).(string)
+		if name == "" && s.ID == "brokerChatSlackSigning" {
+			if g, ok := dig(umbrella, "global.slack").(map[string]any); ok {
+				if enabled, _ := g["enabled"].(bool); enabled {
+					name, _ = dig(g, "signingSecret.existingSecret").(string)
+				}
+			}
+		}
 		if name == "" {
 			name = s.Default
 		}

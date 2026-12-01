@@ -111,7 +111,18 @@ func TestQuestionValidators(t *testing.T) {
 		{"expose.gateway", "gateway/edge/https", ""},
 		{"monitoring.sidecarLabel", "grafana_dashboard", "not a label"},
 		{"database.brokerSecret", "Rooms", "not a DNS name"},
+		{"slack.transport", "socket", ""},
+		{"slack.transport", "events", ""},
+		{"slack.transport", "webhook", "not one of"},
 		{"slack.teamID", "C0123", "not a Slack team id"},
+		{"slack.channel", "", ""},
+		{"slack.channel", "C0123ABCD", ""},
+		{"slack.channel", "G0123ABCD", ""},
+		{"slack.channel", "T0123ABCD", "not a Slack channel id"},
+		{"slack.dmFeedChannel", "", ""},
+		{"slack.dmFeedChannel", "C0123FEED", ""},
+		{"slack.dmFeedChannel", "G0123FEED", ""},
+		{"slack.dmFeedChannel", "D0123DM", "not a Slack channel id"},
 		{"version", "latest", "not a release"},
 	} {
 		_, err := lookup(t, tc.id).Validate(tc.v, base)
@@ -175,6 +186,91 @@ func TestResolve(t *testing.T) {
 	if _, _, err := Resolve(a); err == nil || !strings.Contains(err.Error(), `apps.agentsSlug: "example-factory" is the factory App's slug`) {
 		t.Errorf("one App for both: %v, want apps.agentsSlug refused (D12)", err)
 	}
+}
+
+// Slack v5 transport gating: Socket Mode is the default, requires no host/gateway/channel,
+// refuses public ingress answers, and supports optional dmFeedChannel; Events API requires
+// slack.host and (under httproute) slack.gateway.
+func TestSlackTransportQuestions(t *testing.T) {
+	t.Run("socket-default-dm-only", func(t *testing.T) {
+		a := readAnswers(t, "generic")
+		a["slack.enabled"] = true
+		a["slack.clientID"] = "slack-client"
+		a["slack.teamID"] = "T0123ABCD"
+		a["models.prices"] = []string{"claude-sonnet-5-5=3/0.3/15"}
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve socket default: %v", err)
+		}
+		if r.String("slack.transport") != "socket" {
+			t.Errorf("slack.transport = %q, want socket", r.String("slack.transport"))
+		}
+		if r.String("slack.channel") != "" || r.String("slack.dmFeedChannel") != "" {
+			t.Errorf("expected empty optional channels, got channel=%q dmFeedChannel=%q", r.String("slack.channel"), r.String("slack.dmFeedChannel"))
+		}
+		if _, ok := r["slack.host"]; ok {
+			t.Errorf("slack.host should not be asked in socket mode")
+		}
+		if _, ok := r["slack.gateway"]; ok {
+			t.Errorf("slack.gateway should not be asked in socket mode")
+		}
+	})
+
+	t.Run("socket-refuses-host-and-gateway", func(t *testing.T) {
+		a := readAnswers(t, "generic")
+		a["slack.enabled"] = true
+		a["slack.host"] = "slack.example.com"
+		a["slack.gateway"] = "gateway/public"
+		a["slack.clientID"] = "slack-client"
+		a["slack.teamID"] = "T0123ABCD"
+		a["models.prices"] = []string{"claude-sonnet-5-5=3/0.3/15"}
+		_, _, err := Resolve(a)
+		if err == nil || !strings.Contains(err.Error(), "slack.host: answered, but the answers before it leave it out") || !strings.Contains(err.Error(), "slack.gateway: answered, but the answers before it leave it out") {
+			t.Fatalf("socket with host/gateway: got %v, want both refused as unasked", err)
+		}
+	})
+
+	t.Run("socket-with-dmFeedChannel", func(t *testing.T) {
+		a := readAnswers(t, "generic")
+		a["slack.enabled"] = true
+		a["slack.clientID"] = "slack-client"
+		a["slack.teamID"] = "T0123ABCD"
+		a["slack.dmFeedChannel"] = "C0123FEED"
+		a["models.prices"] = []string{"claude-sonnet-5-5=3/0.3/15"}
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve socket with dmFeedChannel: %v", err)
+		}
+		vals := questionValues(r)
+		if got := digMap(vals, "global.slack")["dmFeedChannel"]; got != "C0123FEED" {
+			t.Errorf("global.slack.dmFeedChannel = %v, want C0123FEED", got)
+		}
+		if known, err := Known("global.slack.dmFeedChannel"); err != nil || !known {
+			t.Errorf("global.slack.dmFeedChannel Known = %v, %v", known, err)
+		}
+	})
+
+	t.Run("events-requires-host-and-gateway", func(t *testing.T) {
+		a := readAnswers(t, "generic")
+		a["slack.enabled"] = true
+		a["slack.transport"] = "events"
+		a["slack.clientID"] = "slack-client"
+		a["slack.teamID"] = "T0123ABCD"
+		a["models.prices"] = []string{"claude-sonnet-5-5=3/0.3/15"}
+		_, _, err := Resolve(a)
+		if err == nil || !strings.Contains(err.Error(), "slack.host: required") || !strings.Contains(err.Error(), "slack.gateway: required") {
+			t.Fatalf("events without host/gateway: got %v, want both required", err)
+		}
+		a["slack.host"] = "slack.example.com"
+		a["slack.gateway"] = "gateway/public/https"
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve events: %v", err)
+		}
+		if r.String("slack.transport") != "events" {
+			t.Errorf("slack.transport = %q, want events", r.String("slack.transport"))
+		}
+	})
 }
 
 // F4: Slack with Dex is refused; Keycloak with tokenUse id gives a suggestion.
