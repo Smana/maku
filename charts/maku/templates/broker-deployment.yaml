@@ -2,6 +2,7 @@
 {{- $local := include "ap.local" . -}}
 {{- $img := include "ap.image" (dict "root" . "image" $b.image) -}}
 {{- $mg := include "ap.modelGateway" . | fromJson -}}
+{{- $chat := include "ap.chat" . | fromJson -}}
 {{- $dbKey := $b.database.secretKey | default "uri" -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -112,6 +113,9 @@ spec:
             {{- if dig "oidc" "existingSecret" "" $b }}
             - {name: oidc, mountPath: /etc/room-broker/oidc, readOnly: true}
             {{- end }}
+            {{- with $chat.signingMount }}
+            - {name: chat-slack-signing, mountPath: /etc/room-broker/chat-slack, readOnly: true}
+            {{- end }}
             {{- if $b.database.caSecret }}
             - {name: db-ca, mountPath: /etc/room-broker/db-ca, readOnly: true}
             {{- end }}
@@ -148,6 +152,16 @@ spec:
         - name: oidc
           secret: {secretName: {{ . }}, defaultMode: 0440}
         {{- end }}
+        {{- with $chat.signingMount }}
+        # Slack Events API signing secret (v5 §7.2): mounted ONLY under transport events, key-by-key,
+        # read at use so a rotation needs no restart; never mounted in maku-slack.
+        - name: chat-slack-signing
+          secret:
+            secretName: {{ .secret }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .key }}, path: {{ .key }}}
+        {{- end }}
         {{- with $b.database.caSecret }}
         # The database's CA (broker.database.caSecret), for sslmode=verify-full in the DSNs.
         - name: db-ca
@@ -165,6 +179,9 @@ spec:
               - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.planner-internal, expirationSeconds: 3600, path: planner-internal}
               {{- end }}
               - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.classifier, expirationSeconds: 3600, path: classifier}
+              {{- if $chat.classifierInternal }}
+              - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.classifier-internal, expirationSeconds: 3600, path: classifier-internal}
+              {{- end }}
         {{- end }}
         {{- with dig "hardening" "forgeRead" "audience" "" $b }}
         # forge_read (hardening H4, HR35): the broker's token for the factory's system audience,

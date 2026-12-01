@@ -86,7 +86,8 @@ for the planner and tier-light for the classifier).
 {{- range $c := list
   (dict "key" "planner" "slug" "planner" "alias" "tier-frontier")
   (dict "key" "plannerInternal" "slug" "planner-internal" "alias" "tier-frontier")
-  (dict "key" "classifier" "slug" "classifier" "alias" "tier-light") -}}
+  (dict "key" "classifier" "slug" "classifier" "alias" "tier-light")
+  (dict "key" "classifierInternal" "slug" "classifier-internal" "alias" "tier-light") -}}
 {{- $cfg := index $.Values.clients $c.key | default dict -}}
 {{- if $cfg.enabled -}}
 {{- $out = append $out (dict "name" (printf "%s-%s" $cfg.provider $c.slug) "provider" $cfg.provider "alias" $c.alias "model" $cfg.model) -}}
@@ -219,7 +220,7 @@ data:
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- range $client := list "planner" "plannerInternal" "classifier" -}}
+{{- range $client := list "planner" "plannerInternal" "classifier" "classifierInternal" -}}
 {{- $c := index $v.clients $client | default dict -}}
 {{- if $c.enabled -}}
 {{- if not (and $c.provider $c.model) -}}
@@ -228,15 +229,15 @@ data:
 {{- if not (hasKey $v.providers $c.provider) -}}
 {{- fail (printf "clients.%s names provider %s, which providers does not define" $client $c.provider) -}}
 {{- end -}}
-{{- if eq $client "plannerInternal" -}}
+{{- if has $client (list "plannerInternal" "classifierInternal") -}}
 {{- $classes := include "mgw.dataClasses" (dict "root" $ "name" $c.provider) | fromJsonArray -}}
 {{- if not (has "internal" $classes) -}}
-{{- fail (printf "clients.plannerInternal names provider %s, whose dataClasses ([%s]) exclude internal: add internal to providers.%s.dataClasses, or map clients.plannerInternal to another provider" $c.provider (join ", " $classes) $c.provider) -}}
+{{- fail (printf "clients.%s names provider %s, whose dataClasses ([%s]) exclude internal: add internal to providers.%s.dataClasses, or map clients.%s to another provider" $client $c.provider (join ", " $classes) $c.provider $client) -}}
 {{- end -}}
 {{- end -}}
 {{- $reasons := (index $presets (index $v.providers $c.provider).preset).alwaysReasons -}}
-{{- if and (eq $client "classifier") (or (has "*" $reasons) (has $c.model $reasons)) -}}
-{{- fail (printf "clients.classifier: %s/%s always reasons: the classifier's 64 tokens would be spent reasoning and its reply would be empty; choose a model that answers without reasoning" $c.provider $c.model) -}}
+{{- if and (has $client (list "classifier" "classifierInternal")) (or (has "*" $reasons) (has $c.model $reasons)) -}}
+{{- fail (printf "clients.%s: %s/%s always reasons: the classifier's 64 tokens would be spent reasoning and its reply would be empty; choose a model that answers without reasoning" $client $c.provider $c.model) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

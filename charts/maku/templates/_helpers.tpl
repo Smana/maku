@@ -245,6 +245,7 @@ by database.podLabels or podLabel, or database.egress.cidrs for a database outsi
 {{- if and $b.factoryURL (hasPrefix "http://" $b.factoryURL) (not $b.factoryInsecure) -}}
 {{- fail (printf "broker.factoryURL %q is http: the broker forwards human tokens to it; serve the factory chart's api.tls and use https, or set broker.factoryInsecure: true" $b.factoryURL) -}}
 {{- end -}}
+{{- $_ = include "ap.chat" . -}}
 {{- end -}}
 
 {{/* "true" when the broker serves :8090 and verifies the runs' own tokens there (roomTools.auth
@@ -304,12 +305,166 @@ namespace, port, audiencePrefix, base, tokens}. base is the clients listener's U
 {{- end -}}
 {{- end -}}
 
+{{/* The legacy human.slack* blocks declared in broker.human, as a JSON list of dotted names. */}}
+{{- define "ap.legacySlackBlocks" -}}
+{{- $h := .Values.broker.human | default dict -}}
+{{- $set := list -}}
+{{- range $k := list "slackLink" "slackDecide" "slackStop" "slackRetry" "slackAnswer" "slackIntents" -}}
+{{- if and (hasKey $h $k) (not (kindIs "invalid" (index $h $k))) -}}
+{{- $set = append $set (printf "broker.human.%s" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- $set | toJson -}}
+{{- end -}}
+
+{{/*
+Consolidated chat config (v5 §7.1, broker.chat -> human.chat), as JSON:
+  {"config": {...}, "signingMount": {"secret": ..., "key": ...} | {}, "classifierInternal": bool}.
+Falls back to .Values.global.slack when global.slack.enabled is true; explicit broker.chat.* wins.
+Enforces:
+- signingSecret.existingSecret refused under socket, required under events;
+- broker.chat / broker.human.chat refused together with any legacy broker.human.slack* block;
+- broker.chat / broker.human.chat refused in mode local;
+- broker.chat.intents.mode YAML 1.1 booleans normalized back to "on"/"off";
+- broker.modelGateway populates intents.{url,apiKeyFile} and (when intents.internal.enabled)
+  intents.{internalURL,internalAPIKeyFile} + classifier-internal projected token.
+*/}}
+{{- define "ap.chat" -}}
+{{- $b := .Values.broker | default dict -}}
+{{- $h := $b.human | default dict -}}
+{{- $chat := $b.chat | default dict -}}
+{{- $gslack := dict -}}
+{{- if dig "slack" "enabled" false (.Values.global | default dict) -}}
+{{- $gslack = .Values.global.slack -}}
+{{- end -}}
+{{- $ls := dig "providers" "slack" dict $chat -}}
+{{- $li := $chat.intents | default dict -}}
+{{- $legacy := include "ap.legacySlackBlocks" . | fromJsonArray -}}
+{{- $humanChatSet := and (hasKey $h "chat") (not (kindIs "invalid" $h.chat)) (not (empty $h.chat)) -}}
+
+{{- $slackEnabled := false -}}
+{{- if not (kindIs "invalid" $ls.enabled) -}}
+{{- $slackEnabled = $ls.enabled -}}
+{{- else if $gslack -}}
+{{- $slackEnabled = true -}}
+{{- end -}}
+{{- $principal := $ls.principal | default ($gslack.principal | default "") -}}
+{{- $workspaceID := $ls.workspaceID | default ($gslack.workspaceID | default ($gslack.teamID | default "")) -}}
+{{- $transport := $ls.transport | default ($gslack.transport | default "socket") -}}
+{{- if not (has $transport (list "socket" "events")) -}}
+{{- fail (printf "broker.chat.providers.slack.transport %q is not socket or events" $transport) -}}
+{{- end -}}
+{{- $lss := $ls.signingSecret | default dict -}}
+{{- $gss := $gslack.signingSecret | default dict -}}
+{{- $signingSecret := $lss.existingSecret | default ($gss.existingSecret | default "") -}}
+{{- $signingKey := $lss.key | default ($gss.key | default "signing-secret") -}}
+{{- if and (eq $transport "socket") $signingSecret -}}
+{{- fail "broker.chat.providers.slack.signingSecret.existingSecret: refused under transport socket (Slack signs nothing in Socket Mode; set transport: events or remove signingSecret.existingSecret)" -}}
+{{- end -}}
+{{- if and $slackEnabled (eq $transport "events") (not $signingSecret) -}}
+{{- fail "broker.chat.providers.slack.signingSecret.existingSecret: required under transport events (maku-broker verifies Slack's HMAC-SHA256 signature)" -}}
+{{- end -}}
+{{- $allowPrivateRepos := false -}}
+{{- if not (kindIs "invalid" $ls.allowPrivateRepos) -}}
+{{- $allowPrivateRepos = $ls.allowPrivateRepos -}}
+{{- else if not (kindIs "invalid" $gslack.allowPrivateRepos) -}}
+{{- $allowPrivateRepos = $gslack.allowPrivateRepos -}}
+{{- end -}}
+{{- $allowUnsignedDecisions := false -}}
+{{- if not (kindIs "invalid" $ls.allowUnsignedDecisions) -}}
+{{- $allowUnsignedDecisions = $ls.allowUnsignedDecisions -}}
+{{- else if not (kindIs "invalid" $gslack.allowUnsignedDecisions) -}}
+{{- $allowUnsignedDecisions = $gslack.allowUnsignedDecisions -}}
+{{- end -}}
+{{- $linkRepository := $ls.linkRepository | default ($gslack.linkRepository | default "") -}}
+
+{{- $modeSet := false -}}
+{{- $mode := "" -}}
+{{- if kindIs "bool" $li.mode -}}
+{{- $modeSet = true -}}
+{{- $mode = ternary "on" "off" $li.mode -}}
+{{- else if ne ($li.mode | default "") "" -}}
+{{- $modeSet = true -}}
+{{- $mode = toString $li.mode -}}
+{{- end -}}
+{{- $intentsInternalEnabled := dig "internal" "enabled" false $li -}}
+{{- $hasMinConf := and (not (kindIs "invalid" $li.minConfidence)) (ne (float64 $li.minConfidence) 0.0) -}}
+{{- $hasMaxChars := and (not (kindIs "invalid" $li.maxInputChars)) (ne (int $li.maxInputChars) 0) -}}
+{{- $hasDaily := and (not (kindIs "invalid" $li.dailyCalls)) (ne (int $li.dailyCalls) 0) -}}
+{{- $hasPerUser := and (not (kindIs "invalid" $li.perUserPerHour)) (ne (int $li.perUserPerHour) 0) -}}
+{{- $hasRet := and (not (kindIs "invalid" $li.retentionDays)) (ne (int $li.retentionDays) 0) -}}
+{{- $intentsActive := or ($li.enabled | default false) (ne ($li.url | default "") "") (ne ($li.apiKeyFile | default "") "")
+  $intentsInternalEnabled (ne ($li.internalURL | default "") "") (ne ($li.internalAPIKeyFile | default "") "")
+  $modeSet $hasMinConf (ne ($li.confirmTTL | default "") "") $hasMaxChars $hasDaily $hasPerUser $hasRet -}}
+
+{{- $brokerChatActive := or $slackEnabled $intentsActive -}}
+{{- if and $brokerChatActive $humanChatSet -}}
+{{- fail "broker.chat and broker.human.chat: set one or the other, not both" -}}
+{{- end -}}
+{{- if and (gt (len $legacy) 0) (or $brokerChatActive $humanChatSet) -}}
+{{- fail (printf "broker.chat cannot be declared together with legacy %s: use one or the other (human.chat replaces human.slack*)" (join ", " $legacy)) -}}
+{{- end -}}
+{{- if and (eq ($h.mode | default "oidc") "local") (or $brokerChatActive $humanChatSet) -}}
+{{- fail "broker.chat: mode local takes no chat (a chat provider requires mode oidc)" -}}
+{{- end -}}
+
+{{- $cfg := dict -}}
+{{- $signingMount := dict -}}
+{{- if $slackEnabled -}}
+{{- $sp := dict "enabled" true "transport" $transport -}}
+{{- if $principal }}{{ $_ := set $sp "principal" $principal }}{{ end -}}
+{{- if $workspaceID }}{{ $_ := set $sp "workspaceID" $workspaceID }}{{ end -}}
+{{- if eq $transport "events" -}}
+{{- $_ := set $sp "signingSecretFile" (printf "/etc/room-broker/chat-slack/%s" $signingKey) -}}
+{{- $signingMount = dict "secret" $signingSecret "key" $signingKey -}}
+{{- end -}}
+{{- if $allowPrivateRepos }}{{ $_ := set $sp "allowPrivateRepos" true }}{{ end -}}
+{{- if $allowUnsignedDecisions }}{{ $_ := set $sp "allowUnsignedDecisions" true }}{{ end -}}
+{{- if $linkRepository }}{{ $_ := set $sp "linkRepository" $linkRepository }}{{ end -}}
+{{- $_ := set $cfg "providers" (dict "slack" $sp) -}}
+{{- end -}}
+
+{{- $classifierInternal := false -}}
+{{- if $intentsActive -}}
+{{- $ic := dict -}}
+{{- if $li.url }}{{ $_ := set $ic "url" $li.url }}{{ end -}}
+{{- if $li.apiKeyFile }}{{ $_ := set $ic "apiKeyFile" $li.apiKeyFile }}{{ end -}}
+{{- if $li.internalURL }}{{ $_ := set $ic "internalURL" $li.internalURL }}{{ end -}}
+{{- if $li.internalAPIKeyFile }}{{ $_ := set $ic "internalAPIKeyFile" $li.internalAPIKeyFile }}{{ end -}}
+{{- if $modeSet }}{{ $_ := set $ic "mode" $mode }}{{ end -}}
+{{- if $hasMinConf }}{{ $_ := set $ic "minConfidence" $li.minConfidence }}{{ end -}}
+{{- if $li.confirmTTL }}{{ $_ := set $ic "confirmTTL" $li.confirmTTL }}{{ end -}}
+{{- if $hasMaxChars }}{{ $_ := set $ic "maxInputChars" (int $li.maxInputChars) }}{{ end -}}
+{{- if $hasDaily }}{{ $_ := set $ic "dailyCalls" (int $li.dailyCalls) }}{{ end -}}
+{{- if $hasPerUser }}{{ $_ := set $ic "perUserPerHour" (int $li.perUserPerHour) }}{{ end -}}
+{{- if $hasRet }}{{ $_ := set $ic "retentionDays" (int $li.retentionDays) }}{{ end -}}
+{{- $g := include "ap.modelGateway" . | fromJson -}}
+{{- if $g.service -}}
+{{- include "ap.gatewayPair" (dict "block" $ic "key" "broker.chat.intents" "url" (printf "%s/clients/classifier/v1" $g.base) "token" (printf "%s/classifier" $g.tokens)) -}}
+{{- if $intentsInternalEnabled -}}
+{{- $classifierInternal = true -}}
+{{- if and (not $ic.internalURL) (not $ic.internalAPIKeyFile) -}}
+{{- $_ := set $ic "internalURL" (printf "%s/clients/classifier-internal/v1" $g.base) -}}
+{{- $_ := set $ic "internalAPIKeyFile" (printf "%s/classifier-internal" $g.tokens) -}}
+{{- else if not (and $ic.internalURL $ic.internalAPIKeyFile) -}}
+{{- fail "broker.chat.intents.internalURL and broker.chat.intents.internalAPIKeyFile: set both or neither (broker.modelGateway fills both when neither is set): one alone would pair the gateway's token with another endpoint, or another key with the gateway" -}}
+{{- end -}}
+{{- end -}}
+{{- else if and $intentsInternalEnabled (not $ic.internalURL) (not $ic.internalAPIKeyFile) -}}
+{{- fail "broker.chat.intents.internal.enabled needs broker.modelGateway.service, or explicit broker.chat.intents.internalURL and broker.chat.intents.internalAPIKeyFile" -}}
+{{- end -}}
+{{- $_ := set $cfg "intents" $ic -}}
+{{- end -}}
+
+{{- dict "config" $cfg "signingMount" $signingMount "classifierInternal" $classifierInternal | toJson -}}
+{{- end -}}
+
 {{/*
 The human block as the broker reads it (oidc mode): the values' block, with the model gateway's
 routes filled in where the block leaves both url and apiKeyFile unset (D25: a pair you set wins).
-The planner's only when it is enabled; the classifier's only when human.slackIntents exists. One of
-the two set alone fails the render: the gateway's token would go to another endpoint, or another
-key to the gateway.
+The planner's only when it is enabled; the classifier's when broker.chat.intents or legacy
+human.slackIntents exists. One of the two set alone fails the render: the gateway's token would
+go to another endpoint, or another key to the gateway.
 */}}
 {{- define "ap.human" -}}
 {{- $h := omit (deepCopy .Values.broker.human) "mode" -}}
@@ -325,7 +480,19 @@ key to the gateway.
 {{- if and (has ($h.preset | default "zitadel") (list "zitadel")) (not $h.projectIDFile) }}{{ $_ := set $h "projectIDFile" (printf "/etc/room-broker/oidc/%s" .keys.project) }}{{ end -}}
 {{- end -}}
 {{- end -}}
+{{- $chat := include "ap.chat" . | fromJson -}}
+{{- with $chat.config -}}
+{{- $_ := set $h "chat" . -}}
+{{- end -}}
 {{- $g := include "ap.modelGateway" . | fromJson -}}
+{{- if and (not $chat.config) (hasKey $h "chat") (kindIs "map" $h.chat) -}}
+{{- with $h.chat.intents -}}
+{{- if kindIs "bool" .mode }}{{ $_ := set . "mode" (ternary "on" "off" .mode) }}{{ end -}}
+{{- if $g.service -}}
+{{- include "ap.gatewayPair" (dict "block" . "key" "broker.human.chat.intents" "url" (printf "%s/clients/classifier/v1" $g.base) "token" (printf "%s/classifier" $g.tokens)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if $g.service -}}
 {{- $plan := dig "intake" "plan" dict $h -}}
 {{- if $plan.enabled -}}
@@ -451,9 +618,13 @@ release namespace whose value names a Secret, with its required keys as the valu
 {"secrets": [{seam, namespace, name, keys}]}. The run-controller checks the runs namespace's own. */}}
 {{- define "ap.preflightSecrets" -}}
 {{- $out := list -}}
+{{- $chat := include "ap.chat" . | fromJson -}}
 {{- range (include "ap.seams" . | fromJson).seams -}}
 {{- if and (eq .namespace "release") .value (not .mountOptional) -}}
 {{- $name := (include "ap.at" (dict "v" $.Values "path" .value) | fromJson).v | default "" -}}
+{{- if and (not $name) (eq .id "brokerChatSlackSigning") $chat.signingMount -}}
+{{- $name = $chat.signingMount.secret -}}
+{{- end -}}
 {{- if $name -}}
 {{- $keys := list -}}
 {{- if not .dynamicKeys -}}
@@ -461,6 +632,9 @@ release namespace whose value names a Secret, with its required keys as the valu
 {{- if .required -}}
 {{- $k := .name -}}
 {{- if .from }}{{ $k = (include "ap.at" (dict "v" $.Values "path" .from) | fromJson).v | default .name }}{{ end -}}
+{{- if and (eq $k .name) (eq .name "signing-secret") $chat.signingMount $chat.signingMount.key -}}
+{{- $k = $chat.signingMount.key -}}
+{{- end -}}
 {{- $keys = append $keys $k -}}
 {{- end -}}
 {{- end -}}
