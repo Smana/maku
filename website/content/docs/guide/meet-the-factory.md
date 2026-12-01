@@ -23,7 +23,7 @@ Every task has a room: a live page of what each agent did and said. You can watc
 ## Watch a real run end to end {#real-run}
 
 <figure class="maku-shot">
-  <video controls preload="metadata" playsinline poster="/media/maku-run.jpg" style="width:100%;height:auto;border-radius:var(--radius-card);background:#070b22;">
+  <video controls preload="metadata" playsinline poster="/media/maku-run.jpg" width="1600" height="996" style="aspect-ratio:1600/996;">
     <source src="/media/maku-run.mp4" type="video/mp4">
     <track kind="captions" src="/media/maku-run.en.vtt" srclang="en" label="English" default>
   </video>

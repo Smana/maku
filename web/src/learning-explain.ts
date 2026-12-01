@@ -94,6 +94,7 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   let data: LearningExplainResponse | null = null;
   let lastDisputeID = "";
   let actionBusy = false;
+  let confirmingAction: "stop_lesson" | "rollback_adaptation" | null = null;
 
   const close = () => {
     document.removeEventListener("keydown", onKeyDown);
@@ -105,6 +106,12 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
+      if (confirmingAction) {
+        confirmingAction = null;
+        statusLine.textContent = "Action cancelled.";
+        renderControls();
+        return;
+      }
       close();
       return;
     }
@@ -206,7 +213,8 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
     const btnRow = el("div", { className: "learning-action-row" });
 
-    // Immediate one-click containment: no explanation required up front.
+    // Immediate one-click containment for non-destructive run-local mute; destructive
+    // repository-wide actions require two-step inline confirmation.
     const notRelBtn = el("button", {
       type: "button",
       textContent: "Not relevant here",
@@ -214,6 +222,7 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     });
     notRelBtn.setAttribute("data-learning-action", "not_relevant_here");
     notRelBtn.addEventListener("click", () => {
+      confirmingAction = null;
       void runAction({
         action: "not_relevant_here",
         repository: claim.repository,
@@ -222,14 +231,23 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
       });
     });
 
+    const isConfirmingStop = confirmingAction === "stop_lesson";
     const stopBtn = el("button", {
       type: "button",
       className: "destructive",
-      textContent: "Stop lesson",
+      textContent: isConfirmingStop ? "Confirm stop" : "Stop lesson",
       disabled: actionBusy,
     });
     stopBtn.setAttribute("data-learning-action", "stop_lesson");
     stopBtn.addEventListener("click", () => {
+      if (actionBusy) return;
+      if (!isConfirmingStop) {
+        confirmingAction = "stop_lesson";
+        statusLine.textContent = "Select Confirm stop to immediately stop this lesson.";
+        renderControls();
+        return;
+      }
+      confirmingAction = null;
       void runAction({
         action: "stop_lesson",
         repository: claim.repository,
@@ -240,6 +258,21 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
 
     btnRow.append(notRelBtn, stopBtn);
 
+    if (isConfirmingStop) {
+      const cancelStopBtn = el("button", {
+        type: "button",
+        textContent: "Cancel",
+        disabled: actionBusy,
+      });
+      cancelStopBtn.setAttribute("data-learning-action", "cancel_stop");
+      cancelStopBtn.addEventListener("click", () => {
+        confirmingAction = null;
+        statusLine.textContent = "Stop cancelled.";
+        renderControls();
+      });
+      btnRow.append(cancelStopBtn);
+    }
+
     if (lastDisputeID) {
       const undoBtn = el("button", {
         type: "button",
@@ -248,6 +281,7 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
       });
       undoBtn.setAttribute("data-learning-action", "undo_dispute");
       undoBtn.addEventListener("click", () => {
+        confirmingAction = null;
         void runAction({
           action: "undo_dispute",
           repository: claim.repository,
@@ -259,13 +293,23 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
     }
 
     if (data.diff && data.diff.previousSHA) {
+      const isConfirmingRollback = confirmingAction === "rollback_adaptation";
       const rbBtn = el("button", {
         type: "button",
-        textContent: "Roll back variant",
+        className: "destructive",
+        textContent: isConfirmingRollback ? "Confirm rollback" : "Roll back variant",
         disabled: actionBusy,
       });
       rbBtn.setAttribute("data-learning-action", "rollback_adaptation");
       rbBtn.addEventListener("click", () => {
+        if (actionBusy) return;
+        if (!isConfirmingRollback) {
+          confirmingAction = "rollback_adaptation";
+          statusLine.textContent = `Select Confirm rollback to revert ${data!.diff!.scopeKey} to ${shortSHA(data!.diff!.previousSHA)}.`;
+          renderControls();
+          return;
+        }
+        confirmingAction = null;
         void runAction({
           action: "rollback_adaptation",
           repository: claim.repository,
@@ -274,6 +318,21 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
         });
       });
       btnRow.append(rbBtn);
+
+      if (isConfirmingRollback) {
+        const cancelRbBtn = el("button", {
+          type: "button",
+          textContent: "Cancel",
+          disabled: actionBusy,
+        });
+        cancelRbBtn.setAttribute("data-learning-action", "cancel_rollback");
+        cancelRbBtn.addEventListener("click", () => {
+          confirmingAction = null;
+          statusLine.textContent = "Rollback cancelled.";
+          renderControls();
+        });
+        btnRow.append(cancelRbBtn);
+      }
     }
 
     footer.append(btnRow);
@@ -325,10 +384,36 @@ export function openExplainDrawer(opts: ExplainDrawerOptions): { close: () => vo
   return { close, dialog };
 }
 
-function kv(label: string, value: string, mono = false): HTMLElement {
+function statusTone(status: string): "ok" | "warn" | "bad" | "muted" {
+  switch (status) {
+    case "active":
+    case "codified":
+    case "healthy":
+      return "ok";
+    case "quarantined":
+    case "evaluating":
+      return "warn";
+    case "disputed":
+    case "suspended":
+    case "tripped":
+    case "rejected":
+      return "bad";
+    default:
+      return "muted";
+  }
+}
+
+function statusPill(status: string): HTMLSpanElement {
+  const pill = el("span", { className: "state-pill", textContent: status });
+  pill.dataset.tone = statusTone(status);
+  return pill;
+}
+
+function kv(label: string, value: string | Node, mono = false): HTMLElement {
   const row = el("div", { className: "learning-kv" });
-  const dd = el("dd", { className: mono ? "learning-mono tabular" : "", textContent: value });
+  const dd = el("dd", { className: mono ? "learning-mono tabular" : "" });
   if (mono) noTranslate(dd);
+  dd.append(value);
   row.append(el("dt", { textContent: label }), dd);
   return row;
 }
@@ -338,7 +423,7 @@ function renderLessonView(res: LearningExplainResponse): HTMLElement {
   const wrap = el("div", { className: "learning-view" });
   const meta = el("dl", { className: "learning-kv-grid" });
   meta.append(
-    kv("Status", c.status),
+    kv("Status", statusPill(c.status)),
     kv("Scope", `${c.scopeType} · ${c.role} · ${c.stage}`),
     kv("Data class", c.dataClass),
     kv("Content SHA", shortSHA(c.contentSHA), true),

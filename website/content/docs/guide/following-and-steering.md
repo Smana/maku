@@ -23,10 +23,7 @@ You do not have to watch. Each place you started from tells you when a task need
 
 Every task has a room, and the room list shows them all, the ones that need you first. Open it from the *Watch* link in the first comment, the Slack thread's room link, or the address your platform team gave you.
 
-<figure class="maku-shot">
-  <img src="/images/web-ui/rooms-light.png" alt="The room list: filter bar with mine, needs me, and repository picker above one row per task showing repository, status, pull request, and last activity." loading="lazy" />
-  <figcaption>The room list. Filter by <strong>needs me</strong> to see only tasks waiting for you.</figcaption>
-</figure>
+{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: filter bar with mine, needs me, and repository picker above one row per task showing repository, status, pull request, and last activity." caption="The room list. Filter by **needs me** to see only tasks waiting for you." >}}
 
 | Filter | Shows |
 |---|---|
@@ -75,7 +72,7 @@ flowchart LR
 | **Screenshots** | On a repository with browser checks on: the pages the agent opened in its sandbox, in a gallery. The reviewer's verdict links them |
 | **Dock** | The composer, the theme button, and the connection |
 
-{{< themed-img light="/images/web-ui/room-fold-light.png" dark="/images/web-ui/room-fold-dark.png" alt="A room page showing the status header, run rail, merge policy fold, and live stream in Ogenki Day and Night themes." caption="A room page with the run header, merge policy fold, and conversation stream." >}}
+{{< themed-img light="/images/web-ui/room-fold-light.png" dark="/images/web-ui/room-fold-dark.png" width="1280" height="800" alt="A room page showing the status header, run rail, merge policy fold, and live stream in Ogenki Day and Night themes." caption="A room page with the run header, merge policy fold, and conversation stream." >}}
 
 ## Talk to the agents {#queue-a-note}
 

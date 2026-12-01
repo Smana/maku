@@ -5,11 +5,12 @@
 {{- $caption := .Get "caption" | default "" -}}
 {{- $width := .Get "width" -}}
 {{- $height := .Get "height" -}}
+{{- $class := .Get "class" | default "" -}}
 {{- if not (and $light $dark) -}}
   {{- errorf "themed-img shortcode requires both light and dark attributes (%s)" .Position -}}
 {{- end -}}
-<figure class="maku-shot">
-  <img class="maku-shot-light" src="{{ strings.TrimPrefix "/" $light | relURL }}" alt="{{ $alt }}" loading="lazy"{{ with $width }} width="{{ . }}"{{ end }}{{ with $height }} height="{{ . }}"{{ end }} />
-  <img class="maku-shot-dark" src="{{ strings.TrimPrefix "/" $dark | relURL }}" alt="{{ $alt }}" loading="lazy"{{ with $width }} width="{{ . }}"{{ end }}{{ with $height }} height="{{ . }}"{{ end }} />
+<figure class="maku-shot{{ with $class }} {{ . }}{{ end }}">
+  <img class="maku-shot-light" src="{{ strings.TrimPrefix "/" $light | relURL }}" alt="{{ $alt }}" loading="lazy" decoding="async"{{ with $width }} width="{{ . }}"{{ end }}{{ with $height }} height="{{ . }}"{{ end }} />
+  <img class="maku-shot-dark" src="{{ strings.TrimPrefix "/" $dark | relURL }}" alt="{{ $alt }}" loading="lazy" decoding="async"{{ with $width }} width="{{ . }}"{{ end }}{{ with $height }} height="{{ . }}"{{ end }} />
   {{- with $caption }}<figcaption>{{ . | $.Page.RenderString }}</figcaption>{{ end -}}
 </figure>

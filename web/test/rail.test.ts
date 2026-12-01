@@ -68,7 +68,43 @@ describe("rail", () => {
   it("the judge mark", () => {
     const { rail } = mount();
     rail.set({ nodes: [node({ judge: { count: 2, last: "not_yet" } })] }, "Implementing", now);
-    expect(rail.el.querySelector("li.rail-node .rail-judge")!.textContent).toBe("◇×2");
+    const judge = rail.el.querySelector("li.rail-node .rail-judge")!;
+    expect(judge.querySelector('[aria-hidden="true"]')?.textContent).toBe("◇×2");
+    expect(judge.querySelector(".sr-only")?.textContent).toBe("2 judge verdicts");
+    rail.set({ nodes: [node({ judge: { count: 1, last: "approve" } })] }, "Implementing", now);
+    expect(rail.el.querySelector("li.rail-node .rail-judge .sr-only")?.textContent).toBe("1 judge verdict");
+  });
+
+  it("coalesces scroll repositioning into one animation frame and cancels on dispose", () => {
+    const frames: FrameRequestCallback[] = [];
+    const cancelled: number[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { cancelled.push(id); });
+    try {
+      const { rail } = mount();
+      rail.set({ nodes: [node()] }, "Implementing", now);
+      const b = rail.el.querySelector<HTMLButtonElement>("li.rail-node button")!;
+      let reads = 0;
+      b.getBoundingClientRect = () => {
+        reads++;
+        return { top: 200, bottom: 250, left: 100, right: 400, width: 300, height: 50, x: 100, y: 200, toJSON() {} };
+      };
+      b.focus();
+      expect(reads).toBe(1);
+      window.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("scroll"));
+      expect(frames).toHaveLength(1);
+      expect(reads).toBe(1); // deferred until rAF
+      frames[0](16);
+      expect(reads).toBe(2);
+      window.dispatchEvent(new Event("scroll"));
+      expect(frames).toHaveLength(2);
+      rail.dispose();
+      expect(cancelled).toContain(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("tick ages the live node", () => {

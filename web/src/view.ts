@@ -9,7 +9,7 @@ import { maxRows } from "./limits";
 import { NEED_TYPES, needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { mountLearningLink, mountRoutinesLink, mountSettingsLink } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
 import { newTaskForm, offerServedRepositories } from "./newtask";
 
 // A room's rows by seq, in seq order on the page. A resume the broker clamped can
@@ -214,7 +214,7 @@ export function rowCells(row: RoomRow, now: Date): { needs: string; task: string
 // needs me mean nothing there, so they are left out.
 // closedCount asks the default view to also count the closed view's rooms (X-Rooms-Closed): the
 // page asks on its first load and on a new repository, not on each refresh.
-export interface RoomFilters { mine?: boolean; needsMe?: boolean; repo?: string; closed?: boolean; closedCount?: boolean }
+export interface RoomFilters { mine?: boolean; needsMe?: boolean; repo?: string; closed?: boolean; closedCount?: boolean; q?: string }
 
 // The closed view's window, as the API bounds it (humanapi closedWindow).
 const closedDays = 30;
@@ -333,7 +333,17 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
         : `The room list is unavailable (reload to sign in again): ${e instanceof Error ? e.message : String(e)}`);
     }
   };
-  const first = await fetchRooms({ ...filters, closedCount: !filters.closed }, (m) => {
+  const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+  const resolved: RoomFilters = {
+    mine: filters.mine ?? (params.get("mine") === "1"),
+    needsMe: filters.needsMe ?? (params.get("needs_me") === "1"),
+    closed: filters.closed ?? (params.get("closed") === "1"),
+    repo: filters.repo ?? (params.get("repo") || undefined),
+    closedCount: filters.closedCount,
+  };
+  const initialQ = filters.q ?? (params.get("q") ?? "");
+
+  const first = await fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m) => {
     const p = document.createElement("p");
     p.textContent = m;
     app.replaceChildren(p);
@@ -347,8 +357,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   if (!first) return;
   // closedN is how many rooms the closed view holds for the page's repository filter: the default
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
-  let closedN = filters.closed ? first.length : closedSeen ?? 0;
+  let closedN = resolved.closed ? first.length : closedSeen ?? 0;
 
+  ensureSkipLink("main");
   const header = document.createElement("header");
   header.className = "page-header";
   mountBrand(header);
@@ -358,9 +369,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   header.append(h1);
   const headerActions = document.createElement("div");
   headerActions.className = "header-actions";
-  mountLearningLink(headerActions);
-  mountRoutinesLink(headerActions);
-  mountSettingsLink(headerActions);
+  mountPrimaryNav(headerActions, "rooms", get);
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
 
@@ -373,21 +382,21 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     l.append(input, ` ${label}`);
     return { input, label: l };
   };
-  const mine = check("mine", "mine", filters.mine);
-  const needsMe = check("needsMe", "needs me", filters.needsMe);
+  const mine = check("mine", "Mine", resolved.mine);
+  const needsMe = check("needsMe", "Needs me", resolved.needsMe);
   const needTypeFilter = document.createElement("select");
   needTypeFilter.name = "needType";
-  needTypeFilter.setAttribute("aria-label", "need type");
+  needTypeFilter.setAttribute("aria-label", "Need type");
   const allTypes = document.createElement("option");
   allTypes.value = "";
-  allTypes.textContent = "all types";
+  allTypes.textContent = "All types";
   needTypeFilter.append(allTypes);
   for (const t of NEED_TYPES) {
     const o = document.createElement("option");
     o.value = o.textContent = t;
     needTypeFilter.append(o);
   }
-  const closed = check("closed", "closed", filters.closed);
+  const closed = check("closed", "Closed", resolved.closed);
   const setAside = () => {
     mine.input.disabled = needsMe.input.disabled = closed.input.checked;
     needTypeFilter.hidden = closed.input.checked || !needsMe.input.checked;
@@ -396,18 +405,22 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   setAside();
   const repo = document.createElement("select");
   repo.name = "repo";
-  repo.setAttribute("aria-label", "repository");
+  repo.setAttribute("aria-label", "Repository");
   const all = document.createElement("option");
   all.value = "";
-  all.textContent = "all repositories";
+  all.textContent = "All repositories";
   repo.append(all);
   const knownRepos = [...new Set(first.map((r) => r.repository).filter((r): r is string => !!r))].sort();
+  if (resolved.repo && !knownRepos.includes(resolved.repo)) {
+    knownRepos.push(resolved.repo);
+    knownRepos.sort();
+  }
   for (const name of knownRepos) {
     const o = document.createElement("option");
     o.value = o.textContent = name;
     repo.append(o);
   }
-  repo.value = filters.repo ?? "";
+  repo.value = resolved.repo ?? "";
   const taskForm = newTaskForm(get, knownRepos);
   taskForm.hidden = true;
   const form = newRoomForm(get);
@@ -417,6 +430,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   addTask.className = "primary";
   addTask.dataset.act = "new-task";
   addTask.textContent = "New task";
+  addTask.setAttribute("aria-expanded", "false");
   // The normal way to ask for work: the planner drafts an issue, and the factory works on it.
   addTask.title = "Plans your request into a GitHub issue the factory works on";
   addTask.setAttribute("aria-description", addTask.title);
@@ -424,14 +438,20 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   addTask.onclick = () => {
     form.hidden = true;
     taskForm.hidden = !taskForm.hidden;
-    if (!servedOffered) {
-      servedOffered = true;
-      void offerServedRepositories(taskForm, get);
+    const open = !taskForm.hidden;
+    addTask.setAttribute("aria-expanded", String(open));
+    if (open) {
+      if (!servedOffered) {
+        servedOffered = true;
+        void offerServedRepositories(taskForm, get);
+      }
+      taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
   // The advanced path, behind More beside New task: a room tied to no issue, driven by you.
   const more = moreMenu(() => {
     taskForm.hidden = true;
+    addTask.setAttribute("aria-expanded", "false");
     form.hidden = false;
     form.querySelector("select")?.focus();
   });
@@ -440,14 +460,17 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const notice = document.createElement("span");
   notice.className = "notice";
   notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
   // The search box filters the loaded rows, as the need type does: no refetch, the closed view too.
   const search = document.createElement("input");
   search.type = "search";
   search.name = "q";
   search.className = "room-search";
-  search.placeholder = "Search #issue, title, repository, room";
+  search.placeholder = "Search issue, title, repo, room";
   search.setAttribute("aria-label", "Search rooms");
   search.autocomplete = "off";
+  search.spellcheck = false;
+  search.value = initialQ;
   // The filters on the left, then the search, the refresh control, More, and New task, the
   // page's one primary act, at the row's end.
   tools.append(mine.label, needsMe.label, needTypeFilter, closed.label, repo, search, notice);
@@ -551,7 +574,22 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   fill(first);
 
   let seq = 0; // a slow answer to an older filter never overwrites a newer one
-  let countFor = filters.repo ?? ""; // the repository filter closedN counts for
+  let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
+  const syncURL = () => {
+    if (typeof history === "undefined" || typeof location === "undefined") return;
+    const p = new URLSearchParams();
+    if (closed.input.checked) p.set("closed", "1");
+    else {
+      if (mine.input.checked) p.set("mine", "1");
+      if (needsMe.input.checked) p.set("needs_me", "1");
+    }
+    if (repo.value) p.set("repo", repo.value);
+    const qv = search.value.trim();
+    if (qv) p.set("q", qv);
+    const qs = p.toString();
+    const next = qs ? `${location.pathname}?${qs}${location.hash}` : `${location.pathname}${location.hash}`;
+    try { history.replaceState(null, "", next); } catch { /* non-browser or restricted origin */ }
+  };
   // refetch reads the list under the filters the page shows; it resolves whether it read one. The
   // closed view's own rows are its count; the default view asks for one only on a new repository.
   const refetch = async (): Promise<boolean> => {
@@ -571,25 +609,42 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   mountAutoRefresh(tools, refetch, refresh);
   tools.append(more, addTask);
   // click, not change: a checkbox's change event needs a connected element; click fires either way.
-  mine.input.addEventListener("click", () => void refetch());
-  needsMe.input.addEventListener("click", () => { setAside(); void refetch(); });
+  mine.input.addEventListener("click", () => { syncURL(); void refetch(); });
+  needsMe.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
   needTypeFilter.addEventListener("change", () => fill(latestRows));
-  closed.input.addEventListener("click", () => { setAside(); void refetch(); });
-  repo.addEventListener("change", () => void refetch());
+  closed.input.addEventListener("click", () => { setAside(); syncURL(); void refetch(); });
+  repo.addEventListener("change", () => { syncURL(); void refetch(); });
   let typing: ReturnType<typeof setTimeout> | undefined;
   search.addEventListener("input", () => {
     clearTimeout(typing);
-    typing = setTimeout(() => fill(latestRows), searchDebounce);
+    typing = setTimeout(() => { syncURL(); fill(latestRows); }, searchDebounce);
   });
   search.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !search.value) return;
     e.preventDefault();
     clearTimeout(typing);
     search.value = "";
+    syncURL();
     fill(latestRows);
   });
+  const slashHandler = (e: KeyboardEvent) => {
+    if (!search.isConnected) {
+      document.removeEventListener("keydown", slashHandler);
+      return;
+    }
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    search.focus();
+  };
+  document.addEventListener("keydown", slashHandler);
 
-  app.replaceChildren(header, tools, taskForm, form, hint, table, cliSetup(get));
+  const main = document.createElement("main");
+  main.id = "main";
+  main.className = "rooms-main";
+  main.append(tools, taskForm, form, hint, table, cliSetup(get));
+  app.replaceChildren(header, main);
 }
 
 export const roomId = /^[a-z2-7]{8}$/;
@@ -827,13 +882,17 @@ export function newRoomForm(get: typeof fetch = fetch): HTMLFormElement {
   repository.name = "repository";
   repository.placeholder = "owner/name";
   repository.setAttribute("aria-label", "repository, owner/name");
+  repository.spellcheck = false;
+  repository.autocomplete = "off";
   // D7: who can read the repository on GitHub can read the room, so a room names one.
   repository.required = true;
   const submit = document.createElement("button");
   submit.type = "submit";
-  submit.textContent = "new room";
+  submit.textContent = "New room";
   const notice = document.createElement("span");
   notice.className = "notice";
+  notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
   const hint = document.createElement("small");
   hint.className = "hint";
   hint.id = "data-class-hint";

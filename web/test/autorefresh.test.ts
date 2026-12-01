@@ -94,7 +94,9 @@ describe("mountAutoRefresh", () => {
   it("offers off, 5 s, 10 s, 30 s and 1 min, and remembers the choice", async () => {
     const store = memStore();
     const s = setup({ store });
-    expect([...s.select.options].map((o) => o.textContent)).toEqual(["Off", "5 s", "10 s", "30 s", "1 min"]);
+    expect([...s.select.options].map((o) => o.textContent)).toEqual([
+      "Refresh: Off", "Refresh: 5 s", "Refresh: 10 s", "Refresh: 30 s", "Refresh: 1 min",
+    ]);
     s.select.value = "30";
     s.select.dispatchEvent(new Event("change"));
     expect(readInterval(store)).toBe(30);
@@ -120,14 +122,19 @@ describe("mountAutoRefresh", () => {
   });
   it("pauses and resumes, saying so on the button and in the status", async () => {
     const s = setup();
+    expect(s.pause.textContent).toBe("Pause");
+    expect(s.pause.querySelector("svg.icon-pause")).not.toBeNull();
+    expect(s.pause.textContent).not.toMatch(/[▶⏸]/);
     s.pause.click();
     expect(s.pause.getAttribute("aria-pressed")).toBe("true");
-    expect(s.pause.textContent).toMatch(/Resume/);
+    expect(s.pause.textContent).toBe("Resume");
+    expect(s.pause.querySelector("svg.icon-play")).not.toBeNull();
     expect(s.status.textContent).toMatch(/^Paused/);
     await s.advance(60_000);
     expect(s.calls()).toBe(0);
     s.pause.click(); // overdue: refreshes at once
     expect(s.pause.getAttribute("aria-pressed")).toBe("false");
+    expect(s.pause.querySelector("svg.icon-pause")).not.toBeNull();
     await s.advance(0);
     expect(s.calls()).toBe(1);
   });

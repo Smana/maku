@@ -130,6 +130,7 @@ const isHttps = (url?: string) => { try { return !!url && new URL(url).protocol 
 const isGitHubUrl = (url?: string) => { try { const u = url ? new URL(url) : null; return !!u && u.protocol === "https:" && u.hostname === "github.com"; } catch { return false; } };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const primary = (b: HTMLButtonElement) => { b.classList.add("primary"); return b; };
+const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // outLink is the action done elsewhere (GitHub): a button-shaped link, marked as opening a new tab.
 // Not https: the label and the URL as text, as every link on this page.
@@ -254,7 +255,7 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
       if (!n.retryHeld) bar.append(confirmButton("Retry", "need-retry", () => ctx.hands.retry!(false)));
       if (n.deeper?.workflow) {
         const ceil = n.deeper.ceilingMicroUSD && n.deeper.ceilingMicroUSD > 0
-          ? `, up to $${(n.deeper.ceilingMicroUSD / 1e6).toFixed(2)}`
+          ? `, up to ${usdFmt.format(n.deeper.ceilingMicroUSD / 1e6)}`
           : "";
         bar.append(confirmButton(`Run again deeper (${n.deeper.workflow}${ceil})`, "need-retry-deeper", () => ctx.hands.retry!(true)));
       }
@@ -433,9 +434,9 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       if (reason.value.trim()) action.reason = reason.value.trim();
       act(conn, state, action);
     };
-    const approve = button("approve", "approve", send("approved"));
+    const approve = button("Approve", "approve", send("approved"));
     approve.classList.add("primary");
-    const deny = button("deny", "deny", send("denied"));
+    const deny = button("Deny", "deny", send("denied"));
     deny.classList.add("deny");
     // Each button names what it decides: "approve" alone repeats on every card.
     for (const e of [reason, approve, deny]) e.setAttribute("aria-describedby", command.id);

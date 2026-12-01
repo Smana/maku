@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { api, SignInRequired } from "./api";
+import { span } from "./duration";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
 import { mountRoutineEditor } from "./routine-editor";
@@ -116,6 +117,42 @@ export function formatUSD(amount: number): string {
   return usdFormatter.format(amount);
 }
 
+function parseGoDurationMs(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const re = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|s|m|h|d)/g;
+  let totalMs = 0;
+  let matchedLen = 0;
+  for (const m of s.matchAll(re)) {
+    if (m.index !== matchedLen) return null;
+    matchedLen += m[0].length;
+    const n = Number(m[1]);
+    if (!Number.isFinite(n)) return null;
+    switch (m[2]) {
+      case "d": totalMs += n * 86_400_000; break;
+      case "h": totalMs += n * 3_600_000; break;
+      case "m": totalMs += n * 60_000; break;
+      case "s": totalMs += n * 1_000; break;
+      case "ms": totalMs += n; break;
+      case "us":
+      case "µs":
+      case "μs": totalMs += n / 1_000; break;
+      case "ns": totalMs += n / 1_000_000; break;
+    }
+  }
+  return matchedLen === s.length ? totalMs : null;
+}
+
+export function formatCooldown(raw?: string): string {
+  if (!raw || !raw.trim()) return "none";
+  const trimmed = raw.trim();
+  const ms = parseGoDurationMs(trimmed);
+  if (ms === null) return trimmed;
+  if (ms <= 0) return "none";
+  if (ms < 1_000) return trimmed;
+  return span(ms);
+}
+
 export function isRoutines(path: string): boolean {
   return /^\/routines(?:\/catalog|\/[^/]+\/[^/]+\/[^/]+(?:\/edit)?)?$/.test(path);
 }
@@ -186,17 +223,18 @@ export function renderBreadcrumb(crumbs: { label: string; href?: string }[]): HT
   const nav = el("nav", undefined, "routine-breadcrumb");
   nav.setAttribute("aria-label", "Breadcrumb");
   crumbs.forEach((c, idx) => {
-    if (idx > 0) {
-      const sep = el("span", "/", "routine-breadcrumb-sep");
-      sep.setAttribute("aria-hidden", "true");
-      nav.append(sep);
+    const node = c.href ? link(c.href, c.label) : el("span", c.label);
+    if (!c.href) {
+      node.setAttribute("aria-current", "page");
     }
-    if (c.href) {
-      nav.append(link(c.href, c.label));
+    if (idx < crumbs.length - 1) {
+      const item = el("span", undefined, "routine-breadcrumb-item");
+      const sep = el("span", "\u00A0/", "routine-breadcrumb-sep");
+      sep.setAttribute("aria-hidden", "true");
+      item.append(node, sep);
+      nav.append(item);
     } else {
-      const cur = el("span", c.label);
-      cur.setAttribute("aria-current", "page");
-      nav.append(cur);
+      nav.append(node);
     }
   });
   return nav;
@@ -471,7 +509,17 @@ export function renderRoutineBadges(r: RoutineOverview): HTMLElement {
   breaker.dataset.breaker = breakerVal;
   wrap.append(mode, state, breaker);
   if (r.paused && r.pausedReason) {
-    wrap.append(el("span", `Paused: ${r.pausedReason}`, "routine-paused-reason"));
+    const trimmed = r.pausedReason.trim();
+    if (st === "paused") {
+      const cleaned = trimmed.replace(/^paused\s*[:\-–—]\s*/i, "");
+      if (cleaned && cleaned.toLowerCase() !== "paused") {
+        const reasonEl = el("span", cleaned, "routine-paused-reason");
+        reasonEl.setAttribute("aria-label", `Pause reason: ${cleaned}`);
+        wrap.append(reasonEl);
+      }
+    } else if (trimmed) {
+      wrap.append(el("span", `Paused: ${trimmed}`, "routine-paused-reason"));
+    }
   }
   return wrap;
 }
@@ -575,6 +623,24 @@ export function renderRoutineActions(
     const chosenMode = modeSelect.value || r.mode;
     const costNote = r.maxCostUSD > 0 ? ` (up to ${formatUSD(r.maxCostUSD)})` : "";
     box.append(el("span", `Start manual ${chosenMode} run for ${r.routine}${costNote}?`));
+    const breakerTripped = r.breakerState === "tripped" || r.breakerState === "paused";
+    if (breakerTripped) {
+      box.append(
+        el(
+          "span",
+          "Warning: yield breaker is tripped — manual run overrides the pause.",
+          "routine-confirm-warning routine-paused-reason",
+        ),
+      );
+    } else if (r.paused) {
+      box.append(
+        el(
+          "span",
+          "Routine is paused; this runs once immediately.",
+          "routine-confirm-warning routine-paused-reason",
+        ),
+      );
+    }
     const confirmBtn = el("button", "Confirm run", "primary");
     confirmBtn.type = "button";
     confirmBtn.dataset.act = "confirm-run";
@@ -758,7 +824,7 @@ function syncOverviewQuery(params: { repo: string; state: string; mode: string; 
 }
 
 async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeController, search = ""): Promise<void> {
-  const main = settingsFrame(app, "Routines", "/routines", theme);
+  const main = settingsFrame(app, "Routines", "/routines", theme, get);
   document.title = "Maku routines";
   const notice = el("p", "", "routine-notice");
   notice.setAttribute("role", "status");
@@ -790,10 +856,11 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
       return;
     }
 
-    const toolbar = el("div", undefined, "routines-toolbar");
-    toolbar.append(link("/routines/catalog", "Browse catalog", "routine-catalog-cta"));
+    const catalogCTA = link("/routines/catalog", "Browse catalog", "routine-catalog-cta");
 
     if (routines.length === 0) {
+      const toolbar = el("div", undefined, "routines-toolbar");
+      toolbar.append(catalogCTA);
       const emptyCard = el("section", undefined, "routines-empty-card");
       emptyCard.append(
         el("h2", "No routines configured yet"),
@@ -863,7 +930,8 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
     const countEl = el("span", "", "routines-filter-count");
     countEl.setAttribute("aria-live", "polite");
 
-    filters.append(searchInput, repoSelect, stateSelect, modeSelect, countEl);
+    catalogCTA.style.marginLeft = "auto";
+    filters.append(searchInput, repoSelect, stateSelect, modeSelect, countEl, catalogCTA);
 
     const list = el("section", undefined, "routines-list");
     const cards = ordered.map((r) =>
@@ -941,7 +1009,7 @@ async function mountOverview(app: HTMLElement, get: typeof fetch, theme?: ThemeC
     };
     document.addEventListener("keydown", slashHandler);
 
-    body.replaceChildren(toolbar, filters, renderSparklineLegend(), list);
+    body.replaceChildren(filters, renderSparklineLegend(), list);
     applyFilters(false);
 
     if (focusKey) {
@@ -977,7 +1045,7 @@ export async function mountRoutines(
       name = decodeURIComponent(editMatch[2]);
       routine = decodeURIComponent(editMatch[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme);
+      const main = settingsFrame(app, "Routines", "/routines", theme, get);
       document.title = "Maku · Routine not found";
       main.append(
         renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),
@@ -997,7 +1065,7 @@ export async function mountRoutines(
       name = decodeURIComponent(m[2]);
       routine = decodeURIComponent(m[3]);
     } catch {
-      const main = settingsFrame(app, "Routines", "/routines", theme);
+      const main = settingsFrame(app, "Routines", "/routines", theme, get);
       document.title = "Maku · Routine not found";
       main.append(
         renderBreadcrumb([{ label: "Routines", href: "/routines" }, { label: "Not found" }]),

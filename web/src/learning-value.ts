@@ -99,7 +99,7 @@ export function renderNetValueSection(rep: NetValueViewModel): HTMLElement {
     }),
     el("p", {
       className: "learning-submetric tabular",
-      textContent: `Flow delta: ${rep.flowDurationDeltaSec.toFixed(0)}s · Disputes: ${rep.totalDisputes} · Rollbacks: ${rep.totalRollbacks}`,
+      textContent: `Flow delta: ${rep.flowDurationDeltaSec.toFixed(0)} s · Disputes: ${rep.totalDisputes} · Rollbacks: ${rep.totalRollbacks}`,
     }),
     el("p", { className: "hint", textContent: rep.cohortBiasDisclosure }),
   );
@@ -139,7 +139,7 @@ export function renderNetValueSection(rep: NetValueViewModel): HTMLElement {
     const thead = el("thead");
     const htr = el("tr");
     for (const col of ["Repository", "Task family", "Admitted", "Merged", "Rescue delta", "Review delta", "CI delta", "Disputes/Rollbacks"]) {
-      htr.append(el("th", { textContent: col }));
+      htr.append(el("th", { scope: "col", textContent: col }));
     }
     thead.append(htr);
     const tbody = el("tbody");
@@ -190,6 +190,7 @@ export function mountPersonalPreferencesPanel(
 
   let busy = false;
   let confirmingDeleteAll = false;
+  let confirmingDeleteID: string | null = null;
 
   const render = (state: PersonalPreferencesState) => {
     body.replaceChildren();
@@ -236,6 +237,7 @@ export function mountPersonalPreferencesPanel(
       clearBtn.addEventListener("click", async () => {
         if (busy) return;
         if (!confirmingDeleteAll) {
+          confirmingDeleteID = null;
           confirmingDeleteAll = true;
           statusLine.textContent = "Select Confirm delete all to permanently erase all personal preferences (no shadow copy is kept).";
           render(state);
@@ -296,15 +298,24 @@ export function mountPersonalPreferencesPanel(
       const cat = el("span", { className: "learning-chip", textContent: pref.category });
       cat.setAttribute("translate", "no");
       head.append(cat, el("span", { textContent: pref.value }));
+      const isConfirming = confirmingDeleteID === pref.id;
       const del = el("button", {
         type: "button",
         className: "destructive",
-        textContent: "Delete",
+        textContent: isConfirming ? "Confirm delete" : "Delete",
         disabled: busy,
       });
       del.setAttribute("data-personal-delete", pref.id);
       del.addEventListener("click", async () => {
         if (busy) return;
+        if (!isConfirming) {
+          confirmingDeleteAll = false;
+          confirmingDeleteID = pref.id;
+          statusLine.textContent = `Select Confirm delete to permanently erase ${pref.category} (no shadow copy is kept).`;
+          render(state);
+          return;
+        }
+        confirmingDeleteID = null;
         busy = true;
         render(state);
         statusLine.textContent = `Deleting ${pref.category}…`;
@@ -322,6 +333,20 @@ export function mountPersonalPreferencesPanel(
       });
       const delRow = el("div", { className: "learning-action-row" });
       delRow.append(del);
+      if (isConfirming) {
+        const cancelDel = el("button", {
+          type: "button",
+          textContent: "Cancel",
+          disabled: busy,
+        });
+        cancelDel.setAttribute("data-personal-cancel-delete", pref.id);
+        cancelDel.addEventListener("click", () => {
+          confirmingDeleteID = null;
+          statusLine.textContent = "Delete cancelled.";
+          render(state);
+        });
+        delRow.append(cancelDel);
+      }
       li.append(head, delRow);
       list.append(li);
     }

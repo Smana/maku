@@ -111,6 +111,13 @@ function rolesOf(p: CatalogueProfile): string[] {
   return p.roles ?? [];
 }
 
+const usdFmt = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 // profileLine is one workflow in words: its roles, description, ceiling and tests-first flag (no tier).
 // The text is set as text, never as markup: a description is a maintainer's.
 function profileLine(cat: Catalogue, name: string): string {
@@ -119,7 +126,7 @@ function profileLine(cat: Catalogue, name: string): string {
   const roles = rolesOf(p);
   const parts = [p.offered && roles.length ? `roles ${roles.join(" \u2192 ")}` : "roles chosen at triage"];
   if (p.description) parts.push(p.description);
-  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to $${p.ceilingUSD.toFixed(2)}`);
+  if (p.ceilingUSD && p.ceilingUSD > 0) parts.push(`up to ${usdFmt.format(p.ceilingUSD)}`);
   if (p.testFirst) parts.push("tests first");
   return `${name}: ${parts.join(" \u00b7 ")}`;
 }
@@ -252,11 +259,16 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
       b.type = "button";
       b.onclick = async () => {
         b.disabled = true;
+        b.textContent = "Requesting\u2026";
         try {
           const out = (await post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get)) as { promotion: Promotion; proposal: Proposal; command?: string };
           if (out.promotion.pullRequestURL) showPromotionPR(ctx.main, out.promotion.pullRequestURL);
           else showProposal(ctx.main, out.proposal, out.command);
-        } catch (err) { ctx.say.textContent = explain(err instanceof Error ? err.message : String(err)); b.disabled = false; }
+        } catch (err) {
+          ctx.say.textContent = explain(err instanceof Error ? err.message : String(err));
+          b.disabled = false;
+          b.textContent = "Promote to live";
+        }
       };
       act.append(b);
     } else if (c.proposal && ctx.page.you.maintainer && !eligible) {
@@ -340,8 +352,26 @@ export function showProposal(main: HTMLElement, p: Proposal, command = "") {
   if (command) box.append(el("pre", command, "proposal-command"));
   const copy = el("button", "Copy the file");
   copy.type = "button";
-  copy.onclick = () => void navigator.clipboard?.writeText(p.file);
-  box.append(copy);
+  const copyStatus = el("span", "", "copy-status");
+  copyStatus.setAttribute("role", "status");
+  copyStatus.setAttribute("aria-live", "polite");
+  let reset: ReturnType<typeof setTimeout> | undefined;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(p.file);
+      copy.textContent = "Copied";
+      copyStatus.textContent = "Copied to clipboard.";
+    } catch {
+      copy.textContent = "Copy failed";
+      copyStatus.textContent = "Copy failed: select the text above.";
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => {
+      copy.textContent = "Copy the file";
+      copyStatus.textContent = "";
+    }, 2000);
+  };
+  box.append(copy, copyStatus);
   main.prepend(box);
 }
 
@@ -359,20 +389,28 @@ function showPromotionPR(main: HTMLElement, url: string) {
 function exceptionForm(at: HTMLElement, repository: string, cls: string, minimum: number, ctx: CardContext) {
   const min = el("input");
   min.type = "number";
+  min.name = "minimum";
   min.min = "1";
   min.max = String(minimum - 1);
   min.setAttribute("aria-label", "minimum agreed decisions");
   const why = el("textarea");
+  why.name = "justification";
   why.maxLength = 2000;
   why.setAttribute("aria-label", "justification");
   why.placeholder = "Why this policy may go live on fewer agreed decisions (20 to 2,000 characters)";
   const b = el("button", "Ask");
   b.type = "button";
   b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = "Requesting\u2026";
     try {
       await post("/api/policy/exceptions", { repository, class: cls, minimum: Number(min.value), justification: why.value }, ctx.get);
       ctx.reload();
-    } catch (err) { ctx.say.textContent = explain(err instanceof Error ? err.message : String(err)); }
+    } catch (err) {
+      ctx.say.textContent = explain(err instanceof Error ? err.message : String(err));
+      b.disabled = false;
+      b.textContent = "Ask";
+    }
   };
   at.replaceChildren(min, why, b);
 }

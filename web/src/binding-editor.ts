@@ -40,6 +40,8 @@ function parameterField(b: Binding, f: BindingField, change: () => void): HTMLLa
   if (f.kind === "list" || f.kind === "approval") {
     input = el("textarea");
     input.rows = 2;
+    input.spellcheck = false;
+    input.autocomplete = "off";
     input.value = f.kind === "approval"
       ? ((cur as { changedFiles: string[] }[] | undefined) ?? []).map((a) => a.changedFiles.join("\n")).join("\n\n")
       : ((cur as string[] | undefined) ?? []).join("\n");
@@ -53,13 +55,16 @@ function parameterField(b: Binding, f: BindingField, change: () => void): HTMLLa
     input = el("input");
     input.type = f.kind === "number" ? "number" : "text";
     if (f.kind === "number") input.min = "0";
+    else input.spellcheck = false;
+    input.autocomplete = "off";
     input.value = cur === undefined ? "" : String(cur);
     input.oninput = () => {
       set(b, f.key, f.kind === "number" ? (input.value === "" ? undefined : Number(input.value)) : input.value.trim());
       change();
     };
   }
-  input.setAttribute("aria-label", `${b.name} ${f.key}`);
+  input.name = `${b.name}.${f.key}`;
+  input.dataset.field = `${b.name} ${f.key}`;
   l.append(el("span", f.label), input);
   return l;
 }
@@ -126,7 +131,23 @@ export function bindingEditor(r: Report, meaning: Record<string, Record<string, 
   const box = el("section", undefined, "policy-editor binding-editor");
   const bindings: Binding[] = structuredClone((r.bindings ?? []).map((b) => b.parameters));
   const out = el("div", undefined, "binding-preview");
-  const changed = () => out.replaceChildren(); // an answer about other bindings is not this text's
+  out.setAttribute("role", "status");
+  out.setAttribute("aria-live", "polite");
+  let isDirty = false;
+  const beforeUnload = (ev: BeforeUnloadEvent) => {
+    if (!box.isConnected) {
+      window.removeEventListener("beforeunload", beforeUnload);
+      return;
+    }
+    if (!isDirty) return;
+    ev.preventDefault();
+    ev.returnValue = "";
+  };
+  if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeUnload);
+  const changed = () => {
+    isDirty = true;
+    out.replaceChildren(); // an answer about other bindings is not this text's
+  };
   box.append(el("p", `The bindings of ${r.repositoryObject ?? r.repository}: each policy's mode here, and the parameters this repository supplies.`, "editor-meta"));
   for (const b of bindings) box.append(bindingForm(b, meaning[b.name], changed));
   const check = el("button", "Check the bindings", "primary");
@@ -134,22 +155,30 @@ export function bindingEditor(r: Report, meaning: Record<string, Record<string, 
   check.disabled = !maintainer;
   check.onclick = async () => {
     check.disabled = true;
+    check.textContent = "Checking\u2026";
     try {
       const pv = (await post(`/api/policy/repositories/${r.repository}/preview`, { kind: "binding", bindings }, get)) as BindingPreview;
       out.replaceChildren(...previewOf(pv));
     } catch (e) { out.replaceChildren(el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); }
-    check.disabled = !maintainer;
+    finally {
+      check.disabled = !maintainer;
+      check.textContent = "Check the bindings";
+    }
   };
   const backtest = el("button", "Backtest the last 30 days");
   backtest.type = "button";
   backtest.disabled = !maintainer;
   backtest.onclick = async () => {
     backtest.disabled = true;
+    backtest.textContent = "Running\u2026";
     try {
       const bt = (await post(`/api/policy/repositories/${r.repository}/backtest`, { kind: "binding", bindings, since: "30d" }, get)) as Backtest;
       out.replaceChildren(...backtestView(bt));
     } catch (e) { out.replaceChildren(el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); }
-    backtest.disabled = !maintainer;
+    finally {
+      backtest.disabled = !maintainer;
+      backtest.textContent = "Backtest the last 30 days";
+    }
   };
   const actions = el("div", undefined, "editor-actions");
   actions.append(check, backtest);

@@ -117,31 +117,40 @@ describe("routine catalog (/routines/catalog)", () => {
     const app = document.createElement("div");
     await mountRoutines(app, "/routines/catalog", fakeFetch({ "/api/routines/catalog": catalogFixture({ uiWrite: true }) }, calls));
 
-    expect(calls[0]).toEqual({ path: "/api/routines/catalog", credentials: "same-origin" });
-    expect(app.querySelector('nav.settings-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
+    expect(calls.some((c) => c.path === "/api/routines/catalog" && c.credentials === "same-origin")).toBe(true);
+    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
+    expect(app.querySelector("nav.settings-nav")).toBeNull();
     expect(app.querySelector('a[href="/routines"]')).not.toBeNull();
 
     expect(app.textContent).toContain("$20.00");
-    expect(app.textContent).toContain("uiWrite");
+    expect(app.textContent).toContain("Cluster-managed saves enabled");
+    expect(app.textContent).not.toContain("uiWrite");
 
     const cards = [...app.querySelectorAll<HTMLElement>(".routine-catalog-card")];
     expect(cards).toHaveLength(3);
 
+    // At most 2 header pills (catalog/custom + bound on repository); probe/workflow/data class are structured facts.
+    for (const card of cards) {
+      expect(card.querySelectorAll(".routine-card-head .routine-badges > span").length).toBeLessThanOrEqual(2);
+      expect(card.querySelector(".routine-card-head .routine-fact-badge")).toBeNull();
+    }
+
     expect(cards[0].textContent).toContain("dead-links");
     expect(cards[0].textContent).toContain("catalog");
-    expect(cards[0].textContent).toContain("dead-links");
-    expect(cards[0].textContent).toContain("oracleClass");
+    expect(cards[0].textContent).toContain("Probe: dead-links");
+    expect(cards[0].textContent).toContain("Merge policy class");
     expect(cards[0].textContent).toContain("$2.00");
-    expect(cards[0].textContent).toContain("24h0m0s");
+    expect(cards[0].textContent).toContain("1 d");
+    expect(cards[0].textContent).not.toContain("24h0m0s");
     expect(cards[0].textContent).toContain("Smana/cloud-native-ref");
 
     expect(cards[1].textContent).toContain("renovate-red");
     expect(cards[1].textContent).toContain("$3.50");
-    expect(cards[1].textContent).toContain("renovate[bot]");
+    expect(cards[1].textContent).toContain("PR author: renovate[bot]");
 
     expect(cards[2].textContent).toContain("custom-audit");
     expect(cards[2].textContent).toContain("custom");
-    expect(cards[2].textContent).toContain("probeWorkflow");
+    expect(cards[2].textContent).toContain("CI workflow");
   });
 
   it("populates target repository picker including repos with 0 routines and updates Enable/Configure links", async () => {
@@ -161,22 +170,26 @@ describe("routine catalog (/routines/catalog)", () => {
     expect(links()[0].getAttribute("href")).toBe("/routines/Smana/ai-native-ref/dead-links/edit?from=catalog");
     expect(links()[0].textContent).toContain("View configuration");
     expect(links()[0].dataset.readonly).toBe("true");
+    expect(links()[0].classList.contains("primary")).toBe(false);
     expect(app.textContent).toContain("Read-only");
 
-    // Switch to Smana/cloud-native-ref (dead-links already bound, writable).
+    // Switch to Smana/cloud-native-ref (dead-links already bound -> secondary; renovate-red unbound -> primary).
     select.value = "Smana/cloud-native-ref";
     select.dispatchEvent(new Event("change"));
     expect(links()[0].getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/dead-links/edit?from=catalog");
     expect(links()[0].textContent).toContain("Configure on repository");
     expect(links()[0].dataset.readonly).toBe("false");
+    expect(links()[0].classList.contains("primary")).toBe(false);
     expect(links()[1].getAttribute("href")).toBe("/routines/Smana/cloud-native-ref/renovate-red/edit?from=catalog");
     expect(links()[1].textContent).toContain("Enable on repository");
+    expect(links()[1].classList.contains("primary")).toBe(true);
 
-    // Switch to Smana/empty-repo (0 bound routines, writable).
+    // Switch to Smana/empty-repo (0 bound routines, writable -> primary).
     select.value = "Smana/empty-repo";
     select.dispatchEvent(new Event("change"));
     expect(links()[0].getAttribute("href")).toBe("/routines/Smana/empty-repo/dead-links/edit?from=catalog");
     expect(links()[0].textContent).toContain("Enable on repository");
+    expect(links()[0].classList.contains("primary")).toBe(true);
 
     // Catalog search filters cards and restores cleanly.
     const search = app.querySelector<HTMLInputElement>('input[name="catalogSearch"]')!;

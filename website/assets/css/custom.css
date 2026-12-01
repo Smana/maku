@@ -221,12 +221,101 @@ a {
   box-shadow: 0 -12px 16px var(--surface-000) !important;
   border-color: var(--maku-line-subtle) !important;
 }
+.hextra-sidebar-container a:not(.hextra-sidebar-active-item),
 .hextra-sidebar-collapsible-button {
-  min-width: 24px;
-  min-height: 24px;
+  color: var(--muted-foreground);
+}
+html:not(.dark) .hextra-sidebar-container a:not(.hextra-sidebar-active-item),
+html:not(.dark) .hextra-sidebar-collapsible-button,
+html:not(.dark) .hextra-toc a:not(.hextra-toc-active),
+html:not(.dark) #backToTop,
+html:not(.dark) main .hx\:text-gray-500,
+html:not(.dark) main .hx\:text-gray-500 a {
+  color: var(--muted-foreground);
+}
+html:not(.dark) .hextra-sidebar-container a:not(.hextra-sidebar-active-item):hover,
+html:not(.dark) .hextra-toc a:not(.hextra-toc-active):hover,
+html:not(.dark) #backToTop:hover,
+html:not(.dark) main .hx\:text-gray-500 a:hover {
+  color: var(--foreground);
+}
+
+/* Navbar, theme toggle & sidebar hit areas (>= 40px desktop / >= 44px mobile, zero overlap) */
+nav.hextra-max-navbar-width > a:not(.maku-brand) {
+  min-height: 40px;
+}
+nav.hextra-max-navbar-width > a[title="GitHub"],
+nav.hextra-max-navbar-width .hextra-theme-toggle,
+nav.hextra-max-navbar-width .hextra-hamburger-menu {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hextra-sidebar-item > a {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+.hextra-sidebar-item:has(.hextra-sidebar-collapsible-button) > a {
+  padding-inline-end: 2.75rem;
+}
+.hextra-sidebar-collapsible-button {
+  min-width: 40px;
+  min-height: 40px;
+  inset-inline-end: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Theme toggle dropdown styled to Ogenki tokens */
+.hextra-theme-toggle-options {
+  background-color: var(--surface-100) !important;
+  border-color: var(--line) !important;
+  color: var(--foreground) !important;
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--maku-shadow-card) !important;
+}
+.hextra-theme-toggle-options [role="menuitemradio"] {
+  color: var(--foreground) !important;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+.hextra-theme-toggle-options [role="menuitemradio"]:hover,
+.hextra-theme-toggle-options [role="menuitemradio"]:focus-visible {
+  background-color: var(--surface-200) !important;
+  color: var(--foreground) !important;
+}
+.hextra-theme-toggle-options [role="menuitemradio"][aria-checked="true"] {
+  color: var(--blue) !important;
+  font-weight: 600;
+}
+
+/* Skip-to-content pill (WCAG AA in both Day and Night) */
+a[href="#content"]:focus-visible {
+  background-color: var(--blue) !important;
+  color: var(--ink-on-accent) !important;
+  outline: 2px solid var(--foreground) !important;
+  outline-offset: 2px;
+  z-index: 60;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Unified focus rings across chrome, docs, landing & 404 (no Tailwind box-shadow ring) */
+:is(a, button, summary, input, select, textarea, [role="tab"], [role="menuitem"], [role="menuitemradio"], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--blue) !important;
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+:is(.hextra-sidebar-container, .hextra-toc, .hx\:overflow-hidden) :is(a, button):focus-visible,
+.hx\:hextra-focus-visible-inset:focus-visible {
+  outline: 2px solid var(--blue) !important;
+  outline-offset: -2px;
 }
 
 /* Docs cards & feature cards */
@@ -234,6 +323,7 @@ a {
 .hextra-feature-card {
   background-color: var(--surface-100) !important;
   border-color: var(--line) !important;
+  border-radius: var(--radius-card) !important;
   box-shadow: var(--maku-shadow-card);
   transition-property: transform, border-color, box-shadow;
   transition-duration: 160ms;
@@ -257,11 +347,6 @@ a {
 }
 .content a {
   color: var(--blue);
-}
-.content :is(a, button, [role="tab"], summary):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-  border-radius: 3px;
 }
 .content table {
   border-color: var(--line);
@@ -306,10 +391,42 @@ a {
   border-bottom-color: var(--blue);
 }
 
-/* Code blocks & WCAG AA syntax contrast in Day */
+/* Code blocks, accessible copy button & WCAG AA syntax contrast in Day & Night */
 .hextra-code-block pre {
   border: 1px solid var(--maku-line-subtle);
 }
+.hextra-code-block .hextra-code-filename {
+  display: block;
+  min-height: 2.875rem;
+  padding-block: 0.75rem;
+  line-height: 1.375rem;
+  padding-inline-end: 3.5rem;
+}
+.hextra-code-block pre:not(.lntable pre) {
+  padding-top: 3.25rem;
+  padding-inline-end: 1rem;
+}
+.hextra-code-block .hextra-code-filename + pre:not(.lntable pre),
+.hextra-code-block div:nth-of-type(2) pre:not(.lntable pre) {
+  padding-top: 3.75rem;
+}
+.hextra-code-block .hextra-code-copy-btn-container {
+  top: 0.5rem;
+  inset-inline-end: 0.5rem;
+  z-index: 2;
+  margin: 0;
+  opacity: 1;
+}
+.hextra-code-copy-btn {
+  position: relative;
+}
+.hextra-code-copy-btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* Day (#eaedf7 code background): every Chroma token >= 4.5:1 */
 html:not(.dark) .chroma .c,
 html:not(.dark) .chroma .ch,
 html:not(.dark) .chroma .cm,
@@ -318,13 +435,74 @@ html:not(.dark) .chroma .cs,
 html:not(.dark) .chroma .cp,
 html:not(.dark) .chroma .cpf,
 html:not(.dark) .chroma .go,
-html:not(.dark) .chroma .bp {
+html:not(.dark) .chroma .bp,
+html:not(.dark) .chroma .w {
   color: #545b85;
+}
+html:not(.dark) .highlight .chroma .err,
+html:not(.dark) .chroma .err {
+  color: #b3123d;
+  background-color: transparent;
 }
 html:not(.dark) .chroma .gh,
 html:not(.dark) .chroma .gu {
   color: var(--blue);
   font-weight: 700;
+}
+html:not(.dark) .chroma .na,
+html:not(.dark) .chroma .nb,
+html:not(.dark) .chroma .no,
+html:not(.dark) .chroma .nv,
+html:not(.dark) .chroma .vc,
+html:not(.dark) .chroma .vg,
+html:not(.dark) .chroma .vi {
+  color: #0d5f82;
+}
+html:not(.dark) .chroma .m,
+html:not(.dark) .chroma .mb,
+html:not(.dark) .chroma .mf,
+html:not(.dark) .chroma .mh,
+html:not(.dark) .chroma .mi,
+html:not(.dark) .chroma .il,
+html:not(.dark) .chroma .mo {
+  color: #006d70;
+}
+html:not(.dark) .chroma .s,
+html:not(.dark) .chroma .sa,
+html:not(.dark) .chroma .sb,
+html:not(.dark) .chroma .sc,
+html:not(.dark) .chroma .dl,
+html:not(.dark) .chroma .sd,
+html:not(.dark) .chroma .s2,
+html:not(.dark) .chroma .se,
+html:not(.dark) .chroma .sh,
+html:not(.dark) .chroma .si,
+html:not(.dark) .chroma .sx,
+html:not(.dark) .chroma .s1 {
+  color: #b3123d;
+}
+html:not(.dark) .chroma .sr {
+  color: #0c6b26;
+}
+
+/* Night (#202844 code background): fix un-overridden light teal/blue leaks + err/w */
+.dark .chroma .na,
+.dark .chroma .nb,
+.dark .chroma .vc,
+.dark .chroma .vg,
+.dark .chroma .vi {
+  color: #79c0ff;
+}
+.dark .highlight .chroma .bp,
+.dark .chroma .bp,
+.dark .highlight .chroma .w,
+.dark .chroma .w {
+  color: var(--muted-foreground);
+}
+.dark .highlight .chroma .err,
+.dark .chroma .err {
+  color: #ffa198;
+  background-color: transparent;
 }
 
 /* Search input & dark kbd contrast */
@@ -371,6 +549,21 @@ img[src*="images/diagrams/"] {
   outline: 1px solid var(--maku-img-outline);
   outline-offset: -1px;
   box-shadow: var(--maku-shadow-card);
+}
+.maku-shot-phone img {
+  max-width: 320px;
+  width: 100%;
+  height: auto;
+}
+.maku-shot video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-card);
+  outline: 1px solid var(--maku-img-outline);
+  outline-offset: -1px;
+  box-shadow: var(--maku-shadow-card);
+  background: #070b22;
 }
 .maku-shot-light { display: block; }
 .maku-shot-dark { display: none; }
@@ -463,13 +656,6 @@ pre.mermaid { cursor: zoom-in; }
 .maku-wrap {
   width: min(1220px, 100% - 32px);
   margin-inline: auto;
-}
-
-/* Keyboard focus for the landing's and 404's own controls. Scoped to .maku-home so Hextra's
-   navbar, search and sidebar keep their own rings. */
-.maku-home :is(a, button, [role="tab"], summary):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
 }
 
 /* Band 1: Hero */
@@ -799,6 +985,12 @@ pre.mermaid { cursor: zoom-in; }
 .maku-arch-figure .a-arrow {
   fill: var(--muted-foreground);
 }
+.maku-arch-scroll-hint {
+  display: none;
+  margin: -0.625rem 0 1.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
 
 .maku-stack-strip {
   display: flex;
@@ -898,6 +1090,7 @@ pre.mermaid { cursor: zoom-in; }
   font-family: var(--font-sans);
   font-size: 0.875rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition-property: background-color, color, box-shadow;
   transition-duration: 150ms;
@@ -913,7 +1106,7 @@ pre.mermaid { cursor: zoom-in; }
 }
 .maku-panel {
   border-radius: var(--radius-stage);
-  padding: 0.75rem;
+  padding: 0.5rem;
   border: 1px solid var(--line);
   background: var(--surface-100);
   box-shadow: var(--maku-shadow-stage);
@@ -933,7 +1126,7 @@ pre.mermaid { cursor: zoom-in; }
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1.5rem;
-  padding: 0.875rem 0.5rem 0.25rem;
+  padding: 0.875rem 0.625rem 0.375rem;
   font-size: 0.9375rem;
   color: var(--muted-foreground);
 }
@@ -947,22 +1140,7 @@ pre.mermaid { cursor: zoom-in; }
   text-decoration: underline;
 }
 
-/* Band 4: Interactive Room Replay embed */
-.maku-replay-frame {
-  border-radius: var(--radius-stage);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  background: var(--surface-100);
-  box-shadow: var(--maku-shadow-stage);
-}
-.maku-replay-frame iframe {
-  display: block;
-  width: 100%;
-  height: clamp(540px, 78vh, 860px);
-  border: 0;
-}
-
-/* Band 5: Quickstart terminal, Tier-1/Tier-2 table & Partner Pilot callout */
+/* Band 4: Quickstart terminal, Tier-1/Tier-2 table & Partner Pilot callout */
 .maku-cmd-box {
   display: flex;
   align-items: center;
@@ -1124,6 +1302,16 @@ pre.mermaid { cursor: zoom-in; }
   line-height: 1.45;
   color: var(--muted-foreground);
 }
+.maku-clip-wide .maku-clip-media {
+  margin: 1.5rem 0;
+  width: 100%;
+}
+.maku-clip-wide .maku-clip-video,
+.maku-clip-wide .maku-clip-poster {
+  outline: 1px solid var(--maku-img-outline);
+  outline-offset: -1px;
+  background: var(--surface-100);
+}
 
 /* 404: the hero band's surface, one centered column */
 .maku-404 {
@@ -1259,13 +1447,6 @@ pre.mermaid { cursor: zoom-in; }
 }
 .dark .maku-status-seg[aria-pressed="true"] {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.38);
-}
-.maku-status-seg:focus-visible,
-.maku-status-row a:focus-visible,
-.maku-status-strip a:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 .maku-status-count {
   font-family: var(--font-mono);
@@ -1496,6 +1677,9 @@ pre.mermaid { cursor: zoom-in; }
 }
 
 @media (max-width: 760px) {
+  .maku-arch-scroll-hint {
+    display: block;
+  }
   .maku-status-row,
   .maku-status-variant-releases .maku-status-list {
     grid-template-columns: minmax(0, 1fr);
@@ -1509,8 +1693,38 @@ pre.mermaid { cursor: zoom-in; }
   }
 }
 
+@media (max-width: 767px) {
+  nav.hextra-max-navbar-width > a:not(.maku-brand),
+  nav.hextra-max-navbar-width .hextra-theme-toggle,
+  nav.hextra-max-navbar-width .hextra-hamburger-menu,
+  .hextra-sidebar-item > a,
+  .hextra-sidebar-collapsible-button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .hextra-sidebar-item:has(.hextra-sidebar-collapsible-button) > a {
+    padding-inline-end: 3rem;
+  }
+  .hextra-code-copy-btn::after {
+    inset: -8px;
+  }
+  .hextra-theme-toggle-options [role="menuitemradio"] {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 640px) {
-  .content .hextra-tabs-toggle {
+  .maku-tabs {
+    display: flex;
+  }
+  .maku-tab {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+  .content .hextra-tabs-toggle,
+  .maku-tab,
+  .maku-status-seg,
+  .maku-copy-btn {
     min-height: 44px;
   }
   .maku-chrome-meta {
@@ -1525,9 +1739,6 @@ pre.mermaid { cursor: zoom-in; }
   }
   .maku-copy-btn {
     justify-content: center;
-  }
-  .maku-replay-frame iframe {
-    height: 76vh;
   }
 }
 

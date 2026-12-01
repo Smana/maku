@@ -27,7 +27,7 @@ Sources: `docs/api.md`, `internal/policy/policy.go`.
 
 Readable rooms appear in one table, `Needs you` first, then newest activity. Unsafe install settings show an alert banner above the list ([unsafe codes]({{< relref "/docs/reference/web-ui-settings.md#install-banner-unsafe-codes" >}})).
 
-<img alt="The room list: factory rooms from two repositories, the ones that need you first, each with its repository, status line, PR, last activity and room id" src="/images/web-ui/rooms-light.png" width="800">
+{{< themed-img light="/images/web-ui/rooms-light.png" dark="/images/web-ui/rooms-dark.png" width="1280" height="800" alt="The room list: factory rooms from two repositories, the ones that need you first, each with its repository, status line, PR, last activity and room id" >}}
 
 Columns show `Needs you`, `Task`, `Repository`, `Status`, `PR`, `Last activity` and `Room` ([room list columns]({{< relref "/docs/reference/web-ui-settings.md#room-list-columns" >}})). Click a row to open it, a header to sort, or **Search** to filter ([sorting and search]({{< relref "/docs/reference/web-ui-settings.md#sorting-and-searching-the-room-list" >}})). Auto-refresh defaults to 10 s (`Off`–`1 min`, slowing to 1 min in background tabs).
 
@@ -47,11 +47,11 @@ Filter buttons refetch from the API ([API]({{< relref "/docs/reference/api.md#80
 
 The `Use maku from your terminal` fold gives copyable [maku]({{< relref "/docs/use/cli.md" >}}) setup commands.
 
-<img alt="The Use maku from your terminal fold: three numbered steps, install, point it at this broker and sign in, each in a code block with a Copy button" src="/images/web-ui/cli-setup-light.png" width="800">
+{{< themed-img light="/images/web-ui/cli-setup-light.png" dark="/images/web-ui/cli-setup-dark.png" width="1280" height="780" alt="The Use maku from your terminal fold: three numbered steps, install, point it at this broker and sign in, each in a code block with a Copy button" >}}
 
 ## The room page
 
-<img alt="A room page during a live review: the run chip reads reviewer, its id, the model agent-default, the effort high and its age, then the budget, PR, issue, Dashboards and the Now line; the factory brief folded under Show more; the dock" src="/images/web-ui/room-light.png" width="800">
+{{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room page during a live review: the run chip reads reviewer, its id, the model agent-default, the effort high and its age, then the budget, PR, issue, Dashboards and the Now line; the factory brief folded under Show more; the dock" >}}
 
 Work a room top to bottom ([component reference]({{< relref "/docs/reference/web-ui-settings.md#room-page-components" >}})):
 
@@ -63,15 +63,15 @@ Work a room top to bottom ([component reference]({{< relref "/docs/reference/web
 
 Scrolling a finished factory room, from the strip down through its turns and tool calls:
 
-<img alt="Scrolling down a factory room's conversation: the triager's scope, folded tool calls with their status, state changes folded into turns" src="/images/web-ui/room-scroll.gif" width="800">
+{{< hero-video clip="room-scroll" width="800" height="500" class="maku-clip-wide" alt="Scrolling down a factory room's conversation: the triager's scope, folded tool calls with their status, and state changes folded into turns." >}}
 
 A factory brief folded under `Show more`, with the `Dashboards` chip at the end of the strip:
 
-{{< themed-img light="/images/web-ui/room-fold-light.png" dark="/images/web-ui/room-fold-dark.png" alt="A factory room whose task brief shows its first lines under a fade and a Show more link; the strip ends with a Dashboards chip linking Room metrics and Run" >}}
+{{< themed-img light="/images/web-ui/room-fold-light.png" dark="/images/web-ui/room-fold-dark.png" width="1280" height="800" alt="A factory room whose task brief shows its first lines under a fade and a Show more link; the strip ends with a Dashboards chip linking Room metrics and Run" >}}
 
 On a phone the strip stays compact above the conversation:
 
-<img alt="The same room on a phone: the status line first, the title and the waiting lines clamped to two lines" src="/images/web-ui/room-phone-light.png" width="300">
+{{< themed-img light="/images/web-ui/room-phone-light.png" dark="/images/web-ui/room-phone-dark.png" width="780" height="1688" class="maku-shot-phone" alt="The same room on a phone: the status line first, the title and the waiting lines clamped to two lines" >}}
 
 ## Approvals
 
@@ -85,7 +85,7 @@ Gated actions (`forge.push`, `forge.pr`, `forge.other`, `mcp.write`, `shell.high
 
 Open **Routines** (`/routines`) to monitor and configure scheduled repository maintenance ([Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}), [Routines reference]({{< relref "/docs/reference/web-ui-settings.md#routines" >}})):
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" alt="Routines overview showing bound routines, 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, and maintainer controls" >}}
+{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1100" alt="Routines overview showing bound routines, 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, and maintainer controls" >}}
 
 1. **Overview (`/routines`):** filter by repository, state, or mode; inspect 14-day sparklines, merge rate, `$/merged`, next run, and breaker state (`ok`, `half_open`, `paused`); click **Run now**, **Pause**, or **Resume**.
 2. **Routine catalog (`/routines/catalog`):** browse shipped and custom `Routine` definitions, pick a target repository, and click **Enable** or **Configure**.
@@ -104,7 +104,7 @@ Open **Learning** (`/learning`) to inspect repository lessons, independent evalu
 
 Open **Settings** (`/settings`) for section cards (**Merge policies**, **Evidence**, **Approval memory**) and the **Environment** panel below them, showing broker and factory versions (flagging any mismatch), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices ([Settings reference]({{< relref "/docs/reference/web-ui-settings.md#settings" >}})).
 
-{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" alt="Settings home showing the Merge policies, Evidence, and Approval memory cards above the Environment panel with broker and factory versions and cluster settings" >}}
+{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="760" alt="Settings home showing the Merge policies, Evidence, and Approval memory cards above the Environment panel with broker and factory versions and cluster settings" >}}
 
 ## When something fails
 

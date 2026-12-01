@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
-import { classCard, evidenceBar, READING } from "../src/class-card";
+import { describe, expect, it, vi } from "vitest";
+import { classCard, evidenceBar, READING, showProposal } from "../src/class-card";
 import type { Evidence, RepositoryPage } from "../src/settings";
 
 const ev = (over: Partial<Evidence> = {}): Evidence => ({
@@ -249,5 +249,44 @@ describe("a class card", () => {
       "Unchecked.",
     ]);
     expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Ask an operator for an exception")).toBe(true);
+  });
+
+  it("gives Copy visible feedback with live status, names exception inputs, and shows Requesting… in flight", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      const main = document.createElement("main");
+      showProposal(main, { path: ".github/agent-factory.yaml", line: 6, file: "mode: live\n", editURL: "" });
+      const copy = [...main.querySelectorAll("button")].find((b) => b.textContent === "Copy the file")!;
+      copy.click();
+      await Promise.resolve();
+      expect(writeText).toHaveBeenCalledWith("mode: live\n");
+      expect(copy.textContent).toBe("Copied");
+      expect(main.querySelector('.copy-status[role="status"]')?.textContent).toBe("Copied to clipboard.");
+      vi.advanceTimersByTime(2000);
+      expect(copy.textContent).toBe("Copy the file");
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const p = page();
+    p.report.classes[0] = { ...p.report.classes[0], proposal: { path: "f.yaml", line: 3, file: "", editURL: "" },
+      evidence: ev({ clean: 7, blockers: ["below_minimum"] }) };
+    const card = classCard(p.report.classes[0], ctx(p));
+    [...card.querySelectorAll("button")].find((b) => b.textContent === "Ask an operator for an exception")!.click();
+    expect(card.querySelector<HTMLInputElement>('input[name="minimum"]')).not.toBeNull();
+    expect(card.querySelector<HTMLTextAreaElement>('textarea[name="justification"]')).not.toBeNull();
+
+    let resolvePromote!: (r: Response) => void;
+    const p2 = page();
+    p2.report.classes[0] = { ...p2.report.classes[0], proposal: { path: "f.yaml", line: 3, file: "", editURL: "" },
+      evidence: ev({ clean: 20, eligible: true, blockers: [] }) };
+    const card2 = classCard(p2.report.classes[0], { ...ctx(p2), get: (() => new Promise<Response>((r) => { resolvePromote = r; })) as typeof fetch });
+    const promote = [...card2.querySelectorAll("button")].find((b) => b.textContent === "Promote to live")!;
+    promote.click();
+    expect(promote.disabled).toBe(true);
+    expect(promote.textContent).toBe("Requesting\u2026");
+    resolvePromote(new Response(JSON.stringify({ promotion: { id: "p1", pullRequestURL: "https://github.com/o/r/pull/1" }, proposal: p2.report.classes[0].proposal })));
   });
 });

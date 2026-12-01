@@ -6,7 +6,7 @@
   "description": "The broker's room UI, embedded from internal/humanapi/ui/dist",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "rm -rf ../internal/humanapi/ui/dist && mkdir -p ../internal/humanapi/ui/dist/assets && esbuild src/main.ts --bundle --minify --format=esm --target=es2022 --outfile=../internal/humanapi/ui/dist/assets/app.js && cp src/app.css ../internal/humanapi/ui/dist/assets/app.css && cp src/index.html ../internal/humanapi/ui/dist/ && cp -R src/assets/. ../internal/humanapi/ui/dist/assets/",
+    "build": "rm -rf ../internal/humanapi/ui/dist && mkdir -p ../internal/humanapi/ui/dist/assets && esbuild src/main.ts --bundle --minify --format=esm --target=es2022 --outfile=../internal/humanapi/ui/dist/assets/app.js && esbuild src/app.css --minify --outfile=../internal/humanapi/ui/dist/assets/app.css && cp src/index.html ../internal/humanapi/ui/dist/ && cp -R src/assets/. ../internal/humanapi/ui/dist/assets/",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "preview:build": "esbuild preview/preview.ts preview/full.ts preview/demo.ts preview/list.ts preview/settings.ts --bundle --format=esm --target=es2022 --outdir=preview",
@@ -14,7 +14,6 @@
     "demo": "bash scripts/demo-site.sh .demo-site && SERVE_ROOT=.demo-site node preview/serve.mjs"
   },
   "dependencies": {
-    "js-yaml": "5.5.0",
     "markdown-it": "14.3.3"
   },
   "devDependencies": {

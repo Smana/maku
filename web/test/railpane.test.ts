@@ -34,16 +34,55 @@ describe("the narrow strip", () => {
     const { dots } = mount({ nodes: [node("implementer", { endedAt: "x", outcome: "failed" })] });
     expect(dots.textContent).toBe("implementer\u00a0✗");
     expect(dots.getAttribute("aria-label")).toContain("implementer failed");
+    expect(dots.querySelector<HTMLElement>(".rail-dot")?.dataset.state).toBe("failed");
+    expect(dots.querySelector<HTMLElement>(".rail-dot-glyph")?.dataset.state).toBe("failed");
   });
-  it("opens the drawer and says so", () => {
+  it("attaches state data attributes on each glyph and includes a chevron affordance", () => {
+    const { dots } = mount(flow);
+    const states = [...dots.querySelectorAll<HTMLElement>(".rail-dot-glyph")].map((g) => g.dataset.state);
+    expect(states).toEqual(["done", "done", "live", "ghost"]);
+    expect(dots.querySelector("svg.icon-chevron")).not.toBeNull();
+  });
+  it("opens the drawer as an accessible modal dialog with backdrop, focus trap, Escape and focus return", () => {
     const { pane, dots } = mount(flow);
+    const backdrop = pane.body.querySelector<HTMLElement>(".rail-backdrop")!;
+    expect(backdrop.hidden).toBe(true);
     expect(dots.getAttribute("aria-controls")).toBe(pane.rail.el.id);
     expect(dots.getAttribute("aria-expanded")).toBe("false");
+    expect(pane.rail.el.getAttribute("role")).toBeNull();
     dots.click();
     expect(pane.rail.el.classList.contains("open")).toBe(true);
+    expect(backdrop.hidden).toBe(false);
     expect(dots.getAttribute("aria-expanded")).toBe("true");
-    pane.body.querySelector<HTMLElement>(".rail-close")!.click();
+    expect(pane.rail.el.getAttribute("role")).toBe("dialog");
+    expect(pane.rail.el.getAttribute("aria-modal")).toBe("true");
+    expect(pane.rail.el.getAttribute("aria-label")).toBe("Run progress");
+    const closeBtn = pane.body.querySelector<HTMLButtonElement>(".rail-close")!;
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab from first focusable wraps to the last focusable button in the drawer.
+    const enabled = [...pane.rail.el.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+    expect(enabled.length).toBeGreaterThan(1);
+    pane.rail.el.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, cancelable: true }));
+    expect(document.activeElement).toBe(enabled[enabled.length - 1]);
+    // Tab from last focusable wraps back to the Close button.
+    pane.rail.el.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Clicking backdrop closes the drawer and restores focus to the toggle button.
+    backdrop.click();
+    expect(pane.rail.el.classList.contains("open")).toBe(false);
+    expect(backdrop.hidden).toBe(true);
     expect(dots.getAttribute("aria-expanded")).toBe("false");
+    expect(pane.rail.el.getAttribute("role")).toBeNull();
+    expect(pane.rail.el.getAttribute("aria-modal")).toBeNull();
+    expect(document.activeElement).toBe(dots);
+
+    // Close button also closes and restores focus.
+    dots.click();
+    closeBtn.click();
+    expect(dots.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(dots);
   });
 });
 

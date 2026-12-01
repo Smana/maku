@@ -5,12 +5,13 @@
 import { explain, post, read } from "./settings-api";
 import { fileActions, toYAML } from "./policy-editor";
 import { backtestView, type Backtest } from "./backtest";
+import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { FIELD_HELP, READ_ONLY, readOnlyWords } from "./policy-help";
 import { checkedByLine, meaningNode, sentenceNode, type Sentence } from "./sentence";
 import { policyExplainer } from "./policy-explainer";
 import { policyGuide } from "./policy-guide";
-import { settingsFrame } from "./settings";
+import { breadcrumb, settingsFrame, statePill } from "./settings";
 import type { ThemeController } from "./theme";
 
 export interface ConsumerStatus { repository: string; mode?: string; servedGeneration?: number; accepted: boolean; reason?: string }
@@ -43,7 +44,11 @@ function table(head: string[], rows: (string | Node)[][], cls: string): HTMLTabl
   }
   const t = el("table", undefined, `rooms settings-table ${cls}`);
   const tr = el("tr");
-  for (const h of head) tr.append(el("th", h));
+  for (const h of head) {
+    const th = el("th", h);
+    th.scope = "col";
+    tr.append(th);
+  }
   t.append(el("thead"), el("tbody"));
   t.tHead!.append(tr);
   for (const r of rows) {
@@ -71,12 +76,14 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 }
 
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, name, "/settings/merge-policies", theme);
+  const main = settingsFrame(app, name, "/settings/merge-policies", theme, get);
+  const crumb = breadcrumb([["Merge policies", "/settings/merge-policies"], [`Policy: ${name}`]]);
   let p: PolicyReport;
   try { p = await read<PolicyReport>(`/api/policy/policies/${encodeURIComponent(name)}`, get); }
-  catch (e) { main.replaceChildren(el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
+  catch (e) { main.replaceChildren(crumb, el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
   const catalog = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => [p]);
   const repositories = await read<{ repositories: string[] }>("/api/policy/repositories", get).then((x) => x.repositories, () => []);
+  main.append(crumb);
   // The sentence the factory built, what checks the meaning, and the fields the form cannot edit.
   main.append(meaningNode(p.meaning));
   const checked = checkedByLine(p.meaning);
@@ -92,11 +99,9 @@ export async function policyPage(app: HTMLElement, name: string, get: typeof fet
   const definition = el("details", undefined, "policy-source");
   definition.append(el("summary", "Show the YAML"), el("pre", toYAML(p.spec), "policy-definition"));
   main.append(definition, el("h2", "Repositories using it"));
-  if (p.bindings?.length) main.append(bindingsTable(p.bindings));
-  const cs = p.status.consumers ?? [];
-  if (cs.length === 0 && !p.bindings?.length) main.append(el("p", "No repository you read binds this policy."));
-  else main.append(table(["Repository", "Mode", "Status", "Why"],
-    cs.map((c) => [c.repository, c.mode ?? "", c.accepted ? "accepted" : "refused", c.reason ?? ""]), "consumers"));
+  const repoTable = repositoriesTable(p.bindings ?? [], p.status.consumers ?? [], repositories);
+  if (!repoTable) main.append(el("p", "No repository you read binds this policy."));
+  else main.append(repoTable);
   main.append(el("h2", "Edit this policy"), policyEditor(p, get, catalog, repositories));
 }
 
@@ -132,6 +137,8 @@ function field(spec: Spec, key: string, label: string, kind: FieldKind, changed:
   } else if (kind === "list" || kind === "approval") {
     input = el("textarea");
     input.rows = 2;
+    input.spellcheck = false;
+    input.autocomplete = "off";
     input.value = kind === "approval"
       ? ((value as { changedFiles: string[] }[] | undefined) ?? []).map((a) => a.changedFiles.join("\n")).join("\n\n")
       : ((value as string[] | undefined) ?? []).join("\n");
@@ -143,10 +150,13 @@ function field(spec: Spec, key: string, label: string, kind: FieldKind, changed:
     input = el("input");
     input.type = kind === "number" ? "number" : "text";
     if (kind === "number") input.min = "0";
+    else if (key !== "description") input.spellcheck = false;
+    input.autocomplete = "off";
     input.value = value === undefined ? "" : String(value);
     input.oninput = () => { set(spec, key, kind === "number" && input.value !== "" ? Number(input.value) : input.value); changed(); };
   }
-  input.setAttribute("aria-label", `policy ${key}`);
+  input.name = key;
+  input.dataset.field = key;
   l.append(el("span", label), input);
   if (FIELD_HELP[key]) l.append(sentenceNode(FIELD_HELP[key], "field-help", "span"));
   return l;
@@ -172,13 +182,93 @@ export function readOnlyFields(spec: Spec): HTMLElement | undefined {
   return ul.children.length ? ul : undefined;
 }
 
-// bindingsTable is each repository's binding, read-only: edited on the repository's page.
-function bindingsTable(bs: BindingMeaning[]): HTMLTableElement {
-  return table(["Repository", "Mode", "What it may change", "Added checks", "Added protected paths"], bs.map((b) => {
-    const a = el("a", b.repository);
-    a.href = `/settings/merge-policies/${b.repository.split("/").map(encodeURIComponent).join("/")}`;
-    return [a, b.mode, b.meaning.when ? sentenceNode(b.meaning.when, "binding-when", "span") : "", (b.holdoutChecks ?? []).join(", "), (b.protectedFiles ?? []).join(", ")];
-  }), "bindings");
+function sameRepo(a: string, b: string): boolean {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`);
+}
+
+function repoLinkNode(repo: string, knownRepositories: string[]): string | Node {
+  const full = repo.includes("/") ? repo : knownRepositories.find((r) => sameRepo(r, repo));
+  if (!full) return repo;
+  const a = el("a", repo);
+  a.href = `/settings/merge-policies/${full.split("/").map(encodeURIComponent).join("/")}`;
+  return a;
+}
+
+function modeBadge(mode: string): string | Node {
+  if (!mode) return "";
+  const m = modeMeaning(mode);
+  const b = el("span", m.label, "mode-badge");
+  b.dataset.mode = mode;
+  b.title = m.meaning;
+  return b;
+}
+
+// repositoriesTable merges a policy's bindings and consumer statuses into one table, omitting empty
+// optional columns so every repository appears once with its status and effective scope.
+function repositoriesTable(bindings: BindingMeaning[], consumers: ConsumerStatus[], knownRepositories: string[]): HTMLTableElement | undefined {
+  if (bindings.length === 0 && consumers.length === 0) return undefined;
+  const matched = new Set<number>();
+  interface Row {
+    repository: string;
+    mode: string;
+    accepted?: boolean;
+    reason: string;
+    when?: string;
+    checks: string[];
+    protectedFiles: string[];
+  }
+  const merged: Row[] = [];
+  for (const b of bindings) {
+    const ci = consumers.findIndex((c, i) => !matched.has(i) && sameRepo(b.repository, c.repository));
+    const c = ci >= 0 ? consumers[ci] : undefined;
+    if (ci >= 0) matched.add(ci);
+    merged.push({
+      repository: b.repository,
+      mode: b.mode || c?.mode || "",
+      accepted: c?.accepted,
+      reason: c?.reason ?? "",
+      when: b.meaning?.when,
+      checks: b.holdoutChecks ?? [],
+      protectedFiles: b.protectedFiles ?? [],
+    });
+  }
+  consumers.forEach((c, i) => {
+    if (matched.has(i)) return;
+    merged.push({
+      repository: c.repository,
+      mode: c.mode ?? "",
+      accepted: c.accepted,
+      reason: c.reason ?? "",
+      checks: [],
+      protectedFiles: [],
+    });
+  });
+
+  const hasStatus = merged.some((r) => r.accepted !== undefined);
+  const hasWhy = merged.some((r) => r.reason.trim() !== "");
+  const hasWhen = merged.some((r) => !!r.when);
+  const hasChecks = merged.some((r) => r.checks.length > 0);
+  const hasProtected = merged.some((r) => r.protectedFiles.length > 0);
+
+  const head = ["Repository", "Mode"];
+  if (hasStatus) head.push("Status");
+  if (hasWhy) head.push("Why");
+  if (hasWhen) head.push("What it may change");
+  if (hasChecks) head.push("Added checks");
+  if (hasProtected) head.push("Added protected paths");
+
+  const rows = merged.map((r) => {
+    const cells: (string | Node)[] = [repoLinkNode(r.repository, knownRepositories), modeBadge(r.mode)];
+    if (hasStatus) cells.push(r.accepted === undefined ? "" : statePill(r.accepted ? "Accepted" : "Refused", r.accepted ? "ok" : "bad"));
+    if (hasWhy) cells.push(r.reason);
+    if (hasWhen) cells.push(r.when ? sentenceNode(r.when, "binding-when", "span") : "");
+    if (hasChecks) cells.push(r.checks.join(", "));
+    if (hasProtected) cells.push(r.protectedFiles.join(", "));
+    return cells;
+  });
+  return table(head, rows, "consumers");
 }
 
 function presets(catalog: PolicyReport[], use: (p: PolicyReport) => void): HTMLElement {
@@ -207,12 +297,28 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
   const box = el("section", undefined, "policy-editor");
   let spec: Spec = structuredClone(p.spec);
   const out = el("div", undefined, "policy-preview");
+  out.setAttribute("role", "status");
+  out.setAttribute("aria-live", "polite");
+  let isDirty = false;
+  const beforeUnload = (ev: BeforeUnloadEvent) => {
+    if (!box.isConnected) {
+      window.removeEventListener("beforeunload", beforeUnload);
+      return;
+    }
+    if (!isDirty) return;
+    ev.preventDefault();
+    ev.returnValue = "";
+  };
+  if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeUnload);
   // The editor's sentence is the factory's: the saved policy's until Check returns the edited one's.
   const sentence = el("div", undefined, "editor-sentence-box");
   let shown = p.meaning;
   const draw = () => {
     sentence.replaceChildren(...(shown ? [meaningNode(shown, "editor-sentence")] : []), el("p", "Check the change to see the sentence of the edited policy.", "editor-meta"));
-    const changed = () => out.replaceChildren();
+    const changed = () => {
+      isDirty = true;
+      out.replaceChildren();
+    };
     const form = el("div", undefined, "policy-fields");
     for (const [key, label, kind] of [["description", "Purpose", "text"], ["allowedFiles", "Files it may change", "list"], ["maxPerDay", "Most merges a day", "number"]] as [string, string, FieldKind][]) {
       form.append(field(spec, key, label, kind, changed));
@@ -238,18 +344,22 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
     check.type = "button";
     check.onclick = async () => {
       check.disabled = true;
+      check.textContent = "Checking\u2026";
       try {
         const pv = (await post(`/api/policy/policies/${encodeURIComponent(p.name)}/preview`, { spec }, get)) as PolicyPreview;
         if (pv.meaning) sentence.replaceChildren(meaningNode(pv.meaning, "editor-sentence"));
         out.replaceChildren(...previewOf(pv));
       } catch (e) { out.replaceChildren(el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); }
-      check.disabled = false;
+      finally {
+        check.disabled = false;
+        check.textContent = "Check the change";
+      }
     };
     const actions = el("div", undefined, "editor-actions");
     actions.append(check);
     if (repositories.length) {
       const repository = el("select");
-      repository.setAttribute("aria-label", "Backtest repository");
+      repository.name = "backtestRepository";
       for (const name of repositories) {
         const option = el("option", name);
         option.value = name;
@@ -261,17 +371,21 @@ export function policyEditor(p: PolicyReport, get: typeof fetch, catalog: Policy
       backtest.type = "button";
       backtest.onclick = async () => {
         backtest.disabled = true;
+        backtest.textContent = "Running\u2026";
         try {
           const bt = (await post(`/api/policy/repositories/${repository.value}/backtest`,
             { kind: "policy", policy: p.name, spec, since: "30d" }, get)) as Backtest;
           out.replaceChildren(...backtestView(bt));
         } catch (e) { out.replaceChildren(el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); }
-        backtest.disabled = false;
+        finally {
+          backtest.disabled = false;
+          backtest.textContent = "Backtest the last 30 days";
+        }
       };
       actions.append(label, backtest);
     }
     box.replaceChildren(el("p", "Choose a preset or edit the fields. Repository modes and parameters stay on each repository's page.", "editor-meta"),
-      presets(catalog, (next) => { spec = structuredClone(next.spec); shown = next.meaning; out.replaceChildren(); draw(); }),
+      presets(catalog, (next) => { spec = structuredClone(next.spec); shown = next.meaning; isDirty = true; out.replaceChildren(); draw(); }),
       sentence, form, actions, out);
   };
   draw();

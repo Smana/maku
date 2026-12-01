@@ -50,8 +50,16 @@ export function meaningNode(s: Sentence | undefined | null, cls = "policy-senten
 }
 
 // checkedByLine is the "Meaning checked by" line of the page, with the way to add a signal.
+// When the factory's sentence already includes "Meaning checked by", skip repeating it and emit
+// wayOut alone only if the sentence did not already carry it.
 export function checkedByLine(s: Sentence | undefined | null): HTMLElement | undefined {
   if (!s?.text) return undefined;
+  if (/meaning checked by/i.test(s.text)) {
+    if (!s.wayOut) return undefined;
+    const plain = (x: string) => x.replaceAll("**", "").replaceAll("`", "").toLowerCase();
+    if (plain(s.text).includes(plain(s.wayOut))) return undefined;
+    return sentenceNode(s.wayOut, "policy-meaning");
+  }
   const words = s.wayOut ? `**Meaning checked by:** ${s.checkedBy}. ${s.wayOut}` : `**Meaning checked by:** ${s.checkedBy}.`;
   return sentenceNode(words, "policy-meaning");
 }

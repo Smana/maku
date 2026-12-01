@@ -75,6 +75,13 @@ describe("listRooms", () => {
 });
 
 describe("the room table", () => {
+  const isNav = (url: string) => /^\/api\/(routines|learning|policy\/repositories)$/.test(url);
+  const lastRoomCall = (get: ReturnType<typeof vi.fn>) =>
+    get.mock.calls.map((c) => String(c[0])).filter((u) => !isNav(u)).at(-1);
+  afterEach(() => {
+    history.replaceState(null, "", "/");
+    document.querySelector(".skip-link")?.remove();
+  });
   const app = () => document.createElement("div");
   const rows = [
     { id: "d66mo4b4", phase: "Idle", owner: "human:5", driver: "human:5", dataClass: "public", lastSeq: 95, repository: "o/a", needsYou: 0, lastEventAt: "2026-10-15T09:00:00Z" },
@@ -113,6 +120,7 @@ describe("the room table", () => {
     (root.querySelector('input[name="mine"]') as HTMLInputElement).click();
     await vi.waitFor(() => expect(root.querySelector("tbody")?.textContent).toBe("No rooms match"));
     expect(root.querySelector("tbody td")?.getAttribute("colspan")).toBe("7");
+    history.replaceState(null, "", "/");
     const empty = app();
     await listRooms(empty, (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch);
     expect(empty.querySelector("tbody")?.textContent).toBe("No rooms you can read yet");
@@ -125,12 +133,12 @@ describe("the room table", () => {
     const get = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("closed=1") ? [closed] : rows), { status: 200 }));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
-    expect(get).toHaveBeenLastCalledWith("/api/rooms?closed_count=1", expect.anything()); // the default view, counting the closed
+    expect(lastRoomCall(get)).toBe("/api/rooms?closed_count=1"); // the default view, counting the closed
     const box = root.querySelector('input[name="closed"]') as HTMLInputElement;
     expect(box.checked).toBe(false);
     box.click();
     await vi.waitFor(() => expect(root.querySelectorAll("tbody tr").length).toBe(1));
-    expect(get).toHaveBeenLastCalledWith("/api/rooms?closed=1", expect.anything());
+    expect(lastRoomCall(get)).toBe("/api/rooms?closed=1");
     expect(root.querySelector("tbody")?.textContent).toContain("#90 Investigate a flaky gate");
     expect(root.querySelector("tbody a")?.getAttribute("href")).toBe("/r/w3hq7c2a");
     // mine and needs me mean nothing once a room is closed: set aside, not silently ignored.
@@ -194,12 +202,12 @@ describe("the room table", () => {
       const root = app();
       await listRooms(root, get as unknown as typeof fetch);
       (root.querySelector('input[name="mine"]') as HTMLInputElement).click();
-      await vi.waitFor(() => expect(get).toHaveBeenLastCalledWith("/api/rooms?mine=1", expect.anything()));
+      await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?mine=1"));
       expect(hint(root).textContent).toContain("4 rooms");
       const sel = root.querySelector('select[name="repo"]') as HTMLSelectElement;
       sel.value = "o/b";
       sel.dispatchEvent(new Event("change"));
-      await vi.waitFor(() => expect(get).toHaveBeenLastCalledWith("/api/rooms?mine=1&closed_count=1&repo=o%2Fb", expect.anything()));
+      await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?mine=1&closed_count=1&repo=o%2Fb"));
     });
   });
   it("filters by repository with the API's repo param", async () => {
@@ -210,7 +218,7 @@ describe("the room table", () => {
     expect([...sel.options].map((o) => o.value)).toEqual(["", "o/a", "o/b"]);
     sel.value = "o/a";
     sel.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(get).toHaveBeenLastCalledWith("/api/rooms?closed_count=1&repo=o%2Fa", expect.anything()));
+    await vi.waitFor(() => expect(lastRoomCall(get)).toBe("/api/rooms?closed_count=1&repo=o%2Fa"));
   });
   it("opens the new-room form above the table, which has a name", async () => {
     const root = app();
@@ -222,9 +230,10 @@ describe("the room table", () => {
   });
   it("never lets an older filter answer overwrite a newer one", async () => {
     const waiting: ((r: Response) => void)[] = [];
-    const get = vi.fn((url: string) => url === "/api/rooms?closed_count=1"
-      ? Promise.resolve(new Response(JSON.stringify(rows)))
-      : new Promise<Response>((res) => waiting.push(res)));
+    const get = vi.fn((url: string) => isNav(url) ? Promise.resolve(new Response("", { status: 404 }))
+      : url === "/api/rooms?closed_count=1"
+        ? Promise.resolve(new Response(JSON.stringify(rows)))
+        : new Promise<Response>((res) => waiting.push(res)));
     const root = app();
     await listRooms(root, get as unknown as typeof fetch);
     (root.querySelector('input[name="mine"]') as HTMLInputElement).click(); // older
@@ -244,13 +253,55 @@ describe("the room table", () => {
     (root.querySelector("button") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(root.querySelector("table.rooms")).not.toBeNull());
   });
-  it("keeps the new-room form behind a button and the CLI setup below the table", async () => {
+  it("keeps the new-room form behind a button and the CLI setup below the table inside main", async () => {
     const root = app();
     await listRooms(root, (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch);
     expect((root.querySelector("form.new-room") as HTMLElement).hidden).toBe(true);
     (root.querySelector('button[data-act="new-room"]') as HTMLButtonElement).click();
     expect((root.querySelector("form.new-room") as HTMLElement).hidden).toBe(false);
-    expect(root.lastElementChild?.className).toBe("cli-setup");
+    const main = root.querySelector("main#main.rooms-main")!;
+    expect(main).not.toBeNull();
+    expect(main.lastElementChild?.className).toBe("cli-setup");
+    expect(document.body.querySelector('a.skip-link[href="#main"]')).not.toBeNull();
+  });
+  it("supports / search shortcut, aria-expanded on New task with focus, and URL filter sync", async () => {
+    history.replaceState(null, "", "/?mine=1&q=Chat");
+    const get = vi.fn(async (url: string) => isNav(url) ? new Response("", { status: 404 }) : new Response(JSON.stringify(rows), { status: 200 }));
+    const root = app();
+    document.body.append(root);
+    try {
+      await listRooms(root, get as unknown as typeof fetch);
+      expect((root.querySelector('input[name="mine"]') as HTMLInputElement).checked).toBe(true);
+      const search = root.querySelector<HTMLInputElement>('input[name="q"]')!;
+      expect(search.placeholder).toBe("Search issue, title, repo, room");
+      expect(search.spellcheck).toBe(false);
+      expect(search.autocomplete).toBe("off");
+      expect(search.value).toBe("Chat");
+      expect(root.querySelectorAll("tbody tr")).toHaveLength(1);
+
+      // `/` focuses search when outside form controls, and does not hijack typing inside inputs.
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(search);
+
+      // New task toggles aria-expanded and focuses textarea[name="text"].
+      const addTask = root.querySelector<HTMLButtonElement>('button[data-act="new-task"]')!;
+      expect(addTask.getAttribute("aria-expanded")).toBe("false");
+      addTask.click();
+      expect(addTask.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(root.querySelector('textarea[name="text"]'));
+      addTask.click();
+      expect(addTask.getAttribute("aria-expanded")).toBe("false");
+
+      // Filter toggles sync to URL via history.replaceState.
+      (root.querySelector('input[name="needsMe"]') as HTMLInputElement).click();
+      expect(location.search).toContain("needs_me=1");
+      expect(location.search).toContain("mine=1");
+      (root.querySelector('input[name="closed"]') as HTMLInputElement).click();
+      expect(location.search).toContain("closed=1");
+      expect(location.search).not.toContain("mine=1");
+    } finally {
+      root.remove();
+    }
   });
 });
 
@@ -354,6 +405,12 @@ describe("newRoomForm", () => {
       return Promise.resolve(new Response(JSON.stringify({ id: "3kq7x2ma" }), { status: 201 }));
     }) as unknown as typeof fetch;
     const form = newRoomForm(get);
+    const repoInput = form.elements.namedItem("repository") as HTMLInputElement;
+    expect(repoInput.spellcheck).toBe(false);
+    expect(repoInput.autocomplete).toBe("off");
+    const notice = form.querySelector(".notice")!;
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(notice.getAttribute("aria-live")).toBe("polite");
     const dataClass = form.elements.namedItem("dataClass") as HTMLSelectElement;
     expect(dataClass.value).toBe("");
     expect(dataClass.required).toBe(true);
@@ -383,16 +440,22 @@ describe("the room list's auto-refresh", () => {
       fire: () => fires.at(-1)!(),
     };
   };
+  const isNav = (url: string) => /^\/api\/(routines|learning|policy\/repositories)$/.test(url);
   const mount = async (answers: unknown[][]) => {
     const m = manual();
     let n = 0;
-    const get = vi.fn(async () => new Response(JSON.stringify(answers[Math.min(n++, answers.length - 1)])));
+    const roomCalls: string[] = [];
+    const get = vi.fn(async (url: string) => {
+      if (isNav(url)) return new Response("", { status: 404 });
+      roomCalls.push(url);
+      return new Response(JSON.stringify(answers[Math.min(n++, answers.length - 1)]));
+    });
     const root = document.createElement("div");
     document.body.append(root); // focus needs a connected element
     await listRooms(root, get as unknown as typeof fetch, {}, undefined, { clock: m.clock, store: localStorage });
-    return { root, get, fire: m.fire };
+    return { root, get, roomCalls, fire: m.fire };
   };
-  afterEach(() => { document.body.replaceChildren(); localStorage.clear(); });
+  afterEach(() => { document.body.replaceChildren(); localStorage.clear(); history.replaceState(null, "", "/"); });
 
   it("mounts the refresh control between the filters and More", async () => {
     const { root } = await mount([[a]]);
@@ -402,18 +465,18 @@ describe("the room list's auto-refresh", () => {
     expect((ctl.querySelector("select") as HTMLSelectElement).value).toBe("10");
   });
   it("refreshes with the filters the page shows", async () => {
-    const { root, get, fire } = await mount([[a]]);
+    const { root, roomCalls, fire } = await mount([[a]]);
     (root.querySelector('input[name="mine"]') as HTMLInputElement).click();
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
     fire();
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
-    expect(get).toHaveBeenLastCalledWith(expect.stringContaining("mine=1"), expect.anything());
+    await vi.waitFor(() => expect(roomCalls).toHaveLength(3));
+    expect(roomCalls.at(-1)).toContain("mine=1");
   });
   it("leaves the rows alone when a refresh reads the same list", async () => {
-    const { root, get, fire } = await mount([[a, b], [a, b]]);
+    const { root, roomCalls, fire } = await mount([[a, b], [a, b]]);
     const before = root.querySelector("tbody tr");
     fire();
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(root.querySelector("tbody tr")).toBe(before);
   });
@@ -427,10 +490,10 @@ describe("the room list's auto-refresh", () => {
     expect(document.activeElement?.getAttribute("href")).toBe("/r/bbbbbbbb");
   });
   it("counts the rooms that need you in the tab title, and drops the count at none", async () => {
-    const { get, fire } = await mount([[a, { ...b, needsYou: 3 }], [b]]);
+    const { roomCalls, fire } = await mount([[a, { ...b, needsYou: 3 }], [b]]);
     expect(document.title).toBe("(2) Maku rooms");
     fire();
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(roomCalls).toHaveLength(2));
     await vi.waitFor(() => expect(document.title).toBe("Maku rooms"));
   });
 });
@@ -445,6 +508,7 @@ describe("a coordination parent's row", () => {
 });
 
 describe("the five inbox types in the room list (phase G5)", () => {
+  afterEach(() => history.replaceState(null, "", "/"));
   const mk = (id: string, kind: string, type: string): RoomRow => ({
     id, phase: "Active", owner: "human:a", driver: "system:factory", dataClass: "internal", lastSeq: 1,
     repository: "o/a", issue: 1, title: id, task: "Escalated", needsYou: 1,

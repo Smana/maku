@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyTheme, initTheme, mountThemeButton, nextMode, readStoredMode, THEME_STORAGE_KEY } from "../src/theme";
 
@@ -21,6 +23,7 @@ function stubMedia(dark: boolean) {
 afterEach(() => {
   vi.unstubAllGlobals();
   document.documentElement.classList.remove("dark");
+  document.querySelector('meta[name="theme-color"]')?.remove();
 });
 
 describe("theme modes", () => {
@@ -59,6 +62,21 @@ describe("applyTheme", () => {
   it("treats a missing matchMedia as light", () => {
     applyTheme("system"); // jsdom has no matchMedia
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+  it("syncs <meta name=\"theme-color\"> for dark and light modes, matching index.html", () => {
+    const html = readFileSync(join(__dirname, "../src/index.html"), "utf8");
+    expect(html).toContain('<meta name="theme-color" content="#f5f6fc">');
+    const meta = document.createElement("meta");
+    meta.name = "theme-color";
+    meta.content = "#f5f6fc";
+    document.head.append(meta);
+    applyTheme("dark");
+    expect(meta.content).toBe("#0d1330");
+    applyTheme("light");
+    expect(meta.content).toBe("#f5f6fc");
+    stubMedia(true);
+    applyTheme("system");
+    expect(meta.content).toBe("#0d1330");
   });
 });
 

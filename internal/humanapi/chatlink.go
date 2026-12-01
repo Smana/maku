@@ -294,35 +294,156 @@ type linkConfirm struct {
 	Code, Workspace, User, Handle, Name string
 }
 
+// linkHeaderHTML is the skip link and Maku brand header shared by /link/chat/{provider},
+// /link/slack and /link/github. The inline SVG reproduces web/src/assets/svg/maku-mark-*.svg
+// with currentColor so it follows Day and Night without script.
+const linkHeaderHTML = `<a class="skip-link" href="#main">Skip to main content</a>
+<header class="page-header"><div class="header-inner">
+<a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false"><circle cx="32" cy="32" r="27" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="130 40" transform="rotate(-3 32 32)"/><circle cx="51" cy="13" r="4" fill="#8B5CF6"/><path d="M32 15 L36 32 L32 49 L28 32 Z" fill="#8B5CF6"/><path d="M32 15 L17 23 L17 41 L32 49 L27.5 32 Z" fill="currentColor"/><path d="M32 15 L47 23 L47 41 L32 49 L36.5 32 Z" fill="currentColor"/></svg><span class="brand-wordmark">maku</span></a>
+<a class="back-link" href="/">← Rooms</a>
+</div></header>
+`
+
 // The link page: no script, the room UI's CSP, and forms that post to this origin only.
 var linkTemplate = template.Must(template.New("link").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Link {{.Label}}</title><link rel="stylesheet" href="/link/chat.css"></head>
-<body><main>
+<meta name="theme-color" content="#f5f6fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1330" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon/favicon.svg">
+<title>Link {{.Label}} · Maku</title><link rel="stylesheet" href="/link/chat.css"></head>
+<body>` + linkHeaderHTML + `<main id="main">
 <h1>Link {{.Label}} to your account</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Refusal}}<p class="refusal" role="alert">{{.Refusal}}</p>{{end}}
 {{with .Confirm}}
-<section class="confirm">
+<section class="confirm card" aria-labelledby="confirm-heading">
+<h2 id="confirm-heading">Confirm this link</h2>
 <p>Link {{$.Label}} user <strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong> in workspace {{.Workspace}} to your account (GitHub: <strong>@{{$.Login}}</strong>)?</p>
-{{if .Name}}<p>Display name, set by that user: {{.Name}}</p>{{end}}
+{{if .Name}}<p class="display-name">Display name, set by that user: {{.Name}}</p>{{end}}
 <p class="warn">Never confirm a link someone sent you. Confirm only if you posted <code>@factory link</code> yourself and this {{$.Label}} user is you:
 once linked, its check marks in {{$.Label}} file factory tasks sponsored by @{{$.Login}}. Linking grants nothing else: you must still maintain the repository.</p>
-<form method="post" action="{{$.Base}}"><input type="hidden" name="code" value="{{.Code}}"><button type="submit">Link</button></form>
+<div class="actions">
+<form method="post" action="{{$.Base}}"><input type="hidden" name="code" value="{{.Code}}"><button type="submit" class="btn btn-primary">Confirm link</button></form>
+<a class="btn" href="/">Cancel</a>
+</div>
 </section>
 {{end}}
-<h2>Your {{.Label}} links</h2>
-{{if .Links}}<ul>{{range .Links}}
-<li>{{if .Handle}}@{{.Handle}} {{end}}({{.User}}){{if .Name}}, display name {{.Name}}{{end}}, workspace {{.Workspace}}, since {{.LinkedAt.Format "2006-01-02"}}
-<form method="post" action="{{$.Base}}/unlink"><input type="hidden" name="workspace" value="{{.Workspace}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit">Unlink</button></form></li>
-{{end}}</ul>{{else}}<p>None. Mention <code>@factory link</code> in {{.Label}} to make one.</p>{{end}}
+{{if .Confirm}}<details class="existing-links"><summary>Your current {{.Label}} links</summary><div class="existing-links-body">{{else}}<section class="links-section" aria-labelledby="links-heading"><h2 id="links-heading">Your {{.Label}} links</h2>{{end}}
+{{if .Links}}<ul class="link-list">{{range .Links}}
+<li class="card link-item">
+<p class="link-identity"><strong>{{if .Handle}}@{{.Handle}} {{end}}({{.User}})</strong></p>
+<p class="link-details">{{if .Name}}Display name: {{.Name}} · {{end}}Workspace <code>{{.Workspace}}</code> · since <time datetime="{{.LinkedAt.Format "2006-01-02"}}">{{.LinkedAt.Format "2006-01-02"}}</time></p>
+<div class="actions">
+<details class="confirm-unlink"><summary class="btn btn-destructive">Unlink</summary><div class="confirm-unlink-box"><p>Remove this link immediately?</p><form method="post" action="{{$.Base}}/unlink"><input type="hidden" name="workspace" value="{{.Workspace}}"><input type="hidden" name="user" value="{{.User}}"><button type="submit" class="btn btn-destructive">Confirm unlink</button></form></div></details>
+</div>
+</li>
+{{end}}</ul>{{else}}<div class="card empty-state"><p>None. Mention <code>@factory link</code> in {{.Label}} to make one.</p></div>{{end}}
+{{if .Confirm}}</div></details>{{else}}</section>{{end}}
 </main></body></html>
 `))
 
-const linkCSS = `body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:16px;background:#fff;color:#1b1b1b}
-main{max-width:40rem;margin:0 auto}.notice{color:#0b5d1e}.refusal{color:#a4000f}.warn{color:#6b4e00}
-form{display:inline;margin-left:.5rem}button{font:inherit;padding:.3rem .9rem;cursor:pointer}
-@media (prefers-color-scheme:dark){body{background:#101418;color:#e6e6e6}.notice{color:#7ad48f}.refusal{color:#ff8a8a}.warn{color:#e0c060}}
+const linkCSS = `@font-face{font-family:"Space Grotesk";src:url("/assets/fonts/SpaceGrotesk-Variable.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Inter";src:url("/assets/fonts/Inter-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url("/assets/fonts/JetBrainsMono-Variable.woff2") format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
+:root{
+  color-scheme:light dark;
+  --font-display:"Space Grotesk",Arial,sans-serif;
+  --font-sans:Inter,Arial,sans-serif;
+  --font-mono:"JetBrains Mono","Courier New",monospace;
+  --bg:#f5f6fc;
+  --card:#fdfdff;
+  --raised:#eceef8;
+  --border:#b9bfdc;
+  --ink:#12163a;
+  --muted:#545b85;
+  --primary:#1d63b0;
+  --primary-fg:#fdfdff;
+  --success:#11795a;
+  --warn-border:#965800;
+  --warn-fg:#6b3f00;
+  --danger:#c2306f;
+  --ring:#1d63b0;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0d1330;
+    --card:#161c42;
+    --raised:#1f2754;
+    --border:#3a4478;
+    --ink:#eef0fa;
+    --muted:#a9b1d6;
+    --primary:#5aa9f0;
+    --primary-fg:#0d1330;
+    --success:#3ddc97;
+    --warn-border:#ffb547;
+    --warn-fg:#ffcf85;
+    --danger:#ff6fb5;
+    --ring:#5aa9f0;
+  }
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;accent-color:var(--primary)}
+::selection{background:color-mix(in srgb,var(--primary) 25%,transparent)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/26px var(--font-sans)}
+a{color:var(--primary);text-underline-offset:2px}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.skip-link{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.skip-link:focus,.skip-link:focus-visible{position:fixed;top:12px;left:12px;z-index:100;width:auto;height:auto;margin:0;overflow:visible;clip-path:none;white-space:normal;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:6px;background:var(--primary);color:var(--primary-fg);font:700 14px/20px var(--font-sans);text-decoration:none}
+.page-header{background:var(--card);border-bottom:1px solid var(--border)}
+.header-inner{max-width:44rem;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:inline-flex;align-items:center;gap:12px;min-height:44px;color:var(--ink);text-decoration:none;border-radius:6px}
+.brand-mark{width:32px;height:32px;flex:none}
+.brand-wordmark{font:700 22px/30px var(--font-display);letter-spacing:-0.03em}
+.back-link{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:6px;color:var(--muted);text-decoration:none;font:500 14px/20px var(--font-sans)}
+.back-link:hover{color:var(--ink);background:var(--raised)}
+main{max-width:44rem;margin:0 auto;padding:32px 16px 48px}
+h1,h2{font-family:var(--font-display);font-weight:700;text-wrap:balance}
+h1{margin:0 0 24px;font-size:32px;line-height:40px;letter-spacing:-0.02em}
+h2{margin:32px 0 12px;font-size:22px;line-height:30px;letter-spacing:-0.01em}
+.card>h2:first-child{margin-top:0}
+p,li{text-wrap:pretty}
+p{margin:0 0 12px}
+p:last-child{margin-bottom:0}
+code,time{font:400 14px/20px var(--font-mono);font-variant-numeric:tabular-nums}
+code{background:var(--raised);padding:2px 6px;border-radius:6px}
+.notice,.refusal{border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin:0 0 24px;font:500 16px/26px var(--font-sans)}
+.notice{border-color:var(--success);background:color-mix(in srgb,var(--success) 5%,var(--card));color:var(--success)}
+.refusal{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 5%,var(--card));color:var(--danger)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin:0 0 24px}
+.warn{border:1px solid var(--warn-border);border-radius:8px;padding:12px 16px;margin:16px 0;background:color-mix(in srgb,var(--warn-border) 12%,var(--card));color:var(--warn-fg);font:400 14px/20px var(--font-sans)}
+.warn code{background:color-mix(in srgb,var(--warn-border) 18%,transparent);color:inherit}
+form{margin:0}
+.actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin-top:16px}
+.btn,button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--ink);font:600 14px/20px var(--font-sans);text-decoration:none;cursor:pointer}
+.btn:hover,button:hover{background:var(--raised)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}
+.btn-primary:hover{background:color-mix(in srgb,var(--primary) 88%,var(--ink));border-color:color-mix(in srgb,var(--primary) 88%,var(--ink))}
+.btn-destructive{border-color:var(--danger);color:var(--danger);background:var(--card)}
+.btn-destructive:hover{background:color-mix(in srgb,var(--danger) 10%,var(--card))}
+summary.btn{list-style:none}
+summary.btn::-webkit-details-marker{display:none}
+.link-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.link-item{margin:0}
+.link-summary,.link-identity{margin:0 0 4px}
+.link-details,.display-name{color:var(--muted);font:400 14px/20px var(--font-sans)}
+.link-details{margin:0}
+.empty-state p{color:var(--muted)}
+.confirm-unlink{display:inline-block;max-width:100%}
+.confirm-unlink[open]{flex-basis:100%}
+.confirm-unlink-box{margin-top:12px;padding:12px 16px;border-radius:8px;border:1px solid var(--danger);background:color-mix(in srgb,var(--danger) 6%,var(--card));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.confirm-unlink-box p{margin:0;color:var(--ink);font:400 14px/20px var(--font-sans)}
+.existing-links{margin-top:32px;border-top:1px solid var(--border);padding-top:16px}
+.existing-links>summary{cursor:pointer;padding:12px 4px;border-radius:6px;color:var(--muted);font:600 14px/20px var(--font-sans)}
+.existing-links>summary:hover{color:var(--ink)}
+.existing-links-body{margin-top:16px}
+@media (prefers-reduced-motion:no-preference){
+  .btn,button,.back-link,.existing-links>summary{transition:border-color 150ms ease-out,background-color 150ms ease-out,color 150ms ease-out}
+}
+@media (max-width:640px){
+  main{padding:24px 16px 40px}
+  h1{font-size:22px;line-height:30px}
+  .card{padding:16px}
+}
 `
 
 // slackLinkRoutes adds /link/chat/{provider}'s routes and the /link/slack alias of

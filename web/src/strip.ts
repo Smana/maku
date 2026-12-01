@@ -186,16 +186,36 @@ const DATA_CLASS: Record<string, string> = {
   internal: "Internal: the runs use self-hosted models only, with no egress",
 };
 
+const COPY_RESET_MS = 2000;
+
 // withCode sets a line of text with its backticked spans as code, each with a copy button.
 // Every part goes in as text: the line may be agent- or factory-written.
 export function withCode(text: string): Node[] {
-  return text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
+  let live: HTMLSpanElement | undefined;
+  const nodes = text.split(/`([^`]+)`/).flatMap<Node>((part, n) => {
     if (n % 2 === 0) return part ? [document.createTextNode(part)] : [];
     const copy = el("button", { type: "button", className: "copy-code", textContent: "Copy" });
     copy.setAttribute("aria-label", `Copy ${part}`);
-    copy.onclick = () => void navigator.clipboard?.writeText(part).then(() => { copy.textContent = "Copied"; }, () => {});
+    if (!live) {
+      live = el("span", { className: "sr-only cli-live copy-live" });
+      live.setAttribute("role", "status");
+      live.setAttribute("aria-live", "polite");
+    }
+    const status = live;
+    let revert: ReturnType<typeof setTimeout> | undefined;
+    copy.onclick = () => void navigator.clipboard?.writeText(part).then(() => {
+      clearTimeout(revert);
+      copy.textContent = "Copied";
+      status.textContent = `Copied ${part}`;
+      revert = setTimeout(() => {
+        copy.textContent = "Copy";
+        if (status.textContent === `Copied ${part}`) status.textContent = "";
+      }, COPY_RESET_MS);
+    }, () => {});
     return [el("code", { textContent: part }), copy];
   });
+  if (live) nodes.push(live);
+  return nodes;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -452,29 +472,34 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         const n = planWaits(latest, i.summary, present);
         if (b && n) setNow(b, n, t, present);
       }
-      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs]);
+      // What a Needs-you card or pending approval already holds belongs to the pill and the panel,
+      // never repeated in the NEXT box (DESIGN.md).
+      const heldByNeeds = i.needs > 0 || (i.approvals?.total ?? 0) > 0;
+      const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, heldByNeeds]);
       if (tailKey !== shown.tail) {
         const lines: HTMLElement[] = [];
         if (sealedBy || i.sealed) lines.push(el("div", { className: "closed", textContent: sealedText(i) }));
-        else if (st?.reason || st?.next) {
-          const line = el("div", { className: "waiting" });
-          const onCard = CARD_ACT_REASON[st.reasonCode ?? ""];
-          if (onCard && st.next && i.cardActs?.includes(onCard.act)) {
-            line.append(cap([st.reason, onCard.line].filter(Boolean).join(" → ")));
-            const fold = el("details", { className: "next-commands" });
-            const cmds = el("p");
-            cmds.append(...withCode(cap(st.next)));
-            fold.append(el("summary", { textContent: "or comment on the issue" }), cmds);
-            line.append(fold);
-          } else line.append(...withCode(cap([st.reason, st.next].filter(Boolean).join(" → "))));
-          lines.push(line);
-        }
-        // A step no Needs-you card holds: say where to act, and link it on GitHub. What the
-        // cards hold (an approval, a merge, a question), the pill takes you to.
-        if (own && !sealedBy && !i.sealed) {
-          const line = el("div", { className: "waiting", textContent: "Your move: " });
-          line.append(isGitHubUrl(own.url) ? safeLink(own.label, own.url!) : document.createTextNode(own.label));
-          lines.push(line);
+        else if (!heldByNeeds) {
+          if (st?.reason || st?.next) {
+            const line = el("div", { className: "waiting" });
+            const onCard = CARD_ACT_REASON[st.reasonCode ?? ""];
+            if (onCard && st.next && i.cardActs?.includes(onCard.act)) {
+              line.append(cap([st.reason, onCard.line].filter(Boolean).join(" → ")));
+              const fold = el("details", { className: "next-commands" });
+              const cmds = el("p");
+              cmds.append(...withCode(cap(st.next)));
+              fold.append(el("summary", { textContent: "or comment on the issue" }), cmds);
+              line.append(fold);
+            } else line.append(...withCode(cap([st.reason, st.next].filter(Boolean).join(" → "))));
+            lines.push(line);
+          }
+          // A step no Needs-you card holds: say where to act, and link it on GitHub. What the
+          // cards hold (an approval, a merge, a question), the pill takes you to.
+          if (own) {
+            const line = el("div", { className: "waiting", textContent: "Your move: " });
+            line.append(isGitHubUrl(own.url) ? safeLink(own.label, own.url!) : document.createTextNode(own.label));
+            lines.push(line);
+          }
         }
         // What comes next, headed as such; a closed room has nothing next.
         const next = lines.length > 0 && !(sealedBy || i.sealed);

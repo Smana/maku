@@ -22,7 +22,9 @@ import {
   explainRoutineError,
   externalLink,
   fetchRoutineDetail,
+  formatCooldown,
   formatUSD,
+  link,
   refusalCode,
   renderBreadcrumb,
   renderFetchError,
@@ -188,7 +190,7 @@ const MODE_CARDS: { value: "propose" | "draft" | "pr" | "disabled"; title: strin
   {
     value: "propose",
     title: "Propose",
-    summary: "Read-only triage files a factory/proposed issue when work is found (silent on NoOp).",
+    summary: "Read-only triage files a factory/proposed issue when work is found (no issue when no work is found).",
   },
   {
     value: "draft",
@@ -198,7 +200,7 @@ const MODE_CARDS: { value: "propose" | "draft" | "pr" | "disabled"; title: strin
   {
     value: "pr",
     title: "Pull request",
-    summary: "Opens a pull request. Auto-merge still requires a live MergePolicy.",
+    summary: "Opens a pull request. Auto-merge still requires a live merge policy.",
   },
   {
     value: "disabled",
@@ -289,7 +291,7 @@ export async function mountRoutineEditor(
   search = "",
 ): Promise<void> {
   const repo = `${owner}/${name}`;
-  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, "/routines", theme);
+  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, "/routines", theme, get);
   document.title = `Maku · Configure ${repo} · ${routine}`;
 
   const fromCatalog = new URLSearchParams(search).get("from") === "catalog";
@@ -381,7 +383,7 @@ export async function mountRoutineEditor(
     badges.append(
       el("span", isBound ? `source: ${definedIn ?? "gitops"}` : "new binding", "routine-fact-badge"),
       el("span", `probe: ${spec?.probeKind ?? detail?.probeKind ?? "none"}`, "routine-fact-badge"),
-      el("span", uiWrite ? "Direct cluster save (uiWrite)" : "YAML export mode", "routine-fact-badge"),
+      el("span", uiWrite ? "Direct cluster saves" : "YAML export mode", "routine-fact-badge"),
     );
     head.append(titleWrap, badges);
     metaCard.append(head);
@@ -425,7 +427,7 @@ export async function mountRoutineEditor(
     pausedInput.disabled = !canWrite;
     pausedLabel.append(
       pausedInput,
-      el("span", "Paused declaratively (temporarily halts cron while keeping mode and manual runs available)"),
+      el("span", "Pause scheduled runs (manual runs still allowed)"),
     );
 
     modeSection.append(modeGroup, pausedLabel);
@@ -467,7 +469,7 @@ export async function mountRoutineEditor(
 
     const disabledHint = el(
       "p",
-      "Schedule is inactive while mode is disabled or paused declaratively.",
+      "Schedule is inactive while mode is disabled or scheduled runs are paused.",
       "routine-editor-hint",
     );
     const syncDisabledHint = () => {
@@ -615,7 +617,7 @@ export async function mountRoutineEditor(
     advancedDetails.append(el("summary", "Advanced bounds, workflow & egress (optional)"));
 
     const cooldownField = el("label", undefined, "editor-field");
-    cooldownField.append(el("span", `Cooldown (blank inherits ${spec?.cooldown || "none"})`));
+    cooldownField.append(el("span", `Cooldown (blank inherits ${formatCooldown(spec?.cooldown)})`));
     const cooldownInput = el("input");
     cooldownInput.type = "text";
     cooldownInput.name = "cooldown";
@@ -878,8 +880,8 @@ export async function mountRoutineEditor(
     promptSection.append(repoPromptLabel, skillField, split);
     editor.append(promptSection);
 
-    // 5. Preview, Reset & Conditional Save actions.
-    const actionsBar = el("div", undefined, "editor-actions routine-editor-actions");
+    // 5. Preview, Cancel, Reset & Conditional Save actions (sticky bottom bar).
+    const actionsBar = el("div", undefined, "editor-actions routine-editor-actions routine-editor-actions-sticky");
     const previewBtn = el("button", "Check & Generate YAML", "primary");
     previewBtn.type = "button";
     previewBtn.dataset.act = "preview";
@@ -895,16 +897,42 @@ export async function mountRoutineEditor(
       actionsBar.append(saveBtn);
     }
 
+    const cancelHref = fromCatalog || !isBound
+      ? "/routines/catalog"
+      : `/routines/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/${encodeURIComponent(routine)}`;
+    const cancelLink = link(cancelHref, "Cancel", "routine-configure-link");
+    cancelLink.dataset.act = "cancel";
+    actionsBar.append(cancelLink);
+
     const resetBtn = el("button", "Reset");
     resetBtn.type = "button";
     resetBtn.dataset.act = "reset";
     resetBtn.disabled = !canWrite;
     actionsBar.append(resetBtn);
 
+    const dirtyIndicator = el("span", "Unsaved changes", "routine-dirty-indicator routine-paused-reason");
+    dirtyIndicator.hidden = true;
+    dirtyIndicator.setAttribute("role", "status");
+    dirtyIndicator.setAttribute("aria-live", "polite");
+    actionsBar.append(dirtyIndicator);
+
+    const resetConfirmHost = el("div", undefined, "routine-inline-confirm-host");
+    resetConfirmHost.hidden = true;
+    actionsBar.append(resetConfirmHost);
+
     const previewOut = el("div", undefined, "routine-preview-output");
     previewOut.setAttribute("aria-live", "polite");
 
     let isDirty = false;
+    const setDirty = (dirty: boolean) => {
+      isDirty = dirty;
+      dirtyIndicator.hidden = !dirty;
+      if (!dirty) {
+        resetConfirmHost.replaceChildren();
+        resetConfirmHost.hidden = true;
+      }
+    };
+
     const beforeUnload = (ev: BeforeUnloadEvent) => {
       if (!editor.isConnected || !isDirty) return;
       ev.preventDefault();
@@ -915,7 +943,7 @@ export async function mountRoutineEditor(
     }
 
     const onFormEdited = () => {
-      isDirty = true;
+      setDirty(true);
       previewOut.replaceChildren();
     };
     editor.addEventListener("input", onFormEdited);
@@ -930,8 +958,32 @@ export async function mountRoutineEditor(
     pausedInput.onchange = syncDisabledHint;
 
     resetBtn.onclick = () => {
-      isDirty = false;
-      void load();
+      if (!isDirty) {
+        void load();
+        return;
+      }
+      resetConfirmHost.replaceChildren();
+      resetConfirmHost.hidden = false;
+      const box = el("div", undefined, "routine-inline-confirm");
+      box.append(el("span", "Discard all unsaved changes and prompt draft?"));
+      const confirmBtn = el("button", "Confirm reset", "destructive");
+      confirmBtn.type = "button";
+      confirmBtn.dataset.act = "confirm-reset";
+      const keepBtn = el("button", "Keep editing");
+      keepBtn.type = "button";
+      keepBtn.dataset.act = "keep-editing";
+      keepBtn.onclick = () => {
+        resetConfirmHost.replaceChildren();
+        resetConfirmHost.hidden = true;
+        resetBtn.focus();
+      };
+      confirmBtn.onclick = () => {
+        setDirty(false);
+        void load();
+      };
+      box.append(confirmBtn, keepBtn);
+      resetConfirmHost.append(box);
+      confirmBtn.focus();
     };
 
     const buildBinding = (): RoutineBindingPayload => {
@@ -1050,7 +1102,7 @@ export async function mountRoutineEditor(
             get,
           );
           if (!r.ok) throw new Error(await refusalCode(r));
-          isDirty = false;
+          setDirty(false);
           const promptEdited = promptTextarea.value !== initialRepoPromptText;
           notice.dataset.tone = "ok";
           notice.textContent = promptEdited

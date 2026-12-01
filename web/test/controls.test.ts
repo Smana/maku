@@ -239,27 +239,67 @@ describe("mountControls", () => {
     expect(o.root.querySelector<HTMLElement>(".group-run")!.hidden).toBe(true);
   });
 
-  it("shows the claim as a command to copy, and copies only the command", async () => {
+  it("shows the claim as a command to copy, copies only the command, announces Copied and resets after 2s", async () => {
+    vi.useFakeTimers();
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const c = setup(you("human:a", "owner"));
-    const box = c.root.querySelector<HTMLElement>(".manifest")!;
-    expect(box.hidden).toBe(true); // nothing to show before a claim (review 4.5 I3)
-    const claim = { apiVersion: "maku.ogenki.io/v1alpha1", kind: "AgentRun", metadata: { name: "a2b3c4d5" },
-      spec: { task: { text: "line one\nEOF\n<script>x</script>" } } };
-    c.controls.onAck({ type: "ack", clientSeq: 1, seq: 12, result: claim });
-    expect(box.hidden).toBe(false);
-    const pre = c.root.querySelector(".manifest pre")!;
-    expect(pre.textContent).toMatch(/^# Before SP3 the owner creates the run \(C3\):\nkubectl create -f - <<'EOF'\n\{/);
-    expect(pre.textContent).toMatch(/\n\}\nEOF$/);
-    // A line that is exactly EOF would end the heredoc early: JSON escapes the newline.
-    expect(pre.textContent!.split("\n").filter((l) => l === "EOF")).toHaveLength(1);
-    expect(c.root.querySelector("script")).toBeNull();
-    c.root.querySelector<HTMLButtonElement>(".manifest button")!.click();
-    expect(writeText).toHaveBeenCalledWith(pre.textContent);
-    c.controls.showResult(undefined); // a factory run returns no claim
-    expect(pre.textContent).toMatch(/kubectl create/);
-    expect(box.hidden).toBe(false);
+    try {
+      const c = setup(you("human:a", "owner"));
+      const box = c.root.querySelector<HTMLElement>(".manifest")!;
+      expect(box.hidden).toBe(true); // nothing to show before a claim (review 4.5 I3)
+      const claim = { apiVersion: "maku.ogenki.io/v1alpha1", kind: "AgentRun", metadata: { name: "a2b3c4d5" },
+        spec: { task: { text: "line one\nEOF\n<script>x</script>" } } };
+      c.controls.onAck({ type: "ack", clientSeq: 1, seq: 12, result: claim });
+      expect(box.hidden).toBe(false);
+      const pre = c.root.querySelector(".manifest pre")!;
+      expect(pre.textContent).toMatch(/^# Before SP3 the owner creates the run \(C3\):\nkubectl create -f - <<'EOF'\n\{/);
+      expect(pre.textContent).toMatch(/\n\}\nEOF$/);
+      // A line that is exactly EOF would end the heredoc early: JSON escapes the newline.
+      expect(pre.textContent!.split("\n").filter((l) => l === "EOF")).toHaveLength(1);
+      expect(c.root.querySelector("script")).toBeNull();
+      const copyBtn = c.root.querySelector<HTMLButtonElement>(".manifest button")!;
+      const copyLive = c.root.querySelector<HTMLElement>(".manifest .copy-live")!;
+      expect(copyLive.getAttribute("role")).toBe("status");
+      expect(copyLive.getAttribute("aria-live")).toBe("polite");
+      expect(copyBtn.textContent).toBe("Copy");
+      copyBtn.click();
+      expect(writeText).toHaveBeenCalledWith(pre.textContent);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(copyBtn.textContent).toBe("Copied");
+      expect(copyLive.textContent).toBe("Copied command");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(copyBtn.textContent).toBe("Copy");
+      expect(copyLive.textContent).toBe("");
+      c.controls.showResult(undefined); // a factory run returns no claim
+      expect(pre.textContent).toMatch(/kubectl create/);
+      expect(box.hidden).toBe(false);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+      vi.useRealTimers();
+    }
+  });
+
+  it("disables spellcheck and autocomplete on technical inputs and explains disabled Steer", () => {
+    const c = setup(you("human:b", "owner")); // human:a drives, human:b does not
+    for (const name of ["prUrl", "egress", "giveTo", "invitee"]) {
+      const inp = c.field<HTMLInputElement>(name);
+      expect(inp.spellcheck, name).toBe(false);
+      expect(inp.autocomplete, name).toBe("off");
+    }
+    c.state.apply({ ...queued(0, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    c.controls.refresh();
+    const steer = c.radio("steering");
+    const cue = c.dock.querySelector<HTMLElement>(".steer-cue")!;
+    expect(steer.disabled).toBe(true);
+    expect(steer.closest("label")!.title).toMatch(/Only the driver can steer/);
+    expect(cue.hidden).toBe(false);
+    expect(cue.textContent).toContain("Session › Driver");
+    // Once viewer becomes driver, the disabled cue hides.
+    c.state.apply({ ...queued(1, "human:a", ""), type: "driver", payload: { from: "human:a", to: "human:b", epoch: 5, reason: "given" } });
+    c.controls.refresh();
+    expect(steer.disabled).toBe(false);
+    expect(steer.closest("label")!.title).toBe("");
+    expect(cue.hidden).toBe(true);
   });
 });
 

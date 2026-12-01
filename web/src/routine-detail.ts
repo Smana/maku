@@ -7,6 +7,7 @@ import {
   explainRoutineError,
   externalLink,
   fetchRoutineDetail,
+  formatCooldown,
   formatUSD,
   link,
   renderBreadcrumb,
@@ -55,10 +56,127 @@ function shortSHA(sha: string): string {
   return sha.length > 12 ? sha.slice(0, 12) : sha;
 }
 
-function formatCronFact(expr: string): string {
-  const id = presetForCron(expr);
+const DOW_PLURAL = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DOW_MAP: Record<string, number> = {
+  sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6,
+};
+
+function parseIntInRange(raw: string, min: number, max: number): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= min && n <= max ? n : null;
+}
+
+function parseDowToken(raw: string): number | null {
+  const lower = raw.toLowerCase();
+  if (lower in DOW_MAP) return DOW_MAP[lower];
+  if (!/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  if (n === 7) return 0;
+  return n >= 0 && n <= 6 ? n : null;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function describeCron(norm: string): string | null {
+  const parts = norm.split(" ");
+  if (parts.length !== 5) return null;
+  const [minF, hourF, domF, monthF, dowF] = parts;
+
+  if (monthF !== "*") return null;
+
+  if (domF === "*" && dowF === "*") {
+    const minStep = minF.match(/^\*\/(\d+)$/);
+    if (minStep && hourF === "*") {
+      const n = Number(minStep[1]);
+      if (n === 1) return "Every minute";
+      if (n > 1 && n < 60) return `Every ${n} minutes`;
+    }
+    const m = parseIntInRange(minF, 0, 59);
+    if (m !== null) {
+      if (hourF === "*") {
+        return m === 0 ? "Every hour" : `Hourly at :${pad2(m)} UTC`;
+      }
+      const hourStep = hourF.match(/^\*\/(\d+)$/);
+      if (hourStep) {
+        const n = Number(hourStep[1]);
+        if (n === 1) return m === 0 ? "Every hour" : `Hourly at :${pad2(m)} UTC`;
+        if (n > 1 && n < 24) {
+          return m === 0 ? `Every ${n} hours` : `Every ${n} hours at :${pad2(m)} UTC`;
+        }
+      }
+    }
+  }
+
+  const m = parseIntInRange(minF, 0, 59);
+  const h = parseIntInRange(hourF, 0, 23);
+  if (m === null || h === null) return null;
+  const at = `${pad2(h)}:${pad2(m)} UTC`;
+
+  if (domF === "*") {
+    if (dowF === "*") return `Daily at ${at}`;
+    const dowLower = dowF.toLowerCase();
+    if (dowF === "1-5" || dowLower === "mon-fri") return `Weekdays at ${at}`;
+    if (dowF === "0,6" || dowF === "6,0" || dowLower === "sat,sun" || dowLower === "sun,sat") {
+      return `Weekends at ${at}`;
+    }
+    const singleDow = parseDowToken(dowF);
+    if (singleDow !== null) return `${DOW_PLURAL[singleDow]} at ${at}`;
+    if (dowF.includes(",")) {
+      const days = dowF.split(",").map(parseDowToken);
+      if (days.every((d): d is number => d !== null) && days.length >= 2) {
+        const names = days.map((d) => DOW_SHORT[d]);
+        const joined = names.length === 2 ? `${names[0]} & ${names[1]}` : names.join(", ");
+        return `${joined} at ${at}`;
+      }
+    }
+    if (dowF.includes("-")) {
+      const range = dowF.split("-");
+      if (range.length === 2) {
+        const start = parseDowToken(range[0]);
+        const end = parseDowToken(range[1]);
+        if (start !== null && end !== null && start < end) {
+          return `${DOW_SHORT[start]}–${DOW_SHORT[end]} at ${at}`;
+        }
+      }
+    }
+    return null;
+  }
+
+  if (dowF === "*") {
+    const dom = parseIntInRange(domF, 1, 31);
+    if (dom !== null) return `Monthly on day ${dom} at ${at}`;
+  }
+
+  return null;
+}
+
+export function formatCronFact(expr: string): string {
+  const norm = expr.trim().replace(/\s+/g, " ");
+  const desc = describeCron(norm);
+  if (desc) return `${desc} (${norm})`;
+  const id = presetForCron(norm);
   const preset = CRON_PRESETS.find((p) => p.id === id && p.cron !== "");
-  return preset ? `${preset.label} (${expr})` : expr;
+  return preset ? `${preset.label} (${norm})` : expr;
+}
+
+function formatPrincipal(raw?: string): HTMLElement | string {
+  if (!raw) return "—";
+  let display = raw;
+  if (raw === "system:scheduler") {
+    display = "Scheduler";
+  } else if (raw.startsWith("github:") && raw.length > "github:".length) {
+    display = raw.slice("github:".length);
+  }
+  if (display !== raw) {
+    const span = el("span", display);
+    span.title = raw;
+    return span;
+  }
+  return raw;
 }
 
 function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined): HTMLElement {
@@ -83,25 +201,28 @@ function renderRunRow(run: RoutineTaskRun, prevRun: RoutineTaskRun | undefined):
 
   addMeta("Created", timeElement(run.createdAt));
 
-  const prAnchor = externalLink(run.prURL, run.prNumber ? `#${run.prNumber}` : "Pull request");
+  const prAnchor = externalLink(run.prURL, run.prNumber ? `#${run.prNumber}` : "Pull request", "routine-mono");
   addMeta("PR", prAnchor ?? "—");
 
-  addMeta("Room", run.roomRef ? link(`/r/${encodeURIComponent(run.roomRef)}`, run.roomRef) : "—");
+  addMeta("Room", run.roomRef ? link(`/r/${encodeURIComponent(run.roomRef)}`, run.roomRef, "routine-mono") : "—");
 
   const promptCell = el("span", undefined, "routine-prompt-cell");
   const shaChanged = Boolean(prevRun?.promptSHA && run.promptSHA && run.promptSHA !== prevRun.promptSHA);
-  const shaBadge = el("code", run.promptSHA ? shortSHA(run.promptSHA) : "—", "prompt-sha-badge");
-  if (run.promptSHA) shaBadge.title = run.promptSHA;
   if (shaChanged) {
-    shaBadge.dataset.promptChanged = "true";
-  }
-  promptCell.append(shaBadge);
-  if (shaChanged) {
-    promptCell.append(el("span", "prompt changed", "prompt-changed-note"));
+    const group = el("span", undefined, "prompt-sha-badge prompt-sha-group");
+    group.dataset.promptChanged = "true";
+    const shaCode = el("code", shortSHA(run.promptSHA!), "routine-mono");
+    shaCode.title = run.promptSHA!;
+    group.append(shaCode, el("span", " · prompt changed", "prompt-changed-label"));
+    promptCell.append(group);
+  } else {
+    const shaBadge = el("code", run.promptSHA ? shortSHA(run.promptSHA) : "—", "prompt-sha-badge");
+    if (run.promptSHA) shaBadge.title = run.promptSHA;
+    promptCell.append(shaBadge);
   }
   addMeta("Prompt SHA", promptCell);
 
-  addMeta("Requested by", run.requestedBy || "—");
+  addMeta("Requested by", formatPrincipal(run.requestedBy));
   addMeta("Cost", formatUSD(run.costUSD));
 
   row.append(meta);
@@ -132,7 +253,7 @@ export async function mountRoutineDetail(
   theme?: ThemeController,
 ): Promise<void> {
   const repo = `${owner}/${name}`;
-  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme);
+  const main = settingsFrame(app, `${repo} · ${routine}`, "/routines", theme, get);
   document.title = `Maku · ${repo} · ${routine}`;
 
   const crumbs = renderBreadcrumb([
@@ -182,11 +303,11 @@ export async function mountRoutineDetail(
     if (d.probeKind) facts.append(el("span", `probe: ${d.probeKind}`, "routine-fact"));
     if (d.cron) facts.append(el("span", `schedule: ${formatCronFact(d.cron)}`, "routine-fact"));
     if (d.maxCostUSD > 0) facts.append(el("span", `max cost: ${formatUSD(d.maxCostUSD)}`, "routine-fact"));
-    if (d.cooldown) facts.append(el("span", `cooldown: ${d.cooldown}`, "routine-fact"));
+    if (d.cooldown) facts.append(el("span", `cooldown: ${formatCooldown(d.cooldown)}`, "routine-fact"));
     if (d.skill) facts.append(el("span", `skill: ${d.skill}`, "routine-fact"));
     if (d.paused && d.pausedBy) {
       const pauseSpan = el("span", undefined, "routine-fact");
-      pauseSpan.append(`paused by ${d.pausedBy}`);
+      pauseSpan.append("paused by ", formatPrincipal(d.pausedBy));
       if (d.pausedAt) pauseSpan.append(" · ", timeElement(d.pausedAt));
       facts.append(pauseSpan);
     }
@@ -208,24 +329,40 @@ export async function mountRoutineDetail(
       renderSparklineLegend(),
       renderRoutineMetrics(d),
       renderRoutineActions(d, get, notice, load, {
-        showGitHubLink: true,
+        showGitHubLink: false,
         onFocusRestore: () => notice.focus(),
       }),
     );
 
-    if (d.promptExists && d.repoPromptText) {
-      const repoPromptDet = el("details", undefined, "routine-prompt");
-      repoPromptDet.append(
-        el("summary", `Repository prompt (${d.promptPath || `.github/agent-factory/upkeep/${d.routine}.md`})`),
-        el("pre", d.repoPromptText, "routine-prompt-text"),
-      );
-      summary.append(repoPromptDet);
-    }
-
-    if (d.defaultPrompt) {
-      const det = el("details", undefined, "routine-prompt");
-      det.append(el("summary", "Default prompt"), el("pre", d.defaultPrompt, "routine-prompt-text"));
-      summary.append(det);
+    const editPromptLink = externalLink(
+      d.promptEditURL,
+      "Edit prompt on GitHub ↗",
+      "routine-github-prompt-link",
+      `Edit prompt for ${d.repository} ${d.routine} on GitHub`,
+    );
+    const hasRepoPrompt = Boolean(d.promptExists && d.repoPromptText);
+    const hasDefaultPrompt = Boolean(d.defaultPrompt);
+    if (hasRepoPrompt || hasDefaultPrompt || editPromptLink) {
+      const promptsWrap = el("div", undefined, "routine-prompts-wrap");
+      if (editPromptLink) {
+        const promptBar = el("div", undefined, "routine-prompt-pane-head");
+        promptBar.append(el("span", "Prompt", "routine-spec-label"), editPromptLink);
+        promptsWrap.append(promptBar);
+      }
+      if (hasRepoPrompt) {
+        const repoPromptDet = el("details", undefined, "routine-prompt");
+        repoPromptDet.append(
+          el("summary", `Repository prompt (${d.promptPath || `.github/agent-factory/upkeep/${d.routine}.md`})`),
+          el("pre", d.repoPromptText!, "routine-prompt-text"),
+        );
+        promptsWrap.append(repoPromptDet);
+      }
+      if (hasDefaultPrompt) {
+        const det = el("details", undefined, "routine-prompt");
+        det.append(el("summary", "Default prompt"), el("pre", d.defaultPrompt!, "routine-prompt-text"));
+        promptsWrap.append(det);
+      }
+      summary.append(promptsWrap);
     }
 
     const runsSection = el("section", undefined, "routine-runs");

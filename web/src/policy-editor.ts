@@ -54,21 +54,30 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 export function fileActions(text: () => string, path: string, label = "Copy"): HTMLElement[] {
   const copy = el("button", label, "copy");
   copy.type = "button";
+  const status = el("span", "", "copy-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  const filename = path.split("/").at(-1)!;
   let reset: ReturnType<typeof setTimeout> | undefined;
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(text());
       copy.textContent = "Copied";
+      status.textContent = `Copied ${filename}.`;
     } catch {
       copy.textContent = "Copy failed: select the text";
+      status.textContent = "Copy failed: select the text.";
     }
     clearTimeout(reset);
-    reset = setTimeout(() => { copy.textContent = label; }, 1500);
+    reset = setTimeout(() => {
+      copy.textContent = label;
+      status.textContent = "";
+    }, 1500);
   };
   const download = el("a", "Download", "download");
-  download.setAttribute("download", path.split("/").at(-1)!);
+  download.setAttribute("download", filename);
   download.href = "#";
   // The href is set at the click, so the download is the text as it is then.
   download.onclick = () => { download.href = `data:application/yaml;charset=utf-8,${encodeURIComponent(text())}`; };
-  return [copy, download];
+  return [copy, download, status];
 }

@@ -1,3 +1,18 @@
+<meta name="theme-color" id="maku-theme-color" content="#f5f6fc" />
+<script>
+(function () {
+  var meta = document.getElementById('maku-theme-color');
+  if (!meta) return;
+  function syncThemeColor() {
+    meta.setAttribute('content', document.documentElement.classList.contains('dark') ? '#0d1330' : '#f5f6fc');
+  }
+  syncThemeColor();
+  new MutationObserver(syncThemeColor).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class']
+  });
+})();
+</script>
 <link rel="preload" href="{{ "fonts/SpaceGrotesk-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="{{ "fonts/Inter-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="{{ "fonts/JetBrainsMono-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />

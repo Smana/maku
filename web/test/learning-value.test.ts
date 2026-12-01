@@ -50,6 +50,11 @@ describe("learning net value & personal preferences UI", () => {
     expect(sec.querySelector('[data-axis="spend"]')?.textContent).toContain("$5.20 total");
     expect(sec.querySelector('[data-axis="spend"]')?.textContent).toContain("observe");
     expect(sec.querySelector(".learning-table-wrap .learning-table tbody tr")?.textContent).toContain("Smana/maku");
+    const ths = [...sec.querySelectorAll(".learning-table th")];
+    expect(ths.length).toBeGreaterThan(0);
+    for (const th of ths) {
+      expect(th.getAttribute("scope")).toBe("col");
+    }
   });
 
   it("manages opt-in personal preferences and hard deletion without affecting shared repository state", async () => {
@@ -71,6 +76,10 @@ describe("learning net value & personal preferences UI", () => {
         optedIn = body.optedIn;
         return new Response(JSON.stringify({ optedIn }), { status: 200 });
       }
+      if (url === "/api/learning/personal/preferences/pref_1" && init?.method === "DELETE") {
+        prefs = prefs.filter((p) => p.id !== "pref_1");
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
       if (url === "/api/learning/personal/preferences/all" && init?.method === "DELETE") {
         prefs = [];
         return new Response(JSON.stringify({ deleted: true }), { status: 200 });
@@ -89,12 +98,29 @@ describe("learning net value & personal preferences UI", () => {
       expect(host.querySelector('[data-personal-action="delete-all"]')).not.toBeNull();
     });
 
+    // Per-preference Delete requires two-step inline confirmation and supports cancel.
+    host.querySelector<HTMLButtonElement>('[data-personal-delete="pref_1"]')!.click();
+    expect(calls).not.toContain("DELETE /api/learning/personal/preferences/pref_1");
+    expect(host.querySelector('[data-personal-delete="pref_1"]')?.textContent).toBe("Confirm delete");
+    host.querySelector<HTMLButtonElement>('[data-personal-cancel-delete="pref_1"]')!.click();
+    expect(host.querySelector('[data-personal-cancel-delete="pref_1"]')).toBeNull();
+
     // Delete-all requires explicit two-step confirmation and supports cancel.
     host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
     expect(calls).not.toContain("DELETE /api/learning/personal/preferences/all");
     host.querySelector<HTMLButtonElement>('[data-personal-action="cancel-delete-all"]')!.click();
     expect(host.querySelector('[data-personal-action="cancel-delete-all"]')).toBeNull();
 
+    // Confirm single-preference delete.
+    host.querySelector<HTMLButtonElement>('[data-personal-delete="pref_1"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-personal-delete="pref_1"]')!.click();
+    await vi.waitFor(() => {
+      expect(calls).toContain("DELETE /api/learning/personal/preferences/pref_1");
+    });
+
+    // Re-add preference and confirm delete-all flow.
+    prefs = [{ id: "pref_2", category: "output_verbosity", value: "detailed" }];
+    await ctl.refresh();
     host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
     host.querySelector<HTMLButtonElement>('[data-personal-action="delete-all"]')!.click();
     await vi.waitFor(() => {

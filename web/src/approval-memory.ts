@@ -38,13 +38,33 @@ export const statuses = ["active", "suspended", "expired", "revoked", "disabled"
 export function actionsFor(status: string): string[] {
   switch (status) {
     case "active":
-      return ["revoke", "renew"];
+      return ["renew", "revoke"];
     case "suspended":
       return ["reconfirm", "revoke"];
     case "expired":
       return ["renew", "revoke"];
   }
   return [];
+}
+
+const grantErrorMessages: Record<string, string> = {
+  repository_permission: "Only a maintainer with write access to this repository may do this.",
+  grant_state: "This grant has changed or its current status does not allow that action. Reload and try again.",
+  not_found: "Grant not found, or not readable with your GitHub access.",
+  no_grant: "Grant not found, or not readable with your GitHub access.",
+  bad_predicate: "Check the rule fields: repository, class, pull request, policy hash, caught files, and lifetime (1\u2013365 days) must be valid.",
+  bad_json: "The request could not be read. Check the form fields and try again.",
+  bad_status: "Unknown status filter.",
+  access_unverified: "GitHub could not verify your repository access right now. Retry.",
+  grants_unavailable: "Approval grants are unavailable right now. Retry.",
+  web_only: "This action is only allowed from a signed-in web session.",
+  cross_origin: "Request origin did not match this server.",
+  no_action: "That action is not supported.",
+};
+
+// explainGrantError maps bounded broker refusal codes to plain English.
+export function explainGrantError(code: string): string {
+  return grantErrorMessages[code] ?? code;
 }
 
 const codeRE = /^[a-z][a-z_]{0,47}$/;
@@ -157,15 +177,33 @@ export function ruleFromQuery(search: string): Partial<RuleRequest> {
     pullRequest: Number.isInteger(pr) && pr > 0 ? pr : 0, caughtFiles: q.getAll("file") };
 }
 
+const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 function day(iso?: string): string {
-  return iso ? iso.slice(0, 10) : "never";
+  if (!iso) return "never";
+  const ms = Date.parse(iso);
+  return isNaN(ms) ? iso.slice(0, 10) : dateFmt.format(new Date(ms));
+}
+
+function dateNode(iso?: string): string | HTMLTimeElement {
+  if (!iso) return "never";
+  const t = el("time", { dateTime: iso, textContent: day(iso) });
+  const ms = Date.parse(iso);
+  if (!isNaN(ms)) t.title = new Date(ms).toLocaleString();
+  return t;
 }
 
 function eventLine(e: GrantEvent): HTMLLIElement {
   const on = e.pr ? ` on #${e.pr}` : "";
   const head = e.head ? ` at ${e.head.slice(0, 7)}` : "";
   const why = e.reason ? `: ${e.reason}` : "";
-  return el("li", { textContent: `${e.at.slice(0, 16).replace("T", " ")} ${e.event} (v${e.version}) by ${e.actor}${on}${head}${why}` });
+  const li = el("li");
+  const ms = Date.parse(e.at);
+  const when = el("time", { dateTime: e.at, textContent: isNaN(ms) ? e.at.slice(0, 16).replace("T", " ") : dateTimeFmt.format(new Date(ms)) });
+  if (!isNaN(ms)) when.title = new Date(ms).toLocaleString();
+  li.append(when, ` ${e.event} (v${e.version}) by ${e.actor}${on}${head}${why}`);
+  return li;
 }
 
 // history renders a grant's usage (its merges) and outcome (every change of its status).
@@ -182,25 +220,116 @@ export function history(d: GrantDetail): HTMLElement {
   return box;
 }
 
-function row(g: Grant, act: (g: Grant, action: string) => void, get: typeof fetch): HTMLLIElement {
+type StatusTone = "ok" | "warn" | "muted" | "bad";
+
+function statusTone(status: string): StatusTone {
+  switch (status) {
+    case "active": return "ok";
+    case "suspended": return "warn";
+    case "revoked": return "bad";
+    default: return "muted";
+  }
+}
+
+function statusLabel(status: string): string {
+  return status ? status[0].toUpperCase() + status.slice(1) : status;
+}
+
+const ACTION_LABELS: Record<string, { idle: string; busy: string }> = {
+  renew: { idle: "Renew", busy: "Renewing\u2026" },
+  reconfirm: { idle: "Reconfirm", busy: "Reconfirming\u2026" },
+  revoke: { idle: "Revoke", busy: "Revoking\u2026" },
+};
+
+const REVOKE_CONFIRM_MS = 10_000;
+
+function row(g: Grant, act: (g: Grant, action: string) => Promise<void>, get: typeof fetch): HTMLLIElement {
   const li = el("li", { className: "grant" });
   li.dataset.id = g.id;
   li.dataset.status = g.status;
   const head = el("div", { className: "grant-head" });
-  head.append(el("code", { textContent: g.id.slice(0, 8), title: `${g.id} version ${g.version}` }), ` ${g.status} `);
-  const facts = el("div", { className: "grant-facts", textContent:
-    `from #${g.originPR} by ${g.createdBy} · expires ${day(g.expiresAt)} · last used ${day(g.lastUsedAt)}${g.lastUsedPR ? ` on #${g.lastUsedPR}` : ""}` });
+  const title = el("strong", { className: "grant-title", textContent: `${g.repository} \u00b7 ${g.class}` });
+  const pill = el("span", { className: "state-pill", textContent: statusLabel(g.status) });
+  pill.dataset.tone = statusTone(g.status);
+  const idCode = el("code", { className: "grant-id", textContent: g.id.slice(0, 8), title: `${g.id} version ${g.version}` });
+  head.append(title, " ", pill, " ", idCode);
+
+  const facts = el("div", { className: "grant-facts" });
+  facts.append(`from #${g.originPR} by ${g.createdBy} \u00b7 expires `, dateNode(g.expiresAt), " \u00b7 last used ", dateNode(g.lastUsedAt));
+  if (g.lastUsedPR) facts.append(` on #${g.lastUsedPR}`);
+
   const actions = el("div", { className: "grant-actions" });
-  for (const a of actionsFor(g.status)) actions.append(button(a, a, () => act(g, a)));
+  const allowed = actionsFor(g.status);
+  // Positive action first (Renew / Reconfirm), History in the middle, destructive Revoke last.
+  for (const a of allowed.filter((x) => x !== "revoke")) {
+    const labels = ACTION_LABELS[a] ?? { idle: statusLabel(a), busy: `${statusLabel(a)}\u2026` };
+    const b = button(labels.idle, a, async () => {
+      b.disabled = true;
+      b.textContent = labels.busy;
+      try { await act(g, a); }
+      finally {
+        b.disabled = false;
+        b.textContent = labels.idle;
+      }
+    });
+    actions.append(b);
+  }
+
   const slot = el("div");
-  actions.append(button("history", "history", async () => {
-    if (slot.firstChild) { slot.replaceChildren(); return; }
+  const historyBtn = button("History", "history", async () => {
+    if (slot.firstChild) {
+      slot.replaceChildren();
+      historyBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    historyBtn.disabled = true;
     try {
       slot.replaceChildren(history(await fetchGrant(g.id, get)));
+      historyBtn.setAttribute("aria-expanded", "true");
     } catch (e) {
-      slot.replaceChildren(el("p", { className: "grants-note", textContent: (e as Error).message }));
+      slot.replaceChildren(el("p", { className: "grants-note", textContent: explainGrantError((e as Error).message) }));
+      historyBtn.setAttribute("aria-expanded", "false");
+    } finally {
+      historyBtn.disabled = false;
     }
-  }));
+  });
+  historyBtn.setAttribute("aria-expanded", "false");
+  actions.append(historyBtn);
+
+  if (allowed.includes("revoke")) {
+    const confirmWrap = el("span", { className: "confirm" });
+    confirmWrap.setAttribute("aria-live", "polite");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = button("Cancel", "revoke-cancel", () => { reset(); });
+    const reset = () => {
+      const focused = document.activeElement === cancel;
+      clearTimeout(timer);
+      timer = undefined;
+      revokeBtn.textContent = "Revoke";
+      cancel.remove();
+      if (focused) revokeBtn.focus();
+    };
+    const revokeBtn = button("Revoke", "revoke", async () => {
+      if (timer === undefined) {
+        revokeBtn.textContent = "Confirm revoke";
+        revokeBtn.after(cancel);
+        timer = setTimeout(reset, REVOKE_CONFIRM_MS);
+        return;
+      }
+      reset();
+      revokeBtn.disabled = true;
+      revokeBtn.textContent = ACTION_LABELS.revoke.busy;
+      try { await act(g, "revoke"); }
+      finally {
+        revokeBtn.disabled = false;
+        revokeBtn.textContent = "Revoke";
+      }
+    });
+    revokeBtn.classList.add("destructive");
+    confirmWrap.append(revokeBtn);
+    actions.append(confirmWrap);
+  }
+
   li.append(head, el("p", { className: "grant-predicate", textContent: predicate(g) }), facts, actions, slot);
   return li;
 }
@@ -219,12 +348,14 @@ export function proposalView(p: Proposal): HTMLElement {
   const outside = el("ul");
   outside.append(...p.outside.map((o) => el("li", { textContent: o })));
   const pred = p.predicate;
+  const expiry = el("p");
+  expiry.append("Expires ", dateNode(p.expiresAt), `. Revoke: ${p.revoke}.`);
   box.append(el("h3", { textContent: p.grant ? `Rule saved: ${p.grant.id.slice(0, 8)}` : "The rule, before it is saved" }),
     el("p", { className: "grant-predicate", textContent:
       `${pred.repository} · ${pred.class} · every caught file matches ${pred.files.join(" | ")}${pred.diffShape ? `, diff shape ${pred.diffShape}` : ""} · policy ${pred.policyHash}` }),
     el("h4", { textContent: "Future pull requests it would match" }), el("p", { textContent: p.matches }),
     el("h4", { textContent: "Still decided outside it" }), outside,
-    el("p", { textContent: `Expires ${day(p.expiresAt)}. Revoke: ${p.revoke}.` }),
+    expiry,
     el("p", { className: "grants-note", textContent: `Merge once instead: ${p.mergeOnce}.` }));
   return box;
 }
@@ -232,84 +363,131 @@ export function proposalView(p: Proposal): HTMLElement {
 // mountRule renders "merge and create rule" for a pull request in a live class's approval subset.
 function mountRule(root: HTMLElement, get: typeof fetch, saved: () => Promise<void>) {
   const pre = ruleFromQuery(location.search);
-  const repository = el("input", { name: "repository", placeholder: "owner/name", value: pre.repository ?? "" });
-  const klass = el("input", { name: "class", placeholder: "docs-broad", value: pre.class ?? "" });
-  const pr = el("input", { name: "pr", type: "number", min: "1", value: pre.pullRequest ? String(pre.pullRequest) : "" });
-  const policy = el("input", { name: "policy", placeholder: "the decision record's resolved=", value: pre.policyHash ?? "" });
-  const files = el("textarea", { name: "files", rows: 3, placeholder: "the files the approval subset caught, one a line", value: (pre.caughtFiles ?? []).join("\n") });
+  const repository = el("input", { name: "repository", placeholder: "owner/name", value: pre.repository ?? "", spellcheck: false, autocomplete: "off" });
+  const klass = el("input", { name: "class", placeholder: "docs-broad", value: pre.class ?? "", spellcheck: false, autocomplete: "off" });
+  const pr = el("input", { name: "pr", type: "number", min: "1", value: pre.pullRequest ? String(pre.pullRequest) : "", autocomplete: "off" });
+  const policy = el("input", { name: "policy", placeholder: "the decision record's resolved=", value: pre.policyHash ?? "", spellcheck: false, autocomplete: "off" });
+  const files = el("textarea", { name: "files", rows: 3, placeholder: "the files the approval subset caught, one a line", value: (pre.caughtFiles ?? []).join("\n"), spellcheck: false, autocomplete: "off" });
   const shape = el("select", { name: "diffShape" });
   shape.append(...["", "links-only", "semver-patch", "semver-minor"].map((v) => el("option", { value: v, textContent: v || "any diff shape" })));
-  const days = el("input", { name: "lifetimeDays", type: "number", min: "1", max: "365", value: "90" });
+  const days = el("input", { name: "lifetimeDays", type: "number", min: "1", max: "365", value: "90", autocomplete: "off" });
   const out = el("div", { className: "rule-out" });
+  out.setAttribute("role", "status");
+  out.setAttribute("aria-live", "polite");
   const req = (): RuleRequest => ({ repository: repository.value.trim().toLowerCase(), class: klass.value.trim(), policyHash: policy.value.trim(),
     pullRequest: Number(pr.value), caughtFiles: files.value.split("\n").map((f) => f.trim()).filter(Boolean),
     diffShape: shape.value || undefined, lifetimeDays: Number(days.value) || undefined });
   const create = button("Merge and create rule", "create", async () => {
+    create.disabled = true;
+    create.textContent = "Saving\u2026";
     try {
       out.replaceChildren(proposalView(await createRule(req(), get)));
       create.hidden = true;
       await saved();
     } catch (e) {
-      out.append(el("p", { className: "grants-note", textContent: `Not saved: ${(e as Error).message}` }));
+      out.append(el("p", { className: "grants-note", textContent: `Not saved: ${explainGrantError((e as Error).message)}` }));
+    } finally {
+      create.disabled = false;
+      create.textContent = "Merge and create rule";
     }
   });
   create.hidden = true;
   const preview = button("Preview rule", "preview", async () => {
+    preview.disabled = true;
+    preview.textContent = "Previewing\u2026";
     try {
       out.replaceChildren(proposalView(await previewRule(req(), get)));
       create.hidden = false;
     } catch (e) {
-      out.replaceChildren(el("p", { className: "grants-note", textContent: `No preview: ${(e as Error).message}` }));
+      out.replaceChildren(el("p", { className: "grants-note", textContent: `No preview: ${explainGrantError((e as Error).message)}` }));
       create.hidden = true;
+    } finally {
+      preview.disabled = false;
+      preview.textContent = "Preview rule";
     }
   });
-  const form = el("div", { className: "rule-form" });
-  form.append(field("Repository", repository), field("Class", klass), field("Pull request", pr), field("Policy", policy),
+  const form = el("form");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    preview.click();
+  };
+  const fields = el("div", { className: "rule-form" });
+  fields.append(field("Repository", repository), field("Class", klass), field("Pull request", pr), field("Policy", policy),
     field("Caught files", files), field("Diff shape", shape), field("Lifetime (days)", days));
   const actions = el("div", { className: "grant-actions" });
   actions.append(preview, create);
+  form.append(fields, actions);
   root.append(el("h2", { textContent: "Merge and create rule" }),
     el("p", { textContent: "For a pull request a live class sent to approval: save its approval as a rule for the same files. Each file becomes an exact pattern; preview it before saving." }),
-    form, actions, out);
+    form, out);
 }
 
 // mountApprovalMemory renders the page into root and reads the list once; every action reads it again.
 export function mountApprovalMemory(root: HTMLElement, get: typeof fetch = fetch): { refresh(): Promise<void> } {
-  const search = el("input", { type: "search", placeholder: "Search grants", name: "q" });
+  const search = el("input", { type: "search", placeholder: "Search grants", name: "q", spellcheck: false, autocomplete: "off" });
+  search.setAttribute("aria-label", "Search grants");
   const status = el("select", { name: "status" });
+  status.setAttribute("aria-label", "Filter by status");
   status.append(el("option", { value: "", textContent: "any status" }), ...statuses.map((s) => el("option", { value: s, textContent: s })));
   const exportLink = el("a", { href: "/api/approval-memory/export", textContent: "Export as YAML" });
   const note = el("p", { className: "grants-note" });
+  note.setAttribute("role", "status");
+  note.setAttribute("aria-live", "polite");
   const list = el("ul", { className: "grants" });
   const rule = el("section", { className: "rule" });
   root.classList.add("approval-memory");
-  root.replaceChildren(el("h1", { textContent: "Approval memory" }),
+  root.replaceChildren(
     el("p", { textContent: "Saved grants let a live class merge inside its approval subset. Each matches its exact predicate only; the base gate, the class's conditions, its deny rules, the breaker and the caps still apply." }),
     el("div", { className: "grants-filter" }), note, list, rule);
   root.querySelector(".grants-filter")!.append(search, status, exportLink);
 
+  let seq = 0;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
   const act = async (g: Grant, action: string) => {
-    if (action === "revoke" && !confirm(`Revoke grant ${g.id.slice(0, 8)}? It stops matching at once, for good.`)) return;
     try {
       await moveGrant(g.id, action, { version: g.version }, get);
     } catch (e) {
-      note.textContent = `${action} refused: ${(e as Error).message}`;
+      note.textContent = `${statusLabel(action)} refused: ${explainGrantError((e as Error).message)}`;
       return;
     }
     await refresh();
   };
   const refresh = async () => {
+    clearTimeout(searchTimer);
+    searchTimer = undefined;
+    const reqSeq = ++seq;
     try {
       const l = await fetchGrants(search.value.trim(), status.value, get);
+      if (reqSeq !== seq) return;
       list.replaceChildren(...l.grants.map((g) => row(g, act, get)));
       note.textContent = l.unverified
         ? "Some repositories' access could not be verified: their grants are not listed. Retry."
         : l.grants.length ? "" : "No grant matches.";
     } catch (e) {
-      note.textContent = (e as Error).message;
+      if (reqSeq !== seq) return;
+      note.textContent = explainGrantError((e as Error).message);
     }
   };
-  search.oninput = () => void refresh();
+  search.oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void refresh(), 150);
+  };
+  search.onkeydown = (e) => {
+    if (e.key === "Escape" && search.value) {
+      search.value = "";
+      void refresh();
+    }
+  };
+  const onSlash = (e: KeyboardEvent) => {
+    if (!search.isConnected) { document.removeEventListener("keydown", onSlash); return; }
+    const t = e.target;
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    search.focus();
+  };
+  document.addEventListener("keydown", onSlash);
   status.onchange = () => void refresh();
   mountRule(rule, get, refresh);
   void refresh();

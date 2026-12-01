@@ -317,15 +317,15 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   const run = group("group-run", "Run");
   const hand = el("form", { className: "hand" });
   const role = select("role", "Start a run as", runRoles.map((r): [string, string] => [r, r]));
-  const prUrl = named(el("input", { name: "prUrl", type: "url" }), "Pull request URL (reviewer only)");
+  const prUrl = named(el("input", { name: "prUrl", type: "url", spellcheck: false, autocomplete: "off" }), "Pull request URL (reviewer only)");
   const prLabel = labelled("Pull request URL", prUrl);
-  const egress = named(el("input", { name: "egress" }), "Egress allow-lists (comma-separated)");
+  const egress = named(el("input", { name: "egress", spellcheck: false, autocomplete: "off" }), "Egress allow-lists (comma-separated)");
   const advanced = el("details", { className: "advanced" });
   advanced.append(el("summary", { textContent: "advanced" }), labelled("Egress allow-lists (comma-separated)", egress));
   const showPr = () => { prUrl.hidden = prLabel.hidden = role.value !== "reviewer"; };
   role.onchange = showPr;
   showPr();
-  hand.append(labelled("Start a run as", role), prLabel, el("button", { type: "submit", textContent: "start run" }), advanced);
+  hand.append(labelled("Start a run as", role), prLabel, el("button", { type: "submit", textContent: "Start run" }), advanced);
   hand.onsubmit = (e) => {
     e.preventDefault();
     const action: Record<string, unknown> = { kind: "start_run", role: role.value };
@@ -336,21 +336,36 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   };
   const manifest = el("div", { className: "manifest", hidden: true });
   const claim = el("pre");
-  manifest.append(claim, button("copy", "copy", () => void navigator.clipboard?.writeText(claim.textContent ?? "")));
+  const copyLive = el("span", { className: "sr-only cli-live copy-live" });
+  copyLive.setAttribute("role", "status");
+  copyLive.setAttribute("aria-live", "polite");
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  const copyBtn = button("Copy", "copy", () => {
+    void navigator.clipboard?.writeText(claim.textContent ?? "").then(() => {
+      clearTimeout(copyTimer);
+      copyBtn.textContent = "Copied";
+      copyLive.textContent = "Copied command";
+      copyTimer = setTimeout(() => {
+        copyBtn.textContent = "Copy";
+        if (copyLive.textContent === "Copied command") copyLive.textContent = "";
+      }, 2000);
+    }, () => {});
+  });
+  manifest.append(claim, copyBtn, copyLive);
   run.append(hand, manifest);
 
   // Driver: the fields stay mounted and toggle hidden: a refresh never takes the
   // focus or the text of a field the human is in (R10).
   const drv = group("group-driver", "Driver");
   const holder = el("span", { className: "driver-holder" });
-  const giveTo = named(el("input", { name: "giveTo" }), "Give to (the driver token, to human:<sub> or system:factory)");
+  const giveTo = named(el("input", { name: "giveTo", spellcheck: false, autocomplete: "off" }), "Give to (the driver token, to human:<sub> or system:factory)");
   const giveLabel = labelled("Give to", giveTo);
-  const give = button("give", "driver_give", () => {
+  const give = button("Give", "driver_give", () => {
     const to = giveTo.value.trim();
     if (to && send({ kind: "driver_give", to })) giveTo.value = "";
   });
   const interrupt = confirmButton("interrupt", "interrupt", () => send({ kind: "interrupt" }));
-  const request = button("request the token", "driver_request", () => send({ kind: "driver_request" }));
+  const request = button("Request driver token", "driver_request", () => send({ kind: "driver_request" }));
   const takeReason = named(el("input", { name: "takeReason", maxLength: 256 }), "Why take it (the driver token)");
   const takeLabel = labelled("Why take it", takeReason);
   // The reason is checked before the ask: a confirm with nothing to send is no confirm.
@@ -385,7 +400,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     return { key: String(q.ref), sig: `${remove} ${promote}`, build: () => {
       const li = el("li");
       li.append(`#${q.ref} `, principalSpan(q.author), el("span", { textContent: `: ${q.text}` }));
-      if (remove) li.append(button("remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
+      if (remove) li.append(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
       if (promote) li.append(confirmButton("steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
       return li;
     } };
@@ -399,7 +414,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   memberList.setAttribute("aria-label", "Members");
   const memberRows = keyed(memberList);
   const inviteForm = el("form", { className: "invite" });
-  const invitee = named(el("input", { name: "invitee" }), "Invite (a member, human:<sub>)");
+  const invitee = named(el("input", { name: "invitee", spellcheck: false, autocomplete: "off" }), "Invite (a member, human:<sub>)");
   const memberRole = select("memberRole", "as (the invited member's role)", [["watcher", "watcher"], ["collaborator", "collaborator"], ["owner", "owner"]]);
   memberRole.value = "collaborator";
   const approver = named(el("input", { name: "inviteApprover", type: "checkbox" }), "approver (may decide approvals)");
@@ -411,7 +426,7 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
     if (!principal) return;
     invited = { seq: send({ kind: "invite", principal, memberRole: memberRole.value, approver: approver.checked }), who: invitee.value };
   };
-  inviteForm.append(labelled("Invite", invitee), labelled("as", memberRole), approverLabel, button("invite", "invite", invite));
+  inviteForm.append(labelled("Invite", invitee), labelled("as", memberRole), approverLabel, button("Invite", "invite", invite));
   inviteForm.onsubmit = (e) => { e.preventDefault(); invite(); };
   // Closing seals the room for good: it asks first.
   const closer = confirmButton("close room", "close", () => send({ kind: "close" }));
@@ -517,10 +532,11 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
       sendBtn.click();
     }
   };
+  const steerCue = el("span", { className: "hint steer-cue", hidden: true, textContent: "Steer requires the driver token (Session › Driver)." });
   const write = el("div", { className: "composer-write" });
   write.append(text, sendBtn);
   const row = el("div", { className: "composer-row" });
-  row.append(group, hint, notice, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
+  row.append(group, hint, notice, steerCue, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
   root.replaceChildren(write, row);
   showHint();
   return {
@@ -529,6 +545,13 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
       const label = steering.closest("label")!;
       label.hidden = !state.running();
       steering.disabled = !isDriver() || label.hidden;
+      const steerBlocked = !label.hidden && !isDriver();
+      const blockedReason = steerBlocked
+        ? "Only the driver can steer the running agent — request the driver token under Session › Driver."
+        : "";
+      label.title = blockedReason;
+      steering.title = blockedReason;
+      steerCue.hidden = !steerBlocked;
       // A lost token or an ended run picks no other delivery for the human: both prompt or
       // skip an agent the human meant to reach (R09, reversing review 4.5 I3). The draft stays.
       if (steering.disabled && steering.checked) {

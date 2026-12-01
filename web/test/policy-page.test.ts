@@ -29,15 +29,38 @@ describe("a policy's page", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks }));
     expect(app.querySelector(".page-title")!.textContent).toBe("dead-links");
+    const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
+    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/settings/merge-policies");
+    expect(crumb?.textContent).toContain("Policy: dead-links");
     expect(app.querySelector(".policy-counts")!.textContent).toBe("2 repositories");
     // W1: the page prints the factory's sentence verbatim, Markdown rendered, never rebuilt.
     expect(app.querySelector(".policy-sentence")!.textContent).toBe(deadLinks.meaning.text.replaceAll("**", "").replaceAll("`", ""));
     expect(app.querySelector(".policy-sentence strong")!.textContent).toBe("Would merge without you when");
-    expect(app.querySelector(".policy-meaning")!.textContent).toBe("Meaning checked by: the links-only shape: every changed line is a link target on the same host.");
+    // No duplicate "Meaning checked by" line when the factory sentence already includes it.
+    expect(app.querySelector(".policy-meaning")).toBeNull();
     expect(app.querySelector(".policy-definition")!.textContent).toContain("Retargets dead external links.");
+    const ths = [...app.querySelectorAll<HTMLTableCellElement>("table.consumers thead th")];
+    expect(ths.every((th) => th.scope === "col")).toBe(true);
     const rows = [...app.querySelectorAll("table.consumers tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(rows).toEqual([["ai-native-ref", "shadow", "refused", "MissingParameter"], ["cloud-native-ref", "shadow", "accepted", ""]]);
+    expect(rows).toEqual([["ai-native-ref", "Shadow", "Refused", "MissingParameter"], ["cloud-native-ref", "Shadow", "Accepted", ""]]);
+    expect(app.querySelector('table.consumers .state-pill[data-tone="bad"]')?.textContent).toBe("Refused");
+    expect(app.querySelector('table.consumers .state-pill[data-tone="ok"]')?.textContent).toBe("Accepted");
+    expect(app.querySelectorAll("table.consumers .mode-badge")).toHaveLength(2);
     expect(app.textContent).not.toContain("Generation 4");
+  });
+
+  it("renders checkedByLine when meaning.text does not already include Meaning checked by, or wayOut alone when omitted", async () => {
+    const partial = structuredClone(deadLinks);
+    partial.meaning.text = "**Would merge without you when** an agent changes only link targets in Markdown.";
+    const app1 = document.createElement("div");
+    await mountSettings(app1, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": partial }));
+    expect(app1.querySelector(".policy-meaning")?.textContent).toBe("Meaning checked by: the links-only shape: every changed line is a link target on the same host.");
+
+    const withWayOut = structuredClone(deadLinks) as typeof deadLinks & { meaning: typeof deadLinks.meaning & { wayOut?: string } };
+    withWayOut.meaning.wayOut = "To tighten this policy, add a holdout check.";
+    const app2 = document.createElement("div");
+    await mountSettings(app2, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": withWayOut }));
+    expect(app2.querySelector(".policy-meaning")?.textContent).toBe("To tighten this policy, add a holdout check.");
   });
 
   it("leaves out a Why column no repository fills (gcp-0, 2026-11-25)", async () => {
@@ -68,7 +91,12 @@ describe("a policy's page", () => {
       "/api/policy/policies/dead-links/preview": { valid: true, manifestPath: "mergepolicy-dead-links.yaml", manifest: deadLinks.manifest, consumers: [
         { repository: "ai-native-ref", mode: "shadow", change: "relaxation", resolves: true },
         { repository: "cloud-native-ref", mode: "live", change: "relaxation", why: ["maxModifiedLines 20 -> 40"], resolves: true }] } }, calls));
-    const input = app.querySelector<HTMLInputElement>('input[aria-label="policy maxModifiedLines"]')!;
+    const input = app.querySelector<HTMLInputElement>('input[data-field="maxModifiedLines"]')!;
+    expect(input.getAttribute("aria-label")).toBeNull();
+    expect(input.name).toBe("maxModifiedLines");
+    expect(input.autocomplete).toBe("off");
+    expect(app.querySelector(".policy-preview")?.getAttribute("role")).toBe("status");
+    expect(app.querySelector(".policy-preview")?.getAttribute("aria-live")).toBe("polite");
     input.value = "40";
     input.dispatchEvent(new Event("input"));
     app.querySelector<HTMLButtonElement>(".policy-editor button.primary")!.click();
@@ -102,7 +130,7 @@ describe("a policy's page", () => {
         rows: [{ pullRequest: 42, url: "https://github.com/Smana/ai-native-ref/pull/42", policy: "dead-links",
           before: { verdict: "shadow", reason: "shadow_would_arm" }, after: { verdict: "human", reason: "patch_too_large" }, change: "changed" }] },
     }, calls));
-    const input = app.querySelector<HTMLInputElement>('input[aria-label="policy maxModifiedLines"]')!;
+    const input = app.querySelector<HTMLInputElement>('input[data-field="maxModifiedLines"]')!;
     input.value = "10";
     input.dispatchEvent(new Event("input"));
     [...app.querySelectorAll("button")].find((b) => b.textContent === "Backtest the last 30 days")!.click();
@@ -136,18 +164,39 @@ describe("a policy's page", () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/policies/alert-rules", fakeFetch({ "/api/policy/policies/alert-rules": alertRules }));
     expect(app.querySelector(".policy-sentence")!.textContent).toContain("Meaning checked by nothing");
-    expect(app.querySelector(".policy-meaning")!.textContent).toBe("Meaning checked by: nothing. To have its meaning checked, require a plan and tests.");
+    expect(app.querySelector(".policy-meaning")).toBeNull();
     const fixed = Object.fromEntries([...app.querySelectorAll(".policy-readonly li")].map((li) => [(li as HTMLElement).dataset.key, li.querySelector(".readonly-words")!.textContent]));
     expect(fixed).toEqual({
       requires: "Tasks that touch these files run: a plan you approve",
       evidence: "20 agreed decisions before promotion",
       monitor: "After a merge, waits 2 h for RunLore's verdict and reads follow-up fixes for 2 h.",
     });
-    const rows = [...app.querySelectorAll("table.bindings tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(rows).toEqual([["Smana/cloud-native-ref", "shadow", "an agent changes YAML under observability/ and a reviewer approves", "rules", ""]]);
-    expect(app.querySelector("table.bindings a")!.getAttribute("href")).toBe("/settings/merge-policies/Smana/cloud-native-ref");
+    // Bindings and consumers merge into a single unified table with clickable repo links.
+    expect(app.querySelectorAll("table.consumers")).toHaveLength(1);
+    const rows = [...app.querySelectorAll("table.consumers tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
+    expect(rows).toEqual([["Smana/cloud-native-ref", "Shadow", "Accepted", "an agent changes YAML under observability/ and a reviewer approves", "rules"]]);
+    expect(app.querySelector("table.consumers a")!.getAttribute("href")).toBe("/settings/merge-policies/Smana/cloud-native-ref");
     expect(app.textContent).not.toContain("Each binding must supply");
     expect(app.textContent).not.toContain("No extra policy restriction");
+  });
+
+  it("guards against accidental navigation when the policy editor has unsaved edits", async () => {
+    const app = document.createElement("div");
+    document.body.append(app);
+    try {
+      await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks }));
+      const cleanEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(cleanEv);
+      expect(cleanEv.defaultPrevented).toBe(false);
+
+      const input = app.querySelector<HTMLInputElement>('input[data-field="maxModifiedLines"]')!;
+      input.value = "42";
+      input.dispatchEvent(new Event("input"));
+
+      const dirtyEv = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(dirtyEv);
+      expect(dirtyEv.defaultPrevented).toBe(true);
+    } finally { app.remove(); }
   });
 
   it("says when the factory sends no sentence, and does not build one", async () => {

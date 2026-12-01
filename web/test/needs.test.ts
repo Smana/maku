@@ -33,6 +33,8 @@ describe("the needs-you panel", () => {
     expect(card.querySelector("a.approval-call")?.textContent).toBe("see the call #12");
     expect(root.querySelector("h2")?.textContent).toBe("Needs you");
     expect(card.querySelector('button[data-act="approve"]')?.classList.contains("primary")).toBe(true);
+    expect(card.querySelector('button[data-act="approve"]')?.textContent).toBe("Approve");
+    expect(card.querySelector('button[data-act="deny"]')?.textContent).toBe("Deny");
     expect(card.querySelector('input[name="decisionReason"]')?.getAttribute("aria-label")).toBe("reason for the decision (optional)");
     expect(needs.count()).toBe(1);
   });
