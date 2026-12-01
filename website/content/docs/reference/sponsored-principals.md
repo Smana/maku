@@ -31,8 +31,12 @@ flowchart LR
 | `dailyUSD` | The principal's day, in (0, `budgets.factoryDailyUSD`] |
 | `maxCostUSD` | The largest `max_cost` one request may ask for, in (0, `dailyUSD`] |
 | `maxOpenTasks` | How many of its tasks may be open at once. Default 3. A **soft cap**: it is counted before the Task is created, so a burst of N concurrent distinct requests can open up to cap+N-1 tasks |
-| `onBehalfOf.slack` | `{"<team id>/<user id>": <maintainer login>}`: a request naming `slack:<team>/<user>` is sponsored by that maintainer instead. An unknown user is `not_linked`, a login outside `maintainers` is `not_a_maintainer` |
-| `onBehalfOf.slackLinks` | `true`: a Slack user `onBehalfOf.slack` does not list is looked up in the broker's [self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}}) records (`GET /v1/links/slack` on `:8443`, as `system:factory`). The link names an account at your identity provider, never a login: the factory resolves the account's **current** GitHub login through `api.access`, then holds it to `maintainers` as any sponsor. No link, an inactive account or no GitHub link is `not_linked`; a lookup that fails is `503 link_unverified`. **The config wins**: a user listed in `onBehalfOf.slack` is never looked up. Needs `api.access`; refused on an internal principal |
+| `onBehalfOf.slack` | `{"<team id>/<user id>": <maintainer login>}`: a request naming `chat:slack:<team>/<user>` (or the legacy alias `slack:<team>/<user>`) is sponsored by that maintainer instead. An unknown user is `not_linked`, a login outside `maintainers` is `not_a_maintainer` |
+| `onBehalfOf.slackLinks` | `true`: a chat user `onBehalfOf.slack` does not list is looked up in the broker's [self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}}) records (`GET /v1/links/chat` or `GET /v1/links/slack` on `:8443`, as `system:factory`, reading Postgres `chat_links`). The link names an account at your identity provider, never a login: the factory resolves the account's **current** GitHub login through `api.access`, then holds it to `maintainers` (or `MayStart` where `access.start: write`) as any sponsor. No link, an inactive account or no GitHub link is `not_linked`; a lookup that fails is `503 link_unverified`. **The config wins**: a user listed in `onBehalfOf.slack` is never looked up. Needs `api.access`; refused on an internal principal |
+
+**One principal per chat provider, scoped to one workspace.** In `maku-broker`'s `human.chat.providers.<name>`, a sponsored principal may back at most one chat provider and two providers never share a principal. On every `/api/chat/*` route and `/mcp` tool, an `onBehalfOf` (canonical `chat:<provider>:<workspace>/<user>`, or `slack:<team>/<user>` normalized to `chat:slack:<team>/<user>`) or `provider`/`workspace` pair that does not name the calling principal's own configured provider and `workspaceID` is refused `not_permitted` before any read: one adapter's bearer never speaks for another provider or workspace.
+
+**What a chat principal may read (private-repository Lock 3).** While `human.chat.providers.<name>.allowPrivateRepos` is `false` (the default for SaaS providers), every read that principal makes (`task`, `inbox`, `room_tail`, `GET /api/chat/home`) returns a non-public room (`spec.dataClass: internal`) only as a restricted stub (`{room, restricted: true, url}` with no title, repository, summary or log text), and `GET /api/chat/repos` marks private repositories ineligible (`chat_private_repos_disabled`) unless all three private-repository locks hold (`Repository.spec.privateCode.acknowledged`, `human.intake.plan.internal`, and `allowPrivateRepos: true`). On an `events` provider, `run_create` with `on_behalf_of` is refused `proof_required` so filings go through `POST /api/chat/tasks` with a verified Confirm click.
 
 Whenever `api.sponsored` is set, the client's token must carry the install's audience, or the token
 is refused: `api.audience` or `api.audienceFile` under `preset: generic`.
@@ -48,7 +52,9 @@ without prices the intake answers `503 meter_unpriced`. The chart mounts the fil
 and admission checks the sponsor again.
 
 **The request.** `max_cost` is mandatory, in USD: at least $0.01, at most the principal's
-`maxCostUSD` and at most the largest `taskUSD` among the tiers. It is stored as `spec.maxMicroUSD`,
+`maxCostUSD` and at most the largest `taskUSD` among the tiers (a chat provider's principal may omit
+`max_cost` on `run_create` to take the DM ceiling `min(workflowCeiling, principal.maxCostUSD)` from
+the factory's catalogue). It is stored as `spec.maxMicroUSD`,
 which the CRD makes immutable. Class, tier, template, auto-merge and egress are never the caller's:
 unknown fields are refused, and `dataClass` is optional and never read: the task's class is derived
 from the repository's GitHub visibility (`internal` for a private or internal repository), and a
@@ -69,11 +75,7 @@ would each carry their own and escape it.
 untitled text that itself starts with `# ` is mistaken for one and waits the same 2 minutes before
 it proceeds. Known; nothing is lost but the wait.
 
-**Who pays.** An api task's runs are charged to `system:<name>` beside the fleet, whether
-`budgets.perPerson` is on or off, and the principal's day is `dailyUSD`. A maintainer's
-`/factory retry` moves the payer to the retrier, as for any task: they pay as the retrier, with
-their own day. With per-person caps off (`budgets.perPerson`), a retried api task's runs are
-charged to the fleet only: nobody's day applies, but the task's ceiling still holds.
+**Who pays.** With `budgets.perPerson.enabled: true`, a chat task carrying a linked human (`onBehalfOf`) reserves atomically under three ledger keys ([Budgets]({{< relref "/docs/reference/budgets.md#per-person-caps" >}})): fleet (`system:factory`), the human (`github:<lowercase-login>` under `budgets.perPerson.dailyUSD`), and `system:<name>` as the outer daily aggregate breaker (always enforced regardless of `budgets.enforcePrincipal`, carried on the run claim as `agents.ogenki.io/charged-sponsor`); retries keep the sponsor key. A machine-only api task (no linked human) or a linked chat task with `budgets.perPerson` off charges `system:<name>` beside the fleet under `dailyUSD`. A maintainer's `/factory retry` moves the payer to the retrier, as for any task: they pay as the retrier, with their own day. With per-person caps off (`budgets.perPerson`), a retried machine api task's runs are charged to the fleet only: nobody's day applies, but the task's ceiling still holds.
 
 **What bounds the day.** The intake checks the principal's day (spent plus reserved, plus the
 request's whole `max_cost`) and answers `429 principal_budget_exhausted`, but that check is

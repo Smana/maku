@@ -67,6 +67,13 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## The chat loop's routes, and amenders as prompters
 
+**Slack v5 upgrade order:**
+
+1. **CRDs and platform `AgentRun` XRD.** Upgrade `agent-factory-crds` first. If you run on a custom or Crossplane `AgentRun` XRD, ensure the XRD accepts the new `agents.ogenki.io/charged-sponsor` annotation (beside `agents.ogenki.io/charged-to`) so the factory can stamp the sponsoring chat principal on linked human runs.
+2. **Broker and factory.** Upgrade `maku-factory` before or with `maku-broker`: `/api/chat/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and split routes send a `proof` word an older factory refuses. During this step, existing `human.slack*` blocks and `/api/slack/*` routes continue serving the previous `maku-slack` release while the broker runs the `chat_seam`, `chat_threads_per_room` and `amendment_index` migrations (`slack_links` and `slack_link_codes` stay untouched for the rolling-update window and are re-copied and dropped in the next minor release).
+3. **Slack App manifest and secrets.** Update the Slack App manifest with the new DM/App Home scopes and app-level token (`connections:write` for Socket Mode `xapp-…`, plus bot scopes `app_mentions:read`, `chat:write`, `im:history`, `im:read`, `im:write`, `channels:history`, `groups:history`, `pins:write`, `reactions:write`, `users:read`, and events `message.im`, `app_home_opened`; drop `reaction_added` and `reactions:read`), and add `app-token` to `slackSecret` (Socket Mode) or move `signing-secret` to `maku-broker` (Events API).
+4. **`human.chat` and `maku-slack` together.** Switch the broker configuration from the six `human.slack*` blocks to `human.chat` and upgrade `maku-slack` in the same step (matching `transport: socket` or `transport: events`): a native `human.chat` broker serves no `/api/slack/*` routes (`404`), and the legacy `human.slack*` blocks and `/api/slack/*` routes are removed in the next minor release.
+
 The broker serves four more chat action routes to a natively configured chat provider:
 [`/api/chat/plans`, `/splits`, `/steers` and `/amends`]({{< relref "/docs/reference/api.md#post-apichatplans-splits-steers-and-amends" >}}).
 A provider the legacy `human.slack*` shim synthesized serves none of them. Upgrade the factory before
@@ -136,16 +143,13 @@ to the App's principal under `human.chat`.
 - **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
   `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
   `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
-- **Umbrella installs under Socket Mode** set `expose.slack.enabled: false`: the App serves no public
-  route, and the umbrella's `factory-slack-events` route would point at a Service port that no longer
-  exists ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
+- **Umbrella installs under Socket Mode** need no public `expose.slack` route: the umbrella chart omits `expose.slack` automatically when `slack.transport` is `socket` (the default), and the App serves no public listener ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
 - **`slackSecret` needs `app-token` under Socket Mode.** The chart projects the Secret key by key, so
   without the key the pod stays in `ContainerCreating` (the mount fails before the App can name
   `appTokenFile`). Add it before upgrading.
 - **`forge.push` cards lose their Approve and Deny buttons under Socket Mode** unless both sides allow
   unsigned decisions: the App's `allowUnsignedDecisions` and the broker's
-  `human.chat.providers.slack`. `charts/maku` renders no `human.chat` yet, so a chart install's broker
-  keeps it off and its cards are read-only, linking the room page, until a later release.
+  `human.chat.providers.slack.allowUnsignedDecisions` (`broker.chat.providers.slack.allowUnsignedDecisions` in `charts/maku`, or `slack.allowUnsignedDecisions` in the umbrella chart). Leaving it `false` (default) keeps `forge.push` read-only, linking to the Room Web UI; enabling it under Socket Mode surfaces the `chat_unsigned_deputy` install banner warning.
 - **Messages posted before the upgrade are dead.** A card's or a proposal's buttons and an open
   Confirm carry the previous values: a press on one is ignored or refused. Mention the App again to
   plan a new proposal; decide waits on the room page.
@@ -178,7 +182,9 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
 - **Rolling back.** The previous release reads `slack_links`, which is intact, so every link made
   before the upgrade survives a rollback. Links made after the upgrade live in `chat_links` only
   and are lost by it: those users link again.
-- **Config.** The `human.slack*` blocks still load: the broker builds `human.chat.providers.slack`
+- **Config.** The `human.slack*` blocks still load for this one-release window (removed in the next
+  minor release, along with the legacy `/api/slack/*` routes and the cleanup migration that re-copies
+  and drops `slack_links` and `slack_link_codes`): the broker builds `human.chat.providers.slack`
   from them (Socket Mode, no private repositories, no unsigned decisions) and logs one deprecation
   warning at start. The broker now serves a native `human.chat` block in full: the link page (with
   `providers.slack.linkRepository`), the link lookup the factory resolves `onBehalfOf` through, and

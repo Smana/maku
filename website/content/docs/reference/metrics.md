@@ -1,17 +1,18 @@
 ---
 title: "Metrics reference"
 weight: 110
-description: "Prometheus metric series exported by the room broker and the factory. For scraping, probes and operational context see Operating rooms, Operating the factory and Observability."
+description: "Prometheus metric series exported by the room broker, the Slack adapter, the factory and learning. For scraping, probes and operational context see Operating rooms, Operating the factory and Observability."
 diataxis: reference
 ---
 
-Prometheus metric series exported by the room broker and the factory. For scraping, probes and operational context see [Operating rooms]({{< relref "/docs/operate/rooms.md#metrics" >}}), [Operating the factory]({{< relref "/docs/operate/factory.md#factory-metrics" >}}) and [Observability]({{< relref "/docs/install/observability.md" >}}).
+Prometheus metric series exported by the room broker, the Slack adapter, the factory and learning. For scraping, probes and operational context see [Operating rooms]({{< relref "/docs/operate/rooms.md#metrics" >}}), [Operating the factory]({{< relref "/docs/operate/factory.md#factory-metrics" >}}) and [Observability]({{< relref "/docs/install/observability.md" >}}).
 
 ## Contents
 
 - [Room broker metrics](#room-broker-metrics)
   - [Bridge stall and stub metrics](#bridge-stall-and-stub-metrics)
 - [Webhook metrics](#webhook-metrics)
+- [Slack adapter metrics](#slack-adapter-metrics)
 - [Factory metrics](#factory-metrics)
 - [Coordination metrics](#coordination-metrics)
 - [Hardening metrics](#hardening-metrics)
@@ -44,9 +45,9 @@ Prometheus metric series exported by the room broker and the factory. For scrapi
 | `maku_rooms_rejected_actions_total` | counter | `reason` | Actions refused (`not_permitted`, `stale_epoch`, `approval_expired`, `mcp_needs_maku`, …) |
 | `maku_rooms_knowledge_calls_total` | counter | `tool` (`kb_search`, `kb_get`, `other`), `outcome` (`ok`, `clipped`, `refused`, `timeout`, `upstream_error`, `bad_answer`, `invalid_arguments`, `other`) | With `roomTools.knowledge`, the knowledge tools' calls on `:8090`: `refused` is a role that may not call them, `invalid_arguments` a call the broker refused on its arguments (it never reached the endpoint), `upstream_error` an answer the endpoint refused or failed, `bad_answer` one the broker cannot read, over max(8 × `maxBytes`, 1 MiB) included |
 | `maku_rooms_human_mcp_calls_total` | counter | `tool`, `outcome` | `POST /mcp` tool calls: `ok`, `refused` (the tool's own refusal or a room read's) or `error`. A `room_tail` task counts `ok` when it is created and `error` when a read of it fails |
-| `maku_rooms_slack_links_total` | counter | `outcome` | The [Slack self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}}): `link_code`, `linked`, `unlinked`, and the refusals `code_invalid`, `not_linked_github`, `wrong_team`, `too_many_links`, `too_many_codes`, `already_linked`, `not_web` (a maku or MCP token on the page), `bad_origin`, `error` |
+| `maku_rooms_slack_links_total` | counter | `outcome` | The [Slack self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}}) (counts `/link/chat/slack` as well as `/link/slack`): `link_code`, `linked`, `unlinked`, and the refusals `code_invalid`, `not_linked_github`, `wrong_team`, `too_many_links`, `too_many_codes`, `already_linked`, `not_web` (a maku or MCP token on the page), `bad_origin`, `error` |
 | `maku_rooms_github_links_total` | counter | `outcome` | The [GitHub account link]({{< relref "/docs/use/github-link.md" >}})'s steps and refusals: `started`, `linked`, `relinked`, `unlinked`, `admin_unlinked`, `state_invalid`, `cookie_mismatch`, `sub_mismatch`, `github_account_taken`, `github_error`, `not_web`, `too_many_pending`, `bad_origin`, `error` |
-| `maku_rooms_slack_decisions_total` | counter | `result`, `decision` | The Slack App's [deciding route]({{< relref "/docs/reference/api.md#post-apislackdecisions" >}}), one count per answer: `result` is the closed code it answered with (`approved`, `denied` and every refusal of that table, `bad_request`, `rate_limited`, `unavailable`), and `decision` the decision it answered with, empty when the answer carried none. A replayed click counts as the decision it answered with, while the log keeps its one event. A rise in `result="unavailable"` is a store, room or log read that failed; the App retries those, and no other code |
+| `maku_rooms_slack_decisions_total` | counter | `result`, `decision` | Legacy [`POST /api/slack/decisions`]({{< relref "/docs/reference/api.md#post-apislackdecisions" >}}) route (one-release deprecation window; native `human.chat` installs use `maku_rooms_chat_proof_total` and `maku_rooms_chat_actions_total` instead), one count per answer: `result` is the closed code it answered with (`approved`, `denied` and every refusal of that table, `bad_request`, `rate_limited`, `unavailable`), and `decision` the decision it answered with, empty when the answer carried none |
 | `maku_rooms_chat_proof_total` | counter | `provider`, `transport`, `result` | The broker's verification of a chat adapter's request, one count per request on `/api/chat/*` (the action routes, `/api/chat/verify` and a refused thread binding). `transport` is the provider's configured one, `socket` or `events`. `result` is `ok` or one closed refusal: `invalid_sig`, `stale`, `replay`, `text_hash_mismatch`, `action_mismatch`, `target_mismatch`, `not_requester`, `confirm_expired`, `downgrade_refused` (an unsigned request to an `events` provider, or a signed one to a `socket` provider), `unsigned_refused` (a decision over Socket Mode without `allowUnsignedDecisions`), `too_large`, `malformed`, `unavailable`, `not_permitted` (another provider or workspace than the caller's own) and `thread_conflict`. Any other value is `other`. `ok` means the proof and its binding passed: an action route's later refusals that are not in this list (`bad_request`, `secret_detected`, `not_linked`, …) count as `ok` here and as `refused` in `maku_rooms_chat_actions_total`. A rise in anything but `ok` and `unavailable` is a forged, replayed or misdirected click, or an adapter bug |
 | `maku_rooms_chat_actions_total` | counter | `provider`, `action`, `proof`, `result` | The chat action routes' answers: `action` is `task`, `plan`, `split`, `answer`, `stop`, `retry`, `steer`, `amend` or `decide`; `proof` is `signed` (verified by the broker) or `unsigned` (Socket Mode, the adapter's word); `result` is `ok`, `refused` or `error` |
 | `maku_rooms_chat_verify_duration_seconds` | histogram | `provider` | `POST /api/chat/verify`, the edge-event check an Events API adapter calls; the target is p99 < 25 ms. Buckets: 1, 2.5, 5, 10, 25, 50, 100, 250, 500 ms, 1 and 2 s |
@@ -78,6 +79,21 @@ rest. Neither carries a run or room label.
 |---|---|---|---|
 | `maku_rooms_webhook_deliveries_total` | counter | `subscriber`, `outcome` | Attempts: `delivered`, `retried`, `failed` (given up), `no_key` (the key file is unreadable: the room is held, counted once per sweep, and nothing is dropped or counted against the subscriber), `unresolved`, `mismatch` (the log and the Room name different repositories) |
 | `maku_rooms_webhook_disabled` | gauge | `subscriber` | 1 while the subscriber is disabled |
+
+
+## Slack adapter metrics
+
+Exported by `maku-slack` on its ops port (`:9090`). Labels are closed sets only; reply text, channel ids, user ids and workspace ids never label a series.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_slack_socket_state` | gauge | — | `1` while the Socket Mode WebSocket connection's hello holds, `0` while disconnected (`SlackSocketDown` fires when `0` for 5 minutes) |
+| `maku_slack_intents_total` | counter | `tier`, `intent`, `outcome` | Filed-thread replies classified by tier 1 (`intent_classify`): `tier` is `"1"`; `intent` is one of the 16 closed labels (`status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_approve`, `plan_revise`, `plan_split`, `split_accept`, `split_decline`, `steer`, `amend`, `unknown`); `outcome` is `shadowed` (recorded only), `refused` (broker refusal or error), `not_enabled` (broker without `intent_classify`), `answered` (live read answered), `proposed` (live write Confirm card posted), `hinted` (`unknown` answered with help line) or `act_off` (write disabled in that channel/DM) |
+| `maku_slack_thread_answers_total` | counter | `question` | Tier-0 readings of filed-thread replies, by the closed label (`status`, `needs`, `changes`, `pr`, `stop`, `retry`, `retry_deeper`, `answer`, `plan_*`, `split_*`, `steer`, `amend` or `unknown`) |
+| `maku_slack_proposal_updates_total` | counter | `action` | Proposal lifecycle actions (`mention`, `reply`, `confirm`, `cancel`, `repost`, `unrewritten`) |
+| `maku_slack_coordination_projection_total` | counter | `outcome` | Coordination webhook deliveries by what the thread's channel may see (`full`, `coarse`, `dropped`, `other`) |
+| `maku_slack_coordination_bind_abandoned_total` | counter | — | Coordination parents whose room could not be bound to their Slack thread within the retry budget |
+| `maku_slack_app_requests_total` | counter | `route`, `outcome` | Inbound HTTP requests handled by `maku-slack` (`events`, `webhooks`) by closed outcome |
 
 
 ## Factory metrics

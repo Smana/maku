@@ -238,7 +238,7 @@ enforces: the role cannot see, let alone delete, anything else.
 | `Room.spec.retention` | `<n>d`, 1 to 9999 days; default `90d`. Copied into `rooms.retention` when the row is created and never changed afterwards |
 | Clock | Starts at `closed_at`, the seal |
 | Sizing | About 4 MB per run; 20 runs a day for 90 days is about 7 GB on a 20 Gi volume. `RoomLogDiskFilling` fires at 80 % |
-| Later tables | `queue` references `events`, so it is deleted first, before the events and the `rooms` row; readable by retention only as `room_id` of an expired room; `approvals` references `events` too and goes with it |
+| Later tables | `queue` references `events`, so it is deleted first, before the events and the `rooms` row; readable by retention only as `room_id` of an expired room; `approvals` references `events` too and goes with it. Outside room logs, `rooms_retention` also prunes expired `chat_link_codes` (past `expires_at + 1 day`), expired `chat_threads` (default 30 days, refreshed on each upsert, patch or verified action) and expired `chat_replay_fence` rows (`expires_at < now()`), each under its own RLS policy; `chat_links` has no expiry and stays until unlinked |
 
 A forked room copies its source's events, at most 5,000 of them and 32 MiB, so a fork survives its source's purge.
 
@@ -281,6 +281,9 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 | `20261005120000_approvals.sql` | The `approvals` table: a row is its `approval_requested` event and closes once, with its `approval_decided` (trigger `approvals_are_their_events`, deferred `approvals_decision_has_event`); the broker updates only the close columns |
 | `20261005130000_approval_indexes.sql` | The partial indexes `approvals_pending`, `events_decisions`, `events_decision_acks` and `events_tool_results`; `CONCURRENTLY`, outside a transaction |
 | `20261008120000_task_facts_index.sql` | The partial index `events_task_facts`: each room's latest `state_changed{kind: task}`, which the `Room` reconciler reads every pass; `CONCURRENTLY`, outside a transaction |
+| `20261129120000_chat_seam.sql` | Provider-agnostic chat tables (`chat_links`, `chat_link_codes`, `chat_threads`, `chat_replay_fence`), copying `slack_links` into `chat_links` (`provider = 'slack'`) while keeping `slack_links` and `slack_link_codes` for one release; grants and RLS for `rooms_broker` and `rooms_retention`. `events` remains strictly append-only (`SELECT, INSERT` for `rooms_broker`) |
+| `20261129130000_chat_threads_per_room.sql` | Re-keys `chat_threads` by `(provider, workspace_id, room_id)` with a plain index on `(provider, workspace_id, channel_id, thread_id)` so one thread hosts several rooms, and adds `end_message_id`, `done_mentioned` and `coordination` |
+| `20261130120000_amendment_index.sql` | The partial index `events_amendments` on `events (room_id, seq)` where `type = 'message' AND actor_kind = 'human' AND payload->>'kind' = 'task_amended'`; `CONCURRENTLY`, outside a transaction. `store.BriefSources` reads the newest amendments (up to 64, ≤ 2 KiB each, `delivery: none`, redacted) so `brief.Build` quotes them inside the untrusted-data fence of every subsequent run's brief, and `store.Prompters` reads the same messages so amenders are counted as prompters under four-eyes |
 
 **`atlas.sum` must match the directory.** It is a checksum of every migration file and of their
 order. Atlas refuses to apply a directory whose files do not match it, which catches a migration
