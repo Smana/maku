@@ -30,11 +30,6 @@ One elastic Default Spec (`## What is wrong` / `## Goal`, optional `## Scope` & 
 {{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning, bounded `evolve` & federation" tag="main" >}}
-Isolated `maku-learning` control plane (six PostgreSQL roles and separate `learning` schema), pinned recall manifests with `without_recall`, salience-triggered reflection into quarantined lessons, independent holdout replay/shadow/canary gates, immutable content-addressed prompt/skill/workflow/check adaptations, red-before-green `harness-code` proof and `@sha256:` image pinning (`allowHarnessCode: true`), 10-vector adversarial suite and containment revocation, scoped drift epochs and interaction bundles, opt-in owner-only personal preferences, org-admin-confirmed two-repository federation, separate-axis net DevEx value/spend reporting, and ambient provenance across Web UI (`/learning` and room drawer), Slack, CLI, and MCP (`#830`, `#832`–`#840`).
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
-{{< /status-row >}}
-
 {{< status-row title="Upkeep routines & `/routines` UI" tag="v0.58" >}}
 `Routine` CRD, 6-routine starter catalog, deterministic probes, isolated `upkeepDailyUSD` budget, yield breaker, `propose`/`draft`/`pr` modes, `maku routine` CLI, and Slack weekly digest.
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}){{< /status-refs >}}

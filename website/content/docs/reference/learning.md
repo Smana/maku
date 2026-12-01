@@ -12,7 +12,7 @@ CLI commands and metrics described here before 2026-12-01 are being removed
 `Factory.spec.learning` or `Repository.spec.learning`.
 {{< /callout >}}
 
-This page will list the chart values, `Repository.spec.learning.mode`, the `/factory remember` and
+This page will list the chart value, the `/factory remember` and
 `/factory forget` grammar, the `maku learning` commands and the `maku_learning_*` metrics once
 slice 1 ships, and only those a test exercises. See
 [Repository lessons]({{< relref "/docs/use/learning.md" >}}) for what is coming.
