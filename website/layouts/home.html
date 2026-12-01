@@ -49,7 +49,7 @@
       <div class="maku-wrap">
         <div class="maku-band-head">
           <div>
-            <h2 id="controls-title" class="maku-band-title">Open stack. Every control outside the sandbox.</h2>
+            <h2 id="controls-title" class="maku-band-title">Composable stack. Every control outside the sandbox.</h2>
             <p class="maku-band-lead">
               A run cannot raise its own budget, widen its egress allow-list, touch another repository's token, or approve its own merge—however it is prompted.
             </p>
@@ -197,16 +197,37 @@
         </div>
 
         <div class="maku-tabs" role="tablist" aria-label="Maku Web UI views">
-          <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="true">Merge policies</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-rooms" aria-controls="panel-rooms" aria-selected="true">Room list</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-room" aria-controls="panel-room" aria-selected="false" tabindex="-1">Live room</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
           <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
           <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Learning</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-rooms" aria-controls="panel-rooms" aria-selected="false" tabindex="-1">Room list</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-room" aria-controls="panel-room" aria-selected="false" tabindex="-1">Live room</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
         </div>
 
-        <div class="maku-panel" role="tabpanel" id="panel-policies" aria-labelledby="tab-policies">
+        <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Triage active tasks across repositories with tasks waiting for you pinned first, and launch new tasks or interactive rooms.</span>
+            <a href="{{ "docs/use/web-ui/#the-room-list" | relURL }}">The room list →</a>
+          </div>
+        </div>
+
+        <div class="maku-panel" role="tabpanel" id="panel-room" aria-labelledby="tab-room" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room view in Day theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room view in Night theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Watch folded tool calls, read reviewer verdicts, approve gated commands, or steer the running agent live.</span>
+            <a href="{{ "docs/use/web-ui/" | relURL }}">Web UI guide →</a>
+          </div>
+        </div>
+
+        <div class="maku-panel" role="tabpanel" id="panel-policies" aria-labelledby="tab-policies" hidden>
           <figure class="maku-shot">
             <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku Merge Policies page in Day theme showing shadow vs live policy cards, backtest decisions, and promotion controls." width="1280" height="1500" loading="lazy" decoding="async" />
             <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku Merge Policies page in Night theme showing shadow vs live policy cards, backtest decisions, and promotion controls." width="1280" height="1500" loading="lazy" decoding="async" />
@@ -247,39 +268,6 @@
           <div class="maku-panel-bar">
             <span>Inspect quarantined lessons, independent holdout evaluations, circuit breakers, and net DevEx benefit separately from learning spend.</span>
             <a href="{{ "docs/use/learning/" | relURL }}">Developer-journey learning →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Triage active tasks across repositories with tasks waiting for you pinned first, and launch new tasks or interactive rooms.</span>
-            <a href="{{ "docs/use/web-ui/#the-room-list" | relURL }}">The room list →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-room" aria-labelledby="tab-room" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room view in Day theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room view in Night theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Watch folded tool calls, read reviewer verdicts, approve gated commands, or steer the running agent live.</span>
-            <a href="{{ "docs/use/web-ui/" | relURL }}">Web UI guide →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/settings-env-1280-light.png" | relURL }}" alt="Maku Settings home in Day theme showing Merge policies, Evidence, and Approval memory cards above the Environment panel." width="1280" height="760" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/settings-env-1280-dark.png" | relURL }}" alt="Maku Settings home in Night theme showing Merge policies, Evidence, and Approval memory cards above the Environment panel." width="1280" height="760" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Inspect broker and factory versions, hardening posture, policy stage, and install notices in one place.</span>
-            <a href="{{ "docs/reference/web-ui-settings/#settings" | relURL }}">Settings reference →</a>
           </div>
         </div>
       </div>
