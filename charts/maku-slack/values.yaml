@@ -13,12 +13,13 @@ e2e:
   unpinnedImages: false
 
 # How Slack's events reach the App:
+#   ""      (default) inherits global.slack.transport when global.slack.enabled is true, else socket.
 #   socket  Socket Mode (the default): an outbound WebSocket opened with slackSecret's app-token. No
 #           public port, no Service port 8080, no ingress policy, no expose.slack route needed.
 #   events  the Events API: Slack posts to POST /slack/events and /slack/interactions on :8080, which
 #           expose.slack makes public; the App verifies nothing itself, the broker does (human.chat).
 #           Consider a request-rate limit at your gateway or ingress controller on that route.
-transport: socket
+transport: ""
 
 # The App's own config, verbatim (internal/chat/slack): teamID, channels (optional: DMs are served
 # without one), dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours. The chart derives the
@@ -51,8 +52,8 @@ tokenURL: ""
 scopes: []
 audience: ""
 # The App's identity at the broker and the factory: their sponsored principal's name (the umbrella
-# checks both name it).
-principal: slack-app
+# checks both name it). Empty inherits global.slack.principal when global.slack.enabled is true, else slack-app.
+principal: ""
 
 # Secrets by name (D14), mounted at /etc/factory-slack-app/<dir>, mode 0440, read at use:
 #   slackSecret      bot-token, bot-user-id, and app-token (xapp-, connections:write) under socket;

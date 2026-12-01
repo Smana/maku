@@ -9,6 +9,25 @@
 # are built from it.
 clusterDomain: cluster.local
 
+# Shared cross-chart values. global.slack is the one-toggle Slack v5 surface (v5 §7.2): when
+# global.slack.enabled is true, maku (broker.chat.providers.slack), maku-slack (the adapter), and
+# the umbrella's exposure, monitoring, and seam checks inherit these values unless overridden on a
+# subchart directly. Leave enabled unset here so existing slack.enabled installs keep working.
+global:
+  slack:
+    # enabled: true
+    teamID: ""
+    transport: socket           # socket (default, zero public ingress) | events (broker verifies HMAC-SHA256)
+    principal: slack-app
+    dmFeedChannel: ""
+    allowPrivateRepos: false    # Lock 3: admit private repositories to chat intake and reads
+    allowUnsignedDecisions: false # SS4: allow forge.push Approve/Deny under socket (raises chat_unsigned_deputy)
+    linkRepository: ""
+    signingSecret:
+      # Events API only: mounted in maku-broker alone (never in maku-slack). Refused under socket.
+      existingSecret: ""
+      key: signing-secret
+
 # The bundled single-replica Postgres (v5 DB1-DB4): off by default (production brings its own HA
 # Postgres 16+, docs/database.md).
 #   - Demo (-f values-demo.yaml): admits postgres.enabled: true with tls.mode: disabled.

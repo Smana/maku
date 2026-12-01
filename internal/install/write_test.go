@@ -551,3 +551,297 @@ func TestDatabaseModes(t *testing.T) {
 		renderHelm(t, "cnpg", tree, r.String("release"), r.String("namespace"))
 	})
 }
+
+// Slack v5 onboarding: Socket Mode (default, zero public ingress, zero signing-secret) and
+// Events API (expose.slack, signing-secret mounted in maku-broker alone, never in maku-slack).
+func TestSlackModes(t *testing.T) {
+	helm, helmErr := exec.LookPath("helm")
+	var chart string
+	if helmErr == nil {
+		charts := t.TempDir()
+		if err := os.CopyFS(charts, os.DirFS(filepath.Join("..", "..", "charts"))); err != nil {
+			t.Fatal(err)
+		}
+		chart = filepath.Join(charts, "agent-factory")
+		if out, err := exec.CommandContext(t.Context(), helm, "dependency", "build", chart).CombinedOutput(); err != nil {
+			t.Fatalf("helm dependency build: %v\n%s", err, out)
+		}
+	}
+
+	renderHelm := func(t *testing.T, name string, tree Tree, rel, ns string) []byte {
+		t.Helper()
+		if helmErr != nil {
+			return nil
+		}
+		values := filepath.Join(t.TempDir(), "values.yaml")
+		if err := os.WriteFile(values, tree["values.yaml"], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.CommandContext(t.Context(), helm, "template", rel, chart, "-n", ns, "-f", values).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: helm template failed: %v\n%s", name, err, out)
+		}
+		var vals map[string]any
+		if err := yaml.Unmarshal(tree["values.yaml"], &vals); err != nil {
+			t.Fatal(err)
+		}
+		names := Names(vals)
+		for _, ref := range secretRefs(t, out) {
+			if _, ok := names[ref]; !ok {
+				t.Errorf("%s: helm render names Secret %q, which no seam registers", name, ref)
+			}
+		}
+		return out
+	}
+
+	parseDocs := func(t *testing.T, rendered []byte) []map[string]any {
+		t.Helper()
+		var docs []map[string]any
+		for _, chunk := range bytes.Split(rendered, []byte("\n---")) {
+			var doc map[string]any
+			if err := yaml.Unmarshal(chunk, &doc); err != nil {
+				t.Fatalf("unmarshal rendered doc: %v", err)
+			}
+			if len(doc) > 0 {
+				docs = append(docs, doc)
+			}
+		}
+		return docs
+	}
+
+	docByKindName := func(docs []map[string]any, kind, name string) map[string]any {
+		for _, d := range docs {
+			meta, _ := d["metadata"].(map[string]any)
+			if d["kind"] == kind && meta["name"] == name {
+				return d
+			}
+		}
+		return nil
+	}
+
+	slackBase := func(t *testing.T) Answers {
+		t.Helper()
+		a := readAnswers(t, "generic")
+		a["identity.preset"] = "zitadel"
+		a["identity.projectID"] = "300000000000000000"
+		a["slack.enabled"] = true
+		a["slack.clientID"] = "slack-client"
+		a["slack.teamID"] = "T0123ABCD"
+		a["models.prices"] = []string{"claude-sonnet-5-5=3/0.3/15"}
+		return a
+	}
+
+	t.Run("socket-dm-only-plain", func(t *testing.T) {
+		a := slackBase(t)
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		in := Inputs{Answers: r, Pins: Pins(r), CookieSecret: testCookie, WebhookKey: testWebhook}
+		tree, err := Render(in)
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		var vals map[string]any
+		if err := yaml.Unmarshal(tree["values.yaml"], &vals); err != nil {
+			t.Fatal(err)
+		}
+		gs := digMap(vals, "global.slack")
+		if gs == nil || gs["enabled"] != true || gs["transport"] != "socket" || gs["teamID"] != "T0123ABCD" || gs["principal"] != slackPrincipal {
+			t.Errorf("global.slack = %#v, want enabled/socket/T0123ABCD/%s", gs, slackPrincipal)
+		}
+		if _, ok := gs["signingSecret"]; ok {
+			t.Errorf("socket mode emitted global.slack.signingSecret: %#v", gs["signingSecret"])
+		}
+		if digMap(vals, "expose.slack") != nil {
+			t.Errorf("socket mode emitted expose.slack: %#v", digMap(vals, "expose.slack"))
+		}
+		if digMap(vals, "slack.config") != nil {
+			t.Errorf("DM-only socket mode emitted slack.config: %#v", digMap(vals, "slack.config"))
+		}
+		if np := digMap(vals, "slack.networkPolicy"); np == nil || np["from"] != nil {
+			t.Errorf("socket mode slack.networkPolicy = %#v, want no from", np)
+		}
+		// Plain secrets: app-token present, zero signing-secret anywhere.
+		slackTmpl := string(tree["secrets/templates/slack.yaml"])
+		for _, want := range []string{"bot-token", "bot-user-id", "app-token"} {
+			if !strings.Contains(slackTmpl, want) {
+				t.Errorf("secrets/templates/slack.yaml missing %q:\n%s", want, slackTmpl)
+			}
+		}
+		if _, ok := tree["secrets/templates/room-broker-chat-slack.yaml"]; ok {
+			t.Errorf("socket mode emitted broker signing secret template")
+		}
+		for _, p := range tree.Paths() {
+			if strings.Contains(string(tree[p]), "signing-secret") {
+				t.Errorf("socket mode file %s mentions signing-secret", p)
+			}
+		}
+		if rendered := renderHelm(t, "socket-dm-only-plain", tree, r.String("release"), r.String("namespace")); rendered != nil {
+			docs := parseDocs(t, rendered)
+			if docByKindName(docs, "HTTPRoute", "factory-slack-events") != nil {
+				t.Errorf("socket mode rendered HTTPRoute factory-slack-events")
+			}
+			if bytes.Contains(rendered, []byte("signing-secret")) || bytes.Contains(rendered, []byte("chat-slack-signing")) {
+				t.Errorf("socket mode helm render mentions signing-secret or chat-slack-signing")
+			}
+			slackCM := docByKindName(docs, "ConfigMap", "factory-slack-app-config")
+			slackCfg := slackCM["data"].(map[string]any)["config.yaml"].(string)
+			for _, want := range []string{"transport: socket", "appTokenFile: /etc/factory-slack-app/slack/app-token", "teamID: T0123ABCD"} {
+				if !strings.Contains(slackCfg, want) {
+					t.Errorf("factory-slack-app-config missing %q:\n%s", want, slackCfg)
+				}
+			}
+			brokerCM := docByKindName(docs, "ConfigMap", "room-broker-config")
+			brokerCfg := brokerCM["data"].(map[string]any)["config.yaml"].(string)
+			if !strings.Contains(brokerCfg, "transport: socket") || strings.Contains(brokerCfg, "signingSecretFile") {
+				t.Errorf("room-broker-config unexpected for socket mode:\n%s", brokerCfg)
+			}
+		}
+		if outDash := OutDashSecrets(r); !slices.Contains(outDash, secretSlackApp) || slices.Contains(outDash, secretBrokerSlackSigning) {
+			t.Errorf("socket OutDashSecrets = %v, want %s and no %s", outDash, secretSlackApp, secretBrokerSlackSigning)
+		}
+	})
+
+	t.Run("socket-with-dmFeedChannel-and-eso", func(t *testing.T) {
+		a := slackBase(t)
+		a["slack.channel"] = "C0123WORK"
+		a["slack.dmFeedChannel"] = "C0123FEED"
+		a["secrets.mode"] = "eso"
+		a["secrets.store"] = "openbao"
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		tree, err := Render(Inputs{Answers: r, Pins: Pins(r), CookieSecret: testCookie, WebhookKey: testWebhook})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		var vals map[string]any
+		if err := yaml.Unmarshal(tree["values.yaml"], &vals); err != nil {
+			t.Fatal(err)
+		}
+		if got := digMap(vals, "global.slack")["dmFeedChannel"]; got != "C0123FEED" {
+			t.Errorf("global.slack.dmFeedChannel = %v, want C0123FEED", got)
+		}
+		if digMap(vals, "slack.config.channels.C0123WORK") == nil {
+			t.Errorf("expected slack.config.channels.C0123WORK")
+		}
+		es := digMap(vals, "externalSecrets.secrets")
+		if es["slackApp"] == nil || es["slackPrincipal"] == nil {
+			t.Errorf("missing slackApp/slackPrincipal ESO entries: %#v", es)
+		}
+		if es["brokerChatSlackSigning"] != nil {
+			t.Errorf("socket mode emitted brokerChatSlackSigning ESO entry")
+		}
+		if rendered := renderHelm(t, "socket-with-dmFeedChannel-and-eso", tree, r.String("release"), r.String("namespace")); rendered != nil {
+			docs := parseDocs(t, rendered)
+			if docByKindName(docs, "ExternalSecret", secretBrokerSlackSigning) != nil {
+				t.Errorf("socket mode rendered broker signing ExternalSecret")
+			}
+			cm := docByKindName(docs, "ConfigMap", "factory-slack-app-config")
+			if cm == nil || !strings.Contains(cm["data"].(map[string]any)["config.yaml"].(string), "dmFeedChannel: C0123FEED") {
+				t.Errorf("factory-slack-app-config missing dmFeedChannel: %#v", cm)
+			}
+		}
+	})
+
+	t.Run("events-plain-secrets", func(t *testing.T) {
+		a := slackBase(t)
+		a["slack.transport"] = "events"
+		a["slack.host"] = "slack.example.com"
+		a["slack.gateway"] = "gateway/public/https"
+		r, _, err := Resolve(a)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		tree, err := Render(Inputs{Answers: r, Pins: Pins(r), CookieSecret: testCookie, WebhookKey: testWebhook})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		var vals map[string]any
+		if err := yaml.Unmarshal(tree["values.yaml"], &vals); err != nil {
+			t.Fatal(err)
+		}
+		gs := digMap(vals, "global.slack")
+		if gs == nil || gs["enabled"] != true || gs["transport"] != "events" {
+			t.Errorf("global.slack = %#v, want enabled + events", gs)
+		}
+		ss := digMap(vals, "global.slack.signingSecret")
+		if ss == nil || ss["existingSecret"] != secretBrokerSlackSigning || ss["key"] != "signing-secret" {
+			t.Errorf("global.slack.signingSecret = %#v, want %s/signing-secret", ss, secretBrokerSlackSigning)
+		}
+		if digMap(vals, "expose.slack") == nil {
+			t.Errorf("events mode missing expose.slack")
+		}
+		if np := digMap(vals, "slack.networkPolicy"); np == nil || np["from"] == nil {
+			t.Errorf("events mode (kubernetes) missing slack.networkPolicy.from: %#v", np)
+		}
+		slackTmpl := string(tree["secrets/templates/slack.yaml"])
+		for _, want := range []string{"bot-token", "bot-user-id"} {
+			if !strings.Contains(slackTmpl, want) {
+				t.Errorf("secrets/templates/slack.yaml missing %q:\n%s", want, slackTmpl)
+			}
+		}
+		for _, forbidden := range []string{"app-token", "signing-secret"} {
+			if strings.Contains(slackTmpl, forbidden) {
+				t.Errorf("events mode secrets/templates/slack.yaml must not carry %q:\n%s", forbidden, slackTmpl)
+			}
+		}
+		brokerSigningTmpl := string(tree["secrets/templates/room-broker-chat-slack.yaml"])
+		if !strings.Contains(brokerSigningTmpl, "name: "+secretBrokerSlackSigning) || !strings.Contains(brokerSigningTmpl, "signing-secret") {
+			t.Errorf("missing broker signing secret template:\n%s", brokerSigningTmpl)
+		}
+		if rendered := renderHelm(t, "events-plain-secrets", tree, r.String("release"), r.String("namespace")); rendered != nil {
+			docs := parseDocs(t, rendered)
+			if docByKindName(docs, "HTTPRoute", "factory-slack-events") == nil {
+				t.Errorf("events mode did not render HTTPRoute factory-slack-events")
+			}
+			brokerDep, _ := yaml.Marshal(docByKindName(docs, "Deployment", "room-broker"))
+			if !strings.Contains(string(brokerDep), secretBrokerSlackSigning) {
+				t.Errorf("room-broker Deployment does not mount %s", secretBrokerSlackSigning)
+			}
+			brokerCM := docByKindName(docs, "ConfigMap", "room-broker-config")
+			brokerCfg := brokerCM["data"].(map[string]any)["config.yaml"].(string)
+			if !strings.Contains(brokerCfg, "transport: events") || !strings.Contains(brokerCfg, "signingSecretFile: /etc/room-broker/chat-slack/signing-secret") {
+				t.Errorf("room-broker-config missing events signingSecretFile:\n%s", brokerCfg)
+			}
+			slackDep, _ := yaml.Marshal(docByKindName(docs, "Deployment", "factory-slack-app"))
+			slackCM, _ := yaml.Marshal(docByKindName(docs, "ConfigMap", "factory-slack-app-config"))
+			for _, forbidden := range []string{"signing-secret", secretBrokerSlackSigning, "app-token", "appTokenFile"} {
+				if strings.Contains(string(slackDep), forbidden) || strings.Contains(string(slackCM), forbidden) {
+					t.Errorf("factory-slack-app must never reference %q", forbidden)
+				}
+			}
+		}
+		if outDash := OutDashSecrets(r); !slices.Contains(outDash, secretBrokerSlackSigning) {
+			t.Errorf("events OutDashSecrets = %v, want %s", outDash, secretBrokerSlackSigning)
+		}
+	})
+
+	t.Run("events-eso", func(t *testing.T) {
+		in := inputs(t, "zitadel-eso")
+		tree, err := Render(in)
+		if err != nil {
+			t.Fatalf("Render zitadel-eso: %v", err)
+		}
+		var vals map[string]any
+		if err := yaml.Unmarshal(tree["values.yaml"], &vals); err != nil {
+			t.Fatal(err)
+		}
+		es := digMap(vals, "externalSecrets.secrets")
+		if es["brokerChatSlackSigning"] == nil {
+			t.Errorf("events ESO missing brokerChatSlackSigning: %#v", es)
+		}
+		if rendered := renderHelm(t, "events-eso", tree, in.Answers.String("release"), in.ns()); rendered != nil {
+			docs := parseDocs(t, rendered)
+			if docByKindName(docs, "ExternalSecret", secretBrokerSlackSigning) == nil {
+				t.Errorf("events ESO did not render ExternalSecret %s", secretBrokerSlackSigning)
+			}
+			slackDep, _ := yaml.Marshal(docByKindName(docs, "Deployment", "factory-slack-app"))
+			if strings.Contains(string(slackDep), "signing-secret") || strings.Contains(string(slackDep), secretBrokerSlackSigning) {
+				t.Errorf("factory-slack-app Deployment must never reference signing-secret")
+			}
+		}
+	})
+}

@@ -1,3 +1,4 @@
+{{- $transport := include "mslack.transport" . -}}
 # One replica (R26): the in-memory dedupe and the one Socket Mode connection assume it, so a rollout
 # recreates the pod rather than run two.
 apiVersion: apps/v1
@@ -33,7 +34,7 @@ spec:
           imagePullPolicy: {{ ternary "Never" .Values.image.pullPolicy .Values.e2e.unpinnedImages }}
           args: ["--config", "/etc/factory-slack-app/config/config.yaml"]
           ports:
-            {{- if eq .Values.transport "events" }}
+            {{- if eq $transport "events" }}
             - {name: events, containerPort: 8080, protocol: TCP}
             {{- end }}
             - {name: webhooks, containerPort: 8081, protocol: TCP}
@@ -72,7 +73,7 @@ spec:
             secretName: {{ .Values.slackSecret }}
             defaultMode: 0440
             items:
-              {{- if eq .Values.transport "socket" }}
+              {{- if eq $transport "socket" }}
               - {key: app-token, path: app-token}
               {{- end }}
               - {key: bot-token, path: bot-token}

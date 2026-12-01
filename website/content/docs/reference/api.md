@@ -75,7 +75,8 @@ that ends, is revoked or is deleted has its streams cut on the watch event.
 | `POST /v1/rooms/{id}/queue` | System | Queues a chat message for the room's next run |
 | `GET /v1/rooms/{id}/queue` | System | Lists the messages still queued |
 | `POST /v1/rooms/{id}/queue/consume` | System | Marks queued messages consumed by a run |
-| `GET /v1/links/slack?team=&user=` | The factory | The `sub` a Slack user linked; `404 not_linked` |
+| `GET /v1/links/chat?identity=` | The factory | The `sub` a chat user linked (`chat:<provider>:<workspace>/<user>`, `slack:<team>/<user>`, or `?provider=&workspace=&user=`); `404 not_linked` |
+| `GET /v1/links/slack?team=&user=` | The factory | The `sub` a Slack user linked (reads `chat_links` for provider `slack`); `404 not_linked` |
 | `GET /v1/handoff-starts?repository=&issue=` | The factory | The broker's record of the web **New task** start that filed that issue ([broker-confirmed handoff]({{< relref "/docs/concepts/security.md#authorization" >}})): `{handoff, repository, issue, sub, labels, startedAt}`, kept 7 days. It names the account, never a login: the factory resolves that itself. `404 no_handoff_start` when the broker filed nothing for the issue, `400 bad_handoff_start` for a repository that is not `owner/name` or an issue that is not positive. Served when the broker can file issues (`ROOMS_GITHUB_APP_DIR`) |
 | `GET /v1/links/github?sub=` | The factory | A `sub`'s [GitHub account link]({{< relref "/docs/use/github-link.md" >}}): `{githubId, lastSeenAt, active}`, `active` under the broker's `activeWindow`; `404 not_linked`, `400 bad_sub` for a sub outside 1 to 128 bytes |
 
@@ -536,8 +537,15 @@ Errors before a WebSocket upgrade are plain-text HTTP errors.
 | `GET /api/needs` | What needs the caller, across every room they may read: [`needs/v1`](#get-apineeds), in the one order, with the cursor to ask from next. Served while `human.needs.enabled` (the default); off, `404`, and `inbox` lists the caller's own tasks instead |
 | `GET /v1/ws?room=<id>` | The live room, over WebSocket |
 | `POST /mcp` | The [MCP server](#post-mcp) `maku mcp` relays, when `human.mcp.enabled`; else `404` |
-| `POST /api/slack/decisions` | The Slack App's one deciding route, when `human.slackDecide`: `{team, user, channel, messageTS, approvalId, branch, decision}` → `{"result": "<code>"}`. Bearer: the App's sponsored principal only. 200 with a closed code for every refusal, `400` for shape, size or content type, `429` over 10 a minute (burst 5, per `(team,user)`, per replica), `503` when the store, the room or the log cannot be read. `forge.push` only; the human is resolved from `slack_links`, and must be an approver or owner of the room *and* write on its repository |
-| `POST /api/slack/stops`, `POST /api/slack/retries`, `POST /api/slack/answers` | The Slack App's stop, retry and question-answer routes, when `human.slackStop` / `human.slackRetry` / `human.slackAnswer`: `{team, user, channel, messageTS, room}` (plus `answer` on `/answers`) → `{"result": "<code>"}`. Bearer: the App's sponsored principal only. 4 KiB cap (8 KiB on `/answers`), 10 a minute (burst 5, per `(team,user)`, per replica), identity checked in `slack_links` and forwarded as `onBehalfOf: slack:<team>/<user>` to [`POST /v1/tasks/{task}/stops`, `/retries` and `/answers`](#post-v1taskstaskstops-post-v1taskstaskretries-and-post-v1taskstaskanswers) |
+| `POST /api/chat/verify` | Edge-event signature verification (`transport: events` only) for non-write callbacks and non-write `block_actions` clicks, so the adapter never holds `signing-secret` ([`/api/chat/verify`](#post-apichatverify)) |
+| `GET /api/chat/repos`, `GET /api/chat/home` | Dynamic per-user eligible repository resolution and App Home dashboard for a linked chat user, scoped to the calling provider and workspace; Lock 3 stubs non-public rooms while `allowPrivateRepos: false` ([`/api/chat/repos`](#get-apichatrepos), [`/api/chat/home`](#get-apichathome)) |
+| `GET` / `PUT /api/chat/threads`, `GET` / `PATCH /api/chat/threads/{room}` | Broker-backed `room ↔ thread` map in Postgres `chat_threads`, scoped to the calling provider and workspace, bound at first write (`409 thread_conflict` on reassignment; [`/api/chat/threads`](#get-put-and-patch-apichatthreads)) |
+| `POST /api/chat/tasks` | Files a confirmed `handoff` plan (`confirm:task`) from the broker's stored plan and binds its room threads; required on `transport: events` ([`/api/chat/tasks`](#post-apichattasks)) |
+| `POST /api/chat/decisions`, `/stops`, `/retries`, `/answers` | Proof-verified `forge.push` approval decisions (`decide:approve`/`deny`; fail closed on `socket` unless `allowUnsignedDecisions: true`), stops, retries (`confirm:retry`, `confirm:retry_deeper`) and scoper question answers ([`/api/chat/decisions`, `/stops`, `/retries` and `/answers`](#post-apichatdecisions-stops-retries-and-answers)) |
+| `POST /api/chat/plans`, `/splits`, `/steers`, `/amends` | Conversational loop routes for `plan_review`, `split_proposed`, queued next-run `steer` notes and `task_amended` spec amendments ([`/api/chat/plans`, `/splits`, `/steers` and `/amends`](#post-apichatplans-splits-steers-and-amends)) |
+| `GET` / `POST /link/chat/{provider}`, `POST /link/chat/{provider}/unlink` | Self-serve OIDC browser linking page (with `/link/slack` preserved as an alias for `provider = "slack"`), web UI session and same-origin POST only |
+| `POST /api/slack/decisions` | **Legacy (one-release window, removed in the next minor):** served only when `human.slackDecide` is set (never on a native `human.chat` config, where `/api/slack/*` returns `404`). Unproofed `{team, user, channel, messageTS, approvalId, branch, decision}` → `{"result": "<code>"}` for the previous release's `maku-slack` ([legacy `/api/slack/decisions`](#post-apislackdecisions)) |
+| `POST /api/slack/stops`, `POST /api/slack/retries`, `POST /api/slack/answers` | **Legacy (one-release window, removed in the next minor):** served only when `human.slackStop` / `human.slackRetry` / `human.slackAnswer` is set (never on a native `human.chat` config). Unproofed stop, retry and answer routes for the previous release's `maku-slack` ([legacy `/api/slack/stops`, `/retries` and `/answers`](#post-apislackstops-post-apislackretries-and-post-apislackanswers)) |
 | `GET /link/github`, `POST /link/github/{start,confirm,unlink}`, `GET /link/github/callback` | The [GitHub account link]({{< relref "/docs/use/github-link.md" >}}), when `human.githubLink`; else `404`. The page and its POSTs take the web UI's session and the broker's own `Origin`; the callback takes no session (the front door lets `GET=^/link/github/callback$` through) and links nothing |
 | `DELETE /api/links/github/{sub}` | An admin's web session removes another account's GitHub link: `{"unlinked": bool}`; `403` for a member or a CLI bearer |
 | `GET /settings/approval-memory`, `/api/approval-memory/…` | Approval memory (merge policy stage 5), when `human.approvalMemory`; else `404`. `GET grants?repository=&class=&status=&q=` lists the grants of the repositories the caller may read (an admin reads all), `unverified` when an access check failed; `GET grants/{id}` adds its audit and the conditions that stay outside it; `GET export?repository=` is the same list as YAML. `POST preview` and `POST grants` take `{repository, class, caughtFiles (exact paths) or files (patterns), diffShape?, policyHash, pullRequest, lifetimeDays?}` ("merge and create rule", GitHub write on the repository): the preview saves nothing and answers the exact predicate, the future pull requests it would match, what stays outside it, its expiry, its revoke path and what "merge once" does instead; the create saves it and answers the same with the grant; `POST grants/{id}/{revoke,renew,reconfirm}` `{version?, reason?, lifetimeDays?}` moves one: revoking takes write or an admin, the others write, and a reconfirmation rebinds to the policy its suspension was found under. Writes take the web UI's session from the broker's own `Origin` (`web_only`, `cross_origin`), a body of 16 KiB at most; `409 grant_state` for a move its status refuses |
@@ -866,7 +874,7 @@ notification is `202`. Each person makes 10 requests a second, burst 20, per rep
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
 | `room_fork` | as the `fork` action | `room`, `at`, `role?`, `prUrl?`, `egress?`, `note?` | `{room, url, run?, runError?}`. The note is machine-sent |
-| `intent_classify` | the Slack App's sponsored principal alone, when `human.slackIntents` is set | `team`, `user`, `channel` (Slack ids), `room`, `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?, shadow?, reason?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads the room's data class and task pause, never its text, and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
+| `intent_classify` | a chat provider's sponsored principal alone, when `human.chat.intents` (or legacy `human.slackIntents`) is set and `mode` is not `off` | `team`, `user`, `channel` (Slack channel or DM ids), `room`, `reply`, `phase` (one closed word), `collect?` | `{intent, text, textHash, confidence, expires, sampleId?, shadow?, reason?}`, or one of the refusal words `invalid_arguments`, `not_permitted`, `not_linked`, `link_unverified`, `capped`, `unavailable`. One read-only model call; it reads the room's data class and task pause, never its text, and decides nothing ([`intent_classify`](#intent_classify-on-mcp)) |
 | `coordination_plan` | any caller, when `human.intake.plan.enabled` and `coordination.mode` is not `off` | `text`, `candidates` (2 to 20), `primary`, `context?`, `id?`, `version?`, and a sponsored principal's `on_behalf_of` | A validated two-repository `CoordinationPlan`, its hash, diagnostics and the attempt's planning record. One call on the planner's route; it files nothing ([coordination](#coordination-on-mcp)) |
 
 `start`, `wait` and `answer` are `maku mcp`'s own tools: it serves them on the developer's machine, and the broker lists none of them. They are described under [the MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}); they reach the broker through the tools above and its actions.
@@ -1115,8 +1123,8 @@ says. `task` reads one of its watched rooms; its `canStart` is always false.
 | Tool | Arguments | Result |
 |---|---|---|
 | `run_create` | `repo`, `text`, `max_cost` (USD, above 0), all required, except that a chat provider's principal may leave out `max_cost`: its filing then takes the DM ceiling, `min(workflow ceiling, principal maxCostUSD)` from the factory's catalogue (bounded by a plan's own ceiling); `dataClass?` (`public` or `internal`, accepted and never read: the class is derived from the repository's visibility, an unread visibility refusing); `title?` (files the issue, held to the issue template: `<area>: <what is wrong>`, then the three headings in order), `on_behalf_of?` (`chat:<provider>:<workspace>/<user>`, or its legacy alias `slack:<team>/<user>`), `ref?`, `idempotency_key?` (at most 128 characters; default a hash of the arguments, so a retried call makes one task); `plan?` (the `plan/v2` the task was confirmed from) with `plan_hash?` (the `sha256:` value the broker answered beside it) — both, or neither; or `handoff` (the id `handoff` answered, with `on_behalf_of`), instead of `plan`, `title` and `text` (below). A planned task carries the plan issue's `class` and suggested profile to the factory (`POST /v1/tasks` `class`, `suggested`); the call names neither | `{task, room, issue, duplicate, url, sponsor?}`: the factory's answer, the room's page, and the GitHub login that sponsors a new task. A `plan/v1` is answered `{status: "replanned", plan, hash, canStart: false}` and files nothing |
-| `slack_link_code` | `team`, `user` (Slack ids), `handle?`, `name?` (display only). Listed only to `human.slackLink.principal`; `team` must be `human.slackLink.teamID` (`wrong_team`) | `{url, expiresAt}`: `<publicURL>/link/slack?code=<code>`, single use, 10 minutes; it replaces the user's earlier code. `too_many_codes` past 1000 waiting ([Slack self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}})) |
-| `slack_unlink` | `team`, `user`. Listed only to `human.slackLink.principal` | `{unlinked}`: whether the Slack user had a self-serve link |
+| `chat_link_code`, `slack_link_code` | `chat_link_code`: `provider`, `workspace`, `user`, `handle?`, `name?`; `slack_link_code`: `team`, `user`, `handle?`, `name?` (display only). Listed only to a chat provider's sponsored principal (or legacy `human.slackLink.principal`); provider and workspace must match the caller's own (`not_permitted` / `wrong_team`) | `{url, expiresAt}`: `<publicURL>/link/chat/<provider>?code=<code>` (`/link/slack?code=<code>` for Slack), single use, 10 minutes; it replaces the user's earlier code. `too_many_codes` past 1000 waiting ([Slack self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}})) |
+| `chat_unlink`, `slack_unlink` | `chat_unlink`: `provider`, `workspace`, `user`; `slack_unlink`: `team`, `user`. Scoped to the caller's own provider and workspace | `{unlinked}`: whether the chat user had a self-serve link |
 
 Unknown fields are refused: class, tier, template, auto-merge and egress are never the caller's.
 The text passes the broker's redactor, then [`POST /v1/tasks`](#post-v1tasks) with the caller's
@@ -1216,9 +1224,11 @@ reply's SHA-256 and length, never the reply, and counts `maku_intent_classify_to
 
 ### `POST /api/slack/decisions`
 
-The one route the Slack App decides an approval through ([Slack]({{< relref "/docs/use/slack.md" >}})): the Approve and Deny
+> **Legacy one-release window (removed in the next minor release).** This unproofed route is registered **only** when the legacy `human.slackDecide` block is configured, so the previous release's `maku-slack` keeps working during a rolling upgrade. A native `human.chat` configuration serves no `/api/slack/*` routes (`404`); new adapters call [`POST /api/chat/decisions`](#post-apichatdecisions-stops-retries-and-answers).
+
+The legacy route the previous Slack App decides an approval through ([Slack]({{< relref "/docs/use/slack.md" >}})): the Approve and Deny
 buttons of a `forge.push` card. It is on only when the broker's config sets `human.slackDecide`
-([integration]({{< relref "/docs/install/integration.md" >}})); off, the path is the mux's `404`, as `/mcp` is when
+([config]({{< relref "/docs/reference/config.md#broker-fields" >}})); off, the path is the mux's `404`, as `/mcp` is when
 `human.mcp.enabled` is false. The class it decides is `forge.push` alone, a constant: no other class
 is decided here, and no configuration widens it.
 
@@ -1243,7 +1253,7 @@ capped at 4 KiB, one value per request, with `Content-Type: application/json` re
 |---|---|
 | `team` | `^T[A-Z0-9]{2,20}$`, and equal to `human.slackDecide.teamID` |
 | `user` | `^[UW][A-Z0-9]{2,20}$` |
-| `channel` | `^[CG][A-Z0-9]{2,20}$` |
+| `channel` | `^[CGD][A-Z0-9]{2,20}$` (public, private or DM channel id) |
 | `messageTS` | `^[0-9]{1,12}\.[0-9]{1,8}$` |
 | `approvalId` | `^[0-9A-HJKMNP-TV-Z]{26}$`, a ULID: the broker's bridge API is its only producer |
 | `branch` | the Room's run pattern, `^agent/[a-z0-9][a-z0-9._/-]{0,100}$` |
@@ -1312,13 +1322,14 @@ head on GitHub.
 
 ### `POST /api/slack/stops`, `POST /api/slack/retries` and `POST /api/slack/answers`
 
-Mounted independently when `human.slackStop`, `human.slackRetry` or `human.slackAnswer` is set (each
-shaped like `human.slackDecide`: `principal`, `teamID`, `repositories`; unset is the mux's `404`).
+> **Legacy one-release window (removed in the next minor release).** Mounted independently **only** when the legacy `human.slackStop`, `human.slackRetry` or `human.slackAnswer` block is configured, never on a native `human.chat` config (`404`). New adapters call [`POST /api/chat/stops`, `/retries` and `/answers`](#post-apichatdecisions-stops-retries-and-answers).
+
+Each legacy block is shaped like `human.slackDecide` (`principal`, `teamID`, `repositories`; unset is the mux's `404`).
 Body (`application/json`, at most 4 KiB on `/stops` and `/retries`, 8 KiB on `/answers`, unknown
-fields refused): `{team, user, channel, messageTS, room}` (plus `answer` on `/answers`, 1..4 000
-bytes with no control characters), all validated by shape before any read. Bearer: the App's
+fields refused): `{team, user, channel, messageTS, room}` (plus `answer` on `/answers`, 1–2 048
+bytes (2 KiB) of valid UTF-8 with no control characters; `channel` accepts `^[CGD][A-Z0-9]{2,20}$`), all validated by shape before any read. Bearer: the App's
 configured sponsored principal alone; `team` must match `teamID`; `10` requests a minute per `(team,
-user)` with burst `5` (`429 {"result": "rate_limited"}`). The broker checks `slack_links`
+user)` with burst `5` (`429 {"result": "rate_limited"}`). The broker checks `chat_links`
 (`not_linked`, `link_unverified`), checks that the room's repository is in the route's `repositories`
 (`not_permitted`) and resolves a task (`unknown_task`), then forwards `{onBehalfOf:
 "slack:<team>/<user>"}` (with `answer` on `/answers`) with the App's own bearer token to the
@@ -1360,6 +1371,22 @@ task's and `issues` lists every filed task in plan order as `{task, room, issue,
 duplicate?}` (one entry for a one-issue plan), or `{"result": <code>}` with `200`
 for a closed refusal, the statuses above, `429 rate_limited` and `503 unavailable`. Every answer counts
 once in `maku_rooms_chat_proof_total`.
+
+### `POST /api/chat/decisions`, `/stops`, `/retries` and `/answers`
+
+Served beside [`POST /api/chat/tasks`](#post-apichattasks) when a chat provider is enabled (under a legacy `human.slack*` shim, only the routes whose legacy block is set are registered). Each takes the chat action envelope of `POST /api/chat/tasks` (`provider`, `transport`, `room`, plus `approval` and `branch` on `/decisions` or `text` on `/answers`, and `proof` under `events` or the identity envelope under `socket`) and runs the same proof pipeline first (signature, ±5 min timestamp, single-use `chat_replay_fence`, workspace match, action/route match, target binding, thread binding, redaction).
+
+| Route | Action ids | Extra fields | Bound text (`maku_text`, events only) |
+|---|---|---|---|
+| `/decisions` | `decide:approve`, `decide:deny` (never `confirm:decide`) | `approval`, `branch` | `Push to <repository> <branch>, bundle <first 12 of digest>` (derived by the broker from the approval) |
+| `/stops` | `confirm:stop` | none | fixed line |
+| `/retries` | `confirm:retry`, `confirm:retry_deeper` | none | fixed line |
+| `/answers` | `confirm:answer` | `text` (1–2 048 bytes (2 KiB), valid UTF-8, `th` required) | the answer text |
+
+- **Socket Mode `forge.push` fail-closed:** under `transport: socket`, `POST /api/chat/decisions` returns `403 unsigned_decisions_disabled` unless `human.chat.providers.<name>.allowUnsignedDecisions: true` is set (which raises `chat_unsigned_deputy` on `GET /api/install`). A `transport: socket` request against a configured `events` provider, or vice versa, is always refused `403 proof_required`.
+- **Requester and card TTL:** `/stops`, `/retries` and `/answers` check signed button `by == user` (`403 not_requester`) and signed `message.ts` age ≤ `confirmTTL` (`409 confirm_expired`). `/decisions` carries neither `by` nor card TTL: any approver/maintainer with standing may decide until the approval's own expiry.
+- **Shared core and proof recording:** once verified, `/decisions` enforces `forge.push` only, `chat_links` → active GitHub login, Room CR approver/owner + repository write, branch + bundle `digest` binding, and four-eyes (including steerers and amenders), recording `proof: "signed" | "unsigned"` on `approval_decided`. `/stops`, `/retries` and `/answers` forward `onBehalfOf: chat:<provider>:<workspace>/<user>` and `proof` to the factory's task routes (where `/stops` and `/retries` admit repository maintainers or the task's requester where `access.start` allows them to start, with write access).
+- **Rate limit & metrics:** 10 requests a minute (burst 5) per `(provider, workspace, user)` per replica (`429 rate_limited`). Every request counts once in `maku_rooms_chat_proof_total` and `maku_rooms_chat_actions_total{action}` (`decide`, `stop`, `retry`, `answer`).
 
 ### `POST /api/chat/plans`, `/splits`, `/steers` and `/amends`
 

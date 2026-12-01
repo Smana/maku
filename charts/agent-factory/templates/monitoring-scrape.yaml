@@ -20,7 +20,7 @@ PrometheusRule's `up` selectors read. */}}
 {{- if (index .Values "maku-factory").enabled -}}
 {{- $scrapes = append $scrapes (dict "kind" "ServiceMonitor" "name" "agent-factory" "app" "agent-factory") -}}
 {{- end -}}
-{{- if .Values.slack.enabled -}}
+{{- if (include "afumbrella.slackState" . | fromJson).enabled -}}
 {{- $scrapes = append $scrapes (dict "kind" "ServiceMonitor" "name" "factory-slack-app" "app" "factory-slack-app") -}}
 {{- end -}}
 {{- if .Values.webProxy.enabled -}}

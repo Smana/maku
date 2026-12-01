@@ -16,7 +16,7 @@
       }
     },
     "e2e": {"type": "object", "additionalProperties": false, "properties": {"unpinnedImages": {"type": "boolean"}}},
-    "transport": {"description": "socket (Socket Mode, no public port) or events (the Events API on :8080).", "type": "string", "enum": ["socket", "events"]},
+    "transport": {"description": "socket (Socket Mode, no public port), events (the Events API on :8080), or empty (inherits global.slack.transport, else socket).", "type": "string", "enum": ["", "socket", "events"]},
     "signingSecret": {"description": "Refused by the render: Slack's signing secret is maku-broker's (human.chat), never the App's."},
     "config": {"description": "The App's config, verbatim: teamID, channels, dmFeedChannel, allowUnsignedDecisions, confirmTTL, escalatedHours.", "type": "object"},
     "brokerURL": {"type": "string", "pattern": "^(https?://[^\\s/]+)?$"},
@@ -26,7 +26,7 @@
     "tokenURL": {"type": "string"},
     "scopes": {"type": "array", "items": {"type": "string"}},
     "audience": {"type": "string"},
-    "principal": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+    "principal": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"},
     "slackSecret": {"type": "string", "minLength": 1},
     "principalSecret": {"type": "string", "minLength": 1},
     "webhookSecret": {"type": "string", "minLength": 1},

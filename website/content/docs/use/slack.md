@@ -6,9 +6,9 @@ aliases:
   - /docs/slack/
 ---
 
-`maku-slack` is Maku's Slack adapter: a mention in a served channel, or a message in your DM with the App, plans the work as one [proposal](#flows); its author confirms it in two steps (Confirm opens a Confirm card that binds the exact line, and that card's Confirm files it); and the broker's signed webhooks tell the same thread how it goes. After filing, the thread answers questions about its task, and in channels that opt in, lets its requester stop a queued or running task or retry an escalated one behind a confirmation. A DM-filed task can also post one read-only line per task in a team channel (the [team feed](#the-team-feed)), and the App's Home tab lists what waits on you ([App Home](#app-home)). Steering, every other approval class, and merges stay in the [web UI]({{< relref "/docs/use/web-ui.md" >}}); a `forge.push` approval has a card you can decide where the install allows it. A question from the run is linked in the thread, never answered there.
+`maku-slack` is Maku's Slack adapter: a mention in a served channel, or a message in your DM with the App, plans the work as one [proposal](#flows); its author confirms it in two steps (Confirm opens a Confirm card that binds the exact line, and that card's Confirm files it); and the broker's signed webhooks tell the same thread how it goes. After filing, the thread answers read questions (`status`, `needs me`, `changes`, `pr`) and runs the full asynchronous conversational loop behind an author-only ten-minute Confirm card: deciding a plan review (`approve`, `revise`, `split`) or a proposed split (`accept`, `decline`), answering a scoper question (`answer`), queuing next-run guidance (`steer:` / `next run:`, never mid-turn, triggering four-eyes), amending the task specification (`amend:`, quoted in every later brief and mirrored to the GitHub issue), stopping a queued or running task (`stop`), and retrying an escalated one (`retry`, `retry_deeper`). A DM-filed task can also post one read-only line per task in a team channel (the [team feed](#the-team-feed)), and the App's Home tab lists what waits on you ([App Home](#app-home)). Live mid-turn steering into a running agent, every approval class other than `forge.push`, and merges stay in the [web UI]({{< relref "/docs/use/web-ui.md" >}}) (or GitHub); a `forge.push` approval is a read-only link to the Room UI in Socket Mode by default, or an actionable card under Hardened Events API (or when `allowUnsignedDecisions: true` is explicitly enabled).
 
-The adapter holds no Slack signing secret and no Kubernetes access. By default it runs in **Socket Mode**: it opens an outbound WebSocket to Slack with an app-level token, so nothing of it is public. With `transport: events` it serves Slack's Events API instead, and every request is verified by the broker, which alone holds the signing secret. Its thread map (which room is narrated in which thread) is the broker's, kept in Postgres.
+The adapter holds no Slack signing secret and no Kubernetes access. By default it runs in **Socket Mode**: it opens an outbound WebSocket to Slack with an app-level token, so nothing of it is public. With `transport: events` it serves Slack's Events API instead, and every request is verified by `maku-broker`, which alone holds the signing secret. Its thread map (which room is narrated in which thread) is the broker's, kept in Postgres (`chat_threads`).
 
 ```mermaid
 sequenceDiagram
@@ -31,86 +31,159 @@ sequenceDiagram
 
 ## Install
 
-The umbrella chart installs the App as the subchart `slack` (`charts/maku-slack`), off by default. Turn
-it on with [`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml), which
-holds the four blocks that must agree. Helm cannot set one subchart's values from another's, so the
-render checks them and fails naming the key that disagrees:
+The umbrella chart installs the App as the subchart `slack` (`charts/maku-slack`), off by default. Turn it on with one toggle (`global.slack`) layered over your cluster values file (or generate it with `maku install`), starting from [`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml):
+
+```yaml
+global:
+  slack:
+    enabled: true
+    teamID: T0123ABCD             # your Slack workspace ID
+    transport: socket             # default: outbound WebSocket, zero public ingress, no signing-secret
+    principal: slack-app
+    # dmFeedChannel: C0123FEED    # optional: read-only lifecycle lines for DM-filed tasks (no DM text)
+    # allowPrivateRepos: false    # Lock 3: requires privateCode.acknowledged + internal planner too
+    # allowUnsignedDecisions: false
+```
+
+The umbrella derives both the broker's `human.chat.providers.slack` config and the `maku-slack` adapter wiring from `global.slack`, omits `expose.slack` automatically under `transport: socket`, and validates the four blocks that must still agree across subcharts (failing the render naming any key that disagrees):
 
 | Block | What it must say |
 |---|---|
-| `slack` | the App: its image, `issuerURL`, `roomsURL`, and `config` (`teamID`, `channels`) |
-| `maku.broker.webhooks` | an entry named `slack.principal` (`slack-app`), `network: cluster`, `url: http://factory-slack-app.<namespace>.svc.<clusterDomain>:8081/webhooks`, `existingSecret` equal to `slack.webhookSecret` |
+| `global.slack` & `slack` | `global.slack` sets `enabled`, `teamID`, `transport`, `principal`, and optional `dmFeedChannel` / `allowPrivateRepos` / `allowUnsignedDecisions`; `slack` sets the image, `issuerURL`, `roomsURL`, `networkPolicy.mode`, and optional channel overrides (`config.channels`; DMs need none) |
+| `maku.broker.webhooks` | an entry named `global.slack.principal` (`slack-app`), `network: cluster`, `url: http://factory-slack-app.<namespace>.svc.<clusterDomain>:8081/webhooks`, `existingSecret` equal to `slack.webhookSecret` |
 | `maku.broker.human.mcp.sponsored` | an entry named `slack-app` |
 | `maku-factory.config.api.sponsored` | an entry named `slack-app` |
 
-`slack.enabled: false` with a broker subscriber that still targets `factory-slack-app` fails too: every
-event would go to a subscriber that does not exist, and the broker would disable it.
+`global.slack.enabled: false` with a broker subscriber that still targets `factory-slack-app` fails too: every event would go to a subscriber that does not exist, and the broker would disable it.
 
-**What it renders:** one replica (`factory-slack-app`), its Service (`webhooks` 8081, `metrics` 9090, and `events` 8080 under `transport: events` only), a ServiceAccount with no token mounted and no Role, and the config built from `slack.config` plus the derived file paths and addresses. The App reads and writes no Kubernetes object: the thread map is the broker's.
+**What it renders:** one replica (`factory-slack-app`), its Service (`webhooks` 8081, `metrics` 9090, and `events` 8080 under `transport: events` only), a ServiceAccount with `automountServiceAccountToken: false` and no Role or RoleBinding, and the config built from `global.slack` / `slack.config` plus the derived file paths and addresses. The App reads and writes no Kubernetes object: the thread map (`chat_threads`) and replay fence (`chat_replay_fence`) live in the broker's Postgres database.
 
 **The Secrets, by name:**
 
-- `slackSecret` holds `bot-token` and `bot-user-id`, plus `app-token` (the app-level `xapp-` token with `connections:write`) under Socket Mode.
+- `slackSecret` holds `bot-token` (`xoxb-`) and `bot-user-id`, plus `app-token` (the app-level `xapp-` token with `connections:write`) under Socket Mode.
 - `principalSecret` holds `client-id` and `client-secret`, plus `project-id` under the [preset: ZITADEL]({{< relref "/docs/install/identity.md#the-presets" >}}).
 - `webhookSecret` holds `signing-key`. The broker mounts the same Secret.
-- No signing secret: under the Events API, Slack's signing secret is the broker's (`human.chat`), never the App's.
+- `global.slack.signingSecret` (`signing-secret`, Events API only): mounted **exclusively on `maku-broker`**, never on `maku-slack` (which refuses `signingSecretFile` at startup).
 
-**Exposure.** Under Socket Mode, nothing. Under the Events API, `POST /slack/events` must be public, through [`expose.slack`]({{< relref "/docs/install/exposure.md" >}}).
+**Exposure.** Under Socket Mode, nothing (`expose.slack` is omitted automatically). Under the Events API, `POST /slack/events` must be public, through [`expose.slack`]({{< relref "/docs/install/exposure.md" >}}).
 
-**Network.** `slack.networkPolicy.mode` must equal `maku.networkPolicies.mode`, and the App then
-admits:
+**Network.** `slack.networkPolicy.mode` must equal `maku.networkPolicies.mode`, and the App then admits:
 
 - the webhooks from the broker;
 - the metrics from the scraper;
 - under the Events API only, Slack's requests from the gateway.
 
-It reaches DNS, the broker's `:8080`, Slack's Web API and Socket Mode hosts, and the IdP; never the apiserver. The broker's own policy
-admits `:8080` from the web front door alone, so the subchart adds `room-broker-from-factory-slack-app`,
-which admits the App, and nothing else, to the broker's `:8080`.
+It reaches DNS, the broker's `:8080`, Slack's Web API and Socket Mode hosts, and the IdP; never `maku-factory` and never the Kubernetes apiserver. The broker's own policy admits `:8080` from the web front door alone, so the subchart adds `room-broker-from-factory-slack-app`, which admits the App, and nothing else, to the broker's `:8080`.
 
-**Off removes** the App, its route, its ServiceMonitor and the `maku-slack` alert group. Without it the
-factory loses:
+**Off removes** the App, its route, its ServiceMonitor and the `maku-slack` alert group. Without it the factory loses mention/DM intake and proposals, thread lines, `forge.push` cards, App Home, and `@factory link`. MCP, the CLI and the web UI are unaffected.
 
-- mention intake and proposals;
-- thread lines;
-- `forge.push` cards;
-- `@factory link`.
+### What each transport proves
 
-MCP, the CLI and the web UI are unaffected.
+The adapter writes every Slack card, its buttons, and each button's `value`; Slack signs what was clicked (under the Events API), not that surrounding blocks were honest. Choose between the two transports based on your threat model and ingress constraints:
+
+- **Socket Mode (`transport: socket`, default — zero public ingress):** `maku-slack` opens an outbound WebSocket using `app-token` (`xapp-`), requiring no public URL and no signing secret. **What it proves:** Slack delivers no HMAC over Socket Mode, so nothing is cryptographically proven to `maku-broker`. Every lifecycle write (`task`, `plan`, `split`, `answer`, `stop`, `retry`, `steer`, `amend`) rests on the adapter's word and is recorded with `proof: unsigned` (mirrored issue comments of unsigned amendments read `via Slack (unverified transport)`). The broker still checks `chat_links`, GitHub standing (`MayStart`/`IsMaintainer`), redaction, per-person and principal daily budgets, room membership, and four-eyes for the user the adapter names. What a compromised adapter cannot do is release code: `POST /api/chat/decisions` (`forge.push`) **fails closed** (`403 unsigned_decisions_disabled`) and the card renders a read-only link to the OIDC Room Web UI. Enabling `global.slack.allowUnsignedDecisions: true` turns `forge.push` buttons on under Socket Mode and raises the persistent `chat_unsigned_deputy` warning on `GET /api/install` and the Web UI install banner.
+- **Tier-2 Hardened Events API (`transport: events` — broker-verified proofs):** Switch to Events API when you want cryptographic click verification or clickable `forge.push` approval cards without an unsigned-deputy warning. Slack's signing secret is mounted **exclusively on `maku-broker`** (never `maku-slack`). Non-action events and non-write clicks go to `POST /api/chat/verify` first; every write click rides raw bytes plus `X-Slack-Signature` and `X-Slack-Request-Timestamp` to its `/api/chat/*` route, where `maku-broker` verifies HMAC-SHA256 and the ±5-minute timestamp window, inserts a single-use row into Postgres `chat_replay_fence` across replicas (`409 replay_detected`), checks workspace/route/action/target/thread/`by`/`confirmTTL`, and checks both `th` (first 32 hex chars of SHA-256 over exact UTF-8 bytes) and the signed card snapshot's plain-text `maku_text` block (`400 text_hash_mismatch`). Every verified event records `proof: signed`, and downgrade attempts (`transport: socket` against an `events` provider) are refused `403 proof_required`. Surrounding card dressing remains the adapter's.
+
+To upgrade an install from Socket Mode to Tier-2 Hardened Events API, set `transport: events`, point `global.slack.signingSecret` at a Secret containing `signing-secret` in the release namespace, enable `expose.slack`, and update the Slack App manifest (`socket_mode_enabled: false` + Request URL `https://<hostname>/slack/events`):
+
+```yaml
+global:
+  slack:
+    enabled: true
+    teamID: T0123ABCD
+    transport: events
+    signingSecret:
+      existingSecret: factory-slack-signing   # mounted on maku-broker ONLY (never maku-slack)
+      key: signing-secret
+
+expose:
+  slack:
+    enabled: true
+    hostnames: [factory-slack.example.com]    # Event Subscriptions + Interactivity -> POST /slack/events
+```
+
+```mermaid
+sequenceDiagram
+  participant U as Slack user
+  participant S as Slack
+  participant A as maku-slack (no signing-secret)
+  participant B as maku-broker
+  participant PG as Postgres
+
+  alt Socket Mode (transport: socket, default)
+    A->>S: Outbound WSS (xapp- connections:write)
+    U->>S: Click Confirm / Decide
+    S->>A: block_actions over WSS (no HMAC)
+    A->>B: POST /api/chat/* (Bearer JWT + identity envelope)
+    B->>B: Check chat_links, GitHub standing, budgets, four-eyes
+    Note over B: Lifecycle writes record proof: unsigned — forge.push fails closed (403) unless allowUnsignedDecisions is true
+  else Hardened Events API (transport: events)
+    U->>S: Mention / message or click Confirm / Decide
+    S->>A: HTTPS POST /slack/events (raw body + X-Slack-Signature)
+    opt Non-write event or non-write click
+      A->>B: POST /api/chat/verify (raw body + headers)
+      B->>B: Verify HMAC-SHA256 with broker-only signing-secret (+/-5m)
+      B-->>A: 200 ok
+    end
+    opt Write click (Confirm or forge.push Decide)
+      A->>B: POST /api/chat/* (rawBodyBase64 + headers)
+      B->>B: Verify HMAC-SHA256, route/action/target/by/TTL, th + maku_text
+      B->>PG: INSERT chat_replay_fence (single-use across replicas)
+      B->>B: Check chat_links, GitHub standing, budgets, four-eyes
+      Note over B: Records proof: signed — downgrade to socket refused 403
+    end
+  end
+```
 
 ## Manifest
 
-The App is one workspace's: create it from this manifest, install it, and put the bot token and, under Socket Mode, an app-level token with `connections:write` (Basic Information, App-Level Tokens) in the secret store.
+The App is one workspace's: create it from this YAML manifest, install it, and put the bot token (`xoxb-`) and bot user ID in `slackSecret`. Under **Socket Mode** (the default), also create an **App-Level Token** (`xapp-`) with scope `connections:write` under *Basic Information → App-Level Tokens* and store it as `app-token` in `slackSecret`.
 
-```json
-{
-  "display_information": { "name": "Maku" },
-  "features": {
-    "bot_user": { "display_name": "maku", "always_online": true },
-    "app_home": { "home_tab_enabled": true, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false }
-  },
-  "oauth_config": {
-    "scopes": { "bot": ["app_mentions:read", "chat:write", "channels:history", "groups:history", "im:history", "im:read",
-      "im:write", "pins:write", "users:read"] }
-  },
-  "settings": {
-    "event_subscriptions": {
-      "bot_events": ["app_mention", "message.channels", "message.groups", "message.im", "app_home_opened"]
-    },
-    "interactivity": { "is_enabled": true },
-    "org_deploy_enabled": false,
-    "socket_mode_enabled": true
-  }
-}
+```yaml
+display_information:
+  name: Maku
+features:
+  bot_user:
+    display_name: maku
+    always_online: true
+  app_home:
+    home_tab_enabled: true
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - channels:history
+      - groups:history
+      - im:history
+      - im:read
+      - im:write
+      - pins:write
+      - reactions:write
+      - users:read
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+      - message.groups
+      - message.im
+      - app_home_opened
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
 ```
 
-**Socket Mode** (the default) needs no request URL: Slack sends events and button presses over the App's own WebSocket, which the app-level token opens, so the WebSocket is what proves they are Slack's. Each envelope is acknowledged once the App's bounded worker pool has taken it; one the pool refuses (full, or draining) is left unacknowledged and counted as `busy`. Slack delivers an unacknowledged event again; an unacknowledged button press is not redelivered (the person sees Slack's error) and is pressed again.
+**Socket Mode** (the default) needs no request URL: Slack sends events and button presses over the App's own WebSocket, which the app-level token opens. Each envelope is acknowledged once the App's bounded worker pool has taken it; one the pool refuses (full, or draining) is left unacknowledged and counted as `busy`. Slack delivers an unacknowledged event again; an unacknowledged button press is not redelivered (the person sees Slack's error) and is pressed again.
 
-**The Events API** (`transport: events`) sets `socket_mode_enabled: false` and one request URL in two places: `https://maku-slack.<domain>/slack/events` under Event Subscriptions and the same URL under Interactivity & Shortcuts. One door serves both: the content type says whether an event or a button press arrived. The App also answers `POST /slack/interactions`, the same door, for an install that routes that path itself; the umbrella's `expose.slack` route is `/slack/events` alone. The App holds no signing secret, so it acts on nothing before the broker has verified it: an event goes to `POST /api/chat/verify` first; a button press that writes (Confirm cards, decisions) rides, raw bytes and Slack's two signature headers, to the broker's action route, which verifies and fences it there; any other press is verified first ([security]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})). A write press with no signature or a timestamp more than five minutes off is refused at the door. Both URLs change when the App moves (a cloud move, a new domain). Left stale, every button press gets Slack's generic `could not handle this payload` while events still arrive. After any move, press one proposal's Confirm before anything else and check that `maku_slack_app_requests_total{route="interactions"}` rose ([operations]({{< relref "/docs/operate/factory.md#intents-in-shadow" >}})).
+**The Events API** (`transport: events`) sets `socket_mode_enabled: false` and one request URL in two places: `https://factory-slack.<domain>/slack/events` under Event Subscriptions and the same URL under Interactivity & Shortcuts. One door serves both: the content type says whether an event or a button press arrived. The App also answers `POST /slack/interactions`, the same door, for an install that routes that path itself; the umbrella's `expose.slack` route is `/slack/events` alone. The App holds no signing secret, so it acts on nothing before the broker has verified it: an event goes to `POST /api/chat/verify` first; a button press that writes (Confirm cards, decisions) rides, raw bytes and Slack's two signature headers, to the broker's action route, which verifies and fences it there; any other press is verified first ([security]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})). A write press with no signature or a timestamp more than five minutes off is refused at the door. Both URLs change when the App moves (a cloud move, a new domain). Left stale, every button press gets Slack's generic `could not handle this payload` while events still arrive. After any move, press one proposal's Confirm before anything else and check that `maku_slack_app_requests_total{route="interactions"}` rose ([operations]({{< relref "/docs/operate/factory.md#intents-in-shadow" >}})).
 
 A click that gets no answer (under the Events API, typically the broker could not be reached to verify it) can be pressed again: the broker fences every write, so a repeat of one that did land is answered as a duplicate and acts once.
 
-`chat:write` covers `chat.update` (a card rewritten in place), `chat.postEphemeral` (the line one clicker sees) and the [self-serve link](#self-serve-link)'s answer, a direct message from the bot. `pins:write` pins a filed task's Filed line. `users:read` is optional: with it the link page names the Slack user by their handle, then their display name (`users.info`), without it by their id only. `message.im` and the `im:` scopes carry the [DM](#direct-messages) intake; `app_home_opened` the [App Home](#app-home). No reaction is read: a check mark files nothing.
+`chat:write` covers `chat.update` (a card rewritten in place), `chat.postEphemeral` (the line one clicker sees) and the [self-serve link](#self-serve-link)'s answer, a direct message from the bot. `pins:write` pins a filed task's Filed line; `reactions:write` allows lightweight bot reactions when enabled. `users:read` is optional: with it the link page names the Slack user by their handle, then their display name (`users.info`), without it by their id only. `message.im` and the `im:` scopes carry the [DM](#direct-messages) intake; `app_home_opened` the [App Home](#app-home). No reaction is read: a check mark files nothing.
 
 Replies (a reply re-plans a proposal, and a filed thread answers its closed phrases and draws its confirmations) need the `message.channels` (and, for private channels, `message.groups`) bot events. Without them, mentions work and replies are never seen.
 
@@ -164,6 +237,16 @@ webhooks:
 - `repositories` is required.
 - `secretFile` is the same key as the App's `webhookKeyFile`: one or two base64 lines, each at least 32 bytes decoded.
 
+## Private repositories
+
+Chat filings never trust a client-supplied `dataClass`: the broker and factory derive it server-side from repository visibility (`private: true` → `internal`, failing closed with `access_unverified` if visibility cannot be read). Filing or reading private-repository tasks from Slack requires **all three independent locks** at once:
+
+1. **Lock 1 — Repository owner consent:** set `spec.privateCode.acknowledged: true` on the `Repository` CR (checked by `maku-factory`; absent → `private_code_unacknowledged`). See [Private code]({{< relref "/docs/install/_index.md#private-code" >}}).
+2. **Lock 2 — Internal planner route (and optional internal classifier):** configure `human.intake.plan.internal` in `maku-broker` so private-repository planning text never crosses a public-only model route (absent → `private_planner_unavailable`). For Tier-1 natural-language classification on private rooms, also enable `maku-gateway`'s `clients.classifierInternal` and `maku.broker.chat.intents.internal.enabled: true` (`human.chat.intents.internalURL` + `internalAPIKeyFile`; [gateway]({{< relref "/docs/install/gateway.md#the-planner-and-the-classifier" >}})). Without an internal classifier route, Tier-1 skips cleanly (`private_classifier_unavailable`) while Tier-0 phrases and pause captures continue offline with zero LLM egress. Internal rooms and DMs never store reply samples.
+3. **Lock 3 — Per-provider chat opt-in:** set `global.slack.allowPrivateRepos: true` (`human.chat.providers.slack.allowPrivateRepos: true`, default `false` because Slack retains message history on SaaS infrastructure; absent → `chat_private_repos_disabled`).
+
+**When Lock 3 is off (`allowPrivateRepos: false`):** filing a private-repository task from Slack is refused (`chat_private_repos_disabled`) with a one-line pointer to the OIDC Web UI or `maku` CLI. Private-repository tasks filed from the Web UI or CLI still stay protected across Slack reads: `my tasks`, `inbox`, App Home, and thread reads return an `internal` room only as a **restricted stub** (room id, `restricted: true`, and Room UI link — no title, repository name, summary, or diff text), and the optional [team feed](#the-team-feed) posts only its phase and Room UI link.
+
 ## Flows
 
 **Proposal.** A mention is the request, in the person's own words; no template. A mention carrying a GitHub pull request URL and `review` drafts a `review` plan (one read-only reviewer verdict on that pull request). The App calls `handoff` (and the broker's plan re-validation for the canonical plan hash and offered workflows) and posts **one plan message** (`Plan v1`) in the thread: the repository, the issue (with the planner's suggestion when the repository's catalogue answered — no merge policy or outcome is named before a pull request exists), and one workflow card section (`Workflow`, `Will run`, `Cost`), then Confirm and Cancel. The broker stores the plan for 24 hours under its handoff id; the message's metadata (`factory_proposal`: `id`, `hash`, `author`, `rev`, `repo`) carries the handoff id and revision rather than the plan body. A plan the composer wrote because the planner could not is labelled as such. When the plan's author maintains the repository and the re-validation offers workflows, the message also carries a static select whose first option is `Factory's choice: <workflow>` and whose other options carry each workflow's bare name, description and dollar ceiling (trimmed at a word boundary within Slack's 75-character option description limit); nothing for anyone else, nor while a gap remains. Choosing a workflow pins it: the App has the broker re-validate the stored plan with `{id, on_behalf_of, workflow}` (no model call, no daily plan) and redraws the message as the next revision with its new hash; Confirm binds the hash shown, so a Confirm on the hash the select replaced is refused `plan_changed`. The broker checks the pin against the presser's own catalogue, so a person who is not a maintainer is refused `not_maintainer` in an ephemeral line and the message stays as it was. A refused plan is one `Not proposed: …` line per closed reason. With planning off or unavailable on the broker, a mention answers the fixed line `Planning is not available here; file on GitHub.`. In a thread that already holds a proposal whose planner later went away, a reply or a mention is told `Not re-planned: this deployment no longer plans from Slack; …` and nothing is planned beside it. The two refusals made before the planner is asked — a request past 16 KB and a thread already filed or cancelled — stay the proposal's, with its lines, and count as a proposal `mention`.
@@ -208,7 +291,7 @@ An answer is at most 12 lines; a longer one is cut at the tenth with `…`. Ever
 
 **The pause cards.** When a task pauses on its plan (`plan_review`) or on a proposed split (`split_proposed`), and the thread's channel lists `plan` or `split` in `intentActions` (a DM has both on), the thread gets one card instead of the waiting line. The plan card shows the plan's task and its first five steps, quoted inert, with `Approve plan` and `Split` buttons, and says to reply in the thread with what to change (a revise note). The split card says the parts are on the issue and in the Room UI, with `Accept split` and `Keep as one`. A button opens a ten-minute confirmation for whoever pressed it (`Approve plan for #<issue>` and the like); the plan's buttons are the requester's, the split's anyone's in the thread. A restricted room's card is its Room UI link alone, with no plan, issue number or button. One card is posted per pause round: the same pause announced again posts nothing, and once the round is decided (from Slack, its revise included) the card is rewritten to its outcome and its buttons go.
 
-**Stop, retry and answering a question.** When a channel lists `stop` in `intentActions`, `room.waiting_for_human` lines carry a `Stop` button; when it lists `retry`, escalated `room.ended` lines carry `Retry` and `Run again deeper` buttons (merged, stopped and completed end lines carry none). Pressing a button posts the same ten-minute confirmation named to the presser as typing the phrase. When a channel lists `answer` in `intentActions` and the task waits on a scoper question (`needs_author` or an open `scope.question` on an escalated or waiting task), any reply that is not one of the closed phrases above posts a ten-minute confirmation named to the reply's author (`I understood: answer "<exact words>"`) with `Answer` and `Cancel`. Only the named presser may confirm or cancel (`Only @<user> confirms this.`); after ten minutes a press answers `This confirmation expired.` and clears the buttons. Confirm calls the chat action route, `POST /api/chat/stops`, `/api/chat/retries` or `/api/chat/answers` (the same core as [the legacy Slack routes]({{< relref "/docs/reference/api.md#post-apislackstops-post-apislackretries-and-post-apislackanswers" >}}), with the click as its identity under Socket Mode and its raw request as proof under the Events API), when `human.slackStop`, `human.slackRetry` or `human.slackAnswer` is on, which re-resolves the GitHub login from `slack_links` and forwards to the factory's [`POST /v1/tasks/{task}/stops`, `/retries` and `/answers`]({{< relref "/docs/reference/api.md#post-v1taskstaskstops-post-v1taskstaskretries-and-post-v1taskstaskanswers" >}}) to verify repository access and apply the transition; the confirmation message is rewritten in place (`Stopped.`, `Retried.`, `Stepped up and queued.`, `Answered — scoper restarted.`, `Answered — a maintainer will restart the task.`, `Only a maintainer of this repository can stop a task.`, `Only the issue author or a maintainer of this repository can answer this question.`, `This task is not running.`, `This task is not escalated.`, `This task has no deeper workflow to step up to.`, `The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.`, `Stepping up costs more than the cost confirmed for this task. To run the deeper workflow, start the task again with it (New task, or maku start --workflow <name>), which confirms its higher cost.`, `This task is not waiting for an answer.`).
+**Stop, retry and answering a question.** When a channel lists `stop` in `intentActions`, `room.waiting_for_human` lines carry a `Stop` button; when it lists `retry`, escalated `room.ended` lines carry `Retry` and `Run again deeper` buttons (merged, stopped and completed end lines carry none). Pressing a button posts the same ten-minute confirmation named to the presser as typing the phrase. When a channel lists `answer` in `intentActions` and the task waits on a scoper question (`needs_author` or an open `scope.question` on an escalated or waiting task), any reply that is not one of the closed phrases above posts a ten-minute confirmation named to the reply's author (`I understood: answer "<exact words>"`) with `Answer` and `Cancel`. Only the named presser may confirm or cancel (`Only @<user> confirms this.`); after ten minutes a press answers `This confirmation expired.` and clears the buttons. Confirm calls `POST /api/chat/stops`, `/api/chat/retries`, or `/api/chat/answers` under `human.chat.providers.slack` (with the click as its identity under Socket Mode and the raw signed request as proof under Events API; legacy `human.slack*` blocks and [`/api/slack/*`]({{< relref "/docs/reference/api.md#post-apislackstops-post-apislackretries-and-post-apislackanswers" >}}) routes remain accepted for one release cycle and cannot be mixed with `human.chat`), which re-resolves the GitHub login from `chat_links` and forwards to the factory's [`POST /v1/tasks/{task}/stops`, `/retries` and `/answers`]({{< relref "/docs/reference/api.md#post-v1taskstaskstops-post-v1taskstaskretries-and-post-v1taskstaskanswers" >}}) to verify standing (repository maintainers, or for `stop`/`retry` the task's requester where `access.start` lets them start, with write access) and apply the transition; the confirmation message is rewritten in place (`Stopped.`, `Retried.`, `Stepped up and queued.`, `Answered — scoper restarted.`, `Answered — a maintainer will restart the task.`, `Only a maintainer of this repository can stop a task.`, `Only the issue author or a maintainer of this repository can answer this question.`, `This task is not running.`, `This task is not escalated.`, `This task has no deeper workflow to step up to.`, `The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.`, `Stepping up costs more than the cost confirmed for this task. To run the deeper workflow, start the task again with it (New task, or maku start --workflow <name>), which confirms its higher cost.`, `This task is not waiting for an answer.`).
 
 ## Understanding a reply
 
@@ -218,7 +301,7 @@ In **shadow** nothing a person can see changes. The thread gets exactly today's 
 
 **Live** is a channel set to `on`, or a DM, under a broker whose mode is `on`. A read label (`status`, `needs`, `changes`, `pr`) is answered as its phrase is (`outcome="answered"`). A write label posts the confirmation its phrase would, with the label's text span (or the whole reply) as the quoted text (`outcome="proposed"`); its act must be on where the reply was made, or the thread gets the line saying it is off (`outcome="act_off"`). An `unknown` label, which is also what a low confidence or a label outside the task's pause becomes, gets the unknown line (`outcome="hinted"`). No reply approves, steers, stops or confirms anything by itself: the most a label earns is a confirmation only the requester can press.
 
-What shadow keeps is the channel's choice. With `collectReplies: true` each classified reply is stored, with its label, through the redactor, for `human.slackIntents.retentionDays` (30 by default) and then deleted; the broker's retention job removes it with the rooms. Without the flag nothing is stored, so the platform holds no copy of thread text. `maku-broker intent-samples` exports what is stored, to label it and to measure the classifier ([operations]({{< relref "/docs/operate/factory.md#intents-in-shadow" >}})).
+What shadow keeps is the channel's choice. With `collectReplies: true` each classified reply is stored, with its label, through the redactor, for `human.chat.intents.retentionDays` (30 by default) and then deleted; the broker's retention job removes it with the rooms. Without the flag nothing is stored, so the platform holds no copy of thread text. `maku-broker intent-samples` exports what is stored, to label it and to measure the classifier ([operations]({{< relref "/docs/operate/factory.md#intents-in-shadow" >}})).
 
 **File.** The Confirm card's Confirm files the task only when all of these hold: the card is the bot's own, re-read from Slack, and binds the thread's latest proposal with a matching hash; the presser is the proposal's author; the card is younger than `confirmTTL`; its line is the one it showed; the user is linked, in `onBehalfOf.slack` or by a [self-serve link](#self-serve-link), and the repository is still served where the proposal was made. The broker files the stored plan for `slack:<team>/<user>` and binds every room it made to the thread in its own thread store, so a second Confirm on any revision is a duplicate and files nothing. A thread too long to read (over 5 pages) fails closed: nothing is edited or filed.
 
@@ -276,13 +359,13 @@ The link routes answer `Referrer-Policy: same-origin` (the rest of the rooms UI 
 
 A Slack user links themselves instead of waiting for an `onBehalfOf.slack` entry in git ([design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-10-28-slack-self-serve-link-design.md)):
 
-1. `link` in your DM with the App (or `@maku link` in a served channel). The App calls the broker's `slack_link_code` with its team and user id (and handle and display name, with `users:read`) and answers **in a direct message from the bot** (only that user sees it; the first line is the labelled link and the bare URL follows on its own line; it says never to send it to anyone; the thread gets a one-line pointer, never the URL; if the DM fails, an ephemeral in the channel, not in the thread, is the fallback, and the Slack error is logged) with `https://rooms.<domain>/link/slack?code=<code>`: single use, 10 minutes, replacing their earlier code.
-2. The user opens it, signs in to the rooms UI (your identity provider), and sees `Link Slack user @handle (<id>) in workspace <team> to your account (GitHub: @login)?`, the display name below it marked as set by that user, and "never confirm a link someone sent you". **Link** posts the form, from the web UI's session only (a maku or MCP token is refused); the broker records `slack(team/user) → the account`.
-3. From then on their Confirm files sponsored by that account's **current** GitHub login, still held to the repository's maintainers: a link grants nothing a maintainer did not have.
+1. `link` in your DM with the App (or `@maku link` in a served channel). The App calls the broker's `chat_link_code` (alias `slack_link_code`) with its team and user id (and handle and display name, with `users:read`) and answers **in a direct message from the bot** (only that user sees it; the first line is the labelled link and the bare URL follows on its own line; it says never to send it to anyone; the thread gets a one-line pointer, never the URL; if the DM fails, an ephemeral in the channel, not in the thread, is the fallback, and the Slack error is logged) with `https://rooms.<domain>/link/chat/slack?code=<code>` (alias `/link/slack`): single use, 10 minutes, replacing their earlier code.
+2. The user opens it, signs in to the rooms UI (your identity provider), and sees `Link Slack user @handle (<id>) in workspace <team> to your account (GitHub: @login)?`, the display name below it marked as set by that user, and "never confirm a link someone sent you". **Link** posts the form, from the web UI's session only (a maku or MCP token is refused); the broker records `chat:slack:<team>/<user> → the account` in `chat_links`.
+3. From then on their Confirm files sponsored by that account's **current** GitHub login, still held to the repository's standing: a link grants nothing the account did not have.
 
-`@factory unlink` removes the user's self-serve link (never a config entry); the page, opened without a code, lists the account's links with an Unlink button each. Refusals on the page: the code expired or was used, the code is for another workspace, the account has no GitHub link (with the broker's [GitHub account link]({{< relref "/docs/use/github-link.md" >}}) on, the page sends them to `/link/github`), it holds 5 Slack users already, or the Slack user is linked to another account (it unlinks first: a link never moves silently). With the broker's `human.slackLink` off, both commands answer that self-serve linking is not turned on. `link` and `unlink` are the whole mention; a draft whose title holds the word is a draft.
+`unlink` in your DM (or `@maku unlink` in a channel) removes the user's self-serve link (never a config entry); the page, opened without a code, lists the account's links with an Unlink button each. Refusals on the page: the code expired or was used, the code is for another workspace, the account has no GitHub link (with the broker's [GitHub account link]({{< relref "/docs/use/github-link.md" >}}) on, the page sends them to `/link/github`), it holds 5 Slack users already, or the Slack user is linked to another account (it unlinks first: a link never moves silently). With `human.chat.providers.slack` off (and no legacy `human.slackLink`), both commands answer that self-serve linking is not turned on. `link` and `unlink` are the whole mention; a draft whose title holds the word is a draft.
 
-Both sides must opt in: the broker's `human.slackLink` (principal, team, repository; [integration]({{< relref "/docs/install/integration.md" >}})) and the factory's `onBehalfOf.slackLinks` ([The factory]({{< relref "/docs/reference/sponsored-principals.md" >}})). A user in `onBehalfOf.slack` keeps that entry whatever they link: **the config wins**.
+Both sides must opt in: the broker's `human.chat.providers.slack` (principal, workspace, optional `linkRepository`; [integration]({{< relref "/docs/install/integration.md" >}})) and the factory's `onBehalfOf.slackLinks` ([The factory]({{< relref "/docs/reference/sponsored-principals.md" >}})). A user in `onBehalfOf.slack` keeps that entry whatever they link: **the config wins**.
 
 ### Follow and the end line
 
@@ -332,7 +415,7 @@ The adapter carries helpers for the broker-authorized typed learning actions (`n
 
 ## What it never does
 
-- **Answer anything but a `forge.push` approval, and only from a card's button — or stop, retry, answer a task's question, decide its plan or split, queue a note for its next run or amend it only from its confirmation's button.** A signed press on the card the App itself posted decides that approval, for `forge.push` only, as the linked human the broker resolves — one class, no reason (the decision carries an empty one), and no steering; and a signed press on a `factory_act` confirmation by the person it names stops a queued or running task, retries an escalated one, answers an open scoper question, approves, revises or splits a plan, accepts or declines a split, queues a note for the next run, or amends the task, as the linked human. Everything below still holds everywhere else.
+- **Answer anything but a `forge.push` approval, and only from a card's button — or stop, retry, answer a task's question, decide its plan or split, queue a note for its next run or amend it only from its confirmation's button.** A button click on the card the App itself posted (broker-verified under Events API, or refused by default under Socket Mode unless `allowUnsignedDecisions: true`) decides that approval, for `forge.push` only, as the linked human the broker resolves — one class, no reason (the decision carries an empty one), and no steering; and a Confirm click on a `factory_act` confirmation by the person it names stops a queued or running task, retries an escalated one, answers an open scoper question, approves, revises or splits a plan, accepts or declines a split, queues a note for the next run, or amends the task, as the linked human. Everything below still holds everywhere else.
 - Answer an approval, steer a run, or execute a command directly from a thread reply. A reply is an edit before filing (the author's, re-planning a proposal), one of the closed phrases after (where a write, when listed in `intentActions`, posts a confirmation card for the requester and never acts by itself), and never a way to steer a running harness: `steer:` queues a note for the next run. A reply that is only a ✅ files nothing; any other reply in a proposal's thread from anyone else is dropped unread, and one in a filed proposal's thread is answered and acts on nothing — saying `approve`, `deny` or `/factory retry` in the thread of a card does nothing at all, and neither does a ✅ on the card.
 - Decide any other class, from any surface it owns: `forge.pr`, `forge.other`, `mcp.write`, `shell.high` and `egress.new` stay on the room page, and a press on a card for another class is `not_supported`.
 - Merge. A card's approval releases one push; merging stays a review of the current head on GitHub.

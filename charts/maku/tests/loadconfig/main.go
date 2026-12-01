@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Smana/maku/internal/chat/slack"
@@ -124,6 +125,120 @@ func main() {
 				return fmt.Errorf("slackIntents is off, want on")
 			}
 			return gatewayRoute("human.slackIntents", si.URL, si.APIKeyFile, "classifier")
+		}
+	case "broker-chat-socket":
+		// Consolidated human.chat in Socket Mode: enabled, socket transport, no signing secret, no
+		// chat_unsigned_deputy and no deprecation warning.
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			s := c.Human.Chat.Providers.Slack
+			if s == nil || !s.Enabled || c.ChatSynthesized() {
+				return fmt.Errorf("chat.providers.slack = %+v (synthesized=%v), want native enabled", s, c.ChatSynthesized())
+			}
+			if s.Transport != config.ChatTransportSocket || s.SigningSecretFile != "" {
+				return fmt.Errorf("transport=%q signingSecretFile=%q, want socket and empty", s.Transport, s.SigningSecretFile)
+			}
+			if slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
+				return fmt.Errorf("effective unsafe %v unexpectedly contains %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
+			}
+			if len(c.Warnings) != 0 {
+				return fmt.Errorf("unexpected warnings: %v", c.Warnings)
+			}
+			return nil
+		}
+	case "broker-chat-events":
+		// Consolidated human.chat in Events API mode: signingSecretFile set under /etc/room-broker/chat-slack/.
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			s := c.Human.Chat.Providers.Slack
+			if s == nil || !s.Enabled || c.ChatSynthesized() {
+				return fmt.Errorf("chat.providers.slack = %+v (synthesized=%v), want native enabled", s, c.ChatSynthesized())
+			}
+			if s.Transport != config.ChatTransportEvents || !strings.HasPrefix(s.SigningSecretFile, "/etc/room-broker/chat-slack/") {
+				return fmt.Errorf("transport=%q signingSecretFile=%q, want events and /etc/room-broker/chat-slack/*", s.Transport, s.SigningSecretFile)
+			}
+			if slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
+				return fmt.Errorf("effective unsafe %v unexpectedly contains %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
+			}
+			return nil
+		}
+	case "broker-chat-unsigned":
+		// Socket Mode + allowUnsignedDecisions: true derives chat_unsigned_deputy in EffectiveUnsafe()
+		// without Helm emitting it in install.unsafe.
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			s := c.Human.Chat.Providers.Slack
+			if s == nil || !s.Enabled || s.Transport != config.ChatTransportSocket || !s.AllowUnsignedDecisions {
+				return fmt.Errorf("chat.providers.slack = %+v, want socket with allowUnsignedDecisions", s)
+			}
+			if slices.Contains(c.Install.Unsafe, config.UnsafeChatUnsignedDeputy) {
+				return fmt.Errorf("install.unsafe %v must not contain %s (broker derives it)", c.Install.Unsafe, config.UnsafeChatUnsignedDeputy)
+			}
+			if !slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
+				return fmt.Errorf("EffectiveUnsafe %v missing %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
+			}
+			return nil
+		}
+	case "broker-chat-legacy":
+		// Legacy human.slack* alone: loads with deprecation warning, synthesized socket provider, no chat_unsigned_deputy.
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			s := c.Human.Chat.Providers.Slack
+			if !c.ChatSynthesized() || s == nil || s.Transport != config.ChatTransportSocket {
+				return fmt.Errorf("synthesized=%v slack=%+v, want synthesized socket provider", c.ChatSynthesized(), s)
+			}
+			if slices.Contains(c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy) {
+				return fmt.Errorf("EffectiveUnsafe %v unexpectedly contains %s", c.EffectiveUnsafe(), config.UnsafeChatUnsignedDeputy)
+			}
+			if len(c.Warnings) == 0 || !strings.Contains(strings.ToLower(c.Warnings[0]), "deprecated") {
+				return fmt.Errorf("warnings = %v, want deprecation warning", c.Warnings)
+			}
+			return nil
+		}
+	case "broker-chat-intents-gateway":
+		// Consolidated human.chat.intents wired to modelGateway (both public and internal classifier),
+		// with mode normalized to "on".
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			ci, on := c.ChatIntents()
+			if !on {
+				return fmt.Errorf("human.chat.intents is off, want on")
+			}
+			if ci.Mode != config.ChatIntentsOn {
+				return fmt.Errorf("human.chat.intents.mode = %q, want %q", ci.Mode, config.ChatIntentsOn)
+			}
+			if err := gatewayRoute("human.chat.intents", ci.URL, ci.APIKeyFile, "classifier"); err != nil {
+				return err
+			}
+			return gatewayRoute("human.chat.intents.internal", ci.InternalURL, ci.InternalAPIKeyFile, "classifier-internal")
+		}
+	case "broker-chat-intents-mode-on":
+		// Bare mode=on (or YAML 1.1 boolean on) still loads as "on".
+		load = func(p string) error {
+			c, err := config.Load(p)
+			if err != nil {
+				return err
+			}
+			ci, on := c.ChatIntents()
+			if !on || ci.Mode != config.ChatIntentsOn {
+				return fmt.Errorf("chatIntents on=%v mode=%q, want on and %q", on, ci.Mode, config.ChatIntentsOn)
+			}
+			return nil
 		}
 	case "run-controller":
 		load = func(p string) error { _, err := runctl.LoadConfig(p); return err }

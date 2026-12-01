@@ -125,11 +125,24 @@ func secretFiles(in Inputs) map[string][]byte {
 		comment: "The " + defaultStr(a, "models.provider", "anthropic") + " API key the model gateway sends (D7): never a run's.",
 		keys:    []kv{{defaultStr(a, "models.key", "apiKey"), ""}}})
 	if a.Bool("slack.enabled") {
+		appKeys := []kv{{"bot-token", ""}, {"bot-user-id", ""}}
+		if slackTransport(a) == "socket" {
+			appKeys = append(appKeys, kv{"app-token", ""})
+		}
+		princKeys := []kv{{"client-id", a.String("slack.clientID")}, {"client-secret", ""}}
+		if p := a.String("identity.projectID"); p != "" {
+			princKeys = append(princKeys, kv{"project-id", p})
+		}
 		out["templates/slack.yaml"] = join(ns,
-			secretManifest{name: secretSlackApp, comment: "The Slack App's own credentials (docs/slack.md#install).",
-				keys: []kv{{"bot-token", ""}, {"bot-user-id", ""}, {"app-token", ""}}},
+			secretManifest{name: secretSlackApp, comment: "The Slack App's own credentials (docs/use/slack.md#install); never a signing secret.",
+				keys: appKeys},
 			secretManifest{name: secretSlackPrinc, comment: "The Slack App's machine client at your issuer (client credentials).",
-				keys: []kv{{"client-id", a.String("slack.clientID")}, {"client-secret", ""}}})
+				keys: princKeys})
+		if slackTransport(a) == "events" {
+			out["templates/room-broker-chat-slack.yaml"] = join(ns,
+				secretManifest{name: secretBrokerSlackSigning, comment: "Slack's signing secret for Events API verification: mounted in maku-broker alone, never in maku-slack.",
+					keys: []kv{{"signing-secret", ""}}})
+		}
 	}
 	return out
 }
@@ -172,6 +185,12 @@ func OutDashSecrets(a Answers) []string {
 				defaultStr(a, "database.retentionSecret", "rooms-retention-dsn"))
 		}
 		names = append(names, defaultStr(a, "models.secret", "model-provider"))
+		if a.Bool("slack.enabled") {
+			names = append(names, secretSlackApp, secretSlackPrinc)
+			if slackTransport(a) == "events" {
+				names = append(names, secretBrokerSlackSigning)
+			}
+		}
 	}
 	return names
 }

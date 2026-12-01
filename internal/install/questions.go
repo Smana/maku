@@ -85,6 +85,7 @@ var (
 	labelRE        = regexp.MustCompile(`^([a-z0-9.-]+/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?=[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$`)
 	pinRE          = regexp.MustCompile(`^(maku-[a-z-]+)=([A-Za-z0-9_.-]+@sha256:[0-9a-f]{64})$`)
 	slackIDRE      = regexp.MustCompile(`^[CT][A-Z0-9]{2,}$`)
+	slackChannelRE = regexp.MustCompile(`^[CG][A-Z0-9]{2,20}$`)
 	priceRE        = regexp.MustCompile(`^([A-Za-z0-9._-]+)=([0-9]+(\.[0-9]+)?)/([0-9]+(\.[0-9]+)?)/([0-9]+(\.[0-9]+)?)$`)
 )
 
@@ -565,9 +566,15 @@ func questionTable() []Question {
 				return map[string]any{"expose.networkPolicy.from": peers("kubernetes", str(v))}
 			}, Check: dnsLabel("the namespace")},
 
-		// Slack (IN7: Slack, D20).
+		// Slack (IN7: Slack, D20, v5 §7.2).
 		{ID: "slack.enabled", Prompt: "Install the Slack App", Kind: KindBool, Default: fixed(false),
-			Keys: []string{"slack.enabled"}, Values: at("slack.enabled"),
+			Keys: []string{"global.slack.enabled", "slack.enabled"},
+			Values: func(v any, _ Answers) map[string]any {
+				if boolean(v) {
+					return map[string]any{"global.slack.enabled": true}
+				}
+				return map[string]any{"slack.enabled": false}
+			},
 			Check: func(v any, a Answers) (string, error) {
 				// F4: the App signs in with client credentials, which Dex refuses.
 				if boolean(v) && a.String("identity.family") == "dex" {
@@ -575,30 +582,66 @@ func questionTable() []Question {
 				}
 				return "", nil
 			}},
-		{ID: "slack.host", Prompt: "The public host Slack posts its events to", Kind: KindString, When: on("slack.enabled"),
+		{ID: "slack.transport", Prompt: "How the Slack App receives events: socket (Socket Mode, zero public ingress) or events (Events API, broker verifies signatures)", Kind: KindString,
+			When: on("slack.enabled"), Default: fixed("socket"),
+			Keys: []string{"global.slack.transport"}, Values: at("global.slack.transport"),
+			Check: oneOf("the Slack transport", "socket", "events")},
+		{ID: "slack.host", Prompt: "The public host Slack posts its events to", Kind: KindString,
+			When: func(a Answers) bool { return a.Bool("slack.enabled") && a.String("slack.transport") == "events" },
 			Keys: []string{"expose.slack.hostnames"},
 			Values: func(v any, _ Answers) map[string]any {
 				return map[string]any{"expose.slack.hostnames": []any{str(v)}}
 			}},
 		{ID: "slack.gateway", Prompt: "The public Gateway Slack's route attaches to, namespace/name[/listener]", Kind: KindString,
-			When: func(a Answers) bool { return a.Bool("slack.enabled") && a.String("expose.mode") == "httproute" },
+			When: func(a Answers) bool {
+				return a.Bool("slack.enabled") && a.String("slack.transport") == "events" && a.String("expose.mode") == "httproute"
+			},
 			Keys: []string{"expose.slack.parentRefs"},
 			Values: func(v any, _ Answers) map[string]any {
 				return map[string]any{"expose.slack.parentRefs": []any{parentRef(str(v))}}
+			},
+			Check: func(v any, _ Answers) (string, error) {
+				parts := strings.Split(str(v), "/")
+				if len(parts) < 2 || len(parts) > 3 || !dnsLabelRE.MatchString(parts[0]) || !dnsSubdomainRE.MatchString(parts[1]) {
+					return "", fmt.Errorf("%q is not namespace/name[/listener]", str(v))
+				}
+				return "", nil
 			}},
 		{ID: "slack.clientID", Prompt: "The Slack App's machine client id at the issuer (client credentials)", Kind: KindString,
 			When: on("slack.enabled"), Check: nonEmpty("the client id")},
 		{ID: "slack.teamID", Prompt: "Your Slack workspace's id (T...)", Kind: KindString, When: on("slack.enabled"),
-			Keys: []string{"slack.config.teamID"}, Values: at("slack.config.teamID"),
+			Keys: []string{"global.slack.teamID"}, Values: at("global.slack.teamID"),
 			Check: func(v any, _ Answers) (string, error) {
 				if !slackIDRE.MatchString(str(v)) || str(v)[0] != 'T' {
 					return "", fmt.Errorf("%q is not a Slack team id", str(v))
 				}
 				return "", nil
 			}},
-		{ID: "slack.channel", Prompt: "The Slack channel id (C...) whose mentions file work", Kind: KindString, When: on("slack.enabled"),
+		{ID: "slack.channel", Prompt: "The Slack channel id (C... or G...) whose mentions file work (empty: DM-only)", Kind: KindString,
+			When: on("slack.enabled"), Default: fixed(""),
 			Check: func(v any, _ Answers) (string, error) {
-				if !slackIDRE.MatchString(str(v)) || str(v)[0] != 'C' {
+				if str(v) == "" {
+					return "", nil
+				}
+				if !slackChannelRE.MatchString(str(v)) {
+					return "", fmt.Errorf("%q is not a Slack channel id", str(v))
+				}
+				return "", nil
+			}},
+		{ID: "slack.dmFeedChannel", Prompt: "Optional Slack channel id (C... or G...) for read-only DM task feed (empty: none)", Kind: KindString,
+			When: on("slack.enabled"), Default: fixed(""),
+			Keys: []string{"global.slack.dmFeedChannel"},
+			Values: func(v any, _ Answers) map[string]any {
+				if str(v) == "" {
+					return nil
+				}
+				return map[string]any{"global.slack.dmFeedChannel": str(v)}
+			},
+			Check: func(v any, _ Answers) (string, error) {
+				if str(v) == "" {
+					return "", nil
+				}
+				if !slackChannelRE.MatchString(str(v)) {
 					return "", fmt.Errorf("%q is not a Slack channel id", str(v))
 				}
 				return "", nil

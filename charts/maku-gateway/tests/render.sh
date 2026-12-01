@@ -69,6 +69,17 @@ yeq 'select(.kind == "HTTPRoute" and .metadata.name == "maku-clients-planner-int
   'clients /clients/planner-internal/v1/chat/completions stub-planner-internal' 'plannerInternal renders its route and backend on clients'
 yeq 'select(.kind == "AgentgatewayPolicy" and .metadata.name == "maku-clients-planner-internal") | .spec.traffic.authorization.policy.matchExpressions[0]' \
   '"maku-gateway.client.planner-internal" in jwt.aud' 'plannerInternal pins its own audience'
+rejects 'classifierInternal on a public-only provider (v5 chat Phase 4)' 'clients.classifierInternal names provider stub, whose dataClasses ([public]) exclude internal' \
+  "${minimal[@]}" --set clients.classifierInternal.enabled=true --set clients.classifierInternal.provider=stub --set clients.classifierInternal.model=m
+rejects 'classifierInternal on a model that always reasons' 'clients.classifierInternal: zai/glm-5.3 always reasons' \
+  "${minimal[@]}" --set providers.zai.preset=zai --set providers.zai.existingSecret=k --set 'providers.zai.dataClasses={public,internal}' \
+  --set clients.classifierInternal.enabled=true --set clients.classifierInternal.provider=zai --set clients.classifierInternal.model=glm-5.3
+out="$(render "${minimal[@]}" --set 'providers.stub.dataClasses={public,internal}' \
+  --set clients.classifierInternal.enabled=true --set clients.classifierInternal.provider=stub --set clients.classifierInternal.model=internal-cls)"
+yeq 'select(.kind == "HTTPRoute" and .metadata.name == "maku-clients-classifier-internal") | (.spec.parentRefs[0].sectionName + " " + .spec.rules[0].matches[0].path.value + " " + .spec.rules[0].backendRefs[0].name)' \
+  'clients /clients/classifier-internal/v1/chat/completions stub-classifier-internal' 'classifierInternal renders its route and backend on clients'
+yeq 'select(.kind == "AgentgatewayPolicy" and .metadata.name == "maku-clients-classifier-internal") | .spec.traffic.authorization.policy.matchExpressions[0]' \
+  '"maku-gateway.client.classifier-internal" in jwt.aud' 'classifierInternal pins its own audience'
 # golden NAME ARGS...: the render equals tests/golden/NAME.yaml (UPDATE_GOLDEN=1 rewrites it; review the diff).
 golden() {
   local name=$1; shift

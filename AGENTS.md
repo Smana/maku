@@ -246,6 +246,7 @@ Packages that do touch the platform name their seam:
 | `internal/bridge` | `HarnessAPI` interface with OpenHands (`Harness`) and OpenCode (`OpenCodeHarness`) loopback adapters selected by `AGENT_HARNESS`, mapping both harnesses onto the same room event envelope and control verbs |
 | `internal/factory/runs` | the `AgentRun` claim SP1's XRD accepts: its run kind (runwatch's `Kind`, from the factory's `runs:` config), the `agents.ogenki.io/*` labels and annotations (among them `agents.ogenki.io/charged-sponsor`, the chat principal a linked human's run is also charged to, which cloud-native-ref's XRD must accept), the principal `system:factory` and the Kueue queues `factory` and `interactive`; the reconciler reaches it through its `RunClient` interface only |
 | `internal/factory/config` | every deployment fact is config: repository, maintainers, the App logins, the rooms UI and broker URLs, the broker CA and token paths, the meter's URL and query, tiers and the trace collector. The vocabularies it checks against are constants: SP1's roles, C5's logical model names, the tiers and the Task CRD's template enum |
+| `internal/chat`, `internal/chat/slack`, `internal/humanapi` (`ProofVerifier`) | `internal/chat` defines the provider-agnostic `Provider` interface, write-grammar action ids, pure Confirm rules and broker HTTP/thread client (zero provider SDK, zero Kubernetes); `internal/chat/slack` implements Slack Socket Mode / Events API and Block Kit; `internal/humanapi/chatproof.go` registers per-provider `ProofVerifier` implementations (`VerifyEdge`, `VerifyAction`), `chat_replay_fence` keying and `maku_text` display binding so future Teams and Matrix adapters plug in without broker schema or route rewrites |
 | `internal/github` | GitHub's REST API and App auth; the API URL and the App's key directory are the caller's, the token scope (`pull_requests: write`, one repository; GitHub adds `metadata: read`, which the viewer reads use) is a constant |
 
 Why: the project may go platform-agnostic after the phase-7 UX sign-off, decided if 2 of 4 hold
@@ -271,3 +272,12 @@ outside demand. Keeping the seams clean now makes that decision cheap.
   factory's `:8082` serves the same loader when `api.tls` is set, and the broker refuses an
   `http://` `factoryURL` unless `factoryInsecure: true`. Never `InsecureSkipVerify`, tests
   included (use `httptest.NewTLSServer`'s client, or `tlsreloadtest.WritePair` and a root pool).
+- **Broker-only chat signing secrets and zero-Kubernetes adapters.** A chat adapter (`maku-slack`)
+  never mounts or reads a provider signing secret (`signingSecretFile` is refused by its config
+  loader) and never accesses Kubernetes (`hack/slackdeps.sh` enforces zero `k8s.io` /
+  `controller-runtime` imports; pods set `automountServiceAccountToken: false` with no `Role`,
+  `RoleBinding` or apiserver egress; thread state lives in broker Postgres `chat_threads`). Under
+  signed transports (`transport: events`), `maku-broker` alone holds `signing-secret`, verifies raw
+  payloads, enforces `chat_replay_fence`, and checks `textHash` + `maku_text` display binding; under
+  unsigned transports (`transport: socket`), `forge.push` fails closed unless
+  `allowUnsignedDecisions: true` (surfacing `chat_unsigned_deputy`).

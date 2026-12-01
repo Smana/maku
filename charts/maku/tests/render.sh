@@ -982,5 +982,136 @@ done
 ykind Deployment 'select(.metadata.name == "maku-learning-api") | .spec.template.spec.initContainers[0].args[0] == "migrate"' 'learning provisioned: api runs migrate initContainer'
 ykind CronJob 'select(.metadata.name == "maku-learning-retention") | .spec.jobTemplate.spec.template.spec.containers[0].args[0] == "retention"' 'learning provisioned: retention CronJob renders'
 ykind Role 'select(.metadata.name == "maku-learning-config-reader") | (.rules[0].verbs | join(",")) == "get,list,watch"' 'learning provisioned: Factory/Repository RBAC is strictly read-only'
+
+# First-class chat (v5 Phase 4 Task 2): consolidated broker.chat -> human.chat, broker-only
+# signing-secret under transport events, allowUnsignedDecisions -> EffectiveUnsafe() (never
+# install.unsafe), legacy human.slack* deprecation + conflict refusal, bare mode=on quoting,
+# modelGateway internal classifier token, and global.slack fallback.
+chatbase=(--set runController.enabled=false
+  --set broker.factoryURL=https://agent-factory.agent-system.svc:8082
+  --set broker.human.roomctlClientIDFile=/r --set broker.human.mcp.enabled=true
+  --set broker.human.access.ttl=5m --set broker.githubLink.existingSecret=room-broker-github-link
+  --set 'broker.human.mcp.sponsored[0].name=slack-intake' --set 'broker.human.mcp.sponsored[0].clientIDFile=/s')
+chatbad() { # chatbad 'expected message' --set ...
+  local want="$1" err; shift
+  if err="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" "$@" 2>&1 >/dev/null)"; then
+    echo "FAIL: chat case ($*) must not render" >&2; fail=1
+  elif ! grep -qF -- "$want" <<<"$err"; then
+    echo "FAIL: chat case ($*) failed, but not with \"$want\": $err" >&2; fail=1
+  fi
+}
+
+# 1. Socket Mode (default): human.chat.providers.slack.transport == socket, zero signing-secret volume/mount.
+csock="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true \
+  --set broker.chat.providers.slack.principal=slack-intake \
+  --set broker.chat.providers.slack.workspaceID=T0123ABCD)" || { echo 'FAIL: broker.chat socket mode does not render' >&2; fail=1; csock=''; }
+out="$csock"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.chat.providers.slack | (.enabled == true and .principal == "slack-intake" and .workspaceID == "T0123ABCD" and .transport == "socket" and (has("signingSecretFile") | not))' 'broker.chat socket: config renders transport socket without signingSecretFile'
+ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name=="chat-slack-signing")' 'broker.chat socket: no signing-secret volume'
+ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.containers[0].volumeMounts[] | select(.name=="chat-slack-signing")' 'broker.chat socket: no signing-secret volumeMount'
+brokercfg "$csock" >"$tmp/chat-socket.yaml"
+go run ./tests/loadconfig broker-chat-socket "$tmp/chat-socket.yaml" || fail=1
+chatbad 'signingSecret.existingSecret' --set broker.chat.providers.slack.enabled=true \
+  --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.providers.slack.signingSecret.existingSecret=broker-slack-signing
+
+# 2. Events API mode: broker mounts signing-secret key-by-key (0440) at /etc/room-broker/chat-slack,
+# sets signingSecretFile, and preflight checks the Secret.
+cev="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true \
+  --set broker.chat.providers.slack.principal=slack-intake \
+  --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.providers.slack.transport=events \
+  --set broker.chat.providers.slack.signingSecret.existingSecret=broker-slack-signing)" || { echo 'FAIL: broker.chat events mode does not render' >&2; fail=1; cev=''; }
+out="$cev"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.chat.providers.slack | (.transport == "events" and .signingSecretFile == "/etc/room-broker/chat-slack/signing-secret")' 'broker.chat events: sets signingSecretFile'
+jkind Deployment 'select(.metadata.name=="room-broker") | ([.spec.template.spec.volumes[] | select(.name == "chat-slack-signing") | .secret] == [{"secretName": "broker-slack-signing", "defaultMode": 440, "items": [{"key": "signing-secret", "path": "signing-secret"}]}]) and ([.spec.template.spec.containers[0].volumeMounts[] | select(.name == "chat-slack-signing") | .mountPath + ":" + (.readOnly | tostring)] == ["/etc/room-broker/chat-slack:true"])' 'broker.chat events: mounts signing-secret key-by-key (0440) read-only at /etc/room-broker/chat-slack'
+jkind ConfigMap 'select(.metadata.name=="ap-preflight") | (.data."config.json" | fromjson | .cluster.secrets | map(select(.seam == "brokerChatSlackSigning"))) == [{"seam": "brokerChatSlackSigning", "namespace": "agent-system", "name": "broker-slack-signing", "keys": ["signing-secret"]}]' 'broker.chat events: preflight checks brokerChatSlackSigning seam'
+brokercfg "$cev" >"$tmp/chat-events.yaml"
+go run ./tests/loadconfig broker-chat-events "$tmp/chat-events.yaml" || fail=1
+chatbad 'signingSecret.existingSecret' --set broker.chat.providers.slack.enabled=true \
+  --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.providers.slack.transport=events
+
+# 3. Socket Mode + allowUnsignedDecisions: true -> broker derives chat_unsigned_deputy (not in install.unsafe).
+cuns="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true \
+  --set broker.chat.providers.slack.principal=slack-intake \
+  --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.providers.slack.allowUnsignedDecisions=true)" || { echo 'FAIL: broker.chat allowUnsignedDecisions does not render' >&2; fail=1; cuns=''; }
+out="$cuns"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.chat.providers.slack.allowUnsignedDecisions == true and ((.install.unsafe // []) | contains(["chat_unsigned_deputy"]) | not))' 'broker.chat allowUnsignedDecisions: set on provider, not emitted in install.unsafe'
+brokercfg "$cuns" >"$tmp/chat-unsigned.yaml"
+go run ./tests/loadconfig broker-chat-unsigned "$tmp/chat-unsigned.yaml" || fail=1
+
+# 4. Legacy human.slack* alone: loads with deprecation warning, synthesized socket provider, no
+# chat_unsigned_deputy, and NOTES.txt carries deprecation notice; legacy + broker.chat fails render.
+cleg="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.human.slackDecide.principal=slack-intake --set broker.human.slackDecide.teamID=T0123ABCD)" || { echo 'FAIL: legacy human.slackDecide does not render' >&2; fail=1; cleg=''; }
+brokercfg "$cleg" >"$tmp/chat-legacy.yaml"
+go run ./tests/loadconfig broker-chat-legacy "$tmp/chat-legacy.yaml" || fail=1
+cleg_notes="$(helm install ap . --dry-run=client -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.human.slackDecide.principal=slack-intake --set broker.human.slackDecide.teamID=T0123ABCD)" || { echo 'FAIL: legacy NOTES.txt does not render' >&2; fail=1; cleg_notes=''; }
+grep -qF 'DEPRECATION WARNING' <<<"$cleg_notes" || { echo "FAIL: legacy NOTES.txt lacks deprecation warning (got: $cleg_notes)" >&2; fail=1; }
+grep -qF 'broker.chat' <<<"$cleg_notes" || { echo "FAIL: legacy NOTES.txt does not mention broker.chat (got: $cleg_notes)" >&2; fail=1; }
+cnat_notes="$(helm install ap . --dry-run=client -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD)" || { echo 'FAIL: native chat NOTES.txt dry-run failed' >&2; fail=1; cnat_notes=''; }
+! grep -qF 'DEPRECATION WARNING' <<<"$cnat_notes" || { echo "FAIL: native broker.chat must not emit deprecation warning" >&2; fail=1; }
+chatbad 'cannot be declared together with legacy' \
+  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.human.slackStop.principal=slack-intake --set broker.human.slackStop.teamID=T0123ABCD
+chatbad 'cannot be declared together with legacy' \
+  --set broker.human.chat.providers.slack.enabled=true --set broker.human.chat.providers.slack.principal=slack-intake --set broker.human.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.human.slackStop.principal=slack-intake --set broker.human.slackStop.teamID=T0123ABCD
+
+# 5. Bare --set broker.chat.intents.mode=on AND YAML 1.1 bare `mode: on` both quote and load as "on".
+cmode="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.intents.url=http://gw.ai.svc:8082/clients/classifier/v1 --set broker.chat.intents.apiKeyFile=/k \
+  --set broker.chat.intents.mode=on)" || { echo 'FAIL: bare --set broker.chat.intents.mode=on does not render' >&2; fail=1; cmode=''; }
+brokercfg "$cmode" >"$tmp/chat-mode-set.yaml"
+grep -qF 'mode: "on"' "$tmp/chat-mode-set.yaml" || { echo "FAIL: mode=on not rendered quoted in config.yaml: $(cat "$tmp/chat-mode-set.yaml")" >&2; fail=1; }
+go run ./tests/loadconfig broker-chat-intents-mode-on "$tmp/chat-mode-set.yaml" || fail=1
+printf 'broker:\n  chat:\n    intents:\n      url: http://gw.ai.svc:8082/clients/classifier/v1\n      apiKeyFile: /k\n      mode: on\n' >"$tmp/chat-mode-values.yaml"
+cmode2="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  -f "$tmp/chat-mode-values.yaml")" || { echo 'FAIL: YAML 1.1 bare mode: on does not render' >&2; fail=1; cmode2=''; }
+brokercfg "$cmode2" >"$tmp/chat-mode-yaml.yaml"
+grep -qF 'mode: "on"' "$tmp/chat-mode-yaml.yaml" || { echo "FAIL: YAML 1.1 mode: on not rendered quoted: $(cat "$tmp/chat-mode-yaml.yaml")" >&2; fail=1; }
+go run ./tests/loadconfig broker-chat-intents-mode-on "$tmp/chat-mode-yaml.yaml" || fail=1
+
+# 6. modelGateway + broker.chat.intents with internal classifier: populates url, apiKeyFile,
+# internalURL, internalAPIKeyFile, and mounts classifier-internal projected token.
+cmg="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set broker.modelGateway.service=model-gateway \
+  --set broker.chat.providers.slack.enabled=true --set broker.chat.providers.slack.principal=slack-intake --set broker.chat.providers.slack.workspaceID=T0123ABCD \
+  --set broker.chat.intents.mode=on --set broker.chat.intents.internal.enabled=true)" || { echo 'FAIL: modelGateway + broker.chat.intents internal does not render' >&2; fail=1; cmg=''; }
+out="$cmg"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.chat.intents | (.url == "http://model-gateway.agent-system.svc.corp.local:8082/clients/classifier/v1" and .apiKeyFile == "/var/run/secrets/maku/model-gateway/classifier" and .internalURL == "http://model-gateway.agent-system.svc.corp.local:8082/clients/classifier-internal/v1" and .internalAPIKeyFile == "/var/run/secrets/maku/model-gateway/classifier-internal")' 'modelGateway: populates human.chat.intents public and internal classifier routes'
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience + "@" + (.expirationSeconds | tostring)) | join(",")) == "planner=maku-gateway.client.planner@3600,classifier=maku-gateway.client.classifier@3600,classifier-internal=maku-gateway.client.classifier-internal@3600"' 'modelGateway: mounts classifier-internal projected token when internal classifier is enabled'
+brokercfg "$cmg" >"$tmp/chat-intents-gateway.yaml"
+go run ./tests/loadconfig broker-chat-intents-gateway "$tmp/chat-intents-gateway.yaml" || fail=1
+
+# 7. global.slack fallback: inherits enabled, principal, workspaceID (from teamID), transport,
+# allowPrivateRepos, allowUnsignedDecisions, signingSecret when global.slack.enabled=true; local wins.
+cglob="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set global.slack.enabled=true --set global.slack.teamID=T99GLOBAL --set global.slack.principal=slack-intake \
+  --set global.slack.transport=events --set global.slack.allowPrivateRepos=true \
+  --set global.slack.signingSecret.existingSecret=global-signing)" || { echo 'FAIL: global.slack fallback does not render' >&2; fail=1; cglob=''; }
+out="$cglob"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.chat.providers.slack | (.enabled == true and .principal == "slack-intake" and .workspaceID == "T99GLOBAL" and .transport == "events" and .allowPrivateRepos == true and .signingSecretFile == "/etc/room-broker/chat-slack/signing-secret")' 'global.slack fallback: inherits unset fields'
+jkind Deployment 'select(.metadata.name=="room-broker") | [.spec.template.spec.volumes[] | select(.name == "chat-slack-signing") | .secret.secretName] == ["global-signing"]' 'global.slack fallback: mounts inherited signingSecret'
+brokercfg "$cglob" >"$tmp/chat-global.yaml"
+go run ./tests/loadconfig broker-chat-events "$tmp/chat-global.yaml" || fail=1
+cglob_ovr="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" "${chatbase[@]}" \
+  --set global.slack.enabled=true --set global.slack.teamID=T99GLOBAL --set global.slack.principal=slack-intake \
+  --set global.slack.allowPrivateRepos=true \
+  --set broker.chat.providers.slack.workspaceID=T11LOCAL --set broker.chat.providers.slack.allowPrivateRepos=false)" || { echo 'FAIL: global.slack local override does not render' >&2; fail=1; cglob_ovr=''; }
+out="$cglob_ovr"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.chat.providers.slack | (.workspaceID == "T11LOCAL" and (has("allowPrivateRepos") | not) and .transport == "socket")' 'global.slack fallback: explicit broker.chat.providers.slack.* wins'
+brokercfg "$cglob_ovr" >"$tmp/chat-global-override.yaml"
+go run ./tests/loadconfig broker-chat-socket "$tmp/chat-global-override.yaml" || fail=1
+
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

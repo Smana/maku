@@ -1,0 +1,5 @@
+{{- $legacy := include "ap.legacySlackBlocks" . | fromJsonArray -}}
+{{- if $legacy }}
+DEPRECATION WARNING: {{ join ", " $legacy }} {{ if eq (len $legacy) 1 }}is{{ else }}are{{ end }} deprecated and will be removed in the next minor release.
+Move to broker.chat (human.chat) together with a Slack App that calls /api/chat/* (a human.chat config serves no /api/slack/* route).
+{{- end }}

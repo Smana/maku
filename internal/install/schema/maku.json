@@ -5,6 +5,7 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
+    "global": {"description": "Helm global values passed by the umbrella chart.", "type": "object"},
     "demoValues": {"description": "The demo marker (v4 step 8, R4, Q14): admits runController.model.mode secret and runController.gitSecret, a laptop's one PAT.", "type": "boolean"},
     "broker": {
       "type": "object",
@@ -36,6 +37,65 @@
             "slackStop": {"$ref": "#/definitions/slackRoute"},
             "slackRetry": {"$ref": "#/definitions/slackRoute"},
             "slackAnswer": {"$ref": "#/definitions/slackRoute"}
+          }
+        },
+        "chat": {
+          "description": "Consolidated chat providers and shared Tier-1 intent classifier (v5 §7.1, human.chat).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "intents": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "url": {"type": "string"},
+                "apiKeyFile": {"type": "string"},
+                "internal": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": "boolean"}
+                  }
+                },
+                "internalURL": {"type": "string"},
+                "internalAPIKeyFile": {"type": "string"},
+                "mode": {"description": "Intent classifier mode: on, shadow or off (also accepts YAML 1.1 booleans for bare on/off).", "enum": ["", "on", "shadow", "off", true, false]},
+                "minConfidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "confirmTTL": {"type": "string", "pattern": "^([0-9]+(h|m|s))?$"},
+                "maxInputChars": {"type": "integer", "minimum": 0},
+                "dailyCalls": {"type": "integer", "minimum": 0},
+                "perUserPerHour": {"type": "integer", "minimum": 0},
+                "retentionDays": {"type": "integer", "minimum": 0}
+              }
+            },
+            "providers": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "slack": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": ["boolean", "null"]},
+                    "principal": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"},
+                    "workspaceID": {"type": "string", "pattern": "^(T[A-Z0-9]{2,20})?$"},
+                    "transport": {"type": "string", "enum": ["", "socket", "events"]},
+                    "signingSecret": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "existingSecret": {"$ref": "#/definitions/secretName"},
+                        "key": {"type": "string", "pattern": "^([-._a-zA-Z0-9]+)?$"}
+                      }
+                    },
+                    "allowPrivateRepos": {"type": ["boolean", "null"]},
+                    "allowUnsignedDecisions": {"type": ["boolean", "null"]},
+                    "linkRepository": {"type": "string", "pattern": "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+)?$"}
+                  }
+                }
+              }
+            }
           }
         },
         "suspend": {"description": "The broker's suspend block, verbatim (EX9).", "type": "object"},

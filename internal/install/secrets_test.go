@@ -276,3 +276,34 @@ func merge(dst, src map[string]any) {
 		dst[k] = v
 	}
 }
+
+// Names resolves global.slack.signingSecret.existingSecret to brokerChatSlackSigning when
+// global.slack.enabled is true, matching charts/maku and charts/agent-factory.
+func TestNamesResolvesGlobalSlackSigningSecret(t *testing.T) {
+	on := map[string]any{
+		"global": map[string]any{
+			"slack": map[string]any{
+				"enabled": true,
+				"signingSecret": map[string]any{
+					"existingSecret": "room-broker-chat-slack",
+				},
+			},
+		},
+	}
+	if got := Names(on)["room-broker-chat-slack"]; got != "brokerChatSlackSigning" {
+		t.Errorf("global.slack enabled: Names[room-broker-chat-slack] = %q, want brokerChatSlackSigning", got)
+	}
+	off := map[string]any{
+		"global": map[string]any{
+			"slack": map[string]any{
+				"enabled": false,
+				"signingSecret": map[string]any{
+					"existingSecret": "room-broker-chat-slack",
+				},
+			},
+		},
+	}
+	if got, ok := Names(off)["room-broker-chat-slack"]; ok {
+		t.Errorf("global.slack disabled: unexpected seam %q", got)
+	}
+}

@@ -51,7 +51,7 @@ One ConfigMap per UTC day, `agent-factory-ledger-usd-<YYYYMMDD>`, holds the days
 | Key | Holds | Written by |
 |---|---|---|
 | `spent` | Principal → micro-USD charged that day | The meter |
-| `reserved.<runId>` | `{principal, person?, room?, maxMicroUSD}`, dropped when the run ends | Admission |
+| `reserved.<runId>` | `{principal, person?, sponsor?, room?, maxMicroUSD, repository?, role?, branch?}`, dropped when the run ends | Admission |
 | `settled.<runId>` | The micro-USD charged to that run that day, in the same write as `spent`; on the first day a run taken as already charged at the switch (below) is next charged, it also holds that spend (a run whose early days were pruned is lifted the same way), which `spent` never counts | The meter |
 
 ```mermaid
@@ -83,9 +83,15 @@ Off by default (`budgets.perPerson.enabled: false`): every run is admitted exact
 | A labelled task's first run and its automatic follow-ups | The labeller, `github:<login>` |
 | A task's runs after a `/factory retry` | The maintainer who typed it (`status.retriedBy`) |
 | `POST /v1/runs` by a human | Their GitHub login through their [GitHub account link]({{< relref "/docs/use/github-link.md" >}}); with no link, their own `human:<sub>` |
+| A linked human's chat task (with `budgets.perPerson.enabled`) | Atomically under three keys in one ledger write: fleet (`system:factory`), the human (`github:<lowercase-login>` under `budgets.perPerson.dailyUSD`), and the chat principal's outer daily breaker (`system:<principal>` under `dailyUSD`, always enforced regardless of `budgets.enforcePrincipal`) |
+| A machine-only sponsored task (no linked human) or a linked chat task with `budgets.perPerson.enabled: false` | Fleet (`system:factory`) and `system:<principal>` (`Person = system:<principal>`, no third `Sponsor` key) |
 | A schedule's or RunLore's task, a system caller's API run | The fleet alone, as before |
 
-Each run record keeps its person in `status.runs[].chargedTo`, and the claim in `agents.ogenki.io/charged-to`: the meter settles the run's cost to the fleet and to that person, never to the token's `human:<sub>`, so one person has one ledger key whichever path they use. Logins are lowercased.
+Each run record keeps its person in `status.runs[].chargedTo`, and the claim carries `agents.ogenki.io/charged-to` — plus `agents.ogenki.io/charged-sponsor` when a linked chat task also reserves under a chat principal. The meter settles the run's cost to every non-empty key (`Principal`, `Person`, `Sponsor`) in the same write, never to the token's `human:<sub>`, so one person has one ledger key whichever path they use, while `maku_factory_run_charge_info` credits `Person` (`github:<login>`). Logins are lowercased.
+
+When admission reserves a linked chat task through `ledger.ReserveSponsored`, it checks the three keys in order inside one atomic ConfigMap `Update` (`resourceVersion` CAS): `Person` first (`ErrPersonOverBudget`), then `Sponsor` (`ErrSponsorOverBudget`, always enforced), then `Principal` (`ErrOverBudget`). Retries keep the `Sponsor` key so the outer daily breaker still holds on follow-up runs, and the meter revokes a live run as soon as the person's day, the sponsor's day, or the fleet's day is spent — naming whichever cap fired in narration and issue comments.
+
+**Chat `max_cost` derivation.** When a chat task is filed in a 1:1 DM (no static channel cap), its `max_cost` ceiling defaults to `min(workflowCeiling, principal.maxCostUSD)`; in a bound team channel it uses `min(workflowCeiling, channel.maxCostUSD, principal.maxCostUSD)`. Confirmed plans display the exact USD ceiling before the user clicks Confirm.
 
 ```mermaid
 flowchart LR

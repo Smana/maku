@@ -76,10 +76,51 @@ broker:
     mode: oidc
     # issuer, jwksURL, clientIDFile, projectIDFile, origin, groups, access ... (internal/config)
     # mcp: {enabled, start: {default: true, except: []}, sponsored: [...]} serves /mcp (docs/cli.md).
-    # slackIntents: {principal, teamID, url, apiKeyFile, ...} serves intent_classify, the Slack App's
-    # read-only classification of a thread reply (docs/slack.md). Unset, the tool is on no list.
-    # slackDecide / slackStop / slackRetry / slackAnswer: {principal, teamID} serve POST /api/slack/decisions,
-    # POST /api/slack/stops, POST /api/slack/retries and POST /api/slack/answers (docs/slack.md). Unset, each path is a 404.
+    # Deprecated (use broker.chat below; removed in the next minor):
+    # slackLink / slackDecide / slackStop / slackRetry / slackAnswer / slackIntents.
+  # Consolidated chat providers and shared Tier-1 intent classifier (v5 §7.1, human.chat).
+  # Replaces the six deprecated human.slack* blocks; declaring both broker.chat and any
+  # human.slack* block fails the render. Under the umbrella chart, .Values.global.slack fills
+  # unset providers.slack fields when global.slack.enabled is true; explicit values here win.
+  chat:
+    intents:
+      enabled: false
+      url: ""
+      apiKeyFile: ""
+      # Optional internal classifier route for private repositories (requires modelGateway or
+      # explicit internalURL + internalAPIKeyFile).
+      internal:
+        enabled: false
+      internalURL: ""
+      internalAPIKeyFile: ""
+      # "on" | "shadow" | "off" (quoted: a bare on/off is a YAML 1.1 boolean; templates re-quote it).
+      mode: ""
+      minConfidence: 0
+      confirmTTL: ""
+      maxInputChars: 0
+      dailyCalls: 0
+      perUserPerHour: 0
+      retentionDays: 0
+    providers:
+      slack:
+        # Leave null to inherit from global.slack when global.slack.enabled is true; explicit values win.
+        enabled: null
+        principal: ""
+        workspaceID: ""
+        # "" inherits global.slack.transport, else defaults to socket (socket | events).
+        transport: ""
+        # Events API signing secret: mounted at /etc/room-broker/chat-slack (0440, key-by-key) ONLY
+        # when transport == events; refused under socket, required under events.
+        signingSecret:
+          existingSecret: ""
+          key: ""
+        # Lock 3: admit private repositories to chat intake and reads (default false).
+        allowPrivateRepos: null
+        # SS4: allow Approve/Deny forge.push over an unsigned transport (default false; true under
+        # socket makes the broker derive chat_unsigned_deputy in GET /api/install).
+        allowUnsignedDecisions: null
+        # Optional owner/name whose GitHub App installation names the account on the link page.
+        linkRepository: ""
   # The agents' room tools listener, :8090 (internal/config's roomTools, I8). On by default, as every
   # existing deployment runs it; ROOMS_MCP_KEY alone decides whether calls are accepted, so bring it
   # through extraEnv. Off, the broker binds no :8090 at all. auth (unset is key): key trusts a gateway's

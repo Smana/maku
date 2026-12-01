@@ -4110,31 +4110,6 @@ spec:
       timeouts:
         request: 0s
 ---
-# Source: agent-factory/templates/expose.yaml
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: factory-slack-events
-  namespace: agent-system
-  labels:
-    app.kubernetes.io/part-of: agent-factory
-    app.kubernetes.io/managed-by: Helm
-spec:
-  parentRefs:
-    - name: platform-public
-      namespace: infrastructure
-      sectionName: factory-slack
-  hostnames:
-    - factory-slack.example.test
-  rules:
-    # Exactly POST /slack/events: every other path and method on this host is the gateway's 404.
-    - matches:
-        - path: {type: Exact, value: /slack/events}
-          method: POST
-      backendRefs:
-        - name: factory-slack-app
-          port: 8080
----
 # Source: agent-factory/templates/merge-policies-catalog.yaml
 apiVersion: maku.ogenki.io/v1alpha1
 kind: MergePolicy
@@ -4371,6 +4346,15 @@ spec:
             summary: 'The broker disabled its webhook subscriber {{ $labels.subscriber }}: its events are not delivered'
           expr: max by (subscriber) (maku_rooms_webhook_disabled) == 1
           for: 1m
+          labels:
+            severity: warning
+        - alert: RoomChatProofRefusalsHigh
+          annotations:
+            dashboard: /d/agent-room
+            description: 'The broker refused more than five chat requests from {{ $labels.provider }} with security-relevant proof errors in ten minutes (invalid_sig, replay, text_hash_mismatch, action_mismatch, target_mismatch, not_requester or downgrade_refused). Break down by result: sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m])), and read the broker''s logs: kubectl logs -n agent-system -l app.kubernetes.io/name=room-broker | grep -i chat'
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#room-alerts
+            summary: More than five chat proof refusals for {{ $labels.provider }} in ten minutes
+          expr: sum by (provider) (increase(maku_rooms_chat_proof_total{result=~"invalid_sig|replay|text_hash_mismatch|action_mismatch|target_mismatch|not_requester|downgrade_refused"}[10m])) > 5
           labels:
             severity: warning
     - name: maku-factory

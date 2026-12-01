@@ -156,3 +156,14 @@ rules:
       description: "Triager runs get knowledge_unavailable or knowledge_timeout from kb_search and kb_get, and investigate without RunLore's knowledge base. Check the endpoint broker.roomTools.knowledge.url names, and the broker's log: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep 'knowledge call failed'"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
       dashboard: "/d/agent-room"
+  # Elevated chat proof refusals (v5 Observability): signals a compromised adapter, a rotated signing
+  # secret out of sync with maku-broker, or probing against /api/chat/*.
+  - alert: RoomChatProofRefusalsHigh
+    expr: sum by (provider) (increase(maku_rooms_chat_proof_total{result=~"invalid_sig|replay|text_hash_mismatch|action_mismatch|target_mismatch|not_requester|downgrade_refused"}[10m])) > 5
+    labels:
+      severity: warning
+    annotations:
+      summary: "More than five chat proof refusals for {{ $labels.provider }} in ten minutes"
+      description: "The broker refused more than five chat requests from {{ $labels.provider }} with security-relevant proof errors in ten minutes (invalid_sig, replay, text_hash_mismatch, action_mismatch, target_mismatch, not_requester or downgrade_refused). Break down by result: sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m])), and read the broker's logs: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep -i chat"
+      runbook_url: "__DOCS__/operations/failures.md#room-alerts"
+      dashboard: "/d/agent-room"

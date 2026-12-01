@@ -17,7 +17,8 @@ P6). Each matches the backend's typed paths exactly, so the gateway's key reache
 {{- range $c := list
   (dict "key" "planner" "slug" "planner")
   (dict "key" "plannerInternal" "slug" "planner-internal")
-  (dict "key" "classifier" "slug" "classifier") }}
+  (dict "key" "classifier" "slug" "classifier")
+  (dict "key" "classifierInternal" "slug" "classifier-internal") }}
 {{- $cfg := index $v.clients $c.key | default dict }}
 {{- if $cfg.enabled }}
 {{- $routes = append $routes (dict "name" (printf "maku-clients-%s" $c.slug) "section" "clients" "prefix" (printf "/clients/%s" $c.slug) "backend" (printf "%s-%s" $cfg.provider $c.slug) "audience" (printf "%s.client.%s" $v.audiencePrefix $c.slug) "sub" $brokerSub "paths" (list "/v1/chat/completions")) }}
