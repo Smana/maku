@@ -77,19 +77,12 @@ prompted.
   hygiene (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`,
   or custom `Routine` CRDs) inside an isolated daily upkeep budget, open-PR cap, and yield breaker.
 
-### Developer-journey learning & bounded self-evolution
+### Repository lessons (in development)
 
-- **Isolated control plane, zero default spend.** Opt-in `maku-learning` runs under six separated
-  PostgreSQL login roles and its own `learning` schema with `$0` default budgets, staying
-  capture-only (`observe`) until a repository opts into `assist` or bounded `evolve`.
-- **Independent proof before activation.** Maintainer corrections become quarantined lessons or
-  immutable prompt, skill, workflow, check, or opt-in `harness-code` adaptations gated by holdout
-  replay/shadow/canary evaluation and a 10-vector adversarial suite.
-- **Ambient provenance & one-click rollback.** Inspect why a lesson fired, skip recall per task
-  (`without_recall`), stop a lesson, or restore the previous variant hash from the Web UI (`/learning`
-  and room drawer), Slack, `maku learning`, or MCP—with rescue/flow benefit tracked separately from
-  learning USD spend ([Developer-journey learning](https://maku.ogenki.io/docs/use/learning/),
-  [Learning pilot guide](https://maku.ogenki.io/docs/get-started/learning-pilot/)).
+- **Teach once, where the correction happens.** `/factory remember <rule>` on a pull request, or
+  **Remember this** in a room, and the next run on that repository is told. Every use is listed in the
+  room, and a lesson stops in one step. Being built in slices; not in a release yet
+  ([design](docs/superpowers/specs/2026-12-01-learning-teach-first-design.md)).
 
 ## How it works
 
@@ -112,7 +105,6 @@ flowchart LR
 | `maku-harness` | The run container image executing the agent harness (OpenCode / OpenHands) and `gh` |
 | `maku-run-controller` | Turns an `AgentRun` into a sandboxed pod with per-run network policies on any Kubernetes cluster |
 | `maku-slack` | Optional Slack App for thread intake, proposals, and approval notifications |
-| `maku-learning` | Opt-in isolated learning control plane (`api`, `reflect`, `evaluate`, `promote`, `retention`) under six PostgreSQL roles |
 | `maku` | Terminal CLI for developers and operators, plus the stdio MCP relay for local coding agents |
 
 Details, ports, and trust boundaries are in [Architecture](https://maku.ogenki.io/docs/concepts/architecture/).
@@ -175,9 +167,9 @@ Looking for a full GitOps reference deployment alongside optional self-hosted GP
 |---|---|
 | Evaluating Maku | [Quickstart](https://maku.ogenki.io/docs/get-started/quickstart/) · [Interactive Room Replay](https://maku.ogenki.io/demo/) · [Tier-1 Pilot](https://maku.ogenki.io/docs/get-started/pilot/) · [Alternatives](https://maku.ogenki.io/docs/concepts/alternatives/) |
 | Installing on Kubernetes | [Install on your cluster](https://maku.ogenki.io/docs/install/) · [The database](https://maku.ogenki.io/docs/install/database/) · [Model gateway](https://maku.ogenki.io/docs/install/gateway/) |
-| Using Maku day to day | [User guide](https://maku.ogenki.io/docs/guide/) · [Web UI](https://maku.ogenki.io/docs/use/web-ui/) · [`maku` CLI](https://maku.ogenki.io/docs/use/cli/) · [Merge policies](https://maku.ogenki.io/docs/use/merge-policies/) · [Upkeep routines](https://maku.ogenki.io/docs/use/upkeep-routines/) · [Learning](https://maku.ogenki.io/docs/use/learning/) |
-| Reviewing architecture & security | [Architecture](https://maku.ogenki.io/docs/concepts/architecture/) · [Security](https://maku.ogenki.io/docs/concepts/security/) · [Room log](https://maku.ogenki.io/docs/reference/room-log/) · [Learning reference](https://maku.ogenki.io/docs/reference/learning/) · [Architecture decisions](https://maku.ogenki.io/docs/decisions/) |
-| Operating in production | [Operations](https://maku.ogenki.io/docs/operate/) · [Learning pilot](https://maku.ogenki.io/docs/get-started/learning-pilot/) · [Observability](https://maku.ogenki.io/docs/install/observability/) · [Integration](https://maku.ogenki.io/docs/install/integration/) |
+| Using Maku day to day | [User guide](https://maku.ogenki.io/docs/guide/) · [Web UI](https://maku.ogenki.io/docs/use/web-ui/) · [`maku` CLI](https://maku.ogenki.io/docs/use/cli/) · [Merge policies](https://maku.ogenki.io/docs/use/merge-policies/) · [Upkeep routines](https://maku.ogenki.io/docs/use/upkeep-routines/) |
+| Reviewing architecture & security | [Architecture](https://maku.ogenki.io/docs/concepts/architecture/) · [Security](https://maku.ogenki.io/docs/concepts/security/) · [Room log](https://maku.ogenki.io/docs/reference/room-log/) · [Architecture decisions](https://maku.ogenki.io/docs/decisions/) |
+| Operating in production | [Operations](https://maku.ogenki.io/docs/operate/) · [Observability](https://maku.ogenki.io/docs/install/observability/) · [Integration](https://maku.ogenki.io/docs/install/integration/) |
 | Contributing | [AGENTS.md](AGENTS.md) · [Development](https://maku.ogenki.io/docs/contributing/development/) |
 
 Every page is indexed at [maku.ogenki.io/docs](https://maku.ogenki.io/docs/).

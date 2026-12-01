@@ -214,11 +214,6 @@ Runs end to end on kind or k3d; outside-user onboarding checks on fresh laptops 
 {{< status-refs >}}[Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning, bounded `evolve`, personal preferences, and federation" state="shipped" tag="opt-in" >}}
-Full isolated `maku-learning` stack shipped across `observe` (zero default budget), `assist`, and bounded `evolve`: six PostgreSQL roles and separate `learning` schema, snapshot-pinned recall with `without_recall` and baseline outage fallback, quarantined reflection, holdout replay/shadow/canary with 10-vector adversarial proof, content-addressed prompt/skill/workflow/check adaptations and exact-hash `VariantLoader`, red-before-green `harness-code` proof with `@sha256:` candidate image pinning (`allowHarnessCode: true`), scoped drift epochs and interaction bundles, atomic CAS promotion/rollback and circuit breaker, owner-only presentation-only personal preferences, org-admin-confirmed two-repository federation with local activation proof, separate-axis net DevEx value/spend reporting, and Web/Slack/CLI/MCP parity; awaiting sustained external-team live cluster proof.
-{{< status-refs >}}[Learning]({{< relref "/docs/use/learning.md" >}}) · [Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Reference]({{< relref "/docs/reference/learning.md" >}}) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
-{{< /status-row >}}
-
 {{< /status-ledger >}}
 
 </div>
@@ -255,9 +250,9 @@ All four implementation phases have shipped on `main`: Postgres chat storage, `h
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning external pilot validation" state="active" tag="Learning" >}}
-All nine implementation phases (`observe`, `assist`, bounded `evolve`, opt-in personal preferences, two-repository federation, and separate-axis net value reporting) have shipped; next: run the sustained multi-repository external-team pilot and record live rescue/flow/spend proof.
-{{< status-refs >}}[Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+{{< status-row title="Repository lessons, taught first" state="active" tag="Learning" >}}
+Redesigned on 2026-12-01 after a review found the November learning stack unwired and not installable; it was never in a release. Next: slice 0 removes that code (kept under the tag `learning-v1-attempt`), then slice 1 ships `/factory remember`, recall into the brief and the room listing.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -308,9 +303,9 @@ Match a pull request's changed files against recent reverts, regressions, `facto
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-file-hotspot-hints-design.md) · [Roles]({{< relref "/docs/concepts/roles.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer-journey learning and bounded self-evolution" tag="Learning" >}}
-All nine implementation phases shipped (`maku-learning` control plane, zero-budget capture-only `observe`, pinned recall `assist`, bounded `evolve` adaptations and `harness-code` proof, opt-in personal preferences, org-admin-confirmed two-repository federation, separate-axis net value reporting, and Web/Slack/CLI/MCP parity); next: sustained multi-repository external-team pilot proof.
-{{< status-refs >}}[Pilot guide]({{< relref "/docs/get-started/learning-pilot.md" >}}) · [Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md) · [#830](https://github.com/Smana/maku/pull/830){{< /status-refs >}}
+{{< status-row title="Repository lessons: lifecycle, proposals and reach" tag="Learning" >}}
+After slice 1: edits with versions, "not relevant here" votes, dormancy and codify into the steering note (slice 2); lessons proposed from maintainer corrections and accepted in one reply (slice 3); Slack and human MCP (slice 4).
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Time-boxed `kagent` and Agent Substrate check" tag="Post-pilot" >}}
