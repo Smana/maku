@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -49,7 +50,10 @@ class BootTest(unittest.TestCase):
         try:
             d.wait_ready(deadline_s=30)
             info = _request_json(f"http://127.0.0.1:{port}/api/info", d.password)
-            self.assertEqual(info["version"], "2.4.1")
+            cli_ver = subprocess.check_output(["opencode", "--version"], text=True).strip()
+            expected = cli_ver.removeprefix("opencode ").lstrip("v")
+            self.assertRegex(expected, r"^\d+\.\d+\.\d+")
+            self.assertEqual(info["version"], expected)
             self.assertIn(f"http://127.0.0.1:{port}", info["urls"])
             # Session creation works on the real server and persists session ID atomically.
             created = d._request("POST", "/api/session", {})
