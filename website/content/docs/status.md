@@ -251,7 +251,7 @@ Comparing `quick`, `standard`, and `careful` workflows by cost per merged pull r
 {{< /status-row >}}
 
 {{< status-row title="First-class chat and Slack v5" state="active" tag="Slack" >}}
-On `main`: Postgres chat storage, `human.chat` config, broker-verified proofs and the three-key budget ledger ([#831](https://github.com/Smana/maku/pull/831)); the Slack v5 adapter on a provider-agnostic `internal/chat`, Socket Mode by default with no Kubernetes access, DM intake, App Home, an optional team feed, author-only two-step filing, and an Events API edge that holds no signing secret ([#841](https://github.com/Smana/maku/pull/841)); and the conversational loop — plan and split cards, `steer` and `amend` (mirrored to the issue and quoted in every later brief), `inbox` and `my tasks`, and live Tier-1 natural-language intents that only ever draw a Confirm ([#846](https://github.com/Smana/maku/pull/846)). Next: Helm consolidation, `maku install` onboarding, reader docs, and the AC1–AC12 acceptance proofs.
+All four implementation phases have shipped on `main`: Postgres chat storage, `human.chat` config, broker-verified proofs, and the three-key budget ledger ([#831](https://github.com/Smana/maku/pull/831)); the Slack v5 adapter on a provider-agnostic `internal/chat`, Socket Mode by default with zero public ingress and no Kubernetes access, DM cockpit, App Home, optional team feed, author-only two-step filing, and an Events API edge that holds no signing secret ([#841](https://github.com/Smana/maku/pull/841)); the conversational loop — plan and split cards, `steer` and `amend` (mirrored to the issue and quoted in every later brief), `inbox` and `my tasks`, and live Tier-1 natural-language intents that only ever draw a Confirm ([#846](https://github.com/Smana/maku/pull/846)); and one-toggle umbrella Helm consolidation (`global.slack`), `maku install` Socket Mode onboarding, and updated reader documentation. Next: run the live cluster AC1–AC12 acceptance proofs.
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -384,7 +384,7 @@ Sharp edges to know before adopting Maku today.
 {{< status-ledger variant="limits" >}}
 
 {{< status-row title="Private-repository conversational planning" state="limit" >}}
-The broker's LLM planner reads public repositories only. For private repositories, submit a compiled Default Spec via `handoff({issues})` (zero broker LLM calls, private-repo safe) or file the issue directly on GitHub; private-repository LLM planning is part of v5 pre-pitch readiness.
+Natural-language planning (`handoff({text})`) on a private repository requires `Repository.spec.privateCode.acknowledged: true` and an `internal`-class planner route (`human.intake.plan.internal`); from Slack, it also requires `global.slack.allowPrivateRepos: true` (off by default, so private rooms appear only as restricted stubs in Slack). Without an internal planner route, submit a compiled Default Spec via `handoff({issues})` (zero broker LLM calls, private-repo safe) or file the issue directly on GitHub.
 {{< /status-row >}}
 
 {{< status-row title="GitHub Actions logs in the completion judge" state="limit" tag="#804" >}}

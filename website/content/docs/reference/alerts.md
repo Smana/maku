@@ -25,7 +25,7 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 | `RoomApprovalPendingTooLong` | An approval has waited over 15 min | — | Decide it; undecided, it is denied at 30 min (attended) or `approvals.ttl` (unattended) |
 | `RoomWebhookDisabled` | A webhook subscriber was disabled after three given-up deliveries | 1 min | [Webhooks]({{< relref "/docs/operate/factory.md#webhooks" >}}) |
 | `RoomKnowledgeFailing` | More than half of the knowledge calls forwarded to `roomTools.knowledge.url` failed (`upstream_error`) or timed out, role and argument refusals left out; rendered only with `maku.broker.roomTools.knowledge.url` | 30 min | The endpoint, the broker's egress to it (`knowledge.networkPolicy.to`), and the broker's `knowledge call failed` log lines. Triager runs investigate without the knowledge base meanwhile |
-| `RoomChatProofRefusalsHigh` | More than five security-relevant chat proof refusals (`invalid_sig`, `replay`, `text_hash_mismatch`, `action_mismatch`, `target_mismatch`, `not_requester`, or `downgrade_refused`) for a provider in 10 min | — | Break down by `result` (`sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m]))`) and read the broker's logs: a burst points to a compromised adapter, an out-of-sync signing secret, or probing against `/api/chat/*` |
+| `RoomChatProofRefusalsHigh` | More than five security-relevant chat proof refusals on `maku_rooms_chat_proof_total` (`invalid_sig`, `replay`, `text_hash_mismatch`, `action_mismatch`, `target_mismatch`, `not_requester`, or `downgrade_refused`) for a provider in 10 min | — | Break down by `result` (`sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m]))`) and read the broker's logs: a burst points to a compromised adapter, an out-of-sync signing secret, or probing against `/api/chat/*` ([security controls]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})) |
 
 
 `RoomWebhookDisabled` fires on `max by (subscriber) (maku_rooms_webhook_disabled) == 1`. The rule lives in
@@ -80,7 +80,7 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 |---|---|---|---|
 | `SlackDecisionsSpike` | More than five `forge.push` approvals decided from Slack in 10 min | — | The broker's `slack decision` lines and the room log: a burst is the shape of a compromised App pod |
 | `SlackCardUpdatesFailing` | The App has failed approval-card updates | 1 h | The App's `card update failed` lines: a revoked `chat:write`, a removed message |
-| `SlackSocketDown` | The Socket Mode connection is down (`maku_slack_socket_state` 0) | 5 min | The App's `slack socket` lines: a revoked or wrong app-level token, or blocked egress to Slack; an Events API install never fires it |
+| `SlackSocketDown` | The Socket Mode connection is down (`maku_slack_socket_state == 0`) | 5 min | The App's `slack socket` lines: a revoked or wrong app-level token (`appTokenFile`, scope `connections:write`), or blocked egress to Slack ([The Slack App]({{< relref "/docs/use/slack.md#manifest" >}})); an Events API install never fires it |
 
 ## Gateway alerts
 
