@@ -253,13 +253,14 @@ func (a *App) pinInPlace(ctx context.Context, in interaction, thread string, p P
 	if checked.ActiveChoice != nil {
 		next.Path, next.StepUpUSD = checked.ActiveChoice.Path, checked.ActiveChoice.StepUpCeilingUSD
 	}
-	if profile != "" {
+	switch {
+	case profile != "":
 		next.Workflow = profile
-	} else if checked.ActiveChoice != nil && checked.ActiveChoice.Name != "" {
+	case checked.ActiveChoice != nil && checked.ActiveChoice.Name != "":
 		next.Workflow = checked.ActiveChoice.Name
-	} else if checked.DefaultChoice != nil && checked.DefaultChoice.Name != "" {
+	case checked.DefaultChoice != nil && checked.DefaultChoice.Name != "":
 		next.Workflow = checked.DefaultChoice.Name
-	} else {
+	default:
 		next.Workflow = ""
 	}
 	prev := p

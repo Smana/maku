@@ -38,15 +38,15 @@ import (
 // humanapi.Server POST /api/chat/tasks.
 func TestTaskConfirmEndToEndWithHumanAPI(t *testing.T) {
 	const (
-		teamID     = "T01ABC"
-		userID     = "U02DEF"
-		channelID  = "C03ABC"
-		threadTS   = "1764419000.000100"
-		msgTS      = "1764419990.000200"
-		secret     = "integration-slack-signing-secret"
-		filedRoom  = "26zfnuxm"
-		principal  = "system:slack-app"
-		bearerTok  = "slack-app-token"
+		teamID    = "T01ABC"
+		userID    = "U02DEF"
+		channelID = "C03ABC"
+		threadTS  = "1764419000.000100"
+		msgTS     = "1764419990.000200"
+		secret    = "integration-slack-signing-secret"
+		filedRoom = "26zfnuxm"
+		principal = "system:slack-app"
+		bearerTok = "slack-app-token"
 	)
 	now := time.Unix(1_764_420_000, 0).UTC()
 	clock := func() time.Time { return now }

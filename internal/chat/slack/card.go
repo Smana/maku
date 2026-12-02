@@ -26,23 +26,23 @@ import (
 // A code is the broker's; the App never invents one and never shows one. Slack's own escapes do not
 // apply here: every value is an id or a fixed string.
 const (
-	lineApproved    = "Decided: the push goes out."
-	lineDenied      = "Decided: nothing is pushed."
-	lineNotLinked   = "Not decided: <@%s> is not linked to a GitHub account here. Mention me with `link`, then press the button again."
-	lineUnverified  = "Not decided: the factory could not check your GitHub account just now. Press the button again in a minute."
-	lineNotPermit   = "Not decided: only this room's approvers decide here. Ask an owner to add you as an approver."
-	lineRepoPerm    = "Not decided: your GitHub account cannot write to this room's repository."
-	lineFourEyes    = "Not decided: you prompted this run, and four-eyes asks another approver to decide it."
-	lineDecided     = "Already decided; nothing changed."
-	lineExpired     = "Not decided: the deadline had passed."
+	lineApproved      = "Decided: the push goes out."
+	lineDenied        = "Decided: nothing is pushed."
+	lineNotLinked     = "Not decided: <@%s> is not linked to a GitHub account here. Mention me with `link`, then press the button again."
+	lineUnverified    = "Not decided: the factory could not check your GitHub account just now. Press the button again in a minute."
+	lineNotPermit     = "Not decided: only this room's approvers decide here. Ask an owner to add you as an approver."
+	lineRepoPerm      = "Not decided: your GitHub account cannot write to this room's repository."
+	lineFourEyes      = "Not decided: you prompted this run, and four-eyes asks another approver to decide it."
+	lineDecided       = "Already decided; nothing changed."
+	lineExpired       = "Not decided: the deadline had passed."
 	lineBinding       = "Not decided: this card no longer matches the request. Open the room page: %s"
 	lineTextChanged   = "Not decided: this card no longer matches what it showed. Open the room page: %s"
 	lineTargetChanged = "Not decided: this card no longer matches its target. Open the room page: %s"
 	lineNotSupport    = "Not decided from Slack: this approval is on the room page only: %s"
-	lineNotFound    = "Not decided: this request is no longer in the room's log."
-	lineSealed      = "Not decided: this room is sealed."
-	lineRateLimit   = "Too many presses just now; wait a minute."
-	lineUnavailable = "Not decided: the factory could not be reached just now. Press the button again."
+	lineNotFound      = "Not decided: this request is no longer in the room's log."
+	lineSealed        = "Not decided: this room is sealed."
+	lineRateLimit     = "Too many presses just now; wait a minute."
+	lineUnavailable   = "Not decided: the factory could not be reached just now. Press the button again."
 )
 
 // The two decisions, as the broker's closed codes name them: a recorded decision is the only outcome
