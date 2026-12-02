@@ -25,6 +25,8 @@ import (
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/coordination"
+	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/version"
 )
 
@@ -288,5 +290,34 @@ func TestRoomctlSetupPreset(t *testing.T) {
 	if g["preset"] != "generic" || g["tokenUse"] != "access" || g["projectID"] != "" || g["audience"] != "https://api.rooms" ||
 		len(g["scopes"].([]any)) != 1 {
 		t.Fatalf("generic: %v", g)
+	}
+}
+
+func TestRoomRowsSkipsCoordinationViewForNonParents(t *testing.T) {
+	running := repoRoom("aaaaaaaa", "Smana/maku")
+	running.Spec.DataClass = "public"
+	running.Status.Task = &v1alpha1.TaskStatus{Phase: "Running"}
+
+	withPR := repoRoom("bbbbbbbb", "Smana/maku")
+	withPR.Spec.DataClass = "public"
+	withPR.Status.Task = &v1alpha1.TaskStatus{Phase: "Done", PR: 42}
+
+	internalRoom := repoRoom("cccccccc", "Smana/maku")
+	internalRoom.Spec.DataClass = "internal"
+
+	parent := repoRoom(roomID, "Smana/maku")
+	parent.Spec.DataClass = "public"
+	parent.Status.Task = &v1alpha1.TaskStatus{Phase: "Coordinating"}
+
+	f := &fakeCoordinations{views: map[string]coordination.CoordinationView{roomID: coordFamily()}}
+	e := setup(t, coordOn(f, coordWorld()), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Rooms = roomClient(t, running, withPR, internalRoom, parent)
+	})
+	code, body := get(t, e, "/api/rooms", as("alice", false))
+	if code != http.StatusOK || !strings.Contains(body, `"coordination"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if f.reads != 1 {
+		t.Fatalf("CoordinationViews.View called %d times for 1 parent + 3 non-parents, want 1", f.reads)
 	}
 }

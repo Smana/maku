@@ -5,7 +5,7 @@
 // driven by a single GET /api/install capability probe on the 16×16 1.5 px icon grid.
 
 import { icon } from "./icons";
-import { fetchInstall } from "./install-banner";
+import { cachedCapabilities, fetchInstall, type InstallCapabilities } from "./install-banner";
 
 export type NavSection = "rooms" | "routines" | "policies" | "learning" | "system";
 
@@ -45,9 +45,25 @@ export function mountSystemLink(host: HTMLElement, href = "/system", current = f
   return a;
 }
 
+function applyCapabilities(
+  caps: InstallCapabilities,
+  current: NavSection,
+  routines: HTMLAnchorElement,
+  policies: HTMLAnchorElement,
+  learning: HTMLAnchorElement,
+): void {
+  if (current !== "routines") routines.hidden = !caps.routines;
+  const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
+  if (current !== "policies") policies.hidden = !hasPolicies;
+  if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
+  else if (caps.policies) policies.href = "/policies";
+  if (current !== "learning") learning.hidden = !caps.learning;
+}
+
 // mountPrimaryNav mounts the four top-level destinations in fixed order inside a Primary landmark,
 // marking the active section with aria-current="page", keeping it visible even if its probe fails,
-// and revealing optional sections from the single GET /api/install capability probe.
+// seeding optional links synchronously from sessionStorage when available, and reconciling from
+// GET /api/install.
 export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
   const nav = document.createElement("nav");
   nav.className = "primary-nav";
@@ -58,17 +74,16 @@ export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typ
   const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
   const learning = navItem("learning-link", "/learning", "book", "Learning", current === "learning", current === "learning");
 
+  const cached = cachedCapabilities(get);
+  if (cached) applyCapabilities(cached, current, routines, policies, learning);
+
   nav.append(rooms, routines, policies, learning);
   host.append(nav);
 
   void fetchInstall(get).then((info) => {
     const caps = info?.capabilities;
     if (!caps) return;
-    if (current !== "routines") routines.hidden = !caps.routines;
-    const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
-    if (current !== "policies") policies.hidden = !hasPolicies;
-    if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
-    if (current !== "learning") learning.hidden = !caps.learning;
+    applyCapabilities(caps, current, routines, policies, learning);
   });
 
   return nav;

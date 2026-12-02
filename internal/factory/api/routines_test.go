@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -704,5 +706,76 @@ func TestRoutineDetailPromptSHAMatchesUpkeepLoadPrompt(t *testing.T) {
 	want := upkeep.EffectivePromptSHA(blobSHA, "")
 	if detail.PromptSHA != want {
 		t.Fatalf("repo promptSHA = %q, want %q", detail.PromptSHA, want)
+	}
+}
+
+type countingPromptReader struct {
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	text    string
+	sha     string
+}
+
+func (c *countingPromptReader) DefaultBranchFile(_ context.Context, _ string) (string, string, bool, error) {
+	if c.calls.Add(1) == 1 && c.started != nil {
+		close(c.started)
+	}
+	if c.release != nil {
+		<-c.release
+	}
+	return c.text, c.sha, true, nil
+}
+
+func TestRoutineDetailCachesAndSingleflightsPromptLookup(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	s, _, _ := routineTestServer(t, now)
+	s.Now = func() time.Time { return now }
+	pr := &countingPromptReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		text:    "# Dead links\n\n## Scope\nFix broken links.\n\n## Verify\n- Run link check\n",
+		sha:     strings.Repeat("c", 40),
+	}
+	s.RoutinePrompts = func(string) upkeep.DefaultBranchReader { return pr }
+	h := s.Handler()
+
+	// Concurrent cold requests coalesce into one DefaultBranchFile lookup.
+	const n = 5
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for range n {
+		go func() {
+			defer wg.Done()
+			w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", "")
+			if w.Code != http.StatusOK {
+				t.Errorf("detail status=%d body=%s", w.Code, w.Body.String())
+			}
+		}()
+	}
+	<-pr.started
+	time.Sleep(15 * time.Millisecond)
+	close(pr.release)
+	wg.Wait()
+	if got := pr.calls.Load(); got != 1 {
+		t.Fatalf("DefaultBranchFile calls = %d for %d concurrent requests, want 1", got, n)
+	}
+
+	// Within 60s TTL, subsequent read serves from cache without calling DefaultBranchFile.
+	now = now.Add(30 * time.Second)
+	if w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", ""); w.Code != http.StatusOK {
+		t.Fatalf("cached detail status=%d", w.Code)
+	}
+	if got := pr.calls.Load(); got != 1 {
+		t.Fatalf("DefaultBranchFile calls within TTL = %d, want 1", got)
+	}
+
+	// Past 60s TTL, the file is refreshed.
+	now = now.Add(31 * time.Second)
+	if w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", ""); w.Code != http.StatusOK {
+		t.Fatalf("expired detail status=%d", w.Code)
+	}
+	if got := pr.calls.Load(); got != 2 {
+		t.Fatalf("DefaultBranchFile calls after TTL = %d, want 2", got)
 	}
 }

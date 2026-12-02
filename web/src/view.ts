@@ -10,7 +10,7 @@ import { NEED_TYPES, needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
-import { newTaskForm, offerServedRepositories } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories } from "./newtask";
 
 // A room's rows by seq, in seq order on the page. A resume the broker clamped can
 // resend a seq: its row is replaced in place, never doubled, and one no longer held
@@ -343,7 +343,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   };
   const initialQ = filters.q ?? (params.get("q") ?? "");
 
-  const first = await fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m) => {
+  // Start the rooms fetch before mounting nav so /api/rooms and /api/install run in parallel while
+  // the shell (header, primary nav, toolbar, filters, and loading skeleton) paints immediately.
+  const firstPromise = fetchRooms({ ...resolved, closedCount: !resolved.closed }, (m) => {
     const p = document.createElement("p");
     p.textContent = m;
     app.replaceChildren(p);
@@ -354,10 +356,9 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     retry.onclick = () => void listRooms(app, get, filters, theme, refresh);
     app.append(retry);
   });
-  if (!first) return;
   // closedN is how many rooms the closed view holds for the page's repository filter: the default
   // list reads live Room objects, and the factory deletes a task's Room once it ends.
-  let closedN = resolved.closed ? first.length : closedSeen ?? 0;
+  let closedN = 0;
 
   ensureSkipLink("main");
   const header = document.createElement("header");
@@ -411,17 +412,20 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   all.value = "";
   all.textContent = "All repositories";
   repo.append(all);
-  const knownRepos = [...new Set(first.map((r) => r.repository).filter((r): r is string => !!r))].sort();
-  if (resolved.repo && !knownRepos.includes(resolved.repo)) {
-    knownRepos.push(resolved.repo);
-    knownRepos.sort();
-  }
-  for (const name of knownRepos) {
-    const o = document.createElement("option");
-    o.value = o.textContent = name;
-    repo.append(o);
-  }
-  repo.value = resolved.repo ?? "";
+  const knownRepos = resolved.repo ? [resolved.repo] : [];
+  const syncRepoOptions = (names: string[]) => {
+    const current = repo.value || (resolved.repo ?? "");
+    const existing = new Set([...repo.options].map((o) => o.value));
+    const merged = [...new Set([...existing, ...names].filter(Boolean))].sort();
+    repo.replaceChildren(all);
+    for (const name of merged) {
+      const o = document.createElement("option");
+      o.value = o.textContent = name;
+      repo.append(o);
+    }
+    repo.value = merged.includes(current) ? current : "";
+  };
+  syncRepoOptions(knownRepos);
   const taskForm = newTaskForm(get, knownRepos);
   taskForm.hidden = true;
   const form = newRoomForm(get);
@@ -491,6 +495,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     hint.hidden = closed.input.checked || closedN <= 0;
     hintText.textContent = ended(closedN);
   };
+  showHint();
 
   const table = document.createElement("table");
   table.className = "rooms";
@@ -532,15 +537,35 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       arrow.textContent = on ? (sort.dir === "asc" ? "↑" : "↓") : "";
     }
   };
+  showSort();
   const thead = document.createElement("thead");
   thead.append(head);
   const tbody = document.createElement("tbody");
+  const renderSkeletonRows = () => {
+    const tr = document.createElement("tr");
+    tr.className = "skeleton-row";
+    const td = document.createElement("td");
+    td.setAttribute("colspan", String(head.childElementCount));
+    const wrap = document.createElement("div");
+    wrap.className = "skeleton";
+    wrap.setAttribute("role", "status");
+    wrap.setAttribute("aria-label", "Loading rooms");
+    for (let i = 0; i < 3; i++) {
+      const line = document.createElement("div");
+      line.className = "sk-msg";
+      wrap.append(line);
+    }
+    td.append(wrap);
+    tr.append(td);
+    tbody.replaceChildren(tr);
+  };
+  renderSkeletonRows();
   table.append(thead, tbody);
   // fill renders rows, unless they would read as the table already does: a refresh that
   // changes nothing leaves the DOM, and so the focus, alone. A rebuild puts the focus back on
   // the same room's link. The tab's title counts the rooms that need you, for a background tab.
   let shown = "";
-  let latestRows: RoomRow[] = first;
+  let latestRows: RoomRow[] = [];
   const fill = (rows: RoomRow[]) => {
     latestRows = rows;
     showHint();
@@ -572,7 +597,6 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     tr.append(td);
     tbody.replaceChildren(tr);
   };
-  fill(first);
 
   let seq = 0; // a slow answer to an older filter never overwrites a newer one
   let countFor = resolved.repo ?? ""; // the repository filter closedN counts for
@@ -607,7 +631,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
     }
     return !!rows;
   };
-  mountAutoRefresh(tools, refetch, refresh);
+  const autoRefresh = mountAutoRefresh(tools, refetch, refresh);
   tools.append(more, addTask);
   // click, not change: a checkbox's change event needs a connected element; click fires either way.
   mine.input.addEventListener("click", () => { syncURL(); void refetch(); });
@@ -646,6 +670,21 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   main.className = "rooms-main";
   main.append(tools, taskForm, form, hint, table, cliSetup(get));
   app.replaceChildren(header, main);
+
+  const first = await firstPromise;
+  if (!first) {
+    autoRefresh.stop();
+    return;
+  }
+  closedN = resolved.closed ? first.length : closedSeen ?? 0;
+  const discoveredRepos = [...new Set(first.map((r) => r.repository).filter((r): r is string => !!r))].sort();
+  if (resolved.repo && !discoveredRepos.includes(resolved.repo)) {
+    discoveredRepos.push(resolved.repo);
+    discoveredRepos.sort();
+  }
+  syncRepoOptions(discoveredRepos);
+  addTaskRepositories(taskForm, discoveredRepos);
+  if (seq === 0) fill(first);
 }
 
 export const roomId = /^[a-z2-7]{8}$/;

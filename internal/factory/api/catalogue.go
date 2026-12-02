@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
@@ -51,21 +53,32 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	served := catalogue.Repositories(cfg)
-	out := make([]string, 0, len(served))
-	for _, name := range served {
+	keep := make([]bool, len(served))
+	var g errgroup.Group
+	g.SetLimit(repoCheckLimit)
+	for i, name := range served {
 		if s.PrivateRefused != nil && s.PrivateRefused(name) && !cfg.RepositoryFor(name).PrivateCodeAcknowledged() {
 			continue
 		}
 		if sp != nil {
-			if !slices.ContainsFunc(sp.Repositories, func(allowed string) bool {
+			keep[i] = slices.ContainsFunc(sp.Repositories, func(allowed string) bool {
 				return strings.EqualFold(allowed, name)
-			}) {
-				continue
-			}
-		} else if can, err := s.reads(r.Context(), p, name); err != nil || !can {
+			})
 			continue
 		}
-		out = append(out, name)
+		g.Go(func() error {
+			if can, err := s.reads(r.Context(), p, name); err == nil && can {
+				keep[i] = true
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	out := make([]string, 0, len(served))
+	for i, name := range served {
+		if keep[i] {
+			out = append(out, name)
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, http.StatusOK, map[string][]string{"repositories": out})

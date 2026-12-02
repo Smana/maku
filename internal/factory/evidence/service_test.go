@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -795,5 +796,64 @@ func TestASearchPastTheBoundIsReadByDayRanges(t *testing.T) {
 	d = &datedSource{byDay: map[string]int{"2026-11-20": 501}, bound: 500}
 	if _, err := mergedSince(t.Context(), d, func(m string) string { return "author:app/renovate merged:" + m }, since, now); !errors.Is(err, ErrTruncated) {
 		t.Fatalf("one day past the bound: %v", err)
+	}
+}
+
+type blockingHeadSource struct {
+	*fakeSource
+	started   chan struct{}
+	release   chan struct{}
+	fenceHits atomic.Int32
+	branchHit atomic.Int32
+}
+
+func (b *blockingHeadSource) FenceFile(context.Context) ([]byte, bool, error) {
+	if b.fenceHits.Add(1) == 1 {
+		close(b.started)
+	}
+	<-b.release
+	return []byte(b.file), b.found, nil
+}
+
+func (b *blockingHeadSource) DefaultBranch(context.Context) (string, error) {
+	b.branchHit.Add(1)
+	<-b.release
+	return "main", nil
+}
+
+func TestReportSingleflightsHeadRefresh(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	src := &blockingHeadSource{
+		fakeSource: &fakeSource{file: "factory: gcp-0\n", found: true},
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	s := service(src, func() time.Time { return now })
+	// Mark evidence fresh so Report doesn't also launch background collectAll (which calls readHead).
+	s.mu.Lock()
+	s.entry("Smana/cloud-native-ref").at = now
+	s.mu.Unlock()
+
+	const n = 6
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for range n {
+		go func() {
+			defer wg.Done()
+			rep, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+			if err != nil || rep.DefaultBranch != "main" {
+				t.Errorf("Report = %+v, %v", rep, err)
+			}
+		}()
+	}
+	<-src.started
+	time.Sleep(15 * time.Millisecond)
+	close(src.release)
+	wg.Wait()
+	if got := src.fenceHits.Load(); got != 1 {
+		t.Fatalf("FenceFile called %d times across %d concurrent Reports, want 1", got, n)
+	}
+	if got := src.branchHit.Load(); got != 1 {
+		t.Fatalf("DefaultBranch called %d times across %d concurrent Reports, want 1", got, n)
 	}
 }

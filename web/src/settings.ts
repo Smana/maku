@@ -310,6 +310,14 @@ function failed(main: HTMLElement, e: unknown) {
   main.replaceChildren(el("p", e instanceof SignInRequired ? "signing in again…" : explain(e instanceof Error ? e.message : String(e)), "notice"));
 }
 
+function loadingSkeleton(label: string, rows = 3): HTMLElement {
+  const wrap = el("div", undefined, "skeleton");
+  wrap.setAttribute("role", "status");
+  wrap.setAttribute("aria-label", label);
+  for (let i = 0; i < rows; i++) wrap.append(el("div", undefined, "sk-msg"));
+  return wrap;
+}
+
 // mountSettings renders the Policies or System page at path (resolving legacy /settings* paths).
 export async function mountSettings(app: HTMLElement, path: string, get: typeof fetch = fetch, theme?: ThemeController) {
   const redirected = canonicalPath(path);
@@ -494,16 +502,13 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
 
 async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "System", "/system", theme, get);
-  let install: InstallInfo | undefined;
-  try {
-    install = await read<InstallInfo>("/api/install", get);
-  } catch (e) {
-    if (e instanceof SignInRequired) { failed(main, e); return; }
-    main.append(el("p", explain(e instanceof Error ? e.message : String(e)), "notice"));
-  }
+  main.replaceChildren(loadingSkeleton("Loading system information", 2));
+  const install = await fetchInstall(get);
+  const nodes: HTMLElement[] = [];
   const envSec = install ? environmentSection(install) : undefined;
-  if (envSec) main.append(envSec);
-  main.append(accountsSection());
+  if (envSec) nodes.push(envSec);
+  nodes.push(accountsSection());
+  main.replaceChildren(...nodes);
 }
 
 function bindingHealth(r: Report): string | undefined {
@@ -530,23 +535,27 @@ function closestCell(r: Report): string | Node {
 
 async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "Policies", "/policies", theme, get);
+  main.replaceChildren(loadingSkeleton("Loading policies"));
   try {
-    const { repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get);
-    const policies = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined);
+    const [{ repositories }, policies] = await Promise.all([
+      read<{ repositories: string[] }>("/api/policy/repositories", get),
+      read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined),
+    ]);
     const tail = () => { if (policies?.length) main.append(el("h2", "Policy catalog"), policiesTable(policies)); };
     if (repositories.length === 0) {
-      main.append(el("p", "No repository you can read is configured."));
+      main.replaceChildren(el("p", "No repository you can read is configured."));
       tail();
       return;
     }
-    const pages = await readAll(repositories, get);
-    const reading = () => { const s = el("span", "\u2026", "reading"); s.title = "The factory is reading this repository's decisions from GitHub."; return s; };
-    const repoTable = table(["Repository", "Merged on its own", "Would have merged", "Waited (7 days)", "Closest to going live"], repositories.map((repo, i) => {
-      const p = pages[i];
-      if (p instanceof Error) return [repo, `Not readable: ${explain(p.message)}`, "-", "-", "-"];
-      const r = p.report;
+    const reading = (title = "The factory is reading this repository's decisions from GitHub.") => {
+      const s = el("span", "\u2026", "reading");
+      s.title = title;
+      return s;
+    };
+    const repoCell = (repo: string, r?: Report) => {
       const name = el("div");
       name.append(link(`/policies/${repoPath(repo)}`, repo));
+      if (!r) return name;
       const refused = (r.bindings ?? []).filter((b) => !b.accepted);
       const health = bindingHealth(r);
       if (health && refused.length) {
@@ -557,10 +566,16 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
         details.append(summary, el("p", health));
         name.append(details);
       }
-      return [name, reading(), reading(), reading(), closestCell(r)];
-    }), "repo-table");
-    pages.forEach((p, i) => { if (!(p instanceof Error)) repoTable.tBodies[0].rows[i].dataset.object = p.report.repositoryObject ?? ""; });
-    const { box } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
+      return name;
+    };
+    // Paint the repository rows immediately once /api/policy/repositories returns, then fill each
+    // row incrementally as its summary and decision counts arrive.
+    const repoTable = table(
+      ["Repository", "Merged on its own", "Would have merged", "Waited (7 days)", "Closest to going live"],
+      repositories.map((repo) => [repoCell(repo), reading(), reading(), reading(), reading("Loading repository policy status.")]),
+      "repo-table",
+    );
+    const { box, apply } = filterField({ label: "Filter repositories", noun: ["repository", "repositories"],
       items: () => [...repoTable.tBodies[0].rows], text: (tr) => `${tr.cells[0].querySelector("a")?.textContent ?? tr.cells[0].textContent} ${tr.dataset.object ?? ""}` });
     const filterInput = box.querySelector<HTMLInputElement>('input[type="search"]');
     if (filterInput) {
@@ -569,15 +584,32 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       filterInput.spellcheck = false;
       filterInput.autocomplete = "off";
     }
-    main.append(box, repoTable);
+    main.replaceChildren(box, repoTable);
     tail();
-    // The decision counts fill in per repository once the table is on screen.
     await eachLimited(repositories.length, 4, async (i) => {
-      const p = pages[i];
-      if (p instanceof Error) return;
-      await readRecent(p, repositories[i], get);
+      const repo = repositories[i];
+      const row = repoTable.tBodies[0].rows[i];
+      const cells = row.cells;
+      let report: Report;
+      try {
+        const summary = await read<{ report: Report; repository?: string }>(`/api/policy/repositories/${repo}?summary=1`, get);
+        report = summary.report;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        cells[0].replaceChildren(repo);
+        cells[1].replaceChildren(`Not readable: ${explain(msg)}`);
+        cells[2].replaceChildren("-");
+        cells[3].replaceChildren("-");
+        cells[4].replaceChildren("-");
+        return;
+      }
+      row.dataset.object = report.repositoryObject ?? "";
+      cells[0].replaceChildren(repoCell(repo, report));
+      cells[4].replaceChildren(closestCell(report));
+      apply();
+      const p: RepositoryPage = { report, promotions: [], exceptions: [], you: { login: "", maintainer: false, operator: false } };
+      await readRecent(p, repo, get);
       const counts = p.recent ? decisionCounts(p.recent) : undefined;
-      const cells = repoTable.tBodies[0].rows[i].cells;
       [counts?.automatic, counts?.wouldMerge, counts?.waited].forEach((n, j) => { cells[j + 1].replaceChildren(n === undefined ? "-" : String(n)); });
     });
   } catch (e) { failed(main, e); }
@@ -615,6 +647,7 @@ type EvidenceFilter = "all" | "eligible" | "shadow" | "live";
 
 async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, "Evidence", "/policies/evidence", theme, get);
+  main.replaceChildren(loadingSkeleton("Loading evidence"));
   let repositories: string[];
   let pages: (RepositoryPage | Error)[];
   try {
@@ -658,7 +691,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
   filterBar.append(searchLabel, search, statusGroup, filterCount, filterEmpty);
 
   const box = el("div", undefined, "evidence-list");
-  main.append(filterBar, box);
+  main.replaceChildren(filterBar, box);
 
   const applyFilter = () => {
     const rows = [...box.querySelectorAll<HTMLTableRowElement>("table.evidence-table tbody tr")];
@@ -797,13 +830,17 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, repository, "/policies", theme, get);
   const crumb = breadcrumb([["Policies", "/policies"], [repository]]);
+  main.replaceChildren(crumb, loadingSkeleton("Loading repository policies"));
   let page: RepositoryPage;
   try {
-    const pages = await readAll([repository], get);
+    const [pages, policySpecs] = await Promise.all([
+      readAll([repository], get),
+      read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
+        .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({})),
+    ]);
     if (pages[0] instanceof Error) throw pages[0];
     page = pages[0];
-    page.policySpecs = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get)
-      .then((x) => Object.fromEntries(x.policies.map((p) => [p.name, p.spec])), () => ({}));
+    page.policySpecs = policySpecs;
   } catch (e) { failed(main, e); main.prepend(crumb); return; }
   // The recent decisions, a GitHub search of seconds, fill their section once the page is drawn.
   const recent = readRecent(page, repository, get);
@@ -813,7 +850,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   say.setAttribute("aria-live", "polite");
   const r = page.report;
   const state = policyState(r);
-  main.append(crumb, policyHeader(r), modeLegend(), say);
+  main.replaceChildren(crumb, policyHeader(r), modeLegend(), say);
   const file = fileLine(r);
   const headerShowsDrift = state === "central" && !file.prominent && file.text.includes("differs from")
     && conditionWords(servingStatus(r)).some((c) => c.word.startsWith("Not in sync") && c.tone === "warn");
@@ -1030,9 +1067,10 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
     [repository, `/policies/${repoPath(repository)}`],
     [`PR #${pr}`],
   ]);
+  main.replaceChildren(crumb, loadingSkeleton("Loading decision timeline", 2));
   try {
     const t = await read<Timeline>(`/api/policy/repositories/${repository}/decisions/${pr}`, get);
-    main.append(crumb);
+    main.replaceChildren(crumb);
     if (t.decisions.length === 0) main.append(el("p", "The factory recorded no decision on this pull request."));
     for (const d of t.decisions) {
       const sec = el("section", undefined, "timeline");

@@ -17,11 +17,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/robfig/cron/v3"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -288,8 +291,22 @@ func (s *Server) listRoutines(w http.ResponseWriter, r *http.Request) {
 			repos = []config.Repository{*rc}
 		}
 	} else {
-		for _, rc := range cfg.Repos() {
-			if can, err := s.reads(r.Context(), p, rc.Name); err == nil && can {
+		all := cfg.Repos()
+		canRead := make([]bool, len(all))
+		var g errgroup.Group
+		g.SetLimit(repoCheckLimit)
+		for i := range all {
+			name := all[i].Name
+			g.Go(func() error {
+				if can, err := s.reads(r.Context(), p, name); err == nil && can {
+					canRead[i] = true
+				}
+				return nil
+			})
+		}
+		_ = g.Wait()
+		for i, rc := range all {
+			if canRead[i] {
 				repos = append(repos, rc)
 			}
 		}
@@ -332,13 +349,27 @@ func (s *Server) listRoutines(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := s.nowTime()
+	canWrites := make([]bool, len(repos))
+	var wg errgroup.Group
+	wg.SetLimit(repoCheckLimit)
+	for i := range repos {
+		rc := &repos[i]
+		if len(routineEntryNames(rc)) == 0 {
+			continue
+		}
+		wg.Go(func() error {
+			canWrites[i] = s.callerCanWrite(r.Context(), p, rc)
+			return nil
+		})
+	}
+	_ = wg.Wait()
 	for i := range repos {
 		rc := &repos[i]
 		names := routineEntryNames(rc)
 		if len(names) == 0 {
 			continue
 		}
-		canWrite := s.callerCanWrite(r.Context(), p, rc)
+		canWrite := canWrites[i]
 		repoStates := states[strings.ToLower(rc.Name)]
 		for _, name := range names {
 			rr, _, ok := findRoutineEntry(cfg, rc, name)
@@ -372,15 +403,41 @@ func (s *Server) routineCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	allRepos := cfg.Repos()
+	canRead := make([]bool, len(allRepos))
+	var rg errgroup.Group
+	rg.SetLimit(repoCheckLimit)
+	for i := range allRepos {
+		name := allRepos[i].Name
+		rg.Go(func() error {
+			if can, err := s.reads(r.Context(), p, name); err == nil && can {
+				canRead[i] = true
+			}
+			return nil
+		})
+	}
+	_ = rg.Wait()
 	var readableRepos []config.Repository
-	for _, rc := range cfg.Repos() {
-		if can, err := s.reads(r.Context(), p, rc.Name); err == nil && can {
+	for i, rc := range allRepos {
+		if canRead[i] {
 			readableRepos = append(readableRepos, rc)
 		}
 	}
 	slices.SortFunc(readableRepos, func(a, b config.Repository) int {
 		return cmp.Compare(a.Name, b.Name)
 	})
+
+	canWrites := make([]bool, len(readableRepos))
+	var wg errgroup.Group
+	wg.SetLimit(repoCheckLimit)
+	for i := range readableRepos {
+		rc := &readableRepos[i]
+		wg.Go(func() error {
+			canWrites[i] = s.callerCanWrite(r.Context(), p, rc)
+			return nil
+		})
+	}
+	_ = wg.Wait()
 
 	repoNames := make([]string, 0, len(readableRepos))
 	caps := make([]CatalogRepoCapability, 0, len(readableRepos))
@@ -393,7 +450,7 @@ func (s *Server) routineCatalog(w http.ResponseWriter, r *http.Request) {
 		repoNames = append(repoNames, rc.Name)
 		caps = append(caps, CatalogRepoCapability{
 			Repository:    rc.Name,
-			CanWrite:      s.callerCanWrite(r.Context(), p, rc),
+			CanWrite:      canWrites[i],
 			Egress:        slices.Clone(rc.Checks.Egress),
 			BoundRoutines: bound,
 		})
@@ -528,7 +585,8 @@ func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
 	var promptExists *bool
 	var repoPromptText string
 	if s.RoutinePrompts != nil && promptPath != "" {
-		if reader := s.RoutinePrompts(repo); reader != nil {
+		if rawReader := s.RoutinePrompts(repo); rawReader != nil {
+			reader := s.cachedPromptReader(repo, rawReader)
 			if text, blobSHA, found, err := reader.DefaultBranchFile(r.Context(), promptPath); err == nil {
 				promptExists = &found
 				if found && utf8.ValidString(text) && len(text) <= upkeep.MaxPromptBytes {
@@ -1486,4 +1544,116 @@ func routineTaskOutcome(t *factoryv1.Task) string {
 	default:
 		return t.Status.Outcome
 	}
+}
+
+const (
+	routinePromptCacheTTL = 60 * time.Second
+	routinePromptCacheCap = 512
+)
+
+type routinePromptEntry struct {
+	content string
+	sha     string
+	found   bool
+	at      time.Time
+}
+
+type routinePromptCache struct {
+	mu      sync.Mutex
+	sf      singleflight.Group
+	entries map[string]routinePromptEntry
+}
+
+// routinePromptCaches binds one bounded short-TTL prompt cache per *Server without altering server.go.
+var routinePromptCaches sync.Map // map[*Server]*routinePromptCache
+
+func (s *Server) promptCache() *routinePromptCache {
+	if v, ok := routinePromptCaches.Load(s); ok {
+		return v.(*routinePromptCache)
+	}
+	fresh := &routinePromptCache{entries: map[string]routinePromptEntry{}}
+	actual, _ := routinePromptCaches.LoadOrStore(s, fresh)
+	return actual.(*routinePromptCache)
+}
+
+type cachedPromptReader struct {
+	server *Server
+	cache  *routinePromptCache
+	repo   string
+	inner  upkeep.DefaultBranchReader
+}
+
+func (s *Server) cachedPromptReader(repo string, inner upkeep.DefaultBranchReader) upkeep.DefaultBranchReader {
+	return cachedPromptReader{
+		server: s,
+		cache:  s.promptCache(),
+		repo:   repo,
+		inner:  inner,
+	}
+}
+
+func (c cachedPromptReader) DefaultBranchFile(ctx context.Context, path string) (string, string, bool, error) {
+	key := strings.ToLower(c.repo) + "\x00" + path
+	now := c.server.nowTime()
+	if e, ok := c.cache.get(key, now); ok {
+		return e.content, e.sha, e.found, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", false, err
+	}
+	ch := c.cache.sf.DoChan(key, func() (any, error) {
+		now := c.server.nowTime()
+		if e, ok := c.cache.get(key, now); ok {
+			return e, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		content, sha, found, err := c.inner.DefaultBranchFile(fctx, path)
+		if err != nil {
+			return routinePromptEntry{}, err
+		}
+		e := routinePromptEntry{content: content, sha: sha, found: found, at: c.server.nowTime()}
+		c.cache.put(key, e)
+		return e, nil
+	})
+	select {
+	case <-ctx.Done():
+		return "", "", false, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return "", "", false, res.Err
+		}
+		e, _ := res.Val.(routinePromptEntry)
+		return e.content, e.sha, e.found, nil
+	}
+}
+
+func (c *routinePromptCache) get(key string, now time.Time) (routinePromptEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[key]
+	if !ok || now.Sub(e.at) >= routinePromptCacheTTL {
+		return routinePromptEntry{}, false
+	}
+	return e, true
+}
+
+func (c *routinePromptCache) put(key string, e routinePromptEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= routinePromptCacheCap {
+		oldest, first := "", true
+		var at time.Time
+		for k, v := range c.entries {
+			if first || v.at.Before(at) {
+				oldest, at, first = k, v.at, false
+			}
+		}
+		delete(c.entries, oldest)
+	}
+	c.entries[key] = e
 }

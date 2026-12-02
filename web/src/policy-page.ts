@@ -78,12 +78,25 @@ export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
   const main = settingsFrame(app, name, "/policies", theme, get);
   const crumb = breadcrumb([["Policies", "/policies"], [`Policy: ${name}`]]);
+  const skeleton = el("div", undefined, "skeleton");
+  skeleton.setAttribute("role", "status");
+  skeleton.setAttribute("aria-label", "Loading policy");
+  for (let i = 0; i < 3; i++) skeleton.append(el("div", undefined, "sk-msg"));
+  main.replaceChildren(crumb, skeleton);
   let p: PolicyReport;
-  try { p = await read<PolicyReport>(`/api/policy/policies/${encodeURIComponent(name)}`, get); }
-  catch (e) { main.replaceChildren(crumb, el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
-  const catalog = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => [p]);
-  const repositories = await read<{ repositories: string[] }>("/api/policy/repositories", get).then((x) => x.repositories, () => []);
-  main.append(crumb);
+  let catalog: PolicyReport[];
+  let repositories: string[];
+  try {
+    const [policyRes, catalogRes, reposRes] = await Promise.all([
+      read<PolicyReport>(`/api/policy/policies/${encodeURIComponent(name)}`, get),
+      read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined),
+      read<{ repositories: string[] }>("/api/policy/repositories", get).then((x) => x.repositories, () => []),
+    ]);
+    p = policyRes;
+    catalog = catalogRes ?? [p];
+    repositories = reposRes;
+  } catch (e) { main.replaceChildren(crumb, el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
+  main.replaceChildren(crumb);
   // The sentence the factory built, what checks the meaning, and the fields the form cannot edit.
   main.append(meaningNode(p.meaning));
   const checked = checkedByLine(p.meaning);

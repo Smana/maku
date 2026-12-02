@@ -37,13 +37,15 @@ const notMigrated = (): RepositoryPage => {
   return p;
 };
 
-// fakeFetch answers by path and records each call.
+// fakeFetch answers by path (falling back to the queryless path) and records each call.
 function fakeFetch(routes: Record<string, unknown>, calls: string[] = []): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     calls.push(`${init?.method ?? "GET"} ${path}${init?.body ? " " + String(init.body) : ""}`);
-    if (!(path in routes)) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
-    const v = routes[path];
+    const basePath = path.split("?")[0];
+    const key = path in routes ? path : basePath in routes ? basePath : undefined;
+    if (key === undefined) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+    const v = routes[key];
     if (v instanceof Response) return v;
     return new Response(JSON.stringify(v), { status: 200 });
   }) as typeof fetch;
@@ -840,5 +842,55 @@ describe("the filter", () => {
     await expect.poll(() => app.querySelector(".policy-classes")?.textContent).toContain("20 agreed (20 needed)");
     expect(visible()).toEqual(["class-beta"]);
     expect(app.querySelector(".filter-count")?.textContent).toBe("1 of 4 policies");
+  });
+
+  it("shares one /api/install probe on /system and streams /policies rows via ?summary=1", async () => {
+    // /system must not fire a duplicate /api/install request alongside mountPrimaryNav.
+    const sysCalls: string[] = [];
+    await mountSettings(document.createElement("div"), "/system", fakeFetch({
+      "/api/install": { unsafe: [], version: "v0.59.0", environment: { broker: { version: "v0.59.0", authMode: "oidc" } } },
+    }, sysCalls));
+    expect(sysCalls.filter((c) => c === "GET /api/install")).toHaveLength(1);
+
+    // /policies paints a skeleton first, fetches repositories+policies in parallel, requests ?summary=1,
+    // and fills fast rows before slower ones finish.
+    let resolveSlow!: (r: Response) => void;
+    const polCalls: string[] = [];
+    const fastPage = page();
+    const slowPage = page();
+    slowPage.report.repository = "Smana/slow-repo";
+    const get = (async (input: RequestInfo | URL) => {
+      const path = String(input);
+      polCalls.push(path);
+      if (path === "/api/policy/repositories") {
+        return new Response(JSON.stringify({ repositories: ["Smana/cloud-native-ref", "Smana/slow-repo"] }), { status: 200 });
+      }
+      if (path === "/api/policy/policies") {
+        return new Response(JSON.stringify({ policies: [] }), { status: 200 });
+      }
+      if (path === "/api/policy/repositories/Smana/cloud-native-ref?summary=1") {
+        return new Response(JSON.stringify({ repository: "Smana/cloud-native-ref", report: fastPage.report }), { status: 200 });
+      }
+      if (path === "/api/policy/repositories/Smana/slow-repo?summary=1") {
+        return new Promise<Response>((res) => { resolveSlow = res; });
+      }
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+    }) as typeof fetch;
+
+    const app = document.createElement("div");
+    const done = mountSettings(app, "/policies", get);
+    // Loading skeleton is painted immediately before /api/policy/repositories resolves.
+    expect(app.querySelector("main .skeleton")).not.toBeNull();
+    for (let n = 0; n < 20 && !resolveSlow; n++) await settle();
+    // Fast row is already populated while the slow repo is still pending.
+    const trs = app.querySelectorAll<HTMLTableRowElement>("table.repo-table tbody tr");
+    expect(trs).toHaveLength(2);
+    expect(trs[0].cells[4].textContent).toContain("docs-links");
+    expect(trs[1].cells[4].textContent).toBe("\u2026");
+    resolveSlow(new Response(JSON.stringify({ repository: "Smana/slow-repo", report: slowPage.report }), { status: 200 }));
+    await done;
+    expect(trs[1].cells[4].textContent).toContain("docs-links");
+    expect(polCalls).toContain("/api/policy/repositories/Smana/cloud-native-ref?summary=1");
+    expect(polCalls).toContain("/api/policy/repositories/Smana/slow-repo?summary=1");
   });
 });

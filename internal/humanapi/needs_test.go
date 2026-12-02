@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
@@ -345,5 +347,48 @@ func TestNeedsRoomAndRepoFilters(t *testing.T) {
 		if len(got.Items) != 0 || len(got.Unread) != 0 {
 			t.Errorf("%s: %+v", q, got)
 		}
+	}
+}
+
+type noListReader struct {
+	client.Reader
+	listCalls int
+	getCalls  int
+}
+
+func (n *noListReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	n.getCalls++
+	return n.Reader.Get(ctx, key, obj, opts...)
+}
+
+func (n *noListReader) List(_ context.Context, _ client.ObjectList, _ ...client.ListOption) error {
+	n.listCalls++
+	return errors.New("unexpected List call when filtering by room")
+}
+
+func TestNeedsRoomFilterLooksUpSingleRoomWithoutList(t *testing.T) {
+	var wrapped *noListReader
+	e := setup(t, needsOn, needsWorld(t, nil), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		wrapped = &noListReader{Reader: s.Rooms}
+		s.Rooms = wrapped
+	})
+
+	got := mustNeeds(t, e, "?room="+roomID, admin("dev"))
+	if keys := needKeys(got.Items); !slices.Equal(keys, []string{"3kq7x2ma/merge/2239"}) {
+		t.Fatalf("items = %v", keys)
+	}
+	if wrapped.listCalls != 0 || wrapped.getCalls != 1 {
+		t.Fatalf("listCalls=%d getCalls=%d, want 0 and 1", wrapped.listCalls, wrapped.getCalls)
+	}
+
+	// Non-existent and invalid room IDs both answer 200 with empty items and never call List.
+	for _, id := range []string{"aaaaaaaa", "not-a-room-id"} {
+		empty := mustNeeds(t, e, "?room="+id, admin("dev"))
+		if len(empty.Items) != 0 || len(empty.Unread) != 0 || empty.Access != accessOK {
+			t.Fatalf("room=%s: %+v", id, empty)
+		}
+	}
+	if wrapped.listCalls != 0 {
+		t.Fatalf("listCalls=%d after missing/invalid rooms, want 0", wrapped.listCalls)
 	}
 }

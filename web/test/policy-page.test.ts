@@ -217,4 +217,29 @@ describe("a policy's page", () => {
     for (const f of fields) expect(f.querySelector(".field-help")?.textContent, f.dataset.key).toMatch(/\S/);
     expect(app.querySelector('[data-key="maxModifiedLines"] .field-help')!.textContent).toContain("patch_too_large");
   });
+
+  it("renders a loading skeleton immediately and fetches policy, catalog, and repositories in parallel", async () => {
+    let resolvePolicy!: (r: Response) => void;
+    const seen: string[] = [];
+    const get = (async (input: RequestInfo | URL) => {
+      const path = String(input);
+      seen.push(path);
+      if (path === "/api/policy/policies/dead-links") {
+        return new Promise<Response>((res) => { resolvePolicy = res; });
+      }
+      if (path === "/api/policy/policies") return new Response(JSON.stringify({ policies: [deadLinks] }), { status: 200 });
+      if (path === "/api/policy/repositories") return new Response(JSON.stringify({ repositories: ["Smana/cloud-native-ref"] }), { status: 200 });
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+    }) as typeof fetch;
+    const app = document.createElement("div");
+    const done = mountSettings(app, "/policies/policies/dead-links", get);
+    expect(app.querySelector("main .skeleton")).not.toBeNull();
+    expect(seen).toContain("/api/policy/policies/dead-links");
+    expect(seen).toContain("/api/policy/policies");
+    expect(seen).toContain("/api/policy/repositories");
+    resolvePolicy(new Response(JSON.stringify(deadLinks), { status: 200 }));
+    await done;
+    expect(app.querySelector("main .skeleton")).toBeNull();
+    expect(app.querySelector(".policy-sentence")).not.toBeNull();
+  });
 });

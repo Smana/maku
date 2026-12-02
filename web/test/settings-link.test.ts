@@ -138,6 +138,35 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(links[0].getAttribute("href")).toBe("#main");
     expect(links[0].textContent).toBe("Skip to main content");
   });
+
+  it("paints cached optional nav links synchronously on first paint when using browser fetch, then reconciles", async () => {
+    sessionStorage.clear();
+    sessionStorage.setItem(
+      `maku:install-caps:${location.origin}`,
+      JSON.stringify({ ts: Date.now(), capabilities: { routines: true, policies: true, approvalMemory: false, learning: true } }),
+    );
+    let resolveInstall!: (r: Response) => void;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (() => new Promise<Response>((res) => { resolveInstall = res; })) as unknown as typeof fetch;
+    try {
+      const host = document.createElement("div");
+      const nav = mountPrimaryNav(host, "rooms");
+      // Synchronously visible before /api/install resolves.
+      expect(nav.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(false);
+      expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+      expect(nav.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(false);
+      // Reconciles when live /api/install answers with learning disabled.
+      resolveInstall(new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true, policies: false, approvalMemory: true, learning: false } }), { status: 200 }));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(nav.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(false);
+      expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+      expect(nav.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
+      expect(nav.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      sessionStorage.clear();
+    }
+  });
 });
 
 describe("header nav colours", () => {

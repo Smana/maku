@@ -11,7 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 
@@ -116,6 +119,9 @@ func (s *Server) policyWarn(r *http.Request, msg, key, subject string, err error
 	}
 }
 
+// repoCheckLimit bounds concurrent per-repository permission checks in list endpoints.
+const repoCheckLimit = 8
+
 // policyRepositories is GET /v1/policy/repositories: the configured repositories the caller reads.
 // One that cannot be checked is left out, never shown.
 func (s *Server) policyRepositories(w http.ResponseWriter, r *http.Request) {
@@ -124,16 +130,34 @@ func (s *Server) policyRepositories(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, maintains := []string{}, []string{}
-	for _, rc := range cfg.Repos() {
-		if can, err := s.reads(r.Context(), p, rc.Name); err == nil && can {
-			out = append(out, rc.Name)
-			// The settings gear is a maintainer's (developer review gap 10): an unlinked caller, or a
-			// link that cannot be read, maintains nothing here.
-			if s.Logins != nil {
-				if login, err := s.Logins.Login(r.Context(), p.Sub, rc.Name); err == nil && login != "" && rc.IsMaintainer(login) {
-					maintains = append(maintains, rc.Name)
+	repos := cfg.Repos()
+	canRead := make([]bool, len(repos))
+	isMaint := make([]bool, len(repos))
+	var g errgroup.Group
+	g.SetLimit(repoCheckLimit)
+	for i := range repos {
+		rc := repos[i]
+		g.Go(func() error {
+			if can, err := s.reads(r.Context(), p, rc.Name); err == nil && can {
+				canRead[i] = true
+				// The settings gear is a maintainer's (developer review gap 10): an unlinked caller, or a
+				// link that cannot be read, maintains nothing here.
+				if s.Logins != nil {
+					if login, err := s.Logins.Login(r.Context(), p.Sub, rc.Name); err == nil && login != "" && rc.IsMaintainer(login) {
+						isMaint[i] = true
+					}
 				}
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	out, maintains := []string{}, []string{}
+	for i, rc := range repos {
+		if canRead[i] {
+			out = append(out, rc.Name)
+			if isMaint[i] {
+				maintains = append(maintains, rc.Name)
 			}
 		}
 	}
@@ -187,14 +211,51 @@ func (s *Server) bindersOf(cfg *config.Config, name string) map[string]string {
 	return out
 }
 
+// readableRepos checks s.reads across unique repositories with bounded concurrency.
+func (s *Server) readableRepos(ctx context.Context, pr authn.Principal, repos []string) map[string]bool {
+	unique := make([]string, 0, len(repos))
+	seen := make(map[string]bool, len(repos))
+	for _, repo := range repos {
+		if !seen[repo] {
+			seen[repo] = true
+			unique = append(unique, repo)
+		}
+	}
+	allowed := make(map[string]bool, len(unique))
+	var mu sync.Mutex
+	var g errgroup.Group
+	g.SetLimit(repoCheckLimit)
+	for _, repo := range unique {
+		g.Go(func() error {
+			if can, err := s.reads(ctx, pr, repo); err == nil && can {
+				mu.Lock()
+				allowed[repo] = true
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	return allowed
+}
+
 // visible is p cut to what the caller reads (B16): the consumers they read, and the counts over them.
 // False when they read none: a policy is shown to a reader of one of its consumers, never more,
 // so its existence is not told to anyone else. A lookup that fails reads nothing.
 func (s *Server) visible(ctx context.Context, cfg *config.Config, pr authn.Principal, p evidence.PolicyReport) (evidence.PolicyReport, bool) {
+	binders := s.bindersOf(cfg, p.Name)
+	repos := make([]string, 0, len(binders))
+	for _, repo := range binders {
+		repos = append(repos, repo)
+	}
+	return s.visibleWithReads(cfg, p, binders, s.readableRepos(ctx, pr, repos))
+}
+
+func (s *Server) visibleWithReads(cfg *config.Config, p evidence.PolicyReport, binders map[string]string, canRead map[string]bool) (evidence.PolicyReport, bool) {
 	reads := map[string]bool{}
 	var repos []string
-	for object, repo := range s.bindersOf(cfg, p.Name) {
-		if can, err := s.reads(ctx, pr, repo); err == nil && can {
+	for object, repo := range binders {
+		if canRead[repo] {
 			reads[object] = true
 			repos = append(repos, repo)
 		}
@@ -234,9 +295,20 @@ func (s *Server) policyList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	pols := s.Policies.Policies(r.Context())
+	bindersByPol := make([]map[string]string, len(pols))
+	var allRepos []string
+	for i, pol := range pols {
+		b := s.bindersOf(cfg, pol.Name)
+		bindersByPol[i] = b
+		for _, repo := range b {
+			allRepos = append(allRepos, repo)
+		}
+	}
+	canRead := s.readableRepos(r.Context(), p, allRepos)
 	out := []evidence.PolicyReport{}
-	for _, pol := range s.Policies.Policies(r.Context()) {
-		if v, ok := s.visible(r.Context(), cfg, p, pol); ok {
+	for i, pol := range pols {
+		if v, ok := s.visibleWithReads(cfg, pol, bindersByPol[i], canRead); ok {
 			out = append(out, v)
 		}
 	}

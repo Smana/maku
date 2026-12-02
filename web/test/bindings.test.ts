@@ -9,8 +9,10 @@ function fakeFetch(routes: Record<string, unknown>, calls: string[] = []): typeo
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     calls.push(`${init?.method ?? "GET"} ${path}${init?.body ? " " + String(init.body) : ""}`);
-    if (!(path in routes)) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
-    return new Response(JSON.stringify(routes[path]), { status: 200 });
+    const basePath = path.split("?")[0];
+    const key = path in routes ? path : basePath in routes ? basePath : undefined;
+    if (key === undefined) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+    return new Response(JSON.stringify(routes[key]), { status: 200 });
   }) as typeof fetch;
 }
 

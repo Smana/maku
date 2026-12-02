@@ -746,3 +746,46 @@ func TestPolicyDrillAndRefusalCounts(t *testing.T) {
 		t.Fatalf("refusal counts: %d %s", code, body)
 	}
 }
+
+type failAuditRecords struct {
+	*memRecords
+	auditCalls int
+}
+
+func (f *failAuditRecords) PolicyAudit(ctx context.Context, repository string) ([]store.Promotion, []store.Exception, error) {
+	f.auditCalls++
+	return f.memRecords.PolicyAudit(ctx, repository)
+}
+
+func TestPolicyRepositorySummarySkipsAuditRolesAndCatalogue(t *testing.T) {
+	f, base := newPolicy(20)
+	recs := &failAuditRecords{memRecords: base}
+	cat := &fakeFactoryCatalogue{}
+	e := setup(t, policyOn(f, base), withCatalogue(cat), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Policy.Records = recs
+	})
+
+	code, body := getPolicy(t, e, "/api/policy/repositories/Smana/maku?summary=1", header("anyone"))
+	if code != http.StatusOK {
+		t.Fatalf("summary = %d %s", code, body)
+	}
+	var got struct {
+		Repository string          `json:"repository"`
+		Report     evidence.Report `json:"report"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("decode summary: %v (%s)", err, body)
+	}
+	if got.Repository != policyRepo || got.Report.Repository != policyRepo || len(got.Report.Classes) != 2 {
+		t.Fatalf("unexpected summary: %+v", got)
+	}
+	if recs.auditCalls != 0 {
+		t.Fatalf("PolicyAudit called %d times on ?summary=1, want 0", recs.auditCalls)
+	}
+	if len(cat.asked) != 0 {
+		t.Fatalf("Catalogue called %d times on ?summary=1, want 0", len(cat.asked))
+	}
+	if strings.Contains(body, `"promotions"`) || strings.Contains(body, `"catalogue"`) {
+		t.Fatalf("summary included full fields: %s", body)
+	}
+}
