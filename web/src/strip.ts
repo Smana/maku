@@ -16,7 +16,7 @@ import { span, timeEl } from "./duration";
 import { statusIcon } from "./icons";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, safeLink, spendWords, type Summary, when } from "./summary";
+import { ago, routineHref, safeLink, spendWords, type Summary, when } from "./summary";
 
 export { shortPrincipal };
 
@@ -311,6 +311,8 @@ function chips(i: StripInput, now: number, status: boolean): [HTMLElement[], HTM
   if (st?.pr) links.push(chip("chip-pr", safeLink(`PR #${st.pr.number}`, st.pr.url)));
   // The title links the issue when it names it; an issue with no title keeps its own link here.
   if (st?.issue && !st.issue.title) links.push(chip("chip-issue", safeLink(`Issue #${st.issue.number}`, st.issue.url)));
+  const rLink = i.summary ? routineHref(i.summary) : undefined;
+  if (rLink) links.push(chip("chip-routine", label("Routine:"), " ", el("a", { href: rLink.href, textContent: rLink.label })));
   links.push(...[dashboardsChip(i)].filter((x): x is HTMLElement => !!x));
   if (i.snap) {
     const c = chip("chip-class", label("Data:"), ` ${i.snap.dataClass}`);

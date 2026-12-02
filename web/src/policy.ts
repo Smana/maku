@@ -6,7 +6,7 @@
 // string goes in as text.
 
 import { el } from "./controls";
-import type { Summary } from "./summary";
+import { approvalRuleHref, repoPath, summaryRepository, type Summary } from "./summary";
 
 type Policy = NonNullable<Summary["status"]["policy"]>;
 type Conditions = NonNullable<Policy["conditions"]>;
@@ -40,6 +40,8 @@ export function renderPolicy(root: HTMLElement, s: Summary): void {
     root.replaceChildren();
     return;
   }
+  const repo = summaryRepository(s);
+  const prNumber = s.status.pr?.number;
   // A summary refresh rebuilds the fold: keep it open for someone reading it.
   const d = el("details", { className: "policy", open: !!root.querySelector<HTMLDetailsElement>("details.policy")?.open });
   d.dataset.block = "policy";
@@ -48,9 +50,53 @@ export function renderPolicy(root: HTMLElement, s: Summary): void {
     el("p", { className: "policy-conditions", textContent: `Conditions: ${words.length ? words.join(" · ") : "none declared"}` }),
     el("p", { className: "policy-how", textContent: `To merge: ${p.how}` }));
   if (p.decision) d.append(el("p", { className: "policy-decision", textContent: `Decision: ${p.decision}` }));
+  if (repo) {
+    const links = el("p", { className: "policy-links" });
+    if (p.class) {
+      links.append(el("a", {
+        className: "policy-class-link",
+        href: `/policies/${repoPath(repo)}#class-${encodeURIComponent(p.class)}`,
+        textContent: `Policy: ${p.class}`,
+      }));
+    } else {
+      links.append(el("a", {
+        className: "policy-class-link",
+        href: `/policies/${repoPath(repo)}`,
+        textContent: "Repository policies",
+      }));
+    }
+    if (prNumber && prNumber > 0) {
+      links.append(el("a", {
+        className: "policy-decision-link",
+        href: `/policies/${repoPath(repo)}/decisions/${prNumber}`,
+        textContent: `PR #${prNumber} decisions`,
+      }));
+      if (p.class && !p.gateOff) {
+        links.append(el("a", {
+          className: "policy-rule-link",
+          href: approvalRuleHref(repo, p.class, prNumber),
+          textContent: "Create approval rule",
+        }));
+      }
+    }
+    d.append(links);
+  }
   if (p.classes?.length) {
     const ul = el("ul", { className: "policy-classes" });
-    for (const c of p.classes) ul.append(el("li", { textContent: [c.name, c.mode, c.adopted ? "adopted" : ""].filter(Boolean).join(" · ") }));
+    for (const c of p.classes) {
+      const li = el("li");
+      const rest = [c.mode, c.adopted ? "adopted" : ""].filter(Boolean).join(" · ");
+      if (repo) {
+        li.append(el("a", {
+          href: `/policies/${repoPath(repo)}#class-${encodeURIComponent(c.name)}`,
+          textContent: c.name,
+        }));
+        if (rest) li.append(` · ${rest}`);
+      } else {
+        li.textContent = [c.name, c.mode, c.adopted ? "adopted" : ""].filter(Boolean).join(" · ");
+      }
+      ul.append(li);
+    }
     d.append(el("p", { className: "hint", textContent: "Repository classes" }), ul);
   }
   if (p.truncated) d.append(el("p", { className: "policy-truncated hint", textContent: "Some entries were left out: the list is longer than the room carries." }));

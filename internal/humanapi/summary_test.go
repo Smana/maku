@@ -529,3 +529,37 @@ func TestSummaryOfARecreatedRoomFoldsItsOwnLog(t *testing.T) {
 		t.Fatalf("a log past the cached seq of a re-created room: notes %v", got)
 	}
 }
+
+func TestRoomSummaryIncludesRepositorySourceAndRoutine(t *testing.T) {
+	e := setup(t, abc(t), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.PublicURL = "https://rooms.test"
+		v.evs = []envelope.Event{
+			{
+				V: 1, Seq: 1, RoomID: roomID, Type: envelope.StateChanged, TS: time.Now(),
+				Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+				Payload: envelope.TaskStatePayload(envelope.TaskFacts{
+					Phase:   "Implementing",
+					Source:  "routine",
+					Routine: "dead-links",
+				}),
+			},
+		}
+	})
+	code, body := get(t, e, "/api/rooms/"+roomID+"/summary", admin("boss"))
+	if code != http.StatusOK {
+		t.Fatalf("summary: %d %s", code, body)
+	}
+	var got struct {
+		Status struct {
+			Repository string `json:"repository"`
+			Source     string `json:"source"`
+			Routine    string `json:"routine"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Status.Repository != "Smana/a" || got.Status.Source != "routine" || got.Status.Routine != "dead-links" {
+		t.Fatalf("got %+v, want repository=Smana/a source=routine routine=dead-links", got.Status)
+	}
+}

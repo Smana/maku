@@ -197,4 +197,38 @@ describe("mountRoomLessons", () => {
     expect(host.textContent).toContain("Suspended: 3 people marked it not relevant");
     expect(host.querySelector('button[data-act="not-relevant"]')).toBeNull();
   });
+
+  it("deep-links Manage lessons and the omitted-count badge to /learning?repo=...", async () => {
+    const get = vi.fn(async () =>
+      jsonResp({
+        enabled: true,
+        repository: "Smana/maku",
+        viewer: { canTeach: false, canStop: false, canResume: false },
+        runs: [
+          {
+            runID: "r1aaaaaa",
+            role: "implementer",
+            outcome: "served",
+            at: "2026-12-01T10:00:00Z",
+            omitted: 2,
+            lessons: [makeLesson(1)],
+          },
+        ],
+      }),
+    );
+
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    const manage = host.querySelector<HTMLAnchorElement>("a.room-lessons-manage")!;
+    expect(manage).not.toBeNull();
+    expect(manage.textContent).toBe("Manage lessons");
+    expect(manage.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku");
+
+    const omitted = host.querySelector<HTMLAnchorElement>("a.room-lessons-omitted")!;
+    expect(omitted).not.toBeNull();
+    expect(omitted.textContent).toBe("2 omitted by cap");
+    expect(omitted.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku");
+  });
 });

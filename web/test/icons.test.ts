@@ -23,8 +23,8 @@ describe("icon", () => {
       for (const a of n.attributes) expect(a.name === "style" || a.name.startsWith("on"), a.name).toBe(false);
     }
   });
-  it("provides gear, rooms, play and pause on the same 16×16 1.5 px outline grid", () => {
-    for (const name of ["gear", "rooms", "play", "pause"] as const) {
+  it("provides gear, shield, rooms, play and pause on the same 16×16 1.5 px outline grid", () => {
+    for (const name of ["gear", "shield", "rooms", "play", "pause"] as const) {
       const svg = icon(name);
       expect(svg.getAttribute("viewBox")).toBe("0 0 16 16");
       expect([svg.getAttribute("fill"), svg.getAttribute("stroke"), svg.getAttribute("stroke-width")]).toEqual(["none", "currentColor", "1.5"]);

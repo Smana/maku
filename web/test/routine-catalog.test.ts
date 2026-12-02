@@ -119,7 +119,8 @@ describe("routine catalog (/routines/catalog)", () => {
 
     expect(calls.some((c) => c.path === "/api/routines/catalog" && c.credentials === "same-origin")).toBe(true);
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
-    expect(app.querySelector("nav.settings-nav")).toBeNull();
+    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Routines");
+    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines/catalog");
     expect(app.querySelector('a[href="/routines"]')).not.toBeNull();
 
     expect(app.textContent).toContain("$20.00");

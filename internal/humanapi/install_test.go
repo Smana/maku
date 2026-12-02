@@ -38,6 +38,12 @@ type decodedInstall struct {
 			Demo            bool   `json:"demo"`
 		} `json:"factory"`
 	} `json:"environment"`
+	Capabilities *struct {
+		Routines       bool `json:"routines"`
+		Policies       bool `json:"policies"`
+		ApprovalMemory bool `json:"approvalMemory"`
+		Learning       bool `json:"learning"`
+	} `json:"capabilities"`
 }
 
 func decodeInstall(t *testing.T, body string) decodedInstall {
@@ -96,7 +102,32 @@ func TestInstallUnsafeIsShownToEverySignedInHuman(t *testing.T) {
 			if got.Environment.Factory != nil {
 				t.Fatalf("unexpected factory env without FactoryInstall: %+v", got.Environment.Factory)
 			}
+			if got.Capabilities == nil || got.Capabilities.Routines || got.Capabilities.Policies || got.Capabilities.ApprovalMemory || got.Capabilities.Learning {
+				t.Fatalf("default capabilities must be all false, got %+v", got.Capabilities)
+			}
 		})
+	}
+}
+
+func TestInstallReportsServerCapabilities(t *testing.T) {
+	srv := &Server{
+		Humans:          headerAuth{},
+		Groups:          groups,
+		Routines:        &fakeRoutinesGateway{},
+		Policy:          &Policy{},
+		Grants:          &memGrants{},
+		LearningEnabled: true,
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/install", nil)
+	req.Header.Set("X-Test-User", "alice")
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	got := decodeInstall(t, rec.Body.String())
+	if got.Capabilities == nil || !got.Capabilities.Routines || !got.Capabilities.Policies || !got.Capabilities.ApprovalMemory || !got.Capabilities.Learning {
+		t.Fatalf("capabilities %+v, want all true", got.Capabilities)
 	}
 }
 

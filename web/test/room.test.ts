@@ -279,11 +279,10 @@ describe("the room page", () => {
   // The summary fetch is not a list call: it gets a 503 and is not counted.
   const noSummary = Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) });
   // The needs panel reads /api/needs beside the summary (needs.ts), and primary nav probes
-  // /api/routines and /api/policy/repositories: the scripts here answer them so a
-  // fake counts only the calls its test is about.
+  // /api/install: the scripts here answer them so a fake counts only the calls its test is about.
   const noNeeds = () => Promise.resolve(new Response(JSON.stringify({ apiVersion: "needs/v1", items: [] }), { status: 200 }));
   const isNeeds = (url: string) => String(url).startsWith("/api/needs");
-  const isNav = (url: string) => /^\/api\/(routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/lessons$/.test(String(url));
+  const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/lessons$/.test(String(url));
   const noNav = () => Promise.resolve(new Response("", { status: 404 }));
   const lists = (...script: string[][]) => {
     const calls: number[] = [];

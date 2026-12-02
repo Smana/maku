@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mountInstallBanner, renderInstallBanner } from "../src/install-banner";
+import { fetchInstall, mountInstallBanner, renderInstallBanner } from "../src/install-banner";
 
 const answer = (status: number, body: unknown) => (async (path: string) => {
   expect(path).toBe("/api/install");
@@ -69,5 +69,16 @@ describe("the install banner", () => {
       await mountInstallBanner(document.getElementById("app")!, get);
       expect(document.querySelector("[role=alert]")).toBeNull();
     }
+  });
+  it("coalesces concurrent fetchInstall probes sharing one fetch function", async () => {
+    let calls = 0;
+    const get = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true, policies: true, approvalMemory: false, learning: false } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const [a, b] = await Promise.all([fetchInstall(get), fetchInstall(get)]);
+    expect(calls).toBe(1);
+    expect(a?.capabilities?.routines).toBe(true);
+    expect(b?.capabilities?.policies).toBe(true);
   });
 });

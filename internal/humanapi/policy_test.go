@@ -288,9 +288,12 @@ func getPolicy(t *testing.T, e env, path string, h http.Header) (int, string) {
 }
 
 var policyPaths = []struct{ method, path string }{
-	{http.MethodGet, "/settings"}, {http.MethodGet, "/settings/merge-policies"},
-	{http.MethodGet, "/settings/merge-policies/Smana/maku"}, {http.MethodGet, "/settings/evidence"},
-	{http.MethodGet, "/settings/merge-policies/Smana/maku/decisions/12"}, {http.MethodGet, "/settings/merge-policies/policies/dead-links"},
+	{http.MethodGet, "/policies"}, {http.MethodGet, "/policies/Smana/maku"},
+	{http.MethodGet, "/policies/Smana/maku/decisions/12"}, {http.MethodGet, "/policies/policies/dead-links"},
+	{http.MethodGet, "/policies/evidence"},
+	{http.MethodGet, "/settings/merge-policies"}, {http.MethodGet, "/settings/merge-policies/Smana/maku"},
+	{http.MethodGet, "/settings/evidence"}, {http.MethodGet, "/settings/merge-policies/Smana/maku/decisions/12"},
+	{http.MethodGet, "/settings/merge-policies/policies/dead-links"},
 	{http.MethodPost, "/api/policy/repositories/Smana/maku/preview"}, {http.MethodPost, "/api/policy/repositories/Smana/maku/backtest"},
 	{http.MethodGet, "/api/policy/repositories/Smana/maku/decisions/12"},
 	{http.MethodGet, "/api/policy/repositories/Smana/maku/decisions?since=2026-11-01"},
@@ -303,6 +306,7 @@ var policyPaths = []struct{ method, path string }{
 
 // Off (policyManagement.promotion false), every stage 6 path answers exactly as a path that never
 // existed: the route table is the one before stage 6, and nothing reads the factory or the store.
+// /system and legacy /settings stay unconditionally registered for the System environment page.
 func TestPolicyOffIsByteIdentical(t *testing.T) {
 	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) { s.Humans, s.UI = tokenAuth{}, policyIndex })
 	wantCode, want := sendJSON(t, e, http.MethodGet, "/never-a-route", header("maint"), "")
@@ -311,13 +315,18 @@ func TestPolicyOffIsByteIdentical(t *testing.T) {
 			t.Errorf("%s %s: %d %q, want %d %q", p.method, p.path, code, body, wantCode, want)
 		}
 	}
+	for _, p := range []string{"/system", "/settings"} {
+		if code, body := getPolicy(t, e, p, header("anyone")); code != http.StatusOK || !strings.Contains(body, "maku</html>") {
+			t.Errorf("%s with Policy nil: %d %q", p, code, body)
+		}
+	}
 }
 
-// On, the settings pages are the SPA on a direct load.
+// On, the policy and legacy settings pages serve the SPA on a direct load.
 func TestSettingsPagesServeTheApp(t *testing.T) {
 	f, m := newPolicy(20)
 	e := setup(t, policyOn(f, m))
-	for _, p := range policyPaths[:6] {
+	for _, p := range append(policyPaths[:10], struct{ method, path string }{http.MethodGet, "/system"}, struct{ method, path string }{http.MethodGet, "/settings"}) {
 		if code, body := getPolicy(t, e, p.path, header("anyone")); code != http.StatusOK || !strings.Contains(body, "maku</html>") {
 			t.Errorf("%s: %d %q", p.path, code, body)
 		}

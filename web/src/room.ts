@@ -25,7 +25,7 @@ import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 
 // mountRoom renders room id into app. get and socket are parameters so tests
 // drive the page with no broker. dashboards loads the strip's link templates once (main
@@ -153,6 +153,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
   mountPrimaryNav(headerActions, "rooms", o.get);
   const stopControl = mountStop(headerActions, sender, state, () => snap?.you, () => enabledActs.has("stop"));
+  mountSystemLink(headerActions, "/system", false);
   mountThemeButton(headerActions, theme);
   if (roomActsPromise) {
     void roomActsPromise.then((acts) => {

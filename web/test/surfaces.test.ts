@@ -48,7 +48,7 @@ describe("cards", () => {
 describe("focus", () => {
   // A ring that must sit inside a clipped container keeps an inset offset.
   const insetAllowed: Record<string, string> = {
-    ".settings-nav a:focus-visible": "inset only inside the max-width 640px media block, where the nav is an overflow-x:auto row that clips an outset ring; above 640px it takes the standard outer ring",
+    ".section-nav a:focus-visible": "inset only inside the max-width 640px media block, where the nav is an overflow-x:auto row that clips an outset ring; above 640px it takes the standard outer ring",
   };
   const focusRules = rules.filter((r) => /:focus-visible/.test(r.sel) && /outline:/.test(r.body));
   it("has focus rules to check", () => expect(focusRules.length).toBeGreaterThan(5));
@@ -66,8 +66,8 @@ describe("focus", () => {
       if (/outline-offset:\s*-/.test(r.body)) expect(Object.keys(insetAllowed), r.sel).toContain(r.sel);
     }
   });
-  it("insets the settings nav ring only in the phone block", () => {
-    const m = css.match(/@media \(max-width: 640px\) \{[\s\S]*?\.settings-nav a:focus-visible \{\s*outline-offset:\s*-2px/);
+  it("insets the section nav ring only in the phone block", () => {
+    const m = css.match(/@media \(max-width: 640px\) \{[\s\S]*?\.section-nav a:focus-visible \{\s*outline-offset:\s*-2px/);
     expect(m).not.toBeNull();
   });
   it("draws no focus ring with a box-shadow", () => {

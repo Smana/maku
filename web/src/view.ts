@@ -9,7 +9,7 @@ import { maxRows } from "./limits";
 import { NEED_TYPES, needType, needTypeRank } from "./needs";
 import { ago } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 import { newTaskForm, offerServedRepositories } from "./newtask";
 
 // A room's rows by seq, in seq order on the page. A resume the broker clamped can
@@ -370,6 +370,7 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
   const headerActions = document.createElement("div");
   headerActions.className = "header-actions";
   mountPrimaryNav(headerActions, "rooms", get);
+  mountSystemLink(headerActions, "/system", false);
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
 

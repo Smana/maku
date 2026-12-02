@@ -2,6 +2,7 @@
 
 import { REASONS } from "./reasons";
 import { timeText } from "./settings-api";
+import { approvalRuleHref, repoPath } from "./summary";
 
 export interface DecisionRows {
   counted: boolean; files: number; maxFiles: number; lines: number; maxLines: number;
@@ -64,7 +65,23 @@ export function recentDecisions(recent: Recent, now: number = Date.now()): HTMLT
     const row = el("tr");
     const link = el("a", `#${d.pullRequest}`);
     link.href = d.commentURL;
-    const cells: (string | Node)[] = [link, outcomeWords(d), d.policy, decisionCriterion(d), timeText(d.at, now)];
+    let policyCell: string | Node = d.policy;
+    if (d.policy && recent.repository) {
+      const pLink = el("a", d.policy);
+      pLink.href = `/policies/${repoPath(recent.repository)}#class-${encodeURIComponent(d.policy)}`;
+      policyCell = pLink;
+    }
+    const criterionText = decisionCriterion(d);
+    let criterionCell: string | Node = criterionText;
+    if (d.outcome === "human" && d.policy && recent.repository) {
+      const wrap = el("span");
+      if (criterionText) wrap.append(criterionText, " · ");
+      const ruleLink = el("a", "Create approval rule", "decision-rule-link");
+      ruleLink.href = approvalRuleHref(recent.repository, d.policy, d.pullRequest);
+      wrap.append(ruleLink);
+      criterionCell = wrap;
+    }
+    const cells: (string | Node)[] = [link, outcomeWords(d), policyCell, criterionCell, timeText(d.at, now)];
     for (const [i, value] of cells.entries()) {
       const cell = el("td");
       cell.dataset.label = headings[i];

@@ -70,14 +70,14 @@ export const countsWords = (p: PolicyReport) => plural(p.status.consumerCount, "
 export function policiesTable(ps: PolicyReport[]): HTMLTableElement {
   return table(["Policy", "What it allows", "Repositories using it"], ps.map((p) => {
     const a = el("a", p.name);
-    a.href = `/settings/merge-policies/policies/${encodeURIComponent(p.name)}`;
+    a.href = `/policies/policies/${encodeURIComponent(p.name)}`;
     return [a, p.meaning?.when ? sentenceNode(p.meaning.when, "policy-when", "span") : "", countsWords(p)];
   }), "policy-table");
 }
 
 export async function policyPage(app: HTMLElement, name: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, name, "/settings/merge-policies", theme, get);
-  const crumb = breadcrumb([["Merge policies", "/settings/merge-policies"], [`Policy: ${name}`]]);
+  const main = settingsFrame(app, name, "/policies", theme, get);
+  const crumb = breadcrumb([["Policies", "/policies"], [`Policy: ${name}`]]);
   let p: PolicyReport;
   try { p = await read<PolicyReport>(`/api/policy/policies/${encodeURIComponent(name)}`, get); }
   catch (e) { main.replaceChildren(crumb, el("p", explain(e instanceof Error ? e.message : String(e)), "notice")); return; }
@@ -192,7 +192,7 @@ function repoLinkNode(repo: string, knownRepositories: string[]): string | Node 
   const full = repo.includes("/") ? repo : knownRepositories.find((r) => sameRepo(r, repo));
   if (!full) return repo;
   const a = el("a", repo);
-  a.href = `/settings/merge-policies/${full.split("/").map(encodeURIComponent).join("/")}`;
+  a.href = `/policies/${full.split("/").map(encodeURIComponent).join("/")}`;
   return a;
 }
 

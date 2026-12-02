@@ -131,7 +131,7 @@ func web(user string) http.Header {
 // Off, approval memory serves nothing: neither the page nor the API.
 func TestApprovalMemoryOffServesNothing(t *testing.T) {
 	e := setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) { s.UI = assetsFS() })
-	for _, path := range []string{grantsPage, "/api/approval-memory/grants", "/api/approval-memory/export"} {
+	for _, path := range []string{grantsPage, legacyGrantsPage, "/api/approval-memory/grants", "/api/approval-memory/export"} {
 		if code, _ := get(t, e, path, as("bob", false)); code != http.StatusNotFound {
 			t.Fatalf("%s: %d", path, code)
 		}
@@ -139,11 +139,13 @@ func TestApprovalMemoryOffServesNothing(t *testing.T) {
 }
 
 // A reader lists, reads and exports the grants of the repositories they may read, and only
-// those; the page loads directly as the SPA.
+// those; both canonical and legacy pages load directly as the SPA.
 func TestGrantsAreListedToTheirRepositorysReaders(t *testing.T) {
 	e := setup(t, grantsOn(&memGrants{}))
-	if code, body := get(t, e, grantsPage, as("alice", false)); code != http.StatusOK || !strings.Contains(body, "<html") {
-		t.Fatalf("the page's direct load: %d", code)
+	for _, page := range []string{grantsPage, legacyGrantsPage} {
+		if code, body := get(t, e, page, as("alice", false)); code != http.StatusOK || !strings.Contains(body, "<html") {
+			t.Fatalf("the page's direct load (%s): %d", page, code)
+		}
 	}
 	ids := func(user string, admin bool, query string) []string {
 		code, body := get(t, e, "/api/approval-memory/grants"+query, as(user, admin))

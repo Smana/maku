@@ -77,13 +77,23 @@ const maxPreviewBody = mergepolicy.MaxFileBytes + 4<<10
 // its envelope.
 const maxPolicyBody = 8 << 10
 
-// policyRoutes registers the settings pages and the policy API; only with Policy set.
+// policyRoutes registers the policy pages (and legacy /settings/* aliases) and the policy API; only with Policy set.
 func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
-	for _, p := range []string{"GET /settings", "GET /settings/merge-policies", "GET /settings/merge-policies/{owner}/{name}",
-		"GET /settings/merge-policies/{owner}/{name}/decisions/{pr}", "GET /settings/evidence",
+	for _, p := range []string{
+		"GET /policies",
+		"GET /policies/{owner}/{name}",
+		"GET /policies/{owner}/{name}/decisions/{pr}",
 		// PR15: more specific than {owner}/{name}, so it wins; an owner named policies is reached
 		// from the Evidence page's link only.
-		"GET /settings/merge-policies/policies/{name}"} {
+		"GET /policies/policies/{name}",
+		"GET /policies/evidence",
+		// Legacy /settings/* bookmarks redirect client-side to /policies/*.
+		"GET /settings/merge-policies",
+		"GET /settings/merge-policies/{owner}/{name}",
+		"GET /settings/merge-policies/{owner}/{name}/decisions/{pr}",
+		"GET /settings/merge-policies/policies/{name}",
+		"GET /settings/evidence",
+	} {
 		mux.Handle(p, withCSP(index))
 	}
 	mux.HandleFunc("GET /api/policy/repositories", s.policyRepositories)

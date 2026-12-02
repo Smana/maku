@@ -240,6 +240,12 @@ type Summary struct {
 		// Task is the Task this room works on, while the log carries its facts: the factory names a
 		// task's room as the task, so it is the room's id. Empty in a room without a task.
 		Task string `json:"task,omitempty"`
+		// Repository is the room's owner/name when set by the server from the Room CR.
+		Repository string `json:"repository,omitempty"`
+		// Source is the task's intake source kind (e.g. "routine", "schedule") when the facts name it.
+		Source string `json:"source,omitempty"`
+		// Routine is the upkeep routine name when Source is "routine".
+		Routine string `json:"routine,omitempty"`
 		// State is the coarse state (Coarse): set by the caller, which holds the Room's projected
 		// phase and its runs; the fold alone has neither.
 		State   string                `json:"state,omitempty"`
@@ -562,6 +568,7 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	if f := st.Facts; f != nil {
 		s.Status.Task = room
 		s.Status.Phase, s.Status.Run, s.Status.Budget, s.Status.PR, s.Status.Issue = f.Phase, f.Run, f.Budget, f.PR, f.Issue
+		s.Status.Source, s.Status.Routine = f.Source, f.Routine
 		s.Status.Profile = f.Profile
 		s.Runs = slices.Clone(f.Runs) // a copy, not the fold state's slice
 		if f.Spend != nil {

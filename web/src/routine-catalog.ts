@@ -253,7 +253,7 @@ export async function mountRoutineCatalog(
   get: typeof fetch = fetch,
   theme?: ThemeController,
 ): Promise<void> {
-  const main = settingsFrame(app, "Routine catalog", "/routines", theme, get);
+  const main = settingsFrame(app, "Routine catalog", "/routines/catalog", theme, get);
   document.title = "Maku · Routine catalog";
 
   const crumbs = renderBreadcrumb([

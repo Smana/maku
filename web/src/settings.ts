@@ -17,8 +17,12 @@ import { filterField } from "./filter";
 import { decisionCounts, recentDecisions, type Recent } from "./decisions";
 import { REASONS } from "./reasons";
 import { mountBrand } from "./brand";
-import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
+import { fetchInstall, type InstallBrokerEnv, type InstallFactoryEnv, type InstallInfo } from "./install-banner";
+import { ensureSkipLink, mountPrimaryNav, mountSystemLink, type NavSection } from "./settingslink";
+import { approvalRuleHref, repoPath } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
+
+export type { InstallBrokerEnv, InstallFactoryEnv, InstallInfo };
 
 export interface Step { merges: number; maxBad: number; reached: boolean }
 export interface Reviewer { model: string; mergedUnchanged: number; changed: number }
@@ -116,9 +120,21 @@ export interface RepositoryPage {
   recentUnavailable?: boolean;
 }
 
-// The routes this module answers, as the broker serves them.
+// canonicalPath maps legacy /settings* bookmarks to canonical /system and /policies* paths, or null.
+export function canonicalPath(path: string): string | null {
+  if (path === "/settings") return "/system";
+  if (path === "/settings/merge-policies") return "/policies";
+  if (path.startsWith("/settings/merge-policies/")) return `/policies/${path.slice("/settings/merge-policies/".length)}`;
+  if (path === "/settings/evidence") return "/policies/evidence";
+  if (path === "/settings/approval-memory") return "/policies/approval-memory";
+  return null;
+}
+
+// The routes this module answers, as the broker serves them (canonical + legacy aliases).
 export function isSettings(path: string): boolean {
-  return /^\/settings(\/merge-policies(\/[^/]+\/[^/]+(\/decisions\/[0-9]+)?)?|\/evidence)?$/.test(path);
+  const target = canonicalPath(path) ?? path;
+  return target === "/system"
+    || /^\/policies(\/evidence|\/[^/]+\/[^/]+(\/decisions\/[0-9]+)?)?$/.test(target);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
@@ -165,48 +181,85 @@ export function breadcrumb(items: [label: string, href?: string][]): HTMLElement
   return nav;
 }
 
-// The settings' sections, as sub-tabs on Settings pages.
-const SECTIONS: [href: string, label: string][] = [
-  ["/settings", "Overview"],
-  ["/settings/merge-policies", "Merge policies"],
-  ["/settings/evidence", "Evidence"],
-  ["/settings/approval-memory", "Approval memory"],
+// Sub-section tabs shared across Policies and Routines pages.
+const POLICY_TABS: [href: string, label: string][] = [
+  ["/policies", "Repositories"],
+  ["/policies/evidence", "Evidence"],
+  ["/policies/approval-memory", "Approval memory"],
 ];
-export type Section = (typeof SECTIONS)[number][0] | "/routines";
+const ROUTINE_TABS: [href: string, label: string][] = [
+  ["/routines", "Active"],
+  ["/routines/catalog", "Catalog"],
+];
+export type Section =
+  | "/policies"
+  | "/policies/evidence"
+  | "/policies/approval-memory"
+  | "/routines"
+  | "/routines/catalog"
+  | "/system";
 
-// settingsNav is the Settings sub-tab row, the section the page belongs to marked
-// aria-current="page": one state the screen reader and the stylesheet read alike.
-export function settingsNav(current: Section): HTMLElement {
-  const nav = el("nav", undefined, "settings-nav");
-  nav.setAttribute("aria-label", "Settings");
-  for (const [href, label] of SECTIONS) {
+function primarySectionOf(section: Section): NavSection {
+  if (section === "/system") return "system";
+  if (section.startsWith("/routines")) return "routines";
+  return "policies";
+}
+
+// sectionNav builds the sub-tab row (.section-nav), the current tab marked aria-current="page":
+// one state the screen reader and stylesheet read alike. System has no sub-tabs.
+export function sectionNav(current: Section, get: typeof fetch = fetch): HTMLElement | null {
+  if (current === "/system") return null;
+  const isRoutinesSection = current.startsWith("/routines");
+  const tabs = isRoutinesSection ? ROUTINE_TABS : POLICY_TABS;
+  const nav = el("nav", undefined, "section-nav");
+  nav.setAttribute("aria-label", isRoutinesSection ? "Routines" : "Policies");
+  const links = new Map<string, HTMLAnchorElement>();
+  for (const [href, label] of tabs) {
     const a = link(href, label);
     if (href === current) a.setAttribute("aria-current", "page");
     nav.append(a);
+    links.set(href, a);
+  }
+  if (!isRoutinesSection) {
+    void fetchInstall(get).then((info) => {
+      const caps = info?.capabilities;
+      if (!caps) return;
+      const am = links.get("/policies/approval-memory");
+      if (am && current !== "/policies/approval-memory" && caps.approvalMemory === false) {
+        am.hidden = true;
+      }
+      if (caps.policies === false && current === "/policies/approval-memory") {
+        const repos = links.get("/policies");
+        const ev = links.get("/policies/evidence");
+        if (repos) repos.hidden = true;
+        if (ev) ev.hidden = true;
+      }
+    });
   }
   return nav;
 }
 
-// settingsFrame is a settings (or routines) page's chrome: the header (the brand, the page's
-// title, primary nav, the theme), the Settings sub-tabs on Settings pages, then the page's own
-// main, which it returns.
+// settingsFrame is a section page's chrome (Policies, Routines, System): the header (brand, title,
+// primary nav, System gear icon, theme button), the section sub-tabs when applicable, then main.
 export function settingsFrame(app: HTMLElement, title: string, section: Section, theme?: ThemeController, get: typeof fetch = fetch): HTMLElement {
   document.title = `${title} \u00b7 Maku`;
   ensureSkipLink("main");
+  const primary = primarySectionOf(section);
   const header = el("header", undefined, "page-header");
   mountBrand(header);
   header.append(el("h1", title, "page-title"));
   const headerActions = el("div", undefined, "header-actions");
-  mountPrimaryNav(headerActions, section === "/routines" ? "routines" : "settings", get);
+  mountPrimaryNav(headerActions, primary, get);
+  mountSystemLink(headerActions, "/system", primary === "system");
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
   const main = el("main", undefined, "settings");
   main.id = "main";
-  if (section === "/routines") {
+  const nav = sectionNav(section, get);
+  if (!nav) {
     app.replaceChildren(header, main);
     return main;
   }
-  const nav = settingsNav(section);
   app.replaceChildren(header, nav, main);
   // A phone's row scrolls sideways: the current tab starts in view, never past the edge.
   const cur = nav.querySelector<HTMLElement>('[aria-current="page"]');
@@ -257,18 +310,25 @@ function failed(main: HTMLElement, e: unknown) {
   main.replaceChildren(el("p", e instanceof SignInRequired ? "signing in again…" : explain(e instanceof Error ? e.message : String(e)), "notice"));
 }
 
-// mountSettings renders the settings page at path.
+// mountSettings renders the Policies or System page at path (resolving legacy /settings* paths).
 export async function mountSettings(app: HTMLElement, path: string, get: typeof fetch = fetch, theme?: ThemeController) {
-  // PR15: a policy's page first, so /policies/<name> is never read as a repository named so.
-  const pol = path.match(/^\/settings\/merge-policies\/policies\/([^/]+)$/);
+  const redirected = canonicalPath(path);
+  const target = redirected ?? path;
+  if (redirected && typeof history !== "undefined" && typeof location !== "undefined" && location.pathname === path) {
+    try {
+      history.replaceState(history.state, "", `${redirected}${location.search}${location.hash}`);
+    } catch { /* non-URL environment */ }
+  }
+  // PR15: a policy's page first, so /policies/policies/<name> is never read as a repository named so.
+  const pol = target.match(/^\/policies\/policies\/([^/]+)$/);
   if (pol) return policyPage(app, decodeURIComponent(pol[1]), get, theme);
-  const dec = path.match(/^\/settings\/merge-policies\/([^/]+)\/([^/]+)\/decisions\/([0-9]+)$/);
+  const dec = target.match(/^\/policies\/([^/]+)\/([^/]+)\/decisions\/([0-9]+)$/);
   if (dec) return timelinePage(app, `${decodeURIComponent(dec[1])}/${decodeURIComponent(dec[2])}`, Number(dec[3]), get, theme);
-  const repo = path.match(/^\/settings\/merge-policies\/([^/]+)\/([^/]+)$/);
+  const repo = target.match(/^\/policies\/([^/]+)\/([^/]+)$/);
   if (repo) return repositoryPage(app, `${decodeURIComponent(repo[1])}/${decodeURIComponent(repo[2])}`, get, theme);
-  if (path === "/settings/merge-policies") return repositories(app, get, theme);
-  if (path === "/settings/evidence") return evidencePage(app, get, theme);
-  return home(app, get, theme);
+  if (target === "/policies") return repositories(app, get, theme);
+  if (target === "/policies/evidence") return evidencePage(app, get, theme);
+  return systemPage(app, get, theme);
 }
 
 // modeCounts is a report's classes by mode, the words the list and the home card show.
@@ -277,9 +337,6 @@ export function modeCounts(r: Report): Record<string, number> {
   for (const c of r.classes) out[c.mode] = (out[c.mode] ?? 0) + 1;
   return out;
 }
-
-const countsText = (n: Record<string, number>) =>
-  ["live", "shadow", "off"].filter((m) => n[m]).map((m) => `${n[m]} ${m}`).join(" · ") || "no class";
 
 // readAll reads each repository's page, at most limit at a time; a failed read is its Error, in place.
 // It never waits on the recent decisions, a GitHub search of seconds per repository: the pages
@@ -309,15 +366,30 @@ async function eachLimited(n: number, limit: number, fn: (i: number) => Promise<
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function card(href: string, title: string, purpose: string, counts: string): HTMLAnchorElement {
+function accountCard(href: string, title: string, purpose: string): HTMLAnchorElement {
   const a = link(href, "");
   a.className = "settings-card";
-  const h2 = el("h2");
+  const h3 = el("h3");
   const arrow = el("span", "\u2192", "settings-card-arrow");
   arrow.setAttribute("aria-hidden", "true");
-  h2.append(el("span", title), arrow);
-  a.append(h2, el("p", purpose), el("p", counts, "settings-card-counts"));
+  h3.append(el("span", title), arrow);
+  a.append(h3, el("p", purpose));
   return a;
+}
+
+// accountsSection links the self-serve account pages (/link/github and /link/slack) from /system.
+export function accountsSection(): HTMLElement {
+  const sec = el("section", undefined, "settings-accounts");
+  sec.setAttribute("aria-labelledby", "settings-accounts-heading");
+  const h2 = el("h2", "Accounts");
+  h2.id = "settings-accounts-heading";
+  const cards = el("div", undefined, "settings-cards");
+  cards.append(
+    accountCard("/link/github", "GitHub account", "Link your GitHub account so Maku can verify repository permissions and attribute actions."),
+    accountCard("/link/slack", "Slack account", "Link your Slack account to start tasks, receive updates, and approve runs from Slack."),
+  );
+  sec.append(h2, cards);
+  return sec;
 }
 
 // evaluationWords is " · evaluation: observe · control 20 %" from the first page whose catalogue the
@@ -325,31 +397,6 @@ function card(href: string, title: string, purpose: string, counts: string): HTM
 export function evaluationWords(pages: RepositoryPage[]): string {
   const e = pages.find((p) => p.catalogue)?.catalogue?.evaluation;
   return e ? ` · evaluation: ${e.mode} · control ${e.controlPercent} %` : "";
-}
-
-export interface InstallBrokerEnv {
-  version?: string;
-  namespace?: string;
-  authMode?: string;
-}
-export interface InstallFactoryEnv {
-  reachable: boolean;
-  version?: string;
-  name?: string;
-  namespace?: string;
-  defaultHarness?: string;
-  policyStage?: string;
-  hardening?: string;
-  routinesUIWrite?: boolean;
-  demo?: boolean;
-}
-export interface InstallInfo {
-  unsafe?: string[];
-  version?: string;
-  environment?: {
-    broker?: InstallBrokerEnv;
-    factory?: InstallFactoryEnv;
-  };
 }
 
 const INSTALL_NOTICE_LABELS: Record<string, string> = {
@@ -445,40 +492,18 @@ export function environmentSection(info: InstallInfo): HTMLElement | undefined {
   return sec;
 }
 
-async function home(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Settings", "/settings", theme, get);
-  const box = el("div", undefined, "settings-cards");
-  main.append(box);
-  let repos: string[] | undefined;
-  let pages: (RepositoryPage | Error)[] = [];
-  let grants: number | undefined;
+async function systemPage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
+  const main = settingsFrame(app, "System", "/system", theme, get);
   let install: InstallInfo | undefined;
-  try { ({ repositories: repos } = await read<{ repositories: string[] }>("/api/policy/repositories", get)); pages = await readAll(repos, get); }
-  catch (e) {
+  try {
+    install = await read<InstallInfo>("/api/install", get);
+  } catch (e) {
     if (e instanceof SignInRequired) { failed(main, e); return; }
-    repos = undefined; // the card says the counts are unavailable
+    main.append(el("p", explain(e instanceof Error ? e.message : String(e)), "notice"));
   }
-  await Promise.all([
-    read<{ grants: unknown[] }>("/api/approval-memory/grants", get).then((r) => { grants = r.grants.length; }, () => { /* counts unknown */ }),
-    read<InstallInfo>("/api/install", get).then((r) => { install = r; }, () => { /* environment optional */ }),
-  ]);
-  const ok = pages.filter((p): p is RepositoryPage => !(p instanceof Error));
-  const modes: Record<string, number> = {};
-  for (const p of ok) for (const [m, n] of Object.entries(modeCounts(p.report))) modes[m] = (modes[m] ?? 0) + n;
-  const eligible = ok.flatMap((p) => p.report.classes).filter((c) => c.mode === "shadow" && c.evidence?.eligible).length;
-  const unknown = "Counts unavailable right now.";
-  const bad = pages.length - ok.length;
-  const note = bad ? ` (${bad} unreadable)` : "";
-  const known = repos !== undefined && (repos.length === 0 || ok.length > 0);
-  box.append(
-    card("/settings/merge-policies", "Merge policies", "Which agent pull requests may merge on their own, per repository.",
-      !known ? unknown : `${plural(repos!.length, "repository", "repositories")}${repos!.length ? ` · ${countsText(modes)}` : ""}${note}${evaluationWords(ok)}`),
-    card("/settings/evidence", "Evidence", "How close each shadow class is to being promoted to live.",
-      !known ? unknown : repos!.length === 0 ? "No class to promote yet." : `${plural(eligible, "class", "classes")} eligible to promote${note}`),
-    card("/settings/approval-memory", "Approval memory", "Approvals you saved so a later, similar pull request can merge without asking again.",
-      grants === undefined ? unknown : plural(grants, "saved grant")));
   const envSec = install ? environmentSection(install) : undefined;
   if (envSec) main.append(envSec);
+  main.append(accountsSection());
 }
 
 function bindingHealth(r: Report): string | undefined {
@@ -504,7 +529,7 @@ function closestCell(r: Report): string | Node {
 }
 
 async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Merge policies", "/settings/merge-policies", theme, get);
+  const main = settingsFrame(app, "Policies", "/policies", theme, get);
   try {
     const { repositories } = await read<{ repositories: string[] }>("/api/policy/repositories", get);
     const policies = await read<{ policies: PolicyReport[] }>("/api/policy/policies", get).then((x) => x.policies, () => undefined);
@@ -521,7 +546,7 @@ async function repositories(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
       if (p instanceof Error) return [repo, `Not readable: ${explain(p.message)}`, "-", "-", "-"];
       const r = p.report;
       const name = el("div");
-      name.append(link(`/settings/merge-policies/${repo}`, repo));
+      name.append(link(`/policies/${repoPath(repo)}`, repo));
       const refused = (r.bindings ?? []).filter((b) => !b.accepted);
       const health = bindingHealth(r);
       if (health && refused.length) {
@@ -589,7 +614,7 @@ function pendingCount(r: Report): number {
 type EvidenceFilter = "all" | "eligible" | "shadow" | "live";
 
 async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, "Evidence", "/settings/evidence", theme, get);
+  const main = settingsFrame(app, "Evidence", "/policies/evidence", theme, get);
   let repositories: string[];
   let pages: (RepositoryPage | Error)[];
   try {
@@ -694,7 +719,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
     for (const [i, r] of repositories.entries()) {
       const page = pages[i];
       if (page instanceof Error) {
-        rows.push([link(`/settings/merge-policies/${r}`, r), "-", "-", "Not readable", explain(page.message)]);
+        rows.push([link(`/policies/${repoPath(r)}`, r), "-", "-", "Not readable", explain(page.message)]);
         meta.push({ mode: "error", eligible: false, search: r });
         continue;
       }
@@ -718,7 +743,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
           blocks = statePill("Off", "muted");
         } else if (e.eligible) {
           track = trackRecord(e);
-          const promote = link(`/settings/merge-policies/${r}#class-${encodeURIComponent(c.class)}`, "Eligible to promote");
+          const promote = link(`/policies/${repoPath(r)}#class-${encodeURIComponent(c.class)}`, "Eligible to promote");
           promote.className = "state-pill";
           promote.dataset.tone = "ok";
           blocks = promote;
@@ -726,7 +751,7 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
           track = trackRecord(e);
           blocks = blockerActions(e).join(", ") || "no reason given";
         }
-        rows.push([link(`/settings/merge-policies/${r}`, r), c.class, modeBadge(c.mode), track, blocks]);
+        rows.push([link(`/policies/${repoPath(r)}`, r), c.class, modeBadge(c.mode), track, blocks]);
         meta.push({ mode: c.mode, eligible: c.mode === "shadow" && !refused && !!e?.eligible, search: `${r} ${c.class} ${c.mode}` });
       }
     }
@@ -770,8 +795,8 @@ async function evidencePage(app: HTMLElement, get: typeof fetch, theme?: ThemeCo
 }
 
 async function repositoryPage(app: HTMLElement, repository: string, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, repository, "/settings/merge-policies", theme, get);
-  const crumb = breadcrumb([["Merge policies", "/settings/merge-policies"], [repository]]);
+  const main = settingsFrame(app, repository, "/policies", theme, get);
+  const crumb = breadcrumb([["Policies", "/policies"], [repository]]);
   let page: RepositoryPage;
   try {
     const pages = await readAll([repository], get);
@@ -861,7 +886,7 @@ async function repositoryPage(app: HTMLElement, repository: string, get: typeof 
   tl.append(pr, go);
   tl.onsubmit = (ev) => {
     ev.preventDefault();
-    if (Number(pr.value) > 0) location.assign(`/settings/merge-policies/${r.repository}/decisions/${Number(pr.value)}`);
+    if (Number(pr.value) > 0) location.assign(`/policies/${repoPath(r.repository)}/decisions/${Number(pr.value)}`);
   };
   main.append(tl);
 
@@ -999,10 +1024,10 @@ function stepTone(status: string): "ok" | "bad" | "muted" {
 }
 
 async function timelinePage(app: HTMLElement, repository: string, pr: number, get: typeof fetch, theme?: ThemeController) {
-  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/settings/merge-policies", theme, get);
+  const main = settingsFrame(app, `${repository} #${pr}: decisions`, "/policies", theme, get);
   const crumb = breadcrumb([
-    ["Merge policies", "/settings/merge-policies"],
-    [repository, `/settings/merge-policies/${repository}`],
+    ["Policies", "/policies"],
+    [repository, `/policies/${repoPath(repository)}`],
     [`PR #${pr}`],
   ]);
   try {
@@ -1025,6 +1050,11 @@ async function timelinePage(app: HTMLElement, repository: string, pr: number, ge
       sec.append(h2);
       const links = el("p");
       links.append(link(d.commentURL, "the decision's PR comment"), " · ", link(d.policyURL, "the policy file's commits"));
+      if (d.verdict === "human" && d.class) {
+        const ruleLink = link(approvalRuleHref(repository, d.class, pr), "Create approval rule");
+        ruleLink.className = "decision-rule-link";
+        links.append(" · ", ruleLink);
+      }
       const stepsTable = table(
         ["Row", "Status", "Detail"],
         d.steps.map((s) => [s.row, statePill(s.status, stepTone(s.status)), s.detail ?? ""]),

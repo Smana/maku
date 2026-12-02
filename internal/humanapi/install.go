@@ -35,9 +35,17 @@ type installCache struct {
 }
 
 type installResponse struct {
-	Unsafe      []string            `json:"unsafe"`
-	Version     string              `json:"version"`
-	Environment *installEnvironment `json:"environment,omitempty"`
+	Unsafe       []string             `json:"unsafe"`
+	Version      string               `json:"version"`
+	Environment  *installEnvironment  `json:"environment,omitempty"`
+	Capabilities *installCapabilities `json:"capabilities,omitempty"`
+}
+
+type installCapabilities struct {
+	Routines       bool `json:"routines"`
+	Policies       bool `json:"policies"`
+	ApprovalMemory bool `json:"approvalMemory"`
+	Learning       bool `json:"learning"`
 }
 
 type installEnvironment struct {
@@ -99,7 +107,7 @@ func (s *Server) factoryInstallInfo(ctx context.Context, token string) (runreque
 // every signed-in human (plan PR9). unsafe lists the chart's settings that weaken a run's
 // isolation, as bounded codes (config.Unsafe*), then the factory's (config.FactoryInstallCodes,
 // v4 D3) read with the caller's own token at most once per installTTL; the web UI shows a banner
-// on every page while it is non-empty and renders environment details on /settings. A factory that
+// on every page while it is non-empty and renders environment details on /system. A factory that
 // cannot be read adds no unsafe codes and reports reachable: false.
 func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
@@ -141,5 +149,11 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		Unsafe:      unsafe,
 		Version:     version.Version,
 		Environment: &env,
+		Capabilities: &installCapabilities{
+			Routines:       s.Routines != nil,
+			Policies:       s.Policy != nil,
+			ApprovalMemory: s.Grants != nil,
+			Learning:       s.LearningEnabled,
+		},
 	})
 }

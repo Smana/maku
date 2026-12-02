@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The primary navigation and skip link shared across page headers: Rooms, Routines,
-// Learning, and Settings in one consistent order, on the 16×16 1.5 px icon grid.
+// The primary navigation, System utility link, and skip link shared across page headers:
+// Rooms · Routines · Policies · Learning plus the always-visible System gear icon,
+// driven by a single GET /api/install capability probe on the 16×16 1.5 px icon grid.
 
-import { api } from "./api";
 import { icon } from "./icons";
+import { fetchInstall } from "./install-banner";
 
-export type NavSection = "rooms" | "routines" | "learning" | "settings";
+export type NavSection = "rooms" | "routines" | "policies" | "learning" | "system";
 
 // ensureSkipLink prepends a skip-to-main link as the first child of document.body if none exists.
 export function ensureSkipLink(targetId = "main"): void {
@@ -18,86 +19,57 @@ export function ensureSkipLink(targetId = "main"): void {
   document.body.prepend(a);
 }
 
-// mountSettingsLink appends the link to host, hidden until the settings API proves the feature is on
-// and the caller maintains a repository (unless alwaysVisible is set for the active page).
-export function mountSettingsLink(host: HTMLElement, href = "/settings", get: typeof fetch = fetch, alwaysVisible = false): HTMLAnchorElement {
+function navItem(cls: string, href: string, iconName: "rooms" | "clock" | "shield" | "book", text: string, current: boolean, visible: boolean): HTMLAnchorElement {
   const a = document.createElement("a");
-  a.className = "settings-link";
+  a.className = cls;
   a.href = href;
-  a.hidden = !alwaysVisible;
+  a.hidden = !visible;
   const label = document.createElement("span");
-  label.textContent = "Settings";
-  a.append(icon("gear"), label);
-  host.append(a);
-  if (alwaysVisible) return a;
-  // The settings are a maintainer's: an empty maintains list hides the gear. A factory that does not
-  // say (no maintains) shows it, as before.
-  void api("/api/policy/repositories", {}, get)
-    .then(async (r) => {
-      if (!r.ok) {
-        a.hidden = true;
-        return;
-      }
-      const body = (await r.json().catch(() => ({}))) as { maintains?: string[] | null };
-      a.hidden = Array.isArray(body.maintains) && body.maintains.length === 0;
-    })
-    .catch(() => { a.hidden = true; });
+  label.textContent = text;
+  a.append(icon(iconName), label);
+  if (current) a.setAttribute("aria-current", "page");
   return a;
 }
 
-// mountRoutinesLink appends a top-level Routines link beside Settings, hidden until /api/routines answers ok.
-export function mountRoutinesLink(host: HTMLElement, href = "/routines", get: typeof fetch = fetch, alwaysVisible = false): HTMLAnchorElement {
+// mountSystemLink appends the compact System gear icon link beside the theme toggle,
+// always visible regardless of which optional capabilities are enabled.
+export function mountSystemLink(host: HTMLElement, href = "/system", current = false): HTMLAnchorElement {
   const a = document.createElement("a");
-  a.className = "routines-link";
+  a.className = "system-link";
   a.href = href;
-  a.hidden = !alwaysVisible;
-  const label = document.createElement("span");
-  label.textContent = "Routines";
-  a.append(icon("clock"), label);
-  host.append(a);
-  if (alwaysVisible) return a;
-  void api("/api/routines", {}, get).then((r) => { a.hidden = !r.ok; }).catch(() => { a.hidden = true; });
-  return a;
-}
-
-// mountLearningLink appends a top-level Learning link, always visible (the page itself
-// answers even when learning is disabled).
-export function mountLearningLink(host: HTMLElement, href = "/learning", current = false): HTMLAnchorElement {
-  const a = document.createElement("a");
-  a.className = "learning-link";
-  a.href = href;
-  const label = document.createElement("span");
-  label.textContent = "Learning";
-  a.append(icon("book"), label);
+  a.setAttribute("aria-label", "System");
+  a.title = "System";
+  a.append(icon("gear"));
   if (current) a.setAttribute("aria-current", "page");
   host.append(a);
   return a;
 }
 
 // mountPrimaryNav mounts the four top-level destinations in fixed order inside a Primary landmark,
-// marking the active section with aria-current="page" and keeping it visible even if its probe fails.
+// marking the active section with aria-current="page", keeping it visible even if its probe fails,
+// and revealing optional sections from the single GET /api/install capability probe.
 export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
   const nav = document.createElement("nav");
   nav.className = "primary-nav";
   nav.setAttribute("aria-label", "Primary");
 
-  const rooms = document.createElement("a");
-  rooms.className = "rooms-link";
-  rooms.href = "/";
-  const roomsLabel = document.createElement("span");
-  roomsLabel.textContent = "Rooms";
-  rooms.append(icon("rooms"), roomsLabel);
-  if (current === "rooms") rooms.setAttribute("aria-current", "page");
-  nav.append(rooms);
+  const rooms = navItem("rooms-link", "/", "rooms", "Rooms", current === "rooms", true);
+  const routines = navItem("routines-link", "/routines", "clock", "Routines", current === "routines", current === "routines");
+  const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
+  const learning = navItem("learning-link", "/learning", "book", "Learning", current === "learning", current === "learning");
 
-  const routines = mountRoutinesLink(nav, "/routines", get, current === "routines");
-  if (current === "routines") routines.setAttribute("aria-current", "page");
-
-  mountLearningLink(nav, "/learning", current === "learning");
-
-  const settings = mountSettingsLink(nav, "/settings", get, current === "settings");
-  if (current === "settings") settings.setAttribute("aria-current", "page");
-
+  nav.append(rooms, routines, policies, learning);
   host.append(nav);
+
+  void fetchInstall(get).then((info) => {
+    const caps = info?.capabilities;
+    if (!caps) return;
+    if (current !== "routines") routines.hidden = !caps.routines;
+    const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
+    if (current !== "policies") policies.hidden = !hasPolicies;
+    if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
+    if (current !== "learning") learning.hidden = !caps.learning;
+  });
+
   return nav;
 }

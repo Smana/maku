@@ -949,11 +949,13 @@ reuses the recorded checks and fixed-base evidence. If those immutable reference
 unavailable, the row is `unknown`, never `unchanged`. Oracle decisions are also `unknown` because
 their original finding snapshots are not in the decision record. The replay writes nothing.
 
-### The settings pages
+### The policies pages {#the-policies-pages}
 
-With `policyManagement.stage: manage` (factory and broker), `/settings/merge-policies/<owner>/<name>`
-shows a repository's policies and evidence, and `/settings/merge-policies/policies/<name>` shows one
-policy; see [the web UI]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) for permissions. Editors write
+<span id="the-settings-pages"></span>
+
+With `policyManagement.stage: manage` (factory and broker), `/policies/<owner>/<name>`
+shows a repository's policies and evidence, and `/policies/policies/<name>` shows one
+policy (legacy `/settings/merge-policies*` bookmarks redirect); see [the web UI]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) for permissions. Editors write
 nothing: each answers with the manifest or file edit to commit. Promotion is the one exception,
 below, and opens a pull request without merging it.
 
@@ -972,7 +974,7 @@ consumer's change, live consumers first.
 ```mermaid
 sequenceDiagram
   participant M as Maintainer
-  participant UI as /settings or maku
+  participant UI as /policies or maku
   participant B as Broker
   participant F as Factory
   participant GH as GitHub
@@ -1021,7 +1023,7 @@ exception lasts 14 days; bad outcomes and the drill still block.
 ### Approval memory
 
 For a pull request a live policy's `requiresApproval` subset sent to a maintainer
-(`approval_required`), `/settings/approval-memory` offers two choices:
+(`approval_required`), `/policies/approval-memory` offers two choices:
 
 | Choice | Effect |
 |---|---|
@@ -1087,7 +1089,7 @@ disabled grant.
 
 ### Reading a decision
 
-`/settings/merge-policies/<owner>/<name>/decisions/<pr>` renders each record the factory wrote on
+`/policies/<owner>/<name>/decisions/<pr>` renders each record the factory wrote on
 the pull request in the gate's order: fixed base, author mode, policy conditions, requires approval,
 grant, breaker and caps, verdict. The stage that refused is named; later stages are not reached. The
 record's fields are in [the factory]({{< relref "/docs/concepts/factory.md#the-merge-gate" >}}):
@@ -1167,7 +1169,7 @@ for a policy, or to the central `Factory` / config for a stage.
 | Hold one pull request immediately | Apply the `factory/hold` label on GitHub (MR10), or request changes on it | Next gate pass (at once) |
 | Demote a live policy to shadow | Set its binding's `mode: shadow` (or `mode: disabled` to turn it off) in the `Repository` or `.github/agent-factory.yaml` | Once Flux applies the `Repository`, or on the next fence read within 5 minutes |
 | Undo a promotion | Revert the promotion's pull request | As above |
-| Stop one saved grant | **Revoke** it on `/settings/approval-memory` | At once, for good |
+| Stop one saved grant | **Revoke** it on `/policies/approval-memory` | At once, for good |
 | Undo a bad file on a cut-over repository | Revert it on the default branch. Meanwhile an invalid file already pauses auto-merge (`policy_invalid`); human merges continue | On the next read |
 
 A relaxation needs no rollback to be safe: a cut-over repository runs a relaxed live policy in
@@ -1178,7 +1180,7 @@ shadow until the factory restarts.
 | To roll back | Set | Effect |
 |---|---|---|
 | Repository authority (`classAuthority: repository`) | Revert the cutover pull request (restore `Repository.spec.mergePolicies` and drop `classAuthority: repository`), before lowering `stage` below `manage` | Central `Repository` bindings decide again |
-| Settings pages, promotions and grant lookups | `policyManagement.stage: simulate` on the factory and broker (and `human.approvalMemory: false` on the broker) | `/settings/*` and `/v1/policy/*` return `404`; grants stay in the database unused |
+| Policy pages, promotions and grant lookups | `policyManagement.stage: simulate` on the factory and broker (and `human.approvalMemory: false` on the broker) | `/policies/*` and `/v1/policy/*` return `404` (`/system` remains available); grants stay in the database unused |
 | Simulation and dual evaluation | `policyManagement.stage: read` | `maku policy diff` and `simulate` refuse; decision records omit `policy=` and `dual=` |
 
 ## Troubleshooting
@@ -1424,7 +1426,7 @@ is best-effort: it is empty after a restart or a leader change, until the next d
 decision marker of a bound policy carries `policygen=<n>`, the generation of its policy, and
 `repogen=`, so a decision can be matched to the objects that made it.
 
-[The settings pages](#the-settings-pages) follow the split. A bound repository's page offers its
+[The policies pages](#the-policies-pages) follow the split. A bound repository's page offers its
 `repository-<name>.yaml` from the bindings editor, and each policy has its own page with its
 consumers and the `mergepolicy-<name>.yaml` its editor checks. A change is a GitOps pull request on
 the manifest, which Flux applies, and the factory builds the manifest from the version it serves: a

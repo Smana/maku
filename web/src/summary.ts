@@ -87,6 +87,9 @@ export interface Summary {
     phase: string; // a task phase, or Closed/Sealed
     state?: string; // the coarse state (queued, running, waiting_for_human, done, failed, stopped)
     task?: string; // the room's Task, named as the room; absent without one
+    repository?: string; // owner/name from Room CR
+    source?: string; // task intake source kind (e.g. "routine", "schedule")
+    routine?: string; // upkeep routine name when source is "routine"
     run: { id: string; role: string; trigger?: string; startedAt?: string; endedAt?: string } | null;
     budget: { usedTokens: number; limitTokens: number } | null;
     // The task's active harness profile and evaluation cohort; absent in older/profile-free rooms.
@@ -191,6 +194,51 @@ export function safeLink(text: string, url: string): Node {
 export function when(iso: string): string {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+
+const GITHUB_REPO_RE = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:issues|pull)\/[0-9]+(?:[/?#].*)?$/;
+
+// summaryRepository returns "owner/name" from status.repository or the PR/issue GitHub URL.
+export function summaryRepository(s: Summary): string | undefined {
+  if (s.status.repository && /^[^/\s]+\/[^/\s]+$/.test(s.status.repository)) {
+    return s.status.repository;
+  }
+  for (const url of [s.status.pr?.url, s.status.issue?.url]) {
+    if (!url) continue;
+    const m = GITHUB_REPO_RE.exec(url);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+// repoPath encodes "owner/name" for path segments while keeping the slash.
+export function repoPath(repo: string): string {
+  return repo.split("/").map(encodeURIComponent).join("/");
+}
+
+// approvalRuleHref builds the prefilled Approval memory rule creation URL matching ruleFromQuery.
+export function approvalRuleHref(repository: string, cls: string, pr?: number): string {
+  const q = new URLSearchParams({ repository, class: cls });
+  if (pr && Number.isInteger(pr) && pr > 0) q.set("pr", String(pr));
+  return `/policies/approval-memory?${q.toString()}`;
+}
+
+// routineHref resolves the Routines deep link for a routine- or schedule-triggered room, or undefined.
+export function routineHref(s: Summary): { href: string; label: string } | undefined {
+  const isRoutine = s.status.source === "routine"
+    || s.status.source === "schedule"
+    || Boolean(s.status.routine)
+    || s.status.profile?.source === "schedule";
+  if (!isRoutine) return undefined;
+  const repo = summaryRepository(s);
+  const routine = s.status.routine;
+  if (repo && routine) {
+    return { href: `/routines/${repoPath(repo)}/${encodeURIComponent(routine)}`, label: routine };
+  }
+  if (repo) {
+    return { href: `/routines?repo=${encodeURIComponent(repo)}`, label: "View routines" };
+  }
+  return { href: "/routines", label: "View routines" };
 }
 
 // ago reads a timestamp relative to now by the one duration rule: "just now", "4 min ago", "37 d ago".

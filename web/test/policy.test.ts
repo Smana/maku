@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ruleFromQuery } from "../src/approval-memory";
 import { renderPolicy } from "../src/policy";
 import type { Summary } from "../src/summary";
 
@@ -57,5 +58,22 @@ describe("the Merge policy fold", () => {
     const root = render(summary({ class: "x", classes: [{ name: "<img src=x>", mode: "live" }], conditions: { allowedFiles: ["<b>a</b>"] } }));
     expect(root.querySelector("img, b")).toBeNull();
     expect(root.textContent).toContain("<img src=x>");
+  });
+  it("deep-links policy class, PR decisions, and Create approval rule when repository and PR are present", () => {
+    const s = summary({ class: "docs-links", classes: [{ name: "docs-links", mode: "live" }, { name: "deps", mode: "shadow" }] });
+    s.status.pr = { number: 42, url: "https://github.com/Smana/maku/pull/42" };
+    const root = render(s);
+    expect(root.querySelector<HTMLAnchorElement>("a.policy-class-link")?.getAttribute("href"))
+      .toBe("/policies/Smana/maku#class-docs-links");
+    expect(root.querySelector<HTMLAnchorElement>("a.policy-decision-link")?.getAttribute("href"))
+      .toBe("/policies/Smana/maku/decisions/42");
+    const rule = root.querySelector<HTMLAnchorElement>("a.policy-rule-link")!;
+    expect(rule.textContent).toBe("Create approval rule");
+    const href = rule.getAttribute("href")!;
+    expect(href).toBe("/policies/approval-memory?repository=Smana%2Fmaku&class=docs-links&pr=42");
+    const parsed = ruleFromQuery(href.slice(href.indexOf("?")));
+    expect(parsed).toMatchObject({ repository: "Smana/maku", class: "docs-links", pullRequest: 42 });
+    const classLinks = [...root.querySelectorAll<HTMLAnchorElement>(".policy-classes li a")].map((a) => a.getAttribute("href"));
+    expect(classLinks).toEqual(["/policies/Smana/maku#class-docs-links", "/policies/Smana/maku#class-deps"]);
   });
 });

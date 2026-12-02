@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Approval memory's page (merge policy stage 5), /settings/approval-memory: the saved grants the
+// Approval memory's page (merge policy stage 5), /policies/approval-memory: the saved grants the
 // viewer may read, searched by text and status, each with its exact predicate, its expiry and its
 // last use, revoked, renewed or reconfirmed in place, and the whole list exportable as YAML. The
 // broker decides who may do what (MP17): a refused action comes back as its bounded code, shown

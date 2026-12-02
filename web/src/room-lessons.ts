@@ -53,12 +53,21 @@ export function mountRoomLessons(
 
     const section = el("section", { className: "room-lessons" });
     section.setAttribute("aria-label", "Repository lessons");
+    const repo = data.repository ?? "";
+    const learningHref = repo ? `/learning?repo=${encodeURIComponent(repo)}` : "";
+    if (learningHref) {
+      const header = el("div", { className: "room-lessons-header" });
+      header.append(
+        el("span", { className: "room-lessons-title", textContent: "Repository lessons" }),
+        el("a", { className: "room-lessons-manage", href: learningHref, textContent: "Manage lessons" }),
+      );
+      section.append(header);
+    }
     const notice = el("p", { className: "room-lessons-notice" });
     notice.setAttribute("role", "alert");
     notice.setAttribute("aria-live", "polite");
     section.append(notice);
 
-    const repo = data.repository ?? "";
     const canStop = !!data.viewer?.canStop;
 
     const runAction = (fn: () => Promise<unknown>) => {
@@ -154,7 +163,17 @@ export function mountRoomLessons(
         const details = el("details", { className: "room-lessons-details", open: true });
         const sum = el("summary", { textContent: `${rolePrefix}${countWord}` });
         if (run.omitted && run.omitted > 0) {
-          sum.append(` · ${run.omitted} omitted by cap`);
+          if (learningHref) {
+            const omittedLink = el("a", {
+              className: "room-lessons-omitted",
+              href: learningHref,
+              textContent: `${run.omitted} omitted by cap`,
+            });
+            omittedLink.onclick = (ev) => ev.stopPropagation();
+            sum.append(" · ", omittedLink);
+          } else {
+            sum.append(` · ${run.omitted} omitted by cap`);
+          }
         }
         const list = el("ul", { className: "room-lessons-list" });
         for (const lesson of run.lessons) {

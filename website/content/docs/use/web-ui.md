@@ -7,7 +7,7 @@ aliases:
   - /docs/web-ui/
 ---
 
-The web UI is the place to watch rooms, steer runs, decide approvals, fork, and manage upkeep routines. It is embedded in the broker behind oauth2-proxy; [maku]({{< relref "/docs/use/cli.md" >}}) handles terminal reads, while steering and approvals stay here. See [Concepts]({{< relref "/docs/concepts/glossary.md" >}}) for room vocabulary and [Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}) for standing matrices, `/settings`, `/routines`, forks, themes and refusal codes.
+The web UI is the place to watch rooms, steer runs, decide approvals, fork, and manage upkeep routines. It is embedded in the broker behind oauth2-proxy; [maku]({{< relref "/docs/use/cli.md" >}}) handles terminal reads, while steering and approvals stay here. See [Concepts]({{< relref "/docs/concepts/glossary.md" >}}) for room vocabulary and [Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}) for standing matrices, `/policies`, `/system`, `/routines`, forks, themes and refusal codes.
 
 ## Signing in
 
@@ -92,11 +92,11 @@ Open **Routines** (`/routines`) to monitor and configure scheduled repository ma
 3. **Guided configurator (`/routines/<owner>/<repo>/<name>/edit`):** pick a delivery mode (`propose`, `draft`, `pr`, `disabled`), choose a UTC cron preset with live local/UTC preview, tighten bounds inside `Routine` ceilings, validate a repo prompt (`.github/agent-factory/upkeep/<name>.md`), and run **Check & Generate YAML** (or **Save to cluster** when `routines.uiWrite: true`).
 4. **Detail & Run History (`/routines/<owner>/<repo>/<name>`):** inspect recent tasks, prompt SHA changes, and skip diagnostics.
 
-## Settings and environment
+## Policies and System
 
-Open **Settings** (`/settings`) for section cards (**Merge policies**, **Evidence**, **Approval memory**) and the **Environment** panel below them, showing broker and factory versions (flagging any mismatch), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices ([Settings reference]({{< relref "/docs/reference/web-ui-settings.md#settings" >}})).
+Open **Policies** (`/policies`) for tabbed **Repositories**, **Evidence** (`/policies/evidence`), and **Approval memory** (`/policies/approval-memory`) views, or click the header gear icon (**System**, `/system`) for the **Environment** panel (broker and factory versions with version-skew warning, factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices) and **Accounts** links (`/link/github`, `/link/slack`) ([Policies and System reference]({{< relref "/docs/reference/web-ui-settings.md#settings" >}})). Legacy `/settings*` bookmarks redirect automatically.
 
-{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="760" alt="Settings home showing the Merge policies, Evidence, and Approval memory cards above the Environment panel with broker and factory versions and cluster settings" >}}
+{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="760" alt="System environment panel with broker and factory versions and cluster settings" >}}
 
 ## When something fails
 

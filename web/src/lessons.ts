@@ -17,7 +17,7 @@ import {
   type Lesson,
   type LessonsResponse,
 } from "./lessons-api";
-import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
+import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
 
@@ -114,6 +114,7 @@ export async function mountLessonsPage(
   header.append(el("h1", { className: "page-title", textContent: "Learning" }));
   const headerActions = el("div", { className: "header-actions" });
   mountPrimaryNav(headerActions, "learning", get);
+  mountSystemLink(headerActions, "/system", false);
   if (theme) mountThemeButton(headerActions, theme);
   header.append(headerActions);
 

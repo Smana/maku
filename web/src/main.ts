@@ -6,7 +6,7 @@ import { mountInstallBanner } from "./install-banner";
 import { mountLessonsPage } from "./lessons";
 import { mountRoom } from "./room";
 import { isRoutines, mountRoutines } from "./routines";
-import { isSettings, mountSettings, settingsFrame } from "./settings";
+import { canonicalPath, isSettings, mountSettings, settingsFrame } from "./settings";
 import { initTheme } from "./theme";
 import { listRooms } from "./view";
 
@@ -16,8 +16,17 @@ const app = document.getElementById("app")!;
 // user chose it or follows a dark OS (theme.ts, the app-wizard's contract).
 const theme = initTheme();
 
-const m = location.pathname.match(/^\/r\/([a-z2-7]{8})$/);
-// The install's unsafe settings, on the rooms list and every settings page (the room has its own
+// Legacy /settings* bookmarks redirect client-side to canonical /system and /policies* routes.
+const redirected = canonicalPath(location.pathname);
+const pathname = redirected ?? location.pathname;
+if (redirected) {
+  try {
+    history.replaceState(history.state, "", `${redirected}${location.search}${location.hash}`);
+  } catch { /* non-URL environment */ }
+}
+
+const m = pathname.match(/^\/r\/([a-z2-7]{8})$/);
+// The install's unsafe settings, on the rooms list and every section page (the room has its own
 // per-run "Not sandboxed" banner).
 if (!m) void mountInstallBanner(app, fetch);
 if (m) {
@@ -27,9 +36,9 @@ if (m) {
     roomActs: () => setup.then((s) => s.roomActs),
   });
 }
-// Approval memory is a settings section: the same header and tabs, its own page in main.
-else if (location.pathname === "/settings/approval-memory") mountApprovalMemory(settingsFrame(app, "Approval memory", "/settings/approval-memory", theme), fetch);
-else if (location.pathname === "/learning") void mountLessonsPage(app, fetch, location.search, theme);
-else if (isRoutines(location.pathname)) void mountRoutines(app, location.pathname, fetch, theme, location.search);
-else if (isSettings(location.pathname)) void mountSettings(app, location.pathname, fetch, theme);
+// Approval memory is a Policies tab: the same header and tabs, its own page in main.
+else if (pathname === "/policies/approval-memory") mountApprovalMemory(settingsFrame(app, "Approval memory", "/policies/approval-memory", theme, fetch), fetch);
+else if (pathname === "/learning") void mountLessonsPage(app, fetch, location.search, theme);
+else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, location.search);
+else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
 else void listRooms(app, fetch, {}, theme);

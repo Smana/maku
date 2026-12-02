@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expect, test } from "vitest";
-import { costWords, workflowCard } from "../src/profile";
+import { costWords, renderProfile, workflowCard } from "../src/profile";
+import type { Summary } from "../src/summary";
 
 test("the workflow card is open and says why and how much", () => {
   const card = workflowCard({
@@ -66,4 +67,38 @@ test("after a step-up the card shows the scoper done, not dropped or run again",
     { plan: ["implementer", "reviewer"], nodes: [node("scoper", "succeeded"), node("implementer", "failed")] });
   const row = [...card.querySelectorAll(".workflow-row")].find((r) => r.textContent?.startsWith("Will run"));
   expect(row?.querySelector(".workflow-value")?.textContent).toBe("scoper ✓ · implementer → reviewer → CI → merge gate");
+});
+
+test("renderProfile deep-links routine-triggered rooms to the routine detail or repo-filtered routines view", () => {
+  const baseSummary = (over: Partial<Summary["status"]>): Summary => ({
+    apiVersion: "summary/v1",
+    room: "3kq7x2ma",
+    url: "https://rooms.example/r/3kq7x2ma",
+    status: {
+      phase: "Implementing",
+      run: null,
+      budget: null,
+      pr: null,
+      issue: null,
+      lastVerdict: null,
+      profile: { name: "quick", source: "schedule", cohort: "labeled" },
+      ...over,
+    },
+    needsYou: [],
+    actions: [],
+    notes: { untrusted: true, items: [] },
+    cursor: "seq:1",
+  });
+
+  const exactRoot = document.createElement("div");
+  renderProfile(exactRoot, baseSummary({ repository: "Smana/maku", source: "routine", routine: "dead-links" }));
+  const exactLink = exactRoot.querySelector<HTMLAnchorElement>("a.workflow-routine-link")!;
+  expect(exactLink.textContent).toBe("dead-links");
+  expect(exactLink.getAttribute("href")).toBe("/routines/Smana/maku/dead-links");
+
+  const repoOnlyRoot = document.createElement("div");
+  renderProfile(repoOnlyRoot, baseSummary({ repository: "Smana/maku" }));
+  const repoLink = repoOnlyRoot.querySelector<HTMLAnchorElement>("a.workflow-routine-link")!;
+  expect(repoLink.textContent).toBe("View routines");
+  expect(repoLink.getAttribute("href")).toBe("/routines?repo=Smana%2Fmaku");
 });

@@ -209,7 +209,8 @@ describe("routines overview", () => {
 
     expect(calls.some((c) => c.path === "/api/routines" && c.credentials === "same-origin")).toBe(true);
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
-    expect(app.querySelector("nav.settings-nav")).toBeNull();
+    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Routines");
+    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
 
     const cards = [...app.querySelectorAll<HTMLElement>(".routine-card")];
     expect(cards).toHaveLength(2);

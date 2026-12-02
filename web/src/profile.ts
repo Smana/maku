@@ -4,7 +4,7 @@
 // from structured facts only, plus a collapsed "How it was chosen" fold holding the raw fields.
 
 import { el } from "./controls";
-import type { Flow, FlowNode, Summary } from "./summary";
+import { routineHref, type Flow, type FlowNode, type Summary } from "./summary";
 
 export type ProfileInput = NonNullable<Summary["status"]["profile"]>;
 
@@ -102,11 +102,13 @@ export function pathWords(p: { done: string[]; rest: string[] }): string {
   return parts.join(" \u00b7 ");
 }
 
-function cardRow(label: string, value: string): HTMLElement {
+function cardRow(label: string, value: string | Node): HTMLElement {
   const row = el("div", { className: "workflow-row" });
+  const val = el("span", { className: "workflow-value" });
+  val.append(value);
   row.append(
     el("span", { className: "workflow-label", textContent: label }),
-    el("span", { className: "workflow-value", textContent: value }),
+    val,
   );
   return row;
 }
@@ -138,12 +140,21 @@ export function workflowCard(
   flow?: Pick<Flow, "plan" | "nodes">,
   fallbackCeilingMicroUSD?: number,
   detailsOpen = false,
+  routineLink?: { href: string; label: string },
 ): HTMLElement {
   const section = el("section", { className: "workflow-card" });
   section.dataset.block = "profile";
 
   const head = el("div", { className: "workflow-head" });
   head.append(cardRow("Workflow", `${profile.name} \u00b7 ${reasonOf(profile)}`));
+
+  if (routineLink) {
+    head.append(cardRow("Routine", el("a", {
+      className: "workflow-routine-link",
+      href: routineLink.href,
+      textContent: routineLink.label,
+    })));
+  }
 
   const line = pathWords(progress(pathOf(profile, flow), flow?.nodes ?? []));
   if (line) head.append(cardRow("Will run", line));
@@ -185,5 +196,5 @@ export function renderProfile(root: HTMLElement, s: Summary): void {
     return;
   }
   const open = !!root.querySelector<HTMLDetailsElement>("details.workflow-details")?.open;
-  root.replaceChildren(workflowCard(p, s.flow, s.status.spend?.limitMicroUSD, open));
+  root.replaceChildren(workflowCard(p, s.flow, s.status.spend?.limitMicroUSD, open, routineHref(s)));
 }
