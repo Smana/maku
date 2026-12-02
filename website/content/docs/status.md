@@ -93,9 +93,14 @@ Coding agents compile any local spec or conversation into Maku's elastic Default
 {{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer ergonomics and write-access start" state="shipped" tag="v0.56–v0.58" >}}
-Auto-rebase on PR conflicts, **Try it** PR footer, `maku why` and `maku help`, **New task** repository picker, `maven`/`node` allow-lists, per-repository runtime images/sizes, and `access.start: write` (under enforced per-person caps).
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}){{< /status-refs >}}
+{{< status-row title="Developer ergonomics: auto-rebase, `maku why`, and the New task picker" state="live" tag="v0.56–v0.59" >}}
+Auto-rebase on PR conflicts (a conflicting agent PR was rebased by a fix run, re-reviewed, and merged by the merger App on the maintainer's approval of the new head), `maku why` and `maku help`, and the Web UI **New task** repository picker are proven on the reference cluster.
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Developer ergonomics: Try it footer, allow-lists, runtimes, and write-access start" state="shipped" tag="v0.56–v0.58" >}}
+The **Try it** PR footer (written only where a repository declares `enforceOutputs`), `maven`/`node` allow-lists, per-repository runtime images and sizes, and `access.start: write` (under enforced per-person caps) await live proof.
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -128,7 +133,7 @@ Structured roles bound scope, verify repository checks, write failing test contr
 {{< /status-row >}}
 
 {{< status-row title="OpenCode default harness and stage-list workflows" state="live" >}}
-OpenCode runs unlabelled tasks by default (OpenHands fallback via `harness:openhands`, and automatically for Vertex tasks until [maku#798](https://github.com/Smana/maku/issues/798)); workflows run as stage lists with step-up retries. The `report`, `plan-first` (with `/factory plan approve`) and `factory/review` acts are proven live on the reference cluster.
+OpenCode runs unlabelled tasks where the `Factory` sets `defaults.harness: opencode`, as the reference cluster does; the built-in default is OpenHands (`harness:openhands` selects it per task, and automatically for Vertex tasks until [maku#798](https://github.com/Smana/maku/issues/798)); workflows run as stage lists with step-up retries. The `report`, `plan-first` (with `/factory plan approve`) and `factory/review` acts are proven live on the reference cluster.
 {{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -137,9 +142,9 @@ Opt-in `maku-browser` Playwright sidecar with vision aliases and screenshot stri
 {{< status-refs >}}[Browser verification]({{< relref "/docs/use/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/make-a-repository-ready.md#services" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Untrusted-input hardening (Stage H0)" state="shipped" tag="opt-in" >}}
-Stage H0 contracts ship switched off by default; stages H1–H5 follow incrementally under active work.
-{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
+{{< status-row title="Untrusted-input hardening (H0 contracts, H1 audit)" state="live" tag="opt-in" >}}
+Off by default. In `audit` mode on the reference cluster, the canary token, `inputTrust` and `output_shadowed` events are recorded for pushes and pull requests, and counted by `maku_factory_hardening_shadow_total`. Enforcement (H2–H5) is active work.
+{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -151,9 +156,14 @@ People follow, steer, and approve in attended rooms; private-repository visibili
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}) · [Private repos](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/11-v1-validation.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Conversational UX upgrades" state="shipped" >}}
-The Slack v5 Events API (`transport: events`) is proven on the reference cluster: App Home, DM `status` limited to public repositories, thread re-plans, **Quick** pin, signed `confirm:task` filing, `@factory status` in a filed thread, signed `confirm:stop`, and `room.ended` webhook narration. Slack push approval (`decide:approve` / `decide:deny`), the unified needs list, return brief, and animated room rail await wider live runs.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-row title="Conversational UX upgrades" state="live" >}}
+The Slack v5 Events API (`transport: events`) is proven on the reference cluster: App Home, DM `status` limited to public repositories, thread re-plans, **Quick** pin, signed `confirm:task` filing, `@factory status` in a filed thread, signed `confirm:stop`, and `room.ended` webhook narration. So are the unified needs list (the same items through `GET /api/needs`, the MCP `inbox` tool and the Web UI), the return brief (`brief/v1`, with `since`), and a `forge.push` approval decided on the room page before the run pushed.
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Slack push approval and the animated room rail" state="shipped" >}}
+Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`, a signed decision) and the animated room rail await live proof.
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Multi-repository coordination (`plan` mode)" state="live" tag="plan mode" >}}
@@ -190,9 +200,9 @@ All six starter `Routine` objects, `/routines` overview/catalog/configurator, pr
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository-declared merge policies (`MergePolicy`)" state="shipped" tag="stage: manage" >}}
-Dual evaluation, Settings editor, `factory/hold`, and `maku policy sim` ship with `policyManagement.stage: manage`; repository cutover (`classAuthority: repository`) and remembered approvals stay opt-in.
-{{< status-refs >}}[Merge policies]({{< relref "/docs/use/merge-policies.md" >}}){{< /status-refs >}}
+{{< status-row title="Repository-declared merge policies (`MergePolicy`)" state="live" tag="stage: manage" >}}
+With `policyManagement.stage: manage` on the reference cluster: dual evaluation records each repository's divergence, the Policies page's bindings editor previews and backtests a change ([a known backtest defect](https://github.com/Smana/maku/issues/876)), `factory/hold` holds a merge, and `maku policy simulate` replays the conformance fixtures. Repository cutover (`classAuthority: repository`) and remembered approvals stay opt-in.
+{{< status-refs >}}[Merge policies]({{< relref "/docs/use/merge-policies.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md) · [`factory/hold`](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-11-16.md) · [Simulation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-merge-policy-stages-1-2-2026-11-08.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -209,9 +219,9 @@ Broker and factory versions (with skew indicator) and bounded cluster posture se
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md#settings-and-environment" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Gemini on Vertex AI presets" state="shipped" >}}
-`gemini-standard` and `gemini-light` serve public work keyless via GKE Workload Identity and list-price metering; integration test passed, paired comparison against `agent-default` deferred.
-{{< status-refs >}}[Providers]({{< relref "/docs/concepts/providers.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-gemini-2026-11-27.md){{< /status-refs >}}
+{{< status-row title="Gemini on Vertex AI presets" state="live" >}}
+`gemini-standard` and `gemini-light` serve public work keyless: through GKE Workload Identity, and from the AWS reference cluster through workload identity federation, with no stored key. Vision checks passed, and a `thorough` task ran three stages on Gemini through to a pull request. The paired cost and merge-rate comparison against `agent-default` belongs to the workflow and model trials below.
+{{< status-refs >}}[Providers]({{< relref "/docs/concepts/providers.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md) · [GKE results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-gemini-2026-11-27.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Laptop quickstart (`task demo`)" state="shipped" >}}
@@ -236,8 +246,8 @@ Closing dual-decision validation with no unexplained disagreement, then cutting 
 {{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Untrusted-input hardening (H1–H5)" state="active" tag="H1–H5" >}}
-Audit, enforced non-code outputs, enforced pushes, filtered reads, and readiness drills.
+{{< status-row title="Untrusted-input hardening (H2–H5)" state="active" tag="H2–H5" >}}
+Enforced non-code outputs, enforced pushes, filtered reads, and readiness drills.
 {{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -279,7 +289,7 @@ One GitHub and Kubernetes team runs a Tier-1 Pilot (one GitHub App, shadow merge
 {{< /status-row >}}
 
 {{< status-row title="Pluggable three-tier harnesses" tag="Harnesses" >}}
-OpenCode is the default and OpenHands the fallback; next: OpenCode on Gemini/Vertex once agentgateway translates exclusive schema bounds ([maku#798](https://github.com/Smana/maku/issues/798)), weekly cost and merge-rate tracking against OpenHands, and best-effort bring-your-own Claude Code.
+OpenCode (the reference cluster's default through `defaults.harness`) and OpenHands (the built-in default); next: OpenCode on Gemini/Vertex once agentgateway translates exclusive schema bounds ([maku#798](https://github.com/Smana/maku/issues/798)), weekly cost and merge-rate tracking against OpenHands, and best-effort bring-your-own Claude Code.
 {{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
