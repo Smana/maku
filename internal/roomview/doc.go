@@ -25,4 +25,7 @@ type Options struct {
 	Now    time.Time
 	All    bool
 	Rooms  string // the rooms base URL, https://rooms.<domain>
+	// Since is the instant a list was cut at (`maku needs`' stored or given cursor); zero when it was not.
+	// Needs reads an empty list cut by it as nothing new since then, not as nothing needing you.
+	Since time.Time
 }

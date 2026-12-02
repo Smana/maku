@@ -745,13 +745,14 @@ func TestMakuNeeds(t *testing.T) {
 			t.Fatalf("the output lacks %q:\n%s", want, out)
 		}
 	}
-	// Nothing to list says so once, and takes no argument.
+	// Nothing to list says so once, and takes no argument; this call runs on the cursor the first stored, so
+	// it says nothing new since then rather than that nothing needs you.
 	b.needs = ""
 	out.Reset()
 	if err := r.Run(t.Context(), []string{"needs"}); err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "nothing needs you") {
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "nothing new since 2026-11-04 19:10 UTC") {
 		t.Fatalf("%q", out)
 	}
 	// Review Focus 1: a room whose state could not be read is named, from the answer's own unread list, so
@@ -766,6 +767,39 @@ func TestMakuNeeds(t *testing.T) {
 	}
 	if err := r.Run(t.Context(), []string{"needs", "3kq7x2ma"}); err == nil || !strings.Contains(err.Error(), "--since") {
 		t.Fatalf("a positional argument: %v", err)
+	}
+}
+
+// An empty list cut by a `since`, stored or given, says nothing new moved since then, never that nothing
+// needs you: the stored cursor filters out a need that is still open. With no `since`, it is the whole list.
+func TestMakuNeedsEmptyHeaderNamesTheSince(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored string
+		args   []string
+		want   string
+	}{
+		{"no since", "", nil, "Needs across rooms · nothing needs you"},
+		{"stored cursor", "2026-11-04T19:10:00Z", nil,
+			"Needs across rooms · nothing new since 2026-11-04 19:10 UTC (maku needs --since 1970-01-01T00:00:00Z lists everything)"},
+		{"given since", "", []string{"--since", "2026-11-01T08:30:00Z"}, "Needs across rooms · nothing new since 2026-11-01 08:30 UTC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newMakuBroker(t)
+			b.needs = `{"apiVersion":"needs/v1","items":[],"cursor":"2026-11-04T19:10:00Z"}`
+			r, out := configured(t, b)
+			if tc.stored != "" {
+				if err := (maku.Cursors{Path: filepath.Join(r.Dir, "cursors.json")}).Put("needs", tc.stored); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := r.Run(t.Context(), append([]string{"needs", "--format", "text"}, tc.args...)); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tc.want) {
+				t.Fatalf("lacks %q:\n%s", tc.want, out)
+			}
+		})
 	}
 }
 

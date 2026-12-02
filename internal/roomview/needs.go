@@ -19,6 +19,10 @@ func Needs(w io.Writer, items []summary.Need, unread []string, o Options) error 
 	items = summary.Inbox(items)
 	head := c.bold("Needs across rooms")
 	switch {
+	case len(items) == 0 && !o.Since.IsZero():
+		// The list was cut at Since: an older need may still be open, so only "nothing new" is true.
+		head += " · nothing new since " + o.Since.UTC().Format("2006-01-02 15:04 UTC") +
+			" (maku needs --since 1970-01-01T00:00:00Z lists everything)"
 	case len(items) == 0:
 		head += " · nothing needs you"
 	default:

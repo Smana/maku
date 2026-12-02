@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/summary"
 )
@@ -162,5 +163,39 @@ func TestNeedsGroupedByTypeGolden(t *testing.T) {
 	}
 	if got.String() != string(wantBytes) {
 		t.Fatalf("maku needs grouped output mismatch:\ngot:\n%s\nwant:\n%s", got.String(), string(wantBytes))
+	}
+}
+
+// An empty list cut by a `since` says nothing new moved since then, never that nothing needs you: an
+// older need is still open, and the header says how to list everything. Without a `since`, the empty
+// list is the whole list and "nothing needs you" holds.
+func TestNeedsEmptyHeaderNamesTheSince(t *testing.T) {
+	now := time.Date(2026, 12, 2, 20, 0, 0, 0, time.UTC)
+	since := time.Date(2026, 12, 2, 19, 49, 12, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		items  []summary.Need
+		since  time.Time
+		want   string
+		absent string
+	}{
+		{"no since: nothing needs you", nil, time.Time{}, "Needs across rooms · nothing needs you", "nothing new"},
+		{"since: nothing new since that instant, and how to list everything", nil, since,
+			"Needs across rooms · nothing new since 2026-12-02 19:49 UTC (maku needs --since 1970-01-01T00:00:00Z lists everything)",
+			"nothing needs you"},
+		{"since with items: the count as ever", needsItems(), since, "2 needs you", "nothing new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			if err := Needs(&b, tc.items, nil, Options{Format: Text, Now: now, Since: tc.since}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(b.String(), tc.want) {
+				t.Errorf("lacks %q:\n%s", tc.want, b.String())
+			}
+			if strings.Contains(b.String(), tc.absent) {
+				t.Errorf("says %q:\n%s", tc.absent, b.String())
+			}
+		})
 	}
 }
