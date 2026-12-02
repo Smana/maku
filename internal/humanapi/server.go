@@ -264,6 +264,7 @@ type Server struct {
 	RoomActs []string
 	// Lessons serves repository lessons when LearningEnabled is true; GET /learning is always served.
 	Lessons         LessonStore
+	Codify          LessonCodifier
 	LearningEnabled bool
 	LessonRedactor  *redact.Redactor
 
@@ -356,6 +357,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/rooms/{id}/events", s.roomEvents)
 	mux.HandleFunc("GET /api/lessons", s.listLessons)
 	mux.HandleFunc("POST /api/lessons", s.teachLesson)
+	mux.HandleFunc("PATCH /api/lessons/{owner}/{name}/{number}", s.editLesson)
 	mux.HandleFunc("POST /api/lessons/{owner}/{name}/{number}/actions", s.actOnLesson)
 	mux.HandleFunc("GET /api/rooms/{id}/lessons", s.roomLessons)
 	if s.Screenshots != nil {

@@ -93,10 +93,14 @@ const makuUsage = `usage: maku <command>
                                   list repository lessons
   learning show <L-n> [--repo owner/name] [--json]
                                   show one lesson in full
+  learning edit <L-n> [--text T] [--class C] [--paths GLOB]... [--repo owner/name] [--json]
+                                  edit a lesson's text, class, or paths (writes a new version)
   learning stop <L-n> [--repo owner/name] [--json]
                                   stop recalling a lesson
   learning resume <L-n> [--repo owner/name] [--json]
                                   resume recalling a stopped, suspended or dormant lesson
+  learning codify <L-n> [--repo owner/name] [--json]
+                                  open a pull request adding a lesson to the class steering note
   retry <task> [--deeper]         queue a fresh run of an escalated task; --deeper steps it up once (also on a no-op task)
   answer <task> "<one line>"      answer a task's open question, recording the decision on the issue (and restarting for a maintainer)
   split accept|decline <task>     accept a proposed split (charged to you) or decline it to run the task whole

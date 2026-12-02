@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Proves repository lessons (slice 1: teach, recall into the brief, room listing, forget, and
-# broker metrics) against a real broker and factory on a throwaway k3d cluster. Every external
-# dependency is the in-cluster e2e-stub: no real GitHub, OIDC or model endpoint is contacted.
+# Proves repository lessons (slice 1 & slice 2: teach, recall into the brief and AgentRun
+# annotation, room listing, 3-vote suspension, resume, edit with version, codify PR + watcher merge
+# transition, forget, and broker metrics) against a real broker and factory on a throwaway k3d
+# cluster. Every external dependency is the in-cluster e2e-stub: no real GitHub, OIDC or model
+# endpoint is contacted.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 # shellcheck source=hack/quickstart/versions.env
@@ -248,12 +250,14 @@ kubectl -n e2e create secret generic e2e-stub-tls \
 kubectl create namespace "$NS"
 kubectl -n "$NS" create secret generic e2e-stub-ca --from-file=ca.crt="$work/ca.crt"
 printf 'rooms-proxy' >"$work/client-id"
-printf 'roomctl' >"$work/roomctl-client-id"
+printf 'maku-cli' >"$work/roomctl-client-id"
 printf 'project' >"$work/project-id"
 printf 'slack-app' >"$work/sponsored-client-id"
 kubectl -n "$NS" create secret generic e2e-broker-config \
   --from-file=client-id="$work/client-id" --from-file=roomctl-client-id="$work/roomctl-client-id" \
   --from-file=project-id="$work/project-id" --from-file=sponsored-client-id="$work/sponsored-client-id"
+kubectl -n "$NS" create secret generic agent-factory-oidc \
+  --from-literal=web-client-id=rooms-proxy --from-literal=cli-client-id=maku-cli
 kubectl -n "$NS" create secret generic e2e-github-link --from-literal=client_id=Iv1.e2e-link \
   --from-literal=client_secret=e2e-throwaway-secret
 kubectl -n "$NS" create secret generic e2e-provider-key --from-literal=apiKey="$PROVIDER_KEY"
@@ -285,8 +289,51 @@ EOF
 docker build -q -f "$work/harness.Dockerfile" -t "ghcr.io/smana/maku-harness:$TAG" "$work" >/dev/null
 k3d_import "ghcr.io/smana/maku-harness:$TAG"
 
-step "install the chart with learning enabled"
+step "install the chart with learning enabled and factory OIDC for codify"
 openssl genrsa -out "$work/app.pem" 2048 2>/dev/null
+openssl genrsa -out "$work/agents-app.pem" 2048 2>/dev/null
+kubectl -n "$NS" create secret generic agent-factory-agents \
+  --from-literal=app_id=2 --from-file=private_key="$work/agents-app.pem"
+cat >"$work/lessons-values.yaml" <<'EOF'
+maku:
+  broker:
+    human:
+      preset: generic
+      tokenUse: id
+      rolesClaim: groups
+      projectIDFile: null
+      audience: maku-api
+maku-factory:
+  demo: false
+  apps:
+    agents:
+      existingSecret: agent-factory-agents
+  runTokens:
+    enabled: true
+    perRun: true
+  config:
+    demo: false
+    agentsLogin: maku-demo-agents[bot]
+    roomsURL: https://rooms.e2e.test
+    api:
+      listen: ":8082"
+      humanIssuer: https://e2e-stub.e2e.svc.cluster.local
+      preset: generic
+      tokenUse: id
+      rolesClaim: groups
+      audience: maku-api
+      groups: {admin: agents-admin, member: agents-member}
+      clientIDFiles: [/etc/agent-factory-oidc/web-client-id, /etc/agent-factory-oidc/cli-client-id]
+      access:
+        links: broker
+        ttl: 5m
+    meter:
+      url: http://vm.monitoring.svc.cluster.local:8428
+      query: sum by (ar_agent, gen_ai_request_model, gen_ai_token_type) (gen_ai_client_token_usage_sum)
+      throttle:
+        promQuery: 'sum(rate(agentgateway_requests_total{status="429"}[2m]))'
+EOF
+
 helm dependency build charts/agent-factory >/dev/null
 values=(-f charts/agent-factory/values-demo.yaml
   --set maku.e2e.unpinnedImages=true --set maku-factory.e2e.unpinnedImages=true
@@ -297,7 +344,8 @@ values=(-f charts/agent-factory/values-demo.yaml
   --set maku.learning.enabled=true
   --set maku-factory.config.poll.issues=5s --set maku-factory.config.poll.tasks=5s
   --set demo.githubApp.id=1 --set-file demo.githubApp.privateKey="$work/app.pem")
-values+=(-f "$VALUES" --set "maku-gateway.identity.issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)")
+values+=(-f "$VALUES" -f "$work/lessons-values.yaml"
+  --set "maku-gateway.identity.issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)")
 (unset SSL_CERT_FILE; curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml") |
   kubectl apply --server-side -f - >/dev/null
 kubectl wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --timeout=120s
@@ -343,7 +391,12 @@ curl_stub() {
     --resolve "e2e-stub.e2e.svc.cluster.local:$stub_port:127.0.0.1" "$@"
 }
 
-step "mint a throwaway OIDC token from the stub and connect to the broker"
+id_token() {
+  curl_stub "https://e2e-stub.e2e.svc.cluster.local:$stub_port/test/id-token?sub=$1&aud=$2&groups=$3" |
+    jq -er '.id_token | select(length > 0)'
+}
+
+step "mint throwaway OIDC tokens from the stub and connect to the broker"
 start_port_forward e2e svc/e2e-stub 443 "$work/port-forward-stub.log" stub_port
 stub_url="https://e2e-stub.e2e.svc.cluster.local:$stub_port"
 export E2E_STUB_URL="https://127.0.0.1:$stub_port" E2E_STUB_CA_FILE="$work/ca.crt"
@@ -351,9 +404,12 @@ for _ in $(seq 60); do
   if curl_stub "$stub_url/healthz" >/dev/null 2>&1; then break; fi
   sleep 1
 done
-curl_stub -X POST "$stub_url/token" |
-  jq -er '.access_token | select(length > 0)' >"$work/token"
+id_token dev maku-cli agents-admin >"$work/token"
 printf 'header = "Authorization: Bearer %s"\n' "$(cat "$work/token")" >"$work/curl-token.conf"
+for u in alice bob carol; do
+  id_token "$u" maku-cli agents-admin >"$work/token-$u"
+  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$work/token-$u")" >"$work/curl-$u.conf"
+done
 
 start_port_forward "$NS" deploy/room-broker 8080 "$work/port-forward-broker.log" broker_port
 start_port_forward "$NS" deploy/room-broker 9090 "$work/port-forward-metrics.log" metrics_port
@@ -387,7 +443,7 @@ jq -e 'any(.comments[]; .author.login == "maku-demo[bot]" and (.body | contains(
 echo "ok: factory replied Learned **L-1** on issue #$issue1"
 wait_task_terminal "$task1_gen2"
 
-step "Step 2: file a second issue and assert its implementer AgentRun carries LESSONS- with L-1"
+step "Step 2: file a second issue and assert its implementer AgentRun carries LESSONS- with L-1 and agents.ogenki.io/lessons"
 issue2=$(new_issue 'docs: apply taught lesson' "$issue_body")
 wait_question "$issue2"
 task2_gen1=$(tasks_for_issue "$issue2" | tail -1)
@@ -397,12 +453,14 @@ task2_gen2=$(wait_new_task "$issue2" "$task2_gen1")
 wait_implementer_run "$task2_gen2" "$work/run2.json"
 run2_name=$(jq -r '.items[0].metadata.name' "$work/run2.json")
 run2_text=$(jq -r '.items[0].spec.task.text' "$work/run2.json")
+run2_lessons=$(jq -r '.items[0].metadata.annotations["agents.ogenki.io/lessons"] // empty' "$work/run2.json")
 grep -qF 'LESSONS-' <<<"$run2_text" || { printf '%s\n' "$run2_text" >&2; die "$run2_name spec.task.text lacks LESSONS-"; }
 grep -qF -- '- L-1: Run the render suite before handoff.' <<<"$run2_text" || {
   printf '%s\n' "$run2_text" >&2
   die "$run2_name spec.task.text lacks '- L-1: Run the render suite before handoff.'"
 }
-echo "ok: implementer AgentRun $run2_name spec.task.text contains LESSONS- and L-1"
+[[ $run2_lessons == "L-1" ]] || die "$run2_name annotation agents.ogenki.io/lessons='$run2_lessons', want 'L-1'"
+echo "ok: implementer AgentRun $run2_name spec.task.text contains LESSONS- with L-1 and annotation agents.ogenki.io/lessons=L-1"
 
 step "Step 3: query GET /api/rooms/<room>/lessons and assert outcome=served with L-1"
 room2_gen2=$(kubectl -n "$NS" get task "$task2_gen2" -o jsonpath='{.status.roomRef}')
@@ -417,39 +475,179 @@ jq -e '
   cat "$work/room2-lessons.json" >&2
   die "GET /api/rooms/$room2_gen2/lessons did not report one served run with L-1"
 }
-echo "ok: GET /api/rooms/$room2_gen2/lessons reports one served run with L-1"
-
-step "Step 4: post /factory forget L-1 and wait for the factory's reply"
+run2_id=$(jq -r '.runs[0].runID' "$work/room2-lessons.json")
+echo "ok: GET /api/rooms/$room2_gen2/lessons reports one served run ($run2_id) with L-1"
 wait_task_terminal "$task2_gen2"
+
+step "Step 4: three distinct users vote not_relevant on L-1 -> suspended"
+for u in alice bob carol; do
+  curl -fsS --config "$work/curl-$u.conf" \
+    -X POST "http://127.0.0.1:$broker_port/api/lessons/owner/repo/1/actions" \
+    -H 'Content-Type: application/json' \
+    -d "{\"action\":\"not_relevant\",\"roomID\":\"$room2_gen2\",\"runID\":\"$run2_id\"}" >"$work/vote-$u.json"
+done
+curl -fsS --config "$work/curl-token.conf" \
+  "http://127.0.0.1:$broker_port/api/lessons?repo=owner/repo&state=all" >"$work/lessons-suspended.json"
+jq -e '
+  any(.lessons[];
+    .id == "L-1" and
+    .state == "suspended" and
+    .notRelevantCount == 3 and
+    .attention == "suspended_by_votes" and
+    (.votes | length == 3))
+' "$work/lessons-suspended.json" >/dev/null || {
+  cat "$work/lessons-suspended.json" >&2
+  die "GET /api/lessons did not show L-1 suspended after 3 distinct votes"
+}
+echo "ok: L-1 suspended after 3 distinct not_relevant votes"
+
+step "Step 5: resume L-1 and edit its text with version=1 -> v2"
+curl -fsS --config "$work/curl-token.conf" \
+  -X POST "http://127.0.0.1:$broker_port/api/lessons/owner/repo/1/actions" \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"resume"}' >"$work/lesson-resumed.json"
+jq -e '.lesson.state == "active" and .lesson.notRelevantCount == 0' "$work/lesson-resumed.json" >/dev/null || {
+  cat "$work/lesson-resumed.json" >&2
+  die "resume did not restore L-1 to active"
+}
+curl -fsS --config "$work/curl-token.conf" \
+  -X PATCH "http://127.0.0.1:$broker_port/api/lessons/owner/repo/1" \
+  -H 'Content-Type: application/json' \
+  -d '{"version":1,"text":"Run the render and check suites before handoff.","class":"review"}' >"$work/lesson-edited.json"
+jq -e '
+  .lesson.version == 2 and
+  .lesson.state == "active" and
+  .lesson.class == "review" and
+  .lesson.text == "Run the render and check suites before handoff."
+' "$work/lesson-edited.json" >/dev/null || {
+  cat "$work/lesson-edited.json" >&2
+  die "PATCH /api/lessons/owner/repo/1 did not write v2 with edited text and class"
+}
+echo "ok: resumed L-1 and edited to v2"
+
+step "Step 6: file a third issue and assert its implementer brief carries the edited text of L-1"
+issue3=$(new_issue 'docs: apply edited lesson' "$issue_body")
+wait_question "$issue3"
+task3_gen1=$(tasks_for_issue "$issue3" | tail -1)
+[[ -n $task3_gen1 ]] || die "no Task found for issue #$issue3"
+gh issue edit "$issue3" --repo=owner/repo --add-label=factory/ready
+task3_gen2=$(wait_new_task "$issue3" "$task3_gen1")
+wait_implementer_run "$task3_gen2" "$work/run3.json"
+run3_name=$(jq -r '.items[0].metadata.name' "$work/run3.json")
+run3_text=$(jq -r '.items[0].spec.task.text' "$work/run3.json")
+run3_lessons=$(jq -r '.items[0].metadata.annotations["agents.ogenki.io/lessons"] // empty' "$work/run3.json")
+grep -qF -- '- L-1: Run the render and check suites before handoff.' <<<"$run3_text" || {
+  printf '%s\n' "$run3_text" >&2
+  die "$run3_name spec.task.text lacks edited L-1 text"
+}
+[[ $run3_lessons == "L-1" ]] || die "$run3_name annotation agents.ogenki.io/lessons='$run3_lessons', want 'L-1'"
+echo "ok: implementer AgentRun $run3_name brief carries edited L-1 v2 text"
+wait_task_terminal "$task3_gen2"
+
+step "Step 7: codify L-1 -> PR opened on steering note"
+codify_code=$(curl -sS -o "$work/lesson-codify.json" -w '%{http_code}' --config "$work/curl-token.conf" \
+  -X POST "http://127.0.0.1:$broker_port/api/lessons/owner/repo/1/actions" \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"codify"}')
+[[ $codify_code == 2* ]] || {
+  cat "$work/lesson-codify.json" >&2
+  die "codify returned HTTP $codify_code"
+}
+codify_pr=$(jq -er '.pullRequest.number' "$work/lesson-codify.json")
+jq -e --argjson pr "$codify_pr" '.lesson.codifyPR == $pr and .pullRequest.created == true' "$work/lesson-codify.json" >/dev/null || {
+  cat "$work/lesson-codify.json" >&2
+  die "codify did not return created PR and lesson.codifyPR"
+}
+codify_class=$(jq -r '.lesson.class' "$work/lesson-codify.json")
+[[ -n $codify_class ]] || die "L-1 class is empty"
+curl_stub "$stub_url/repos/owner/repo/pulls/$codify_pr/files" >"$work/codify-files.json"
+jq -e --arg path ".github/agent-factory/steering/$codify_class.md" \
+  'any(.[]; .filename == $path)' "$work/codify-files.json" >/dev/null || {
+  cat "$work/codify-files.json" >&2
+  die "codify PR #$codify_pr did not touch .github/agent-factory/steering/$codify_class.md"
+}
+echo "ok: codify opened PR #$codify_pr touching .github/agent-factory/steering/$codify_class.md"
+
+step "Step 8: merge codify PR in stub, restart deploy/agent-factory, and assert L-1 becomes codified"
+curl_stub -X POST "$stub_url/_stub/pulls/$codify_pr/merge" >/dev/null
+kubectl -n "$NS" rollout restart deploy/agent-factory
+kubectl -n "$NS" rollout status deploy/agent-factory --timeout=180s
+codified=false
+for _ in $(seq 60); do
+  curl -fsS --config "$work/curl-token.conf" \
+    "http://127.0.0.1:$broker_port/api/lessons?repo=owner/repo&state=all" >"$work/lessons-codified.json"
+  if jq -e 'any(.lessons[]; .id == "L-1" and .state == "codified")' "$work/lessons-codified.json" >/dev/null; then
+    codified=true
+    break
+  fi
+  sleep 2
+done
+$codified || {
+  cat "$work/lessons-codified.json" >&2
+  die "L-1 did not transition to codified after codify PR #$codify_pr merged"
+}
+echo "ok: L-1 became codified after PR #$codify_pr merged and agent-factory watcher polled"
+
+step "Step 9: teach L-2, forget L-2, and assert next run has no LESSONS- block and carries codified steering"
 prev_tasks2=$(tasks_for_issue "$issue2")
 curl_stub -X POST "$stub_url/repos/owner/repo/issues/$issue2/comments" \
   -H 'Content-Type: application/json' \
-  -d '{"body":"/factory forget L-1","author":"dev"}' >/dev/null
+  -d '{"body":"/factory remember Keep chart versions in sync.","author":"dev"}' >/dev/null
 gh issue edit "$issue2" --repo=owner/repo --add-label=factory/ready
 task2_gen3=$(wait_new_task "$issue2" "$prev_tasks2")
-wait_comment_contains "$issue2" 'Stopped **L-1**' "$work/issue2-stopped.json"
-echo "ok: factory replied Stopped **L-1** on issue #$issue2"
+wait_comment_contains "$issue2" 'Learned **L-2**' "$work/issue2-learned2.json"
 wait_task_phase "$task2_gen3" Escalated
 wait_question "$issue2"
 
-step "Step 5: file a third issue and assert its implementer AgentRun has no LESSONS- block"
-issue3=$(new_issue 'docs: run after forgetting lesson' "$issue_body")
-task3=$(wait_new_task "$issue3" "")
-wait_implementer_run "$task3" "$work/run3.json"
-run3_name=$(jq -r '.items[0].metadata.name' "$work/run3.json")
-run3_text=$(jq -r '.items[0].spec.task.text' "$work/run3.json")
-if grep -qF 'LESSONS-' <<<"$run3_text"; then
-  printf '%s\n' "$run3_text" >&2
-  die "$run3_name spec.task.text unexpectedly contains LESSONS- after /factory forget L-1"
-fi
-echo "ok: implementer AgentRun $run3_name spec.task.text has no LESSONS- block"
+prev_tasks3=$(tasks_for_issue "$issue3")
+curl_stub -X POST "$stub_url/repos/owner/repo/issues/$issue3/comments" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"/factory forget L-2","author":"dev"}' >/dev/null
+gh issue edit "$issue3" --repo=owner/repo --add-label=factory/ready
+task3_gen3=$(wait_new_task "$issue3" "$prev_tasks3")
+wait_comment_contains "$issue3" 'Stopped **L-2**' "$work/issue3-stopped2.json"
+wait_task_terminal "$task3_gen3"
+echo "ok: factory replied Learned **L-2** on issue #$issue2 and Stopped **L-2** on issue #$issue3"
 
-step "Step 6: assert maku_learning_actions_total teach=1 and stop=1 on broker :9090/metrics"
+issue4=$(new_issue 'docs: run after codify and forget' "$issue_body")
+wait_question "$issue4"
+task4_gen1=$(tasks_for_issue "$issue4" | tail -1)
+[[ -n $task4_gen1 ]] || die "no Task found for issue #$issue4"
+gh issue edit "$issue4" --repo=owner/repo --add-label=factory/ready
+task4_gen2=$(wait_new_task "$issue4" "$task4_gen1")
+wait_implementer_run "$task4_gen2" "$work/run4.json"
+run4_name=$(jq -r '.items[0].metadata.name' "$work/run4.json")
+run4_text=$(jq -r '.items[0].spec.task.text' "$work/run4.json")
+if grep -qF 'LESSONS-' <<<"$run4_text"; then
+  printf '%s\n' "$run4_text" >&2
+  die "$run4_name spec.task.text unexpectedly contains LESSONS- after codifying L-1 and forgetting L-2"
+fi
+grep -qF 'STEERING-' <<<"$run4_text" || {
+  printf '%s\n' "$run4_text" >&2
+  die "$run4_name spec.task.text lacks STEERING- after codifying L-1"
+}
+grep -qF 'Run the render and check suites before handoff. (codified from L-1)' <<<"$run4_text" || {
+  printf '%s\n' "$run4_text" >&2
+  die "$run4_name spec.task.text lacks codified L-1 line inside STEERING-"
+}
+echo "ok: implementer AgentRun $run4_name has no LESSONS- block and carries codified L-1 in STEERING-"
+
+step "Step 10: assert maku_learning_actions_total counters on broker :9090/metrics"
 curl -fsS "http://127.0.0.1:$metrics_port/metrics" >"$work/broker.metrics"
-teach_val=$(awk -F' ' '/^maku_learning_actions_total\{/ && /action="teach"/ && /repository="owner\/repo"/ {print $2}' "$work/broker.metrics" | tail -1)
-stop_val=$(awk -F' ' '/^maku_learning_actions_total\{/ && /action="stop"/ && /repository="owner\/repo"/ {print $2}' "$work/broker.metrics" | tail -1)
-[[ $teach_val == 1 ]] || { grep '^maku_learning_' "$work/broker.metrics" >&2 || true; die "maku_learning_actions_total teach='$teach_val', want '1'"; }
-[[ $stop_val == 1 ]] || { grep '^maku_learning_' "$work/broker.metrics" >&2 || true; die "maku_learning_actions_total stop='$stop_val', want '1'"; }
-echo "ok: broker metrics report maku_learning_actions_total teach=1 and stop=1"
+check_metric() {
+  local action=$1 want=$2 val
+  val=$(awk -F' ' -v act="$action" '/^maku_learning_actions_total\{/ && index($0, "action=\"" act "\"") && /repository="owner\/repo"/ {print $2}' "$work/broker.metrics" | tail -1)
+  [[ $val == "$want" ]] || {
+    grep '^maku_learning_' "$work/broker.metrics" >&2 || true
+    die "maku_learning_actions_total{action=\"$action\"}='$val', want '$want'"
+  }
+}
+check_metric teach 2
+check_metric not_relevant 3
+check_metric resume 1
+check_metric edit 1
+check_metric codify 1
+check_metric stop 1
+echo "ok: broker metrics report maku_learning_actions_total teach=2, not_relevant=3, resume=1, edit=1, codify=1, stop=1"
 
 echo 'lessons k3d OK'

@@ -87,7 +87,9 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		ls := r.recallFor(ctx, t, "implementer")
 		text := resumed(t, trigger) + FirstBriefWithRoutineHistoryLessons(t, nonce, sc, rp, history, ls)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
-		return r.implementerSpec(cfg, t, text), refs, trigger, nil
+		s := r.implementerSpec(cfg, t, text)
+		s.Lessons = lessonIDs(ls)
+		return s, refs, trigger, nil
 	}
 	// The finished run's handoff and verdict are after its start; brief.Build reads only those,
 	// and every amendment of the task, from the room's first event (SI9).
@@ -116,7 +118,29 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 	items, notes := r.evidence(ctx, cfg, t)
 	ls := r.recallFor(ctx, t, "implementer")
 	text, refs := reviseBrief(t, evs, q, r.Nonce(), sc, evidenceSet{items: items, notes: notes, tail: judge, lessons: ls})
-	return r.implementerSpec(cfg, t, resumed(t, trigger)+text), refs, trigger, nil
+	s := r.implementerSpec(cfg, t, resumed(t, trigger)+text)
+	s.Lessons = lessonIDs(ls)
+	return s, refs, trigger, nil
+}
+
+func lessonIDs(ls []rooms.Lesson) []string {
+	if len(ls) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(ls))
+	for _, l := range ls {
+		id := l.ID
+		if id == "" && l.Number > 0 {
+			id = fmt.Sprintf("L-%d", l.Number)
+		}
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 // briefSince is the room seq a revision brief reads after: the start of the run before it. A

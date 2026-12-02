@@ -28,6 +28,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/codify"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/ledger"
@@ -181,8 +182,17 @@ type Server struct {
 	RoutinePrompts func(repository string) upkeep.DefaultBranchReader
 	// Tasks reads Tasks (typically mgr.GetClient() in production); nil falls back to taskReader().
 	Tasks client.Reader
+	// Codify opens steering-note pull requests for lessons (teach-first learning slice 2); nil
+	// serves no codify route (404).
+	Codify CodifyService
 	// forgeReads is forge_read's per-(run, target) answer cache (forgeReadTTL).
 	forgeReads *forgeReadCache
+}
+
+// CodifyService opens a pull request to graduate a repository lesson into its steering note;
+// *codify.Service implements it.
+type CodifyService interface {
+	Open(ctx context.Context, repository, class, lessonID, text string, meta ...codify.Meta) (codify.Result, error)
 }
 
 // SlackLinkReader is the broker's self-serve link records: the ZITADEL sub a Slack user linked;
@@ -300,6 +310,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /v1/policy/drill", gate(s.promotionOn, s.policyDrill))
 		mux.HandleFunc("GET /v1/policy/promotion", gate(s.promotionOn, s.policyPromotionStatus))
 		mux.HandleFunc("GET /v1/policy/decisions", gate(s.promotionOn, s.policyDecisions))
+	}
+	if s.Codify != nil {
+		mux.HandleFunc("POST /v1/lessons/codify", s.codifyLesson)
 	}
 	return mux
 }

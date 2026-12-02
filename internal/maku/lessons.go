@@ -21,24 +21,37 @@ type LessonViewer struct {
 	CanTeach  bool `json:"canTeach"`
 	CanStop   bool `json:"canStop"`
 	CanResume bool `json:"canResume"`
+	CanEdit   bool `json:"canEdit"`
+	CanCodify bool `json:"canCodify"`
+}
+
+// LessonVote is one "not relevant here" vote on a lesson.
+type LessonVote struct {
+	Actor  string    `json:"actor"`
+	RoomID string    `json:"roomID"`
+	At     time.Time `json:"at"`
 }
 
 // Lesson is one repository lesson as served by /api/lessons.
 type Lesson struct {
-	ID               string     `json:"id"`
-	Number           int        `json:"number"`
-	Version          int        `json:"version"`
-	State            string     `json:"state"`
-	Text             string     `json:"text"`
-	Class            string     `json:"class"`
-	Paths            []string   `json:"paths"`
-	TaughtBy         string     `json:"taughtBy"`
-	Source           string     `json:"source"`
-	RecallCount      int        `json:"recallCount"`
-	LastRecalledAt   *time.Time `json:"lastRecalledAt"`
-	NotRelevantCount int        `json:"notRelevantCount"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	UpdatedAt        time.Time  `json:"updatedAt"`
+	ID               string       `json:"id"`
+	Number           int          `json:"number"`
+	Version          int          `json:"version"`
+	State            string       `json:"state"`
+	Text             string       `json:"text"`
+	Class            string       `json:"class"`
+	Paths            []string     `json:"paths"`
+	TaughtBy         string       `json:"taughtBy"`
+	Source           string       `json:"source"`
+	RecallCount      int          `json:"recallCount"`
+	LastRecalledAt   *time.Time   `json:"lastRecalledAt"`
+	NotRelevantCount int          `json:"notRelevantCount"`
+	Votes            []LessonVote `json:"votes,omitempty"`
+	Attention        string       `json:"attention,omitempty"`
+	ReadyToCodify    bool         `json:"readyToCodify"`
+	CodifyPR         *int         `json:"codifyPR,omitempty"`
+	CreatedAt        time.Time    `json:"createdAt"`
+	UpdatedAt        time.Time    `json:"updatedAt"`
 }
 
 // LessonList is GET /api/lessons's answer, retaining the raw broker JSON for --json.
@@ -71,6 +84,32 @@ type TeachLessonRequest struct {
 	Paths      []string `json:"paths,omitempty"`
 	DataClass  string   `json:"dataClass,omitempty"`
 }
+
+// EditLessonRequest is the request body for PATCH /api/lessons/{owner}/{name}/{number}.
+type EditLessonRequest struct {
+	Version int       `json:"version"`
+	Text    *string   `json:"text,omitempty"`
+	Class   *string   `json:"class,omitempty"`
+	Paths   *[]string `json:"paths,omitempty"`
+}
+
+// CodifyPullRequest describes the steering-note pull request opened or reused for a lesson.
+type CodifyPullRequest struct {
+	Number  int    `json:"number"`
+	URL     string `json:"url"`
+	Created bool   `json:"created"`
+}
+
+// CodifyLessonResult is POST /api/lessons/{owner}/{name}/{number}/actions's answer for codify,
+// retaining raw JSON.
+type CodifyLessonResult struct {
+	Lesson      Lesson            `json:"lesson"`
+	PullRequest CodifyPullRequest `json:"pullRequest"`
+	raw         json.RawMessage
+}
+
+// Raw returns the broker's JSON response unchanged for --json output.
+func (r CodifyLessonResult) Raw() json.RawMessage { return r.raw }
 
 // LessonError is a structured {code, message} refusal returned by the broker's lesson routes.
 type LessonError struct {
@@ -230,6 +269,91 @@ func (c Client) ActOnLesson(ctx context.Context, repo string, number int, action
 	out.raw = bytes.TrimSpace(raw)
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return LessonResult{}, fmt.Errorf("learning %s: %w", action, err)
+	}
+	return out, nil
+}
+
+// EditLesson patches PATCH /api/lessons/{owner}/{name}/{number} with optimistic version concurrency.
+func (c Client) EditLesson(ctx context.Context, repo string, number int, in EditLessonRequest) (LessonResult, error) {
+	var out LessonResult
+	if !ValidRepository(repo) {
+		return out, fmt.Errorf("learning edit: invalid repository %q (expected owner/name)", SafeText(repo))
+	}
+	if number < 1 {
+		return out, fmt.Errorf("learning edit: invalid lesson number %d", number)
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	path := "/api/lessons/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/" + strconv.Itoa(number)
+	h, err := c.header(ctx)
+	if err != nil {
+		return out, err
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return out, fmt.Errorf("learning edit: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.URL+path, bytes.NewReader(body))
+	if err != nil {
+		return out, fmt.Errorf("learning edit: %w", err)
+	}
+	req.Header = h
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HC.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("learning edit: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return out, readLessonError("learning edit", resp)
+	}
+	raw, err := httpx.ReadBody(resp.Body, maxRoomsBody)
+	if err != nil {
+		return out, fmt.Errorf("learning edit: %w", err)
+	}
+	out.raw = bytes.TrimSpace(raw)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return LessonResult{}, fmt.Errorf("learning edit: %w", err)
+	}
+	return out, nil
+}
+
+// CodifyLesson posts POST /api/lessons/{owner}/{name}/{number}/actions with action "codify".
+func (c Client) CodifyLesson(ctx context.Context, repo string, number int) (CodifyLessonResult, error) {
+	var out CodifyLessonResult
+	if !ValidRepository(repo) {
+		return out, fmt.Errorf("learning codify: invalid repository %q (expected owner/name)", SafeText(repo))
+	}
+	if number < 1 {
+		return out, fmt.Errorf("learning codify: invalid lesson number %d", number)
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	path := "/api/lessons/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/" + strconv.Itoa(number) + "/actions"
+	h, err := c.header(ctx)
+	if err != nil {
+		return out, err
+	}
+	body := []byte(`{"action":"codify"}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+path, bytes.NewReader(body))
+	if err != nil {
+		return out, fmt.Errorf("learning codify: %w", err)
+	}
+	req.Header = h
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HC.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("learning codify: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return out, readLessonError("learning codify", resp)
+	}
+	raw, err := httpx.ReadBody(resp.Body, maxRoomsBody)
+	if err != nil {
+		return out, fmt.Errorf("learning codify: %w", err)
+	}
+	out.raw = bytes.TrimSpace(raw)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return CodifyLessonResult{}, fmt.Errorf("learning codify: %w", err)
 	}
 	return out, nil
 }

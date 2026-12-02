@@ -37,11 +37,16 @@ func (g *GitHub) CreateBranch(ctx context.Context, branch, base string) error {
 	return nil
 }
 
-// UpdateFile writes content to path on branch, requiring the blob read to still match.
+// UpdateFile writes content to path on branch, requiring the blob read to still match when
+// blob is non-empty, and creating the file when blob is empty.
 func (g *GitHub) UpdateFile(ctx context.Context, path, branch, message string, content []byte, blob string) error {
-	_, _, err := g.rest.Repositories.UpdateFile(ctx, g.owner, g.name, path, &github.RepositoryContentFileOptions{
-		Message: new(message), Content: content, SHA: new(blob), Branch: new(branch),
-	})
+	opts := &github.RepositoryContentFileOptions{
+		Message: new(message), Content: content, Branch: new(branch),
+	}
+	if blob != "" {
+		opts.SHA = new(blob)
+	}
+	_, _, err := g.rest.Repositories.UpdateFile(ctx, g.owner, g.name, path, opts)
 	if err != nil {
 		return fmt.Errorf("forge: update policy manifest: %w", err)
 	}

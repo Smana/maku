@@ -95,6 +95,7 @@ func TestAgentRunPolicies(t *testing.T) {
 		{"the factory adds a finalizer", factory, map[string]any{"metadata": map[string]any{"finalizers": []string{"example.com/hold"}}}, false},
 		{"the factory adds an ownerReference", factory, map[string]any{"metadata": map[string]any{"ownerReferences": []map[string]any{{"apiVersion": "v1", "kind": "ConfigMap", "name": "x", "uid": "12345"}}}}, false},
 		{"the factory sets another annotation", factory, ann(map[string]any{"example.com/x": "y"}), false},
+		{"the factory sets lessons annotation after create", factory, ann(map[string]any{"agents.ogenki.io/lessons": "L-12,L-15"}), false},
 		{"admin sets legacy learning annotation on an AgentRun", admin, ann(map[string]any{"agents.ogenki.io/learning-manifest-sha": "sha256:old"}), true},
 		{"admin updates legacy learning annotation on an AgentRun", admin, ann(map[string]any{"agents.ogenki.io/learning-manifest-sha": "sha256:updated"}), true},
 		{"the factory suspends the run", factory, ann(map[string]any{runwatch.OperatingModeAnnotation: "Suspended"}), false},

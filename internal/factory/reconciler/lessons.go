@@ -44,8 +44,12 @@ type LessonClient interface {
 var _ LessonClient = (*rooms.Client)(nil)
 
 // lessonWindowOpen reports whether lesson commands should be read for t at now: always true while
-// non-terminal, and for 14 days after entering a terminal phase.
+// non-terminal, and for 14 days after entering a terminal phase other than PhaseStopped (superseded
+// or cancelled tasks do not poll comments).
 func lessonWindowOpen(t *v1alpha1.Task, now time.Time) bool {
+	if t.Status.Phase == v1alpha1.PhaseStopped {
+		return false
+	}
 	if !v1alpha1.TerminalPhase(t.Status.Phase) {
 		return true
 	}
@@ -77,6 +81,12 @@ func (s *lessonScans) mark(task string, now time.Time) {
 		s.last = map[string]time.Time{}
 	}
 	s.last[task] = now
+}
+
+func (s *lessonScans) forget(task string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.last, task)
 }
 
 type lessonCandidate struct {

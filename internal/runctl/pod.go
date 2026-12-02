@@ -181,6 +181,10 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if sha := r.Annotations[runs.AnnRoutinePromptSHA]; runs.ValidRoutinePromptSHA(sha) {
 		env = append(env, corev1.EnvVar{Name: "AGENT_ROUTINE_PROMPT_SHA", Value: sha})
 	}
+	ls := r.Annotations[runs.AnnLessons]
+	if runs.ValidLessons(ls) {
+		env = append(env, corev1.EnvVar{Name: "AGENT_LESSONS", Value: ls})
+	}
 	if forgeAPIDenied(r) { // HR37: the gh wrapper refuses forge reads; the run uses forge_read
 		env = append(env, corev1.EnvVar{Name: "FORGE_READ", Value: "1"})
 	}
@@ -346,6 +350,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 			Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Audience: "room-tools", ExpirationSeconds: &ttl, Path: "token"}}}}}})
 	}
 	om := meta(r, runID, r.Name)
+	if runs.ValidLessons(ls) {
+		om.Annotations[runs.AnnLessons] = ls
+	}
 	// v5 Q16: the opt-in browser, after the room's sidecars. The harness keeps its proxy env, whose
 	// NO_PROXY already bypasses 127.0.0.1; the sidecar gets none.
 	if screenshotsOn(r) {

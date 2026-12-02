@@ -166,6 +166,11 @@ Maintainers teach repository lessons with `/factory remember`, the room **Rememb
 {{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Repository lessons lifecycle, votes, dormancy, and codify (slice 2)" state="shipped" >}}
+Maintainers edit lessons with optimistic version history, three distinct **Not relevant here** votes suspend a lesson until resumed, unused active lessons go dormant after 90 days, the recall cap banner surfaces omitted rules, `Agent-Lessons` records recalled lesson IDs in the PR provenance footer, and **Codify** / `maku learning codify` opens a steering-note PR that marks the lesson `codified` once merged.
+{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< /status-ledger >}}
 
 {{< status-ledger title="Merge gates and upkeep routines" variant="capabilities" >}}
@@ -250,8 +255,8 @@ All four implementation phases have shipped on `main`: Postgres chat storage, `h
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository lessons: lifecycle, proposals and reach" state="active" tag="Learning" >}}
-Slice 0 (reset) and slice 1 (teach and recall) have shipped. Next: edits with versions, vote-driven suspension, dormancy, and codify pull requests into the steering note (slice 2), followed by machine-proposed lessons (slice 3) and Slack/human MCP reach (slice 4).
+{{< status-row title="Repository lessons: proposals and reach" state="active" tag="Learning" >}}
+Slices 0 (reset), 1 (teach and recall), and 2 (versioned edits, 3-vote suspension, dormancy, cap report, codify PRs, and `Agent-Lessons` provenance) have shipped. Next: machine-proposed lessons from maintainer corrections (slice 3) and Slack/human MCP reach (slice 4).
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -303,8 +308,8 @@ Match a pull request's changed files against recent reverts, regressions, `facto
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-file-hotspot-hints-design.md) · [Roles]({{< relref "/docs/concepts/roles.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository lessons: lifecycle, proposals and reach" tag="Learning" >}}
-After slice 1: edits with versions, "not relevant here" votes, dormancy and codify into the steering note (slice 2); lessons proposed from maintainer corrections and accepted in one reply (slice 3); Slack and human MCP (slice 4).
+{{< status-row title="Repository lessons: proposals and reach" tag="Learning" >}}
+After slices 1–2: lessons proposed from maintainer corrections and accepted in one reply (slice 3); Slack and human MCP (slice 4).
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery){{< /status-refs >}}
 {{< /status-row >}}
 

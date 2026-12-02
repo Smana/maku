@@ -168,6 +168,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
+	dormantLessons, err := st.MarkDormantLessons(ctx, now)
+	log.Info("marked dormant lessons", "lessons", dormantLessons)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
 	purgedLessons, err := st.PurgeLessons(ctx, now)
 	log.Info("purged expired lessons", "lessons", purgedLessons)
 	if err != nil {
@@ -378,6 +383,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.LessonRedactor = red
 	if cfg.Learning.Enabled {
 		humans.Lessons = st
+		if cfg.FactoryURL != "" {
+			humans.Codify = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+		}
 	}
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st

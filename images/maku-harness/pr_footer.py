@@ -24,7 +24,8 @@ PR_URL = re.compile(r"https://github\.com/[^/\s]+/[^/\s]+/pull/[0-9]+")
 # SP3 ruling SW: Agent-Task is the task id everywhere; the issue or PR URL has its own key.
 FIELDS = (("Agent-Room", "ROOM_ID"), ("Agent-Run", "RUN_ID"), ("Agent-Role", "ROLE"),
           ("Agent-Task", "TASK_ID"), ("Agent-Task-URL", "TASK_URL"), ("Agent-Model", "MODEL"),
-          ("Agent-Routine", "AGENT_ROUTINE"), ("Agent-Routine-Prompt-SHA", "AGENT_ROUTINE_PROMPT_SHA"))
+          ("Agent-Routine", "AGENT_ROUTINE"), ("Agent-Routine-Prompt-SHA", "AGENT_ROUTINE_PROMPT_SHA"),
+          ("Agent-Lessons", "AGENT_LESSONS"))
 # gh pr create flags that take a separate value argument so with_draft never mistakes a value for a flag.
 VALUE_FLAGS = frozenset({
     "-a", "--assignee", "-B", "--base", "-b", "--body", "-F", "--body-file",
@@ -46,6 +47,8 @@ def value(env: dict, var: str) -> str:
         url = urlsplit(v)
         if url.scheme != "https" or url.netloc != "github.com":
             return ""
+    if var == "AGENT_LESSONS":
+        return ", ".join(part.strip() for part in v.split(",") if part.strip())
     return v
 
 

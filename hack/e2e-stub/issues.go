@@ -387,19 +387,7 @@ func (s *Stub) listIssues(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-var (
-	agentPRHeadRE  = regexp.MustCompile(`^owner:agent/[a-z2-7]{8}$`)
-	agentRefHeadRE = regexp.MustCompile(`^refs/heads/agent/[a-z2-7]{8}$`)
-)
-
-func (s *Stub) listPullRequests(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	if !agentPRHeadRE.MatchString(query.Get("head")) || query.Get("state") != "all" || query.Get("per_page") != "10" {
-		http.Error(w, "unsupported pull request query", http.StatusBadRequest)
-		return
-	}
-	writeJSON(w, http.StatusOK, []any{})
-}
+var agentRefHeadRE = regexp.MustCompile(`^refs/heads/agent/[a-z2-7]{8}$`)
 
 func (s *Stub) listActivity(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -690,6 +678,10 @@ func (s *Stub) graphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	if normalized == normalized[:open]+"{"+normalizeGraphQL(agentPullsSelection) {
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequests": map[string]any{"nodes": []any{}}}}})
+		return
+	}
+	if normalized == normalized[:open]+"{"+normalizeGraphQL(pullRequestSelection) {
+		s.graphQLPullRequest(w, body.Variables.Owner, body.Variables.Name, body.Variables.Number)
 		return
 	}
 	if normalized != normalized[:open]+"{"+selection {
