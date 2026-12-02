@@ -156,7 +156,7 @@ func TestReviseProfileReplacesTheAssumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := got.Issues[0].Body
-	if strings.Contains(body, "factory's choice; suggested") || !strings.HasSuffix(body, "\nD4: workflow: review-frontier, pinned by the developer") {
+	if strings.Contains(body, "factory's choice; suggested") || !strings.HasSuffix(body, "\nD3: workflow: review-frontier, pinned by the developer") {
 		t.Fatalf("body = %q", body)
 	}
 	if !strings.Contains(body, "D2 [g1]: docs team") {
@@ -165,6 +165,87 @@ func TestReviseProfileReplacesTheAssumption(t *testing.T) {
 	if r := intake.CheckFinal(got, []string{"owner/repository"}, map[string]intake.Class{"review": {}}); r != nil {
 		t.Fatal(r)
 	}
+}
+
+func TestReviseProfileNumbersD1AfterStrippingFactorysChoice(t *testing.T) {
+	p := intake.Plan{
+		APIVersion: intake.APIVersion,
+		Rev:        1,
+		Round:      1,
+		RoundsLeft: 9,
+		Repository: "owner/repository",
+		Budget:     intake.Budget{CeilingUSD: 4, Source: "catalogue:review.ceilingUSD"},
+		Issues: []intake.Issue{
+			{Index: 1, Title: "docs: owner is unclear", Class: "review", Roles: []string{},
+				Body:       "## What is wrong\nThe owner is unclear.\n## What it should be\nThe owner is documented.\n## Acceptance check\nThe owner is named.",
+				Suggestion: &intake.Suggestion{Profile: "review-frontier", Why: "several files"}},
+		},
+	}
+	p.Hash = intake.Hash(p)
+	base := intake.RecordProfiles(p)
+	if !strings.HasSuffix(base.Issues[0].Body, "\n## Decisions\nA1: workflow: factory's choice; suggested review-frontier") {
+		t.Fatalf("recorded base = %q", base.Issues[0].Body)
+	}
+
+	candidate := cloneRevisionPlan(base)
+	candidate.Issues[0].Profile = "review-frontier"
+	got, err := intake.Revise(base, base.Hash, candidate, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSuffix := "\n\n## Decisions\nD1: workflow: review-frontier, pinned by the developer"
+	if strings.Contains(got.Issues[0].Body, "factory's choice; suggested") || strings.Contains(got.Issues[0].Body, "D2:") ||
+		!strings.HasSuffix(got.Issues[0].Body, wantSuffix) {
+		t.Fatalf("body = %q, want suffix %q", got.Issues[0].Body, wantSuffix)
+	}
+	if r := intake.CheckFinal(got, []string{"owner/repository"}, map[string]intake.Class{"review": {}}); r != nil {
+		t.Fatal(r)
+	}
+
+	t.Run("multi-issue pin stays monotonic past untouched issues", func(t *testing.T) {
+		two := intake.Plan{
+			APIVersion: intake.APIVersion,
+			Rev:        1,
+			Round:      1,
+			RoundsLeft: 9,
+			Repository: "owner/repository",
+			Budget:     intake.Budget{CeilingUSD: 8, Source: "catalogue:review.ceilingUSD"},
+			Issues: []intake.Issue{
+				{Index: 1, Title: "docs: owner is unclear", Class: "review", Roles: []string{},
+					Body:       "## What is wrong\nThe owner is unclear.\n## What it should be\nThe owner is documented.\n## Acceptance check\nThe owner is named.",
+					Suggestion: &intake.Suggestion{Profile: "review-frontier", Why: "several files"}},
+				{Index: 2, Title: "docs: API is unclear", Class: "review", Roles: []string{}, DependsOn: []int{1},
+					Body:       "## What is wrong\nThe API is unclear.\n## What it should be\nThe API is explicit.\n## Acceptance check\nThe API contract is explicit.",
+					Suggestion: &intake.Suggestion{Profile: "review-frontier", Why: "several files"}},
+			},
+		}
+		two.Hash = intake.Hash(two)
+		recorded := intake.RecordProfiles(two)
+
+		// Pinning only issue 1 keeps issue 2's A2, so issue 1 gets D3.
+		pinOne := cloneRevisionPlan(recorded)
+		pinOne.Issues[0].Profile = "review-frontier"
+		gotOne, err := intake.Revise(recorded, recorded.Hash, pinOne, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(gotOne.Issues[0].Body, "\n## Decisions\nD3: workflow: review-frontier, pinned by the developer") {
+			t.Fatalf("issue 1 body = %q", gotOne.Issues[0].Body)
+		}
+
+		// Pinning both issues strips both A1 and A2 first, so they get D1 and D2.
+		pinBoth := cloneRevisionPlan(recorded)
+		pinBoth.Issues[0].Profile = "review-frontier"
+		pinBoth.Issues[1].Profile = "review-frontier"
+		gotBoth, err := intake.Revise(recorded, recorded.Hash, pinBoth, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(gotBoth.Issues[0].Body, "\n## Decisions\nD1: workflow: review-frontier, pinned by the developer") ||
+			!strings.HasSuffix(gotBoth.Issues[1].Body, "\n## Decisions\nD2: workflow: review-frontier, pinned by the developer") {
+			t.Fatalf("pinBoth bodies = %q / %q", gotBoth.Issues[0].Body, gotBoth.Issues[1].Body)
+		}
+	})
 }
 
 // A pinned issue carries the Decision record that pinned it: one without is refused.

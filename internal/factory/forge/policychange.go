@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/go-github/v92/github"
 )
@@ -29,7 +30,8 @@ func (g *GitHub) CreateBranch(ctx context.Context, branch, base string) error {
 		SHA: b.GetCommit().GetSHA()})
 	if err != nil {
 		var ge *github.ErrorResponse
-		if errors.As(err, &ge) && ge.Response != nil && ge.Response.StatusCode == 422 {
+		if errors.As(err, &ge) && ge.Response != nil && ge.Response.StatusCode == 422 &&
+			strings.Contains(strings.ToLower(ge.Message), "reference already exists") {
 			return ErrBranchExists
 		}
 		return fmt.Errorf("forge: create policy-change branch: %w", err)

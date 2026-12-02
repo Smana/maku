@@ -338,3 +338,72 @@ func TestChatHome_BoundsOrderAndRestrictedCount(t *testing.T) {
 		}
 	})
 }
+
+func TestChatHome_RestrictedRoomsDoNotHidePublicRooms(t *testing.T) {
+	makeRig := func(t *testing.T, nRestricted, nPublic int) option {
+		t.Helper()
+		w := world(nil)
+		w.set(func() { w.writes = map[string][]string{"Smana/a": {"dev"}, "Smana/secret": {"dev"}} })
+		return func(s *Server, _ *fanout.Hub, v *hubView) {
+			chatHomeProvider(s, false)
+			w.gate(s)
+			s.PublicURL = "https://rooms.test"
+			base := time.Now().Add(-time.Hour)
+			v.lastEventAt = map[string]time.Time{}
+			var objs []client.Object
+			for i := range nPublic {
+				id := homeID(i)
+				r := repoRoom(id, "Smana/a")
+				r.Status.Task = &v1alpha1.TaskStatus{Phase: "Running", IssueTitle: "public " + id, IssueAuthor: "dev"}
+				v.lastEventAt[id] = base.Add(time.Duration(i) * time.Minute)
+				objs = append(objs, r)
+			}
+			for i := range nRestricted {
+				id := homeID(50 + i)
+				r := repoRoom(id, "Smana/secret")
+				r.Spec.DataClass = "internal"
+				r.Status.Task = &v1alpha1.TaskStatus{Phase: "Running", IssueTitle: "secret " + id, IssueAuthor: "dev"}
+				// Newer than every public room so restricted rooms sort first in rows.
+				v.lastEventAt[id] = base.Add(time.Duration(20+i) * time.Minute)
+				objs = append(objs, r)
+			}
+			s.Rooms = roomClient(t, objs...)
+		}
+	}
+
+	t.Run("public rooms appear ahead of restricted stubs", func(t *testing.T) {
+		e := setup(t, withSponsored(sponsoredP), makeRig(t, 12, 3))
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || got.RestrictedCount != 12 || len(got.Rooms) != chatHomeMaxRooms || got.Login != "dev" {
+			t.Fatalf("%d restricted=%d rooms=%d login=%q: %s", code, got.RestrictedCount, len(got.Rooms), got.Login, raw)
+		}
+		for i := range 3 {
+			want := homeID(2 - i)
+			if got.Rooms[i].Room != want || got.Rooms[i].Restricted {
+				t.Fatalf("room %d = %+v, want public %s", i, got.Rooms[i], want)
+			}
+		}
+		for i := 3; i < chatHomeMaxRooms; i++ {
+			if !got.Rooms[i].Restricted {
+				t.Fatalf("room %d = %+v, want restricted stub", i, got.Rooms[i])
+			}
+		}
+	})
+
+	t.Run("ten public rooms fill all visible slots without crowding", func(t *testing.T) {
+		e := setup(t, withSponsored(sponsoredP), makeRig(t, 12, 10))
+		code, got, raw := chatHomeOf(t, e, "?user=U02")
+		if code != http.StatusOK || got.RestrictedCount != 12 || len(got.Rooms) != chatHomeMaxRooms || got.Login != "dev" {
+			t.Fatalf("%d restricted=%d rooms=%d login=%q: %s", code, got.RestrictedCount, len(got.Rooms), got.Login, raw)
+		}
+		for i, r := range got.Rooms {
+			want := homeID(9 - i)
+			if r.Room != want || r.Restricted {
+				t.Fatalf("room %d = %+v, want public %s", i, r, want)
+			}
+		}
+		if strings.Contains(raw, "secret") {
+			t.Fatalf("secret leaked: %s", raw)
+		}
+	})
+}

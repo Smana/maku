@@ -58,6 +58,9 @@ func TestCreateTask(t *testing.T) {
 		{403, `{"error":"not_linked"}`, "not_linked"}, {503, `{"error":"link_unverified"}`, "link_unverified"}, {409, `{"error":"idempotency_conflict"}`, "idempotency_conflict"},
 		{503, `{"error":"tasks_unavailable"}`, "tasks_unavailable"}, {400, `{"error":"leak: secret"}`, "refused"},
 		{401, `{"error":"unauthenticated"}`, "unauthenticated"}, {403, `{"error":"not_permitted"}`, "not_permitted"},
+		{403, `{"error":"person_budget_exhausted"}`, "person_budget_exhausted"},
+		{403, `{"error":"repository_permission"}`, "repository_permission"},
+		{403, `{"error":"private_code_unacknowledged"}`, "private_code_unacknowledged"},
 		{500, `not json`, "refused"}, {403, `{"error":"admitted"}`, "refused"},
 	} {
 		status, answer = c.status, c.body

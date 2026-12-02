@@ -62,9 +62,9 @@ func (e ErrRefused) Error() string {
 // refusalCodes is POST /v1/tasks's closed list of refusals the caller may read; anything else is
 // clipped to "refused", so a factory's free text never reaches a model.
 var refusalCodes = []string{"kill_switch", "bad_json", "idempotency_key_required", "bad_data_class", "bad_ref",
-	"repository_not_allowed", "repository_not_owned", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
+	"repository_not_allowed", "repository_not_owned", "repository_permission", "private_code_unacknowledged", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
 	"max_cost_over_class", "unauthenticated", "not_permitted", "not_linked", "link_unverified", "access_unverified", "not_a_maintainer", "sponsored_only", "invalid_draft", "invalid_decisions", "bad_text", "tasks_unavailable",
-	"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "intake_failed", "idempotency_conflict",
+	"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "person_budget_exhausted", "intake_failed", "idempotency_conflict",
 	"human_only", "task_ended"}
 
 var actResults = []string{

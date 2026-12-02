@@ -941,3 +941,106 @@ func TestHandoffStartRecordsWithoutLessons(t *testing.T) {
 		t.Fatalf("recorded starts = %+v, want WithoutLessons=true", starts.recs)
 	}
 }
+
+func TestHandoffGapHelpersRefuseWithoutPanicking(t *testing.T) {
+	base := func(body string, gaps ...intake.Gap) intake.Plan {
+		p := intake.Plan{
+			APIVersion: intake.APIVersion,
+			Rev:        1,
+			Round:      1,
+			RoundsLeft: 9,
+			Repository: "smana/ai-native-ref",
+			Budget:     intake.Budget{CeilingUSD: 2, Source: "class:docs-links.taskUSD"},
+			Issues: []intake.Issue{{
+				Index: 1, Title: "docs: link is dead", Class: "docs-links", Body: body,
+			}},
+		}
+		p = intake.WithGaps(p, gaps)
+		p.Hash = intake.Hash(p)
+		return p
+	}
+	const core = "## What is wrong\nThe install link 404s.\n## What it should be\n[NEEDS CLARIFICATION: g1 which page?]\n## Acceptance check\nThe link returns 200."
+	gap1 := intake.Gap{ID: "g1", Section: "what-it-should-be", Text: "which page?", Recommended: intake.Answer{Answer: "getting started", Why: "most linked"}}
+
+	assertRefusal := func(t *testing.T, err error) {
+		t.Helper()
+		var ref *intake.Refusal
+		if !errors.As(err, &ref) {
+			t.Fatalf("err = %v, want *intake.Refusal", err)
+		}
+		if ref.Reason != intake.ReasonPlannerInvalid {
+			t.Fatalf("reason = %q, want %q", ref.Reason, intake.ReasonPlannerInvalid)
+		}
+		if strings.Contains(ref.Sentence, "%") {
+			t.Fatalf("unfilled format in sentence: %q", ref.Sentence)
+		}
+	}
+
+	t.Run("answerFirstGap malformed decisions", func(t *testing.T) {
+		_, err := answerFirstGap(base(core+"\n\n## Decisions\nnot a record", gap1), "getting started")
+		assertRefusal(t, err)
+	})
+	t.Run("answerFirstGap malformed marker", func(t *testing.T) {
+		_, err := answerFirstGap(base(core+"\n[NEEDS CLARIFICATION: g0 bad?]", gap1), "getting started")
+		assertRefusal(t, err)
+	})
+	t.Run("answerFirstGap missing active marker", func(t *testing.T) {
+		noMarker := "## What is wrong\nThe install link 404s.\n## What it should be\nIt works.\n## Acceptance check\nThe link returns 200."
+		_, err := answerFirstGap(base(noMarker, gap1), "getting started")
+		assertRefusal(t, err)
+	})
+	t.Run("acceptAllGaps malformed decisions", func(t *testing.T) {
+		_, err := acceptAllGaps(base(core+"\n\n## Decisions\nD2: later\nD1: earlier", gap1))
+		assertRefusal(t, err)
+	})
+	t.Run("acceptAllGaps malformed marker", func(t *testing.T) {
+		_, err := acceptAllGaps(base(core+"\n[NEEDS CLARIFICATION: g0 bad?]", gap1))
+		assertRefusal(t, err)
+	})
+	t.Run("acceptAllGaps missing recommended answer", func(t *testing.T) {
+		blankGap := intake.Gap{ID: "g1", Section: "what-it-should-be", Text: "which page?", Recommended: intake.Answer{Answer: " \n\t "}}
+		_, err := acceptAllGaps(base(core, blankGap))
+		assertRefusal(t, err)
+	})
+}
+
+func TestAcceptAllGapsCollapsesMultilineRecommendations(t *testing.T) {
+	body := "## What is wrong\nThe install link 404s.\n## What it should be\n[NEEDS CLARIFICATION: g1 which page?]\n## Acceptance check\nThe link returns 200."
+	base := intake.Plan{
+		APIVersion: intake.APIVersion,
+		Rev:        1,
+		Round:      1,
+		RoundsLeft: 9,
+		Repository: "smana/ai-native-ref",
+		Budget:     intake.Budget{CeilingUSD: 2, Source: "class:docs-links.taskUSD"},
+		Issues: []intake.Issue{{
+			Index: 1, Title: "docs: link is dead", Class: "docs-links", Body: body,
+		}},
+	}
+	base = intake.WithGaps(base, []intake.Gap{{
+		ID:      "g1",
+		Section: "what-it-should-be",
+		Text:    "which page?",
+		Recommended: intake.Answer{
+			Answer: "Point to /docs/install\nand keep the redirect",
+			Why:    "matches the sidebar\n\tand preserves bookmarks",
+		},
+	}})
+	base.Hash = intake.Hash(base)
+
+	cand, err := acceptAllGaps(base)
+	if err != nil {
+		t.Fatalf("acceptAllGaps() = %v", err)
+	}
+	revised, err := intake.Revise(base, base.Hash, cand, 10)
+	if err != nil {
+		t.Fatalf("intake.Revise() = %v", err)
+	}
+	wantLine := "A1 [g1]: assumed Point to /docs/install and keep the redirect, because matches the sidebar and preserves bookmarks"
+	if !strings.Contains(revised.Issues[0].Body, wantLine) {
+		t.Fatalf("revised body = %q, want %q", revised.Issues[0].Body, wantLine)
+	}
+	if r := intake.CheckFinal(revised, []string{"smana/ai-native-ref"}, intakeClasses()); r != nil {
+		t.Fatalf("CheckFinal() = %+v", r)
+	}
+}

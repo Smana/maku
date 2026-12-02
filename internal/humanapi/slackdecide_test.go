@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
@@ -1034,4 +1035,58 @@ func (brokenRooms) Get(context.Context, client.ObjectKey, client.Object, ...clie
 
 func (brokenRooms) List(context.Context, client.ObjectList, ...client.ListOption) error {
 	return errors.New("the API server is unavailable")
+}
+
+func TestSlackDecideRepoCaseInsensitiveBinding(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name  string
+		repo  string
+		dig   string
+		shown string
+		want  bool
+	}{
+		{"exact match", "Smana/a", "", intent.DecideLine("Smana/a", slackBranch, ""), true},
+		{"lowercase repo", "Smana/a", "", intent.DecideLine("smana/a", slackBranch, ""), true},
+		{"uppercase repo with digest", "Smana/a", digest, intent.DecideLine("SMANA/A", slackBranch, digest), true},
+		{"wrong repo", "Smana/a", "", intent.DecideLine("smana/b", slackBranch, ""), false},
+		{"wrong branch case", "Smana/a", "", intent.DecideLine("smana/a", strings.ToUpper(slackBranch), ""), false},
+		{"wrong digest", "Smana/a", digest, intent.DecideLine("smana/a", slackBranch, strings.Repeat("b", 64)), false},
+		{"missing digest suffix", "Smana/a", digest, intent.DecideLine("smana/a", slackBranch, ""), false},
+		{"wrong prefix", "Smana/a", "", "Merge smana/a " + slackBranch, false},
+		{"empty repository", "", "", intent.DecideLine("smana/a", slackBranch, ""), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sameDecideLine(tc.repo, slackBranch, tc.dig, tc.shown); got != tc.want {
+				t.Fatalf("sameDecideLine(%q, %q, %q, %q) = %v, want %v", tc.repo, slackBranch, tc.dig, tc.shown, got, tc.want)
+			}
+		})
+	}
+
+	// End-to-end through decideAs: a card drawn with lowercase repo matches Room CR "Smana/a", while
+	// wrong branch casing or another repo still fails with text_hash_mismatch.
+	for _, tc := range []struct {
+		name   string
+		shown  string
+		want   string
+		decide int
+	}{
+		{"lowercase repo approves", intent.DecideLine("smana/a", slackBranch, ""), store.ApprovalApproved, 1},
+		{"mixed-case repo approves", intent.DecideLine("SMANA/A", slackBranch, ""), store.ApprovalApproved, 1},
+		{"wrong repo rejected", intent.DecideLine("smana/other", slackBranch, ""), chatTextHashMismatch, 0},
+		{"wrong branch case rejected", intent.DecideLine("smana/a", strings.ToUpper(slackBranch), ""), chatTextHashMismatch, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var decisions []decided
+			e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions))
+			got, _ := e.srv.SlackDecide.decideAs(t.Context(), slackDecision{
+				sub: "own", surface: "chat:slack", room: roomID,
+				approvalID: ap1, branch: slackBranch, decision: store.ApprovalApproved,
+				proof: envelope.ProofSigned, shown: tc.shown, bind: true,
+			})
+			if got != tc.want || len(decisions) != tc.decide {
+				t.Fatalf("decideAs() = %q (decisions=%d), want %q (%d)", got, len(decisions), tc.want, tc.decide)
+			}
+		})
+	}
 }

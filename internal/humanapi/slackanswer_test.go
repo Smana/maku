@@ -145,3 +145,31 @@ func TestSlackAnswerForwardsOnBehalfOfAndText(t *testing.T) {
 		t.Fatalf("unlinked user reached factory: %+v", ff.recorded())
 	}
 }
+
+func TestSlackAnswerMapsInvalidDraftAndDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		errBody    string
+		wantStatus int
+		wantResult string
+	}{
+		{"invalid_draft", http.StatusBadRequest, `{"error":"invalid_draft"}`, http.StatusOK, "invalid_draft"},
+		{"invalid_decisions", http.StatusConflict, `{"error":"invalid_decisions"}`, http.StatusOK, "invalid_decisions"},
+		{"unexpected 500 stays unavailable", http.StatusInternalServerError, `{"error":"boom"}`, http.StatusServiceUnavailable, "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ff, tasks := newFakeFactoryActs(t, "")
+			ff.status = tc.status
+			ff.errBody = tc.errBody
+			links := &countingLinks{links: slackLinks()}
+			gh := slackGitHub()
+			e := setup(t, withSponsored(sponsoredP), slackAnswerRig(t, links, gh, tasks, true))
+
+			got, res := callAnswer(t, e, answerPress(slackTeam, "U02", roomID, "use task check"))
+			if got != tc.wantStatus || res != tc.wantResult {
+				t.Fatalf("%d %s, want %d %s", got, res, tc.wantStatus, tc.wantResult)
+			}
+		})
+	}
+}

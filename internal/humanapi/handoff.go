@@ -992,7 +992,7 @@ func clonePlanForEdit(p intake.Plan) intake.Plan {
 func answerFirstGap(base intake.Plan, answer string) (intake.Plan, error) {
 	last, err := lastDecisionNumber(base)
 	if err != nil {
-		return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+		return intake.Plan{}, intake.PlannerInvalid("the stored plan has an invalid Decisions section")
 	}
 	gap := base.Gaps[0]
 	cand := clonePlanForEdit(base)
@@ -1001,7 +1001,7 @@ func answerFirstGap(base intake.Plan, answer string) (intake.Plan, error) {
 	for i := range cand.Issues {
 		markers, err := sanitize.ClarificationMarkers(cand.Issues[i].Body)
 		if err != nil {
-			return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+			return intake.Plan{}, intake.PlannerInvalid(fmt.Sprintf("issue %d: malformed clarification marker", i+1))
 		}
 		for _, m := range markers {
 			if m.ID != gap.ID {
@@ -1019,7 +1019,7 @@ func answerFirstGap(base intake.Plan, answer string) (intake.Plan, error) {
 		}
 	}
 	if !resolved {
-		return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+		return intake.Plan{}, intake.PlannerInvalid("the stored plan is missing the clarification marker for the active question")
 	}
 	return cand, nil
 }
@@ -1027,7 +1027,7 @@ func answerFirstGap(base intake.Plan, answer string) (intake.Plan, error) {
 func acceptAllGaps(base intake.Plan) (intake.Plan, error) {
 	last, err := lastDecisionNumber(base)
 	if err != nil {
-		return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+		return intake.Plan{}, intake.PlannerInvalid("the stored plan has an invalid Decisions section")
 	}
 	gapsByID := make(map[string]intake.Gap, len(base.Gaps))
 	for _, g := range base.Gaps {
@@ -1038,7 +1038,7 @@ func acceptAllGaps(base intake.Plan) (intake.Plan, error) {
 	for i := range cand.Issues {
 		markers, err := sanitize.ClarificationMarkers(cand.Issues[i].Body)
 		if err != nil {
-			return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+			return intake.Plan{}, intake.PlannerInvalid(fmt.Sprintf("issue %d: malformed clarification marker", i+1))
 		}
 		type pending struct {
 			marker sanitize.ClarificationMarker
@@ -1048,17 +1048,18 @@ func acceptAllGaps(base intake.Plan) (intake.Plan, error) {
 		added := make([]pending, 0, len(markers))
 		for _, m := range markers {
 			g, ok := gapsByID[m.ID]
-			if !ok || strings.TrimSpace(g.Recommended.Answer) == "" {
-				return intake.Plan{}, intake.ReasonRefusal(intake.ReasonPlannerInvalid)
+			answer := strings.Join(strings.Fields(g.Recommended.Answer), " ")
+			if !ok || answer == "" {
+				return intake.Plan{}, intake.PlannerInvalid(fmt.Sprintf("issue %d: clarification marker %s has no recommended answer", i+1, m.ID))
 			}
 			last++
-			text := "assumed " + g.Recommended.Answer
-			if strings.TrimSpace(g.Recommended.Why) != "" {
-				text += ", because " + g.Recommended.Why
+			text := "assumed " + answer
+			if why := strings.Join(strings.Fields(g.Recommended.Why), " "); why != "" {
+				text += ", because " + why
 			}
 			added = append(added, pending{
 				marker: m,
-				answer: g.Recommended.Answer,
+				answer: answer,
 				record: fmt.Sprintf("A%d [%s]: %s", last, m.ID, text),
 			})
 		}

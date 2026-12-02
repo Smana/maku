@@ -179,6 +179,8 @@ func (a *SlackActor) answerAs(ctx context.Context, s *Server, token, sub, onBeha
 				return slackLinkUnverified
 			case "not_a_maintainer", "repository_not_allowed":
 				return slackNotAllowed
+			case "invalid_draft", "invalid_decisions":
+				return refused.Reason
 			}
 		}
 		return a.failed(ctx, "answer", "factory", err)

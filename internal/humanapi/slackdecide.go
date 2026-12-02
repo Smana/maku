@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -318,7 +319,7 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 		return d.failed(ctx, "room", err)
 	case st.Sealed:
 		return slackSealed, ""
-	case in.bind && !sameID(intent.DecideLine(room.Spec.Repository, ap.BindingBranch, ap.BindingDigest), in.shown):
+	case in.bind && !sameDecideLine(room.Spec.Repository, ap.BindingBranch, ap.BindingDigest, in.shown):
 		// The approval a maintainer read is the one the value names, or nothing is decided.
 		return chatTextHashMismatch, ""
 	}
@@ -418,3 +419,21 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 // decisionSeq is the idempotency key's seq: one key per (approval, decision), so an approval's
 // denial is never the stored replay of its approval.
 var decisionSeq = map[string]int64{store.ApprovalApproved: 1, store.ApprovalDenied: 2}
+
+// sameDecideLine compares the broker-derived DecideLine against the card's bound text, matching the
+// GitHub repository name case-insensitively while holding the prefix, branch and bundle digest to an
+// exact constant-time match.
+func sameDecideLine(repository, branch, digest, shown string) bool {
+	if repository == "" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(shown, "Push to ")
+	if !ok {
+		return false
+	}
+	shownRepo, _, ok := strings.Cut(rest, " ")
+	if !ok || len(shownRepo) != len(repository) || !strings.EqualFold(repository, shownRepo) {
+		return false
+	}
+	return sameID(intent.DecideLine(shownRepo, branch, digest), shown)
+}

@@ -290,6 +290,8 @@ func sectionAt(body string, at int) string {
 			section = "scope"
 		case "## Acceptance check":
 			section = "acceptance-check"
+		case "## Decisions":
+			section = "decisions"
 		}
 		start += end + 1
 	}
