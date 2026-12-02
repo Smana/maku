@@ -19,6 +19,7 @@ diataxis: reference
 | [Budgets]({{< relref "/docs/reference/budgets.md" >}}) | Model pricing, `meter.query` PromQL, daily USD ledger ConfigMaps, failover accounting and per-person caps |
 | [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}) | Binaries, container images, listening ports, release tags, Kubernetes resources and Go package layout |
 | [Metrics]({{< relref "/docs/reference/metrics.md" >}}) | Prometheus metric series exported by the room broker and factory |
+| [Learning reference]({{< relref "/docs/reference/learning.md" >}}) | `learning.enabled`, `/factory remember` and `/factory forget` grammar, lesson bounds and states, HTTP routes, codify, CLI commands and metrics |
 | [Alerts]({{< relref "/docs/reference/alerts.md" >}}) | PrometheusRule alert names, firing expressions, durations and actions |
 | [Security controls]({{< relref "/docs/reference/security-controls.md" >}}) | Role-table invariants, authorization matrix, TLS, redaction, database roles, network policies, admission, supply chain and hardening stages |
 | [Web UI settings and standings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies`, `/system`, and `/routines` pages, room header fields, forks, themes and error codes |

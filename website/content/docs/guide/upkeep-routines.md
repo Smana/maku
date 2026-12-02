@@ -14,7 +14,7 @@ Every `Routine` object stays inert until a maintainer binds it under a repositor
 
 Open **Routines** (`/routines`) in the rooms web UI and choose **Browse catalog** (`/routines/catalog`) to inspect every shipped (`catalog`) and cluster-authored (`custom`) `Routine`.
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1490" alt="Routine catalog showing six starter routines with probe type, workflow, open-PR and cost ceilings, breaker rules, active consumers, and a target repository selector." >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="Routine catalog showing six starter routines with probe type, workflow, open-PR and cost ceilings, breaker rules, active consumers, and a target repository selector." >}}
 
 1. Pick your target repository in the selector.
 2. Review each routine's probe, workflow, cost ceiling, and required fill-once parameters (`oracleClass` or `probeWorkflow`).
@@ -34,7 +34,7 @@ The configurator (`/routines/<owner>/<repo>/<routine>/edit`) walks through deliv
 
 The **Routines** overview (`/routines`) sorts routines needing attention (`paused` or `half-open`) first, displaying 14-day outcome sparklines, rolling merge rate, cost per merged PR, open PR count, and the next scheduled run.
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1100" alt="Routines overview listing bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure buttons." >}}
+{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="820" alt="Routines overview listing bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure buttons." >}}
 
 Maintainers with GitHub write access can trigger **Run now** (with an optional one-shot mode override), **Pause**, or **Resume**, or run `maku routine list`, `maku routine run`, and `maku routine pause|resume` from the terminal.
 

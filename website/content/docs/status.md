@@ -88,9 +88,9 @@ RunLore investigates alerts, hands off fix proposals via signed webhooks, and re
 {{< status-refs >}}[RunLore]({{< relref "/docs/concepts/runlore.md" >}}) · [A2A runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/20-runlore-agent-to-agent.md) · [KB runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/25-runlore-kb-phase-1.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Default spec and multi-PR draft submission" state="shipped" tag="main" >}}
-Coding agents compile any local spec or conversation into Maku's elastic Default Spec and submit `1..5` `dependsOn`-linked PR slices deterministically through `handoff({issues})` — zero broker LLM calls, private-repo safe, and `wholePlans` enabled by default across CLI, MCP, and Web UI.
-{{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}){{< /status-refs >}}
+{{< status-row title="Default spec and multi-PR draft submission" state="live" tag="v0.59" >}}
+Coding agents compile any local spec or conversation into Maku's elastic Default Spec and submit `1..5` `dependsOn`-linked PR slices deterministically through `handoff({issues})` — zero broker LLM calls, private-repo safe, and `wholePlans` enabled by default across CLI, MCP, and Web UI. Proven on the reference cluster: a two-slice handoff filed both issues, the first opened its PR, and the dependent slice waited with zero runs.
+{{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics and write-access start" state="shipped" tag="v0.56–v0.58" >}}
@@ -127,14 +127,14 @@ Structured roles bound scope, verify repository checks, write failing test contr
 {{< status-refs >}}[Roles]({{< relref "/docs/concepts/roles.md" >}}) · [Tester](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/21-test-first-tester.md) · [Splitter](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/17-splitter.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="OpenCode default harness and stage-list workflows" state="shipped" >}}
-OpenCode runs unlabelled tasks by default (OpenHands fallback via `harness:openhands`, and automatically for Vertex tasks until [maku#798](https://github.com/Smana/maku/issues/798)); workflows as stage lists, step-up retries, and `plan-first` / `report` / `factory/review` acts await broader live coverage.
-{{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}){{< /status-refs >}}
+{{< status-row title="OpenCode default harness and stage-list workflows" state="live" >}}
+OpenCode runs unlabelled tasks by default (OpenHands fallback via `harness:openhands`, and automatically for Vertex tasks until [maku#798](https://github.com/Smana/maku/issues/798)); workflows run as stage lists with step-up retries. The `report`, `plan-first` (with `/factory plan approve`) and `factory/review` acts are proven live on the reference cluster.
+{{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Browser visual verification and loopback service sidecars" state="shipped" tag="v0.57.2–v0.58.1" >}}
-Opt-in `maku-browser` Playwright sidecar with vision aliases and screenshot strip, plus loopback PostgreSQL and Redis sidecars inside sandboxed run pods.
-{{< status-refs >}}[Browser verification]({{< relref "/docs/use/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/make-a-repository-ready.md#services" >}}){{< /status-refs >}}
+{{< status-row title="Browser visual verification and loopback service sidecars" state="live" tag="v0.57.2–v0.59" >}}
+Opt-in `maku-browser` Playwright sidecar with vision aliases and screenshot strip, plus loopback PostgreSQL and Redis sidecars inside sandboxed run pods. Proven on the reference cluster: an inline screenshot reached the room's strip with its `filename` stripped by the gate.
+{{< status-refs >}}[Browser verification]({{< relref "/docs/use/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/make-a-repository-ready.md#services" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (Stage H0)" state="shipped" tag="opt-in" >}}
@@ -152,23 +152,23 @@ People follow, steer, and approve in attended rooms; private-repository visibili
 {{< /status-row >}}
 
 {{< status-row title="Conversational UX upgrades" state="shipped" >}}
-Slack proposals work live; the unified needs list, return brief, Slack push approval, and animated room rail await wider live runs.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}){{< /status-refs >}}
+The Slack v5 Events API (`transport: events`) is proven on the reference cluster: App Home, DM `status` limited to public repositories, thread re-plans, **Quick** pin, signed `confirm:task` filing, `@factory status` in a filed thread, signed `confirm:stop`, and `room.ended` webhook narration. Slack push approval (`decide:approve` / `decide:deny`), the unified needs list, return brief, and animated room rail await wider live runs.
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Multi-repository coordination (`plan` mode)" state="shipped" tag="plan mode" >}}
-Cross-repository planning works in `plan` mode; exact-commit worktrees and typed integration checks stay inert until repository authority and hardening ship.
-{{< status-refs >}}[Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}){{< /status-refs >}}
+{{< status-row title="Multi-repository coordination (`plan` mode)" state="live" tag="plan mode" >}}
+Cross-repository planning works in `plan` mode, proven on the reference cluster across two repositories with zero mutations; exact-commit worktrees and typed integration checks stay inert until repository authority and hardening ship.
+{{< status-refs >}}[Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository lessons, taught first (slice 1)" state="shipped" >}}
+{{< status-row title="Repository lessons, taught first (slice 1)" state="live" >}}
 Maintainers teach repository lessons with `/factory remember`, the room **Remember this** action, `/learning`, and `maku learning`; the factory recalls up to eight active lessons into implementer and reviewer briefs, rooms show recalled lessons with **Not relevant here** and **Stop**, `/factory forget` stops them, and `task chart:lessons:k3d` proves the loop end to end on k3d ([workflow](https://github.com/Smana/maku/blob/main/.github/workflows/demo-e2e.yaml)).
-{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository lessons lifecycle, votes, dormancy, and codify (slice 2)" state="shipped" >}}
-Maintainers edit lessons with optimistic version history, three distinct **Not relevant here** votes suspend a lesson until resumed, unused active lessons go dormant after 90 days, the recall cap banner surfaces omitted rules, `Agent-Lessons` records recalled lesson IDs in the PR provenance footer, and **Codify** / `maku learning codify` opens a steering-note PR that marks the lesson `codified` once merged.
-{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< status-row title="Repository lessons lifecycle, votes, dormancy, and codify (slice 2)" state="live" >}}
+Maintainers edit lessons with optimistic version history, three distinct **Not relevant here** votes suspend a lesson until resumed, unused active lessons go dormant after 90 days, the recall cap banner surfaces omitted rules, `Agent-Lessons` records recalled lesson IDs in the PR provenance footer, and **Codify** / `maku learning codify` opens a steering-note PR that marks the lesson `codified` once merged. Proven on the reference cluster: a resumed run recalled its lessons, duplicate **Not relevant here** votes counted once, and **Codify** opened its steering-note PR.
+{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -251,7 +251,7 @@ Comparing `quick`, `standard`, and `careful` workflows by cost per merged pull r
 {{< /status-row >}}
 
 {{< status-row title="First-class chat and Slack v5" state="active" tag="Slack" >}}
-All four implementation phases have shipped on `main`: Postgres chat storage, `human.chat` config, broker-verified proofs, and the three-key budget ledger ([#831](https://github.com/Smana/maku/pull/831)); the Slack v5 adapter on a provider-agnostic `internal/chat`, Socket Mode by default with zero public ingress and no Kubernetes access, DM cockpit, App Home, optional team feed, author-only two-step filing, and an Events API edge that holds no signing secret ([#841](https://github.com/Smana/maku/pull/841)); the conversational loop — plan and split cards, `steer` and `amend` (mirrored to the issue and quoted in every later brief), `inbox` and `my tasks`, and live Tier-1 natural-language intents that only ever draw a Confirm ([#846](https://github.com/Smana/maku/pull/846)); and one-toggle umbrella Helm consolidation (`global.slack`), `maku install` Socket Mode onboarding, and updated reader documentation ([#848](https://github.com/Smana/maku/pull/848)). Next: run the live cluster AC1–AC12 acceptance proofs.
+All four implementation phases have shipped on `main`: Postgres chat storage, `human.chat` config, broker-verified proofs, and the three-key budget ledger ([#831](https://github.com/Smana/maku/pull/831)); the Slack v5 adapter on a provider-agnostic `internal/chat`, Socket Mode by default with zero public ingress and no Kubernetes access, DM cockpit, App Home, optional team feed, author-only two-step filing, and an Events API edge that holds no signing secret ([#841](https://github.com/Smana/maku/pull/841)); the conversational loop — plan and split cards, `steer` and `amend` (mirrored to the issue and quoted in every later brief), `inbox` and `my tasks`, and live Tier-1 natural-language intents that only ever draw a Confirm ([#846](https://github.com/Smana/maku/pull/846)); and one-toggle umbrella Helm consolidation (`global.slack`), `maku install` Socket Mode onboarding, and updated reader documentation ([#848](https://github.com/Smana/maku/pull/848)). The Events API transport passed its live acceptance proofs on the reference cluster under `v0.59.0-rc.3` ([Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md)). Next: the Socket Mode cutover and a live Slack push-approval click.
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
