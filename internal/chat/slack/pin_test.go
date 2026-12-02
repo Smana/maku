@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
 )
 
@@ -169,4 +170,87 @@ func TestProposalPinRefused(t *testing.T) {
 	if n := len(rig.slack.proposalEdits()); n != 0 {
 		t.Fatalf("%d edits", n)
 	}
+}
+
+func TestPinAndPlanFirstFixes(t *testing.T) {
+	t.Run("unpin resets Workflow from ActiveChoice and copies WholePlans", func(t *testing.T) {
+		rig, p, ts := pinRig(t)
+		// Start pinned to links-pair.
+		pinnedPlan := clonePlan(t, p.Plan)
+		pinnedPlan.Issues[0].Profile = "links-pair"
+		rig.broker.setPlan(pinnedPlan, false, []string{"links-solo", "links-pair"})
+		rig.broker.wholePlans = true
+		rig.broker.activeChoice = &chat.WorkflowChoice{Name: "standard"}
+		pPinned, err := newProposal(pinnedPlan, intake.Hash(pinnedPlan), "U02DEF", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pPinned.Workflow = "links-pair"
+		pPinned.Pins = []pinOption{{Name: "links-solo"}, {Name: "links-pair"}}
+		rig.slack.seed(Message{TS: ts, ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Proposal v1",
+			Metadata: metaOf(t, proposalEventType, pPinned)})
+
+		if st := rig.interact(selectPressOf(t, ts, proposalPresser, profileValue(pPinned.Hash, 1, ""))); st != http.StatusOK {
+			t.Fatalf("unpin status %d", st)
+		}
+		edits := rig.slack.proposalEdits()
+		if len(edits) != 1 {
+			t.Fatalf("edits = %+v, want 1", edits)
+		}
+		next, ok := edits[0].meta.proposalPayload()
+		if !ok || next.Pinned != "" || next.Workflow != "standard" || !next.WholePlans {
+			t.Fatalf("unpinned payload = %+v (ok=%v), want Workflow=standard WholePlans=true", next, ok)
+		}
+		if !strings.Contains(string(edits[0].blocks), "requires a new confirmation") {
+			t.Fatalf("unpin did not mark plan changed: %s", edits[0].blocks)
+		}
+	})
+
+	t.Run("pin and planFirst pre-check revision cap before calling broker", func(t *testing.T) {
+		rig, p, ts := pinRig(t)
+		capped, err := newProposal(p.Plan, p.Hash, "U02DEF", maxProposalRevisions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		capped.Pins = p.Pins
+		rig.slack.seed(Message{TS: ts, ThreadTS: proposalThreadTS, User: "U0BOT", Text: "Proposal v40",
+			Metadata: metaOf(t, proposalEventType, capped)})
+
+		if st := rig.interact(selectPressOf(t, ts, proposalPresser, profileValue(capped.Hash, maxProposalRevisions, "links-pair"))); st != http.StatusOK {
+			t.Fatalf("pin at cap status %d", st)
+		}
+		if len(rig.broker.handoffChecks()) != 0 {
+			t.Fatalf("pin at cap still called HandoffCheck: %+v", rig.broker.handoffChecks())
+		}
+		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalPlanFirst, proposalValue(capped.Hash, maxProposalRevisions))); st != http.StatusOK {
+			t.Fatalf("planFirst at cap status %d", st)
+		}
+		rig.broker.mu.Lock()
+		oc := len(rig.broker.outcomeChecks)
+		rig.broker.mu.Unlock()
+		if oc != 0 {
+			t.Fatalf("planFirst at cap still called HandoffCheckOutcome (%d calls)", oc)
+		}
+		w := rig.slack.whispers()
+		if len(w) != 2 || w[0].text != proposalCappedLine || w[1].text != proposalCappedLine {
+			t.Fatalf("whispers = %+v, want two %q", w, proposalCappedLine)
+		}
+	})
+
+	t.Run("planFirst copies WholePlans and repost uses thread root", func(t *testing.T) {
+		rig, p, ts := pinRig(t)
+		rig.broker.wholePlans = true
+		rig.slack.failProposalUpdates = 1
+		if st := rig.interact(proposalPressOf(t, ts, proposalPresser, actionProposalPlanFirst, proposalValue(p.Hash, 1))); st != http.StatusOK {
+			t.Fatalf("planFirst status %d", st)
+		}
+		posts := rig.posts()
+		if len(posts) != 1 || posts[0].thread != proposalThreadTS {
+			t.Fatalf("reposted proposal = %+v, want thread=%q (not %q)", posts, proposalThreadTS, ts)
+		}
+		next, ok := posts[0].meta.proposalPayload()
+		if !ok || !next.WholePlans {
+			t.Fatalf("reposted payload = %+v (ok=%v), want WholePlans=true", next, ok)
+		}
+	})
 }

@@ -169,7 +169,7 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 		}
 		if th.EndTS != "" {
 			text := doneEndLine(e, a.taskSummary(ctx, e.Room), th)
-			if err := a.Slack.Update(ctx, th.Channel, th.EndTS, text, nil); err != nil {
+			if err := a.Slack.Update(ctx, th.Channel, th.EndTS, text, json.RawMessage("[]")); err != nil {
 				a.log().Warn("slack update failed", "room", e.Room, "err", err)
 				return "error"
 			}
@@ -268,7 +268,11 @@ func (a *App) taskView(ctx context.Context, room string) (TaskResult, bool) {
 
 func (a *App) upsertEndLine(ctx context.Context, room string, th Thread, text string, blocks json.RawMessage, isDone bool) string {
 	if th.EndTS != "" {
-		if err := a.Slack.Update(ctx, th.Channel, th.EndTS, text, blocks); err != nil {
+		b := blocks
+		if len(b) == 0 {
+			b = json.RawMessage("[]")
+		}
+		if err := a.Slack.Update(ctx, th.Channel, th.EndTS, text, b); err != nil {
 			a.log().Warn("slack update failed", "room", room, "err", err)
 			return "error"
 		}

@@ -271,11 +271,16 @@ func TestProposalSectionsInOrder(t *testing.T) {
 		t.Errorf("without a question: keys = %v", got)
 	}
 
-	// The controls name the one way to change the plan, and both ways to file it.
+	// The controls name how to edit, confirm and cancel, without promising a reaction shortcut.
 	body := section(t, proposalSections(t, proposalView()), "controls").Body
-	for _, want := range []string{"Edit issues", ":white_check_mark:", "not touched"} {
+	for _, want := range []string{"To edit, reply in this thread", "Confirm", "Cancel", "not touched"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("controls %q does not name %q", body, want)
+		}
+	}
+	for _, bad := range []string{"Edit issues", ":white_check_mark:"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("controls %q still contains %q", body, bad)
 		}
 	}
 

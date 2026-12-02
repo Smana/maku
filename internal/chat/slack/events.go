@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/Smana/maku/internal/chat"
 )
@@ -174,6 +175,10 @@ func (a *App) door() http.Handler {
 	})
 }
 
+// verifyTimeout caps edge /api/chat/verify calls so a slow broker or token fetch never pushes the
+// Events/Interactions ACK past Slack's three-second window.
+const verifyTimeout = 2500 * time.Millisecond
+
 // verified asks the broker whether Slack signed proof and answers the verified workspace. On a
 // refusal it has already answered: 401 for the broker's refusal (a bad or stale signature, another
 // workspace), 503 when the broker could not be asked, which Slack retries.
@@ -184,7 +189,9 @@ func (a *App) verified(ctx context.Context, w http.ResponseWriter, route string,
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return "", false
 	}
-	ws, err := a.Broker.Verify(ctx, *proof)
+	vctx, cancel := context.WithTimeout(ctx, verifyTimeout)
+	defer cancel()
+	ws, err := a.Broker.Verify(vctx, *proof)
 	switch {
 	case errors.Is(err, chat.ErrUnverified):
 		a.count(ctx, route, "bad_signature")

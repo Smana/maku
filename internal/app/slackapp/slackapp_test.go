@@ -543,9 +543,9 @@ func TestMakuSlackLinksNoKubernetes(t *testing.T) {
 	}
 }
 
-// Final review I1: the amend route answers within humanapi.DefaultChatAmendBudget, so the App's amend
-// call must outlast it, or a slow mirror reads as a transport error after the commit point. Every
-// other broker call keeps slackTimeout.
+// Final review I1 / Bug #10: broker HTTP calls (including intake_plan and POST /api/chat/tasks)
+// use slackBrokerTimeout (30 s) matching the broker's 25 s MCP / 30 s route timeouts, while the
+// Slack Web API client keeps slackTimeout (15 s) and amend keeps slackAmendTimeout (> 27 s).
 func TestSlackAppAmendClientOutlastsTheAmendBudget(t *testing.T) {
 	cfg, err := slack.LoadConfig(slackFiles(t, slackChannels))
 	if err != nil {
@@ -559,7 +559,14 @@ func TestSlackAppAmendClientOutlastsTheAmendBudget(t *testing.T) {
 	if b.AmendHC == nil || b.AmendHC.Timeout <= humanapi.DefaultChatAmendBudget {
 		t.Fatalf("amend client %+v, want a timeout above %s", b.AmendHC, humanapi.DefaultChatAmendBudget)
 	}
-	if b.HC.Timeout != slackTimeout {
-		t.Fatalf("the other calls' timeout = %s, want %s", b.HC.Timeout, slackTimeout)
+	if b.HC.Timeout != slackBrokerTimeout {
+		t.Fatalf("broker calls' timeout = %s, want %s", b.HC.Timeout, slackBrokerTimeout)
+	}
+	sc, ok := a.Slack.(*slack.Client)
+	if !ok {
+		t.Fatalf("slack client is %T", a.Slack)
+	}
+	if sc.HC.Timeout != slackTimeout {
+		t.Fatalf("slack API client timeout = %s, want %s", sc.HC.Timeout, slackTimeout)
 	}
 }

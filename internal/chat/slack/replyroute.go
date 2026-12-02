@@ -133,13 +133,16 @@ func pauseOf(sum summary.Summary) string {
 	return ""
 }
 
-// standing is who may act in a room's thread (R13): its thread-map binding's Author and Filer, and
-// nobody else. No binding, a binding naming neither, or a map that could not be read is no one (fail
-// closed), as T6's requesterOnly reads it for the pause openers.
+// standing is who may act in a room's thread (R13): its thread-map binding's Author and Filer, or
+// any channel member in an upkeep room's thread (which has no Slack author or filer; the Confirm
+// still binds the speaker and the broker enforces GitHub standing). No binding, a non-upkeep
+// binding naming neither, or a map that could not be read is no one (fail closed), as T6's
+// requesterOnly reads it for the pause openers.
 type standing struct {
-	th    Thread
-	found bool
-	err   error
+	th     Thread
+	found  bool
+	upkeep bool
+	err    error
 }
 
 func (a *App) standingOf(ctx context.Context, room string) standing {
@@ -147,12 +150,13 @@ func (a *App) standingOf(ctx context.Context, room string) standing {
 	if err != nil {
 		a.log().Warn("thread map read failed", "room", room, "err", err)
 	}
-	return standing{th: th, found: found, err: err}
+	return standing{th: th, found: found, upkeep: found && a.upkeepOpenThread(th), err: err}
 }
 
-// requester reports whether user is the binding's Author or Filer.
+// requester reports whether user is the binding's Author or Filer (or any member of an upkeep room's
+// thread).
 func (s standing) requester(user string) bool {
-	return s.err == nil && s.found && userRE.MatchString(user) && (user == s.th.Author || user == s.th.Filer)
+	return s.err == nil && s.found && userRE.MatchString(user) && (user == s.th.Author || user == s.th.Filer || s.upkeep)
 }
 
 // refusal is what anyone else asking for i is told, alone: who may, where a maintainer does it

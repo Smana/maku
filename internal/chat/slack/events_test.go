@@ -356,3 +356,28 @@ func TestSlackEvents_DoorRefusals(t *testing.T) {
 		t.Fatalf("Events() under events, unsigned: %d, want 401", w.Code)
 	}
 }
+
+// Bug #10: edge Verify calls are bounded by verifyTimeout (2.5 s) so a slow broker or token fetch
+// never pushes the Events/Interactions ACK past Slack's 3 s window.
+func TestEventsVerifyCapsBrokerTimeout(t *testing.T) {
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	rig.app.Transport = chat.TransportEvents
+	var (
+		hasDeadline bool
+		remaining   time.Duration
+	)
+	rig.broker.verifyHook = func(ctx context.Context) {
+		var dl time.Time
+		dl, hasDeadline = ctx.Deadline()
+		if hasDeadline {
+			remaining = time.Until(dl)
+		}
+	}
+	w := rig.postEvents(`{"type":"url_verification","challenge":"abc123"}`, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("verify status = %d", w.Code)
+	}
+	if !hasDeadline || remaining <= 0 || remaining > verifyTimeout+100*time.Millisecond {
+		t.Fatalf("Verify ctx deadline: has=%v remaining=%s, want <= %s", hasDeadline, remaining, verifyTimeout)
+	}
+}

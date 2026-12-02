@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/intake"
@@ -911,7 +912,7 @@ func TestOneProposalMessageAcrossRevisions(t *testing.T) {
 	prev := first
 	for rev := 2; rev <= 5; rev++ {
 		next := revision(t, prev, rev)
-		if got := app.updateProposal(ctx, channel, ts, prev, next, nil); got != "updated" {
+		if got := app.updateProposal(ctx, channel, thread, ts, prev, next, nil); got != "updated" {
 			t.Fatalf("updateProposal at rev %d: %q", rev, got)
 		}
 		prev = next
@@ -956,16 +957,15 @@ func TestOneProposalMessageAcrossRevisions(t *testing.T) {
 	// hash the metadata no longer holds (Review Focus 1).
 	fake.failProposalUpdates = 1
 	sixth := revision(t, prev, 6)
-	if got := app.updateProposal(ctx, channel, ts, prev, sixth, nil); got != "reposted" {
+	if got := app.updateProposal(ctx, channel, thread, ts, prev, sixth, nil); got != "reposted" {
 		t.Fatalf("updateProposal over a refused edit: %q", got)
 	}
 	if n := len(fake.posts); n != 2 {
 		t.Fatalf("%d messages, want the repost: %+v", n, fake.posts)
 	}
-	// The repost is a reply in the same conversation: without the thread's root ts to hand, the
-	// replaced message's own ts is the handle Slack resolves to the thread it is in.
+	// The repost lands in the parent thread (thread), never using the old reply's ts as thread_ts.
 	fresh := fake.posts[1]
-	if fresh.ts == ts || len(fresh.blocks) == 0 || fresh.thread != ts {
+	if fresh.ts == ts || len(fresh.blocks) == 0 || fresh.thread != thread {
 		t.Fatalf("the reposted proposal: %+v", fresh)
 	}
 	if p, ok := fresh.meta.proposalPayload(); !ok || p.Rev != 6 || p.Hash != sixth.Hash || p.ID != sixth.ID {
@@ -1194,4 +1194,126 @@ func TestTheProposalShowsTheCard(t *testing.T) {
 	if !foundCard {
 		t.Fatalf("no single section carries the workflow card:\n%s", raw)
 	}
+}
+
+func TestParseBodyStructuredAndFencedSections(t *testing.T) {
+	body := strings.Join([]string{
+		"## Goal",
+		"Ship the widget.",
+		"```markdown",
+		"## Requirements",
+		"not a heading inside a fence",
+		"## Decisions",
+		"still inside the fence",
+		"```",
+		"",
+		"## Scope",
+		"- internal/widget",
+		"",
+		"## Requirements",
+		"- Use ` ```inline``` ` safely.",
+		"- Must pass unit tests.",
+		"",
+		"## Acceptance check",
+		"`go test ./...` exits 0.",
+		"",
+		"## Checklist",
+		"- [ ] Update docs",
+		"",
+		"## Decisions",
+		"D1: workflow: careful, pinned by the developer",
+	}, "\n")
+
+	secs, ok := parseBody(body)
+	if !ok {
+		t.Fatal("parseBody returned ok=false for ## Goal / ## Requirements body")
+	}
+	if !strings.Contains(secs[0], "Ship the widget.") || !strings.Contains(secs[0], "not a heading inside a fence") {
+		t.Fatalf("slot 0 (Goal) = %q", secs[0])
+	}
+	if strings.Contains(secs[0], "internal/widget") {
+		t.Fatalf("Scope leaked into Goal: %q", secs[0])
+	}
+	if !strings.Contains(secs[1], "Must pass unit tests.") || strings.Contains(secs[1], "internal/widget") {
+		t.Fatalf("slot 1 (Requirements) = %q", secs[1])
+	}
+	if secs[2] != "`go test ./...` exits 0." {
+		t.Fatalf("slot 2 (Acceptance) = %q, want no Checklist or Decisions flattened into it", secs[2])
+	}
+}
+
+func TestProposalCappedCostDisplay(t *testing.T) {
+	p := proposalFixture(t)
+	p.Workflow = "standard"
+	p.Plan.Budget.CeilingUSD = 2.00
+	p.Plan.Budget.Source = "channel:maxCostUSD"
+	p.DefaultCeilingUSD = 5.10
+	p.StepUpUSD = 13.60
+	p.Path = []string{"implementer", "reviewer", "CI", "merge gate"}
+
+	text, raw, err := proposalSections(p, nil, nil, "C03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "capped at your confirmed $2.00 (standard's ceiling is $5.10) · a step-up ($13.60) is offered, not run"
+	if !strings.Contains(text, want) || !strings.Contains(string(raw), want) {
+		t.Fatalf("capped proposal missing %q:\ntext=%s\nblocks=%s", want, text, raw)
+	}
+	if strings.Contains(text, "if it steps up") {
+		t.Fatalf("capped proposal promised automatic step-up: %s", text)
+	}
+}
+
+func TestSettleDetachesCancelledContextAndMarksFailure(t *testing.T) {
+	fake := &fakeSlack{msgs: map[string]Message{}}
+	var (
+		called      bool
+		seenErr     error
+		hasDeadline bool
+	)
+	app := proposalApp(fake)
+	app.Slack = &ctxCheckingSlack{fakeSlack: fake, onUpdate: func(ctx context.Context) {
+		called = true
+		seenErr = ctx.Err()
+		_, hasDeadline = ctx.Deadline()
+	}}
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	st := &planStatus{ts: "1729.1000", failed: true}
+	app.settle(cancelled, "C03", st, planDoneLine)
+
+	if !called || seenErr != nil {
+		t.Fatalf("settle ran with cancelled context: called=%v err=%v", called, seenErr)
+	}
+	if !hasDeadline {
+		t.Fatal("settle context had no timeout")
+	}
+	updates := fake.updatesMade()
+	if len(updates) != 1 || updates[0].text != planFailedLine || string(updates[0].blocks) != "[]" {
+		t.Fatalf("settle updates = %+v, want %q", updates, planFailedLine)
+	}
+
+	// End-to-end slow failing plan in propose updates "Planning…" to "Planning failed."
+	rig, _ := withProposals(t)
+	rig.app.PlanningAfter = 5 * time.Millisecond
+	rig.broker.handoffGate = func() { time.Sleep(25 * time.Millisecond) }
+	rig.broker.handoffErr = errors.New("planner down")
+	rig.mention("C03", "1729.0001", "<@U0BOT> "+mentionWords)
+	ups := rig.slack.updatesMade()
+	if len(ups) != 1 || ups[0].text != planFailedLine {
+		t.Fatalf("slow failing plan updates = %+v, want %q", ups, planFailedLine)
+	}
+}
+
+type ctxCheckingSlack struct {
+	*fakeSlack
+	onUpdate func(context.Context)
+}
+
+func (s *ctxCheckingSlack) Update(ctx context.Context, channel, ts, text string, blocks json.RawMessage) error {
+	if s.onUpdate != nil {
+		s.onUpdate(ctx)
+	}
+	return s.fakeSlack.Update(ctx, channel, ts, text, blocks)
 }

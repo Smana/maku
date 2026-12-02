@@ -22,7 +22,7 @@ const (
 	filedEventType = "factory_filed"
 	// threadTooLongLine is a reply's answer in a thread Slack will not return whole.
 	threadTooLongLine = "This thread is too long for me to read: open the task's room page from the Filed line, or start a new thread with a mention."
-	handleTimeout     = 30 * time.Second
+	handleTimeout     = 45 * time.Second
 	// maxMetadata bounds a proposal's metadata JSON, well under Slack's message-metadata cap.
 	maxMetadata    = 8 << 10
 	maxWebhookBody = 64 << 10

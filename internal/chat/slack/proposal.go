@@ -334,16 +334,69 @@ func proposalView(p ProposalPayload, q *intake.Question, changed []string) roomv
 	return v
 }
 
-var bodyHeadings = [3]string{"## What is wrong", "## What it should be", "## Acceptance check"}
+// fencePrefix reports the opening fence marker (3+ backticks or tildes) on a trimmed line, or ""
+// when the line does not open a CommonMark fenced code block.
+func fencePrefix(trimmed string) string {
+	if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
+		return ""
+	}
+	ch := trimmed[0]
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return ""
+	}
+	if ch == '`' && strings.ContainsRune(trimmed[n:], '`') {
+		return ""
+	}
+	return trimmed[:n]
+}
 
-// parseBody splits a three-section issue body into What, Should and Acceptance; ok is false for a
-// body that does not carry the template headings (it is then shown whole).
+// parseBody splits a structured issue body into What/Goal (0), Should/Requirements (1), and
+// Acceptance check (2). It tracks fenced code blocks so headings inside fences are not treated as
+// section breaks, and stops accumulation on optional sections (Decisions, Scope, Checklist) so they
+// are never flattened verbatim into the preceding labelled section. ok is false for a body that does
+// not carry a recognized opening section (it is then shown whole).
 func parseBody(body string) (secs [3]string, ok bool) {
 	var sec [3][]string
 	cur := -1
+	matched := false
+	fence := ""
 	for line := range strings.SplitSeq(body, "\n") {
-		if i := slices.Index(bodyHeadings[:], strings.TrimSpace(line)); i >= 0 {
-			cur = i
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, string(fence[0])) == "" {
+				fence = ""
+			}
+			if cur >= 0 {
+				sec[cur] = append(sec[cur], line)
+			}
+			continue
+		}
+		if f := fencePrefix(trimmed); f != "" {
+			fence = f
+			if cur >= 0 {
+				sec[cur] = append(sec[cur], line)
+			}
+			continue
+		}
+		switch trimmed {
+		case "## What is wrong", "## Goal":
+			cur = 0
+			matched = true
+			continue
+		case "## What it should be", "## Requirements":
+			cur = 1
+			matched = true
+			continue
+		case "## Acceptance check":
+			cur = 2
+			matched = true
+			continue
+		case "## Decisions", "## Scope", "## Checklist":
+			cur = -1
 			continue
 		}
 		if cur >= 0 {
@@ -353,7 +406,7 @@ func parseBody(body string) (secs [3]string, ok bool) {
 	for i := range sec {
 		secs[i] = strings.TrimSpace(strings.Join(sec[i], "\n"))
 	}
-	return secs, cur >= 0 && secs[0] != ""
+	return secs, matched && secs[0] != ""
 }
 
 // proposalQuestion is the question the message asks: the caller's, when it has one, else the one the
@@ -453,15 +506,31 @@ func adaptProposalSections(p ProposalPayload, sections []roomview.ProposalSectio
 	if ceiling == 0 {
 		ceiling = p.DefaultCeilingUSD
 	}
+	wfCeiling := p.DefaultCeilingUSD
+	for _, o := range p.Pins {
+		if o.Name == wf && o.CeilingUSD > 0 {
+			wfCeiling = o.CeilingUSD
+			break
+		}
+	}
+	var confirmedUSD, workflowCeilingUSD float64
+	if p.Plan.Budget.CeilingUSD > 0 && (strings.HasPrefix(p.Plan.Budget.Source, "channel:") || wfCeiling > p.Plan.Budget.CeilingUSD) {
+		confirmedUSD = p.Plan.Budget.CeilingUSD
+		if wfCeiling > confirmedUSD {
+			workflowCeilingUSD = wfCeiling
+		}
+	}
 	card := roomview.WorkflowCard{
-		Outcome:         outcome,
-		OutcomeInferred: outcomeInferred,
-		ReviewPR:        reviewPR,
-		Workflow:        wf,
-		Reason:          roomview.Reason(source, "", suggested, "", nil),
-		Path:            path,
-		CeilingUSD:      ceiling,
-		StepUpUSD:       proposalStepUpUSD(p),
+		Outcome:            outcome,
+		OutcomeInferred:    outcomeInferred,
+		ReviewPR:           reviewPR,
+		Workflow:           wf,
+		Reason:             roomview.Reason(source, "", suggested, "", nil),
+		Path:               path,
+		CeilingUSD:         ceiling,
+		ConfirmedUSD:       confirmedUSD,
+		WorkflowCeilingUSD: workflowCeilingUSD,
+		StepUpUSD:          proposalStepUpUSD(p),
 	}
 	var cardBuf strings.Builder
 	_ = roomview.WorkflowCardText(&cardBuf, card, roomview.Options{Format: roomview.Slack})
@@ -900,12 +969,14 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 		CeilingUSD: ch.MaxCostUSD,
 	})
 	if isNoPlannerErr(err) {
+		st.failed = true
 		if latest != nil {
 			return a.refusedLine(ctx, ev.Channel, thread, planUnsupported)
 		}
 		return a.refusedLine(ctx, ev.Channel, thread, noPlannerLine)
 	}
 	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+		st.failed = true
 		return code
 	}
 
@@ -920,10 +991,15 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 		nextRev = min(aq.Rev+1, maxProposalRevisions) // the thread's open question's next revision
 	}
 	if res.Asked != nil {
-		return a.ask(ctx, ev.Channel, thread, latest, AskedPayload{ID: res.ID, Author: ev.User, Rev: nextRev}, *res.Asked)
+		code := a.ask(ctx, ev.Channel, thread, latest, AskedPayload{ID: res.ID, Author: ev.User, Rev: nextRev}, *res.Asked)
+		if code == "error" {
+			st.failed = true
+		}
+		return code
 	}
 	prop, err := newProposal(res.Plan, res.Hash, ev.User, nextRev)
 	if err != nil {
+		st.failed = true
 		return a.notShown(ctx, ev.Channel, thread, err)
 	}
 	prop.ID = res.ID
@@ -937,7 +1013,11 @@ func (a *App) propose(ctx context.Context, ev slackEvent, ch Channel, thread, te
 		// One proposal per thread: the live message becomes this revision in place, or is reposted and
 		// made inert when Slack refuses the edit. Nothing is posted beside it, so the thread never has
 		// two cards binding two hashes (Review Focus 1, CD7).
-		return a.updateProposal(ctx, ev.Channel, latest.TS, *prev, prop, res.Question)
+		code := a.updateProposal(ctx, ev.Channel, thread, latest.TS, *prev, prop, res.Question)
+		if code == "error" {
+			st.failed = true
+		}
+		return code
 	}
 	return a.postProposalIn(ctx, ev.Channel, thread, st, prop, res.Question)
 }
@@ -1185,15 +1265,21 @@ func (a *App) replan(ctx context.Context, ev slackEvent, ch Channel, thread stri
 		CeilingUSD: ch.MaxCostUSD,
 	})
 	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+		st.failed = true
 		return code
 	}
 	if res.Asked != nil {
-		return a.ask(ctx, ev.Channel, thread, latest, AskedPayload{ID: res.ID, Author: p.Author, Rev: p.Rev + 1}, *res.Asked)
+		code := a.ask(ctx, ev.Channel, thread, latest, AskedPayload{ID: res.ID, Author: p.Author, Rev: p.Rev + 1}, *res.Asked)
+		if code == "error" {
+			st.failed = true
+		}
+		return code
 	}
 	// The reply is the mention's author, so the plan keeps the author it was made for however many
 	// times it is revised: who may file it does not move with who last typed.
 	next, err := newProposal(res.Plan, res.Hash, p.Author, p.Rev+1)
 	if err != nil {
+		st.failed = true
 		return a.notShown(ctx, ev.Channel, thread, err)
 	}
 	next.ID = res.ID
@@ -1205,9 +1291,14 @@ func (a *App) replan(ctx context.Context, ev slackEvent, ch Channel, thread stri
 	next.WholePlans = res.WholePlans
 	// Slack files one issue unless intake.wholePlans is enabled (CD19, phase H2).
 	if n := len(next.Plan.Issues); n > 1 && !next.WholePlans {
+		st.failed = true
 		return a.refusedWith(ctx, ev.Channel, thread, notPostedIssueLine(n, a.RoomsURL), "multi_issue")
 	}
-	return a.updateProposal(ctx, ev.Channel, latest.TS, p, next, res.Question)
+	code := a.updateProposal(ctx, ev.Channel, thread, latest.TS, p, next, res.Question)
+	if code == "error" {
+		st.failed = true
+	}
+	return code
 }
 
 // sayLine posts one line in a thread, reporting whether Slack took it: a failure is logged with the
@@ -1243,15 +1334,19 @@ const (
 	defaultPlanningAfter = 4 * time.Second
 	planningLine         = "Planning… this can take a few seconds."
 	planDoneLine         = "Planning finished."
+	planFailedLine       = "Planning failed."
+	settleTimeout        = 3 * time.Second
 	// threadUnreadLine is a mention in a thread Slack would not show: a passing failure.
 	threadUnreadLine = "Not proposed: this thread could not be read just now; mention me again in a minute."
 )
 
 // planStatus is the one "planning…" message a slow plan posts: ts is empty until it is, and settled
-// once it was turned into the proposal or closed, so it is written at most once more.
+// once it was turned into the proposal or closed, so it is written at most once more. failed records
+// that planning did not succeed, so settle writes planFailedLine instead of planDoneLine.
 type planStatus struct {
 	ts      string
 	settled bool
+	failed  bool
 }
 
 // planOutcome is the result of planning a mention or a reply through handoff and handoff_check.
@@ -1286,6 +1381,13 @@ func (a *App) plan(ctx context.Context, channel, thread string, st *planStatus, 
 		hres, err := a.Broker.Handoff(ctx, in)
 		if err != nil {
 			done <- answer{err: err}
+			return
+		}
+		if !hres.Ready && hres.Question != nil {
+			// The planner asked its one question: the plan still carries a marker, so handoff_check
+			// would only refuse it unresolved_marker (Smana/maku#623). Skip the wasted round trip.
+			q := &intake.Question{Text: hres.Question.Text, Recommended: intake.Answer{Answer: hres.Question.Recommended}}
+			done <- answer{res: planOutcome{ID: hres.ID, Asked: q}}
 			return
 		}
 		checked, err := a.Broker.HandoffCheck(ctx, hres.ID, in.OnBehalfOf, nil)
@@ -1333,6 +1435,9 @@ func (a *App) plan(ctx context.Context, channel, thread string, st *planStatus, 
 	defer timer.Stop()
 	select {
 	case r := <-done:
+		if r.err != nil && st != nil {
+			st.failed = true
+		}
 		return r.res, r.err
 	case <-timer.C:
 	}
@@ -1342,16 +1447,25 @@ func (a *App) plan(ctx context.Context, channel, thread string, st *planStatus, 
 		st.ts = ts
 	}
 	r := <-done
+	if r.err != nil && st != nil {
+		st.failed = true
+	}
 	return r.res, r.err
 }
 
 // settle closes a status the proposal did not replace: the same message, edited once, best effort.
+// It detaches from ctx with a short timeout so a timed-out planning context still clears "Planning…".
 func (a *App) settle(ctx context.Context, channel string, st *planStatus, text string) {
 	if st == nil || st.ts == "" || st.settled {
 		return
 	}
 	st.settled = true
-	if err := a.Slack.Update(ctx, channel, st.ts, text, json.RawMessage("[]")); err != nil {
+	if st.failed {
+		text = planFailedLine
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	if err := a.Slack.Update(sctx, channel, st.ts, text, json.RawMessage("[]")); err != nil {
 		a.log().Warn("planning status update failed", "channel", channel, "err", err)
 	}
 }
@@ -1481,11 +1595,17 @@ func (a *App) postProposal(ctx context.Context, channel, thread string, p Propos
 // the caller's settle, and the proposal is posted as a new message.
 func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *planStatus, p ProposalPayload, q *intake.Question) string {
 	say := func(text string) bool { return a.sayLine(ctx, channel, thread, text) }
+	fail := func(code string) string {
+		if st != nil {
+			st.failed = true
+		}
+		return code
+	}
 	tooLarge := func() string {
 		if !say(notPostedLine(errProposalTooLarge)) {
-			return "error"
+			return fail("error")
 		}
-		return "too_large"
+		return fail("too_large")
 	}
 
 	// The payload is checked against its own plan before a byte of it is posted: a proposal the
@@ -1496,7 +1616,7 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 			return tooLarge()
 		}
 		a.log().Warn("proposal not built", "channel", channel, "err", err)
-		return "error"
+		return fail("error")
 	}
 	if p.ID != "" {
 		prop.ID = p.ID
@@ -1515,9 +1635,9 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 	}
 	if n := len(prop.Plan.Issues); n > 1 && !prop.WholePlans {
 		if !say(notPostedIssueLine(n, a.RoomsURL)) {
-			return "error"
+			return fail("error")
 		}
-		return "multi_issue"
+		return fail("multi_issue")
 	}
 	text, blocks, err := proposalSections(prop, q, nil, channel)
 	if err != nil {
@@ -1525,7 +1645,7 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 			return tooLarge()
 		}
 		a.log().Warn("proposal render failed", "channel", channel, "err", err)
-		return "error"
+		return fail("error")
 	}
 	meta, err := proposalMeta(prop)
 	if err != nil {
@@ -1533,7 +1653,7 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 			return tooLarge()
 		}
 		a.log().Warn("proposal metadata failed", "channel", channel, "err", err)
-		return "error"
+		return fail("error")
 	}
 	if st != nil && st.ts != "" && !st.settled {
 		if err := a.Slack.UpdateProposal(ctx, channel, st.ts, text, blocks, meta); err == nil {
@@ -1544,7 +1664,7 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 	}
 	if _, err := a.Slack.PostCard(ctx, channel, thread, text, blocks, meta); err != nil {
 		a.log().Warn("slack post failed", "channel", channel, "err", err)
-		return "error"
+		return fail("error")
 	}
 	return "proposed"
 }
@@ -1555,11 +1675,11 @@ func (a *App) postProposalIn(ctx context.Context, channel, thread string, st *pl
 //
 // Slack refuses an edit it cannot make — an edit window, a metadata shape it rejects, a message
 // deleted. The person is then never left with two live proposals and never with buttons binding a
-// hash the metadata no longer holds: a fresh proposal is posted and the old one is made inert, once
-// (Review Focus 1, D10's rule).
+// hash the metadata no longer holds: a fresh proposal is posted in thread and the old one is made
+// inert, once (Review Focus 1, D10's rule).
 //
 // The outcome is "updated", the repost's own code, or "error".
-func (a *App) updateProposal(ctx context.Context, channel, ts string, prev, next ProposalPayload, q *intake.Question) string {
+func (a *App) updateProposal(ctx context.Context, channel, thread, ts string, prev, next ProposalPayload, q *intake.Question) string {
 	// The next revision is checked against its own plan first, as the first post was: a message no
 	// decoder would read back is worse than a message one revision behind, so the old one stands.
 	prop, err := newProposal(next.Plan, next.Hash, next.Author, next.Rev)
@@ -1592,7 +1712,7 @@ func (a *App) updateProposal(ctx context.Context, channel, ts string, prev, next
 	}
 	if err := a.Slack.UpdateProposal(ctx, channel, ts, text, blocks, meta); err != nil {
 		a.log().Warn("proposal update failed", "channel", channel, "ts", ts, "err", err)
-		return a.repostProposal(ctx, channel, ts, prop, q)
+		return a.repostProposal(ctx, channel, thread, ts, prop, q)
 	}
 	return "updated"
 }
@@ -1610,10 +1730,11 @@ func (a *App) updateProposal(ctx context.Context, channel, ts string, prev, next
 // Slack keeps the message's metadata through an update that carries none, so the replaced message is
 // still decodable as a proposal: threadProposal's newest-wins rule is what makes the fresh one the
 // live proposal, and the click to act on is always the newest message's.
-func (a *App) repostProposal(ctx context.Context, channel, oldTS string, p ProposalPayload, q *intake.Question) string {
-	// The old message's own ts is the thread handle here: Slack resolves a reply's ts to the thread
-	// it is in, so the repost lands beside the proposal it replaces.
-	if code := a.postProposal(ctx, channel, oldTS, p, q); code != "proposed" {
+func (a *App) repostProposal(ctx context.Context, channel, thread, oldTS string, p ProposalPayload, q *intake.Question) string {
+	if thread == "" {
+		thread = oldTS
+	}
+	if code := a.postProposal(ctx, channel, thread, p, q); code != "proposed" {
 		return code
 	}
 	a.proposalUpdate(ctx, countRepost) // the fresh proposal is posted; the one it replaces is made inert below

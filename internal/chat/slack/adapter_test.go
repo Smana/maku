@@ -469,3 +469,20 @@ func TestSlackAdapter_ConfirmCardEchoesBoundText(t *testing.T) {
 		t.Fatalf("the Confirm's value %s, the fixture's %s", card.Buttons[0].Value, fixture.Message.Blocks[2].Elements[0].Value)
 	}
 }
+
+func TestProviderUpdateMessageClearsBlocks(t *testing.T) {
+	var got map[string]json.RawMessage
+	c := slackServer(t, func(_ string, _ *http.Request, raw []byte) string {
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Errorf("body %q: %v", raw, err)
+		}
+		return `{"ok":true}`
+	})
+	p := &Provider{Client: c}
+	if err := p.UpdateMessage(t.Context(), chat.ThreadRef{Channel: "C03"}, "1729.0001", chat.Message{Text: "Done."}); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["blocks"]) != "[]" {
+		t.Fatalf("UpdateMessage blocks = %q, want \"[]\"", got["blocks"])
+	}
+}

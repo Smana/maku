@@ -352,16 +352,28 @@ func (a *App) pauseOpen(ctx context.Context, in interaction, msg Message, thread
 	return out
 }
 
+// upkeepOpenThread reports whether th is an upkeep room's thread, which has no Slack author or filer:
+// channel members may open its Confirm card (which still binds by: user, and the broker and factory
+// enforce GitHub maintainer+write standing). Non-upkeep channels keep R13's fail-closed rule.
+func (a *App) upkeepOpenThread(th Thread) bool {
+	if th.Author != "" || th.Filer != "" {
+		return false
+	}
+	ch, ok := a.Channels[th.Channel]
+	return ok && ch.Upkeep != nil
+}
+
 // requesterOnly is R13's check on an opener: user must be the requester (Author) or the filer
-// (Filer) of room's thread. Otherwise it answers the line the clicker alone is told, naming who may
-// and where a maintainer decides instead. A thread that cannot be read refuses (fail closed).
+// (Filer) of room's thread, or any channel member in an upkeep room's thread. Otherwise it answers
+// the line the clicker alone is told, naming who may and where a maintainer decides instead. A
+// thread that cannot be read refuses (fail closed).
 func (a *App) requesterOnly(ctx context.Context, room, act, user string) (string, bool) {
 	th, found, err := a.Threads.Get(ctx, room)
 	if err != nil {
 		a.log().Warn("thread map get failed", "room", room, "err", err)
 		return actUnavailableLine, false
 	}
-	if found && userRE.MatchString(user) && (user == th.Author || user == th.Filer) {
+	if found && userRE.MatchString(user) && (user == th.Author || user == th.Filer || a.upkeepOpenThread(th)) {
 		return "", true
 	}
 	var who []string

@@ -3,9 +3,11 @@
 package slack
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/summary"
 )
@@ -161,5 +163,45 @@ func TestUpkeepOnlyChannelIgnoresInteractiveMention(t *testing.T) {
 	rig.mention("C03UP", "1729.0100", "<@U0BOT> Smana/ai-native-ref fix something")
 	if len(rig.posts()) != 0 || len(rig.broker.handoffs) != 0 || len(rig.broker.filings()) != 0 {
 		t.Fatalf("upkeep-only channel should ignore interactive proposal mention: posts=%d handoffs=%d", len(rig.posts()), len(rig.broker.handoffs))
+	}
+}
+
+func TestUpkeepThreadAllowsMembersToOpenConfirm(t *testing.T) {
+	rig := upkeepRig(t, &UpkeepChannel{
+		Repositories: []string{"Smana/ai-native-ref"},
+		Routines:     []string{"dead-links"},
+	})
+	rig.broker.summary = &summary.Summary{APIVersion: summary.APIVersion, Room: "bbbbbbbb"}
+	rig.broker.summary.Status.Issue = &envelope.IssueFact{Number: 42}
+
+	// Escalated upkeep root opens a thread with Author="" and Filer="" and a Retry button.
+	rig.webhook(`{"type":"room.ended","room":"bbbbbbbb","repo":"Smana/ai-native-ref","source":"routine","routine":"dead-links","state":"failed","reason":"gate_failed"}`)
+	root := rig.lastPost()
+	blocks := blocksOf(t, root.blocks)
+	btns := blocks[len(blocks)-1].buttons(t)
+
+	// Any channel member can press Retry on the upkeep thread; Confirm binds by: U09MEMBER.
+	st := rig.interact(pressPayload(t, func(m map[string]any) {
+		m["user"] = map[string]any{"id": "U09MEMBER"}
+		m["channel"] = map[string]any{"id": "C03UP"}
+		m["container"] = map[string]any{"type": "message", "message_ts": root.ts, "channel_id": "C03UP"}
+		m["message"] = map[string]any{"ts": root.ts, "blocks": root.blocks}
+		m["actions"] = []any{map[string]any{"action_id": btns[0].ActionID, "value": btns[0].Value, "action_ts": "1729.0601"}}
+	}))
+	if st != http.StatusOK {
+		t.Fatalf("upkeep Retry press: %d", st)
+	}
+	confirm := rig.lastPost()
+	id, val := confirmOf(t, confirm)
+	if id != chat.ActionConfirmRetry || loopValue(t, val).By != "U09MEMBER" {
+		t.Fatalf("upkeep Retry Confirm = %s %s, want confirm:retry by U09MEMBER", id, val)
+	}
+
+	// Thread reply "stop" in the upkeep thread also opens a Confirm bound to the speaker.
+	rig.event(`{"type":"message","channel":"C03UP","user":"U09MEMBER","ts":"1729.0099","thread_ts":"` + root.ts + `","text":"stop"}`)
+	stopConfirm := rig.lastPost()
+	id, val = confirmOf(t, stopConfirm)
+	if id != chat.ActionConfirmStop || loopValue(t, val).By != "U09MEMBER" {
+		t.Fatalf("upkeep stop reply Confirm = %s %s, want confirm:stop by U09MEMBER", id, val)
 	}
 }

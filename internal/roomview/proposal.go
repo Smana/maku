@@ -33,9 +33,9 @@ const (
 	degradedLine = "template draft: the plan service is unavailable"
 	confirmLine  = "requires a new confirmation"
 	oneIssueLine = "one issue: a plan with more is filed from your coding agent or the web UI"
-	editingLine  = "Edit issues is a reply: write what should change in this thread and the plan is " +
-		"drafted again from your words. Confirm, or a :white_check_mark: reply or reaction, files it as " +
-		"shown; Cancel closes it. The plan is not touched until then."
+	editingLine  = "To edit, reply in this thread with what should change and the plan is " +
+		"drafted again from your words. Press Confirm to file it as shown, or Cancel to close it. " +
+		"The plan is not touched until then."
 )
 
 // maxProposalEvidence is how many of the plan's reasons for its repository the message shows: the

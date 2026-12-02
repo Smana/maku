@@ -664,6 +664,8 @@ func TestSlackDecideRefusalLines(t *testing.T) {
 		{"already_decided", "Already decided; nothing changed."},
 		{"approval_expired", "Not decided: the deadline had passed."},
 		{"binding_mismatch", "Not decided: this card no longer matches the request. Open the room page: https://rooms.example"},
+		{"text_hash_mismatch", "Not decided: this card no longer matches what it showed. Open the room page: https://rooms.example"},
+		{"target_mismatch", "Not decided: this card no longer matches its target. Open the room page: https://rooms.example"},
 		{"not_supported", "Not decided from Slack: this approval is on the room page only: https://rooms.example"},
 		{"not_found", "Not decided: this request is no longer in the room's log."},
 		{"sealed", "Not decided: this room is sealed."},

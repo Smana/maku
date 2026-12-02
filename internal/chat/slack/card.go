@@ -35,8 +35,10 @@ const (
 	lineFourEyes    = "Not decided: you prompted this run, and four-eyes asks another approver to decide it."
 	lineDecided     = "Already decided; nothing changed."
 	lineExpired     = "Not decided: the deadline had passed."
-	lineBinding     = "Not decided: this card no longer matches the request. Open the room page: %s"
-	lineNotSupport  = "Not decided from Slack: this approval is on the room page only: %s"
+	lineBinding       = "Not decided: this card no longer matches the request. Open the room page: %s"
+	lineTextChanged   = "Not decided: this card no longer matches what it showed. Open the room page: %s"
+	lineTargetChanged = "Not decided: this card no longer matches its target. Open the room page: %s"
+	lineNotSupport    = "Not decided from Slack: this approval is on the room page only: %s"
 	lineNotFound    = "Not decided: this request is no longer in the room's log."
 	lineSealed      = "Not decided: this room is sealed."
 	lineRateLimit   = "Too many presses just now; wait a minute."
@@ -67,6 +69,8 @@ var refusalLines = map[string]string{
 	"already_decided":       lineDecided,
 	"approval_expired":      lineExpired,
 	"binding_mismatch":      lineBinding,
+	"text_hash_mismatch":    lineTextChanged,
+	"target_mismatch":       lineTargetChanged,
 	"not_supported":         lineNotSupport,
 	"not_found":             lineNotFound,
 	"sealed":                lineSealed,
@@ -75,10 +79,10 @@ var refusalLines = map[string]string{
 }
 
 // refusalLine is the line one closed code says, or unavailable's for anything else. Two codes carry
-// a value: not_linked formats the id Slack signed the click with, and the two that send a person back
-// to the page format pageURL — the rooms page's root, never a room's own page, because a click names
-// a channel and a message ts and Threads maps room to thread only (the card's context block already
-// carries the room's exact URL).
+// a value: not_linked formats the id Slack signed the click with, and the codes that send a person
+// back to the page format pageURL — the rooms page's root, never a room's own page, because a click
+// names a channel and a message ts and Threads maps room to thread only (the card's context block
+// already carries the room's exact URL).
 func refusalLine(code, user, pageURL string) string {
 	line, ok := refusalLines[code]
 	if !ok {
@@ -87,7 +91,7 @@ func refusalLine(code, user, pageURL string) string {
 	switch code {
 	case "not_linked":
 		return fmt.Sprintf(line, user)
-	case "binding_mismatch", "not_supported":
+	case "binding_mismatch", "not_supported", "text_hash_mismatch", "target_mismatch":
 		return fmt.Sprintf(line, pageURL)
 	}
 	return line

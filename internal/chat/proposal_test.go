@@ -338,7 +338,7 @@ func TestProposal_ConfirmBindsHandoffIDAndPlanHash(t *testing.T) {
 				t.Fatal(err)
 			}
 			if v.Handoff != "abcdefghijklmnopqrstuvwxyz" || v.PlanHash != intake.Hash(plan) || v.By != "U02DEF" ||
-				v.TH != intent.ConfirmHash(line) || v.Room != "" {
+				v.TH != "" || v.Room != "" {
 				t.Fatalf("value = %+v", v)
 			}
 
