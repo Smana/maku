@@ -15,7 +15,7 @@ A task never spans two repositories: each has its own maintainers, branch rules,
 | Part | What it is |
 |---|---|
 | **Parent** | The issue and room that record the change. It never writes code, opens a pull request, or merges |
-| **Children** | One ordinary task per repository, at most two, each with its own maintainer, branch, gate, and pull request |
+| **Children** | One ordinary task per repository, exactly two public repositories, each with its own maintainer, branch, gate, and pull request |
 | **Dependency** | A file the first child lands, which the second waits for before it starts |
 | **Integration check** | A read-only run that checks the two merged changes work together |
 | **Ceiling** | Each child's allocation, from its workflow's own budget |
@@ -45,7 +45,7 @@ in owner/library, and make owner/service honour it.
 Primary repository: owner/library.
 ```
 
-Where your platform turns coordination on (`maku setup <client> --advanced`), your agent has a `coordination_plan` tool and calls it. It answers with the plan, its hash, and any diagnostics, such as a maintainer it had to guess. Read it as you would a proposal: the children, what each one changes, the acceptance check of each, and the dependency between them.
+Where the operator has turned coordination on (`coordination.mode: plan` or `execute` in the factory config) and you ran `maku setup <client> --advanced`, your agent has a `coordination_plan` tool and calls it. It answers with the plan, its hash, and any diagnostics, such as a maintainer it had to guess. Read it as you would a proposal: the children, what each one changes, the acceptance check of each, and the dependency between them.
 
 A coordination plan files nothing: no issue, no task, no run, no label. Both repositories must be connected to the planner and you must be able to write to the primary.
 
@@ -53,7 +53,7 @@ A coordination plan files nothing: no issue, no task, no run, no label. Both rep
 
 A plan becomes work only when a maintainer of the primary confirms the parent, and each child's maintainer authorizes their part. The parent's room shows these as needs, with **Confirm**, **Authorize**, and **Decide** in its coordination panel ([chapter 6]({{< relref "when-the-factory-needs-you.md#coordination" >}})).
 
-In *plan mode*, the factory accepts drafts and confirmations but starts no child: it records the family and stops there. *Execute mode*, which files the children and runs them, requires repository authority and hardening ([Multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md#execution-prerequisites" >}}), [Status]({{< relref "/docs/status.md#in-progress" >}})).
+In *plan mode*, the factory accepts drafts and confirmations but starts no child: it records the family and stops there. *Execute mode* would file the children and run them, but in this release it refuses every filing and admission, so a family can be drafted and confirmed and never started ([Multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md#execution-prerequisites" >}}), [Status]({{< relref "/docs/status.md#in-progress" >}})).
 
 To read every child's branch at the exact commit the parent names:
 

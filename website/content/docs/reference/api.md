@@ -661,7 +661,7 @@ the 404 an unreadable room gets; a family not at one valid commit per child is a
 
 ### The policy routes
 
-Served only with `policyManagement.promotion` and a `factoryURL` ([promotion]({{< relref "/docs/concepts/factory.md#promotion" >}}),
+Served only with `policyManagement.stage: manage` and a `factoryURL` ([promotion]({{< relref "/docs/concepts/factory.md#promotion" >}}),
 merge policy stage 6); off, each path below is the mux's `404`, byte for byte. Human callers only
 (`403 human_only` for a machine or sponsored token). The evidence is the factory's, read with the
 caller's own token; every write asks GitHub again who the caller is. Bodies are at most 8 KiB,
@@ -1756,7 +1756,7 @@ principal is known and are **not counted**.
 
 ### The policy routes on `:8082`
 
-Served on the same port only with `policyManagement.promotion` (otherwise `404`), for a human token
+Served on the same port only with `policyManagement.stage: manage` (otherwise `404`), for a human token
 (`403 human_only` otherwise). `GET /v1/policy/evidence?repository=owner/name` answers the
 repository's promotion evidence, for a caller who reads it on GitHub: `{repository, minimum,
 policyError?, classes: [{class, source, mode, evidence, proposal?, unproposed?}], readAt}`. A
@@ -1765,7 +1765,7 @@ repository the caller cannot read, or the config does not list, is `404 not_foun
 `{repositories}`, those of the config the caller reads. `POST /v1/policy/preview {repository, file}`,
 for a caller who writes the repository (`403 not_a_maintainer` otherwise), checks a proposed policy
 file: `mergepolicy.Parse`, `factory:` unchanged, each binding resolved against the served policies,
-guardrails and profiles, `Structural` against the file's current bindings, and, with `policyManagement.simulation`, `reconciler.Simulate` on the embedded
+guardrails and profiles, `Structural` against the file's current bindings, and, with `policyManagement.stage` at `simulate` or `manage`, `reconciler.Simulate` on the embedded
 conformance fixtures. The same route takes `kind`: `binding` with `{repository, bindings}` checks a
 bound repository's `spec.mergePolicies` (a maintainer's, as above), and `policy` with `{policy,
 spec}` checks a `MergePolicy` against every consumer the caller reads; any other kind is
@@ -1812,7 +1812,7 @@ caller's own access. The broker reads it with the caller's token and keeps each 
 seconds per repository and caller, in at most 256 entries, because the answer carries the caller's
 `maintainer` flag.
 
-The route is on the same port as the policy routes but is **not** behind `policyManagement.promotion`:
+The route is on the same port as the policy routes but is **not** behind `policyManagement.stage: manage`:
 it is mounted whenever the API is. Callers:
 
 - A human token reads it as themselves: `maintainer` is whether their linked GitHub login is in the

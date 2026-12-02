@@ -26,7 +26,7 @@ Example (the [ai-native-ref](https://airef.ogenki.io/) reference deployment): `a
 | `gemini-standard` | Gemini 4 Neon (`gemini-4-neon`), on Vertex AI | standard | EU (Vertex `eu` multi-region) |
 | `gemini-light` | Gemini 4 Hydrogen (`gemini-4-hydrogen`), on Vertex AI | light | EU (Vertex `eu` multi-region) |
 
-Field note from live runs: Mistral is **not recommended as an implementer** because it can spend a run's full token budget on a small change. The harness is chosen separately: OpenCode by default unless a maintainer labels the task `harness:openhands` ([OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}})).
+Field note from live runs: Mistral is **not recommended as an implementer** because it can spend a run's full token budget on a small change. The harness is chosen separately: OpenHands by default (`defaults.harness` unset), OpenCode when a maintainer labels the task `harness:opencode` or an operator sets `defaults.harness: opencode` ([OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}})).
 
 ## Selecting a second provider per role {#switch-a-workflow-on}
 

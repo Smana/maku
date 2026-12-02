@@ -1,7 +1,7 @@
 ---
 title: "Narration and task status"
 weight: 80
-description: "Every narration event carries a Class (needsyou, changed, or done) that governs whether and how it mentions a person:"
+description: "Issue and pull request comments, the live status comment, notification classes, and the waiting, escalation and terminal reason codes."
 diataxis: reference
 ---
 

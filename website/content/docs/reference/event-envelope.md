@@ -1,7 +1,7 @@
 ---
 title: "The event envelope"
 weight: 20
-description: "Every durable entry of a room's log is one event envelope, version 1. Writers hand the broker a type, a payload and an idempotency key; the broker assigns seq, id and ts and."
+description: "The version 1 event envelope: what writers send, what the broker assigns (seq, id, ts), actors, origins, payloads by type and size bounds."
 diataxis: reference
 aliases:
   - /docs/event-envelope/

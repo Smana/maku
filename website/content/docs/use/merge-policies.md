@@ -413,7 +413,7 @@ A policy's `description` says, in one plain sentence, what the policy is for: "F
 the docs, and nothing else." It is optional plain text of at most **280** characters, set on the
 `MergePolicy` (`spec.description`) or on a class of the central config; a binding has none. **The
 gate never reads it**: two policies that differ only in their description decide every pull request
-alike. A policy's [settings page]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) shows it.
+alike. A policy's [page under **Policies**]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) shows it.
 
 ### Shadow and live
 
@@ -1234,7 +1234,7 @@ again with evidence if the relaxation was intended.
 `disabled`: its merge was reverted, create a new one if still right. Otherwise the pull request
 caught a file the grant's patterns do not cover, or the policy is not live.
 
-**The settings pages are a `404`.** `policyManagement.stage` is below `manage` on the broker or the
+**The Policies pages are a `404`.** `policyManagement.stage` is below `manage` on the broker or the
 factory, or `factoryURL` is unset on the broker. Approval memory's page also needs
 `human.approvalMemory: true`.
 

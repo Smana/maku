@@ -2,7 +2,7 @@
 title: "Browser verification and screenshots"
 linkTitle: "Browser verification"
 weight: 80
-description: "A Repository can give its implementer and tester runs a headless browser. The agent starts the repository's dev server inside its sandbox, opens it in the browser, reads the."
+description: "Give a repository's implementer and tester runs a headless browser: the agent opens its dev server inside the sandbox, and its screenshots appear in the room."
 diataxis: how-to
 aliases:
   - /docs/browser-verification/

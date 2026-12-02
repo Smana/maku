@@ -13,7 +13,7 @@ Every way to talk to Maku, on one page. Labels and comments go on the GitHub iss
 |---|---|
 | `factory/ready` | Starts the issue as a task |
 | `workflow:<name>` | Before `factory/ready`: picks `workflow:quick`, `workflow:careful`, or another configured workflow (no label runs `standard`) |
-| `harness:<name>` | Before `factory/ready`: a maintainer picks `harness:openhands` or `harness:opencode` (no label runs the factory's default, OpenCode) |
+| `harness:<name>` | Before `factory/ready`: a maintainer picks `harness:openhands` or `harness:opencode` (no label runs the factory's default, `defaults.harness`, which is OpenHands when unset) |
 | `model:<alias>` | Before `factory/ready`: a maintainer pins the implementer and the reviewer to one gateway alias, such as `mistral-standard`; a provider alias needs a public task |
 | `factory/stop` | Ends the task's runs; its branch stays. On the pinned control issue, it stops every task |
 | `factory/revert` | On a pull request merged automatically, within 7 days: opens the revert |
@@ -34,6 +34,8 @@ Every way to talk to Maku, on one page. Labels and comments go on the GitHub iss
 | `/factory plan split` | Splits the plan into parts |
 | `/factory retry deeper` | Retries on the next workflow up: quick → standard → careful |
 | `/factory fix` | On a `report` issue: files a change task from the findings |
+| `/factory remember <text>` | Teaches the repository a lesson the next implementer and reviewer runs recall ([repository lessons]({{< relref "/docs/use/learning.md" >}})); needs `write` and `learning.enabled` |
+| `/factory forget L-<n>` | Stops that lesson |
 
 ## On the pull request {#pull-request}
 
@@ -41,7 +43,7 @@ Every way to talk to Maku, on one page. Labels and comments go on the GitHub iss
 |---|---|
 | Request changes | A new run revises the same branch, with your review as its brief |
 | Nothing, when it conflicts with main | A rebase run, one of the task's CI fix runs, rebases the branch onto main; with none left, it waits for you |
-| Read **Try it**, at the end of the body | The `maku checkout` line for its branch, and the room's link |
+| Read **Try it**, at the end of the body (only when the repository has an `enforceOutputs` list) | The `maku checkout` line for its branch, and the room's link |
 | Approve, from the web page | The commit you approved merges within a minute |
 | `gh api repos/<owner>/<repo>/pulls/<n>/reviews -f commit_id=<sha> -f event=APPROVE` | Approves exactly the commit you read |
 
@@ -75,8 +77,9 @@ Every way to talk to Maku, on one page. Labels and comments go on the GitHub iss
 | `/maku handoff <what>` | A stored plan (`handoff`), then a confirmation form (`start`) that files and starts the task |
 | `/maku task [task or #issue]` | Where the task stands, what it needs, what changed, its budget, and the gate's decision |
 | `/maku inbox` | Everything waiting for you across your tasks |
+| `/maku cancel <task> [discard]` | A confirmation form (`cancel`) that stops the task, or discards it |
 
-The six tools behind them ([Maku CLI › MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}})):
+The tools behind them ([Maku CLI › MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}})):
 
 | Tool | Does |
 |---|---|
@@ -86,6 +89,7 @@ The six tools behind them ([Maku CLI › MCP server]({{< relref "/docs/use/cli.m
 | `task` | Read one task's state, needs, changes since your last call, budget, and merge gate decision |
 | `wait` | Wait in a background task until a task needs you, opens a pull request, or ends |
 | `answer` | Answer an open question (and restart the task when you maintain the repository) or leave a note for the next run |
+| `cancel` | Stop the task, or discard it, behind a confirmation form |
 
 `maku setup <client> --advanced` additionally exposes `room_tail`, `room_fork`, `room_checkout`, and the `coordination_*` tools. No tool approves or stops a task on the agent's say.
 

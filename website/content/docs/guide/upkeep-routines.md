@@ -3,7 +3,7 @@ title: "12. Automate repository upkeep"
 linkTitle: "12. Upkeep routines"
 weight: 120
 diataxis: how-to
-description: "Browse the routine catalog, configure schedules and prompts, monitor yield, and check versions in Settings."
+description: "Browse the routine catalog, configure schedules and prompts, and monitor yield."
 ---
 
 Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, and duplicated helpers — inside hard spend, open-PR, and yield boundaries.
@@ -37,11 +37,5 @@ The **Routines** overview (`/routines`) sorts routines needing attention (`pause
 {{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="820" alt="Routines overview listing bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure buttons." >}}
 
 Maintainers with GitHub write access can trigger **Run now** (with an optional one-shot mode override), **Pause**, or **Resume**, or run `maku routine list`, `maku routine run`, and `maku routine pause|resume` from the terminal.
-
-## Check component versions and environment
-
-Open **System** (`/system`, via the header gear icon) to view the **Environment** panel and account links. It prints the broker and factory versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and active install notices.
-
-{{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="760" alt="Settings home displaying the Merge policies, Evidence, and Approval memory cards above the Environment panel with broker and factory versions and cluster settings." >}}
 
 **Next:** keep the [cheat sheet]({{< relref "cheat-sheet.md" >}}) handy for every label, comment, Slack command, MCP tool, and `maku` command on one page.

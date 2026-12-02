@@ -1,7 +1,7 @@
 ---
 title: "Exposure"
 weight: 60
-description: "How people and Slack reach an install, through the Gateway or the Ingress controller the cluster already runs. The umbrella chart (charts/agent-factory) renders the routes and."
+description: "How people and Slack reach an install, through the Gateway or the Ingress controller the cluster already runs, and the routes the umbrella chart renders."
 diataxis: reference
 aliases:
   - /docs/exposure/

@@ -22,15 +22,16 @@ For full flag reference, shell completion, and manual configuration, see [the `m
 
 ## Six tools and `/maku` {#hand-off-from-your-coding-agent}
 
-`maku setup` registers the server as `maku` with three `/maku` verbs:
+`maku setup` registers the server as `maku` with four `/maku` verbs:
 
 | You type | What it does |
 |---|---|
 | `/maku handoff <what>` | Plans the work (`handoff`), then opens a form (`start`) to file and start it |
 | `/maku task [task or #issue]` | Shows where a task stands, what it needs, what changed, its budget, and the gate's decision |
 | `/maku inbox` | Lists everything waiting for you across your tasks |
+| `/maku cancel <task> [discard]` | Stops the task, or discards it, after a confirmation form (`cancel`) |
 
-Under the hood, your coding agent calls six MCP tools: `handoff`, `start`, `inbox`, `task`, `wait`, and `answer`. Full schemas and inputs live in [CLI › The MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}).
+Under the hood, your coding agent calls six MCP tools, `handoff`, `start`, `inbox`, `task`, `wait`, and `answer`, plus `cancel`. Full schemas and inputs live in [CLI › The MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}).
 
 ## Hand off a side task or a spec {#handoff}
 

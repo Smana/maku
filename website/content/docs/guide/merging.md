@@ -18,7 +18,7 @@ A **shadow** policy runs the same checks and records what it *would* have done, 
 
 Most changes match no live policy and always come to you. That is the default, not a failure.
 
-The gate's comments and the **Settings** pages use a few words precisely. A policy **holds** when every check passes on one head: the change is inside the policy, not proven right. A decision is **signal-checked** when a check independent of the author, such as a link checker, judged what the change means. A shadow decision you merge unchanged is **agreed**, and a live merge with no revert, regression, or follow-up in its watch window is **quiet**. Every term: [Merge policies]({{< relref "/docs/use/merge-policies.md#holds-agreed-signal-checked" >}}).
+The gate's comments and the **Policies** pages use a few words precisely. A policy **holds** when every check passes on one head: the change is inside the policy, not proven right. A decision is **signal-checked** when a check independent of the author, such as a link checker, judged what the change means. A shadow decision you merge unchanged is **agreed**, and a live merge with no revert, regression, or follow-up in its watch window is **quiet**. Every term: [Merge policies]({{< relref "/docs/use/merge-policies.md#holds-agreed-signal-checked" >}}).
 
 ## Why a pull request comes to you {#why-a-human}
 
@@ -59,7 +59,7 @@ If the factory comments `approval_stale`, a new commit arrived after your approv
 
 Every factory room has a **Merge policy** fold. Open it to see the task's policy and mode (`live`, `shadow`, or `disabled`), the policy's conditions, what it takes to merge, and, once there is one, the gate's decision. It is read-only: a repository's policy changes through a pull request.
 
-Maintainers change a policy, check a change, and promote a shadow policy from the **Settings** pages: [chapter 11]({{< relref "merge-policies.md" >}}).
+Maintainers change a policy, check a change, and promote a shadow policy from the **Policies** pages: [chapter 11]({{< relref "merge-policies.md" >}}).
 
 ## Undo a merge {#revert}
 

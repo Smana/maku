@@ -2,7 +2,7 @@
 title: "Install on your cluster"
 linkTitle: "Install"
 weight: 40
-description: "Install the agent factory on a Kubernetes cluster your platform team runs, with your own identity provider, Secrets tooling and GitOps controller. To try the loop on a laptop."
+description: "Install the agent factory on a Kubernetes cluster your platform team runs, with your own identity provider, Secrets tooling and GitOps controller."
 diataxis: how-to
 ---
 
@@ -26,10 +26,10 @@ key and its doc ([from the demo to production]({{< relref "/docs/operate/upgradi
 
 | Seam | Required | You bring | The chart's default | Without it |
 |---|---|---|---|---|
-| Kubernetes 1.30 or later, with a CNI that enforces NetworkPolicy | yes | the cluster | `maku.networkPolicies.mode: cilium`; `kubernetes` for any other CNI | the run-controller's preflight refuses runs |
+| Kubernetes 1.30 or later, with a CNI that enforces NetworkPolicy | yes | the cluster | `maku.networkPolicies.mode: kubernetes`; `cilium` on Cilium | the run-controller's preflight refuses runs |
 | A sandbox RuntimeClass | yes | gVisor or Kata on the nodes ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | `gvisor` | the preflight refuses runs |
 | Postgres 16 or later | yes | Tier-1 Pilot: hardened bundled Postgres (`database.mode: bundled` or `values-pilot.example.yaml`, [pilot]({{< relref "/docs/get-started/pilot.md" >}})); Tier-2: your own Postgres (`maku db bootstrap` or `database.mode: cnpg`, [the database]({{< relref "/docs/install/database.md" >}})) | `postgres.enabled: false` (Tier-2 external) | the render fails |
-| An OIDC issuer | yes | the issuer, a web client, a CLI client and a groups claim ([identity]({{< relref "/docs/install/identity.md" >}})) | `preset: generic`, `tokenUse: id` | nobody can sign in |
+| An OIDC issuer | yes | the issuer, a web client, a CLI client and a groups claim ([identity]({{< relref "/docs/install/identity.md" >}})) | `preset: generic`, `tokenUse: id` from `maku install --print`; unset, `zitadel` | nobody can sign in |
 | Two GitHub Apps | yes | created by `maku install --print` ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})) | the merger folded into the factory App | no work starts |
 | Model provider keys | yes | one Secret per provider, read only by the model gateway ([model gateway]({{< relref "/docs/install/gateway.md" >}})) | `model.mode: gateway` | runs fail at the gateway |
 | Exposure of the web | yes, for people | a Gateway or an IngressClass, and its TLS ([exposure]({{< relref "/docs/install/exposure.md" >}})) | `expose.mode: none` | the web is reachable by port-forward only |

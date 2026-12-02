@@ -2,7 +2,7 @@
 title: "Contributing notes"
 linkTitle: "Contributing"
 weight: 80
-description: "Maku documentation."
+description: "Contributor-only procedures and test harnesses, beside CONTRIBUTING.md and AGENTS.md."
 diataxis: how-to
 ---
 

@@ -2,7 +2,7 @@
 title: "Identity: any OIDC issuer"
 linkTitle: "Identity (OIDC)"
 weight: 30
-description: "The broker, the factory, maku and the Slack App sign humans in through any OpenID Connect issuer. ZITADEL is one preset among others. This page covers:"
+description: "The broker, the factory, maku and the Slack App sign humans in through any OpenID Connect issuer; ZITADEL is one preset among others."
 diataxis: reference
 aliases:
   - /docs/identity/

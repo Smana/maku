@@ -1,7 +1,7 @@
 ---
 title: "Operating rooms"
 weight: 10
-description: "Operate rooms through three windows: the Room CR's status (kubectl get room -n agent-system), the broker's metrics and alerts, and SQL on the log. The manifests live in your."
+description: "Operate rooms through three windows: the Room CR's status, the broker's metrics and alerts, and SQL on the log; plus the system API, retention and upgrades."
 diataxis: operations
 aliases:
   - /docs/operations/rooms/

@@ -55,7 +55,7 @@ Reading the table:
 
 Every page header carries the primary navigation (`Rooms`, `Routines`, `Policies`, `Learning`,
 driven by a single `GET /api/install` capability probe) and an always-visible **System** gear link
-(`/system`) beside the theme toggle. With `policyManagement.promotion` on (or `human.approvalMemory`
+(`/system`) beside the theme toggle. With `policyManagement.stage: manage` (the default) or `human.approvalMemory`
 on), **Policies** opens `/policies` (or `/policies/approval-memory` when only approval memory is on);
 off, those routes return `404`. `/system` is always served regardless of policy configuration. Legacy
 `/settings`, `/settings/merge-policies*`, `/settings/evidence`, and `/settings/approval-memory`
@@ -217,7 +217,7 @@ Pick **fork here** on a message or handoff to branch the room at that point.
 ## Install banner unsafe codes
 
 When the install runs with an unsafe setting, a banner (`role="alert"`) sits above the room list
-and every Settings page for as long as the setting stays. It names each one and ends with "Use this
+and every Policies and System page for as long as the setting stays. It names each one and ends with "Use this
 install for demos only.":
 
 | Code (`GET /api/install`) | Chart setting | The banner says |

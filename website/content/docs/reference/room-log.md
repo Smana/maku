@@ -1,7 +1,7 @@
 ---
 title: "The room log"
 weight: 30
-description: "The log is one PostgreSQL database, rooms, on the CNPG cluster of SQLInstance xplane-rooms. Two tables hold it: rooms, one row per room that doubles as its sequencer, and."
+description: "The room log's PostgreSQL schema, role grants, append-only guarantees, sealing, retention, the bridge lease and the Atlas migrations."
 diataxis: reference
 aliases:
   - /docs/room-log/
