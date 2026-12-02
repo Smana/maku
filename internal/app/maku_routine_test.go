@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -313,7 +314,10 @@ func TestMakuRoutineUsageAndValidationErrors(t *testing.T) {
 		{"routine", "status", "Smana/cloud-native-ref"},
 		{"routine", "status", "badrepo", "dead-links"},
 		{"routine", "status", "Smana/cloud-native-ref", "Bad_Routine"},
+		{"routine", "status", "dead-links", "--repo", "not-a-repo"},
+		{"routine", "status", "Smana/cloud-native-ref", "dead-links", "--repo", "Smana/cloud-native-ref"},
 		{"routine", "run", "Smana/cloud-native-ref"},
+		{"routine", "run", "dead-links", "--repo", "not-a-repo"},
 		{"routine", "pause", "Smana/cloud-native-ref"},
 		{"routine", "resume", "Smana/cloud-native-ref"},
 		{"routine", "history", "Smana/cloud-native-ref"},
@@ -321,6 +325,62 @@ func TestMakuRoutineUsageAndValidationErrors(t *testing.T) {
 		if err := m.Run(t.Context(), args); err == nil {
 			t.Errorf("%v: expected error, got nil", args)
 		}
+	}
+}
+
+func TestMakuRoutineRepoFlagAndGitOriginFallback(t *testing.T) {
+	b := newFakeRoutineBroker(t)
+	m, out, _ := routineApp(t, b)
+	m.Cwd = t.TempDir() // outside any git checkout
+
+	// All single-routine subcommands accept <name> --repo <repo> and --repo <repo> <name>.
+	for _, tc := range []struct {
+		args     []string
+		wantPath string
+		wantOut  string
+	}{
+		{[]string{"routine", "status", "dead-links", "--repo", "Smana/cloud-native-ref"}, "/api/routines/Smana/cloud-native-ref/dead-links", "dead-links"},
+		{[]string{"routine", "status", "--repo", "Smana/cloud-native-ref", "dead-links", "--json"}, "/api/routines/Smana/cloud-native-ref/dead-links", `"defaultPrompt"`},
+		{[]string{"routine", "run", "dead-links", "--repo", "Smana/cloud-native-ref"}, "/api/routines/Smana/cloud-native-ref/dead-links/runs", "rt-manual-1"},
+		{[]string{"routine", "pause", "dead-links", "--repo", "Smana/cloud-native-ref", "--reason", "noisy"}, "/api/routines/Smana/cloud-native-ref/dead-links/pause", "paused"},
+		{[]string{"routine", "resume", "--repo", "Smana/cloud-native-ref", "dead-links"}, "/api/routines/Smana/cloud-native-ref/dead-links/resume", "resumed"},
+		{[]string{"routine", "history", "dead-links", "--repo", "Smana/cloud-native-ref"}, "/api/routines/Smana/cloud-native-ref/dead-links", "RUNS"},
+	} {
+		out.Reset()
+		if err := m.Run(t.Context(), tc.args); err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		last := b.calls[len(b.calls)-1]
+		if last.Path != tc.wantPath {
+			t.Errorf("%v: path = %q, want %q", tc.args, last.Path, tc.wantPath)
+		}
+		if !strings.Contains(out.String(), tc.wantOut) {
+			t.Errorf("%v: output missing %q:\n%s", tc.args, tc.wantOut, out.String())
+		}
+	}
+
+	// Outside a git checkout without --repo or positional <repo> -> error telling the user to pass --repo.
+	if err := m.Run(t.Context(), []string{"routine", "status", "dead-links"}); err == nil || !strings.Contains(err.Error(), "pass --repo owner/name") {
+		t.Fatalf("outside git repo without --repo: err = %v", err)
+	}
+
+	// Inside a git checkout with origin remote -> <name> alone resolves the repository from origin.
+	repoDir := t.TempDir()
+	for _, argv := range [][]string{
+		{"git", "-C", repoDir, "init"},
+		{"git", "-C", repoDir, "remote", "add", "origin", "git@github.com:Smana/cloud-native-ref.git"},
+	} {
+		if cmdOut, err := exec.CommandContext(t.Context(), argv[0], argv[1:]...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", argv, err, cmdOut)
+		}
+	}
+	m.Cwd = repoDir
+	out.Reset()
+	if err := m.Run(t.Context(), []string{"routine", "status", "dead-links"}); err != nil {
+		t.Fatalf("routine status via git origin: %v", err)
+	}
+	if last := b.calls[len(b.calls)-1]; last.Path != "/api/routines/Smana/cloud-native-ref/dead-links" {
+		t.Fatalf("origin fallback path = %q", last.Path)
 	}
 }
 

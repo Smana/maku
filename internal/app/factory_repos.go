@@ -18,6 +18,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/intake"
+	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/triage"
@@ -218,6 +219,26 @@ func (c *repoConns) class(name string) (triage.ClassForge, bool) {
 func (c *repoConns) schedule(name string) (intake.ScheduleForge, intake.ScheduleMerger, bool) {
 	rc, ok := c.get(name)
 	return rc.gh, rc.merger, ok
+}
+
+// writeGit returns the repository connection able to create branches, update files and open pull
+// requests (codify and policy promotion): the merger connection (contents: write, pull_requests:
+// write) when present, falling back to the factory App connection when no merger is connected
+// (nil or forge.Absent).
+func (c *repoConns) writeGit(name string) (promote.Git, bool) {
+	rc, ok := c.get(name)
+	if !ok {
+		return nil, false
+	}
+	if g, ok := rc.merger.(promote.Git); ok && g != nil {
+		if gh, isGH := g.(*forge.GitHub); !isGH || gh != nil {
+			return g, true
+		}
+	}
+	if rc.gh == nil {
+		return nil, false
+	}
+	return rc.gh, true
 }
 
 // fenceFile reads repository's fence file through its factory App (contents: read).

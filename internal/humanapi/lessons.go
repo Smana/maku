@@ -38,7 +38,7 @@ type LessonStore interface {
 	GetLesson(ctx context.Context, repository string, number int) (store.Lesson, error)
 	ListLessons(ctx context.Context, repository string, states []lessons.State) ([]store.Lesson, error)
 	EditLesson(ctx context.Context, repository string, number, expectedVersion int, in store.LessonEdit) (store.Lesson, error)
-	ActOnLesson(ctx context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, error)
+	ActOnLessonOnce(ctx context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, bool, error)
 	RoomLessons(ctx context.Context, roomID string) ([]store.LessonRecallRun, error)
 	LatestOmittedRecallRun(ctx context.Context, repository string) (int, error)
 	SetCodifyPR(ctx context.Context, repository string, number, pr int) error
@@ -730,7 +730,7 @@ func (s *Server) actOnLesson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	l, err := s.Lessons.ActOnLesson(r.Context(), repo, number, store.LessonActorAction{
+	l, recorded, err := s.Lessons.ActOnLessonOnce(r.Context(), repo, number, store.LessonActorAction{
 		Action: lessons.Action(in.Action),
 		Actor:  actor,
 		RoomID: in.RoomID,
@@ -749,7 +749,7 @@ func (s *Server) actOnLesson(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if s.Metrics != nil {
+	if recorded && s.Metrics != nil {
 		s.Metrics.LearningAction(r.Context(), l.Repository, in.Action)
 	}
 	writeJSON(w, map[string]any{"lesson": lessonViewFor(l, isWriter, s.now())})

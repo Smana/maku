@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/maku"
+	"github.com/Smana/maku/internal/version"
 )
 
 func runHelp(t *testing.T, args ...string) (string, error) {
@@ -94,5 +95,34 @@ func TestAnUnknownCommandShowsTheEverydayHelp(t *testing.T) {
 	_, err := runHelp(t, "chekout")
 	if err == nil || strings.Contains(err.Error(), "db bootstrap") || !strings.Contains(err.Error(), "maku help admin") {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestMakuVersion(t *testing.T) {
+	prev := version.Version
+	t.Cleanup(func() { version.Version = prev })
+	version.Version = " v0.59.0-rc.2 \n"
+
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		out, err := runHelp(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if out != "v0.59.0-rc.2\n" {
+			t.Fatalf("%v output = %q, want %q", args, out, "v0.59.0-rc.2\n")
+		}
+	}
+
+	if _, err := runHelp(t, "version", "extra"); err == nil {
+		t.Fatal("version with positional arg: expected error, got nil")
+	}
+
+	out, err := runHelp(t, "help", "version")
+	if err != nil || !strings.HasPrefix(out, "  version") {
+		t.Fatalf("help version = (%q, %v)", out, err)
+	}
+	helpOut, err := runHelp(t, "help")
+	if err != nil || !strings.Contains(helpOut, "  version ") {
+		t.Fatalf("help missing version:\n%s (%v)", helpOut, err)
 	}
 }
