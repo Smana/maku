@@ -180,7 +180,8 @@ export async function mountLessonsPage(
       const firstKey = [...seen.keys()].sort()[0];
       currentRepo = seen.get(firstKey)!;
     }
-    repoSelect.value = currentRepo;
+    // GitHub repository names are case-insensitive: select the listed option whatever the case in ?repo=.
+    repoSelect.value = seen.get(currentRepo.toLowerCase()) ?? currentRepo;
   };
 
   const setActionButtonsDisabled = (disabled: boolean) => {
