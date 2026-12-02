@@ -186,6 +186,9 @@ const FILL_ONCE_LABELS: Record<FillOnceKey, { label: string; placeholder: string
   oracleClass: { label: "Oracle merge policy class", placeholder: "docs-links…" },
 };
 
+// The issues probe reads probeAuthor as an issue's author, not a pull request's.
+const ISSUE_AUTHOR_LABEL = { label: "Probe issue author", placeholder: "runlore[bot]…" };
+
 const MODE_CARDS: { value: "propose" | "draft" | "pr" | "disabled"; title: string; summary: string }[] = [
   {
     value: "propose",
@@ -584,11 +587,14 @@ export async function mountRoutineEditor(
       }
       const needByProbe =
         (key === "probeWorkflow" && probeKind === "actions-findings") ||
-        (key === "oracleClass" && probeKind === "dead-links");
+        (key === "oracleClass" && probeKind === "dead-links") ||
+        (key === "probeAuthor" && probeKind === "issues" && !spec?.probeTitlePrefix);
       const isRequired = reqSet.has(key) || needByProbe;
       const curVal = detail?.[key] ?? "";
       if (!isRequired && !curVal && probeKind === "none") continue;
-      const meta = FILL_ONCE_LABELS[key];
+      // The issues probe reads no workflow, artifact, file or oracle class.
+      if (!isRequired && !curVal && probeKind === "issues" && key !== "probeAuthor") continue;
+      const meta = key === "probeAuthor" && probeKind === "issues" ? ISSUE_AUTHOR_LABEL : FILL_ONCE_LABELS[key];
       const f = el("label", undefined, "editor-field");
       f.append(el("span", `${meta.label}${isRequired ? " (required)" : ""}`));
       const inp = el("input");
@@ -606,6 +612,7 @@ export async function mountRoutineEditor(
       }
       fillOnceInputs.set(key, inp);
     }
+    if (spec?.probeTitlePrefix) fixedReadonly.push(`probeTitlePrefix: ${spec.probeTitlePrefix}`);
     if (fixedReadonly.length > 0) {
       boundsSection.append(
         el("p", `Fixed on Routine (not repeated in binding): ${fixedReadonly.join(" · ")}`, "routine-editor-hint"),
@@ -663,7 +670,9 @@ export async function mountRoutineEditor(
     advancedDetails.append(cooldownField, workflowField, dataClassField);
 
     let maxFindingsInput: HTMLInputElement | undefined;
-    if (probeKind !== "none") {
+    if (probeKind === "issues") {
+      boundsSection.append(el("p", "The issues probe files one task per issue: max findings stays 1.", "routine-editor-hint"));
+    } else if (probeKind !== "none") {
       const mfCeiling = spec?.maxFindings || 16;
       const mfField = el("label", undefined, "editor-field");
       mfField.append(el("span", `Max findings (ceiling: ${mfCeiling})`));

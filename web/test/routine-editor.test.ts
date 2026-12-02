@@ -547,4 +547,66 @@ describe("routine editor (/routines/<owner>/<name>/<routine>/edit)", () => {
     await settle();
     expect(app.querySelector<HTMLInputElement>('input[name="maxCostUSD"]')!.value).toBe("2");
   });
+
+  it("offers the issues probe: issue author, read-only title prefix, one finding per task", async () => {
+    const kbGaps = {
+      name: "kb-gaps",
+      description: "Draft one knowledge-base entry per gap",
+      catalog: true,
+      workflow: "standard",
+      dataClass: "public",
+      defaultPrompt: "## Goal\nOne entry.\n\n## Verify\n- validate\n",
+      probeKind: "issues",
+      maxFindings: 1,
+      probeAuthor: "runlore[bot]",
+      probeTitlePrefix: "knowledge-gap: ",
+      maxOpenPRs: 1,
+      maxCostUSD: 2.0,
+      breaker: { window: 10, minSamples: 5, minMergeRate: 0.25, maxConsecutiveClosed: 3, maxConsecutiveFailures: 3 },
+      consumerCount: 0,
+      consumers: [],
+    };
+    const mount = async (spec: Record<string, unknown>, calls: RecordedCall[] = []) => {
+      const app = document.createElement("div");
+      await mountRoutines(
+        app,
+        "/routines/Smana/empty-repo/kb-gaps/edit",
+        fakeFetch(
+          {
+            "/api/routines/catalog": catalogFixture({ routines: [...catalogFixture().routines, { ...kbGaps, ...spec } as typeof kbGaps] }),
+            "/api/routines/Smana/empty-repo/preview": { valid: true, yaml: "- name: kb-gaps\n", manifest: "kind: Repository\n", manifestPath: "repository-empty-repo.yaml" },
+          },
+          calls,
+        ),
+        undefined,
+        "?from=catalog",
+      );
+      return app;
+    };
+
+    // Both filters fixed on the Routine: nothing to fill, no max findings input.
+    const calls: RecordedCall[] = [];
+    const fixed = await mount({}, calls);
+    expect(fixed.querySelector('input[name="probeAuthor"]')).toBeNull();
+    expect(fixed.querySelector('input[name="maxFindings"]')).toBeNull();
+    expect(fixed.querySelector('input[name="probeWorkflow"]')).toBeNull();
+    expect(fixed.textContent).toContain("probeTitlePrefix: knowledge-gap:");
+    expect(fixed.textContent).toContain("probeAuthor: runlore[bot]");
+    expect(fixed.textContent).toContain("one task per issue");
+    fixed.querySelector<HTMLButtonElement>('button[data-act="preview"]')!.click();
+    await settle();
+    const body = JSON.parse(calls.find((c) => c.path === "/api/routines/Smana/empty-repo/preview")!.body!) as { binding: Record<string, unknown> };
+    expect(body.binding.maxFindings).toBeUndefined();
+    expect(body.binding.probeAuthor).toBeUndefined();
+
+    // Title prefix only: the author is optional, labelled for issues.
+    const prefixOnly = await mount({ probeAuthor: undefined });
+    const optional = prefixOnly.querySelector<HTMLInputElement>('input[name="probeAuthor"]')!;
+    expect(optional.closest("label")!.textContent).toBe("Probe issue author");
+    expect(optional.placeholder).toContain("runlore[bot]");
+
+    // No prefix: the binding must name the author.
+    const required = await mount({ probeAuthor: undefined, probeTitlePrefix: undefined, requires: ["probeAuthor"] });
+    expect(required.querySelector<HTMLInputElement>('input[name="probeAuthor"]')!.closest("label")!.textContent).toBe("Probe issue author (required)");
+  });
 });
