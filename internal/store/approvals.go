@@ -87,9 +87,13 @@ func scanApproval(row pgx.Row) (Approval, error) {
 // answeredSQL is an approval a's call with a tool_result after its request: the
 // harness ran or rejected it, so nobody decides it any more (5.2 contract 5).
 // After the request only: a reused call id's earlier result answers nothing.
-// It reads through events_tool_results. Every use is guarded by bridgeBoundSQL.
+// It reads through events_tool_results (indexed on md5(payload->>'callId') so
+// multi-kilobyte provider call ids stay under PostgreSQL's B-tree limit) and
+// rechecks exact equality on payload->>'callId'. Every use is guarded by
+// bridgeBoundSQL.
 const answeredSQL = `EXISTS (SELECT 1 FROM events e WHERE e.room_id = a.room_id AND e.run_id = a.run_id
-	AND e.type = 'tool_result' AND e.payload->>'callId' = a.call_id AND e.seq > a.requested_seq)`
+	AND e.type = 'tool_result' AND md5(e.payload->>'callId') = md5(a.call_id)
+	AND e.payload->>'callId' = a.call_id AND e.seq > a.requested_seq)`
 
 // bridgeBoundSQL is an approval a that a bridge call asked for, which answeredSQL and endedSQL may
 // close. A digest-bound row has no bridge call behind it and outlives its run (HR28): the factory

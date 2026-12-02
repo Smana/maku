@@ -4,6 +4,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -868,5 +870,87 @@ func TestStore_PromptersIncludeAmenders(t *testing.T) {
 	ap, err := s.Approval(ctx, "ap-early")
 	if err != nil || slices.Contains(ap.Prompters, "human:amender") {
 		t.Fatalf("an approval requested before the amendment: prompters %v, %v", ap.Prompters, err)
+	}
+}
+
+// Issue #854: providers such as Vertex AI Gemini 4 embed multi-kilobyte base64 thought
+// signatures inside tool call ids (exceeding PostgreSQL v4 B-tree's 2,704-byte index row
+// maximum). Storing tool_result events must succeed with the full callId intact in payload,
+// and answeredSQL must supersede only the matching approval.
+func TestLongCallIDToolResultAndSupersede(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	holdBridge(t, s, room, approvalRun)
+
+	// Deterministic incompressible base64 payload (~4,000 bytes), matching real Vertex AI
+	// Gemini 4 thought signatures: repeated characters compress below PostgreSQL's 2,704-byte
+	// B-tree tuple limit under TOAST inline compression, whereas real signatures do not.
+	var raw [3000]byte
+	for off := 0; off < len(raw); off += sha256.Size {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("thought-block-%d", off)))
+		copy(raw[off:], sum[:])
+	}
+	sig := base64.StdEncoding.EncodeToString(raw[:])
+	longCallID := "call_01jxyz__thought__" + sig
+	otherLongCallID := "call_01jxyz__thought__" + sig[:len(sig)-1] + "B"
+	if otherLongCallID == longCallID {
+		otherLongCallID = "call_01jxyz__thought__" + sig[:len(sig)-1] + "C"
+	}
+
+	tc := draft("agent:"+approvalRun, 1)
+	tc.Type = envelope.ToolCall
+	tc.Payload = envelope.Must(envelope.ToolCallPayload{CallID: longCallID, Tool: "terminal", Args: []byte(`{"command":"ls"}`)})
+	if _, _, err := s.AppendAsBridge(ctx, approvalRun, tc); err != nil {
+		t.Fatalf("append long-callId tool_call: %v", err)
+	}
+
+	if _, _, err := s.RequestApproval(ctx, approval("ap-long", "e-long", longCallID, time.Hour), approvalDraft()); err != nil {
+		t.Fatalf("request approval for long callId: %v", err)
+	}
+	if _, _, err := s.RequestApproval(ctx, approval("ap-other", "e-other", otherLongCallID, time.Hour), approvalDraft()); err != nil {
+		t.Fatalf("request approval for sibling long callId: %v", err)
+	}
+
+	tr := draft("agent:"+approvalRun, 2)
+	tr.Type = envelope.ToolResult
+	tr.Payload = envelope.Must(envelope.ToolResultPayload{CallID: longCallID, Status: "ok", Output: "done", Bytes: 4})
+	ev, _, err := s.AppendAsBridge(ctx, approvalRun, tr)
+	if err != nil {
+		t.Fatalf("append long-callId tool_result: %v", err)
+	}
+
+	evs, err := s.Range(ctx, room, ev.Seq-1, 1)
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("read back tool_result: %v %v", evs, err)
+	}
+	var got envelope.ToolResultPayload
+	if err := json.Unmarshal(evs[0].Payload, &got); err != nil {
+		t.Fatalf("unmarshal tool_result payload: %v", err)
+	}
+	if got.CallID != longCallID {
+		t.Fatalf("stored callId length = %d, want exact %d-byte callId intact", len(got.CallID), len(longCallID))
+	}
+
+	superseded, err := s.SupersedeAnswered(ctx)
+	if err != nil || len(superseded) != 1 || !strings.Contains(string(superseded[0].Payload), `"approvalId":"ap-long"`) {
+		t.Fatalf("supersede long-callId approval: %v %v", superseded, err)
+	}
+	apLong, err := s.Approval(ctx, "ap-long")
+	if err != nil || apLong.State != ApprovalSuperseded {
+		t.Fatalf("ap-long = %+v %v; want superseded", apLong, err)
+	}
+	apOther, err := s.Approval(ctx, "ap-other")
+	if err != nil || apOther.State != ApprovalPending {
+		t.Fatalf("ap-other = %+v %v; want pending", apOther, err)
+	}
+
+	// Answering the sibling long callId blocks a human decision and closes it as superseded.
+	toolResult(t, s, 3, otherLongCallID)
+	if _, _, err := s.Decide(ctx, "ap-other", ApprovalApproved, "human:x", "", deciderDraft("human:x", 1)); !errors.Is(err, ErrAlreadyDecided) {
+		t.Fatalf("decide after sibling long-callId tool_result: %v, want ErrAlreadyDecided", err)
+	}
+	apOther, err = s.Approval(ctx, "ap-other")
+	if err != nil || apOther.State != ApprovalSuperseded {
+		t.Fatalf("ap-other after decide = %+v %v; want superseded", apOther, err)
 	}
 }
