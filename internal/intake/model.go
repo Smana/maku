@@ -439,8 +439,13 @@ func (d Draft) invalid() string {
 		for _, is := range d.Issues {
 			markers += clarificationMarkerCount(is.Body, g.ID)
 		}
-		if markers != 1 {
-			return fmt.Sprintf("gaps[%d].id: it names exactly one clarification marker already in an issue body", i)
+		// The id is safe to echo: it already matched gapIDRE above, so it is never plan text. Each
+		// message names the defect and its fix, because the one retry reads it (Refused).
+		switch {
+		case markers == 0:
+			return fmt.Sprintf("gaps[%d].id: no issue body has a [NEEDS CLARIFICATION: %s <question>] marker; add it in its section, or remove the gap if nothing needs asking", i, g.ID)
+		case markers > 1:
+			return fmt.Sprintf("gaps[%d].id: %s has more than one clarification marker; keep exactly one", i, g.ID)
 		}
 	}
 	return ""

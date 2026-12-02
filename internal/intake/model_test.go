@@ -251,11 +251,11 @@ func TestDraftRequiresRankedGapMarkers(t *testing.T) {
 		return map[string]any{"id": id, "section": section, "text": "which one?",
 			"recommended": map[string]any{"answer": "the first", "why": "it is already documented"}}
 	}
-	reply := func(body string, gaps ...map[string]any) []byte {
+	replyTitled := func(title, body string, gaps ...map[string]any) []byte {
 		draft, err := json.Marshal(map[string]any{
 			"repository": "smana/ai-native-ref",
 			"issues": []any{map[string]any{
-				"title": "docs: the install link is dead", "body": body, "class": "docs-links",
+				"title": title, "body": body, "class": "docs-links",
 			}},
 			"gaps": gaps,
 		})
@@ -264,6 +264,9 @@ func TestDraftRequiresRankedGapMarkers(t *testing.T) {
 		}
 		return replyBody(string(draft))
 	}
+	reply := func(body string, gaps ...map[string]any) []byte {
+		return replyTitled("docs: the install link is dead", body, gaps...)
+	}
 	marked := strings.Replace(validBody, "The install link 404s.",
 		"The install link 404s.\n[NEEDS CLARIFICATION: g1 which one?]", 1)
 	for _, c := range []struct {
@@ -271,8 +274,9 @@ func TestDraftRequiresRankedGapMarkers(t *testing.T) {
 		body []byte
 		want string
 	}{
-		{name: "marker absent", body: reply(validBody, gap("g1", "what-is-wrong")), want: "exactly one"},
-		{name: "marker repeated", body: reply(marked+"\n[NEEDS CLARIFICATION: g1 again]", gap("g1", "what-is-wrong")), want: "exactly one"},
+		{name: "marker absent", body: reply(validBody, gap("g1", "what-is-wrong")), want: "remove the gap"},
+		{name: "marker in title only", body: replyTitled("docs: the install link is dead [NEEDS CLARIFICATION: g1 which one?]", validBody, gap("g1", "what-is-wrong")), want: "remove the gap"},
+		{name: "marker repeated", body: reply(marked+"\n[NEEDS CLARIFICATION: g1 again]", gap("g1", "what-is-wrong")), want: "more than one"},
 		{name: "leading zero gap ID", body: reply(strings.Replace(marked, "g1", "g01", 1), gap("g01", "what-is-wrong")), want: "canonical"},
 		{name: "noncanonical gap ID", body: reply(strings.Replace(marked, "g1", "G1", 1), gap("G1", "what-is-wrong")), want: "canonical"},
 		{name: "orphan marker", body: reply(marked+"\n[NEEDS CLARIFICATION: g2 orphan plan text]", gap("g1", "what-is-wrong")), want: "every clarification marker"},
