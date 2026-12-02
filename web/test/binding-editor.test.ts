@@ -50,10 +50,11 @@ describe("routing (PR15)", () => {
     expect(isSettings("/settings/merge-policies/policies/x")).toBe(true);
     const calls: string[] = [];
     await mountSettings(document.createElement("div"), "/settings/merge-policies/policies/x", fakeFetch({}, calls));
-    expect(calls.filter((c) => c.includes("/api/policy/"))).toEqual(["GET /api/policy/policies/x"]);
+    expect(calls.filter((c) => c.includes("/api/policy/"))).toContain("GET /api/policy/policies/x");
+    expect(calls.filter((c) => c.includes("/api/policy/repositories/policies/"))).toEqual([]);
     calls.length = 0;
     await mountSettings(document.createElement("div"), "/settings/merge-policies/Smana/runlore", fakeFetch({}, calls));
-    expect(calls.filter((c) => c.includes("/api/policy/"))).toEqual(["GET /api/policy/repositories/Smana/runlore"]);
+    expect(calls.filter((c) => c.includes("/api/policy/"))).toContain("GET /api/policy/repositories/Smana/runlore");
   });
 });
 

@@ -9,15 +9,23 @@
 package humanapi
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
+	"path"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -319,10 +327,26 @@ func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	index, assets := http.NotFoundHandler(), http.NotFoundHandler()
 	if s.UI != nil {
-		ui := s.UI
-		index = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, ui, "index.html") })
-		if sub, err := fs.Sub(ui, "assets"); err == nil {
-			assets = filesOnly(sub, http.StripPrefix("/assets/", http.FileServerFS(sub)))
+		indexAsset, assetMap := loadStaticAssets(s.UI)
+		if indexAsset != nil {
+			index = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				serveStaticAsset(w, r, indexAsset, indexCacheControl)
+			})
+		}
+		if len(assetMap) > 0 {
+			assets = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name := r.PathValue("file")
+				if !fs.ValidPath(name) {
+					http.NotFound(w, r)
+					return
+				}
+				a, ok := assetMap[name]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				serveStaticAsset(w, r, a, assetCacheControl)
+			})
 		}
 	}
 	mux.Handle("GET /{$}", withCSP(index))
@@ -441,18 +465,136 @@ func sameOrigin(origins []string, next http.Handler) http.Handler {
 	})
 }
 
-// filesOnly passes a request to h only when the {file...} wildcard names a file of
-// fsys: an empty name, a trailing slash, a .. element or a directory is a 404, never a
-// listing or a redirect to one. fs.ValidPath refuses the first three.
-func filesOnly(fsys fs.FS, h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("file")
-		if fi, err := fs.Stat(fsys, name); !fs.ValidPath(name) || err != nil || fi.IsDir() {
-			http.NotFound(w, r)
-			return
+const (
+	indexCacheControl = "no-cache"
+	assetCacheControl = "public, max-age=60, stale-while-revalidate=300"
+)
+
+// staticAsset holds an embedded UI file's raw bytes, optional pre-gzipped bytes for compressible
+// types, content type, and SHA-256 weak ETag so embed.FS's zero ModTime never disables caching.
+type staticAsset struct {
+	raw         []byte
+	gzip        []byte
+	etag        string
+	contentType string
+}
+
+// loadStaticAssets reads index.html and every regular file under assets/ once at startup.
+// Directories and files outside assets/ are excluded, so lookup by fs.ValidPath never lists
+// directories or escapes assets/.
+func loadStaticAssets(ui fs.FS) (*staticAsset, map[string]*staticAsset) {
+	var index *staticAsset
+	if raw, err := fs.ReadFile(ui, "index.html"); err == nil {
+		index = buildStaticAsset("index.html", raw)
+	}
+	sub, err := fs.Sub(ui, "assets")
+	if err != nil {
+		return index, nil
+	}
+	assets := map[string]*staticAsset{}
+	_ = fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
 		}
-		h.ServeHTTP(w, r)
+		raw, err := fs.ReadFile(sub, p)
+		if err != nil {
+			return nil
+		}
+		assets[p] = buildStaticAsset(p, raw)
+		return nil
 	})
+	return index, assets
+}
+
+func buildStaticAsset(name string, raw []byte) *staticAsset {
+	sum := sha256.Sum256(raw)
+	ct := mime.TypeByExtension(path.Ext(name))
+	if ct == "" {
+		ct = http.DetectContentType(raw)
+	}
+	a := &staticAsset{
+		raw:         raw,
+		etag:        `W/"` + hex.EncodeToString(sum[:]) + `"`,
+		contentType: ct,
+	}
+	if compressibleExt(name) {
+		var buf bytes.Buffer
+		if gz, err := gzip.NewWriterLevel(&buf, gzip.BestCompression); err == nil {
+			if _, err := gz.Write(raw); err == nil && gz.Close() == nil {
+				a.gzip = buf.Bytes()
+			}
+		}
+	}
+	return a
+}
+
+func compressibleExt(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".css", ".html", ".svg":
+		return true
+	}
+	return false
+}
+
+func serveStaticAsset(w http.ResponseWriter, r *http.Request, a *staticAsset, cacheControl string) {
+	h := w.Header()
+	h.Set("ETag", a.etag)
+	h.Set("Cache-Control", cacheControl)
+	h.Set("Vary", "Accept-Encoding")
+	if etagMatches(r.Header.Values("If-None-Match"), a.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", a.contentType)
+	body := a.raw
+	if len(a.gzip) > 0 && acceptsGzip(r) {
+		h.Set("Content-Encoding", "gzip")
+		body = a.gzip
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
+func etagMatches(headers []string, etag string) bool {
+	target := strings.TrimPrefix(etag, "W/")
+	for _, header := range headers {
+		for part := range strings.SplitSeq(header, ",") {
+			tag := strings.TrimSpace(part)
+			if tag == "*" {
+				return true
+			}
+			if tag != "" && strings.TrimPrefix(tag, "W/") == target {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func acceptsGzip(r *http.Request) bool {
+	for _, header := range r.Header.Values("Accept-Encoding") {
+		for part := range strings.SplitSeq(header, ",") {
+			coding, params, _ := strings.Cut(part, ";")
+			if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+				continue
+			}
+			rejected := false
+			for param := range strings.SplitSeq(params, ";") {
+				k, v, ok := strings.Cut(param, "=")
+				if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+					continue
+				}
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q == 0 {
+					rejected = true
+				}
+			}
+			return !rejected
+		}
+	}
+	return false
 }
 
 func withCSP(h http.Handler) http.Handler {

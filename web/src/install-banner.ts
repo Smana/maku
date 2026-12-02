@@ -40,27 +40,75 @@ export interface InstallInfo {
   capabilities?: InstallCapabilities;
 }
 
-const inFlightInstall = new WeakMap<typeof fetch, Promise<InstallInfo | null>>();
+const CAPS_STORAGE_PREFIX = "maku:install-caps:";
+const CAPS_TTL_MS = 5 * 60_000;
 
-// fetchInstall reads GET /api/install, coalescing concurrent in-flight calls that share the same
-// fetch function so the install banner, primary nav, and section tabs issue one probe per page load.
-export function fetchInstall(get: typeof fetch = fetch): Promise<InstallInfo | null> {
-  const existing = inFlightInstall.get(get);
-  if (existing) return existing;
-  const pending = (async (): Promise<InstallInfo | null> => {
-    try {
-      const r = await get("/api/install", { credentials: "same-origin" });
-      if (!r.ok) return null;
-      const body = (await r.json()) as unknown;
-      return body && typeof body === "object" ? (body as InstallInfo) : null;
-    } catch {
-      return null;
+const installCache = new WeakMap<typeof fetch, Promise<InstallInfo | null>>();
+
+function capsStorageKey(): string | null {
+  try {
+    if (typeof sessionStorage === "undefined" || typeof location === "undefined") return null;
+    return `${CAPS_STORAGE_PREFIX}${location.origin}`;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCapabilities(caps: InstallCapabilities): void {
+  const key = capsStorageKey();
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ ts: Date.now(), capabilities: caps }));
+  } catch {
+    // Storage disabled or full; in-memory cache still holds for this document.
+  }
+}
+
+// cachedCapabilities returns the recently cached InstallCapabilities from sessionStorage when
+// using the real browser fetch, so primary navigation renders optional links on first paint
+// without leaking state across mock-fetch unit tests.
+export function cachedCapabilities(get: typeof fetch = fetch): InstallCapabilities | null {
+  if (get !== fetch) return null;
+  const key = capsStorageKey();
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: unknown; capabilities?: unknown };
+    if (typeof parsed.ts !== "number" || Date.now() - parsed.ts >= CAPS_TTL_MS) return null;
+    if (!parsed.capabilities || typeof parsed.capabilities !== "object") return null;
+    return parsed.capabilities as InstallCapabilities;
+  } catch {
+    return null;
+  }
+}
+
+async function loadInstall(get: typeof fetch): Promise<InstallInfo | null> {
+  try {
+    const r = await get("/api/install", { credentials: "same-origin" });
+    if (!r.ok) return null;
+    const body = (await r.json()) as unknown;
+    if (!body || typeof body !== "object") return null;
+    const info = body as InstallInfo;
+    if (get === fetch && info.capabilities && typeof info.capabilities === "object") {
+      writeCachedCapabilities(info.capabilities);
     }
-  })();
-  const tracked = pending.finally(() => {
-    if (inFlightInstall.get(get) === tracked) inFlightInstall.delete(get);
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+// fetchInstall reads GET /api/install, caching a resolved InstallInfo for the document lifetime
+// (keyed per fetch function so unit tests stay isolated) and coalescing concurrent in-flight calls.
+export function fetchInstall(get: typeof fetch = fetch): Promise<InstallInfo | null> {
+  const existing = installCache.get(get);
+  if (existing) return existing;
+  const tracked = loadInstall(get).then((info) => {
+    if (!info && installCache.get(get) === tracked) installCache.delete(get);
+    return info;
   });
-  inFlightInstall.set(get, tracked);
+  installCache.set(get, tracked);
   return tracked;
 }
 

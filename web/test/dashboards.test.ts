@@ -57,4 +57,24 @@ describe("dashboard links", () => {
     expect(await fetchRoomActs(answer(200, { url: "u", roomActs: ["answer", "retry", 42] }))).toEqual(["answer", "retry"]);
     expect(await fetchRoomActs(answer(503, {}))).toEqual([]);
   });
+  it("caches a successful /api/roomctl response for the document lifetime and retries failures", async () => {
+    let calls = 0;
+    const get = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ url: "u", dashboards: [room], roomActs: ["retry"] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await fetchDashboards(get)).toEqual([room]);
+    expect(await fetchRoomActs(get)).toEqual(["retry"]);
+    expect(calls).toBe(1);
+
+    let flakyCalls = 0;
+    const flaky = (async () => {
+      flakyCalls++;
+      if (flakyCalls === 1) return new Response("", { status: 503 });
+      return new Response(JSON.stringify({ url: "u", dashboards: [run], roomActs: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await fetchDashboards(flaky)).toEqual([]);
+    expect(await fetchDashboards(flaky)).toEqual([run]);
+    expect(flakyCalls).toBe(2);
+  });
 });

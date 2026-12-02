@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,5 +169,41 @@ func TestCanWriteFailsClosed(t *testing.T) {
 		Perm: func(context.Context, string, string, string) (string, error) { return "", errors.New("github down") }}
 	if ok, err := c.CanWrite(context.Background(), "Smana/x", "dev1"); ok || err == nil {
 		t.Fatalf("%v %v", ok, err)
+	}
+}
+
+func TestSingleflightCoalescesConcurrentChecks(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	c := &repoaccess.Checker{
+		TTL: 5 * time.Minute,
+		Now: time.Now,
+		Perm: func(context.Context, string, string, string) (string, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return "write", nil
+		},
+	}
+	const n = 8
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for range n {
+		go func() {
+			defer wg.Done()
+			ok, err := c.CanRead(context.Background(), "Smana/x", "dev1")
+			if err != nil || !ok {
+				t.Errorf("CanRead = %v, %v; want true, nil", ok, err)
+			}
+		}()
+	}
+	<-started
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("Perm called %d times for %d concurrent requests, want 1", got, n)
 	}
 }

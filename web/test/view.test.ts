@@ -228,6 +228,27 @@ describe("the room table", () => {
     expect(form.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(table.getAttribute("aria-label")).toBe("Rooms");
   });
+  it("mounts header, primary nav, toolbar, filters, and loading skeleton immediately before /api/rooms resolves", async () => {
+    let resolveRooms!: (r: Response) => void;
+    const seen: string[] = [];
+    const get = vi.fn((url: string) => {
+      seen.push(url);
+      if (url.startsWith("/api/rooms")) return new Promise<Response>((res) => { resolveRooms = res; });
+      return Promise.resolve(new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true } }), { status: 200 }));
+    });
+    const root = app();
+    const done = listRooms(root, get as unknown as typeof fetch);
+    // Synchronously painted before /api/rooms resolves, and /api/rooms + /api/install started in parallel.
+    expect(root.querySelector("header.page-header h1")?.textContent).toBe("Rooms");
+    expect(root.querySelector("nav.primary-nav")).not.toBeNull();
+    expect(root.querySelector('button[data-act="new-task"]')).not.toBeNull();
+    expect(root.querySelector("table.rooms tbody .skeleton")).not.toBeNull();
+    expect(seen).toEqual(["/api/rooms?closed_count=1", "/api/install"]);
+    resolveRooms(new Response(JSON.stringify(rows), { status: 200 }));
+    await done;
+    expect(root.querySelector("table.rooms tbody .skeleton")).toBeNull();
+    expect(root.querySelectorAll("table.rooms tbody tr")).toHaveLength(3);
+  });
   it("never lets an older filter answer overwrite a newer one", async () => {
     const waiting: ((r: Response) => void)[] = [];
     const get = vi.fn((url: string) => isNav(url) ? Promise.resolve(new Response("", { status: 404 }))

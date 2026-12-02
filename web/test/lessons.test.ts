@@ -520,4 +520,34 @@ describe("mountLessonsPage", () => {
     await vi.waitFor(() => expect(app.querySelector(".lesson-pr-link")?.getAttribute("href")).toBe("https://github.com/Smana/maku/pull/42"));
     expect(app.querySelector(".lesson-pr-link")?.textContent).toBe("PR #42");
   });
+
+  it("shows a loading skeleton immediately and fetches repositories and lessons in parallel when ?repo= is set", async () => {
+    let resolveRepos!: (r: Response) => void;
+    let resolveLessons!: (r: Response) => void;
+    const seen: string[] = [];
+    const get = vi.fn((url: string) => {
+      seen.push(url);
+      if (url === "/api/handoffs/repositories") return new Promise<Response>((res) => { resolveRepos = res; });
+      if (url.startsWith("/api/lessons")) return new Promise<Response>((res) => { resolveLessons = res; });
+      return Promise.resolve(jsonResp({}, 404));
+    });
+    const app = document.createElement("div");
+    const done = mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+    // Skeleton is visible immediately and both requests are in flight together.
+    expect(app.querySelector(".lessons-content .skeleton")).not.toBeNull();
+    expect(seen).toContain("/api/handoffs/repositories");
+    expect(seen.filter((u) => u.startsWith("/api/lessons"))).toHaveLength(1);
+    resolveRepos(jsonResp({ repositories: ["Smana/maku", "Smana/other"] }));
+    resolveLessons(jsonResp({
+      enabled: true,
+      repository: "Smana/maku",
+      viewer: { canTeach: false, canStop: false, canResume: false },
+      lessons: [],
+      omittedLastRun: 0,
+    }));
+    await done;
+    expect(app.querySelector(".lessons-content .skeleton")).toBeNull();
+    expect(seen.filter((u) => u.startsWith("/api/lessons"))).toHaveLength(1);
+    expect(app.textContent).toContain("No lessons yet");
+  });
 });

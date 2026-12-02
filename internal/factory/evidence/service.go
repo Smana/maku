@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
@@ -238,9 +239,10 @@ type Service struct {
 	Parallel int
 	Deadline time.Duration
 
-	mu    sync.Mutex
-	repos map[string]*entry
-	wg    sync.WaitGroup
+	mu     sync.Mutex
+	headSF singleflight.Group
+	repos  map[string]*entry
+	wg     sync.WaitGroup
 }
 
 // head is what the page needs at once: the policy file and the default branch.
@@ -323,15 +325,10 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 	h := s.entry(rc.Name).head
 	s.mu.Unlock()
 	if h.readAt.IsZero() || now.Sub(h.readAt) >= TTL {
-		fresh, err := readHead(ctx, src, now)
+		fresh, err := s.refreshHead(ctx, rc.Name, src, now)
 		switch {
 		case err == nil:
 			h = fresh
-			s.mu.Lock()
-			if e := s.entry(rc.Name); e.head.readAt.Before(h.readAt) {
-				e.head = h
-			}
-			s.mu.Unlock()
 		case h.readAt.IsZero():
 			return Report{}, err
 		default:
@@ -414,14 +411,71 @@ type class struct {
 	minimum int
 }
 
-func readHead(ctx context.Context, src Source, now time.Time) (head, error) {
-	body, found, err := src.FenceFile(ctx)
-	if err != nil {
+func (s *Service) refreshHead(ctx context.Context, repo string, src Source, now time.Time) (head, error) {
+	if err := ctx.Err(); err != nil {
 		return head{}, fmt.Errorf("evidence: %w", err)
 	}
-	branch, err := src.DefaultBranch(ctx)
-	if err != nil {
-		return head{}, fmt.Errorf("evidence: %w", err)
+	ch := s.headSF.DoChan(repo, func() (any, error) {
+		s.mu.Lock()
+		h := s.entry(repo).head
+		s.mu.Unlock()
+		if !h.readAt.IsZero() && now.Sub(h.readAt) < TTL {
+			return h, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		fresh, err := readHead(fctx, src, now)
+		if err != nil {
+			return head{}, err
+		}
+		s.mu.Lock()
+		if e := s.entry(repo); e.head.readAt.Before(fresh.readAt) {
+			e.head = fresh
+		}
+		s.mu.Unlock()
+		return fresh, nil
+	})
+	select {
+	case <-ctx.Done():
+		return head{}, fmt.Errorf("evidence: %w", ctx.Err())
+	case res := <-ch:
+		if res.Err != nil {
+			return head{}, res.Err
+		}
+		h, _ := res.Val.(head)
+		return h, nil
+	}
+}
+
+func readHead(ctx context.Context, src Source, now time.Time) (head, error) {
+	var (
+		body   []byte
+		found  bool
+		branch string
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		body, found, err = src.FenceFile(gctx)
+		if err != nil {
+			return fmt.Errorf("evidence: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		branch, err = src.DefaultBranch(gctx)
+		if err != nil {
+			return fmt.Errorf("evidence: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return head{}, err
 	}
 	return head{body: body, found: found, branch: branch, readAt: now}, nil
 }

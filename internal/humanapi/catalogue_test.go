@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -283,4 +285,75 @@ func TestPlannerRefusesWhenTheFactoryIsUnreachable(t *testing.T) { // no stale l
 	if _, err := candidatesErr(warm, src); !errors.Is(err, errCatalogueUnavailable) {
 		t.Fatalf("after TTL: got %v, want errCatalogueUnavailable", err)
 	}
+}
+
+func TestCatalogueCacheCanonicalizesOnBehalfOfAndSingleflights(t *testing.T) {
+	slack := authn.Principal{Kind: envelope.ActorSystem, ID: "system:slack-app", Sponsored: true, AccessToken: "tok-s"}
+
+	// Canonical chat:slack: and legacy slack: spellings share one cache entry.
+	src := &fakeCatalogue{}
+	c := NewCatalogueCache(src, nil, nil)
+	if _, err := c.Get(t.Context(), slack, "Smana/r", "slack:T01ABC/U02DEF"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Get(t.Context(), slack, "Smana/r", "chat:slack:T01ABC/U02DEF"); err != nil {
+		t.Fatal(err)
+	}
+	if len(src.calls) != 1 {
+		t.Fatalf("calls = %q, want 1 shared entry for slack: and chat:slack:", src.calls)
+	}
+
+	// Concurrent misses coalesce through singleflight.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var getCalls, repoCalls atomic.Int32
+	slow := &blockingCatalogue{
+		onGet: func() {
+			if getCalls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+		},
+		onRepos: func() {
+			repoCalls.Add(1)
+		},
+	}
+	c2 := NewCatalogueCache(slow, nil, nil)
+	const n = 6
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for range n {
+		go func() {
+			defer wg.Done()
+			if _, err := c2.Get(t.Context(), human("1"), "Smana/r", ""); err != nil {
+				t.Errorf("Get: %v", err)
+			}
+		}()
+	}
+	<-started
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if got := getCalls.Load(); got != 1 {
+		t.Fatalf("Catalogue called %d times for %d concurrent misses, want 1", got, n)
+	}
+}
+
+type blockingCatalogue struct {
+	onGet   func()
+	onRepos func()
+}
+
+func (b *blockingCatalogue) Catalogue(_ context.Context, _, repository, _ string) (catalogue.Catalogue, error) {
+	if b.onGet != nil {
+		b.onGet()
+	}
+	return catalogue.Catalogue{Repository: repository}, nil
+}
+
+func (b *blockingCatalogue) Repositories(_ context.Context, _ string) ([]string, error) {
+	if b.onRepos != nil {
+		b.onRepos()
+	}
+	return []string{"Smana/r"}, nil
 }

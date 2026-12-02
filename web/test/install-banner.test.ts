@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchInstall, mountInstallBanner, renderInstallBanner } from "../src/install-banner";
+import { cachedCapabilities, fetchInstall, mountInstallBanner, renderInstallBanner } from "../src/install-banner";
 
 const answer = (status: number, body: unknown) => (async (path: string) => {
   expect(path).toBe("/api/install");
@@ -80,5 +80,36 @@ describe("the install banner", () => {
     expect(calls).toBe(1);
     expect(a?.capabilities?.routines).toBe(true);
     expect(b?.capabilities?.policies).toBe(true);
+    // Sequential calls for the same fetch function reuse the resolved document-lifetime cache.
+    const c = await fetchInstall(get);
+    expect(calls).toBe(1);
+    expect(c?.capabilities?.routines).toBe(true);
+  });
+  it("does not cache failed fetchInstall responses and isolates sessionStorage to real fetch", async () => {
+    let calls = 0;
+    const flaky = (async () => {
+      calls++;
+      if (calls === 1) return new Response("", { status: 503 });
+      return new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await fetchInstall(flaky)).toBeNull();
+    expect((await fetchInstall(flaky))?.capabilities?.routines).toBe(true);
+    expect(calls).toBe(2);
+    // Mock fetch functions never read sessionStorage capabilities.
+    expect(cachedCapabilities(flaky)).toBeNull();
+
+    sessionStorage.clear();
+    const origFetch = globalThis.fetch;
+    const stubFetch = (async () =>
+      new Response(JSON.stringify({ unsafe: [], capabilities: { routines: true, policies: true, learning: true } }), { status: 200 })) as unknown as typeof fetch;
+    globalThis.fetch = stubFetch;
+    try {
+      expect(cachedCapabilities()).toBeNull();
+      await fetchInstall();
+      expect(cachedCapabilities()).toEqual({ routines: true, policies: true, learning: true });
+    } finally {
+      globalThis.fetch = origFetch;
+      sessionStorage.clear();
+    }
   });
 });

@@ -194,3 +194,51 @@ func TestForgetDuringInFlightLoginDoesNotRecache(t *testing.T) {
 		t.Fatalf("Links calls = %d, want 2", calls.Load())
 	}
 }
+
+func TestSingleflightCoalescesConcurrentLoginsAndActive(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var activeCalls, linkCalls, loginCalls atomic.Int32
+	r := &ghidentity.Resolver{
+		IDPID: "gh-idp",
+		TTL:   5 * time.Minute,
+		Now:   time.Now,
+		Active: func(context.Context, string) (bool, error) {
+			activeCalls.Add(1)
+			return true, nil
+		},
+		Links: func(context.Context, string) ([]ghidentity.Link, error) {
+			if linkCalls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return []ghidentity.Link{{IDPID: "gh-idp", UserID: "42"}}, nil
+		},
+		LoginOf: func(context.Context, string, int64) (string, error) {
+			loginCalls.Add(1)
+			return "octocat", nil
+		},
+	}
+	const n = 8
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := range n {
+		go func(i int) {
+			defer wg.Done()
+			got, err := r.Login(context.Background(), "u1", "Smana/repo-"+strconv.Itoa(i))
+			if err != nil || got != "octocat" {
+				t.Errorf("Login = %q, %v; want octocat, nil", got, err)
+			}
+		}(i)
+	}
+	<-started
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if linkCalls.Load() != 1 || loginCalls.Load() != 1 {
+		t.Fatalf("linkCalls=%d loginCalls=%d, want 1 and 1", linkCalls.Load(), loginCalls.Load())
+	}
+	if activeCalls.Load() > 2 {
+		t.Fatalf("activeCalls=%d, expected coalescing", activeCalls.Load())
+	}
+}

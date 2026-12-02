@@ -589,20 +589,32 @@ export async function mountLessonsPage(
     content.replaceChildren(...nodes);
   };
 
+  const renderLessonsSkeleton = (rows = 3): HTMLElement => {
+    const wrap = el("div", { className: "skeleton" });
+    wrap.setAttribute("role", "status");
+    wrap.setAttribute("aria-label", "Loading lessons");
+    for (let i = 0; i < rows; i++) wrap.append(el("div", { className: "sk-msg" }));
+    return wrap;
+  };
+
+  const applyLoaded = (data: LessonsResponse, preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
+    if (!data.enabled) {
+      renderDisabled();
+      return;
+    }
+    renderEnabled(data);
+    if (preserveNotice) setNotice(preserveNotice.msg, preserveNotice.tone);
+  };
+
   const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
     const seq = ++loadSeq;
     // Clear previous repository state immediately on reload/switch so stale data or actions never linger.
-    content.replaceChildren();
+    content.replaceChildren(renderLessonsSkeleton(3));
     if (!preserveNotice) setNotice("");
     try {
       const data = await fetchLessons(currentRepo, currentState, get);
       if (seq !== loadSeq) return;
-      if (!data.enabled) {
-        renderDisabled();
-        return;
-      }
-      renderEnabled(data);
-      if (preserveNotice) setNotice(preserveNotice.msg, preserveNotice.tone);
+      applyLoaded(data, preserveNotice);
     } catch (err) {
       if (seq !== loadSeq) return;
       content.replaceChildren();
@@ -632,6 +644,27 @@ export async function mountLessonsPage(
     void load();
   };
 
+  content.replaceChildren(renderLessonsSkeleton(3));
+  if (currentRepo) {
+    const seq = ++loadSeq;
+    const [discovered, lessonsResult] = await Promise.all([
+      fetchLessonRepositories(get),
+      fetchLessons(currentRepo, currentState, get)
+        .then((data) => ({ ok: true as const, data }))
+        .catch((err: unknown) => ({ ok: false as const, err })),
+    ]);
+    populateRepos(discovered);
+    if (seq !== loadSeq) return;
+    if (lessonsResult.ok) {
+      applyLoaded(lessonsResult.data);
+    } else {
+      content.replaceChildren();
+      if (!(lessonsResult.err instanceof SignInRequired)) {
+        setNotice(lessonsResult.err instanceof Error ? lessonsResult.err.message : String(lessonsResult.err), "bad");
+      }
+    }
+    return;
+  }
   const discovered = await fetchLessonRepositories(get);
   populateRepos(discovered);
   await load();

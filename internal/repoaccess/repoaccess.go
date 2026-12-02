@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Checker asks GitHub for a login's permission on a repository and caches the answer for TTL.
@@ -22,6 +24,7 @@ type Checker struct {
 	Now  func() time.Time
 
 	mu         sync.Mutex
+	sf         singleflight.Group
 	cache      map[string]entry
 	maxEntries int // 0 means defaultMaxEntries
 }
@@ -75,15 +78,42 @@ func (c *Checker) permission(ctx context.Context, repository, login string) (str
 	if hit && c.Now().Sub(e.at) < c.TTL {
 		return e.perm, nil
 	}
-	perm, err := c.Perm(ctx, owner, repo, login)
-	if errors.Is(err, ErrNoRepository) {
-		perm, err = "none", nil
-	}
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("repoaccess: cannot verify %s's access to %s: %w", login, repository, err)
 	}
-	c.put(key, entry{perm: perm, at: c.Now()})
-	return perm, nil
+	ch := c.sf.DoChan(key, func() (any, error) {
+		c.mu.Lock()
+		e, hit := c.cache[key]
+		c.mu.Unlock()
+		if hit && c.Now().Sub(e.at) < c.TTL {
+			return e.perm, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		perm, err := c.Perm(fctx, owner, repo, login)
+		if errors.Is(err, ErrNoRepository) {
+			perm, err = "none", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("repoaccess: cannot verify %s's access to %s: %w", login, repository, err)
+		}
+		c.put(key, entry{perm: perm, at: c.Now()})
+		return perm, nil
+	})
+	select {
+	case <-ctx.Done():
+		return "", fmt.Errorf("repoaccess: cannot verify %s's access to %s: %w", login, repository, ctx.Err())
+	case res := <-ch:
+		if res.Err != nil {
+			return "", res.Err
+		}
+		perm, _ := res.Val.(string)
+		return perm, nil
+	}
 }
 
 // put stores e, first dropping the oldest entry if key would grow a full cache.

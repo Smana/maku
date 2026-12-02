@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -353,7 +354,11 @@ func (s *Server) needsFor(ctx context.Context, room *v1alpha1.Room, p authn.Prin
 		r.live, _ = s.liveApprovals(ctx, room, web)
 	}
 	if r.coord == nil {
-		r.coord = s.coordinationOnce(ctx, room.Name, p)
+		if mayBeCoordinationParent(room) {
+			r.coord = s.coordinationOnce(ctx, room.Name, p)
+		} else {
+			r.coord = noCoordination
+		}
 	}
 	var standing summary.GitHubStanding
 	if r.standing != nil {
@@ -473,11 +478,30 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
 	q := r.URL.Query()
-	var rows []roomRow
-	var access string
-	var err error
+	wantClosedCount := q.Get("closed") != "1" && q.Get("closed_count") == "1"
+	var (
+		rows      []roomRow
+		access    string
+		err       error
+		closedN   int
+		closedErr error
+	)
 	if q.Get("closed") == "1" { // the sealed rooms, whose Room objects are gone: closedRows
 		rows, access, err = s.closedRows(ctx, p, q.Get("repo"))
+	} else if wantClosedCount {
+		// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
+		// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
+		// Run it concurrently with roomRows; a count that cannot be read is left out, never a failed list.
+		var g errgroup.Group
+		g.Go(func() error {
+			rows, access, err = s.roomRows(ctx, p, &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1"})
+			return nil
+		})
+		g.Go(func() error {
+			closedN, closedErr = s.closedCount(ctx, p, q.Get("repo"))
+			return nil
+		})
+		_ = g.Wait()
 	} else {
 		rows, access, err = s.roomRows(ctx, p, &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1"})
 	}
@@ -486,13 +510,8 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set(accessHeader, access)
-	// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
-	// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
-	// A count that cannot be read is left out, never a failed list.
-	if q.Get("closed") != "1" && q.Get("closed_count") == "1" {
-		if n, err := s.closedCount(ctx, p, q.Get("repo")); err == nil {
-			w.Header().Set(closedHeader, strconv.Itoa(n))
-		}
+	if wantClosedCount && closedErr == nil {
+		w.Header().Set(closedHeader, strconv.Itoa(closedN))
 	}
 	writeJSON(w, rows)
 }
@@ -500,6 +519,34 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 // closedHeader is the default list's count of the rooms closed in the last closedWindow that the
 // caller may open, set when the request asks with closed_count=1.
 const closedHeader = "X-Rooms-Closed"
+
+const roomRepoCheckLimit = 8
+
+func noCoordination() (coordinationview.View, bool) { return coordinationview.View{}, false }
+
+// mayBeCoordinationParent reports whether room could be a coordination parent Task's room, so
+// roomRows and needsFor skip the uncached CoordinationViews.View read for ordinary rooms. A
+// coordination parent is always public (MR16), never opens a pull request (MR2), and only holds
+// Coordinating or a coordination terminal phase (Done, Rejected, Stopped, Closed), or an unset
+// Task status before its first projection.
+func mayBeCoordinationParent(room *v1alpha1.Room) bool {
+	if room.Spec.DataClass != "" && room.Spec.DataClass != "public" {
+		return false
+	}
+	t := room.Status.Task
+	if t == nil {
+		return true
+	}
+	if t.PR > 0 {
+		return false
+	}
+	switch t.Phase {
+	case "", "Coordinating", "Done", "Rejected", "Stopped", "Closed":
+		return true
+	default:
+		return false
+	}
+}
 
 // roomRows is the room list p reads under f, and the X-Rooms-Access value that says why it may be
 // short. Its one error is errRoomsUnavailable.
@@ -519,6 +566,45 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 	// sponsored principal is the exception (R13): its gate is its membership of *this* room, so
 	// two rooms on one repository answer differently and the room is the key.
 	readable := map[string]bool{}
+	if !p.Sponsored && !s.Groups.IsAdmin(p) && s.Access != nil && s.Identity != nil {
+		type repoProbe struct {
+			repo string
+			room *v1alpha1.Room
+			v    verdict
+			err  error
+		}
+		var probes []repoProbe
+		seenRepo := map[string]bool{}
+		for i := range rooms.Items {
+			repo := rooms.Items[i].Spec.Repository
+			if repo == "" || seenRepo[repo] {
+				continue
+			}
+			seenRepo[repo] = true
+			probes = append(probes, repoProbe{repo: repo, room: &rooms.Items[i]})
+		}
+		var g errgroup.Group
+		g.SetLimit(roomRepoCheckLimit)
+		for i := range probes {
+			g.Go(func() error {
+				probes[i].v, probes[i].err = s.gate(actx, probes[i].room, p)
+				return nil
+			})
+		}
+		_ = g.Wait()
+		for _, pr := range probes {
+			switch {
+			case pr.v == unlinked:
+				access = accessUnlinked
+			case pr.err != nil:
+				s.log().Warn("room access unverified", "repository", pr.repo, "err", pr.err)
+				if access == accessOK {
+					access = accessUnverified
+				}
+			}
+			readable[pr.repo] = pr.v == admitted
+		}
+	}
 	standings := map[string]summary.GitHubStanding{}
 	out := []roomRow{}
 	var ins []summary.StatusIn   // each row's status line input, out's twin
@@ -566,7 +652,10 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		facts := s.taskFacts(ctx, room) // one read serves the reason and the needs (CD21)
 		live, expired := s.liveApprovals(ctx, room, web)
 		// false: a login's door (needsFor's roomScoped), so a sponsored caller's row keeps no action need.
-		coord := s.coordinationOnce(ctx, room.Name, p) // one read serves the family and the needs
+		var coord coordFn = noCoordination
+		if mayBeCoordinationParent(room) {
+			coord = s.coordinationOnce(ctx, room.Name, p) // one read serves the family and the needs
+		}
 		st, seenSt := standings[repo]
 		if !seenSt {
 			st = s.standing(ctx, room, p)

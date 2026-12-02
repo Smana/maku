@@ -12,8 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Link is one of a user's links. UserID is the external id: for GitHub, the numeric user id. A
@@ -34,6 +37,8 @@ type Resolver struct {
 	Now     func() time.Time
 
 	mu         sync.Mutex
+	sfActive   singleflight.Group
+	sfLogin    singleflight.Group
 	cache      map[string]entry
 	gen        uint64
 	maxEntries int // 0 means defaultMaxEntries
@@ -63,20 +68,55 @@ func (r *Resolver) CheckActive(ctx context.Context, sub string) error {
 	now := r.Now()
 	r.mu.Lock()
 	e := r.cache[sub]
-	gen := r.gen
 	r.mu.Unlock()
-	if e.stateAt.IsZero() || now.Sub(e.stateAt) >= r.TTL {
-		active, err := r.Active(ctx, sub)
+	if !e.stateAt.IsZero() && now.Sub(e.stateAt) < r.TTL {
+		if !e.active {
+			return ErrInactive
+		}
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("ghidentity: cannot read %s's state: %w", sub, err)
+	}
+	ch := r.sfActive.DoChan(sub, func() (any, error) {
+		now := r.Now()
+		r.mu.Lock()
+		e := r.cache[sub]
+		gen := r.gen
+		r.mu.Unlock()
+		if !e.stateAt.IsZero() && now.Sub(e.stateAt) < r.TTL {
+			return e.active, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		active, err := r.Active(fctx, sub)
 		if err != nil {
-			return fmt.Errorf("ghidentity: cannot read %s's state: %w", sub, err)
+			return false, fmt.Errorf("ghidentity: cannot read %s's state: %w", sub, err)
 		}
 		r.update(sub, gen, func(e *entry) { e.active, e.stateAt = active, now })
-		e.active = active
+		return active, nil
+	})
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("ghidentity: cannot read %s's state: %w", sub, ctx.Err())
+	case res := <-ch:
+		if res.Err != nil {
+			return res.Err
+		}
+		if active, _ := res.Val.(bool); !active {
+			return ErrInactive
+		}
+		return nil
 	}
-	if !e.active {
-		return ErrInactive
-	}
-	return nil
+}
+
+type loginFlightResult struct {
+	login string
+	repo  string
 }
 
 // Login is sub's current GitHub login, "" when sub has no link to the GitHub IdP, or ErrInactive
@@ -91,11 +131,51 @@ func (r *Resolver) Login(ctx context.Context, sub, repo string) (string, error) 
 	}
 	r.mu.Lock()
 	e := r.cache[sub]
-	gen := r.gen
 	r.mu.Unlock()
 	if !e.at.IsZero() && r.Now().Sub(e.at) < r.TTL {
 		return e.login, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("ghidentity: cannot read %s's links: %w", sub, err)
+	}
+	ch := r.sfLogin.DoChan(sub, func() (any, error) {
+		r.mu.Lock()
+		e := r.cache[sub]
+		gen := r.gen
+		r.mu.Unlock()
+		if !e.at.IsZero() && r.Now().Sub(e.at) < r.TTL {
+			return loginFlightResult{login: e.login, repo: repo}, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		login, err := r.resolveLogin(fctx, sub, repo, gen)
+		return loginFlightResult{login: login, repo: repo}, err
+	})
+	select {
+	case <-ctx.Done():
+		return "", fmt.Errorf("ghidentity: cannot read %s's links: %w", sub, ctx.Err())
+	case res := <-ch:
+		out, _ := res.Val.(loginFlightResult)
+		if res.Err != nil {
+			// If a shared flight failed while resolving through a different repository (e.g., an
+			// uninstalled repo), retry once using this caller's repository before failing closed.
+			if res.Shared && !strings.EqualFold(out.repo, repo) {
+				r.mu.Lock()
+				gen := r.gen
+				r.mu.Unlock()
+				return r.resolveLogin(ctx, sub, repo, gen)
+			}
+			return "", res.Err
+		}
+		return out.login, nil
+	}
+}
+
+func (r *Resolver) resolveLogin(ctx context.Context, sub, repo string, gen uint64) (string, error) {
 	links, err := r.Links(ctx, sub)
 	if err != nil {
 		return "", fmt.Errorf("ghidentity: cannot read %s's links: %w", sub, err)
@@ -168,7 +248,9 @@ func (e entry) read() time.Time {
 // again instead of serving the old login for TTL.
 func (r *Resolver) Forget(sub string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.gen++
 	delete(r.cache, sub)
+	r.mu.Unlock()
+	r.sfActive.Forget(sub)
+	r.sfLogin.Forget(sub)
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
@@ -227,24 +229,66 @@ func (s *Server) policyRepositories(w http.ResponseWriter, r *http.Request) {
 
 // policyRepository is GET /api/policy/repositories/{owner}/{name}: the evidence the factory reads
 // for this caller (a 404 for a repository they cannot read), then its promotion and exception
-// records and what the caller may do there.
+// records and what the caller may do there. When ?summary=1 is passed, only the report and
+// canonical repository name are returned (skipping audit, promotion closing, roles, and catalogue).
 func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.policyCaller(w, r)
 	if !ok {
 		return
 	}
-	rep, ok := s.report(w, r, p, r.PathValue("owner")+"/"+r.PathValue("name"))
-	if !ok {
+	asked := r.PathValue("owner") + "/" + r.PathValue("name")
+	if r.URL.Query().Get("summary") == "1" {
+		rep, ok := s.report(w, r, p, asked)
+		if !ok {
+			return
+		}
+		writeJSON(w, struct {
+			Repository string          `json:"repository"`
+			Report     evidence.Report `json:"report"`
+		}{rep.Repository, rep})
 		return
 	}
-	ps, es, err := s.Policy.Records.PolicyAudit(r.Context(), rep.Repository)
-	if err != nil {
+	ctx := r.Context()
+	var (
+		rep      evidence.Report
+		repErr   error
+		ps       []store.Promotion
+		es       []store.Exception
+		auditErr error
+		who      roles
+		whoErr   error
+		cat      *catalogue.Catalogue
+	)
+	var g errgroup.Group
+	g.Go(func() error {
+		rep, repErr = s.Policy.Factory.PolicyEvidence(ctx, p.AccessToken, asked)
+		return nil
+	})
+	g.Go(func() error {
+		ps, es, auditErr = s.Policy.Records.PolicyAudit(ctx, asked)
+		return nil
+	})
+	g.Go(func() error {
+		who, whoErr = s.rolesOn(ctx, p, asked)
+		return nil
+	})
+	g.Go(func() error {
+		cat = s.catalogueFor(ctx, p, asked)
+		return nil
+	})
+	_ = g.Wait()
+	if !s.forwarded(w, repErr) {
+		return
+	}
+	if rep.Repository != "" && rep.Repository != asked {
+		ps, es, auditErr = s.Policy.Records.PolicyAudit(ctx, rep.Repository)
+	}
+	if auditErr != nil {
 		refuseJSON(w, http.StatusServiceUnavailable, "records_unavailable")
 		return
 	}
 	ps = s.closePromotions(r, p, rep.Repository, ps)
-	who, err := s.rolesOn(r.Context(), p, rep.Repository)
-	if err != nil {
+	if whoErr != nil {
 		who = roles{} // the page still reads; every write asks again
 	}
 	writeJSON(w, struct {
@@ -253,7 +297,7 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 		Exceptions []store.Exception    `json:"exceptions"`
 		You        roles                `json:"you"`
 		Catalogue  *catalogue.Catalogue `json:"catalogue"`
-	}{rep, ps, es, who, s.catalogueFor(r.Context(), p, rep.Repository)})
+	}{rep, ps, es, who, cat})
 }
 
 func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository string, records []store.Promotion) []store.Promotion {

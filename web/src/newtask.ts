@@ -221,6 +221,11 @@ async function readRefusal(r: Response): Promise<RefusalBody> {
 // offers is each New task form's way to add repositories to its picker.
 const offers = new WeakMap<HTMLElement, (names: string[]) => void>();
 
+// addTaskRepositories appends discovered repositories to an already-mounted New task form's picker.
+export function addTaskRepositories(form: HTMLElement, names: string[]): void {
+  offers.get(form)?.(names);
+}
+
 // offerServedRepositories adds every repository the planner serves to form's picker, not only the
 // rooms' ones: a developer sees none of those on their first day (developer review gap 9). A list
 // that cannot be read leaves the picker as it is.

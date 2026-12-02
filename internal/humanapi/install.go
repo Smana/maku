@@ -20,7 +20,7 @@ import (
 // installTimeout how long a view waits for that read: past it the banner shows the chart's codes
 // alone, never a slow page (review of #540).
 var (
-	installTTL     = 30 * time.Second
+	installTTL     = 2 * time.Minute
 	installTimeout = 2 * time.Second
 )
 

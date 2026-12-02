@@ -13,10 +13,13 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/runrequest"
+	"github.com/Smana/maku/internal/sponsored"
 )
 
 // The catalogue cache's bounds (P18): an answer is good for a minute, and at most 256 are kept.
@@ -51,6 +54,7 @@ type CatalogueCache struct {
 	reads   CatalogueReads
 	now     func() time.Time
 	mu      sync.Mutex
+	sf      singleflight.Group
 	entries map[string]*list.Element
 	order   *list.List // front is the most recently used
 }
@@ -70,10 +74,22 @@ func NewCatalogueCache(src CatalogueSource, reads CatalogueReads, now func() tim
 	return &CatalogueCache{src: src, reads: reads, now: now, entries: map[string]*list.Element{}, order: list.New()}
 }
 
+// canonicalOnBehalfOf normalizes Slack's legacy "slack:<team>/<user>" and canonical
+// "chat:slack:<team>/<user>" spellings to one cache key so Slack handoff and filing share an entry.
+func canonicalOnBehalfOf(onBehalfOf string) string {
+	if id, err := sponsored.ParseChatIdentity(onBehalfOf); err == nil {
+		return id.String()
+	}
+	if rest, ok := strings.CutPrefix(onBehalfOf, "slack:"); ok {
+		return "chat:slack:" + rest
+	}
+	return onBehalfOf
+}
+
 // catalogueKey is (lowercase repository, caller, who the caller acts for): a sponsored principal's
 // answer is the Slack user's, not the principal's.
 func catalogueKey(p authn.Principal, repository, onBehalfOf string) string {
-	return strings.ToLower(repository) + "\x00" + p.ID + "\x00" + onBehalfOf
+	return strings.ToLower(repository) + "\x00" + p.ID + "\x00" + canonicalOnBehalfOf(onBehalfOf)
 }
 
 // repositoriesKey is the cache key for the factory's served repository list, keyed by caller.
@@ -92,18 +108,43 @@ func (c *CatalogueCache) Get(ctx context.Context, p authn.Principal, repository,
 		c.count(ctx, metrics.CatalogueHit)
 		return e.catalog, nil
 	}
-	cat, err := c.src.Catalogue(ctx, p.AccessToken, repository, onBehalfOf)
-	if err != nil {
-		c.count(ctx, metrics.CatalogueError)
-		var ref runrequest.ErrRefused
-		if errors.As(err, &ref) && ref.Status < http.StatusInternalServerError {
-			return catalogue.Catalogue{}, err
-		}
+	if err := ctx.Err(); err != nil {
 		return catalogue.Catalogue{}, fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
 	}
-	c.count(ctx, metrics.CatalogueMiss)
-	c.store(&catalogueEntry{key: key, catalog: cat})
-	return cat, nil
+	ch := c.sf.DoChan(key, func() (any, error) {
+		if e, ok := c.cached(key); ok {
+			c.count(ctx, metrics.CatalogueHit)
+			return e.catalog, nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		cat, err := c.src.Catalogue(fctx, p.AccessToken, repository, onBehalfOf)
+		if err != nil {
+			c.count(fctx, metrics.CatalogueError)
+			var ref runrequest.ErrRefused
+			if errors.As(err, &ref) && ref.Status < http.StatusInternalServerError {
+				return catalogue.Catalogue{}, err
+			}
+			return catalogue.Catalogue{}, fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
+		}
+		c.count(fctx, metrics.CatalogueMiss)
+		c.store(&catalogueEntry{key: key, catalog: cat})
+		return cat, nil
+	})
+	select {
+	case <-ctx.Done():
+		return catalogue.Catalogue{}, fmt.Errorf("%w: %w", errCatalogueUnavailable, ctx.Err())
+	case res := <-ch:
+		if res.Err != nil {
+			return catalogue.Catalogue{}, res.Err
+		}
+		cat, _ := res.Val.(catalogue.Catalogue)
+		return cat, nil
+	}
 }
 
 // Repositories is the factory's served repository list for p, cached for catalogueTTL (WF12). No
@@ -117,18 +158,44 @@ func (c *CatalogueCache) Repositories(ctx context.Context, p authn.Principal) ([
 		c.count(ctx, metrics.CatalogueHit)
 		return slices.Clone(e.repos), nil
 	}
-	repos, err := c.src.Repositories(ctx, p.AccessToken)
-	if err != nil {
-		c.count(ctx, metrics.CatalogueError)
-		var ref runrequest.ErrRefused
-		if errors.As(err, &ref) && ref.Status < http.StatusInternalServerError {
-			return nil, err
-		}
+	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
 	}
-	c.count(ctx, metrics.CatalogueMiss)
-	c.store(&catalogueEntry{key: key, repos: slices.Clone(repos)})
-	return slices.Clone(repos), nil
+	ch := c.sf.DoChan(key, func() (any, error) {
+		if e, ok := c.cached(key); ok {
+			c.count(ctx, metrics.CatalogueHit)
+			return slices.Clone(e.repos), nil
+		}
+		fctx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if d, ok := ctx.Deadline(); ok {
+			fctx, cancel = context.WithDeadline(fctx, d)
+			defer cancel()
+		}
+		repos, err := c.src.Repositories(fctx, p.AccessToken)
+		if err != nil {
+			c.count(fctx, metrics.CatalogueError)
+			var ref runrequest.ErrRefused
+			if errors.As(err, &ref) && ref.Status < http.StatusInternalServerError {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
+		}
+		c.count(fctx, metrics.CatalogueMiss)
+		cloned := slices.Clone(repos)
+		c.store(&catalogueEntry{key: key, repos: cloned})
+		return cloned, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", errCatalogueUnavailable, ctx.Err())
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		repos, _ := res.Val.([]string)
+		return slices.Clone(repos), nil
+	}
 }
 
 func (c *CatalogueCache) count(ctx context.Context, outcome string) {

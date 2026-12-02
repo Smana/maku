@@ -69,8 +69,18 @@ type needsFilter struct {
 // Its one error is errRoomsUnavailable.
 func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (items []summary.Need, unread []string, restricted []chatStub, access string, err error) {
 	var rooms v1alpha1.RoomList
-	if err := s.Rooms.List(ctx, &rooms, client.InNamespace(s.Namespace)); err != nil {
-		return nil, nil, nil, "", errRoomsUnavailable
+	if f.room != "" {
+		room, found, err := s.room(ctx, f.room)
+		if err != nil {
+			return nil, nil, nil, "", errRoomsUnavailable
+		}
+		if found {
+			rooms.Items = []v1alpha1.Room{*room}
+		}
+	} else {
+		if err := s.Rooms.List(ctx, &rooms, client.InNamespace(s.Namespace)); err != nil {
+			return nil, nil, nil, "", errRoomsUnavailable
+		}
 	}
 	actx, acancel := context.WithTimeout(ctx, accessWait)
 	defer acancel()
