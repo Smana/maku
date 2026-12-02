@@ -36,6 +36,7 @@ configMapGenerator:
       - ./20261202130000_handoff_starts_without_lessons.sql
       - ./20261210120000_lesson_votes.sql
       - ./20261210130000_lesson_dormancy.sql
+      - ./20261211120000_tool_results_hash_index.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

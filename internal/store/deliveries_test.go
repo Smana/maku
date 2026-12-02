@@ -75,6 +75,13 @@ func TestDeliveriesAndLastAckUseTheirIndexes(t *testing.T) {
 					t.Fatalf("%s does not read through %s:\n%s", c.name, index, text)
 				}
 			}
+			if c.name == "answered" {
+				for _, want := range []string{"md5(", "(payload ->> 'callId'::text) ="} {
+					if !strings.Contains(text, want) {
+						t.Fatalf("answered plan missing %q (hashed index lookup + exact callId recheck):\n%s", want, text)
+					}
+				}
+			}
 		})
 	}
 	if got, err := s.Deliveries(t.Context(), room, "7f3cq2xz", 0, 20006, 500); err != nil || len(got) != 3 {

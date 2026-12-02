@@ -48,19 +48,20 @@ func TestEmbeddedMigrationCatalog(t *testing.T) {
 		"20261129120000_chat_seam.sql", "20261129130000_chat_threads_per_room.sql",
 		"20261130120000_amendment_index.sql", "20261202120000_lessons.sql",
 		"20261202130000_handoff_starts_without_lessons.sql", "20261210120000_lesson_votes.sql",
-		"20261210130000_lesson_dormancy.sql",
+		"20261210130000_lesson_dormancy.sql", "20261211120000_tool_results_hash_index.sql",
 	}
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("files = %q, want %q", names, wantNames)
 	}
-	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261210130000" {
-		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261210130000", versions)
+	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261211120000" {
+		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261211120000", versions)
 	}
 	// The txmode-none files are the ones with CREATE INDEX CONCURRENTLY; a change here changes how
 	// they are applied.
 	wantNoTx := []string{"20260929120000_verdicts.sql", "20261001130000_delivery_indexes.sql",
 		"20261001140000_brief_index.sql", "20261005130000_approval_indexes.sql", "20261008120000_task_facts_index.sql",
-		"20261123120000_query_indexes.sql", "20261130120000_amendment_index.sql"}
+		"20261123120000_query_indexes.sql", "20261130120000_amendment_index.sql",
+		"20261211120000_tool_results_hash_index.sql"}
 	if !slices.Equal(noTx, wantNoTx) {
 		t.Fatalf("txmode none = %q, want %q", noTx, wantNoTx)
 	}
@@ -80,5 +81,37 @@ func TestAtlasHashes(t *testing.T) {
 	}
 	if got := files[0].AtlasHash; got != "2iHh9ofAjF9QEjy2L4Nk4qPz6GPfyTyceOP/Lg2nitE=" {
 		t.Fatalf("the first file's hash = %q", got)
+	}
+}
+
+// Every txmode-none migration carries only CONCURRENTLY index DDL (and never runs CREATE/DROP
+// INDEX CONCURRENTLY inside a transactional file), and the tool_results hash index migration
+// replaces events_tool_results with a bounded md5(payload->>'callId') expression.
+func TestConcurrentIndexMigrationsLint(t *testing.T) {
+	files, err := Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawHashMigration bool
+	for _, f := range files {
+		hasConcurrent := strings.Contains(strings.ToUpper(f.Body), "CONCURRENTLY")
+		if hasConcurrent && !f.NoTx {
+			t.Errorf("%s uses CONCURRENTLY without -- atlas:txmode none", f.Name)
+		}
+		if f.Name == "20261211120000_tool_results_hash_index.sql" {
+			sawHashMigration = true
+			for _, want := range []string{
+				"DROP INDEX CONCURRENTLY IF EXISTS events_tool_results;",
+				"CREATE INDEX CONCURRENTLY events_tool_results ON events (room_id, run_id, md5(payload->>'callId'))",
+				"WHERE type = 'tool_result';",
+			} {
+				if !strings.Contains(f.Body, want) {
+					t.Errorf("%s missing %q", f.Name, want)
+				}
+			}
+		}
+	}
+	if !sawHashMigration {
+		t.Fatal("20261211120000_tool_results_hash_index.sql not found in embedded catalog")
 	}
 }
