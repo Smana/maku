@@ -948,22 +948,27 @@ go run ./tests/loadconfig run-controller-gateway "$tmp/rc-prices.yaml" || fail=1
 # a Repository with spec.runtime.services is refused at pod admission (seen live on gcp-0).
 out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set runController.images.postgres.tag=$digest)"
 ykind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-maku-run-pods") | (.spec.variables[] | select(.name == "images") | .expression) | contains("docker.io/library/postgres")' 'a pinned postgres service image joins the run-pod policy allow-list'
-# Learning (ADR-0063): removed from both charts; default render has no maku-learning* objects
-# and both values schemas refuse learning.* under helm lint --strict.
+# Learning: no maku-learning* workload; learning.enabled defaults to false (absent from broker-config)
+# and emits learning: {enabled: true} only when learning.enabled=true. charts/maku-factory keeps the
+# ADR-0063 schema refusal on learning.*.
 out="$q"
-ynone 'select(.metadata.name // "" | test("^maku-learning"))' 'learning removed: default render has no maku-learning* objects'
-for lc_args in \
-  ". -f values-quickstart.yaml ${imgs[*]} --set learning.enabled=true" \
-  "../maku-factory --set image.tag=$digest --set learning.enabled=true"; do
-  # shellcheck disable=SC2086
-  if lerr=$(helm lint --strict $lc_args 2>&1); then
-    echo "FAIL: helm lint --strict $lc_args unexpectedly succeeded" >&2
-    fail=1
-  elif ! grep -qF "learning was removed (ADR-0063)" <<<"$lerr"; then
-    echo "FAIL: helm lint --strict $lc_args did not report learning was removed (ADR-0063): $lerr" >&2
-    fail=1
-  fi
-done
+ynone 'select(.metadata.name // "" | test("^maku-learning"))' 'learning: default render has no maku-learning* objects'
+ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'default: broker-config omits learning'
+out="$p"
+ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("learning"))' 'production default: broker-config omits learning'
+lc="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set learning.enabled=true)"
+out="$lc"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .learning.enabled == true' 'learning.enabled=true emits learning.enabled in broker-config'
+brokercfg "$lc" >"$tmp/learning-enabled.yaml"
+go run ./tests/loadconfig broker "$tmp/learning-enabled.yaml" || fail=1
+bad '/learning' --set learning.unknown=true
+if lerr=$(helm lint --strict ../maku-factory --set image.tag="$digest" --set learning.enabled=true 2>&1); then
+  echo "FAIL: helm lint --strict ../maku-factory --set learning.enabled=true unexpectedly succeeded" >&2
+  fail=1
+elif ! grep -qF "learning was removed (ADR-0063)" <<<"$lerr"; then
+  echo "FAIL: helm lint --strict ../maku-factory --set learning.enabled=true did not report learning was removed (ADR-0063): $lerr" >&2
+  fail=1
+fi
 
 # First-class chat (v5 Phase 4 Task 2): consolidated broker.chat -> human.chat, broker-only
 # signing-secret under transport events, allowUnsignedDecisions -> EffectiveUnsafe() (never

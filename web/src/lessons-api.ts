@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Client types and fetch helpers for the broker's human lesson routes
+// (/api/lessons, /api/lessons/{owner}/{name}/{number}/actions, /api/rooms/{id}/lessons).
+
+import { api } from "./api";
+
+export interface LessonViewer {
+  canTeach: boolean;
+  canStop: boolean;
+  canResume: boolean;
+}
+
+export interface Lesson {
+  id: string;
+  number: number;
+  version: number;
+  state: string;
+  text: string;
+  class: string;
+  paths: string[];
+  taughtBy: string;
+  source: string;
+  recallCount: number;
+  lastRecalledAt: string | null;
+  notRelevantCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LessonsResponse {
+  enabled: boolean;
+  repository?: string;
+  viewer?: LessonViewer;
+  lessons?: Lesson[];
+  omittedLastRun?: number;
+}
+
+export interface RoomLessonRun {
+  runID: string;
+  role: string;
+  outcome: string;
+  omitted?: number;
+  lessons: Lesson[];
+  at: string;
+}
+
+export interface RoomLessonsResponse {
+  enabled: boolean;
+  repository?: string;
+  viewer?: LessonViewer;
+  runs?: RoomLessonRun[];
+}
+
+export interface TeachLessonPayload {
+  repository: string;
+  text: string;
+  class?: string;
+  paths?: string[];
+  dataClass?: string;
+  roomID?: string;
+  seq?: number;
+}
+
+export interface LessonActionPayload {
+  action: "stop" | "resume" | "not_relevant";
+  roomID?: string;
+  runID?: string;
+}
+
+export class LessonError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function readLessonError(r: Response): Promise<LessonError> {
+  try {
+    const body = (await r.json()) as { code?: unknown; message?: unknown };
+    const code = typeof body.code === "string" ? body.code : `http_${r.status}`;
+    const msg = typeof body.message === "string" && body.message ? body.message : `The request failed (${r.status}).`;
+    return new LessonError(code, r.status, msg);
+  } catch {
+    return new LessonError(`http_${r.status}`, r.status, `The request failed (${r.status}).`);
+  }
+}
+
+export async function fetchLessons(repo: string, state = "", get: typeof fetch = fetch): Promise<LessonsResponse> {
+  const q = new URLSearchParams();
+  if (repo) q.set("repo", repo);
+  if (state && state !== "all") q.set("state", state);
+  const qs = q.toString();
+  const r = await api(`/api/lessons${qs ? `?${qs}` : ""}`, {}, get);
+  if (!r.ok) throw await readLessonError(r);
+  return (await r.json()) as LessonsResponse;
+}
+
+export async function teachLesson(payload: TeachLessonPayload, get: typeof fetch = fetch): Promise<Lesson> {
+  const r = await api(
+    "/api/lessons",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    get,
+  );
+  if (!r.ok) throw await readLessonError(r);
+  const body = (await r.json()) as { lesson: Lesson };
+  return body.lesson;
+}
+
+export async function actOnLesson(
+  repo: string,
+  number: number,
+  payload: LessonActionPayload,
+  get: typeof fetch = fetch,
+): Promise<Lesson> {
+  const [owner, name] = repo.split("/");
+  const path = `/api/lessons/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/${number}/actions`;
+  const r = await api(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    get,
+  );
+  if (!r.ok) throw await readLessonError(r);
+  const body = (await r.json()) as { lesson: Lesson };
+  return body.lesson;
+}
+
+export async function fetchRoomLessons(roomID: string, get: typeof fetch = fetch): Promise<RoomLessonsResponse> {
+  const r = await api(`/api/rooms/${encodeURIComponent(roomID)}/lessons`, {}, get);
+  if (!r.ok) throw await readLessonError(r);
+  return (await r.json()) as RoomLessonsResponse;
+}
+
+export async function fetchLessonRepositories(get: typeof fetch = fetch): Promise<string[]> {
+  try {
+    const r = await api("/api/handoffs/repositories", {}, get);
+    if (r.ok) {
+      const body = (await r.json()) as { repositories?: unknown };
+      if (Array.isArray(body.repositories)) {
+        return body.repositories.filter((x): x is string => typeof x === "string" && x.includes("/"));
+      }
+    }
+  } catch {
+    // Fall back to empty list.
+  }
+  return [];
+}

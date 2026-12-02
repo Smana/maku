@@ -64,3 +64,15 @@ func TestHandoffStartIsTheFactorysToRead(t *testing.T) {
 		t.Fatalf("off: %d", rec.Code)
 	}
 }
+
+func TestHandoffStartCarriesWithoutLessons(t *testing.T) {
+	s, _, _ := newServer(t)
+	at := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	s.HandoffStarts, s.LinkReader = startTable{"smana/maku#514": {Repository: "smana/maku", Issue: 514, Handoff: "h2", Sub: "zsub1",
+		Login: "dev", Labels: []string{"factory/ready"}, WithoutLessons: true, StartedAt: at}}, factory
+	rec := call(t, s.Routes(), http.MethodGet, "/v1/handoff-starts?repository=Smana/maku&issue=514", "sys:"+factory, nil)
+	want := `{"handoff":"h2","repository":"smana/maku","issue":514,"sub":"zsub1","labels":["factory/ready"],"withoutLessons":true,"startedAt":"2026-11-25T09:00:00Z"}` + "\n"
+	if rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Fatalf("got %d %s, want %s", rec.Code, rec.Body.String(), want)
+	}
+}

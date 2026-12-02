@@ -69,6 +69,8 @@ var streamRE = regexp.MustCompile(`^[a-z]{1,16}$`)
 type APIError struct {
 	Status int
 	Reason string
+	Code   string
+	Detail string
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("broker: %d %s", e.Status, e.Reason) }
@@ -124,6 +126,10 @@ func (e *APIError) Is(target error) bool {
 		return e.Reason == wire.ReasonSealed
 	case ErrGrantState:
 		return e.Reason == wire.ReasonGrantState
+	case ErrLearningDisabled:
+		return e.Reason == wire.ReasonLearningDisabled
+	case ErrNoLesson:
+		return e.Reason == wire.ReasonNoLesson
 	}
 	return false
 }
@@ -646,12 +652,13 @@ var ErrHandoffStartsUnserved = errors.New("rooms: the broker serves no handoff s
 // handoff that filed Issue on Repository through the factory App, the ZITADEL sub it was started
 // for, the labels the App applied and when.
 type HandoffStart struct {
-	Handoff    string    `json:"handoff"`
-	Repository string    `json:"repository"`
-	Issue      int       `json:"issue"`
-	Sub        string    `json:"sub"`
-	Labels     []string  `json:"labels"`
-	StartedAt  time.Time `json:"startedAt"`
+	Handoff        string    `json:"handoff"`
+	Repository     string    `json:"repository"`
+	Issue          int       `json:"issue"`
+	Sub            string    `json:"sub"`
+	Labels         []string  `json:"labels"`
+	WithoutLessons bool      `json:"withoutLessons,omitempty"`
+	StartedAt      time.Time `json:"startedAt"`
 }
 
 // HandoffStart reads the broker's record of the web start that filed issue on repository: found is
@@ -687,7 +694,8 @@ func spanReason(r string) string {
 		wire.ReasonNoRoom, wire.ReasonSealed, wire.ReasonRateLimited, wire.ReasonLogUnavailable, wire.ReasonTimedOut,
 		wire.ReasonBadStream, wire.ReasonBadConsume, wire.ReasonNoQueue, wire.ReasonNotLinked, wire.ReasonBadSlackUser, wire.ReasonBadChatUser,
 		wire.ReasonBadGrant, wire.ReasonNoGrant, wire.ReasonGrantState, wire.ReasonBadSub,
-		wire.ReasonBadHandoffStart, wire.ReasonNoHandoffStart:
+		wire.ReasonBadHandoffStart, wire.ReasonNoHandoffStart,
+		wire.ReasonLearningDisabled, wire.ReasonLessonRefused, wire.ReasonNoLesson:
 		return r
 	}
 	return "other"
@@ -760,9 +768,13 @@ func (c *Client) call(ctx context.Context, method, route, path, room, query stri
 		return fmt.Errorf("rooms: %s %s: %w", method, route, err)
 	}
 	if status < 200 || status > 299 {
-		var e wire.Error
+		var e struct {
+			Error  string `json:"error"`
+			Code   string `json:"code"`
+			Detail string `json:"detail"`
+		}
 		_ = json.Unmarshal(reply, &e)
-		return &APIError{Status: status, Reason: e.Reason}
+		return &APIError{Status: status, Reason: e.Error, Code: e.Code, Detail: e.Detail}
 	}
 	if b, ok := out.(*[]byte); ok { // a raw reply, such as a bundle
 		*b = reply

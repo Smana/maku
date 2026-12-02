@@ -25,6 +25,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/wire"
@@ -156,6 +157,11 @@ type Server struct {
 	// RoutinePaused enqueues routine.paused webhooks when POST /v1/events/routine-paused is called;
 	// nil when no webhook subscribers are configured.
 	RoutinePaused RoutinePausedEmitter
+	// Lessons serves the factory's repository-lesson routes when learning.enabled is true; nil
+	// answers every lesson route with 404 learning_disabled.
+	Lessons LessonStore
+	// Metrics records learning action and recall counters when wired.
+	Metrics *metrics.Set
 	// Now is the limits' clock; nil means time.Now. Deadlines handed to the
 	// runtime (a context's, a connection's) stay on its own clock: a fake one
 	// there would expire a request before it starts, or never.
@@ -201,6 +207,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/grants/{id}/use", s.bounded(maxGrantBody, s.grantUse))
 	mux.HandleFunc("POST /v1/grants/{id}/disable", s.bounded(maxGrantBody, s.grantDisable))
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
+	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))
+	mux.HandleFunc("POST /v1/lessons/recall", s.bounded(maxLessonBody, s.recallLessons))
+	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/actions", s.bounded(maxLessonBody, s.actOnLesson))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every response, the mux's own 404 and 405 included, has a write deadline;
 		// the stream replaces it with one per write.

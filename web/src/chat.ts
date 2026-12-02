@@ -11,6 +11,7 @@
 
 import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
+import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
@@ -22,6 +23,127 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+export interface RememberContext {
+  canTeach?: boolean;
+  repository?: string;
+  class?: string;
+  get?: typeof fetch;
+}
+
+// rememberAction returns a "Remember this" button for human steering messages when the viewer
+// has write access to teach repository lessons; clicking it opens an inline editor that posts
+// {repository, text, class, roomID, seq} to /api/lessons.
+export function rememberAction(ev: RoomEvent, roomID: string, ctx?: RememberContext): HTMLButtonElement | null {
+  if (ev.type !== "message" || ev.actor?.kind !== "human" || ev.payload?.delivery !== "steering") {
+    return null;
+  }
+  if (!ctx?.canTeach) {
+    return null;
+  }
+
+  const btn = el("button", "remember-this", "Remember this") as HTMLButtonElement;
+  btn.type = "button";
+  btn.dataset.act = "remember";
+
+  let editor: HTMLFormElement | null = null;
+
+  btn.onclick = () => {
+    if (editor && editor.isConnected) {
+      editor.querySelector<HTMLButtonElement>('button[data-act="remember-confirm"]')?.focus();
+      return;
+    }
+
+    const hostRow = btn.closest(".row, .msg");
+    const form = el("form", "remember-editor") as HTMLFormElement;
+    editor = form;
+
+    const textLabel = el("label", "remember-field");
+    textLabel.append(el("span", "", "Lesson"));
+    const textInput = document.createElement("textarea");
+    textInput.name = "text";
+    textInput.rows = 2;
+    textInput.maxLength = 500;
+    textInput.value = String(ev.payload?.text ?? "").trim();
+    textLabel.append(textInput);
+
+    const classLabel = el("label", "remember-field");
+    classLabel.append(el("span", "", "Class"));
+    const classInput = document.createElement("input");
+    classInput.type = "text";
+    classInput.name = "class";
+    classInput.placeholder = "All tasks (optional)";
+    classInput.value = ctx.class ?? "";
+    classLabel.append(classInput);
+
+    const errLine = el("p", "remember-error");
+    errLine.setAttribute("role", "alert");
+
+    const actions = el("div", "remember-actions");
+    const confirmBtn = el("button", "primary remember-confirm", "Confirm") as HTMLButtonElement;
+    confirmBtn.type = "submit";
+    confirmBtn.dataset.act = "remember-confirm";
+    const cancelBtn = el("button", "remember-cancel", "Cancel") as HTMLButtonElement;
+    cancelBtn.type = "button";
+    cancelBtn.dataset.act = "remember-cancel";
+    actions.append(confirmBtn, cancelBtn);
+
+    form.append(textLabel, classLabel, errLine, actions);
+
+    const setBusy = (on: boolean) => {
+      textInput.disabled = on;
+      classInput.disabled = on;
+      confirmBtn.disabled = on;
+      cancelBtn.disabled = on;
+    };
+
+    cancelBtn.onclick = () => {
+      form.remove();
+      editor = null;
+      btn.focus();
+    };
+
+    form.onsubmit = (submitEv) => {
+      submitEv.preventDefault();
+      if (confirmBtn.disabled) return;
+      setBusy(true);
+      errLine.textContent = "";
+      void teachLesson(
+        {
+          repository: ctx.repository ?? "",
+          text: textInput.value,
+          class: classInput.value.trim(),
+          roomID,
+          seq: ev.seq,
+        },
+        ctx.get ?? fetch,
+      )
+        .then((lesson) => {
+          form.remove();
+          editor = null;
+          const scope = lesson.class ? `${lesson.class} tasks` : "all tasks";
+          const ack = el(
+            "p",
+            "remember-ack",
+            `Learned ${lesson.id} for ${scope}: "${lesson.text}". Used from the next run.`,
+          );
+          ack.setAttribute("role", "status");
+          if (hostRow) hostRow.append(ack);
+          else btn.after(ack);
+        })
+        .catch((err) => {
+          setBusy(false);
+          errLine.textContent = err instanceof Error ? err.message : String(err);
+        });
+    };
+
+    if (hostRow) hostRow.append(form);
+    else btn.after(form);
+    confirmBtn.focus();
+  };
+
+  return btn;
 }
 
 // A class name from a payload value: letters, digits, _ and - only.

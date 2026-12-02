@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from "vitest";
+import { mountRoomLessons } from "../src/room-lessons";
+
+function jsonResp(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function makeLesson(n: number, state = "active") {
+  return {
+    id: `L-${n}`,
+    number: n,
+    version: 1,
+    state,
+    text: `Lesson ${n} rule.`,
+    class: "docs",
+    paths: [],
+    taughtBy: "bob",
+    source: `https://github.com/Smana/maku/issues/${n}`,
+    recallCount: 1,
+    lastRecalledAt: "2026-12-01T10:00:00Z",
+    notRelevantCount: 0,
+    createdAt: "2026-12-01T09:00:00Z",
+    updatedAt: "2026-12-01T09:00:00Z",
+  };
+}
+
+describe("mountRoomLessons", () => {
+  it("lists all 3 recalled lessons, posts Not relevant here with roomID and runID, and refetches", async () => {
+    const posts: { url: string; body: unknown }[] = [];
+    let votes = 0;
+
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        votes++;
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        return jsonResp({ lesson: { ...makeLesson(1), notRelevantCount: votes } });
+      }
+      if (url === "/api/rooms/3kq7x2ma/lessons") {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: false, canStop: false, canResume: false },
+          runs: [
+            {
+              runID: "r1aaaaaa",
+              role: "implementer",
+              outcome: "served",
+              at: "2026-12-01T10:00:00Z",
+              lessons: [
+                { ...makeLesson(1), notRelevantCount: votes },
+                makeLesson(2),
+                makeLesson(3),
+              ],
+            },
+          ],
+        });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    expect(host.textContent).toContain("3 lessons");
+    expect(host.textContent).toContain("Lesson 1 rule.");
+    expect(host.textContent).toContain("Lesson 2 rule.");
+    expect(host.textContent).toContain("Lesson 3 rule.");
+    // Reader sees Not relevant here, never Stop.
+    expect(host.querySelectorAll('button[data-act="not-relevant"]')).toHaveLength(3);
+    expect(host.querySelector('button[data-act="stop-lesson"]')).toBeNull();
+
+    const firstVote = host.querySelector<HTMLButtonElement>('button[data-act="not-relevant"]')!;
+    firstVote.click();
+
+    await vi.waitFor(() => expect(votes).toBe(1));
+    expect(posts).toEqual([
+      {
+        url: "/api/lessons/smana/maku/1/actions",
+        body: { action: "not_relevant", roomID: "3kq7x2ma", runID: "r1aaaaaa" },
+      },
+    ]);
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+  });
+
+  it("shows Stop only for writers and refetches after stopping", async () => {
+    let state = "active";
+    const posts: { url: string; body: unknown }[] = [];
+
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        state = "stopped";
+        return jsonResp({ lesson: makeLesson(1, "stopped") });
+      }
+      return jsonResp({
+        enabled: true,
+        repository: "smana/maku",
+        viewer: { canTeach: true, canStop: true, canResume: true },
+        runs: [
+          {
+            runID: "r1aaaaaa",
+            role: "implementer",
+            outcome: "served",
+            at: "2026-12-01T10:00:00Z",
+            lessons: [makeLesson(1, state)],
+          },
+        ],
+      });
+    });
+
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-lesson"]')!;
+    expect(stopBtn).not.toBeNull();
+    stopBtn.click();
+
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({
+      url: "/api/lessons/smana/maku/1/actions",
+      body: { action: "stop" },
+    });
+    await vi.waitFor(() => expect(host.querySelector('button[data-act="stop-lesson"]')).toBeNull());
+  });
+
+  it("renders skipped and unavailable run messages", async () => {
+    const get = vi.fn(async () =>
+      jsonResp({
+        enabled: true,
+        repository: "smana/maku",
+        viewer: { canTeach: false, canStop: false, canResume: false },
+        runs: [
+          { runID: "r1aaaaaa", role: "implementer", outcome: "skipped", lessons: [], at: "2026-12-01T10:00:00Z" },
+          { runID: "r2aaaaaa", role: "reviewer", outcome: "unavailable", lessons: [], at: "2026-12-01T10:05:00Z" },
+        ],
+      }),
+    );
+
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    expect(host.textContent).toContain("Lessons skipped for this task");
+    expect(host.textContent).toContain("Lessons unavailable when this run started");
+  });
+
+  it("renders nothing when learning is disabled", async () => {
+    const get = vi.fn(async () => jsonResp({ enabled: false }));
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    expect(host.childElementCount).toBe(0);
+    expect(host.textContent).toBe("");
+  });
+});

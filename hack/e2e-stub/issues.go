@@ -281,6 +281,7 @@ func (s *Stub) registerIssueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/owner/repo/contents/.github/agent-factory.yaml", s.fenceFile)
 	mux.HandleFunc("POST /repos/owner/repo/issues", s.createIssue)
 	mux.HandleFunc("GET /repos/owner/repo/pulls", s.listPullRequests)
+	mux.HandleFunc("GET /repos/owner/repo/activity", s.listActivity)
 	mux.HandleFunc("GET /repos/owner/repo/issues", s.listIssues)
 	mux.HandleFunc("GET /repos/owner/repo/issues/{number}", s.getIssue)
 	mux.HandleFunc("PATCH /repos/owner/repo/issues/{number}", s.editIssue)
@@ -386,12 +387,24 @@ func (s *Stub) listIssues(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-var agentPRHeadRE = regexp.MustCompile(`^owner:agent/[a-z2-7]{8}$`)
+var (
+	agentPRHeadRE  = regexp.MustCompile(`^owner:agent/[a-z2-7]{8}$`)
+	agentRefHeadRE = regexp.MustCompile(`^refs/heads/agent/[a-z2-7]{8}$`)
+)
 
 func (s *Stub) listPullRequests(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if !agentPRHeadRE.MatchString(query.Get("head")) || query.Get("state") != "all" || query.Get("per_page") != "10" {
 		http.Error(w, "unsupported pull request query", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+func (s *Stub) listActivity(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if !agentRefHeadRE.MatchString(query.Get("ref")) || query.Get("per_page") != "100" {
+		http.Error(w, "unsupported repository activity query", http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusOK, []any{})

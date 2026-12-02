@@ -1628,13 +1628,14 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Hash     string  `json:"hash,omitempty"`
-		Workflow *string `json:"workflow,omitempty"`
-		Outcome  *string `json:"outcome,omitempty"`
+		Hash           string  `json:"hash,omitempty"`
+		Workflow       *string `json:"workflow,omitempty"`
+		Outcome        *string `json:"outcome,omitempty"`
+		WithoutLessons bool    `json:"withoutLessons,omitempty"`
 	}
 	if len(strings.TrimSpace(string(raw))) > 0 {
 		if mcpwire.DecodeArgs(raw, &in) != nil {
-			writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome} are taken")
+			writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome, withoutLessons} are taken")
 			return
 		}
 	}
@@ -1746,7 +1747,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		// The App applied factory/ready, so the factory's intake starts the task only against this record:
 		// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
 		if err := s.HandoffStarts.RecordHandoffStart(ctx, store.HandoffStart{Repository: draft.Repository, Issue: filed.Number,
-			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, StartedAt: now,
+			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, WithoutLessons: in.WithoutLessons, StartedAt: now,
 			ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
 			s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
 			writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unrecorded",

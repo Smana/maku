@@ -6,8 +6,8 @@
 
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
-import { focusRow } from "./chat";
-import { RoomConnection, type Options, type Snapshot } from "./conn";
+import { focusRow, rememberAction } from "./chat";
+import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
 import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
@@ -20,6 +20,7 @@ import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
 import { mountCoordinationPanel } from "./coordination";
+import { mountRoomLessons } from "./room-lessons";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
@@ -57,11 +58,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const blocks = document.createElement("div");
   const policyBlock = document.createElement("div");
   const profileBlock = document.createElement("div");
+  const lessonsBlock = document.createElement("div");
   const summaryError = document.createElement("p");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, policyBlock, profileBlock, summaryError);
+  lead.append(blocks, policyBlock, profileBlock, lessonsBlock, summaryError);
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
@@ -247,18 +249,38 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // unchanged summary is not rebuilt (it would drop the focus on a link in it). A render
   // that throws keeps the blocks, shows its error, and counts as not shown, so the next
   // refresh tries again.
+  const steeringEvents = new Map<number, RoomEvent>();
+  const rememberCtx = { canTeach: false, repository: "", class: "", get: o.get };
+  const attachRemember = (ev: RoomEvent) => {
+    if (!rememberCtx.canTeach) return;
+    const msg = main.querySelector<HTMLElement>(`.view-chat [data-seq="${ev.seq}"]`);
+    const tools = msg?.parentElement?.classList.contains("row")
+      ? msg.parentElement.querySelector<HTMLElement>(":scope > .row-tools")
+      : null;
+    if (!tools || tools.querySelector(".remember-this")) return;
+    const btn = rememberAction(ev, id, rememberCtx);
+    if (btn) tools.prepend(btn);
+  };
+  const roomLessons = mountRoomLessons(lessonsBlock, id, o.get, (data) => {
+    rememberCtx.canTeach = data.enabled && !!data.viewer?.canTeach;
+    rememberCtx.repository = data.repository ?? "";
+    for (const sev of steeringEvents.values()) attachRemember(sev);
+  });
+
   let requested = 0;
   let rendered = 0;
   let shown = "";
   const loadSummary = () => {
     refreshTimer = undefined;
     const n = ++requested;
+    void roomLessons.refresh();
     fetchSummary(id, o.get).then((sum) => {
       if (stopped || n < rendered) return;
       rendered = n;
       const key = JSON.stringify(sum);
       if (key !== shown) {
         summary = sum; // first: a controls group mounted by a render below, or the next tick, reads it
+        rememberCtx.class = sum.status.policy?.class ?? "";
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
@@ -331,6 +353,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
     onEvent: (e) => {
       views.apply(e);
+      if (e.type === "message" && e.actor.kind === "human" && e.payload?.delivery === "steering") {
+        steeringEvents.set(e.seq, e);
+        attachRemember(e);
+      }
       rail.live(e);
       runView.apply(e);
       scrollIndex.refresh();

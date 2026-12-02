@@ -564,7 +564,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	}
 	perms := conns.permissions(cfg.API.Access)
 	rec := &reconciler.Reconciler{Kind: cfg.Runs.Kind, Client: mgr.GetClient(), Ledger: ledgers, Namespace: ns, Cfg: live, Clients: conns.task, Owned: fenced.Owned,
-		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker,
+		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Lessons: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
 		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor}
@@ -1537,7 +1537,7 @@ func handoffStarts(broker *rooms.Client) intake.HandoffStarts {
 			return intake.HandoffStart{}, found, err
 		}
 		return intake.HandoffStart{Handoff: h.Handoff, Repository: h.Repository, Issue: h.Issue, Sub: h.Sub,
-			Labels: h.Labels, StartedAt: h.StartedAt}, true, nil
+			Labels: h.Labels, WithoutLessons: h.WithoutLessons, StartedAt: h.StartedAt}, true, nil
 	}
 }
 

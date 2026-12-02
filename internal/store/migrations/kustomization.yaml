@@ -32,6 +32,8 @@ configMapGenerator:
       - ./20261129120000_chat_seam.sql
       - ./20261129130000_chat_threads_per_room.sql
       - ./20261130120000_amendment_index.sql
+      - ./20261202120000_lessons.sql
+      - ./20261202130000_handoff_starts_without_lessons.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

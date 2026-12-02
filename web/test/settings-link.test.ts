@@ -89,7 +89,7 @@ describe("the Settings link in the page headers", () => {
 });
 
 describe("mountPrimaryNav and ensureSkipLink", () => {
-  it("mounts the three primary destinations in fixed order without requesting /api/learning", async () => {
+  it("mounts the four primary destinations in fixed order without requesting /api/learning", async () => {
     const requested: string[] = [];
     const ok = ((url: string) => {
       requested.push(String(url));
@@ -104,10 +104,12 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Rooms", "/"],
       ["Routines", "/routines"],
+      ["Learning", "/learning"],
       ["Settings", "/settings"],
     ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
+    expect(links[2].hidden).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(links.every((a) => !a.hidden)).toBe(true);
     expect(requested.some((u) => u.includes("/api/learning"))).toBe(false);
@@ -117,6 +119,7 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     const fail = (() => Promise.reject(new Error("offline"))) as typeof fetch;
     for (const [section, sel] of [
       ["routines", "a.routines-link"],
+      ["learning", "a.learning-link"],
       ["settings", "a.settings-link"],
     ] as const) {
       const host = document.createElement("div");

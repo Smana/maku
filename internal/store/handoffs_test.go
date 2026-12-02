@@ -137,13 +137,13 @@ func TestHandoffStartRecord(t *testing.T) {
 	s, broker, retention, _ := open(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	want := HandoffStart{Repository: "Smana/Maku", Issue: 512, Handoff: "abcdefghijklmnopqrstuvwx23", Principal: "human:alice",
-		Sub: "alice", Login: "Smana", Labels: []string{"workflow:careful", "factory/ready"}, StartedAt: now, ExpiresAt: now.Add(HandoffStartTTL)}
+		Sub: "alice", Login: "Smana", Labels: []string{"workflow:careful", "factory/ready"}, WithoutLessons: true, StartedAt: now, ExpiresAt: now.Add(HandoffStartTTL)}
 	if err := s.RecordHandoffStart(ctx, want); err != nil {
 		t.Fatal(err)
 	}
 	got, found, err := s.GetHandoffStart(ctx, "smana/maku", 512, now)
 	if err != nil || !found || got.Repository != "smana/maku" || got.Issue != 512 || got.Handoff != want.Handoff ||
-		got.Sub != "alice" || got.Login != "Smana" || !slices.Equal(got.Labels, want.Labels) || !got.StartedAt.Equal(now) {
+		got.Sub != "alice" || got.Login != "Smana" || !slices.Equal(got.Labels, want.Labels) || !got.WithoutLessons || !got.StartedAt.Equal(now) {
 		t.Fatalf("got %+v %v %v", got, found, err)
 	}
 	if _, found, err := s.GetHandoffStart(ctx, "Smana/Maku", 513, now); found || err != nil {
@@ -176,5 +176,17 @@ func TestHandoffStartRecord(t *testing.T) {
 	}
 	if _, found, _ := s.GetHandoffStart(ctx, "Smana/Maku", 512, now); !found {
 		t.Fatal("the live record was pruned")
+	}
+
+	// Default WithoutLessons=false round-trips cleanly.
+	def := want
+	def.Issue = 514
+	def.WithoutLessons = false
+	if err := s.RecordHandoffStart(ctx, def); err != nil {
+		t.Fatal(err)
+	}
+	gotDef, found, err := s.GetHandoffStart(ctx, "smana/maku", 514, now)
+	if err != nil || !found || gotDef.WithoutLessons {
+		t.Fatalf("default WithoutLessons: got=%+v found=%v err=%v", gotDef, found, err)
 	}
 }

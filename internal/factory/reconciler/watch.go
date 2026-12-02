@@ -84,7 +84,8 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 			return runs.Spec{}, nil, "", err
 		}
 		nonce := r.Nonce()
-		text := resumed(t, trigger) + FirstBriefWithRoutineHistory(t, nonce, sc, rp, history)
+		ls := r.recallFor(ctx, t, "implementer")
+		text := resumed(t, trigger) + FirstBriefWithRoutineHistoryLessons(t, nonce, sc, rp, history, ls)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		return r.implementerSpec(cfg, t, text), refs, trigger, nil
 	}
@@ -112,7 +113,9 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		}
 		judge = judgeBlock(j, r.Nonce(), reviseCap)
 	}
-	text, refs := r.revisionBrief(ctx, cfg, t, evs, q, sc, judge)
+	items, notes := r.evidence(ctx, cfg, t)
+	ls := r.recallFor(ctx, t, "implementer")
+	text, refs := reviseBrief(t, evs, q, r.Nonce(), sc, evidenceSet{items: items, notes: notes, tail: judge, lessons: ls})
 	return r.implementerSpec(cfg, t, resumed(t, trigger)+text), refs, trigger, nil
 }
 

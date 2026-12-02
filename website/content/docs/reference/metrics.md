@@ -58,6 +58,10 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_rooms_approvals_oldest_pending_seconds` | gauge | — | Age of the oldest undecided approval in an open room, set by the leader's approval sweep every 30 s; 0 on a replica that stopped leading |
 | `maku_rooms_approval_decision_seconds` | histogram | — | Request to decision |
 | `maku_rooms_db_tls` | gauge | `role` (`rooms_broker`) | 1 while the broker's database connection is encrypted, 0 while it is plain: a plain connection is logged once at start and served (the demo's in-cluster hop is plain). See [the database]({{< relref "/docs/install/database.md" >}}) |
+| `maku_learning_lessons` | gauge | `repository`, `state` | Repository lessons by configured repository (lowercased) and state (`active`, `proposed`, `stopped`, `suspended`, `dormant`, `codified`, `dismissed`, `other`) |
+| `maku_learning_actions_total` | counter | `repository`, `action` | Repository lesson actions taken (`teach`, `accept`, `edit`, `stop`, `resume`, `not_relevant`, `dismiss`, `codify`, `suspend`, `dormant`, `other`) |
+| `maku_learning_recalls_total` | counter | `repository`, `outcome` | Repository lesson recall outcomes (`served`, `empty`, `skipped`, `unavailable`, `other`) |
+| `maku_learning_recall_omitted_total` | counter | `repository` | Active repository lessons omitted by the per-run recall cap (`8` lessons / `2048` bytes) |
 
 
 ### Bridge stall and stub metrics

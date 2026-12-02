@@ -31,6 +31,7 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/github"
 	"github.com/Smana/maku/internal/humanapi"
+	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/redact"
@@ -1059,5 +1060,42 @@ func TestFactoryRoutinesOnlyWithAFactory(t *testing.T) {
 	}
 	if s2.Routines != nil {
 		t.Fatal("humanServer must leave Routines nil when FactoryURL is empty")
+	}
+}
+
+type fakeLessonLister map[string][]store.Lesson
+
+func (f fakeLessonLister) ListLessons(_ context.Context, repo string, _ []lessons.State) ([]store.Lesson, error) {
+	return f[strings.ToLower(repo)], nil
+}
+
+func TestLessonCountsBoundedToConfiguredRepositories(t *testing.T) {
+	cfg := plannerConfig()
+	cfg.Human.Intake.Plan.Repositories = []string{"Smana/Maku", "owner/repo"}
+	cfg.Webhooks = []config.WebhookConfig{{Repositories: []string{"owner/repo", "Other/Repo"}}}
+	repos := configuredRepositories(cfg)
+	if !slices.Equal(repos, []string{"other/repo", "owner/repo", "smana/maku"}) {
+		t.Fatalf("configuredRepositories = %v", repos)
+	}
+	lister := fakeLessonLister{
+		"smana/maku": {
+			{State: lessons.Active},
+			{State: lessons.Active},
+			{State: lessons.Stopped},
+		},
+		"unconfigured/secret": {
+			{State: lessons.Active},
+		},
+	}
+	got, err := lessonCounts(lister, repos)(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []metrics.LessonCount{
+		{Repository: "smana/maku", State: "active", Count: 2},
+		{Repository: "smana/maku", State: "stopped", Count: 1},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("lessonCounts = %+v, want %+v", got, want)
 	}
 }

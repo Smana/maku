@@ -81,9 +81,9 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 			return 0, err
 		}
 	}
-	// output_bundles and run_screenshots likewise, from 20261113120000_output_bundles.sql and
-	// 20261126120000_run_screenshots.sql.
-	for _, table := range []string{"output_bundles", "run_screenshots"} {
+	// output_bundles, run_screenshots and lesson_recall_runs likewise, from 20261113120000_output_bundles.sql,
+	// 20261126120000_run_screenshots.sql and 20261202120000_lessons.sql.
+	for _, table := range []string{"output_bundles", "run_screenshots", "lesson_recall_runs"} {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
 			return 0, err
@@ -91,7 +91,7 @@ func (s *Store) purge(ctx context.Context, roomID string) (int64, error) {
 		if !exists {
 			continue
 		}
-		// table is one of the two constants above, never input.
+		// table is one of the constants above, never input.
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE room_id = $1
 		AND room_id IN (SELECT room_id FROM rooms WHERE `+expired+`)`, roomID); err != nil {
 			return 0, err

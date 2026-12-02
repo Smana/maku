@@ -235,3 +235,53 @@ func TestPurgeWithoutWebhookTables(t *testing.T) {
 		t.Fatalf("purged %d rooms without the webhook tables: %v", rooms, err)
 	}
 }
+
+func TestPurgeExpiredDeletesLessonRecallRuns(t *testing.T) {
+	ctx := t.Context()
+	s, _, retention, super := open(t)
+	if _, err := s.EnsureRoom(ctx, NewRoom{ID: "expiredr", Driver: "system:factory", Retention: 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TeachLesson(ctx, LessonInput{
+		Repository: "smana/purge-recall",
+		Text:       "Run checks.",
+		DataClass:  "public",
+		Origin:     "taught",
+		Author:     "alice",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecallLessons(ctx, LessonRecall{
+		Repository: "smana/purge-recall",
+		DataClass:  "public",
+		RoomID:     "expiredr",
+		RunID:      "ppppppp2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecallLessons(ctx, LessonRecall{
+		Repository: "smana/purge-recall",
+		DataClass:  "public",
+		RoomID:     room,
+		RunID:      "ppppppp3",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CloseRoom(ctx, "expiredr", "done"); err != nil {
+		t.Fatal(err)
+	}
+	forge(t, super, `UPDATE rooms SET closed_at = now() - interval '2 days' WHERE room_id = 'expiredr'`)
+
+	r, err := Open(ctx, retention, RoleRetention)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	purgedRooms, _, err := r.PurgeExpired(ctx)
+	if err != nil || purgedRooms != 1 {
+		t.Fatalf("PurgeExpired = (%d, %v), want 1 room", purgedRooms, err)
+	}
+	if runs, err := s.RoomLessons(ctx, room); err != nil || len(runs) != 1 {
+		t.Fatalf("live room recall runs = (%+v, %v), want 1", runs, err)
+	}
+}

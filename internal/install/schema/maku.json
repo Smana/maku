@@ -5,7 +5,14 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
-    "learning": {"description": "Removed by ADR-0063. The one value it allows is the message a render shows.", "enum": ["learning was removed (ADR-0063)"]},
+    "learning": {
+      "description": "Repository lessons on the broker (docs/use/learning.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"}
+      }
+    },
     "global": {"description": "Helm global values passed by the umbrella chart.", "type": "object"},
     "demoValues": {"description": "The demo marker (v4 step 8, R4, Q14): admits runController.model.mode secret and runController.gitSecret, a laptop's one PAT.", "type": "boolean"},
     "broker": {

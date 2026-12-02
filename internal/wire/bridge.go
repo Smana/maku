@@ -115,6 +115,11 @@ const (
 	ReasonScreenshotQuota    = "screenshot_quota"    // 429: the run or room holds all the screenshots it may
 	ReasonScreenshotConflict = "screenshot_conflict" // 409: another image is stored under that run and n
 	ReasonNoScreenshots      = "no_screenshots"      // 501: this broker stores no screenshots
+
+	// Repository lessons (teach-first learning slice 1).
+	ReasonLearningDisabled = "learning_disabled" // 404: learning is off on this broker
+	ReasonLessonRefused    = "lesson_refused"    // 422: lesson text or repository limit refused
+	ReasonNoLesson         = "no_lesson"         // 404: no lesson with that repository and number
 )
 
 // SSE event names, broker → bridge.
