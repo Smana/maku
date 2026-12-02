@@ -40,6 +40,8 @@ const (
 	// firstCap bounds a first brief that carries a steering note or a scope (scoper design, "Briefs
 	// per mode"): AgentRun's task.text is 16 KiB, and a resumed run puts ResumeNotice before it.
 	firstCap = 15 << 10
+	// taskTextCap is AgentRun's 16 KiB spec.task.text limit.
+	taskTextCap = 16 << 10
 )
 
 // cut is s's first n bytes at most, on a rune boundary.
@@ -220,6 +222,29 @@ func steeringBlock(t *v1alpha1.Task, nonce string) string {
 		t.Spec.Repository, s.SHA, fence, strings.TrimRight(s.Text, "\n"), fence)
 }
 
+const lessonsIntro = "Repository lessons, taught by this repository's maintainers. Follow them unless the task, the steering note, the acceptance checks or a safety rule says otherwise."
+
+// briefFencePrefixes lists every top-level nonce-fenced block a factory brief can contain so
+// scanResumedBrief skips fenced payloads and never touches untrusted text inside them.
+var briefFencePrefixes = []string{
+	"STEERING-",
+	"LESSONS-",
+	"SCOPE-DATA-",
+	"ISSUE-SCOPE-DATA-",
+	"ACCEPTANCE-DATA-",
+	"CONTRACT-",
+	"ROUTINE-PROMPT-",
+	"ROUTINE-SKILL-",
+	"UPKEEP-HISTORY-",
+	"TASK-DATA-",
+	"ROOM-DATA-",
+	"EVIDENCE-DATA-",
+	"AMEND-DATA-",
+	"QUEUED-DATA-",
+	"JUDGE-DATA-",
+	"OVERLAP-DATA-",
+}
+
 // lessonsBlock renders recalled repository lessons inside a per-brief LESSONS-<nonce> fence, right
 // after the steering note. "" when ls is empty.
 func lessonsBlock(ls []rooms.Lesson, nonce string) string {
@@ -235,7 +260,7 @@ func lessonsBlock(ls []rooms.Lesson, nonce string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " ")
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\nRepository lessons, taught by this repository's maintainers. Follow them unless the task, the steering note, the acceptance checks or a safety rule says otherwise.\n\n", fence)
+	fmt.Fprintf(&b, "%s\n%s\n\n", fence, lessonsIntro)
 	for _, l := range ls {
 		id := l.ID
 		if id == "" {
@@ -253,6 +278,119 @@ func lessonsBlock(ls []rooms.Lesson, nonce string) string {
 	}
 	fmt.Fprintf(&b, "%s\n\n", fence)
 	return b.String()
+}
+
+// refreshResumedLessons synchronises a replayed implementer brief's top-level LESSONS-<nonce>
+// block with the freshly recalled lessons ls: replacing any existing block in place, stripping it
+// when ls is empty, or inserting a fresh block (after STEERING- if present, else right after
+// ResumeNotice) when the lost brief had none. The returned slice is the exact set of lessons kept
+// within AgentRun's 16 KiB task.text limit, so Spec.Lessons always matches the brief.
+func refreshResumedLessons(t *v1alpha1.Task, text string, ls []rooms.Lesson, nonce string) (string, []rooms.Lesson) {
+	lStart, lEnd, hasLessons, afterSteer, hasSteer := scanResumedBrief(text)
+	if !hasLessons && len(ls) == 0 {
+		return text, nil
+	}
+	if hasLessons {
+		baseLen := len(text) - (lEnd - lStart)
+		block, fitted := fitLessonsBlock(baseLen, ls, nonce)
+		return text[:lStart] + block + text[lEnd:], fitted
+	}
+	block, fitted := fitLessonsBlock(len(text), ls, nonce)
+	if block == "" {
+		return text, nil
+	}
+	insertAt := 0
+	if hasSteer {
+		insertAt = afterSteer
+	} else if notice := ResumeNotice(t); strings.HasPrefix(text, notice) {
+		insertAt = len(notice)
+	}
+	return text[:insertAt] + block + text[insertAt:], fitted
+}
+
+func fitLessonsBlock(baseLen int, ls []rooms.Lesson, nonce string) (string, []rooms.Lesson) {
+	for n := len(ls); n > 0; n-- {
+		block := lessonsBlock(ls[:n], nonce)
+		if baseLen+len(block) <= taskTextCap {
+			return block, ls[:n]
+		}
+	}
+	return "", nil
+}
+
+// scanResumedBrief locates the first top-level factory LESSONS-<nonce> block and the end of any
+// top-level STEERING-<nonce> block in text, skipping over all paired factory fences so untrusted
+// data inside TASK-DATA-, ROOM-DATA-, QUEUED-DATA-, etc. is never matched.
+func scanResumedBrief(text string) (lessonsStart, lessonsEnd int, hasLessons bool, afterSteer int, hasSteer bool) {
+	for pos := 0; pos < len(text); {
+		lineStart := pos
+		line, nextPos := nextBriefLine(text, pos)
+		prefix, ok := isBriefFenceLine(line)
+		if !ok {
+			pos = nextPos
+			continue
+		}
+		closeNext, found := findClosingFenceLine(text, nextPos, line)
+		if !found {
+			pos = nextPos
+			continue
+		}
+		blockEnd := closeNext
+		if blockEnd < len(text) && text[blockEnd] == '\n' {
+			blockEnd++
+		}
+		switch {
+		case prefix == "LESSONS-" && !hasLessons:
+			intro, _ := nextBriefLine(text, nextPos)
+			if intro == lessonsIntro {
+				lessonsStart, lessonsEnd, hasLessons = lineStart, blockEnd, true
+			}
+		case prefix == "STEERING-" && !hasSteer:
+			afterSteer, hasSteer = blockEnd, true
+		}
+		pos = blockEnd
+	}
+	return lessonsStart, lessonsEnd, hasLessons, afterSteer, hasSteer
+}
+
+func nextBriefLine(text string, pos int) (line string, nextPos int) {
+	if i := strings.IndexByte(text[pos:], '\n'); i >= 0 {
+		return text[pos : pos+i], pos + i + 1
+	}
+	return text[pos:], len(text)
+}
+
+func findClosingFenceLine(text string, from int, fence string) (int, bool) {
+	for pos := from; pos < len(text); {
+		line, nextPos := nextBriefLine(text, pos)
+		if line == fence {
+			return nextPos, true
+		}
+		pos = nextPos
+	}
+	return 0, false
+}
+
+func isBriefFenceLine(line string) (string, bool) {
+	for _, p := range briefFencePrefixes {
+		if nonce, ok := strings.CutPrefix(line, p); ok && isFenceNonce(nonce) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func isFenceNonce(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // logPointer stands for the room log's brief when it does not fit beside the steering note and the
@@ -592,23 +730,58 @@ func TesterBrief(t *v1alpha1.Task, nonce string, sc *Scoped) string {
 	return fit(head, scopeBlock(sc, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
 }
 
-// ResumeNotice opens the brief of a run that resumes one its sandbox lost (disruption design §4):
-// the agent did nothing wrong, so it carries on from the branch and the room instead of starting over.
+// ResumeNotice opens the brief of a run that resumes an interrupted one (disruption design §4,
+// #450): the agent did nothing wrong, so it carries on from the branch and the room instead of
+// starting over.
 func ResumeNotice(t *v1alpha1.Task) string {
+	return resumeNoticeFor(t, isModelUnavailableReason(resumeReason(t)))
+}
+
+// resumeReason returns the end reason of the interrupted run being resumed. Before the replacement
+// run starts, that is the last entry in status.runs; once the resumed run is appended with no end
+// reason yet, it is the entry immediately before it.
+func resumeReason(t *v1alpha1.Task) string {
+	if len(t.Status.Runs) == 0 {
+		return ""
+	}
+	last := t.Status.Runs[len(t.Status.Runs)-1]
+	if last.Reason == "" && last.Trigger == "resume" && len(t.Status.Runs) >= 2 {
+		return t.Status.Runs[len(t.Status.Runs)-2].Reason
+	}
+	return last.Reason
+}
+
+func isModelUnavailableReason(reason string) bool {
+	return envelope.ModelUnavailable(reason) || strings.HasPrefix(reason, "model_unavailable")
+}
+
+func resumeNoticeFor(t *v1alpha1.Task, modelUnavailable bool) string {
+	why := "by the platform: its sandbox was reclaimed (spot reclaim or eviction), not stopped for anything it did"
+	if modelUnavailable {
+		why = "because the model provider was temporarily unavailable, not for anything it did"
+	}
 	if scoperRun(t) { // a scoper is read-only: it pushed nothing to find
-		return fmt.Sprintf("The previous run of agent factory task %s was interrupted by the platform: its sandbox "+
-			"was reclaimed (spot reclaim or eviction), not stopped for anything it did. Nothing of it is saved: "+
-			"start the scoping again, using room_read first for what the room already holds.\n\n", t.Name)
+		return fmt.Sprintf("The previous run of agent factory task %s was interrupted %s. Nothing of it is saved: "+
+			"start the scoping again, using room_read first for what the room already holds.\n\n", t.Name, why)
 	}
 	if testerRun(t) { // a tester pushes nothing itself: its commits die with its sandbox
-		return fmt.Sprintf("The previous run of agent factory task %s was interrupted by the platform: its sandbox "+
-			"was reclaimed (spot reclaim or eviction), not stopped for anything it did. Nothing of it is saved: "+
-			"write the tests again, using room_read first for what the room already holds.\n\n", t.Name)
+		return fmt.Sprintf("The previous run of agent factory task %s was interrupted %s. Nothing of it is saved: "+
+			"write the tests again, using room_read first for what the room already holds.\n\n", t.Name, why)
 	}
-	return fmt.Sprintf("The previous run of agent factory task %s was interrupted by the platform: its sandbox "+
-		"was reclaimed (spot reclaim or eviction), not stopped for anything it did. What it pushed is on branch "+
+	return fmt.Sprintf("The previous run of agent factory task %s was interrupted %s. What it pushed is on branch "+
 		"agent/%s, the last commit carrying \"Agent-Checkpoint: disruption\" if it left uncommitted changes. Call "+
-		"room_read first, check the branch with git log, and continue from there; do not start over.\n\n", t.Name, t.Name)
+		"room_read first, check the branch with git log, and continue from there; do not start over.\n\n", t.Name, why, t.Name)
+}
+
+// stripResumeNotice removes either ResumeNotice variant (disruption or model unavailability) from
+// the start of text so chained resumes across different interruption causes never repeat the notice.
+func stripResumeNotice(t *v1alpha1.Task, text string) string {
+	for _, modelUnavailable := range []bool{false, true} {
+		if rest, ok := strings.CutPrefix(text, resumeNoticeFor(t, modelUnavailable)); ok {
+			return rest
+		}
+	}
+	return text
 }
 
 // resumed is ResumeNotice before a resumed run's brief, and nothing before any other.

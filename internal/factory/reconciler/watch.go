@@ -61,8 +61,13 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		if err != nil {
 			return runs.Spec{}, nil, "", err
 		}
-		text, refs := withQueued(text, q, r.Nonce())
-		return r.implementerSpec(cfg, t, text), refs, trigger, nil
+		nonce := r.Nonce()
+		ls := r.recallFor(ctx, t, "implementer")
+		text, ls = refreshResumedLessons(t, text, ls, nonce)
+		text, refs := withQueued(text, q, nonce)
+		s := r.implementerSpec(cfg, t, text)
+		s.Lessons = lessonIDs(ls)
+		return s, refs, trigger, nil
 	}
 	// The scope is read only for a brief that carries it: a resumed replay quotes its lost run's.
 	sc, err := r.taskScope(ctx, t)

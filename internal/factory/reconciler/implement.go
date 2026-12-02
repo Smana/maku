@@ -1272,7 +1272,7 @@ func (r *Reconciler) resumeBrief(ctx context.Context, t *v1alpha1.Task) (string,
 			marker, text = text[:i+1], text[i+1:]
 		}
 	}
-	return marker + ResumeNotice(t) + strings.TrimPrefix(text, ResumeNotice(t)), true, nil
+	return marker + ResumeNotice(t) + stripResumeNotice(t, text), true, nil
 }
 
 // resume sends the task back to Queued for a new run of the lost run's role, on the same branch
