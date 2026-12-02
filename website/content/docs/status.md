@@ -162,7 +162,7 @@ The Slack v5 Events API (`transport: events`) is proven on the reference cluster
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval and the animated room rail" state="shipped" >}}
-Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`): the signed card was drawn and the click verified live, but the broker refused the maintainer's decision (`not_permitted`), so this awaits a fix and a re-run. The animated room rail also awaits live proof.
+Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`): the signed card was drawn and the click verified live, but the broker refused the maintainer's decision (`not_permitted`): factory rooms give no human the Room standing the Slack route requires ([maku#879](https://github.com/Smana/maku/issues/879)). It awaits that fix and a re-run. The animated room rail also awaits live proof.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
