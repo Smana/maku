@@ -63,6 +63,13 @@ class SafeOutputsGhTest(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout.split()[0]), (0, "real"))
         p = self.run_gh(["pr", "create"], "comment")
         self.assertEqual((p.returncode, p.stdout.split()[0]), (0, "footer"))
+        p = self.run_gh(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], "comment")
+        self.assertEqual((p.returncode, p.stdout.split()[0]), (0, "footer"))
+        p = self.run_gh(["pr", "edit", "684", "--title", "t"], "comment")
+        self.assertEqual((p.returncode, p.stdout.split()[0]), (0, "real"))
+        p = self.run_gh(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], "pr")
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("use output_pr", p.stderr)
 
     def test_reads_and_the_api_pass_through(self):
         for argv in (["pr", "view", "1"], ["pr", "checks", "1"], ["issue", "view", "7"], ["label", "list"],
