@@ -44,7 +44,7 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 | **Request changes** review on the task's PR | Queues a revision run on the same branch with the review in its brief, then hands back to the maintainer | Maintainer |
 | **Comment** review or inline thread on the task's PR | Starts nothing. The factory answers once per task that **Request changes** starts a revision and **Approve** merges (`comment-review`) | Maintainer |
 | `factory/stop` on `control.issue`, or `agent-factory-stop` ConfigMap | Stops every task and pauses intake ([The kill switch](#the-kill-switch)) | Maintainer or operator |
-| Routine (`Repository.spec.routines[]`, 5-field UTC cron) | Starts one task per slot under an hour old according to the bound `Routine`'s probe (`none`, `actions-findings`, `dead-links`, `renovate-red`), repo prompt, optional Agent Skill, delivery mode (`propose`, `draft`, `pr`), cooldown, `maxOpenPRs`, and rolling yield breaker ([Upkeep routines](#upkeep-routines)) | The factory |
+| Routine (`Repository.spec.routines[]`, 5-field UTC cron) | Starts one task per slot under an hour old according to the bound `Routine`'s probe (`none`, `actions-findings`, `dead-links`, `renovate-red`, `issues`), repo prompt, optional Agent Skill, delivery mode (`propose`, `draft`, `pr`), cooldown, `maxOpenPRs`, and rolling yield breaker ([Upkeep routines](#upkeep-routines)) | The factory |
 | Manual routine run (`maku routine run`, `/routines` UI, or `POST /v1/routines/{owner}/{name}/{routine}/runs`) | Starts one routine task immediately (`mode` may tighten `pr` → `draft` → `propose`, never widen); executes a single trial run even while the yield breaker is `paused` | Maintainer with `write` |
 | `POST /intake/runlore` or `POST /v1/tasks` | Opens an `investigate` task (`factory/proposed` issue) from RunLore or a sponsored/internal task ([API]({{< relref "/docs/reference/api.md#the-factorys-api" >}})) | RunLore or sponsored caller |
 
@@ -1009,7 +1009,7 @@ The merger App's token must read `actions` (runs and artifacts). Artifact downlo
 
 ## Upkeep routines
 
-Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([config reference]({{< relref "/docs/reference/config.md#the-routine-crd" >}}); legacy `schedules[]` is deprecated). The chart ships six inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound. A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
+Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([config reference]({{< relref "/docs/reference/config.md#the-routine-crd" >}}); legacy `schedules[]` is deprecated). The chart ships seven inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound. A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
 
 ### Prompts, Agent Skills, and the `upkeep_path` guard
 
@@ -1037,6 +1037,10 @@ By default (`repoPrompt: true`), the scheduler reads `.github/agent-factory/upke
 ### `actions-findings` probe
 
 Routines with `probe.kind: actions-findings` (such as `dead-code` and `flaky-tests`) read the newest `requireConsecutive` qualifying runs of `probeWorkflow` on `main` (`schedule` or maintainer `workflow_dispatch`), download `probeArtifact` (default `findings`) and `probeFile` (default `findings.json`), and strictly validate a `v: 1` JSON document (`{v: 1, items: [{id, file, line?, symbol?, summary, evidence?, fixHint?}]}`). Findings must appear in every consecutive run, pass `protectedPaths` and 30-day rejection filtering, and batch up to `maxFindings` (`1..16`) into `FINDINGS-DATA-<nonce>`.
+
+### `issues` probe
+
+Routines with `probe.kind: issues` (such as `kb-gaps`) list the repository's open issues that `probeAuthor` opened, oldest first (the oldest 300 when there are more), keep those whose title starts with `probeTitlePrefix` and that carry no `factory/skip` label, and read the trimmed text after the prefix as the resource the issue names (letters, digits and `._:/-`, at most 151 bytes; any other title is not a candidate). An issue is skipped while a task for its resource or number is open, for `cooldown` after that task ends, and for 30 days after it ends closed or reverted, whether a routine or a maintainer's label started it; and when a Markdown entry at the root or under `incidents/` on the default branch has frontmatter `resource:` equal to it (at most 200 entries read per run; `index.md`, `log.md`, `README.md`, `CONTRIBUTING.md` and `AGENTS.md` are not entries). One task per run, `untrusted`: the issue's sanitised title and body follow the `defaultPrompt` inside `ISSUE-DATA-<nonce>`, with the instruction to write `Refs #<n>` in the pull request, and `findingIds` record `resource:<resource>` and `issue:<n>`. A scheduled and a manual run of the same repository's routine never overlap, and when every gap is covered the result is remembered until the default branch's head moves.
 
 ### Budgets, caps, and metrics
 
