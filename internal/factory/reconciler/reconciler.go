@@ -391,6 +391,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		r.capOutbox(&t)
 		if uerr := r.Client.Status().Update(ctx, &t); uerr != nil {
 			r.mon.forget(t.Name) // the pass was not recorded: its retry must not wait out the throttle
+			r.lessonScans.forget(t.Name)
 			if err == nil && apierrors.IsConflict(uerr) {
 				// #452: the task changed under the pass: an expected retry, not an error. Nothing
 				// was recorded, so the replay re-reads the task and decides again.

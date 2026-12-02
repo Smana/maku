@@ -19,25 +19,41 @@ import (
 )
 
 type fakeLessonStore struct {
-	mu      sync.Mutex
-	taught  []store.LessonInput
-	actions []store.LessonActorAction
-	recalls []store.LessonRecall
+	mu       sync.Mutex
+	taught   []store.LessonInput
+	bySource map[string]store.Lesson
+	actions  []store.LessonActorAction
+	recalls  []store.LessonRecall
 
-	teachOut  store.Lesson
-	teachErr  error
-	actOut    store.Lesson
-	actErr    error
-	recallOut store.LessonRecallResult
-	recallErr error
+	teachOut     store.Lesson
+	teachErr     error
+	actOut       store.Lesson
+	actErr       error
+	recallOut    store.LessonRecallResult
+	recallErr    error
+	codifyingOut []store.Lesson
+	codifyingErr error
+	finishCalls  []struct {
+		repo   string
+		number int
+		merged bool
+	}
+	finishOut store.Lesson
+	finishErr error
 }
 
-func (f *fakeLessonStore) TeachLesson(_ context.Context, in store.LessonInput) (store.Lesson, error) {
+func (f *fakeLessonStore) TeachLessonOnce(_ context.Context, in store.LessonInput) (store.Lesson, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if in.SourceURL != "" && (in.Origin == "" || in.Origin == "taught") {
+		key := strings.ToLower(in.Repository) + "\x00" + in.SourceURL
+		if existing, ok := f.bySource[key]; ok {
+			return existing, false, nil
+		}
+	}
 	f.taught = append(f.taught, in)
 	if f.teachErr != nil {
-		return store.Lesson{}, f.teachErr
+		return store.Lesson{}, false, f.teachErr
 	}
 	out := f.teachOut
 	if out.Number == 0 {
@@ -53,7 +69,13 @@ func (f *fakeLessonStore) TeachLesson(_ context.Context, in store.LessonInput) (
 		out.TaughtBy = in.Author
 		out.SourceURL = in.SourceURL
 	}
-	return out, nil
+	if in.SourceURL != "" && (in.Origin == "" || in.Origin == "taught") {
+		if f.bySource == nil {
+			f.bySource = map[string]store.Lesson{}
+		}
+		f.bySource[strings.ToLower(in.Repository)+"\x00"+in.SourceURL] = out
+	}
+	return out, true, nil
 }
 
 func (f *fakeLessonStore) ActOnLesson(_ context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, error) {
@@ -84,6 +106,43 @@ func (f *fakeLessonStore) RecallLessons(_ context.Context, req store.LessonRecal
 	return f.recallOut, nil
 }
 
+func (f *fakeLessonStore) CodifyingLessons(context.Context) ([]store.Lesson, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.codifyingErr != nil {
+		return nil, f.codifyingErr
+	}
+	return f.codifyingOut, nil
+}
+
+func (f *fakeLessonStore) FinishCodify(_ context.Context, repository string, number int, merged bool) (store.Lesson, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finishCalls = append(f.finishCalls, struct {
+		repo   string
+		number int
+		merged bool
+	}{repo: repository, number: number, merged: merged})
+	if f.finishErr != nil {
+		return store.Lesson{}, f.finishErr
+	}
+	out := f.finishOut
+	if out.Number == 0 {
+		out.Repository = strings.ToLower(repository)
+		out.Number = number
+		out.Version = 1
+		out.Text = "Run task chart:check."
+		if merged {
+			out.State = lessons.Codified
+			pr := 91
+			out.CodifyPR = &pr
+		} else {
+			out.State = lessons.Active
+		}
+	}
+	return out, nil
+}
+
 func TestLessonRoutesRefuseOtherSystemCallers(t *testing.T) {
 	s, _, _ := newServer(t)
 	s.OutputClient = factory
@@ -97,6 +156,8 @@ func TestLessonRoutesRefuseOtherSystemCallers(t *testing.T) {
 		{http.MethodPost, "/v1/lessons", map[string]any{"repository": "Smana/maku", "text": "Run checks", "author": "alice"}},
 		{http.MethodPost, "/v1/lessons/Smana/maku/1/actions", map[string]any{"action": "stop", "actor": "alice"}},
 		{http.MethodPost, "/v1/lessons/recall", map[string]any{"repository": "Smana/maku", "dataClass": "public", "roomID": room, "runID": runA}},
+		{http.MethodGet, "/v1/lessons/codifying", nil},
+		{http.MethodPost, "/v1/lessons/Smana/maku/1/codified", map[string]any{"merged": true}},
 	} {
 		t.Run(tc.path+"/no-token", func(t *testing.T) {
 			rec := call(t, h, tc.method, tc.path, "", tc.body)
@@ -120,15 +181,17 @@ func TestLessonRoutesAnswerDisabled(t *testing.T) {
 	h := s.Routes()
 
 	for _, tc := range []struct {
-		path string
-		body any
+		method, path string
+		body         any
 	}{
-		{"/v1/lessons", map[string]any{"repository": "Smana/maku", "text": "Run checks", "author": "alice"}},
-		{"/v1/lessons/Smana/maku/1/actions", map[string]any{"action": "stop", "actor": "alice"}},
-		{"/v1/lessons/recall", map[string]any{"repository": "Smana/maku", "dataClass": "public", "roomID": room, "runID": runA}},
+		{http.MethodPost, "/v1/lessons", map[string]any{"repository": "Smana/maku", "text": "Run checks", "author": "alice"}},
+		{http.MethodPost, "/v1/lessons/Smana/maku/1/actions", map[string]any{"action": "stop", "actor": "alice"}},
+		{http.MethodPost, "/v1/lessons/recall", map[string]any{"repository": "Smana/maku", "dataClass": "public", "roomID": room, "runID": runA}},
+		{http.MethodGet, "/v1/lessons/codifying", nil},
+		{http.MethodPost, "/v1/lessons/Smana/maku/1/codified", map[string]any{"merged": true}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			rec := call(t, h, http.MethodPost, tc.path, "sys:"+factory, tc.body)
+			rec := call(t, h, tc.method, tc.path, "sys:"+factory, tc.body)
 			if rec.Code != http.StatusNotFound || reason(t, rec) != wire.ReasonLearningDisabled {
 				t.Fatalf("got %d %s, want 404 %s", rec.Code, reason(t, rec), wire.ReasonLearningDisabled)
 			}
@@ -216,6 +279,30 @@ func TestTeachRouteCleansAndRefuses(t *testing.T) {
 	}
 	if out.Lesson.ID != "L-1" || out.Lesson.Number != 1 || out.Lesson.Text != "Run task chart:check" || out.Lesson.Class != "docs" || out.Lesson.State != "active" {
 		t.Fatalf("lesson = %+v", out.Lesson)
+	}
+
+	// Replaying the same sourceURL returns 201 with the same lesson and does not double-count teach metric.
+	rec = call(t, h, http.MethodPost, "/v1/lessons", "sys:"+factory, map[string]any{
+		"repository": "Smana/maku",
+		"text":       "Run task chart:check",
+		"class":      "docs",
+		"paths":      []string{"charts/**"},
+		"dataClass":  "public",
+		"author":     "alice",
+		"sourceURL":  "https://github.com/Smana/maku/pull/1#issuecomment-2",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("replay teach = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Lesson.ID != "L-1" || out.Lesson.Number != 1 {
+		t.Fatalf("replay lesson = %+v, want L-1", out.Lesson)
+	}
+	mrec := call(t, exp.Handler(), http.MethodGet, "/metrics", "", nil)
+	if !strings.Contains(mrec.Body.String(), `maku_learning_actions_total{action="teach",repository="smana/maku"} 1`) {
+		t.Fatalf("teach metric double-counted or missing:\n%s", mrec.Body.String())
 	}
 
 	// LimitReached from store maps to 422 lesson_refused.
@@ -343,5 +430,95 @@ func TestRecallRouteBounds(t *testing.T) {
 	})
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("store error = %d %s, want 503", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCodifyingAndFinishCodifyRoutes(t *testing.T) {
+	s, _, _ := newServer(t)
+	prNum := 91
+	st := &fakeLessonStore{
+		codifyingOut: []store.Lesson{{
+			Repository: "smana/maku",
+			Number:     12,
+			Version:    2,
+			State:      lessons.Active,
+			Text:       "Run task chart:check.",
+			Class:      "docs",
+			CodifyPR:   &prNum,
+		}},
+	}
+	exp, err := metrics.NewExporter(metrics.BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(t.Context()) }()
+	m, err := metrics.New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.OutputClient = factory
+	s.Lessons = st
+	s.Metrics = m
+	h := s.Routes()
+
+	rec := call(t, h, http.MethodGet, "/v1/lessons/codifying", "sys:"+factory, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /v1/lessons/codifying = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	var listOut struct {
+		Lessons []bridgeLesson `json:"lessons"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(listOut.Lessons) != 1 || listOut.Lessons[0].Repository != "smana/maku" || listOut.Lessons[0].Number != 12 ||
+		listOut.Lessons[0].CodifyPR == nil || *listOut.Lessons[0].CodifyPR != 91 {
+		t.Fatalf("codifying = %+v", listOut.Lessons)
+	}
+
+	// Unknown field -> 400
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/12/codified", "sys:"+factory, map[string]any{"merged": true, "extra": 1})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field = %d %s, want 400", rec.Code, rec.Body.String())
+	}
+
+	// Unmerged close -> 200 active, no codify metric.
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/12/codified", "sys:"+factory, map[string]any{"merged": false})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unmerged finish = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	var finishOut struct {
+		Lesson bridgeLesson `json:"lesson"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &finishOut); err != nil {
+		t.Fatal(err)
+	}
+	if finishOut.Lesson.State != "active" || finishOut.Lesson.CodifyPR != nil {
+		t.Fatalf("unmerged lesson = %+v", finishOut.Lesson)
+	}
+
+	// Merged -> 200 codified, records LearningAction(codify).
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/12/codified", "sys:"+factory, map[string]any{"merged": true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merged finish = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &finishOut); err != nil {
+		t.Fatal(err)
+	}
+	if finishOut.Lesson.State != "codified" || len(st.finishCalls) != 2 || !st.finishCalls[1].merged {
+		t.Fatalf("merged lesson = %+v calls=%+v", finishOut.Lesson, st.finishCalls)
+	}
+
+	// Verify codify action metric was recorded once (for merged=true only).
+	mrec := call(t, exp.Handler(), http.MethodGet, "/metrics", "", nil)
+	if !strings.Contains(mrec.Body.String(), `maku_learning_actions_total{action="codify",repository="smana/maku"} 1`) {
+		t.Fatalf("metrics missing codify action counter:\n%s", mrec.Body.String())
+	}
+
+	// Missing lesson -> 404 no_lesson.
+	st.finishErr = store.ErrNoLesson
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/99/codified", "sys:"+factory, map[string]any{"merged": true})
+	if rec.Code != http.StatusNotFound || reason(t, rec) != wire.ReasonNoLesson {
+		t.Fatalf("missing = %d %s, want 404 %s", rec.Code, rec.Body.String(), wire.ReasonNoLesson)
 	}
 }

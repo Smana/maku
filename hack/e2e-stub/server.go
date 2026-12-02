@@ -21,6 +21,7 @@ type Stub struct {
 	key             *rsa.PrivateKey
 	handler         http.Handler
 	issues          *IssueStore
+	repo            *RepoStore
 	modelCalls      atomic.Int64
 	plannerCalls    atomic.Int64
 	scoperCalls     atomic.Int64
@@ -46,7 +47,7 @@ func New() *Stub {
 	if err != nil {
 		panic("e2e-stub: generate throwaway RSA key: " + err.Error())
 	}
-	s := &Stub{key: key, issues: NewIssueStore(), oauth: newOAuthFlow()}
+	s := &Stub{key: key, issues: NewIssueStore(), repo: NewRepoStore(), oauth: newOAuthFlow()}
 	mux := http.NewServeMux()
 	s.oauth.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -84,6 +85,7 @@ func New() *Stub {
 	mux.HandleFunc("GET /repos/owner/repo/collaborators/dev/permission", gitHubPermission)
 	mux.HandleFunc("/owner/repo.git/", gitHTTP)
 	s.registerIssueRoutes(mux)
+	s.registerRepoRoutes(mux)
 	mux.HandleFunc("POST /v1/chat/completions", s.completion)
 	s.handler = boundedBodies(mux)
 	return s

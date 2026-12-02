@@ -33,6 +33,7 @@ const (
 	installKey      = "maku.ogenki.io/egress-install"
 	installUntilKey = "maku.ogenki.io/egress-install-until"
 	closedKey       = "maku.ogenki.io/egress-install-closed"
+	lessonsKey      = "agents.ogenki.io/lessons"
 )
 
 // podEnv is an API server enforcing the chart's run-pod policy, with an admin, the run-controller and
@@ -275,6 +276,7 @@ func TestRunPodPolicy(t *testing.T) {
 	p.Annotations[egressKey] = "github.com:443"
 	p.Annotations[installKey] = "release-assets.githubusercontent.com:443"
 	p.Annotations[installUntilKey] = "2026-11-26T12:15:00Z"
+	p.Annotations[lessonsKey] = "L-12,L-15"
 	if err := pe.ctl.Create(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +314,19 @@ func TestRunPodPolicy(t *testing.T) {
 		refused(t, annotate(pe.ctl, installKey, "example.com:443"), "never change")
 		refused(t, annotate(pe.admin, installUntilKey, "2030-01-01T00:00:00Z"), "never change")
 		refused(t, annotate(pe.admin, installKey, nil), "never change")
+	})
+	t.Run("the lessons annotation never changes after create", func(t *testing.T) {
+		refused(t, annotate(pe.ctl, lessonsKey, "L-99"), "never changes")
+		refused(t, annotate(pe.admin, lessonsKey, "L-99"), "never changes")
+		refused(t, annotate(pe.admin, lessonsKey, nil), "never changes")
+		noLessons := runPod(t, true, true)
+		noLessons.Name = "run-nolesson"
+		if err := pe.ctl.Create(ctx, noLessons); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{lessonsKey: "L-12"}}})
+		err := pe.admin.Patch(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: noLessons.Name, Namespace: runsNS}}, client.RawPatch(types.MergePatchType, b))
+		refused(t, err, "never changes")
 	})
 	t.Run("the egress proxy changes nothing but the closed annotation", func(t *testing.T) {
 		refused(t, annotate(pe.proxy, "example.com/x", "y"), "nothing else")

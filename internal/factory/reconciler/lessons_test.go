@@ -14,7 +14,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -488,6 +490,9 @@ func TestImplementerAndReviewerRunsReceiveRecalledLessons(t *testing.T) {
 	if !strings.Contains(implBrief, "LESSONS-n0nce234") || !strings.Contains(implBrief, "L-12: Run task chart:check.") {
 		t.Fatalf("implementer brief missing lessons:\n%s", implBrief)
 	}
+	if got := g.runs.specs[rid(0)].Lessons; !slices.Equal(got, []string{"L-12"}) {
+		t.Fatalf("implementer Spec.Lessons = %v, want [L-12]", got)
+	}
 
 	// Open PR and finish implementer -> Queued for reviewer -> Reviewer run starts.
 	g.runs.set(rid(0), "Succeeded")
@@ -502,6 +507,9 @@ func TestImplementerAndReviewerRunsReceiveRecalledLessons(t *testing.T) {
 	if !strings.Contains(revBrief, "LESSONS-n0nce234") || !strings.Contains(revBrief, "L-12: Run task chart:check.") {
 		t.Fatalf("reviewer brief missing lessons:\n%s", revBrief)
 	}
+	if got := g.runs.specs[rid(1)].Lessons; !slices.Equal(got, []string{"L-12"}) {
+		t.Fatalf("reviewer Spec.Lessons = %v, want [L-12]", got)
+	}
 
 	// Reviewer requests changes -> second implementer run (revision brief) receives recalled lessons.
 	g.runs.set(rid(1), "Succeeded")
@@ -515,7 +523,100 @@ func TestImplementerAndReviewerRunsReceiveRecalledLessons(t *testing.T) {
 	if !strings.Contains(reviseImplBrief, "LESSONS-n0nce234") || !strings.Contains(reviseImplBrief, "L-12: Run task chart:check.") {
 		t.Fatalf("revision implementer brief missing lessons:\n%s", reviseImplBrief)
 	}
+	if got := g.runs.specs[rid(2)].Lessons; !slices.Equal(got, []string{"L-12"}) {
+		t.Fatalf("revision implementer Spec.Lessons = %v, want [L-12]", got)
+	}
 }
 
 // Keep unused import check happy when interceptor isn't needed yet.
 var _ = interceptor.Funcs{}
+
+func TestStoppedTaskClosesLessonWindow(t *testing.T) {
+	tk := doneTask(time.Hour)
+	tk.Status.Phase = v1alpha1.PhaseStopped
+	fl := &fakeLessons{}
+	g := newRig(t, tk)
+	g.r.Lessons = fl
+	g.f.SetPR(forge.PR{
+		Number:  12,
+		State:   "OPEN",
+		HeadRef: "agent/3buqdlot",
+		Comments: []forge.Comment{
+			{ID: 501, Author: "Smana", Body: "/factory remember Run x", At: now.Add(-time.Minute)},
+		},
+	})
+
+	if lessonWindowOpen(tk, now) {
+		t.Fatal("lessonWindowOpen(PhaseStopped) = true, want false")
+	}
+	requeue, err := g.r.lessonCommands(t.Context(), g.r.Cfg.Current(), tk)
+	if err != nil || requeue != 0 {
+		t.Fatalf("lessonCommands = (%v, %v), want (0, nil)", requeue, err)
+	}
+	res, err := g.r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "agent-system", Name: "3buqdlot"}})
+	if err != nil || res.RequeueAfter != 0 {
+		t.Fatalf("Reconcile = (%+v, %v), want zero requeue", res, err)
+	}
+	if len(fl.taught) != 0 || len(g.f.Calls()) != 0 {
+		t.Fatalf("stopped task must not poll comments or teach: taught=%d calls=%v", len(fl.taught), g.f.Calls())
+	}
+}
+
+func TestStatusConflictClearsLessonScans(t *testing.T) {
+	tk := doneTask(48 * time.Hour)
+	tk.Status.PullRequest = nil
+	fl := &fakeLessons{}
+	g := newRig(t, tk)
+	g.r.Lessons = fl
+	g.f.SetComments(7, forge.Comment{ID: 701, Author: "Smana", Body: "/factory remember Run checks", At: now.Add(-time.Minute)})
+
+	failOnce := true
+	g.r.Client = &conflictStatusClient{
+		Client: g.c,
+		fail: func() bool {
+			if failOnce {
+				failOnce = false
+				return true
+			}
+			return false
+		},
+	}
+
+	// First Reconcile hits 409 Conflict on Status().Update: must clear lessonScans so immediate replay re-scans.
+	res, err := g.r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "agent-system", Name: "3buqdlot"}})
+	if err != nil || res.RequeueAfter != conflictRequeue {
+		t.Fatalf("conflict reconcile = (%+v, %v), want conflictRequeue", res, err)
+	}
+	if !g.r.lessonScans.due(tk.Name, now, lessonTerminalPoll) {
+		t.Fatal("lessonScans must be cleared after Status().Update failure")
+	}
+
+	// Immediate replay (same timestamp) re-scans and persists Handled + posts reply.
+	if _, err := g.r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "agent-system", Name: "3buqdlot"}}); err != nil {
+		t.Fatalf("replay reconcile: %v", err)
+	}
+	if len(fl.taught) != 2 || len(eventCommentBodies(g.f, 7)) != 2 || !strings.Contains(eventCommentBodies(g.f, 7)[1], "Learned **L-2**") {
+		t.Fatalf("taught=%d comments=%q", len(fl.taught), eventCommentBodies(g.f, 7))
+	}
+}
+
+type conflictStatusClient struct {
+	client.Client
+	fail func() bool
+}
+
+func (c *conflictStatusClient) Status() client.SubResourceWriter {
+	return &conflictStatusWriter{SubResourceWriter: c.Client.Status(), fail: c.fail}
+}
+
+type conflictStatusWriter struct {
+	client.SubResourceWriter
+	fail func() bool
+}
+
+func (w *conflictStatusWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+	if w.fail != nil && w.fail() {
+		return apierrors.NewConflict(schema.GroupResource{Group: "factory.maku.ogenki.io", Resource: "tasks"}, obj.GetName(), errors.New("conflict"))
+	}
+	return w.SubResourceWriter.Update(ctx, obj, opts...)
+}

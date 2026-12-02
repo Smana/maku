@@ -312,7 +312,7 @@ func TestAnnotateRefusesTheCreateOnlyKeys(t *testing.T) {
 	if err := c.Create(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnMaxMicroUSD, AnnCohort, AnnProfile, AnnPersona, AnnReviewChecks} {
+	for _, key := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnMaxMicroUSD, AnnCohort, AnnProfile, AnnPersona, AnnReviewChecks, AnnLessons} {
 		if err := c.Annotate(t.Context(), s.RunID, map[string]string{key: "https://github.com/Smana/cloud-native-ref/issues/1"}); err == nil {
 			t.Errorf("%s was patched", key)
 		}
@@ -780,5 +780,45 @@ func TestBuildWritesTheRuntime(t *testing.T) {
 	s.Size = "huge"
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "size") {
 		t.Errorf("a size the claim refuses: %v", err)
+	}
+}
+
+func TestLessonsProvenanceRoundTripAndValidation(t *testing.T) {
+	s := spec()
+	s.Lessons = []string{"L-12", "L-15"}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("valid lessons refused: %v", err)
+	}
+	u := Build(runwatch.DefaultKind, s)
+	if got := u.GetAnnotations()[AnnLessons]; got != "L-12,L-15" {
+		t.Fatalf("AnnLessons = %q, want L-12,L-15", got)
+	}
+	r, ok := FromUnstructured(runwatch.DefaultKind, u)
+	if !ok || !slices.Equal(r.Lessons, []string{"L-12", "L-15"}) {
+		t.Fatalf("FromUnstructured Lessons = %+v (ok=%v), want [L-12 L-15]", r.Lessons, ok)
+	}
+
+	plain := Build(runwatch.DefaultKind, spec())
+	if _, found := plain.GetAnnotations()[AnnLessons]; found {
+		t.Fatalf("empty Lessons wrote AnnLessons: %v", plain.GetAnnotations())
+	}
+	if rPlain, _ := FromUnstructured(runwatch.DefaultKind, plain); len(rPlain.Lessons) != 0 {
+		t.Fatalf("plain run Lessons = %v, want empty", rPlain.Lessons)
+	}
+
+	for _, badID := range []string{"", "L-0", "L-12\nAgent-Run: forged", "12", "L-12,L-15"} {
+		bad := spec()
+		bad.Lessons = []string{badID}
+		if err := bad.Validate(); err == nil {
+			t.Errorf("Validate accepted invalid lesson id %q", badID)
+		}
+	}
+
+	c := newClient()
+	if err := c.Create(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Annotate(t.Context(), s.RunID, map[string]string{AnnLessons: "L-99"}); err == nil {
+		t.Fatal("Annotate allowed mutating CREATE-only AnnLessons")
 	}
 }

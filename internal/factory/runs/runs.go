@@ -28,6 +28,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/version"
 )
@@ -94,6 +95,9 @@ const (
 	// PR provenance footers (Agent-Routine, Agent-Routine-Prompt-SHA, UP13). CREATE only.
 	AnnRoutine          = "agents.ogenki.io/routine"
 	AnnRoutinePromptSHA = "agents.ogenki.io/routine-prompt-sha"
+	// AnnLessons carries the comma-joined recalled lesson IDs (e.g. L-12,L-15) for the run pod
+	// env AGENT_LESSONS and PR provenance footer Agent-Lessons. CREATE only.
+	AnnLessons = "agents.ogenki.io/lessons"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -191,6 +195,8 @@ type Spec struct {
 	PRDraft bool
 	// Routine and RoutinePromptSHA are written as AnnRoutine / AnnRoutinePromptSHA at CREATE only.
 	Routine, RoutinePromptSHA string
+	// Lessons holds recalled lesson IDs (e.g. L-12, L-15) written as AnnLessons at CREATE only.
+	Lessons []string
 	// Size is spec.size, small when empty; Image is spec.image, the harness image when empty: the
 	// repository's runtime (developer review gap 2).
 	Size, Image string
@@ -221,6 +227,19 @@ func ValidRoutine(name string) bool { return config.ValidRoutineName(name) }
 
 // ValidRoutinePromptSHA reports whether sha is a 12-hex or 64-hex lowercase routine prompt digest.
 func ValidRoutinePromptSHA(sha string) bool { return routinePromptSHA.MatchString(sha) }
+
+// ValidLessons reports whether v is a comma-separated list of strict L-<n> lesson identifiers.
+func ValidLessons(v string) bool {
+	if v == "" {
+		return false
+	}
+	for _, part := range strings.Split(v, ",") {
+		if _, ok := lessons.ParseID(part); !ok {
+			return false
+		}
+	}
+	return true
+}
 
 // ValidTraceparent reports whether tp is a W3C Trace Context version 00 header the harness can
 // parent on: lower-case hex, and neither the trace id nor the parent id all zero, which W3C calls
@@ -305,6 +324,11 @@ func (s Spec) Validate() error {
 	}
 	if s.RoutinePromptSHA != "" && !ValidRoutinePromptSHA(s.RoutinePromptSHA) {
 		errs = append(errs, fmt.Errorf("routinePromptSHA %q is not 12 or 64 lowercase hex digits", s.RoutinePromptSHA))
+	}
+	for _, id := range s.Lessons {
+		if _, ok := lessons.ParseID(id); !ok {
+			errs = append(errs, fmt.Errorf("lesson id %q is not L-<n>", id))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -446,6 +470,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.RoutinePromptSHA != "" {
 		ann[AnnRoutinePromptSHA] = s.RoutinePromptSHA
 	}
+	if len(s.Lessons) > 0 {
+		ann[AnnLessons] = strings.Join(s.Lessons, ",")
+	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
 		slices.Sort(types)
@@ -491,6 +518,7 @@ type Run struct {
 	// provenance annotations.
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
+	Lessons                   []string
 }
 
 // FromUnstructured reads a claim. ok is false for one that is not a run: not named
@@ -513,6 +541,9 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
 		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA]}
+	if raw := u.GetAnnotations()[AnnLessons]; raw != "" {
+		r.Lessons = strings.Split(raw, ",")
+	}
 	r.PRDraft, _, _ = unstructured.NestedBool(u.Object, "spec", "prDraft")
 	// The CREATE-only start seq (R48): absent means the room was empty when the run was created.
 	if v, err := strconv.ParseInt(u.GetAnnotations()[AnnStartSeq], 10, 64); err == nil {
@@ -693,7 +724,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 		return err
 	}
 	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
-		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
+		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
 		}

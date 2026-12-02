@@ -183,3 +183,51 @@ func TestHandoffStartDecodesWithoutLessons(t *testing.T) {
 		t.Fatalf("HandoffStart = (%+v, %v, %v), want WithoutLessons=true", h, found, err)
 	}
 }
+
+func TestCodifyingLessonsAndFinishCodify(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/lessons/codifying", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"lessons":[{"repository":"smana/maku","id":"L-12","number":12,"version":2,"text":"Run task chart:check","class":"docs","state":"active","codifyPR":91}]}`)
+	})
+	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/codified", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Merged bool `json:"merged"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if body.Merged {
+			_, _ = io.WriteString(w, `{"lesson":{"repository":"smana/maku","id":"L-12","number":12,"version":2,"text":"Run task chart:check","class":"docs","state":"codified","codifyPR":91}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"lesson":{"repository":"smana/maku","id":"L-12","number":12,"version":2,"text":"Run task chart:check","class":"docs","state":"active"}}`)
+	})
+
+	c := newLessonTestClient(t, mux)
+	ctx := t.Context()
+
+	ls, err := c.CodifyingLessons(ctx)
+	if err != nil {
+		t.Fatalf("CodifyingLessons: %v", err)
+	}
+	if len(ls) != 1 || ls[0].Repository != "smana/maku" || ls[0].Number != 12 || ls[0].CodifyPR == nil || *ls[0].CodifyPR != 91 {
+		t.Fatalf("ls = %+v", ls)
+	}
+
+	codified, err := c.FinishCodify(ctx, "Smana/maku", 12, true)
+	if err != nil {
+		t.Fatalf("FinishCodify(true): %v", err)
+	}
+	if codified.State != "codified" {
+		t.Fatalf("codified = %+v", codified)
+	}
+
+	reverted, err := c.FinishCodify(ctx, "Smana/maku", 12, false)
+	if err != nil {
+		t.Fatalf("FinishCodify(false): %v", err)
+	}
+	if reverted.State != "active" || reverted.CodifyPR != nil {
+		t.Fatalf("reverted = %+v", reverted)
+	}
+}

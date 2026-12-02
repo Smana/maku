@@ -45,6 +45,13 @@ class FooterTest(unittest.TestCase):
         self.assertIn("Agent-Routine-Prompt-SHA: 0123456789ab", lines)
         self.assertEqual(lines.index("Agent-Routine: dead-code") + 1, lines.index("Agent-Routine-Prompt-SHA: 0123456789ab"))
 
+    def test_agent_lessons_field(self):
+        self.assertNotIn("Agent-Lessons:", pr_footer.footer(ENV))
+        self.assertNotIn("Agent-Lessons:", pr_footer.footer(dict(ENV, AGENT_LESSONS="")))
+        for raw in ("L-12,L-15", "L-12, L-15"):
+            lines = pr_footer.footer(dict(ENV, AGENT_LESSONS=raw)).split("\n")
+            self.assertIn("Agent-Lessons: L-12, L-15", lines)
+
     def test_with_draft_injection(self):
         env_on = dict(ENV, AGENT_PR_DRAFT="1")
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--fill"], env_on), ["pr", "create", "--fill", "--draft"])

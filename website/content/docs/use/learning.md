@@ -1,7 +1,7 @@
 ---
 title: "Repository lessons"
 weight: 75
-description: "Teach Maku a repository rule once with /factory remember, Remember this, or maku learning teach; inspect recalled lessons in the brief and room; stop them in one step."
+description: "Teach, edit, vote on, and codify repository lessons into steering notes, and track recalled rules through Agent-Lessons PR provenance."
 diataxis: how-to
 aliases:
   - /docs/learning/
@@ -57,7 +57,7 @@ maku learning teach "Run task chart:check before handoff when a chart changes." 
 
 ## Check what was recalled
 
-- **Run brief:** Each implementer and reviewer run receives up to 8 active lessons (2 KiB total text; class-specific lessons before general ones, newest first) in a fenced `LESSONS-<nonce>` block immediately after the steering note:
+- **Run brief and PR footer:** Each implementer and reviewer run receives up to 8 active lessons (2 KiB total text; class-specific lessons before general ones, newest first) in a fenced `LESSONS-<nonce>` block immediately after the steering note:
 
   ```text
   LESSONS-<nonce>
@@ -69,6 +69,7 @@ maku learning teach "Run task chart:check before handoff when a chart changes." 
   LESSONS-<nonce>
   ```
 
+  Pull requests opened from runs that recalled lessons carry `Agent-Lessons: L-12, L-15` in the provenance footer. When active lessons exceed the 8-lesson / 2 KiB cap, `/learning` and `maku learning list` report `<N> active lessons did not fit in the last run. Stop or codify some.`
 - **Room summary:** Open **N lessons** on the room page to see every recalled lesson, its scope, who taught it, and its source link. When recall was skipped or timed out, the room shows `Lessons skipped for this task` or `Lessons unavailable when this run started`. Anyone who can read the room can click **Not relevant here** to record a vote; maintainers with write access also see **Stop**.
 - **Web UI and CLI:** Open `/learning` to browse and filter lessons by state, or list and inspect them from the terminal:
 
@@ -79,6 +80,33 @@ maku learning teach "Run task chart:check before handoff when a chart changes." 
 
   `maku learning list` prints columns `ID`, `STATE`, `CLASS`, `USED`, `LAST USED`, and `TEXT`, or `No lessons in <owner/name>. Teach one: maku learning teach "…"` when empty.
 
+## Edit, vote, stop, resume, and dormancy
+
+Maintainers with repository `write` access can update a lesson's text, task class, or path globs on `/learning` (**Edit** › **Save**) or via `maku learning edit`. Edits write a new `lesson_versions` row (`v2`, `v3`, …) and reject concurrent changes (`409` `L-12 changed since you opened it; reload.`):
+
+```bash
+maku learning edit L-12 --text "Run task chart:check and helm lint before handoff." --class docs --paths 'charts/**'
+# L-12 (v2): Run task chart:check and helm lint before handoff.
+```
+
+- **Three-vote suspension:** When three distinct readers click **Not relevant here** on an `active` lesson, it transitions to `suspended`. `/learning` lists suspended lessons first (`Suspended: 3 people marked it not relevant`) with voter details and **Resume** for writers. Resuming clears the current vote epoch and restarts voting from zero.
+- **Dormancy:** The broker's retention job marks `active` lessons unused for `90 days` as `dormant`. Resuming a dormant lesson returns it to `active` and resets the 90-day clock.
+- **Stopping:** Stopping prevents future runs from recalling a lesson; runs already in progress keep the brief they started with.
+  - On a pull request or issue: comment `/factory forget L-12` (the factory replies `Stopped **L-12**: "…". It will no longer be used in runs.`).
+  - In a room: click **Stop** beside the lesson in **N lessons**.
+  - From the CLI or `/learning`: `maku learning stop L-12` and `maku learning resume L-12`.
+
+## Codify a lesson into a steering note
+
+An `active` lesson used in at least `10` runs over at least `21 days` with `0` not-relevant votes displays the **ready to codify** badge on `/learning` (`Ready to codify: yes` in `maku learning show L-12`). Any active lesson with a task class can be codified from `/learning` (**Codify**) or the CLI:
+
+```bash
+maku learning codify L-12
+# https://github.com/owner/name/pull/42
+```
+
+The factory App opens (and never merges) a pull request on branch `maku/codify-<class>-L-<n>` appending `- <text> (codified from L-<n>)` under `## Verify` in `.github/agent-factory/steering/<class>.md`. When a maintainer merges that pull request, the factory marks the lesson `codified`; closing it unmerged clears the pending PR and leaves the lesson `active`.
+
 ## Skip lessons for one task
 
 Check **Don't use lessons for this task** on the **New task** form (shown only when the repository has active lessons), or pass `--without-lessons` to `maku start`:
@@ -86,23 +114,6 @@ Check **Don't use lessons for this task** on the **New task** form (shown only w
 ```bash
 maku start --without-lessons "Rebuild the release index"
 ```
-
-## Stop or resume a lesson
-
-Stopping a lesson prevents future runs from recalling it; a run already in progress keeps the brief it started with.
-
-- **On a pull request or issue:** comment `/factory forget L-12`. The factory replies:
-
-  ```text
-  Stopped **L-12**: "Run `task chart:check` before handoff when a chart changes.". It will no longer be used in runs.
-  ```
-- **In a room:** click **Stop** beside the lesson in **N lessons**.
-- **From the CLI or `/learning`:**
-
-  ```bash
-  maku learning stop L-12
-  maku learning resume L-12
-  ```
 
 ## Leftovers from a `main` install
 

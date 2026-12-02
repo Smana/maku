@@ -42,6 +42,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/factory/api"
 	"github.com/Smana/maku/internal/factory/applier"
+	"github.com/Smana/maku/internal/factory/codify"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/coordination"
@@ -822,6 +823,14 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		}}}
 	}
 	apiSrv.Redact = redactor
+	codifyGit := func(repo string) (promote.Git, bool) {
+		c, ok := conns.get(repo)
+		if !ok || c.gh == nil {
+			return nil, false
+		}
+		return c.gh, true
+	}
+	apiSrv.Codify = &codify.Service{Git: codifyGit}
 	proposal := func(ctx context.Context, t *factoryv1.Task) (string, error) {
 		text, err := rec.Proposal(ctx, t)
 		if errors.Is(err, reconciler.ErrNoProposal) {
@@ -940,7 +949,12 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	// registered once every runnable is built, and a failure in it is logged, never fatal.
 	live.Subscribe(onPublish(ctx, wired))
 	gate.serve(mgr.GetCache().WaitForCacheSync)
-	return serveFactory(ops.ctx, log, mgr, down, ns)
+	var extras []func(context.Context) error
+	if broker != nil {
+		cw := &codify.Watcher{Broker: broker, Git: codifyGit, Log: log}
+		extras = append(extras, cw.Run)
+	}
+	return serveFactory(ops.ctx, log, mgr, down, ns, extras...)
 }
 
 // opsRun is :9090 serving from the start of runFactory. ctx is the run's: :9090 failing cancels
@@ -980,9 +994,10 @@ func (o *opsRun) stop() error {
 	return <-o.done
 }
 
-// serveFactory runs the manager until ctx ends or it fails; :9090 (opsRun) stops after it, so the
-// drain's final counts are scraped and /readyz answers 503 meanwhile, as the broker's does.
-func serveFactory(ctx context.Context, log *slog.Logger, mgr manager.Manager, down *drainFlag, ns string) error {
+// serveFactory runs the manager and any auxiliary factory loops until ctx ends or one fails;
+// :9090 (opsRun) stops after it, so the drain's final counts are scraped and /readyz answers 503
+// meanwhile, as the broker's does.
+func serveFactory(ctx context.Context, log *slog.Logger, mgr manager.Manager, down *drainFlag, ns string, extras ...func(context.Context) error) error {
 	g, gctx := errgroup.WithContext(ctx)
 	stopWatch := context.AfterFunc(gctx, down.Begin) // the manager dying is a shutdown too
 	defer stopWatch()
@@ -992,6 +1007,11 @@ func serveFactory(ctx context.Context, log *slog.Logger, mgr manager.Manager, do
 		}
 		return nil
 	})
+	for _, fn := range extras {
+		g.Go(func() error {
+			return fn(gctx)
+		})
+	}
 	log.Info("agent-factory starting", "version", version.Version, "namespace", ns)
 	return g.Wait()
 }

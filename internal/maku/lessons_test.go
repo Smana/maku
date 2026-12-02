@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -25,8 +26,14 @@ func TestClientLessons(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"lesson":{"id":"L-2","number":2,"version":1,"state":"active","text":"Test rule.","class":"","paths":[],"taughtBy":"bob","source":"","recallCount":0,"lastRecalledAt":null,"notRelevantCount":0,"createdAt":"2026-12-01T09:00:00Z","updatedAt":"2026-12-01T09:00:00Z"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/lessons/o/n/2/actions":
+			if strings.Contains(lastBody, `"codify"`) {
+				_, _ = w.Write([]byte(`{"lesson":{"id":"L-2","number":2,"version":1,"state":"active","text":"Test rule.","class":"docs","paths":[],"taughtBy":"bob","source":"","recallCount":12,"lastRecalledAt":null,"notRelevantCount":0,"readyToCodify":true,"codifyPR":42,"createdAt":"2026-12-01T09:00:00Z","updatedAt":"2026-12-01T09:00:00Z"},"pullRequest":{"number":42,"url":"https://github.com/o/n/pull/42","created":true}}`))
+				return
+			}
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"code":"not_permitted","message":"You need write access to o/n to stop a lesson."}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/lessons/o/n/1":
+			_, _ = w.Write([]byte(`{"lesson":{"id":"L-1","number":1,"version":2,"state":"active","text":"Updated rule.","class":"helm","paths":["charts/**"],"taughtBy":"bob","source":"","recallCount":2,"lastRecalledAt":null,"notRelevantCount":0,"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -71,5 +78,30 @@ func TestClientLessons(t *testing.T) {
 	var lerr *LessonError
 	if !errors.As(err, &lerr) || lerr.Status != http.StatusForbidden || lerr.Message != "You need write access to o/n to stop a lesson." {
 		t.Fatalf("ActOnLesson error = %v", err)
+	}
+
+	newText := "Updated rule."
+	newClass := "helm"
+	newPaths := []string{"charts/**"}
+	edited, err := c.EditLesson(t.Context(), "o/n", 1, EditLessonRequest{
+		Version: 1,
+		Text:    &newText,
+		Class:   &newClass,
+		Paths:   &newPaths,
+	})
+	if err != nil {
+		t.Fatalf("EditLesson: %v", err)
+	}
+	if lastMethod != http.MethodPatch || lastPath != "/api/lessons/o/n/1" || edited.Lesson.Version != 2 || edited.Lesson.Text != "Updated rule." {
+		t.Fatalf("edited = %s %s %+v", lastMethod, lastPath, edited)
+	}
+
+	codified, err := c.CodifyLesson(t.Context(), "o/n", 2)
+	if err != nil {
+		t.Fatalf("CodifyLesson: %v", err)
+	}
+	if codified.PullRequest.Number != 42 || codified.PullRequest.URL != "https://github.com/o/n/pull/42" ||
+		codified.Lesson.CodifyPR == nil || *codified.Lesson.CodifyPR != 42 {
+		t.Fatalf("codified = %+v", codified)
 	}
 }

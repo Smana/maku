@@ -102,6 +102,9 @@ describe("mountLessonsPage", () => {
     expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
     expect(app.querySelector('button[data-act="stop-lesson"]')).toBeNull();
     expect(app.querySelector('button[data-act="resume-lesson"]')).toBeNull();
+    expect(app.querySelector('button[data-act="edit-lesson"]')).toBeNull();
+    expect(app.querySelector('button[data-act="codify-lesson"]')).toBeNull();
+    expect(app.querySelector(".lesson-votes")).toBeNull();
   });
 
   it("shows server refusal message verbatim and renders untrusted text as text only", async () => {
@@ -336,5 +339,185 @@ describe("mountLessonsPage", () => {
 
     await vi.waitFor(() => expect(app.textContent).toContain("Always run checks."));
     expect(app.querySelector(".lessons-notice")?.textContent).toBe("Lesson saved.");
+  });
+
+  it("lets writers edit inline sending the loaded version and surfaces 409 conflicts", async () => {
+    let current = {
+      id: "L-1",
+      number: 1,
+      version: 3,
+      state: "active",
+      text: "Old rule.",
+      class: "docs",
+      paths: ["docs/**"],
+      taughtBy: "bob",
+      source: "",
+      recallCount: 1,
+      lastRecalledAt: null,
+      notRelevantCount: 0,
+      readyToCodify: false,
+      createdAt: "2026-12-01T08:00:00Z",
+      updatedAt: "2026-12-01T08:00:00Z",
+    };
+    const patches: unknown[] = [];
+    let failConflict = false;
+
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH" && url === "/api/lessons/smana/maku/1") {
+        const body = JSON.parse(String(init.body)) as { version: number; text?: string; class?: string; paths?: string[] };
+        patches.push(body);
+        if (failConflict) {
+          return jsonResp({ code: "version_conflict", message: "L-1 changed since you opened it; reload." }, 409);
+        }
+        current = {
+          ...current,
+          version: current.version + 1,
+          text: body.text ?? current.text,
+          class: body.class ?? current.class,
+          paths: body.paths ?? current.paths,
+        };
+        return jsonResp({ lesson: current });
+      }
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true, canEdit: true, canCodify: true },
+          lessons: [current],
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    app.querySelector<HTMLButtonElement>('button[data-act="edit-lesson"]')!.click();
+    const form = app.querySelector<HTMLFormElement>('form[data-act="edit-lesson-form"]')!;
+    expect(form).not.toBeNull();
+    form.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "New rule.";
+    form.querySelector<HTMLInputElement>('input[name="class"]')!.value = "helm";
+    form.querySelector<HTMLInputElement>('input[name="paths"]')!.value = "charts/**, docs/**";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(app.textContent).toContain("New rule."));
+    expect(patches[0]).toEqual({ version: 3, text: "New rule.", class: "helm", paths: ["charts/**", "docs/**"] });
+    expect(app.querySelector(".lessons-notice")?.textContent).toBe("Lesson updated.");
+
+    failConflict = true;
+    app.querySelector<HTMLButtonElement>('button[data-act="edit-lesson"]')!.click();
+    const form2 = app.querySelector<HTMLFormElement>('form[data-act="edit-lesson-form"]')!;
+    form2.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = "Stale edit.";
+    form2.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() =>
+      expect(app.querySelector(".lessons-notice")?.textContent).toBe("L-1 changed since you opened it; reload."),
+    );
+  });
+
+  it("lists suspended lessons first with vote details, cap report, ready-to-codify badge, and Codify PR link", async () => {
+    let codifyPR: number | null = null;
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/lessons/smana/maku/1/actions") {
+        codifyPR = 42;
+        return jsonResp({
+          lesson: {
+            id: "L-1",
+            number: 1,
+            version: 1,
+            state: "active",
+            text: "Proven rule.",
+            class: "docs",
+            paths: [],
+            taughtBy: "bob",
+            source: "",
+            recallCount: 12,
+            lastRecalledAt: "2026-12-01T10:00:00Z",
+            notRelevantCount: 0,
+            readyToCodify: true,
+            codifyPR,
+            createdAt: "2026-11-01T10:00:00Z",
+            updatedAt: "2026-12-01T10:00:00Z",
+          },
+          pullRequest: { number: 42, url: "https://github.com/Smana/maku/pull/42", created: true },
+        });
+      }
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true, canEdit: true, canCodify: true },
+          omittedLastRun: 3,
+          lessons: [
+            {
+              id: "L-1",
+              number: 1,
+              version: 1,
+              state: "active",
+              text: "Proven rule.",
+              class: "docs",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 12,
+              lastRecalledAt: "2026-12-01T10:00:00Z",
+              notRelevantCount: 0,
+              readyToCodify: true,
+              codifyPR,
+              createdAt: "2026-11-01T10:00:00Z",
+              updatedAt: "2026-12-01T10:00:00Z",
+            },
+            {
+              id: "L-2",
+              number: 2,
+              version: 1,
+              state: "suspended",
+              text: "Noisy rule.",
+              class: "docs",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 3,
+              lastRecalledAt: "2026-12-01T09:00:00Z",
+              notRelevantCount: 3,
+              attention: "suspended_by_votes",
+              votes: [
+                { actor: "alice", roomID: "r1", at: "2026-12-01T09:00:00Z" },
+                { actor: "carol", roomID: "r1", at: "2026-12-01T09:01:00Z" },
+                { actor: "dave", roomID: "r2", at: "2026-12-01T09:02:00Z" },
+              ],
+              createdAt: "2026-11-15T10:00:00Z",
+              updatedAt: "2026-12-01T09:02:00Z",
+            },
+          ],
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    expect(app.querySelector(".lessons-cap-notice")?.textContent).toBe(
+      "3 active lessons did not fit in the last run. Stop or codify some.",
+    );
+
+    const cards = app.querySelectorAll(".lesson-card");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector(".lesson-id")?.textContent).toBe("L-2");
+    expect(cards[0].textContent).toContain("Suspended: 3 people marked it not relevant");
+    expect(cards[0].querySelector(".lesson-votes")?.textContent).toContain("alice (r1)");
+    expect(cards[0].querySelector('button[data-act="resume-lesson"]')).not.toBeNull();
+
+    expect(cards[1].querySelector(".lesson-id")?.textContent).toBe("L-1");
+    expect(cards[1].querySelector(".lesson-ready")?.textContent).toBe("ready to codify");
+
+    const codifyBtn = cards[1].querySelector<HTMLButtonElement>('button[data-act="codify-lesson"]')!;
+    expect(codifyBtn).not.toBeNull();
+    codifyBtn.click();
+
+    await vi.waitFor(() => expect(app.querySelector(".lesson-pr-link")?.getAttribute("href")).toBe("https://github.com/Smana/maku/pull/42"));
+    expect(app.querySelector(".lesson-pr-link")?.textContent).toBe("PR #42");
   });
 });

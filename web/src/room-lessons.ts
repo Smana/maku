@@ -82,11 +82,24 @@ export function mountRoomLessons(
 
     const renderLessonItem = (run: RoomLessonRun, lesson: Lesson): HTMLLIElement => {
       const li = el("li", { className: "room-lesson-item" });
+      if (lesson.state === "suspended") {
+        li.dataset.attention = "suspended";
+      }
       const head = el("div", { className: "room-lesson-head" });
       head.append(
         el("span", { className: "lesson-id", textContent: lesson.id }),
         el("span", { className: "lesson-state", textContent: lesson.state }),
       );
+      if (lesson.state === "suspended") {
+        const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;
+        const people = count === 1 ? "person" : "people";
+        head.append(
+          el("span", {
+            className: "lesson-attention",
+            textContent: `Suspended: ${count} ${people} marked it not relevant`,
+          }),
+        );
+      }
       const scope = lesson.class || "All tasks";
       const paths = lesson.paths?.length ? ` · ${lesson.paths.join(", ")}` : "";
       head.append(el("span", { className: "room-lesson-scope", textContent: `${scope}${paths}` }));
@@ -107,14 +120,14 @@ export function mountRoomLessons(
       }
 
       const actions = el("div", { className: "room-lesson-actions" });
-      if (repo) {
+      if (repo && lesson.state === "active") {
         const voteBtn = button("Not relevant here", "not-relevant", () => {
           runAction(() =>
             actOnLesson(repo, lesson.number, { action: "not_relevant", roomID, runID: run.runID }, get),
           );
         });
         actions.append(voteBtn);
-        if (canStop && lesson.state === "active") {
+        if (canStop) {
           const stopBtn = button("Stop", "stop-lesson", () => {
             runAction(() => actOnLesson(repo, lesson.number, { action: "stop" }, get));
           });
@@ -122,7 +135,8 @@ export function mountRoomLessons(
         }
       }
 
-      li.append(head, text, meta, actions);
+      li.append(head, text, meta);
+      if (actions.childElementCount > 0) li.append(actions);
       return li;
     };
 

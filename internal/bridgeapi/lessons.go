@@ -21,21 +21,25 @@ const maxLessonBody = 16 << 10
 // LessonStore is the store's repository-lesson operations used by the factory system API;
 // *store.Store implements it.
 type LessonStore interface {
-	TeachLesson(ctx context.Context, in store.LessonInput) (store.Lesson, error)
+	TeachLessonOnce(ctx context.Context, in store.LessonInput) (store.Lesson, bool, error)
 	ActOnLesson(ctx context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, error)
 	RecallLessons(ctx context.Context, req store.LessonRecall) (store.LessonRecallResult, error)
+	CodifyingLessons(ctx context.Context) ([]store.Lesson, error)
+	FinishCodify(ctx context.Context, repository string, number int, merged bool) (store.Lesson, error)
 }
 
 var _ LessonStore = (*store.Store)(nil)
 
 type bridgeLesson struct {
-	ID      string   `json:"id"`
-	Number  int      `json:"number"`
-	Version int      `json:"version"`
-	Text    string   `json:"text"`
-	Class   string   `json:"class,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	State   string   `json:"state"`
+	Repository string   `json:"repository,omitempty"`
+	ID         string   `json:"id"`
+	Number     int      `json:"number"`
+	Version    int      `json:"version"`
+	Text       string   `json:"text"`
+	Class      string   `json:"class,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	State      string   `json:"state"`
+	CodifyPR   *int     `json:"codifyPR,omitempty"`
 }
 
 func toBridgeLesson(l store.Lesson) bridgeLesson {
@@ -44,13 +48,15 @@ func toBridgeLesson(l store.Lesson) bridgeLesson {
 		paths = []string{}
 	}
 	return bridgeLesson{
-		ID:      lessons.ID(l.Number),
-		Number:  l.Number,
-		Version: l.Version,
-		Text:    l.Text,
-		Class:   l.Class,
-		Paths:   paths,
-		State:   string(l.State),
+		Repository: l.Repository,
+		ID:         lessons.ID(l.Number),
+		Number:     l.Number,
+		Version:    l.Version,
+		Text:       l.Text,
+		Class:      l.Class,
+		Paths:      paths,
+		State:      string(l.State),
+		CodifyPR:   l.CodifyPR,
 	}
 }
 
@@ -163,7 +169,7 @@ func (s *Server) teachLesson(w http.ResponseWriter, r *http.Request) {
 		s.logFailure(w, err, "clean lesson text", "repository", in.Repository)
 		return
 	}
-	l, err := s.Lessons.TeachLesson(r.Context(), store.LessonInput{
+	l, created, err := s.Lessons.TeachLessonOnce(r.Context(), store.LessonInput{
 		Repository: in.Repository,
 		Text:       cleanText,
 		Class:      in.Class,
@@ -182,7 +188,7 @@ func (s *Server) teachLesson(w http.ResponseWriter, r *http.Request) {
 		s.logFailure(w, err, "teach lesson", "repository", in.Repository)
 		return
 	}
-	if s.Metrics != nil {
+	if created && s.Metrics != nil {
 		s.Metrics.LearningAction(r.Context(), l.Repository, string(lessons.Teach))
 	}
 	reply(w, http.StatusCreated, map[string]any{"lesson": toBridgeLesson(l)})
@@ -291,4 +297,63 @@ func (s *Server) recallLessons(w http.ResponseWriter, r *http.Request) {
 		Lessons: out,
 		Omitted: res.Omitted,
 	})
+}
+
+// codifyingLessons: GET /v1/lessons/codifying, OutputClient only.
+func (s *Server) codifyingLessons(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+
+	ls, err := s.Lessons.CodifyingLessons(r.Context())
+	if err != nil {
+		s.logFailure(w, err, "list codifying lessons")
+		return
+	}
+	out := make([]bridgeLesson, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, toBridgeLesson(l))
+	}
+	reply(w, http.StatusOK, map[string]any{"lessons": out})
+}
+
+// finishCodify: POST /v1/lessons/{owner}/{name}/{number}/codified, OutputClient only.
+func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+
+	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if !validLessonRepo(repo) || err != nil || num < 1 {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return
+	}
+	var in struct {
+		Merged bool `json:"merged"`
+	}
+	if !decodeLessonBody(w, r, &in) {
+		return
+	}
+	l, err := s.Lessons.FinishCodify(r.Context(), repo, num, in.Merged)
+	if err != nil {
+		var ref *lessons.RefusedError
+		switch {
+		case errors.Is(err, store.ErrNoLesson):
+			fail(w, http.StatusNotFound, wire.ReasonNoLesson)
+		case errors.As(err, &ref):
+			s.writeLessonRefusal(w, ref)
+		default:
+			s.logFailure(w, err, "finish codify lesson", "repository", repo, "number", num)
+		}
+		return
+	}
+	if in.Merged && s.Metrics != nil {
+		s.Metrics.LearningAction(r.Context(), l.Repository, string(lessons.Codify))
+	}
+	reply(w, http.StatusOK, map[string]any{"lesson": toBridgeLesson(l)})
 }

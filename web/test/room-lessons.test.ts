@@ -160,4 +160,41 @@ describe("mountRoomLessons", () => {
     expect(host.childElementCount).toBe(0);
     expect(host.textContent).toBe("");
   });
+
+  it("shows suspended state and message after the third vote refreshes the list", async () => {
+    let state = "active";
+    let notRelevantCount = 2;
+
+    const get = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        state = "suspended";
+        notRelevantCount = 3;
+        return jsonResp({ lesson: { ...makeLesson(1, state), notRelevantCount } });
+      }
+      return jsonResp({
+        enabled: true,
+        repository: "smana/maku",
+        viewer: { canTeach: false, canStop: false, canResume: false },
+        runs: [
+          {
+            runID: "r1aaaaaa",
+            role: "implementer",
+            outcome: "served",
+            at: "2026-12-01T10:00:00Z",
+            lessons: [{ ...makeLesson(1, state), notRelevantCount }],
+          },
+        ],
+      });
+    });
+
+    const host = document.createElement("div");
+    const ctrl = mountRoomLessons(host, "3kq7x2ma", get as unknown as typeof fetch);
+    await ctrl.refresh();
+
+    host.querySelector<HTMLButtonElement>('button[data-act="not-relevant"]')!.click();
+
+    await vi.waitFor(() => expect(host.querySelector(".lesson-state")?.textContent).toBe("suspended"));
+    expect(host.textContent).toContain("Suspended: 3 people marked it not relevant");
+    expect(host.querySelector('button[data-act="not-relevant"]')).toBeNull();
+  });
 });

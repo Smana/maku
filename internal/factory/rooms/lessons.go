@@ -16,10 +16,13 @@ import (
 )
 
 const (
-	lessonsRoute       = "/v1/lessons"
-	lessonActionsRoute = "/v1/lessons/{owner}/{name}/{number}/actions"
-	lessonsRecallRoute = "/v1/lessons/recall"
-	maxLessonReply     = 64 << 10
+	lessonsRoute          = "/v1/lessons"
+	lessonActionsRoute    = "/v1/lessons/{owner}/{name}/{number}/actions"
+	lessonsRecallRoute    = "/v1/lessons/recall"
+	lessonsCodifyingRoute = "/v1/lessons/codifying"
+	lessonCodifiedRoute   = "/v1/lessons/{owner}/{name}/{number}/codified"
+	maxLessonReply        = 64 << 10
+	maxCodifyingReply     = 512 << 10
 )
 
 var (
@@ -49,13 +52,15 @@ func (e *LessonRefusedError) Unwrap() error { return e.err }
 
 // Lesson is one repository lesson returned by the broker's system API.
 type Lesson struct {
-	ID      string   `json:"id"`
-	Number  int      `json:"number"`
-	Version int      `json:"version"`
-	Text    string   `json:"text"`
-	Class   string   `json:"class,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	State   string   `json:"state"`
+	Repository string   `json:"repository,omitempty"`
+	ID         string   `json:"id"`
+	Number     int      `json:"number"`
+	Version    int      `json:"version"`
+	Text       string   `json:"text"`
+	Class      string   `json:"class,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	State      string   `json:"state"`
+	CodifyPR   *int     `json:"codifyPR,omitempty"`
 }
 
 // TeachRequest is the payload sent to POST /v1/lessons.
@@ -161,4 +166,39 @@ func (c *Client) Recall(ctx context.Context, in RecallRequest) (Recall, error) {
 		return Recall{}, mapLessonError(err)
 	}
 	return out, nil
+}
+
+// CodifyingLessons lists all active lessons with an open codify pull request across all
+// repositories.
+func (c *Client) CodifyingLessons(ctx context.Context) ([]Lesson, error) {
+	var out struct {
+		Lessons []Lesson `json:"lessons"`
+	}
+	if err := c.call(ctx, http.MethodGet, lessonsCodifyingRoute, lessonsCodifyingRoute, "", "", nil, maxCodifyingReply, &out); err != nil {
+		return nil, mapLessonError(err)
+	}
+	return out.Lessons, nil
+}
+
+// FinishCodify completes a codify pull request on the broker: when merged is true, the lesson
+// transitions to codified; when false, its codify PR reference is cleared.
+func (c *Client) FinishCodify(ctx context.Context, repository string, number int, merged bool) (Lesson, error) {
+	owner, name, err := splitRepo(repository)
+	if err != nil {
+		return Lesson{}, err
+	}
+	if number < 1 {
+		return Lesson{}, fmt.Errorf("rooms: lesson number %d must be positive", number)
+	}
+	path := "/v1/lessons/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/" + strconv.Itoa(number) + "/codified"
+	in := struct {
+		Merged bool `json:"merged"`
+	}{Merged: merged}
+	var out struct {
+		Lesson Lesson `json:"lesson"`
+	}
+	if err := c.call(ctx, http.MethodPost, lessonCodifiedRoute, path, "", "", in, maxLessonReply, &out); err != nil {
+		return Lesson{}, mapLessonError(err)
+	}
+	return out.Lesson, nil
 }

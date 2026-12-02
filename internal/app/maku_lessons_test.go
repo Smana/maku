@@ -30,26 +30,32 @@ type lessonBrokerCall struct {
 }
 
 type fakeLessonBroker struct {
-	srv      *httptest.Server
-	mu       sync.Mutex
-	calls    []lessonBrokerCall
-	listBody string
-	listCode int
-	postCode int
-	postBody string
-	actCode  int
-	actBody  string
+	srv       *httptest.Server
+	mu        sync.Mutex
+	calls     []lessonBrokerCall
+	listBody  string
+	listCode  int
+	postCode  int
+	postBody  string
+	patchCode int
+	patchBody string
+	actCode   int
+	actBody   string
+	codifyOut string
 }
 
 func newFakeLessonBroker(t *testing.T) *fakeLessonBroker {
 	t.Helper()
 	b := &fakeLessonBroker{
-		listCode: http.StatusOK,
-		listBody: `{"enabled":true,"repository":"o/n","viewer":{"canTeach":true,"canStop":true,"canResume":true},"lessons":[{"id":"L-1","number":1,"version":1,"state":"active","text":"Run task check.","class":"docs","paths":["docs/**"],"taughtBy":"bob","source":"https://github.com/o/n/issues/1","recallCount":4,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"createdAt":"2026-11-30T08:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}]}`,
-		postCode: http.StatusCreated,
-		postBody: `{"lesson":{"id":"L-2","number":2,"version":1,"state":"active","text":"Check charts.","class":"docs","paths":["charts/**"],"taughtBy":"bob","source":"","recallCount":0,"lastRecalledAt":null,"notRelevantCount":0,"createdAt":"2026-12-01T11:00:00Z","updatedAt":"2026-12-01T11:00:00Z"}}`,
-		actCode:  http.StatusOK,
-		actBody:  `{"lesson":{"id":"L-1","number":1,"version":1,"state":"stopped","text":"Run task check.","class":"docs","paths":["docs/**"],"taughtBy":"bob","source":"","recallCount":4,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"createdAt":"2026-11-30T08:00:00Z","updatedAt":"2026-12-01T11:05:00Z"}}`,
+		listCode:  http.StatusOK,
+		listBody:  `{"enabled":true,"repository":"o/n","viewer":{"canTeach":true,"canStop":true,"canResume":true},"lessons":[{"id":"L-1","number":1,"version":1,"state":"active","text":"Run task check.","class":"docs","paths":["docs/**"],"taughtBy":"bob","source":"https://github.com/o/n/issues/1","recallCount":4,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"createdAt":"2026-11-30T08:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}]}`,
+		postCode:  http.StatusCreated,
+		postBody:  `{"lesson":{"id":"L-2","number":2,"version":1,"state":"active","text":"Check charts.","class":"docs","paths":["charts/**"],"taughtBy":"bob","source":"","recallCount":0,"lastRecalledAt":null,"notRelevantCount":0,"createdAt":"2026-12-01T11:00:00Z","updatedAt":"2026-12-01T11:00:00Z"}}`,
+		patchCode: http.StatusOK,
+		patchBody: `{"lesson":{"id":"L-1","number":1,"version":2,"state":"active","text":"Updated task check.","class":"helm","paths":["charts/**"],"taughtBy":"bob","source":"https://github.com/o/n/issues/1","recallCount":4,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"createdAt":"2026-11-30T08:00:00Z","updatedAt":"2026-12-01T11:10:00Z"}}`,
+		actCode:   http.StatusOK,
+		actBody:   `{"lesson":{"id":"L-1","number":1,"version":1,"state":"stopped","text":"Run task check.","class":"docs","paths":["docs/**"],"taughtBy":"bob","source":"","recallCount":4,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"createdAt":"2026-11-30T08:00:00Z","updatedAt":"2026-12-01T11:05:00Z"}}`,
+		codifyOut: `{"lesson":{"id":"L-1","number":1,"version":1,"state":"active","text":"Run task check.","class":"docs","paths":["docs/**"],"taughtBy":"bob","source":"","recallCount":10,"lastRecalledAt":"2026-12-01T10:00:00Z","notRelevantCount":0,"readyToCodify":true,"codifyPR":42,"createdAt":"2026-11-01T08:00:00Z","updatedAt":"2026-12-01T11:15:00Z"},"pullRequest":{"number":42,"url":"https://github.com/o/n/pull/42","created":true}}`,
 	}
 	b.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -62,7 +68,9 @@ func newFakeLessonBroker(t *testing.T) *fakeLessonBroker {
 		})
 		listCode, listBody := b.listCode, b.listBody
 		postCode, postBody := b.postCode, b.postBody
+		patchCode, patchBody := b.patchCode, b.patchBody
 		actCode, actBody := b.actCode, b.actBody
+		codifyOut := b.codifyOut
 		b.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
@@ -73,7 +81,15 @@ func newFakeLessonBroker(t *testing.T) *fakeLessonBroker {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/lessons":
 			w.WriteHeader(postCode)
 			_, _ = w.Write([]byte(postBody))
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/lessons/"):
+			w.WriteHeader(patchCode)
+			_, _ = w.Write([]byte(patchBody))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/lessons/") && strings.HasSuffix(r.URL.Path, "/actions"):
+			if strings.Contains(string(raw), `"codify"`) && actCode == http.StatusOK {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(codifyOut))
+				return
+			}
 			w.WriteHeader(actCode)
 			_, _ = w.Write([]byte(actBody))
 		default:
@@ -139,6 +155,22 @@ func TestLearningIsDispatched(t *testing.T) {
 	out.Reset()
 	if err := m.Run(t.Context(), []string{"learning", "resume", "--repo", "o/n", "L-1"}); err != nil {
 		t.Fatalf("learning resume: %v", err)
+	}
+
+	out.Reset()
+	if err := m.Run(t.Context(), []string{"learning", "edit", "--repo", "o/n", "L-1", "--text", "Updated task check.", "--class", "helm", "--paths", "charts/**"}); err != nil {
+		t.Fatalf("learning edit: %v", err)
+	}
+	if !strings.Contains(out.String(), "L-1 (v2): Updated task check.") {
+		t.Fatalf("edit output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := m.Run(t.Context(), []string{"learning", "codify", "--repo", "o/n", "L-1"}); err != nil {
+		t.Fatalf("learning codify: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != "https://github.com/o/n/pull/42" {
+		t.Fatalf("codify output = %q, want PR URL", out.String())
 	}
 }
 
@@ -245,7 +277,7 @@ func TestHelpLearning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help learning: %v", err)
 	}
-	for _, want := range []string{"learning teach", "learning list", "learning show", "learning stop", "learning resume"} {
+	for _, want := range []string{"learning teach", "learning list", "learning show", "learning edit", "learning stop", "learning resume", "learning codify"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help learning missing %q:\n%s", want, out.String())
 		}
@@ -331,5 +363,21 @@ func TestLearningJSONOutput(t *testing.T) {
 	var shown maku.Lesson
 	if err := json.Unmarshal(out.Bytes(), &shown); err != nil || shown.ID != "L-1" {
 		t.Fatalf("show --json = %s (err=%v)", out.String(), err)
+	}
+
+	out.Reset()
+	if err := m.Run(t.Context(), []string{"learning", "edit", "--repo", "o/n", "--json", "L-1", "--text", "Updated task check."}); err != nil {
+		t.Fatalf("learning edit --json: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != b.patchBody {
+		t.Fatalf("edit --json = %s, want %s", out.String(), b.patchBody)
+	}
+
+	out.Reset()
+	if err := m.Run(t.Context(), []string{"learning", "codify", "--repo", "o/n", "--json", "L-1"}); err != nil {
+		t.Fatalf("learning codify --json: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != b.codifyOut {
+		t.Fatalf("codify --json = %s, want %s", out.String(), b.codifyOut)
 	}
 }

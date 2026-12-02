@@ -9,6 +9,14 @@ export interface LessonViewer {
   canTeach: boolean;
   canStop: boolean;
   canResume: boolean;
+  canEdit?: boolean;
+  canCodify?: boolean;
+}
+
+export interface LessonVote {
+  actor: string;
+  roomID: string;
+  at: string;
 }
 
 export interface Lesson {
@@ -24,6 +32,10 @@ export interface Lesson {
   recallCount: number;
   lastRecalledAt: string | null;
   notRelevantCount: number;
+  votes?: LessonVote[];
+  attention?: string;
+  readyToCodify?: boolean;
+  codifyPR?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -62,10 +74,28 @@ export interface TeachLessonPayload {
   seq?: number;
 }
 
+export interface EditLessonPayload {
+  version: number;
+  text?: string;
+  class?: string;
+  paths?: string[];
+}
+
 export interface LessonActionPayload {
-  action: "stop" | "resume" | "not_relevant";
+  action: "stop" | "resume" | "not_relevant" | "codify";
   roomID?: string;
   runID?: string;
+}
+
+export interface CodifyPullRequest {
+  number: number;
+  url: string;
+  created: boolean;
+}
+
+export interface CodifyLessonResult {
+  lesson: Lesson;
+  pullRequest: CodifyPullRequest;
 }
 
 export class LessonError extends Error {
@@ -114,6 +144,28 @@ export async function teachLesson(payload: TeachLessonPayload, get: typeof fetch
   return body.lesson;
 }
 
+export async function editLesson(
+  repo: string,
+  number: number,
+  payload: EditLessonPayload,
+  get: typeof fetch = fetch,
+): Promise<Lesson> {
+  const [owner, name] = repo.split("/");
+  const path = `/api/lessons/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/${number}`;
+  const r = await api(
+    path,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    get,
+  );
+  if (!r.ok) throw await readLessonError(r);
+  const body = (await r.json()) as { lesson: Lesson };
+  return body.lesson;
+}
+
 export async function actOnLesson(
   repo: string,
   number: number,
@@ -134,6 +186,26 @@ export async function actOnLesson(
   if (!r.ok) throw await readLessonError(r);
   const body = (await r.json()) as { lesson: Lesson };
   return body.lesson;
+}
+
+export async function codifyLesson(
+  repo: string,
+  number: number,
+  get: typeof fetch = fetch,
+): Promise<CodifyLessonResult> {
+  const [owner, name] = repo.split("/");
+  const path = `/api/lessons/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/${number}/actions`;
+  const r = await api(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "codify" }),
+    },
+    get,
+  );
+  if (!r.ok) throw await readLessonError(r);
+  return (await r.json()) as CodifyLessonResult;
 }
 
 export async function fetchRoomLessons(roomID: string, get: typeof fetch = fetch): Promise<RoomLessonsResponse> {

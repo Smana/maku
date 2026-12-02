@@ -9,6 +9,8 @@ import { mountBrand } from "./brand";
 import { button, el, labelled, named } from "./controls";
 import {
   actOnLesson,
+  codifyLesson,
+  editLesson,
   fetchLessonRepositories,
   fetchLessons,
   teachLesson,
@@ -70,8 +72,32 @@ function copyableExample(title: string, text: string, onCopied: (msg: string) =>
 }
 
 function sortAttentionFirst(items: Lesson[]): Lesson[] {
-  const attention = (s: string) => (s === "suspended" || s === "proposed" ? 0 : 1);
+  const attention = (s: string) => (s === "suspended" ? 0 : s === "proposed" ? 1 : 2);
   return [...items].sort((a, b) => attention(a.state) - attention(b.state));
+}
+
+function safePullRequestLink(repo: string, prNumber: number, explicitURL?: string): HTMLAnchorElement | null {
+  let href = "";
+  if (explicitURL) {
+    try {
+      const u = new URL(explicitURL);
+      if (u.protocol === "https:" || u.protocol === "http:") href = u.href;
+    } catch {
+      // Fall back below.
+    }
+  }
+  if (!href && /^[^/\s]+\/[^/\s]+$/.test(repo)) {
+    const [owner, name] = repo.split("/");
+    href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pull/${prNumber}`;
+  }
+  if (!href) return null;
+  return el("a", {
+    className: "lesson-pr-link",
+    href,
+    textContent: `PR #${prNumber}`,
+    rel: "noopener noreferrer",
+    target: "_blank",
+  });
 }
 
 export async function mountLessonsPage(
@@ -125,6 +151,7 @@ export async function mountLessonsPage(
 
   let inFlight = false;
   let loadSeq = 0;
+  const codifyPRUrls = new Map<number, string>();
 
   const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => {
     notice.textContent = msg;
@@ -259,7 +286,96 @@ export async function mountLessonsPage(
     return form;
   };
 
-  const renderLessonCard = (repo: string, lesson: Lesson, canStop: boolean, canResume: boolean): HTMLElement => {
+  const renderEditForm = (repo: string, lesson: Lesson, onCancel: () => void): HTMLFormElement => {
+    const form = el("form", { className: "lesson-edit-form" });
+    form.dataset.act = "edit-lesson-form";
+
+    const textField = named(
+      el("textarea", {
+        name: "text",
+        rows: 2,
+        maxLength: 500,
+        required: true,
+        value: lesson.text,
+      }),
+      "Lesson rule",
+    );
+    const classField = named(
+      el("input", { type: "text", name: "class", value: lesson.class, placeholder: "All tasks (optional)" }),
+      "Task class",
+    );
+    const pathsField = named(
+      el("input", {
+        type: "text",
+        name: "paths",
+        value: (lesson.paths ?? []).join(", "),
+        placeholder: "charts/**, docs/** (optional)",
+      }),
+      "Path globs",
+    );
+    const fields = el("div", { className: "lessons-teach-grid" });
+    fields.append(
+      labelled("Rule", textField),
+      labelled("Task class", classField),
+      labelled("Paths", pathsField),
+    );
+
+    const formActions = el("div", { className: "lesson-actions" });
+    const saveBtn = el("button", { type: "submit", className: "primary", textContent: "Save" });
+    const cancelBtn = button("Cancel", "cancel-edit-lesson", onCancel);
+    formActions.append(saveBtn, cancelBtn);
+    form.append(fields, formActions);
+
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      if (inFlight) return;
+      const text = textField.value.trim();
+      if (!text) {
+        setNotice("Write the lesson text before saving it.", "bad");
+        return;
+      }
+      const paths = pathsField.value
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      inFlight = true;
+      setActionButtonsDisabled(true);
+      setNotice("");
+      void editLesson(
+        repo,
+        lesson.number,
+        {
+          version: lesson.version,
+          text,
+          class: classField.value.trim(),
+          paths,
+        },
+        get,
+      )
+        .then(async () => {
+          await load({ msg: "Lesson updated.", tone: "ok" });
+        })
+        .catch((err) => {
+          if (!(err instanceof SignInRequired)) {
+            setNotice(err instanceof Error ? err.message : String(err), "bad");
+          }
+        })
+        .finally(() => {
+          inFlight = false;
+          setActionButtonsDisabled(false);
+        });
+    };
+    return form;
+  };
+
+  const renderLessonCard = (
+    repo: string,
+    lesson: Lesson,
+    canStop: boolean,
+    canResume: boolean,
+    canEdit: boolean,
+    canCodify: boolean,
+  ): HTMLElement => {
     const card = el("article", { className: "lesson-card" });
     if (lesson.state === "suspended" || lesson.state === "proposed") {
       card.dataset.attention = lesson.state;
@@ -271,14 +387,19 @@ export async function mountLessonsPage(
       el("span", { className: "lesson-state", textContent: lesson.state }),
     );
     if (lesson.state === "suspended") {
+      const count = lesson.notRelevantCount > 0 ? lesson.notRelevantCount : 3;
+      const people = count === 1 ? "person" : "people";
       head.append(
         el("span", {
           className: "lesson-attention",
-          textContent: "Suspended after not-relevant votes",
+          textContent: `Suspended: ${count} ${people} marked it not relevant`,
         }),
       );
     } else if (lesson.state === "proposed") {
       head.append(el("span", { className: "lesson-attention", textContent: "Proposed" }));
+    }
+    if (lesson.readyToCodify) {
+      head.append(el("span", { className: "lesson-ready", textContent: "ready to codify" }));
     }
 
     const body = el("p", { className: "lesson-text", textContent: lesson.text });
@@ -299,7 +420,36 @@ export async function mountLessonsPage(
 
     card.append(head, body, meta);
 
+    if (canEdit && lesson.votes?.length) {
+      const summary = lesson.votes
+        .map((v) => (v.roomID ? `${v.actor} (${v.roomID})` : v.actor))
+        .join(", ");
+      card.append(
+        el("p", {
+          className: "lesson-votes",
+          textContent: `Marked not relevant by: ${summary}`,
+        }),
+      );
+    }
+
+    const editHost = el("div", { className: "lesson-edit-host" });
+    card.append(editHost);
+
     const actions = el("div", { className: "lesson-actions" });
+    if (canEdit && lesson.state !== "codified" && lesson.state !== "dismissed") {
+      const editBtn = button("Edit", "edit-lesson", () => {
+        if (editHost.childElementCount > 0) {
+          editHost.replaceChildren();
+          return;
+        }
+        editHost.replaceChildren(
+          renderEditForm(repo, lesson, () => {
+            editHost.replaceChildren();
+          }),
+        );
+      });
+      actions.append(editBtn);
+    }
     if (canStop && lesson.state === "active") {
       const stopBtn = button("Stop", "stop-lesson", () => {
         if (inFlight) return;
@@ -344,6 +494,38 @@ export async function mountLessonsPage(
       });
       actions.append(resumeBtn);
     }
+    if (lesson.codifyPR) {
+      const prLink = safePullRequestLink(repo, lesson.codifyPR, codifyPRUrls.get(lesson.number));
+      if (prLink) actions.append(prLink);
+      else actions.append(el("span", { className: "lesson-pr-link", textContent: `PR #${lesson.codifyPR}` }));
+    } else if (canCodify && lesson.state === "active") {
+      const codifyBtn = button("Codify", "codify-lesson", () => {
+        if (inFlight) return;
+        inFlight = true;
+        setActionButtonsDisabled(true);
+        setNotice("");
+        void codifyLesson(repo, lesson.number, get)
+          .then(async (res) => {
+            if (res.pullRequest?.url) {
+              codifyPRUrls.set(lesson.number, res.pullRequest.url);
+            }
+            const msg = res.pullRequest?.created
+              ? `Opened pull request #${res.pullRequest.number}.`
+              : `Pull request #${res.pullRequest.number} is already open.`;
+            await load({ msg, tone: "ok" });
+          })
+          .catch((err) => {
+            if (!(err instanceof SignInRequired)) {
+              setNotice(err instanceof Error ? err.message : String(err), "bad");
+            }
+          })
+          .finally(() => {
+            inFlight = false;
+            setActionButtonsDisabled(false);
+          });
+      });
+      actions.append(codifyBtn);
+    }
     if (actions.childElementCount > 0) card.append(actions);
     return card;
   };
@@ -352,6 +534,8 @@ export async function mountLessonsPage(
     controls.hidden = false;
     const repo = data.repository || currentRepo;
     const viewer = data.viewer ?? { canTeach: false, canStop: false, canResume: false };
+    const canEdit = viewer.canEdit ?? viewer.canTeach;
+    const canCodify = viewer.canCodify ?? viewer.canStop;
     const lessons = sortAttentionFirst(data.lessons ?? []);
     const nodes: HTMLElement[] = [];
 
@@ -393,7 +577,7 @@ export async function mountLessonsPage(
     } else {
       const list = el("div", { className: "lessons-list" });
       for (const l of lessons) {
-        list.append(renderLessonCard(repo, l, viewer.canStop, viewer.canResume));
+        list.append(renderLessonCard(repo, l, viewer.canStop, viewer.canResume, canEdit, canCodify));
       }
       nodes.push(list);
     }
@@ -429,6 +613,7 @@ export async function mountLessonsPage(
 
   repoSelect.onchange = () => {
     currentRepo = repoSelect.value;
+    codifyPRUrls.clear();
     void load();
   };
   stateSelect.onchange = () => {
@@ -440,6 +625,7 @@ export async function mountLessonsPage(
     const val = manualInput.value.trim();
     if (!val) return;
     currentRepo = val;
+    codifyPRUrls.clear();
     populateRepos([...[...repoSelect.options].map((o) => o.value), val]);
     manualInput.value = "";
     void load();

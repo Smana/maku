@@ -67,6 +67,10 @@ spec:
         variables.annotations[?k].orValue('') == variables.oldAnnotations[?k].orValue(''))
       message: "the maku.ogenki.io/egress-install and egress-install-until annotations are set at create, by the run-controller, and never change"
     - expression: >-
+        request.operation != 'UPDATE' ||
+        variables.annotations[?'agents.ogenki.io/lessons'].orValue('') == variables.oldAnnotations[?'agents.ogenki.io/lessons'].orValue('')
+      message: "the agents.ogenki.io/lessons annotation is set at create, by the run-controller, and never changes"
+    - expression: >-
         variables.annotations[?'maku.ogenki.io/egress-install-closed'].orValue('true') == 'true' &&
         (!('maku.ogenki.io/egress-install-closed' in variables.oldAnnotations) || 'maku.ogenki.io/egress-install-closed' in variables.annotations)
       message: "maku.ogenki.io/egress-install-closed is \"true\" or absent, and once set it stays: an install set never reopens"
