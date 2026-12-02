@@ -29,7 +29,7 @@ flowchart LR
     EGP["egress-proxy (:3128 CONNECT)"]
   end
   subgraph core["Trusted control plane"]
-    BRK["room-broker (:8080 / :8443)"]
+    BRK["maku-broker (:8080 / :8443)"]
     PG[("Postgres room log\n(append-only RLS)")]
     FAC["agent-factory & minter (:8082)"]
     GW["agentgateway (provider keys)"]

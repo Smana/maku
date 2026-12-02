@@ -20,6 +20,10 @@ Binaries, container images, listening ports, release tags, Kubernetes resources 
 | `:9090` | maku-factory | Metrics and probes |
 | `:9090` | maku-run-controller | Metrics |
 | `:9091` | maku-run-controller | Probes (`/healthz`, `/readyz`) |
+| `:3128` | egress-proxy | The run pods' harnesses: HTTP `CONNECT` tunnels, Service `egress-proxy` in the release namespace (`charts/maku/templates/egress-proxy.yaml`) |
+| `:9090` | egress-proxy | Metrics |
+| `:9091` | egress-proxy | Probes (`/healthz`, `/readyz`) |
+| `127.0.0.1:9223` | maku-browser-gate | The harness's MCP calls, loopback only (`-listen`; a non-loopback address is refused); it forwards to Playwright MCP on `127.0.0.1:9224` (`-upstream`) |
 | `:8085` | maku-bridge | The kubelet's probes of the native sidecar (`HEALTH_ADDR`) |
 | `:8080` | maku-slack | Slack's events, `POST /slack/events` |
 | `:8081` | maku-slack | The broker's webhooks, `POST /webhooks`, cluster only |
@@ -34,6 +38,8 @@ Binaries, container images, listening ports, release tags, Kubernetes resources 
 | `maku-factory` | The factory's orchestrator in `agent-system`, two replicas, one leading; owns the `Task` CRD; chart `oci://ghcr.io/smana/charts/maku-factory` | `ghcr.io/smana/maku-factory` |
 | `maku-harness` | Main container of every `AgentRun` pod: OpenHands agent-server plus `agent-run`, the git credential helper, `gh` with the PR footer and the trailer hook ([`images/maku-harness`](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md)) | `ghcr.io/smana/maku-harness` |
 | `maku-run-controller` | A Deployment, on clusters without cloud-native-ref's Crossplane runtime; reconciles `maku.ogenki.io` AgentRuns into gVisor pods | `ghcr.io/smana/maku-run-controller` |
+| `egress-proxy` | The run-controller binary run as `maku-run-controller egress-proxy` (`cmd/maku-run-controller`): a Deployment (two replicas by default, `egressProxy.replicas`) in the release namespace, from `charts/maku`. A run pod's harness reaches the web only through it, and only the `host:port` pairs of its own `maku.ogenki.io/egress` annotation; tunnels are capped by `egressProxy.maxTunnels` and `maxTunnelsPerClient` | `ghcr.io/smana/maku-run-controller` |
+| `maku-browser-gate` | A loopback sidecar next to Playwright MCP in the browser container of a run that has a repository with `spec.screenshots` (`cmd/maku-browser-gate`, `internal/browsergate`): the tool allow-list, the loopback-only URL check, the screenshot count and image caps (`MAX_SCREENSHOTS`, `VISION`) and the read-only screenshot keep; see [browser verification]({{< relref "/docs/use/browser-verification.md" >}}) | `ghcr.io/smana/maku-browser` (`images/maku-browser`), set by `runController.images.browser` |
 | `maku-slack` | The factory's Slack App, a Deployment beside the factory; its config is `--config` or `SLACK_APP_CONFIG` ([Slack App]({{< relref "/docs/use/slack.md" >}})) | `ghcr.io/smana/maku-slack` |
 | `maku` | A developer's CLI: list, follow, post, queue and fork rooms; `maku setup` writes the maku-handoff Agent Skill for local coding agents; `maku token` for scripts. Never steers or approves: those stay in the web UI | Release assets `maku-{linux,darwin}-{amd64,arm64}` + `maku.sha256`; before a release, `go build ./cmd/maku` |
 
@@ -80,7 +86,7 @@ unreviewed branch code): see [verifying an image]({{< relref "/docs/reference/se
 | `Task` CRD | cluster; CRs in `agent-system` | `charts/maku-factory`, a copy of `config/crd/` | `api/factory/v1alpha1` here |
 | `maku` chart | broker, run controller, `Room` and `AgentRun` CRDs, runs namespace | `charts/maku` here | The umbrella for a cluster without cloud-native-ref; the laptop profile is the [one-run quickstart]({{< relref "/docs/contributing/one-run-quickstart.md" >}}). The broker runs `human.mode: local` and `runIssuers[].mode: tokenreview` there ([broker fields]({{< relref "/docs/reference/config.md#broker-fields" >}})); `room-broker migrate` is its schema init container |
 | Factory secrets: `agent-factory-github`, `agent-factory-merger`, `openbao-ca`, `agent-factory-oidc`, `agent-factory-intake` | `agent-system` | Mounted per the [chart README](https://github.com/Smana/maku/blob/main/charts/maku-factory/README.md), which names each secret's source | The platform's secret store |
-| `room-broker` Deployment and Service (`App` claim `room-broker`) | `agent-system` | [cloud-native-ref](https://github.com/Smana/cloud-native-ref) `infrastructure/base/room-broker/` | Image `ghcr.io/smana/maku-broker`, this repo |
+| `room-broker` Deployment and Service, the Kubernetes names of the `maku-broker` program (`App` claim `room-broker`; `charts/maku` renders the same names) | `agent-system` | [cloud-native-ref](https://github.com/Smana/cloud-native-ref) `infrastructure/base/room-broker/` | Image `ghcr.io/smana/maku-broker`, this repo |
 | `Room` CRD | cluster; CRs in `agent-system` | Vendored by cloud-native-ref as `crd-rooms.yaml` | `api/v1alpha1`, `config/crd/` here |
 | `SQLInstance xplane-rooms` (CNPG) | `agent-system` | cloud-native-ref | Composition in [crossplane-configuration](https://github.com/Smana/crossplane-configuration); migrations `internal/store/migrations/` here |
 | Retention CronJob `room-broker-retention` | `agent-system` | cloud-native-ref | The broker image, `retention` subcommand |

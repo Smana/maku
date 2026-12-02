@@ -15,7 +15,7 @@ troubleshooting and the kill switch see [Failures and alerts]({{< relref "/docs/
 
 ```mermaid
 flowchart LR
-  prom["Prometheus / VictoriaMetrics"] -->|":9090/metrics"| broker["room-broker"]
+  prom["Prometheus / VictoriaMetrics"] -->|":9090/metrics"| broker["maku-broker"]
   probes["kubelet probes"] -->|":9090 /startupz /readyz /healthz"| broker
   kprobes["kubelet probe"] -->|":8085 /healthz"| bridge["room-bridge"]
   bridge -->|":8000"| harness["harness"]
