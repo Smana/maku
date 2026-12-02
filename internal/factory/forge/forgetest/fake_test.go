@@ -366,3 +366,49 @@ func TestFakeCloseIssueSetsClosedAt(t *testing.T) {
 		t.Fatalf("CloseIssueNotPlanned got %+v, want StateReason=not_planned ClosedAt=%v", got2, now)
 	}
 }
+
+// issuesProbeAPI is what the issues probe reads beyond the schedule forge: the adapter and the
+// fake must never drift apart.
+type issuesProbeAPI interface {
+	OpenIssuesBy(ctx context.Context, creator string) ([]forge.Issue, error)
+	DefaultBranchDir(ctx context.Context, dir string) ([]forge.DirEntry, bool, error)
+}
+
+var (
+	_ issuesProbeAPI = (*Fake)(nil)
+	_ issuesProbeAPI = (*forge.GitHub)(nil)
+)
+
+// The issues probe's reads: the open issues one login opened, oldest first; a directory's files
+// and subdirectories, by path.
+func TestFakeOpenIssuesByAndDefaultBranchDir(t *testing.T) {
+	ctx := t.Context()
+	f := NewFake()
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	f.SetIssue(forge.Issue{Number: 9, Author: "runlore[bot]", State: "OPEN", CreatedAt: t0.Add(time.Hour)})
+	f.SetIssue(forge.Issue{Number: 8, Author: "runlore[bot]", CreatedAt: t0})
+	f.SetIssue(forge.Issue{Number: 7, Author: "runlore[bot]", State: "CLOSED", CreatedAt: t0})
+	f.SetIssue(forge.Issue{Number: 6, Author: "someone", State: "OPEN", CreatedAt: t0})
+	got, err := f.OpenIssuesBy(ctx, "runlore[bot]")
+	if err != nil || len(got) != 2 || got[0].Number != 8 || got[1].Number != 9 {
+		t.Fatalf("by author: %+v %v", got, err)
+	}
+	if all, _ := f.OpenIssuesBy(ctx, ""); len(all) != 3 {
+		t.Fatalf("any author: %+v", all)
+	}
+
+	f.SetFile("a.md", "x")
+	f.SetFile("incidents/b.md", "y")
+	f.SetFile("incidents/deep/c.md", "z")
+	root, found, err := f.DefaultBranchDir(ctx, "")
+	if want := fmt.Sprint([]forge.DirEntry{{Path: "a.md", Type: "file"}, {Path: "incidents", Type: "dir"}}); err != nil || !found || fmt.Sprint(root) != want {
+		t.Fatalf("root: %v %v %v, want %s", root, found, err, want)
+	}
+	inc, found, err := f.DefaultBranchDir(ctx, "incidents")
+	if want := fmt.Sprint([]forge.DirEntry{{Path: "incidents/b.md", Type: "file"}, {Path: "incidents/deep", Type: "dir"}}); err != nil || !found || fmt.Sprint(inc) != want {
+		t.Fatalf("incidents: %v %v %v, want %s", inc, found, err, want)
+	}
+	if _, found, _ := f.DefaultBranchDir(ctx, "missing"); found {
+		t.Fatal("an absent directory was found")
+	}
+}

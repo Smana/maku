@@ -569,6 +569,29 @@ func (f *Fake) IssuesByAuthorSince(_ context.Context, login string, since time.T
 	return out, nil
 }
 
+// OpenIssuesBy implements the forge's OpenIssuesBy: the stored open issues creator opened (anyone
+// when ""), oldest created first, unless FailLists made it fail.
+func (f *Fake) OpenIssuesBy(_ context.Context, creator string) ([]forge.Issue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []forge.Issue
+	for _, i := range f.issues {
+		if (i.State == "" || strings.EqualFold(i.State, "OPEN")) && (creator == "" || forge.SameLogin(i.Author, creator)) {
+			out = append(out, i)
+		}
+	}
+	slices.SortFunc(out, func(a, b forge.Issue) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return a.Number - b.Number
+	})
+	return out, nil
+}
+
 // FailLists makes every IssuesLabelledSince and IssuesByAuthorSince fail with err.
 func (f *Fake) FailLists(err error) {
 	f.mu.Lock()
@@ -1302,6 +1325,35 @@ func (f *Fake) DefaultBranchFile(_ context.Context, path string) (string, string
 		return "", "", false, forge.ErrNotAFile
 	}
 	return text, fmt.Sprintf("%x", sha256.Sum256([]byte(text)))[:40], true, nil
+}
+
+// DefaultBranchDir implements the forge's DefaultBranchDir over SetFile's files: the files and
+// directories directly under dir ("" is the root), by path. found is false for a directory no
+// file is under, the root excepted.
+func (f *Fake) DefaultBranchDir(_ context.Context, dir string) ([]forge.DirEntry, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	prefix := ""
+	if dir != "" {
+		prefix = strings.TrimSuffix(dir, "/") + "/"
+	}
+	seen := map[string]bool{}
+	var out []forge.DirEntry
+	for _, p := range slices.Sorted(maps.Keys(f.files)) {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok || rest == "" {
+			continue
+		}
+		e := forge.DirEntry{Path: p, Type: "file"}
+		if sub, _, nested := strings.Cut(rest, "/"); nested {
+			e = forge.DirEntry{Path: prefix + sub, Type: "dir"}
+		}
+		if !seen[e.Path] {
+			seen[e.Path] = true
+			out = append(out, e)
+		}
+	}
+	return out, dir == "" || len(out) > 0, nil
 }
 
 // BlobSHA is git's blob id of b, as GitHub reports a file's sha.
