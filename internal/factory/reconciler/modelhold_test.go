@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/runs"
 )
 
 // refuse ends run id as the broker records a run the model provider refused (#450).
@@ -101,5 +102,46 @@ func TestAProviderRefusalHoldsTheScoper(t *testing.T) {
 	tk = g.reconcile(t, "3buqdlot", 1)
 	if s := g.runs.specs[rid(1)]; s.Role != "triager" || tk.Status.Phase != v1alpha1.PhaseImplementing {
 		t.Fatalf("%s %+v", tk.Status.Phase, s)
+	} else if !strings.Contains(s.TaskText, "model provider was temporarily unavailable") || strings.Contains(s.TaskText, "spot reclaim") {
+		t.Fatalf("scoper resumed after model_unavailable must not blame spot reclaim:\n%s", s.TaskText[:min(len(s.TaskText), 500)])
+	}
+}
+
+// Chained resumes across different interruption causes (model_unavailable -> Disrupted -> model_unavailable)
+// always emit exactly one ResumeNotice matching the most recent interruption.
+func TestMixedCauseChainedResumesKeepOneAccurateResumeNotice(t *testing.T) {
+	g := newRig(t, issueTask("3buqdlot", 7, "x"))
+	g.reconcile(t, "3buqdlot", 3)
+
+	// Run 0 fails with model_unavailable_quota -> Run 1 gets model_unavailable notice.
+	g.refuse(rid(0), "model_unavailable_quota")
+	g.reconcile(t, "3buqdlot", 1)
+	at := now.Add(time.Hour)
+	g.r.Now = func() time.Time { return at }
+	tk := g.reconcile(t, "3buqdlot", 1)
+	s1 := g.runs.specs[rid(1)]
+	if !strings.HasPrefix(s1.TaskText, ResumeNotice(tk)) || !strings.Contains(s1.TaskText, "model provider was temporarily unavailable") || strings.Contains(s1.TaskText, "spot reclaim") {
+		t.Fatalf("run 1 notice wrong:\n%s", s1.TaskText[:min(len(s1.TaskText), 500)])
+	}
+
+	// Run 1 is spot-reclaimed -> Run 2 strips old model_unavailable notice and emits spot-reclaim notice once.
+	g.lose(rid(1), runs.ReasonDisrupted)
+	tk = g.reconcile(t, "3buqdlot", 2)
+	s2 := g.runs.specs[rid(2)]
+	if !strings.HasPrefix(s2.TaskText, ResumeNotice(tk)) || !strings.Contains(s2.TaskText, "spot reclaim or eviction") ||
+		strings.Contains(s2.TaskText, "model provider was temporarily unavailable") || strings.Count(s2.TaskText, "The previous run of agent factory task") != 1 {
+		t.Fatalf("run 2 notice wrong:\n%s", s2.TaskText[:min(len(s2.TaskText), 700)])
+	}
+
+	// Run 2 fails with model_unavailable_auth -> Run 3 strips spot-reclaim notice and emits model_unavailable notice once.
+	g.refuse(rid(2), "model_unavailable_auth")
+	g.reconcile(t, "3buqdlot", 1)
+	at = at.Add(time.Hour)
+	g.r.Now = func() time.Time { return at }
+	tk = g.reconcile(t, "3buqdlot", 1)
+	s3 := g.runs.specs[rid(3)]
+	if !strings.HasPrefix(s3.TaskText, ResumeNotice(tk)) || !strings.Contains(s3.TaskText, "model provider was temporarily unavailable") ||
+		strings.Contains(s3.TaskText, "spot reclaim") || strings.Count(s3.TaskText, "The previous run of agent factory task") != 1 {
+		t.Fatalf("run 3 notice wrong:\n%s", s3.TaskText[:min(len(s3.TaskText), 700)])
 	}
 }
