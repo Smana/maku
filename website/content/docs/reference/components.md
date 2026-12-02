@@ -57,7 +57,7 @@ maku setup                                                        # registers MC
 |---|---|---|
 | Each push to a PR from this repo | `v<next-patch>-pr<N>.<sha8>`, `<sha8>` = the PR **head** | `ci.yaml` → `prerelease` |
 | The same push, the factory chart | `<next-patch>-pr<N>.g<sha8>` (the `g` keeps it semver) | `ci.yaml` → `chart-prerelease` |
-| A `v*` git tag | the tag, e.g. `v0.11.0` | `release.yaml` |
+| A `v*` git tag | the tag, e.g. `v0.58.1` | `release.yaml` |
 
 Never `latest`. Consumers pin by digest. Every pushed image carries SLSA provenance (`mode=max`) and
 an SBOM as attestations, and a keyless cosign signature on its digest:

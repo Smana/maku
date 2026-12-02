@@ -49,6 +49,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Needs you** | Items waiting on a viewer: a pending approval, a driver hold, an escalated question, or a human merge |
 | **Summary** | Deterministic fold (`summary/v1`) of a room's log rendered by the web UI and `maku status` |
 | **Progress note** | A run's one-line status update (`room_progress`, [API]({{< relref "/docs/reference/api.md" >}}), ≤ 280 characters, at most once a minute) |
+| **Lesson** | A repository rule a maintainer taught once (`L-<n>`, `/factory remember`), recalled into the next implementer and reviewer runs' briefs ([Repository lessons]({{< relref "/docs/use/learning.md" >}})) |
 
 ### Rooms and runs
 
@@ -58,7 +59,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Run** | One sandboxed `AgentRun` pod on one role and branch, with a fixed deadline and budget; one run is `Running` per room at a time |
 | **Sandbox** | Isolated gVisor pod behind default-deny network policy and an explicit egress allow-list |
 | **Run role** | A run's role is one of four: `implementer`, `reviewer`, `tester`, `triager`. The scoper is a `triager` run; the judge is a model call inside the implementer's run, not a run |
-| **Harness** | OpenHands agent-server loop inside the run container on `127.0.0.1:8000` |
+| **Harness** | The agent loop inside the run container on `127.0.0.1:8000`: OpenHands agent-server by default, OpenCode when opted in ([OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}})) |
 | **Bridge** | `maku-bridge` (sidecar `room-bridge`): pushes harness events to the broker and delivers steering, interrupts and decisions back |
 | **Broker** | `maku-broker` (`room-broker`, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)): authenticates writers, redacts, sequences and stores events, and serves the UI and APIs |
 | **Model gateway** | Proxy outside the sandbox that holds provider keys, pins aliases, enforces budgets and meters calls ([Model gateway]({{< relref "/docs/install/gateway.md" >}})) |

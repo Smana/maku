@@ -382,8 +382,8 @@ or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 | `shape=`, `holdout=`, `oracle=`, `age=` | `ok` when held, `n/a` when the class declares none, the refusal's reason when refused, `pending` for a release age still waiting |
 | `evidence=` | `ok`, or the refusal's reason |
 | `paused=`, `capped=` | What the breaker and the day's count said, whether or not they stopped the decision. `-` when the decision stopped at a row before the gate read them |
-| `policy=`, `dual=` | Only with `policyManagement.dualEvaluation`: the first 12 hex digits of the repository policy's hash (`-` when none was read) and how its decision compared, as `maku_factory_policy_dual_decisions_total` counts it. For a cut-over repository, `policy=` alone: the hash of the policy that decided |
-| `grant=` | Only on a decision a saved approval grant let arm (`policyManagement.approvalMemory`): `<id>:<version>`, the grant and the version it was read at |
+| `policy=`, `dual=` | Only with `policyManagement.stage` at `simulate` or `manage`: the first 12 hex digits of the repository policy's hash (`-` when none was read) and how its decision compared, as `maku_factory_policy_dual_decisions_total` counts it. For a cut-over repository, `policy=` alone: the hash of the policy that decided |
+| `grant=` | Only on a decision a saved approval grant let arm (`policyManagement.stage: manage`): `<id>:<version>`, the grant and the version it was read at |
 | `policygen=`, `repogen=` | For a [bound class]({{< relref "/docs/use/merge-policies.md#factory-resources" >}}): the generation of its own `MergePolicy`, and of the `Repository` holding the binding. `Task.status.configGenerations.mergePolicy` records the same policy generation: the class is fixed at triage |
 | `resolved=` | For a declared class: the first 12 hex digits of the resolved class's hash (the definition the gate decided on, mode excluded), which an approval grant binds to. A class that changes suspends its grants; another class's edit does not |
 | `reviewer=` | The reviewer run's served models joined with `+`; `none` when the class has no reviewer run |
@@ -845,7 +845,7 @@ drop an entry when the pull request it describes leaves the longest window.
 ### Promotion
 
 The workflow end to end, with approval memory, is in [merge policies]({{< relref "/docs/use/merge-policies.md#workflows" >}}).
-With `policyManagement.promotion` on (merge policy stage 6), the settings pages show each
+With `policyManagement.stage: manage` (the default; merge policy stage 6), the **Policies** pages show each
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
 on the script's fixtures), read through the repository's App connection over the last 180 days and
@@ -854,7 +854,7 @@ the request, the evidence off it.
 
 ```mermaid
 sequenceDiagram
-    participant UI as settings page
+    participant UI as Policies page
     participant F as factory API
     participant S as evidence.Service
     participant R as Refresher (leader)
@@ -905,7 +905,7 @@ the policy's meaning shown read-only. **Check** is the factory's: each binding r
 resolves it, or refused with its reason, and the `Repository` manifest to commit. A policy is edited
 on its own page, checked against every consumer the maintainer reads, and answers the
 `mergepolicy-<name>.yaml` to commit. Under repository authority the bindings are the file's, edited
-by pull request. Editors write nothing; a configured promotion opens a pull request through the factory App, a rollback drill opens its revert through the merger App, and neither merges it ([the settings pages]({{< relref "/docs/use/merge-policies.md#the-settings-pages" >}})).
+by pull request. Editors write nothing; a configured promotion opens a pull request through the factory App, a rollback drill opens its revert through the merger App, and neither merges it ([the Policies pages]({{< relref "/docs/use/merge-policies.md#the-settings-pages" >}})).
 
 **The decision timeline.** For a pull request, each decision record the factory wrote renders in
 the gate's order: fixed base, author mode, class, the recorded conditions, deny, approval subset,

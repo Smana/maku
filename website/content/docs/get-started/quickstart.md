@@ -1,7 +1,7 @@
 ---
 title: "Quickstart"
 weight: 10
-description: "task demo reads each setting from the environment, .env, or .demo/answers.env, and prompts in a terminal only for what is missing (without a terminal it stops and names the."
+description: "Run the full issue-to-PR loop on your laptop with one command, task demo, on kind or k3d."
 diataxis: tutorial
 aliases:
   - /docs/quickstart/
@@ -58,7 +58,7 @@ The repository's default branch must contain `.github/agent-factory.yaml` with `
 2. Open **http://localhost:8080**. A room appears with its steps in order: the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}), the implementer, the [judge]({{< relref "/docs/concepts/glossary.md#glossary" >}}), and the reviewer (`room_verdict`). The implementer shows a **Not sandboxed** banner.
 3. `<slug>[bot]` opens a pull request on your repository and `ci` runs.
 4. The gate posts **`maku/merge-gate`** with the class and reason. On the first run `docs-links` is in [shadow]({{< relref "/docs/concepts/glossary.md#glossary" >}}): the status stays `pending` (`shadow: would merge; a maintainer merges`) and only a factory merge posts `success`. Merge it yourself if you wish.
-5. The second seeded issue carries `documentation` rather than `class:docs-links`, so the gate classes it `review` for a human merge (approve-to-merge is off in the demo). On an escalated task, a maintainer can comment `/factory retry` on the issue (polled every 5 minutes).
+5. The second seeded issue carries `documentation` rather than `class:docs-links`, so the gate classes it `review` for a human merge: approve-to-merge is on in the demo, so a maintainer's approval of the pull request's current head merges it. On an escalated task, a maintainer can comment `/factory retry` on the issue (polled every 5 minutes).
 6. For an unattended merge, run `DEMO_LIVE=1 task demo`, then file a **new** `class:docs-links` issue (such as fixing another Markdown link) and add `factory/ready`. Once `ci` passes, the gate merges it.
 
 ## What production adds

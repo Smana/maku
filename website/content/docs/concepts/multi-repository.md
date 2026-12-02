@@ -1,7 +1,7 @@
 ---
 title: "Multi-repository coordination"
 weight: 60
-description: "One change across two public repositories, as one family: a parent Task (spec.kind: coordination) holding a versioned plan, one ordinary child Task in each repository, and."
+description: "One change across two public repositories as one family: a coordination parent Task holding a versioned plan, and one ordinary child Task in each repository."
 diataxis: explanation
 aliases:
   - /docs/multi-repository/

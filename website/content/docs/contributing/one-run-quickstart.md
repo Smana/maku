@@ -1,7 +1,7 @@
 ---
 title: "The one-run quickstart"
 weight: 20
-description: "task quickstart is the older, single-run path: it needs no GitHub App and no factory. It builds a local kind cluster with gVisor and runs one attended, sandboxed agent in a."
+description: "task quickstart, the older single-run path: a local kind cluster with gVisor and one attended, sandboxed agent run, with no GitHub App and no factory."
 diataxis: how-to
 ---
 

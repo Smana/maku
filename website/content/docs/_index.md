@@ -14,6 +14,7 @@ Documentation for **Maku** — the open-source software factory for Kubernetes (
   {{< card link="install/" title="Install on Kubernetes" icon="server" subtitle="Production seams, gVisor sandbox nodes, PostgreSQL, OIDC identity, GitHub Apps, and model gateway." >}}
   {{< card link="operate/" title="Operate" icon="shield-check" subtitle="Operating rooms and the factory, alert triage, kill switch, injection drills, and upgrades." >}}
   {{< card link="reference/" title="Reference" icon="book-open" subtitle="HTTP/MCP API, event envelope, room log, CRDs, budgets, repository lessons, metrics, alerts, and security controls." >}}
-  {{< card link="decisions/" title="Architecture decisions" icon="scale" subtitle="Maku product ADRs (0041–0062): choices, rejected alternatives, and reconsideration triggers." >}}
+  {{< card link="decisions/" title="Architecture decisions" icon="scale" subtitle="Maku product ADRs (0041–0063): choices, rejected alternatives, and reconsideration triggers." >}}
+  {{< card link="contributing/" title="Contributing" icon="code" subtitle="Development harnesses, the one-run quickstart, and the stubbed spec-intake functional test." >}}
   {{< card link="status/" title="Status & roadmap" icon="map" subtitle="What is proven live, what awaits validation, in-progress work, and the v5 roadmap." >}}
 {{< /cards >}}

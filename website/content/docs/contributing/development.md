@@ -1,7 +1,7 @@
 ---
 title: "Development"
 weight: 10
-description: "migrations, releases) and AGENTS.md is the coding standard (conventions, the package map, test rules, security rules). This page adds only what those two leave out: how the."
+description: "What CONTRIBUTING.md and AGENTS.md leave out: the store test harness, migration checks, the web/ build and offline UI preview, and the demo install jobs."
 diataxis: reference
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Architecture"
 weight: 20
-description: "Five services, one CLI and one run image. maku-factory turns a labelled GitHub issue into a narrated run and merges the result through its gate. maku-broker is the log of."
+description: "Five services, one CLI and one run image: what each does, the trust boundaries between them, one task's life, and where each runs."
 diataxis: explanation
 aliases:
   - /docs/architecture/
@@ -136,7 +136,7 @@ sequenceDiagram
 | 2. Implementer run | The factory starts a run in a new room; the run opens the pull request | [concepts]({{< relref "/docs/concepts/glossary.md" >}}) |
 | 3. Reviewer verdict | A reviewer run in the same room reads the diff and records a verdict | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
 | 4. CI | The factory waits for the required checks | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
-| 5. Wait for a maintainer | Outside the auto-merge classes the task is `AwaitingHuman` | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
+| 5. Wait for a maintainer | Outside the live merge policies the task is `AwaitingHuman` | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
 | 6. Review and revise | A person steers in the room, or requests changes on the pull request (queued as the room's message); the next run starts from the brief | [concepts]({{< relref "/docs/concepts/glossary.md" >}}) |
 | 7. Resume a lost sandbox | The next run rebuilds its context from the log | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
 | 8. Approve and merge | The merger App merges, or a maintainer does | [security]({{< relref "/docs/concepts/security.md" >}}) |

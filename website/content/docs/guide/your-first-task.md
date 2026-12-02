@@ -100,7 +100,7 @@ Running the test from a `.claude/worktrees/t` worktree and from a normal
 checkout both exit 0.
 ```
 
-**4. Confirm and start.** Your agent calls `start`, which re-validates the plan and opens a confirmation form (**File: yes**, **Start now: yes**). `maku` files the issue with your `gh` credentials and applies `factory/ready`. Clients without form support receive a copyable `gh issue create` command instead; your agent never starts a task on its own.
+**4. Confirm and start.** Your agent calls `start`, which re-validates the plan and opens a confirmation form: tick **File this issue** (off by default) and leave **Start now** on (its default). `maku` files the issue with your `gh` credentials and applies `factory/ready`. Clients without form support receive a copyable `gh issue create` command instead; your agent never starts a task on its own.
 
 **5. Let your agent follow it.** `wait` runs in the background while you keep working and wakes when the task needs you, opens a pull request, or ends:
 
@@ -172,7 +172,7 @@ Whichever path you took, the factory ran five steps:
 
 ## You review {#you-review}
 
-Review the pull request on GitHub as you would a colleague's. Its body ends with **Try it**: the `maku checkout` line that puts the branch in a new worktree beside yours, and the room's link.
+Review the pull request on GitHub as you would a colleague's. When the repository has an `enforceOutputs` list, the factory publishes the pull request itself and its body ends with **Try it**: the `maku checkout` line that puts the branch in a new worktree beside yours, and the room's link. Without that list the agent opens the pull request and there is no **Try it**: run `maku checkout <room>` yourself, with the room the issue links to.
 
 - **Request changes:** the factory launches a revision run on the same branch using your review comments.
 - **Approve:** wait until the room shows no active run so your approval lands on the exact head ([chapter 7]({{< relref "merging.md#approve-the-exact-head" >}})).

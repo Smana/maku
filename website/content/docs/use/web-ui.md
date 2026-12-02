@@ -92,7 +92,15 @@ Open **Routines** (`/routines`) to monitor and configure scheduled repository ma
 3. **Guided configurator (`/routines/<owner>/<repo>/<name>/edit`):** pick a delivery mode (`propose`, `draft`, `pr`, `disabled`), choose a UTC cron preset with live local/UTC preview, tighten bounds inside `Routine` ceilings, validate a repo prompt (`.github/agent-factory/upkeep/<name>.md`), and run **Check & Generate YAML** (or **Save to cluster** when `routines.uiWrite: true`).
 4. **Detail & Run History (`/routines/<owner>/<repo>/<name>`):** inspect recent tasks, prompt SHA changes, and skip diagnostics.
 
+## Learning
+
+Open **Learning** (`/learning`) to teach, browse, edit, stop, resume, or codify a repository's lessons, filtered by state ([Repository lessons]({{< relref "/docs/use/learning.md" >}})). Each lesson shows its scope, author, source, how often runs recalled it, and its not-relevant votes. With `learning.enabled` off, the page explains how to turn the feature on.
+
+{{< themed-img light="/images/web-ui/learning-1280-light.png" dark="/images/web-ui/learning-1280-dark.png" width="1280" height="1756" alt="Learning page listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions" >}}
+
 ## Policies and System
+
+<span id="settings-and-environment"></span>
 
 Open **Policies** (`/policies`) for tabbed **Repositories**, **Evidence** (`/policies/evidence`), and **Approval memory** (`/policies/approval-memory`) views, or click the header gear icon (**System**, `/system`) for the **Environment** panel (broker and factory versions with version-skew warning, factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices) and **Accounts** links (`/link/github`, `/link/slack`) ([Policies and System reference]({{< relref "/docs/reference/web-ui-settings.md#settings" >}})). Legacy `/settings*` bookmarks redirect automatically.
 

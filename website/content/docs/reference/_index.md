@@ -2,7 +2,7 @@
 title: "Reference"
 linkTitle: "Reference"
 weight: 60
-description: "Maku documentation."
+description: "Exact facts for lookup: APIs, the event envelope, the room log, CRDs, config keys, budgets, metrics, alerts, security controls and the Web UI."
 diataxis: reference
 ---
 
@@ -22,5 +22,5 @@ diataxis: reference
 | [Learning reference]({{< relref "/docs/reference/learning.md" >}}) | `learning.enabled`, `/factory remember` and `/factory forget` grammar, lesson bounds and states, HTTP routes, codify, CLI commands and metrics |
 | [Alerts]({{< relref "/docs/reference/alerts.md" >}}) | PrometheusRule alert names, firing expressions, durations and actions |
 | [Security controls]({{< relref "/docs/reference/security-controls.md" >}}) | Role-table invariants, authorization matrix, TLS, redaction, database roles, network policies, admission, supply chain and hardening stages |
-| [Web UI settings and standings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies`, `/system`, and `/routines` pages, room header fields, forks, themes and error codes |
+| [Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies`, `/system`, and `/routines` pages, room header fields, forks, themes and error codes |
 | [Install support and cluster reference]({{< relref "/docs/reference/support.md" >}}) | Version floors, multi-install cluster rules, generated directory layout, preflight CLI checks and private code surfaces |

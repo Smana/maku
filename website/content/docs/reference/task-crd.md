@@ -27,7 +27,7 @@ creating it twice is the dedup. Source: `api/factory/v1alpha1/task_types.go`.
 | `spec.issueAuthor` | The issue's author, for the room list's "mine" filter |
 | `spec.text` | The sanitised snapshot; admission caps it at `caps.maxTextBytes` |
 | `spec.dataClass` | `public` or `internal`; every run of the task gets it |
-| `spec.predictedClass` | The merge class triage predicted. Intent, not authority: only the gate merges |
+| `spec.predictedClass` | The merge policy (class) triage predicted. Intent, not authority: only the gate merges |
 | `spec.template` | `solo`, `pair`, `trio` or `investigate` |
 | `spec.budget` | `tier`, `model`, `runTokens` (≤ 5,000,000), `taskTokens`, `runMinutes` (≤ 480), `runMicroUSD`, `taskMicroUSD` (0: the token caps) |
 | `spec.loop` | `stallSteps`, `continuations`, `judgeModel` (empty: no judge): the class's `loops` row, resolved at triage; every implementer run of the task gets it as `spec.loop`. Unset: the loop is off |

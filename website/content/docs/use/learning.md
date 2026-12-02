@@ -14,14 +14,14 @@ See [Learning reference]({{< relref "/docs/reference/learning.md" >}}) for the g
 
 ## Enable repository lessons
 
-Set `learning.enabled: true` in `charts/maku` (or `maku.learning.enabled: true` in the umbrella chart `charts/agent-factory`), then upgrade the release so `room-broker` loads the updated config:
+Set `learning.enabled: true` in `charts/maku` (or `maku.learning.enabled: true` in the umbrella chart `charts/agent-factory`), then upgrade the release so `maku-broker` (Deployment `room-broker`) loads the updated config:
 
 ```yaml
 learning:
   enabled: true
 ```
 
-No new database role, Secret, or workload is required. When `learning.enabled` is `false` (the default), `/learning` stays reachable and explains how to turn the feature on, recall returns `disabled`, and `/factory remember` replies `Learning is off for this Maku install.`
+No new database role, Secret, or workload is required. When `learning.enabled` is `false` (the default), `/learning` stays reachable and explains how to turn the feature on, the factory's recall gets `404 learning_disabled` so runs receive no lessons, and `/factory remember` replies `Learning is off for this Maku install.`
 
 ## Teach a lesson
 

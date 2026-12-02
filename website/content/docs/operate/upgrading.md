@@ -70,7 +70,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 **Slack v5 upgrade order:**
 
 1. **CRDs and platform `AgentRun` XRD.** Upgrade `agent-factory-crds` first. If you run on a custom or Crossplane `AgentRun` XRD, ensure the XRD accepts the new `agents.ogenki.io/charged-sponsor` annotation (beside `agents.ogenki.io/charged-to`) so the factory can stamp the sponsoring chat principal on linked human runs.
-2. **Broker and factory.** Upgrade `maku-factory` before or with `maku-broker`: `/api/chat/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and split routes send a `proof` word an older factory refuses. During this step, existing `human.slack*` blocks and `/api/slack/*` routes continue serving the previous `maku-slack` release while the broker runs the `chat_seam`, `chat_threads_per_room` and `amendment_index` migrations (`slack_links` and `slack_link_codes` stay untouched for the rolling-update window and are re-copied and dropped in the next minor release).
+2. **Broker and factory.** Upgrade the factory (`maku-factory`, or the `agent-factory` umbrella) before or with the broker (the `maku` chart): `/api/chat/amends` needs the factory's `POST /v1/tasks/{task}/amends`, and the plan and split routes send a `proof` word an older factory refuses. During this step, existing `human.slack*` blocks and `/api/slack/*` routes continue serving the previous `maku-slack` release while the broker runs the `chat_seam`, `chat_threads_per_room` and `amendment_index` migrations (`slack_links` and `slack_link_codes` stay untouched for the rolling-update window and are re-copied and dropped in the next minor release).
 3. **Slack App manifest and secrets.** Update the Slack App manifest with the new DM/App Home scopes and app-level token (`connections:write` for Socket Mode `xapp-…`, plus bot scopes `app_mentions:read`, `chat:write`, `im:history`, `im:read`, `im:write`, `channels:history`, `groups:history`, `pins:write`, `reactions:write`, `users:read`, and events `message.im`, `app_home_opened`; drop `reaction_added` and `reactions:read`), and add `app-token` to `slackSecret` (Socket Mode) or move `signing-secret` to `maku-broker` (Events API).
 4. **`human.chat` and `maku-slack` together.** Switch the broker configuration from the six `human.slack*` blocks to `human.chat` and upgrade `maku-slack` in the same step (matching `transport: socket` or `transport: events`): a native `human.chat` broker serves no `/api/slack/*` routes (`404`), and the legacy `human.slack*` blocks and `/api/slack/*` routes are removed in the next minor release.
 
@@ -487,7 +487,7 @@ are enabled (`manage` when omitted):
 |---|---|---|---|---|
 | `read` | — | Each fence read parses, validates and resolves `.github/agent-factory.yaml` and compares it with the central policies | Central | `maku_factory_policy_central_divergence == 0` and no `maku_factory_policy_load_errors_total` series |
 | `simulate` | — | Everything in `read`, plus `maku policy diff`, `maku policy simulate`, and live dual evaluation (`policy=` and `dual=` on every decision record) | Central | Simulator matches conformance fixtures; a week with no `agreement="unexplained"` |
-| `manage` | Broker `factoryURL` when set explicitly on the broker; `human.approvalMemory: true` for saved grants | Everything in `simulate`, plus `classAuthority: repository` where a `Repository` sets it, approval-memory lookups, `/v1/policy/evidence` and `/v1/policy/repositories` on the factory, and `/settings/*` and promotions on the broker | Central unless a `Repository` sets `classAuthority: repository` | Promotion pull requests and grant lifecycle verified |
+| `manage` | Broker `factoryURL` when set explicitly on the broker; `human.approvalMemory: true` for saved grants | Everything in `simulate`, plus `classAuthority: repository` where a `Repository` sets it, approval-memory lookups, `/v1/policy/evidence` and `/v1/policy/repositories` on the factory, and `/policies*` (formerly `/settings/*`) and promotions on the broker | Central unless a `Repository` sets `classAuthority: repository` | Promotion pull requests and grant lifecycle verified |
 
 The broker reads its own `policyManagement` block (`stage` and `operators`) with the same validation
 rules (`internal/config/config.go`). A config breaking a rule below fails the rollout:
@@ -498,7 +498,7 @@ rules (`internal/config/config.go`). A config breaking a rule below fails the ro
 | The six legacy switches were removed | Refused at config load and CRD admission ([upgrading]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}})) |
 | `classAuthority: repository` needs `stage: manage` | `classAuthority repository needs policyManagement.stage manage` |
 | A cut-over entry declares no central `classes` or `mergePolicies` | `classAuthority repository: classes are declared centrally too, two authoritative sources (MP15): remove them` |
-| Broker `stage: manage`, set explicitly, needs `factoryURL` | `policyManagement.stage manage needs factoryURL: …`. Left unset, a broker without `factoryURL` starts and serves no settings page |
+| Broker `stage: manage`, set explicitly, needs `factoryURL` | `policyManagement.stage manage needs factoryURL: …`. Left unset, a broker without `factoryURL` starts and serves no Policies page |
 
 
 ## Merge policy usability and GitOps
@@ -1174,7 +1174,7 @@ evaluates every decision twice, serves the promotion evidence and consults appro
 repository is still decided on its own file only where its entry sets `classAuthority: repository`.
 To keep the previous behaviour as closely as possible, set `policyManagement: {stage: read}` on the
 factory and the broker. A broker left at the default with no `factoryURL` starts and serves no
-settings page; one that sets `promotion` or `stage: manage` still needs `factoryURL`.
+Policies page; one that sets `promotion` or `stage: manage` still needs `factoryURL`.
 
 **`factory/hold`** on a pull request hands it to a human (`held`) before any class is read; removing
 the label returns it to the gate. Create the label in each repository the factory merges in, so that
