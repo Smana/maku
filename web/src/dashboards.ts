@@ -46,7 +46,7 @@ export interface RoomctlSetup {
   roomActs: string[];
 }
 
-const ROOMCTL_STORAGE_PREFIX = "maku:roomctl:";
+const CLI_SETUP_STORAGE_PREFIX = "maku:cli-setup:";
 const ROOMCTL_TTL_MS = 5 * 60_000;
 
 const roomctlCache = new WeakMap<typeof fetch, Promise<RoomctlSetup>>();
@@ -55,7 +55,7 @@ const roomctlRevalidated = new WeakSet<typeof fetch>();
 function roomctlStorageKey(): string | null {
   try {
     if (typeof sessionStorage === "undefined" || typeof location === "undefined") return null;
-    return `${ROOMCTL_STORAGE_PREFIX}${location.origin}`;
+    return `${CLI_SETUP_STORAGE_PREFIX}${location.origin}`;
   } catch {
     return null;
   }
