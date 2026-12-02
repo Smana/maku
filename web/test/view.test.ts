@@ -75,7 +75,7 @@ describe("listRooms", () => {
 });
 
 describe("the room table", () => {
-  const isNav = (url: string) => /^\/api\/(routines|learning|policy\/repositories)$/.test(url);
+  const isNav = (url: string) => /^\/api\/(routines|policy\/repositories)$/.test(url);
   const lastRoomCall = (get: ReturnType<typeof vi.fn>) =>
     get.mock.calls.map((c) => String(c[0])).filter((u) => !isNav(u)).at(-1);
   afterEach(() => {
@@ -440,7 +440,7 @@ describe("the room list's auto-refresh", () => {
       fire: () => fires.at(-1)!(),
     };
   };
-  const isNav = (url: string) => /^\/api\/(routines|learning|policy\/repositories)$/.test(url);
+  const isNav = (url: string) => /^\/api\/(routines|policy\/repositories)$/.test(url);
   const mount = async (answers: unknown[][]) => {
     const m = manual();
     let n = 0;

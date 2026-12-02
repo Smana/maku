@@ -261,10 +261,6 @@ Repositories progress through four stages before coordination's `execute` admits
 3. **Push enforced** (`enforceOutputs` includes `push`): `git push` becomes an inspected git bundle (`output_push`) verified in a bare, blobless mirror outside the sandbox (fsck, no hooks, no submodules/symlinks/binaries, diff caps, `T1`–`T4`, protected-path approval), letting implementer and tester tokens drop `contents: write` and closing the agent-merge window.
 4. **Reads filtered and ready** (`mode: enforce`): runs read issues, pull requests and checks through `forge_read` so text below `minAuthorTrust` is withheld inside the factory, and the run pod loses `api.github.com` egress; once all seven readiness checks hold, the repository reports ready.
 
-## Learning
-
-`maku-learning` isolates reflection, evaluation, and promotion; runs read pinned snapshots ([learning reference]({{< relref "/docs/reference/learning.md" >}})).
-
 ## Reporting a vulnerability
 
 Privately, through [GitHub security advisories](https://github.com/Smana/maku/security/advisories/new),

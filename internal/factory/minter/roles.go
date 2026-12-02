@@ -39,12 +39,11 @@ const (
 	Reviewer    = "reviewer"
 	Triager     = "triager"
 	Publisher   = "publisher"
-	Learning    = "learning"
 )
 
 // RoleNames is every role a Table holds, in docs order.
 func RoleNames() []string {
-	return []string{Implementer, Tester, Reviewer, Triager, Publisher, Learning}
+	return []string{Implementer, Tester, Reviewer, Triager, Publisher}
 }
 
 // shared is every sandbox role's reads (R): issues, checks, workflow runs and metadata.
@@ -80,7 +79,6 @@ var TableHR12 = Table{
 	Reviewer:  {Base: shared(Permissions{"contents": "read", "pull_requests": "read"})},
 	Triager:   {Base: shared(Permissions{"contents": "read", "pull_requests": "read"})},
 	Publisher: publisher(),
-	Learning:  {Base: Permissions{"contents": "read", "pull_requests": "read", "metadata": "read"}},
 }
 
 // TableD10 is the v4 spec's D10 as written: enforcement changes no sandbox role, and the reviewer
@@ -91,7 +89,6 @@ var TableD10 = Table{
 	Reviewer:    {Base: shared(Permissions{"contents": "read", "pull_requests": "write"})},
 	Triager:     {Base: shared(Permissions{"contents": "read", "pull_requests": "read"})},
 	Publisher:   publisher(),
-	Learning:    {Base: Permissions{"contents": "read", "pull_requests": "read", "metadata": "read"}},
 }
 
 // Roles is the role table every run and publisher token is minted from.

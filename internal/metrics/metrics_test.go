@@ -927,24 +927,24 @@ func TestChatProofResultsAreTheClosedList(t *testing.T) {
 	}
 }
 
-func TestLearningBuildInfoAndMakuName(t *testing.T) {
+func TestLearningMakuName(t *testing.T) {
 	ctx := t.Context()
-	exp, err := NewExporter(LearningBuildInfo, "v0.59.0")
+	exp, err := NewExporter(BrokerBuildInfo, "v0.59.0")
 	if err != nil {
-		t.Fatalf("NewExporter(LearningBuildInfo): %v", err)
+		t.Fatalf("NewExporter(BrokerBuildInfo): %v", err)
 	}
 	defer func() { _ = exp.Shutdown(ctx) }()
 
-	c, err := exp.Meter().Int64Counter("learning_retrievals_total")
+	c, err := exp.Meter().Int64Counter("learning_lessons")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "applied")))
+	c.Add(ctx, 1, metric.WithAttributes(attribute.String("state", "active")))
 
 	body := scrape(t, exp.Handler())
 	for _, want := range []string{
-		`maku_learning_build_info{version="v0.59.0"} 1`,
-		`maku_learning_retrievals_total{outcome="applied"} 1`,
+		`maku_rooms_build_info{version="v0.59.0"} 1`,
+		`maku_learning_lessons{state="active"} 1`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("scrape missing %q\n%s", want, body)

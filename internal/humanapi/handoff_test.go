@@ -853,3 +853,50 @@ func TestHandoffOnBehalfFormsAreOneIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestHandoffStartRefusesWithoutRecall(t *testing.T) {
+	st := newMemHandoffStore()
+	starter := &fakeIssueStarter{}
+	starts := &fakeHandoffStarts{}
+	w := world(nil)
+	w.set(func() { w.writes = map[string][]string{"smana/ai-native-ref": {"dev"}} })
+	e := setup(t, mcpOn, withIntake(t, "session"), actorOn(&actLog{}), withCatalogue(carefulCatalogue{}), withHandoffs(st),
+		w.option(),
+		func(s *Server, _ *fanout.Hub, _ *hubView) {
+			s.StartDefault = true
+			s.IssueStarter = starter
+			s.HandoffStarts = starts
+		})
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		req.Header = header("dev").Clone()
+		rec := httptest.NewRecorder()
+		e.srv.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+
+	cRec := post("/api/handoffs", `{"text":"the install link in README.md is dead"}`)
+	var created handoffCreateResponse
+	if cRec.Code != http.StatusOK || json.Unmarshal(cRec.Body.Bytes(), &created) != nil || created.ID == "" {
+		t.Fatalf("create = %d %s", cRec.Code, cRec.Body.String())
+	}
+	chkRec := post("/api/handoffs/"+created.ID+"/check", `{}`)
+	var checked handoffCheckResponse
+	if chkRec.Code != http.StatusOK || json.Unmarshal(chkRec.Body.Bytes(), &checked) != nil {
+		t.Fatalf("check = %d %s", chkRec.Code, chkRec.Body.String())
+	}
+
+	stRec := post("/api/handoffs/"+created.ID+"/start", `{"hash":"`+checked.Hash+`","withoutRecall":true}`)
+	if stRec.Code != http.StatusBadRequest {
+		t.Fatalf("start with withoutRecall = %d %s, want 400", stRec.Code, stRec.Body.String())
+	}
+	var refBody struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(stRec.Body.Bytes(), &refBody); err != nil || refBody.Error != "invalid_arguments" {
+		t.Fatalf("error body = %s, want error=%q", stRec.Body.String(), "invalid_arguments")
+	}
+	if len(starter.reqs) != 0 || len(starts.recs) != 0 {
+		t.Fatalf("refused start filed %d issues / recorded %d starts", len(starter.reqs), len(starts.recs))
+	}
+}

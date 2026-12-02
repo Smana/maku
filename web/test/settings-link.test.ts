@@ -89,8 +89,12 @@ describe("the Settings link in the page headers", () => {
 });
 
 describe("mountPrimaryNav and ensureSkipLink", () => {
-  it("mounts the four primary destinations in fixed order and marks the current page", async () => {
-    const ok = (() => Promise.resolve(new Response("{}", { status: 200 }))) as typeof fetch;
+  it("mounts the three primary destinations in fixed order without requesting /api/learning", async () => {
+    const requested: string[] = [];
+    const ok = ((url: string) => {
+      requested.push(String(url));
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    }) as typeof fetch;
     const host = document.createElement("div");
     const nav = mountPrimaryNav(host, "rooms", ok);
     expect(nav.tagName).toBe("NAV");
@@ -100,20 +104,19 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Rooms", "/"],
       ["Routines", "/routines"],
-      ["Learning", "/learning"],
       ["Settings", "/settings"],
     ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(links.every((a) => !a.hidden)).toBe(true);
+    expect(requested.some((u) => u.includes("/api/learning"))).toBe(false);
   });
 
   it("keeps the active section visible immediately even if its probe fails", async () => {
     const fail = (() => Promise.reject(new Error("offline"))) as typeof fetch;
     for (const [section, sel] of [
       ["routines", "a.routines-link"],
-      ["learning", "a.learning-nav-link"],
       ["settings", "a.settings-link"],
     ] as const) {
       const host = document.createElement("div");

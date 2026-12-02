@@ -4,6 +4,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -957,6 +958,42 @@ func TestSplitParallelPolicy(t *testing.T) {
 			}
 			if got := c.Loops["standard"].Split.ParallelOr(); got != tc.parallel {
 				t.Fatalf("ParallelOr() = %d, want %d", got, tc.parallel)
+			}
+		})
+	}
+}
+
+func TestSpecLearningIsRefusedWithAPointer(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		pointer string
+	}{
+		{
+			name:    "Factory top-level learning",
+			raw:     good + "\nlearning:\n  enabled: false\n",
+			pointer: "spec.learning was removed (ADR-0063): delete it from Factory/aws-0",
+		},
+		{
+			name:    "Unnamed Factory top-level learning",
+			raw:     strings.Replace(good, "factory: aws-0\n", "", 1) + "\nlearning:\n  enabled: false\n",
+			pointer: "spec.learning was removed (ADR-0063): delete it from Factory/config",
+		},
+		{
+			name:    "Repository learning",
+			raw:     strings.Replace(good, "    triggerLabel: factory/ready\n", "    triggerLabel: factory/ready\n    learning:\n      mode: observe\n", 1),
+			pointer: "spec.learning was removed (ADR-0063): delete it from Repository/Smana/cloud-native-ref",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for fnName, fn := range map[string]func([]byte) error{
+				"Parse":      func(b []byte) error { _, err := Parse(b); return err },
+				"CheckShape": CheckShape,
+			} {
+				err := fn([]byte(tc.raw))
+				if !errors.Is(err, ErrLearningRemoved) || !strings.Contains(err.Error(), tc.pointer) {
+					t.Errorf("%s: err = %v, want ErrLearningRemoved containing %q", fnName, err, tc.pointer)
+				}
 			}
 		})
 	}

@@ -200,7 +200,6 @@ run tokens ignore it.
 | reviewer | `actions: read`, `checks: read`, `contents: read`, `issues: read`, `metadata: read`, `pull_requests: read` | none |
 | triager | `actions: read`, `checks: read`, `contents: read`, `issues: read`, `metadata: read`, `pull_requests: read` | none |
 | publisher | `contents: read`, `issues: write`, `metadata: read`, `pull_requests: write` | `push`: `contents: write` |
-| learning | `contents: read`, `metadata: read`, `pull_requests: read` | none |
 <!-- roles:end -->
 
 The public-only check runs at start-up and on each labelled issue, so a repository made private

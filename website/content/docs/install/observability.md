@@ -174,7 +174,7 @@ room page use `maku.broker.publicURL`.
 
 **What the panels read.**
 
-- **The broker's, factory's, and learning control plane's metrics**, scraped as [Metrics](#metrics) says (`maku_learning_*` on `:9090` when `maku-learning` is enabled; see [Learning metrics]({{< relref "/docs/reference/metrics.md#learning-metrics" >}})).
+- **The broker's and factory's metrics**, scraped as [Metrics](#metrics) says.
 - **The model gateway's own series**, `agentgateway_*`, on `job="<maku-gateway.name>"` in the release
   namespace. A run's cost is `agentgateway_gen_ai_client_cost_usd_total`, priced by the gateway's
   catalog. A run's gateway series is born at its first call, already holding it, so a panel reads

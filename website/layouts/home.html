@@ -170,15 +170,6 @@
               <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
-
-          <div class="maku-ledger-item">
-            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
-            <div>
-              <h3>Developer-journey learning &amp; bounded self-evolution</h3>
-              <p>An isolated <code>maku-learning</code> control plane (six PostgreSQL roles, separate <code>learning</code> schema, zero default spend) turns maintainer corrections into quarantined lessons and immutable prompt, skill, workflow, check, or opt-in harness adaptations—gated by independent holdout replay/shadow/canary proof, one-click stop or rollback, and separate-axis DevEx value vs. USD spend reporting.</p>
-              <a href="{{ "docs/use/learning/" | relURL }}">Developer-journey learning →</a>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -202,7 +193,6 @@
           <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
           <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Learning</button>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
@@ -257,17 +247,6 @@
           <div class="maku-panel-bar">
             <span>Browse shipped catalog and custom <code>Routine</code> definitions, inspect ceilings, and bind them to any repository.</span>
             <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Routine catalog →</a>
-          </div>
-        </div>
-
-        <div class="maku-panel" role="tabpanel" id="panel-learning" aria-labelledby="tab-learning" hidden>
-          <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/learning-1280-light.png" | relURL }}" alt="Maku Learning home in Day theme showing repository lessons filtered by status, evaluation decisions, circuit breakers, and separate DevEx benefit vs. learning spend reporting." width="1280" height="1732" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/learning-1280-dark.png" | relURL }}" alt="Maku Learning home in Night theme showing repository lessons filtered by status, evaluation decisions, circuit breakers, and separate DevEx benefit vs. learning spend reporting." width="1280" height="1732" loading="lazy" decoding="async" />
-          </figure>
-          <div class="maku-panel-bar">
-            <span>Inspect quarantined lessons, independent holdout evaluations, circuit breakers, and net DevEx benefit separately from learning spend.</span>
-            <a href="{{ "docs/use/learning/" | relURL }}">Developer-journey learning →</a>
           </div>
         </div>
       </div>

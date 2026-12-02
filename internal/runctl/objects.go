@@ -61,23 +61,6 @@ func TaskConfigMap(r *v1alpha1.AgentRun, runID string) (*corev1.ConfigMap, error
 	}
 	runMeta := map[string]string{"runId": runID, "role": r.Spec.Role, "repository": r.Spec.Repository,
 		"baseRef": r.Spec.BaseRef, "branch": Branch(r, runID), "dataClass": r.Spec.DataClass, "principal": r.Spec.Principal}
-	if l := r.Spec.Learning; l != nil {
-		if l.VariantSHA != "" {
-			runMeta["learningVariantSha"] = l.VariantSHA
-		}
-		if l.ManifestSHA != "" {
-			runMeta["learningManifestSha"] = l.ManifestSHA
-		}
-		if l.Arm != "" {
-			runMeta["learningArm"] = l.Arm
-		}
-		if l.JobID != "" {
-			runMeta["learningJobId"] = l.JobID
-		}
-		if l.CandidateBranch != "" {
-			runMeta["learningCandidateBranch"] = l.CandidateBranch
-		}
-	}
 	runJSON, err := json.Marshal(runMeta)
 	if err != nil {
 		return nil, err

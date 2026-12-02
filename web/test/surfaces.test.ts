@@ -28,12 +28,12 @@ describe("the aurora gradient", () => {
 describe("cards", () => {
   const cards = [".class-card", ".settings-card", ".cli-card", ".policy-header", ".settings .proposal",
     ".approval", ".needs-other li.need", ".tool", ".not-migrated", ".grant", ".sk-msg",
-    ".routine-card", ".learning-axis-card", ".learning-item", ".learning-table-wrap"];
+    ".routine-card"];
   it.each(cards)("%s takes the card shape", (sel) => {
     const b = rule(sel);
     expect(b).toMatch(/border-radius:\s*var\(--radius-md\)/);
-    // a .tool is a dense one-line row and .learning-table-wrap wraps a full-bleed table
-    if (sel !== ".tool" && sel !== ".sk-msg" && sel !== ".learning-table-wrap") expect(b).toMatch(/padding:\s*var\(--space-4\)/);
+    // a .tool is a dense one-line row
+    if (sel !== ".tool" && sel !== ".sk-msg") expect(b).toMatch(/padding:\s*var\(--space-4\)/);
     expect(b).toMatch(/border:\s*1px solid var\(--border\)/);
     expect(b).not.toMatch(/box-shadow:\s*var\(--shadow-border/);
   });

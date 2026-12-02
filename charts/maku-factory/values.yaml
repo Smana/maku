@@ -110,11 +110,3 @@ e2e:
 # as maku.preflight.enabled, which needs it.
 preflight:
   enabled: true
-
-# Optional connection to maku-learning's internal API for the factory's journey outbox and recall
-# client. Empty url keeps learning calls inert without affecting ordinary task reconciliation.
-learning:
-  enabled: false
-  url: ""
-  audience: maku-learning-api
-  caSecret: ""

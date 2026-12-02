@@ -392,24 +392,10 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     } else if (!checked.canStart) {
       actions.append(el("p", { className: "hint", textContent: startRefusalCopy(checked.canStartWhy) }));
     } else {
-      const withoutRecallWrap = el("label", { className: "new-task-without-recall" });
-      const withoutRecallInput = el("input", { type: "checkbox", name: "withoutRecall" });
-      withoutRecallInput.setAttribute("data-learning-opt", "without-recall");
-      const withoutRecallCopy = el("span", { className: "new-task-without-recall-copy" });
-      withoutRecallCopy.append(
-        el("span", { textContent: "Skip direct prior-lesson recall for this task" }),
-        el("span", {
-          className: "hint",
-          textContent: "Skips retrieved prior lessons while keeping this repository's current factory variant (not the pre-learning baseline).",
-        }),
-      );
-      withoutRecallWrap.append(withoutRecallInput, withoutRecallCopy);
-      kids.push(withoutRecallWrap);
-
       const startLabel = multiSlices ? `Start all ${multiSlices.length}` : "Start";
       const startBtn = button(startLabel, "start-task", () => {
         if (busy || !currentChecked) return;
-        void startHandoff(currentChecked.id, currentChecked.hash, withoutRecallInput.checked);
+        void startHandoff(currentChecked.id, currentChecked.hash);
       });
       startBtn.classList.add("primary");
       actions.append(startBtn);
@@ -481,12 +467,11 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     }
   };
 
-  const startHandoff = async (id: string, hash: string, withoutRecall = false) => {
+  const startHandoff = async (id: string, hash: string) => {
     setBusy(true);
     showNotice("");
     try {
-      const payload: { hash: string; withoutRecall?: boolean } = { hash };
-      if (withoutRecall) payload.withoutRecall = true;
+      const payload: { hash: string } = { hash };
       const r = await api(`/api/handoffs/${encodeURIComponent(id)}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

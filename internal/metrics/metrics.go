@@ -51,12 +51,11 @@ var (
 )
 
 // Each binary's build-info gauge carries its own prefix (rooms_ for room-broker, agent_factory_ for
-// agent-factory, slack_app_ for the Slack App, learning_ for maku-learning), so no two share a series.
+// agent-factory, slack_app_ for the Slack App), so no two share a series.
 const (
-	BrokerBuildInfo   = "rooms_build_info"
-	FactoryBuildInfo  = "agent_factory_build_info"
-	SlackBuildInfo    = "slack_app_build_info"
-	LearningBuildInfo = "learning_build_info"
+	BrokerBuildInfo  = "rooms_build_info"
+	FactoryBuildInfo = "agent_factory_build_info"
+	SlackBuildInfo   = "slack_app_build_info"
 )
 
 // Exporter is a MeterProvider whose metrics Handler serves in the Prometheus
@@ -131,9 +130,9 @@ func (g makuGatherer) Gather() ([]*dto.MetricFamily, error) {
 }
 
 // NewExporter builds a provider on its own registry: no global state, so two
-// in one process (tests) never collide, served under the maku_ names. buildInfo is BrokerBuildInfo, FactoryBuildInfo, SlackBuildInfo or LearningBuildInfo.
+// in one process (tests) never collide, served under the maku_ names. buildInfo is BrokerBuildInfo, FactoryBuildInfo or SlackBuildInfo.
 func NewExporter(buildInfo, version string) (*Exporter, error) {
-	if buildInfo != BrokerBuildInfo && buildInfo != FactoryBuildInfo && buildInfo != SlackBuildInfo && buildInfo != LearningBuildInfo {
+	if buildInfo != BrokerBuildInfo && buildInfo != FactoryBuildInfo && buildInfo != SlackBuildInfo {
 		return nil, fmt.Errorf("metrics: %q is no binary's build-info gauge", buildInfo)
 	}
 	reg := prometheus.NewRegistry()

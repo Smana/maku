@@ -172,8 +172,6 @@ type Config struct {
 	Routines RoutinesConfig `json:"routines,omitzero"`
 	// Evaluation is the team evaluation's cohort and mode: observe unless set.
 	Evaluation Evaluation `json:"evaluation,omitzero"`
-	// Learning is the developer-journey learning control plane's install-wide configuration (Q17, Q42).
-	Learning FactoryLearning `json:"learning,omitzero"`
 	// MergeDefaults are the merge settings a repository omits, key by key (Q8): each top-level key
 	// is taken whole, so a set breaker or list replaces the default's. Parse applies them.
 	MergeDefaults *Merge `json:"mergeDefaults,omitempty"`
@@ -431,8 +429,6 @@ type Repository struct {
 	Runtime Runtime `json:"runtime,omitzero"`
 	// Workflow is the workflow a task runs when nothing else names one, and the tester's opt-in (WF3, WF7).
 	Workflow RepositoryWorkflow `json:"workflow,omitzero"`
-	// Learning is the repository's learning mode, tighter budgets, standing canary policy and federation settings.
-	Learning *RepositoryLearning `json:"learning,omitempty"`
 	// Bound and Bindings are a Repository object's mergePolicies, written by resources.Assemble
 	// alone (a config file setting them is refused): every binding's name, resolved or not, and the
 	// bindings as written. Classes holds the ones that resolved (B9), so the rules that name a class
@@ -1912,7 +1908,6 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	c.Scoper = c.Scoper.WithDefaults()
 	c.Coordination.ApplyDefaults()
 	c.Intake.Overlap.ApplyDefaults()
-	c.Learning.ApplyDefaults()
 	if c.Hardening.Mode == "" { // the block is absent: its UnmarshalJSON applied them otherwise
 		c.Hardening.ApplyDefaults()
 	}
@@ -2017,6 +2012,9 @@ var legacyKeys = []string{"repository", "maintainers", "triggerLabel", "controlI
 // with the key that replaced each.
 var removedRunTokenKeys = [][2]string{{"appIDFile", "github.agentsAppIDFile"}, {"privateKeyFile", "github.agentsKeyFile"}}
 
+// ErrLearningRemoved is returned when a Factory or Repository config carries the removed spec.learning block (ADR-0063).
+var ErrLearningRemoved = errors.New("spec.learning was removed (ADR-0063)")
+
 // refuseLegacy names each single-repository key j holds at its top level, with the Repository
 // object that replaced it, each removed runTokens alias, with its github.agents* key, and the ZITADEL
 // reader's api.access.readerFile, with the broker's links, so the file fails on what it means rather
@@ -2051,6 +2049,31 @@ func refuseLegacy(j []byte) error {
 		}
 	}
 	errs = append(errs, refuseRemoved(top)...)
+	if _, ok := top["learning"]; ok {
+		var factoryName string
+		if raw, ok := top["factory"]; ok {
+			_ = json.Unmarshal(raw, &factoryName)
+		}
+		if factoryName == "" {
+			factoryName = "config"
+		}
+		errs = append(errs, fmt.Errorf("%w: delete it from Factory/%s", ErrLearningRemoved, factoryName))
+	}
+	var repos []map[string]json.RawMessage
+	if raw, ok := top["repositories"]; ok && json.Unmarshal(raw, &repos) == nil {
+		for i, r := range repos {
+			if _, ok := r["learning"]; ok {
+				var repoName string
+				if nr, ok := r["name"]; ok {
+					_ = json.Unmarshal(nr, &repoName)
+				}
+				if repoName == "" {
+					repoName = fmt.Sprintf("repositories[%d]", i)
+				}
+				errs = append(errs, fmt.Errorf("%w: delete it from Repository/%s", ErrLearningRemoved, repoName))
+			}
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -2417,7 +2440,6 @@ func (c *Config) Validate() error {
 	c.validateLoops(bad)
 	c.validateMergePolicy(bad)
 	c.validateEvaluation(bad)
-	c.validateLearning(bad)
 	return errors.Join(errs...)
 }
 
@@ -2450,7 +2472,6 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	}
 	r.Access.validate(bad)
 	r.Runtime.validate(bad)
-	c.validateRepositoryLearning(r, bad)
 	cutOver := r.ClassAuthority == ClassAuthorityRepository // its file declares the classes, read at run time
 	for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
 		validateClass(name, r.Classes[name], bad)
