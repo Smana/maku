@@ -364,7 +364,7 @@ func (r *Reconciler) revise(ctx context.Context, cfg *config.Config, t *v1alpha1
 	r.to(t, v1alpha1.PhaseQueued, "")
 	// A revision the task cap will refuse is not announced: Queued escalates it as budget-task,
 	// and the review stays queued in the room for whoever picks the task up.
-	if runFits(t) || !cfg.Budgets.EnforceTask {
+	if runFits(cfg, t) || !cfg.Budgets.EnforceTask {
 		narrateOn(t, reviewTarget(t), narrate.Revising(t, rvs[len(rvs)-1].Author))
 	}
 	return nil

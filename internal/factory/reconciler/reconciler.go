@@ -1525,14 +1525,14 @@ type costReader interface {
 // end 1.5 M past it; a resume follows the same rule. In USD while usdCapped, and always in tokens:
 // a flat-rate model's nominal prices left the dollars far from their cap while the task ran to
 // 4 M of its 3 M tokens (#465).
-func runFits(t *v1alpha1.Task) bool { return runFitsFor(t, "implementer") }
+func runFits(cfg *config.Config, t *v1alpha1.Task) bool { return runFitsForCfg(cfg, t, "implementer") }
 
 // RetryHeld reports that a plain retry of escalated task t would not be taken (F-4): it escalated at its task
 // cap, the cap still leaves less than a whole run, and the cap is enforced. The factory's retries
 // route and the room's facts read this same predicate, so no surface offers a retry the
 // reconciler then refuses.
 func RetryHeld(cfg *config.Config, t *v1alpha1.Task) bool {
-	return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == "budget-task" && !runFits(t) &&
+	return t.Status.Phase == v1alpha1.PhaseEscalated && t.Status.Reason == "budget-task" && !runFits(cfg, t) &&
 		(cfg.Budgets.EnforceTask || t.Sponsored() != "")
 }
 
@@ -1541,35 +1541,56 @@ func RetryHeld(cfg *config.Config, t *v1alpha1.Task) bool {
 // (reviewFloorDiv), and starts at whatever remains up to a whole run (runCapTokens), so a
 // token-heavy implementer no longer leaves the pull request unreviewed. Both caps still bind: the
 // run is capped at what is left, so the task never passes taskTokens.
-func runFitsFor(t *v1alpha1.Task, role string) bool {
+func runFitsFor(t *v1alpha1.Task, role string) bool { return runFitsForCfg(nil, t, role) }
+
+func runFitsForCfg(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 	b := t.Spec.Budget
 	if usdCapped(t) && b.TaskMicroUSD-chargedMicroUSD(t) < b.RunMicroUSD {
 		return false
 	}
-	return tokensFit(t, role)
+	return tokensFit(cfg, t, role)
 }
 
 // reviewFloorDiv: a reviewer run needs 1/reviewFloorDiv of a whole run's tokens left to start.
 const reviewFloorDiv = 4
 
-func tokensFit(t *v1alpha1.Task, role string) bool {
+// effectiveTokenBudget returns the run and task token ceilings enforced for t.
+// When t carries spec.maxMicroUSD (routines, Slack/API handoffs), triage.Ceiling shrinks
+// RunTokens and TaskTokens at the reference rate ($1.70/M) so unpriced tasks stay bounded.
+// While t is priced (usdCapped(t)), TaskMicroUSD/RunMicroUSD hold the dollar ceiling and the #465
+// runaway token ceiling stays at the tier's RunTokens/TaskTokens.
+func effectiveTokenBudget(cfg *config.Config, t *v1alpha1.Task) (runTok, taskTok int64) {
 	b := t.Spec.Budget
-	need := b.RunTokens
-	if role == "reviewer" {
-		need = b.RunTokens / reviewFloorDiv
+	runTok, taskTok = b.RunTokens, b.TaskTokens
+	if cfg == nil || t.Spec.MaxMicroUSD <= 0 || !usdCapped(t) {
+		return runTok, taskTok
 	}
-	return b.TaskTokens <= 0 || b.TaskTokens-chargedTokens(t) >= need
+	if tr, ok := cfg.Tiers[b.Tier]; ok {
+		runTok = max(runTok, tr.RunTokens)
+		taskTok = max(taskTok, tr.TaskTokens)
+	}
+	return runTok, taskTok
+}
+
+func tokensFit(cfg *config.Config, t *v1alpha1.Task, role string) bool {
+	runTok, taskTok := effectiveTokenBudget(cfg, t)
+	need := runTok
+	if role == "reviewer" {
+		need = runTok / reviewFloorDiv
+	}
+	return taskTok <= 0 || taskTok-chargedTokens(t) >= need
 }
 
 // runCapTokens is the token cap a run of role starts with: the tier's run cap, and for a reviewer
 // no more than the task has left, so a review admitted on a partial remainder cannot take the
 // task past taskTokens (the meter revokes it at this cap).
-func runCapTokens(t *v1alpha1.Task, role string) int64 {
+func runCapTokens(cfg *config.Config, t *v1alpha1.Task, role string) int64 {
 	b := t.Spec.Budget
 	if role != "reviewer" || b.TaskTokens <= 0 || b.RunTokens <= 0 {
 		return b.RunTokens
 	}
-	return max(1, min(b.RunTokens, b.TaskTokens-chargedTokens(t)))
+	_, taskTok := effectiveTokenBudget(cfg, t)
+	return max(1, min(b.RunTokens, taskTok-chargedTokens(t)))
 }
 
 // chargedTokens is the usage held against the task's caps: every run's tokens but the overlap
@@ -1609,8 +1630,8 @@ func usdCapped(t *v1alpha1.Task) bool {
 }
 
 // taskLimit names the task cap runFits checks, for the revocations metric.
-func taskLimit(t *v1alpha1.Task, role string) string {
-	if usdCapped(t) && tokensFit(t, role) {
+func taskLimit(cfg *config.Config, t *v1alpha1.Task, role string) string {
+	if usdCapped(t) && tokensFit(cfg, t, role) {
 		return "task-usd"
 	}
 	return "task-tokens"
@@ -1720,8 +1741,8 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if rr, ok := cfg.RoleRunRole(nextRunRole); ok {
 		nextRunRole = rr
 	}
-	if !runFitsFor(t, nextRunRole) {
-		limit := taskLimit(t, nextRunRole)
+	if !runFitsForCfg(cfg, t, nextRunRole) {
+		limit := taskLimit(cfg, t, nextRunRole)
 		if cfg.Budgets.EnforceTask || t.Sponsored() != "" { // F4: an api task's ceiling is never a shadow
 			record(ctx, func(ctx context.Context) { r.Metrics.RunRevoked(ctx, "budget-task", limit) })
 			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "budget-task") // no new run past the task cap (C5)

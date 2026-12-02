@@ -1046,7 +1046,7 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			reason = why
 		}
 	}
-	if sandboxUnavailable(run) && r.sandboxRetry(t) {
+	if sandboxUnavailable(run) && r.sandboxRetry(cfg, t) {
 		r.retrySandbox(ctx, t, run)
 		return nil
 	}
@@ -1232,7 +1232,7 @@ func (r *Reconciler) resumeBlock(cfg *config.Config, t *v1alpha1.Task) string {
 	if int(t.Status.Resumes) >= cfg.Resume.MaxPerTask {
 		return "resumes_exhausted"
 	}
-	if !runFitsFor(t, current(t).Role) {
+	if !runFitsForCfg(cfg, t, current(t).Role) {
 		return "resume_budget"
 	}
 	return ""
@@ -1305,14 +1305,14 @@ func sandboxUnavailable(run runs.Run) bool {
 
 // sandboxRetry: the task's current run is its first to end SandboxUnavailable, and the task's budget
 // holds one more run. A second escalates: a pool that stays down twice needs an operator.
-func (r *Reconciler) sandboxRetry(t *v1alpha1.Task) bool {
+func (r *Reconciler) sandboxRetry(cfg *config.Config, t *v1alpha1.Task) bool {
 	n := 0
 	for _, rec := range t.Status.Runs {
 		if rec.Reason == runs.ReasonSandboxUnavailable {
 			n++
 		}
 	}
-	return n == 1 && runFitsFor(t, current(t).Role)
+	return n == 1 && runFitsForCfg(cfg, t, current(t).Role)
 }
 
 // retrySandbox runs the task's current run again, once, on its own: it never started, so it spends

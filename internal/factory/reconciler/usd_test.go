@@ -201,3 +201,54 @@ func TestOverlapScoperIsNotChargedToTheTask(t *testing.T) {
 		t.Fatalf("an ordinary run was exempted: %d", got)
 	}
 }
+
+// Priced tasks with spec.maxMicroUSD (routines, Slack/API handoffs) keep their USD ceiling while
+// evaluating the #465 runaway token ceiling against the tier's caps instead of triage.Ceiling's
+// reference-rate fallback; unpriced tasks still fall back to the shrunk token caps.
+func TestPricedCeilingTaskUsesTierTokenCapsForNextRun(t *testing.T) {
+	baseTask := func(unpriced string) *v1alpha1.Task {
+		tk := awaiting()
+		tk.Spec.Template = "pair"
+		tk.Spec.MaxMicroUSD = 1_000_000 // $1.00 routine ceiling
+		tk.Spec.Budget = v1alpha1.Budget{
+			Tier: "standard", Model: "agent-default",
+			RunTokens: 196_078, TaskTokens: 588_235,
+			RunMinutes: 45, RunMicroUSD: 333_333, TaskMicroUSD: 1_000_000,
+		}
+		tk.Status.Phase, tk.Status.NextTrigger, tk.Status.NextRole = v1alpha1.PhaseQueued, "review", "reviewer"
+		tk.Status.Runs = []v1alpha1.RunRecord{{
+			ID: rid(0), Role: "implementer", Trigger: "initial", Phase: "Succeeded",
+			Tokens: 600_000, CostMicroUSD: 220_000, Unpriced: unpriced,
+			Started: awaiting().Status.Runs[0].Started,
+		}}
+		tk.Status.Usage = v1alpha1.Usage{Tokens: 600_000, CostMicroUSD: 220_000}
+		return tk
+	}
+
+	t.Run("priced ceiling task admits reviewer past shrunk TaskTokens", func(t *testing.T) {
+		g := newRig(t, baseTask(""), roomOf("3buqdlot"))
+		g.f.SetPR(pr12())
+		g.r.Cfg.Current().Budgets.EnforceTask = true
+		got := g.reconcile(t, "3buqdlot", 1)
+		s, started := g.runs.specs[rid(1)]
+		if !started {
+			t.Fatalf("reviewer did not start: phase=%s reason=%s", got.Status.Phase, got.Status.Reason)
+		}
+		if s.Role != "reviewer" || s.MaxTokens != 196_078 {
+			t.Errorf("reviewer spec = (%s, maxTokens=%d), want (reviewer, 196078)", s.Role, s.MaxTokens)
+		}
+	})
+
+	t.Run("unpriced ceiling task still escalates at shrunk TaskTokens", func(t *testing.T) {
+		g := newRig(t, baseTask(meter.FallbackUnpriced), roomOf("3buqdlot"))
+		g.f.SetPR(pr12())
+		g.r.Cfg.Current().Budgets.EnforceTask = true
+		got := g.reconcile(t, "3buqdlot", 1)
+		if _, started := g.runs.specs[rid(1)]; started {
+			t.Fatal("unpriced ceiling task admitted reviewer past shrunk TaskTokens")
+		}
+		if got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != "budget-task" {
+			t.Fatalf("phase=%s reason=%s, want Escalated/budget-task", got.Status.Phase, got.Status.Reason)
+		}
+	})
+}

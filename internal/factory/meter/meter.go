@@ -636,23 +636,24 @@ func usdCap(runUSD map[string]float64, r runs.Run, why string) (int64, string) {
 
 // inputs are what one tick reads of the live config (factory resources D12).
 type inputs struct {
-	prices   map[string]config.Price
-	runUSD   map[string]float64
-	budgets  config.Budgets
-	profiles map[string]config.HarnessProfile
+	prices    map[string]config.Price
+	runUSD    map[string]float64
+	runTokens map[string]int64
+	budgets   config.Budgets
+	profiles  map[string]config.HarnessProfile
 }
 
 // inputs loads the config once: meter.prices, by the model that served the tokens (or the
-// claim's logical model, for tokens no model label names); each tier's USD run cap (RunUSD); the
-// budgets; the harness profiles. A run of a tier with a cap is revoked on its USD cost, not its
-// MaxTokens, when every model that served it is priced and its reading typed; otherwise on
-// MaxTokens, reported through OnFallback.
+// claim's logical model, for tokens no model label names); each tier's USD run cap (RunUSD) and
+// token ceiling (RunTokens); the budgets; the harness profiles. A run of a tier with a cap is
+// revoked on its USD cost, and on its token ceiling (#465), when every model that served it is
+// priced and its reading typed; otherwise on MaxTokens, reported through OnFallback.
 func (m *Meter) inputs() inputs {
 	if m.Cfg == nil {
 		return inputs{}
 	}
 	cfg := m.Cfg.Current()
-	return inputs{prices: cfg.Meter.Prices, runUSD: RunUSD(cfg), budgets: cfg.Budgets, profiles: cfg.HarnessProfiles}
+	return inputs{prices: cfg.Meter.Prices, runUSD: RunUSD(cfg), runTokens: RunTokens(cfg), budgets: cfg.Budgets, profiles: cfg.HarnessProfiles}
 }
 
 // RunUSD is each tier's USD run cap (config.Tier.RunUSD), for the tiers that set one.
@@ -664,6 +665,29 @@ func RunUSD(cfg *config.Config) map[string]float64 {
 		}
 	}
 	return out
+}
+
+// RunTokens is each tier's token run cap (config.Tier.RunTokens), for the tiers that set one.
+func RunTokens(cfg *config.Config) map[string]int64 {
+	out := map[string]int64{}
+	for name, t := range cfg.Tiers {
+		if t.RunTokens > 0 {
+			out[name] = t.RunTokens
+		}
+	}
+	return out
+}
+
+// effectiveMaxTokens returns the token ceiling enforced beside a run's USD cap.
+// When a task carries maxMicroUSD (routines, Slack/API handoffs), triage.Ceiling shrinks
+// r.MaxTokens at the reference rate ($1.70/M) so unpriced runs stay bounded. Once a run IS priced
+// (capUSD > 0), its USD cap holds at capUSD and the #465 runaway token ceiling stays at the tier's
+// RunTokens rather than prematurely revoking cached/cheap models well under their USD cap.
+func effectiveMaxTokens(r runs.Run, capUSD, tierRunTokens int64) int64 {
+	if capUSD > 0 && r.MaxMicroUSD > 0 && tierRunTokens > r.MaxTokens {
+		return tierRunTokens
+	}
+	return r.MaxTokens
 }
 
 // forget drops the memory of runs that no longer exist, first reporting the cost of any deleted
@@ -885,9 +909,10 @@ func (m *Meter) Tick(ctx context.Context) error {
 			kv[runs.AnnUsage] = strconv.FormatInt(n, 10)
 		}
 		var limit string
+		maxTokens := effectiveMaxTokens(r, caps[r.ID], in.runTokens[r.Tier])
 		if !runs.Terminal(r.Phase) && r.Revoked == "" {
 			dayReason, dayLimit := daySpent(in.budgets, r, spent)
-			if reason, l := m.revocation(in.budgets, r, n, b1Spend(n, usd, r.ID), usd[r.ID], caps[r.ID], hit[r.ID],
+			if reason, l := m.revocation(in.budgets, r, n, b1Spend(n, usd, r.ID), usd[r.ID], caps[r.ID], maxTokens, hit[r.ID],
 				dayReason, dayLimit); reason != "" {
 				kv[runs.AnnRevoked], limit = reason, l
 			}
@@ -906,7 +931,7 @@ func (m *Meter) Tick(ctx context.Context) error {
 			if m.OnRevoke != nil {
 				m.OnRevoke(fmetrics.WithPrincipal(ctx, r.Payer()), why, limit)
 			}
-			if over := n - r.MaxTokens; why == ReasonBudgetRun && limit != LimitRunUSD && r.MaxTokens > 0 && over > 0 && m.OnOvershoot != nil {
+			if over := n - maxTokens; why == ReasonBudgetRun && limit != LimitRunUSD && maxTokens > 0 && over > 0 && m.OnOvershoot != nil {
 				m.OnOvershoot(ctx, over)
 			}
 		}
@@ -1309,13 +1334,13 @@ func daySpent(b config.Budgets, r runs.Run, spent map[string]int64) (reason, lim
 // revocation names why a live run must stop, and the limit that fired, in the order the design
 // lists the caps (C5). The token cap is a ceiling beside the USD one, never replaced by it (#465):
 // a flat-rate model's nominal prices leave the dollars out of reach while the run goes on.
-func (m *Meter) revocation(b config.Budgets, r runs.Run, tokens, b1, usd, capUSD int64, throttled bool, dayReason, dayLimit string) (reason, limit string) {
+func (m *Meter) revocation(b config.Budgets, r runs.Run, tokens, b1, usd, capUSD, maxTokens int64, throttled bool, dayReason, dayLimit string) (reason, limit string) {
 	switch {
 	case r.MaxMicroUSD <= 0 && (b.Sponsored(r.ChargedTo) || b.Sponsored(r.ChargedSponsor)): // F4, N-1: fail closed, never on the tier's cap
 		return ReasonBudgetRun, LimitRunUSD
 	case capUSD > 0 && usd >= capUSD:
 		return ReasonBudgetRun, LimitRunUSD
-	case r.MaxTokens > 0 && tokens >= r.MaxTokens:
+	case maxTokens > 0 && tokens >= maxTokens:
 		return ReasonBudgetRun, LimitRunTokens
 	case throttled && m.B1Ceiling > 0 && b1 >= m.B1Ceiling:
 		return ReasonBudgetRun, LimitGatewayCeiling

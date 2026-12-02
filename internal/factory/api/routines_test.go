@@ -5,8 +5,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -395,9 +393,9 @@ func TestRoutinesSparklineMetricsAndDetail(t *testing.T) {
 	if detail.USDPerMerged == nil || *detail.USDPerMerged != 1.5 {
 		t.Fatalf("usdPerMerged = %v, want 1.5", detail.USDPerMerged)
 	}
-	sum := sha256.Sum256([]byte("Fix dead links."))
-	if detail.PromptSHA != hex.EncodeToString(sum[:]) {
-		t.Fatalf("promptSHA = %q, want %q", detail.PromptSHA, hex.EncodeToString(sum[:]))
+	wantPromptSHA := upkeep.DefaultPromptEffectiveSHA("Fix dead links.")
+	if detail.PromptSHA != wantPromptSHA {
+		t.Fatalf("promptSHA = %q, want %q", detail.PromptSHA, wantPromptSHA)
 	}
 	if detail.PromptEditURL != "https://github.com/Smana/public-contracts/edit/main/.github/agent-factory/upkeep/dead-links.md" {
 		t.Fatalf("promptEditURL = %q", detail.PromptEditURL)
@@ -646,5 +644,65 @@ func TestRoutinesPauseAndResume(t *testing.T) {
 	gotState, err = st.Get(t.Context(), coordPrimary, "dead-links")
 	if err != nil || gotState.BreakerState != upkeep.BreakerOK || gotState.BreakerReason != "" {
 		t.Fatalf("resume did not reset breaker: %+v err=%v", gotState, err)
+	}
+}
+
+type fakeRoutinePromptReader struct {
+	files map[string]struct {
+		text string
+		sha  string
+	}
+}
+
+func (f fakeRoutinePromptReader) DefaultBranchFile(_ context.Context, path string) (string, string, bool, error) {
+	entry, ok := f.files[path]
+	return entry.text, entry.sha, ok, nil
+}
+
+func TestRoutineDetailPromptSHAMatchesUpkeepLoadPrompt(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	s, _, _ := routineTestServer(t, now)
+	repoPrompt := "# Dead links\n\n## Scope\nFix broken links.\n\n## Verify\n- Run link check\n"
+	blobSHA := strings.Repeat("b", 40)
+	s.RoutinePrompts = func(string) upkeep.DefaultBranchReader {
+		return fakeRoutinePromptReader{
+			files: map[string]struct {
+				text string
+				sha  string
+			}{
+				".github/agent-factory/upkeep/dead-links.md": {text: repoPrompt, sha: blobSHA},
+			},
+		}
+	}
+
+	h := s.Handler()
+	// With RepoPrompt=false, detail reports DefaultPromptEffectiveSHA even when a repo file exists.
+	w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("detail status=%d body=%s", w.Code, w.Body.String())
+	}
+	var detail RoutineDetail
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if want := upkeep.DefaultPromptEffectiveSHA("Fix dead links."); detail.PromptSHA != want {
+		t.Fatalf("default promptSHA = %q, want %q", detail.PromptSHA, want)
+	}
+
+	// With RepoPrompt=true, detail resolves the repo file's EffectivePromptSHA matching upkeep.LoadPrompt.
+	rr := s.Cfg.Current().Repositories[0].ResolvedRoutines["dead-links"]
+	rr.RepoPrompt = true
+	s.Cfg.Current().Repositories[0].ResolvedRoutines["dead-links"] = rr
+	w = doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/dead-links", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("detail status=%d body=%s", w.Code, w.Body.String())
+	}
+	detail = RoutineDetail{}
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	want := upkeep.EffectivePromptSHA(blobSHA, "")
+	if detail.PromptSHA != want {
+		t.Fatalf("repo promptSHA = %q, want %q", detail.PromptSHA, want)
 	}
 }
