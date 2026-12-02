@@ -112,14 +112,15 @@ spec:
                   this list.
                 items:
                   description: |-
-                    Member is a principal admitted to the room, with a role and the approver flag: a human, or a
-                    sponsored principal the factory makes a watcher of its task's room (factory interfaces F4).
+                    Member is a principal admitted to the room, with a role and the approver flag: a human, a
+                    sponsored principal the factory makes a watcher of its task's room (factory interfaces F4), or a
+                    GitHub login the factory lists as an approver (GitHubMemberPrefix).
                   properties:
                     approver:
                       type: boolean
                     principal:
                       maxLength: 261
-                      pattern: ^(human|system):[A-Za-z0-9@._-]+$
+                      pattern: ^((human|system):[A-Za-z0-9@._-]+|github:[A-Za-z0-9][A-Za-z0-9-]{0,38})$
                       type: string
                     role:
                       description: 'Cumulative: watcher < collaborator < owner (§1).'
@@ -137,6 +138,10 @@ spec:
                       or an approver'
                     rule: '!self.principal.startsWith(''system:'') || (self.role ==
                       ''watcher'' && !(has(self.approver) && self.approver))'
+                  - message: 'a github member is only an approver: role watcher, approver
+                      true'
+                    rule: '!self.principal.startsWith(''github:'') || (self.role ==
+                      ''watcher'' && has(self.approver) && self.approver)'
                 maxItems: 20
                 type: array
                 x-kubernetes-list-map-keys:

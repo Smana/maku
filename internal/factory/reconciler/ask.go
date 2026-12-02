@@ -66,7 +66,7 @@ func (r *Reconciler) askAtIntake(ctx context.Context, cfg *config.Config, t *v1a
 	// The question is the room's to answer too (maku answer, maku cancel, the web inbox): the room
 	// is made now, as triaged would make it. One the factory cannot make leaves the GitHub path,
 	// as before: the retry's Triaged pass escalates a foreign room.
-	if _, err := r.ensureRoom(ctx, t); err == nil {
+	if _, err := r.ensureRoom(ctx, cfg, t); err == nil {
 		t.Status.RoomRef = t.Name
 	} else if !errors.Is(err, rooms.ErrForeignRoom) && !apierrors.IsInvalid(err) {
 		return false, err

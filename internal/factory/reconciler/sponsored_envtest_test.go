@@ -190,4 +190,23 @@ func TestEnvtestASystemMember(t *testing.T) {
 			}
 		})
 	}
+	// #879: a member named by GitHub login is an approver and nothing more, and its login is one
+	// GitHub would accept.
+	for name, tc := range map[string]struct {
+		id, msg string
+		m       roomv1.Member
+	}{
+		"a github approver":          {"rmghappr", "", roomv1.Member{Principal: "github:Smana", Role: "watcher", Approver: true}},
+		"a github owner":             {"rmghownr", "a github member is only an approver", roomv1.Member{Principal: "github:Smana", Role: "owner", Approver: true}},
+		"a github member, no flag":   {"rmghnofl", "a github member is only an approver", roomv1.Member{Principal: "github:Smana", Role: "watcher"}},
+		"a login GitHub refuses":     {"rmghbadl", "should match", roomv1.Member{Principal: "github:a.b", Role: "watcher", Approver: true}},
+		"a login that starts a dash": {"rmghdash", "should match", roomv1.Member{Principal: "github:-a", Role: "watcher", Approver: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := rooms.Ensure(ctx, c, "agent-system", tc.id, "public", "Smana/cloud-native-ref", tc.m)
+			if (err == nil) != (tc.msg == "") || (err != nil && !strings.Contains(err.Error(), tc.msg)) {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
 }

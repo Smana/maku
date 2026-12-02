@@ -244,3 +244,32 @@ func TestResolveMarksSponsored(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+// #879: a member named by GitHub login is an approver to whoever has just read a human's current
+// login, and to nobody else: Resolve, which the room page and every other route use, never
+// matches it, so the room page's standing does not widen.
+func TestGitHubApprovers(t *testing.T) {
+	room := &v1alpha1.Room{Spec: v1alpha1.RoomSpec{Owner: "system:factory", Members: []v1alpha1.Member{
+		{Principal: "system:slack-app", Role: "watcher"},
+		{Principal: "github:Smana", Role: "watcher", Approver: true},
+		{Principal: "github:watcher-only", Role: "watcher"},
+		{Principal: "human:dana", Role: "watcher", Approver: true},
+	}}}
+	if got := GitHubApprovers(room); !slices.Equal(got, []string{"Smana"}) {
+		t.Fatalf("GitHubApprovers = %q, want only the flagged github member", got)
+	}
+	if got := GitHubApprovers(&v1alpha1.Room{}); len(got) != 0 {
+		t.Fatalf("a room with no members: %q", got)
+	}
+	for name, p := range map[string]authn.Principal{
+		"a human whose sub is the login":    {Kind: envelope.ActorHuman, ID: "human:Smana", Sub: "Smana"},
+		"a principal spelled as the member": {Kind: envelope.ActorHuman, ID: "github:Smana", Sub: "github:Smana"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := Groups{Admin: adminGroup, Member: memberGroup}.Resolve(room, p, "", true)
+			if s.Approver || s.Role != None || Allowed(s, Decide) {
+				t.Fatalf("Resolve matched a github member: %+v", s)
+			}
+		})
+	}
+}

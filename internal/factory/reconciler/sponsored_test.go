@@ -5,6 +5,7 @@ package reconciler
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,8 +65,10 @@ func TestSponsoredTaskEndToEnd(t *testing.T) {
 	if err := g.c.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: "3buqdlot"}, &room); err != nil {
 		t.Fatal(err)
 	}
-	if len(room.Spec.Members) != 1 || room.Spec.Members[0] != (roomv1.Member{Principal: "system:slack-app", Role: "watcher"}) {
-		t.Fatalf("members %+v", room.Spec.Members)
+	// The principal watches; the sponsor, already a maintainer, is listed once as an approver (#879).
+	want := []roomv1.Member{{Principal: "system:slack-app", Role: "watcher"}, {Principal: "github:Smana", Role: "watcher", Approver: true}}
+	if !slices.Equal(room.Spec.Members, want) {
+		t.Fatalf("members %+v, want %+v", room.Spec.Members, want)
 	}
 	snapshot := ""
 	for _, s := range g.log.states {

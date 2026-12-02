@@ -31,11 +31,32 @@ const brokerActor = "system:room-broker"
 // ErrForeignRoom is a room of the task's name that the factory did not make for this task.
 var ErrForeignRoom = errors.New("rooms: a room of that name exists and is not this task's")
 
+// githubLogin is a login GitHub accepts, as the Room CRD's github member pattern spells it.
+var githubLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+
+// Approvers is logins as the room's approvers by GitHub account (#879): once each, compared as
+// GitHub compares logins, the first spelling kept, and never a login the CRD would refuse, so a
+// malformed config entry costs its own standing and not the room.
+func Approvers(logins ...string) []v1alpha1.Member {
+	var out []v1alpha1.Member
+	var seen []string
+	for _, l := range logins {
+		if !githubLogin.MatchString(l) || slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, l) }) {
+			continue
+		}
+		seen = append(seen, l)
+		out = append(out, v1alpha1.Member{Principal: v1alpha1.GitHubMemberPrefix + l, Role: "watcher", Approver: true})
+	}
+	return out
+}
+
 // Ensure creates the task's room when absent: owned and driven by system:factory, with the
 // unattended approval profile (SP2 §6), the task's data class and repository, and members (an api
-// task's sponsored watcher, F4). An existing room is adopted only when it is exactly that and
-// holds each member: its runs inherit its data class (C3), so a task never writes into a room
-// another owner, class or repository made.
+// task's sponsored watcher, F4; the approvers by GitHub login, #879). An existing room is adopted
+// only when it is exactly that and holds each principal member: its runs inherit its data class
+// (C3), so a task never writes into a room another owner, class or repository made. Approvers by
+// login are written at creation only, as the factory cannot update a Room: a room made before them,
+// or before the maintainers changed, is still the factory's own.
 func Ensure(ctx context.Context, c client.Client, ns, id, dataClass, repo string, members ...v1alpha1.Member) error {
 	if !envelope.ValidID(id) {
 		return fmt.Errorf("rooms: %q is not a C2 id", id)
@@ -61,7 +82,7 @@ func Ensure(ctx context.Context, c client.Client, ns, id, dataClass, repo string
 		return fmt.Errorf("%w: %s", ErrForeignRoom, id)
 	}
 	for _, m := range members {
-		if !slices.Contains(s.Members, m) {
+		if !strings.HasPrefix(m.Principal, v1alpha1.GitHubMemberPrefix) && !slices.Contains(s.Members, m) {
 			return fmt.Errorf("%w: %s", ErrForeignRoom, id)
 		}
 	}

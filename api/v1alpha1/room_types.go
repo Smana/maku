@@ -73,11 +73,20 @@ type RoomSpec struct {
 	Repository string `json:"repository,omitempty"`
 }
 
-// Member is a principal admitted to the room, with a role and the approver flag: a human, or a
-// sponsored principal the factory makes a watcher of its task's room (factory interfaces F4).
+// GitHubMemberPrefix marks a member named by GitHub login rather than by principal (#879): the
+// factory lists a task's repository maintainers and its sponsor this way, since it knows their
+// logins and never their OIDC subs. Such a member is an approver and nothing else, and only the
+// chat decide route honours it, after reading the clicker's current login (policy.GitHubApprovers);
+// Resolve, and so the room page, never matches it.
+const GitHubMemberPrefix = "github:"
+
+// Member is a principal admitted to the room, with a role and the approver flag: a human, a
+// sponsored principal the factory makes a watcher of its task's room (factory interfaces F4), or a
+// GitHub login the factory lists as an approver (GitHubMemberPrefix).
 // +kubebuilder:validation:XValidation:rule="!self.principal.startsWith('system:') || (self.role == 'watcher' && !(has(self.approver) && self.approver))",message="a system member only watches: never an owner, a collaborator or an approver"
+// +kubebuilder:validation:XValidation:rule="!self.principal.startsWith('github:') || (self.role == 'watcher' && has(self.approver) && self.approver)",message="a github member is only an approver: role watcher, approver true"
 type Member struct {
-	// +kubebuilder:validation:Pattern=`^(human|system):[A-Za-z0-9@._-]+$`
+	// +kubebuilder:validation:Pattern=`^((human|system):[A-Za-z0-9@._-]+|github:[A-Za-z0-9][A-Za-z0-9-]{0,38})$`
 	// +kubebuilder:validation:MaxLength=261
 	Principal string `json:"principal"`
 	// Cumulative: watcher < collaborator < owner (§1).
