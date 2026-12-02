@@ -1,5 +1,7 @@
 # Developer-journey learning, independent evaluation and ambient UX: implementation plan
 
+> **Superseded (2026-12-01)** with its spec by [repository lessons, taught first](../specs/2026-12-01-learning-teach-first-design.md). Do not execute.
+
 **Spec:** [`docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md`](../specs/2026-11-29-developer-journey-learning-design.md) (Q1–Q44).
 
 **Goal:** Turn sanitized journey evidence into quarantined lessons, evaluate them through independent time-split replay, shadow and consented canary, activate only proven lessons, and give developers ambient provenance and immediate scoped controls.

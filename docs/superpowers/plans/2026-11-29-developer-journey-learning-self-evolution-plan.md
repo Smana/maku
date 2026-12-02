@@ -1,5 +1,7 @@
 # Developer-journey learning, bounded self-evolution and federation: implementation plan
 
+> **Superseded (2026-12-01)** with its spec by [repository lessons, taught first](../specs/2026-12-01-learning-teach-first-design.md). Do not execute.
+
 **Spec:** [`docs/superpowers/specs/2026-11-29-developer-journey-learning-design.md`](../specs/2026-11-29-developer-journey-learning-design.md) (Q1–Q44).
 
 **Goal:** Complete the advanced target: generate immutable prompt/skill/workflow/check/harness adaptations, prove them independently, canary and roll them back safely, then add opt-in personal memory, sanitized federation and sustained net-value reporting.
