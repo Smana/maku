@@ -987,9 +987,13 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 		if _, err := fmt.Fprintln(r.Out, string(page.Raw())); err != nil {
 			return err
 		}
-	} else if err := roomview.Needs(r.Out, summary.Inbox(page.Items), page.Unread,
-		roomview.Options{Format: f, Now: time.Now(), Rooms: c.URL}); err != nil {
-		return err
+	} else {
+		// The list was cut at since (validated above): an empty page means nothing new, not nothing open.
+		cut, _ := time.Parse(time.RFC3339, *since)
+		if err := roomview.Needs(r.Out, summary.Inbox(page.Items), page.Unread,
+			roomview.Options{Format: f, Now: time.Now(), Rooms: c.URL, Since: cut}); err != nil {
+			return err
+		}
 	}
 	if page.Cursor != "" {
 		return store.Put(needsCursor, page.Cursor)
