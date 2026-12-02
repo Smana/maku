@@ -58,6 +58,13 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 | `policyManagement.stage` | `read`, `simulate` or `manage`: how far repository-file management is rolled out. `read` observes the file, `simulate` adds structural/fixture simulation and dual evaluation, `manage` adds repository authority, approval memory and promotion. Legacy switch blocks are refused; see [upgrading]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}}) | `manage` |
 | `policyManagement.operators` | GitHub logins who decide promotion exceptions; read by the broker | None: no exception can be approved |
 | `gitops` | `{repository, path, branch?}`: one GitHub repository and manifest file where policy-change pull requests are opened. Used by `maku policy pause/resume` and promotion; rollback drills revert a merged PR in its own repository. `branch` defaults to `main`. Maku never merges those pull requests | Unset: print the manifest edit or `gh pr create` command instead of opening a PR |
+| `facts` | `{finalSpend}` (`bool`): a terminal task requeues once after its last run settles and posts one final-spend fact to its room | `finalSpend: false` |
+| `brief` | `{ciEvidence}` (`bool`): a revision brief quotes, fenced as untrusted data, the open change requests' comments and the failing checks' annotations | `ciEvidence: false` |
+| `coordination` | `{mode, publicOnly, maxChildren}`: the [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) switch. `mode` is `off`, `plan` or `execute` (a bare YAML `off` reads as the string); `publicOnly: false` is refused; `maxChildren` must be 2 | `mode: off`, `publicOnly: true`, `maxChildren: 2` |
+| `hardening` | `{mode, minAuthorTrust, blockedUsers, labelAllowlist, layers, drills, agentGuard, enforceOutputs, publisher, applier, repositories}`: the [untrusted-input hardening]({{< relref "/docs/concepts/hardening.md" >}}) track; `mode` is `off`, `audit` or `enforce`, and a repository may only make it stricter | `mode: off` |
+| `runTokens` | `{enabled, perRun}` (`bool`s): `enabled` mints run git tokens from the agents App, and `perRun` (required with it) gives each run its own token | Both `false` (implied by `demo`) |
+| `outcomes` | The task outcomes this factory offers, from `change`, `plan-first`, `review` and `report` | `[change]` |
+| `mergeDefaults` | The `merge` settings a repository omits, key by key; each top-level key is taken whole, so a set list or breaker replaces the default's | None |
 
 Each `repositories` entry:
 
