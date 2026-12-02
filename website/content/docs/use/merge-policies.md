@@ -41,7 +41,7 @@ A policy decides one thing: whether a pull request **holds**, meaning every row 
 on one head and the change stays inside the policy. Holding does not mean the change is right. What
 can check that is a **correctness signal**: something independent of the author that checks what
 the change means. After a merge, the monitor hears only loud trouble: a merge it watched to the end
-with no revert, no regression and no follow-up is **quiet**, not right. Every count on the settings
+with no revert, no regression and no follow-up is **quiet**, not right. Every count on the Policies
 pages, in `maku policy` and in the comments names who judged it: a signal, a maintainer, or nobody.
 
 | Word | Means | Does not mean | Wire name, unchanged |
@@ -113,7 +113,7 @@ A policy whose every `allowedFiles` pattern ends in `\.md$`, `\.mdx?$`, `\.rst$`
 
 Each decision that holds records its signal: `signal=links-only:ok`, `signal=contract:ok`, or
 `signal=none`. A refusal records none. The same one sentence about a policy, built by one function,
-appears on its settings page, in `maku policy explain`, in the promotion pull request and in the
+appears on its Policies page, in `maku policy explain`, in the promotion pull request and in the
 decision comments. For `docs-links` bound live with a holdout, under the repository's default
 `verifyFor` and `revertWindow`:
 

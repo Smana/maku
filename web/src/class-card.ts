@@ -73,7 +73,7 @@ function bindingRows(card: HTMLElement, c: ClassReport, ctx: CardContext) {
   if (!bound) return;
   const line = el("p", "Definition: ", "binding-policy");
   const a = el("a", c.class);
-  a.href = `/settings/merge-policies/policies/${encodeURIComponent(c.class)}`;
+  a.href = `/policies/policies/${encodeURIComponent(c.class)}`;
   line.append(a);
   card.append(line);
 }
