@@ -207,6 +207,9 @@ type routineProbeResult struct {
 	predictedClass string
 	findingIDs     []string
 	pendingKey     string
+	// trust is the task's source trust; "" is trusted, the routine's own reviewed text. The issues
+	// probe sets untrusted: its text carries an issue written outside the platform.
+	trust string
 }
 
 func (s *Scheduler) nonce() string {
@@ -840,7 +843,7 @@ func (s *Scheduler) buildRoutineTask(cfg *config.Config, rc *config.Repository, 
 				Ref:           rr.Name,
 				Key:           key,
 				RequestedBy:   requestedBy,
-				Trust:         "trusted",
+				Trust:         cmp.Or(res.trust, "trusted"),
 				ContentSHA256: hex.EncodeToString(textSum[:]),
 			},
 			Text:           res.text,
