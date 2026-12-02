@@ -550,4 +550,28 @@ describe("mountLessonsPage", () => {
     expect(seen.filter((u) => u.startsWith("/api/lessons"))).toHaveLength(1);
     expect(app.textContent).toContain("No lessons yet");
   });
+
+  it("selects the listed repository when ?repo= differs only in case", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") {
+        return jsonResp({ repositories: ["smana/cloud-native-ref", "smana/maku"] });
+      }
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/cloud-native-ref",
+          viewer: { canTeach: false, canStop: false, canResume: false },
+          lessons: [],
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/cloud-native-ref");
+
+    const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    expect(select.value).toBe("smana/cloud-native-ref");
+    expect([...select.options].map((o) => o.value)).toEqual(["smana/cloud-native-ref", "smana/maku"]);
+  });
 });
