@@ -19,12 +19,13 @@ import (
 // broker filed Issue on Repository through the factory App, which applied Labels, for the signed-in
 // human whose ZITADEL sub is Sub, at StartedAt.
 type HandoffStart struct {
-	Handoff    string
-	Repository string
-	Issue      int
-	Sub        string
-	Labels     []string
-	StartedAt  time.Time
+	Handoff        string
+	Repository     string
+	Issue          int
+	Sub            string
+	Labels         []string
+	WithoutLessons bool
+	StartedAt      time.Time
 }
 
 // HandoffStarts reads the broker's record of the web start that filed issue on repository; found
@@ -68,6 +69,7 @@ const (
 // workflow the App pinned for them.
 type handoffConfirmation struct {
 	Handoff, Login, Workflow string
+	WithoutLessons           bool
 }
 
 var workflowName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -135,7 +137,7 @@ func (p *IssuePoller) confirmedHandoff(ctx context.Context, cfg *config.Config, 
 	case !w:
 		return refuse()
 	}
-	c = &handoffConfirmation{Handoff: h.Handoff, Login: login}
+	c = &handoffConfirmation{Handoff: h.Handoff, Login: login, WithoutLessons: h.WithoutLessons}
 	for _, l := range h.Labels {
 		if name, ok := strings.CutPrefix(l, "workflow:"); ok && workflowName.MatchString(name) {
 			c.Workflow = name

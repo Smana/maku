@@ -80,6 +80,28 @@ func TestABrokerConfirmedHandoffStartsTheHumansTask(t *testing.T) {
 	if v1alpha1.Person("Smana") != "github:smana" {
 		t.Fatal("the ledger key is the human's")
 	}
+	if tk.Spec.Learning != nil {
+		t.Fatalf("default Learning = %+v, want nil", tk.Spec.Learning)
+	}
+}
+
+func TestBrokerConfirmedHandoffSetsWithoutRecall(t *testing.T) {
+	f := forgetest.NewFake()
+	appFiled(f, 515)
+	p, c := poller(t, f)
+	ws := webStart(515, "zsmana")
+	ws.WithoutLessons = true
+	p.HandoffStarts, p.Logins, p.Now = startRecords(ws), subLogins{"zsmana": "Smana"}, func() time.Time { return t0.Add(time.Minute) }
+	if err := p.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := tasks(t, c)
+	if len(got) != 1 {
+		t.Fatalf("tasks = %d, want 1", len(got))
+	}
+	if got[0].Spec.Learning == nil || !got[0].Spec.Learning.WithoutRecall {
+		t.Fatalf("Learning = %+v, want WithoutRecall=true", got[0].Spec.Learning)
+	}
 }
 
 // Every other App or non-maintainer label is refused as before: no record, a record for a

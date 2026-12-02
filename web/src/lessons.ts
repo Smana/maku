@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The /learning page: lists repository lessons, lets maintainers teach, stop,
+// and resume lessons, and explains how to enable learning when it is off.
+// Every untrusted string enters the DOM via textContent only.
+
+import { SignInRequired } from "./api";
+import { mountBrand } from "./brand";
+import { button, el, labelled, named } from "./controls";
+import {
+  actOnLesson,
+  fetchLessonRepositories,
+  fetchLessons,
+  teachLesson,
+  type Lesson,
+  type LessonsResponse,
+} from "./lessons-api";
+import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
+import { when } from "./summary";
+import { mountThemeButton, type ThemeController } from "./theme";
+
+const LESSON_STATES = ["all", "active", "stopped", "suspended", "dormant", "codified", "dismissed"];
+
+function timeNode(iso: string): HTMLTimeElement {
+  const t = document.createElement("time");
+  t.setAttribute("datetime", iso);
+  t.textContent = when(iso);
+  return t;
+}
+
+function safeSourceNode(source: string): Node {
+  if (!source) return document.createTextNode("Web UI or CLI");
+  if (source.startsWith("/r/")) {
+    return el("a", { href: source, textContent: source });
+  }
+  try {
+    const u = new URL(source);
+    if (u.protocol === "https:" || u.protocol === "http:") {
+      return el("a", { href: u.href, textContent: source, rel: "noopener noreferrer", target: "_blank" });
+    }
+  } catch {
+    // Fall back to plain text.
+  }
+  return document.createTextNode(source);
+}
+
+function metaItem(label: string, value: Node | string): HTMLElement {
+  const wrap = el("div", { className: "lesson-meta-item" });
+  wrap.append(
+    el("dt", { textContent: label }),
+    el("dd", {}),
+  );
+  wrap.querySelector("dd")!.append(value);
+  return wrap;
+}
+
+function copyableExample(title: string, text: string, onCopied: (msg: string) => void): HTMLElement {
+  const box = el("div", { className: "lesson-example" });
+  const head = el("div", { className: "lesson-example-head" });
+  head.append(el("strong", { textContent: title }));
+  const copyBtn = button("Copy", "copy-example", () => {
+    void navigator.clipboard?.writeText(text).catch(() => {});
+    onCopied(`Copied example: ${title}`);
+  });
+  head.append(copyBtn);
+  const code = el("pre", { className: "lesson-example-code" });
+  code.append(el("code", { textContent: text }));
+  box.append(head, code);
+  return box;
+}
+
+function sortAttentionFirst(items: Lesson[]): Lesson[] {
+  const attention = (s: string) => (s === "suspended" || s === "proposed" ? 0 : 1);
+  return [...items].sort((a, b) => attention(a.state) - attention(b.state));
+}
+
+export async function mountLessonsPage(
+  app: HTMLElement,
+  get: typeof fetch = fetch,
+  search: string = location.search,
+  theme?: ThemeController,
+): Promise<void> {
+  document.title = "Learning · Maku";
+  ensureSkipLink("main");
+
+  const header = el("header", { className: "page-header" });
+  mountBrand(header);
+  header.append(el("h1", { className: "page-title", textContent: "Learning" }));
+  const headerActions = el("div", { className: "header-actions" });
+  mountPrimaryNav(headerActions, "learning", get);
+  if (theme) mountThemeButton(headerActions, theme);
+  header.append(headerActions);
+
+  const main = el("main", { className: "settings lessons-page", id: "main" });
+
+  const params = new URLSearchParams(search);
+  let currentRepo = (params.get("repo") ?? "").trim();
+  let currentState = (params.get("state") ?? "all").trim() || "all";
+
+  const controls = el("div", { className: "lessons-controls" });
+  const repoSelect = named(el("select", { name: "repository" }), "Repository");
+  const stateSelect = named(el("select", { name: "state" }), "State");
+  for (const st of LESSON_STATES) {
+    stateSelect.append(el("option", { value: st, textContent: st === "all" ? "All states" : st }));
+  }
+  stateSelect.value = LESSON_STATES.includes(currentState) ? currentState : "all";
+
+  const manualForm = el("form", { className: "lessons-repo-manual" });
+  const manualInput = named(
+    el("input", { type: "text", name: "repoManual", placeholder: "owner/name" }),
+    "Load repository",
+  );
+  const manualBtn = el("button", { type: "submit", textContent: "Load" });
+  manualForm.append(manualInput, manualBtn);
+
+  controls.append(labelled("Repository", repoSelect), labelled("State", stateSelect), manualForm);
+
+  const notice = el("p", { className: "lessons-notice" });
+  notice.setAttribute("role", "alert");
+  notice.setAttribute("aria-live", "polite");
+
+  const content = el("div", { className: "lessons-content" });
+  main.append(controls, notice, content);
+  app.replaceChildren(header, main);
+
+  let inFlight = false;
+  let loadSeq = 0;
+
+  const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => {
+    notice.textContent = msg;
+    if (tone) notice.dataset.tone = tone;
+    else delete notice.dataset.tone;
+  };
+
+  const populateRepos = (repos: string[]) => {
+    const seen = new Map<string, string>();
+    for (const r of repos) {
+      if (r && !seen.has(r.toLowerCase())) seen.set(r.toLowerCase(), r);
+    }
+    if (currentRepo && !seen.has(currentRepo.toLowerCase())) {
+      seen.set(currentRepo.toLowerCase(), currentRepo);
+    }
+    repoSelect.replaceChildren();
+    if (seen.size === 0) {
+      repoSelect.append(el("option", { value: "", textContent: "Select repository…" }));
+    }
+    for (const key of [...seen.keys()].sort()) {
+      const r = seen.get(key)!;
+      repoSelect.append(el("option", { value: r, textContent: r }));
+    }
+    if (!currentRepo && seen.size > 0) {
+      const firstKey = [...seen.keys()].sort()[0];
+      currentRepo = seen.get(firstKey)!;
+    }
+    repoSelect.value = currentRepo;
+  };
+
+  const setActionButtonsDisabled = (disabled: boolean) => {
+    for (const btn of content.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      "button, input, textarea, select",
+    )) {
+      btn.disabled = disabled;
+    }
+  };
+
+  const renderDisabled = () => {
+    controls.hidden = true;
+    const card = el("section", { className: "lessons-off" });
+    card.append(
+      el("h2", { textContent: "Learning is off" }),
+      el("p", {
+        textContent:
+          "Maintainers can teach repository-scoped lessons that are recalled into implementer and reviewer briefs on the next run. Every use stays visible in the room and can be stopped in one step.",
+      }),
+    );
+    const enable = el("p", {});
+    enable.append("Enable it in the broker chart values with ", el("code", { textContent: "learning.enabled: true" }), ".");
+    card.append(enable);
+    content.replaceChildren(card);
+  };
+
+  const renderTeachForm = (repo: string): HTMLFormElement => {
+    const form = el("form", { className: "lessons-teach-form" });
+    form.dataset.act = "teach-lesson";
+    form.append(el("h2", { textContent: "Teach a lesson" }));
+
+    const textField = named(
+      el("textarea", {
+        name: "text",
+        rows: 2,
+        maxLength: 500,
+        required: true,
+        placeholder: "Run task chart:check before handoff when a chart changes.",
+      }),
+      "Lesson rule",
+    );
+    const classField = named(
+      el("input", { type: "text", name: "class", placeholder: "All tasks (optional)" }),
+      "Task class",
+    );
+    const pathsField = named(
+      el("input", { type: "text", name: "paths", placeholder: "charts/**, docs/** (optional)" }),
+      "Path globs",
+    );
+    const dataClassField = named(el("select", { name: "dataClass" }), "Data class");
+    dataClassField.append(
+      el("option", { value: "public", textContent: "public" }),
+      el("option", { value: "internal", textContent: "internal" }),
+    );
+    const submitBtn = el("button", { type: "submit", className: "primary", textContent: "Teach a lesson" });
+
+    const fields = el("div", { className: "lessons-teach-grid" });
+    fields.append(
+      labelled("Rule", textField),
+      labelled("Task class", classField),
+      labelled("Paths", pathsField),
+      labelled("Data class", dataClassField),
+    );
+    form.append(fields, submitBtn);
+
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      if (inFlight) return;
+      const text = textField.value.trim();
+      if (!text) {
+        setNotice("Write the lesson text before saving it.", "bad");
+        return;
+      }
+      const paths = pathsField.value
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      inFlight = true;
+      setActionButtonsDisabled(true);
+      setNotice("");
+      void teachLesson(
+        {
+          repository: repo,
+          text,
+          class: classField.value.trim(),
+          paths,
+          dataClass: dataClassField.value,
+        },
+        get,
+      )
+        .then(async () => {
+          await load({ msg: "Lesson saved.", tone: "ok" });
+        })
+        .catch((err) => {
+          if (!(err instanceof SignInRequired)) {
+            setNotice(err instanceof Error ? err.message : String(err), "bad");
+          }
+        })
+        .finally(() => {
+          inFlight = false;
+          setActionButtonsDisabled(false);
+        });
+    };
+    return form;
+  };
+
+  const renderLessonCard = (repo: string, lesson: Lesson, canStop: boolean, canResume: boolean): HTMLElement => {
+    const card = el("article", { className: "lesson-card" });
+    if (lesson.state === "suspended" || lesson.state === "proposed") {
+      card.dataset.attention = lesson.state;
+    }
+
+    const head = el("div", { className: "lesson-card-head" });
+    head.append(
+      el("span", { className: "lesson-id", textContent: lesson.id }),
+      el("span", { className: "lesson-state", textContent: lesson.state }),
+    );
+    if (lesson.state === "suspended") {
+      head.append(
+        el("span", {
+          className: "lesson-attention",
+          textContent: "Suspended after not-relevant votes",
+        }),
+      );
+    } else if (lesson.state === "proposed") {
+      head.append(el("span", { className: "lesson-attention", textContent: "Proposed" }));
+    }
+
+    const body = el("p", { className: "lesson-text", textContent: lesson.text });
+
+    const meta = el("dl", { className: "lesson-meta" });
+    const scopeParts = [lesson.class || "All tasks"];
+    if (lesson.paths?.length) scopeParts.push(`paths: ${lesson.paths.join(", ")}`);
+    meta.append(
+      metaItem("Scope", scopeParts.join(" · ")),
+      metaItem("Taught by", lesson.taughtBy),
+      metaItem("Source", safeSourceNode(lesson.source)),
+      metaItem("Times used", String(lesson.recallCount)),
+      metaItem("Last used", lesson.lastRecalledAt ? timeNode(lesson.lastRecalledAt) : "Never"),
+      metaItem("Not relevant votes", String(lesson.notRelevantCount)),
+      metaItem("Taught", timeNode(lesson.createdAt)),
+      metaItem("Updated", timeNode(lesson.updatedAt)),
+    );
+
+    card.append(head, body, meta);
+
+    const actions = el("div", { className: "lesson-actions" });
+    if (canStop && lesson.state === "active") {
+      const stopBtn = button("Stop", "stop-lesson", () => {
+        if (inFlight) return;
+        inFlight = true;
+        setActionButtonsDisabled(true);
+        setNotice("");
+        void actOnLesson(repo, lesson.number, { action: "stop" }, get)
+          .then(async () => {
+            await load();
+          })
+          .catch((err) => {
+            if (!(err instanceof SignInRequired)) {
+              setNotice(err instanceof Error ? err.message : String(err), "bad");
+            }
+          })
+          .finally(() => {
+            inFlight = false;
+            setActionButtonsDisabled(false);
+          });
+      });
+      actions.append(stopBtn);
+    }
+    if (canResume && (lesson.state === "stopped" || lesson.state === "suspended" || lesson.state === "dormant")) {
+      const resumeBtn = button("Resume", "resume-lesson", () => {
+        if (inFlight) return;
+        inFlight = true;
+        setActionButtonsDisabled(true);
+        setNotice("");
+        void actOnLesson(repo, lesson.number, { action: "resume" }, get)
+          .then(async () => {
+            await load();
+          })
+          .catch((err) => {
+            if (!(err instanceof SignInRequired)) {
+              setNotice(err instanceof Error ? err.message : String(err), "bad");
+            }
+          })
+          .finally(() => {
+            inFlight = false;
+            setActionButtonsDisabled(false);
+          });
+      });
+      actions.append(resumeBtn);
+    }
+    if (actions.childElementCount > 0) card.append(actions);
+    return card;
+  };
+
+  const renderEnabled = (data: LessonsResponse) => {
+    controls.hidden = false;
+    const repo = data.repository || currentRepo;
+    const viewer = data.viewer ?? { canTeach: false, canStop: false, canResume: false };
+    const lessons = sortAttentionFirst(data.lessons ?? []);
+    const nodes: HTMLElement[] = [];
+
+    if ((data.omittedLastRun ?? 0) > 0) {
+      nodes.push(
+        el("p", {
+          className: "lessons-cap-notice",
+          textContent: `${data.omittedLastRun} active lessons did not fit in the last run. Stop or codify some.`,
+        }),
+      );
+    }
+
+    if (lessons.length === 0) {
+      const empty = el("section", { className: "lessons-empty" });
+      empty.append(el("h2", { textContent: "No lessons yet" }));
+      if (currentState !== "all") {
+        empty.append(el("p", { textContent: `No ${currentState} lessons in ${repo}.` }));
+      } else {
+        empty.append(
+          el("p", { textContent: `Teach ${repo} a rule using any of these three ways:` }),
+          copyableExample(
+            "Pull request or issue comment",
+            "/factory remember Run `task chart:check` before handoff when a chart changes.",
+            (msg) => setNotice(msg, "ok"),
+          ),
+          copyableExample(
+            "Room steering message",
+            'Click "Remember this" on any human steering message in a room.',
+            (msg) => setNotice(msg, "ok"),
+          ),
+          copyableExample(
+            "CLI",
+            `maku learning teach --repo ${repo} "Run task chart:check before handoff when a chart changes."`,
+            (msg) => setNotice(msg, "ok"),
+          ),
+        );
+      }
+      nodes.push(empty);
+    } else {
+      const list = el("div", { className: "lessons-list" });
+      for (const l of lessons) {
+        list.append(renderLessonCard(repo, l, viewer.canStop, viewer.canResume));
+      }
+      nodes.push(list);
+    }
+
+    if (viewer.canTeach && repo) {
+      nodes.push(renderTeachForm(repo));
+    }
+    content.replaceChildren(...nodes);
+  };
+
+  const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
+    const seq = ++loadSeq;
+    // Clear previous repository state immediately on reload/switch so stale data or actions never linger.
+    content.replaceChildren();
+    if (!preserveNotice) setNotice("");
+    try {
+      const data = await fetchLessons(currentRepo, currentState, get);
+      if (seq !== loadSeq) return;
+      if (!data.enabled) {
+        renderDisabled();
+        return;
+      }
+      renderEnabled(data);
+      if (preserveNotice) setNotice(preserveNotice.msg, preserveNotice.tone);
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      content.replaceChildren();
+      if (!(err instanceof SignInRequired)) {
+        setNotice(err instanceof Error ? err.message : String(err), "bad");
+      }
+    }
+  };
+
+  repoSelect.onchange = () => {
+    currentRepo = repoSelect.value;
+    void load();
+  };
+  stateSelect.onchange = () => {
+    currentState = stateSelect.value;
+    void load();
+  };
+  manualForm.onsubmit = (ev) => {
+    ev.preventDefault();
+    const val = manualInput.value.trim();
+    if (!val) return;
+    currentRepo = val;
+    populateRepos([...[...repoSelect.options].map((o) => o.value), val]);
+    manualInput.value = "";
+    void load();
+  };
+
+  const discovered = await fetchLessonRepositories(get);
+  populateRepos(discovered);
+  await load();
+}

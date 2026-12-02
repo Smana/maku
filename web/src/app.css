@@ -1476,9 +1476,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .rule-preview { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; margin-top: 10px; background: var(--surface-raised); }
 .approval-memory { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
 
-/* Unified primary navigation in the page header: consistent across Rooms, Routines, and Settings. */
+/* Unified primary navigation in the page header: consistent across Rooms, Routines, Learning, and Settings. */
 .primary-nav { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.page-header .rooms-link, .page-header .routines-link, .page-header .settings-link {
+.page-header .rooms-link, .page-header .routines-link, .page-header .learning-link, .page-header .settings-link {
   margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px;
   min-height: var(--hit); box-sizing: border-box;
   padding: 6px 10px 6px 8px; border-radius: var(--radius-row); color: var(--brand-header-foreground); text-decoration: none;
@@ -1487,11 +1487,11 @@ a.mode-badge:hover { text-decoration: underline; }
   transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
 .page-header .header-actions .rooms-link, .page-header .header-actions .routines-link,
-.page-header .header-actions .settings-link { margin-left: 0; }
-.page-header .rooms-link:hover, .page-header .routines-link:hover, .page-header .settings-link:hover {
+.page-header .header-actions .learning-link, .page-header .header-actions .settings-link { margin-left: 0; }
+.page-header .rooms-link:hover, .page-header .routines-link:hover, .page-header .learning-link:hover, .page-header .settings-link:hover {
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
-.page-header .rooms-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .settings-link:focus-visible {
+.page-header .rooms-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .learning-link:focus-visible, .page-header .settings-link:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
 .page-header .primary-nav a[aria-current="page"] {
@@ -1855,3 +1855,48 @@ a.mode-badge:hover { text-decoration: underline; }
   margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-control);
   background: var(--surface-raised); font-size: var(--text-small); overflow-x: auto;
 }
+
+/* Learning (/learning), room recalled lessons, and inline "Remember this" editor. */
+.lessons-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 12px 0; }
+.lessons-controls select, .lessons-controls input, .lessons-controls button { min-height: var(--hit); box-sizing: border-box; }
+.lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lessons-notice, .room-lessons-notice { margin: 8px 0; font-size: var(--text-small); color: var(--destructive-text); }
+.lessons-notice[data-tone="ok"] { color: var(--success-text); }
+.lessons-notice:empty, .room-lessons-notice:empty { display: none; }
+.lessons-off, .lessons-empty, .lesson-card, .lessons-teach-form {
+  display: grid; gap: 10px; padding: var(--space-4); border: 1px solid var(--border);
+  border-radius: var(--radius-md); background: var(--card); margin-bottom: 12px;
+}
+.lessons-list { display: grid; gap: 12px; margin-bottom: 16px; }
+.lesson-card[data-attention="suspended"], .lesson-card[data-attention="proposed"] { border-color: var(--warning-border); }
+.lesson-card-head, .lesson-example-head, .room-lesson-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.lesson-id { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 700; }
+.lesson-state, .lesson-attention {
+  padding: 2px 10px; border-radius: var(--radius-pill); font-size: var(--text-small);
+  border: 1px solid var(--border); color: var(--muted-foreground);
+}
+.lesson-state { font-variant-numeric: tabular-nums; }
+.lesson-attention { border-color: var(--warning-border); color: var(--warning-foreground); }
+.lesson-text, .room-lesson-text { margin: 0; overflow-wrap: anywhere; }
+.lesson-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; margin: 0; }
+.lesson-meta-item { display: grid; gap: 2px; }
+.lesson-meta-item dt {
+  font-family: var(--font-mono); font-size: var(--text-eyebrow); line-height: var(--leading-eyebrow);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+.lesson-meta-item dd { margin: 0; font-size: var(--text-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lesson-actions, .room-lesson-actions, .remember-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button { min-height: var(--hit); }
+.lessons-teach-grid { display: grid; gap: 10px; }
+.lesson-example { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); }
+.lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
+.room-lessons { margin-top: 8px; }
+.room-lessons-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.room-lesson-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
+.room-lesson-meta, .room-lesson-scope, .room-lessons-status { font-size: var(--text-small); color: var(--muted-foreground); margin: 0; }
+.remember-this { font-size: var(--text-small); padding: 0 6px; }
+.remember-editor { display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
+.remember-field { display: grid; gap: 4px; font-size: var(--text-small); }
+.remember-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
+.remember-error:empty { display: none; }
+.remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }

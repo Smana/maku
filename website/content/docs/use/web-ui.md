@@ -37,7 +37,7 @@ Filter buttons refetch from the API ([API]({{< relref "/docs/reference/api.md#80
 
 **New task** and **⋯ More** › **Investigate with an agent** open forms above the list:
 
-- **New task** plans through `/api/handoffs` (prompt, any served repository or Auto, optional **Plan first**, maintainer workflow pin) and shows `Outcome`, `Workflow`, `Will run`, `Cost`, any planner question, and the drafted issue — or every `dependsOn`-ordered slice when a multi-PR plan spans 2 to 5 pull requests (`wholePlans` defaults to on). Maintainers with write access get **Start** (or **Start all N** for multi-slice plans, filing all issues in order with `Waits for #N` markers); the factory runs only from the broker's start record ([broker-confirmed handoffs]({{< relref "/docs/concepts/security.md#authorization" >}})).
+- **New task** plans through `/api/handoffs` (prompt, any served repository or Auto, optional **Plan first**, maintainer workflow pin, and **Don't use lessons for this task** when active lessons exist) and shows `Outcome`, `Workflow`, `Will run`, `Cost`, any planner question, and the drafted issue — or every `dependsOn`-ordered slice when a multi-PR plan spans 2 to 5 pull requests (`wholePlans` defaults to on). Maintainers with write access get **Start** (or **Start all N** for multi-slice plans, filing all issues in order with `Waits for #N` markers); the factory runs only from the broker's start record ([broker-confirmed handoffs]({{< relref "/docs/concepts/security.md#authorization" >}})).
 - **Investigate with an agent** opens an interactive room tied to no issue.
 
 | Field | Rule |
@@ -57,8 +57,8 @@ Work a room top to bottom ([component reference]({{< relref "/docs/reference/web
 
 - **Title strip and workflow card:** Tier 1 shows the workflow chip, status, active run, and `Needs you · N`; Tier 2 shows spend, PR/issue links, verdict, data class, driver, `Dashboards`, `Next`, and `Now`. Two-press **Stop** optionally discards the PR, branch, and issue. **Workflow** shows `Workflow`, `Will run`, `Cost`, and refused pins.
 - **Clear `Needs you`:** decide approvals inline, and act on `question` (**Answer**), `plan_confirmation` (**Accept the split** / **Run it whole**), `plan_review` (**Approve** / **Revise** / **Split**), and `recovery` (**Retry** / **Run again deeper**) cards when `human.roomActs` enables them. Cards unchanged after 30 s warn to check the room log.
-- **Inspect context:** expand `Notes`, `How it was chosen`, `Merge policy`, and `Raw events`, or click any **Rail** node (`#run=<id>`) to filter events to that run.
-- **Steer or fork:** use **Controls** (`Run`, `Driver`, `Queued for the next run`, `Room`) per [standing permissions]({{< relref "/docs/reference/web-ui-settings.md#what-each-standing-may-do" >}}), or **fork here** on any message ([forks]({{< relref "/docs/reference/web-ui-settings.md#forks" >}})).
+- **Inspect context:** expand `Notes`, `How it was chosen`, `Merge policy`, `Raw events`, and **N lessons** (lists recalled lessons with **Not relevant here** and writer-only **Stop**), or click any **Rail** node (`#run=<id>`) to filter events to that run.
+- **Steer, teach, or fork:** use **Controls** (`Run`, `Driver`, `Queued for the next run`, `Room`) per [standing permissions]({{< relref "/docs/reference/web-ui-settings.md#what-each-standing-may-do" >}}), click **Remember this** on a human steering message (writers only), manage rules on `/learning` ([repository lessons]({{< relref "/docs/use/learning.md" >}})), or **fork here** on any message ([forks]({{< relref "/docs/reference/web-ui-settings.md#forks" >}})).
 - **Dock:** choose `Deliver to` (room chat, queue for next run, or steer — driver only), toggle [theme]({{< relref "/docs/reference/web-ui-settings.md#theme" >}}), and confirm destructive acts (**Stop**, **interrupt**, **take**, **steer now**, **close room**) within 10 s.
 
 Scrolling a finished factory room, from the strip down through its turns and tool calls:

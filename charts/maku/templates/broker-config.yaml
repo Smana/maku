@@ -76,6 +76,10 @@ data:
     {{- with (include "ap.webhooks" . | fromJson).config }}
     webhooks: {{- toYaml . | nindent 6 }}
     {{- end }}
+    {{- if (.Values.learning | default dict).enabled }}
+    learning:
+      enabled: true
+    {{- end }}
     {{- with include "ap.unsafe" . | fromJsonArray }}
     # The chart's unsafe settings: GET /api/install lists them, and every page shows a banner.
     install:

@@ -497,3 +497,8 @@ agentRunPolicies:
 # CI only: images `kind load`ed have no registry digest. Accepts a bare tag and never pulls.
 e2e:
   unpinnedImages: false
+
+# Repository lessons on the broker (docs/use/learning.md): off by default. Set true to serve
+# lesson storage, /api/lessons, and recall for the factory; nothing else to provision.
+learning:
+  enabled: false

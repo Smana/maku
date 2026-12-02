@@ -8,6 +8,7 @@
 
 import { api, SignInRequired } from "./api";
 import { button, el, labelled, named } from "./controls";
+import { fetchLessons } from "./lessons-api";
 import { safeLink } from "./summary";
 
 interface HandoffQuestion {
@@ -275,6 +276,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
 
   let currentId = "";
   let currentChecked: HandoffCheckResponse | undefined;
+  let withoutLessons = false;
+  let showWithoutLessons = false;
   let busy = false;
 
   const setBusy = (on: boolean) => {
@@ -383,6 +386,21 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     const planFirstLabel = el("label", { className: "new-task-check" });
     planFirstLabel.append(planFirstInput, " Plan first");
     opts.append(planFirstLabel);
+
+    if (showWithoutLessons) {
+      const withoutInput = named(
+        el("input", { type: "checkbox", name: "withoutLessons", checked: withoutLessons }),
+        "Don't use lessons for this task",
+      );
+      withoutInput.onchange = () => {
+        withoutLessons = withoutInput.checked;
+      };
+      const withoutLabel = el("label", { className: "new-task-check" });
+      withoutLabel.append(withoutInput, " Don't use lessons for this task");
+      opts.append(withoutLabel);
+    } else {
+      withoutLessons = false;
+    }
     kids.push(opts);
 
     const actions = el("div", { className: "new-task-actions" });
@@ -423,6 +441,16 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
         return;
       }
       const checked = (await r.json()) as HandoffCheckResponse;
+      const repoName = checked.repository || checked.plan?.repository || "";
+      showWithoutLessons = false;
+      if (repoName) {
+        try {
+          const lr = await fetchLessons(repoName, "", get);
+          showWithoutLessons = !!lr.enabled && (lr.lessons ?? []).some((l) => l.state === "active");
+        } catch {
+          showWithoutLessons = false;
+        }
+      }
       renderChecked(checked);
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
@@ -471,7 +499,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     setBusy(true);
     showNotice("");
     try {
-      const payload: { hash: string } = { hash };
+      const payload: { hash: string; withoutLessons?: boolean } = { hash };
+      if (showWithoutLessons && withoutLessons) payload.withoutLessons = true;
       const r = await api(`/api/handoffs/${encodeURIComponent(id)}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -502,6 +531,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       text.value = "";
       currentId = "";
       currentChecked = undefined;
+      withoutLessons = false;
+      showWithoutLessons = false;
     } catch (err) {
       if (!(err instanceof SignInRequired)) {
         showNotice(`Could not start the task: ${err instanceof Error ? err.message : String(err)}`);
@@ -523,6 +554,8 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     if (repository.value) payload.repository = repository.value;
     currentId = "";
     currentChecked = undefined;
+    withoutLessons = false;
+    showWithoutLessons = false;
     void continueHandoff(payload);
   };
 

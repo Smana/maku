@@ -161,6 +161,11 @@ Cross-repository planning works in `plan` mode; exact-commit worktrees and typed
 {{< status-refs >}}[Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Repository lessons, taught first (slice 1)" state="shipped" >}}
+Maintainers teach repository lessons with `/factory remember`, the room **Remember this** action, `/learning`, and `maku learning`; the factory recalls up to eight active lessons into implementer and reviewer briefs, rooms show recalled lessons with **Not relevant here** and **Stop**, `/factory forget` stops them, and `task chart:lessons:k3d` proves the loop end to end on k3d ([workflow](https://github.com/Smana/maku/blob/main/.github/workflows/demo-e2e.yaml)).
+{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< /status-ledger >}}
 
 {{< status-ledger title="Merge gates and upkeep routines" variant="capabilities" >}}
@@ -245,9 +250,9 @@ All four implementation phases have shipped on `main`: Postgres chat storage, `h
 {{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [#441](https://github.com/Smana/maku/pull/441){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Repository lessons, taught first" state="active" tag="Learning" >}}
-Redesigned on 2026-12-01 after a review found the November learning stack unwired and not installable; it was never in a release. Next: slice 0 removes that code (kept under the tag `learning-v1-attempt`), then slice 1 ships `/factory remember`, recall into the brief and the room listing.
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
+{{< status-row title="Repository lessons: lifecycle, proposals and reach" state="active" tag="Learning" >}}
+Slice 0 (reset) and slice 1 (teach and recall) have shipped. Next: edits with versions, vote-driven suspension, dormancy, and codify pull requests into the steering note (slice 2), followed by machine-proposed lessons (slice 3) and Slack/human MCP reach (slice 4).
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}

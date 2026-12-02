@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from "vitest";
+import { mountLessonsPage } from "../src/lessons";
+
+function jsonResp(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("mountLessonsPage", () => {
+  it("shows Learning is off and learning.enabled: true when disabled", async () => {
+    const get = vi.fn(async () => jsonResp({ enabled: false }));
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    expect(app.textContent).toContain("Learning is off");
+    expect(app.textContent).toContain("learning.enabled: true");
+    expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
+  });
+
+  it("shows No lessons yet, three copyable examples, and Teach a lesson form when enabled with zero lessons", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [],
+          omittedLastRun: 0,
+        });
+      }
+      if (url === "/api/handoffs/repositories") {
+        return jsonResp({ repositories: ["Smana/maku"] });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    expect(app.textContent).toContain("No lessons yet");
+    expect(app.querySelectorAll(".lesson-example")).toHaveLength(3);
+    expect(app.querySelectorAll('button[data-act="copy-example"]')).toHaveLength(3);
+    expect(app.querySelector('form[data-act="teach-lesson"]')).not.toBeNull();
+    expect(app.querySelector('form[data-act="teach-lesson"] button[type="submit"]')?.textContent).toContain("Teach a lesson");
+  });
+
+  it("hides Teach, Stop, and Resume controls from a reader", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: false, canStop: false, canResume: false },
+          lessons: [
+            {
+              id: "L-1",
+              number: 1,
+              version: 1,
+              state: "active",
+              text: "Run task check.",
+              class: "docs",
+              paths: ["docs/**"],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 2,
+              lastRecalledAt: "2026-12-01T10:00:00Z",
+              notRelevantCount: 0,
+              createdAt: "2026-11-30T10:00:00Z",
+              updatedAt: "2026-12-01T10:00:00Z",
+            },
+            {
+              id: "L-2",
+              number: 2,
+              version: 1,
+              state: "stopped",
+              text: "Old rule.",
+              class: "",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 0,
+              lastRecalledAt: null,
+              notRelevantCount: 0,
+              createdAt: "2026-11-29T10:00:00Z",
+              updatedAt: "2026-11-29T10:00:00Z",
+            },
+          ],
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    expect(app.textContent).toContain("Run task check.");
+    expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
+    expect(app.querySelector('button[data-act="stop-lesson"]')).toBeNull();
+    expect(app.querySelector('button[data-act="resume-lesson"]')).toBeNull();
+  });
+
+  it("shows server refusal message verbatim and renders untrusted text as text only", async () => {
+    const xss = "<img src=x onerror=alert(1)>";
+    const refusalMsg = "You need write access to smana/maku to teach a lesson.";
+    let postCount = 0;
+
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/lessons") {
+        postCount++;
+        return jsonResp({ code: "not_permitted", message: refusalMsg }, 403);
+      }
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [
+            {
+              id: "L-1",
+              number: 1,
+              version: 1,
+              state: "active",
+              text: xss,
+              class: "",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 3,
+              lastRecalledAt: "2026-12-01T12:00:00Z",
+              notRelevantCount: 1,
+              createdAt: "2026-12-01T08:00:00Z",
+              updatedAt: "2026-12-01T09:00:00Z",
+            },
+          ],
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    // XSS payload must render as text, never an element.
+    expect(app.querySelector(".lessons-list img")).toBeNull();
+    expect(app.textContent).toContain(xss);
+
+    // Every lesson shows taught and last-used times (via <time> elements with datetime).
+    const times = [...app.querySelectorAll(".lesson-card time")].map((t) => t.getAttribute("datetime"));
+    expect(times).toContain("2026-12-01T08:00:00Z");
+    expect(times).toContain("2026-12-01T12:00:00Z");
+
+    // Submit teach form -> server refusal shown verbatim.
+    const input = app.querySelector<HTMLTextAreaElement>('form[data-act="teach-lesson"] textarea[name="text"]')!;
+    input.value = "Always run checks.";
+    app.querySelector<HTMLFormElement>('form[data-act="teach-lesson"]')!.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(app.querySelector('[role="alert"], .lessons-notice')?.textContent).toContain(refusalMsg));
+    expect(postCount).toBe(1);
+  });
+
+  it("clears the previous repository list and disables actions when switching repository fails", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") {
+        return jsonResp({ repositories: ["Smana/maku", "Smana/other"] });
+      }
+      if (url.includes("repo=Smana%2Fmaku") || url.includes("repo=smana%2Fmaku")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [
+            {
+              id: "L-1",
+              number: 1,
+              version: 1,
+              state: "active",
+              text: "Lesson from maku.",
+              class: "",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 0,
+              lastRecalledAt: null,
+              notRelevantCount: 0,
+              createdAt: "2026-12-01T08:00:00Z",
+              updatedAt: "2026-12-01T08:00:00Z",
+            },
+          ],
+          omittedLastRun: 0,
+        });
+      }
+      if (url.includes("repo=Smana%2Fother")) {
+        return jsonResp({ code: "not_permitted", message: "You need read access to Smana/other to view its lessons." }, 403);
+      }
+      return jsonResp({}, 404);
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+    expect(app.textContent).toContain("Lesson from maku.");
+
+    const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    select.value = "Smana/other";
+    select.dispatchEvent(new Event("change"));
+
+    await vi.waitFor(() =>
+      expect(app.querySelector(".lessons-notice")?.textContent).toContain("You need read access to Smana/other to view its lessons."),
+    );
+    expect(app.textContent).not.toContain("Lesson from maku.");
+    expect(app.querySelectorAll(".lesson-card")).toHaveLength(0);
+    expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
+  });
+
+  it("disables action buttons while in flight and refetches after stopping", async () => {
+    let state = "active";
+    let resolveStop!: (r: Response) => void;
+    const stopPromise = new Promise<Response>((res) => {
+      resolveStop = res;
+    });
+    let listCalls = 0;
+
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/lessons/smana/maku/1/actions") {
+        state = "stopped";
+        return stopPromise;
+      }
+      if (url.startsWith("/api/lessons")) {
+        listCalls++;
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [
+            {
+              id: "L-1",
+              number: 1,
+              version: 1,
+              state,
+              text: "Run checks.",
+              class: "",
+              paths: [],
+              taughtBy: "bob",
+              source: "",
+              recallCount: 0,
+              lastRecalledAt: null,
+              notRelevantCount: 0,
+              createdAt: "2026-12-01T08:00:00Z",
+              updatedAt: "2026-12-01T08:00:00Z",
+            },
+          ],
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+    expect(listCalls).toBe(1);
+
+    const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-lesson"]')!;
+    stopBtn.click();
+    expect(stopBtn.disabled).toBe(true);
+
+    resolveStop(jsonResp({
+      lesson: {
+        id: "L-1",
+        number: 1,
+        version: 1,
+        state: "stopped",
+        text: "Run checks.",
+        class: "",
+        paths: [],
+        taughtBy: "bob",
+        source: "",
+        recallCount: 0,
+        lastRecalledAt: null,
+        notRelevantCount: 0,
+        createdAt: "2026-12-01T08:00:00Z",
+        updatedAt: "2026-12-01T09:00:00Z",
+      },
+    }));
+
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    expect(app.querySelector('button[data-act="resume-lesson"]')).not.toBeNull();
+  });
+
+  it("keeps the Lesson saved notice visible after reloading the list", async () => {
+    const lessons: Record<string, unknown>[] = [];
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url === "/api/lessons") {
+        const body = JSON.parse(String(init.body)) as { text: string; class?: string };
+        const created = {
+          id: "L-1",
+          number: 1,
+          version: 1,
+          state: "active",
+          text: body.text,
+          class: body.class ?? "",
+          paths: [],
+          taughtBy: "bob",
+          source: "",
+          recallCount: 0,
+          lastRecalledAt: null,
+          notRelevantCount: 0,
+          createdAt: "2026-12-01T10:00:00Z",
+          updatedAt: "2026-12-01T10:00:00Z",
+        };
+        lessons.push(created);
+        return jsonResp({ lesson: created }, 201);
+      }
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons,
+          omittedLastRun: 0,
+        });
+      }
+      return jsonResp({ repositories: ["Smana/maku"] });
+    });
+
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+
+    const textInput = app.querySelector<HTMLTextAreaElement>('form[data-act="teach-lesson"] textarea[name="text"]')!;
+    textInput.value = "Always run checks.";
+    app.querySelector<HTMLFormElement>('form[data-act="teach-lesson"]')!.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(app.textContent).toContain("Always run checks."));
+    expect(app.querySelector(".lessons-notice")?.textContent).toBe("Lesson saved.");
+  });
+});

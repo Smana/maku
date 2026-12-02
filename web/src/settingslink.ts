@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The primary navigation and skip link shared across page headers: Rooms, Routines,
-// and Settings in one consistent order, on the 16×16 1.5 px icon grid.
+// Learning, and Settings in one consistent order, on the 16×16 1.5 px icon grid.
 
 import { api } from "./api";
 import { icon } from "./icons";
 
-export type NavSection = "rooms" | "routines" | "settings";
+export type NavSection = "rooms" | "routines" | "learning" | "settings";
 
 // ensureSkipLink prepends a skip-to-main link as the first child of document.body if none exists.
 export function ensureSkipLink(targetId = "main"): void {
@@ -60,7 +60,21 @@ export function mountRoutinesLink(host: HTMLElement, href = "/routines", get: ty
   return a;
 }
 
-// mountPrimaryNav mounts the three top-level destinations in fixed order inside a Primary landmark,
+// mountLearningLink appends a top-level Learning link, always visible (the page itself
+// answers even when learning is disabled).
+export function mountLearningLink(host: HTMLElement, href = "/learning", current = false): HTMLAnchorElement {
+  const a = document.createElement("a");
+  a.className = "learning-link";
+  a.href = href;
+  const label = document.createElement("span");
+  label.textContent = "Learning";
+  a.append(icon("book"), label);
+  if (current) a.setAttribute("aria-current", "page");
+  host.append(a);
+  return a;
+}
+
+// mountPrimaryNav mounts the four top-level destinations in fixed order inside a Primary landmark,
 // marking the active section with aria-current="page" and keeping it visible even if its probe fails.
 export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typeof fetch = fetch): HTMLElement {
   const nav = document.createElement("nav");
@@ -78,6 +92,8 @@ export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typ
 
   const routines = mountRoutinesLink(nav, "/routines", get, current === "routines");
   if (current === "routines") routines.setAttribute("aria-current", "page");
+
+  mountLearningLink(nav, "/learning", current === "learning");
 
   const settings = mountSettingsLink(nav, "/settings", get, current === "settings");
   if (current === "settings") settings.setAttribute("aria-current", "page");

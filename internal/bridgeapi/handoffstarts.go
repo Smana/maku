@@ -23,12 +23,13 @@ var handoffRepositoryRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 // handoffStartReply is a start record as the factory reads it: the handoff, the issue it filed and
 // the ZITADEL sub it was started for, never a login: the factory resolves that itself.
 type handoffStartReply struct {
-	Handoff    string    `json:"handoff"`
-	Repository string    `json:"repository"`
-	Issue      int       `json:"issue"`
-	Sub        string    `json:"sub"`
-	Labels     []string  `json:"labels"`
-	StartedAt  time.Time `json:"startedAt"`
+	Handoff        string    `json:"handoff"`
+	Repository     string    `json:"repository"`
+	Issue          int       `json:"issue"`
+	Sub            string    `json:"sub"`
+	Labels         []string  `json:"labels"`
+	WithoutLessons bool      `json:"withoutLessons,omitempty"`
+	StartedAt      time.Time `json:"startedAt"`
 }
 
 // handoffStart: GET /v1/handoff-starts?repository=&issue=, the link reader's only (LinkReader, the
@@ -62,6 +63,6 @@ func (s *Server) handoffStart(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, wire.ReasonNoHandoffStart)
 	default:
 		reply(w, http.StatusOK, handoffStartReply{Handoff: h.Handoff, Repository: h.Repository, Issue: h.Issue, Sub: h.Sub,
-			Labels: h.Labels, StartedAt: h.StartedAt})
+			Labels: h.Labels, WithoutLessons: h.WithoutLessons, StartedAt: h.StartedAt})
 	}
 }

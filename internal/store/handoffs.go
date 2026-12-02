@@ -89,6 +89,7 @@ type HandoffStart struct {
 	Handoff, Principal   string
 	Sub, Login           string
 	Labels               []string
+	WithoutLessons       bool
 	StartedAt, ExpiresAt time.Time
 }
 
@@ -98,9 +99,9 @@ func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 	if labels == nil {
 		labels = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, started_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.StartedAt.UTC(), h.ExpiresAt.UTC())
+	_, err := s.pool.Exec(ctx, `INSERT INTO handoff_starts (repository, issue, handoff, principal, sub, login, labels, without_lessons, started_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		strings.ToLower(h.Repository), h.Issue, h.Handoff, h.Principal, h.Sub, h.Login, labels, h.WithoutLessons, h.StartedAt.UTC(), h.ExpiresAt.UTC())
 	if err != nil {
 		return fmt.Errorf("store: record handoff start: %w", err)
 	}
@@ -111,9 +112,9 @@ func (s *Store) RecordHandoffStart(ctx context.Context, h HandoffStart) error {
 // false when there is none.
 func (s *Store) GetHandoffStart(ctx context.Context, repository string, issue int, now time.Time) (HandoffStart, bool, error) {
 	var h HandoffStart
-	err := s.pool.QueryRow(ctx, `SELECT repository, issue, handoff, principal, sub, login, labels, started_at, expires_at
+	err := s.pool.QueryRow(ctx, `SELECT repository, issue, handoff, principal, sub, login, labels, without_lessons, started_at, expires_at
 		FROM handoff_starts WHERE repository = $1 AND issue = $2 AND expires_at > $3`, strings.ToLower(repository), issue, now.UTC()).
-		Scan(&h.Repository, &h.Issue, &h.Handoff, &h.Principal, &h.Sub, &h.Login, &h.Labels, &h.StartedAt, &h.ExpiresAt)
+		Scan(&h.Repository, &h.Issue, &h.Handoff, &h.Principal, &h.Sub, &h.Login, &h.Labels, &h.WithoutLessons, &h.StartedAt, &h.ExpiresAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return HandoffStart{}, false, nil

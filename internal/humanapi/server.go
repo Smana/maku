@@ -35,6 +35,7 @@ import (
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
@@ -261,6 +262,10 @@ type Server struct {
 	// RoomActs is human.roomActs (phase G): the room acts enabled over a room's connection.
 	// Nil takes config.DefaultRoomActs ([answer, retry]).
 	RoomActs []string
+	// Lessons serves repository lessons when LearningEnabled is true; GET /learning is always served.
+	Lessons         LessonStore
+	LearningEnabled bool
+	LessonRedactor  *redact.Redactor
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -320,6 +325,7 @@ func (s *Server) Routes() http.Handler {
 		}
 	}
 	mux.Handle("GET /{$}", withCSP(index))
+	mux.Handle("GET /learning", withCSP(index))
 	mux.Handle("GET /r/{id}", withCSP(index))
 	mux.Handle("GET /assets/{file...}", withCSP(assets))
 	mux.Handle("GET /assets", withCSP(http.NotFoundHandler())) // not the mux's redirect to /assets/
@@ -348,6 +354,10 @@ func (s *Server) Routes() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/rooms/{id}/events", s.roomEvents)
+	mux.HandleFunc("GET /api/lessons", s.listLessons)
+	mux.HandleFunc("POST /api/lessons", s.teachLesson)
+	mux.HandleFunc("POST /api/lessons/{owner}/{name}/{number}/actions", s.actOnLesson)
+	mux.HandleFunc("GET /api/rooms/{id}/lessons", s.roomLessons)
 	if s.Screenshots != nil {
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots", s.screenshotList)
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots/{digest}", s.screenshotImage)

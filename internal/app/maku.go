@@ -84,9 +84,19 @@ const makuUsage = `usage: maku <command>
                                   issue was deleted; --discard also closes its pull request, deletes its agent/<task>
                                   branch and closes its issue as not planned (a GitHub App cannot delete an issue).
                                   The task's owner or a maintainer of its repository only
-  start [--repository owner/name] [--workflow <name>] [--plan-first] "<request>"
+  start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
                                   [y/N], and file and label it with your gh; --workflow is a maintainer's
+  learning teach <text> [--class C] [--paths GLOB]... [--repo owner/name] [--json]
+                                  teach a repository lesson (active from the next run)
+  learning list [--state S] [--repo owner/name] [--json]
+                                  list repository lessons
+  learning show <L-n> [--repo owner/name] [--json]
+                                  show one lesson in full
+  learning stop <L-n> [--repo owner/name] [--json]
+                                  stop recalling a lesson
+  learning resume <L-n> [--repo owner/name] [--json]
+                                  resume recalling a stopped, suspended or dormant lesson
   retry <task> [--deeper]         queue a fresh run of an escalated task; --deeper steps it up once (also on a no-op task)
   answer <task> "<one line>"      answer a task's open question, recording the decision on the issue (and restarting for a maintainer)
   split accept|decline <task>     accept a proposed split (charged to you) or decline it to run the task whole
@@ -322,7 +332,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.completion(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -402,6 +412,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.workflow(ctx, c, args)
 	case "routine":
 		return r.routine(ctx, c, args)
+	case "learning":
+		return r.learning(ctx, c, args)
 	case "status":
 		return r.status(ctx, c, args)
 	case "why":
@@ -1069,9 +1081,10 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	repo := fs.String("repository", "", "target repository, owner/name")
 	workflow := fs.String("workflow", "", "workflow name to pin (maintainers only)")
 	planFirst := fs.Bool("plan-first", false, "ask for a plan to approve before implementation starts")
+	withoutLessons := fs.Bool("without-lessons", false, "start this task without repository lessons")
 	pos, err := flags(fs, args)
 	if err != nil || len(pos) == 0 {
-		return fmt.Errorf(`start [--repository owner/name] [--workflow <name>] [--plan-first] "<request>": %w`,
+		return fmt.Errorf(`start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>": %w`,
 			errors.Join(err, errors.New("a request sentence is required")))
 	}
 	requestText := strings.TrimSpace(strings.Join(pos, " "))
@@ -1170,6 +1183,27 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	}
 	if !ok {
 		_, err = fmt.Fprintln(r.Out, "Nothing filed.")
+		return err
+	}
+
+	if *withoutLessons {
+		started, serr := c.HandoffStart(ctx, h.ID, maku.HandoffStartRequest{
+			Hash:           checked.Hash,
+			Workflow:       checkReq.Workflow,
+			Outcome:        checkReq.Outcome,
+			WithoutLessons: true,
+		})
+		if serr != nil {
+			return serr
+		}
+		if len(started.Issues) > 1 {
+			for _, it := range started.Issues {
+				_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(it.URL))
+			}
+			_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(started.Issues))
+			return err
+		}
+		_, err = fmt.Fprintf(r.Out, "Filed and started %s\n", maku.SafeText(started.URL))
 		return err
 	}
 

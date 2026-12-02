@@ -1524,3 +1524,30 @@ func TestIntakeWholePlansSwitch(t *testing.T) {
 		t.Fatal("human.intake.wholePlans: true did not load")
 	}
 }
+
+func TestLoadLearning(t *testing.T) {
+	c, err := Load(write(t, valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Learning.Enabled {
+		t.Fatal("learning.enabled must default to false")
+	}
+	on, err := Load(write(t, valid+"learning:\n  enabled: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !on.Learning.Enabled {
+		t.Fatal("learning.enabled: true did not load")
+	}
+	for _, tc := range []struct{ name, body string }{
+		{"unknown field", valid + "learning:\n  enable: true\n"},
+		{"string bool", valid + "learning:\n  enabled: \"true\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Load(write(t, tc.body)); err == nil {
+				t.Fatal("want strict decode error")
+			}
+		})
+	}
+}

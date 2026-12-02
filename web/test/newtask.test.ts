@@ -104,8 +104,12 @@ describe("newTaskForm", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
 
     await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
-    // Nothing has been filed yet: only plan + check were called.
-    expect(calls.map((c) => c.url)).toEqual(["/api/handoffs", "/api/handoffs/h1234567890/check"]);
+    // Nothing has been filed yet: only plan, check, and lessons check were called.
+    expect(calls.map((c) => c.url)).toEqual([
+      "/api/handoffs",
+      "/api/handoffs/h1234567890/check",
+      "/api/lessons?repo=Smana%2Fmaku",
+    ]);
 
     const card = root.querySelector(".workflow-card")!;
     expect(card.textContent).toContain("a pull request");
@@ -325,5 +329,89 @@ describe("newTaskForm repository picker", () => {
     await offerServedRepositories(root, get as unknown as typeof fetch);
     const opts = [...root.querySelectorAll('select[name="repository"] option')].map((o) => (o as HTMLOptionElement).value);
     expect(opts).toEqual(["", "Smana/maku"]);
+  });
+});
+
+describe("newTaskForm withoutLessons checkbox", () => {
+  const checkedBase = {
+    id: "h-lessons",
+    hash: "sha256:" + "f".repeat(64),
+    canStart: true,
+    linked: true,
+    workflow: "standard",
+    repository: "Smana/maku",
+    title: "fix: issue",
+    body: "## What is wrong\nBroken.",
+    plan: {
+      repository: "Smana/maku",
+      budget: { ceilingUSD: 3.0 },
+      issues: [{ title: "fix: issue", body: "## What is wrong\nBroken." }],
+    },
+  };
+
+  it("hides the checkbox when the repository has no active lessons", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h-lessons", ready: true });
+      if (url === "/api/handoffs/h-lessons/check") return jsonResp(checkedBase);
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [{ id: "L-1", number: 1, state: "stopped", text: "Old rule" }],
+        });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
+    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix issue";
+    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
+    expect(root.querySelector('input[name="withoutLessons"]')).toBeNull();
+    expect(root.textContent).not.toContain("Don't use lessons for this task");
+  });
+
+  it("shows the checkbox when an active lesson exists and sends withoutLessons: true on start", async () => {
+    const startBodies: Record<string, unknown>[] = [];
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h-lessons", ready: true });
+      if (url === "/api/handoffs/h-lessons/check") return jsonResp(checkedBase);
+      if (url.startsWith("/api/lessons")) {
+        return jsonResp({
+          enabled: true,
+          repository: "smana/maku",
+          viewer: { canTeach: true, canStop: true, canResume: true },
+          lessons: [{ id: "L-1", number: 1, state: "active", text: "Run task check." }],
+        });
+      }
+      if (url === "/api/handoffs/h-lessons/start") {
+        startBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResp({
+          repository: "Smana/maku",
+          issue: 77,
+          url: "https://github.com/Smana/maku/issues/77",
+          labels: ["factory/ready"],
+          viewer: "dev",
+        }, 201);
+      }
+      return jsonResp({}, 404);
+    });
+
+    const root = newTaskForm(get as unknown as typeof fetch, ["Smana/maku"]);
+    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix issue";
+    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(root.querySelector('input[name="withoutLessons"]')).not.toBeNull());
+    const cb = root.querySelector<HTMLInputElement>('input[name="withoutLessons"]')!;
+    expect(cb.checked).toBe(false);
+    expect(root.textContent).toContain("Don't use lessons for this task");
+    cb.checked = true;
+    cb.dispatchEvent(new Event("change"));
+
+    (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(startBodies).toHaveLength(1));
+    expect(startBodies[0].withoutLessons).toBe(true);
   });
 });

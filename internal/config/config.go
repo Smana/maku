@@ -950,6 +950,13 @@ type Config struct {
 	PolicyManagement fconfig.PolicyManagement `json:"policyManagement,omitzero"`
 	// Install is the install's own state, which GET /api/install shows every signed-in human.
 	Install Install `json:"install,omitzero"`
+	// Learning turns on repository lessons on the broker (learning.enabled).
+	Learning LessonsConfig `json:"learning,omitzero"`
+}
+
+// LessonsConfig configures repository lessons (learning.enabled).
+type LessonsConfig struct {
+	Enabled bool `json:"enabled,omitempty"`
 }
 
 // The codes of Install.Unsafe: the chart's unsafe settings (v4 D18, plan PR9), a bounded set.

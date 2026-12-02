@@ -207,7 +207,8 @@ func (r *Reconciler) startVerifier(ctx context.Context, cfg *config.Config, t *v
 		if err != nil {
 			return err
 		}
-		s.TaskText = ReviewerBrief(t, r.Nonce(), sc, pr.HeadSHA)
+		ls := r.recallFor(ctx, t, "reviewer")
+		s.TaskText = ReviewerBriefWithLessons(t, r.Nonce(), sc, pr.HeadSHA, ls)
 		s.ReviewChecks = reviewChecks(t, sc)
 	}
 	s.Head = pr.HeadSHA // rides the claim (AnnHead): a replay that records the run knows its head

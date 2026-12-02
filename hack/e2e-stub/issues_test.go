@@ -212,6 +212,14 @@ func TestPullRequestLookupIsEmpty(t *testing.T) {
 	}
 }
 
+func TestRepositoryActivityIsEmpty(t *testing.T) {
+	_, ts := newStubServer(t)
+	status, raw := request(t, ts, http.MethodGet, "/repos/owner/repo/activity?per_page=100&ref=refs%2Fheads%2Fagent%2Fqf2iszow", nil)
+	if status != http.StatusOK || strings.TrimSpace(string(raw)) != "[]" {
+		t.Fatalf("empty repository activity lookup status = %d, body = %s", status, raw)
+	}
+}
+
 func TestAgentPullsQueryIsEmpty(t *testing.T) {
 	_, ts := newStubServer(t)
 	query := `query($name:String!$owner:String!){repository(owner: $owner, name: $name){pullRequests(states: [OPEN], first: 100, orderBy: {field: CREATED_AT, direction: DESC}){nodes{number,headRefName,headRepository{owner{login},name},labels(first: 30){nodes{name}}}}}}`

@@ -239,6 +239,7 @@ type Reconciler struct {
 	// Kind is the runs kind, required: SetupWithManager watches its AgentRuns.
 	Kind    runwatch.Kind
 	Rooms   RoomLog
+	Lessons LessonClient
 	Triage  triage.Triager
 	Metrics metrics
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
@@ -277,12 +278,14 @@ type Reconciler struct {
 		String(string) (string, []string)
 	}
 
-	oldBroker sync.Once  // the broker serves no task route: said once per process
-	notServed onceSet    // tasks whose repository is not served, said once each
-	probes    probeClock // when each task's issue was last probed for a deletion (#644)
-	ledger    mergeLedger
-	mon       monitorCache
-	held      heldScans
+	oldBroker     sync.Once  // the broker serves no task route: said once per process
+	notServed     onceSet    // tasks whose repository is not served, said once each
+	probes        probeClock // when each task's issue was last probed for a deletion (#644)
+	ledger        mergeLedger
+	mon           monitorCache
+	held          heldScans
+	lessonScans   lessonScans
+	recallTimeout time.Duration
 }
 
 // SetupWithManager watches Tasks and the AgentRuns that carry a task label.
@@ -337,6 +340,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	// maintainer's factory/revert its action, and a monitored merge its verdict, even after the
 	// task itself has ended.
 	watchWait := r.revertable(cfg, &t) || r.revertPending(&t) || r.monitorDue(cfg, &t) || r.noopRetryable(&t) || r.reportFixable(&t)
+	lessonWait := r.Lessons != nil && lessonWindowOpen(&t, r.Now())
 	var closeDue bool
 	var closeWait time.Duration
 	if ended {
@@ -345,7 +349,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, rerr
 		}
 	}
-	if ended && !watchWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue {
+	if ended && !watchWait && !lessonWait && len(t.Status.Outbox) == 0 && !r.spanDue(&t) && !r.settling(&t) && !r.factsDueCtx(ctx, cfg, &t) && !r.spendFinalDue(cfg, &t) && !r.statusCommentDueCtx(ctx, cfg, &t) && !closeDue {
 		left := closeWait
 		// CD23's one timed requeue: the instant a terminal task's dollars are final, never a poll.
 		// Only an instant still ahead is scheduled — past it the pass below owes the fact, and
@@ -360,16 +364,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		r.to(&t, v1alpha1.PhaseReceived, "")
 	}
 	fx := &effects{}
+	stepCtx := context.WithValue(ctx, effectsKey{}, fx)
+	var lerr error
+	if lessonWait {
+		_, lerr = r.lessonCommands(stepCtx, cfg, &t)
+	}
 	switch {
 	case !ended, watchWait:
-		err = r.step(context.WithValue(ctx, effectsKey{}, fx), cfg, &t)
+		err = r.step(stepCtx, cfg, &t)
 	case r.settling(&t):
-		err = r.settle(context.WithValue(ctx, effectsKey{}, fx), cfg, &t)
+		err = r.settle(stepCtx, cfg, &t)
 	}
 	if err == nil && ended && watchWait && r.settling(&t) {
 		// A task kept alive by a watch still settles its usage: the switch above took the watch.
-		err = r.settle(context.WithValue(ctx, effectsKey{}, fx), cfg, &t)
+		err = r.settle(stepCtx, cfg, &t)
 	}
+	err = errors.Join(lerr, err)
 	// CD23: the final spend. The pass that owes it prices the task's runs again — price is
 	// idempotent, a record only ever takes the larger cost — so the fact posted below carries the
 	// figure the meter settled on after the run left its active set.
@@ -465,21 +475,25 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 				closeLeft = wait
 			}
 		}
+		var lessonRequeue time.Duration
+		if r.Lessons != nil && lessonWindowOpen(&t, r.Now()) {
+			lessonRequeue = lessonTerminalPoll
+		}
 		// The revert watch polls: a revert PR merges, closes or stalls on GitHub's clock, not ours.
 		if err == nil && (r.revertable(cfg, &t) || r.revertPending(&t) || r.reportFixable(&t)) {
-			return ctrl.Result{RequeueAfter: soonest(soonest(cfg.Poll.Tasks.Duration, spanWait), finalWait)}, nil
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(cfg.Poll.Tasks.Duration, spanWait), finalWait), lessonRequeue)}, nil
 		}
 		if err == nil && r.settling(&t) {
 			wait := r.settleLeft(cfg, &t) // for the settle, at its window, unless a merge under watch is due sooner
 			if r.monitorDue(cfg, &t) {
 				wait = min(wait, monitorEvery)
 			}
-			return ctrl.Result{RequeueAfter: soonest(soonest(wait, spanWait), finalWait)}, nil
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(wait, spanWait), finalWait), lessonRequeue)}, nil
 		}
 		if err == nil && r.monitorDue(cfg, &t) && (closeLeft <= 0 || closeLeft > monitorEvery) {
-			return ctrl.Result{RequeueAfter: soonest(soonest(monitorEvery, spanWait), finalWait)}, nil // a merge under watch is read on its own clock
+			return ctrl.Result{RequeueAfter: soonest(soonest(soonest(monitorEvery, spanWait), finalWait), lessonRequeue)}, nil // a merge under watch is read on its own clock
 		}
-		return ctrl.Result{RequeueAfter: soonest(soonest(closeLeft, spanWait), finalWait)}, err // closeLeft: the revert window or a driving person (#56)
+		return ctrl.Result{RequeueAfter: soonest(soonest(soonest(closeLeft, spanWait), finalWait), lessonRequeue)}, err // closeLeft: the revert window or a driving person (#56)
 	}
 	if err != nil {
 		return ctrl.Result{}, err
