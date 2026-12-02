@@ -112,15 +112,15 @@ const makuUsage = `usage: maku <command>
                                   simulate a workflow definition over recent ended tasks and estimate cost (stores nothing)
   routine list [--repo owner/name] [--json]
                                   list upkeep routines configured on repositories you can read
-  routine status <repo> <name> [--json]
+  routine status [<repo>] <name> [--repo owner/name] [--json]
                                   show one routine's configuration, merge rate, cost and next run
-  routine run <repo> <name> [--mode pr|propose|draft] [--idempotency-key KEY] [--json]
+  routine run [<repo>] <name> [--repo owner/name] [--mode pr|propose|draft] [--idempotency-key KEY] [--json]
                                   trigger a manual routine run
-  routine pause <repo> <name> [--reason TEXT] [--json]
+  routine pause [<repo>] <name> [--repo owner/name] [--reason TEXT] [--json]
                                   pause cron ticks for a routine operationally
-  routine resume <repo> <name> [--json]
+  routine resume [<repo>] <name> [--repo owner/name] [--json]
                                   clear operational pause for a routine
-  routine history <repo> <name> [--json]
+  routine history [<repo>] <name> [--repo owner/name] [--json]
                                   show recent routine runs and skip diagnostics
   skill install [--dir .agents/skills]   write the factory-handoff Agent Skill for local coding agents
   install --print --out DIR [--answers FILE] [--force] [--no-wait]
@@ -187,6 +187,7 @@ const makuUsage = `usage: maku <command>
   mcp [--advanced]                Maku's six tools on stdio, for a local coding agent (maku setup registers it);
                                   --advanced also lists the rare tools
   completion <bash|zsh|fish>      print a shell completion script: source <(maku completion bash)
+  version                         print maku's build version
   setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]
                                   configure, sign in, register maku mcp as maku, install maku-handoff and /maku,
                                   and run doctor --client, skipping what is already done; --print writes nothing
@@ -334,6 +335,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.repo(ctx, args)
 	case "completion":
 		return r.completion(args)
+	case "version", "--version":
+		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
 	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
@@ -1878,4 +1881,18 @@ func opencodeServiceStart(ctx context.Context) func() (time.Time, bool) {
 		t, err := time.ParseInLocation("Mon Jan _2 15:04:05 2006", strings.Join(strings.Fields(string(ls)), " "), time.Local)
 		return t, err == nil
 	}
+}
+
+func (r Maku) version(args []string) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	pos, err := flags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		usage, _ := commandHelp([]string{"version"})
+		return fmt.Errorf("version: unexpected arguments %q\n%s", strings.Join(pos, " "), usage)
+	}
+	_, err = fmt.Fprintln(r.Out, strings.TrimSpace(version.Version))
+	return err
 }

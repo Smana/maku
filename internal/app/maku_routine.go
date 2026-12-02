@@ -87,16 +87,44 @@ func (r Maku) routineList(ctx context.Context, c maku.Client, args []string) err
 	return w.Flush()
 }
 
+func (r Maku) resolveRoutineTarget(ctx context.Context, flagRepo string, pos []string, usage string) (string, string, error) {
+	flagRepo = strings.TrimSpace(flagRepo)
+	switch len(pos) {
+	case 2:
+		if flagRepo != "" {
+			return "", "", fmt.Errorf("%s: pass either <repo> <name> or <name> --repo <repo>, not both", usage)
+		}
+		return pos[0], pos[1], nil
+	case 1:
+		if flagRepo == "" && strings.Contains(pos[0], "/") {
+			return "", "", fmt.Errorf("%s: repository and routine name required", usage)
+		}
+		repo, err := r.resolveLessonRepo(ctx, flagRepo)
+		if err != nil {
+			return "", "", err
+		}
+		return repo, pos[0], nil
+	default:
+		return "", "", fmt.Errorf("%s: repository and routine name required", usage)
+	}
+}
+
 func (r Maku) routineStatus(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "routine status [<repo>] <name> [--repo owner/name] [--json]"
 	fs := flag.NewFlagSet("routine status", flag.ContinueOnError)
+	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) != 2 {
-		return fmt.Errorf("routine status <repo> <name> [--json]: %w", errors.Join(err, errors.New("repository and routine name required")))
+	if err != nil {
+		return fmt.Errorf("%s: %w", usage, err)
+	}
+	repo, name, err := r.resolveRoutineTarget(ctx, *repoFlag, pos, usage)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	d, err := c.GetRoutine(ctx, pos[0], pos[1])
+	d, err := c.GetRoutine(ctx, repo, name)
 	if err != nil {
 		return err
 	}
@@ -131,17 +159,23 @@ func (r Maku) routineStatus(ctx context.Context, c maku.Client, args []string) e
 }
 
 func (r Maku) routineRun(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "routine run [<repo>] <name> [--repo owner/name] [--mode pr|propose|draft] [--idempotency-key KEY] [--json]"
 	fs := flag.NewFlagSet("routine run", flag.ContinueOnError)
+	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	mode := fs.String("mode", "", "mode override (pr, propose, draft)")
 	idemKey := fs.String("idempotency-key", "", "idempotency key (default: random)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) != 2 {
-		return fmt.Errorf("routine run <repo> <name> [--mode pr|propose|draft] [--idempotency-key KEY] [--json]: %w", errors.Join(err, errors.New("repository and routine name required")))
+	if err != nil {
+		return fmt.Errorf("%s: %w", usage, err)
+	}
+	repo, name, err := r.resolveRoutineTarget(ctx, *repoFlag, pos, usage)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	res, err := c.RunRoutine(ctx, pos[0], pos[1], *mode, *idemKey)
+	res, err := c.RunRoutine(ctx, repo, name, *mode, *idemKey)
 	if err != nil {
 		return err
 	}
@@ -158,16 +192,22 @@ func (r Maku) routineRun(ctx context.Context, c maku.Client, args []string) erro
 }
 
 func (r Maku) routinePause(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "routine pause [<repo>] <name> [--repo owner/name] [--reason TEXT] [--json]"
 	fs := flag.NewFlagSet("routine pause", flag.ContinueOnError)
+	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	reason := fs.String("reason", "", "pause reason")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) != 2 {
-		return fmt.Errorf("routine pause <repo> <name> [--reason TEXT] [--json]: %w", errors.Join(err, errors.New("repository and routine name required")))
+	if err != nil {
+		return fmt.Errorf("%s: %w", usage, err)
+	}
+	repo, name, err := r.resolveRoutineTarget(ctx, *repoFlag, pos, usage)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	res, err := c.PauseRoutine(ctx, pos[0], pos[1], *reason)
+	res, err := c.PauseRoutine(ctx, repo, name, *reason)
 	if err != nil {
 		return err
 	}
@@ -183,15 +223,21 @@ func (r Maku) routinePause(ctx context.Context, c maku.Client, args []string) er
 }
 
 func (r Maku) routineResume(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "routine resume [<repo>] <name> [--repo owner/name] [--json]"
 	fs := flag.NewFlagSet("routine resume", flag.ContinueOnError)
+	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) != 2 {
-		return fmt.Errorf("routine resume <repo> <name> [--json]: %w", errors.Join(err, errors.New("repository and routine name required")))
+	if err != nil {
+		return fmt.Errorf("%s: %w", usage, err)
+	}
+	repo, name, err := r.resolveRoutineTarget(ctx, *repoFlag, pos, usage)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	res, err := c.ResumeRoutine(ctx, pos[0], pos[1])
+	res, err := c.ResumeRoutine(ctx, repo, name)
 	if err != nil {
 		return err
 	}
@@ -208,15 +254,21 @@ func (r Maku) routineResume(ctx context.Context, c maku.Client, args []string) e
 }
 
 func (r Maku) routineHistory(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "routine history [<repo>] <name> [--repo owner/name] [--json]"
 	fs := flag.NewFlagSet("routine history", flag.ContinueOnError)
+	repoFlag := fs.String("repo", "", "repository, owner/name (default: git origin remote)")
 	asJSON := fs.Bool("json", false, "print the broker's JSON as is")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) != 2 {
-		return fmt.Errorf("routine history <repo> <name> [--json]: %w", errors.Join(err, errors.New("repository and routine name required")))
+	if err != nil {
+		return fmt.Errorf("%s: %w", usage, err)
+	}
+	repo, name, err := r.resolveRoutineTarget(ctx, *repoFlag, pos, usage)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, makuTimeout)
 	defer cancel()
-	d, err := c.GetRoutine(ctx, pos[0], pos[1])
+	d, err := c.GetRoutine(ctx, repo, name)
 	if err != nil {
 		return err
 	}

@@ -441,10 +441,19 @@ func (s *Store) EditLesson(ctx context.Context, repository string, number, expec
 // ActOnLesson applies a typed action to repository lesson number, recording an audit row in
 // lesson_actions in the same transaction.
 func (s *Store) ActOnLesson(ctx context.Context, repository string, number int, a LessonActorAction) (Lesson, error) {
+	l, _, err := s.ActOnLessonOnce(ctx, repository, number, a)
+	return l, err
+}
+
+// ActOnLessonOnce applies a typed action to repository lesson number, recording an audit row in
+// lesson_actions in the same transaction. The boolean reports whether a new action was recorded
+// (false when a duplicate not_relevant vote from the same actor in the current vote epoch is a
+// no-op).
+func (s *Store) ActOnLessonOnce(ctx context.Context, repository string, number int, a LessonActorAction) (Lesson, bool, error) {
 	repo := strings.ToLower(repository)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Lesson{}, fmt.Errorf("store: act on lesson: %w", err)
+		return Lesson{}, false, fmt.Errorf("store: act on lesson: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -453,56 +462,64 @@ func (s *Store) ActOnLesson(ctx context.Context, repository string, number int, 
 	err = tx.QueryRow(ctx, `SELECT state, vote_epoch FROM lessons WHERE repository = $1 AND number = $2 FOR UPDATE`, repo, number).
 		Scan(&currentStr, &voteEpoch)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Lesson{}, fmt.Errorf("store: act on lesson %s#%d: %w", repo, number, ErrNoLesson)
+		return Lesson{}, false, fmt.Errorf("store: act on lesson %s#%d: %w", repo, number, ErrNoLesson)
 	}
 	if err != nil {
-		return Lesson{}, fmt.Errorf("store: lock lesson %s#%d: %w", repo, number, err)
+		return Lesson{}, false, fmt.Errorf("store: lock lesson %s#%d: %w", repo, number, err)
 	}
 	current := lessons.State(currentStr)
 
 	if a.Action == lessons.NotRelevant {
-		if _, err := tx.Exec(ctx, `INSERT INTO lesson_votes (repository, number, vote_epoch, actor, room_id)
+		tag, err := tx.Exec(ctx, `INSERT INTO lesson_votes (repository, number, vote_epoch, actor, room_id)
 			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			repo, number, voteEpoch, a.Actor, a.RoomID); err != nil {
-			return Lesson{}, fmt.Errorf("store: insert lesson vote: %w", err)
+			repo, number, voteEpoch, a.Actor, a.RoomID)
+		if err != nil {
+			return Lesson{}, false, fmt.Errorf("store: insert lesson vote: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			out, err := getLessonQ(ctx, tx, repo, number)
+			if err != nil {
+				return Lesson{}, false, err
+			}
+			return out, false, nil
 		}
 		var voteCount int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM lesson_votes
 			WHERE repository = $1 AND number = $2 AND vote_epoch = $3`,
 			repo, number, voteEpoch).Scan(&voteCount); err != nil {
-			return Lesson{}, fmt.Errorf("store: count lesson votes: %w", err)
+			return Lesson{}, false, fmt.Errorf("store: count lesson votes: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE lessons SET not_relevant_count = $3
 			WHERE repository = $1 AND number = $2`, repo, number, voteCount); err != nil {
-			return Lesson{}, fmt.Errorf("store: update not_relevant_count: %w", err)
+			return Lesson{}, false, fmt.Errorf("store: update not_relevant_count: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO lesson_actions (repository, number, action, actor, room_id, run_id)
 			VALUES ($1, $2, $3, $4, $5, $6)`,
 			repo, number, string(lessons.NotRelevant), a.Actor, a.RoomID, a.RunID); err != nil {
-			return Lesson{}, fmt.Errorf("store: insert lesson action: %w", err)
+			return Lesson{}, false, fmt.Errorf("store: insert lesson action: %w", err)
 		}
 		if voteCount >= 3 && current == lessons.Active {
 			next, err := lessons.Transition(current, lessons.Suspend)
 			if err != nil {
-				return Lesson{}, &lessons.RefusedError{
+				return Lesson{}, false, &lessons.RefusedError{
 					Code:   lessons.BadTransition,
 					Detail: fmt.Sprintf("cannot %s a %s lesson", lessons.Suspend, current),
 				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE lessons SET state = $3, state_at = now()
 				WHERE repository = $1 AND number = $2`, repo, number, string(next)); err != nil {
-				return Lesson{}, fmt.Errorf("store: suspend lesson: %w", err)
+				return Lesson{}, false, fmt.Errorf("store: suspend lesson: %w", err)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO lesson_actions (repository, number, action, actor, room_id, run_id)
 				VALUES ($1, $2, $3, $4, $5, $6)`,
 				repo, number, string(lessons.Suspend), a.Actor, a.RoomID, a.RunID); err != nil {
-				return Lesson{}, fmt.Errorf("store: insert suspend action: %w", err)
+				return Lesson{}, false, fmt.Errorf("store: insert suspend action: %w", err)
 			}
 		}
 	} else {
 		next, err := lessons.Transition(current, a.Action)
 		if err != nil {
-			return Lesson{}, &lessons.RefusedError{
+			return Lesson{}, false, &lessons.RefusedError{
 				Code:   lessons.BadTransition,
 				Detail: fmt.Sprintf("cannot %s a %s lesson", a.Action, current),
 			}
@@ -511,29 +528,29 @@ func (s *Store) ActOnLesson(ctx context.Context, repository string, number int, 
 			if _, err := tx.Exec(ctx, `UPDATE lessons
 				SET state = $3, state_at = now(), not_relevant_count = 0, vote_epoch = vote_epoch + 1
 				WHERE repository = $1 AND number = $2`, repo, number, string(next)); err != nil {
-				return Lesson{}, fmt.Errorf("store: resume lesson: %w", err)
+				return Lesson{}, false, fmt.Errorf("store: resume lesson: %w", err)
 			}
 		} else {
 			if _, err := tx.Exec(ctx, `UPDATE lessons SET state = $3, state_at = now()
 				WHERE repository = $1 AND number = $2`, repo, number, string(next)); err != nil {
-				return Lesson{}, fmt.Errorf("store: update lesson state: %w", err)
+				return Lesson{}, false, fmt.Errorf("store: update lesson state: %w", err)
 			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO lesson_actions (repository, number, action, actor, room_id, run_id)
 			VALUES ($1, $2, $3, $4, $5, $6)`,
 			repo, number, string(a.Action), a.Actor, a.RoomID, a.RunID); err != nil {
-			return Lesson{}, fmt.Errorf("store: insert lesson action: %w", err)
+			return Lesson{}, false, fmt.Errorf("store: insert lesson action: %w", err)
 		}
 	}
 
 	out, err := getLessonQ(ctx, tx, repo, number)
 	if err != nil {
-		return Lesson{}, err
+		return Lesson{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Lesson{}, fmt.Errorf("store: act on lesson commit: %w", err)
+		return Lesson{}, false, fmt.Errorf("store: act on lesson commit: %w", err)
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // RecallLessons selects active repository lessons for req, records the recall run and per-lesson

@@ -822,26 +822,35 @@ func TestRepeatVoteCountsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for range 3 {
-		got, err := s.ActOnLesson(ctx, repo, l.Number, LessonActorAction{
+	for i := range 3 {
+		got, recorded, err := s.ActOnLessonOnce(ctx, repo, l.Number, LessonActorAction{
 			Action: lessons.NotRelevant,
 			Actor:  "alice",
 			RoomID: room,
 			RunID:  "aaaaaaa2",
 		})
-		if err != nil || got.State != lessons.Active || got.NotRelevantCount != 1 || len(got.Votes) != 1 {
-			t.Fatalf("repeat vote by alice = (%+v, %v)", got, err)
+		wantRecorded := i == 0
+		if err != nil || recorded != wantRecorded || got.State != lessons.Active || got.NotRelevantCount != 1 || len(got.Votes) != 1 {
+			t.Fatalf("repeat vote %d by alice = (%+v, recorded=%v, %v), want recorded=%v", i, got, recorded, err, wantRecorded)
 		}
 	}
 
-	got, err := s.ActOnLesson(ctx, repo, l.Number, LessonActorAction{
+	got, recorded, err := s.ActOnLessonOnce(ctx, repo, l.Number, LessonActorAction{
 		Action: lessons.NotRelevant,
 		Actor:  "bob",
 		RoomID: room,
 		RunID:  "aaaaaaa3",
 	})
-	if err != nil || got.State != lessons.Active || got.NotRelevantCount != 2 || len(got.Votes) != 2 {
-		t.Fatalf("second distinct voter = (%+v, %v)", got, err)
+	if err != nil || !recorded || got.State != lessons.Active || got.NotRelevantCount != 2 || len(got.Votes) != 2 {
+		t.Fatalf("second distinct voter = (%+v, recorded=%v, %v)", got, recorded, err)
+	}
+	var actionCount int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM lesson_actions WHERE repository = $1 AND number = $2 AND action = 'not_relevant'`,
+		repo, l.Number).Scan(&actionCount); err != nil {
+		t.Fatal(err)
+	}
+	if actionCount != 2 {
+		t.Fatalf("not_relevant action rows = %d, want 2", actionCount)
 	}
 }
 

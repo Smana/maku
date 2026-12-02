@@ -806,13 +806,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return nil, false
 			}
 			return c.gh, true
-		}}, Promotions: &promote.Service{Cfg: live, Reports: ev, Git: func(repo string) (promote.Git, bool) {
-			c, ok := conns.get(repo)
-			if !ok || c.gh == nil {
-				return nil, false
-			}
-			return c.gh, true
-		}, Merger: func(repo string) (promote.Reverter, bool) {
+		}}, Promotions: &promote.Service{Cfg: live, Reports: ev, Git: conns.writeGit, Merger: func(repo string) (promote.Reverter, bool) {
 			// A drill's revert is a merge-side call (R16): the merger App holds contents: write, the
 			// factory App does not when the merger is separate.
 			c, ok := conns.get(repo)
@@ -823,13 +817,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		}}}
 	}
 	apiSrv.Redact = redactor
-	codifyGit := func(repo string) (promote.Git, bool) {
-		c, ok := conns.get(repo)
-		if !ok || c.gh == nil {
-			return nil, false
-		}
-		return c.gh, true
-	}
+	codifyGit := conns.writeGit
 	apiSrv.Codify = &codify.Service{Git: codifyGit}
 	proposal := func(ctx context.Context, t *factoryv1.Task) (string, error) {
 		text, err := rec.Proposal(ctx, t)

@@ -101,11 +101,11 @@ func (m *memLessonStore) ListLessons(_ context.Context, repository string, state
 	return out, nil
 }
 
-func (m *memLessonStore) ActOnLesson(_ context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, error) {
+func (m *memLessonStore) ActOnLessonOnce(_ context.Context, repository string, number int, a store.LessonActorAction) (store.Lesson, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
-		return store.Lesson{}, m.err
+		return store.Lesson{}, false, m.err
 	}
 	m.actions = append(m.actions, a)
 	repo := strings.ToLower(repository)
@@ -115,26 +115,22 @@ func (m *memLessonStore) ActOnLesson(_ context.Context, repository string, numbe
 			continue
 		}
 		if a.Action == lessons.NotRelevant {
-			already := false
 			for _, v := range l.Votes {
 				if v.Actor == a.Actor {
-					already = true
-					break
+					return *l, false, nil
 				}
 			}
-			if !already {
-				l.Votes = append(l.Votes, store.LessonVote{Actor: a.Actor, RoomID: a.RoomID, At: time.Now().UTC()})
-				l.NotRelevantCount = len(l.Votes)
-			}
+			l.Votes = append(l.Votes, store.LessonVote{Actor: a.Actor, RoomID: a.RoomID, At: time.Now().UTC()})
+			l.NotRelevantCount = len(l.Votes)
 			if l.NotRelevantCount >= 3 && l.State == lessons.Active {
 				l.State = lessons.Suspended
 				l.UpdatedAt = time.Now().UTC()
 			}
-			return *l, nil
+			return *l, true, nil
 		}
 		next, err := lessons.Transition(l.State, a.Action)
 		if err != nil {
-			return store.Lesson{}, &lessons.RefusedError{
+			return store.Lesson{}, false, &lessons.RefusedError{
 				Code:   lessons.BadTransition,
 				Detail: "cannot " + string(a.Action) + " a " + string(l.State) + " lesson",
 			}
@@ -145,9 +141,9 @@ func (m *memLessonStore) ActOnLesson(_ context.Context, repository string, numbe
 			l.Votes = nil
 		}
 		l.UpdatedAt = time.Now().UTC()
-		return *l, nil
+		return *l, true, nil
 	}
-	return store.Lesson{}, store.ErrNoLesson
+	return store.Lesson{}, false, store.ErrNoLesson
 }
 
 func (m *memLessonStore) GetLesson(_ context.Context, repository string, number int) (store.Lesson, error) {
@@ -698,7 +694,7 @@ func TestVotesAreWriterOnlyAndAttentionShowsSuspended(t *testing.T) {
 		Repository: "Smana/maku", Text: "Rule 1.", DataClass: "public", Origin: "taught", Author: "bob",
 	})
 	for _, voter := range []string{"u1", "u2", "u3"} {
-		_, err := st.ActOnLesson(t.Context(), "Smana/maku", 1, store.LessonActorAction{
+		_, _, err := st.ActOnLessonOnce(t.Context(), "Smana/maku", 1, store.LessonActorAction{
 			Action: lessons.NotRelevant, Actor: voter, RoomID: roomID,
 		})
 		if err != nil {
@@ -872,5 +868,68 @@ func TestCodifyActionAndRefusals(t *testing.T) {
 				t.Fatalf("got %d %s, want %d %s sentence", code, body, tc.wantCode, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestNotRelevantRepeatVoteDoesNotDoubleCountMetric(t *testing.T) {
+	st := newMemLessonStore()
+	e := lessonsSetup(t, st, true)
+	_, _ = st.TeachLesson(t.Context(), store.LessonInput{
+		Repository: "Smana/maku", Text: "Rule 1.", DataClass: "public", Origin: "taught", Author: "bob",
+	})
+
+	// Same actor voting twice stays idempotent in both store count and Prometheus metric.
+	for i := range 2 {
+		code, body := sendJSON(t, e, http.MethodPost, "/api/lessons/Smana/maku/1/actions", as("alice", false), map[string]any{
+			"action": "not_relevant",
+			"roomID": roomID,
+		})
+		if code != http.StatusOK {
+			t.Fatalf("alice vote %d = %d %s, want 200", i, code, body)
+		}
+		var out struct {
+			Lesson lessonView `json:"lesson"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Lesson.NotRelevantCount != 1 {
+			t.Fatalf("alice vote %d notRelevantCount = %d, want 1", i, out.Lesson.NotRelevantCount)
+		}
+	}
+	metricsOut := scrape(t, e)
+	if want := `maku_learning_actions_total{action="not_relevant",repository="smana/maku"} 1`; !strings.Contains(metricsOut, want) {
+		t.Fatalf("after duplicate vote, want %s in:\n%s", want, metricsOut)
+	}
+
+	// A second distinct actor increments both the count and the metric.
+	code, body := sendJSON(t, e, http.MethodPost, "/api/lessons/Smana/maku/1/actions", as("bob", false), map[string]any{
+		"action": "not_relevant",
+		"roomID": roomID,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("bob vote = %d %s, want 200", code, body)
+	}
+	metricsOut = scrape(t, e)
+	if want := `maku_learning_actions_total{action="not_relevant",repository="smana/maku"} 2`; !strings.Contains(metricsOut, want) {
+		t.Fatalf("after second distinct voter, want %s in:\n%s", want, metricsOut)
+	}
+
+	// After stop + resume (new vote epoch), alice can vote again and the metric increments.
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/lessons/Smana/maku/1/actions", as("bob", false), map[string]any{"action": "stop"}); code != http.StatusOK {
+		t.Fatalf("stop = %d %s", code, body)
+	}
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/lessons/Smana/maku/1/actions", as("bob", false), map[string]any{"action": "resume"}); code != http.StatusOK {
+		t.Fatalf("resume = %d %s", code, body)
+	}
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/lessons/Smana/maku/1/actions", as("alice", false), map[string]any{
+		"action": "not_relevant",
+		"roomID": roomID,
+	}); code != http.StatusOK {
+		t.Fatalf("alice vote in new epoch = %d %s", code, body)
+	}
+	metricsOut = scrape(t, e)
+	if want := `maku_learning_actions_total{action="not_relevant",repository="smana/maku"} 3`; !strings.Contains(metricsOut, want) {
+		t.Fatalf("after new epoch vote, want %s in:\n%s", want, metricsOut)
 	}
 }

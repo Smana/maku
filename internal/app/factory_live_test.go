@@ -611,3 +611,36 @@ func TestSyncRoutinePausedOnPublishAndStartup(t *testing.T) {
 		t.Fatalf("onPublish routinePaused = %+v", m2.routinePaused)
 	}
 }
+
+func TestRepoConnsWriteGitPrefersMergerAndFallsBackToFactory(t *testing.T) {
+	factoryGH := &forge.GitHub{}
+	mergerGH := &forge.GitHub{}
+	var typedNilGH *forge.GitHub
+
+	c := &repoConns{
+		by: map[string]repoConn{
+			"o/separate":  {gh: factoryGH, merger: mergerGH},
+			"o/absent":    {gh: factoryGH, merger: forge.Absent{}},
+			"o/nilmerger": {gh: factoryGH, merger: nil},
+			"o/typednil":  {gh: factoryGH, merger: typedNilGH},
+			"o/empty":     {gh: nil, merger: forge.Absent{}},
+		},
+	}
+
+	got, ok := c.writeGit("O/Separate")
+	if !ok || got != mergerGH {
+		t.Fatalf("separate merger: got (%p, %v), want merger (%p, true)", got, ok, mergerGH)
+	}
+	for _, repo := range []string{"o/absent", "o/nilmerger", "o/typednil"} {
+		got, ok := c.writeGit(repo)
+		if !ok || got != factoryGH {
+			t.Fatalf("%s: got (%p, %v), want factory fallback (%p, true)", repo, got, ok, factoryGH)
+		}
+	}
+	if got, ok := c.writeGit("o/empty"); ok || got != nil {
+		t.Fatalf("empty conn: got (%v, %v), want (nil, false)", got, ok)
+	}
+	if got, ok := c.writeGit("o/unknown"); ok || got != nil {
+		t.Fatalf("unknown repo: got (%v, %v), want (nil, false)", got, ok)
+	}
+}
