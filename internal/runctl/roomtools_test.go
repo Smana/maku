@@ -144,12 +144,12 @@ func bridgeEnvOf(p *corev1.Pod) map[string]string {
 // HR14: a run whose claim names safe outputs reaches the output tools through the bridge as
 // room-only appends, and the harness's gh wrapper reads SAFE_OUTPUTS; any other run is today's.
 func TestRunctlReadOnlyTools(t *testing.T) {
-	const tools = "room-broker__room_read,room-broker__room_post,room-broker__room_progress,room-broker__room_handoff,room-broker__room_verdict,room-broker__kb_search,room-broker__kb_get" // EX11: harmless without the tools
+	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get" // EX11: harmless without the tools
 	enforced := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
 		r.Annotations = map[string]string{"agents.ogenki.io/safe-outputs": "comment,pr"}
 	})
 	p := Pod(enforced, withRoomTools(t), testModel, "abcdefgh")
-	if got := bridgeEnvOf(p)["MCP_READ_ONLY_TOOLS"]; got != tools+",room-broker__output_comment,room-broker__output_pr" {
+	if got := bridgeEnvOf(p)["MCP_READ_ONLY_TOOLS"]; got != tools+",platform__output_comment,platform__output_pr" {
 		t.Fatalf("MCP_READ_ONLY_TOOLS %q", got)
 	}
 	if got := harnessEnv(p)["SAFE_OUTPUTS"]; got != "comment,pr" {
@@ -173,8 +173,8 @@ func TestRunctlReadOnlyTools(t *testing.T) {
 
 func TestRoomToolsPassTheBridgesPolicy(t *testing.T) {
 	env := bridgeEnvOf(Pod(run("run-abcdefgh"), withRoomTools(t), testModel, "abcdefgh"))
-	const tools = "room-broker__room_read,room-broker__room_post,room-broker__room_progress,room-broker__room_handoff,room-broker__room_verdict,room-broker__kb_search,room-broker__kb_get" // EX11: harmless without the tools
-	if env["MCP_BARE_SERVER"] != "room-broker" || env["MCP_READ_ONLY_TOOLS"] != tools {
+	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get" // EX11: harmless without the tools
+	if env["MCP_BARE_SERVER"] != "platform" || env["MCP_READ_ONLY_TOOLS"] != tools {
 		t.Fatalf("bridge env %v", env)
 	}
 	env = bridgeEnvOf(Pod(run("run-abcdefgh"), testConfig(t), testModel, "abcdefgh"))

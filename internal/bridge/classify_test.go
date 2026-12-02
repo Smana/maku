@@ -489,3 +489,82 @@ func TestSearchIsAPlainBuiltInOnlyWhenOffered(t *testing.T) {
 		}
 	}
 }
+
+// #855: OpenHands registers room-broker as "platform" and maku-browser-gate as "browser".
+// Single-server runs receive bare tool names (resolved via BareServer); multi-server runs receive
+// <server>_<tool> names (platform_room_read, browser_browser_navigate, ...). Unlisted tools on
+// either server must stay mcp.write.
+func TestOpenHandsMultiServerPlatformAndBrowser(t *testing.T) {
+	empty := json.RawMessage(`{}`)
+	set := map[string]bool{
+		"platform__room_read":              true,
+		"platform__room_progress":          true,
+		"platform__room_handoff":           true,
+		"platform__room_verdict":           true,
+		"platform__room_image":             true,
+		"platform__output_pr":              true,
+		"browser__browser_navigate":        true,
+		"browser__browser_snapshot":        true,
+		"browser__browser_take_screenshot": true,
+		"browser__browser_emulate_media":   true,
+	}
+
+	// Two-server run (platform + browser): fastmcp prefixes every tool with <server>_.
+	two := Classifier{ReadOnlyMCP: set, BareServer: "platform"}
+	for tool, want := range map[string]Class{
+		// Single-server bare room tools still classify as plain under BareServer=platform.
+		"room_read":    Plain,
+		"room_verdict": Plain,
+		// Two-server prefixed OpenHands tool names on platform and browser.
+		"platform_room_read":               Plain,
+		"platform_room_progress":           Plain,
+		"platform_room_handoff":            Plain,
+		"platform_room_verdict":            Plain,
+		"platform_room_image":              Plain,
+		"platform_output_pr":               Plain,
+		"platform__room_read":              Plain,
+		"browser_browser_navigate":         Plain,
+		"browser_browser_snapshot":         Plain,
+		"browser_browser_take_screenshot":  Plain,
+		"browser_browser_emulate_media":    Plain,
+		"browser__browser_take_screenshot": Plain,
+		// Unlisted, unknown, or wrong-server tools fail closed as mcp.write.
+		"platform_room_delete":            MCPWrite,
+		"platform_output_merge":           MCPWrite,
+		"browser_browser_evaluate":        MCPWrite,
+		"browser_browser_run_code_unsafe": MCPWrite,
+		"browser_browser_file_upload":     MCPWrite,
+		"other_room_read":                 MCPWrite,
+		"other_browser_navigate":          MCPWrite,
+		"platform_browser_navigate":       MCPWrite,
+		"browser_room_read":               MCPWrite,
+		"room_delete":                     MCPWrite,
+		"browser_evaluate":                MCPWrite,
+	} {
+		if got := two.Classify(tool, empty, "LOW"); got != want {
+			t.Errorf("two-server Classify(%q) = %q, want %q", tool, got, want)
+		}
+	}
+
+	// Single-server browser run without room tools: fastmcp sends bare browser_* tool names.
+	browserOnly := Classifier{
+		ReadOnlyMCP: map[string]bool{
+			"browser__browser_navigate":        true,
+			"browser__browser_take_screenshot": true,
+		},
+		BareServer: "browser",
+	}
+	for tool, want := range map[string]Class{
+		"browser_navigate":                 Plain,
+		"browser_take_screenshot":          Plain,
+		"browser_browser_navigate":         Plain,
+		"browser__browser_take_screenshot": Plain,
+		"browser_evaluate":                 MCPWrite,
+		"browser_browser_evaluate":         MCPWrite,
+		"room_read":                        MCPWrite,
+	} {
+		if got := browserOnly.Classify(tool, empty, "LOW"); got != want {
+			t.Errorf("browser-only Classify(%q) = %q, want %q", tool, got, want)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/browsergate"
 )
 
 // BrowserConfig is the browser sidecar an implementer or tester run with spec.screenshots gets (v5
@@ -78,6 +79,21 @@ func (c Config) VisionFor(r *v1alpha1.AgentRun, alias string) bool {
 // BrowserGatePort is the browser gate's loopback port: the harness's MCP server named browser, and
 // the room-bridge's screenshot source.
 const BrowserGatePort = 9223
+
+// mcpBrowserServer is the server key both harnesses register for the browser gate
+// (images/maku-harness/openhands_driver.py, images/maku-opencode/role_config.py).
+const mcpBrowserServer = "browser"
+
+// browserReadOnlyTools are the bridge's MCP_READ_ONLY_TOOLS entries for the browser gate:
+// every tool maku-browser-gate serves is loopback-gated and excludes page-script and file-transfer
+// tools (browsergate.Allowed).
+func browserReadOnlyTools() []string {
+	out := make([]string, len(browsergate.Allowed))
+	for i, name := range browsergate.Allowed {
+		out[i] = mcpBrowserServer + "__" + name
+	}
+	return out
+}
 
 // browserGateURL is the gate's base URL on the pod's shared loopback.
 var browserGateURL = fmt.Sprintf("http://127.0.0.1:%d", BrowserGatePort)

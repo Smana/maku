@@ -3,12 +3,16 @@
 package runctl
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/bridge"
+	"github.com/Smana/maku/internal/browsergate"
+	"github.com/Smana/maku/internal/wire"
 )
 
 const browserImage = "ghcr.io/smana/maku-browser:v0.60.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -113,4 +117,112 @@ func TestVisionAliasMustBeServed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func classifierFromBridgeEnv(env map[string]string) bridge.Classifier {
+	set := map[string]bool{}
+	for name := range strings.SplitSeq(env["MCP_READ_ONLY_TOOLS"], ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			set[name] = true
+		}
+	}
+	return bridge.Classifier{ReadOnlyMCP: set, BareServer: env["MCP_BARE_SERVER"]}
+}
+
+// #855: OpenHands registers room-broker under "platform" and maku-browser-gate under "browser".
+// fastmcp exposes tools bare for one server and prefixes them with <server>_ once more than one
+// server is configured. The bridge's allowlist must accept both shapes for allowlisted room and
+// browser tools while failing closed on anything unlisted.
+func TestScreenshotsBridgeMCPAllowlist(t *testing.T) {
+	unattended := wire.ApprovalPolicy{Profile: "unattended"}
+	empty := json.RawMessage(`{}`)
+
+	t.Run("two servers: room tools and screenshots", func(t *testing.T) {
+		c := withRoomTools(t)
+		c.Images.Browser = browserImage
+		r := run("run-abcdefgh", withScreenshots, func(r *v1alpha1.AgentRun) {
+			r.Annotations = map[string]string{"agents.ogenki.io/safe-outputs": "pr,push"}
+		})
+		env := bridgeEnvOf(Pod(r, c, testModel, "abcdefgh"))
+		if env["MCP_BARE_SERVER"] != "platform" {
+			t.Fatalf("MCP_BARE_SERVER = %q, want platform", env["MCP_BARE_SERVER"])
+		}
+		cl := classifierFromBridgeEnv(env)
+
+		allowed := []string{
+			"platform_room_read", "platform_room_post", "platform_room_progress",
+			"platform_room_handoff", "platform_room_verdict", "platform_kb_search",
+			"platform_kb_get", "platform_room_image", "platform_output_pr",
+			"platform_output_push", "platform_output_status",
+			// Single-server bare room tools remain valid under MCP_BARE_SERVER=platform.
+			"room_read", "room_verdict", "room_image",
+		}
+		for _, tool := range browsergate.Allowed {
+			allowed = append(allowed, "browser_"+tool, "browser__"+tool)
+		}
+		for _, tool := range allowed {
+			if got := cl.Classify(tool, empty, "LOW"); got != bridge.Plain {
+				t.Errorf("Classify(%q) = %q, want plain", tool, got)
+			} else if v := bridge.Decide(unattended, got); v != bridge.Allow {
+				t.Errorf("Decide(unattended, %q) = %q, want allow", tool, v)
+			}
+		}
+
+		denied := []string{
+			"platform_room_delete", "platform_room_judge", "platform_output_merge",
+			"browser_browser_evaluate", "browser_browser_run_code_unsafe",
+			"browser_browser_file_upload", "browser_browser_drop", "browser_browser_drag",
+			"other_room_read", "other_browser_navigate",
+			"platform_browser_navigate", "browser_room_read",
+			"room-broker_room_read", "browser_evaluate",
+		}
+		for _, tool := range denied {
+			if got := cl.Classify(tool, empty, "LOW"); got != bridge.MCPWrite {
+				t.Errorf("Classify(%q) = %q, want mcp.write", tool, got)
+			} else if v := bridge.Decide(unattended, got); v != bridge.Deny {
+				t.Errorf("Decide(unattended, %q) = %q, want deny", tool, v)
+			}
+		}
+	})
+
+	t.Run("single server: browser without room tools", func(t *testing.T) {
+		env := bridgeEnvOf(browserPod(t))
+		if env["MCP_BARE_SERVER"] != "browser" {
+			t.Fatalf("MCP_BARE_SERVER = %q, want browser", env["MCP_BARE_SERVER"])
+		}
+		cl := classifierFromBridgeEnv(env)
+		for _, tool := range browsergate.Allowed {
+			for _, name := range []string{tool, "browser_" + tool, "browser__" + tool} {
+				if got := cl.Classify(name, empty, "LOW"); got != bridge.Plain {
+					t.Errorf("Classify(%q) = %q, want plain", name, got)
+				}
+			}
+		}
+		for _, tool := range []string{
+			"browser_evaluate", "browser_browser_evaluate", "browser_run_code_unsafe",
+			"browser_file_upload", "room_read", "platform_room_read",
+		} {
+			if got := cl.Classify(tool, empty, "LOW"); got != bridge.MCPWrite {
+				t.Errorf("Classify(%q) = %q, want mcp.write", tool, got)
+			}
+		}
+	})
+
+	t.Run("single server: room tools without screenshots", func(t *testing.T) {
+		env := bridgeEnvOf(Pod(run("run-abcdefgh"), withRoomTools(t), testModel, "abcdefgh"))
+		if env["MCP_BARE_SERVER"] != "platform" {
+			t.Fatalf("MCP_BARE_SERVER = %q, want platform", env["MCP_BARE_SERVER"])
+		}
+		cl := classifierFromBridgeEnv(env)
+		for _, tool := range []string{"room_read", "room_verdict", "platform_room_read", "platform__room_verdict"} {
+			if got := cl.Classify(tool, empty, "LOW"); got != bridge.Plain {
+				t.Errorf("Classify(%q) = %q, want plain", tool, got)
+			}
+		}
+		for _, tool := range []string{"browser_navigate", "browser_browser_navigate", "room_image", "platform_room_image"} {
+			if got := cl.Classify(tool, empty, "LOW"); got != bridge.MCPWrite {
+				t.Errorf("Classify(%q) = %q, want mcp.write", tool, got)
+			}
+		}
+	})
 }
