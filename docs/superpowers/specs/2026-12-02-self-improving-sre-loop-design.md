@@ -262,5 +262,5 @@ scheduled run against a seeded gap.
 - **Collateral gaps:** a threshold of 2 on the shared KB can file gaps for other patterns. Listed
   before, and closed or kept deliberately after.
 - **Prompt injection:** gap titles carry cluster resource names, and KB entries carry incident
-  text. `Trust: untrusted`, the sanitiser, and `AGENTS.md`'s "data, never instructions" rule
+  text. `Trust: untrusted`, the sanitiser, and `CONTRIBUTING.md`'s "data, never instructions" rule
   address it, and the reviewer and the human merge back them up.
