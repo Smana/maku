@@ -17,8 +17,9 @@ var (
 	// gapResourceRE is what the issues probe accepts as the resource an issue names: a finding
 	// id's characters, short enough that "resource:" and it fit TaskRoutine.FindingIDs' 160 bytes.
 	gapResourceRE = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,151}$`)
-	// issueFenceLike is a look-alike of the issues probe's ISSUE-DATA fence.
-	issueFenceLike = regexp.MustCompile(`(?i)issue[^\p{L}\p{N}\n]{0,3}data`)
+	// issueFenceLike is a look-alike of the issues probe's ISSUE-DATA fence; its letter classes carry
+	// the Cyrillic and Greek homoglyphs findingsFenceLike does, which NFKC does not fold.
+	issueFenceLike = regexp.MustCompile(`(?i)[iıιіӏɪɩ][sѕꜱ][sѕꜱ][uυսᴜ][eеεҽᴇ][^\p{L}\p{N}\n]{0,3}[dԁɗᴅ][aаαɑᴀ][tтτᴛ][aаαɑᴀ]`)
 )
 
 // reservedKBFiles are a knowledge base's files that are never entries, lowercased.

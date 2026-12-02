@@ -97,6 +97,21 @@ func TestRenderIssueText(t *testing.T) {
 		}
 	})
 
+	t.Run("homoglyph fence look-alikes are defused", func(t *testing.T) {
+		for name, line := range map[string]string{
+			"Cyrillic capital I": "\u0406SSUE-DATA-n0nce",
+			"Cyrillic i":         "\u0456ssue data",
+			"Greek capital iota": "\u0399SSUE-DATA",
+			"Cyrillic a and t":   "issue d\u0430\u0442\u0430",
+			"Cyrillic s and e":   "i\u0455sue-data and iss\u0443e-data",
+		} {
+			text, ok := RenderIssueText("p", forge.Issue{Number: 1, Title: "t", Body: "before\n" + line + "\nafter"}, "q7k2m9x4", 0)
+			if !ok || strings.Count(text, "ISSUE-DATA-q7k2m9x4") != 3 || !strings.Contains(text, sanitize.FenceLookalike) {
+				t.Errorf("%s: %q survived:\n%s", name, line, text)
+			}
+		}
+	})
+
 	t.Run("a long body is cut to fit", func(t *testing.T) {
 		long := forge.Issue{Number: 7, Title: "knowledge-gap: apps/x", Body: strings.Repeat("é", 3000)}
 		text, ok := RenderIssueText("p", long, "q7k2m9x4", 2000)
