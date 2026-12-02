@@ -124,7 +124,7 @@ Monitor every bound routine across repositories you can read on GitHub. Cards so
 
 Browse shipped (`catalog`) and cluster-authored (`custom`) `Routine` definitions, pick a target repository, inspect ceilings and active consumers, and click **Enable on repository →** or **Configure on repository →**.
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="Routine catalog listing the seven starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="The starter routine catalog, listing each routine with its probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
 
 ### Guided configurator (`/routines/<owner>/<repo>/<name>/edit`)
 

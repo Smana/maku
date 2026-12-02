@@ -122,7 +122,8 @@ type issuesProbeForge interface {
 // run: its text is rr's prompt and the issue, fenced, and it is untrusted.
 //
 // Only "every candidate covered" is cached, keyed on the candidates and the default branch's
-// head, so an edited or removed entry is read again. A filed gap is never cached: once its task's
+// head, so an edited or removed entry is read again. A gap the text cap leaves no room for is
+// not covered: it is logged at Warn and never cached. A filed gap is never cached: once its task's
 // hold ends, the same issue is worked again by the same process.
 //
 // The skip set is built from a fresh Task list (freshGapTasks); the caller's possibly cached list
@@ -182,8 +183,9 @@ func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *con
 		}
 		text, ok := upkeep.RenderIssueText(rr.DefaultPrompt, c.issue, s.nonce(), cfg.Caps.MaxTextBytes)
 		if !ok {
-			s.log().Info("issues probe text cap leaves no room", "routine", rr.Name, "issue", c.issue.Number)
-			break
+			// Not cached as covered: the gap is open, so the next tick tries again and warns again.
+			s.log().Warn("issues probe text cap leaves no room", "routine", rr.Name, "issue", c.issue.Number)
+			return routineProbeResult{}, nil
 		}
 		return routineProbeResult{
 			found:      true,
@@ -225,11 +227,11 @@ func gapsCacheKey(cands []gapCandidate) string {
 }
 
 // kbResources is the set of frontmatter resource: values of the Markdown entries on the default
-// branch, at the root and under incidents/, reserved files left out. It reads at most
-// maxKBEntryReads entries; past that it is an error.
+// branch, at the root and under incidents/, reserved files left out. Past maxKBEntryReads entries
+// it is an error, decided from the two directory listings before any entry is read: the error is
+// not cached and the scheduler retries, so a refusal must cost the listings alone.
 func kbResources(ctx context.Context, files ScheduleForge, dirs issuesProbeForge) (map[string]bool, error) {
-	out := map[string]bool{}
-	reads := 0
+	var paths []string
 	for _, dir := range kbDirs {
 		entries, found, err := dirs.DefaultBranchDir(ctx, dir)
 		if err != nil {
@@ -242,19 +244,23 @@ func kbResources(ctx context.Context, files ScheduleForge, dirs issuesProbeForge
 			if e.Type != "file" || !strings.HasSuffix(strings.ToLower(e.Path), ".md") || upkeep.ReservedKBFile(e.Path) {
 				continue
 			}
-			if reads++; reads > maxKBEntryReads {
-				return nil, fmt.Errorf("intake: more than %d knowledge-base entries on the default branch", maxKBEntryReads)
-			}
-			text, _, found, err := files.DefaultBranchFile(ctx, e.Path)
-			switch {
-			case errors.Is(err, forge.ErrNotAFile), err == nil && !found:
-				continue
-			case err != nil:
-				return nil, fmt.Errorf("intake: read knowledge-base entry %s: %w", e.Path, err)
-			}
-			if r, ok := upkeep.FrontmatterResource(text); ok {
-				out[r] = true
-			}
+			paths = append(paths, e.Path)
+		}
+	}
+	if len(paths) > maxKBEntryReads {
+		return nil, fmt.Errorf("intake: more than %d knowledge-base entries on the default branch", maxKBEntryReads)
+	}
+	out := map[string]bool{}
+	for _, p := range paths {
+		text, _, found, err := files.DefaultBranchFile(ctx, p)
+		switch {
+		case errors.Is(err, forge.ErrNotAFile), err == nil && !found:
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("intake: read knowledge-base entry %s: %w", p, err)
+		}
+		if r, ok := upkeep.FrontmatterResource(text); ok {
+			out[r] = true
 		}
 	}
 	return out, nil

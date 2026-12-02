@@ -3,11 +3,15 @@
 package intake
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"maps"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -437,5 +441,66 @@ func TestIssuesProbeRequiresAnAPIReader(t *testing.T) {
 	}
 	if n := len(kbGapsTasks(t, sch)); n != 0 {
 		t.Fatalf("%d tasks", n)
+	}
+}
+
+// fileCountingForge counts DefaultBranchFile reads.
+type fileCountingForge struct {
+	*forgetest.Fake
+	reads atomic.Int64
+}
+
+func (f *fileCountingForge) DefaultBranchFile(ctx context.Context, path string) (string, string, bool, error) {
+	f.reads.Add(1)
+	return f.Fake.DefaultBranchFile(ctx, path)
+}
+
+// A knowledge base past maxKBEntryReads is refused from its directory listings alone: not one
+// entry is read, so a retried slot costs two listings, not two hundred reads.
+func TestIssuesProbeRefusesAnOversizedKnowledgeBaseBeforeReading(t *testing.T) {
+	now := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	f := gapForge()
+	for i := range maxKBEntryReads {
+		dir := ""
+		if i%2 == 1 {
+			dir = "incidents/"
+		}
+		f.SetFile(fmt.Sprintf("%sentry-%03d.md", dir, i), "---\nresource: apps/other\n---\n")
+	}
+	rr := kbGapsRoutine()
+	cfg := baseRoutineCfg(rr)
+	cfg.Repositories[0].Classes = nil
+	sch, _, _ := newRoutineScheduler(t, f, cfg, now)
+	cf := &fileCountingForge{Fake: f}
+	sch.Forge = cf
+	res, err := sch.issuesProbe(t.Context(), cfg, &cfg.Repositories[0], &rr, nil, now, true)
+	if err == nil || res.found {
+		t.Fatalf("found %v, err %v", res.found, err)
+	}
+	if n := cf.reads.Load(); n != 0 {
+		t.Fatalf("%d entry reads before refusing, want 0", n)
+	}
+}
+
+// A brief the text cap leaves no room for files nothing and caches nothing: the next tick tries
+// again rather than reading the gaps as covered.
+func TestIssuesProbeTextCapStallIsNotCached(t *testing.T) {
+	now := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	rr := kbGapsRoutine()
+	cfg := baseRoutineCfg(rr)
+	cfg.Repositories[0].Classes = nil
+	cfg.Caps.MaxTextBytes = 64
+	sch, _, _ := newRoutineScheduler(t, gapForge(), cfg, now)
+	var logs bytes.Buffer
+	sch.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	res, err := sch.issuesProbe(t.Context(), cfg, &cfg.Repositories[0], &rr, nil, now, true)
+	if err != nil || res.found {
+		t.Fatalf("found %v, err %v", res.found, err)
+	}
+	if _, ok := sch.routineSeen["routine:acme/app:kb-gaps"]; ok {
+		t.Fatal("the text-cap stall was cached as covered")
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "text cap") {
+		t.Fatalf("no warning:\n%s", logs.String())
 	}
 }

@@ -121,6 +121,8 @@ func TestInputTrustRecorded(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		edit     func(*v1alpha1.Task)
+		config   func(*config.Config)
+		issues   []forge.Issue
 		comments []forge.Comment
 		trigger  string
 		min      hardening.Level
@@ -150,6 +152,14 @@ func TestInputTrustRecorded(t *testing.T) {
 		"an api task sponsored by a stranger": {edit: func(tk *v1alpha1.Task) {
 			tk.Spec.Source.Kind, tk.Spec.Source.Sponsor, tk.Spec.Issue = "api", "github:stranger", 0
 		}, trigger: "initial", min: hardening.None, sources: []string{"default_branch=merged", "issue=none"}},
+		"a routine's own CI finding": {edit: asRoutine("renovate-red", "trusted", "f1"), trigger: "initial",
+			min: hardening.Approved, sources: []string{"default_branch=merged", "factory=merged", "own_ci=approved"}},
+		"an untrusted routine task from a RunLore gap": {edit: asRoutine("kb-gaps", "untrusted", "resource:apps/a", "issue:194"),
+			config: probeAuthor("kb-gaps", "runlore[bot]"), issues: []forge.Issue{{Number: 194, Author: "runlore[bot]", Association: "NONE"}},
+			trigger: "initial", min: hardening.None, sources: []string{"default_branch=merged", "factory=merged", "runlore=none"}},
+		"an untrusted routine task from a non-maintainer's issue": {edit: asRoutine("kb-gaps", "untrusted", "resource:apps/b", "issue:195"),
+			config: probeAuthor("kb-gaps", ""), issues: []forge.Issue{{Number: 195, Author: "contrib", Association: "CONTRIBUTOR"}},
+			trigger: "initial", min: hardening.Unapproved, sources: []string{"default_branch=merged", "factory=merged", "issue=unapproved"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tk := issueTask("3buqdlot", 7, "# Fix the link")
@@ -161,6 +171,12 @@ func TestInputTrustRecorded(t *testing.T) {
 			g := newRig(t, parent)
 			g.auditing(hardening.ModeAudit)
 			g.f.SetIssue(forge.Issue{Number: 7, Author: "stranger", Association: "NONE"})
+			for _, iss := range tc.issues {
+				g.f.SetIssue(iss)
+			}
+			if tc.config != nil {
+				tc.config(g.r.Cfg.Current())
+			}
 			g.f.SetComments(7, tc.comments...)
 			it, err := g.r.inputTrust(t.Context(), g.r.Cfg.Current(), tk, tc.trigger)
 			if err != nil {
@@ -178,6 +194,22 @@ func TestInputTrustRecorded(t *testing.T) {
 				t.Fatalf("withheld %v", rec.Withheld)
 			}
 		})
+	}
+}
+
+// asRoutine makes the task a routine's, with no issue of its own, at trust and with findingIDs.
+func asRoutine(name, trust string, findingIDs ...string) func(*v1alpha1.Task) {
+	return func(tk *v1alpha1.Task) {
+		tk.Spec.Source.Kind, tk.Spec.Source.Ref, tk.Spec.Source.RequestedBy, tk.Spec.Source.Trust = v1alpha1.SourceKindRoutine, name, "system:scheduler", trust
+		tk.Spec.Issue = 0
+		tk.Spec.Routine = &v1alpha1.TaskRoutine{Name: name, Mode: "pr", FindingIDs: findingIDs}
+	}
+}
+
+// probeAuthor binds routine name on the rig's repository with the issues probe reading author's issues.
+func probeAuthor(name, author string) func(*config.Config) {
+	return func(c *config.Config) {
+		c.Repositories[0].ResolvedRoutines = map[string]config.ResolvedRoutine{name: {Name: name, ProbeAuthor: author}}
 	}
 }
 
