@@ -34,7 +34,7 @@ type ContentEdit struct {
 	At         time.Time
 }
 
-// ErrIssuesTruncated is IssuesByAuthorSince reaching its page cap with every issue read still
+// ErrIssuesTruncated is IssuesByAuthorSince or OpenIssuesBy reaching its page cap with every issue read still
 // inside the window: the oldest ones are unread.
 var ErrIssuesTruncated = errors.New("forge: issues past the page cap are unread")
 
@@ -78,6 +78,13 @@ type FileContent struct {
 	Path, BlobSHA string
 	Bytes         []byte
 	SizeBytes     int64
+}
+
+// DirEntry is one entry of a directory on the default branch: its path from the repository root,
+// and GitHub's type for it (file, dir, symlink or submodule).
+type DirEntry struct {
+	Path string
+	Type string
 }
 
 // ErrMergedTruncated is MergedSince filling its window of 100: pull requests past it are unread,

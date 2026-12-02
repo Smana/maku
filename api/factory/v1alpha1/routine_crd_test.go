@@ -74,6 +74,14 @@ func TestRoutineAdmission(t *testing.T) {
 	if err := a.create(t, validRoutineManifest); err != nil {
 		t.Fatalf("valid Routine refused: %v", err)
 	}
+	issues := edit(t, validRoutineManifest, "kb-gaps", map[string]string{
+		"spec.probe.kind":        "issues",
+		"spec.probe.maxFindings": "1",
+		"spec.probeTitlePrefix":  "'knowledge-gap: '",
+	})
+	if err := a.create(t, issues); err != nil {
+		t.Fatalf("issues Routine refused: %v", err)
+	}
 
 	for name, tc := range map[string]struct{ manifest, want string }{
 		"uppercase name":      {edit(t, validRoutineManifest, "DeadCode", nil), "Routine's name must match"},
@@ -82,6 +90,10 @@ func TestRoutineAdmission(t *testing.T) {
 		"maxOpenPRs six":      {edit(t, validRoutineManifest, "r-six", map[string]string{"spec.maxOpenPRs": "6"}), "less than or equal to 5"},
 		"maxFindings over 16": {edit(t, validRoutineManifest, "r-mf", map[string]string{"spec.probe.maxFindings": "17"}), "less than or equal to 16"},
 		"unknown probe kind":  {edit(t, validRoutineManifest, "r-probe", map[string]string{"spec.probe.kind": "custom"}), `Unsupported value: "custom"`},
+		"issues batching two": {edit(t, validRoutineManifest, "r-issues-two", map[string]string{"spec.probe.kind": "issues", "spec.probe.maxFindings": "2"}), "probe.maxFindings must be 1"},
+		"title prefix over 128": {edit(t, validRoutineManifest, "r-prefix", map[string]string{
+			"spec.probe.kind": "issues", "spec.probe.maxFindings": "1", "spec.probeTitlePrefix": strings.Repeat("a", 129),
+		}), "128"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := a.create(t, tc.manifest)

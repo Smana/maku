@@ -492,3 +492,100 @@ func TestRoutinesConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestIssuesProbeRoutine(t *testing.T) {
+	gaps := func() RoutineSpec {
+		return RoutineSpec{
+			DefaultPrompt:    "Follow CONTRIBUTING.md: one new Playbook entry.",
+			Probe:            ProbeSpec{Kind: ProbeIssues, MaxFindings: 1},
+			ProbeAuthor:      "runlore[bot]",
+			ProbeTitlePrefix: "knowledge-gap: ",
+		}
+	}
+	bind := func() RoutineBinding { return RoutineBinding{Name: "kb-gaps", Mode: RoutineModePR, Cron: "0 6 * * 1"} }
+	repo := &Repository{Name: "Smana/runlore-kb"}
+
+	t.Run("author and title prefix resolve to one finding", func(t *testing.T) {
+		res, reason, err := ResolveRoutine("kb-gaps", gaps(), bind(), repo, nil)
+		if err != nil || reason != "" {
+			t.Fatalf("refused (%s): %v", reason, err)
+		}
+		if res.Probe.Kind != ProbeIssues || res.Probe.MaxFindings != 1 || res.ProbeAuthor != "runlore[bot]" || res.ProbeTitlePrefix != "knowledge-gap: " {
+			t.Fatalf("resolved %+v", res)
+		}
+	})
+
+	t.Run("either filter alone is enough", func(t *testing.T) {
+		prefixOnly := gaps()
+		prefixOnly.ProbeAuthor = ""
+		authorFromBinding := gaps()
+		authorFromBinding.ProbeAuthor, authorFromBinding.ProbeTitlePrefix = "", ""
+		authorFromBinding.Requires = []string{"probeAuthor"}
+		withAuthor := bind()
+		withAuthor.ProbeAuthor = "runlore[bot]"
+		for name, tc := range map[string]struct {
+			rt RoutineSpec
+			b  RoutineBinding
+		}{
+			"title prefix only":       {prefixOnly, bind()},
+			"author from the binding": {authorFromBinding, withAuthor},
+		} {
+			t.Run(name, func(t *testing.T) {
+				if _, reason, err := ResolveRoutine("kb-gaps", tc.rt, tc.b, repo, nil); err != nil || reason != "" {
+					t.Fatalf("refused (%s): %v", reason, err)
+				}
+			})
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		neither := gaps()
+		neither.ProbeAuthor, neither.ProbeTitlePrefix = "", ""
+		twoFindings := gaps()
+		twoFindings.Probe.MaxFindings = 2
+		unsetFindings := gaps()
+		unsetFindings.Probe.MaxFindings = 0
+		bindTwo := bind()
+		bindTwo.MaxFindings = 2
+		prefixElsewhere := gaps()
+		prefixElsewhere.Probe = ProbeSpec{Kind: ProbeNone}
+		prefixElsewhere.ProbeAuthor = ""
+		controlPrefix := gaps()
+		controlPrefix.ProbeTitlePrefix = "knowledge-gap:\n"
+		for name, tc := range map[string]struct {
+			rt          RoutineSpec
+			b           RoutineBinding
+			reason, msg string
+		}{
+			"neither author nor prefix":       {neither, bind(), ReasonMissingParameter, "issues probe requires probeAuthor or probeTitlePrefix"},
+			"the routine batches two":         {twoFindings, bind(), ReasonInvalid, "probe.maxFindings must be 1 for the issues probe"},
+			"the binding batches two":         {unsetFindings, bindTwo, ReasonInvalid, "maxFindings must be 1 for the issues probe"},
+			"a title prefix on another probe": {prefixElsewhere, bind(), ReasonInvalid, "probeTitlePrefix is read by the issues probe only"},
+			"a control character in a prefix": {controlPrefix, bind(), ReasonInvalid, "probeTitlePrefix must be at most 128 characters"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				_, reason, err := ResolveRoutine("kb-gaps", tc.rt, tc.b, repo, nil)
+				if reason != tc.reason || err == nil || !strings.Contains(err.Error(), tc.msg) {
+					t.Fatalf("reason %q err %v, want %q containing %q", reason, err, tc.reason, tc.msg)
+				}
+			})
+		}
+	})
+
+	t.Run("a standalone Routine validates with placeholders", func(t *testing.T) {
+		if probs := ValidateRoutineSpec("kb-gaps", gaps(), nil); len(probs) > 0 {
+			t.Fatalf("valid Routine refused: %v", probs)
+		}
+		required := gaps()
+		required.ProbeAuthor, required.ProbeTitlePrefix = "", ""
+		required.Requires = []string{"probeAuthor"}
+		if probs := ValidateRoutineSpec("kb-gaps", required, nil); len(probs) > 0 {
+			t.Fatalf("requires probeAuthor refused: %v", probs)
+		}
+		neither := gaps()
+		neither.ProbeAuthor, neither.ProbeTitlePrefix = "", ""
+		if probs := ValidateRoutineSpec("kb-gaps", neither, nil); !strings.Contains(strings.Join(probs, "; "), "issues probe requires") {
+			t.Fatalf("problems %v, want the missing filter", probs)
+		}
+	})
+}

@@ -499,8 +499,8 @@ func TestChartCatalogRoutinesAssembleAndInertWhenUnbound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode routines-catalog.yaml: %v", err)
 	}
-	if len(objs) != 6 {
-		t.Fatalf("got %d catalog routines, want 6", len(objs))
+	if len(objs) != 7 {
+		t.Fatalf("got %d catalog routines, want 7", len(objs))
 	}
 	var names []string
 	for i := range objs {
@@ -511,12 +511,12 @@ func TestChartCatalogRoutinesAssembleAndInertWhenUnbound(t *testing.T) {
 		names = append(names, objs[i].Name)
 	}
 	slices.Sort(names)
-	wantNames := []string{"dead-code", "dead-links", "doc-drift", "dup-unifier", "flaky-tests", "renovate-red"}
+	wantNames := []string{"dead-code", "dead-links", "doc-drift", "dup-unifier", "flaky-tests", "kb-gaps", "renovate-red"}
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("catalog routine names = %v, want %v", names, wantNames)
 	}
 
-	// Unbound: all 6 catalog Routine objects are accepted by Assemble and remain completely inert.
+	// Unbound: all 7 catalog Routine objects are accepted by Assemble and remain completely inert.
 	unboundRepo := boundRepo(t, "ai-native-ref", "Smana/ai-native-ref", 1, anrBindings)
 	res, err := Assemble(file(t), append(slices.Concat(specPolicies(t), objs), unboundRepo))
 	if err != nil {

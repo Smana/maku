@@ -261,4 +261,29 @@ describe("routine catalog (/routines/catalog)", () => {
     );
     expect(errApp.textContent).toContain("Routine state store is unavailable");
   });
+
+  it("shows an issues routine's author and title prefix", async () => {
+    const app = document.createElement("div");
+    const kbGaps = {
+      name: "kb-gaps",
+      description: "Draft one knowledge-base entry per gap",
+      catalog: true,
+      workflow: "standard",
+      probeKind: "issues",
+      maxFindings: 1,
+      probeAuthor: "runlore[bot]",
+      probeTitlePrefix: "knowledge-gap: ",
+      maxOpenPRs: 1,
+      maxCostUSD: 2,
+      breaker: { window: 10, minSamples: 5, minMergeRate: 0.25, maxConsecutiveClosed: 3, maxConsecutiveFailures: 3 },
+      consumerCount: 0,
+      consumers: [],
+    };
+    await mountRoutineCatalog(app, fakeFetch({ "/api/routines/catalog": catalogFixture({ routines: [kbGaps] }) }));
+    const card = app.querySelector<HTMLElement>(".routine-catalog-card")!;
+    expect(card.textContent).toContain("Probe: issues");
+    expect(card.textContent).toContain("Issue author: runlore[bot]");
+    expect(card.textContent).toContain("Issue title prefix: knowledge-gap:");
+    expect(card.textContent).not.toContain("PR author");
+  });
 });

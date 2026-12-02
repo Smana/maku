@@ -8,6 +8,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -15,6 +16,7 @@ import (
 	"github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/hardening"
 )
@@ -142,7 +144,9 @@ var revisionTriggers = []string{"review", "ci", "human"}
 // inputTrust is what a run started with trigger read (UH7, HR8), by source kind and level:
 //   - the default branch always, merged; steering, merged;
 //   - the task's source: an issue at its author's level, vouched by the trigger label or an api
-//     sponsor; a RunLore finding at none; a schedule's or coordination's text, factory-written;
+//     sponsor; a RunLore finding at none; a schedule's or coordination's text, factory-written; a
+//     routine's text, factory-written, with its own CI findings approved, or, untrusted (the
+//     issues probe's), its issue at its author's level, or at none as a RunLore gap;
 //   - a revision's own CI evidence, approved;
 //   - every comment on the issue and the pull request but the factory's and the agents' own, at
 //     its author's level: one below the repository's minimum is counted withheld, and, under audit,
@@ -163,7 +167,14 @@ func (r *Reconciler) inputTrust(ctx context.Context, cfg *config.Config, t *v1al
 		it.Record(hardening.SourceFactory, hardening.Merged)
 	case v1alpha1.SourceKindRoutine:
 		it.Record(hardening.SourceFactory, hardening.Merged)
-		if t.Spec.Routine != nil && len(t.Spec.Routine.FindingIDs) > 0 {
+		switch {
+		case t.Spec.Source.Trust == "untrusted":
+			k, l, err := r.routineIssueTrust(ctx, cfg, t, pol)
+			if err != nil {
+				return hardening.InputTrust{}, err
+			}
+			it.Record(k, l)
+		case t.Spec.Routine != nil && len(t.Spec.Routine.FindingIDs) > 0:
 			it.Record(hardening.SourceOwnCI, hardening.SourceOwnCI.Level())
 		}
 	case "adopt":
@@ -208,6 +219,36 @@ func (r *Reconciler) inputTrust(ctx context.Context, cfg *config.Config, t *v1al
 		it.Inherit(p)
 	}
 	return it, nil
+}
+
+// routineIssueTrust is an untrusted routine task's source (the issues probe's): the issue its
+// "issue:<n>" finding id names. An issue the routine's probeAuthor opened is a RunLore gap, at
+// SourceRunLore's level whatever the trust policy says of that login; any other author's is an
+// issue at its author's level, unvouched. With no issue id the source is an issue at none.
+func (r *Reconciler) routineIssueTrust(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pol hardening.Policy) (hardening.SourceKind, hardening.Level, error) {
+	n := 0
+	if t.Spec.Routine != nil {
+		for _, id := range t.Spec.Routine.FindingIDs {
+			if v, ok := strings.CutPrefix(id, "issue:"); ok {
+				if i, err := strconv.Atoi(v); err == nil && i > 0 {
+					n = i
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return hardening.SourceIssue, hardening.None, nil
+	}
+	iss, err := r.gh(ctx).Issue(ctx, n)
+	if err != nil {
+		return "", 0, fmt.Errorf("read issue %d: %w", n, err)
+	}
+	if rc := r.repo(cfg, t); rc != nil {
+		if rr, ok := rc.ResolvedRoutines[routineName(t)]; ok && rr.ProbeAuthor != "" && forge.SameLogin(iss.Author, rr.ProbeAuthor) {
+			return hardening.SourceRunLore, hardening.SourceRunLore.Level(), nil
+		}
+	}
+	return hardening.SourceIssue, pol.LevelOf(hardening.Author{Login: iss.Author, Association: iss.Association}, false), nil
 }
 
 // foldInputReads records the current run's input_read records (UH7, HR35): each kind and level

@@ -594,6 +594,39 @@ func (g *GitHub) IssuesByAuthorSince(ctx context.Context, login string, since ti
 	return out, nil
 }
 
+// openIssuesPages bounds OpenIssuesBy: past 300 open issues it returns the oldest it read and
+// ErrIssuesTruncated, so a caller working oldest first still has the oldest.
+const openIssuesPages = 3
+
+// OpenIssuesBy are the repository's open issues, oldest created first, opened by creator (a
+// login, a bot's with "[bot]") or by anyone when creator is "". Pull requests are left out. Past
+// openIssuesPages pages it returns what it read and ErrIssuesTruncated.
+func (g *GitHub) OpenIssuesBy(ctx context.Context, creator string) ([]Issue, error) {
+	if creator != "" && !githubLogin.MatchString(strings.TrimSuffix(creator, "[bot]")) {
+		return nil, errors.New("forge: not a GitHub login")
+	}
+	opts := &github.IssueListByRepoOptions{State: "open", Creator: creator, Sort: "created", Direction: "asc",
+		ListOptions: github.ListOptions{PerPage: 100}}
+	var out []Issue
+	for range openIssuesPages {
+		iss, resp, err := g.rest.Issues.ListByRepo(ctx, g.owner, g.name, opts)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list open issues", err)
+		}
+		for _, i := range iss {
+			if !i.IsPullRequest() {
+				out = append(out, restIssue(i))
+			}
+		}
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+		opts.ListOptions.Page = resp.NextPage
+	}
+	return out, ErrIssuesTruncated
+}
+
 // AddSubIssue shows child under parent as a GitHub sub-issue, by the child's numeric id: a view for
 // people (splitter SL8); the labels are the record.
 func (g *GitHub) AddSubIssue(ctx context.Context, parent int, childID int64) error {
@@ -1754,6 +1787,44 @@ func (g *GitHub) FenceFile(ctx context.Context) ([]byte, bool, error) {
 func (g *GitHub) DefaultBranchFile(ctx context.Context, path string) (text, sha string, found bool, err error) {
 	fc, found, err := g.file(ctx, path, nil)
 	return string(fc.Bytes), fc.BlobSHA, found, err
+}
+
+// DefaultBranchDir lists dir on the default branch ("" is the root): one contents read, which
+// GitHub caps at 1,000 entries. found is false on GitHub's 404; a path that is a file is an
+// error, as is any other failure.
+func (g *GitHub) DefaultBranchDir(ctx context.Context, dir string) ([]DirEntry, bool, error) {
+	fc, dc, resp, err := g.rest.Repositories.GetContents(ctx, g.owner, g.name, dir, nil)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		g.mark(nil)
+		return nil, false, nil
+	}
+	g.mark(err)
+	if err != nil {
+		return nil, false, wrap("list "+dir, err)
+	}
+	if fc != nil {
+		return nil, false, fmt.Errorf("forge: %s is a file, not a directory", dir)
+	}
+	out := make([]DirEntry, 0, len(dc))
+	for _, c := range dc {
+		out = append(out, DirEntry{Path: c.GetPath(), Type: c.GetType()})
+	}
+	return out, true, nil
+}
+
+// DefaultBranchHead is the default branch's head commit, one commits read of HEAD as a bare sha.
+// Anything but a full lowercase sha is an error, so a caller keying a cache on it never keys on
+// junk.
+func (g *GitHub) DefaultBranchHead(ctx context.Context) (string, error) {
+	sha, _, err := g.rest.Repositories.GetCommitSHA1(ctx, g.owner, g.name, "HEAD", "")
+	g.mark(err)
+	if err != nil {
+		return "", wrap("read the default branch head", err)
+	}
+	if !commitSHA.MatchString(sha) {
+		return "", errors.New("forge: the default branch head is not a commit sha")
+	}
+	return sha, nil
 }
 
 // commitSHA is a full lowercase commit id: the one ref FileAtCommit reads at.

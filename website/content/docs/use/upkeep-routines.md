@@ -1,13 +1,13 @@
 ---
 title: "Upkeep routines"
 weight: 70
-description: "Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, and duplicated helpers."
+description: "Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers, and knowledge-base gaps."
 diataxis: how-to
 aliases:
   - /docs/upkeep-routines/
 ---
 
-Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, and duplicated helpers — inside hard spend, open pull-request, and yield boundaries.
+Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers, and knowledge-base gaps — inside hard spend, open pull-request, and yield boundaries.
 
 Every routine stays inert until you explicitly bind it on a `Repository` under `spec.routines[]`. Upkeep never auto-merges on its own: automatic merges still require a `live` [merge policy]({{< relref "/docs/use/merge-policies.md" >}}).
 
@@ -18,14 +18,14 @@ Every routine stays inert until you explicitly bind it on a `Repository` under `
 | **Explicit opt-in** | Unbound `Routine` definitions never schedule or trigger runs |
 | **Isolated upkeep budget** | Charged against `budgets.upkeepDailyUSD` (independent of human and interactive budgets) |
 | **Open PR cap and cooldown** | Skips a slot when `maxOpenPRs` is reached or inside `cooldown` (`open_cap`, `cooldown`) |
-| **Zero-token probes** | `dead-links`, `renovate-red`, and `actions-findings` probes check deterministically before spending model tokens |
+| **Zero-token probes** | `dead-links`, `renovate-red`, `actions-findings`, and `issues` probes check deterministically before spending model tokens |
 | **Progressive delivery modes** | Start in `propose` (read-only issue) or `draft` (draft PR) before graduating to `pr` |
 | **Yield breaker** | Trips `half_open` or `paused` when consecutive closes/failures cross thresholds or rolling merge rate drops |
 | **Ceilings on `Routine`** | A `Repository` binding can only tighten `maxOpenPRs`, `maxCostUSD`, `cooldown`, `egress`, and breaker bounds — widening is refused |
 
 ## Starter catalog
 
-The `agent-factory` Helm chart installs six starter `Routine` objects in the factory's namespace (`routines.catalog.enabled: true`, labelled `maku.ogenki.io/catalog`):
+The `agent-factory` Helm chart installs seven starter `Routine` objects in the factory's namespace (`routines.catalog.enabled: true`, labelled `maku.ogenki.io/catalog`):
 
 | Routine | Probe | Workflow | Default ceilings | Requires |
 |---|---|---|---|---|
@@ -35,6 +35,7 @@ The `agent-factory` Helm chart installs six starter `Routine` objects in the fac
 | `dead-code` | `actions-findings` | `standard` | 1 open PR · $2/run · 24h | `probeWorkflow` |
 | `flaky-tests` | `actions-findings` | `standard` | 1 open PR · $2/run · 24h | `probeWorkflow` |
 | `dup-unifier` | `none` | `standard` | 1 open PR · $2/run · 24h | — |
+| `kb-gaps` | `issues` | `standard` | 1 open PR · $2/run · 24h | — |
 
 ### Adding a custom routine
 
@@ -73,6 +74,44 @@ spec:
 
 To replace a shipped catalog routine with your own manifest, add its name to `routines.catalog.exclude` in the chart values.
 
+## Drafting knowledge-base entries from gap issues
+
+The `kb-gaps` routine turns the `knowledge-gap` issues RunLore files into one drafted entry per run. Its `issues` probe lists the bound repository's open issues that `probeAuthor` (`runlore[bot]`) opened and whose title starts with `probeTitlePrefix` (`knowledge-gap: `), and takes the oldest one still open as a gap. The text after the prefix is the gap's resource, such as `apps/image-gallery`. The probe skips an issue when:
+
+- it carries the `factory/skip` label;
+- an entry at the repository root or under `incidents/` on the default branch has frontmatter `resource:` equal to the resource;
+- a task works the same resource or issue number, started by this routine or by a maintainer's `factory/ready` label: while it is open, for `cooldown` after it ends, and for 30 days after its pull request is closed unmerged or reverted.
+
+RunLore files a closed gap again under a new number, so the probe matches gaps by resource, not by number. The run is one task per run (the oldest uncovered gap), and a scheduled run and a manual one never start the same repository's routine together. When every gap is covered, the probe starts nothing until the default branch changes. The task carries the issue's title and body as untrusted, sanitised data inside a nonce fence after the routine's `defaultPrompt`, and asks the pull request to say `Refs #<issue>`: closing the gap stays a maintainer's call. `probe.maxFindings` must be `1`, and the routine needs `probeAuthor`, `probeTitlePrefix`, or both. Without `probeAuthor`, anyone who can open an issue can start a run.
+
+Bind it beside a [merge policy]({{< relref "/docs/use/merge-policies.md" >}}) narrower than `docs`, in shadow, so a maintainer reviews every drafted entry:
+
+<!-- check: mergepolicy -->
+```yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: MergePolicy
+metadata: {name: kb-gap-entries}
+spec:
+  description: One new knowledge-base entry at the repository root.
+  allowedFiles: ['^[^/]+\.md$']
+  protectedFiles: ['^index\.md$', '^log\.md$', '^README\.md$', '^AGENTS\.md$', '^CONTRIBUTING\.md$', '^\.github/', '^\.policy\.yml$', '^incidents/']
+  maxPatchFiles: 1
+  maxModifiedLines: 90
+  holdoutChecks: [validate, leak-scan]
+  evidence: standard
+  maxPerDay: 2
+```
+
+```yaml
+# Repository runlore-kb
+mergePolicies:
+  - {name: kb-gap-entries, mode: shadow}
+routines:
+  - {name: kb-gaps, mode: pr, cron: "0 6 * * 1"}
+```
+
+`maxModifiedLines: 90` ranks it stricter than the catalog's `docs` policy (100 lines), so it decides these pull requests. Nothing in a diff proves an entry is new rather than an edit: the maintainer's review and merge do, and `evidence: standard` asks for 20 agreed decisions before a promotion.
+
 ## Managing routines in the Web UI
 
 ### Overview (`/routines`)
@@ -85,7 +124,7 @@ Monitor every bound routine across repositories you can read on GitHub. Cards so
 
 Browse shipped (`catalog`) and cluster-authored (`custom`) `Routine` definitions, pick a target repository, inspect ceilings and active consumers, and click **Enable on repository →** or **Configure on repository →**.
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="Routine catalog listing the six starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="The starter routine catalog, listing each routine with its probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
 
 ### Guided configurator (`/routines/<owner>/<repo>/<name>/edit`)
 

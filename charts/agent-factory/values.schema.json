@@ -162,7 +162,7 @@
               "description": "Catalog routines left out: the platform keeps its own objects of these names.",
               "type": "array",
               "uniqueItems": true,
-              "items": {"type": "string", "enum": ["dead-links", "renovate-red", "doc-drift", "dead-code", "flaky-tests", "dup-unifier"]}
+              "items": {"type": "string", "enum": ["dead-links", "renovate-red", "doc-drift", "dead-code", "flaky-tests", "dup-unifier", "kb-gaps"]}
             }
           }
         }

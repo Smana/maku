@@ -74,7 +74,7 @@ prompted.
 - **Revert breaker.** After a merge, Maku watches the default branch; a red build opens a revert PR
   and trips a breaker that pauses the class.
 - **Scheduled upkeep routines.** Opt-in [upkeep routines](https://maku.build/docs/use/upkeep-routines/) run recurring
-  hygiene (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`,
+  hygiene (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`,
   or custom `Routine` CRDs) inside an isolated daily upkeep budget, open-PR cap, and yield breaker.
 
 ### Repository lessons (in development)

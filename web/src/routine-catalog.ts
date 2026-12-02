@@ -49,6 +49,7 @@ export interface CatalogRoutine {
   probeArtifact?: string;
   probeFile?: string;
   probeAuthor?: string;
+  probeTitlePrefix?: string;
   oracleClass?: string;
   consumerCount: number;
   consumers: CatalogConsumer[];
@@ -174,7 +175,10 @@ function renderCatalogCard(
   if (r.probeWorkflow) fixedParams.push(`${humanizeRoutineParam("probeWorkflow")}: ${r.probeWorkflow}`);
   if (r.probeArtifact) fixedParams.push(`${humanizeRoutineParam("probeArtifact")}: ${r.probeArtifact}`);
   if (r.probeFile) fixedParams.push(`${humanizeRoutineParam("probeFile")}: ${r.probeFile}`);
-  if (r.probeAuthor) fixedParams.push(`${humanizeRoutineParam("probeAuthor")}: ${r.probeAuthor}`);
+  if (r.probeAuthor) {
+    fixedParams.push(`${r.probeKind === "issues" ? "Issue author" : humanizeRoutineParam("probeAuthor")}: ${r.probeAuthor}`);
+  }
+  if (r.probeTitlePrefix) fixedParams.push(`Issue title prefix: ${r.probeTitlePrefix}`);
   if (r.oracleClass) fixedParams.push(`${humanizeRoutineParam("oracleClass")}: ${r.oracleClass}`);
   if (fixedParams.length > 0) {
     const pLine = el("div", undefined, "routine-catalog-spec-row");

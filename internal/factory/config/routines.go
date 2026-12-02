@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/robfig/cron/v3"
@@ -47,7 +48,13 @@ const (
 	ProbeActionsFindings = "actions-findings"
 	ProbeDeadLinks       = "dead-links"
 	ProbeRenovateRed     = "renovate-red"
+	// ProbeIssues works the oldest open issue that probeAuthor opened and whose title starts with
+	// probeTitlePrefix, one task per issue (kb-gaps).
+	ProbeIssues = "issues"
 )
+
+// MaxProbeTitlePrefix bounds RoutineSpec.ProbeTitlePrefix, in characters.
+const MaxProbeTitlePrefix = 128
 
 // Routine refusal reasons beyond the shared binding reasons in binding.go.
 const (
@@ -93,10 +100,11 @@ func ValidSkillName(name string) bool { return skillNameRE.MatchString(name) }
 
 // ProbeSpec configures a routine's pre-run CI or repository probe.
 // +kubebuilder:object:generate=true
+// +kubebuilder:validation:XValidation:rule="self.kind != 'issues' || !has(self.maxFindings) || self.maxFindings == 1",message="the issues probe files one task per issue: probe.maxFindings must be 1"
 type ProbeSpec struct {
-	// Kind is none, actions-findings, dead-links, or renovate-red.
+	// Kind is none, actions-findings, dead-links, renovate-red, or issues.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Enum=none;actions-findings;dead-links;renovate-red
+	// +kubebuilder:validation:Enum=none;actions-findings;dead-links;renovate-red;issues
 	// +kubebuilder:validation:MaxLength=32
 	Kind string `json:"kind"`
 	// RequireConsecutive is how many newest qualifying workflow runs must report a finding before it triggers.
@@ -192,6 +200,11 @@ type RoutineSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +optional
 	ProbeAuthor string `json:"probeAuthor,omitempty"`
+	// ProbeTitlePrefix is what an issue's title starts with for the issues probe to work it; the
+	// text after it is the resource the issue names. Read by the issues probe only.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	ProbeTitlePrefix string `json:"probeTitlePrefix,omitempty"`
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	OracleClass string `json:"oracleClass,omitempty"`
@@ -292,6 +305,7 @@ type ResolvedRoutine struct {
 	ProbeArtifact     string
 	ProbeFile         string
 	ProbeAuthor       string
+	ProbeTitlePrefix  string
 	OracleClass       string
 	ProtectedPaths    []string
 	Egress            []string
@@ -379,9 +393,20 @@ func routineShapeProblems(name string, rt RoutineSpec, c *Config) []string {
 		bad("dataClass %q must be public or internal", rt.DataClass)
 	}
 	switch cmp.Or(rt.Probe.Kind, ProbeNone) {
-	case ProbeNone, ProbeActionsFindings, ProbeDeadLinks, ProbeRenovateRed:
+	case ProbeNone, ProbeActionsFindings, ProbeDeadLinks, ProbeRenovateRed, ProbeIssues:
 	default:
 		bad("probe.kind %q is invalid", rt.Probe.Kind)
+	}
+	if rt.Probe.Kind == ProbeIssues && rt.Probe.MaxFindings > 1 {
+		bad("probe.maxFindings must be 1 for the issues probe")
+	}
+	if p := rt.ProbeTitlePrefix; p != "" {
+		if rt.Probe.Kind != ProbeIssues {
+			bad("probeTitlePrefix is read by the issues probe only")
+		}
+		if !utf8.ValidString(p) || utf8.RuneCountInString(p) > MaxProbeTitlePrefix || strings.ContainsFunc(p, unicode.IsControl) {
+			bad("probeTitlePrefix must be at most %d characters with no control character", MaxProbeTitlePrefix)
+		}
 	}
 	if rt.Probe.RequireConsecutive < 0 || rt.Probe.RequireConsecutive > 5 {
 		bad("probe.requireConsecutive must be 1..5")
@@ -609,6 +634,13 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		}
 	case ProbeRenovateRed:
 		probeAuthor = cmp.Or(probeAuthor, defaultProbeAuthor)
+	case ProbeIssues:
+		if probeAuthor == "" && rt.ProbeTitlePrefix == "" {
+			return refuse(ReasonMissingParameter, "routine %s: issues probe requires probeAuthor or probeTitlePrefix", name)
+		}
+		if b.MaxFindings > 1 {
+			return refuse(ReasonInvalid, "routine %s: maxFindings must be 1 for the issues probe", name)
+		}
 	}
 
 	// Breaker resolution and tightening.
@@ -684,28 +716,29 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 	}
 
 	return ResolvedRoutine{
-		Name:           name,
-		Description:    rt.Description,
-		Mode:           b.Mode,
-		Paused:         b.Paused,
-		Cron:           b.Cron,
-		Workflow:       cmp.Or(b.Workflow, rt.Workflow),
-		DataClass:      dataClass,
-		DefaultPrompt:  rt.DefaultPrompt,
-		Probe:          ProbeSpec{Kind: probeKind, RequireConsecutive: requireConsecutive, MaxFindings: maxFindings},
-		ProbeWorkflow:  probeWorkflow,
-		ProbeArtifact:  probeArtifact,
-		ProbeFile:      probeFile,
-		ProbeAuthor:    probeAuthor,
-		OracleClass:    oracleClass,
-		ProtectedPaths: union(rt.ProtectedPaths, b.ProtectedPaths),
-		Egress:         egress,
-		MaxOpenPRs:     cmp.Or(b.MaxOpenPRs, rt.MaxOpenPRs, 1),
-		MaxCostUSD:     cmp.Or(b.MaxCostUSD, rt.MaxCostUSD, DefaultRoutineMaxCostUSD),
-		Cooldown:       cooldown,
-		Breaker:        breaker,
-		RepoPrompt:     b.RepoPrompt == nil || *b.RepoPrompt,
-		Skill:          b.Skill,
+		Name:             name,
+		Description:      rt.Description,
+		Mode:             b.Mode,
+		Paused:           b.Paused,
+		Cron:             b.Cron,
+		Workflow:         cmp.Or(b.Workflow, rt.Workflow),
+		DataClass:        dataClass,
+		DefaultPrompt:    rt.DefaultPrompt,
+		Probe:            ProbeSpec{Kind: probeKind, RequireConsecutive: requireConsecutive, MaxFindings: maxFindings},
+		ProbeWorkflow:    probeWorkflow,
+		ProbeArtifact:    probeArtifact,
+		ProbeFile:        probeFile,
+		ProbeAuthor:      probeAuthor,
+		ProbeTitlePrefix: rt.ProbeTitlePrefix,
+		OracleClass:      oracleClass,
+		ProtectedPaths:   union(rt.ProtectedPaths, b.ProtectedPaths),
+		Egress:           egress,
+		MaxOpenPRs:       cmp.Or(b.MaxOpenPRs, rt.MaxOpenPRs, 1),
+		MaxCostUSD:       cmp.Or(b.MaxCostUSD, rt.MaxCostUSD, DefaultRoutineMaxCostUSD),
+		Cooldown:         cooldown,
+		Breaker:          breaker,
+		RepoPrompt:       b.RepoPrompt == nil || *b.RepoPrompt,
+		Skill:            b.Skill,
 	}, "", nil
 }
 

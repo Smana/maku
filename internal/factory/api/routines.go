@@ -127,6 +127,7 @@ type CatalogRoutine struct {
 	ProbeArtifact      string             `json:"probeArtifact,omitempty"`
 	ProbeFile          string             `json:"probeFile,omitempty"`
 	ProbeAuthor        string             `json:"probeAuthor,omitempty"`
+	ProbeTitlePrefix   string             `json:"probeTitlePrefix,omitempty"`
 	OracleClass        string             `json:"oracleClass,omitempty"`
 	ConsumerCount      int                `json:"consumerCount"`
 	Consumers          []CatalogConsumer  `json:"consumers"`
@@ -1298,14 +1299,15 @@ func catalogRoutineFromSpec(name string, sr config.ServedRoutine) CatalogRoutine
 			MaxConsecutiveClosed:   cmp.Or(spec.Breaker.MaxConsecutiveClosed, config.DefaultBreakerMaxConsecutiveClosed),
 			MaxConsecutiveFailures: cmp.Or(spec.Breaker.MaxConsecutiveFailures, config.DefaultBreakerMaxConsecutiveFailures),
 		},
-		ProtectedPaths: slices.Clone(spec.ProtectedPaths),
-		Egress:         slices.Clone(spec.Egress),
-		ProbeWorkflow:  spec.ProbeWorkflow,
-		ProbeArtifact:  spec.ProbeArtifact,
-		ProbeFile:      spec.ProbeFile,
-		ProbeAuthor:    spec.ProbeAuthor,
-		OracleClass:    spec.OracleClass,
-		Consumers:      []CatalogConsumer{},
+		ProtectedPaths:   slices.Clone(spec.ProtectedPaths),
+		Egress:           slices.Clone(spec.Egress),
+		ProbeWorkflow:    spec.ProbeWorkflow,
+		ProbeArtifact:    spec.ProbeArtifact,
+		ProbeFile:        spec.ProbeFile,
+		ProbeAuthor:      spec.ProbeAuthor,
+		ProbeTitlePrefix: spec.ProbeTitlePrefix,
+		OracleClass:      spec.OracleClass,
+		Consumers:        []CatalogConsumer{},
 	}
 }
 
