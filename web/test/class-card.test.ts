@@ -57,6 +57,13 @@ describe("a class card", () => {
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".mode-badge")?.tagName).toBe("SPAN");
     expect(classCard(page().report.classes[0], ctx()).querySelector(".mode-badge")?.tagName).toBe("SPAN");
   });
+  it("links the definition to the Policies page, not the legacy settings path", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.bindings = [{ name: "docs", parameters: { name: "docs", mode: "shadow" } }] as typeof p.report.bindings;
+    const a = classCard(p.report.classes[0], ctx(p)).querySelector(".binding-policy a")!;
+    expect(a.getAttribute("href")).toBe("/policies/policies/docs");
+  });
   it("shows the badge as the bare word for each mode", () => {
     for (const [mode, word] of [["live", "Live"], ["shadow", "Shadow"], ["off", "Off"]]) {
       const p = page();

@@ -26,7 +26,7 @@ describe("a bound repository's page", () => {
     const dead = card(app, "dead-links");
     expect(dead.textContent).not.toContain("Refused");
     expect(dead.querySelector(".raw-pattern")?.textContent).toBe("^docs/");
-    expect(dead.querySelector('a[href="/settings/merge-policies/policies/dead-links"]')).not.toBeNull();
+    expect(dead.querySelector('a[href="/policies/policies/dead-links"]')).not.toBeNull();
     const health = app.querySelectorAll(".policy-header .repository-health");
     expect(health).toHaveLength(1);
     expect(health[0].textContent).toContain("monitor.flux needs Repository.spec.merge.fluxSource");
@@ -85,7 +85,7 @@ describe("a bound repository under repository authority", () => {
   it("links a file binding's reusable definition from its card", async () => {
     const app = document.createElement("div");
     await mountSettings(app, "/settings/merge-policies/Smana/ai-native-ref", fakeFetch({ "/api/policy/repositories/Smana/ai-native-ref": cutOver() }));
-    expect(card(app, "dead-links").querySelector('a[href="/settings/merge-policies/policies/dead-links"]')).not.toBeNull();
+    expect(card(app, "dead-links").querySelector('a[href="/policies/policies/dead-links"]')).not.toBeNull();
   });
   it("offers no Repository manifest editor: the bindings are the file's", async () => {
     const app = document.createElement("div");

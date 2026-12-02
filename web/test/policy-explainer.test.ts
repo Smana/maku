@@ -14,6 +14,10 @@ describe("How merge policies decide (correctness signals W9)", () => {
     const end = rest.indexOf("\n## ");
     expect(HOW_POLICIES_DECIDE, "run hack/docs.sh to regenerate").toBe(rest.slice(0, end < 0 ? undefined : end).trim());
   });
+  it("names the pages Policies, not settings", () => {
+    expect(HOW_POLICIES_DECIDE).not.toMatch(/settings\s+page/);
+    expect(HOW_POLICIES_DECIDE).toContain("Policies page");
+  });
   it("renders the vocabulary, links the docs, and draws no diagram of its own", () => {
     const box = policyExplainer();
     expect(box.querySelector("summary")?.textContent).toBe("How merge policies decide");
