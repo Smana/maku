@@ -181,14 +181,16 @@ func MaxCost(caps ...float64) float64 {
 }
 
 // TaskConfirm is the signed Confirm of filing p (§3.3): the bound text is intent.TaskLine over the
-// repository and the plan's title, the value binds the handoff, the hash, th and the author. The
-// provider adds its own Cancel.
+// repository and the plan's title, and the value binds the handoff, the hash and the author (no
+// "th": POST /api/chat/tasks carries no request text and verifies the card's maku_text block
+// directly against the stored plan's task line). The provider adds its own Cancel.
 func TaskConfirm(p Proposal) (Card, error) {
 	line := intent.TaskLine(p.Repository, p.Title)
-	c, err := ConfirmCard(ActionConfirmTask, ConfirmPayload{Handoff: p.Handoff, PlanHash: p.Hash}, line, p.Author)
+	c, err := ConfirmCard(ActionConfirmTask, ConfirmPayload{Handoff: p.Handoff, PlanHash: p.Hash}, "", p.Author)
 	if err != nil {
 		return Card{}, err
 	}
+	c.BoundText = line
 	// The fallback text is fixed words: a provider may read it as markup, and the title is the
 	// planner's, drawn from user text. The line itself is BoundText, which a provider renders plain.
 	c.Text = "Confirm filing this task?"

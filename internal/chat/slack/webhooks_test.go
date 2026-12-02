@@ -663,3 +663,32 @@ func (f feedThreads) Patch(context.Context, string, chat.ThreadPatch) (bool, err
 type staticFacts struct{ f chat.FeedFacts }
 
 func (s staticFacts) FeedFacts(context.Context, chat.Thread) (chat.FeedFacts, error) { return s.f, nil }
+
+// Escalated end lines carry Retry buttons; when a subsequent room.merged or room.reverted updates
+// the end line in place with no buttons, Slack must receive blocks: [] so old buttons are cleared.
+func TestEscalatedEndLineUpdatesClearOldBlocks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   string
+	}{
+		{"merged clears retry blocks", `{"type":"room.merged","room":"aaaaaaaa","pr":7}`},
+		{"reverted clears retry blocks", `{"type":"room.reverted","room":"aaaaaaaa","pr":7}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, IntentActions: []string{"retry"}})
+			rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001"})
+			rig.webhook(`{"type":"room.ended","room":"aaaaaaaa","state":"failed"}`)
+			if p := rig.lastPost(); len(p.blocks) == 0 {
+				t.Fatalf("escalated end line had no blocks: %+v", p)
+			}
+			rig.webhook(tc.ev)
+			updates := rig.slack.updatesMade()
+			if len(updates) != 1 {
+				t.Fatalf("updates = %+v, want 1", updates)
+			}
+			if string(updates[0].blocks) != "[]" {
+				t.Fatalf("end-line update blocks = %q, want \"[]\" to clear old buttons", updates[0].blocks)
+			}
+		})
+	}
+}

@@ -133,14 +133,20 @@ func (a *App) answerAsked(ctx context.Context, ev slackEvent, ch Channel, thread
 	defer a.settle(ctx, ev.Channel, st, planDoneLine)
 	res, err := a.plan(ctx, ev.Channel, thread, st, in)
 	if code := a.planFailed(ctx, ev.Channel, thread, ev.User, ch.Repositories, err); code != "" {
+		st.failed = true
 		return code
 	}
 	next := AskedPayload{ID: res.ID, Author: q.Author, Rev: q.Rev + 1}
 	if res.Asked != nil {
-		return a.ask(ctx, ev.Channel, thread, nil, next, *res.Asked)
+		code := a.ask(ctx, ev.Channel, thread, nil, next, *res.Asked)
+		if code == "error" {
+			st.failed = true
+		}
+		return code
 	}
 	prop, err := newProposal(res.Plan, res.Hash, q.Author, next.Rev)
 	if err != nil {
+		st.failed = true
 		return a.notShown(ctx, ev.Channel, thread, err)
 	}
 	prop.ID = res.ID
@@ -149,5 +155,6 @@ func (a *App) answerAsked(ctx context.Context, ev slackEvent, ch Channel, thread
 	prop.Workflow = res.Workflow
 	prop.DefaultDescription, prop.DefaultCeilingUSD = res.DefaultDescription, res.DefaultCeilingUSD
 	prop.Path, prop.StepUpUSD = res.Path, res.StepUpUSD
+	prop.WholePlans = res.WholePlans
 	return a.postProposalIn(ctx, ev.Channel, thread, st, prop, res.Question)
 }

@@ -586,12 +586,19 @@ func TestAmendResultLineNamesTheMirror(t *testing.T) {
 }
 
 // Under the Events API a loop Confirm's click is the broker's to verify: nothing is read before it
-// answers, and a proof refusal or an unreachable broker says nothing.
+// answers, and a proof refusal or an unreachable broker says nothing. rate_limited is a verified
+// answer and must reach the presser.
 func TestSignedPauseConfirmIsSilentUntilVerified(t *testing.T) {
 	for _, tc := range []struct {
 		answer    string
 		wantEdits int
-	}{{"invalid_signature", 0}, {"unavailable", 0}, {"rate_limited", 0}, {"plan_approved", 1}} {
+		wantLine  string
+	}{
+		{"invalid_signature", 0, ""},
+		{"unavailable", 0, ""},
+		{"rate_limited", 1, lineRateLimit},
+		{"plan_approved", 1, actPlanApprovedLine},
+	} {
 		t.Run(tc.answer, func(t *testing.T) {
 			rig, _ := pauseRig(t, "plan_review", "plan")
 			rig.webhook(pauseEvent("plan_review"))
@@ -615,13 +622,20 @@ func TestSignedPauseConfirmIsSilentUntilVerified(t *testing.T) {
 			if len(calls) != 1 || calls[0].Proof == nil || calls[0].User != "" || calls[0].Text != "" {
 				t.Fatalf("plans = %+v, want the click's proof alone", calls)
 			}
-			// Nothing is read before the broker answered a verified outcome; after one, the Confirm's
-			// metadata is read to close its pause card.
+			// Nothing is read before the broker answered a verified outcome; after a settled one,
+			// the Confirm's metadata is read to close its pause card.
 			if n := len(rig.slack.readsMade()) - reads; (tc.wantEdits == 0 && n != 0) || n > 1 {
 				t.Fatalf("a signed click read Slack %d times", n)
 			}
+			if tc.answer == "plan_approved" {
+				settled(t, rig, confirm, card, tc.wantLine)
+				return
+			}
 			if tc.wantEdits > 0 {
-				settled(t, rig, confirm, card, actPlanApprovedLine)
+				edits := rig.slack.proposalEdits()
+				if len(edits) != tc.wantEdits || edits[0].ts != confirm.ts || edits[0].text != tc.wantLine || string(edits[0].blocks) != "[]" {
+					t.Fatalf("%s: edits = %+v, want confirm updated with %q", tc.answer, edits, tc.wantLine)
+				}
 				return
 			}
 			if got := len(rig.slack.proposalEdits()) + len(rig.slack.whispers()); got != tc.wantEdits {

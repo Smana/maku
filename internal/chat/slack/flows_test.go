@@ -1110,3 +1110,94 @@ func TestMentionInAnotherUsersCoordinationChangesNothing(t *testing.T) {
 		t.Fatalf("the mentioner saw %+v", e)
 	}
 }
+
+func TestMentionInFiledThreadDispatchesToFiledReply(t *testing.T) {
+	t.Run("filed channel thread routes @factory mention to filedReply", func(t *testing.T) {
+		rig, _ := actsRig(t, "stop")
+		rig.event(`{"type":"app_mention","channel":"C03","user":"U02DEF","ts":"1729.9001","thread_ts":"` + proposalThreadTS +
+			`","text":"<@U0BOT> status"}`)
+		if len(rig.broker.handoffCalls()) != 0 {
+			t.Fatalf("threaded mention in filed thread called handoff: %+v", rig.broker.handoffCalls())
+		}
+		p := rig.lastPost()
+		if !strings.HasPrefix(p.text, "State: ") || p.thread != proposalThreadTS {
+			t.Fatalf("filed mention answered %+v, want status in thread", p)
+		}
+	})
+
+	t.Run("cancelled channel thread does not dispatch to filedReply", func(t *testing.T) {
+		rig, _ := withProposals(t)
+		rig.slack.seed(Message{TS: "1729.0002", ThreadTS: proposalThreadTS, User: "U0BOT",
+			Text:     "Proposal cancelled by <@U02DEF>; mention me again to plan another.",
+			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Cancelled: true})})
+		rig.event(`{"type":"app_mention","channel":"C03","user":"U02DEF","ts":"1729.9001","thread_ts":"` + proposalThreadTS +
+			`","text":"<@U0BOT> status"}`)
+		p := rig.lastPost()
+		if !strings.Contains(p.text, "already filed or cancelled") {
+			t.Fatalf("cancelled thread mention answered %q", p.text)
+		}
+	})
+}
+
+func TestDMThreadRepliesAndMentions(t *testing.T) {
+	t.Run("filed DM thread strips bot mention and never blocks on dmChannel", func(t *testing.T) {
+		rig, _ := actsRig(t, "stop")
+		repos := &stubRepos{err: errors.New("broker repos unavailable")}
+		rig.app.Repos = repos
+		rig.slack.seed(Message{TS: proposalThreadTS, User: "U02DEF", Text: "fix the link"})
+		rig.slack.seed(Message{TS: "1729.0002", ThreadTS: proposalThreadTS, User: "U0BOT",
+			Text:     "Filed #42",
+			Metadata: metaOf(t, filedEventType, MarkerPayload{Repo: "Smana/ai-native-ref", Room: answerRoom})})
+		rig.threads.put(answerRoom, Thread{Channel: "D0123ABC", TS: proposalThreadTS, Author: "U02DEF"})
+
+		rig.event(`{"type":"message","channel":"D0123ABC","user":"U02DEF","ts":"1729.9001","thread_ts":"` + proposalThreadTS +
+			`","text":"<@U0BOT> status"}`)
+		if p := rig.lastPost(); p.channel != "D0123ABC" || !strings.HasPrefix(p.text, "State: ") {
+			t.Fatalf("DM filed reply with @mention answered %+v, want status", p)
+		}
+		repos.mu.Lock()
+		asked := len(repos.asked)
+		repos.mu.Unlock()
+		if asked != 0 {
+			t.Fatalf("filed DM thread called Repos %d times, want 0", asked)
+		}
+	})
+
+	t.Run("DM subtype and non-thread messages are ignored before calling dmChannel", func(t *testing.T) {
+		rig, _ := withProposals(t)
+		repos := &stubRepos{repos: map[string]chat.Repos{}}
+		rig.app.Repos = repos
+
+		for _, ev := range []slackEvent{
+			{Type: "message", Subtype: "message_changed", Channel: "D0123ABC", User: "U02DEF", TS: "1729.9001", ThreadTS: proposalThreadTS, Text: "edited"},
+			{Type: "message", Channel: "D0123ABC", User: "U02DEF", TS: "1729.9002", ThreadTS: proposalThreadTS, Text: "   "},
+			{Type: "message", Channel: "D0123ABC", User: "U02DEF", TS: "1729.9003", ThreadTS: proposalThreadTS, Text: "<@U0BOT>"},
+		} {
+			if got := rig.app.reply(t.Context(), ev); got != "ignored" {
+				t.Fatalf("reply(%+v) = %q, want ignored", ev, got)
+			}
+		}
+		repos.mu.Lock()
+		asked := len(repos.asked)
+		repos.mu.Unlock()
+		if asked != 0 {
+			t.Fatalf("filtered DM replies called Repos %d times, want 0", asked)
+		}
+	})
+}
+
+func TestNotFiledAdditionalCodes(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want string
+	}{
+		{"person_budget_exhausted", "Not filed: <@U02DEF>'s daily budget is spent; press Confirm again tomorrow."},
+		{"repository_permission", "Not filed: <@U02DEF>'s GitHub account cannot write to Smana/ai-native-ref."},
+		{"private_code_unacknowledged", "Not filed: Smana/ai-native-ref is private and has not been acknowledged for the factory; ask an operator to set spec.privateCode.acknowledged."},
+	} {
+		code, line, passing := notFiled(tc.code, "U02DEF", "Smana/ai-native-ref")
+		if code != tc.code || line != tc.want || passing {
+			t.Errorf("notFiled(%q) = (%q, %q, %v), want (%q, %q, false)", tc.code, code, line, passing, tc.code, tc.want)
+		}
+	}
+}

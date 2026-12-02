@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intake"
@@ -61,7 +62,7 @@ func TestProposalConfirm(t *testing.T) {
 		rig.broker.room = "26zfnuxm"
 		card := openConfirm(t, rig, ts, plan, 1)
 		line := intent.TaskLine(plan.Repository, plan.Issues[0].Title)
-		if card.thread != proposalThreadTS || card.text != "Confirm filing this task?" {
+		if card.thread != proposalThreadTS || card.text != "Confirm filing this task? Up to $1.50." {
 			t.Fatalf("the Confirm card: %+v", card)
 		}
 		if got := makuText(t, card); got != line {
@@ -72,7 +73,7 @@ func TestProposalConfirm(t *testing.T) {
 			t.Fatal(err)
 		}
 		if v.Handoff != defaultHandoffID || v.PlanHash != intake.Hash(plan) || v.By != proposalAuthor ||
-			v.TH != intent.ConfirmHash(line) || v.Room != "" {
+			v.TH != "" || v.Room != "" {
 			t.Fatalf("the Confirm's value: %+v", v)
 		}
 		if e := rig.slack.whispers(); len(e) != 0 {
@@ -304,6 +305,34 @@ func TestProposalConfirm(t *testing.T) {
 		}
 		if n := len(rig.slack.proposalEdits()); n != 0 {
 			t.Fatalf("a refused filing rewrote the proposal %d times", n)
+		}
+	})
+	t.Run("taskConfirm honors configured confirmTTL", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.app.ConfirmTTL = 2 * time.Minute
+		card := openConfirm(t, rig, ts, plan, 1)
+		click := taskClick(t, rig, card, proposalAuthor)
+		click.Action.MessageAt = rig.now.Add(-3 * time.Minute)
+		if got := rig.app.proposalClick(t.Context(), click); got != "expired" {
+			t.Fatalf("confirm past ConfirmTTL = %q, want expired", got)
+		}
+		if e := rig.slack.whispers(); len(e) != 1 || !strings.Contains(e[0].text, "expired") {
+			t.Fatalf("whispers = %+v", e)
+		}
+	})
+
+	t.Run("rate_limited under events transport is not silently dropped", func(t *testing.T) {
+		rig, plan, ts := proposalAt(t, 1)
+		rig.app.Transport = chat.TransportEvents
+		card := openConfirm(t, rig, ts, plan, 1)
+		rig.broker.taskResult = &chat.ActionResult{Result: "rate_limited"}
+		click := taskClick(t, rig, card, proposalAuthor)
+		click.Proof = &chat.RawProof{Headers: map[string]string{"X-Slack-Signature": "v0=abc"}, Body: []byte("payload=%7B%7D")}
+		if got := rig.app.proposalClick(t.Context(), click); got != "error" {
+			t.Fatalf("rate_limited under events = %q, want error (surfaced to user)", got)
+		}
+		if e := rig.slack.whispers(); len(e) != 1 || !strings.Contains(e[0].text, "Not filed:") {
+			t.Fatalf("rate_limited whispers = %+v", e)
 		}
 	})
 }

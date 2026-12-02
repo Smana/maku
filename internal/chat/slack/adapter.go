@@ -687,7 +687,7 @@ func (p *Provider) UpdateMessage(ctx context.Context, ref chat.ThreadRef, messag
 	if err != nil {
 		return err
 	}
-	return p.Client.UpdateProposal(ctx, ref.Channel, messageID, msg.Text, nil, meta)
+	return p.Client.UpdateProposal(ctx, ref.Channel, messageID, msg.Text, json.RawMessage("[]"), meta)
 }
 
 // PostEphemeral is text only userID sees, in ref's thread.

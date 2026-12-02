@@ -218,6 +218,9 @@ func (a *App) pinInPlace(ctx context.Context, in interaction, thread string, p P
 	if !ok || current.Hash != p.Hash || current.ID != p.ID {
 		return "refused", planChangedLine
 	}
+	if p.Rev >= maxProposalRevisions {
+		return "refused", proposalCappedLine
+	}
 	checked, err := a.Broker.HandoffCheck(ctx, p.ID, "slack:"+a.TeamID+"/"+in.User, &profile)
 	var r Refused
 	switch {
@@ -237,6 +240,7 @@ func (a *App) pinInPlace(ctx context.Context, in interaction, thread string, p P
 	}
 	next.ID = p.ID
 	next.Degraded = p.Degraded
+	next.WholePlans = p.WholePlans || checked.WholePlans
 	next.Pins = p.Pins
 	if opts := checked.Choices(); len(opts) > 0 {
 		next.Pins = opts
@@ -249,13 +253,18 @@ func (a *App) pinInPlace(ctx context.Context, in interaction, thread string, p P
 	if checked.ActiveChoice != nil {
 		next.Path, next.StepUpUSD = checked.ActiveChoice.Path, checked.ActiveChoice.StepUpCeilingUSD
 	}
-	next.Workflow = p.Workflow
-	if profile != "" {
+	switch {
+	case profile != "":
 		next.Workflow = profile
+	case checked.ActiveChoice != nil && checked.ActiveChoice.Name != "":
+		next.Workflow = checked.ActiveChoice.Name
+	case checked.DefaultChoice != nil && checked.DefaultChoice.Name != "":
+		next.Workflow = checked.DefaultChoice.Name
+	default:
+		next.Workflow = ""
 	}
 	prev := p
-	prev.Plan = checked.Plan
-	if code := a.updateProposal(ctx, in.Channel, in.MessageTS, prev, next, checked.Plan.Question); code == "error" {
+	if code := a.updateProposal(ctx, in.Channel, thread, in.MessageTS, prev, next, checked.Plan.Question); code == "error" {
 		return "error", proposalUnreadableLine
 	}
 	if profile == "" {
@@ -301,6 +310,9 @@ func (a *App) planFirstInPlace(ctx context.Context, in interaction, thread strin
 	if !ok || current.Hash != p.Hash || current.ID != p.ID {
 		return "refused", planChangedLine
 	}
+	if p.Rev >= maxProposalRevisions {
+		return "refused", proposalCappedLine
+	}
 	checker, ok := a.Broker.(outcomeChecker)
 	if !ok {
 		return "error", planFirstUnavailableLine
@@ -324,6 +336,7 @@ func (a *App) planFirstInPlace(ctx context.Context, in interaction, thread strin
 	}
 	next.ID = p.ID
 	next.Degraded = p.Degraded
+	next.WholePlans = p.WholePlans || checked.WholePlans
 	next.Pins = p.Pins
 	if opts := checked.Choices(); len(opts) > 0 {
 		next.Pins = opts
@@ -338,8 +351,7 @@ func (a *App) planFirstInPlace(ctx context.Context, in interaction, thread strin
 	}
 	next.Workflow = p.Workflow
 	prev := p
-	prev.Plan = checked.Plan
-	if code := a.updateProposal(ctx, in.Channel, in.MessageTS, prev, next, checked.Plan.Question); code == "error" {
+	if code := a.updateProposal(ctx, in.Channel, thread, in.MessageTS, prev, next, checked.Plan.Question); code == "error" {
 		return "error", proposalUnreadableLine
 	}
 	return "pinned", planFirstSetLine

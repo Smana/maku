@@ -24,13 +24,25 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 	if !ok || ev.User == a.BotUserID || !userRE.MatchString(ev.User) || !tsRE.MatchString(thread) {
 		return "ignored"
 	}
-	if c, ok := topLevelCommand(ev, commandless(ev.Text, a.BotUserID)); ok {
+	text := commandless(ev.Text, a.BotUserID)
+	if c, ok := topLevelCommand(ev, text); ok {
 		return a.topLevel(ctx, ev, thread, c, false)
+	}
+	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
+		if msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS); err == nil {
+			if _, closed := a.threadProposal(msgs); closed && !a.threadCancelled(msgs) {
+				if text == "" {
+					return "ignored"
+				}
+				ev.Text = text
+				return a.filedReply(ctx, ev, ch, false, msgs)
+			}
+		}
 	}
 	if len(ch.Repositories) == 0 || ch.MaxCostUSD < minMaxCost {
 		return "ignored"
 	}
-	code := a.propose(ctx, ev, ch, thread, commandless(ev.Text, a.BotUserID), 1)
+	code := a.propose(ctx, ev, ch, thread, text, 1)
 	a.proposalUpdate(ctx, countMention)
 	return code
 }
@@ -179,24 +191,21 @@ func (a *App) unlink(ctx context.Context, ev slackEvent, thread string) string {
 // reply revises the thread's live proposal with a reply from the author of the mention, or, once the
 // proposal's task is filed, routes the reply through filedReply (CD25, Phase 3).
 func (a *App) reply(ctx context.Context, ev slackEvent) string {
-	ch, ok := a.Channels[ev.Channel]
-	isDM := !ok && dmRE.MatchString(ev.Channel)
-	if isDM && userRE.MatchString(ev.User) && ev.User != a.BotUserID {
-		// A DM thread's binding is the user's own repositories (v5 §2.3), read at the reply.
-		var (
-			line string
-			dc   dmBinding
-		)
-		dc, line, ok = a.dmChannel(ctx, ev.User)
-		ch = dc.Channel
-		if !ok && line != "" {
-			return a.refusedLine(ctx, ev.Channel, ev.ThreadTS, line)
-		}
+	ch, served := a.Channels[ev.Channel]
+	isDM := !served && dmRE.MatchString(ev.Channel)
+	if (!served && !isDM) || ev.Subtype != "" || ev.ThreadTS == "" || ev.ThreadTS == ev.TS || ev.User == a.BotUserID ||
+		!channelRE.MatchString(ev.Channel) || !userRE.MatchString(ev.User) || !tsRE.MatchString(ev.ThreadTS) ||
+		strings.TrimSpace(ev.Text) == "" {
+		return "ignored"
 	}
-	if !ok || ev.Subtype != "" || ev.ThreadTS == "" || ev.ThreadTS == ev.TS || ev.User == a.BotUserID ||
-		(!channelRE.MatchString(ev.Channel) && !isDM) || !userRE.MatchString(ev.User) || !tsRE.MatchString(ev.ThreadTS) ||
-		strings.TrimSpace(ev.Text) == "" || strings.Contains(ev.Text, "<@"+a.BotUserID+">") {
-		return "ignored" // a mention in a reply is the mention flow's, through app_mention
+	if !isDM && strings.Contains(ev.Text, "<@"+a.BotUserID+">") {
+		return "ignored" // a mention in a channel reply is the mention flow's, through app_mention
+	}
+	if isDM {
+		ev.Text = commandless(ev.Text, a.BotUserID)
+		if ev.Text == "" {
+			return "ignored"
+		}
 	}
 	unlock := a.edits.lock(ev.Channel, ev.ThreadTS)
 	defer unlock()
@@ -225,15 +234,33 @@ func (a *App) reply(ctx context.Context, ev slackEvent) string {
 		}
 		return a.filedReply(ctx, ev, ch, isDM, msgs)
 	}
-	if _, q, ok := a.threadAsked(msgs); ok {
+	_, q, hasAsked := a.threadAsked(msgs)
+	var (
+		p       ProposalPayload
+		hasProp bool
+	)
+	if !hasAsked && prop != nil {
+		p, hasProp = prop.Metadata.proposalPayload()
+	}
+	if !hasAsked && !hasProp {
+		return "ignored"
+	}
+	if isDM {
+		// A DM thread's binding is the user's own repositories (v5 §2.3), read only for open
+		// proposals and questions so already-filed DM threads are never blocked on /api/chat/repos.
+		dc, line, ok := a.dmChannel(ctx, ev.User)
+		if !ok {
+			if line == "" {
+				return "ignored"
+			}
+			return a.refusedLine(ctx, ev.Channel, ev.ThreadTS, line)
+		}
+		ch = dc.Channel
+	}
+	if hasAsked {
 		return a.answerAsked(ctx, ev, ch, ev.ThreadTS, q)
 	}
-	if prop != nil {
-		if p, ok := prop.Metadata.proposalPayload(); ok {
-			return a.replan(ctx, ev, ch, ev.ThreadTS, msgs, prop, p)
-		}
-	}
-	return "ignored"
+	return a.replan(ctx, ev, ch, ev.ThreadTS, msgs, prop, p)
 }
 
 // githubLoginRE is a GitHub login, the only sponsor the Filed line names.
@@ -263,6 +290,10 @@ func notFiled(refusal, user, repo string) (code, text string, passing bool) {
 		return code, "Not filed: " + who + " is not linked to a GitHub account here; mention me with `link` to link it, then press Confirm again.", false
 	case code == "not_a_maintainer":
 		return code, "Not filed: " + who + "'s GitHub account may not start tasks in " + slackText(repo) + "; ask a maintainer.", false
+	case code == "repository_permission":
+		return code, "Not filed: " + who + "'s GitHub account cannot write to " + slackText(repo) + ".", false
+	case code == "private_code_unacknowledged":
+		return code, "Not filed: " + slackText(repo) + " is private and has not been acknowledged for the factory; ask an operator to set spec.privateCode.acknowledged.", false
 	case code == "repository_not_allowed" || code == "repository_not_owned":
 		return code, "Not filed: the factory does not take tasks on " + slackText(repo) + " from Slack; ask an operator to add it to the Slack App's repositories.", false
 	case code == "kill_switch":
@@ -288,6 +319,8 @@ func notFiled(refusal, user, repo string) (code, text string, passing bool) {
 		return code, "Not filed: this proposal expired; mention me again to plan it.", false
 	case code == "principal_budget_exhausted":
 		return code, "Not filed: the Slack App's budget for today is spent; press Confirm again tomorrow.", false
+	case code == "person_budget_exhausted":
+		return code, "Not filed: " + who + "'s daily budget is spent; press Confirm again tomorrow.", false
 	case code == "daily_task_cap":
 		return code, "Not filed: the factory's daily task cap is reached; press Confirm again after 00:00 UTC.", false
 	case code == "principal_task_cap":

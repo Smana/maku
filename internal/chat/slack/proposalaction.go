@@ -371,7 +371,9 @@ func (a *App) clickVerified(ctx context.Context, ev chat.IncomingEvent) bool {
 	if ev.Proof == nil {
 		return false
 	}
-	if _, err := a.Broker.Verify(ctx, *ev.Proof); err != nil {
+	vctx, cancel := context.WithTimeout(ctx, verifyTimeout)
+	defer cancel()
+	if _, err := a.Broker.Verify(vctx, *ev.Proof); err != nil {
 		a.log().Info("slack click not verified", "err", err)
 		return false
 	}
@@ -436,8 +438,12 @@ func (a *App) taskConfirmInPlace(ctx context.Context, in interaction, thread str
 	if repo == "" {
 		repo = p.Repo
 	}
+	ceiling := plan.Budget.CeilingUSD
+	if ceiling == 0 {
+		ceiling = p.DefaultCeilingUSD
+	}
 	tc := TaskConfirmPayload{Proposal: latest.TS, ID: p.ID, Hash: p.Hash, Author: p.Author, Rev: p.Rev, Repo: repo, Title: plan.Issues[0].Title}
-	card, err := chat.TaskConfirm(chat.Proposal{Handoff: p.ID, Hash: p.Hash, Author: p.Author, Repository: repo, Title: tc.Title})
+	card, err := chat.TaskConfirm(chat.Proposal{Handoff: p.ID, Hash: p.Hash, Author: p.Author, Repository: repo, Title: tc.Title, CeilingUSD: ceiling})
 	if err != nil {
 		a.log().Warn("confirm card not built", "err", err)
 		return "error", proposalUnreadableLine
@@ -461,8 +467,12 @@ func (a *App) taskConfirmInPlace(ctx context.Context, in interaction, thread str
 // whose block_id is maku_text (what the broker reads back from the signed snapshot), Confirm and Cancel.
 func taskConfirmBlocks(card chat.Card, cancelValue string) (json.RawMessage, error) {
 	confirm := card.Buttons[0]
+	head := card.Text
+	if head == "" {
+		head = "Confirm filing this task?"
+	}
 	blocks := []slackBlock{
-		sectionBlock("*Confirm filing this task?*"),
+		sectionBlock("*" + head + "*"),
 		{Type: "section", BlockID: "maku_text", Text: &slackBlockText{Type: "plain_text", Text: card.BoundText}},
 		{Type: "actions", Elements: []slackButton{
 			{Type: "button", Text: &slackBlockText{Type: "plain_text", Text: confirm.Label}, ActionID: confirm.ActionID,
@@ -527,7 +537,7 @@ func (a *App) taskConfirm(ctx context.Context, ev chat.IncomingEvent, in interac
 	if click.MessageAt.IsZero() {
 		click.MessageAt = slackTime(msg.TS)
 	}
-	v, err := chat.CheckConfirm(click, in.User, a.now(), 0)
+	v, err := chat.CheckConfirm(click, in.User, a.now(), a.confirmTTL())
 	if signed && (errors.Is(err, chat.ErrNotRequester) || errors.Is(err, chat.ErrConfirmExpired)) {
 		// The broker holds the verified click to the same two checks and answers them itself.
 		v, err = confirmValueOf(click.Value)
@@ -567,7 +577,7 @@ func confirmValueOf(value string) (chat.ConfirmPayload, error) {
 // signedSilent are the broker's answers to a signed click that say nothing verified about it: a proof
 // it refused, or no verdict at all. Under the Events API they are counted and dropped (C1).
 func signedSilent(code string) bool {
-	return proofRefusals[code] || code == "unavailable" || code == "rate_limited"
+	return proofRefusals[code] || code == "unavailable"
 }
 
 // fileInPlace is taskConfirm's work under the thread's edit lock: the thread must still show the

@@ -58,6 +58,10 @@ func TestAskedPlanPostsTheQuestion(t *testing.T) {
 	if got := rig.metrics.count("events", "asked"); got != 1 {
 		t.Fatalf("the question was counted %d times as asked", got)
 	}
+	// Bug #10: when handoff answers Ready=false with a Question, handoff_check is skipped.
+	if checks := rig.broker.handoffChecks(); len(checks) != 0 {
+		t.Fatalf("asked plan made %d wasted handoff_check calls: %+v", len(checks), checks)
+	}
 }
 
 // The reply to the question continues the handoff by its id: an answer is sent as the answer, and
@@ -159,5 +163,29 @@ func TestReplanIntoAQuestionRetiresTheCard(t *testing.T) {
 	}
 	if live := liveProposals(t, rig.slack); len(live) != 0 {
 		t.Fatalf("the superseded card %s is still live: %+v", ts, live)
+	}
+}
+
+func TestAnswerAskedCopiesWholePlans(t *testing.T) {
+	rig, plan := withProposals(t)
+	rig.broker.setPlan(askedPlan(t, plan), false, nil)
+	rig.slack.seed(Message{TS: proposalThreadTS, User: "U02DEF", Text: "<@U0BOT> " + mentionWords})
+	rig.mention("C03", proposalThreadTS, "<@U0BOT> "+mentionWords)
+
+	multi := clonePlan(t, plan)
+	second := multi.Issues[0]
+	second.Index, second.Title = 2, "docs: second slice"
+	multi.Issues = append(multi.Issues, second)
+	rig.broker.wholePlans = true
+	rig.broker.setNextPlan(multi, false)
+	rig.replySaid("U02DEF", "1729.9001", "README.md")
+
+	posts := rig.posts()
+	if len(posts) != 2 {
+		t.Fatalf("posts = %+v, want question + multi-issue proposal", posts)
+	}
+	prop, ok := posts[1].meta.proposalPayload()
+	if !ok || !prop.WholePlans {
+		t.Fatalf("proposal payload = %+v (ok=%v), want WholePlans=true", prop, ok)
 	}
 }

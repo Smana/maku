@@ -274,10 +274,14 @@ type stubBroker struct {
 	// read the previous revision.
 	handoffs      []HandoffRequest
 	checks        []handoffCheckCall
+	outcomeChecks []string
 	storedPlan    intake.Plan
 	nextPlan      *intake.Plan
 	degraded      bool
 	workflows     []string
+	wholePlans    bool
+	activeChoice  *chat.WorkflowChoice
+	defaultChoice *chat.WorkflowChoice
 	handoffErr    error
 	checkErr      error
 	handoffAnswer func(HandoffRequest) intake.Plan
@@ -309,10 +313,11 @@ type stubBroker struct {
 	taskResult *chat.ActionResult
 	taskErr    error
 	// verified is every Verify, oldest first; verifyErr the refusal it answers instead of TeamID.
-	verified  []chat.RawProof
-	verifyErr error
-	digest    RoutineDigest
-	digestErr error
+	verified   []chat.RawProof
+	verifyErr  error
+	verifyHook func(ctx context.Context)
+	digest     RoutineDigest
+	digestErr  error
 }
 
 func (b *stubBroker) RoutineDigest(_ context.Context, _ []string, _ string) (RoutineDigest, error) {
@@ -393,12 +398,17 @@ func (b *stubBroker) FileTask(_ context.Context, r chat.ActionRequest) (chat.Act
 		URL: "https://rooms.example/r/" + room}, nil
 }
 
-func (b *stubBroker) Verify(_ context.Context, p chat.RawProof) (string, error) {
+func (b *stubBroker) Verify(ctx context.Context, p chat.RawProof) (string, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	hook := b.verifyHook
 	b.verified = append(b.verified, p)
-	if b.verifyErr != nil {
-		return "", b.verifyErr
+	err := b.verifyErr
+	b.mu.Unlock()
+	if hook != nil {
+		hook(ctx)
+	}
+	if err != nil {
+		return "", err
 	}
 	return "T01ABC", nil
 }
@@ -606,11 +616,46 @@ func (b *stubBroker) HandoffCheck(_ context.Context, id, onBehalfOf string, work
 	plan := b.storedPlan
 	plan.Hash = hash
 	return HandoffChecked{
-		Plan:       plan,
-		Hash:       hash,
-		Workflows:  b.workflows,
-		Repository: plan.Repository,
-		Title:      title,
+		Plan:          plan,
+		Hash:          hash,
+		Workflows:     b.workflows,
+		DefaultChoice: b.defaultChoice,
+		ActiveChoice:  b.activeChoice,
+		Repository:    plan.Repository,
+		Title:         title,
+		WholePlans:    b.wholePlans,
+	}, nil
+}
+
+func (b *stubBroker) HandoffCheckOutcome(_ context.Context, id, _ string, outcome string) (HandoffChecked, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.outcomeChecks = append(b.outcomeChecks, id+":"+outcome)
+	if b.checkErr != nil {
+		return HandoffChecked{}, b.checkErr
+	}
+	if len(b.storedPlan.Issues) > 0 && b.storedPlan.Issues[0].Outcome != outcome {
+		next := b.storedPlan
+		next.Issues = append([]intake.Issue(nil), b.storedPlan.Issues...)
+		next.Issues[0].Outcome = outcome
+		b.storedPlan = next
+	}
+	title := ""
+	if len(b.storedPlan.Issues) > 0 {
+		title = b.storedPlan.Issues[0].Title
+	}
+	hash := intake.Hash(b.storedPlan)
+	plan := b.storedPlan
+	plan.Hash = hash
+	return HandoffChecked{
+		Plan:          plan,
+		Hash:          hash,
+		Workflows:     b.workflows,
+		DefaultChoice: b.defaultChoice,
+		ActiveChoice:  b.activeChoice,
+		Repository:    plan.Repository,
+		Title:         title,
+		WholePlans:    b.wholePlans,
 	}, nil
 }
 
