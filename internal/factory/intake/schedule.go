@@ -119,6 +119,8 @@ type Scheduler struct {
 	routineSeen          map[string]routineCacheEntry
 	routinePending       map[string]string
 	breakerReconstructed map[string]bool
+	// routineLocks serialise each routine's probe and Create (lockRoutine).
+	routineLocks map[string]*sync.Mutex
 
 	skipMetricMu   sync.Mutex
 	skipMetricSeen map[string]skipMetricEntry

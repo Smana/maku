@@ -3,9 +3,11 @@
 package intake
 
 import (
+	"context"
 	"maps"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -310,5 +312,130 @@ func TestCollectSkipGapKeysTerminalWithoutEndTime(t *testing.T) {
 	want := map[string]bool{"resource:apps/no-end": true, "issue:30": true, "resource:apps/no-end-label": true, "issue:31": true}
 	if !maps.Equal(got, want) {
 		t.Fatalf("skip set %v, want %v", got, want)
+	}
+}
+
+// Fix round 1, I1: one long-running scheduler works a gap again once its hold ends: a filed gap is
+// never cached, so day 41 re-files #194 after the day-1 task was closed (30-day hold).
+func TestIssuesProbeRefilesAfterTheHoldOnOneScheduler(t *testing.T) {
+	day1 := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	cfg := baseRoutineCfg(kbGapsRoutine())
+	cfg.Repositories[0].Classes = nil
+	sch, _, _ := newRoutineScheduler(t, gapForge(), cfg, day1)
+	if err := sch.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := kbGapsTasks(t, sch)
+	if len(first) != 1 {
+		t.Fatalf("day 1: %d tasks", len(first))
+	}
+	tk := first[0]
+	tk.Status.Phase = v1alpha1.PhaseClosed
+	tk.Status.PhaseSince = &metav1.Time{Time: day1}
+	if err := sch.Client.Update(t.Context(), &tk); err != nil {
+		t.Fatal(err)
+	}
+	day41 := day1.Add(40 * 24 * time.Hour)
+	sch.Now = func() time.Time { return day41 }
+	if err := sch.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tasks := kbGapsTasks(t, sch)
+	if len(tasks) != 2 {
+		t.Fatalf("day 41: %d tasks, want 2", len(tasks))
+	}
+	for _, tk := range tasks {
+		if strings.Join(tk.Spec.Routine.FindingIDs, ",") != "resource:apps/image-gallery,issue:194" {
+			t.Fatalf("finding ids %q", tk.Spec.Routine.FindingIDs)
+		}
+	}
+}
+
+// Fix round 1, I1: "all covered" is cached against the default branch's head, so an entry removed
+// from the knowledge base is read again on the next tick of the same scheduler.
+func TestIssuesProbeRereadsTheKnowledgeBaseWhenTheHeadMoves(t *testing.T) {
+	now := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	f := gapForge()
+	f.SetFile("apps-image-gallery.md", "---\nresource: apps/image-gallery\n---\n")
+	f.SetFile("incidents/flux-system-podinfo.md", "---\nresource: flux-system/podinfo\n---\n")
+	cfg := baseRoutineCfg(kbGapsRoutine())
+	cfg.Repositories[0].Classes = nil
+	sch, _, _ := newRoutineScheduler(t, f, cfg, now)
+	if err := sch.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(kbGapsTasks(t, sch)); n != 0 {
+		t.Fatalf("all covered: %d tasks", n)
+	}
+	f.SetFile("apps-image-gallery.md", "an entry rewritten without its frontmatter")
+	sch.Now = func() time.Time { return now.Add(time.Minute) }
+	if err := sch.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tasks := kbGapsTasks(t, sch)
+	if len(tasks) != 1 || strings.Join(tasks[0].Spec.Routine.FindingIDs, ",") != "resource:apps/image-gallery,issue:194" {
+		t.Fatalf("after the edit: %+v", tasks)
+	}
+}
+
+// barrierForge holds each OpenIssuesBy until a second caller arrives, or for wait: without
+// serialisation a scheduled tick and a manual run both read before either files.
+type barrierForge struct {
+	*forgetest.Fake
+	arrived chan struct{}
+	wait    time.Duration
+}
+
+func (b *barrierForge) OpenIssuesBy(ctx context.Context, creator string) ([]forge.Issue, error) {
+	select {
+	case <-b.arrived: // the second caller releases the first
+	default:
+		select {
+		case b.arrived <- struct{}{}:
+		case <-time.After(b.wait):
+		}
+	}
+	return b.Fake.OpenIssuesBy(ctx, creator)
+}
+
+// Fix round 1, I2: a scheduled tick and a manual run racing for one gap file one task.
+func TestIssuesProbeTickAndManualRunFileOneTask(t *testing.T) {
+	now := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	f := forgetest.NewFake()
+	f.SetIssue(forge.Issue{Number: 194, Title: "knowledge-gap: apps/image-gallery", Author: "runlore[bot]", State: "OPEN",
+		CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Body: "gap"})
+	cfg := baseRoutineCfg(kbGapsRoutine())
+	cfg.Repositories[0].Classes = nil
+	sch, _, _ := newRoutineScheduler(t, f, cfg, now)
+	sch.Forge = &barrierForge{Fake: f, arrived: make(chan struct{}), wait: 300 * time.Millisecond}
+	var wg sync.WaitGroup
+	wg.Go(func() { t.Log("tick:", sch.Tick(t.Context())) })
+	wg.Go(func() {
+		tk, err := sch.TriggerManual(t.Context(), "acme/app", "kb-gaps", "", "Alice", "race-1")
+		t.Log("manual:", tk != nil, err)
+	})
+	wg.Wait()
+	if tasks := kbGapsTasks(t, sch); len(tasks) != 1 {
+		t.Fatalf("%d tasks for one gap, want 1", len(tasks))
+	}
+}
+
+// Fix round 1, requirement (a): without an APIReader the probe cannot read a fresh task list, so
+// it fails and files nothing.
+func TestIssuesProbeRequiresAnAPIReader(t *testing.T) {
+	now := time.Date(2026, 11, 26, 6, 15, 0, 0, time.UTC)
+	rr := kbGapsRoutine()
+	cfg := baseRoutineCfg(rr)
+	cfg.Repositories[0].Classes = nil
+	sch, _, _ := newRoutineScheduler(t, gapForge(), cfg, now)
+	sch.APIReader = nil
+	if res, err := sch.issuesProbe(t.Context(), cfg, &cfg.Repositories[0], &rr, nil, now, false); err == nil || res.found {
+		t.Fatalf("found %v, err %v", res.found, err)
+	}
+	if err := sch.Tick(t.Context()); err == nil {
+		t.Fatal("tick without an APIReader succeeded")
+	}
+	if n := len(kbGapsTasks(t, sch)); n != 0 {
+		t.Fatalf("%d tasks", n)
 	}
 }

@@ -122,3 +122,29 @@ func TestDefaultBranchDir(t *testing.T) {
 		t.Fatal("a file read as a directory")
 	}
 }
+
+// The issues probe keys its "all covered" cache on the default branch's head: one commits read of
+// HEAD as a bare sha; anything but a full sha is an error.
+func TestDefaultBranchHead(t *testing.T) {
+	head := "0123456789abcdef0123456789abcdef01234567"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/repo/commits/HEAD", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != "application/vnd.github.v3.sha" {
+			http.Error(w, "accept", http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, head)
+	})
+	g := connectToMux(t, mux)
+	if got, err := g.DefaultBranchHead(t.Context()); err != nil || got != head {
+		t.Fatalf("head %q, err %v", got, err)
+	}
+
+	bad := http.NewServeMux()
+	bad.HandleFunc("GET /repos/owner/repo/commits/HEAD", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<html>not a sha</html>")
+	})
+	if got, err := connectToMux(t, bad).DefaultBranchHead(t.Context()); err == nil {
+		t.Fatalf("a non-sha body read as %q", got)
+	}
+}

@@ -412,3 +412,20 @@ func TestFakeOpenIssuesByAndDefaultBranchDir(t *testing.T) {
 		t.Fatal("an absent directory was found")
 	}
 }
+
+// The fake's default-branch head is a sha of its files: it moves when a file changes, not otherwise.
+func TestFakeDefaultBranchHead(t *testing.T) {
+	f := NewFake()
+	f.SetFile("a.md", "x")
+	h1, err := f.DefaultBranchHead(t.Context())
+	if err != nil || len(h1) != 40 {
+		t.Fatalf("head %q, err %v", h1, err)
+	}
+	if h2, _ := f.DefaultBranchHead(t.Context()); h2 != h1 {
+		t.Fatalf("head moved without a change: %q then %q", h1, h2)
+	}
+	f.SetFile("a.md", "y")
+	if h3, _ := f.DefaultBranchHead(t.Context()); h3 == h1 {
+		t.Fatal("head did not move when a file changed")
+	}
+}

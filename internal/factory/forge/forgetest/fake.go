@@ -1356,6 +1356,17 @@ func (f *Fake) DefaultBranchDir(_ context.Context, dir string) ([]forge.DirEntry
 	return out, dir == "" || len(out) > 0, nil
 }
 
+// DefaultBranchHead is a sha over SetFile's files: it moves when a file changes, as a commit would.
+func (f *Fake) DefaultBranchHead(_ context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h := sha256.New()
+	for _, p := range slices.Sorted(maps.Keys(f.files)) {
+		_, _ = fmt.Fprintf(h, "%d:%s%d:%s", len(p), p, len(f.files[p]), f.files[p])
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:40], nil
+}
+
 // BlobSHA is git's blob id of b, as GitHub reports a file's sha.
 func BlobSHA(b []byte) string {
 	h := sha1.New() //nolint:gosec // git's object id, not a security digest

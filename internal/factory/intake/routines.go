@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -391,54 +392,59 @@ func (s *Scheduler) tickRoutines(ctx context.Context, cfg *config.Config, rc *co
 			}
 		}
 
-		res, err := s.runRoutineProbe(ctx, cfg, rc, &rr, tasks, now, true)
-		if isFindingsRefused(err) {
-			s.log().Warn("routine probe findings refused", "repository", rc.Name, "routine", name, "err", err)
-			s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipProbeRefused, now)
-			continue
-		}
-		if err != nil {
-			s.log().Warn("routine probe failed", "repository", rc.Name, "routine", name, "err", err)
-			errs = append(errs, fmt.Errorf("%s/%s probe: %w", rc.Name, name, err))
-			continue
-		}
-		if !res.found {
-			s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipProbeEmpty, now)
-			continue
-		}
-
-		var loaded upkeep.LoadedPrompt
-		if preloadedPrompt != nil {
-			loaded = *preloadedPrompt
-		} else {
-			loaded, err = s.loadRoutinePrompt(ctx, rc, &rr)
-			switch {
-			case errors.Is(err, ErrPromptInvalid):
-				s.log().Warn("routine prompt invalid", "repository", rc.Name, "routine", name, "err", err)
-				s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipPromptInvalid, now)
-				continue
-			case errors.Is(err, ErrSkillMissing):
-				s.log().Warn("routine skill missing", "repository", rc.Name, "routine", name, "err", err)
-				s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipSkillMissing, now)
-				continue
-			case errors.Is(err, ErrSkillInvalid):
-				s.log().Warn("routine skill invalid", "repository", rc.Name, "routine", name, "err", err)
-				s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipSkillInvalid, now)
-				continue
-			case err != nil:
-				s.log().Warn("routine prompt read failed", "repository", rc.Name, "routine", name, "err", err)
-				errs = append(errs, fmt.Errorf("%s/%s prompt: %w", rc.Name, name, err))
-				continue
+		// The probe through the Create holds the routine's lock: a manual run (TriggerManual) and
+		// a tick read and file under it, so neither files a finding the other is filing.
+		if err := func() error {
+			defer s.lockRoutine(rc.Name, name)()
+			res, err := s.runRoutineProbe(ctx, cfg, rc, &rr, tasks, now, true)
+			if isFindingsRefused(err) {
+				s.log().Warn("routine probe findings refused", "repository", rc.Name, "routine", name, "err", err)
+				s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipProbeRefused, now)
+				return nil
 			}
-		}
+			if err != nil {
+				s.log().Warn("routine probe failed", "repository", rc.Name, "routine", name, "err", err)
+				return fmt.Errorf("%s/%s probe: %w", rc.Name, name, err)
+			}
+			if !res.found {
+				s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipProbeEmpty, now)
+				return nil
+			}
 
-		tk := s.buildRoutineTask(cfg, rc, &rr, rr.Mode, taskName, key, "system:scheduler", res, loaded)
-		if err := s.Client.Create(ctx, tk); err != nil && !apierrors.IsAlreadyExists(err) {
+			var loaded upkeep.LoadedPrompt
+			if preloadedPrompt != nil {
+				loaded = *preloadedPrompt
+			} else {
+				loaded, err = s.loadRoutinePrompt(ctx, rc, &rr)
+				switch {
+				case errors.Is(err, ErrPromptInvalid):
+					s.log().Warn("routine prompt invalid", "repository", rc.Name, "routine", name, "err", err)
+					s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipPromptInvalid, now)
+					return nil
+				case errors.Is(err, ErrSkillMissing):
+					s.log().Warn("routine skill missing", "repository", rc.Name, "routine", name, "err", err)
+					s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipSkillMissing, now)
+					return nil
+				case errors.Is(err, ErrSkillInvalid):
+					s.log().Warn("routine skill invalid", "repository", rc.Name, "routine", name, "err", err)
+					s.recordRoutineSkip(ctx, rc.Name, name, slotKey, SkipSkillInvalid, now)
+					return nil
+				case err != nil:
+					s.log().Warn("routine prompt read failed", "repository", rc.Name, "routine", name, "err", err)
+					return fmt.Errorf("%s/%s prompt: %w", rc.Name, name, err)
+				}
+			}
+
+			tk := s.buildRoutineTask(cfg, rc, &rr, rr.Mode, taskName, key, "system:scheduler", res, loaded)
+			if err := s.Client.Create(ctx, tk); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+			tasks = append(tasks, *tk)
+			s.settleRoutine(res.pendingKey)
+			return nil
+		}(); err != nil {
 			errs = append(errs, err)
-			continue
 		}
-		tasks = append(tasks, *tk)
-		s.settleRoutine(res.pendingKey)
 	}
 	return errs
 }
@@ -792,6 +798,26 @@ func (s *Scheduler) rememberRoutine(key, pairKey string, refused bool) {
 	s.routineSeen[key] = routineCacheEntry{pairKey: pairKey, refused: refused}
 }
 
+// lockRoutine locks repo's routine and returns its unlock. The scheduler's tick and TriggerManual
+// each hold it from their probe through the Task's Create: their task names differ (slot key,
+// manual key), so only this keeps both from filing one finding. The factory runs one leader, so
+// a process lock is enough.
+func (s *Scheduler) lockRoutine(repo, routine string) func() {
+	s.seenMu.Lock()
+	if s.routineLocks == nil {
+		s.routineLocks = map[string]*sync.Mutex{}
+	}
+	k := strings.ToLower(repo) + "\x00" + routine
+	mu, ok := s.routineLocks[k]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.routineLocks[k] = mu
+	}
+	s.seenMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
 func (s *Scheduler) markRoutinePending(key, pairKey string) {
 	s.seenMu.Lock()
 	defer s.seenMu.Unlock()
@@ -960,6 +986,9 @@ func (s *Scheduler) TriggerManual(ctx context.Context, repo, name, modeOverride,
 	} else if !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("intake: get manual routine task %s: %w", taskName, err)
 	}
+
+	// Held through the Create, as tickRoutines holds it: see lockRoutine.
+	defer s.lockRoutine(rc.Name, rr.Name)()
 
 	var l v1alpha1.TaskList
 	if err := s.Client.List(ctx, &l, client.InNamespace(s.Namespace)); err != nil {

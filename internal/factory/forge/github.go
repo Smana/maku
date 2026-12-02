@@ -1812,6 +1812,21 @@ func (g *GitHub) DefaultBranchDir(ctx context.Context, dir string) ([]DirEntry, 
 	return out, true, nil
 }
 
+// DefaultBranchHead is the default branch's head commit, one commits read of HEAD as a bare sha.
+// Anything but a full lowercase sha is an error, so a caller keying a cache on it never keys on
+// junk.
+func (g *GitHub) DefaultBranchHead(ctx context.Context) (string, error) {
+	sha, _, err := g.rest.Repositories.GetCommitSHA1(ctx, g.owner, g.name, "HEAD", "")
+	g.mark(err)
+	if err != nil {
+		return "", wrap("read the default branch head", err)
+	}
+	if !commitSHA.MatchString(sha) {
+		return "", errors.New("forge: the default branch head is not a commit sha")
+	}
+	return sha, nil
+}
+
 // commitSHA is a full lowercase commit id: the one ref FileAtCommit reads at.
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 

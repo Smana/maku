@@ -108,23 +108,29 @@ const maxKBEntryReads = 200
 var kbDirs = []string{"", "incidents"}
 
 // issuesProbeForge is what the issues probe reads beyond ScheduleForge: the open issues one login
-// opened, oldest first, and a directory of the default branch. *forge.GitHub has both.
+// opened, oldest first, and a directory and the head commit of the default branch. *forge.GitHub
+// has all three.
 type issuesProbeForge interface {
 	OpenIssuesBy(ctx context.Context, creator string) ([]forge.Issue, error)
 	DefaultBranchDir(ctx context.Context, dir string) ([]forge.DirEntry, bool, error)
+	DefaultBranchHead(ctx context.Context) (string, error)
 }
 
 // issuesProbe (kb-gaps, spec §1 v2) works the oldest open issue rr's author opened whose title
 // names a resource after rr's prefix, unless a task holds that resource or issue
 // (collectSkipGapKeys) or an entry on the default branch already names the resource. One task per
-// run: its text is rr's prompt and the issue, fenced, and it is untrusted. A candidate set already
-// found covered is not read again until it changes.
+// run: its text is rr's prompt and the issue, fenced, and it is untrusted.
 //
-// The skip set is built from a fresh Task list (freshGapTasks), not the scheduler's possibly
-// cached one: a gap task created moments earlier must already hold its resource. The resource is
+// Only "every candidate covered" is cached, keyed on the candidates and the default branch's
+// head, so an edited or removed entry is read again. A filed gap is never cached: once its task's
+// hold ends, the same issue is worked again by the same process.
+//
+// The skip set is built from a fresh Task list (freshGapTasks); the caller's possibly cached list
+// is ignored: a gap task created moments earlier must already hold its resource. The caller holds
+// the routine's lock (lockRoutine) from here through the Task's Create. The resource is
 // untrusted text: it is only compared as a string and written into finding ids, never used as a
 // path, a URL segment or an argument.
-func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *config.Repository, rr *config.ResolvedRoutine, tasks []v1alpha1.Task, now time.Time, useCache bool) (routineProbeResult, error) {
+func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *config.Repository, rr *config.ResolvedRoutine, _ []v1alpha1.Task, now time.Time, useCache bool) (routineProbeResult, error) {
 	gh, _, err := s.conns(rc)
 	if err != nil {
 		return routineProbeResult{}, err
@@ -146,7 +152,7 @@ func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *con
 	if len(issues) == 0 {
 		return routineProbeResult{}, nil
 	}
-	tasks, err = s.freshGapTasks(ctx, tasks)
+	tasks, err := s.freshGapTasks(ctx)
 	if err != nil {
 		return routineProbeResult{}, err
 	}
@@ -155,8 +161,12 @@ func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *con
 	if len(cands) == 0 {
 		return routineProbeResult{}, nil
 	}
+	head, err := ir.DefaultBranchHead(ctx)
+	if err != nil {
+		return routineProbeResult{}, fmt.Errorf("intake: read the default branch head: %w", err)
+	}
 	cacheKey := "routine:" + rc.Name + ":" + rr.Name
-	pairKey := gapsCacheKey(cands)
+	pairKey := gapsCacheKey(cands) + "@" + head
 	if useCache {
 		if hit, _ := s.lookupRoutineCache(cacheKey, pairKey); hit {
 			return routineProbeResult{}, nil
@@ -175,15 +185,11 @@ func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *con
 			s.log().Info("issues probe text cap leaves no room", "routine", rr.Name, "issue", c.issue.Number)
 			break
 		}
-		if useCache {
-			s.markRoutinePending(cacheKey, pairKey)
-		}
 		return routineProbeResult{
 			found:      true,
 			text:       text,
 			trust:      "untrusted",
 			findingIDs: []string{"resource:" + c.resource, "issue:" + strconv.Itoa(c.issue.Number)},
-			pendingKey: cacheKey,
 		}, nil
 	}
 	if useCache {
@@ -193,10 +199,11 @@ func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *con
 }
 
 // freshGapTasks is the namespace's Tasks read through APIReader, past the informer cache, so a
-// task created a moment ago is seen; without an APIReader, the caller's list.
-func (s *Scheduler) freshGapTasks(ctx context.Context, tasks []v1alpha1.Task) ([]v1alpha1.Task, error) {
+// task created a moment ago is seen. Without an APIReader it is an error: a cached list could
+// miss that task and file its gap twice.
+func (s *Scheduler) freshGapTasks(ctx context.Context) ([]v1alpha1.Task, error) {
 	if s.APIReader == nil {
-		return tasks, nil
+		return nil, errors.New("intake: the issues probe needs an APIReader for a fresh task list")
 	}
 	var l v1alpha1.TaskList
 	if err := s.APIReader.List(ctx, &l, client.InNamespace(s.Namespace)); err != nil {
@@ -205,7 +212,7 @@ func (s *Scheduler) freshGapTasks(ctx context.Context, tasks []v1alpha1.Task) ([
 	return l.Items, nil
 }
 
-// gapsCacheKey is the candidate set's issue numbers, in order.
+// gapsCacheKey is the candidate set's issue numbers, in order; the caller adds the head.
 func gapsCacheKey(cands []gapCandidate) string {
 	var b strings.Builder
 	for i, c := range cands {

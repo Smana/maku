@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,7 +38,9 @@ func routineScheme() *runtime.Scheme {
 	return s
 }
 
+// fakeSkipMetrics records the routine metrics; mu lets a tick and a manual run share it.
 type fakeSkipMetrics struct {
+	mu          sync.Mutex
 	calls       []skipMetricCall
 	promptReads []promptReadCall
 	paused      map[string]bool
@@ -52,14 +55,20 @@ type promptReadCall struct {
 }
 
 func (m *fakeSkipMetrics) RoutineSkip(_ context.Context, repository, routine, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.calls = append(m.calls, skipMetricCall{repo: repository, routine: routine, reason: reason})
 }
 
 func (m *fakeSkipMetrics) RoutinePromptRead(_ context.Context, repository, routine, outcome string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.promptReads = append(m.promptReads, promptReadCall{repo: repository, routine: routine, outcome: outcome})
 }
 
 func (m *fakeSkipMetrics) RoutinePaused(_ context.Context, repository, routine string, paused bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.paused == nil {
 		m.paused = map[string]bool{}
 	}
