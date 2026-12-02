@@ -65,3 +65,16 @@ func TestAReasonAloneIsARefusal(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannerInvalidRefusal(t *testing.T) {
+	r := intake.PlannerInvalid("issue 1: malformed clarification marker")
+	if r.Reason != intake.ReasonPlannerInvalid {
+		t.Fatalf("reason = %q, want %q", r.Reason, intake.ReasonPlannerInvalid)
+	}
+	if !strings.Contains(r.Sentence, "issue 1: malformed clarification marker") || strings.Contains(r.Sentence, "%") {
+		t.Fatalf("sentence = %q", r.Sentence)
+	}
+	if !strings.HasPrefix(r.Error(), intake.ReasonPlannerInvalid+": ") {
+		t.Fatalf("error = %q", r.Error())
+	}
+}

@@ -799,6 +799,45 @@ func TestRunCreate_DMMaxCostDefaultBounds(t *testing.T) {
 			t.Fatalf("%v %v, want the plan's 1.25 under min(3, 2)", got, err)
 		}
 	})
+	t.Run("unreadable catalogue with a planned ceiling is retryable unavailable", func(t *testing.T) {
+		plan := intake.Plan{Budget: intake.Budget{CeilingUSD: 1.5}, Issues: []intake.Issue{{}}}
+		a := runCreateArgs{Repo: "Smana/pub", Plan: json.RawMessage(mustJSON(t, plan))}
+		e := setup(t, chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false),
+			func(s *Server, _ *fanout.Hub, _ *hubView) { s.Catalogue = NewCatalogueCache(capsCatalogue{fail: true}, nil, nil) })
+		_, err := e.srv.dmMaxCost(t.Context(), sponsoredP, a)
+		if err == nil || !strings.HasPrefix(err.Error(), slackUnavailable+":") {
+			t.Fatalf("dmMaxCost() = %v, want %s:...", err, slackUnavailable)
+		}
+	})
+}
+
+func TestRunCreate_PlannedIssuesStepUpShown(t *testing.T) {
+	e := setup(t)
+	for _, tc := range []struct {
+		name   string
+		stepUp float64
+		max    float64
+		want   bool
+	}{
+		{"no step-up ceiling", 0, 10, false},
+		{"no max cost cap", 5, 0, true},
+		{"max cost equals step-up", 5, 5, true},
+		{"max cost above step-up", 5, 8, true},
+		{"max cost below step-up", 5, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := intake.Plan{
+				Repository: "Smana/pub",
+				Budget:     intake.Budget{CeilingUSD: 2, StepUpCeilingUSD: tc.stepUp},
+				Issues:     []intake.Issue{{Index: 1, Title: "docs: x", Body: runDraft, Class: "docs-links"}},
+			}
+			a := runCreateArgs{Repo: plan.Repository, MaxCost: tc.max, Plan: json.RawMessage(mustJSON(t, plan))}
+			_, got := e.srv.plannedIssues(t.Context(), sponsoredP, a)
+			if got != tc.want {
+				t.Fatalf("stepUpShown = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // capsCatalogue is a factory whose catalogue names no ceiling (no workflow ceiling, no principal

@@ -45,25 +45,31 @@ func reviseProfile(base, candidate Plan) (Plan, error) {
 		return Plan{}, refuse(ReasonPlannerInvalid, "a workflow is pinned once every gap is answered")
 	}
 	out := cloneRevision(base)
-	next := lastRecord(base)
+	for i, is := range candidate.Issues {
+		if is.Profile == base.Issues[i].Profile {
+			continue
+		}
+		if is.Profile != "" {
+			if !profileNameRE.MatchString(is.Profile) {
+				return Plan{}, refuse(ReasonPlannerInvalid, fmt.Sprintf("issue %d: profile is a workflow's name", i+1))
+			}
+			// Strip the replaced factory's-choice Assumption before computing the next record number
+			// so pinning an issue with no prior gap records emits D1 instead of D2.
+			out.Issues[i].Body = dropFactorysChoice(out.Issues[i].Body)
+		}
+	}
+	next := lastRecord(out)
 	for i, is := range candidate.Issues {
 		if is.Profile == base.Issues[i].Profile {
 			continue
 		}
 		text := recordWord + ": factory's choice, chosen by the developer"
 		if is.Profile != "" {
-			if !profileNameRE.MatchString(is.Profile) {
-				return Plan{}, refuse(ReasonPlannerInvalid, fmt.Sprintf("issue %d: profile is a workflow's name", i+1))
-			}
 			text = recordWord + ": " + is.Profile + ", pinned by the developer"
 		}
 		next++
 		out.Issues[i].Profile = is.Profile
-		body := out.Issues[i].Body
-		if is.Profile != "" {
-			body = dropFactorysChoice(body) // the pin replaces it: the body never says both
-		}
-		out.Issues[i].Body = appendRevisionRecord(body, fmt.Sprintf("D%d: %s", next, text))
+		out.Issues[i].Body = appendRevisionRecord(out.Issues[i].Body, fmt.Sprintf("D%d: %s", next, text))
 	}
 	out.Hash = Hash(out)
 	return out, nil

@@ -154,6 +154,10 @@ func invalidClass(index int, class string) *Refusal {
 // sentences that stand alone.
 func ReasonRefusal(reason string) *Refusal { return refuse(reason, "") }
 
+// PlannerInvalid is ReasonPlannerInvalid with its field-and-bound diagnostic, for callers outside
+// this package that validate a plan's shape. detail must never carry a repository name or plan text.
+func PlannerInvalid(detail string) *Refusal { return refuse(ReasonPlannerInvalid, detail) }
+
 // RefusalOf is the closed refusal err spells, when err is one of the model call's sentinels:
 // ErrInvalid is `planner_invalid` with the field and the bound the error names, ErrTimeout is
 // `planner_timeout` and ErrUnavailable is `planner_unavailable`, each in the closed list's sentence
@@ -248,6 +252,20 @@ func Check(p Plan, candidates []string, classes map[string]Class) *Refusal {
 				return refuse(ReasonPlanTooLarge,
 					fmt.Sprintf("issues[%d].suggestion.why: %d characters, the bound is %d", is.Index-1, n, MaxWhyRunes))
 			}
+		}
+		markers, err := sanitize.ClarificationMarkers(is.Body)
+		if err != nil {
+			return refuse(ReasonPlannerInvalid, fmt.Sprintf("issue %d: malformed clarification marker", is.Index))
+		}
+		if decAt, ok := revisionDecisionOffset(is.Body); ok {
+			for _, m := range markers {
+				if m.End > decAt {
+					return refuse(ReasonPlannerInvalid, fmt.Sprintf("issue %d: clarification markers must appear before ## Decisions", is.Index))
+				}
+			}
+		}
+		if _, err := sanitize.DecisionRecords(is.Body); err != nil {
+			return refuse(ReasonInvalidDecisions, "")
 		}
 	}
 	if n := len(p.RepositoryEvidence); n > maxEvidence {

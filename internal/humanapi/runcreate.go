@@ -215,6 +215,12 @@ var errChatFilingProof = toolError("proof_required: this chat provider is signed
 // fileTasks is run_create's whole path. proven is set by POST /api/chat/tasks alone, whose request
 // the chat proof has already verified; every /mcp call passes false.
 func (s *Server) fileTasks(ctx context.Context, p authn.Principal, args json.RawMessage, proven bool) (runrequest.TaskResult, []runrequest.TaskResult, error) {
+	return s.fileTasksWith(ctx, p, args, proven, nil)
+}
+
+// fileTasksWith is fileTasks invoking onFiled immediately after each task is created, so a chat
+// filing can bind each room's thread row before wholePlans files the next issue.
+func (s *Server) fileTasksWith(ctx context.Context, p authn.Principal, args json.RawMessage, proven bool, onFiled func(runrequest.TaskResult)) (runrequest.TaskResult, []runrequest.TaskResult, error) {
 	if !p.Sponsored {
 		return runrequest.TaskResult{}, nil, toolError("unknown tool: run_create")
 	}
@@ -280,7 +286,7 @@ func (s *Server) fileTasks(ctx context.Context, p authn.Principal, args json.Raw
 	}
 	planIssues, stepUpShown := s.plannedIssues(ctx, p, a)
 	if len(planIssues) > 1 && s.wholePlans() {
-		return s.createWholePlan(ctx, p, args, a, planIssues, stepUpShown)
+		return s.createWholePlan(ctx, p, args, a, planIssues, stepUpShown, onFiled)
 	}
 	var planned plannedTask
 	if len(planIssues) == 1 {
@@ -312,8 +318,13 @@ func (s *Server) fileTasks(ctx context.Context, p authn.Principal, args json.Raw
 	if errors.As(err, &refused) {
 		return runrequest.TaskResult{}, nil, toolError("rejected: " + refused.Reason)
 	}
-	if err == nil && planned.Class != "" && !res.Duplicate {
-		s.countChoices(ctx, intake.Plan{Issues: []intake.Issue{intake.Issue(planned)}}, intake.SurfaceSlack)
+	if err == nil {
+		if onFiled != nil {
+			onFiled(res)
+		}
+		if planned.Class != "" && !res.Duplicate {
+			s.countChoices(ctx, intake.Plan{Issues: []intake.Issue{intake.Issue(planned)}}, intake.SurfaceSlack)
+		}
 	}
 	return res, nil, err
 }
@@ -369,14 +380,17 @@ func (s *Server) dmMaxCost(ctx context.Context, p authn.Principal, a runCreateAr
 	if s.Catalogue == nil {
 		return 0, none
 	}
+	var plan intake.Plan
+	planned := planPresent(a.Plan) && json.Unmarshal(a.Plan, &plan) == nil
 	cat, err := s.Catalogue.Get(ctx, p, a.Repo, a.OnBehalfOf)
 	if err != nil {
 		s.log().WarnContext(ctx, "run_create: the catalogue is unreadable for a DM ceiling", "repository", a.Repo, "err", err)
+		if planned && plan.Budget.CeilingUSD > 0 {
+			return 0, toolError(slackUnavailable + ": the factory's catalogue could not be read; retry")
+		}
 		return 0, none
 	}
 	workflow := cat.DefaultWorkflow
-	var plan intake.Plan
-	planned := planPresent(a.Plan) && json.Unmarshal(a.Plan, &plan) == nil
 	if planned && len(plan.Issues) > 0 {
 		if _, ok := cat.Profiles[plan.Issues[0].Profile]; ok {
 			workflow = plan.Issues[0].Profile
@@ -393,7 +407,7 @@ func (s *Server) dmMaxCost(ctx context.Context, p authn.Principal, a runCreateAr
 }
 
 func (s *Server) createWholePlan(ctx context.Context, p authn.Principal, rawArgs json.RawMessage, a runCreateArgs,
-	issues []plannedTask, stepUpShown bool) (runrequest.TaskResult, []runrequest.TaskResult, error) {
+	issues []plannedTask, stepUpShown bool, onFiled func(runrequest.TaskResult)) (runrequest.TaskResult, []runrequest.TaskResult, error) {
 	if s.Tasks == nil {
 		return runrequest.TaskResult{}, nil, toolError("no_factory: the factory is not configured")
 	}
@@ -449,6 +463,9 @@ func (s *Server) createWholePlan(ctx context.Context, p authn.Principal, rawArgs
 		}
 		if err != nil {
 			return runrequest.TaskResult{}, nil, err
+		}
+		if onFiled != nil {
+			onFiled(res)
 		}
 		if res.Issue > 0 {
 			filedByIdx[d.index] = res.Issue
@@ -573,7 +590,7 @@ func (s *Server) plannedIssues(ctx context.Context, p authn.Principal, a runCrea
 	for _, is := range plan.Issues {
 		out = append(out, plannedTask(is))
 	}
-	return out, plan.Budget.StepUpCeilingUSD > 0
+	return out, plan.Budget.StepUpCeilingUSD > 0 && (a.MaxCost <= 0 || plan.Budget.StepUpCeilingUSD <= a.MaxCost)
 }
 
 // plannedTask is a planned issue as run_create passes it on.

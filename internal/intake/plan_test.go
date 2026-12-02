@@ -243,6 +243,31 @@ func TestCheckRefusesEachRule(t *testing.T) {
 			},
 			want: intake.ReasonRepositoryNotInCandidates, detail: "outside the ones this request may use",
 			forbidden: "secret-repo"},
+		{name: "malformed Decisions",
+			change: func(p *intake.Plan) {
+				p.Issues[0].Body += "\n\n## Decisions\nD2: later\nD1: earlier"
+			},
+			want: intake.ReasonInvalidDecisions, detail: "Decisions section is not valid"},
+		{name: "marker inside Decisions",
+			change: func(p *intake.Plan) {
+				p.Issues[0].Body += "\n\n## Decisions\n[NEEDS CLARIFICATION: g1 secret detail]"
+			},
+			want: intake.ReasonPlannerInvalid, detail: "before ## Decisions", forbidden: "secret detail"},
+		{name: "marker inside a Decision record",
+			change: func(p *intake.Plan) {
+				p.Issues[0].Body += "\n\n## Decisions\nD1: [NEEDS CLARIFICATION: g1 secret detail]"
+			},
+			want: intake.ReasonPlannerInvalid, detail: "before ## Decisions", forbidden: "secret detail"},
+		{name: "marker after Decisions",
+			change: func(p *intake.Plan) {
+				p.Issues[0].Body += "\n\n## Decisions\nD1: keep\n## Notes\n[NEEDS CLARIFICATION: g1 secret detail]"
+			},
+			want: intake.ReasonPlannerInvalid, detail: "before ## Decisions", forbidden: "secret detail"},
+		{name: "malformed clarification marker",
+			change: func(p *intake.Plan) {
+				p.Issues[0].Body += "\n[NEEDS CLARIFICATION: g0 secret detail]"
+			},
+			want: intake.ReasonPlannerInvalid, detail: "malformed clarification marker", forbidden: "secret detail"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := planFixture(t, "single")
@@ -335,9 +360,13 @@ func TestCheckFinalRequiresNoGaps(t *testing.T) {
 			if c.change != nil {
 				c.change(&p)
 			}
-			if c.want != intake.ReasonRepositoryNotInCandidates {
+			if c.want != intake.ReasonRepositoryNotInCandidates && c.want != intake.ReasonInvalidDecisions {
 				if r := intake.Check(p, []string{accepted}, classes()); r != nil {
 					t.Fatalf("intermediate Check refused a composable plan: %+v", r)
+				}
+			} else if c.want == intake.ReasonInvalidDecisions {
+				if r := intake.Check(p, []string{accepted}, classes()); r == nil || r.Reason != intake.ReasonInvalidDecisions {
+					t.Fatalf("intermediate Check() = %+v, want %s", r, intake.ReasonInvalidDecisions)
 				}
 			}
 			r := intake.CheckFinal(p, []string{accepted}, classes())

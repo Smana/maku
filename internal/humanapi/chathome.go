@@ -130,19 +130,19 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 		out.Needs = append(out.Needs, hn)
 	}
 
-	// The most recently moved rooms first; an ended task is no open room. A restricted room is
-	// counted whether or not its stub fits in the listed slots.
+	// The most recently moved rooms first; an ended task is no open room. Restricted rooms are
+	// counted separately and appended only into leftover slots after public open rooms, so
+	// restricted stubs never hide public rooms.
 	slices.SortStableFunc(rows, func(a, b roomRow) int { return b.LastEventAt.Compare(a.LastEventAt) })
 	stubbed := map[string]bool{}
+	var restrictedStubs []chatHomeRoom
 	stub := func(st chatStub) {
 		if stubbed[st.Room] {
 			return
 		}
 		stubbed[st.Room] = true
 		out.RestrictedCount++
-		if len(out.Rooms) < chatHomeMaxRooms {
-			out.Rooms = append(out.Rooms, chatHomeRoom{Room: st.Room, URL: st.URL, Restricted: true})
-		}
+		restrictedStubs = append(restrictedStubs, chatHomeRoom{Room: st.Room, URL: st.URL, Restricted: true})
 	}
 	loginRepo := ""
 	for _, row := range rows {
@@ -166,6 +166,12 @@ func (s *Server) chatHome(w http.ResponseWriter, r *http.Request) {
 	// not listed, so the Home's restricted count is where they learn of it.
 	for _, st := range restricted {
 		stub(st)
+	}
+	for _, rs := range restrictedStubs {
+		if len(out.Rooms) == chatHomeMaxRooms {
+			break
+		}
+		out.Rooms = append(out.Rooms, rs)
 	}
 	var through []chatRepo
 	if loginRepo != "" {

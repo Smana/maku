@@ -245,25 +245,50 @@ func TestChatTasks_FilesStoredPlanFromSignedConfirm(t *testing.T) {
 
 // seqTaskFactory answers one result per call, in order: a whole plan's tasks each get their own room.
 type seqTaskFactory struct {
-	mu      sync.Mutex
-	answers []runrequest.TaskResult
-	got     []runrequest.TaskRequest
+	mu       sync.Mutex
+	answers  []runrequest.TaskResult
+	got      []runrequest.TaskRequest
+	onCreate func(int, runrequest.TaskRequest)
 }
 
 func (f *seqTaskFactory) CreateTask(_ context.Context, r runrequest.TaskRequest) (runrequest.TaskResult, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.got = append(f.got, r)
-	return f.answers[len(f.got)-1], nil
+	idx := len(f.got) - 1
+	ans := f.answers[idx]
+	hook := f.onCreate
+	f.mu.Unlock()
+	if hook != nil {
+		hook(idx, r)
+	}
+	return ans, nil
 }
 
-// v5 §4.6 (Bug #8b): a wholePlans filing binds every room it made to the thread, each with the
-// verified user as author and filer, and answers every filed issue.
+// v5 §4.6 (Bug #8b): a wholePlans filing binds every room it made to the thread as soon as each task
+// is created (before the next issue files), each with the verified user as author and filer, and
+// answers every filed issue.
 func TestChatTasks_WholePlanBindsEveryRoom(t *testing.T) {
 	const roomC = "cccccccc"
-	f := &seqTaskFactory{answers: []runrequest.TaskResult{
-		{Task: roomID, Room: roomID, Issue: 41}, {Task: roomB, Room: roomB, Issue: 42}, {Task: roomC, Room: roomC, Issue: 43}}}
 	threads := &memThreads{}
+	boundBeforeNext := 0
+	f := &seqTaskFactory{
+		answers: []runrequest.TaskResult{
+			{Task: roomID, Room: roomID, Issue: 41}, {Task: roomB, Room: roomB, Issue: 42}, {Task: roomC, Room: roomC, Issue: 43},
+		},
+		onCreate: func(idx int, _ runrequest.TaskRequest) {
+			if idx >= 1 {
+				if _, found, err := threads.ChatThreadByRoom(t.Context(), "slack", slackTeam, roomID, chatNow); err != nil || !found {
+					t.Errorf("issue %d CreateTask started before room %s was bound (found=%v err=%v)", idx+1, roomID, found, err)
+				}
+				boundBeforeNext++
+			}
+			if idx >= 2 {
+				if _, found, err := threads.ChatThreadByRoom(t.Context(), "slack", slackTeam, roomB, chatNow); err != nil || !found {
+					t.Errorf("issue %d CreateTask started before room %s was bound (found=%v err=%v)", idx+1, roomB, found, err)
+				}
+			}
+		},
+	}
 	e, plan := chatTaskRigFor(t, "three", newChatRig(t, config.ChatTransportEvents, false), f, threads)
 	if len(plan.Issues) != 3 {
 		t.Fatalf("fixture has %d issues", len(plan.Issues))
@@ -272,6 +297,9 @@ func TestChatTasks_WholePlanBindsEveryRoom(t *testing.T) {
 	status, out := postChatTask(t, e, taskClick(t, "U02DEF", chatHandoffID, plan.Hash, "U02DEF", &line))
 	if status != http.StatusOK || out["result"] != "filed" || out["room"] != roomID || len(f.got) != 3 {
 		t.Fatalf("whole plan: %d %v, %d tasks", status, out, len(f.got))
+	}
+	if boundBeforeNext != 2 {
+		t.Fatalf("boundBeforeNext checks = %d, want 2", boundBeforeNext)
 	}
 	issues, _ := out["issues"].([]any)
 	if len(issues) != 3 {

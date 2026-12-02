@@ -251,3 +251,17 @@ func TestStatesValueReadsInsideACodeSpan(t *testing.T) {
 		t.Fatal("a code span naming nothing the request names must not count")
 	}
 }
+
+func TestApplyFloorDoesNotTreatDecisionsMarkerAsAcceptance(t *testing.T) {
+	b := body(goodShould, "It works.") + "\n\n## Decisions\n[NEEDS CLARIFICATION: g1 misplaced marker?]"
+	base := floorPlan(b, intake.Gap{ID: "g1", Section: "decisions", Text: "misplaced marker?", Recommended: intake.Answer{Answer: "a", Why: "w"}})
+	got := intake.ApplyFloor(base, named)
+	if len(got.Gaps) != 2 || got.Gaps[1].Section != "acceptance-check" || got.Gaps[1].ID != "g2" {
+		t.Fatalf("gaps = %+v, want acceptance-check g2 added", got.Gaps)
+	}
+	g2At := strings.Index(got.Issues[0].Body, "[NEEDS CLARIFICATION: g2 ")
+	decAt := strings.Index(got.Issues[0].Body, "## Decisions")
+	if g2At < 0 || g2At > decAt {
+		t.Fatalf("added acceptance marker not before ## Decisions:\n%s", got.Issues[0].Body)
+	}
+}

@@ -143,18 +143,11 @@ func (s *Server) chatFile(ctx context.Context, p authn.Principal, req ChatAction
 	if err != nil {
 		return none, nil, "", slackUnavailable
 	}
-	res, all, err := s.fileTasks(ctx, p, args, true)
-	if err != nil {
-		return none, nil, "", s.chatToolCode(ctx, err)
-	}
-	if len(all) == 0 {
-		all = []runrequest.TaskResult{res}
-	}
-	// Every room the filing made is bound to the verified thread with the verified user as author and
-	// filer: a wholePlans plan's secondary rooms are followed and attributed like its first (Bug #8b).
-	for _, it := range all {
+	// Bind each room to the verified thread as soon as its task is created so early webhooks for
+	// issue #1 cannot race ahead of the thread row while wholePlans is still filing issues #2..N.
+	bindThread := func(it runrequest.TaskResult) {
 		if s.ChatThreads == nil || it.Room == "" {
-			continue
+			return
 		}
 		err := s.ChatThreads.UpsertChatThread(ctx, store.ChatThread{Provider: va.Provider, Workspace: va.WorkspaceID,
 			Channel: va.ChannelID, Thread: va.ThreadID, RoomID: it.Room, Repository: stored.Repository,
@@ -162,6 +155,13 @@ func (s *Server) chatFile(ctx context.Context, p authn.Principal, req ChatAction
 		if err != nil {
 			s.log().WarnContext(ctx, "chat thread not bound to a filed task", "room", it.Room, "err", err)
 		}
+	}
+	res, all, err := s.fileTasksWith(ctx, p, args, true, bindThread)
+	if err != nil {
+		return none, nil, "", s.chatToolCode(ctx, err)
+	}
+	if len(all) == 0 {
+		all = []runrequest.TaskResult{res}
 	}
 	return res, all, stored.Repository, chatFiled
 }

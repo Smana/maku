@@ -278,6 +278,11 @@ func TestDraftRequiresRankedGapMarkers(t *testing.T) {
 		{name: "orphan marker", body: reply(marked+"\n[NEEDS CLARIFICATION: g2 orphan plan text]", gap("g1", "what-is-wrong")), want: "every clarification marker"},
 		{name: "duplicate gap ID", body: reply(marked, gap("g1", "what-is-wrong"), gap("g1", "scope")), want: "already used"},
 		{name: "unknown section", body: reply(marked, gap("g1", "other")), want: "gaps[0].section"},
+		{name: "marker in Decisions", body: reply(validBody+"\n\n## Decisions\n[NEEDS CLARIFICATION: g1 which one?]", gap("g1", "acceptance-check")), want: "before ## Decisions"},
+		{name: "marker inside Decision record", body: reply(validBody+"\n\n## Decisions\nD1 [g1]: [NEEDS CLARIFICATION: g1 which one?]", gap("g1", "acceptance-check")), want: "before ## Decisions"},
+		{name: "marker after Decisions", body: reply(validBody+"\n\n## Decisions\nD1: settled\n## Notes\n[NEEDS CLARIFICATION: g1 which one?]", gap("g1", "acceptance-check")), want: "before ## Decisions"},
+		{name: "malformed Decisions order", body: reply(validBody + "\n\n## Decisions\nD2: later\nD1: earlier"), want: "invalid Decisions"},
+		{name: "malformed Decisions prose", body: reply(validBody + "\n\n## Decisions\norphan plan text"), want: "invalid Decisions"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := fakeGateway(t, c.body)

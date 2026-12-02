@@ -455,6 +455,16 @@ func (d Draft) invalidModelGapCoverage() string {
 		if err != nil {
 			return fmt.Sprintf("issues[%d].body: it has a malformed clarification marker", i)
 		}
+		if decAt, ok := revisionDecisionOffset(is.Body); ok {
+			for _, m := range markers {
+				if m.End > decAt {
+					return fmt.Sprintf("issues[%d].body: clarification markers must appear before ## Decisions", i)
+				}
+			}
+		}
+		if _, err := sanitize.DecisionRecords(is.Body); err != nil {
+			return fmt.Sprintf("issues[%d].body: invalid Decisions section; use ascending, unique single-line D/A records after Acceptance check", i)
+		}
 		totalMarkers += len(markers)
 	}
 	if totalMarkers != len(d.Gaps) {
