@@ -152,7 +152,7 @@ func TestRulesPushOutput(t *testing.T) {
 		t.Fatalf("SAFE_OUTPUTS %q", got)
 	}
 	// The rules name output_status: the bridge passes it as a read beside the push output.
-	if got := bridgeEnvOf(p)["MCP_READ_ONLY_TOOLS"]; !strings.HasSuffix(got, ",room-broker__output_pr,room-broker__output_push,room-broker__output_status") {
+	if got := bridgeEnvOf(p)["MCP_READ_ONLY_TOOLS"]; !strings.HasSuffix(got, ",platform__output_pr,platform__output_push,platform__output_status") {
 		t.Fatalf("MCP_READ_ONLY_TOOLS %q", got)
 	}
 }

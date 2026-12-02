@@ -165,6 +165,10 @@ spec:
       value: 12s
     - name: BROWSER_GATE_URL
       value: http://127.0.0.1:9223
+    - name: MCP_BARE_SERVER
+      value: browser
+    - name: MCP_READ_ONLY_TOOLS
+      value: browser__browser_navigate,browser__browser_navigate_back,browser__browser_snapshot,browser__browser_take_screenshot,browser__browser_click,browser__browser_hover,browser__browser_type,browser__browser_fill_form,browser__browser_select_option,browser__browser_press_key,browser__browser_resize,browser__browser_emulate_media,browser__browser_handle_dialog,browser__browser_wait_for,browser__browser_find,browser__browser_console_messages,browser__browser_network_requests,browser__browser_tabs,browser__browser_close
     image: ghcr.io/smana/maku-bridge:v0.16.0
     livenessProbe:
       failureThreshold: 3

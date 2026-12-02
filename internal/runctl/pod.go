@@ -104,11 +104,46 @@ func emptyDir(name, size string, mem bool) corev1.Volume {
 	return corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{EmptyDir: e}}
 }
 
+// mcpPlatformServer is the server key both harnesses register for room-broker's :8090 MCP server
+// (images/maku-harness/openhands_driver.py, images/maku-opencode/role_config.py).
+const mcpPlatformServer = "platform"
+
 // roomToolsReadOnly is the bridge's MCP_READ_ONLY_TOOLS for a run given the room tools: they only
 // append to the room, or read the knowledge base the broker forwards to (EX11). The knowledge tools
 // are always listed: the broker alone decides whether it serves them, and an absent tool is harmless.
-const roomToolsReadOnly = "room-broker__room_read,room-broker__room_post,room-broker__room_progress," +
-	"room-broker__room_handoff,room-broker__room_verdict,room-broker__kb_search,room-broker__kb_get"
+const roomToolsReadOnly = "platform__room_read,platform__room_post,platform__room_progress," +
+	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get"
+
+// mcpBridgePolicy returns MCP_BARE_SERVER and MCP_READ_ONLY_TOOLS for room-bridge. Both harnesses
+// register room-broker under "platform" and maku-browser-gate under "browser". fastmcp exposes
+// tools bare when a single MCP server is configured, and namespaces every tool as <server>_<tool>
+// once more than one server exists; the bridge's classifier resolves both shapes against
+// <server>__<tool> entries.
+func mcpBridgePolicy(roomTools, screenshots bool, outputs []string) (bareServer, readOnly string) {
+	var tools []string
+	if roomTools {
+		bareServer = mcpPlatformServer
+		tools = append(tools, roomToolsReadOnly)
+		if screenshots {
+			// room_image reads request-attached images (v5 Q16 B3), gated on r.Screenshots > 0.
+			tools = append(tools, mcpPlatformServer+"__room_image")
+		}
+		// An output tool only appends a request to the room: the factory applies it (HR14).
+		for _, t := range outputs {
+			tools = append(tools, mcpPlatformServer+"__output_"+t)
+		}
+		if slices.Contains(outputs, "push") { // the rules send a waiting push to output_status
+			tools = append(tools, mcpPlatformServer+"__output_status")
+		}
+	}
+	if screenshots {
+		if bareServer == "" {
+			bareServer = mcpBrowserServer
+		}
+		tools = append(tools, browserReadOnlyTools()...)
+	}
+	return bareServer, strings.Join(tools, ",")
+}
 
 // Pod is the run's pod: the composition's Sandbox pod template without identity-proxy,
 // octo-sts, traces, Kueue and suspend. The model key and the PAT are files the harness reads
@@ -315,19 +350,11 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		if screenshotsOn(r) { // the bridge relays the gate's screenshots with its own token (C12)
 			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "BROWSER_GATE_URL", Value: browserGateURL})
 		}
-		if c.RoomToolsURL != "" {
-			// The harness calls the broker directly, so its room tools reach the bridge bare; the
-			// broker still enforces each tool's roles.
-			// An output tool only appends a request to the room: the factory applies it (HR14).
-			readOnly := roomToolsReadOnly
-			for _, t := range outputs {
-				readOnly += ",room-broker__output_" + t
+		if bareServer, readOnly := mcpBridgePolicy(c.RoomToolsURL != "", screenshotsOn(r), outputs); readOnly != "" {
+			if bareServer != "" {
+				bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "MCP_BARE_SERVER", Value: bareServer})
 			}
-			if slices.Contains(outputs, "push") { // the rules send a waiting push to output_status
-				readOnly += ",room-broker__output_status"
-			}
-			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "MCP_BARE_SERVER", Value: "room-broker"},
-				corev1.EnvVar{Name: "MCP_READ_ONLY_TOOLS", Value: readOnly})
+			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "MCP_READ_ONLY_TOOLS", Value: readOnly})
 		}
 		bridgeMounts := []corev1.VolumeMount{
 			{Name: "room-token", MountPath: "/var/run/secrets/agents/room", ReadOnly: true},
