@@ -26,7 +26,7 @@ describe("How merge policies decide (correctness signals W9)", () => {
   });
   it("points the docs' relative links at the docs", () => {
     expect(explainerSource("see [the stage](concepts/factory.md#the-tester-stage) and [here](#x)"))
-      .toBe("see [the stage](https://maku.ogenki.io/docs/concepts/factory/#the-tester-stage) and [here](https://maku.ogenki.io/docs/use/merge-policies/#x)");
+      .toBe("see [the stage](https://maku.build/docs/concepts/factory/#the-tester-stage) and [here](https://maku.build/docs/use/merge-policies/#x)");
   });
   it("promotes ### headings to h2 to avoid skipped heading levels and strips emoji", () => {
     const box = policyExplainer();

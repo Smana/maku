@@ -354,7 +354,7 @@ tasks:
       - bash web/scripts/demo-site.sh web/.demo-site
 
   site:build:
-    desc: Build maku.ogenki.io (Hugo + Hextra) and mount the static Room Replay at /demo/ into _site
+    desc: Build maku.build (Hugo + Hextra) and mount the static Room Replay at /demo/ into _site
     cmds:
       - cd website && hugo --gc --minify --destination ../_site
       - bash web/scripts/demo-site.sh --replay-root _site/demo

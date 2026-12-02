@@ -7,7 +7,7 @@
 import { HOW_POLICIES_DECIDE } from "./generated/how-policies-decide";
 import { markdown } from "./render";
 
-export const DOCS_PAGE = "https://maku.ogenki.io/docs/use/merge-policies/";
+export const DOCS_PAGE = "https://maku.build/docs/use/merge-policies/";
 export const DOCS_SECTION = `${DOCS_PAGE}#holds-agreed-signal-checked`;
 
 // explainerSource is the section ready for the page: the diagram, which the page does not draw,
@@ -21,7 +21,7 @@ export function explainerSource(src = HOW_POLICIES_DECIDE): string {
     .replace(/\]\(#([^)]+)\)/g, `](${DOCS_PAGE}#$1)`)
     .replace(/\]\((?!https?:)([^)#]+?)(#[^)]*)?\)/g, (_, path: string, anchor = "") => {
       const slug = path.replace(/\.md$/, "/");
-      return `](https://maku.ogenki.io/docs/${slug}${anchor})`;
+      return `](https://maku.build/docs/${slug}${anchor})`;
     });
 }
 

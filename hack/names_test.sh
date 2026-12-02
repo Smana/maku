@@ -55,6 +55,14 @@ for f in docs/bad-slack.md bad-slack.yaml; do
   grep -q "^$f:1:" <<<"$out" || { echo "names.sh missed $f"; exit 1; }
 done
 if grep -qE 'upgrading\.md|superpowers' <<<"$out"; then echo "the upgrade note or the history was refused: $out"; exit 1; fi
+# The website moved to maku.build: a link to the old host fails outside the history; the CRD
+# group maku.ogenki.io (a group, a CRD file, an apiVersion) passes.
+printf 'see https://maku.ogenki.io/docs/install/\n' > "$tmp/docs/bad-site.md"
+printf 'apiVersion: maku.ogenki.io/v1alpha1; config/crd/maku.ogenki.io_tasks.yaml; https://maku.build/docs/\n' > "$tmp/docs/ok-group.md"
+printf 'baseURL: https://maku.ogenki.io/\n' > "$tmp/docs/superpowers/plans/site.md"
+out=$(bash "$here/names.sh" "$tmp" 2>&1 || true)
+grep -q '^docs/bad-site.md:1:' <<<"$out" || { echo "names.sh missed docs/bad-site.md"; exit 1; }
+if grep -qE 'ok-group\.md|superpowers' <<<"$out"; then echo "the CRD group or the history was refused: $out"; exit 1; fi
 # Local agent worktrees under .claude/ are copies of the tree: the gates must never read them (S-11).
 git -C "$here/.." check-ignore -q .claude/worktrees/any/AGENTS.md || { echo "names_test: .claude/ is not ignored, so names.sh and spdx.sh read every local worktree"; exit 1; }
 echo "==> names_test: ok"

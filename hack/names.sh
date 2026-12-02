@@ -31,6 +31,9 @@ group='(^|[^.a-z-])agents\.ogenki\.io(/v1alpha1|_[a-z]+\.yaml|`)|(rooms|tasks|ag
 # export, so the old names are refused everywhere but the history, the upgrade note and the two
 # tests that prove they are no longer served.
 slack_metrics='factory_slack_[a-z_]+'
+# The website moved from maku.ogenki.io to maku.build; the old host redirects, so a link to it is
+# refused outside the history. maku.ogenki.io as the CRD group never carries a scheme, so it passes.
+old_site='https?://maku\.ogenki\.io'
 slack_allow=(':!docs/upgrading.md' ':!website/content/docs/operate/upgrading.md' ':!internal/metrics/metrics_test.go' ':!internal/app/slackapp/slackapp_test.go')
 # The instruments keep their old strings in Go; the exporter serves maku_ names only (v0.31.0). The
 # list is read from the source, so a new instrument joins the gate; a histogram's series are refused too.
@@ -48,7 +51,8 @@ hits="$( { git grep --untracked -nIE "$artifacts" -- . "${allow[@]}" | grep -vF 
           git grep --untracked -nIw roomctl -- . "${allow[@]}" | grep -vE "$legacy" || true
           git grep --untracked -nIE "$group" -- . "${allow[@]}" || true
           git grep --untracked -nIwF "${metric_args[@]}" -- . ':!*.go' "${allow[@]}" || true
-          git grep --untracked -nIE "$slack_metrics" -- . "${allow[@]}" "${slack_allow[@]}" || true; } )"
+          git grep --untracked -nIE "$slack_metrics" -- . "${allow[@]}" "${slack_allow[@]}" || true
+          git grep --untracked -nIE "$old_site" -- . "${allow[@]}" || true; } )"
 if [ -n "$hits" ]; then
   printf '%s\n' "$hits" >&2
   echo "FAIL: an old name (above): rename it, or, for an identity that keeps its name, add it to hack/names.sh's legacy set with its reason" >&2

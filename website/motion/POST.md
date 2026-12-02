@@ -12,7 +12,7 @@ Apache-2.0, zero vendor lock-in → maku.ogenki.io
 
 # The roles clip (`agent-factory-v3`, docs)
 
-`agent-factory-v3`, 34 s, 1080×1280, no title card. Embedded on [Roles](https://maku.ogenki.io/docs/concepts/roles/). What it says, beat by beat:
+`agent-factory-v3`, 34 s, 1080×1280, no title card. Embedded on [Roles](https://maku.build/docs/concepts/roles/). What it says, beat by beat:
 
 1. **0–4.5 s.** A **workflow** picks the roles: from the handoff form, a label, or the repository's default.
 2. **4.5–9 s.** **quick**: the implementer alone for small, obvious fixes and scheduled upkeep.

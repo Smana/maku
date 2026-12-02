@@ -91,14 +91,14 @@ async function run() {
     const lead = document.createElement("div");
     lead.className = "demo-banner-lead";
     const about = Object.assign(document.createElement("a"), {
-      href: "https://maku.ogenki.io/",
+      href: "https://maku.build/",
       textContent: "What is Maku?",
       // Framed on maku.ogenki.io/#replay: open the site in the whole window, not inside the frame.
       target: "_top",
       rel: "noopener noreferrer",
     });
     const pilot = Object.assign(document.createElement("a"), {
-      href: "https://maku.ogenki.io/docs/get-started/pilot/",
+      href: "https://maku.build/docs/get-started/pilot/",
       textContent: "Tier-1 Pilot",
       target: "_top",
       rel: "noopener noreferrer",

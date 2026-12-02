@@ -96,7 +96,7 @@ The signal comes from fields the policy already has. Nobody declares it twice.
 |---|---|---|---|
 | Determining shape | `diffShape: links-only`, `semver-patch`, `semver-minor` (and `docs-links`' built-in shape) | Every changed line has one mechanical meaning | The target: the new page's words, the upstream release |
 | Oracle | `oracle` | A detector outside the pull request named the defect, and the diff removes exactly that | The detector's own errors |
-| Contract | `requires` holds both `plan` and `tests`, and the task ran under a [test contract](https://maku.ogenki.io/docs/concepts/factory/#the-tester-stage) | A test written before the change, from a plan a maintainer approved, is red at the base and green at the head | Behaviour the plan did not name |
+| Contract | `requires` holds both `plan` and `tests`, and the task ran under a [test contract](https://maku.build/docs/concepts/factory/#the-tester-stage) | A test written before the change, from a plan a maintainer approved, is red at the base and green at the head | Behaviour the plan did not name |
 
 These are bounds or supporting evidence, never a signal:
 
