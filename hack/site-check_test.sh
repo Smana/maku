@@ -16,7 +16,7 @@ make_good() {
   for f in SpaceGrotesk-Variable.woff2 Inter-Variable.woff2 Inter-Variable-Italic.woff2 JetBrainsMono-Variable.woff2; do
     printf 'font' > "$d/web/src/assets/fonts/$f"
   done
-  printf 'maku.ogenki.io' > "$d/website/static/CNAME"
+  printf 'maku.build' > "$d/website/static/CNAME"
   cat > "$d/website/hugo.yaml" <<'EOF'
 module:
   mounts:
@@ -76,12 +76,12 @@ bash "$check" "$tmp/ok" >/dev/null
 
 # 2. Trailing dot in CNAME fails.
 make_good "$tmp/dot"
-printf 'maku.ogenki.io.' > "$tmp/dot/website/static/CNAME"
+printf 'maku.build.' > "$tmp/dot/website/static/CNAME"
 expect_fail "cname-trailing-dot" "$tmp/dot" "CNAME"
 
 # 3. Trailing newline in CNAME fails.
 make_good "$tmp/nl"
-printf 'maku.ogenki.io\n' > "$tmp/nl/website/static/CNAME"
+printf 'maku.build\n' > "$tmp/nl/website/static/CNAME"
 expect_fail "cname-newline" "$tmp/nl" "CNAME"
 
 # 4. External font CDN fails.

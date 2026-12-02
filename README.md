@@ -15,7 +15,7 @@ Open stack. Every control sits outside the sandbox: a run cannot raise its own b
 egress allow-list, touch another repository's token, or approve its own merge—however it is
 prompted.
 
-**[Website & Docs →](https://maku.ogenki.io/)** · **[Try on your laptop (15 min) →](https://maku.ogenki.io/docs/get-started/quickstart/)** · **[Drive a recorded room →](https://maku.ogenki.io/demo/)** · **[Run a Tier-1 Pilot →](https://maku.ogenki.io/docs/get-started/pilot/)**
+**[Website & Docs →](https://maku.build/)** · **[Try on your laptop (15 min) →](https://maku.build/docs/get-started/quickstart/)** · **[Drive a recorded room →](https://maku.build/demo/)** · **[Run a Tier-1 Pilot →](https://maku.build/docs/get-started/pilot/)**
 
 ## Built on open standards — swap any layer
 
@@ -40,7 +40,7 @@ prompted.
   `agentgateway` model policies so private code only reaches providers you explicitly authorize.
 - **Database-enforced audit trail.** Room logs live in PostgreSQL 16+ under three separated roles
   with row-level security and immutable triggers — even a compromised broker cannot rewrite past
-  events ([the guarantees](https://maku.ogenki.io/docs/reference/room-log/#the-guarantees)).
+  events ([the guarantees](https://maku.build/docs/reference/room-log/#the-guarantees)).
 
 ### Sandboxed runs with hard external budgets
 
@@ -48,19 +48,19 @@ prompted.
   network policy and egress allow-list. Nothing dials into a sandbox.
 - **Per-run scoped GitHub tokens.** Short-lived GitHub App tokens are minted per run and role, so a
   reviewer cannot push and an implementer cannot merge.
-- **Hard external budgets.** [Per-run, per-person, and per-task USD caps](https://maku.ogenki.io/docs/concepts/factory/#budgets) are
+- **Hard external budgets.** [Per-run, per-person, and per-task USD caps](https://maku.build/docs/concepts/factory/#budgets) are
   enforced at the model gateway outside the sandbox. A run that hits its cap is revoked.
-- **One kill switch.** A single [stop object or label](https://maku.ogenki.io/docs/concepts/factory/#the-kill-switch) ends active
+- **One kill switch.** A single [stop object or label](https://maku.build/docs/concepts/factory/#the-kill-switch) ends active
   tasks and pauses intake immediately.
 
 ### Collaborative rooms, complementary to local agents
 
-- **Hand off where you work.** Run `maku setup` once to register the [MCP server](https://maku.ogenki.io/docs/use/cli/#the-mcp-server)
+- **Hand off where you work.** Run `maku setup` once to register the [MCP server](https://maku.build/docs/use/cli/#the-mcp-server)
   and handoff skill for Claude Code, OpenCode, Cursor, Codex, Copilot, and Gemini;
-  [Slack](https://maku.ogenki.io/docs/use/slack/) and GitHub labels (`factory/ready`) feed the same workflow.
-- **Watch, steer, and approve.** Follow live tool calls in the [Web UI](https://maku.ogenki.io/docs/use/web-ui/) or
-  [`maku` CLI](https://maku.ogenki.io/docs/use/cli/), redirect an agent mid-run, approve sensitive actions from raw diffs,
-  or [fork a room](https://maku.ogenki.io/docs/use/web-ui/#the-room-page) from any event.
+  [Slack](https://maku.build/docs/use/slack/) and GitHub labels (`factory/ready`) feed the same workflow.
+- **Watch, steer, and approve.** Follow live tool calls in the [Web UI](https://maku.build/docs/use/web-ui/) or
+  [`maku` CLI](https://maku.build/docs/use/cli/), redirect an agent mid-run, approve sensitive actions from raw diffs,
+  or [fork a room](https://maku.build/docs/use/web-ui/#the-room-page) from any event.
 - **Agents that check each other.** Pair an implementer with a reviewer (optionally on a second
   model family), add a test-first tester, or split large tasks automatically.
 
@@ -70,10 +70,10 @@ prompted.
   and logs its verdict while humans merge.
 - **Promote by policy.** Only classes you explicitly mark `live` in GitOps merge automatically, and
   only when diff shape, paths, size, reviewer verdict, and required CI checks all hold
-  ([merge policies](https://maku.ogenki.io/docs/use/merge-policies/)).
+  ([merge policies](https://maku.build/docs/use/merge-policies/)).
 - **Revert breaker.** After a merge, Maku watches the default branch; a red build opens a revert PR
   and trips a breaker that pauses the class.
-- **Scheduled upkeep routines.** Opt-in [upkeep routines](https://maku.ogenki.io/docs/use/upkeep-routines/) run recurring
+- **Scheduled upkeep routines.** Opt-in [upkeep routines](https://maku.build/docs/use/upkeep-routines/) run recurring
   hygiene (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`,
   or custom `Routine` CRDs) inside an isolated daily upkeep budget, open-PR cap, and yield breaker.
 
@@ -107,13 +107,13 @@ flowchart LR
 | `maku-slack` | Optional Slack App for thread intake, proposals, and approval notifications |
 | `maku` | Terminal CLI for developers and operators, plus the stdio MCP relay for local coding agents |
 
-Details, ports, and trust boundaries are in [Architecture](https://maku.ogenki.io/docs/concepts/architecture/).
+Details, ports, and trust boundaries are in [Architecture](https://maku.build/docs/concepts/architecture/).
 
 ### See it in action
 
-Try three real recorded runs (standard review, earned auto-merge, and guarded approval) directly in your browser with the **[Interactive Room Replay →](https://maku.ogenki.io/demo/)**, or watch a real end-to-end run (`issue #479 → PR #480 · 2:06 · $0.14 · 15×`):
+Try three real recorded runs (standard review, earned auto-merge, and guarded approval) directly in your browser with the **[Interactive Room Replay →](https://maku.build/demo/)**, or watch a real end-to-end run (`issue #479 → PR #480 · 2:06 · $0.14 · 15×`):
 
-<a href="https://maku.ogenki.io/demo/">
+<a href="https://maku.build/demo/">
   <img alt="Screencast of a real Maku run (issue #479 to PR #480, $0.14 model spend): one-line /maku handoff in OpenCode, issue filed, implementer and reviewer working inside separate sandboxes, maintainer approval on GitHub, merge, and Grafana cost metrics." src="docs/assets/maku-run.webp" width="800">
 </a>
 
@@ -127,8 +127,8 @@ task demo          # kind/k3d cluster, demo GitHub App, template repo, Helm char
 ```
 
 `task demo` asks for an OpenAI-compatible model endpoint and two GitHub clicks, then runs the full
-issue-to-PR loop on a public repository you own. See the [quickstart](https://maku.ogenki.io/docs/get-started/quickstart/) for
-prerequisites and [what production adds](https://maku.ogenki.io/docs/get-started/quickstart/#what-production-adds).
+issue-to-PR loop on a public repository you own. See the [quickstart](https://maku.build/docs/get-started/quickstart/) for
+prerequisites and [what production adds](https://maku.build/docs/get-started/quickstart/#what-production-adds).
 
 ### 2. Install on your Kubernetes cluster
 
@@ -137,7 +137,7 @@ PostgreSQL schema, and immutable audit guarantees:
 
 | Control | Tier-1 Pilot (Week 1–4) | Tier-2 Hardened Production |
 |---|---|---|
-| **Guide** | [Tier-1 Pilot](https://maku.ogenki.io/docs/get-started/pilot/) | [Install on your cluster](https://maku.ogenki.io/docs/install/) |
+| **Guide** | [Tier-1 Pilot](https://maku.build/docs/get-started/pilot/) | [Install on your cluster](https://maku.build/docs/install/) |
 | **Database** | Hardened bundled PostgreSQL 16+ (`values-pilot.example.yaml`, 1 replica, PVC, TLS 1.3, optional S3/GCS backup) | External HA PostgreSQL 16+ (CloudNativePG, RDS, Cloud SQL, or Azure Flexible Server) |
 | **GitHub Apps** | 1 factory App (`apps.merger.mode: factory`) + 1 agents App | Optional dedicated Merger App separated from the factory |
 | **Sandbox** | **gVisor mandatory** on private repositories | Dedicated gVisor node pool with warm headroom |
@@ -150,11 +150,11 @@ Maku is Apache-2.0 open source and runs on any Kubernetes cluster with GitHub (C
 Server). I'm looking for a **partner team** to run a Tier-1 Pilot on real private repositories — you
 own your cluster and model keys, and I help bootstrap and co-build against your stack.
 
-**[Read the Tier-1 Pilot guide →](https://maku.ogenki.io/docs/get-started/pilot/)** · **[Get in touch →](https://blog.ogenki.io/about/)**
+**[Read the Tier-1 Pilot guide →](https://maku.build/docs/get-started/pilot/)** · **[Get in touch →](https://blog.ogenki.io/about/)**
 
 ## Status and reference deployment
 
-Maku runs daily on live clusters; CRDs are currently `v1alpha1`. See [Status & roadmap](https://maku.ogenki.io/docs/status/), the
+Maku runs daily on live clusters; CRDs are currently `v1alpha1`. See [Status & roadmap](https://maku.build/docs/status/), the
 [latest release](https://github.com/Smana/maku/releases/latest), and the
 [reference deployment status](https://airef.ogenki.io/docs/status/) for what is proven live and what is next.
 
@@ -165,14 +165,14 @@ Looking for a full GitOps reference deployment alongside optional self-hosted GP
 
 | You are | Read |
 |---|---|
-| Evaluating Maku | [Quickstart](https://maku.ogenki.io/docs/get-started/quickstart/) · [Interactive Room Replay](https://maku.ogenki.io/demo/) · [Tier-1 Pilot](https://maku.ogenki.io/docs/get-started/pilot/) · [Alternatives](https://maku.ogenki.io/docs/concepts/alternatives/) |
-| Installing on Kubernetes | [Install on your cluster](https://maku.ogenki.io/docs/install/) · [The database](https://maku.ogenki.io/docs/install/database/) · [Model gateway](https://maku.ogenki.io/docs/install/gateway/) |
-| Using Maku day to day | [User guide](https://maku.ogenki.io/docs/guide/) · [Web UI](https://maku.ogenki.io/docs/use/web-ui/) · [`maku` CLI](https://maku.ogenki.io/docs/use/cli/) · [Merge policies](https://maku.ogenki.io/docs/use/merge-policies/) · [Upkeep routines](https://maku.ogenki.io/docs/use/upkeep-routines/) |
-| Reviewing architecture & security | [Architecture](https://maku.ogenki.io/docs/concepts/architecture/) · [Security](https://maku.ogenki.io/docs/concepts/security/) · [Room log](https://maku.ogenki.io/docs/reference/room-log/) · [Architecture decisions](https://maku.ogenki.io/docs/decisions/) |
-| Operating in production | [Operations](https://maku.ogenki.io/docs/operate/) · [Observability](https://maku.ogenki.io/docs/install/observability/) · [Integration](https://maku.ogenki.io/docs/install/integration/) |
-| Contributing | [AGENTS.md](AGENTS.md) · [Development](https://maku.ogenki.io/docs/contributing/development/) |
+| Evaluating Maku | [Quickstart](https://maku.build/docs/get-started/quickstart/) · [Interactive Room Replay](https://maku.build/demo/) · [Tier-1 Pilot](https://maku.build/docs/get-started/pilot/) · [Alternatives](https://maku.build/docs/concepts/alternatives/) |
+| Installing on Kubernetes | [Install on your cluster](https://maku.build/docs/install/) · [The database](https://maku.build/docs/install/database/) · [Model gateway](https://maku.build/docs/install/gateway/) |
+| Using Maku day to day | [User guide](https://maku.build/docs/guide/) · [Web UI](https://maku.build/docs/use/web-ui/) · [`maku` CLI](https://maku.build/docs/use/cli/) · [Merge policies](https://maku.build/docs/use/merge-policies/) · [Upkeep routines](https://maku.build/docs/use/upkeep-routines/) |
+| Reviewing architecture & security | [Architecture](https://maku.build/docs/concepts/architecture/) · [Security](https://maku.build/docs/concepts/security/) · [Room log](https://maku.build/docs/reference/room-log/) · [Architecture decisions](https://maku.build/docs/decisions/) |
+| Operating in production | [Operations](https://maku.build/docs/operate/) · [Observability](https://maku.build/docs/install/observability/) · [Integration](https://maku.build/docs/install/integration/) |
+| Contributing | [AGENTS.md](AGENTS.md) · [Development](https://maku.build/docs/contributing/development/) |
 
-Every page is indexed at [maku.ogenki.io/docs](https://maku.ogenki.io/docs/).
+Every page is indexed at [maku.build/docs](https://maku.build/docs/).
 
 ## Contributing
 

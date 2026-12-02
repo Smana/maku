@@ -1,5 +1,5 @@
 name: pages
-# Builds and deploys https://maku.ogenki.io/ (Hugo + Hextra) with the static Room Replay
+# Builds and deploys https://maku.build/ (Hugo + Hextra) with the static Room Replay
 # mounted at /demo/. Never runs on pull requests so unreviewed PR code never reaches the live site.
 on:
   push:
@@ -33,7 +33,7 @@ jobs:
           bash hack/site-check.sh
           (cd website && hugo --gc --minify --destination ../_site)
           bash web/scripts/demo-site.sh --replay-root _site/demo
-          grep -qxF 'maku.ogenki.io' _site/CNAME
+          grep -qxF 'maku.build' _site/CNAME
           test -f _site/demo/index.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

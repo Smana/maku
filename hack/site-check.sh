@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Static contract checks for website/ (maku.ogenki.io):
-#   1. website/static/CNAME is bare `maku.ogenki.io` (no trailing dot, no newline).
+# Static contract checks for website/ (maku.build):
+#   1. website/static/CNAME is bare `maku.build` (no trailing dot, no newline).
 #   2. Fonts are self-hosted from web/src/assets/fonts (no external font CDNs).
 #   3. Ogenki Day & Night tokens in website/assets/css/custom.css match web/src/app.css verbatim
 #      and pass WCAG AA contrast pairs in both themes.
@@ -16,10 +16,10 @@ if [ ! -f "$cname" ]; then
   echo "FAIL: missing $cname" >&2
   exit 1
 fi
-want_bytes=$(printf 'maku.ogenki.io' | od -An -tx1 | tr -d ' \n')
+want_bytes=$(printf 'maku.build' | od -An -tx1 | tr -d ' \n')
 got_bytes=$(od -An -tx1 < "$cname" | tr -d ' \n')
 if [ "$got_bytes" != "$want_bytes" ]; then
-  echo "FAIL: website/static/CNAME must be bare 'maku.ogenki.io' with no trailing dot or newline" >&2
+  echo "FAIL: website/static/CNAME must be bare 'maku.build' with no trailing dot or newline" >&2
   exit 1
 fi
 
