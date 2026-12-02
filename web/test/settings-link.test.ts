@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureSkipLink, mountPrimaryNav, mountRoutinesLink, mountSettingsLink } from "../src/settingslink";
+import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "../src/settingslink";
 import { mountRoom } from "../src/room";
 import { listRooms } from "../src/view";
 import { FakeSocket } from "./fakes";
@@ -10,13 +12,22 @@ afterEach(() => {
   document.querySelector(".skip-link")?.remove();
 });
 
-describe("mountSettingsLink", () => {
-  it("appends one labelled link to /settings using the 16×16 1.5px gear icon", () => {
+const installFetch = (capabilities: Record<string, boolean>, requested?: string[]) =>
+  ((url: string) => {
+    requested?.push(String(url));
+    return Promise.resolve(new Response(JSON.stringify({ unsafe: [], capabilities }), { status: 200 }));
+  }) as unknown as typeof fetch;
+
+describe("mountSystemLink", () => {
+  it("appends one compact gear icon link to /system, always visible, with accessible label", () => {
     const host = document.createElement("header");
-    const a = mountSettingsLink(host);
-    expect(host.querySelectorAll("a.settings-link")).toHaveLength(1);
-    expect(a.getAttribute("href")).toBe("/settings");
-    expect(a.textContent).toContain("Settings");
+    const a = mountSystemLink(host);
+    expect(host.querySelectorAll("a.system-link")).toHaveLength(1);
+    expect(a.getAttribute("href")).toBe("/system");
+    expect(a.getAttribute("aria-label")).toBe("System");
+    expect(a.title).toBe("System");
+    expect(a.hidden).toBe(false);
+    expect(a.getAttribute("aria-current")).toBeNull();
     const svg = a.querySelector("svg");
     expect(svg?.getAttribute("aria-hidden")).toBe("true");
     expect(svg?.getAttribute("viewBox")).toBe("0 0 16 16");
@@ -24,79 +35,39 @@ describe("mountSettingsLink", () => {
     expect(svg?.getAttribute("class")).toBe("icon icon-gear");
   });
 
-  it("appears when the settings API is available", async () => {
+  it("marks aria-current=page when active", () => {
     const host = document.createElement("header");
-    const get = () => Promise.resolve(new Response("{}", { status: 200 }));
-    const a = mountSettingsLink(host, "/settings", get as typeof fetch);
-    expect(a.hidden).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(a.hidden).toBe(false);
-  });
-
-  it("stays hidden from a caller who maintains no repository (developer review gap 10)", async () => {
-    const host = document.createElement("header");
-    const body = JSON.stringify({ repositories: ["acme/api"], maintains: [] });
-    const get = () => Promise.resolve(new Response(body, { status: 200 }));
-    const a = mountSettingsLink(host, "/settings", get as typeof fetch);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(a.hidden).toBe(true);
-  });
-
-  it("appears for a maintainer", async () => {
-    const host = document.createElement("header");
-    const body = JSON.stringify({ repositories: ["acme/api"], maintains: ["acme/api"] });
-    const get = () => Promise.resolve(new Response(body, { status: 200 }));
-    const a = mountSettingsLink(host, "/settings", get as typeof fetch);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(a.hidden).toBe(false);
-  });
-
-  it("stays hidden when the settings API is unavailable", async () => {
-    const host = document.createElement("header");
-    const get = () => Promise.resolve(new Response("", { status: 404 }));
-    const a = mountSettingsLink(host, "/settings", get as typeof fetch);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(a.hidden).toBe(true);
+    const a = mountSystemLink(host, "/system", true);
+    expect(a.getAttribute("aria-current")).toBe("page");
   });
 });
 
-describe("the Settings link in the page headers", () => {
-  it("is in the room page's header", () => {
+describe("System and Primary nav in page headers", () => {
+  it("mounts primary nav and always-visible System gear link in the room header", () => {
     const app = document.createElement("div");
     mountRoom(app, "3kq7x2ma", theme, { socket: (url) => new FakeSocket(url), random: () => 0 });
-    expect(app.querySelector(".page-header a.settings-link")?.getAttribute("href")).toBe("/settings");
+    expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
+    expect(app.querySelector<HTMLAnchorElement>(".page-header a.system-link")?.hidden).toBe(false);
+    expect(app.querySelector(".page-header nav.primary-nav a.policies-link")?.getAttribute("href")).toBe("/policies");
   });
 
-  it("is in the rooms list's header alongside Routines", async () => {
+  it("mounts primary nav and always-visible System gear link in the rooms list header", async () => {
     const app = document.createElement("div");
     await listRooms(app, (() => Promise.resolve(new Response(JSON.stringify([])))) as typeof fetch, {}, theme);
-    expect(app.querySelector(".page-header a.settings-link")?.getAttribute("href")).toBe("/settings");
+    expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
+    expect(app.querySelector<HTMLAnchorElement>(".page-header a.system-link")?.hidden).toBe(false);
     expect(app.querySelector(".page-header a.routines-link")?.getAttribute("href")).toBe("/routines");
-  });
-
-  it("mountRoutinesLink reveals when /api/routines succeeds and stays hidden on 404", async () => {
-    const okHost = document.createElement("header");
-    const okLink = mountRoutinesLink(okHost, "/routines", (() => Promise.resolve(new Response("{}", { status: 200 }))) as typeof fetch);
-    expect(okLink.hidden).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(okLink.hidden).toBe(false);
-
-    const errHost = document.createElement("header");
-    const errLink = mountRoutinesLink(errHost, "/routines", (() => Promise.resolve(new Response("", { status: 404 }))) as typeof fetch);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(errLink.hidden).toBe(true);
+    expect(app.querySelector(".page-header a.policies-link")?.getAttribute("href")).toBe("/policies");
+    expect(app.querySelector(".page-header a.learning-link")?.getAttribute("href")).toBe("/learning");
   });
 });
 
 describe("mountPrimaryNav and ensureSkipLink", () => {
-  it("mounts the four primary destinations in fixed order without requesting /api/learning", async () => {
+  it("mounts Rooms · Routines · Policies · Learning in fixed order using one single /api/install probe", async () => {
     const requested: string[] = [];
-    const ok = ((url: string) => {
-      requested.push(String(url));
-      return Promise.resolve(new Response("{}", { status: 200 }));
-    }) as typeof fetch;
+    const get = installFetch({ routines: true, policies: true, approvalMemory: true, learning: true }, requested);
     const host = document.createElement("div");
-    const nav = mountPrimaryNav(host, "rooms", ok);
+    const nav = mountPrimaryNav(host, "rooms", get);
     expect(nav.tagName).toBe("NAV");
     expect(nav.className).toBe("primary-nav");
     expect(nav.getAttribute("aria-label")).toBe("Primary");
@@ -104,23 +75,43 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Rooms", "/"],
       ["Routines", "/routines"],
+      ["Policies", "/policies"],
       ["Learning", "/learning"],
-      ["Settings", "/settings"],
     ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
-    expect(links[2].hidden).toBe(false);
+    expect(links[2].querySelector("svg")?.getAttribute("class")).toBe("icon icon-shield");
+    expect(links[0].hidden).toBe(false);
+    expect(links[1].hidden).toBe(true);
+    expect(links[2].hidden).toBe(true);
+    expect(links[3].hidden).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(links.every((a) => !a.hidden)).toBe(true);
-    expect(requested.some((u) => u.includes("/api/learning"))).toBe(false);
+    expect(requested).toEqual(["/api/install"]);
   });
 
-  it("keeps the active section visible immediately even if its probe fails", async () => {
+  it("reveals Policies from capabilities regardless of maintainers, hides default-off Learning, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
+    const host1 = document.createElement("div");
+    const nav1 = mountPrimaryNav(host1, "rooms", installFetch({ routines: false, policies: true, approvalMemory: false, learning: false }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(nav1.querySelector<HTMLAnchorElement>("a.routines-link")!.hidden).toBe(true);
+    expect(nav1.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+    expect(nav1.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies");
+    expect(nav1.querySelector<HTMLAnchorElement>("a.learning-link")!.hidden).toBe(true);
+
+    const host2 = document.createElement("div");
+    const nav2 = mountPrimaryNav(host2, "rooms", installFetch({ routines: false, policies: false, approvalMemory: true, learning: false }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.hidden).toBe(false);
+    expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
+  });
+
+  it("keeps the active section visible immediately even if the install probe fails", async () => {
     const fail = (() => Promise.reject(new Error("offline"))) as typeof fetch;
     for (const [section, sel] of [
       ["routines", "a.routines-link"],
+      ["policies", "a.policies-link"],
       ["learning", "a.learning-link"],
-      ["settings", "a.settings-link"],
     ] as const) {
       const host = document.createElement("div");
       const nav = mountPrimaryNav(host, section, fail);
@@ -130,6 +121,12 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(active.hidden, `${section} after reject`).toBe(false);
     }
+  });
+
+  it("leaves all four primary links un-marked when System is active", () => {
+    const host = document.createElement("div");
+    const nav = mountPrimaryNav(host, "system", installFetch({}));
+    expect(nav.querySelector('[aria-current="page"]')).toBeNull();
   });
 
   it("prepends one skip-to-main link on document.body without duplicating", () => {
@@ -143,13 +140,17 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
   });
 });
 
-describe("the Settings link's colours", () => {
-  it("uses the header's foreground, never a surface colour (it was invisible on v0.40.2's first candidate)", async () => {
+describe("header nav colours", () => {
+  it("uses the header's foreground on Policies and System links, never a muted/surface colour", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
-    const rule = css.match(/\.page-header \.settings-link \{[^}]*\}/)?.[0] ?? "";
-    expect(rule).toMatch(/color: var\(--brand-header-foreground\)/);
-    expect(rule).not.toMatch(/--muted/);
+    const primaryRule = css.match(/\.page-header \.rooms-link[^{]*\{[^}]*\}/)?.[0] ?? "";
+    expect(primaryRule).toContain(".policies-link");
+    expect(primaryRule).toMatch(/color: var\(--brand-header-foreground\)/);
+    expect(primaryRule).not.toMatch(/--muted/);
+    const systemRule = css.match(/\.page-header \.system-link \{[^}]*\}/)?.[0] ?? "";
+    expect(systemRule).toMatch(/color: var\(--brand-header-foreground\)/);
+    expect(systemRule).not.toMatch(/--muted/);
   });
 });

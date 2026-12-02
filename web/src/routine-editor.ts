@@ -291,10 +291,10 @@ export async function mountRoutineEditor(
   search = "",
 ): Promise<void> {
   const repo = `${owner}/${name}`;
-  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, "/routines", theme, get);
+  const fromCatalog = new URLSearchParams(search).get("from") === "catalog";
+  const main = settingsFrame(app, `Configure · ${repo} · ${routine}`, fromCatalog ? "/routines/catalog" : "/routines", theme, get);
   document.title = `Maku · Configure ${repo} · ${routine}`;
 
-  const fromCatalog = new URLSearchParams(search).get("from") === "catalog";
   const crumbs = fromCatalog
     ? renderBreadcrumb([
         { label: "Routines", href: "/routines" },

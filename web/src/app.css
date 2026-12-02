@@ -1239,33 +1239,32 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-coordination-act { justify-self: start; }
 .rail-coordination-status:empty { display: none; }
 
-/* The settings pages (merge policy stage 6). */
-/* The sections as tabs, on the header's own surface so they read as its lower edge; the hairline
-   under them ends the chrome. The current one (aria-current) takes the full ink and a primary bar,
-   never a bolder weight, which would shift its neighbours. The 4 px inset puts the first label under
-   the brand mark. A phone scrolls the row sideways rather than wrap it. */
-.settings-nav {
+/* Unified section sub-tabs (Policies and Routines): on the header's own surface so they read as its
+   lower edge; the hairline under them ends the chrome. The current one (aria-current) takes the full
+   ink and a primary bar, never a bolder weight, which would shift its neighbours. The 4 px inset puts
+   the first label under the brand mark. A phone scrolls the row sideways rather than wrap it. */
+.section-nav {
   display: flex; flex-wrap: wrap; gap: 0 4px; margin: 0 0 16px; padding: 0 4px;
   background: var(--brand-header); box-shadow: inset 0 -1px 0 var(--border);
 }
-.settings-nav a {
+.section-nav a {
   position: relative; display: inline-flex; align-items: center; flex: none; min-height: var(--hit); padding: 0 12px;
   font-size: var(--text-small); font-weight: 500; white-space: nowrap; text-decoration: none; color: var(--muted-foreground);
   transition-property: color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
-.settings-nav a:hover { color: var(--brand-header-foreground); }
-.settings-nav a[aria-current="page"] { color: var(--brand-header-foreground); }
-.settings-nav a[aria-current="page"]::after {
+.section-nav a:hover { color: var(--brand-header-foreground); }
+.section-nav a[aria-current="page"] { color: var(--brand-header-foreground); }
+.section-nav a[aria-current="page"]::after {
   content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--primary);
 }
-.settings-nav a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-control); }
-/* Approval memory inside the settings chrome: the header's title is its h1, and it aligns with the other pages. */
+.section-nav a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-control); }
+/* Approval memory inside the section chrome: the header's title is its h1, and it aligns with the other pages. */
 @media (max-width: 640px) {
   /* One row that scrolls sideways; its right edge fades, saying the tabs go on. */
-  .settings-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .settings-nav::-webkit-scrollbar { display: none; }
-  .settings-nav a:focus-visible { outline-offset: -2px; } /* the scrolling row clips an outset ring */
-  .settings-nav { -webkit-mask: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .section-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .section-nav::-webkit-scrollbar { display: none; }
+  .section-nav a:focus-visible { outline-offset: -2px; } /* the scrolling row clips an outset ring */
+  .section-nav { -webkit-mask: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 }
 main.settings.approval-memory { margin: 0 16px; padding: 0; max-width: none; }
 main.settings.approval-memory > h1:first-child { display: none; }
@@ -1308,6 +1307,7 @@ main.settings.approval-memory > p { max-width: 56ch; }
 .settings-card:hover::after { opacity: 1; }
 .settings-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .settings .settings-card h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-heading); line-height: var(--leading-heading); }
+.settings .settings-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-body); line-height: var(--leading-body); }
 .settings-card-arrow { color: var(--muted-foreground); font-size: var(--text-body); transition-property: transform, color; transition-duration: 150ms; transition-timing-function: ease-out; }
 .settings-card:hover .settings-card-arrow { color: var(--foreground); transform: translateX(2px); }
 .settings-card p { margin: 0 0 8px; color: var(--muted-foreground); max-width: 60ch; }
@@ -1476,9 +1476,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .rule-preview { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; margin-top: 10px; background: var(--surface-raised); }
 .approval-memory { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
 
-/* Unified primary navigation in the page header: consistent across Rooms, Routines, Learning, and Settings. */
+/* Unified primary navigation in the page header: Rooms · Routines · Policies · Learning + System gear. */
 .primary-nav { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.page-header .rooms-link, .page-header .routines-link, .page-header .learning-link, .page-header .settings-link {
+.page-header .rooms-link, .page-header .routines-link, .page-header .policies-link, .page-header .learning-link {
   margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px;
   min-height: var(--hit); box-sizing: border-box;
   padding: 6px 10px 6px 8px; border-radius: var(--radius-row); color: var(--brand-header-foreground); text-decoration: none;
@@ -1486,22 +1486,28 @@ a.mode-badge:hover { text-decoration: underline; }
   border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 22%, transparent);
   transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
+.page-header .system-link {
+  align-self: center; display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--hit); min-height: var(--hit); box-sizing: border-box;
+  padding: 6px; border-radius: var(--radius-row); color: var(--brand-header-foreground); text-decoration: none;
+  border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 22%, transparent);
+  transition-property: background-color, border-color, color; transition-duration: 150ms; transition-timing-function: ease-out;
+}
 .page-header .header-actions .rooms-link, .page-header .header-actions .routines-link,
-.page-header .header-actions .learning-link, .page-header .header-actions .settings-link { margin-left: 0; }
-.page-header .rooms-link:hover, .page-header .routines-link:hover, .page-header .learning-link:hover, .page-header .settings-link:hover {
+.page-header .header-actions .policies-link, .page-header .header-actions .learning-link { margin-left: 0; }
+.page-header .rooms-link:hover, .page-header .routines-link:hover, .page-header .policies-link:hover, .page-header .learning-link:hover, .page-header .system-link:hover {
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
-.page-header .rooms-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .learning-link:focus-visible, .page-header .settings-link:focus-visible {
+.page-header .rooms-link:focus-visible, .page-header .routines-link:focus-visible, .page-header .policies-link:focus-visible, .page-header .learning-link:focus-visible, .page-header .system-link:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
-.page-header .primary-nav a[aria-current="page"] {
+.page-header .primary-nav a[aria-current="page"], .page-header .system-link[aria-current="page"] {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 16%, var(--brand-header));
   color: var(--brand-header-foreground);
   font-weight: 700;
 }
-.page-header .settings-link + .theme-toggle { margin-left: 8px; }
-.page-header .header-actions .settings-link + .theme-toggle { margin-left: 0; }
+.page-header .system-link + .theme-toggle { margin-left: 0; }
 
 /* The filter over a list: label, field, count; hidden items leave the layout. */
 .settings [hidden] { display: none !important; }
@@ -1906,6 +1912,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-example { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); }
 .lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
 .room-lessons { margin-top: 8px; }
+.room-lessons-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-small); }
+.room-lessons-title { font-weight: 700; color: var(--foreground); }
+.room-lessons-manage, .room-lessons-omitted, .decision-rule-link, .workflow-routine-link { font-size: var(--text-small); }
+.policy-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; font-size: var(--text-small); }
 .room-lessons-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
 .room-lesson-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
 .room-lesson-meta, .room-lesson-scope, .room-lessons-status { font-size: var(--text-small); color: var(--muted-foreground); margin: 0; }

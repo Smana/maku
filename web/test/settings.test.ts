@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { evidenceAge, blockerActions, hardeningLine, explain, isSettings, LADDER_LEGEND, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type RepositoryPage } from "../src/settings";
+import { canonicalPath, evidenceAge, blockerActions, hardeningLine, explain, isSettings, LADDER_LEGEND, modeCounts, mountSettings, poll, settingsFrame, trackRecord, type Evidence, type RepositoryPage } from "../src/settings";
 import { READING } from "../src/class-card";
 
 const ev = (over: Partial<Evidence> = {}): Evidence => ({
@@ -51,15 +51,36 @@ function fakeFetch(routes: Record<string, unknown>, calls: string[] = []): typeo
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-describe("settings routes", () => {
-  it("answers the four settings paths and nothing else", () => {
-    for (const p of ["/settings", "/settings/merge-policies", "/settings/merge-policies/Smana/cloud-native-ref", "/settings/evidence",
-      "/settings/merge-policies/Smana/cloud-native-ref/decisions/12"]) {
-      expect(isSettings(p)).toBe(true);
+describe("settings and policy routes", () => {
+  it("answers canonical /system and /policies paths plus legacy /settings aliases, and nothing else", () => {
+    for (const p of [
+      "/system", "/policies", "/policies/Smana/cloud-native-ref", "/policies/evidence",
+      "/policies/Smana/cloud-native-ref/decisions/12", "/policies/policies/dead-links",
+      "/settings", "/settings/merge-policies", "/settings/merge-policies/Smana/cloud-native-ref",
+      "/settings/evidence", "/settings/merge-policies/Smana/cloud-native-ref/decisions/12",
+      "/settings/merge-policies/policies/dead-links",
+    ]) {
+      expect(isSettings(p), p).toBe(true);
     }
-    for (const p of ["/", "/r/abcdefgh", "/settings/approval-memory", "/settings/merge-policies/Smana", "/settings/x/y/z"]) {
-      expect(isSettings(p)).toBe(false);
+    for (const p of [
+      "/", "/r/abcdefgh", "/policies/approval-memory", "/settings/approval-memory",
+      "/policies/Smana", "/settings/merge-policies/Smana", "/settings/x/y/z", "/policies/x/y/z",
+    ]) {
+      expect(isSettings(p), p).toBe(false);
     }
+  });
+
+  it("maps every legacy /settings path to its canonical /system or /policies route", () => {
+    expect(canonicalPath("/settings")).toBe("/system");
+    expect(canonicalPath("/settings/merge-policies")).toBe("/policies");
+    expect(canonicalPath("/settings/merge-policies/Smana/maku")).toBe("/policies/Smana/maku");
+    expect(canonicalPath("/settings/merge-policies/Smana/maku/decisions/12")).toBe("/policies/Smana/maku/decisions/12");
+    expect(canonicalPath("/settings/merge-policies/policies/docs")).toBe("/policies/policies/docs");
+    expect(canonicalPath("/settings/evidence")).toBe("/policies/evidence");
+    expect(canonicalPath("/settings/approval-memory")).toBe("/policies/approval-memory");
+    expect(canonicalPath("/system")).toBeNull();
+    expect(canonicalPath("/policies")).toBeNull();
+    expect(canonicalPath("/")).toBeNull();
   });
 });
 
@@ -116,55 +137,80 @@ describe("the repository page", () => {
     expect([...app.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Abandon");
   });
 
-  it("links every settings page from its nav, approval memory included", async () => {
+  it("links every Policies tab from its section nav, approval memory included", async () => {
     const app = document.createElement("div");
-    await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref",
+    await mountSettings(app, "/policies/Smana/cloud-native-ref",
       fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page() }));
     const primary = [...app.querySelectorAll("nav.primary-nav a")].map((a) => a.getAttribute("href"));
-    expect(primary).toEqual(["/", "/routines", "/learning", "/settings"]);
-    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/settings");
-    const nav = [...app.querySelectorAll("nav.settings-nav a")].map((a) => a.getAttribute("href"));
-    expect(nav).toEqual(["/settings", "/settings/merge-policies", "/settings/evidence", "/settings/approval-memory"]);
+    expect(primary).toEqual(["/", "/routines", "/policies", "/learning"]);
+    expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies");
+    expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
+    const nav = [...app.querySelectorAll("nav.section-nav a")].map((a) => a.getAttribute("href"));
+    expect(nav).toEqual(["/policies", "/policies/evidence", "/policies/approval-memory"]);
   });
 
   it("marks the page's section as the current tab, one tab at a time", async () => {
     const current = async (path: string) => {
       const app = document.createElement("div");
-      await mountSettings(app, path, fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page(), "/api/policy/repositories": { repositories: [] } }));
-      return [...app.querySelectorAll('nav.settings-nav a[aria-current="page"]')].map((a) => a.textContent);
+      await mountSettings(app, path, fakeFetch({
+        "/api/policy/repositories/Smana/cloud-native-ref": page(),
+        "/api/policy/repositories": { repositories: [] },
+        "/api/install": { unsafe: [], version: "v0.59.0" },
+      }));
+      return [...app.querySelectorAll('nav.section-nav a[aria-current="page"]')].map((a) => a.textContent);
     };
-    expect(await current("/settings")).toEqual(["Overview"]);
-    expect(document.title).toBe("Settings \u00b7 Maku");
-    expect(await current("/settings/merge-policies")).toEqual(["Merge policies"]);
-    expect(document.title).toBe("Merge policies \u00b7 Maku");
-    expect(await current("/settings/merge-policies/Smana/cloud-native-ref")).toEqual(["Merge policies"]);
+    expect(await current("/system")).toEqual([]);
+    expect(document.title).toBe("System \u00b7 Maku");
+    expect(await current("/policies")).toEqual(["Repositories"]);
+    expect(document.title).toBe("Policies \u00b7 Maku");
+    expect(await current("/policies/Smana/cloud-native-ref")).toEqual(["Repositories"]);
     expect(document.title).toBe("Smana/cloud-native-ref \u00b7 Maku");
+    expect(await current("/policies/evidence")).toEqual(["Evidence"]);
+    expect(document.title).toBe("Evidence \u00b7 Maku");
   });
 
-  it("frames approval memory with the same header and tabs, its own tab current, and omits settings tabs on routines", () => {
+  it("frames approval memory, routines, and system with unified section nav rules", async () => {
     const app = document.createElement("div");
-    const main = settingsFrame(app, "Approval memory", "/settings/approval-memory");
+    const main = settingsFrame(app, "Approval memory", "/policies/approval-memory");
     expect(document.title).toBe("Approval memory \u00b7 Maku");
     expect(main.id).toBe("main");
     expect(document.body.querySelector("a.skip-link")?.getAttribute("href")).toBe("#main");
     expect(app.querySelector("header.page-header h1")?.textContent).toBe("Approval memory");
-    expect(app.querySelector("nav.settings-nav")?.getAttribute("aria-label")).toBe("Settings");
-    expect(app.querySelector('nav.settings-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/settings/approval-memory");
+    expect(app.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Policies");
+    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies/approval-memory");
     expect(main.parentElement).toBe(app);
+
+    const noAM = document.createElement("div");
+    settingsFrame(noAM, "Policies", "/policies", undefined, fakeFetch({
+      "/api/install": { unsafe: [], capabilities: { routines: true, policies: true, approvalMemory: false, learning: false } },
+    }));
+    await settle();
+    expect(noAM.querySelector<HTMLAnchorElement>('nav.section-nav a[href="/policies/approval-memory"]')?.hidden).toBe(true);
 
     const routinesApp = document.createElement("div");
     settingsFrame(routinesApp, "Routines", "/routines");
     expect(document.title).toBe("Routines \u00b7 Maku");
-    expect(routinesApp.querySelector("nav.settings-nav")).toBeNull();
+    expect(routinesApp.querySelector("nav.section-nav")?.getAttribute("aria-label")).toBe("Routines");
+    expect([...routinesApp.querySelectorAll("nav.section-nav a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Active", "/routines"],
+      ["Catalog", "/routines/catalog"],
+    ]);
+    expect(routinesApp.querySelector('nav.section-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
     expect(routinesApp.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/routines");
+
+    const systemApp = document.createElement("div");
+    settingsFrame(systemApp, "System", "/system");
+    expect(systemApp.querySelector("nav.section-nav")).toBeNull();
+    expect(systemApp.querySelector('a.system-link[aria-current="page"]')?.getAttribute("href")).toBe("/system");
+    expect(systemApp.querySelector('nav.primary-nav a[aria-current="page"]')).toBeNull();
   });
 
   it("renders breadcrumb, policy header, and Policies above Recent decisions on a repository page", async () => {
     const app = document.createElement("div");
-    await mountSettings(app, "/settings/merge-policies/Smana/cloud-native-ref",
+    await mountSettings(app, "/policies/Smana/cloud-native-ref",
       fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page() }));
     const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
-    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/settings/merge-policies");
+    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/policies");
     expect(crumb?.textContent).toContain("Smana/cloud-native-ref");
     const headings = [...app.querySelectorAll("main h2")].map((h) => h.textContent);
     expect(headings.indexOf("Policies")).toBeLessThan(headings.indexOf("Recent decisions"));
@@ -206,84 +252,57 @@ describe("the repository page", () => {
   });
 });
 
-describe("the index and evidence pages", () => {
+describe("the system, index and evidence pages", () => {
   const two = () => fakeFetch({ "/api/policy/repositories": { repositories: ["Smana/cloud-native-ref", "Smana/broken"] },
     "/api/policy/repositories/Smana/cloud-native-ref": page(), "/api/approval-memory/grants": { grants: [{}, {}] } });
 
-  it("opens settings on one card per section, each the link, with its counts", async () => {
-    const app = document.createElement("div");
-    await mountSettings(app, "/settings", two());
-    const cards = [...app.querySelectorAll("a.settings-card")];
-    expect(cards.map((a) => a.getAttribute("href"))).toEqual(["/settings/merge-policies", "/settings/evidence", "/settings/approval-memory"]);
-    expect(cards[0].textContent).toContain("2 repositories");
-    expect(cards[0].textContent).toContain("1 live · 1 shadow (1 unreadable)");
-    expect(cards[1].textContent).toContain("1 class eligible to promote (1 unreadable)");
-    expect(cards[2].textContent).toContain("2 saved grants");
-    expect(cards.every((c) => c.querySelector('.settings-card-arrow[aria-hidden="true"]')?.textContent === "\u2192")).toBe(true);
-    expect(app.querySelector("main ul")).toBeNull(); // no bullet list
-  });
-
-  it("says the counts are unavailable when the list, or every repository, cannot be read", async () => {
-    for (const routes of [{}, { "/api/policy/repositories": { repositories: ["Smana/a", "Smana/b"] } }]) {
+  it("renders Environment and Accounts (/link/github and /link/slack) on /system (and legacy /settings)", async () => {
+    for (const path of ["/system", "/settings"]) {
       const app = document.createElement("div");
-      await mountSettings(app, "/settings", fakeFetch(routes));
-      const cards = [...app.querySelectorAll("a.settings-card")];
-      expect(cards[0].textContent).toContain("Counts unavailable right now.");
-      expect(cards[1].textContent).toContain("Counts unavailable right now.");
-      expect(cards[0].textContent).not.toContain("no class");
+      await mountSettings(app, path, fakeFetch({
+        "/api/install": {
+          unsafe: [],
+          version: "v0.58.0",
+          environment: {
+            broker: { version: "v0.58.0", namespace: "agent-system", authMode: "oidc" },
+            factory: {
+              reachable: true, version: "v0.58.0", name: "gcp-0", namespace: "agent-system",
+              defaultHarness: "opencode", policyStage: "manage", hardening: "enforce", routinesUIWrite: true,
+            },
+          },
+        },
+      }));
+      expect(app.querySelector("header.page-header h1")?.textContent).toBe("System");
+      expect(app.querySelector("nav.section-nav")).toBeNull();
+      const env = app.querySelector("section.settings-env")!;
+      expect(env).not.toBeNull();
+      expect(env.querySelector("h2")?.textContent).toBe("Environment");
+      expect(env.querySelector('[data-tone="warn"]')).toBeNull();
+      const pairs = [...env.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+      expect(pairs).toEqual([
+        ["Broker version", "v0.58.0"],
+        ["Factory version", "v0.58.0"],
+        ["Factory", "gcp-0"],
+        ["Namespace", "agent-system"],
+        ["Sign-in mode", "OIDC"],
+        ["Default harness", "opencode"],
+        ["Merge policy stage", "manage"],
+        ["Hardening", "enforce"],
+        ["Routines UI write", "Enabled (ConfigMap)"],
+        ["Install notices", "None"],
+      ]);
+      const accounts = app.querySelector("section.settings-accounts")!;
+      expect(accounts.querySelector("h2")?.textContent).toBe("Accounts");
+      const cards = [...accounts.querySelectorAll("a.settings-card")];
+      expect(cards.map((a) => a.getAttribute("href"))).toEqual(["/link/github", "/link/slack"]);
+      expect(cards.every((c) => c.querySelector('.settings-card-arrow[aria-hidden="true"]')?.textContent === "\u2192")).toBe(true);
+      expect(app.querySelector("main ul")).toBeNull();
     }
   });
 
-  it("counts an empty list as zero, not as unavailable", async () => {
-    const app = document.createElement("div");
-    await mountSettings(app, "/settings", fakeFetch({ "/api/policy/repositories": { repositories: [] } }));
-    const cards = [...app.querySelectorAll("a.settings-card")];
-    expect(cards[0].textContent).toContain("0 repositories");
-    expect(cards[1].textContent).toContain("No class to promote yet.");
-    expect(cards[1].textContent).not.toContain("unavailable");
-  });
-
-  it("shows broker and factory version and environment details on settings home", async () => {
-    const app = document.createElement("div");
-    await mountSettings(app, "/settings", fakeFetch({
-      "/api/policy/repositories": { repositories: [] },
-      "/api/approval-memory/grants": { grants: [] },
-      "/api/install": {
-        unsafe: [],
-        version: "v0.58.0",
-        environment: {
-          broker: { version: "v0.58.0", namespace: "agent-system", authMode: "oidc" },
-          factory: {
-            reachable: true, version: "v0.58.0", name: "gcp-0", namespace: "agent-system",
-            defaultHarness: "opencode", policyStage: "manage", hardening: "enforce", routinesUIWrite: true,
-          },
-        },
-      },
-    }));
-    const env = app.querySelector("section.settings-env")!;
-    expect(env).not.toBeNull();
-    expect(env.querySelector("h2")?.textContent).toBe("Environment");
-    expect(env.querySelector('[data-tone="warn"]')).toBeNull();
-    const pairs = [...env.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
-    expect(pairs).toEqual([
-      ["Broker version", "v0.58.0"],
-      ["Factory version", "v0.58.0"],
-      ["Factory", "gcp-0"],
-      ["Namespace", "agent-system"],
-      ["Sign-in mode", "OIDC"],
-      ["Default harness", "opencode"],
-      ["Merge policy stage", "manage"],
-      ["Hardening", "enforce"],
-      ["Routines UI write", "Enabled (ConfigMap)"],
-      ["Install notices", "None"],
-    ]);
-    expect(app.querySelector("main ul")).toBeNull();
-  });
-
-  it("flags version skew, unreachable factory, and skips the panel on an older broker", async () => {
+  it("flags version skew, unreachable factory, and skips the Environment panel on an older broker while keeping Accounts", async () => {
     const skewed = document.createElement("div");
-    await mountSettings(skewed, "/settings", fakeFetch({
-      "/api/policy/repositories": { repositories: [] },
+    await mountSettings(skewed, "/system", fakeFetch({
       "/api/install": {
         unsafe: ["db_single_replica"],
         version: "v0.58.0",
@@ -302,8 +321,7 @@ describe("the index and evidence pages", () => {
     expect(skewed.querySelector(".settings-env")?.textContent).toContain("1 notice: single-replica database");
 
     const unreachable = document.createElement("div");
-    await mountSettings(unreachable, "/settings", fakeFetch({
-      "/api/policy/repositories": { repositories: [] },
+    await mountSettings(unreachable, "/system", fakeFetch({
       "/api/install": {
         unsafe: [],
         version: "v0.58.0",
@@ -316,16 +334,16 @@ describe("the index and evidence pages", () => {
     expect(unreachable.querySelector(".settings-env")?.textContent).toContain("Unreachable");
 
     const legacy = document.createElement("div");
-    await mountSettings(legacy, "/settings", fakeFetch({
-      "/api/policy/repositories": { repositories: [] },
+    await mountSettings(legacy, "/system", fakeFetch({
       "/api/install": { unsafe: [] },
     }));
     expect(legacy.querySelector("section.settings-env")).toBeNull();
+    expect([...legacy.querySelectorAll("section.settings-accounts a")].map((a) => a.getAttribute("href"))).toEqual(["/link/github", "/link/slack"]);
   });
 
   it("lists each repository's decisions and closest policy to going live", async () => {
     const app = document.createElement("div");
-    await mountSettings(app, "/settings/merge-policies", two());
+    await mountSettings(app, "/policies", two());
     const rows = [...app.querySelectorAll("table.repo-table tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
     expect(rows[0]).toEqual(["Smana/cloud-native-ref", "-", "-", "-", "docs-links 20 (20 needed) Eligible"]);
     expect(app.querySelector('table.repo-table tbody tr .state-pill[data-tone="ok"]')?.textContent).toBe("Eligible");
@@ -335,7 +353,7 @@ describe("the index and evidence pages", () => {
     expect(ths.every((th) => th.scope === "col")).toBe(true);
     expect(rows[1][0]).toBe("Smana/broken");
     expect(rows[1][1]).toMatch(/^Not readable: /);
-    expect(app.querySelector('table.repo-table a[href="/settings/merge-policies/Smana/cloud-native-ref"]')).not.toBeNull();
+    expect(app.querySelector('table.repo-table a[href="/policies/Smana/cloud-native-ref"]')).not.toBeNull();
   });
 
   it("keeps refused bindings compact in column 1 with an expandable details note", async () => {
@@ -438,7 +456,7 @@ describe("the index and evidence pages", () => {
     expect(app.textContent).toContain("docs-links");
     const promote = app.querySelector<HTMLAnchorElement>('a.state-pill[data-tone="ok"]')!;
     expect(promote.textContent).toBe("Eligible to promote");
-    expect(promote.getAttribute("href")).toBe("/settings/merge-policies/Smana/cloud-native-ref#class-docs-links");
+    expect(promote.getAttribute("href")).toBe("/policies/Smana/cloud-native-ref#class-docs-links");
     const liveRow = [...app.querySelectorAll("table.evidence-table tbody tr")][1];
     expect(liveRow.querySelector('.state-pill[data-tone="muted"]')?.textContent).toBe("Already live");
     expect([...app.querySelectorAll("table.evidence-table .mode-badge")].map((b) => b.textContent)).toEqual(["Shadow", "Live"]);
@@ -501,6 +519,10 @@ describe("the decision timeline", () => {
     expect(app.querySelector('section.timeline .state-pill[data-tone="muted"]')?.textContent).toBe("recorded");
     expect(app.textContent).toContain("sha256 0123456789ab");
     expect(app.querySelector('a[href="https://github.com/Smana/cloud-native-ref/pull/24#issuecomment-1"]')).not.toBeNull();
+    const rule = app.querySelector<HTMLAnchorElement>("a.decision-rule-link")!;
+    expect(rule).not.toBeNull();
+    expect(rule.textContent).toBe("Create approval rule");
+    expect(rule.getAttribute("href")).toBe("/policies/approval-memory?repository=Smana%2Fcloud-native-ref&class=docs-links&pr=24");
   });
   it("says so when the pull request has no decision", async () => {
     const app = document.createElement("div");

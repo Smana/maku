@@ -869,3 +869,22 @@ describe("the strip's dollars", () => {
     expect(h.querySelector(".chip-spend")).toBeNull();
   });
 });
+
+describe("the strip's routine deep-link", () => {
+  it("links routine-triggered rooms to the routine detail or repo-filtered routines list", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: summary({ repository: "Smana/maku", source: "routine", routine: "dead-links" }) }));
+    const exact = h.querySelector<HTMLAnchorElement>(".chip-routine a")!;
+    expect(exact).not.toBeNull();
+    expect(exact.textContent).toBe("dead-links");
+    expect(exact.getAttribute("href")).toBe("/routines/Smana/maku/dead-links");
+
+    strip.update(input({ summary: summary({ repository: "Smana/maku", profile: { name: "quick", source: "schedule", cohort: "labeled" } }) }));
+    const fallback = h.querySelector<HTMLAnchorElement>(".chip-routine a")!;
+    expect(fallback.textContent).toBe("View routines");
+    expect(fallback.getAttribute("href")).toBe("/routines?repo=Smana%2Fmaku");
+
+    strip.update(input({ summary: summary({ repository: "Smana/maku", source: "issue" }) }));
+    expect(h.querySelector(".chip-routine")).toBeNull();
+  });
+});

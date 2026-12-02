@@ -312,19 +312,25 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 
 ### Navigation
 - **Primary nav:** one horizontal link group (`.primary-nav`) inside `.page-header .header-actions`
-  across every route (`Rooms`, `Routines`, `Learning`, `Settings`), each with its 1.5 px-stroke icon
-  and full header foreground ink; the active section takes a `--primary` border and subtle tint with
-  `aria-current="page"`. Below 640 px, `.header-actions` drops cleanly to row 2 beneath `maku | Title`.
-- **Settings nav:** sub-section tabs on Settings routes only (`Overview`, `Merge policies`,
-  `Evidence`, `Approval memory`), small 500 text in muted ink; the current page in full ink with a
-  2 px blue bar under it. Below 640 px it is a single row that scrolls sideways under a fade.
+  across every route (`Rooms`, `Routines`, `Policies`, `Learning`), each with its 1.5 px-stroke icon
+  and full header foreground ink, driven by a single `GET /api/install` capability probe (`Rooms`
+  always shown; `Routines`, `Policies`, and `Learning` shown when their capability is enabled); the
+  active section takes a `--primary` border and subtle tint with `aria-current="page"`. Beside the
+  theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
+  always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
+  beneath `maku | Title`.
+- **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
+  `Repositories`, `Evidence`, `Approval memory`; `Routines`: `Active`, `Catalog`), small 500 text in
+  muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
+  row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel
+  and Accounts links (`/link/github`, `/link/slack`).
 - **Theme button:** in the header or the dock, cycles `theme: light` (Day), `theme: dark`
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
 
 ### Focus ring
 A 2 px solid `--ring` outline with a 2 px offset, so the page colour shows as the gap. A ring
-inside a clipping container (the settings nav's phone row, the YAML editor's textarea) insets at
+inside a clipping container (the section nav's phone row, the YAML editor's textarea) insets at
 -2 px; each one is named with its reason in `web/test/surfaces.test.ts`. Never a box-shadow ring.
 
 ### Status line

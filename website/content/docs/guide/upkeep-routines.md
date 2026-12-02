@@ -40,7 +40,7 @@ Maintainers with GitHub write access can trigger **Run now** (with an optional o
 
 ## Check component versions and environment
 
-Open **Settings** (`/settings`) to view the **Environment** panel below the section cards. It prints the broker and factory versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and active install notices.
+Open **System** (`/system`, via the header gear icon) to view the **Environment** panel and account links. It prints the broker and factory versions (flagging version skew), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and active install notices.
 
 {{< themed-img light="/images/web-ui/settings-env-1280-light.png" dark="/images/web-ui/settings-env-1280-dark.png" width="1280" height="760" alt="Settings home displaying the Merge policies, Evidence, and Approval memory cards above the Environment panel with broker and factory versions and cluster settings." >}}
 

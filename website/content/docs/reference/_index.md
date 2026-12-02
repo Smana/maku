@@ -21,5 +21,5 @@ diataxis: reference
 | [Metrics]({{< relref "/docs/reference/metrics.md" >}}) | Prometheus metric series exported by the room broker and factory |
 | [Alerts]({{< relref "/docs/reference/alerts.md" >}}) | PrometheusRule alert names, firing expressions, durations and actions |
 | [Security controls]({{< relref "/docs/reference/security-controls.md" >}}) | Role-table invariants, authorization matrix, TLS, redaction, database roles, network policies, admission, supply chain and hardening stages |
-| [Web UI settings and standings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/settings` pages, room header fields, forks, themes and error codes |
+| [Web UI settings and standings]({{< relref "/docs/reference/web-ui-settings.md" >}}) | Standing action matrices, `/policies`, `/system`, and `/routines` pages, room header fields, forks, themes and error codes |
 | [Install support and cluster reference]({{< relref "/docs/reference/support.md" >}}) | Version floors, multi-install cluster rules, generated directory layout, preflight CLI checks and private code surfaces |

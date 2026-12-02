@@ -30,7 +30,7 @@ describe("a policy's page", () => {
     await mountSettings(app, "/settings/merge-policies/policies/dead-links", fakeFetch({ "/api/policy/policies/dead-links": deadLinks }));
     expect(app.querySelector(".page-title")!.textContent).toBe("dead-links");
     const crumb = app.querySelector('nav.breadcrumb[aria-label="Breadcrumb"]');
-    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/settings/merge-policies");
+    expect(crumb?.querySelector("a")?.getAttribute("href")).toBe("/policies");
     expect(crumb?.textContent).toContain("Policy: dead-links");
     expect(app.querySelector(".policy-counts")!.textContent).toBe("2 repositories");
     // W1: the page prints the factory's sentence verbatim, Markdown rendered, never rebuilt.
@@ -145,7 +145,7 @@ describe("a policy's page", () => {
     await mountSettings(app, "/settings/merge-policies", fakeFetch({ "/api/policy/repositories": { repositories: [] }, "/api/policy/policies": { policies: [deadLinks] } }));
     const rows = [...app.querySelectorAll("table.policy-table tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
     expect(rows).toEqual([["dead-links", "an agent changes only link targets in Markdown, at most 20 lines", "2 repositories"]]);
-    expect(app.querySelector('table.policy-table a[href="/settings/merge-policies/policies/dead-links"]')).not.toBeNull();
+    expect(app.querySelector('table.policy-table a[href="/policies/policies/dead-links"]')).not.toBeNull();
   });
 
   // Correctness signals W2, W4: a policy with only requires, evidence and monitor opens with its
@@ -175,7 +175,7 @@ describe("a policy's page", () => {
     expect(app.querySelectorAll("table.consumers")).toHaveLength(1);
     const rows = [...app.querySelectorAll("table.consumers tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent));
     expect(rows).toEqual([["Smana/cloud-native-ref", "Shadow", "Accepted", "an agent changes YAML under observability/ and a reviewer approves", "rules"]]);
-    expect(app.querySelector("table.consumers a")!.getAttribute("href")).toBe("/settings/merge-policies/Smana/cloud-native-ref");
+    expect(app.querySelector("table.consumers a")!.getAttribute("href")).toBe("/policies/Smana/cloud-native-ref");
     expect(app.textContent).not.toContain("Each binding must supply");
     expect(app.textContent).not.toContain("No extra policy restriction");
   });

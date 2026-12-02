@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { ruleFromQuery } from "../src/approval-memory";
 import { decisionCounts, decisionCriterion, outcomeWords, recentDecisions, type Recent, type RecentDecision } from "../src/decisions";
 
 const decision = (over: Partial<RecentDecision> = {}): RecentDecision => ({
@@ -44,5 +45,21 @@ describe("recent decisions", () => {
       decision({ pullRequest: 4, outcome: "human", reason: "holdout_red", at: "2026-11-20T12:00:00Z" }),
     ]), now);
     expect(counts).toEqual({ automatic: 1, wouldMerge: 1, waited: 1 });
+  });
+
+  it("links the policy class and wires Create approval rule for human-held decisions matching ruleFromQuery", () => {
+    const table = recentDecisions(recent([
+      decision({ pullRequest: 42, outcome: "human", policy: "docs" }),
+      decision({ pullRequest: 43, outcome: "arm", policy: "docs", reason: "clean" }),
+    ]));
+    const rows = [...table.querySelectorAll("tbody tr")];
+    expect(rows[0].children[2].querySelector("a")?.getAttribute("href")).toBe("/policies/Smana/docs#class-docs");
+    const rule = rows[0].querySelector<HTMLAnchorElement>("a.decision-rule-link")!;
+    expect(rule).not.toBeNull();
+    expect(rule.textContent).toBe("Create approval rule");
+    const href = rule.getAttribute("href")!;
+    expect(href).toBe("/policies/approval-memory?repository=Smana%2Fdocs&class=docs&pr=42");
+    expect(ruleFromQuery(href.slice(href.indexOf("?")))).toMatchObject({ repository: "Smana/docs", class: "docs", pullRequest: 42 });
+    expect(rows[1].querySelector("a.decision-rule-link")).toBeNull();
   });
 });

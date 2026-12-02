@@ -62,6 +62,9 @@ func (s *Server) summaryOf(ctx context.Context, id string, p authn.Principal, af
 	// review or an answer. A caller with no GitHub link gets the zero standing, and keeps what the policy
 	// grants.
 	view := summary.View(fold, id, s.PublicURL+"/r/"+id, sub, s.standing(ctx, room, p), after, s.now())
+	if view.Status.Repository == "" {
+		view.Status.Repository = room.Spec.Repository
+	}
 	if fold.Sealed == "" { // a sealed room takes no next run
 		if q, err := s.Log.Queue(ctx, id); err != nil {
 			s.log().Warn("summary: queue unreadable", "room", id, "err", err)

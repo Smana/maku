@@ -42,7 +42,8 @@ const (
 	// (90 days by default) shortens it at every lookup.
 	defaultGrantDays = 90
 	maxGrantDays     = 365
-	grantsPage       = "/settings/approval-memory"
+	grantsPage       = "/policies/approval-memory"
+	legacyGrantsPage = "/settings/approval-memory"
 )
 
 // grantOutside is what a grant never bypasses (MP9): said with every grant created, so the
@@ -98,9 +99,10 @@ type grantEventView struct {
 	At         time.Time `json:"at"`
 }
 
-// grantRoutes serves the page's direct load and the grant API (human.approvalMemory).
+// grantRoutes serves the page's direct load (canonical + legacy bookmark) and the grant API (human.approvalMemory).
 func (s *Server) grantRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.Handle("GET "+grantsPage, withCSP(index))
+	mux.Handle("GET "+legacyGrantsPage, withCSP(index))
 	mux.HandleFunc("GET /api/approval-memory/grants", s.listGrants)
 	mux.HandleFunc("GET /api/approval-memory/grants/{id}", s.grantDetail)
 	mux.HandleFunc("GET /api/approval-memory/export", s.exportGrants)

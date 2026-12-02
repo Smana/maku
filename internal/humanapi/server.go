@@ -327,6 +327,8 @@ func (s *Server) Routes() http.Handler {
 	}
 	mux.Handle("GET /{$}", withCSP(index))
 	mux.Handle("GET /learning", withCSP(index))
+	mux.Handle("GET /system", withCSP(index))
+	mux.Handle("GET /settings", withCSP(index))
 	mux.Handle("GET /r/{id}", withCSP(index))
 	mux.Handle("GET /assets/{file...}", withCSP(assets))
 	mux.Handle("GET /assets", withCSP(http.NotFoundHandler())) // not the mux's redirect to /assets/

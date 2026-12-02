@@ -1,9 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The install's unsafe settings (GET /api/install, v4 D18) and the factory's private-code warning
-// (v4 D3): a persistent banner above the rooms list and every settings page while the broker lists
-// any. The codes are bounded; an unknown one is ignored. A failed read shows nothing: the page works
-// without it, and its own reads sign in again.
+// The install's unsafe settings (GET /api/install, v4 D18), capabilities, and bounded environment
+// metadata (v4 D3): a persistent banner above the rooms list and every section page while the broker
+// lists any unsafe code. The codes are bounded; an unknown one is ignored. A failed read shows
+// nothing: the page works without it, and its own reads sign in again.
+
+export interface InstallCapabilities {
+  routines?: boolean;
+  policies?: boolean;
+  approvalMemory?: boolean;
+  learning?: boolean;
+}
+
+export interface InstallBrokerEnv {
+  version?: string;
+  namespace?: string;
+  authMode?: string;
+}
+
+export interface InstallFactoryEnv {
+  reachable: boolean;
+  version?: string;
+  name?: string;
+  namespace?: string;
+  defaultHarness?: string;
+  policyStage?: string;
+  hardening?: string;
+  routinesUIWrite?: boolean;
+  demo?: boolean;
+}
+
+export interface InstallInfo {
+  unsafe?: string[];
+  version?: string;
+  environment?: {
+    broker?: InstallBrokerEnv;
+    factory?: InstallFactoryEnv;
+  };
+  capabilities?: InstallCapabilities;
+}
+
+const inFlightInstall = new WeakMap<typeof fetch, Promise<InstallInfo | null>>();
+
+// fetchInstall reads GET /api/install, coalescing concurrent in-flight calls that share the same
+// fetch function so the install banner, primary nav, and section tabs issue one probe per page load.
+export function fetchInstall(get: typeof fetch = fetch): Promise<InstallInfo | null> {
+  const existing = inFlightInstall.get(get);
+  if (existing) return existing;
+  const pending = (async (): Promise<InstallInfo | null> => {
+    try {
+      const r = await get("/api/install", { credentials: "same-origin" });
+      if (!r.ok) return null;
+      const body = (await r.json()) as unknown;
+      return body && typeof body === "object" ? (body as InstallInfo) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const tracked = pending.finally(() => {
+    if (inFlightInstall.get(get) === tracked) inFlightInstall.delete(get);
+  });
+  inFlightInstall.set(get, tracked);
+  return tracked;
+}
 
 const SAYS: Record<string, string> = {
   unsafe_allow_runc: "Runs are not sandboxed: sandbox.unsafeAllowRunc is set.",
@@ -41,12 +100,8 @@ export function renderInstallBanner(unsafe: string[]): HTMLElement | null {
 // mountInstallBanner reads GET /api/install and puts the banner before el, outside the part of the
 // page each view redraws.
 export async function mountInstallBanner(el: HTMLElement, get: typeof fetch = fetch): Promise<void> {
-  try {
-    const r = await get("/api/install", { credentials: "same-origin" });
-    if (!r.ok) return;
-    const body = (await r.json()) as { unsafe?: unknown };
-    if (!Array.isArray(body.unsafe)) return;
-    const b = renderInstallBanner(body.unsafe.filter((c): c is string => typeof c === "string"));
-    if (b) el.before(b);
-  } catch { /* unreadable: no banner */ }
+  const body = await fetchInstall(get);
+  if (!body || !Array.isArray(body.unsafe)) return;
+  const b = renderInstallBanner(body.unsafe.filter((c): c is string => typeof c === "string"));
+  if (b) el.before(b);
 }
