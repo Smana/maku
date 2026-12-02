@@ -803,7 +803,9 @@ func TestRunCreate_DMMaxCostDefaultBounds(t *testing.T) {
 		plan := intake.Plan{Budget: intake.Budget{CeilingUSD: 1.5}, Issues: []intake.Issue{{}}}
 		a := runCreateArgs{Repo: "Smana/pub", Plan: json.RawMessage(mustJSON(t, plan))}
 		e := setup(t, chatReposOn(&starterCatalogue{}, chatLinkTable{}, publicRepos{"smana/pub": true}, false, false),
-			func(s *Server, _ *fanout.Hub, _ *hubView) { s.Catalogue = NewCatalogueCache(capsCatalogue{fail: true}, nil, nil) })
+			func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.Catalogue = NewCatalogueCache(capsCatalogue{fail: true}, nil, nil)
+			})
 		_, err := e.srv.dmMaxCost(t.Context(), sponsoredP, a)
 		if err == nil || !strings.HasPrefix(err.Error(), slackUnavailable+":") {
 			t.Fatalf("dmMaxCost() = %v, want %s:...", err, slackUnavailable)
