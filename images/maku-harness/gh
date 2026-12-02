@@ -87,8 +87,8 @@ if [ -n "$SAFE_OUTPUTS" ]; then
 fi
 GH_TOKEN="$(/usr/local/bin/git-credential-agent token)" || exit 1
 export GH_TOKEN
-# `gh pr create` (alias `new`, also after `-R`/`--repo`) gets the run's
-# provenance footer (SP2 design §5).
+# `gh pr create` (alias `new`) and body-modifying `gh pr edit` (also after
+# `-R`/`--repo`) get the run's provenance footer (SP2 design §5).
 if [ "$1" = pr ]; then
   case "$2" in
     -R | --repo) sub="$4" ;;
@@ -97,6 +97,45 @@ if [ "$1" = pr ]; then
   esac
   case "$sub" in
     create | new) exec /opt/agent/pr_footer.py "$@" ;;
+    edit)
+      has_body=
+      is_help=
+      skip=
+      after_dd=
+      first=1
+      for a in "$@"; do
+        if [ -n "$first" ]; then
+          first=
+          continue
+        fi
+        if [ -n "$after_dd" ]; then
+          break
+        fi
+        if [ -n "$skip" ]; then
+          skip=
+          continue
+        fi
+        case "$a" in
+          --) after_dd=1 ;;
+          -h | --help | --help=true | --help=TRUE | --help=True | --help=1) is_help=1 ;;
+          -b | --body | -F | --body-file)
+            has_body=1
+            skip=1
+            ;;
+          --body=* | --body-file=* | -b?* | -F?*)
+            has_body=1
+            ;;
+          -R | --repo | -B | --base | -m | --milestone | -t | --title | --attach | \
+          --add-assignee | --add-label | --add-project | --add-reviewer | \
+          --remove-assignee | --remove-label | --remove-project | --remove-reviewer)
+            skip=1
+            ;;
+        esac
+      done
+      if [ -n "$has_body" ] && [ -z "$is_help" ]; then
+        exec /opt/agent/pr_footer.py "$@"
+      fi
+      ;;
   esac
 fi
 exec /usr/local/lib/gh-real "$@"

@@ -118,15 +118,100 @@ func dimension(v any, limit int) bool {
 
 // FilterTools keeps the tools/list entries whose name is on the allow-list, in their order.
 // browser_take_screenshot stays listed whatever the run's model: without vision the gate keeps the
-// image for the room and answers the model with text.
+// image for the room and answers the model with text. Its inputSchema drops any filename property
+// so models do not ask Playwright MCP to write a sidecar-local file instead of returning the image.
 func FilterTools(tools []map[string]any) []map[string]any {
 	out := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {
 		if n, ok := t["name"].(string); ok && slices.Contains(Allowed, n) {
+			if n == ScreenshotTool {
+				t = stripScreenshotFilenameSchema(t)
+			}
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// stripScreenshotFilenameSchema returns tool with any "filename" property (and matching required
+// entry) removed from inputSchema, without mutating the caller's maps or slices.
+func stripScreenshotFilenameSchema(tool map[string]any) map[string]any {
+	schema, ok := tool["inputSchema"].(map[string]any)
+	if !ok {
+		return tool
+	}
+	var newProps map[string]any
+	propsChanged := false
+	if props, ok := schema["properties"].(map[string]any); ok {
+		for k := range props {
+			if strings.EqualFold(k, "filename") {
+				propsChanged = true
+				break
+			}
+		}
+		if propsChanged {
+			newProps = make(map[string]any, len(props))
+			for k, v := range props {
+				if !strings.EqualFold(k, "filename") {
+					newProps[k] = v
+				}
+			}
+		}
+	}
+	var newReq any
+	reqChanged := false
+	reqEmpty := false
+	switch req := schema["required"].(type) {
+	case []any:
+		filtered := make([]any, 0, len(req))
+		for _, item := range req {
+			if s, ok := item.(string); ok && strings.EqualFold(s, "filename") {
+				reqChanged = true
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		if reqChanged {
+			newReq = filtered
+			reqEmpty = len(filtered) == 0
+		}
+	case []string:
+		filtered := make([]string, 0, len(req))
+		for _, s := range req {
+			if strings.EqualFold(s, "filename") {
+				reqChanged = true
+				continue
+			}
+			filtered = append(filtered, s)
+		}
+		if reqChanged {
+			newReq = filtered
+			reqEmpty = len(filtered) == 0
+		}
+	}
+	if !propsChanged && !reqChanged {
+		return tool
+	}
+	schemaCopy := make(map[string]any, len(schema))
+	for k, v := range schema {
+		schemaCopy[k] = v
+	}
+	if propsChanged {
+		schemaCopy["properties"] = newProps
+	}
+	if reqChanged {
+		if reqEmpty {
+			delete(schemaCopy, "required")
+		} else {
+			schemaCopy["required"] = newReq
+		}
+	}
+	toolCopy := make(map[string]any, len(tool))
+	for k, v := range tool {
+		toolCopy[k] = v
+	}
+	toolCopy["inputSchema"] = schemaCopy
+	return toolCopy
 }
 
 // Counter is a run's screenshot count, persisted in Path as a decimal so a restarted sidecar

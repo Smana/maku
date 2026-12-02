@@ -113,6 +113,77 @@ func TestFilterTools(t *testing.T) {
 	}
 }
 
+func TestFilterToolsStripsScreenshotFilename(t *testing.T) {
+	shotProps := map[string]any{
+		"scale":    map[string]any{"type": "string"},
+		"filename": map[string]any{"type": "string"},
+		"fullPage": map[string]any{"type": "boolean"},
+	}
+	shotReq := []any{"scale", "filename"}
+	snapProps := map[string]any{"filename": map[string]any{"type": "string"}}
+	in := []map[string]any{
+		{
+			"name": "browser_take_screenshot",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"properties": shotProps,
+				"required":   shotReq,
+			},
+		},
+		{
+			"name": "browser_snapshot",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"properties": snapProps,
+			},
+		},
+	}
+	got := FilterTools(in)
+	if len(got) != 2 {
+		t.Fatalf("got %d tools", len(got))
+	}
+	schema := got[0]["inputSchema"].(map[string]any)
+	props := schema["properties"].(map[string]any)
+	if _, ok := props["filename"]; ok {
+		t.Errorf("filename was not removed from properties: %v", props)
+	}
+	if _, ok := props["scale"]; !ok {
+		t.Errorf("scale was dropped: %v", props)
+	}
+	if _, ok := props["fullPage"]; !ok {
+		t.Errorf("fullPage was dropped: %v", props)
+	}
+	req := schema["required"].([]any)
+	if len(req) != 1 || req[0] != "scale" {
+		t.Errorf("required = %v, want [scale]", req)
+	}
+	// Caller's input maps and slices are not mutated.
+	if _, ok := shotProps["filename"]; !ok || len(shotReq) != 2 {
+		t.Errorf("caller input mutated: props=%v req=%v", shotProps, shotReq)
+	}
+	// Other tools are left untouched.
+	if _, ok := got[1]["inputSchema"].(map[string]any)["properties"].(map[string]any)["filename"]; !ok {
+		t.Error("non-screenshot tool schema was altered")
+	}
+
+	// When filename is the only required field (including case variants / []string), required is deleted.
+	onlyReq := FilterTools([]map[string]any{{
+		"name": "browser_take_screenshot",
+		"inputSchema": map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"fileName": map[string]any{"type": "string"}},
+			"required":   []string{"fileName"},
+		},
+	}})
+	s2 := onlyReq[0]["inputSchema"].(map[string]any)
+	if _, ok := s2["required"]; ok {
+		t.Errorf("empty required key should be omitted: %v", s2)
+	}
+	if len(s2["properties"].(map[string]any)) != 0 {
+		t.Errorf("fileName was not removed: %v", s2["properties"])
+	}
+}
+
 func TestCounterSurvivesRestart(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "count")
 	c := &Counter{Path: p, Max: 2}

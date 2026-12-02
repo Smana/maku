@@ -25,14 +25,22 @@ type upstream struct {
 	sse bool
 	png []byte
 
-	mu      sync.Mutex
-	called  map[string]int
-	headers []http.Header
+	mu       sync.Mutex
+	called   map[string]int
+	headers  []http.Header
+	lastArgs map[string]map[string]any
+	lastMeta map[string]map[string]any
 }
 
 func fakeUpstream(t *testing.T, sse bool) *upstream {
 	t.Helper()
-	u := &upstream{sse: sse, png: noisePNG(t, 560, 560), called: map[string]int{}}
+	u := &upstream{
+		sse:      sse,
+		png:      noisePNG(t, 560, 560),
+		called:   map[string]int{},
+		lastArgs: map[string]map[string]any{},
+		lastMeta: map[string]map[string]any{},
+	}
 	if len(u.png) < 800<<10 {
 		t.Fatalf("fixture %d bytes", len(u.png))
 	}
@@ -55,17 +63,33 @@ func (u *upstream) calls(name string) int {
 	return u.called[name]
 }
 
+func (u *upstream) args(name string) map[string]any {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.lastArgs[name]
+}
+
+func (u *upstream) meta(name string) map[string]any {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.lastMeta[name]
+}
+
 func (u *upstream) post(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
 		Params struct {
-			Name string `json:"name"`
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+			Meta      map[string]any `json:"_meta"`
 		} `json:"params"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	u.mu.Lock()
 	u.called[req.Params.Name]++
+	u.lastArgs[req.Params.Name] = req.Params.Arguments
+	u.lastMeta[req.Params.Name] = req.Params.Meta
 	u.headers = append(u.headers, r.Header.Clone())
 	u.mu.Unlock()
 	w.Header().Set("Mcp-Session-Id", "s-1")
@@ -78,14 +102,30 @@ func (u *upstream) post(w http.ResponseWriter, r *http.Request) {
 	case req.Method == "tools/list":
 		var tools []map[string]any
 		for _, n := range []string{"browser_navigate", "browser_snapshot", "browser_take_screenshot", "browser_evaluate", "browser_run_code_unsafe", "browser_click", "browser_file_upload"} {
-			tools = append(tools, map[string]any{"name": n, "inputSchema": map[string]any{"type": "object"}})
+			schema := map[string]any{"type": "object"}
+			if n == ScreenshotTool {
+				schema["properties"] = map[string]any{
+					"scale":    map[string]any{"type": "string"},
+					"filename": map[string]any{"type": "string"},
+					"fullPage": map[string]any{"type": "boolean"},
+				}
+				schema["required"] = []string{"filename"}
+			}
+			tools = append(tools, map[string]any{"name": n, "inputSchema": schema})
 		}
 		result = map[string]any{"tools": tools}
 	case req.Params.Name == ScreenshotTool:
-		result = map[string]any{"content": []map[string]any{
-			{"type": "text", "text": "### Result\n- [Screenshot of viewport](../../tmp/out/page-1.png)\n### Ran Playwright code\n"},
-			{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(u.png)},
-		}}
+		// Real @playwright/mcp writes to disk and omits the inline image when filename is passed.
+		if hasFilenameArg(req.Params.Arguments) {
+			result = map[string]any{"content": []map[string]any{
+				{"type": "text", "text": "### Result\n- [Screenshot of viewport](/tmp/out/page-1.png)\n"},
+			}}
+		} else {
+			result = map[string]any{"content": []map[string]any{
+				{"type": "text", "text": "### Result\n- [Screenshot of viewport](../../tmp/out/page-1.png)\n### Ran Playwright code\n"},
+				{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(u.png)},
+			}}
+		}
 	default:
 		result = map[string]any{"content": []map[string]any{{"type": "text",
 			"text": "### Page\n- Page URL: http://127.0.0.1:8080/docs\n- Page Title: Docs\n- [Snapshot](../../tmp/out/page-2.yml)\n"}}}
@@ -436,6 +476,86 @@ func TestProxyServesTheKeepReadOnly(t *testing.T) {
 		if w := serve(t, g.h, c.method, c.path, "", nil); w.Code != c.status {
 			t.Errorf("%s %s: %d, want %d", c.method, c.path, w.Code, c.status)
 		}
+	}
+}
+
+func TestProxyHidesAndStripsScreenshotFilename(t *testing.T) {
+	for _, sse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sse=%v", sse), func(t *testing.T) {
+			up := fakeUpstream(t, sse)
+			g := newGate(t, up, 3, true)
+
+			// (i) tools/list hides filename from browser_take_screenshot's inputSchema.
+			list := rpc(t, g.h, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+			var shotTool map[string]any
+			for _, tl := range list["result"].(map[string]any)["tools"].([]any) {
+				m := tl.(map[string]any)
+				if m["name"] == ScreenshotTool {
+					shotTool = m
+					break
+				}
+			}
+			if shotTool == nil {
+				t.Fatal("browser_take_screenshot missing from tools/list")
+			}
+			schema := shotTool["inputSchema"].(map[string]any)
+			props := schema["properties"].(map[string]any)
+			if _, ok := props["filename"]; ok {
+				t.Errorf("tools/list still exposes filename: %v", props)
+			}
+			if _, ok := props["scale"]; !ok {
+				t.Errorf("tools/list dropped scale: %v", props)
+			}
+			if _, ok := props["fullPage"]; !ok {
+				t.Errorf("tools/list dropped fullPage: %v", props)
+			}
+			if _, ok := schema["required"]; ok {
+				t.Errorf("tools/list kept filename-only required: %v", schema["required"])
+			}
+
+			// (ii) tools/call with filename forwards remaining args (and _meta) without filename
+			// and captures the returned image cleanly.
+			rpc(t, g.h, navigate)
+			res := rpc(t, g.h, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_take_screenshot","arguments":{"scale":"css","filename":"/tmp/out/a.png"},"_meta":{"traceparent":"00-abc"}}}`)
+			if got := up.args(ScreenshotTool); len(got) != 1 || got["scale"] != "css" {
+				t.Errorf("upstream arguments = %v, want {scale: css}", got)
+			}
+			if meta := up.meta(ScreenshotTool); meta["traceparent"] != "00-abc" {
+				t.Errorf("upstream _meta = %v, want traceparent preserved", meta)
+			}
+			if n := imageBytes(t, res); n == 0 || n > ImageLimit {
+				t.Errorf("image %d bytes", n)
+			}
+
+			// Case-variant fileName is also stripped.
+			res = rpc(t, g.h, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_take_screenshot","arguments":{"scale":"device","fileName":"/tmp/out/b.png"}}}`)
+			if got := up.args(ScreenshotTool); len(got) != 1 || got["scale"] != "device" {
+				t.Errorf("upstream arguments (fileName) = %v, want {scale: device}", got)
+			}
+			if n := imageBytes(t, res); n == 0 || n > ImageLimit {
+				t.Errorf("image (fileName) %d bytes", n)
+			}
+
+			// filename-only arguments forwards an empty object {} and still captures the image.
+			res = rpc(t, g.h, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_take_screenshot","arguments":{"filename":"/tmp/out/c.png"}}}`)
+			if got := up.args(ScreenshotTool); got == nil || len(got) != 0 {
+				t.Errorf("upstream arguments (filename-only) = %#v, want empty map", got)
+			}
+			if n := imageBytes(t, res); n == 0 || n > ImageLimit {
+				t.Errorf("image (filename-only) %d bytes", n)
+			}
+
+			shots, err := g.keep.List(0)
+			if err != nil || len(shots) != 3 {
+				t.Fatalf("kept shots = %+v, err = %v", shots, err)
+			}
+			if strings.Contains(g.logs.String(), "screenshot answer carried no image") {
+				t.Errorf("unexpected missing-image warning: %s", g.logs)
+			}
+			if !strings.Contains(g.logs.String(), "stripped screenshot filename") {
+				t.Errorf("expected strip log: %s", g.logs)
+			}
+		})
 	}
 }
 

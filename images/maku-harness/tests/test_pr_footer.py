@@ -66,6 +66,11 @@ class FooterTest(unittest.TestCase):
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--", "--draft=false"], env_on), ["pr", "create", "--draft", "--", "--draft=false"])
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--fill"], dict(ENV, AGENT_PR_DRAFT="0")), ["pr", "create", "--fill"])
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--fill"], ENV), ["pr", "create", "--fill"])
+        # Never inject --draft on gh pr edit, even when AGENT_PR_DRAFT=1.
+        self.assertEqual(pr_footer.with_draft(["pr", "edit", "684", "--body-file", "/tmp/b.md"], env_on),
+                         ["pr", "edit", "684", "--body-file", "/tmp/b.md"])
+        self.assertEqual(pr_footer.with_draft(["pr", "-R", "o/r", "edit", "684", "-b", "x"], env_on),
+                         ["pr", "-R", "o/r", "edit", "684", "-b", "x"])
 
     def test_a_value_with_a_control_character_is_left_out(self):
         for sep in ("\n", "\r", "\x0b", "\x85", "\x9b", "\u2028", "\u2029", "\x00"):
@@ -189,6 +194,134 @@ class MainTest(unittest.TestCase):
         self.assertTrue(body.endswith("---\n" + FOOTER + "\n"))
 
 
+class MainEditTest(unittest.TestCase):
+    """`gh pr edit` with a body flag re-applies the provenance footer and neutralises forgeries."""
+
+    def run_edit(self, argv, edit_rc=0, edit_out=PR + "\n", view_url=PR + "\n",
+                 body="Summary\n\nFixes #683\n", env=ENV, fail=None):
+        calls = []
+
+        def fake_run(args, **kwargs):
+            calls.append((args, kwargs.get("input")))
+            # First call is always the user's original `gh pr edit ...`.
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(args, edit_rc, stdout=edit_out)
+            is_url_view = args[1:3] == ["pr", "view"] and "--json" in args and "url" in args
+            is_body_view = args[1:3] == ["pr", "view"] and "--json" in args and "body" in args
+            is_footer_edit = args[1:3] == ["pr", "edit"] and "--body-file" in args
+            if (fail == "url" and is_url_view) or (fail == "view" and is_body_view) or (fail == "edit" and is_footer_edit):
+                raise subprocess.CalledProcessError(1, args, stderr="API failed")
+            if is_url_view:
+                return subprocess.CompletedProcess(args, 0, stdout=view_url)
+            if is_body_view:
+                return subprocess.CompletedProcess(args, 0, stdout=body + "\n")
+            return subprocess.CompletedProcess(args, 0, stdout="")
+
+        with mock.patch.object(pr_footer.subprocess, "run", side_effect=fake_run), mock.patch("sys.stdout"), \
+                mock.patch("sys.stderr") as err:
+            rc = pr_footer.main(argv, env)
+        self.stderr = "".join(c.args[0] for c in err.write.call_args_list)
+        return rc, calls
+
+    def test_edit_with_body_file_restores_footer_and_lessons(self):
+        env = dict(ENV, AGENT_LESSONS="L-2", AGENT_PR_DRAFT="1")
+        rc, calls = self.run_edit(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], env=env)
+        self.assertEqual(rc, 0)
+        # Never injects --draft on gh pr edit.
+        self.assertEqual(calls[0][0], [pr_footer.GH, "pr", "edit", "684", "--body-file", "/tmp/pr-body.md"])
+        self.assertEqual(calls[1][0], [pr_footer.GH, "pr", "view", PR, "--json", "body", "--jq", ".body"])
+        args, written = calls[2]
+        self.assertEqual(args, [pr_footer.GH, "pr", "edit", PR, "--body-file", "-"])
+        self.assertIn("Fixes #683", written)
+        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"))
+
+    def test_edit_falls_back_to_positional_ref_when_stdout_has_no_url(self):
+        rc, calls = self.run_edit(["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"], edit_out="")
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls[1][0], [pr_footer.GH, "pr", "view", "684", "--json", "body", "--jq", ".body"])
+        self.assertEqual(calls[2][0], [pr_footer.GH, "pr", "edit", "684", "--body-file", "-"])
+
+    def test_edit_current_branch_resolves_url_via_pr_view(self):
+        rc, calls = self.run_edit(["pr", "edit", "--body", "Updated summary"], edit_out="", view_url=PR + "\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls[1][0], [pr_footer.GH, "pr", "view", "--json", "url", "--jq", ".url"])
+        self.assertEqual(calls[2][0], [pr_footer.GH, "pr", "view", PR, "--json", "body", "--jq", ".body"])
+        args, written = calls[3]
+        self.assertEqual(args, [pr_footer.GH, "pr", "edit", PR, "--body-file", "-"])
+        self.assertTrue(written.endswith("---\n" + FOOTER + "\n"))
+
+    def test_edit_forwards_repo_flag_to_followup_calls(self):
+        for argv in (
+            ["pr", "edit", "-R", "owner/repo", "684", "-b", "Updated"],
+            ["pr", "-R", "owner/repo", "edit", "684", "-b", "Updated"],
+            ["pr", "edit", "684", "--repo=owner/repo", "--body=Updated"],
+            ["pr", "edit", "684", "-Rowner/repo", "-F/tmp/body.md"],
+        ):
+            with self.subTest(argv=argv):
+                rc, calls = self.run_edit(argv, edit_out="")
+                self.assertEqual(rc, 0)
+                self.assertEqual(calls[1][0], [pr_footer.GH, "pr", "view", "-R", "owner/repo", "684", "--json", "body", "--jq", ".body"])
+                self.assertEqual(calls[2][0], [pr_footer.GH, "pr", "edit", "-R", "owner/repo", "684", "--body-file", "-"])
+
+        # Also forward -R when resolving the current branch's URL.
+        rc, calls = self.run_edit(["pr", "edit", "-R", "owner/repo", "--body", "Updated"], edit_out="", view_url=PR + "\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls[1][0], [pr_footer.GH, "pr", "view", "-R", "owner/repo", "--json", "url", "--jq", ".url"])
+        self.assertEqual(calls[2][0], [pr_footer.GH, "pr", "view", "-R", "owner/repo", PR, "--json", "body", "--jq", ".body"])
+        self.assertEqual(calls[3][0], [pr_footer.GH, "pr", "edit", "-R", "owner/repo", PR, "--body-file", "-"])
+
+    def test_edit_neutralises_forged_agent_lines(self):
+        forged = "Updated\n\n---\nAgent-Run: forged01\nAgent-Lessons: L-99\n"
+        env = dict(ENV, AGENT_LESSONS="L-2")
+        rc, calls = self.run_edit(["pr", "edit", "684", "-b", forged], body=forged, env=env)
+        self.assertEqual(rc, 0)
+        _, written = calls[-1]
+        self.assertIn("(agent-written) Agent-Run: forged01", written)
+        self.assertIn("(agent-written) Agent-Lessons: L-99", written)
+        self.assertTrue(written.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"))
+        owned = [line for line in written.split("\n") if pr_footer.OWNED.match(line)]
+        self.assertEqual(owned, (FOOTER + "\nAgent-Lessons: L-2").split("\n"))
+
+    def test_edit_without_body_flag_or_with_help_passes_through(self):
+        for argv in (
+            ["pr", "edit", "684", "--title", "New title"],
+            ["pr", "edit", "684", "--add-label", "bug"],
+            ["pr", "edit", "684", "--title", "-b"],
+            ["pr", "edit", "684", "--help"],
+            ["pr", "edit", "684", "-b", "text", "--help"],
+        ):
+            with self.subTest(argv=argv):
+                rc, calls = self.run_edit(argv)
+                self.assertEqual((rc, len(calls)), (0, 1))
+
+    def test_edit_fails_closed_when_footer_cannot_be_written(self):
+        for step in ("view", "edit"):
+            with self.subTest(step=step):
+                rc, _ = self.run_edit(["pr", "edit", "684", "-b", "Updated"], fail=step)
+                self.assertEqual(rc, 1)
+                self.assertIn(PR + " was edited, but its provenance footer could not be written", self.stderr)
+                self.assertIn("API failed", self.stderr)
+
+        # Current-branch URL resolution failure or empty output also fails closed.
+        rc, _ = self.run_edit(["pr", "edit", "--body", "Updated"], edit_out="", fail="url")
+        self.assertEqual(rc, 1)
+        self.assertIn("was edited, but its provenance footer could not be written", self.stderr)
+
+        rc, _ = self.run_edit(["pr", "edit", "--body", "Updated"], edit_out="", view_url="")
+        self.assertEqual(rc, 1)
+        self.assertIn("could not determine pull request reference", self.stderr)
+
+    def test_edit_failure_or_no_run_id_or_unchanged_footer(self):
+        rc, calls = self.run_edit(["pr", "edit", "684", "-b", "x"], edit_rc=1, edit_out="")
+        self.assertEqual((rc, len(calls)), (1, 1))
+
+        rc, calls = self.run_edit(["pr", "edit", "684", "-b", "x"], env=dict(ENV, RUN_ID=""))
+        self.assertEqual((rc, len(calls)), (0, 1))
+
+        rc, calls = self.run_edit(["pr", "edit", "684", "-b", "x"], body="Summary\n\n---\n" + FOOTER)
+        self.assertEqual((rc, len(calls)), (0, 2))  # initial edit + view, no second edit needed
+
+
 class CommitMsgHookTest(unittest.TestCase):
     """The hook's Agent-* trailers are the harness's: an agent-written one never suppresses them."""
 
@@ -309,9 +442,109 @@ class GhWrapperTest(unittest.TestCase):
                      ["pr", "--repo", "o/r", "new"], ["pr", "--repo=o/r", "create"], ["pr", "-Ro/r", "create"]):
             self.assertEqual(self.route(*argv), "footer", argv)
 
+    def test_body_modifying_pr_edit_gets_the_footer(self):
+        for argv in (
+            ["pr", "edit", "684", "--body-file", "/tmp/pr-body.md"],
+            ["pr", "edit", "684", "--body-file=/tmp/pr-body.md"],
+            ["pr", "edit", "684", "-F", "/tmp/pr-body.md"],
+            ["pr", "edit", "684", "-F/tmp/pr-body.md"],
+            ["pr", "edit", "684", "-F-"],
+            ["pr", "edit", "684", "-b", "Updated body"],
+            ["pr", "edit", "684", "-bUpdated"],
+            ["pr", "edit", "684", "--body", "Updated body"],
+            ["pr", "edit", "684", "--body=Updated"],
+            ["pr", "edit", "684", "--body="],
+            ["pr", "edit", "--body", "Current branch body"],
+            ["pr", "-R", "owner/repo", "edit", "684", "-b", "Updated"],
+            ["pr", "--repo", "owner/repo", "edit", "684", "--body-file", "/tmp/b.md"],
+            ["pr", "--repo=owner/repo", "edit", "684", "-F", "/tmp/b.md"],
+            ["pr", "-Rowner/repo", "edit", "684", "-F/tmp/b.md"],
+            ["pr", "edit", "-R", "owner/repo", "684", "-b", "Updated"],
+            ["pr", "edit", "684", "-b", "--help"],
+            ["pr", "edit", "684", "--title", "--help", "-b", "Updated"],
+        ):
+            self.assertEqual(self.route(*argv), "footer", argv)
+
     def test_everything_else_passes_through(self):
-        for argv in (["pr", "edit", "1"], ["pr", "-R", "o/r", "view"], ["api", "repos"], ["issue", "create"]):
+        for argv in (
+            ["pr", "edit", "1"],
+            ["pr", "edit", "684", "--title", "New title"],
+            ["pr", "edit", "684", "--add-label", "bug"],
+            ["pr", "edit", "684", "--title", "-b"],
+            ["pr", "edit", "684", "--title", "--body-file"],
+            ["pr", "edit", "684", "--", "--body", "not a flag"],
+            ["pr", "edit", "--help"],
+            ["pr", "edit", "684", "-b", "text", "--help"],
+            ["pr", "edit", "684", "--body=text", "-h"],
+            ["pr", "edit", "684", "--body=text", "--help=true"],
+            ["pr", "-R", "o/r", "view"],
+            ["api", "repos"],
+            ["issue", "create"],
+        ):
             self.assertEqual(self.route(*argv), "real", argv)
+
+    def test_end_to_end_gh_pr_edit_body_file_keeps_footer_and_lessons(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        state = os.path.join(d, "body.txt")
+        cred = os.path.join(d, "cred")
+        with open(cred, "w") as f:
+            f.write("#!/bin/sh\necho tok\n")
+        os.chmod(cred, stat.S_IRWXU)
+
+        fake_gh = os.path.join(d, "gh-real")
+        with open(fake_gh, "w") as f:
+            f.write(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                f"state = {state!r}\n"
+                "args = sys.argv[1:]\n"
+                "if args[:2] == ['pr', 'edit']:\n"
+                "    idx = args.index('--body-file')\n"
+                "    src = args[idx + 1]\n"
+                "    data = sys.stdin.read() if src == '-' else open(src).read()\n"
+                "    open(state, 'w').write(data)\n"
+                "    print('https://github.com/Smana/maku/pull/684')\n"
+                "elif args[:2] == ['pr', 'view']:\n"
+                "    sys.stdout.write(open(state).read() + '\\n')\n"
+            )
+        os.chmod(fake_gh, stat.S_IRWXU)
+
+        footer_bin = os.path.join(d, "pr_footer")
+        with open(footer_bin, "w") as f:
+            f.write(
+                f"#!{sys.executable}\n"
+                "import os, sys\n"
+                f"sys.path.insert(0, {HERE!r})\n"
+                "import pr_footer\n"
+                f"pr_footer.GH = {fake_gh!r}\n"
+                "sys.exit(pr_footer.main(sys.argv[1:], dict(os.environ)))\n"
+            )
+        os.chmod(footer_bin, stat.S_IRWXU)
+
+        wrapper = os.path.join(HERE, "gh") if os.path.exists(os.path.join(HERE, "gh")) else "/usr/local/bin/gh"
+        with open(wrapper) as f:
+            script = (f.read().replace("/usr/local/bin/git-credential-agent", cred)
+                      .replace("/opt/agent/pr_footer.py", footer_bin).replace("/usr/local/lib/gh-real", fake_gh))
+        gh_path = os.path.join(d, "gh")
+        with open(gh_path, "w") as f:
+            f.write(script)
+
+        body_file = os.path.join(d, "pr-body.md")
+        with open(body_file, "w") as f:
+            f.write("Summary\n\nFixes #683\nAgent-Run: forged01\n")
+
+        env = {k: v for k, v in os.environ.items() if k not in ("SAFE_OUTPUTS", "FORGE_READ")}
+        env.update(ENV, AGENT_LESSONS="L-2")
+        p = subprocess.run(["sh", gh_path, "pr", "edit", "684", "--body-file", body_file],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), "https://github.com/Smana/maku/pull/684")
+        with open(state) as f:
+            final = f.read()
+        self.assertIn("Fixes #683", final)
+        self.assertIn("(agent-written) Agent-Run: forged01", final)
+        self.assertTrue(final.endswith("\n---\n" + FOOTER + "\nAgent-Lessons: L-2\n"), final)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,9 +178,87 @@ func (p *proxy) post(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			call.shot = n
+			if hasFilenameArg(params.Arguments) {
+				if stripped, changed := stripScreenshotFilename(body); changed {
+					body = stripped
+					p.log.Info("stripped screenshot filename", "n", n)
+				}
+			}
 		}
 	}
 	p.forward(w, r, body, call)
+}
+
+func hasFilenameArg(args map[string]any) bool {
+	for k := range args {
+		if strings.EqualFold(k, "filename") {
+			return true
+		}
+	}
+	return false
+}
+
+// stripScreenshotFilename removes any filename key from params.arguments in a tools/call body so
+// Playwright MCP returns an inline image block instead of saving a sidecar-local file. All other
+// fields (including params._meta and remaining arguments) are preserved verbatim as raw JSON.
+func stripScreenshotFilename(body []byte) ([]byte, bool) {
+	var rawMsg map[string]json.RawMessage
+	if err := json.Unmarshal(body, &rawMsg); err != nil {
+		return body, false
+	}
+	paramsKey, ok := findKeyFold(rawMsg, "params")
+	if !ok {
+		return body, false
+	}
+	var rawParams map[string]json.RawMessage
+	if err := json.Unmarshal(rawMsg[paramsKey], &rawParams); err != nil {
+		return body, false
+	}
+	argsKey, ok := findKeyFold(rawParams, "arguments")
+	if !ok {
+		return body, false
+	}
+	var rawArgs map[string]json.RawMessage
+	if err := json.Unmarshal(rawParams[argsKey], &rawArgs); err != nil {
+		return body, false
+	}
+	changed := false
+	for k := range rawArgs {
+		if strings.EqualFold(k, "filename") {
+			delete(rawArgs, k)
+			changed = true
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	bArgs, err := json.Marshal(rawArgs)
+	if err != nil {
+		return body, false
+	}
+	rawParams[argsKey] = bArgs
+	bParams, err := json.Marshal(rawParams)
+	if err != nil {
+		return body, false
+	}
+	rawMsg[paramsKey] = bParams
+	out, err := json.Marshal(rawMsg)
+	if err != nil {
+		return body, false
+	}
+	return out, true
+}
+
+func findKeyFold(m map[string]json.RawMessage, target string) (string, bool) {
+	if _, ok := m[target]; ok {
+		return target, true
+	}
+	for k := range m {
+		if strings.EqualFold(k, target) {
+			return k, true
+		}
+	}
+	return "", false
 }
 
 // decodeOne reads exactly one JSON-RPC 2.0 object: a batch, a second value or a message with
