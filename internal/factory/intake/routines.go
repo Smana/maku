@@ -752,6 +752,9 @@ func (s *Scheduler) runRoutineProbe(ctx context.Context, cfg *config.Config, rc 
 			pendingKey: cacheKey,
 		}, nil
 
+	case config.ProbeIssues:
+		return s.issuesProbe(ctx, cfg, rc, rr, tasks, now, useCache)
+
 	default:
 		return routineProbeResult{}, fmt.Errorf("intake: unknown routine probe %q", rr.Probe.Kind)
 	}

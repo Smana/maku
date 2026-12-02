@@ -4,12 +4,18 @@ package intake
 
 import (
 	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -54,7 +60,7 @@ func gapCandidates(issues []forge.Issue, author, prefix string, skip map[string]
 // every task that works a gap, whatever started it. A task of routine gives its findingIDs; a
 // label-intake task (source kind issue) its issue number and the resource its snapshot's title
 // line names after prefix. A task counts while it is not terminal, for window once it ended, and
-// for rejectWindow once it ended Closed or Reverted.
+// for rejectWindow once it ended Closed or Reverted; a terminal task with no end time counts.
 func collectSkipGapKeys(tasks []v1alpha1.Task, repo, routine, prefix string, window, rejectWindow time.Duration, now time.Time) map[string]bool {
 	skip := map[string]bool{}
 	for i := range tasks {
@@ -90,5 +96,159 @@ func gapTaskCounts(t *v1alpha1.Task, window, rejectWindow time.Duration, now tim
 		w = max(w, rejectWindow)
 	}
 	ts := taskEndedTime(t)
-	return ts != nil && now.Sub(*ts) < w
+	// A terminal task with no end time still holds its gap: failing closed files nothing twice.
+	return ts == nil || now.Sub(*ts) < w
+}
+
+// maxKBEntryReads bounds the entries one issues probe reads on the default branch: past it the
+// probe files nothing rather than guess whether an entry exists.
+const maxKBEntryReads = 200
+
+// kbDirs are where a knowledge base keeps its entries: the root and incidents/.
+var kbDirs = []string{"", "incidents"}
+
+// issuesProbeForge is what the issues probe reads beyond ScheduleForge: the open issues one login
+// opened, oldest first, and a directory of the default branch. *forge.GitHub has both.
+type issuesProbeForge interface {
+	OpenIssuesBy(ctx context.Context, creator string) ([]forge.Issue, error)
+	DefaultBranchDir(ctx context.Context, dir string) ([]forge.DirEntry, bool, error)
+}
+
+// issuesProbe (kb-gaps, spec §1 v2) works the oldest open issue rr's author opened whose title
+// names a resource after rr's prefix, unless a task holds that resource or issue
+// (collectSkipGapKeys) or an entry on the default branch already names the resource. One task per
+// run: its text is rr's prompt and the issue, fenced, and it is untrusted. A candidate set already
+// found covered is not read again until it changes.
+//
+// The skip set is built from a fresh Task list (freshGapTasks), not the scheduler's possibly
+// cached one: a gap task created moments earlier must already hold its resource. The resource is
+// untrusted text: it is only compared as a string and written into finding ids, never used as a
+// path, a URL segment or an argument.
+func (s *Scheduler) issuesProbe(ctx context.Context, cfg *config.Config, rc *config.Repository, rr *config.ResolvedRoutine, tasks []v1alpha1.Task, now time.Time, useCache bool) (routineProbeResult, error) {
+	gh, _, err := s.conns(rc)
+	if err != nil {
+		return routineProbeResult{}, err
+	}
+	if gh == nil {
+		return routineProbeResult{}, nil
+	}
+	ir, ok := gh.(issuesProbeForge)
+	if !ok {
+		return routineProbeResult{}, fmt.Errorf("intake: the GitHub connection for %s cannot list issues", rc.Name)
+	}
+	issues, err := ir.OpenIssuesBy(ctx, rr.ProbeAuthor)
+	switch {
+	case errors.Is(err, forge.ErrIssuesTruncated):
+		s.log().Info("issues probe read the oldest open issues only", "routine", rr.Name, "read", len(issues))
+	case err != nil:
+		return routineProbeResult{}, err
+	}
+	if len(issues) == 0 {
+		return routineProbeResult{}, nil
+	}
+	tasks, err = s.freshGapTasks(ctx, tasks)
+	if err != nil {
+		return routineProbeResult{}, err
+	}
+	skip := collectSkipGapKeys(tasks, rc.Name, rr.Name, rr.ProbeTitlePrefix, rr.Cooldown, max(rr.Cooldown, findingRejectMemoryWindow), now)
+	cands := gapCandidates(issues, rr.ProbeAuthor, rr.ProbeTitlePrefix, skip)
+	if len(cands) == 0 {
+		return routineProbeResult{}, nil
+	}
+	cacheKey := "routine:" + rc.Name + ":" + rr.Name
+	pairKey := gapsCacheKey(cands)
+	if useCache {
+		if hit, _ := s.lookupRoutineCache(cacheKey, pairKey); hit {
+			return routineProbeResult{}, nil
+		}
+	}
+	kb, err := kbResources(ctx, gh, ir)
+	if err != nil {
+		return routineProbeResult{}, err
+	}
+	for _, c := range cands {
+		if kb[c.resource] {
+			continue
+		}
+		text, ok := upkeep.RenderIssueText(rr.DefaultPrompt, c.issue, s.nonce(), cfg.Caps.MaxTextBytes)
+		if !ok {
+			s.log().Info("issues probe text cap leaves no room", "routine", rr.Name, "issue", c.issue.Number)
+			break
+		}
+		if useCache {
+			s.markRoutinePending(cacheKey, pairKey)
+		}
+		return routineProbeResult{
+			found:      true,
+			text:       text,
+			trust:      "untrusted",
+			findingIDs: []string{"resource:" + c.resource, "issue:" + strconv.Itoa(c.issue.Number)},
+			pendingKey: cacheKey,
+		}, nil
+	}
+	if useCache {
+		s.rememberRoutine(cacheKey, pairKey, false)
+	}
+	return routineProbeResult{}, nil
+}
+
+// freshGapTasks is the namespace's Tasks read through APIReader, past the informer cache, so a
+// task created a moment ago is seen; without an APIReader, the caller's list.
+func (s *Scheduler) freshGapTasks(ctx context.Context, tasks []v1alpha1.Task) ([]v1alpha1.Task, error) {
+	if s.APIReader == nil {
+		return tasks, nil
+	}
+	var l v1alpha1.TaskList
+	if err := s.APIReader.List(ctx, &l, client.InNamespace(s.Namespace)); err != nil {
+		return nil, fmt.Errorf("intake: list tasks for the issues probe: %w", err)
+	}
+	return l.Items, nil
+}
+
+// gapsCacheKey is the candidate set's issue numbers, in order.
+func gapsCacheKey(cands []gapCandidate) string {
+	var b strings.Builder
+	for i, c := range cands {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(c.issue.Number))
+	}
+	return b.String()
+}
+
+// kbResources is the set of frontmatter resource: values of the Markdown entries on the default
+// branch, at the root and under incidents/, reserved files left out. It reads at most
+// maxKBEntryReads entries; past that it is an error.
+func kbResources(ctx context.Context, files ScheduleForge, dirs issuesProbeForge) (map[string]bool, error) {
+	out := map[string]bool{}
+	reads := 0
+	for _, dir := range kbDirs {
+		entries, found, err := dirs.DefaultBranchDir(ctx, dir)
+		if err != nil {
+			return nil, fmt.Errorf("intake: list knowledge-base entries: %w", err)
+		}
+		if !found {
+			continue
+		}
+		for _, e := range entries {
+			if e.Type != "file" || !strings.HasSuffix(strings.ToLower(e.Path), ".md") || upkeep.ReservedKBFile(e.Path) {
+				continue
+			}
+			if reads++; reads > maxKBEntryReads {
+				return nil, fmt.Errorf("intake: more than %d knowledge-base entries on the default branch", maxKBEntryReads)
+			}
+			text, _, found, err := files.DefaultBranchFile(ctx, e.Path)
+			switch {
+			case errors.Is(err, forge.ErrNotAFile), err == nil && !found:
+				continue
+			case err != nil:
+				return nil, fmt.Errorf("intake: read knowledge-base entry %s: %w", e.Path, err)
+			}
+			if r, ok := upkeep.FrontmatterResource(text); ok {
+				out[r] = true
+			}
+		}
+	}
+	return out, nil
 }
