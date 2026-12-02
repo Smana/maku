@@ -162,7 +162,7 @@ The Slack v5 Events API (`transport: events`) is proven on the reference cluster
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval and the animated room rail" state="shipped" >}}
-Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`, a signed decision) and the animated room rail await live proof.
+Deciding a `forge.push` approval from Slack's card buttons (`decide:approve` / `decide:deny`, a signed decision) needs a branch-bound approval, which only the H2 safe-output applier raises, where a repository declares `enforceOutputs`. Any other push approval gets a read-only Slack card linking to the room page, where it was decided live. The animated room rail also awaits live proof.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
