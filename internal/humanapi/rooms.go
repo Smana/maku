@@ -486,9 +486,10 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 		closedN   int
 		closedErr error
 	)
-	if q.Get("closed") == "1" { // the sealed rooms, whose Room objects are gone: closedRows
+	switch {
+	case q.Get("closed") == "1": // the sealed rooms, whose Room objects are gone: closedRows
 		rows, access, err = s.closedRows(ctx, p, q.Get("repo"))
-	} else if wantClosedCount {
+	case wantClosedCount:
 		// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
 		// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
 		// Run it concurrently with roomRows; a count that cannot be read is left out, never a failed list.
@@ -502,7 +503,7 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 		_ = g.Wait()
-	} else {
+	default:
 		rows, access, err = s.roomRows(ctx, p, &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1"})
 	}
 	if err != nil {

@@ -361,7 +361,7 @@ func (n *noListReader) Get(ctx context.Context, key client.ObjectKey, obj client
 	return n.Reader.Get(ctx, key, obj, opts...)
 }
 
-func (n *noListReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+func (n *noListReader) List(_ context.Context, _ client.ObjectList, _ ...client.ListOption) error {
 	n.listCalls++
 	return errors.New("unexpected List call when filtering by room")
 }
