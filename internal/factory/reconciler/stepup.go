@@ -125,7 +125,7 @@ func (r *Reconciler) stepUp(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if p.Source == "treatment" || p.Cohort == "control" {
 		return offer("measured") // either arm of the workflow evaluation keeps what triage drew (WF8)
 	}
-	if !runFits(trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
+	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
 		return offer("capped")
 	}
 	if p.Source == "label" {
@@ -187,7 +187,7 @@ func (r *Reconciler) stepUpBy(ctx context.Context, cfg *config.Config, t *v1alph
 	ceiling := targetCeilingMicroUSD(cfg, t, v)
 	trial := t.DeepCopy()
 	r.profileSpec(cfg, trial, target, v)
-	if !runFits(trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
+	if !runFits(cfg, trial) || (t.Spec.MaxMicroUSD > 0 && ceiling > t.Spec.MaxMicroUSD) {
 		if handledID != 0 {
 			markHandled(t, handledID)
 			t.Status.NextTrigger = "" // no run is next (F-4)

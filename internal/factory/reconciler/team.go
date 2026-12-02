@@ -117,7 +117,7 @@ func (r *Reconciler) verifierSpec(cfg *config.Config, t *v1alpha1.Task, role str
 		}
 	}
 	s.Role, s.Persona, s.TaskText, s.TaskURL, s.BaseRef = runRole, role, "", t.Status.PullRequest.URL, "agent/"+t.Name
-	s.MaxTokens = runCapTokens(t, runRole) // #475: a reviewer admitted on a partial remainder is capped at it
+	s.MaxTokens = runCapTokens(cfg, t, runRole) // #475: a reviewer admitted on a partial remainder is capped at it
 	r.withChecks(cfg, &s, t)
 	if runRole == "reviewer" { // "on a different tier from the implementer where possible" (§3); R47
 		s.Tier = otherTier(t.Spec.Budget.Tier)
@@ -165,7 +165,7 @@ func (r *Reconciler) startReviewOnly(ctx context.Context, cfg *config.Config, t 
 	s.Role, s.Persona = "reviewer", "reviewer"
 	s.TaskURL = pr.URL
 	s.BaseRef = baseRef
-	s.MaxTokens = runCapTokens(t, "reviewer")
+	s.MaxTokens = runCapTokens(cfg, t, "reviewer")
 	r.withChecks(cfg, &s, t)
 	s.Tier = otherTier(t.Spec.Budget.Tier)
 	if tierCfg, ok := cfg.Tiers[s.Tier]; ok && tierCfg.Model != "" {
@@ -339,7 +339,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 		case r.resumable(cfg, t, run):
 			r.resume(ctx, cfg, t, run)
 			return nil
-		case infraLost(run) && !runFitsFor(t, run.Role) && cfg.Budgets.EnforceTask:
+		case infraLost(run) && !runFitsForCfg(cfg, t, run.Role) && cfg.Budgets.EnforceTask:
 			// As a lost implementer: noVerdict would narrate a review run that queued() then refuses.
 			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "resume_budget")
 		}
@@ -483,7 +483,7 @@ func (r *Reconciler) noVerdict(ctx context.Context, cfg *config.Config, t *v1alp
 	t.Status.ReviewRounds++
 	// Past an enforced cap queued() escalates budget-task, after lateReviews (#30): never narrate a
 	// review run it refuses.
-	if runFitsFor(t, cur.Role) || !cfg.Budgets.EnforceTask {
+	if runFitsForCfg(cfg, t, cur.Role) || !cfg.Budgets.EnforceTask {
 		narrateLater(t, narrate.NoVerdict(t, cur.ID, why))
 	}
 	r.requestVerifier(t, stageRole)

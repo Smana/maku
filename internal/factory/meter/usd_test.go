@@ -438,3 +438,93 @@ func TestARunIsRevokedAtItsTokenCapWhateverItCosts(t *testing.T) {
 		t.Fatalf("revocations %v, want one budget-run on the token cap", revoked)
 	}
 }
+
+// Priced maxCostUSD runs (routines, Slack/API handoffs) have MaxTokens shrunk by triage.Ceiling at
+// $1.70/M as an unpriced fallback (e.g. 196,078 tokens for a $1.00 routine). While priced, the USD
+// cap ($0.333) and the tier's #465 runaway token ceiling (1.5 M) govern instead of killing cached
+// models well under their USD cap; unpriced runs still fall back to the shrunk MaxTokens.
+func TestPricedCeilingRunUsesTierTokenCeilingAndUnpricedKeepsShrunkCap(t *testing.T) {
+	routineRun := func(model string) runs.Run {
+		return runs.Run{
+			ID:          "s5cf2vao",
+			Phase:       "Running",
+			Tier:        "standard",
+			Model:       model,
+			MaxTokens:   196_078, // triage.Ceiling($1.00): $0.333 / $1.70/M
+			MaxMicroUSD: 333_333, // $1.00 / 3
+		}
+	}
+	cfgWithTierTokens := func() *config.Config {
+		c := priced(glm, map[string]float64{"standard": config.RefUSD(1_500_000)}, config.Budgets{})
+		tr := c.Tiers["standard"]
+		tr.RunTokens = 1_500_000
+		c.Tiers["standard"] = tr
+		return c
+	}
+
+	t.Run("priced cached run under USD cap survives past shrunk token cap", func(t *testing.T) {
+		// 293k tokens, ~93% cached (~$0.14 < $0.333, well under 1.5 M tier ceiling).
+		u := typedUsage(Usage{Input: 285_000, CacheRead: 265_000, Output: 8_000})
+		st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{routineRun("agent-default")}}
+		var revoked []revocation
+		var fell []string
+		m := usdMeter(st, typed{"s5cf2vao": u}, &revoked, &fell)
+		m.Cfg = cfgWithTierTokens()
+		if err := m.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(revoked) != 0 || len(fell) != 0 {
+			t.Fatalf("revoked=%v fell=%v, want none at $%.4f of $0.3333", revoked, fell, float64(m.last["s5cf2vao"].usd)/1e6)
+		}
+	})
+
+	t.Run("priced ceiling run still stops at its USD cap", func(t *testing.T) {
+		// 260k uncached input (~$0.364 > $0.3333).
+		u := typedUsage(Usage{Input: 260_000, Output: 5_000})
+		st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{routineRun("agent-default")}}
+		var revoked []revocation
+		var fell []string
+		m := usdMeter(st, typed{"s5cf2vao": u}, &revoked, &fell)
+		m.Cfg = cfgWithTierTokens()
+		if err := m.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunUSD}) {
+			t.Fatalf("revoked=%v, want one budget-run on run-usd", revoked)
+		}
+	})
+
+	t.Run("priced ceiling run still stops at tier runaway token ceiling", func(t *testing.T) {
+		// Flat-rate cheap model: 1.6 M cached tokens costing <$0.05 still hits standard's 1.5 M ceiling.
+		cheap := map[string]config.Price{"cheap-flat": {Input: 0.02, CacheRead: 0.01, Output: 0.05}}
+		u := typedUsage(Usage{Input: 1_580_000, CacheRead: 1_550_000, Output: 20_000})
+		st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{routineRun("cheap-flat")}}
+		var revoked []revocation
+		var fell []string
+		m := usdMeter(st, typed{"s5cf2vao": u}, &revoked, &fell)
+		c := cfgWithTierTokens()
+		c.Meter.Prices = cheap
+		m.Cfg = c
+		if err := m.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunTokens}) {
+			t.Fatalf("revoked=%v, want one budget-run on run-tokens at tier ceiling", revoked)
+		}
+	})
+
+	t.Run("unpriced ceiling run still stops at shrunk token cap", func(t *testing.T) {
+		u := typedUsage(Usage{Input: 285_000, CacheRead: 265_000, Output: 8_000})
+		st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{routineRun("unpriced-model")}}
+		var revoked []revocation
+		var fell []string
+		m := usdMeter(st, typed{"s5cf2vao": u}, &revoked, &fell)
+		m.Cfg = cfgWithTierTokens()
+		if err := m.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunTokens}) || len(fell) != 1 {
+			t.Fatalf("revoked=%v fell=%v, want budget-run on shrunk run-tokens with fallback", revoked, fell)
+		}
+	})
+}

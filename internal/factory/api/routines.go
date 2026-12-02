@@ -529,10 +529,23 @@ func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
 	var repoPromptText string
 	if s.RoutinePrompts != nil && promptPath != "" {
 		if reader := s.RoutinePrompts(repo); reader != nil {
-			if text, _, found, err := reader.DefaultBranchFile(r.Context(), promptPath); err == nil {
+			if text, blobSHA, found, err := reader.DefaultBranchFile(r.Context(), promptPath); err == nil {
 				promptExists = &found
 				if found && utf8.ValidString(text) && len(text) <= upkeep.MaxPromptBytes {
 					repoPromptText = text
+				}
+				if rr.RepoPrompt && found && upkeep.ValidatePrompt(text) == nil && rr.Skill == "" {
+					pSHA := blobSHA
+					if pSHA == "" {
+						sum := sha256.Sum256([]byte(text))
+						pSHA = hex.EncodeToString(sum[:])
+					}
+					ov.PromptSHA = upkeep.EffectivePromptSHA(pSHA, "")
+				}
+			}
+			if rr.Skill != "" {
+				if loaded, err := upkeep.LoadPrompt(r.Context(), reader, repo, rr); err == nil && loaded.EffectiveSHA != "" {
+					ov.PromptSHA = loaded.EffectiveSHA
 				}
 			}
 		}
@@ -1376,11 +1389,7 @@ func buildRoutineOverview(cfg *config.Config, rc *config.Repository, rr config.R
 		}
 	}
 
-	var promptSHA string
-	if rr.DefaultPrompt != "" {
-		sum := sha256.Sum256([]byte(rr.DefaultPrompt))
-		promptSHA = hex.EncodeToString(sum[:])
-	}
+	promptSHA := upkeep.DefaultPromptEffectiveSHA(rr.DefaultPrompt)
 
 	var cooldown string
 	if rr.Cooldown > 0 {
