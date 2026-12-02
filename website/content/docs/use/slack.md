@@ -394,10 +394,6 @@ Channels with `upkeep` set receive scheduled routine activity without needing `@
 - **Breaker alerts:** `routine.paused` posts a channel alert naming the repository, routine, and breaker reason, with a direct link to `.github/agent-factory/upkeep/<name>.md` on the default branch.
 - **Weekly scorecard (`upkeep.digest.cron`):** when the 5-field UTC cron matches, the App calls `<brokerURL>/api/routines/digest?window=7d` over its existing `brokerURL` connection (zero new NetworkPolicy egress) and posts `Weekly upkeep scorecard (7d):` summarizing runs, merge rate, spend, and paused state per active routine, skipping weeks where all counts are zero.
 
-### Learning controls and exceptional digests
-
-The adapter carries helpers for the broker-authorized typed learning actions (`not_relevant_here`, `stop_lesson`, `undo_dispute`, `rollback_adaptation`) and for an exceptional digest (posted only when a promotion, rollback, circuit-breaker trip, no-value downgrade recommendation, or material benefit/spend change occurs; quiet windows post nothing), but they are not wired yet: no button or message offers them in Slack today. See [Developer-journey learning]({{< relref "/docs/use/learning.md" >}}) for where they are served.
-
 ## State
 
 - The thread map is the broker's (`/api/chat/threads`, one row per room, scoped to the App's workspace by its principal): channel, thread, repository, author, filer, and the per-room state the App patches (end message, done mention, coordination marker, feed message). A thread hosts several rooms. The broker expires rows it no longer needs; the App keeps nothing on disk and needs no Kubernetes access.

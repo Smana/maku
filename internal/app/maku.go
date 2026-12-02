@@ -402,8 +402,6 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.workflow(ctx, c, args)
 	case "routine":
 		return r.routine(ctx, c, args)
-	case "learning":
-		return r.learning(ctx, c, args)
 	case "status":
 		return r.status(ctx, c, args)
 	case "why":

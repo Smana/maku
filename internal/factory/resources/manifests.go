@@ -9,6 +9,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 )
 
 // ErrPerRepositoryRemoved is why a MergePolicy with spec.repositoryRef is refused (B8, plan PR20):
@@ -49,6 +50,9 @@ func Decode(raw []byte) ([]Object, error) {
 			return nil, fmt.Errorf("%s %q: apiVersion %q is not %s", kind, name, v, v1alpha1.GroupVersion)
 		}
 		spec, _ := m["spec"].(map[string]any)
+		if _, ok := spec["learning"]; ok && (Kind(kind) == KindFactory || Kind(kind) == KindRepository) {
+			return nil, fmt.Errorf("%w: delete it from %s/%s", config.ErrLearningRemoved, kind, name)
+		}
 		if _, legacy := spec["repositoryRef"]; legacy && Kind(kind) == KindMergePolicy {
 			return nil, fmt.Errorf("%s %q: %s", kind, name, ErrPerRepositoryRemoved)
 		}

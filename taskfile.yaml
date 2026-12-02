@@ -103,10 +103,9 @@ tasks:
       - go test -count=1 -run TestSyntheticSetLive -v ./internal/intent
 
   migrations:
-    desc: atlas.sum matches both migration directories, as the Atlas operator checks them. Offline.
+    desc: atlas.sum matches the migration directory, as the Atlas operator checks it. Offline.
     cmds:
       - atlas migrate validate --dir file://internal/store/migrations
-      - atlas migrate validate --dir file://internal/store/learningmigrations
 
   crd:gen:
     cmds:

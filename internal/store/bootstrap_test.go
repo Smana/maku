@@ -200,3 +200,31 @@ func TestBootstrapValidationAndBuildRoleDSN(t *testing.T) {
 		t.Fatalf("BuildRoleDSN override = %q, want %q", override, wantOverride)
 	}
 }
+
+func TestBootstrapLeavesLeftoverLearningRolesAlone(t *testing.T) {
+	adminURL := startFreshPostgres(t)
+
+	if _, err := Bootstrap(t.Context(), adminURL, BootstrapOptions{}); err != nil {
+		t.Fatalf("initial Bootstrap: %v", err)
+	}
+	roomsAdminURL := inDB(adminURL, "rooms")
+	exec(t, roomsAdminURL, `
+		CREATE ROLE learning_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'old_owner_pw';
+		CREATE ROLE learning_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'old_api_pw';
+		CREATE SCHEMA learning AUTHORIZATION learning_owner;
+	`)
+
+	res, err := Bootstrap(t.Context(), adminURL, BootstrapOptions{RotatePasswords: true})
+	if err != nil {
+		t.Fatalf("Bootstrap with leftover learning objects: %v", err)
+	}
+	if len(res.RolesCreated) != 0 {
+		t.Fatalf("RolesCreated = %v, want empty", res.RolesCreated)
+	}
+	if !slices.Equal(res.RolesRotated, fixedRoles) {
+		t.Fatalf("RolesRotated = %v, want %v", res.RolesRotated, fixedRoles)
+	}
+	if got := query(t, roomsAdminURL, `SELECT (to_regrole('learning_owner') IS NOT NULL AND to_regrole('learning_api') IS NOT NULL AND to_regnamespace('learning') IS NOT NULL)::text`); got != "true" {
+		t.Fatalf("leftover learning roles/schema check = %q, want true", got)
+	}
+}

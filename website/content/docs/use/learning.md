@@ -5,6 +5,8 @@ description: "In development: a maintainer teaches Maku a repository rule once, 
 diataxis: explanation
 aliases:
   - /docs/learning/
+  - /docs/reference/learning/
+  - /docs/get-started/learning-pilot/
 ---
 
 {{< callout type="warning" >}}
@@ -44,3 +46,16 @@ lesson a model proposes from observed corrections stays inert until a maintainer
 This page gains install and usage steps, with the exact commands and their output, as each slice
 passes its scenario on a real cluster. Design:
 [repository lessons, taught first](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md).
+
+## Leftovers from a `main` install
+
+If you provisioned the withdrawn November learning stack on a cluster or PostgreSQL server from `main`, upgrading the chart removes the `maku-learning` workloads and leaves the database objects and Secrets untouched. Remove them manually after the upgrade:
+
+1. Run these statements as the PostgreSQL superuser against the `rooms` database:
+
+   ```sql
+   DROP SCHEMA IF EXISTS learning CASCADE;
+   DROP ROLE IF EXISTS learning_api, learning_reflect, learning_evaluate, learning_promote, learning_retention, learning_owner;
+   ```
+
+2. Delete the six database DSN Secrets from the release namespace: `learning-owner-dsn`, `learning-api-dsn`, `learning-reflect-dsn`, `learning-evaluate-dsn`, `learning-promote-dsn`, and `learning-retention-dsn`.

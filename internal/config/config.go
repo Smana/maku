@@ -950,29 +950,6 @@ type Config struct {
 	PolicyManagement fconfig.PolicyManagement `json:"policyManagement,omitzero"`
 	// Install is the install's own state, which GET /api/install shows every signed-in human.
 	Install Install `json:"install,omitzero"`
-	// Learning points the broker's human proxy and run recall tools at maku-learning (Task 7).
-	// Unset keeps learning proxy routes inert.
-	Learning LearningConfig `json:"learning,omitzero"`
-}
-
-// LearningConfig configures the broker's authenticated connection to maku-learning's internal API.
-type LearningConfig struct {
-	URL       string `json:"url,omitempty"`
-	CAFile    string `json:"caFile,omitempty"`
-	TokenFile string `json:"tokenFile,omitempty"`
-	Insecure  bool   `json:"insecure,omitempty"`
-}
-
-func (l LearningConfig) validate() []error {
-	if l.URL == "" {
-		return nil
-	}
-	var errs []error
-	u, err := url.Parse(l.URL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && (!l.Insecure || u.Scheme != "http")) {
-		errs = append(errs, fmt.Errorf("learning.url: %q must be an https:// URL (or http:// with learning.insecure: true)", l.URL))
-	}
-	return errs
 }
 
 // The codes of Install.Unsafe: the chart's unsafe settings (v4 D18, plan PR9), a bounded set.
@@ -1236,7 +1213,6 @@ func (c *Config) Validate() error {
 	if c.RoomTools != nil && c.RoomTools.Knowledge != nil {
 		errs = append(errs, c.RoomTools.Knowledge.validate()...)
 	}
-	errs = append(errs, c.Learning.validate()...)
 	for i, r := range c.PushRepositories() {
 		owner, name, ok := strings.Cut(r, "/")
 		if !ok || owner == "" || name == "" || strings.Contains(name, "/") || strings.TrimSpace(r) != r {

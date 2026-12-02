@@ -92,14 +92,6 @@ Open **Routines** (`/routines`) to monitor and configure scheduled repository ma
 3. **Guided configurator (`/routines/<owner>/<repo>/<name>/edit`):** pick a delivery mode (`propose`, `draft`, `pr`, `disabled`), choose a UTC cron preset with live local/UTC preview, tighten bounds inside `Routine` ceilings, validate a repo prompt (`.github/agent-factory/upkeep/<name>.md`), and run **Check & Generate YAML** (or **Save to cluster** when `routines.uiWrite: true`).
 4. **Detail & Run History (`/routines/<owner>/<repo>/<name>`):** inspect recent tasks, prompt SHA changes, and skip diagnostics.
 
-## Learning
-
-Open **Learning** (`/learning`) to inspect repository lessons, independent evaluation outcomes, net DevEx benefit vs. learning spend, and opt-in personal presentation preferences ([Developer-journey learning]({{< relref "/docs/use/learning.md" >}})):
-
-1. **Learning home (`/learning`):** filter lessons by status (`active`, `quarantined`, `evaluating`, `disputed`, `suspended`, `codified`, `dormant`), inspect evaluation decisions and circuit breakers, review rescue/flow benefit separately from total learning USD spend, and pause/resume learning or manage owner-only personal presentation preferences.
-2. **In-room provenance drawer:** click the quiet inline `N prior lessons` or `factory variant <id>` chip on a room to open the five-view drawer (**Lesson**, **Evidence**, **Evaluation**, **Diff**, **History**) with immediate scoped controls (**Not relevant here**, **Stop lesson** with **Undo**, and **Roll back variant**).
-3. **Skip recall for one task:** toggle `without_recall` in the **New task** form to omit direct prior-lesson recall while keeping the repository's current promoted factory variant.
-
 ## Settings and environment
 
 Open **Settings** (`/settings`) for section cards (**Merge policies**, **Evidence**, **Approval memory**) and the **Environment** panel below them, showing broker and factory versions (flagging any mismatch), factory name, namespace, sign-in mode, default harness, merge policy stage, hardening mode, routines UI write setting, and install notices ([Settings reference]({{< relref "/docs/reference/web-ui-settings.md#settings" >}})).

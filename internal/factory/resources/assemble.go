@@ -78,7 +78,7 @@ type Result struct {
 }
 
 // CatalogueKeys are the top-level file keys a Factory replaces (D12), in the file's spelling.
-var CatalogueKeys = []string{"control", "defaults", "tiers", "templates", "caps", "budgets", "facts", "brief", "resume", "scoper", "loops", "workflows", "roles", "outcomes", "mergeGuardrails", "evaluation", "learning", "mergeDefaults"}
+var CatalogueKeys = []string{"control", "defaults", "tiers", "templates", "caps", "budgets", "facts", "brief", "resume", "scoper", "loops", "workflows", "roles", "outcomes", "mergeGuardrails", "evaluation", "mergeDefaults"}
 
 // candidate is one element of the candidate set: a Factory, or a Repository with its merge and
 // bindings.
@@ -313,6 +313,8 @@ func structural(base map[string]any, name string, objs []Object, refuse func(Obj
 		switch {
 		case f.Name != name:
 			refuse(f, v1alpha1.ReasonNotThisFactory, "this factory is %q, not %q", name, f.Name)
+		case hasLearningKey(f.Spec):
+			refuse(f, v1alpha1.ReasonInvalid, "%s: delete it from %s/%s", config.ErrLearningRemoved, f.Kind, f.Name)
 		case factory != nil:
 			refuse(f, v1alpha1.ReasonNotThisFactory, "Factory %q already sets the catalogue", factory.Name)
 		default:
@@ -332,6 +334,8 @@ func structural(base map[string]any, name string, objs []Object, refuse func(Obj
 			refuse(r, v1alpha1.ReasonNotThisFactory, "this factory is %q, not %q", name, str(r.Spec, "factoryRef"))
 		case fileRepos[strings.ToLower(repository)]:
 			refuse(r, v1alpha1.ReasonDefinedTwice, "the config file already defines %s", repository)
+		case hasLearningKey(r.Spec):
+			refuse(r, v1alpha1.ReasonInvalid, "%s: delete it from %s/%s", config.ErrLearningRemoved, r.Kind, r.Name)
 		default:
 			r := r
 			set = append(set, candidate{repo: &r})
@@ -435,7 +439,7 @@ func merge(base map[string]any, set []candidate, policies, routines []Object, op
 			continue
 		}
 		entry := map[string]any{"name": str(c.repo.Spec, "repository")}
-		for _, k := range []string{"maintainers", "triggerLabel", "checks", "schedules", "workflow", "classAuthority", "privateCode", "screenshots", "access", "runtime", "learning"} {
+		for _, k := range []string{"maintainers", "triggerLabel", "checks", "schedules", "workflow", "classAuthority", "privateCode", "screenshots", "access", "runtime"} {
 			if v, ok := c.repo.Spec[k]; ok {
 				entry[k] = v
 			}
@@ -557,4 +561,9 @@ func parseMap(m map[string]any, configDir string) (*config.Config, error) {
 func str(m map[string]any, k string) string {
 	s, _ := m[k].(string)
 	return s
+}
+
+func hasLearningKey(spec map[string]any) bool {
+	_, ok := spec["learning"]
+	return ok
 }

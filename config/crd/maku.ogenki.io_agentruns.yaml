@@ -151,45 +151,6 @@ spec:
                 x-kubernetes-validations:
                 - message: image is immutable
                   rule: self == oldSelf
-              learning:
-                description: Learning pins CREATE-only learning provenance and isolated
-                  adaptation sandbox bounds (PR 7 Task 2).
-                properties:
-                  arm:
-                    description: Arm records the experiment arm (stable, canary, control)
-                      fixed at creation.
-                    enum:
-                    - stable
-                    - canary
-                    - control
-                    type: string
-                  artifactOutputOnly:
-                    description: ArtifactOutputOnly confines an adaptation job to
-                      exporting bounded diff/result artifacts only.
-                    type: boolean
-                  candidateBranch:
-                    description: CandidateBranch confines a write-capable adaptation
-                      sandbox strictly to learning/candidates/<id>.
-                    maxLength: 128
-                    pattern: ^learning/candidates/[a-z0-9][a-z0-9._-]{1,63}$
-                    type: string
-                  jobId:
-                    description: JobID uniquely identifies an isolated learning adaptation
-                      or evaluation job.
-                    maxLength: 64
-                    pattern: ^[a-z0-9][a-z0-9._-]{1,63}$
-                    type: string
-                  manifestSha:
-                    description: ManifestSHA pins the exact immutable recall snapshot
-                      hash served to this run.
-                    maxLength: 128
-                    type: string
-                  variantSha:
-                    description: VariantSHA pins the exact immutable factory variant
-                      hash served to this run.
-                    maxLength: 128
-                    type: string
-                type: object
               loop:
                 description: 'AgentRunLoop is the run''s loop policy, fixed at creation
                   (v3: the loop policy''s claim object).'
@@ -414,18 +375,6 @@ spec:
               rule: self.dataClass == 'public' || !has(self.model) || !(self.model
                 in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard',
                 'gemini-light'])
-            - message: learning is immutable and cannot be added, removed, or modified
-                after creation
-              rule: has(self.learning) == has(oldSelf.learning) && (!has(self.learning)
-                || self.learning == oldSelf.learning)
-            - message: learning.candidateBranch is only allowed for system:learning
-                runs with no roomRef
-              rule: '!has(self.learning) || !has(self.learning.candidateBranch) ||
-                (self.principal == ''system:learning'' && !has(self.roomRef))'
-            - message: learning.artifactOutputOnly is only allowed for system:learning
-                runs
-              rule: '!has(self.learning) || !has(self.learning.artifactOutputOnly)
-                || !self.learning.artifactOutputOnly || self.principal == ''system:learning'''
           status:
             description: AgentRunStatus is what runwatch and the factory read (C3),
               as the composition writes it.

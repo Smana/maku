@@ -40,11 +40,11 @@ const (
 // fixed references. Reusable merge policies carry the class shape and the bindings.
 func TestFactoryResourceCRDsCarryTheDesignRules(t *testing.T) {
 	for plural, wants := range map[string][]string{
-		"factories": {"kind: Factory", "scope: Namespaced", "subresources:", "name: Accepted", "name: Ready", "name: Repos", "name: Stopped", "mergeDefaults:", "effort:", "learning:"},
+		"factories": {"kind: Factory", "scope: Namespaced", "subresources:", "name: Accepted", "name: Ready", "name: Repos", "name: Stopped", "mergeDefaults:", "effort:"},
 		"repositories": {"kind: Repository", "scope: Namespaced", "subresources:", "name: Repo", "name: Factory", "name: Accepted", "name: Connected",
 			"spec.factoryRef is fixed once set", "spec.repository is fixed once set", "mergePolicies:", "x-kubernetes-list-type: map",
 			"name: Policies", "name: Live", "name: BindingsValid", "servedMode:", "policyGeneration:", "mergeDefaulted:",
-			msgReviewBinding, msgFileBindings, msgPrivateCode, "privateCode:", "learning:"},
+			msgReviewBinding, msgFileBindings, msgPrivateCode, "privateCode:"},
 		"mergepolicies": {"kind: MergePolicy", "scope: Namespaced", "subresources:", "name: Consumers", "name: Current", "name: Live", "name: Accepted",
 			"name: Description", "servedGeneration:",
 			msgPolicyName, msgReviewPolicy, msgWorkflow, msgFluxSource, msgNarrowed, "evidence:"},

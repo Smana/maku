@@ -35,18 +35,17 @@ import (
 // The claim's labels, annotations, principal and queues. The namespace and AnnRevoked are the
 // broker's own (runwatch), so the two readers of a claim never disagree.
 const (
-	LabelTask         = "agents.ogenki.io/task"
-	LabelRole         = "agents.ogenki.io/role"
-	LabelPrincipal    = "agents.ogenki.io/principal" // ":" is not valid in a label value: written "."
-	AnnUsage          = "agents.ogenki.io/usage-tokens"
-	AnnPullRequest    = "agents.ogenki.io/pull-request"
-	AnnRevoked        = runwatch.RevokedAnnotation
-	PrincipalFactory  = config.PrincipalFactory
-	PrincipalUpkeep   = config.PrincipalUpkeep
-	PrincipalLearning = config.PrincipalLearning
-	AnnTraceparent    = "agents.ogenki.io/traceparent" // W3C, set at CREATE; the composition hands it to the harness (R46)
-	LabelTier         = "agents.ogenki.io/tier"        // fixed per run, never re-routed within it (R47)
-	AnnTaskURL        = "agents.ogenki.io/task-url"    // set at CREATE; the harness footer's Agent-Task for a text task (SF)
+	LabelTask        = "agents.ogenki.io/task"
+	LabelRole        = "agents.ogenki.io/role"
+	LabelPrincipal   = "agents.ogenki.io/principal" // ":" is not valid in a label value: written "."
+	AnnUsage         = "agents.ogenki.io/usage-tokens"
+	AnnPullRequest   = "agents.ogenki.io/pull-request"
+	AnnRevoked       = runwatch.RevokedAnnotation
+	PrincipalFactory = config.PrincipalFactory
+	PrincipalUpkeep  = config.PrincipalUpkeep
+	AnnTraceparent   = "agents.ogenki.io/traceparent" // W3C, set at CREATE; the composition hands it to the harness (R46)
+	LabelTier        = "agents.ogenki.io/tier"        // fixed per run, never re-routed within it (R47)
+	AnnTaskURL       = "agents.ogenki.io/task-url"    // set at CREATE; the harness footer's Agent-Task for a text task (SF)
 	// Both set at CREATE only (R48), so a replay that finds the claim reads back what its run was
 	// given, never what the replay would give a run now.
 	AnnStartSeq = "agents.ogenki.io/start-seq" // the room's lastSeq when the run was created
@@ -95,14 +94,6 @@ const (
 	// PR provenance footers (Agent-Routine, Agent-Routine-Prompt-SHA, UP13). CREATE only.
 	AnnRoutine          = "agents.ogenki.io/routine"
 	AnnRoutinePromptSHA = "agents.ogenki.io/routine-prompt-sha"
-	// AnnLearningManifestSHA, AnnLearningVariantSHA, and AnnLearningArm pin the immutable learning
-	// recall snapshot, factory variant, and experiment arm at CREATE only (A12, A20).
-	AnnLearningManifestSHA     = "agents.ogenki.io/learning-manifest-sha"
-	AnnLearningVariantSHA      = "agents.ogenki.io/learning-variant-sha"
-	AnnLearningArm             = "agents.ogenki.io/learning-arm"
-	AnnLearningJobID           = "agents.ogenki.io/learning-job-id"
-	AnnLearningCandidateBranch = "agents.ogenki.io/learning-candidate-branch"
-	AnnLearningImageDigest     = "agents.ogenki.io/learning-image-digest"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -205,13 +196,6 @@ type Spec struct {
 	Size, Image string
 	// Services are spec.services: the loopback service sidecars of the repository's runtime.
 	Services []string
-	// LearningManifestSHA, LearningVariantSHA, LearningArm, LearningJobID, LearningCandidateBranch,
-	// LearningImageDigest, and LearningArtifactOnly pin CREATE-only learning provenance and sandbox
-	// confinement; empty writes none.
-	LearningManifestSHA, LearningVariantSHA, LearningArm string
-	LearningJobID, LearningCandidateBranch               string
-	LearningImageDigest                                  string
-	LearningArtifactOnly                                 bool
 }
 
 // Loop is the claim's spec.loop; JudgeModel "" writes no judgeModel, which the composition reads
@@ -321,29 +305,6 @@ func (s Spec) Validate() error {
 	}
 	if s.RoutinePromptSHA != "" && !ValidRoutinePromptSHA(s.RoutinePromptSHA) {
 		errs = append(errs, fmt.Errorf("routinePromptSHA %q is not 12 or 64 lowercase hex digits", s.RoutinePromptSHA))
-	}
-	for _, f := range []struct{ name, val string }{
-		{"learningManifestSHA", s.LearningManifestSHA},
-		{"learningVariantSHA", s.LearningVariantSHA},
-		{"learningArm", s.LearningArm},
-		{"learningJobID", s.LearningJobID},
-		{"learningCandidateBranch", s.LearningCandidateBranch},
-		{"learningImageDigest", s.LearningImageDigest},
-	} {
-		if f.val != "" && (len(f.val) > 128 || strings.ContainsAny(f.val, "\r\n\t ")) {
-			errs = append(errs, fmt.Errorf("%s %q must be at most 128 non-whitespace bytes", f.name, f.val))
-		}
-	}
-	if s.LearningCandidateBranch != "" {
-		if !strings.HasPrefix(s.LearningCandidateBranch, "learning/candidates/") {
-			errs = append(errs, fmt.Errorf("learningCandidateBranch %q must sit under learning/candidates/", s.LearningCandidateBranch))
-		}
-		if s.Principal != PrincipalLearning || s.RoomRef != "" {
-			errs = append(errs, errors.New("learningCandidateBranch requires principal system:learning and empty roomRef"))
-		}
-	}
-	if s.LearningArtifactOnly && s.Principal != PrincipalLearning {
-		errs = append(errs, errors.New("learningArtifactOnly requires principal system:learning"))
 	}
 	return errors.Join(errs...)
 }
@@ -485,46 +446,6 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.RoutinePromptSHA != "" {
 		ann[AnnRoutinePromptSHA] = s.RoutinePromptSHA
 	}
-	if s.LearningManifestSHA != "" {
-		ann[AnnLearningManifestSHA] = s.LearningManifestSHA
-	}
-	if s.LearningVariantSHA != "" {
-		ann[AnnLearningVariantSHA] = s.LearningVariantSHA
-	}
-	if s.LearningArm != "" {
-		ann[AnnLearningArm] = s.LearningArm
-	}
-	if s.LearningJobID != "" {
-		ann[AnnLearningJobID] = s.LearningJobID
-	}
-	if s.LearningCandidateBranch != "" {
-		ann[AnnLearningCandidateBranch] = s.LearningCandidateBranch
-	}
-	if s.LearningImageDigest != "" {
-		ann[AnnLearningImageDigest] = s.LearningImageDigest
-	}
-	if s.LearningJobID != "" || s.LearningVariantSHA != "" || s.LearningManifestSHA != "" || s.LearningArm != "" || s.LearningCandidateBranch != "" || s.LearningArtifactOnly {
-		learningSpec := map[string]any{}
-		if s.LearningJobID != "" {
-			learningSpec["jobId"] = s.LearningJobID
-		}
-		if s.LearningVariantSHA != "" {
-			learningSpec["variantSha"] = s.LearningVariantSHA
-		}
-		if s.LearningManifestSHA != "" {
-			learningSpec["manifestSha"] = s.LearningManifestSHA
-		}
-		if s.LearningArm != "" {
-			learningSpec["arm"] = s.LearningArm
-		}
-		if s.LearningCandidateBranch != "" {
-			learningSpec["candidateBranch"] = s.LearningCandidateBranch
-		}
-		if s.LearningArtifactOnly {
-			learningSpec["artifactOutputOnly"] = true
-		}
-		spec["learning"] = learningSpec
-	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
 		slices.Sort(types)
@@ -570,11 +491,6 @@ type Run struct {
 	// provenance annotations.
 	PRDraft                   bool
 	Routine, RoutinePromptSHA string
-	// LearningManifestSHA, LearningVariantSHA, LearningArm, LearningJobID, LearningCandidateBranch,
-	// and LearningImageDigest mirror the CREATE-only learning provenance annotations.
-	LearningManifestSHA, LearningVariantSHA, LearningArm string
-	LearningJobID, LearningCandidateBranch               string
-	LearningImageDigest                                  string
 }
 
 // FromUnstructured reads a claim. ok is false for one that is not a run: not named
@@ -596,13 +512,7 @@ func FromUnstructured(k runwatch.Kind, u *unstructured.Unstructured) (Run, bool)
 		Cohort:         u.GetAnnotations()[AnnCohort], Profile: u.GetAnnotations()[AnnProfile], Canary: u.GetAnnotations()[AnnCanary],
 		FactoryVersion: u.GetAnnotations()[AnnFactoryVersion], CompositionRevision: str("spec", "crossplane", "compositionRevisionRef", "name"),
 		HarnessImage: str("status", "harnessImage"), Routine: u.GetAnnotations()[AnnRoutine],
-		RoutinePromptSHA:        u.GetAnnotations()[AnnRoutinePromptSHA],
-		LearningManifestSHA:     u.GetAnnotations()[AnnLearningManifestSHA],
-		LearningVariantSHA:      u.GetAnnotations()[AnnLearningVariantSHA],
-		LearningArm:             u.GetAnnotations()[AnnLearningArm],
-		LearningJobID:           u.GetAnnotations()[AnnLearningJobID],
-		LearningCandidateBranch: u.GetAnnotations()[AnnLearningCandidateBranch],
-		LearningImageDigest:     u.GetAnnotations()[AnnLearningImageDigest]}
+		RoutinePromptSHA: u.GetAnnotations()[AnnRoutinePromptSHA]}
 	r.PRDraft, _, _ = unstructured.NestedBool(u.Object, "spec", "prDraft")
 	// The CREATE-only start seq (R48): absent means the room was empty when the run was created.
 	if v, err := strconv.ParseInt(u.GetAnnotations()[AnnStartSeq], 10, 64); err == nil {

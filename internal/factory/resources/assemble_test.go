@@ -3,6 +3,7 @@
 package resources
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -492,4 +493,82 @@ func TestAssembleCarriesAccess(t *testing.T) {
 	if a := r.Config.RepositoryFor("Smana/maku").Access; a.Start != "write" {
 		t.Fatalf("access dropped: %+v %+v", a, r.Refused)
 	}
+}
+
+func TestSpecLearningIsRefusedWithAPointer(t *testing.T) {
+	t.Run("Decode", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			yaml    string
+			pointer string
+		}{
+			{
+				name: "Factory",
+				yaml: `apiVersion: maku.ogenki.io/v1alpha1
+kind: Factory
+metadata: {name: aws-0, namespace: agent-system}
+spec:
+  learning:
+    enabled: false
+`,
+				pointer: "spec.learning was removed (ADR-0063): delete it from Factory/aws-0",
+			},
+			{
+				name: "Repository",
+				yaml: `apiVersion: maku.ogenki.io/v1alpha1
+kind: Repository
+metadata: {name: maku, namespace: agent-system}
+spec:
+  factoryRef: aws-0
+  repository: Smana/maku
+  learning:
+    mode: observe
+`,
+				pointer: "spec.learning was removed (ADR-0063): delete it from Repository/maku",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := Decode([]byte(tc.yaml))
+				if !errors.Is(err, config.ErrLearningRemoved) || !strings.Contains(err.Error(), tc.pointer) {
+					t.Fatalf("Decode err = %v, want ErrLearningRemoved containing %q", err, tc.pointer)
+				}
+			})
+		}
+	})
+
+	t.Run("Assemble", func(t *testing.T) {
+		t.Run("Factory", func(t *testing.T) {
+			f := Object{Kind: KindFactory, Name: "aws-0", Generation: 2, Spec: fileCatalogue(t)}
+			f.Spec["learning"] = map[string]any{"enabled": false}
+			r, err := Assemble(file(t), with(t, f, served(t, "maku", "Smana/maku")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := refusal(r, KindFactory, "aws-0")
+			want := "spec.learning was removed (ADR-0063): delete it from Factory/aws-0"
+			if x == nil || x.Reason != v1alpha1.ReasonInvalid || !strings.Contains(x.Message, want) {
+				t.Fatalf("got refusal %+v, want ReasonInvalid with %q", x, want)
+			}
+			if r.Config.RepositoryFor("Smana/maku") == nil {
+				t.Fatal("refusing Factory must still serve valid Repository")
+			}
+		})
+
+		t.Run("Repository", func(t *testing.T) {
+			o := served(t, "maku", "Smana/maku")
+			o.Spec["learning"] = map[string]any{"mode": "observe"}
+			r, err := Assemble(file(t), with(t, o))
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := refusal(r, KindRepository, "maku")
+			want := "spec.learning was removed (ADR-0063): delete it from Repository/maku"
+			if x == nil || x.Reason != v1alpha1.ReasonInvalid || !strings.Contains(x.Message, want) {
+				t.Fatalf("got refusal %+v, want ReasonInvalid with %q", x, want)
+			}
+			if r.Config.RepositoryFor("Smana/cloud-native-ref") == nil {
+				t.Fatal("refusing Repository must keep file repository served")
+			}
+		})
+	})
 }

@@ -25,7 +25,6 @@ import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { ensureSkipLink, mountPrimaryNav } from "./settingslink";
-import { mountRoomLearningProvenance } from "./learning-explain";
 
 // mountRoom renders room id into app. get and socket are parameters so tests
 // drive the page with no broker. dashboards loads the strip's link templates once (main
@@ -58,13 +57,11 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const blocks = document.createElement("div");
   const policyBlock = document.createElement("div");
   const profileBlock = document.createElement("div");
-  const learningBlock = document.createElement("div");
   const summaryError = document.createElement("p");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, policyBlock, profileBlock, learningBlock, summaryError);
-  mountRoomLearningProvenance(learningBlock, id);
+  lead.append(blocks, policyBlock, profileBlock, summaryError);
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
