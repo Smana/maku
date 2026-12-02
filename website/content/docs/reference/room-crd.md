@@ -18,8 +18,8 @@ prints `Phase`, `Driver`, `Seq`, `Pending` and `Class`.
 |---|---|---|---|---|---|
 | `owner` | string | yes | — | `^(human:[A-Za-z0-9@._-]+\|system:[a-z0-9-]+)$`, at most 261 characters | Who owns the room. 261 = OIDC's 255-character `sub` plus `human:` |
 | `driver` | string | yes | — | Same as `owner` | The initial driver-token holder; afterwards the log decides |
-| `members` | list, map keyed by `principal` | no | — | At most 20 | Humans only; runs join through their own `spec.roomRef` |
-| `members[].principal` | string | yes | — | `^human:[A-Za-z0-9@._-]+$`, at most 261 characters | |
+| `members` | list, map keyed by `principal` | no | — | At most 20 | Humans, a sponsored `system:` watcher, or a GitHub login approver; runs join through their own `spec.roomRef` |
+| `members[].principal` | string | yes | — | `human:<sub>`, `system:<name>` (a watcher only, never an approver) or `github:<login>` (a GitHub login: role `watcher` and `approver: true` only), at most 261 characters | A `github:` member is how the factory lists a task's repository maintainers and sponsor. It grants nothing on the room page; only the Slack decide route reads it, against the clicker's current GitHub login |
 | `members[].role` | string | yes | — | `watcher`, `collaborator`, `owner` | Cumulative room role |
 | `members[].approver` | bool | no | `false` | — | The approver flag |
 | `approvals` | object | no | `{}` | — | Present even when omitted, so its own defaults apply |

@@ -589,6 +589,10 @@ func TestLabelToNarratedRun(t *testing.T) {
 	if err := g.c.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: "3buqdlot"}, &room); err != nil {
 		t.Fatal(err)
 	}
+	// #879: the repository's maintainers decide the room's approvals from Slack, by GitHub login.
+	if want := []roomv1.Member{{Principal: "github:Smana", Role: "watcher", Approver: true}}; !slices.Equal(room.Spec.Members, want) {
+		t.Fatalf("members %+v, want %+v", room.Spec.Members, want)
+	}
 	if c := eventCommentBodies(g.f, 7); len(c) != 1 || !strings.Contains(c[0], rid(0)) || !strings.Contains(c[0], "/r/3buqdlot") {
 		t.Fatalf("started: %q", c)
 	}

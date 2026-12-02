@@ -5,6 +5,7 @@ package rooms
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,6 +77,37 @@ func TestEnsureRefusesARoomItDidNotMake(t *testing.T) {
 	}
 	if err := Ensure(t.Context(), roomClient(t), "agent-system", "NOTANID1", "public", "Smana/cloud-native-ref"); err == nil {
 		t.Fatal("a room is named with a C2 id")
+	}
+}
+
+// #879: a task's room lists the humans who may decide its approvals by GitHub login, once each
+// whatever the case, never a login GitHub would refuse; the room is created with them, and a room
+// made before them (the factory cannot update a Room) is still the factory's own.
+func TestEnsureListsGitHubApprovers(t *testing.T) {
+	got := Approvers("Smana", "smana", "", "bad login", "-dash", "dana")
+	want := []v1alpha1.Member{
+		{Principal: "github:Smana", Role: "watcher", Approver: true},
+		{Principal: "github:dana", Role: "watcher", Approver: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Approvers = %+v, want %+v", got, want)
+	}
+	c := roomClient(t)
+	if err := Ensure(t.Context(), c, "agent-system", "3buqdlot", "public", "Smana/cloud-native-ref", want...); err != nil {
+		t.Fatal(err)
+	}
+	var r v1alpha1.Room
+	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: "3buqdlot"}, &r); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Spec.Members, want) {
+		t.Fatalf("members %+v", r.Spec.Members)
+	}
+	older := &v1alpha1.Room{ObjectMeta: metav1.ObjectMeta{Name: "4buqdlot", Namespace: "agent-system"},
+		Spec: v1alpha1.RoomSpec{Owner: "system:factory", Driver: "system:factory", DataClass: "public",
+			Repository: "Smana/cloud-native-ref", Approvals: v1alpha1.Approvals{Profile: "unattended"}}}
+	if err := Ensure(t.Context(), roomClient(t, older), "agent-system", "4buqdlot", "public", "Smana/cloud-native-ref", want...); err != nil {
+		t.Fatalf("a room made before its approvers were listed: %v", err)
 	}
 }
 

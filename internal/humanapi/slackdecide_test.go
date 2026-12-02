@@ -622,6 +622,58 @@ func TestSlackDecideNeedsBothStandings(t *testing.T) {
 	})
 }
 
+// factoryRoomA is room A as the factory makes it (#879): owned and driven by system:factory, the
+// App as its only principal member, and the repository's maintainers listed by GitHub login as
+// approvers. "Writer" is spelled as a maintainer entry may be: GitHub logins are case-insensitive.
+func factoryRoomA(t *testing.T) option {
+	t.Helper()
+	return func(s *Server, _ *fanout.Hub, _ *hubView) {
+		room := repoRoom(roomID, "Smana/a")
+		room.Spec.Owner, room.Spec.Driver = "system:factory", "system:factory"
+		room.Spec.Members = []v1alpha1.Member{
+			{Principal: "system:slack-app", Role: "watcher"},
+			{Principal: "github:Writer", Role: "watcher", Approver: true},
+			{Principal: "github:dana", Role: "watcher", Approver: true},
+		}
+		rooms := roomClient(t, room, repoRoom(roomB, "Smana/b"))
+		s.Rooms, s.SlackDecide.Rooms = rooms, rooms
+	}
+}
+
+// #879: on a factory room no principal has standing, so a maintainer the factory listed by GitHub
+// login is the approver, once the route has read the clicker's current login. Repository write is
+// still required, a writer the room does not list is still refused, and the admin group still
+// never counts (D15).
+func TestSlackDecideFactoryRoomGitHubApprover(t *testing.T) {
+	for name, c := range map[string]struct {
+		user   string
+		result string
+		by     string
+	}{
+		"a listed maintainer who writes":         {"U08", "approved", "human:writer"},
+		"a listed maintainer without write":      {"U07", "repository_permission", ""},
+		"a writer the room does not list":        {"U02", "not_permitted", ""},
+		"an agents-admin the room does not list": {"U09", "not_permitted", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var decisions []decided
+			e := setup(t, withSponsored(sponsoredP), slackDecideOn(t, slackLinks(), slackApprovals(), &decisions), factoryRoomA(t))
+			if got, result := decide(t, e, press(slackTeam, c.user, ap1, slackBranch, "approved")); got != http.StatusOK || result != c.result {
+				t.Fatalf("%d %s, want 200 %s", got, result, c.result)
+			}
+			if c.by == "" {
+				if len(decisions) != 0 {
+					t.Fatalf("a refusal decided: %+v", decisions)
+				}
+				return
+			}
+			if len(decisions) != 1 || decisions[0].by != c.by || decisions[0].decision != "approved" {
+				t.Fatalf("the store got %+v, want one approval by %s", decisions, c.by)
+			}
+		})
+	}
+}
+
 // D6: the hint is a hint. The request's branch must be the run's, and an approval with no branch
 // decides nothing.
 func TestSlackDecideBinding(t *testing.T) {

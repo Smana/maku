@@ -9,6 +9,7 @@ package policy
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
@@ -103,7 +104,8 @@ func (g Groups) Resolve(room *v1alpha1.Room, p authn.Principal, driver string, w
 		s.Role = Owner
 	}
 	for _, m := range room.Spec.Members {
-		if m.Principal == p.ID {
+		// A member named by GitHub login is not a principal: GitHubApprovers is its one reader.
+		if m.Principal == p.ID && !strings.HasPrefix(m.Principal, v1alpha1.GitHubMemberPrefix) {
 			s.Role = max(s.Role, ParseRole(m.Role))
 			s.Approver = s.Approver || m.Approver
 		}
@@ -112,4 +114,17 @@ func (g Groups) Resolve(room *v1alpha1.Room, p authn.Principal, driver string, w
 		s.Role, s.Approver = Owner, true
 	}
 	return s
+}
+
+// GitHubApprovers is the logins room lists as approvers by GitHub account (#879), as written. Resolve
+// never matches them: only a caller that has just read a human's current login may compare it to
+// these, case-insensitively as GitHub compares logins, and then grants the approver flag alone.
+func GitHubApprovers(room *v1alpha1.Room) []string {
+	var out []string
+	for _, m := range room.Spec.Members {
+		if login, ok := strings.CutPrefix(m.Principal, v1alpha1.GitHubMemberPrefix); ok && m.Approver && login != "" {
+			out = append(out, login)
+		}
+	}
+	return out
 }

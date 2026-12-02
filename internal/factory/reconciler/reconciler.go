@@ -1477,7 +1477,7 @@ func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha
 			return err
 		}
 	}
-	members, err := r.ensureRoom(ctx, t)
+	members, err := r.ensureRoom(ctx, cfg, t)
 	if errors.Is(err, rooms.ErrForeignRoom) {
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "foreign_room")
 	}
@@ -1497,12 +1497,34 @@ func (r *Reconciler) triaged(ctx context.Context, cfg *config.Config, t *v1alpha
 }
 
 // ensureRoom makes t's room, or finds the factory's own (R2), with the task's sponsored principal as
-// a watcher (R8, R13); members is that list, for the caller's error handling.
-func (r *Reconciler) ensureRoom(ctx context.Context, t *v1alpha1.Task) (members []roomv1.Member, err error) {
+// a watcher (R8, R13) and its approvers by GitHub login (#879); members is that list, for the
+// caller's error handling.
+func (r *Reconciler) ensureRoom(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) (members []roomv1.Member, err error) {
 	if p := t.Sponsored(); p != "" {
 		members = append(members, roomv1.Member{Principal: p, Role: "watcher"})
 	}
+	members = append(members, roomApprovers(cfg, t, len(members))...)
 	return members, rooms.Ensure(ctx, r.Client, r.Namespace, t.Name, t.Spec.DataClass, t.Spec.Repository, members...)
+}
+
+// maxRoomMembers is the Room CRD's MaxItems on spec.members.
+const maxRoomMembers = 20
+
+// roomApprovers is who may decide t's approvals from the signed chat card (#879): the repository's
+// maintainers and the task's sponsor, by GitHub login, since the factory knows no human's sub. The
+// broker still requires the clicker's current login to write the repository, so the list widens
+// nothing beyond the approver flag. It fits beside the room's other members (taken), the
+// maintainers first.
+func roomApprovers(cfg *config.Config, t *v1alpha1.Task, taken int) []roomv1.Member {
+	var logins []string
+	if repo := cfg.RepositoryFor(t.Spec.Repository); repo != nil {
+		logins = append(logins, repo.Maintainers...)
+	}
+	if l, ok := strings.CutPrefix(t.Spec.Source.Sponsor, "github:"); ok {
+		logins = append(logins, l)
+	}
+	out := rooms.Approvers(logins...)
+	return out[:min(len(out), max(maxRoomMembers-taken, 0))]
 }
 
 // retryPhase is where a retry sends an escalated task: Queued when it has a room and has run, else

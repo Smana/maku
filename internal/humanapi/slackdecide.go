@@ -330,7 +330,12 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 	rctx, cancel := context.WithTimeout(ctx, accessWait)
 	defer cancel()
 	subj := d.Groups.Resolve(room, authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}, "", true)
-	if !policy.Allowed(subj, policy.Decide) {
+	// A caller without the CR's standing by principal may still be one of the approvers the room
+	// lists by GitHub login (#879): a factory room's maintainers, whose subs the factory never knows.
+	// That is decided at step 9, on the login read there; a room listing none reads no login for it.
+	approvers := policy.GitHubApprovers(room)
+	byLogin := !policy.Allowed(subj, policy.Decide)
+	if byLogin && len(approvers) == 0 {
 		return slackNotPermitted, ""
 	}
 	// 8. A room without a repository is admins-only on the room page, and nobody is an admin here;
@@ -347,6 +352,12 @@ func (d *SlackDecider) decideAs(ctx context.Context, in slackDecision) (result, 
 		return slackLinkUnverified, ""
 	case login == "":
 		return slackNotLinked, ""
+	}
+	if byLogin { // the approver flag alone, through the matrix as every standing is
+		subj.Approver = slices.ContainsFunc(approvers, func(a string) bool { return strings.EqualFold(a, login) })
+		if !policy.Allowed(subj, policy.Decide) {
+			return slackNotPermitted, ""
+		}
 	}
 	// 10. Repository write, which is the second standing a repository maintainer outside the room
 	// does not have.
