@@ -980,12 +980,13 @@ specs() { yq ea -o=json -I0 'select(.kind == "MergePolicy") | {"name": .metadata
 out="$(helm template af . -n maku "${args[@]}")"
 [[ $(catalog "${args[@]}") == "deps-patch docs docs-links" ]] || { echo "FAIL: the demo does not render the three catalog policies (got '$(catalog "${args[@]}")')" >&2; fail=1; }
 ykind MergePolicy '((.metadata.labels."maku.ogenki.io/catalog" == "true") and (.metadata.namespace == "maku"))' "each catalog policy is labelled maku.ogenki.io/catalog and in the factory's namespace"
+ykind Routine 'select(.metadata.name == "kb-gaps") | (.spec.probe.kind == "issues" and .spec.probe.maxFindings == 1 and .spec.probeAuthor == "runlore[bot]" and .spec.probeTitlePrefix == "knowledge-gap: " and .spec.maxOpenPRs == 1)' 'kb-gaps works one RunLore gap at a time'
 [[ $(specs <<<"$out") == "$(specs <tests/golden/catalog.yaml)" ]] || { echo "FAIL: the catalog's specs differ from tests/golden/catalog.yaml" >&2; diff <(specs <tests/golden/catalog.yaml | jq .) <(specs <<<"$out" | jq .) >&2; fail=1; }
 [[ $(catalog "${args[@]}" --set-json 'mergePolicies.catalog.exclude=["docs"]') == "deps-patch docs-links" ]] || { echo "FAIL: exclude [docs] does not leave two" >&2; fail=1; }
 [[ -z $(catalog "${args[@]}" --set mergePolicies.catalog.enabled=false) ]] || { echo "FAIL: mergePolicies.catalog.enabled=false still renders a catalog policy" >&2; fail=1; }
 [[ -z $(catalog "${img[@]}") ]] || { echo "FAIL: the skeleton, with no factory, renders a catalog policy" >&2; fail=1; }
 
-# The routine catalog: six Routine objects in the factory's namespace, labelled maku.ogenki.io/catalog,
+# The routine catalog: seven Routine objects in the factory's namespace, labelled maku.ogenki.io/catalog,
 # each spec matching tests/golden/routines-catalog.yaml. exclude leaves out the ones a platform keeps
 # as its own; routines.catalog.enabled=false and the skeleton render none.
 routine_catalog() { helm template af . -n maku "$@" | yq ea '[select(.kind == "Routine") | .metadata.name] | sort | join(" ")' -; }
@@ -994,13 +995,13 @@ out="$(helm template af . -n maku "${args[@]}")"
 if [[ ${UPDATE_GOLDEN:-} == 1 ]]; then
   yq ea 'select(.kind == "Routine")' - <<<"$out" >tests/golden/routines-catalog.yaml
 fi
-[[ $(routine_catalog "${args[@]}") == "dead-code dead-links doc-drift dup-unifier flaky-tests renovate-red" ]] ||
-  { echo "FAIL: the demo does not render the six catalog routines (got '$(routine_catalog "${args[@]}")')" >&2; fail=1; }
+[[ $(routine_catalog "${args[@]}") == "dead-code dead-links doc-drift dup-unifier flaky-tests kb-gaps renovate-red" ]] ||
+  { echo "FAIL: the demo does not render the seven catalog routines (got '$(routine_catalog "${args[@]}")')" >&2; fail=1; }
 ykind Routine '((.metadata.labels."maku.ogenki.io/catalog" == "true") and (.metadata.namespace == "maku"))' "each catalog routine is labelled maku.ogenki.io/catalog and in the factory's namespace"
 [[ $(routine_specs <<<"$out") == "$(routine_specs <tests/golden/routines-catalog.yaml)" ]] ||
   { echo "FAIL: the routine catalog's specs differ from tests/golden/routines-catalog.yaml" >&2; diff <(routine_specs <tests/golden/routines-catalog.yaml | jq .) <(routine_specs <<<"$out" | jq .) >&2; fail=1; }
-[[ $(routine_catalog "${args[@]}" --set-json 'routines.catalog.exclude=["doc-drift"]') == "dead-code dead-links dup-unifier flaky-tests renovate-red" ]] ||
-  { echo "FAIL: routines.catalog.exclude [doc-drift] does not leave five" >&2; fail=1; }
+[[ $(routine_catalog "${args[@]}" --set-json 'routines.catalog.exclude=["doc-drift"]') == "dead-code dead-links dup-unifier flaky-tests kb-gaps renovate-red" ]] ||
+  { echo "FAIL: routines.catalog.exclude [doc-drift] does not leave six" >&2; fail=1; }
 [[ -z $(routine_catalog "${args[@]}" --set routines.catalog.enabled=false) ]] ||
   { echo "FAIL: routines.catalog.enabled=false still renders a catalog routine" >&2; fail=1; }
 [[ -z $(routine_catalog "${img[@]}") ]] ||
