@@ -861,12 +861,16 @@ spec:
         set:
           - name: x-ar-agent
             value: jwt.sub
-      # The gateway's own 429 (a budget a later step adds) comes with an empty body, which the
-      # harness would log as a bare RateLimitError: name the cause. Only the gateway's own 429 lacks
-      # a content-type; a provider's keeps its body. No response.body read: streams stay unbuffered.
+      # The gateway's own 429 (a budget a later step adds) comes with an empty body and
+      # x-ratelimit-remaining: 0, which the harness would log as a bare RateLimitError: name the
+      # cause. Require x-ratelimit-remaining == "0" (via default() so missing headers do not fail
+      # CEL evaluation): local rate limiters also set x-ratelimit-limit on allowed requests, and
+      # an upstream provider streaming a 429 without content-type must pass through untouched. No
+      # response.body read: streams stay unbuffered.
       response:
         body: >-
           response.code == 429 && !("content-type" in response.headers)
+          && default(response.headers["x-ratelimit-remaining"], "") == "0"
           ? {"error": {"type": "rate_limit_error", "code": "gateway_budget_exhausted",
           "message": "the model gateway refused this call: a gateway budget is spent (limit "
           + default(response.headers["x-ratelimit-limit"], "unknown") + ", resets in "
@@ -924,12 +928,16 @@ spec:
         set:
           - name: x-ar-agent
             value: jwt.sub
-      # The gateway's own 429 (a budget a later step adds) comes with an empty body, which the
-      # harness would log as a bare RateLimitError: name the cause. Only the gateway's own 429 lacks
-      # a content-type; a provider's keeps its body. No response.body read: streams stay unbuffered.
+      # The gateway's own 429 (a budget a later step adds) comes with an empty body and
+      # x-ratelimit-remaining: 0, which the harness would log as a bare RateLimitError: name the
+      # cause. Require x-ratelimit-remaining == "0" (via default() so missing headers do not fail
+      # CEL evaluation): local rate limiters also set x-ratelimit-limit on allowed requests, and
+      # an upstream provider streaming a 429 without content-type must pass through untouched. No
+      # response.body read: streams stay unbuffered.
       response:
         body: >-
           response.code == 429 && !("content-type" in response.headers)
+          && default(response.headers["x-ratelimit-remaining"], "") == "0"
           ? {"error": {"type": "rate_limit_error", "code": "gateway_budget_exhausted",
           "message": "the model gateway refused this call: a gateway budget is spent (limit "
           + default(response.headers["x-ratelimit-limit"], "unknown") + ", resets in "
@@ -987,12 +995,16 @@ spec:
         set:
           - name: x-ar-agent
             value: jwt.sub
-      # The gateway's own 429 (a budget a later step adds) comes with an empty body, which the
-      # harness would log as a bare RateLimitError: name the cause. Only the gateway's own 429 lacks
-      # a content-type; a provider's keeps its body. No response.body read: streams stay unbuffered.
+      # The gateway's own 429 (a budget a later step adds) comes with an empty body and
+      # x-ratelimit-remaining: 0, which the harness would log as a bare RateLimitError: name the
+      # cause. Require x-ratelimit-remaining == "0" (via default() so missing headers do not fail
+      # CEL evaluation): local rate limiters also set x-ratelimit-limit on allowed requests, and
+      # an upstream provider streaming a 429 without content-type must pass through untouched. No
+      # response.body read: streams stay unbuffered.
       response:
         body: >-
           response.code == 429 && !("content-type" in response.headers)
+          && default(response.headers["x-ratelimit-remaining"], "") == "0"
           ? {"error": {"type": "rate_limit_error", "code": "gateway_budget_exhausted",
           "message": "the model gateway refused this call: a gateway budget is spent (limit "
           + default(response.headers["x-ratelimit-limit"], "unknown") + ", resets in "

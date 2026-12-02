@@ -122,6 +122,8 @@ yeq "[select(.kind == \"AgentgatewayPolicy\") | .spec.traffic.jwtAuthentication 
 yeq "[select(.kind == \"AgentgatewayPolicy\") | .spec.traffic.jwtAuthentication | select(. != null) | .mode + \" \" + (.providers[0].validation.requiredClaims | join(\",\")) + \" \" + .providers[0].jwks.remote.url] | unique | join(\";\")" \
   'Strict exp,sub https://issuer.example.test/openid/v1/jwks' 'strict, exp and sub required, the JWKS URL'
 yeq "[select(.kind == \"AgentgatewayPolicy\") | .spec.traffic.transformation.request.set[]? | select(.name == \"x-ar-agent\") | .value] | unique | join(\",\")" 'jwt.sub' 'x-ar-agent is the verified sub'
+yeq '[select(.kind == "AgentgatewayPolicy") | .spec.traffic.transformation.response.body | select(. != null) | contains("response.code == 429 && !(\"content-type\" in response.headers) && default(response.headers[\"x-ratelimit-remaining\"], \"\") == \"0\"")] | (length == 3 and all)' \
+  true 'every listener scopes the 429 budget rewrite to x-ratelimit-remaining == 0'
 yeq "$(pol frontend) | [.spec.frontend.metrics.attributes.add[] | .name + \"=\" + .expression] | join(\",\")" 'ar_agent=jwt.sub' 'metrics labelled ar_agent'
 yeq "$(pol frontend) | [.spec.frontend.accessLog.attributes.add[] | .name + \"=\" + .expression] | join(\",\")" 'x_ar_agent=jwt.sub,cost=flatten(llm.cost)' 'the access log carries x_ar_agent and cost'
 yeq "$(pol frontend) | .spec.frontend.http.maxBufferSize" 8Mi 'the 8Mi buffer'
