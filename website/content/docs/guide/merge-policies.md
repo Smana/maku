@@ -18,7 +18,7 @@ Full field schemas, guardrails, and worked YAML recipes live in [Use › Merge p
 
 Open **Policies** (`/policies`) in the rooms web UI to see every policy bound to your repositories, its current mode, its conditions, and the shadow evidence it has collected.
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1500" alt="Merge policies settings page showing bound policies, modes, evidence counts, and promotion eligibility in Day and Night themes." caption="The Merge policies view in Settings: compare shadow evidence, conditions, and caps before promoting a policy." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="934" alt="Policies page showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog, in Day and Night themes." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before promoting a policy." >}}
 
 ## Change a policy safely {#change-a-policy}
 

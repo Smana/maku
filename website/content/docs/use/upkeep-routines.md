@@ -79,13 +79,13 @@ To replace a shipped catalog routine with your own manifest, add its name to `ro
 
 Monitor every bound routine across repositories you can read on GitHub. Cards sort attention items (`paused`, `half-open`) first and show 14-day outcome sparklines, rolling merge rate, `$/merged`, open PR count, and next UTC run. Maintainers with write access can override the mode and click **Run now**, **Pause**, **Resume**, or **Configure**.
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="1100" alt="Routines overview showing three bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure controls" >}}
+{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="820" alt="Routines overview showing three bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure controls" >}}
 
 ### Routine catalog (`/routines/catalog`)
 
 Browse shipped (`catalog`) and cluster-authored (`custom`) `Routine` definitions, pick a target repository, inspect ceilings and active consumers, and click **Enable on repository →** or **Configure on repository →**.
 
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1490" alt="Routine catalog listing the six starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
+{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="Routine catalog listing the six starter routines with probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
 
 ### Guided configurator (`/routines/<owner>/<repo>/<name>/edit`)
 

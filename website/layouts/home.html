@@ -170,6 +170,15 @@
               <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
+            <div>
+              <h3>Repository lessons, taught once</h3>
+              <p>Tell Maku a repository rule where the correction happens—<code>/factory remember</code> on the issue or PR, <strong>Remember this</strong> in a room, or <code>maku learning</code>—and the next implementer and reviewer runs recall it in their brief. Rooms show which lessons were used, three <strong>Not relevant here</strong> votes suspend one, and a proven lesson is codified into the repository's steering note by pull request.</p>
+              <a href="{{ "docs/use/learning/" | relURL }}">Repository lessons →</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -193,12 +202,13 @@
           <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
           <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Learning</button>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme showing factory rooms across repositories sorted with needs-you items first, repository, status, PR, and last activity." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme showing factory rooms with issue, repository, status, pull request, and last activity, filtered to one repository including closed rooms." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme showing factory rooms with issue, repository, status, pull request, and last activity, filtered to one repository including closed rooms." width="1280" height="800" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Triage active tasks across repositories with tasks waiting for you pinned first, and launch new tasks or interactive rooms.</span>
@@ -208,8 +218,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-room" aria-labelledby="tab-room" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room view in Day theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room view in Night theme showing live run rail, folded tool steps, human steering composer, and cost strip." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room view in Day theme showing a merged task with its run rail of implementer and reviewer verdicts, token and cost bar, and the workflow it ran." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room view in Night theme showing a merged task with its run rail of implementer and reviewer verdicts, token and cost bar, and the workflow it ran." width="1280" height="800" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Watch folded tool calls, read reviewer verdicts, approve gated commands, or steer the running agent live.</span>
@@ -219,8 +229,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-policies" aria-labelledby="tab-policies" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku Merge Policies page in Day theme showing shadow vs live policy cards, backtest decisions, and promotion controls." width="1280" height="1500" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku Merge Policies page in Night theme showing shadow vs live policy cards, backtest decisions, and promotion controls." width="1280" height="1500" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku Policies page in Day theme showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog." width="1280" height="934" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku Policies page in Night theme showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog." width="1280" height="934" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Inspect every shadow decision against real pull requests, verify daily blast-radius caps, and promote by pull request.</span>
@@ -230,8 +240,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-routines" aria-labelledby="tab-routines" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku Upkeep Routines overview in Day theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="1100" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku Upkeep Routines overview in Night theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="1100" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku Upkeep Routines overview in Day theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="820" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku Upkeep Routines overview in Night theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="820" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Bind starter or custom <code>Routine</code> CRDs across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>
@@ -241,12 +251,23 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-catalog" aria-labelledby="tab-catalog" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-catalog-1280-light.png" | relURL }}" alt="Maku Routine catalog in Day theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1490" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-catalog-1280-dark.png" | relURL }}" alt="Maku Routine catalog in Night theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1490" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-catalog-1280-light.png" | relURL }}" alt="Maku Routine catalog in Day theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1512" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-catalog-1280-dark.png" | relURL }}" alt="Maku Routine catalog in Night theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1512" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Browse shipped catalog and custom <code>Routine</code> definitions, inspect ceilings, and bind them to any repository.</span>
             <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Routine catalog →</a>
+          </div>
+        </div>
+
+        <div class="maku-panel" role="tabpanel" id="panel-learning" aria-labelledby="tab-learning" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/learning-1280-light.png" | relURL }}" alt="Maku Learning page in Day theme listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions." width="1280" height="1756" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/learning-1280-dark.png" | relURL }}" alt="Maku Learning page in Night theme listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions." width="1280" height="1756" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Teach, edit, stop, or codify repository lessons, and see how often each one was recalled into a run.</span>
+            <a href="{{ "docs/use/learning/" | relURL }}">Repository lessons →</a>
           </div>
         </div>
       </div>
