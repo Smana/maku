@@ -234,7 +234,7 @@ func TestSystemPrompt(t *testing.T) {
 		t.Fatalf("messages: %v", msgs)
 	}
 	prompt, _ := msgs[0].(map[string]any)["content"].(string)
-	for _, want := range []string{`"gaps"`, "[NEEDS CLARIFICATION:", "already in an issue body"} {
+	for _, want := range []string{`"gaps"`, "[NEEDS CLARIFICATION:", "already in an issue body", "class is required on every issue"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("system prompt lacks %q: %s", want, prompt)
 		}
