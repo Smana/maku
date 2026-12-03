@@ -99,8 +99,8 @@ Auto-rebase on PR conflicts (a conflicting agent PR was rebased by a fix run, re
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: Try it footer, allow-lists, runtimes, and write-access start" state="shipped" tag="v0.56–v0.58" >}}
-The **Try it** PR footer (written only where a repository declares `enforceOutputs`), `maven`/`node` allow-lists, per-repository runtime images and sizes, and `access.start: write` (under enforced per-person caps) await live proof.
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}){{< /status-refs >}}
+A per-repository `runtime.size` is proven on the reference cluster (`medium` gave the run pod 4 CPU and 8 Gi limits). The `node` allow-list opened `nodejs.org` at the proxy, but the `maven` profile's Java install was refused by the tool-install allow-list ([maku#884](https://github.com/Smana/maku/pull/884) proposes the fix). The **Try it** PR footer (written only where a repository declares `enforceOutputs`), runtime images and `access.start: write` (under enforced per-person caps) await live proof.
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -162,8 +162,13 @@ The Slack v5 Events API (`transport: events`) is proven on the reference cluster
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval and the animated room rail" state="shipped" >}}
-Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`): the signed card was drawn and the click verified live, but the broker refused the maintainer's decision (`not_permitted`): factory rooms give no human the Room standing the Slack route requires ([maku#879](https://github.com/Smana/maku/issues/879)). It awaits that fix and a re-run. The animated room rail also awaits live proof.
+Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`): the signed card was drawn and the click verified live, but the broker refused the maintainer's decision (`not_permitted`): factory rooms gave no human the Room standing the Slack route requires ([maku#879](https://github.com/Smana/maku/issues/879)). v0.59.0 lists a task room's maintainers as approvers ([maku#881](https://github.com/Smana/maku/pull/881)); the button has not been clicked live again since. The animated room rail also awaits live proof.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Self-improving SRE loop with RunLore" state="shipped" tag="partial" >}}
+Proven on the reference cluster: RunLore filed a knowledge gap, a Maku agent drafted the entry under a shadow `docs` decision, a maintainer reviewed and merged it, and RunLore's instant recall matched it on the next incident (0.90); verification then rejected that recall ([runlore#643](https://github.com/Smana/runlore/issues/643)), so the loop is not closed. The remediation path ran from alert to an agent-authored fix, merged and recovered, but RunLore's verification is not wired ([maku#886](https://github.com/Smana/maku/issues/886)), so no `kb-entries` entry followed. The factory did not act on an approval after a human-requested revision ([maku#887](https://github.com/Smana/maku/issues/887)). Reviewing drafted knowledge, `factory/publish` and merges stay human.
+{{< status-refs >}}[Use case]({{< relref "/docs/use-cases/self-improving-sre-loop.md" >}}) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md) · [Remediation leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-remediation.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Multi-repository coordination (`plan` mode)" state="live" tag="plan mode" >}}
@@ -198,6 +203,11 @@ A maintainer approves the exact reviewed commit head to merge it through the mer
 {{< status-row title="Upkeep routines catalog, `/routines` UI, and preview validation" state="live" tag="v0.58.0" >}}
 All six starter `Routine` objects, `/routines` overview/catalog/configurator, preview/ceiling validation, and isolated `upkeepDailyUSD` budgets work live; measuring rolling merge yield and live yield-breaker trips on active repositories is next.
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="`kb-gaps` routine (`issues` probe)" state="shipped" tag="v0.59" >}}
+Turns RunLore's `knowledge-gap` issues into one untrusted task per run, skipping gaps by resource. Its first live run filed an untrusted task for the oldest gap with its input trust recorded, opened a drafted entry, and then escalated when its run budget ran out; no drafted entry from it has been merged yet.
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#the-kb-gaps-routines-first-live-run){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Repository-declared merge policies (`MergePolicy`)" state="live" tag="stage: manage" >}}
