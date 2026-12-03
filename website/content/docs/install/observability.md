@@ -192,11 +192,12 @@ what cloud-native-ref runs, so they stay in one of its own dashboards.
 
 ## Traces
 
-Two components export spans over OTLP. Each is off until you give it an endpoint:
+Three components export spans over OTLP. Each is off until you give it an endpoint:
 
 | Emitter | Span | Endpoint | Protocol |
 |---|---|---|---|
 | The factory | One root span per task, from its acceptance to its end, exported when the task ends. It carries ids, the tier, the phase and a reason code, never issue text | `maku-factory.config.tracing.otlpEndpoint`, as `host:port` | OTLP/gRPC |
+| The broker | One span per request on its two MCP servers (`POST /mcp` and `:8090`), named `mcp <method> <tool>`. It continues the caller's `traceparent`, read from the request's `_meta` first and the HTTP header second, and carries the tool, the outcome, the client, the protocol generation and the room id, never an argument, a result or an error's text | `maku.broker.tracing.otlpEndpoint`, as `host:port`, with the collector's pods in `maku.broker.tracing.networkPolicy.to` | OTLP/gRPC |
 | Each run's harness | The run's root span, `agent-run`, a child of its task's span. It carries no attributes, events or links: its ids and its timing only | `maku.runController.tracing.otlpEndpoint`, as an `http(s)://` base URL | OTLP/HTTP, to `<endpoint>/v1/traces` |
 | Each run's harness | Two children of the run span: `agent-run.boot` (the wait for agent-server's `/ready`, ended when it answers) and `agent-run.clone` (the repository clone, ended after the branch checkout). `agent-run.clone` carries `resumed` and `filter` (`blob:none`, or `none` after a full-clone fallback) | same endpoint | same |
 
@@ -205,7 +206,7 @@ its task's trace context, in the annotation `agents.ogenki.io/traceparent` (W3C 
 run controller passes that value to the harness as `TRACEPARENT`. A missing or malformed annotation
 does not stop the run: the harness then starts a trace of its own.
 
-The broker, the run controller and the Slack App emit no spans.
+The run controller and the Slack App emit no spans.
 
 ### The first minute: the start row
 

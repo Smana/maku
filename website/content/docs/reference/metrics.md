@@ -10,6 +10,7 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 ## Contents
 
 - [Room broker metrics](#room-broker-metrics)
+  - [MCP server metrics](#mcp-server-metrics)
   - [Bridge stall and stub metrics](#bridge-stall-and-stub-metrics)
 - [Webhook metrics](#webhook-metrics)
 - [Slack adapter metrics](#slack-adapter-metrics)
@@ -43,7 +44,7 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_rooms_fanout_listener_up` | gauge | — | 1 while the replica's fan-out hub holds its `LISTEN` connection. At 0 the hub polls every subscribed room each second, so viewers still get every event, up to a second late; `/readyz` ignores it on purpose |
 | `maku_rooms_rejected_actions_total` | counter | `reason` | Actions refused (`not_permitted`, `stale_epoch`, `approval_expired`, `mcp_needs_maku`, …) |
 | `maku_rooms_knowledge_calls_total` | counter | `tool` (`kb_search`, `kb_get`, `other`), `outcome` (`ok`, `clipped`, `refused`, `timeout`, `upstream_error`, `bad_answer`, `invalid_arguments`, `other`) | With `roomTools.knowledge`, the knowledge tools' calls on `:8090`: `refused` is a role that may not call them, `invalid_arguments` a call the broker refused on its arguments (it never reached the endpoint), `upstream_error` an answer the endpoint refused or failed, `bad_answer` one the broker cannot read, over max(8 × `maxBytes`, 1 MiB) included |
-| `maku_rooms_human_mcp_calls_total` | counter | `tool`, `outcome` | `POST /mcp` tool calls: `ok`, `refused` (the tool's own refusal or a room read's) or `error`. A `room_tail` task counts `ok` when it is created and `error` when a read of it fails |
+| `maku_rooms_human_mcp_calls_total` | counter | `tool`, `outcome` | **Deprecated, removed in the next minor release:** use [`maku_mcp_calls_total{server="human"}`](#mcp-server-metrics). `POST /mcp` tool calls: `ok`, `refused` (the tool's own refusal or a room read's) or `error`. A `room_tail` task counts `ok` when it is created and `error` when a read of it fails |
 | `maku_rooms_slack_links_total` | counter | `outcome` | The [Slack self-serve link]({{< relref "/docs/use/slack.md#self-serve-link" >}}) (counts `/link/chat/slack` as well as `/link/slack`): `link_code`, `linked`, `unlinked`, and the refusals `code_invalid`, `not_linked_github`, `wrong_team`, `too_many_links`, `too_many_codes`, `already_linked`, `not_web` (a maku or MCP token on the page), `bad_origin`, `error` |
 | `maku_rooms_github_links_total` | counter | `outcome` | The [GitHub account link]({{< relref "/docs/use/github-link.md" >}})'s steps and refusals: `started`, `linked`, `relinked`, `unlinked`, `admin_unlinked`, `state_invalid`, `cookie_mismatch`, `sub_mismatch`, `github_account_taken`, `github_error`, `not_web`, `too_many_pending`, `bad_origin`, `error` |
 | `maku_rooms_slack_decisions_total` | counter | `result`, `decision` | Legacy [`POST /api/slack/decisions`]({{< relref "/docs/reference/api.md#post-apislackdecisions" >}}) route (one-release deprecation window; native `human.chat` installs use `maku_rooms_chat_proof_total` and `maku_rooms_chat_actions_total` instead), one count per answer: `result` is the closed code it answered with (`approved`, `denied` and every refusal of that table, `bad_request`, `rate_limited`, `unavailable`), and `decision` the decision it answered with, empty when the answer carried none |
@@ -62,6 +63,20 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_learning_actions_total` | counter | `repository`, `action` | Repository lesson actions taken (`teach`, `accept`, `edit`, `stop`, `resume`, `not_relevant`, `dismiss`, `codify`, `suspend`, `dormant`, `other`) |
 | `maku_learning_recalls_total` | counter | `repository`, `outcome` | Repository lesson recall outcomes (`served`, `empty`, `skipped`, `unavailable`, `other`) |
 | `maku_learning_recall_omitted_total` | counter | `repository` | Active repository lessons omitted by the per-run recall cap (`8` lessons / `2048` bytes) |
+
+
+### MCP server metrics
+
+Both of the broker's MCP servers count their tool calls on one family: `server="human"` is
+[`POST /mcp`]({{< relref "/docs/reference/api.md#post-mcp" >}}), `server="run"` is the runs'
+[`:8090`]({{< relref "/docs/reference/api.md#8090--room-tools" >}}).
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_mcp_calls_total` | counter | `server` (`human`, `run`), `tool`, `outcome`, `client`, `generation` (`legacy`, `modern`) | One per `tools/call` that was authenticated and decoded. `tool` is the server's own name for the tool, or `unknown`; never the name the client sent. `outcome` is `ok`, `refused` (the tool or the server refused the call in words the model reads: a bad argument or a room the caller cannot read on `/mcp`, a tool outside the run's role on `:8090`), `tool_error` (the call ran and failed) or `protocol_error` (the answer was a JSON-RPC error: an unknown tool, bad params, `/mcp`'s rate limit). `client` is the client's own name, from `clientInfo.name` or else the `User-Agent`, mapped to `claude-code`, `opencode`, `codex`, `gemini-cli`, `cursor`, `copilot`, `maku` or `other`. `generation` is `modern` when the request names its protocol version in `_meta`, else `legacy`. A request refused before its message is read (401, 403, 413, `:8090`'s 429) is counted in `maku_rooms_rejected_actions_total` instead. A task read that fails counts `tool_error` under its tool |
+| `maku_mcp_call_duration_seconds` | histogram | `server`, `tool`, `outcome` | The same calls, from the decoded request to the answer. Buckets reach 50 s; `:8090` ends a call at 15 s and `/mcp` at 25 s |
+| `maku_mcp_waits_total` | counter | `mode` (`task`, `bounded`), `outcome` (`settled`, `needs_you`, `timeout`) | Waits on a task over `/mcp`. Registered; no series until the broker serves `wait` |
+| `maku_mcp_questions_total` | counter | `mode` (`form`, `text`), `outcome` (`answered`, `abandoned`) | Planner questions put over `/mcp`. Registered; no series until the broker serves `answer` |
 
 
 ### Bridge stall and stub metrics
