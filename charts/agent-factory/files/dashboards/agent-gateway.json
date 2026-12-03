@@ -583,35 +583,6 @@
       }
     },
     {
-      "id": 8,
-      "type": "timeseries",
-      "title": "MCP calls by method and server",
-      "description": "MCP requests per second by method and target server.",
-      "gridPos": {
-        "x": 12,
-        "y": 21,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "reqps"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "{{job}} {{server}} {{method}}",
-          "expr": "sum by (job, server, method) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
-        }
-      ]
-    },
-    {
       "id": 9,
       "type": "timeseries",
       "title": "Budgets: reference tokens counted",
@@ -733,13 +704,326 @@
       ]
     },
     {
+      "id": 40,
+      "type": "row",
+      "title": "MCP",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Gateway: MCP calls, by server",
+      "description": "MCP requests per second through each gateway, by the server they reach.",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} {{server}}",
+          "expr": "sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Gateway: MCP error ratio, by server",
+      "description": "Share of MCP calls that did not succeed. Needs agentgateway 1.8 (the outcome label); AgentGatewayMCPErrorRatioHigh reads the same ratio.",
+      "gridPos": {
+        "x": 8,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} {{server}}",
+          "expr": "(sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", outcome!=\"\", outcome!=\"success\"}[$__rate_interval])) or sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Gateway: MCP calls, by tool",
+      "description": "Tool calls per second, by server and tool. Needs agentgateway 1.8 (the tool label).",
+      "gridPos": {
+        "x": 16,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "sum by (job, server, tool) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", method=\"tools/call\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "type": "timeseries",
+      "title": "Broker tools: calls, by tool",
+      "description": "Tool calls per second on the broker's two MCP servers: human (people's clients) and run (the runs' room tools).",
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "Broker tools: error ratio, by tool",
+      "description": "Share of calls that ended tool_error, refused or protocol_error.",
+      "gridPos": {
+        "x": 8,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "(sum by (server, tool) (rate(maku_mcp_calls_total{outcome!=\"ok\"}[$__rate_interval])) or sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval])) * 0) / sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Broker tools: duration p95, by tool",
+      "description": "95th percentile of a tool call's duration at the broker. Each point links to a trace where the metrics store keeps exemplars.",
+      "gridPos": {
+        "x": 16,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "histogram_quantile(0.95, sum by (le, server, tool) (rate(maku_mcp_call_duration_seconds_bucket[$__rate_interval])))",
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Broker tools: refusals and errors, by outcome",
+      "description": "Calls that did not end ok, by outcome.",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{outcome}}",
+          "expr": "sum by (server, outcome) (rate(maku_mcp_calls_total{outcome!=\"ok\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Broker tools: calls, by client and protocol generation",
+      "description": "Who calls: the client's name (a closed list) and the MCP protocol generation it speaks.",
+      "gridPos": {
+        "x": 8,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{client}} {{generation}}",
+          "expr": "sum by (client, generation) (rate(maku_mcp_calls_total{server=\"human\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "type": "timeseries",
+      "title": "Waits, by mode and outcome",
+      "description": "Waits on a task or a bounded wait, by how they ended. Reads 0 until the developer loop that records them ships.",
+      "gridPos": {
+        "x": 16,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{mode}} {{outcome}}",
+          "expr": "sum by (mode, outcome) (increase(maku_mcp_waits_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "type": "timeseries",
+      "title": "Questions, by mode and outcome",
+      "description": "Questions the planner asked through a client, answered or abandoned. Reads 0 until the developer loop that records them ships.",
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{mode}} {{outcome}}",
+          "expr": "sum by (mode, outcome) (increase(maku_mcp_questions_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
       "id": 20,
       "type": "row",
       "title": "Gateway health: sign-in refusals and pricing",
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 86,
         "w": 24,
         "h": 1
       },
@@ -751,7 +1035,7 @@
           "description": "Requests refused for an invalid token, a wrong audience or a foreign subject (AgentGatewayUnauthorizedBurst).",
           "gridPos": {
             "x": 0,
-            "y": 54,
+            "y": 87,
             "w": 8,
             "h": 7
           },
@@ -781,7 +1065,7 @@
           "description": "Model calls the price catalog could not price exactly (AgentGatewayCostUnpriced).",
           "gridPos": {
             "x": 8,
-            "y": 54,
+            "y": 87,
             "w": 8,
             "h": 7
           },
@@ -811,7 +1095,7 @@
           "description": "The token types the gateway reports; one the meter does not price fires AgentRouterMetricContractBroken.",
           "gridPos": {
             "x": 16,
-            "y": 54,
+            "y": 87,
             "w": 8,
             "h": 7
           },
@@ -843,7 +1127,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 87,
         "w": 24,
         "h": 1
       },
@@ -855,7 +1139,7 @@
           "description": "Runs the model provider refused per hour, by cause and role (billing, auth, quota). A provider-wide outage appears here even when no run tokens are recorded.",
           "gridPos": {
             "x": 0,
-            "y": 55,
+            "y": 88,
             "w": 8,
             "h": 8
           },
@@ -894,7 +1178,7 @@
           "description": "Spans per second through the trace collector. The collector names its counters with or without a _total suffix depending on its version, so the queries accept both. A stalled pipeline reads accepted above exported, or export failed above 0; no line at all means the collector is not scraped.",
           "gridPos": {
             "x": 0,
-            "y": 63,
+            "y": 96,
             "w": 24,
             "h": 6
           },

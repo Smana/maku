@@ -4750,7 +4750,7 @@ spec:
             severity: warning
         - alert: AgentGatewayMCPErrorRatioHigh
           annotations:
-            dashboard: /d/agent-gateway?viewPanel=8
+            dashboard: /d/agent-gateway?viewPanel=42
             description: The MCP server behind the gateway is failing or refusing. Split by method and outcome on the gateway page; the access log names each failed call.
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#gateway-alerts
             summary: '{{ $value | humanizePercentage }} of MCP calls to {{ $labels.server }} through {{ $labels.job }} fail'

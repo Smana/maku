@@ -158,4 +158,4 @@ rules:
       summary: "{{ $value | humanizePercentage }} of MCP calls to {{ $labels.server }} through {{ $labels.job }} fail"
       description: "The MCP server behind the gateway is failing or refusing. Split by method and outcome on the gateway page; the access log names each failed call."
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
-      dashboard: "/d/agent-gateway?viewPanel=8"
+      dashboard: "/d/agent-gateway?viewPanel=42"

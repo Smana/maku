@@ -1114,8 +1114,8 @@
     {
       "id": 17,
       "type": "bargauge",
-      "title": "Human MCP calls, by tool",
-      "description": "Calls a human's agent made to the broker's human MCP endpoint in the range, by tool and outcome.",
+      "title": "MCP calls by people, by tool",
+      "description": "Tool calls people's MCP clients made on the broker, by tool and outcome, over the range, all rooms.",
       "gridPos": {
         "x": 16,
         "y": 26,
@@ -1153,7 +1153,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool, outcome) (increase(maku_rooms_human_mcp_calls_total[$__range]))",
+          "expr": "sum by (tool, outcome) ((max_over_time(maku_mcp_calls_total{server=\"human\"}[$__range]) unless maku_mcp_calls_total{server=\"human\"} offset $__range) or increase(maku_mcp_calls_total{server=\"human\"}[$__range]))",
           "instant": true,
           "legendFormat": "{{tool}} {{outcome}}"
         }

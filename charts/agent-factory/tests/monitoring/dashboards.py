@@ -134,6 +134,10 @@ series = [
     {"series": 'maku_factory_class_paused{repository="o/a", class="revert"}', "values": "0x30"},
     {"series": 'maku_factory_class_paused{repository="o/b", class="docs-links"}', "values": "1x30"},
     {"series": 'maku_factory_class_paused{repository="o/a", class=""}', "values": "1x30"},
+    # Broker MCP: 9 ok and 1 tool_error on room_post for runs; 5 ok task calls for people.
+    {"series": 'maku_mcp_calls_total{server="run", tool="room_post", outcome="ok", client="maku", generation="modern"}', "values": "0+9x30"},
+    {"series": 'maku_mcp_calls_total{server="run", tool="room_post", outcome="tool_error", client="maku", generation="modern"}', "values": "0+1x30"},
+    {"series": 'maku_mcp_calls_total{server="human", tool="task", outcome="ok", client="claude-code", generation="legacy"}', "values": "0+5x30"},
 ]
 
 
@@ -180,6 +184,9 @@ tests = [{"interval": "1m", "input_series": series, "promql_expr_test": [
     rows(prep(expr("agent-factory", "Spend by model and principal")),
          [{"labels": '{gen_ai_request_model="m1", principal="github:alice"}', "value": 5}, {"labels": '{gen_ai_request_model="m2", principal="github:alice"}', "value": 4},
           {"labels": '{gen_ai_request_model="m1", principal="github:bob"}', "value": 1}]),
+    rows(prep(expr("agent-gateway", "Broker tools: error ratio, by tool")),
+         [{"labels": '{server="run", tool="room_post"}', "value": 0.1}, {"labels": '{server="human", tool="task"}', "value": 0}]),
+    rows(prep(expr("agent-room", "MCP calls by people, by tool")), [{"labels": '{tool="task", outcome="ok"}', "value": 145}]),
     rows(prep(expr("agents-overview", "PRs merged")), [{"value": 7}]),
     # a run's error ratio counts the call its series was born with: one call, one error, 1
     rows(prep(expr("agent-run", "Error rate"), run="gggggggg"), [{"value": 1}]),
@@ -512,7 +519,7 @@ for line in unlinked:
     print("  " + line)
 
 # Three linked levels. Each restructuring task removes its pending check.
-PENDING_STRUCTURE = {"mcp", "links", "exemplars"}
+PENDING_STRUCTURE = {"links", "exemplars"}
 LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
           "agent-room": 3, "agent-run": 3}
 TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",
