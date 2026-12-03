@@ -22,7 +22,7 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
+PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
 
 
 def prom(p):
@@ -432,7 +432,10 @@ for uid, bd in boards.items():
                 if job not in m.group(2) or 'namespace="gateway-ns"' not in m.group(2):
                     errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without {job} and the gateway's namespace")
 
-OPTIONAL = {}
+OPTIONAL = {
+    "Steps": "agent-run", "Distinct steps": "agent-run", "Model calls through the gateway": "agent-run",
+    "MCP calls": "agent-run", "Errors": "agent-run", "Step log": "agent-run", "Run traces": "agent-run",
+}
 for title, uid in OPTIONAL.items():
     if any(p.get("title") == title for p in flat(bare[uid]["panels"])):
         errors.append(f"{uid}: {title!r} is rendered without its datasource")
