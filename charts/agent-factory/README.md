@@ -93,19 +93,19 @@ Two optional subcharts, both off by default, put agentgateway in front of the mo
 - `maku-gateway.enabled: true` renders the Gateway `model-gateway`, its identity policies, one backend
   and one route per model alias, the price catalog and the proxy's NetworkPolicy. Its `runs` must equal
   `maku.runs`, and its `broker.serviceAccount` must be `room-broker`: the render fails otherwise.
-- `agentgateway.enabled: true` installs the upstream controller, v1.6.0 by digest, restricted, with
+- `agentgateway.enabled: true` installs the upstream controller, v1.8.1 by digest, restricted, with
   limits. Leave it off where the cluster already runs one.
 
 The CRDs come first. agentgateway's are applied apart from any Helm release: the four of them hold
-2.3 MB of schema, and Helm stores a release's chart and manifest in one Secret capped at 1 MiB, which
-they would nearly fill. They outlive an uninstall only while nothing prunes them. The Flux and Argo CD
+1.3 MB of schema before Helm's release-Secret compression, so Maku keeps them out of its own releases.
+They outlive an uninstall only while nothing prunes them. The Flux and Argo CD
 forms, and the upstream `agentgateway-crds` chart as an alternative, are in
 [docs/gateway.md](https://maku.build/docs/install/gateway/#agentgateways-crds). Gateway API's standard CRDs (v1.2 or
 later) are a cluster prerequisite:
 
 ```bash
 helm install af-crds charts/agent-factory-crds -n maku --create-namespace
-kubectl apply --server-side -f config/agentgateway   # agentgateway v1.6.0's CRDs, apart from any release
+kubectl apply --server-side -f config/agentgateway   # agentgateway v1.8.1's CRDs, apart from any release
 helm install af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f values-mine.yaml \
   --set agentgateway.enabled=true -f my-gateway-values.yaml
 ```

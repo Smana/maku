@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# agentgateway v1.6.0, vendored so no install path needs the network, and none trusts a tag that
+# agentgateway v1.8.1, vendored so no install path needs the network, and none trusts a tag that
 # could move upstream:
 #   config/agentgateway/                       its four CRDs, applied apart from any Helm release with
 #                                              `kubectl apply --server-side` (docs/gateway.md): in a
@@ -19,9 +19,9 @@
 # `update` pulling by the OCI digests below, and the review of its diff.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-VERSION=v1.6.0
-CRDS_DIGEST=sha256:dd7f965d43e54dffa9c95af089b6f762397a23c963a159ad6d4992f6c582292a
-CHART_DIGEST=sha256:d3edf2b33cbf2e9d59406c207b8d3554597799707b8803b5f62e698fe5376e28
+VERSION=v1.8.1
+CRDS_DIGEST=sha256:52711651d4afe72d690bc2c500094054a0a63f665ccc85b50b76062487d4d408
+CHART_DIGEST=sha256:cd6f775d60e421c877823c51b4b07bfedefae35d5c62eee0a40431794ba4f03a
 PINS=hack/agentgateway.sha256
 CRDS=config/agentgateway
 CHART=charts/agent-factory/vendor/agentgateway
@@ -59,7 +59,7 @@ case "${1:-check}" in
     tar -xzf "$tmp"/chart/*.tgz -C "$tmp"
     rm -rf "$CRDS" "$CHART"
     mkdir -p "$CRDS" "$(dirname "$CHART")"
-    cp "$tmp"/agentgateway-crds/templates/*.yaml "$CRDS"/
+    cp "$tmp"/agentgateway-crds/files/crds/*.yaml "$CRDS"/
     cp -r "$tmp"/agentgateway "$CHART"
     find "$CRDS" "$CHART" -type f | sort | xargs sha256sum >"$PINS"
     echo "vendored agentgateway $VERSION; review $PINS"

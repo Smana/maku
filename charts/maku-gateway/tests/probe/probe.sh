@@ -4,7 +4,7 @@
 # shellcheck disable=SC2015,SC2329
 #
 # The agentgateway probe (plan v4 step 4, Task 1): what maku-gateway relies on, asserted against
-# agentgateway v1.6.0 on a throwaway k3d. Each assertion prints PASS or FAIL <what>; the exit code
+# agentgateway v1.8.1 on a throwaway k3d. Each assertion prints PASS or FAIL <what>; the exit code
 # is the number of failures (0 = every assumption holds).
 #   P1  JWKS: a run-like ServiceAccount's projected token is verified with the issuer's keys fetched
 #       from the in-cluster apiserver (source: apiserver), without and then with the anonymous
@@ -31,8 +31,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 NAME=maku-gw-probe
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.0-k3s1}"
 GATEWAY_API="${GATEWAY_API:-v1.2.1}"
-AGW=v1.6.0
-CONTROLLER_IMAGE_TAG="$AGW@sha256:d84259a7e2d87f8f39bae385d4b032d823c0a4450aecb32e0e31e2258449645b"
+AGW=v1.8.1
+CONTROLLER_IMAGE_TAG="$AGW@sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813"
 work="$(mktemp -d)"
 export KUBECONFIG="$work/kubeconfig"
 fails=0
