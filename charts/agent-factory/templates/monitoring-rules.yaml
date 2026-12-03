@@ -12,7 +12,7 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- $m := .Values.monitoring -}}
 {{- $cover := $m.alsoCover | default list -}}
 {{- $mg := $m.gateway | default dict -}}
-{{- $files := list "recording" "rooms" "factory" "run-path" "slack" "gateway" "budgets" -}}
+{{- $files := list "recording" "rooms" "factory" "run-path" "slack" "gateway" "budgets" "traces" -}}
 {{- $on := list "recording" -}}
 {{- $drop := $r.disabled | default list -}}
 {{- if or $maku.enabled (has "rooms" $cover) -}}
@@ -52,6 +52,7 @@ compares with the factory's ledger gauge: no factory meter (meter.url), no ledge
 {{- if not $rl.podPrefix }}{{ fail "monitoring.rateLimit.domain needs monitoring.rateLimit.podPrefix: AgentRateLimitDown selects the service's pods by it" }}{{ end -}}
 {{- $on = append $on "budgets" -}}
 {{- end -}}
+{{- if dig "traces" "collectorJob" "" $m }}{{ $on = append $on "traces" }}{{ end -}}
 {{- /* The runs' subject prefix, regex-escaped: the gateway group reads it only inside =~ and
 label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- $gwRuns := $gw.runs | default dict -}}
@@ -68,6 +69,7 @@ label_replace, and a PromQL string needs each backslash doubled. */ -}}
   | replace "__RUN_SUBJECT__" $runSubject
   | replace "__RATELIMIT_DOMAIN__" ($rl.domain | default "")
   | replace "__RATELIMIT_POD__" ($rl.podPrefix | default "")
+  | replace "__TRACE_COLLECTOR_JOB__" (dig "traces" "collectorJob" "" $m)
   | replace "__DOCS__" $docs -}}
 {{- $g := fromYaml $text -}}
 {{- if hasKey $g "Error" }}{{ fail (printf "files/rules/%s.yaml: %s" $f $g.Error) }}{{ end -}}

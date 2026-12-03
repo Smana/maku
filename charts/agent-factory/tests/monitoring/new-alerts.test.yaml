@@ -1,0 +1,33 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - {series: 'agentgateway_mcp_requests_total{job="cluster-tools", namespace="maku", server="metrics", method="tools/call", outcome="success"}', values: '0+10x40'}
+      - {series: 'agentgateway_mcp_requests_total{job="cluster-tools", namespace="maku", server="metrics", method="tools/call", outcome="error"}', values: '0+3x40'}
+      - {series: 'agentgateway_mcp_requests_total{job="cluster-tools", namespace="maku", server="logs", method="tools/call", outcome="success"}', values: '0+10x40'}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AgentGatewayMCPErrorRatioHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, job: cluster-tools, server: metrics}
+  - interval: 1m
+    input_series:
+      - {series: 'otelcol_receiver_refused_spans_total{job="trace-collector"}', values: '0+5x30'}
+      - {series: 'otelcol_exporter_send_failed_spans{job="trace-collector"}', values: '0x30'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: AgentTraceCollectorDropping, exp_alerts: [{exp_labels: {severity: warning}}]}
+  - interval: 1m
+    input_series:
+      - {series: 'otelcol_receiver_refused_spans_total{job="trace-collector"}', values: '0x30'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: AgentTraceCollectorDropping, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_model_refused_total{cause="content_filter", role="implementer"}', values: '_x10 1 2 3x60'}
+      - {series: 'maku_factory_model_refused_total{cause="quota", role="reviewer"}', values: '_x10 1x60'}
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AgentModelRefusalsHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, cause: content_filter, role: implementer}

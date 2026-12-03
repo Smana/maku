@@ -4610,6 +4610,15 @@ spec:
           for: 5m
           labels:
             severity: warning
+        - alert: AgentModelRefusalsHigh
+          annotations:
+            dashboard: /d/agent-fleet
+            description: Runs of that role end without a result. The fleet page's provider refusals split by cause; a quota cause is the provider's limit, a content cause is the task or the prompt.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#factory-alerts
+            summary: The model provider refused {{ $value }} calls of {{ $labels.role }} runs in an hour ({{ $labels.cause }})
+          expr: sum by (cause, role) ((maku_factory_model_refused_total unless maku_factory_model_refused_total offset 1h) or increase(maku_factory_model_refused_total[1h])) >= 3
+          labels:
+            severity: warning
     - name: maku-run-path
       rules:
         - alert: RunControllerPreflightFailing
@@ -4671,7 +4680,7 @@ spec:
             description: An agentgateway upgrade renamed a token metric or a token type the factory's meter.query reads. The run meter, the budgets and the run page read zero or misprice until meter.query follows. Compare the gateway's /metrics on :15020 with docs/gateway.md, metering the runs.
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#gateway-alerts
             summary: The model gateway serves model calls the meter's token contract does not see
-          expr: (sum(increase(agentgateway_requests_total{job="model-gateway", namespace="agent-system", status="200", route=~".*/maku-(models|clients)-.+", route!~".*/maku-models-[a-z]+-list"}[15m])) > 0 unless sum(increase(agentgateway_gen_ai_client_token_usage_count{job="model-gateway", namespace="agent-system"}[15m])) > 0) or count(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", gen_ai_token_type!~"input|output|input_cache_read|input_cache_write"}) > 0
+          expr: (sum(increase(agentgateway_requests_total{job="model-gateway", namespace="agent-system", status="200", route!~".*/maku-models-[a-z]+-list"}[15m])) > 0 unless sum(increase(agentgateway_gen_ai_client_token_usage_count{job="model-gateway", namespace="agent-system"}[15m])) > 0) or count(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", gen_ai_token_type!~"input|output|input_cache_read|input_cache_write"}) > 0
           for: 15m
           labels:
             severity: warning
@@ -4751,6 +4760,16 @@ spec:
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#gateway-alerts
             summary: '{{ $labels.ar_agent }} read {{ $value | humanizePercentage }} of its input from the prompt cache over 15 minutes'
           expr: (sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", ar_agent=~"system:serviceaccount:agents:xplane-run-.+", gen_ai_system="anthropic", gen_ai_token_type="input_cache_read"}[15m])) or sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", ar_agent=~"system:serviceaccount:agents:xplane-run-.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) * 0) / sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", ar_agent=~"system:serviceaccount:agents:xplane-run-.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) < 0.6 and on (ar_agent) sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="agent-system", ar_agent=~"system:serviceaccount:agents:xplane-run-.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) >= 200000
+          labels:
+            severity: warning
+        - alert: AgentGatewayMCPErrorRatioHigh
+          annotations:
+            dashboard: /d/agent-gateway
+            description: The MCP server behind the gateway is failing or refusing. Split by method and outcome on the gateway page; the access log names each failed call.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#gateway-alerts
+            summary: '{{ $value | humanizePercentage }} of MCP calls to {{ $labels.server }} through {{ $labels.job }} fail'
+          expr: sum by (job, server) (rate(agentgateway_mcp_requests_total{namespace="agent-system", outcome!="", outcome!="success"}[10m])) / sum by (job, server) (rate(agentgateway_mcp_requests_total{namespace="agent-system"}[10m])) > 0.1 and sum by (job, server) (increase(agentgateway_mcp_requests_total{namespace="agent-system", outcome!="", outcome!="success"}[10m])) > 5
+          for: 10m
           labels:
             severity: warning
 ---

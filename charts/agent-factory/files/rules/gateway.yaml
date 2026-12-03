@@ -9,11 +9,11 @@
 # they and AgentGatewayCostUnpriced need a priced catalog (maku-gateway.modelCatalog).
 name: maku-gateway
 rules:
-  # Step 4's metric contract: the meter reads agentgateway's token series by name and token type. Model
-  # calls answered 200 with no token series, or a token type the meter does not price, is the
-  # signature of an upstream rename: the meter would read zero or misprice.
+  # The metric contract: model calls answered 200 with no token series, or a token type the meter
+  # does not price, signal an upstream rename. A model call is any request except the gateway's list
+  # routes; tests/monitoring.sh proves this selector against the gateway chart's rendered routes.
   - alert: AgentRouterMetricContractBroken
-    expr: (sum(increase(agentgateway_requests_total{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", status="200", route=~".*/maku-(models|clients)-.+", route!~".*/maku-models-[a-z]+-list"}[15m])) > 0 unless sum(increase(agentgateway_gen_ai_client_token_usage_count{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__"}[15m])) > 0) or count(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", gen_ai_token_type!~"input|output|input_cache_read|input_cache_write"}) > 0
+    expr: (sum(increase(agentgateway_requests_total{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", status="200", route!~".*/maku-models-[a-z]+-list"}[15m])) > 0 unless sum(increase(agentgateway_gen_ai_client_token_usage_count{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__"}[15m])) > 0) or count(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", gen_ai_token_type!~"input|output|input_cache_read|input_cache_write"}) > 0
     for: 15m
     labels:
       severity: warning
@@ -145,5 +145,17 @@ rules:
     annotations:
       summary: "{{ $labels.ar_agent }} read {{ $value | humanizePercentage }} of its input from the prompt cache over 15 minutes"
       description: "One condensation or a resume dips the share for one window. A share that stays low is the tool list changing mid-run or something dynamic in the prompt; the run page's steps show which."
+      runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
+      dashboard: "/d/agent-gateway"
+  # MCP calls through any gateway of the gateway namespace. The outcome label exists from
+  # agentgateway 1.8; on an older proxy this alert is silent because the proxy cannot report failures.
+  - alert: AgentGatewayMCPErrorRatioHigh
+    expr: sum by (job, server) (rate(agentgateway_mcp_requests_total{namespace="__GATEWAY_NAMESPACE__", outcome!="", outcome!="success"}[10m])) / sum by (job, server) (rate(agentgateway_mcp_requests_total{namespace="__GATEWAY_NAMESPACE__"}[10m])) > 0.1 and sum by (job, server) (increase(agentgateway_mcp_requests_total{namespace="__GATEWAY_NAMESPACE__", outcome!="", outcome!="success"}[10m])) > 5
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: "{{ $value | humanizePercentage }} of MCP calls to {{ $labels.server }} through {{ $labels.job }} fail"
+      description: "The MCP server behind the gateway is failing or refusing. Split by method and outcome on the gateway page; the access log names each failed call."
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
       dashboard: "/d/agent-gateway"

@@ -290,3 +290,13 @@ rules:
       description: "Cron upkeep routines have reached budgets.upkeepDailyUSD and are skipped until 00:00 UTC; human-triggered issues and manual `maku routine run` (when per-person budgets are enabled) continue unaffected. Inspect today's ledger: kubectl get cm -n __NAMESPACE__ agent-factory-ledger-usd-<YYYYMMDD> -o yaml"
       runbook_url: "__DOCS__/operations/failures.md#budget-signals"
       dashboard: "/d/upkeep-routines"
+  # Three provider refusals in an hour for one cause and role. The counter is born at its first refusal.
+  - alert: AgentModelRefusalsHigh
+    expr: sum by (cause, role) ((maku_factory_model_refused_total unless maku_factory_model_refused_total offset 1h) or increase(maku_factory_model_refused_total[1h])) >= 3
+    labels:
+      severity: warning
+    annotations:
+      summary: "The model provider refused {{ $value }} calls of {{ $labels.role }} runs in an hour ({{ $labels.cause }})"
+      description: "Runs of that role end without a result. The fleet page's provider refusals split by cause; a quota cause is the provider's limit, a content cause is the task or the prompt."
+      runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
+      dashboard: "/d/agent-fleet"
