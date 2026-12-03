@@ -30,6 +30,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/runwatch"
@@ -120,8 +121,11 @@ type Server struct {
 	SubPatterns []*regexp.Regexp
 	Tools       []Tool
 	OnReject    func(ctx context.Context, reason string)
-	Logger      *slog.Logger
-	Now         func() time.Time
+	// Observer gives each answered request its span and each tool call its count on the mcp_*
+	// series; nil observes nothing. It changes nothing :8090 answers.
+	Observer *mcpobs.Observer
+	Logger   *slog.Logger
+	Now      func() time.Time
 
 	mu      sync.Mutex
 	buckets map[string]bucket
@@ -317,6 +321,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	ctx, obs := s.Observer.Start(r.Context(), r.Header, req)
+	defer obs.End(ctx)
+	obs.Room(run.Room)
 	switch req.Method {
 	case "initialize":
 		var p struct {
@@ -345,7 +352,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		mcpwire.Write(w, req.ID, map[string]any{"tools": tools}, nil)
 	case "tools/call":
-		s.call(r.Context(), w, req, run, harness)
+		s.call(ctx, w, req, run, harness)
 	default:
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: "the room MCP server exposes tools only"})
 	}
@@ -369,32 +376,43 @@ func (s *Server) call(ctx context.Context, w http.ResponseWriter, req mcpwire.Re
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "tools/call takes {name, arguments}"})
 		return
 	}
+	obs := mcpobs.From(ctx)
 	// An unknown tool and one the role lacks answer alike.
 	i := slices.IndexFunc(s.Tools, func(t Tool) bool { return t.Name == p.Name })
 	agent := policy.Subject{Kind: envelope.ActorAgent, ID: "agent:" + run.ID}
 	if i < 0 || !s.Tools[i].servedTo(run, harness) || !policy.Allowed(agent, s.Tools[i].Action) {
 		s.reject(ctx, "tool_not_permitted")
-		if i >= 0 && s.Tools[i].OnRefused != nil {
-			s.Tools[i].OnRefused(ctx)
+		known := "" // the series names a tool the server has, never the caller's string
+		if i >= 0 {
+			known = s.Tools[i].Name
+			if s.Tools[i].OnRefused != nil {
+				s.Tools[i].OnRefused(ctx)
+			}
 		}
+		obs.Settle(known, mcpobs.OutcomeRefused)
 		mcpwire.Write(w, req.ID, mcpwire.ToolError("not_permitted: this tool is not one of the "+run.Role+" role's"), nil)
 		return
 	}
 	t := s.Tools[i]
+	obs.Tool(t.Name)
 	out, err := t.Call(ctx, Caller{Run: run}, p.Arguments)
 	if err != nil {
+		obs.Settle(t.Name, mcpobs.OutcomeToolError)
 		mcpwire.Write(w, req.ID, mcpwire.ToolError(s.failure(ctx, t.Name, run, err)), nil)
 		return
 	}
 	if c, ok := out.(mcpwire.Content); ok { // a result the tool built: an image part (room_image)
+		obs.Settle(t.Name, mcpobs.OutcomeOK)
 		mcpwire.Write(w, req.ID, c, nil)
 		return
 	}
 	res, err := mcpwire.ToolResult(out)
 	if err != nil {
+		obs.Settle(t.Name, mcpobs.OutcomeToolError)
 		mcpwire.Write(w, req.ID, mcpwire.ToolError(s.failure(ctx, t.Name, run, err)), nil)
 		return
 	}
+	obs.Settle(t.Name, mcpobs.OutcomeOK)
 	mcpwire.Write(w, req.ID, res, nil)
 }
 
