@@ -161,9 +161,14 @@ The Slack v5 Events API (`transport: events`) is proven on the reference cluster
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Slack push approval and the animated room rail" state="shipped" >}}
-Deciding a `forge.push` approval from its Slack card (`decide:approve` / `decide:deny`): the signed card was drawn and the click verified live, but the broker refused the maintainer's decision (`not_permitted`): factory rooms gave no human the Room standing the Slack route requires ([maku#879](https://github.com/Smana/maku/issues/879)). v0.59.0 lists a task room's maintainers as approvers ([maku#881](https://github.com/Smana/maku/pull/881)); the button has not been clicked live again since. The animated room rail also awaits live proof.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-row title="Slack push approval" state="live" tag="v0.59.0" >}}
+A maintainer approves a factory run's `forge.push` from the signed Slack card ("Allow the push", `decide:approve`). Proven on the reference cluster with v0.59.0: the task room listed the repository maintainer as an approver ([maku#881](https://github.com/Smana/maku/pull/881)), the Slack click was recorded as a signed decision (`result=approved`), and the run pushed and opened its pull request.
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}) · [Task](https://github.com/Smana/ai-native-ref/issues/718) · [Pull request](https://github.com/Smana/ai-native-ref/pull/719){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Animated room rail" state="shipped" >}}
+The animated room rail awaits live proof.
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Self-improving SRE loop with RunLore" state="shipped" tag="partial" >}}
