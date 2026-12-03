@@ -48,8 +48,13 @@ Start, follow, and inspect tasks from local coding agents (Claude Code, OpenCode
 {{< status-refs >}}[Agents runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/19-factory-from-your-agent.md) · [Slack runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/22-slack.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Developer ergonomics" state="live" tag="partial" >}}
-**Proven live:** auto-rebase on PR conflicts (a fix run rebased a conflicting agent PR, which was re-reviewed and merged on the maintainer's approval of the new head), `maku why` and `maku help`, the Web UI **New task** repository picker, and a per-repository `runtime.size` (`medium` gave the run pod 4 CPU and 8 Gi). **Awaiting live proof:** the `maven` profile's Java install, refused live by the tool-install allow-list and fixed by [maku#884](https://github.com/Smana/maku/pull/884) (merged after v0.59.0, ships in the next release); the **Try it** PR footer (written only where a repository declares `enforceOutputs`); per-repository runtime images; and `access.start: write`.
+{{< status-row title="Developer ergonomics" state="live" >}}
+Auto-rebase on PR conflicts (a fix run rebased a conflicting agent PR, which was re-reviewed and merged on the maintainer's approval of the new head), `maku why` and `maku help`, the Web UI **New task** repository picker, and a per-repository `runtime.size` (`medium` gave the run pod 4 CPU and 8 Gi).
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
+The `maven` profile's Java install, refused live by the tool-install allow-list and fixed by [maku#884](https://github.com/Smana/maku/pull/884) (merged after v0.59.0, ships in the next release); the **Try it** PR footer (written only where a repository declares `enforceOutputs`); per-repository runtime images; and `access.start: write`.
 {{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
 {{< /status-row >}}
 
