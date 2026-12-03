@@ -112,6 +112,26 @@ class BuildRequestTest(unittest.TestCase):
         self.assertNotIn("browser", agent.get("mcp_config") or {})
         self.assertNotIn("supports_vision", agent["llm"].get("capability_overrides") or {})
 
+    def test_cluster_tools_are_a_second_mcp_server(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("cluster-tok\n")
+        self.addCleanup(os.unlink, f.name)
+        env = dict(ENV, CLUSTER_MCP_URL="http://agent-router.agent-gateway.svc.cluster.local:8081/mcp", CLUSTER_MCP_TOKEN_FILE=f.name)
+        from opentelemetry.sdk.trace import TracerProvider
+        span = TracerProvider().get_tracer("t").start_span("agent-run")
+        sc = span.get_span_context()
+        servers = agent_run.build_request(env, "t", "r", span)["agent"]["mcp_config"]
+        self.assertEqual(set(servers), {"platform", "cluster"})
+        cluster = servers["cluster"]
+        self.assertEqual((cluster["url"], cluster["transport"]), ("http://agent-router.agent-gateway.svc.cluster.local:8081/mcp", "http"))
+        self.assertEqual(cluster["headers"], {"Authorization": "Bearer cluster-tok",
+                                              "traceparent": "00-%032x-%016x-01" % (sc.trace_id, sc.span_id)})
+        self.assertNotIn("Authorization", servers["platform"].get("headers", {}), "the platform entry never carries the cluster token")
+
+    def test_no_cluster_server_unless_both_variables_are_set(self):
+        for env in (ENV, dict(ENV, CLUSTER_MCP_URL="http://gw.ns.svc.cluster.local:8081/mcp"), dict(ENV, CLUSTER_MCP_TOKEN_FILE="/nonexistent")):
+            self.assertNotIn("cluster", agent_run.build_request(env, "t", "r")["agent"].get("mcp_config") or {})
+
     def test_mcp_calls_carry_the_run_spans_traceparent(self):
         # cloud-native-ref#2283: without it each gateway /mcp span is its own root.
         from opentelemetry.sdk.trace import TracerProvider

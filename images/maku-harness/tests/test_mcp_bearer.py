@@ -109,6 +109,7 @@ class SiteBearerTest(unittest.TestCase):
     """agent-server's client: the platform server's requests get the file's token per POST."""
 
     URL = "http://room-broker.maku.svc.cluster.local:8090/mcp"
+    CLUSTER = "http://agent-router.agent-gateway.svc.cluster.local:8081/mcp"
 
     def transport(self, url):
         class Transport:
@@ -134,6 +135,24 @@ class SiteBearerTest(unittest.TestCase):
         t = self.transport("https://elsewhere.example/mcp")
         with mock.patch.dict(os.environ, {"MCP_TOKEN_FILE": path, "MCP_URL": self.URL}):
             self.assertEqual(t._prepare_headers(), {"traceparent": "x"})
+
+    def test_each_server_gets_its_own_files_token(self):
+        room, cluster = token_file(self, "room-tok"), token_file(self, "cluster-tok")
+        env = {"MCP_TOKEN_FILE": room, "MCP_URL": self.URL, "CLUSTER_MCP_TOKEN_FILE": cluster, "CLUSTER_MCP_URL": self.CLUSTER}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(self.transport(self.URL)._prepare_headers()["Authorization"], "Bearer room-tok")
+            t = self.transport(self.CLUSTER)
+            self.assertEqual(t._prepare_headers(), {"Authorization": "Bearer cluster-tok", "traceparent": "x"})
+            with open(cluster, "w") as f:
+                f.write("rotated")
+            self.assertEqual(t._prepare_headers()["Authorization"], "Bearer rotated")
+            self.assertEqual(self.transport("https://elsewhere.example/mcp")._prepare_headers(), {"traceparent": "x"})
+
+    def test_the_cluster_url_alone_maps_nothing(self):
+        with mock.patch.dict(os.environ, {"CLUSTER_MCP_URL": self.CLUSTER}):
+            os.environ.pop("CLUSTER_MCP_TOKEN_FILE", None)
+            self.assertEqual(sitecustomize.bearer_files(os.environ), {})
+            self.assertEqual(self.transport(self.CLUSTER)._prepare_headers(), {"traceparent": "x"})
 
     def test_no_file_or_an_unreadable_one_adds_nothing(self):
         t = self.transport(self.URL)
