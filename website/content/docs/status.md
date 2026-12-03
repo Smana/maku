@@ -54,7 +54,7 @@ Auto-rebase on PR conflicts (a fix run rebased a conflicting agent PR, which was
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
-The `maven` profile's Java install, refused live by the tool-install allow-list and fixed by [maku#884](https://github.com/Smana/maku/pull/884) (merged after v0.59.0, ships in the next release); the **Try it** PR footer (written only where a repository declares `enforceOutputs`); per-repository runtime images; and `access.start: write`.
+The `maven` profile's Java install, refused live by the tool-install allow-list: fixed in v0.59.1 ([maku#884](https://github.com/Smana/maku/pull/884)), awaiting live proof; per-repository runtime images; and `access.start: write`.
 {{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -93,8 +93,13 @@ Opt-in `maku-browser` Playwright sidecar with vision aliases and the room's scre
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (H0 contracts, H1 audit)" state="live" tag="opt-in" >}}
-Off by default. In `audit` mode the canary token, `inputTrust` and `output_shadowed` events are recorded for pushes and pull requests and counted by `maku_factory_hardening_shadow_total`. Enforcement (H2–H5) is [in progress](#in-progress).
+Off by default. In `audit` mode the canary token, `inputTrust` and `output_shadowed` events are recorded for pushes and pull requests and counted by `maku_factory_hardening_shadow_total`. Enforcement (H2–H5) is built but not yet proven live (next row).
 {{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Untrusted-input hardening (H2–H5)" state="shipped" tag="opt-in" >}}
+Built and documented: H2 safe-output enforcement (`enforceOutputs`), H3 enforced pushes, H4 filtered reads (`forge_read`) and drills, and H5. The H2 safe-output applier also writes the **Try it** footer on a pull request, only where a repository declares `enforceOutputs`. Not proven live: the reference cluster runs `mode: audit` (H1, live above).
+{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -114,6 +119,11 @@ Proven on the reference cluster: App Home, DM `status` limited to public reposit
 {{< status-row title="Slack push approval" state="live" tag="v0.59.0" >}}
 A maintainer approves a factory run's `forge.push` from the signed Slack card ("Allow the push", `decide:approve`). Proven on v0.59.0: the task room listed the repository maintainer as an approver ([maku#881](https://github.com/Smana/maku/pull/881)), the click was recorded as a signed decision (`result=approved`), and the run pushed and opened its pull request.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}) · [Task](https://github.com/Smana/ai-native-ref/issues/718) · [Pull request](https://github.com/Smana/ai-native-ref/pull/719){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="First-class chat and Slack v5" state="live" tag="v0.59.0" >}}
+All four phases shipped in v0.59.0 ([#831](https://github.com/Smana/maku/pull/831), [#841](https://github.com/Smana/maku/pull/841), [#846](https://github.com/Smana/maku/pull/846), [#848](https://github.com/Smana/maku/pull/848)). The Events API acceptance proofs and Slack push approval are proven live, the latter after [#881](https://github.com/Smana/maku/pull/881) and [#889](https://github.com/Smana/maku/pull/889).
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Needs list and return brief" state="live" >}}
@@ -198,6 +208,11 @@ Broker and factory versions, with a skew indicator, and bounded cluster posture 
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md#settings-and-environment" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Workflow and model trials" state="shipped" >}}
+The mechanism: `evaluation.treatmentModel` ([#773](https://github.com/Smana/maku/pull/773)) pairs a treatment model with the control, and `maku stages --by model` ([#775](https://github.com/Smana/maku/pull/775)) compares stages by model. No trial is configured on the reference cluster yet.
+{{< status-refs >}}[Design](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-workflows-review-design.md){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Laptop quickstart (`task demo`)" state="shipped" >}}
 Runs end to end on kind or k3d; outside-user onboarding checks on fresh laptops remain.
 {{< status-refs >}}[Quickstart]({{< relref "/docs/get-started/quickstart.md" >}}){{< /status-refs >}}
@@ -244,37 +259,13 @@ Task rooms list the repository's maintainers as `github:<login>` approvers, so a
 
 <span id="v3x"></span>
 
-Work actively being validated or built right now.
+One item is in progress: merge policies. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
 
 {{< status-ledger variant="active" >}}
 
-{{< status-row title="First-class chat and Slack v5" state="active" tag="Slack" >}}
-All four phases shipped in v0.59.0 ([#831](https://github.com/Smana/maku/pull/831), [#841](https://github.com/Smana/maku/pull/841), [#846](https://github.com/Smana/maku/pull/846), [#848](https://github.com/Smana/maku/pull/848)). Proven live: the Events API acceptance proofs, and Slack push approval after [#881](https://github.com/Smana/maku/pull/881). Next: the Socket Mode cutover on the reference cluster.
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
-{{< /status-row >}}
-
 {{< status-row title="Merge policies: shadow to repository authority" state="active" >}}
-Closing dual-decision validation with no unexplained disagreement, then cutting over to `classAuthority: repository` with central guardrails, generated policy-bot rules, and `maku policy init`.
-{{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Untrusted-input hardening (H2–H5)" state="active" tag="H2–H5" >}}
-Enforced non-code outputs, enforced pushes, filtered reads, and readiness drills.
-{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Repository lessons: proposals and reach" state="active" tag="Learning" >}}
-After slices 0–2: lessons proposed from maintainer corrections and accepted in one reply (slice 3), then Slack and human MCP reach (slice 4).
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Planner grounding" state="active" >}}
-Checking factual claims in a natural-language request against the repository before proposing an issue.
-{{< /status-row >}}
-
-{{< status-row title="Workflow and model trials" state="active" >}}
-Comparing `quick`, `standard`, and `careful` workflows by cost per merged pull request and merge rate.
-{{< status-refs >}}[Design](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-workflows-review-design.md){{< /status-refs >}}
+Dual evaluation runs live. The cutover to `classAuthority: repository` is blocked on resolving cloud-native-ref's divergence on 6 classes, an owner decision. Not started: `maku policy init` and generated policy-bot rules, which do not exist in the code yet.
+{{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -330,6 +321,25 @@ Match a pull request's changed files against recent reverts, regressions, `facto
 {{< status-row title="Time-boxed `kagent` and Agent Substrate check" tag="Post-pilot" >}}
 After the first external team pilot ships, spend at most two days rerunning the substrate comparison against current releases and reconsideration triggers.
 {{< status-refs >}}[ADR-0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Prove H2/H3 live" tag="Hardening" >}}
+Enable `enforceOutputs` on one repository and prove enforced outputs and pushes end to end.
+{{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Socket Mode on the reference cluster" tag="Slack" >}}
+An operator choice, held deliberately: the reference cluster stays on the Events API until it is made.
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Run a workflow trial on the reference cluster" tag="Trials" >}}
+None is configured, and the November Gemini paired trial stopped without a verdict.
+{{< /status-row >}}
+
+{{< status-row title="Repository lessons: proposals and reach" tag="Learning" >}}
+Slices 0–2 shipped. Slices 3 and 4 are designed but not started: lessons proposed from maintainer corrections and accepted in one reply, then Slack and human MCP reach.
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-12-01-learning-teach-first-design.md#delivery) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
