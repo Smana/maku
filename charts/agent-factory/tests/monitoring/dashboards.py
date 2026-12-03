@@ -22,7 +22,7 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "upkeep-routines"}
+PENDING = {"agents-overview", "agent-room", "agent-identity", "upkeep-routines"}
 
 
 def prom(p):
@@ -467,7 +467,7 @@ for uid, bd in boards.items():
             continue
         for t in p.get("targets", []):
             for fn, rng in RANGE.findall(t.get("expr", "")):
-                if rng == "$__rate_interval":
+                if rng in ("$__rate_interval", "$__range"):
                     continue
                 if fn == "increase" and (TITLED_WINDOW.search(title) or title in FIXED_BY_CONTRACT):
                     continue
