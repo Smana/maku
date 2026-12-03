@@ -670,6 +670,110 @@
           "expr": "count by (effort) (max by (run, effort) (max_over_time(maku_rooms_run_info[$__range])))"
         }
       ]
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Run path health",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "Run controller and egress proxy up",
+          "description": "1 = scraped and up (RunControllerDown, EgressProxyDown).",
+          "gridPos": {
+            "x": 0,
+            "y": 58,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}}",
+              "expr": "min by (job) (up{namespace=\"__NAMESPACE__\", job=~\"run-controller|egress-proxy\"})"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Preflight",
+          "description": "1 = the run controller's preflight passed, per check (RunControllerPreflightFailing).",
+          "gridPos": {
+            "x": 8,
+            "y": 58,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{check}}",
+              "expr": "min by (check) (maku_run_controller_preflight_passed)"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "type": "timeseries",
+          "title": "Egress proxy refusals, by reason",
+          "description": "Connections the egress proxy refused (MakuEgressInstallClosedRefusal).",
+          "gridPos": {
+            "x": 16,
+            "y": 58,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{reason}}",
+              "expr": "sum by (reason) (increase(maku_egress_proxy_refusals_total[$__rate_interval]))"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

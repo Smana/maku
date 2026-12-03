@@ -40,8 +40,8 @@ helm template af . -n maku "${base[@]}" >"$tmp/bare.yaml"
 extract "$tmp/full.yaml" "$tmp/dashboards"
 extract "$tmp/bare.yaml" "$tmp/bare"
 yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec | .groups |= map(select(.name == "maku-recording")) | del(.groups[].rules[].annotations)' "$tmp/full.yaml" >"$tmp/recording.yaml"
-yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' "$tmp/full.yaml" >"$tmp/rules.yaml"
-python3 -I tests/monitoring/dashboards.py "$tmp/dashboards" "$tmp" "$tmp/bare" "$tmp/rules.yaml"
+yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' "$tmp/full.yaml" >"$tmp/rendered-rules.yaml"
+python3 -I tests/monitoring/dashboards.py "$tmp/dashboards" "$tmp" "$tmp/bare" "$tmp/rendered-rules.yaml"
 promtool check rules "$tmp/exprs.yaml" >/dev/null || { promtool check rules "$tmp/exprs.yaml" >&2; echo "FAIL: promtool does not parse every dashboard query" >&2; exit 1; }
 (cd "$tmp" && promtool test rules queries.test.yaml) || { echo "FAIL: promtool test rules on the dashboards' queries" >&2; exit 1; }
 echo "agent-factory dashboard query checks passed"

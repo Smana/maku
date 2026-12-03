@@ -10,4 +10,4 @@ rules:
       summary: "The trace collector is refusing or failing to export spans"
       description: "Run, task and gateway traces are incomplete until it recovers. Refused: the collector's memory limiter or a malformed batch. Export failed: the trace store is down or unreachable. The fleet page's trace pipeline shows which."
       runbook_url: "__DOCS__/operations/failures.md#run-path-alerts"
-      dashboard: "/d/agent-fleet"
+      dashboard: "/d/agent-fleet?viewPanel=4"

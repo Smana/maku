@@ -414,6 +414,110 @@
           "expr": "agent_run:cache_read_share:ratio15m"
         }
       ]
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Gateway health: sign-in refusals and pricing",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "Refused sign-ins",
+          "description": "Requests refused for an invalid token, a wrong audience or a foreign subject (AgentGatewayUnauthorizedBurst).",
+          "gridPos": {
+            "x": 0,
+            "y": 49,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{reason}}",
+              "expr": "sum by (job, reason) (increase(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", reason=~\"JwtAuth|Authorization\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Catalog lookups that priced nothing",
+          "description": "Model calls the price catalog could not price exactly (AgentGatewayCostUnpriced).",
+          "gridPos": {
+            "x": 8,
+            "y": 49,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{gen_ai_request_model}} {{status}}",
+              "expr": "sum by (job, gen_ai_request_model, status) (increase(agentgateway_cost_catalog_lookups_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status!=\"Exact\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "type": "timeseries",
+          "title": "Token contract: token types seen",
+          "description": "The token types the gateway reports; one the meter does not price fires AgentRouterMetricContractBroken.",
+          "gridPos": {
+            "x": 16,
+            "y": 49,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{gen_ai_token_type}}",
+              "expr": "count by (job, gen_ai_token_type) (agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -487,6 +487,30 @@ for uid, bd in boards.items():
                 if re.search(r"increase\(\s*" + re.escape(s) + r"[\{\[]", e) and not re.search(r"unless\s+" + re.escape(s) + r"(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\s+offset", e):
                     errors.append(f"{uid} {p.get('title')} {t['refId']}: {s} per run read with increase(), which drops its first sample")
 
+# A panel for every alert: each dashboard annotation names a dashboard and panel that exist.
+ruleset = yaml.safe_load(open(rules_path))
+linked = set()
+for g in ruleset["groups"]:
+    for r in g["rules"]:
+        if "alert" not in r:
+            continue
+        m = re.match(r"^/d/([a-z-]+)\?viewPanel=(\d+)(&.*)?$", (r.get("annotations") or {}).get("dashboard", ""))
+        if not m:
+            errors.append(f"alert {r['alert']}: dashboard annotation {r.get('annotations', {}).get('dashboard')!r} is not /d/<uid>?viewPanel=<id>")
+            continue
+        uid, pid = m.group(1), int(m.group(2))
+        if uid not in boards:
+            errors.append(f"alert {r['alert']}: dashboard {uid} does not exist")
+        elif not any(p.get("id") == pid and p.get("type") != "row" for p in flat(boards[uid]["panels"])):
+            errors.append(f"alert {r['alert']}: {uid} has no panel {pid}")
+        else:
+            linked.add((uid, pid))
+unlinked = sorted(f"{uid}: {p.get('title')}" for uid, bd in boards.items() for p in flat(bd["panels"])
+                  if p.get("type") not in ("row", "text") and (uid, p.get("id")) not in linked)
+print(f"{len(unlinked)} panels no alert links to (informational):")
+for line in unlinked:
+    print("  " + line)
+
 if errors:
     print("\n".join("FAIL: " + e for e in errors), file=sys.stderr)
     sys.exit(1)

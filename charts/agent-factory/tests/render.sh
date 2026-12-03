@@ -762,7 +762,7 @@ ynone 'select(.kind == "VMRule") | .metadata.name' 'no logs type: no VMRule'
 out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}" --set monitoring.rateLimit.domain=agent-router --set monitoring.rateLimit.podPrefix=agent-ratelimit --set monitoring.dashboards.logs.type=victorialogs)"
 got="$(yq ea -r 'select(.kind == "PrometheusRule") | [.spec.groups[] | select(.name == "maku-budgets") | .rules[] | (.alert // .record)] | join(",")' - <<<"$out")"
 [[ $got == "AgentRateLimitDown,agent_router:budget_shadow_overrun_tokens:increase10m,agent_router:budget_refused_tokens:increase10m,AgentBudgetShadowOverrun,AgentBudgetRefused" ]] || { echo "FAIL: rateLimit.domain: the maku-budgets group holds '$got'" >&2; fail=1; }
-ykind VMRule '(.metadata.name == "maku-logs" and .spec.groups[0].type == "vlogs" and .spec.groups[0].rules[0].alert == "AgentCacheMarkerMissing" and (.spec.groups[0].rules[0].expr | test("kubernetes.pod_namespace:\"agents\"")))' 'logs type victorialogs: the LogsQL rule, on the runs namespace'
+ykind VMRule '(.metadata.name == "maku-logs" and .spec.groups[0].type == "vlogs" and .spec.groups[0].rules[0].alert == "AgentCacheMarkerMissing" and .spec.groups[0].rules[0].annotations.dashboard == "/d/agent-gateway?viewPanel=12" and (.spec.groups[0].rules[0].expr | test("kubernetes.pod_namespace:\"agents\"")))' 'logs type victorialogs: the LogsQL rule, on the runs namespace'
 bad 'monitoring.rateLimit.domain needs monitoring.rateLimit.podPrefix' "${gwd[@]}" "${rule[@]}" --set monitoring.rateLimit.domain=agent-router
 
 # v4 step 6 (D21, EX14): the product dashboards, one ConfigMap each, rendered only when asked.

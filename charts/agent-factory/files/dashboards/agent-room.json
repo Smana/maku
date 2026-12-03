@@ -1254,6 +1254,230 @@
           "legendFormat": "{{kind}}"
         }
       ]
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Broker health: log, bridge, sign-in keys, knowledge",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "Broker up",
+          "description": "1 = the broker is scraped and up (RoomBrokerDown).",
+          "gridPos": {
+            "x": 0,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "up",
+              "expr": "min(up{namespace=\"__NAMESPACE__\", job=\"room-broker\"})"
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "type": "timeseries",
+          "title": "Append errors and redactions",
+          "description": "Events the log refused, and secrets redacted before storage (RoomLogAppendErrors, RoomRedactionsSpike).",
+          "gridPos": {
+            "x": 8,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "append errors",
+              "expr": "sum(increase(maku_rooms_append_errors_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "type": "timeseries",
+          "title": "Bridge: harness stalls and stubbed items",
+          "description": "Bridges whose harness stopped answering, and items stored as stubs (RoomBridgeHarnessStalled, RoomBridgeItemsRefused, RoomBridgeItemsUnstorable).",
+          "gridPos": {
+            "x": 16,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "stubbed {{reason}}",
+              "expr": "sum by (reason) (increase(maku_rooms_bridge_items_stubbed_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 34,
+          "type": "timeseries",
+          "title": "Sign-in keys: age of the last refresh",
+          "description": "Seconds since each issuer's keys were last fetched (RoomAuthnJWKSStale, RoomAuthnHumanIssuerNeverFetched).",
+          "gridPos": {
+            "x": 0,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{issuer}}",
+              "expr": "time() - max by (issuer) (maku_rooms_authn_jwks_last_refresh_timestamp_seconds)"
+            }
+          ]
+        },
+        {
+          "id": 35,
+          "type": "timeseries",
+          "title": "Knowledge calls, by outcome",
+          "description": "Calls the broker forwarded to the knowledge base (RoomKnowledgeFailing).",
+          "gridPos": {
+            "x": 8,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_rooms_knowledge_calls_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 36,
+          "type": "timeseries",
+          "title": "Chat proofs, by outcome",
+          "description": "Signed chat decisions the broker verified or refused (RoomChatProofRefusalsHigh).",
+          "gridPos": {
+            "x": 16,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_rooms_chat_proof_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "type": "timeseries",
+          "title": "Seconds since the last event, all rooms",
+          "description": "The oldest active room's silence (RoomStalled).",
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "silence",
+              "expr": "time() - min(maku_rooms_last_event_timestamp_seconds)"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

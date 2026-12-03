@@ -10,7 +10,7 @@ rules:
       summary: "The rate-limit service is down: the gateway's budgets count nothing"
       description: "The gateway fails open, so runs are not held to the token budgets. kubectl get pods -n __GATEWAY_NAMESPACE__ | grep __RATELIMIT_POD__"
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
-      dashboard: "/d/agent-gateway"
+      dashboard: "/d/agent-gateway?viewPanel=10"
   # Both counters are created at their first increment: compare with ten minutes ago, reading absence as 0.
   - record: agent_router:budget_shadow_overrun_tokens:increase10m
     expr: >-
@@ -26,7 +26,7 @@ rules:
       summary: "Shadow: {{ $labels.key1 }} admitted {{ $value | humanize }} reference tokens over its budget in 10 minutes"
       description: "Nothing was refused: the rate-limit service is in shadow mode. Enforcing, these calls would get 429. Judge each before enforcing: a run under its factory caps here is a false refusal."
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
-      dashboard: "/d/agent-gateway"
+      dashboard: "/d/agent-gateway?viewPanel=10"
   - alert: AgentBudgetRefused
     expr: agent_router:budget_refused_tokens:increase10m > 0
     labels:
@@ -35,4 +35,4 @@ rules:
       summary: "Enforcing: {{ $labels.key1 }} went {{ $value | humanize }} reference tokens over its budget in 10 minutes; its next calls get 429"
       description: "The harness logs the 429 and the run fails; the meter revokes it on its next tick. The factory's caps should have stopped it first: read the run's cost against its tier."
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
-      dashboard: "/d/agent-gateway"
+      dashboard: "/d/agent-gateway?viewPanel=10"

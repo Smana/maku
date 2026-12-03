@@ -1037,6 +1037,380 @@
           "legendFormat": "{{harness}} / {{role}}"
         }
       ]
+    },
+    {
+      "id": 40,
+      "type": "row",
+      "title": "Health: intake, coordination, meter, merge gate, Slack",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 114,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 41,
+          "type": "timeseries",
+          "title": "Intake errors",
+          "description": "Errors reading issues or labels from the forge (AgentFactoryIntakeErrors).",
+          "gridPos": {
+            "x": 0,
+            "y": 115,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{reason}}",
+              "expr": "sum by (reason) (increase(maku_factory_intake_errors_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "type": "timeseries",
+          "title": "Coordination: recovery age",
+          "description": "How long a coordination family has needed recovery (AgentFactoryCoordinationRecoveryRequired).",
+          "gridPos": {
+            "x": 8,
+            "y": 115,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{repository}}",
+              "expr": "max by (repository) (maku_factory_coordination_recovery_age_seconds)"
+            }
+          ]
+        },
+        {
+          "id": 43,
+          "type": "timeseries",
+          "title": "Coordination: integration runs and refusals",
+          "description": "Integration runs by outcome and admission refusals (AgentFactoryCoordinationIntegrationFailed, AuthorizationLost, Stalled).",
+          "gridPos": {
+            "x": 16,
+            "y": 115,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_factory_coordination_integration_runs_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 44,
+          "type": "timeseries",
+          "title": "Meter: unpriced models and cache-blind runs",
+          "description": "Runs the meter could not price, or whose input excludes cache tokens (AgentModelUnpriced, AgentMeterInputExcludesCache).",
+          "gridPos": {
+            "x": 0,
+            "y": 122,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "unpriced",
+              "expr": "sum(increase(maku_factory_meter_unpriced_model_runs_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 45,
+          "type": "timeseries",
+          "title": "GitHub and repository ownership",
+          "description": "1 = reachable, and 1 = the repository names this factory (FactoryGitHubUnreachable, AgentFactoryRepositoryNotOwned).",
+          "gridPos": {
+            "x": 8,
+            "y": 122,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "github up",
+              "expr": "min(maku_factory_github_up)"
+            }
+          ]
+        },
+        {
+          "id": 46,
+          "type": "timeseries",
+          "title": "Merge gate",
+          "description": "1 = the merge gate is a required check; rules the factory could not read (FactoryMergeGateNotRequired, FactoryMergeGateRulesUnread, FactoryAgentMerged).",
+          "gridPos": {
+            "x": 16,
+            "y": 122,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{repository}} required",
+              "expr": "min by (repository) (maku_factory_merge_gate_required)"
+            }
+          ]
+        },
+        {
+          "id": 47,
+          "type": "timeseries",
+          "title": "Tasks stuck, by phase",
+          "description": "Seconds the oldest task has spent in its phase (AgentFactoryTaskStuck).",
+          "gridPos": {
+            "x": 0,
+            "y": 129,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{phase}}",
+              "expr": "max by (phase) (maku_factory_task_phase_seconds)"
+            }
+          ]
+        },
+        {
+          "id": 48,
+          "type": "timeseries",
+          "title": "Slack decisions and card updates",
+          "description": "Decisions taken in Slack and the App's requests by outcome (SlackDecisionsSpike, SlackCardUpdatesFailing, SlackSocketDown).",
+          "gridPos": {
+            "x": 8,
+            "y": 129,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_rooms_slack_decisions_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 49,
+          "type": "timeseries",
+          "title": "Webhook subscribers disabled",
+          "description": "1 = the broker stopped sending to a subscriber (RoomWebhookDisabled).",
+          "gridPos": {
+            "x": 16,
+            "y": 129,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{subscriber}}",
+              "expr": "max by (subscriber) (maku_rooms_webhook_disabled)"
+            }
+          ]
+        },
+        {
+          "id": 50,
+          "type": "timeseries",
+          "title": "Private code not acknowledged",
+          "description": "1 = a repository holds private code the install has not acknowledged (AgentFactoryPrivateCodeUnacknowledged).",
+          "gridPos": {
+            "x": 0,
+            "y": 136,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{repository}}",
+              "expr": "max by (repository) (maku_factory_private_code_unacknowledged)"
+            }
+          ]
+        },
+        {
+          "id": 51,
+          "type": "timeseries",
+          "title": "Person caps, shadow refusals",
+          "description": "Runs a person's cap would have revoked (AgentPersonCapShadowRefusal).",
+          "gridPos": {
+            "x": 8,
+            "y": 136,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{reason}}",
+              "expr": "sum by (reason) (increase(maku_factory_run_revocations_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 52,
+          "type": "timeseries",
+          "title": "Post-merge monitor verdicts",
+          "description": "The monitor's verdicts after an automatic merge (AgentFactoryMergeRegression).",
+          "gridPos": {
+            "x": 16,
+            "y": 136,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{verdict}}",
+              "expr": "sum by (verdict) (increase(maku_factory_monitor_verdicts_total[$__rate_interval]))"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

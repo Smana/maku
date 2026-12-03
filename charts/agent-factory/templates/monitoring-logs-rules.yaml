@@ -31,5 +31,5 @@ spec:
             summary: "A run's harness logged 'prompt cache NOT applied': runs pay the full input price on every step"
             description: "A harness SDK upgrade moved the method the harness patches (images/maku-harness/site/sitecustomize.py). Roll the harness image back, then fix the patch."
             runbook_url: {{ printf "%s/operations/failures.md#gateway-alerts" $docs | quote }}
-            dashboard: "/d/agent-gateway"
+            dashboard: "/d/agent-gateway?viewPanel=12"
 {{- end }}
