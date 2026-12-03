@@ -412,7 +412,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Router 5xx now",
+      "title": "Gateway 5xx now",
       "description": "Share of model-gateway requests answered 5xx over the last 5 minutes. No traffic reads no traffic, not 0.",
       "gridPos": {
         "x": 15,
@@ -1244,7 +1244,8 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
@@ -1281,14 +1282,15 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (outcome) (increase(maku_factory_pr_outcomes_total[1h]))",
+          "expr": "sum by (outcome) (increase(maku_factory_pr_outcomes_total[$__rate_interval]))",
           "legendFormat": "{{outcome}}"
         }
       ]
