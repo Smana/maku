@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package runctl
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+)
+
+const clusterToolsConfig = `clusterTools:
+  url: http://agent-router.agent-gateway.svc.cluster.local:8081/mcp
+  audiencePrefix: agent-router
+  roles: [triager]
+  classes: [internal]
+  gateway:
+    namespace: agent-gateway
+    podLabels: {gateway.networking.k8s.io/gateway-name: agent-router}
+    port: 8081
+  readOnlyTools:
+    - flux-operator-mcp_get_kubernetes_resources
+    - mcp-victoriametrics_query
+`
+
+func withClusterTools(t *testing.T) Config {
+	t.Helper()
+	c, err := cfgFrom(t, gatewayConfig+"roomToolsURL: "+roomToolsURL+"\n"+clusterToolsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func triager(r *v1alpha1.AgentRun) {
+	r.Spec.Role, r.Spec.DataClass, r.Spec.Model = "triager", "internal", "tier-standard"
+}
+
+func TestLoadConfigClusterTools(t *testing.T) {
+	c := withClusterTools(t)
+	ct := c.ClusterTools
+	if ct.URL != "http://agent-router.agent-gateway.svc.cluster.local:8081/mcp" || ct.AudiencePrefix != "agent-router" ||
+		ct.Gateway.Namespace != "agent-gateway" || ct.Gateway.Port != 8081 || len(ct.ReadOnlyTools) != 2 {
+		t.Fatalf("clusterTools %+v", ct)
+	}
+	if !reflect.ValueOf(gatewayTestConfig(t).ClusterTools).IsZero() {
+		t.Fatal("no block: cluster tools are off")
+	}
+	swap := func(old, repl string) string { return strings.Replace(clusterToolsConfig, old, repl, 1) }
+	for _, tc := range []struct{ name, block, want string }{
+		{"no roles", swap("  roles: [triager]\n", ""), "clusterTools.roles is empty"},
+		{"an empty roles list", swap("roles: [triager]", "roles: []"), "clusterTools.roles is empty"},
+		{"no classes", swap("  classes: [internal]\n", ""), "clusterTools.classes is empty"},
+		{"an unknown class", swap("classes: [internal]", "classes: [secret]"), `clusterTools.classes: "secret" is not public or internal`},
+		{"a role that is not a label", swap("roles: [triager]", "roles: [Tri.ager]"), `clusterTools.roles: "Tri.ager"`},
+		{"the model gateway's prefix", swap("audiencePrefix: agent-router", "audiencePrefix: maku-gateway"), "clusterTools.audiencePrefix \"maku-gateway\" is the model gateway's"},
+		{"no prefix", swap("  audiencePrefix: agent-router\n", ""), "clusterTools.audiencePrefix"},
+		{"an external url", swap("agent-router.agent-gateway.svc.cluster.local", "mcp.example.com"), "clusterTools.url"},
+		{"a short service name", swap(".svc.cluster.local", ".svc"), "clusterTools.url"},
+		{"another cluster domain", swap(".svc.cluster.local", ".svc.other.local"), "clusterTools.url"},
+		{"no port", swap(":8081/mcp", "/mcp"), "clusterTools.url"},
+		{"no path", swap(":8081/mcp", ":8081"), "clusterTools.url"},
+		{"userinfo", swap("http://", "http://u:p@"), "clusterTools.url"},
+		{"no url", swap("  url: http://agent-router.agent-gateway.svc.cluster.local:8081/mcp\n", ""), "clusterTools.url"},
+		{"no read-only tools", clusterToolsConfig[:strings.Index(clusterToolsConfig, "  readOnlyTools:")], "clusterTools.readOnlyTools is empty"},
+		{"a tool with a comma", swap("mcp-victoriametrics_query", `"a,b"`), `clusterTools.readOnlyTools: "a,b"`},
+		{"a tool with a server separator", swap("mcp-victoriametrics_query", "mcp__query"), `clusterTools.readOnlyTools: "mcp__query"`},
+		{"another namespace", swap("namespace: agent-gateway", "namespace: other"), "clusterTools.gateway.namespace"},
+		{"no pod labels", swap("    podLabels: {gateway.networking.k8s.io/gateway-name: agent-router}\n", ""), "clusterTools.gateway.podLabels"},
+		{"a namespace label", swap("{gateway.networking.k8s.io/gateway-name: agent-router}", "{io.kubernetes.pod.namespace: kube-system}"), "clusterTools.gateway.podLabels"},
+		{"port 0", swap("port: 8081", "port: 0"), "clusterTools.gateway.port"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := cfgFrom(t, gatewayConfig+tc.block)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want a refusal containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestClusterToolsFor(t *testing.T) {
+	c := withClusterTools(t)
+	for name, tc := range map[string]struct {
+		mut  func(*v1alpha1.AgentRun)
+		want bool
+	}{
+		"an internal triager with a room": {triager, true},
+		"a public triager":                {func(r *v1alpha1.AgentRun) { triager(r); r.Spec.DataClass = "public" }, false},
+		"an internal implementer":         {func(r *v1alpha1.AgentRun) { triager(r); r.Spec.Role = "implementer" }, false},
+		"a triager without a room":        {func(r *v1alpha1.AgentRun) { triager(r); r.Spec.RoomRef = "" }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := c.ClusterToolsFor(run("run-abcdefgh", tc.mut)); got != tc.want {
+				t.Fatalf("ClusterToolsFor = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if gatewayTestConfig(t).ClusterToolsFor(run("run-abcdefgh", triager)) {
+		t.Fatal("no block: no run matches")
+	}
+	if got := c.clusterAudience(run("run-abcdefgh", triager)); got != "agent-router.triager.internal" {
+		t.Fatalf("audience %q", got)
+	}
+}
