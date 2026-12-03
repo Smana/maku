@@ -9,20 +9,22 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- $issuer := dig "broker" "human" "issuer" "" $maku -}}
 {{- $docs := $r.docsURL | default (printf "https://github.com/Smana/maku/blob/v%s/docs" .Chart.AppVersion) | trimSuffix "/" -}}
 {{- $runsNS := dig "runs" "namespace" "agents" $maku -}}
+{{- $m := .Values.monitoring -}}
+{{- $cover := $m.alsoCover | default list -}}
+{{- $mg := $m.gateway | default dict -}}
 {{- $files := list "rooms" "factory" "run-path" "slack" "gateway" -}}
 {{- $on := list -}}
 {{- $drop := $r.disabled | default list -}}
-{{- if $maku.enabled -}}
+{{- if or $maku.enabled (has "rooms" $cover) -}}
 {{- $on = append $on "rooms" -}}
 {{- /* local mode has no identity provider: the broker never fetches a human issuer's keys. */ -}}
 {{- if or (not $issuer) (eq (dig "broker" "human" "mode" "oidc" $maku) "local") }}{{ $drop = append $drop "RoomAuthnHumanIssuerNeverFetched" }}{{ end -}}
-{{- /* RunLore's knowledge endpoint (EX11): no endpoint, no calls to fail. */ -}}
 {{- if not (dig "broker" "roomTools" "knowledge" "url" "" $maku) }}{{ $drop = append $drop "RoomKnowledgeFailing" }}{{ end -}}
-{{- if $maku.runController.enabled -}}
+{{- end -}}
+{{- if or (and $maku.enabled $maku.runController.enabled) (has "run-path" $cover) -}}
 {{- $on = append $on "run-path" -}}
 {{- if ne (dig "networkPolicies" "mode" "" $maku) "kubernetes" }}{{ $drop = concat $drop (list "EgressProxyDown" "MakuEgressInstallClosedRefusal") }}{{ end -}}
 {{- if not $r.kubeStateMetrics }}{{ $drop = append $drop "AgentSandboxPodPending" }}{{ end -}}
-{{- end -}}
 {{- end -}}
 {{- if (index .Values "maku-factory").enabled -}}
 {{- $on = append $on "factory" -}}
@@ -30,9 +32,9 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 configured to emit (docs/observability.md#repository-conditions): without it they never fire. */ -}}
 {{- if not $r.kubeStateMetrics }}{{ $drop = concat $drop (list "AgentFactoryBindingRefused" "AgentFactoryPolicyPausedLong") }}{{ end -}}
 {{- end -}}
-{{- if (include "afumbrella.slackState" . | fromJson).enabled }}{{ $on = append $on "slack" }}{{ end -}}
+{{- if or (include "afumbrella.slackState" . | fromJson).enabled (has "slack" $cover) }}{{ $on = append $on "slack" }}{{ end -}}
 {{- $gw := index .Values "maku-gateway" | default dict -}}
-{{- if $gw.enabled -}}
+{{- if or $gw.enabled (has "gateway" $cover) -}}
 {{- $on = append $on "gateway" -}}
 {{- /* A priced catalog: maku-gateway's own prices, or the factory's meter.prices through the
 umbrella (GW12, templates/gateway-catalog.yaml). Without one every lookup misses and no cost is
@@ -52,10 +54,11 @@ label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- $groups := list -}}
 {{- range $f := $files -}}
 {{- $text := $.Files.Get (printf "files/rules/%s.yaml" $f)
+  | replace "__GATEWAY_NAMESPACE__" ($mg.namespace | default $.Release.Namespace)
   | replace "__NAMESPACE__" $.Release.Namespace
   | replace "__RUNS_NAMESPACE__" $runsNS
   | replace "__HUMAN_ISSUER__" $issuer
-  | replace "__GATEWAY_NAME__" ($gw.name | default "model-gateway")
+  | replace "__GATEWAY_NAME__" ($mg.name | default $gw.name | default "model-gateway")
   | replace "__RUN_SUBJECT__" $runSubject
   | replace "__DOCS__" $docs -}}
 {{- $g := fromYaml $text -}}

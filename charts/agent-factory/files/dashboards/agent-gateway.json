@@ -58,7 +58,7 @@
         {
           "refId": "A",
           "legendFormat": "{{status}}",
-          "expr": "sum by (status) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "expr": "sum by (status) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "refId": "A",
           "legendFormat": "{{route}}",
-          "expr": "(sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "expr": "(sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "refId": "A",
           "legendFormat": "{{status}} {{reason}}",
-          "expr": "sum by (status, reason) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
+          "expr": "sum by (status, reason) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
         }
       ]
     },
@@ -146,7 +146,7 @@
         {
           "refId": "A",
           "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "expr": "sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -175,12 +175,12 @@
         {
           "refId": "A",
           "legendFormat": "p50",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])))"
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
         },
         {
           "refId": "B",
           "legendFormat": "p95",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])))"
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
         }
       ]
     },
@@ -203,7 +203,7 @@
         {
           "refId": "A",
           "legendFormat": "{{gen_ai_token_type}}",
-          "expr": "sum by (gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "expr": "sum by (gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -226,7 +226,7 @@
         {
           "refId": "A",
           "legendFormat": "{{ar_agent}}",
-          "expr": "topk(10, sum by (ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
+          "expr": "topk(10, sum by (ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
         }
       ]
     },
@@ -255,7 +255,7 @@
         {
           "refId": "A",
           "legendFormat": "{{server}} {{method}}",
-          "expr": "sum by (server, method) (rate(agentgateway_mcp_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "expr": "sum by (server, method) (rate(agentgateway_mcp_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     }

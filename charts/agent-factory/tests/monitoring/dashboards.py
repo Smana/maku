@@ -15,12 +15,18 @@ import sys
 
 import yaml
 
-src, out = sys.argv[1], sys.argv[2]
+src, out, bare_src, rules_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 errors = []
 boards = {f[:-5]: json.load(open(os.path.join(src, f))) for f in sorted(os.listdir(src)) if f.endswith(".json")}
 WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
+bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
+PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
+
+
+def prom(p):
+    return (p.get("datasource") or {}).get("type", "prometheus") == "prometheus"
 
 
 def flat(ps):
@@ -38,6 +44,10 @@ for uid, b in boards.items():
         for t in p.get("targets", []):
             e = t.get("expr")
             if e is None:
+                continue
+            if re.search(r"__[A-Z_]+__", json.dumps(p)):
+                errors.append(f"{uid}: {p.get('title')}: a placeholder is left after the render")
+            if not prom(p):
                 continue
             where = f"{uid}: {p.get('title')} {t.get('refId')}"
             if "${datasource}" in e or "$datasource" in e:
@@ -71,7 +81,7 @@ def prep(e, rng="1h", **variables):
 
 
 SUBJECT = "system:serviceaccount:agents:run-"
-GW = 'job="model-gateway", namespace="maku"'
+GW = 'job="model-gateway", namespace="gateway-ns"'
 
 
 def phase(run, ph, pod, values):
@@ -357,7 +367,7 @@ tests.append({
     ],
 })
 open(os.path.join(out, "rules.yaml"), "w").write("groups: []\n")
-yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "1m", "tests": tests},
+yaml.safe_dump({"rule_files": ["recording.yaml"], "evaluation_interval": "1m", "tests": tests},
                open(os.path.join(out, "queries.test.yaml"), "w"), sort_keys=False, width=100000)
 
 # 3. The identity page (test-agent-identity-dashboard.py): one principal at a time, never ranked;
@@ -412,14 +422,50 @@ for uid, bd in boards.items():
         if p.get("type") == "row" and p.get("collapsed") and not p.get("panels"):
             errors.append(f"{uid}: the collapsed row {p.get('title')!r} holds no panel")
 
-# Every agentgateway_* selector is scoped to the gateway's job and namespace, as the chart's
-# agent_cost:gateway_run_usd rule is: another gateway's series never reach these panels.
+# Every agentgateway_* selector is scoped to a gateway's job and to the gateway's namespace, which
+# may differ from the release's (monitoring.gateway.namespace).
 for uid, bd in boards.items():
     for p in flat(bd.get("panels", [])):
         for t in p.get("targets", []):
-            for m in re.finditer(r"(agentgateway_[a-z_]+)\{((?:[^{}]|\$\{[^}]*\})*)\}", t.get("expr", "")):
-                if 'job="model-gateway"' not in m.group(2) or 'namespace="maku"' not in m.group(2):
-                    errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without the gateway's job and namespace")
+            for m in re.finditer(r"(agentgateway_[a-z_]+)\{((?:[^{}]|\$\{[^}]*\})*)\}", t.get("expr", "") if prom(p) else ""):
+                job = 'job=~"${gateway:regex}"' if uid == "agent-gateway" and uid not in PENDING else 'job="model-gateway"'
+                if job not in m.group(2) or 'namespace="gateway-ns"' not in m.group(2):
+                    errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without {job} and the gateway's namespace")
+
+OPTIONAL = {}
+for title, uid in OPTIONAL.items():
+    if any(p.get("title") == title for p in flat(bare[uid]["panels"])):
+        errors.append(f"{uid}: {title!r} is rendered without its datasource")
+    if not any(p.get("title") == title for p in flat(boards[uid]["panels"])):
+        errors.append(f"{uid}: {title!r} is missing from the full render")
+for uid, bd in bare.items():
+    text = json.dumps(bd)
+    for word in ("makuRequires", "logs_datasource", "traces_datasource", "victoriametrics-logs", "jaeger"):
+        if word in text:
+            errors.append(f"{uid}: the bare render holds {word}")
+for uid, bd in boards.items():
+    if "makuRequires" in json.dumps(bd):
+        errors.append(f"{uid}: makuRequires reaches Grafana")
+
+TITLED_WINDOW = re.compile(r"\b(7 d|per day|per UTC day|per hour)\b")
+FIXED_BY_CONTRACT = {"Model provider refusals"}
+RANGE = re.compile(r"\b(rate|irate|increase)\(\s*[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\[([^\]]+)\]")
+for uid, bd in boards.items():
+    if uid in PENDING:
+        continue
+    for p in flat(bd.get("panels", [])):
+        title = p.get("title", "")
+        if p.get("type") in ("timeseries", "bargauge") and not ((p.get("fieldConfig") or {}).get("defaults") or {}).get("unit"):
+            errors.append(f"{uid} {title}: no unit")
+        if p.get("type") != "timeseries" or not prom(p):
+            continue
+        for t in p.get("targets", []):
+            for fn, rng in RANGE.findall(t.get("expr", "")):
+                if rng == "$__rate_interval":
+                    continue
+                if fn == "increase" and (TITLED_WINDOW.search(title) or title in FIXED_BY_CONTRACT):
+                    continue
+                errors.append(f"{uid} {title} {t['refId']}: {fn}() over [{rng}], not $__rate_interval")
 
 # No dashboard reads a run's gateway series with a bare increase(): it would drop the first call.
 BORN = PER_RUN + ("agentgateway_gen_ai_server_request_duration_count",)

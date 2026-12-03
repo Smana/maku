@@ -153,6 +153,21 @@ agentgateway:
 # deterministic: the prometheus-operator CRDs (monitoring.coreos.com/v1) must exist when one is on.
 # The VictoriaMetrics operator converts them.
 monitoring:
+  # Components another release installs: their rule groups and dashboards render although this
+  # release does not enable them. Any of rooms, run-path, gateway, slack.
+  alsoCover: []
+  # The model gateway the dashboards and rules read. Empty values default to maku-gateway.name and
+  # the release namespace. The scrape must label its series job=<name>.
+  gateway:
+    name: ""
+    namespace: ""
+  # The trace collector's scrape job. Empty: no trace pipeline panel or collector alert.
+  traces:
+    collectorJob: ""
+  # A rate-limit service in front of the gateway. Empty domain: no budget panels or alerts.
+  rateLimit:
+    domain: ""
+    podPrefix: ""
   # ServiceMonitors for the broker and the factory, PodMonitors for the run-controller, the egress
   # proxy (networkPolicies.mode kubernetes) and the model-gateway proxies (maku-gateway.enabled). The
   # scraper must be admitted wherever a default-deny policy holds the target: in maku's mode
@@ -194,6 +209,13 @@ monitoring:
     enabled: false
     labels: {}
     annotations: {}
+    # Optional datasources. Empty, the pages render with metrics panels only. The logs panels expect
+    # kubernetes.pod_* fields and the gateway's JSON access log under log.*. traces.uid names a
+    # Jaeger-compatible datasource for the run's traces and step trace links.
+    logs:
+      type: ""
+    traces:
+      uid: ""
 
 # The Slack App (D20; docs/slack.md#install): the maku-slack subchart, aliased slack, off by default.
 # Its values are charts/maku-slack's, under slack. On, the broker's subscriber and both sponsored

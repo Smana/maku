@@ -775,19 +775,28 @@ dashcheck() { # dashcheck WANT_UIDS: every dashboard ConfigMap holds <uid>.json,
     (( $(wc -c <<<"$body") < 900 * 1024 )) || { echo "FAIL: maku-dashboard-$u is 900 KiB or more" >&2; fail=1; }
   done
 }
-out="$(helm template af . -n maku "${args[@]}" "${dash[@]}")" || { echo "FAIL: monitoring.dashboards.enabled does not render" >&2; fail=1; out=''; }
+out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true)" || { echo "FAIL: monitoring.dashboards.enabled does not render" >&2; fail=1; out=''; }
 dashcheck "$uids"
 ykind ConfigMap 'select(.metadata.name | test("^maku-dashboard-")) | .metadata.labels.grafana_dashboard == "1"' 'monitoring.dashboards.labels empty: the sidecar label grafana_dashboard: "1"'
 grep -qF 'job=\"agent-factory\"' <<<"$out" || { echo "FAIL: the overview reads the factory's job" >&2; fail=1; }
 grep -qF 'ar_agent=\"system:serviceaccount:agents:run-${run}\"' <<<"$out" || { echo "FAIL: the run dashboard reads the run's subject (runs.namespace, runs.namePrefix)" >&2; fail=1; }
 # the runs' subject is the gateway's: maku-gateway.runs first, as the rules read it
-out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set maku-gateway.runs.namespace=xr-runs --set maku-gateway.runs.namePrefix=agt-)"
+out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set maku-gateway.runs.namespace=xr-runs --set maku-gateway.runs.namePrefix=agt-)"
 dsub="$(yq ea -r '[select(.kind == "ConfigMap" and (.metadata.name | test("^maku-dashboard-"))) | .data[]] | join("")' - <<<"$out")"
 grep -qF 'system:serviceaccount:xr-runs:agt-' <<<"$dsub" && ! grep -qF 'system:serviceaccount:agents:run-' <<<"$dsub" ||
   { echo "FAIL: the dashboards' run subject does not follow maku-gateway.runs" >&2; fail=1; }
-out="$(helm template af . -n maku "${gwd[@]}" "${dash[@]}")" || { echo "FAIL: dashboards with maku-gateway do not render" >&2; fail=1; out=''; }
+out="$(helm template af . -n maku "${gwd[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true)" || { echo "FAIL: dashboards with maku-gateway do not render" >&2; fail=1; out=''; }
 dashcheck "agent-factory,agent-fleet,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
-grep -qF 'job=\"model-gateway\", namespace=\"maku\"' <<<"$out" || { echo "FAIL: the gateway panels read maku-gateway's job and namespace" >&2; fail=1; }
+grep -qF 'job=\"model-gateway\", namespace=\"maku\"' <<<"$out" || { echo "FAIL: the gateway panels read maku-gateway's job and the release namespace by default" >&2; fail=1; }
+out="$(helm template af . -n maku "${gwd[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set monitoring.gateway.namespace=gateway-ns --set monitoring.gateway.name=other-gw)"
+grep -qF 'job=\"other-gw\", namespace=\"gateway-ns\"' <<<"$out" && ! grep -qF 'job=\"model-gateway\"' <<<"$out" ||
+  { echo "FAIL: the gateway panels do not follow monitoring.gateway" >&2; fail=1; }
+out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set-json 'monitoring.alsoCover=["gateway","rooms"]' --set monitoring.gateway.namespace=gateway-ns)"
+dashcheck "agent-factory,agent-fleet,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
+[[ " $(groups) " == *" maku-gateway "* && " $(groups) " == *" maku-rooms "* ]] || { echo "FAIL: monitoring.alsoCover renders the gateway and rooms groups" >&2; fail=1; }
+bad 'monitoring.dashboards.enabled needs monitoring.prometheusRule.enabled' "${args[@]}" "${dash[@]}"
+bad "at '/monitoring/alsoCover/0'" "${args[@]}" --set-json 'monitoring.alsoCover=["grafana"]'
+bad "at '/monitoring/dashboards/logs/type'" "${args[@]}" --set monitoring.dashboards.logs.type=loki
 # cache-costs review CP1/CP3: the panels the new series answer. The PromQL reads the served
 # maku_factory_* names; the dashboard JSON keeps the portable chart free of trace panels (the host
 # dashboard owns the agent-run.boot and agent-run.clone span durations).
@@ -813,9 +822,9 @@ has_panel upkeep-routines "Outcomes & NoOp share" ''
 has_panel upkeep-routines "Skips by reason" ''
 has_panel upkeep-routines "Upkeep daily USD vs cap" ''
 has_panel upkeep-routines "Paused routines" 'max by (repository, routine) (maku_factory_routine_paused) == 1'
-out="$(helm template af . -n maku "${args[@]}" --set monitoring.dashboards.enabled=true --set-json 'monitoring.dashboards.labels={"team":"agents"}')"
+out="$(helm template af . -n maku "${args[@]}" --set monitoring.dashboards.enabled=true --set monitoring.prometheusRule.enabled=true --set-json 'monitoring.dashboards.labels={"team":"agents"}')"
 ykind ConfigMap 'select(.metadata.name | test("^maku-dashboard-")) | (.metadata.labels.team == "agents" and (.metadata.labels | has("grafana_dashboard") | not))' 'monitoring.dashboards.labels replace the sidecar label (grafana_dashboard: "1"), never merge with it'
-out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set maku.broker.publicURL=http://localhost:18080)" || { echo "FAIL: dashboards with a broker publicURL do not render" >&2; fail=1; out=''; }
+out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set maku.broker.publicURL=http://localhost:18080)" || { echo "FAIL: dashboards with a broker publicURL do not render" >&2; fail=1; out=''; }
 grep -qF 'http://localhost:18080/r/${room}' <<<"$out" || { echo "FAIL: the room links follow maku.broker.publicURL" >&2; fail=1; }
 
 # v4 step 6 Task 10 (D19, EX2, EX6): expose.mode, httproute, ingress or none (the default: the demo

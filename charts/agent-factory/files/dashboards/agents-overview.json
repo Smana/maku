@@ -460,7 +460,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[5m]))",
+          "expr": "(sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[5m]))",
           "instant": true
         }
       ],
