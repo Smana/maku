@@ -511,6 +511,88 @@ print(f"{len(unlinked)} panels no alert links to (informational):")
 for line in unlinked:
     print("  " + line)
 
+# Three linked levels. Each restructuring task removes its pending check.
+PENDING_STRUCTURE = {"golden", "mcp", "fleet", "links", "exemplars"}
+LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
+          "agent-room": 3, "agent-run": 3}
+TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",
+          "agent-identity": "Spend", "agent-room": "Agent room", "agent-run": "Agent run"}
+GOLDEN = ["Requests", "Error ratio", "Latency p95", "Time to first token p95", "Cost per hour", "Proxy saturation"]
+
+
+def titles(uid):
+    return [p.get("title") for p in flat(boards[uid]["panels"])]
+
+
+def targets(uid):
+    for p in flat(boards[uid]["panels"]):
+        for t in p.get("targets", []):
+            yield p, t
+
+
+if "fleet" not in PENDING_STRUCTURE:
+    if set(boards) != set(LEVELS):
+        errors.append(f"dashboards {sorted(boards)}: the fleet page is folded into the factory and gateway pages")
+    for uid, want in TITLES.items():
+        if boards[uid]["title"] != want:
+            errors.append(f"{uid}: title {boards[uid]['title']!r}, want {want!r}")
+    for uid, bd in boards.items():
+        if "agent-fleet" in json.dumps(bd):
+            errors.append(f"{uid}: still links to agent-fleet")
+    for want in ("Runs", "Tier vs tokens and steps per run", "Tokens by tier", "Runs by effort", "Spend by model and principal", "Sandbox pods by phase"):
+        if want not in titles("agent-factory"):
+            errors.append(f"agent-factory: {want!r} did not move from the fleet page")
+    if "Model provider refusals" not in titles("agent-gateway"):
+        errors.append("agent-gateway: 'Model provider refusals' did not move from the fleet page")
+
+if "golden" not in PENDING_STRUCTURE:
+    for uid in ("agents-overview", "agent-gateway"):
+        row = boards[uid]["panels"][0]
+        if row.get("type") != "row" or row.get("title") != "Golden signals":
+            errors.append(f"{uid}: the first panel is the row 'Golden signals'")
+        got = [p.get("title") for p in boards[uid]["panels"][1:7]]
+        if got != GOLDEN:
+            errors.append(f"{uid}: golden signals {got}, want {GOLDEN}")
+
+if "mcp" not in PENDING_STRUCTURE:
+    used = " ".join(t.get("expr", "") for _, t in targets("agent-gateway"))
+    for metric in ("agentgateway_mcp_requests_total", "maku_mcp_calls_total", "maku_mcp_call_duration_seconds_bucket",
+                   "maku_mcp_waits_total", "maku_mcp_questions_total"):
+        if metric not in used:
+            errors.append(f"agent-gateway: the MCP section does not read {metric}")
+    for uid in boards:
+        for p, t in targets(uid):
+            if "maku_rooms_human_mcp_calls_total" in t.get("expr", ""):
+                errors.append(f"{uid} {p.get('title')}: reads maku_rooms_human_mcp_calls_total, replaced by maku_mcp_calls_total")
+
+if "links" not in PENDING_STRUCTURE:
+    WANT_LINK = {"run_id": "/d/agent-run/agent-run?var-run=", "room": "/d/agent-room/agent-room?var-room=", "payer": "/d/agent-identity/agent-identity?var-principal="}
+    for uid, bd in boards.items():
+        for p in flat(bd["panels"]):
+            if p.get("type") != "table":
+                continue
+            overrides = json.dumps((p.get("fieldConfig") or {}).get("overrides", []))
+            shown = json.dumps(p.get("transformations", [])) + " ".join(t.get("expr", "") for t in p.get("targets", []))
+            for col, url in WANT_LINK.items():
+                if re.search(r"\b%s\b" % col, shown) and url not in overrides and not (uid == "agent-run" and col == "run_id" and "Run" == p.get("title")):
+                    errors.append(f"{uid} {p.get('title')}: the {col} column does not link to its page")
+    for uid, level in LEVELS.items():
+        urls = " ".join(l.get("url", "") for l in boards[uid].get("links", []))
+        if level > 1 and "/d/agents-overview" not in urls:
+            errors.append(f"{uid}: no link up to the overview")
+        if level == 3 and "/d/agent-factory" not in urls:
+            errors.append(f"{uid}: no link up to the factory page")
+    over = " ".join(l.get("url", "") for l in boards["agents-overview"].get("links", []))
+    for uid in ("agent-factory", "agent-gateway", "agent-identity"):
+        if f"/d/{uid}" not in over:
+            errors.append(f"agents-overview: no link down to {uid}")
+
+if "exemplars" not in PENDING_STRUCTURE:
+    for uid in boards:
+        for p, t in targets(uid):
+            if prom(p) and "histogram_quantile(" in t.get("expr", "") and "_duration" in t.get("expr", "") and p.get("type") == "timeseries" and t.get("exemplar") is not True:
+                errors.append(f"{uid} {p.get('title')} {t['refId']}: a latency quantile without exemplars requested")
+
 if errors:
     print("\n".join("FAIL: " + e for e in errors), file=sys.stderr)
     sys.exit(1)
