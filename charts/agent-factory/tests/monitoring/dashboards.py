@@ -22,7 +22,6 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agent-room", "upkeep-routines"}
 
 
 def prom(p):
@@ -68,7 +67,8 @@ yaml.safe_dump({"groups": [{"name": "dashboards", "rules": rules}]}, open(os.pat
 # 2. Behaviour: the queries cloud-native-ref's dashboard tests evaluated, on Maku's names.
 def expr(uid, title, ref="A"):
     p = next(p for p in flat(boards[uid]["panels"]) if p.get("title") == title and p.get("targets"))
-    return next(t["expr"] for t in p["targets"] if t["refId"] == ref)
+    e = next(t["expr"] for t in p["targets"] if t["refId"] == ref)
+    return e.replace("$__rate_interval", p["interval"]) if p.get("interval") else e
 
 
 def prep(e, rng="1h", **variables):
@@ -428,7 +428,7 @@ for uid, bd in boards.items():
     for p in flat(bd.get("panels", [])):
         for t in p.get("targets", []):
             for m in re.finditer(r"(agentgateway_[a-z_]+)\{((?:[^{}]|\$\{[^}]*\})*)\}", t.get("expr", "") if prom(p) else ""):
-                job = 'job=~"${gateway:regex}"' if uid == "agent-gateway" and uid not in PENDING else 'job="model-gateway"'
+                job = 'job=~"${gateway:regex}"' if uid == "agent-gateway" else 'job="model-gateway"'
                 if job not in m.group(2) or 'namespace="gateway-ns"' not in m.group(2):
                     errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without {job} and the gateway's namespace")
 
@@ -457,8 +457,6 @@ TITLED_WINDOW = re.compile(r"\b(7 d|per day|per UTC day|per hour)\b")
 FIXED_BY_CONTRACT = {"Model provider refusals"}
 RANGE = re.compile(r"\b(rate|irate|increase)\(\s*[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\[([^\]]+)\]")
 for uid, bd in boards.items():
-    if uid in PENDING:
-        continue
     for p in flat(bd.get("panels", [])):
         title = p.get("title", "")
         if p.get("type") in ("timeseries", "bargauge") and not ((p.get("fieldConfig") or {}).get("defaults") or {}).get("unit"):
@@ -473,12 +471,11 @@ for uid, bd in boards.items():
                     continue
                 errors.append(f"{uid} {title} {t['refId']}: {fn}() over [{rng}], not $__rate_interval")
 
-if "agent-gateway" not in PENDING:
-    for p in flat(boards["agent-gateway"]["panels"]):
-        for t in p.get("targets", []):
-            e = t.get("expr", "")
-            if prom(p) and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
-                errors.append(f"agent-gateway {p.get('title')} {t['refId']}: not split by gateway (job)")
+for p in flat(boards["agent-gateway"]["panels"]):
+    for t in p.get("targets", []):
+        e = t.get("expr", "")
+        if prom(p) and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
+            errors.append(f"agent-gateway {p.get('title')} {t['refId']}: not split by gateway (job)")
 
 # No dashboard reads a run's gateway series with a bare increase(): it would drop the first call.
 BORN = PER_RUN + ("agentgateway_gen_ai_server_request_duration_count",)
