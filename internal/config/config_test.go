@@ -1551,3 +1551,29 @@ func TestLoadLearning(t *testing.T) {
 		})
 	}
 }
+
+func TestTracing(t *testing.T) {
+	c, err := Load(write(t, valid))
+	if err != nil || c.Tracing.OTLPEndpoint != "" {
+		t.Fatalf("unset: endpoint %q, err %v", c.Tracing.OTLPEndpoint, err)
+	}
+	c, err = Load(write(t, valid+"\ntracing:\n  otlpEndpoint: collector.observability.svc.cluster.local:4317\n"))
+	if err != nil || c.Tracing.OTLPEndpoint != "collector.observability.svc.cluster.local:4317" {
+		t.Fatalf("set: endpoint %q, err %v", c.Tracing.OTLPEndpoint, err)
+	}
+	for name, endpoint := range map[string]string{
+		"a URL is not host:port": "http://collector.observability.svc:4318",
+		"a host with no port":    "collector.observability.svc",
+		"a path":                 "collector:4317/v1/traces",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(write(t, valid+"\ntracing:\n  otlpEndpoint: \""+endpoint+"\"\n"))
+			if err == nil || !strings.Contains(err.Error(), "tracing.otlpEndpoint") {
+				t.Fatalf("err %v, want tracing.otlpEndpoint refused", err)
+			}
+		})
+	}
+	if _, err := Load(write(t, valid+"\ntracing:\n  endpoint: collector:4317\n")); err == nil {
+		t.Fatal("an unknown tracing key must fail the strict decode")
+	}
+}
