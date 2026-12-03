@@ -4,11 +4,13 @@ package runctl
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 const clusterToolsConfig = `clusterTools:
@@ -168,5 +170,86 @@ func TestBridgePolicyWithClusterToolsOnly(t *testing.T) {
 	bare, ro := mcpBridgePolicy(false, false, nil, []string{"mcp-victoriametrics_query"})
 	if bare != "cluster" || ro != "cluster__mcp-victoriametrics_query" {
 		t.Fatalf("bare %q, read-only %q: a single server's tools reach the bridge bare", bare, ro)
+	}
+}
+
+func kubeClusterTools(t *testing.T) Config {
+	t.Helper()
+	base := strings.Replace(gatewayConfig, "  bridge: ghcr.io/smana/maku-bridge:v0.16.0\n",
+		"  bridge: ghcr.io/smana/maku-bridge:v0.16.0\n  probe: ghcr.io/smana/maku-run-controller:v0.16.0\n", 1)
+	c, err := cfgFrom(t, base+kubeModeConfig+"roomToolsURL: "+roomToolsURL+"\n"+clusterToolsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestKubeNetworkPolicyClusterTools(t *testing.T) {
+	c := kubeClusterTools(t)
+	r := run("run-abcdefgh", triager)
+	np := KubeNetworkPolicy(r, c, c.GatewayModel(r), "abcdefgh")
+	var found int
+	for _, e := range np.Spec.Egress {
+		if len(e.To) != 1 || e.To[0].NamespaceSelector == nil || e.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "agent-gateway" {
+			continue
+		}
+		found++
+		sel := e.To[0].PodSelector
+		if sel == nil || len(sel.MatchLabels) != 1 || sel.MatchLabels["gateway.networking.k8s.io/gateway-name"] != "agent-router" ||
+			len(e.Ports) != 1 || e.Ports[0].Port.IntValue() != 8081 {
+			t.Fatalf("cluster tools rule %+v", e)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d rules to agent-gateway, want exactly one", found)
+	}
+	without := c
+	without.ClusterTools = ClusterTools{}
+	impl := run("run-abcdefgh")
+	if !reflect.DeepEqual(KubeNetworkPolicy(impl, c, c.GatewayModel(impl), "abcdefgh"), KubeNetworkPolicy(impl, without, without.GatewayModel(impl), "abcdefgh")) {
+		t.Fatal("an implementer's NetworkPolicy differs from the one built without the block")
+	}
+	if got, want := len(np.Spec.Egress), len(KubeNetworkPolicy(r, without, without.GatewayModel(r), "abcdefgh").Spec.Egress)+1; got != want {
+		t.Fatalf("%d egress rules, want %d: egress widens by exactly one destination", got, want)
+	}
+}
+
+func TestCNPClusterTools(t *testing.T) {
+	c := withClusterTools(t)
+	r := run("run-abcdefgh", triager)
+	spec := NetworkPolicy(r, c, c.GatewayModel(r), "abcdefgh").Object["spec"].(map[string]any)
+	egress := spec["egress"].([]any)
+	var found int
+	for _, e := range egress {
+		to, _, _ := unstructured.NestedSlice(e.(map[string]any), "toEndpoints")
+		if len(to) != 1 {
+			continue
+		}
+		labels, _, _ := unstructured.NestedStringMap(to[0].(map[string]any), "matchLabels")
+		if labels["io.kubernetes.pod.namespace"] != "agent-gateway" {
+			continue
+		}
+		found++
+		port, _, _ := unstructured.NestedString(e.(map[string]any)["toPorts"].([]any)[0].(map[string]any)["ports"].([]any)[0].(map[string]any), "port")
+		if labels["gateway.networking.k8s.io/gateway-name"] != "agent-router" || len(labels) != 2 || port != "8081" {
+			t.Fatalf("cluster tools rule %v, port %q", labels, port)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d rules to agent-gateway, want exactly one", found)
+	}
+	dns := egress[0].(map[string]any)["toPorts"].([]any)[0].(map[string]any)["rules"].(map[string]any)["dns"].([]any)
+	var names []string
+	for _, d := range dns {
+		names = append(names, d.(map[string]any)["matchName"].(string))
+	}
+	if !slices.Contains(names, "agent-router.agent-gateway.svc.cluster.local") {
+		t.Fatalf("DNS allow-list %v lacks the gateway's host", names)
+	}
+	without := c
+	without.ClusterTools = ClusterTools{}
+	impl := run("run-abcdefgh")
+	if !reflect.DeepEqual(NetworkPolicy(impl, c, c.GatewayModel(impl), "abcdefgh"), NetworkPolicy(impl, without, without.GatewayModel(impl), "abcdefgh")) {
+		t.Fatal("an implementer's CNP differs from the one built without the block")
 	}
 }

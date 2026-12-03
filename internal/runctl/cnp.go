@@ -16,7 +16,7 @@ import (
 // NetworkPolicy is the run's default-deny CNP: DNS for its names only, the broker on 8443 (and
 // roomToolsURL's port when set),
 // github and its profiles on 443 (and a check run's install set), the model host on its port, the OTLP collector's pods on its port
-// when tracing is configured. Nothing dials in except the
+// when tracing is configured, and the cluster tools gateway's pods for a run that gets the server. Nothing dials in except the
 // kubelet's probe of the bridge (C4).
 func NetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *unstructured.Unstructured {
 	web := webHosts(r, c, m) // reached on 443
@@ -43,6 +43,9 @@ func NetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *unstr
 	var roomEgress []any
 	if c.Tracing.enabled() {
 		names = addUnique(names, c.Tracing.host())
+	}
+	if c.ClusterToolsFor(r) {
+		names = addUnique(names, c.ClusterTools.host())
 	}
 	if r.Spec.RoomRef != "" {
 		names = append(names, brokerHost(c))
@@ -88,6 +91,14 @@ func NetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *unstr
 			sel[k] = v
 		}
 		egress = append(egress, map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": sel}}, "toPorts": port(c.Tracing.port())})
+	}
+	if c.ClusterToolsFor(r) {
+		g := c.ClusterTools.Gateway
+		sel := map[string]any{"io.kubernetes.pod.namespace": g.Namespace}
+		for k, v := range g.PodLabels {
+			sel[k] = v
+		}
+		egress = append(egress, map[string]any{"toEndpoints": []any{map[string]any{"matchLabels": sel}}, "toPorts": port(g.Port)})
 	}
 	spec := map[string]any{
 		"endpointSelector": map[string]any{"matchLabels": map[string]any{LabelRunID: runID}},
