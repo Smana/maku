@@ -57,13 +57,330 @@
   },
   "panels": [
     {
+      "id": 80,
+      "type": "row",
+      "title": "Golden signals",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 81,
+      "type": "stat",
+      "title": "Requests",
+      "description": "Requests per second through the gateway.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "type": "stat",
+      "title": "Error ratio",
+      "description": "Share of requests answered 5xx. No traffic reads no traffic, not 0.",
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "type": "stat",
+      "title": "Latency p95",
+      "description": "95th percentile of a model call's duration.",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "type": "stat",
+      "title": "Time to first token p95",
+      "description": "95th percentile of the time to a streamed answer's first token. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_time_to_first_token_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "type": "stat",
+      "title": "Cost per hour",
+      "description": "What the factory's meter charged over the last hour, all models.",
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(maku_factory_model_cost_usd_total[1h]))"
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "type": "stat",
+      "title": "Proxy saturation",
+      "description": "Requests in flight at the gateway's proxies. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(agentgateway_active_requests{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+        }
+      ]
+    },
+    {
       "id": 1,
       "type": "timeseries",
       "title": "Requests by status",
       "description": "Requests per second through the model gateway, by HTTP status.",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -92,7 +409,7 @@
       "description": "5xx responses over all responses, per route. A route that served requests and no 5xx reads 0; a route with no traffic in the window has no line.",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -122,7 +439,7 @@
       "description": "Non-2xx answers per second by status and reason: UpstreamFailure or Timeout is the provider or an MCP server, Internal is the proxy.",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -151,7 +468,7 @@
       "description": "Model calls that ended in an error, over all model calls. 1.6 labels every failure _OTHER: the causes are in the panel on the left and the access log.",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -180,7 +497,7 @@
       "description": "Time to answer a model call, median and 95th percentile, over all agents.",
       "gridPos": {
         "x": 8,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -214,7 +531,7 @@
       "description": "Tokens per second by type as the factory's meter counts them: input, output, input_cache_read, input_cache_write.",
       "gridPos": {
         "x": 16,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -243,7 +560,7 @@
       "description": "Token rate of the ten busiest agents (run service accounts). Capacity view: it ranks runs, not people.",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -272,7 +589,7 @@
       "description": "MCP requests per second by method and target server.",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -302,7 +619,7 @@
       "description": "The rate-limit service's hits per descriptor (key1): what each budget counted.",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -332,7 +649,7 @@
       "description": "Reference tokens past a budget, per descriptor. In shadow mode they were admitted (AgentBudgetShadowOverrun); enforcing, the next calls get 429 (AgentBudgetRefused).",
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -362,7 +679,7 @@
       "description": "Access log lines answered 4xx or 5xx, for the selected gateways.",
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 37,
         "w": 24,
         "h": 8
       },
@@ -391,7 +708,7 @@
       "description": "Under 60% with 200k input in 15 minutes fires AgentCacheReadShareLow; a run that never read after 100k input fires AgentCacheReadZero. One condensation or a resume dips one window.",
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 45,
         "w": 24,
         "h": 8
       },
@@ -422,7 +739,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 53,
         "w": 24,
         "h": 1
       },
@@ -434,7 +751,7 @@
           "description": "Requests refused for an invalid token, a wrong audience or a foreign subject (AgentGatewayUnauthorizedBurst).",
           "gridPos": {
             "x": 0,
-            "y": 49,
+            "y": 54,
             "w": 8,
             "h": 7
           },
@@ -464,7 +781,7 @@
           "description": "Model calls the price catalog could not price exactly (AgentGatewayCostUnpriced).",
           "gridPos": {
             "x": 8,
-            "y": 49,
+            "y": 54,
             "w": 8,
             "h": 7
           },
@@ -494,7 +811,7 @@
           "description": "The token types the gateway reports; one the meter does not price fires AgentRouterMetricContractBroken.",
           "gridPos": {
             "x": 16,
-            "y": 49,
+            "y": 54,
             "w": 8,
             "h": 7
           },
@@ -526,7 +843,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 54,
         "w": 24,
         "h": 1
       },
@@ -538,7 +855,7 @@
           "description": "Runs the model provider refused per hour, by cause and role (billing, auth, quota). A provider-wide outage appears here even when no run tokens are recorded.",
           "gridPos": {
             "x": 0,
-            "y": 50,
+            "y": 55,
             "w": 8,
             "h": 8
           },
@@ -577,7 +894,7 @@
           "description": "Spans per second through the trace collector. The collector names its counters with or without a _total suffix depending on its version, so the queries accept both. A stalled pipeline reads accepted above exported, or export failed above 0; no line at all means the collector is not scraped.",
           "gridPos": {
             "x": 0,
-            "y": 58,
+            "y": 63,
             "w": 24,
             "h": 6
           },

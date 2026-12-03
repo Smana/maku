@@ -474,7 +474,7 @@ for uid, bd in boards.items():
 for p in flat(boards["agent-gateway"]["panels"]):
     for t in p.get("targets", []):
         e = t.get("expr", "")
-        if prom(p) and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
+        if prom(p) and p.get("type") != "stat" and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
             errors.append(f"agent-gateway {p.get('title')} {t['refId']}: not split by gateway (job)")
 
 # No dashboard reads a run's gateway series with a bare increase(): it would drop the first call.
@@ -512,7 +512,7 @@ for line in unlinked:
     print("  " + line)
 
 # Three linked levels. Each restructuring task removes its pending check.
-PENDING_STRUCTURE = {"golden", "mcp", "links", "exemplars"}
+PENDING_STRUCTURE = {"mcp", "links", "exemplars"}
 LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
           "agent-room": 3, "agent-run": 3}
 TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",
