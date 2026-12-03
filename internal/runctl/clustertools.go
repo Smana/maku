@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 )
 
 // ClusterTools is the opt-in second MCP server: a gateway that federates read-only tools and
@@ -117,4 +118,16 @@ func (c Config) ClusterToolsFor(r *v1alpha1.AgentRun) bool {
 
 func (c Config) clusterAudience(r *v1alpha1.AgentRun) string {
 	return c.ClusterTools.AudiencePrefix + "." + r.Spec.Role + "." + class(r)
+}
+
+const clusterToolsDir = "/var/run/secrets/agents/cluster-tools"
+
+func clusterToolsPod(r *v1alpha1.AgentRun, c Config, deadline int64, mode *int32) ([]corev1.EnvVar, corev1.VolumeMount, corev1.Volume) {
+	ttl := deadline + gatewayTokenSlack
+	env := []corev1.EnvVar{{Name: "CLUSTER_MCP_URL", Value: c.ClusterTools.URL},
+		{Name: "CLUSTER_MCP_TOKEN_FILE", Value: clusterToolsDir + "/token"}}
+	mount := corev1.VolumeMount{Name: "cluster-tools-token", MountPath: clusterToolsDir, ReadOnly: true}
+	vol := corev1.Volume{Name: "cluster-tools-token", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{DefaultMode: mode,
+		Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Audience: c.clusterAudience(r), ExpirationSeconds: &ttl, Path: "token"}}}}}}
+	return env, mount, vol
 }

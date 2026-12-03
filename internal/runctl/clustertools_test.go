@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const clusterToolsConfig = `clusterTools:
@@ -102,5 +103,70 @@ func TestClusterToolsFor(t *testing.T) {
 	}
 	if got := c.clusterAudience(run("run-abcdefgh", triager)); got != "agent-router.triager.internal" {
 		t.Fatalf("audience %q", got)
+	}
+}
+
+func clusterPod(t *testing.T, mut ...func(*v1alpha1.AgentRun)) *corev1.Pod {
+	t.Helper()
+	c := withClusterTools(t)
+	r := run("run-abcdefgh", mut...)
+	return Pod(r, c, c.GatewayModel(r), "abcdefgh")
+}
+
+func TestClusterToolsReachAMatchingRun(t *testing.T) {
+	p := clusterPod(t, triager)
+	env := harnessEnv(p)
+	if env["CLUSTER_MCP_URL"] != "http://agent-router.agent-gateway.svc.cluster.local:8081/mcp" ||
+		env["CLUSTER_MCP_TOKEN_FILE"] != "/var/run/secrets/agents/cluster-tools/token" {
+		t.Fatalf("harness env %v", env)
+	}
+	srcs := tokenSources(p, "cluster-tools-token")
+	tok, ok := srcs["token"]
+	if !ok || len(srcs) != 1 || tok.Audience != "agent-router.triager.internal" || tok.ExpirationSeconds == nil || *tok.ExpirationSeconds != 30*60+600 {
+		t.Fatalf("projected token %+v", srcs)
+	}
+	for _, m := range p.Spec.Containers[0].VolumeMounts {
+		if m.Name == "cluster-tools-token" && (m.MountPath != "/var/run/secrets/agents/cluster-tools" || !m.ReadOnly) {
+			t.Fatalf("harness mount %+v", m)
+		}
+	}
+	for _, ic := range p.Spec.InitContainers {
+		for _, m := range ic.VolumeMounts {
+			if m.Name == "cluster-tools-token" {
+				t.Fatalf("%s mounts the cluster tools token: it is the harness's alone", ic.Name)
+			}
+		}
+	}
+	bridge := bridgeEnvOf(p)
+	if bridge["MCP_BARE_SERVER"] != "platform" {
+		t.Fatalf("MCP_BARE_SERVER %q: the room tools stay the bare server", bridge["MCP_BARE_SERVER"])
+	}
+	if !strings.HasSuffix(bridge["MCP_READ_ONLY_TOOLS"], ",cluster__flux-operator-mcp_get_kubernetes_resources,cluster__mcp-victoriametrics_query") {
+		t.Fatalf("MCP_READ_ONLY_TOOLS %q", bridge["MCP_READ_ONLY_TOOLS"])
+	}
+}
+
+func TestClusterToolsLeaveOtherRunsUnchanged(t *testing.T) {
+	with := withClusterTools(t)
+	without := with
+	without.ClusterTools = ClusterTools{}
+	for name, mut := range map[string]func(*v1alpha1.AgentRun){
+		"an implementer":           func(*v1alpha1.AgentRun) {},
+		"a public triager":         func(r *v1alpha1.AgentRun) { triager(r); r.Spec.DataClass = "public"; r.Spec.Model = "tier-standard" },
+		"a triager without a room": func(r *v1alpha1.AgentRun) { triager(r); r.Spec.RoomRef = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := run("run-abcdefgh", mut)
+			if !reflect.DeepEqual(Pod(r, with, with.GatewayModel(r), "abcdefgh"), Pod(r, without, without.GatewayModel(r), "abcdefgh")) {
+				t.Fatal("the pod differs from the one built without the block")
+			}
+		})
+	}
+}
+
+func TestBridgePolicyWithClusterToolsOnly(t *testing.T) {
+	bare, ro := mcpBridgePolicy(false, false, nil, []string{"mcp-victoriametrics_query"})
+	if bare != "cluster" || ro != "cluster__mcp-victoriametrics_query" {
+		t.Fatalf("bare %q, read-only %q: a single server's tools reach the bridge bare", bare, ro)
 	}
 }
