@@ -94,7 +94,8 @@ type toolError string
 
 func (e toolError) Error() string { return string(e) }
 
-// mcpTools is the tool list, in tools/list order.
+// mcpTools is the tool list, in tools/list order: a developer's in mcpwire.ToolOrder, then as
+// declared; a sponsored principal's as sponsoredTools gives it.
 func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	all := []mcpTool{
 		s.handoffToolEntry(),
@@ -125,7 +126,8 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 		all = append(all, s.intentClassifyTool())
 	}
 	if !p.Sponsored {
-		return all
+		// One fixed order, on every protocol generation (mcpwire.ToolOrder): a client caches the list.
+		return mcpwire.Ordered(all, func(t mcpTool) string { return t.name })
 	}
 	out := make([]mcpTool, 0, len(sponsoredTools)+1)
 	out = append(out, mcpTool{name: "run_create", tasks: true, schema: runCreateSchema,
