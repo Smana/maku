@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 )
 
 const clusterToolsConfig = `clusterTools:
@@ -51,6 +52,7 @@ func TestLoadConfigClusterTools(t *testing.T) {
 		t.Fatal("no block: cluster tools are off")
 	}
 	swap := func(old, repl string) string { return strings.Replace(clusterToolsConfig, old, repl, 1) }
+	withoutTools, _, _ := strings.Cut(clusterToolsConfig, "  readOnlyTools:")
 	for _, tc := range []struct{ name, block, want string }{
 		{"no roles", swap("  roles: [triager]\n", ""), "clusterTools.roles is empty"},
 		{"an empty roles list", swap("roles: [triager]", "roles: []"), "clusterTools.roles is empty"},
@@ -66,7 +68,7 @@ func TestLoadConfigClusterTools(t *testing.T) {
 		{"no path", swap(":8081/mcp", ":8081"), "clusterTools.url"},
 		{"userinfo", swap("http://", "http://u:p@"), "clusterTools.url"},
 		{"no url", swap("  url: http://agent-router.agent-gateway.svc.cluster.local:8081/mcp\n", ""), "clusterTools.url"},
-		{"no read-only tools", clusterToolsConfig[:strings.Index(clusterToolsConfig, "  readOnlyTools:")], "clusterTools.readOnlyTools is empty"},
+		{"no read-only tools", withoutTools, "clusterTools.readOnlyTools is empty"},
 		{"a tool with a comma", swap("mcp-victoriametrics_query", `"a,b"`), `clusterTools.readOnlyTools: "a,b"`},
 		{"a tool with a server separator", swap("mcp-victoriametrics_query", "mcp__query"), `clusterTools.readOnlyTools: "mcp__query"`},
 		{"another namespace", swap("namespace: agent-gateway", "namespace: other"), "clusterTools.gateway.namespace"},

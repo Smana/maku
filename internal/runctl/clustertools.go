@@ -12,8 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+
+	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
 )
 
 // ClusterTools is the opt-in second MCP server: a gateway that federates read-only tools and

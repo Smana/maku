@@ -44,7 +44,11 @@ func TestStubMCPServesAReadAndAWriteTool(t *testing.T) {
 	if !strings.Contains(string(raw), "kustomization flux-system/apps: Ready") {
 		t.Fatalf("read_status answered %s", raw)
 	}
-	resp, err := srv.Client().Get(srv.URL + "/__mcp")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/__mcp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
