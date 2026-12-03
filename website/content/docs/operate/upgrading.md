@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [v0.59.0](#v0590)
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
@@ -64,6 +65,68 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## v0.59.0
+
+From v0.58.1. Upgrade `agent-factory-crds` first, then the factory, then the broker and the Slack
+App. The chat changes have their own sections, which also belong to this release:
+[the chat loop's routes](#the-chat-loops-routes-and-amenders-as-prompters),
+[the Slack adapter](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm) and
+[the chat tables](#chat-links-and-threads-move-to-the-chat-tables).
+
+- **The CRDs before the factory.** Three CRDs change:
+  - `Room`: `spec.members[].principal` also accepts `github:<login>`, only as `role: watcher` with
+    `approver: true` ([#881](https://github.com/Smana/maku/pull/881)). The factory now lists a
+    task room's maintainers, then its sponsor, as approvers when it creates the room. An older Room
+    CRD refuses that room, and every new task escalates `rooms_crd_outdated`. Rooms created before
+    the upgrade list no such approvers; their approvals are still decided on the room page.
+  - `Routine`: the `issues` probe kind and `probeTitlePrefix`
+    ([#883](https://github.com/Smana/maku/pull/883)). The umbrella's catalog renders `kb-gaps` with
+    both, so an older CRD refuses it.
+  - `Task`: `spec.learning.withoutRecall`, fixed at creation, and `spec.source.onBehalfOf` also
+    accepts `chat:<provider>:<workspace>/<user>`.
+
+  If your GitOps pipeline validates manifests against vendored CRD copies, refresh them from
+  `charts/agent-factory-crds/files/` (`maku.ogenki.io_rooms.yaml`, `maku.ogenki.io_routines.yaml`,
+  `maku.ogenki.io_tasks.yaml`), or a `Routine` with `probe.kind: issues` fails validation.
+- **`kb-gaps` joins the routine catalog.** `charts/agent-factory` now installs seven starter
+  `Routine` objects. `kb-gaps` drafts one knowledge-base entry from the oldest open RunLore
+  `knowledge-gap:` issue and, like the others, runs nothing until a `Repository` binds it under
+  `spec.routines[]`. An existing, unlabelled `Routine` named `kb-gaps` fails the install until it is
+  listed in `routines.catalog.exclude`. A routine with `probe.kind: issues` needs `probeAuthor` or
+  `probeTitlePrefix`, and `probe.maxFindings` of 1 at most
+  ([Upkeep routines]({{< relref "/docs/use/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}})).
+- **The November learning service is removed** ([#852](https://github.com/Smana/maku/pull/852)). It
+  was never in a tagged release, so an install upgrading from v0.58.1 has nothing to remove. An
+  install that ran a `main` build carrying it:
+  - `helm upgrade` removes the `maku-learning` workloads. The old `learning.*` values now fail the
+    render: `charts/maku` accepts only `learning.enabled`, and `charts/maku-factory` accepts no
+    `learning` key.
+  - A `Factory` or `Repository` with `spec.learning` is refused with
+    `spec.learning was removed (ADR-0063): delete it from Factory/<name>` (or `Repository/<name>`).
+  - The `learning` schema, its six roles and their DSN Secrets are left in place. Drop them as
+    [Leftovers from a `main` install]({{< relref "/docs/use/learning.md#leftovers-from-a-main-install" >}})
+    shows, or ignore them: nothing reads them.
+- **Repository lessons are opt-in.** `learning.enabled` in `charts/maku` (`maku.learning.enabled` in
+  the umbrella) defaults to `false`. The broker's migrations create the lesson tables either way.
+  Turning it on needs no new role, Secret or workload
+  ([Repository lessons]({{< relref "/docs/use/learning.md#enable-repository-lessons" >}})).
+  **Codify** opens its `maku/codify-<class>-L-<n>` branch with the merger App when one is connected
+  ([#862](https://github.com/Smana/maku/pull/862)): if a ruleset restricts branch creation, allow it
+  there.
+- **`human.intake.wholePlans` defaults to on.** Confirming a multi-issue plan now files every
+  issue in order, each later one waiting on the issues it depends on. Set `wholePlans: false` to
+  file the first issue only, as before (multi-issue Slack plans are then refused).
+- **Chat values.** `broker.chat` in `charts/maku` and `global.slack` in the umbrella replace the
+  broker's `human.slack*` blocks, which still load for this release with a deprecation warning.
+  In `charts/maku-slack`, `transport` defaults to `socket`, `principal` inherits
+  `global.slack.principal`, and `signingSecret`, `config.signingSecretFile` and
+  `networkPolicy.apiServer` are refused. `charts/maku-gateway` adds `clients.classifierInternal`, off
+  by default.
+- **Migrations.** The broker's migrate init container runs `chat_seam`, `chat_threads_per_room`,
+  `amendment_index`, the four lesson migrations, and `tool_results_hash_index`. The last one rebuilds
+  `events_tool_results` on `md5(payload->>'callId')` with `CONCURRENTLY`, outside a transaction, so
+  tool call ids longer than a B-tree row no longer fail inserts.
 
 ## The chat loop's routes, and amenders as prompters
 
