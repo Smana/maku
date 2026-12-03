@@ -23,7 +23,7 @@ func TestReadMeta(t *testing.T) {
 		"clientInfo outside initialize is not read": {"tools/call", `{"name":"task","clientInfo":{"name":"claude-code"}}`, Meta{}, Legacy},
 		"a per-request version is the modern generation": {"tools/call",
 			`{"name":"task","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"opencode","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}`,
-			Meta{ProtocolVersion: "2026-07-28", ClientName: "opencode"}, Modern},
+			Meta{ProtocolVersion: "2026-07-28", ClientName: "opencode", Capabilities: true}, Modern},
 		"_meta's client wins over initialize's": {"initialize",
 			`{"clientInfo":{"name":"a"},"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"b"}}}`, Meta{ClientName: "b"}, Legacy},
 		"trace context rides in _meta": {"tools/call", `{"name":"task","_meta":{"traceparent":"` + tp + `","tracestate":"k=v"}}`,

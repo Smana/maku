@@ -10,6 +10,7 @@ const (
 	MetaProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
 	MetaClientInfo         = "io.modelcontextprotocol/clientInfo"
 	MetaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
+	MetaServerInfo         = "io.modelcontextprotocol/serverInfo"
 	MetaTraceparent        = "traceparent"
 	MetaTracestate         = "tracestate"
 )
@@ -38,6 +39,9 @@ type Meta struct {
 	ProtocolVersion string
 	// ClientName is _meta's clientInfo.name, else initialize's params.clientInfo.name.
 	ClientName string
+	// Capabilities reports that _meta carries clientCapabilities as an object, which every
+	// per-request request must.
+	Capabilities bool
 	// Traceparent and Tracestate are _meta's W3C trace context; a malformed pair is dropped.
 	Traceparent, Tracestate string
 }
@@ -77,6 +81,8 @@ func ReadMeta(req Request) Meta {
 	if json.Unmarshal(p.Meta[MetaClientInfo], &ci) == nil && ci.Name != "" {
 		m.ClientName = ci.Name
 	}
+	var caps map[string]json.RawMessage
+	m.Capabilities = json.Unmarshal(p.Meta[MetaClientCapabilities], &caps) == nil && caps != nil
 	m.ProtocolVersion = str(MetaProtocolVersion)
 	if tp := str(MetaTraceparent); len(tp) == traceparentLen {
 		m.Traceparent = tp
