@@ -612,7 +612,7 @@
           "refId": "F",
           "instant": true,
           "format": "table",
-          "expr": "((sum by (run_id) (label_replace(sum by (ar_agent) (sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[$__range]))), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")))) and on (run_id) label_replace(max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[$__range])), \"run_id\", \"$1\", \"run\", \"(.*)\")"
+          "expr": "((sum by (run_id) (label_replace(sum by (run) (max_over_time(maku:run_charge_usd[$__range])), \"run_id\", \"$1\", \"run\", \"(.*)\")))) and on (run_id) label_replace(max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[$__range])), \"run_id\", \"$1\", \"run\", \"(.*)\")"
         },
         {
           "refId": "G",
@@ -868,7 +868,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (sum by (run, gen_ai_request_model) (label_replace(sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[$__range])), \"run\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) * on (run) group_left () max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[$__range])))"
+          "expr": "sum by (gen_ai_request_model) (sum by (run, gen_ai_request_model) (sum by (run, gen_ai_request_model) (max_over_time(maku:run_charge_usd[$__range]))) * on (run) group_left () max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[$__range])))"
         }
       ]
     },
@@ -905,7 +905,7 @@
         {
           "refId": "A",
           "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (sum by (run, gen_ai_request_model) (label_replace(sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[1d] offset -1d)), \"run\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) * on (run) group_left () max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[1d] offset -1d)))"
+          "expr": "sum by (gen_ai_request_model) (sum by (run, gen_ai_request_model) (sum by (run, gen_ai_request_model) (max_over_time(maku:run_charge_usd[1d] offset -1d))) * on (run) group_left () max by (run) (max_over_time(maku_factory_run_charge_info{principal=\"${principal}\"}[1d] offset -1d)))"
         }
       ]
     },

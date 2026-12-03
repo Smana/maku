@@ -536,7 +536,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(((max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[1d]) unless agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"} offset 1d) or increase(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[1d])))",
+          "expr": "sum(((max_over_time(maku:run_charge_usd[1d]) unless maku:run_charge_usd offset 1d) or increase(maku:run_charge_usd[1d])))",
           "legendFormat": "gateway counter"
         }
       ]

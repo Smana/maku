@@ -1,0 +1,31 @@
+# The two recording rules the dashboards and the cost cross-check read.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - {series: 'agentgateway_gen_ai_client_cost_usd_total{job="model-gateway", namespace="maku", pod="gw-0", ar_agent="system:serviceaccount:agents:run-aaaaaaaa", gen_ai_request_model="m1"}', values: '2x10'}
+      - {series: 'agentgateway_gen_ai_client_cost_usd_total{job="model-gateway", namespace="maku", pod="gw-1", ar_agent="system:serviceaccount:agents:run-aaaaaaaa", gen_ai_request_model="m1"}', values: '1x10'}
+      - {series: 'agentgateway_gen_ai_client_cost_usd_total{job="other-gateway", namespace="maku", pod="x-0", ar_agent="system:serviceaccount:agents:run-aaaaaaaa", gen_ai_request_model="m1"}', values: '9x10'}
+      - {series: 'agentgateway_gen_ai_client_cost_usd_total{job="model-gateway", namespace="maku", pod="gw-0", ar_agent="system:serviceaccount:maku:room-broker", gen_ai_request_model="m1"}', values: '7x10'}
+    promql_expr_test:
+      - expr: sum by (run, gen_ai_request_model) (maku:run_charge_usd)
+        eval_time: 5m
+        exp_samples:
+          - {labels: '{run="aaaaaaaa", gen_ai_request_model="m1"}', value: 3}
+      - expr: agent_cost:gateway_run_usd
+        eval_time: 5m
+        exp_samples:
+          - {labels: 'agent_cost:gateway_run_usd{run="aaaaaaaa"}', value: 3}
+  - interval: 1m
+    input_series:
+      - {series: 'agentrun_status_phase{namespace="agents", run_id="aaaaaaaa", phase="Pending", pod="ksm-old"}', values: '1x10'}
+      - {series: 'agentrun_status_phase{namespace="agents", run_id="aaaaaaaa", phase="Succeeded", pod="ksm-new"}', values: '_x12 1x17'}
+      - {series: 'agentrun_status_phase{namespace="agents", run_id="cccccccc", phase="Running", pod="ksm-new"}', values: '1x30'}
+      - {series: 'agentrun_status_phase{namespace="other", run_id="zzzzzzzz", phase="Running", pod="ksm-new"}', values: '1x30'}
+    promql_expr_test:
+      - expr: sum by (phase) (maku:run_phase)
+        eval_time: 29m
+        exp_samples:
+          - {labels: '{phase="Succeeded"}', value: 1}
+          - {labels: '{phase="Running"}', value: 1}

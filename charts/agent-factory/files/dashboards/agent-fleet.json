@@ -256,7 +256,7 @@
         {
           "refId": "A",
           "legendFormat": "{{phase}}",
-          "expr": "sum by (phase) (max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1)))"
+          "expr": "sum by (phase) (maku:run_phase)"
         }
       ]
     },
@@ -491,7 +491,7 @@
           "refId": "A",
           "instant": true,
           "format": "table",
-          "expr": "sum by (gen_ai_request_model, principal) (sum by (run, gen_ai_request_model) (label_replace(sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[$__range])), \"run\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) * on (run) group_left (principal) max by (run, principal) (max_over_time(maku_factory_run_charge_info[$__range])))"
+          "expr": "sum by (gen_ai_request_model, principal) (sum by (run, gen_ai_request_model) (sum by (run, gen_ai_request_model) (max_over_time(maku:run_charge_usd[$__range]))) * on (run) group_left (principal) max by (run, principal) (max_over_time(maku_factory_run_charge_info[$__range])))"
         }
       ],
       "transformations": [

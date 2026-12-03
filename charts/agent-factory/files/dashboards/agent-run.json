@@ -577,7 +577,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(sum by (gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=\"__RUN_SUBJECT__${run}\"}[$__range])))",
+          "expr": "sum(sum by (gen_ai_request_model) (max_over_time(maku:run_charge_usd{run=\"${run}\"}[$__range])))",
           "instant": true
         }
       ]
@@ -776,7 +776,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (sum by (gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=\"__RUN_SUBJECT__${run}\"}[$__range])))"
+          "expr": "sum by (gen_ai_request_model) (sum by (gen_ai_request_model) (max_over_time(maku:run_charge_usd{run=\"${run}\"}[$__range])))"
         }
       ]
     },
@@ -838,7 +838,7 @@
           "refId": "B",
           "instant": true,
           "legendFormat": "gateway counter",
-          "expr": "sum(max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=\"__RUN_SUBJECT__${run}\"}[$__range]))"
+          "expr": "sum(max_over_time(maku:run_charge_usd{run=\"${run}\"}[$__range]))"
         }
       ]
     },

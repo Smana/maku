@@ -674,7 +674,8 @@ job="$(yq ea 'select(.kind == "PodMonitor" and .metadata.name == "maku-gateway")
 [[ $job == model-gateway ]] || { echo "FAIL: the maku-gateway PodMonitor sets job '$job'" >&2; fail=1; }
 n="$(yq ea 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules | length' - <<<"$out")"
 k="$(yq ea -o=json -I=0 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | .expr' - <<<"$out" | grep -cF "job=\\\"$job\\\"")"
-[[ $n == 7 && $k == 7 ]] || { echo "FAIL: $k of the gateway group's $n rules read the PodMonitor's job $job" >&2; fail=1; }
+[[ $n == 7 && $k == 5 ]] || { echo "FAIL: $k of the gateway group's $n rules read the PodMonitor's job $job directly (the two cost rules read maku:run_charge_usd)" >&2; fail=1; }
+ykind PrometheusRule '.spec.groups[].rules[] | select(.record == "maku:run_charge_usd") | (.expr | contains("job=\"model-gateway\""))' 'the shared run charge record reads the PodMonitor job'
 notes="$(helm install af . -n maku --dry-run=client "${gwd[@]}" "${mon[@]}" --set maku-gateway.networkPolicy.mode=none --set agentgateway.enabled=true 2>/dev/null | sed -n '/^NOTES:/,$p')"
 grep -qF 'agentgateway.monitoring.enabled' <<<"$notes" || { echo "FAIL: NOTES does not tell agentgateway.monitoring.enabled with monitoring on" >&2; fail=1; }
 
@@ -685,9 +686,9 @@ groups() { yq ea 'select(.kind == "PrometheusRule") | [.spec.groups[].name] | jo
 # alerts: the rendered alert names, sorted
 alerts() { yq ea '[select(.kind == "PrometheusRule") | .spec.groups[].rules[] | (.alert // .record)] | sort | join(" ")' - <<<"$out"; }
 out="$(helm template af . -n maku "${args[@]}" "${rule[@]}")" || { echo "FAIL: monitoring.prometheusRule.enabled does not render" >&2; fail=1; out=''; }
-[[ "$(groups)" == "maku-rooms maku-factory maku-run-path" ]] || { echo "FAIL: the demo's groups are '$(groups)', want 'maku-rooms maku-factory maku-run-path'" >&2; fail=1; }
+[[ "$(groups)" == "maku-recording maku-rooms maku-factory maku-run-path" ]] || { echo "FAIL: the demo's groups are '$(groups)', want the recording group first" >&2; fail=1; }
 ykind PrometheusRule '(.metadata.name == "maku" and .metadata.namespace == "maku" and .metadata.labels.release == "prom")' 'one PrometheusRule maku, with monitoring.prometheusRule.labels'
-ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select((.annotations.runbook_url // "") == "" or (.annotations.dashboard // "") == "") | .alert' 'every rule carries runbook_url and dashboard'
+ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert != null) | select((.annotations.runbook_url // "") == "" or (.annotations.dashboard // "") == "") | .alert' 'every alert carries runbook_url and dashboard'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("agent-system|xplane-|\\$\\{")) | .alert' 'an expression names agent-system, xplane- or ${'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(to_yaml | test("__[A-Z_]+__|agent-system|xplane-|\\$\\{")) | .alert' 'a rule keeps a placeholder, agent-system, xplane- or ${'
 ykind PrometheusRule '.spec.groups[].rules[] | select(.alert == "RoomStalled") | .annotations.summary == "Room {{ $labels.room }} has a running run and no event for 30 minutes"' '{{ $labels.room }} survives the render'
@@ -718,7 +719,7 @@ out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.broker.hu
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "RoomAuthnHumanIssuerNeverFetched") | .alert' 'human.mode local renders RoomAuthnHumanIssuerNeverFetched, though an issuer is set'
 # slack.enabled / global.slack.enabled adds maku-slack; maku-gateway adds no group until PR B2; maku-factory off drops its group
 out="$(helm template af . -n maku "${idv[@]}" "${rule[@]}" -f values-slack.example.yaml --set slack.issuerURL=https://e2e-stub.e2e.svc.cluster.local --set expose.mode=none --set slack.networkPolicy.mode=none)"
-[[ "$(groups)" == "maku-rooms maku-factory maku-run-path maku-slack" ]] || { echo "FAIL: slack.enabled: groups '$(groups)'" >&2; fail=1; }
+[[ "$(groups)" == "maku-recording maku-rooms maku-factory maku-run-path maku-slack" ]] || { echo "FAIL: slack.enabled: groups '$(groups)'" >&2; fail=1; }
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-rooms") | .rules[] | select(.alert == "RoomChatProofRefusalsHigh") | (.expr | test("maku_rooms_chat_proof_total"))' 'maku-rooms carries RoomChatProofRefusalsHigh'
 ykind PrometheusRule '.spec.groups[] | select(.name == "maku-slack") | .rules[] | select(.alert == "SlackSocketDown") | (.expr == "max(maku_slack_socket_state) == 0")' 'maku-slack carries SlackSocketDown'
 # PR B2 (Task 22): maku-gateway.enabled adds maku-gateway, on the gateway's job and the runs' subject.
@@ -729,10 +730,10 @@ got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name
 # the metering values price the catalog and give the factory a meter: the whole group
 gwm=("${gwd[@]}" -f tests/metering-values.yaml --set maku-gateway.aliases.public.agent-default.model=echo-default --set maku-gateway.aliases.public.tier-light.model=echo-light)
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}")" || { echo "FAIL: the metering values with the rule do not render" >&2; fail=1; out=''; }
-[[ "$(groups)" == "maku-rooms maku-factory maku-run-path maku-gateway" ]] || { echo "FAIL: maku-gateway.enabled: groups '$(groups)', want the maku-gateway group last" >&2; fail=1; }
+[[ "$(groups)" == "maku-recording maku-rooms maku-factory maku-run-path maku-gateway" ]] || { echo "FAIL: maku-gateway.enabled: groups '$(groups)', want the maku-gateway group last" >&2; fail=1; }
 got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | (.alert // .record)] | join(" ")' - <<<"$out")"
 [[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced agent_cost:gateway_run_usd AgentCostCrossCheckMismatch" ]] || { echo "FAIL: the maku-gateway group holds '$got'" >&2; fail=1; }
-ykind PrometheusRule '.spec.groups[].rules[] | select(.record == "agent_cost:gateway_run_usd") | .expr == "sum by (run) (label_replace(max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"model-gateway\", namespace=\"maku\", ar_agent=~\"system:serviceaccount:agents:run-.+\"}[6h]), \"run\", \"$1\", \"ar_agent\", \"system:serviceaccount:agents:run-(.+)\"))"' 'the cross-check record reads the gateway job and the runs subject, $1 intact'
+ykind PrometheusRule '.spec.groups[].rules[] | select(.record == "agent_cost:gateway_run_usd") | .expr == "sum by (run) (max_over_time(maku:run_charge_usd[6h]))"' 'the cross-check record reads the shared run charge record'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(to_yaml | test("__[A-Z_]+__|agent-system|agent-gateway\"|xplane-|\\$\\{|cached_input|cache_creation_input|gen_ai_client_token_usage_sum\\{(.*)namespace=\"agent")) | (.alert // .record)' 'a gateway rule keeps a placeholder or a cloud-native-ref name'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("(^|[^_])gen_ai_(client|server)_")) | (.alert // .record)' 'a gateway rule reads a relabelled gen_ai_* name, not agentgateway_*'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | select(.expr | test("increase\\(agentgateway_gen_ai_client_cost_usd_total")) | (.alert // .record)' 'the cross-check reads a per-run cost counter with increase(), which drops its first sample'
@@ -742,17 +743,17 @@ got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name
 [[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced" ]] || { echo "FAIL: no meter URL: the maku-gateway group holds '$got'" >&2; fail=1; }
 # a namePrefix with a dot is escaped where it is a regex
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}" --set maku.runs.namePrefix=r.n- --set maku-gateway.runs.namePrefix=r.n-)" || { echo "FAIL: a dotted namePrefix does not render" >&2; fail=1; out=''; }
-rec="$(yq ea 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.record == "agent_cost:gateway_run_usd") | .expr' - <<<"$out")"
+rec="$(yq ea 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.record == "maku:run_charge_usd") | .expr' - <<<"$out")"
 grep -qF 'ar_agent=~"system:serviceaccount:agents:r\\.n-.+"' <<<"$rec" && grep -qF '"system:serviceaccount:agents:r\\.n-(.+)"' <<<"$rec" ||
   { echo "FAIL: the run subject is not regex-escaped (PromQL doubles the backslash): $rec" >&2; fail=1; }
 # without maku-factory, no ledger: the cross-check's record and alert are left out
 out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}" --set maku-factory.enabled=false --set maku-factory.runTokens.perRun=false \
   --set maku-factory.config.runs.gatewayIdentity=false)" || { echo "FAIL: the gateway without the factory does not render" >&2; fail=1; out=''; }
-[[ "$(groups)" == "maku-rooms maku-run-path maku-gateway" ]] || { echo "FAIL: no factory: groups '$(groups)'" >&2; fail=1; }
+[[ "$(groups)" == "maku-recording maku-rooms maku-run-path maku-gateway" ]] || { echo "FAIL: no factory: groups '$(groups)'" >&2; fail=1; }
 grep -qE 'AgentCostCrossCheckMismatch|agent_cost:gateway_run_usd' <<<"$(alerts)" && { echo "FAIL: the cross-check renders without maku-factory" >&2; fail=1; }
 out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.runController.enabled=false --set maku-factory.enabled=false \
   --set maku-factory.runTokens.perRun=false)" || { echo "FAIL: the broker alone does not render its rule" >&2; fail=1; out=''; }
-[[ "$(groups)" == "maku-rooms" ]] || { echo "FAIL: the broker alone: groups '$(groups)', want maku-rooms" >&2; fail=1; }
+[[ "$(groups)" == "maku-recording maku-rooms" ]] || { echo "FAIL: the broker alone: groups '$(groups)', want recording and maku-rooms" >&2; fail=1; }
 
 # v4 step 6 (D21, EX14): the product dashboards, one ConfigMap each, rendered only when asked.
 # The files name the runs and the gateway only through placeholders.

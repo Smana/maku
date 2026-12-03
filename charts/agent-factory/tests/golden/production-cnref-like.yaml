@@ -4232,6 +4232,12 @@ metadata:
     app.kubernetes.io/managed-by: Helm
 spec:
   groups:
+    - name: maku-recording
+      rules:
+        - expr: label_replace(agentgateway_gen_ai_client_cost_usd_total{job="model-gateway", namespace="agent-system", ar_agent=~"system:serviceaccount:agents:xplane-run-.+"}, "run", "$1", "ar_agent", "system:serviceaccount:agents:xplane-run-(.+)")
+          record: maku:run_charge_usd
+        - expr: max by (run_id, phase) (agentrun_status_phase{namespace="agents"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace="agents"} == 1))
+          record: maku:run_phase
     - name: maku-rooms
       rules:
         - alert: RoomBrokerDown

@@ -768,7 +768,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\", phase=~\"Pending|Running\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1))) or vector(0)",
+          "expr": "count(maku:run_phase{phase=~\"Pending|Running\"}) or vector(0)",
           "instant": true
         }
       ],
@@ -1251,7 +1251,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (phase) (max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1)))",
+          "expr": "sum by (phase) (maku:run_phase)",
           "legendFormat": "{{phase}}"
         }
       ]

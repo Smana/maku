@@ -34,7 +34,7 @@ helm template af . -n maku \
   yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' - >"$tmp/rules-annotated.yaml"
 fail=0
 groups="$(yq '[.groups[].name] | join(" ")' "$tmp/rules-annotated.yaml")"
-[[ $groups == "maku-rooms maku-factory maku-run-path maku-slack maku-gateway" ]] || { echo "FAIL: the production-shaped groups are '$groups'" >&2; fail=1; }
+[[ $groups == "maku-recording maku-rooms maku-factory maku-run-path maku-slack maku-gateway" ]] || { echo "FAIL: the production-shaped groups are '$groups'" >&2; fail=1; }
 # every rule the files hold renders with these values
 want="$(yq ea '[.rules[] | (.alert // .record)] | sort | join(" ")' files/rules/*.yaml)"
 got="$(yq '[.groups[].rules[] | (.alert // .record)] | sort | join(" ")' "$tmp/rules-annotated.yaml")"

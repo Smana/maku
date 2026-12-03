@@ -1,0 +1,11 @@
+# Shared joins for dashboards and alerts (group maku-recording).
+name: maku-recording
+rules:
+  # A run's priced spend at the model gateway, per proxy pod and served model. The record is born
+  # holding the run's first priced call: read it through max_over_time(), or increase() with the
+  # unless-offset guard, never a bare increase().
+  - record: maku:run_charge_usd
+    expr: label_replace(agentgateway_gen_ai_client_cost_usd_total{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+"}, "run", "$1", "ar_agent", "__RUN_SUBJECT__(.+)")
+  # Each run at its latest phase, once. A replaced kube-state-metrics pod can leave a stale phase at 1.
+  - record: maku:run_phase
+    expr: max by (run_id, phase) (agentrun_status_phase{namespace="__RUNS_NAMESPACE__"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace="__RUNS_NAMESPACE__"} == 1))

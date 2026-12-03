@@ -12,8 +12,8 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- $m := .Values.monitoring -}}
 {{- $cover := $m.alsoCover | default list -}}
 {{- $mg := $m.gateway | default dict -}}
-{{- $files := list "rooms" "factory" "run-path" "slack" "gateway" -}}
-{{- $on := list -}}
+{{- $files := list "recording" "rooms" "factory" "run-path" "slack" "gateway" -}}
+{{- $on := list "recording" -}}
 {{- $drop := $r.disabled | default list -}}
 {{- if or $maku.enabled (has "rooms" $cover) -}}
 {{- $on = append $on "rooms" -}}
@@ -46,6 +46,7 @@ compares with the factory's ledger gauge: no factory meter (meter.url), no ledge
 {{- if not $priced }}{{ $drop = append $drop "AgentGatewayCostUnpriced" }}{{ end -}}
 {{- if or (not $priced) (not $factory.enabled) (not (dig "config" "meter" "url" "" $factory)) }}{{ $drop = concat $drop (list "agent_cost:gateway_run_usd" "AgentCostCrossCheckMismatch") }}{{ end -}}
 {{- end -}}
+{{- if not (or $gw.enabled (has "gateway" $cover)) }}{{ $drop = append $drop "maku:run_charge_usd" }}{{ end -}}
 {{- /* The runs' subject prefix, regex-escaped: the gateway group reads it only inside =~ and
 label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- $gwRuns := $gw.runs | default dict -}}

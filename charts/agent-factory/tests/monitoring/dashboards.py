@@ -385,7 +385,7 @@ RANKS = re.compile(r"\b(by|without)\s*\([^)]*\bprincipal\b|\b(topk|bottomk|sort|
 COUNTERS = ("maku_factory_charged_usd_total", "maku_factory_prs_opened_total", "maku_factory_pr_outcomes_total",
             "maku_factory_admission_refusals_total", "maku_factory_run_revocations_total",
             "maku_factory_human_wait_seconds_total", "maku_factory_max_cost_usd_total")
-PER_RUN = ("agentgateway_gen_ai_client_token_usage_sum", "agentgateway_gen_ai_client_cost_usd_total")
+PER_RUN = ("agentgateway_gen_ai_client_token_usage_sum", "maku:run_charge_usd")
 for p in flat(b["panels"]):
     if p.get("type") in ("row", "text"):
         continue
@@ -474,7 +474,7 @@ for uid, bd in boards.items():
         for t in p.get("targets", []):
             for s in BORN:
                 e = t.get("expr", "")
-                if re.search(r"increase\(\s*" + s + r"\{", e) and not re.search(r"unless\s+" + s + r"\{(?:[^{}]|\$\{[^}]*\})*\}\s+offset", e):
+                if re.search(r"increase\(\s*" + re.escape(s) + r"[\{\[]", e) and not re.search(r"unless\s+" + re.escape(s) + r"(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\s+offset", e):
                     errors.append(f"{uid} {p.get('title')} {t['refId']}: {s} per run read with increase(), which drops its first sample")
 
 if errors:
