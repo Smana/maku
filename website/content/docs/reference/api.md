@@ -860,12 +860,29 @@ web UI's standing: any other token is `403 mcp_needs_maku`, counted in
 
 It keeps no session: each `POST` holds one JSON-RPC message and gets its answer as JSON, so either
 replica answers any request. No `GET` stream and no `DELETE` (`405`), no batch, a body of at most
-128 KiB (`413`). It serves `initialize` (revisions `2025-06-18` and `2025-11-25`; any other gets the
-newest), `ping`, `tools/list`, `tools/call`, `tasks/get` and `tasks/result`; any other method is
-`-32601`. A request whose `MCP-Protocol-Version` names another revision is `400`, `-32600` with
-`data.supported`, so a client of a later, stateless revision falls back to `initialize`. A
-notification is `202`. Each person makes 10 requests a second, burst 20, per replica; past it,
-`-32603 rate_limited`.
+128 KiB (`413`). A notification is `202`. Each person makes 10 requests a second, burst 20, per
+replica; past it, `-32603 rate_limited`. `tools/list` comes in one fixed order on every request:
+`task`, `inbox`, `handoff`, then the other tools as listed below.
+
+It serves two generations of the protocol on the one route, decided per request:
+
+| | Initialize-based | Per request |
+|---|---|---|
+| Revisions | `2025-06-18`, `2025-11-25` | `2026-07-28` |
+| A request is one when | it carries no protocol version in `params._meta`, and no `MCP-Protocol-Version` header or one of these two | `params._meta["io.modelcontextprotocol/protocolVersion"]` names a version, or the header names any other |
+| Opens with | `initialize` (any other asked revision gets the newest of the two) | nothing; `server/discover` answers the versions, the capabilities, the server's identity and its instructions |
+| Methods | `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `tasks/get`, `tasks/result` | `server/discover`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get` |
+| An unknown method | `-32601`, HTTP `200` | `-32601`, HTTP `404` (`initialize`, `ping` and the task methods included) |
+| Results | as each method defines them | each carries `resultType`; `server/discover` and the lists also carry `ttlMs` (60000) and `cacheScope: "private"` |
+
+A per-request request also carries `io.modelcontextprotocol/clientCapabilities` in `_meta` (without
+it, or without the version: `-32602`, HTTP `400`) and mirrors its body in three headers:
+`MCP-Protocol-Version` (the `_meta` version), `Mcp-Method` (the method) and, on `tools/call` and
+`prompts/get`, `Mcp-Name` (the name, plain or as `=?base64?…?=`). A header that is missing or
+disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve is `-32022`, HTTP
+`400`, with `data.supported` (the three revisions, newest first) and `data.requested`.
+
+`room_tail` and `run_create` run as tasks on `2025-11-25` only.
 
 | Tool | Standing | Arguments | Result |
 |---|---|---|---|
