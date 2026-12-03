@@ -11,6 +11,28 @@
   },
   "links": [
     {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/agents-overview/agents-overview",
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Level 1: is the factory healthy?"
+    },
+    {
+      "title": "Gateway and MCP",
+      "type": "link",
+      "url": "/d/agent-gateway/agent-gateway",
+      "keepTime": true,
+      "tooltip": "Level 2: are model and tool calls working?"
+    },
+    {
+      "title": "Spend",
+      "type": "link",
+      "url": "/d/agent-identity/agent-identity",
+      "keepTime": true,
+      "tooltip": "Level 2: who and what costs how much?"
+    },
+    {
       "title": "Agents",
       "type": "dashboards",
       "tags": [
@@ -323,7 +345,11 @@
           "format": "table",
           "instant": true
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
     },
     {
       "id": 9,
@@ -347,7 +373,11 @@
           "format": "table",
           "instant": true
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
     },
     {
       "id": 10,
@@ -458,7 +488,11 @@
           "format": "table",
           "instant": true
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
     },
     {
       "id": 23,
@@ -1689,7 +1723,29 @@
             ]
           }
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "run_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this run",
+                    "url": "/d/agent-run/agent-run?var-run=${__value.text}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": 63,

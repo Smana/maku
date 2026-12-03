@@ -13,6 +13,28 @@
   },
   "links": [
     {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/agents-overview/agents-overview",
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Level 1: is the factory healthy?"
+    },
+    {
+      "title": "Factory",
+      "type": "link",
+      "url": "/d/agent-factory/agent-factory",
+      "keepTime": true,
+      "tooltip": "Level 2: are tasks flowing and landing?"
+    },
+    {
+      "title": "Gateway and MCP",
+      "type": "link",
+      "url": "/d/agent-gateway/agent-gateway",
+      "keepTime": true,
+      "tooltip": "Level 2: are model and tool calls working?"
+    },
+    {
       "title": "Agents",
       "type": "dashboards",
       "tags": [

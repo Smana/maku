@@ -11,6 +11,28 @@
   },
   "links": [
     {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/agents-overview/agents-overview",
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Level 1: is the factory healthy?"
+    },
+    {
+      "title": "Factory",
+      "type": "link",
+      "url": "/d/agent-factory/agent-factory",
+      "keepTime": true,
+      "tooltip": "Level 2: are tasks flowing and landing?"
+    },
+    {
+      "title": "Gateway and MCP",
+      "type": "link",
+      "url": "/d/agent-gateway/agent-gateway",
+      "keepTime": true,
+      "tooltip": "Level 2: are model and tool calls working?"
+    },
+    {
       "title": "This run's window",
       "type": "link",
       "url": "/d/agent-run/agent-run?var-run=${run}&from=${run_from}&to=${run_to}",
@@ -361,6 +383,23 @@
                     "title": "Pull requests from this branch",
                     "url": "https://github.com/${__data.fields.repository}/pulls?q=is%3Apr+head%3A${__value.text}",
                     "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "room"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this room",
+                    "url": "/d/agent-room/agent-room?var-room=${__value.text}&${__url_time_range}"
                   }
                 ]
               }
@@ -1470,7 +1509,11 @@
               "tags": "agent.run_id=${run}",
               "limit": 20
             }
-          ]
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          }
         }
       ]
     },

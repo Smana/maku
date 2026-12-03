@@ -519,7 +519,7 @@ for line in unlinked:
     print("  " + line)
 
 # Three linked levels. Each restructuring task removes its pending check.
-PENDING_STRUCTURE = {"links", "exemplars"}
+PENDING_STRUCTURE = {"exemplars"}
 LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
           "agent-room": 3, "agent-run": 3}
 TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",
