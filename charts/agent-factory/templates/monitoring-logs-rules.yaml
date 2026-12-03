@@ -1,0 +1,35 @@
+{{- include "afumbrella.gate" . -}}
+{{- /* The one product alert that reads logs. LogsQL needs a VMRule of type vlogs and is rendered
+only when its datasource is configured; promtool does not parse it. */ -}}
+{{- $m := .Values.monitoring -}}
+{{- if and $m.prometheusRule.enabled (eq (dig "logs" "type" "" $m.dashboards) "victorialogs") (not (has "AgentCacheMarkerMissing" ($m.prometheusRule.disabled | default list))) }}
+{{- $runsNS := dig "runs" "namespace" "agents" .Values.maku -}}
+{{- $docs := $m.prometheusRule.docsURL | default (printf "https://github.com/Smana/maku/blob/v%s/docs" .Chart.AppVersion) | trimSuffix "/" -}}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: maku-logs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "afumbrella.labels" . | nindent 4 }}
+    vmlog: "true"
+    {{- with $m.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: maku-logs
+      type: vlogs
+      interval: 5m
+      eval_alignment: false
+      rules:
+        - alert: AgentCacheMarkerMissing
+          expr: {{ printf "kubernetes.pod_namespace:%q AND kubernetes.container_name:\"harness\" AND _msg:\"prompt cache NOT applied\" | stats count() as lines | filter lines:>0" $runsNS | squote }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "A run's harness logged 'prompt cache NOT applied': runs pay the full input price on every step"
+            description: "A harness SDK upgrade moved the method the harness patches (images/maku-harness/site/sitecustomize.py). Roll the harness image back, then fix the patch."
+            runbook_url: {{ printf "%s/operations/failures.md#gateway-alerts" $docs | quote }}
+            dashboard: "/d/agent-gateway"
+{{- end }}

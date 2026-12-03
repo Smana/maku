@@ -28,13 +28,14 @@ helm template af . -n maku \
   --set-json 'maku.broker.roomTools.knowledge.networkPolicy.to=[{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"runlore"}}}]' \
   --set-json 'maku.networkPolicies.kubernetes.metricsFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]' \
   --set monitoring.serviceMonitor.enabled=true --set monitoring.prometheusRule.enabled=true \
+  --set monitoring.rateLimit.domain=agent-router --set monitoring.rateLimit.podPrefix=agent-ratelimit \
   --set monitoring.prometheusRule.kubeStateMetrics=true --set monitoring.prometheusRule.docsURL=https://docs.example.test \
   -f values-slack.example.yaml --set expose.mode=none --set slack.networkPolicy.mode=kubernetes --set slack.issuerURL=https://idp.example.test \
   --set-json 'slack.networkPolicy.from=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"gateway"}}}]' |
   yq ea 'select(.kind == "PrometheusRule" and .metadata.name == "maku") | .spec' - >"$tmp/rules-annotated.yaml"
 fail=0
 groups="$(yq '[.groups[].name] | join(" ")' "$tmp/rules-annotated.yaml")"
-[[ $groups == "maku-recording maku-rooms maku-factory maku-run-path maku-slack maku-gateway" ]] || { echo "FAIL: the production-shaped groups are '$groups'" >&2; fail=1; }
+[[ $groups == "maku-recording maku-rooms maku-factory maku-run-path maku-slack maku-gateway maku-budgets" ]] || { echo "FAIL: the production-shaped groups are '$groups'" >&2; fail=1; }
 # every rule the files hold renders with these values
 want="$(yq ea '[.rules[] | (.alert // .record)] | sort | join(" ")' files/rules/*.yaml)"
 got="$(yq '[.groups[].rules[] | (.alert // .record)] | sort | join(" ")' "$tmp/rules-annotated.yaml")"

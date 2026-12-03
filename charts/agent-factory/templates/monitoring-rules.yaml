@@ -12,7 +12,7 @@ groups are plain files (files/rules/*.yaml) read with .Files.Get and replace, ne
 {{- $m := .Values.monitoring -}}
 {{- $cover := $m.alsoCover | default list -}}
 {{- $mg := $m.gateway | default dict -}}
-{{- $files := list "recording" "rooms" "factory" "run-path" "slack" "gateway" -}}
+{{- $files := list "recording" "rooms" "factory" "run-path" "slack" "gateway" "budgets" -}}
 {{- $on := list "recording" -}}
 {{- $drop := $r.disabled | default list -}}
 {{- if or $maku.enabled (has "rooms" $cover) -}}
@@ -47,6 +47,11 @@ compares with the factory's ledger gauge: no factory meter (meter.url), no ledge
 {{- if or (not $priced) (not $factory.enabled) (not (dig "config" "meter" "url" "" $factory)) }}{{ $drop = concat $drop (list "agent_cost:gateway_run_usd" "AgentCostCrossCheckMismatch") }}{{ end -}}
 {{- end -}}
 {{- if not (or $gw.enabled (has "gateway" $cover)) }}{{ $drop = append $drop "maku:run_charge_usd" }}{{ end -}}
+{{- $rl := $m.rateLimit | default dict -}}
+{{- if $rl.domain -}}
+{{- if not $rl.podPrefix }}{{ fail "monitoring.rateLimit.domain needs monitoring.rateLimit.podPrefix: AgentRateLimitDown selects the service's pods by it" }}{{ end -}}
+{{- $on = append $on "budgets" -}}
+{{- end -}}
 {{- /* The runs' subject prefix, regex-escaped: the gateway group reads it only inside =~ and
 label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- $gwRuns := $gw.runs | default dict -}}
@@ -61,6 +66,8 @@ label_replace, and a PromQL string needs each backslash doubled. */ -}}
   | replace "__HUMAN_ISSUER__" $issuer
   | replace "__GATEWAY_NAME__" ($mg.name | default $gw.name | default "model-gateway")
   | replace "__RUN_SUBJECT__" $runSubject
+  | replace "__RATELIMIT_DOMAIN__" ($rl.domain | default "")
+  | replace "__RATELIMIT_POD__" ($rl.podPrefix | default "")
   | replace "__DOCS__" $docs -}}
 {{- $g := fromYaml $text -}}
 {{- if hasKey $g "Error" }}{{ fail (printf "files/rules/%s.yaml: %s" $f $g.Error) }}{{ end -}}
@@ -71,6 +78,7 @@ label_replace, and a PromQL string needs each backslash doubled. */ -}}
 {{- end -}}
 {{- if and (has $f $on) $rules }}{{ $groups = append $groups (dict "name" $g.name "rules" $rules) }}{{ end -}}
 {{- end -}}
+{{- $known = append $known "AgentCacheMarkerMissing" -}}
 {{- range $r.disabled -}}
 {{- if not (has . $known) }}{{ fail (printf "monitoring.prometheusRule.disabled names %s, which no group holds (docs/operations/failures.md#alerts lists them)" .) }}{{ end -}}
 {{- end -}}

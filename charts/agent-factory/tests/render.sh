@@ -674,7 +674,7 @@ job="$(yq ea 'select(.kind == "PodMonitor" and .metadata.name == "maku-gateway")
 [[ $job == model-gateway ]] || { echo "FAIL: the maku-gateway PodMonitor sets job '$job'" >&2; fail=1; }
 n="$(yq ea 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules | length' - <<<"$out")"
 k="$(yq ea -o=json -I=0 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | .expr' - <<<"$out" | grep -cF "job=\\\"$job\\\"")"
-[[ $n == 7 && $k == 5 ]] || { echo "FAIL: $k of the gateway group's $n rules read the PodMonitor's job $job directly (the two cost rules read maku:run_charge_usd)" >&2; fail=1; }
+[[ $n == 12 && $k == 10 ]] || { echo "FAIL: $k of the gateway group's $n rules read the PodMonitor's job $job directly (the two cost rules read maku:run_charge_usd)" >&2; fail=1; }
 ykind PrometheusRule '.spec.groups[].rules[] | select(.record == "maku:run_charge_usd") | (.expr | contains("job=\"model-gateway\""))' 'the shared run charge record reads the PodMonitor job'
 notes="$(helm install af . -n maku --dry-run=client "${gwd[@]}" "${mon[@]}" --set maku-gateway.networkPolicy.mode=none --set agentgateway.enabled=true 2>/dev/null | sed -n '/^NOTES:/,$p')"
 grep -qF 'agentgateway.monitoring.enabled' <<<"$notes" || { echo "FAIL: NOTES does not tell agentgateway.monitoring.enabled with monitoring on" >&2; fail=1; }
@@ -726,13 +726,13 @@ ykind PrometheusRule '.spec.groups[] | select(.name == "maku-slack") | .rules[] 
 # The gateway demo prices nothing and has no meter: no lookup to judge, no ledger to cross-check.
 out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}")"
 got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | (.alert // .record)] | join(" ")' - <<<"$out")"
-[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst" ]] || { echo "FAIL: an unpriced gateway without a meter: the maku-gateway group holds '$got'" >&2; fail=1; }
+[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentRunTokenSpendHigh AgentFleetTokenSpendHigh agent_run:cache_read_share:ratio15m AgentCacheReadZero AgentCacheReadShareLow" ]] || { echo "FAIL: an unpriced gateway without a meter: the maku-gateway group holds '$got'" >&2; fail=1; }
 # the metering values price the catalog and give the factory a meter: the whole group
 gwm=("${gwd[@]}" -f tests/metering-values.yaml --set maku-gateway.aliases.public.agent-default.model=echo-default --set maku-gateway.aliases.public.tier-light.model=echo-light)
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}")" || { echo "FAIL: the metering values with the rule do not render" >&2; fail=1; out=''; }
 [[ "$(groups)" == "maku-recording maku-rooms maku-factory maku-run-path maku-gateway" ]] || { echo "FAIL: maku-gateway.enabled: groups '$(groups)', want the maku-gateway group last" >&2; fail=1; }
 got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | (.alert // .record)] | join(" ")' - <<<"$out")"
-[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced agent_cost:gateway_run_usd AgentCostCrossCheckMismatch" ]] || { echo "FAIL: the maku-gateway group holds '$got'" >&2; fail=1; }
+[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced agent_cost:gateway_run_usd AgentCostCrossCheckMismatch AgentRunTokenSpendHigh AgentFleetTokenSpendHigh agent_run:cache_read_share:ratio15m AgentCacheReadZero AgentCacheReadShareLow" ]] || { echo "FAIL: the maku-gateway group holds '$got'" >&2; fail=1; }
 ykind PrometheusRule '.spec.groups[].rules[] | select(.record == "agent_cost:gateway_run_usd") | .expr == "sum by (run) (max_over_time(maku:run_charge_usd[6h]))"' 'the cross-check record reads the shared run charge record'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(to_yaml | test("__[A-Z_]+__|agent-system|agent-gateway\"|xplane-|\\$\\{|cached_input|cache_creation_input|gen_ai_client_token_usage_sum\\{(.*)namespace=\"agent")) | (.alert // .record)' 'a gateway rule keeps a placeholder or a cloud-native-ref name'
 ynone 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("(^|[^_])gen_ai_(client|server)_")) | (.alert // .record)' 'a gateway rule reads a relabelled gen_ai_* name, not agentgateway_*'
@@ -740,7 +740,7 @@ ynone 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "mak
 # a priced catalog without a meter URL: the lookups are judged, the ledger is not cross-checked
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}" --set maku-factory.config.meter.url=)" || { echo "FAIL: the metering values without a meter URL do not render" >&2; fail=1; out=''; }
 got="$(yq ea '[select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-gateway") | .rules[] | (.alert // .record)] | join(" ")' - <<<"$out")"
-[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced" ]] || { echo "FAIL: no meter URL: the maku-gateway group holds '$got'" >&2; fail=1; }
+[[ $got == "AgentRouterMetricContractBroken AgentGateway5xxRatioHigh AgentGatewayModelErrorRatioHigh AgentGatewayUnauthorizedBurst AgentGatewayCostUnpriced AgentRunTokenSpendHigh AgentFleetTokenSpendHigh agent_run:cache_read_share:ratio15m AgentCacheReadZero AgentCacheReadShareLow" ]] || { echo "FAIL: no meter URL: the maku-gateway group holds '$got'" >&2; fail=1; }
 # a namePrefix with a dot is escaped where it is a regex
 out="$(helm template af . -n maku "${gwm[@]}" "${rule[@]}" --set maku.runs.namePrefix=r.n- --set maku-gateway.runs.namePrefix=r.n-)" || { echo "FAIL: a dotted namePrefix does not render" >&2; fail=1; out=''; }
 rec="$(yq ea 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.record == "maku:run_charge_usd") | .expr' - <<<"$out")"
@@ -754,6 +754,16 @@ grep -qE 'AgentCostCrossCheckMismatch|agent_cost:gateway_run_usd' <<<"$(alerts)"
 out="$(helm template af . -n maku "${args[@]}" "${rule[@]}" --set maku.runController.enabled=false --set maku-factory.enabled=false \
   --set maku-factory.runTokens.perRun=false)" || { echo "FAIL: the broker alone does not render its rule" >&2; fail=1; out=''; }
 [[ "$(groups)" == "maku-recording maku-rooms" ]] || { echo "FAIL: the broker alone: groups '$(groups)', want recording and maku-rooms" >&2; fail=1; }
+
+# The rate-limit group and the logs rule render only with what they read.
+out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}")"
+ynone 'select(.kind == "PrometheusRule") | .spec.groups[] | select(.name == "maku-budgets") | .name' 'no rateLimit.domain: no maku-budgets group'
+ynone 'select(.kind == "VMRule") | .metadata.name' 'no logs type: no VMRule'
+out="$(helm template af . -n maku "${gwd[@]}" "${rule[@]}" --set monitoring.rateLimit.domain=agent-router --set monitoring.rateLimit.podPrefix=agent-ratelimit --set monitoring.dashboards.logs.type=victorialogs)"
+got="$(yq ea -r 'select(.kind == "PrometheusRule") | [.spec.groups[] | select(.name == "maku-budgets") | .rules[] | (.alert // .record)] | join(",")' - <<<"$out")"
+[[ $got == "AgentRateLimitDown,agent_router:budget_shadow_overrun_tokens:increase10m,agent_router:budget_refused_tokens:increase10m,AgentBudgetShadowOverrun,AgentBudgetRefused" ]] || { echo "FAIL: rateLimit.domain: the maku-budgets group holds '$got'" >&2; fail=1; }
+ykind VMRule '(.metadata.name == "maku-logs" and .spec.groups[0].type == "vlogs" and .spec.groups[0].rules[0].alert == "AgentCacheMarkerMissing" and (.spec.groups[0].rules[0].expr | test("kubernetes.pod_namespace:\"agents\"")))' 'logs type victorialogs: the LogsQL rule, on the runs namespace'
+bad 'monitoring.rateLimit.domain needs monitoring.rateLimit.podPrefix' "${gwd[@]}" "${rule[@]}" --set monitoring.rateLimit.domain=agent-router
 
 # v4 step 6 (D21, EX14): the product dashboards, one ConfigMap each, rendered only when asked.
 # The files name the runs and the gateway only through placeholders.
