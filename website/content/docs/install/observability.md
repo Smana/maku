@@ -152,16 +152,31 @@ monitoring:
     annotations: {grafana_folder: Agents}
 ```
 
-| uid | Title | Rendered with |
-|---|---|---|
-| `agents-overview` | The fleet at a glance: health, spend, runs in flight, pull requests, firing alerts | always |
-| `agent-factory` | Tasks, pull request outcomes, budgets, automatic merges by policy and why other candidates waited, the ledger against the gateway, cost and effect by stage, ceiling use, workflow choices and step-ups, cost by harness | always |
-| `agent-room` | One room (`var-room`): its runs, spend, approvals, events | always |
-| `agent-run` | One run (`var-run`): phase, duration, models, tokens and cost, the ledger against the gateway; optional steps, model and MCP calls, errors, raw logs and traces | always |
-| `agent-identity` | Spend per identity (`var-principal`): one principal at a time, never ranked | always |
-| `agent-fleet` | Every run: phases, tokens, spend by model and principal; optional trace pipeline | always |
-| `upkeep-routines` | Autonomous upkeep routines: merge rate, $/merged PR, outcomes, skips, `system:upkeep` budget, paused routines | always |
-| `agent-gateway` | Every selected gateway: requests, errors, latency, tokens, MCP calls; optional access logs, budgets and prompt-cache share | `maku-gateway.enabled`, or `gateway` in `monitoring.alsoCover` |
+| Level | uid | Title | Answers |
+|---|---|---|---|
+| 1 | `agents-overview` | Agents overview | Is the factory healthy? Requests, errors, latency, cost, what needs a human, firing alerts |
+| 2 | `agent-factory` | Agent factory | Are tasks flowing and landing? Tasks, pull requests, budgets, runs, the run path |
+| 2 | `agent-gateway` | Gateway and MCP | Are model and tool calls working, per gateway, per server, per tool? Rendered with `maku-gateway.enabled` or `gateway` in `monitoring.alsoCover` |
+| 2 | `agent-identity` | Spend | Who and what costs how much? One principal at a time |
+| 2 | `upkeep-routines` | Upkeep routines | Are the routines paying for themselves? |
+| 3 | `agent-room` | Agent room | What happened in this room? |
+| 3 | `agent-run` | Agent run | What did this run do, step by step, with its traces and logs? |
+
+Every page opens on a golden-signals row or its own headline figures. Every run, room and payer in a
+table opens its page, and every alert's `dashboard` annotation opens the panel that shows it.
+
+### The fleet page moved
+
+The dashboard `agent-fleet` is gone. A bookmark or a link to `/d/agent-fleet` no longer opens: point
+it at the page that now holds what you used.
+
+| On the fleet page | Now |
+|---|---|
+| Runs, tier and effort tables, spend by model and principal | `/d/agent-factory`, row "Runs" |
+| Sandbox pods, run controller, preflight, egress proxy | `/d/agent-factory`, row "Run path health" |
+| Model provider refusals, trace pipeline | `/d/agent-gateway`, row "Health" |
+| Runs by phase | `/d/agents-overview` |
+| Tokens per run | `/d/agent-gateway`, "Tokens per agent" |
 
 **grafana-operator.** Point a `GrafanaDashboard` at each ConfigMap:
 
@@ -192,7 +207,7 @@ Optional datasources and platform facts add rows without leaving broken panels w
 |---|---|
 | `monitoring.dashboards.logs.type: victorialogs` | Run page: steps, model calls, MCP calls, errors and raw step log. Gateway page: access-log 4xx and 5xx |
 | `monitoring.dashboards.traces.uid` | Run page: run traces and a trace link on each step, through a Jaeger-compatible datasource |
-| `monitoring.traces.collectorJob` | Fleet page: trace pipeline; alert `AgentTraceCollectorDropping` |
+| `monitoring.traces.collectorJob` | Gateway and MCP page, row "Health": trace pipeline; alert `AgentTraceCollectorDropping` |
 | `monitoring.rateLimit.domain`, `.podPrefix` | Gateway page: budget panels; rate-limit and budget alerts |
 
 Latency panels ask for exemplars. They show as points that open a trace when the metrics store keeps
