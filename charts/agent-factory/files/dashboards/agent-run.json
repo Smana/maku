@@ -26,7 +26,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     },
     {
       "title": "Payer's spend",

@@ -21,7 +21,7 @@
 {{- $rooms := dig "broker" "publicURL" "" $maku | default "http://localhost:8080" | trimSuffix "/" -}}
 {{- $tracesUID := dig "traces" "uid" "" $d -}}
 {{- $have := dict "logs" (eq (dig "logs" "type" "" $d) "victorialogs") "traces" (ne $tracesUID "") "collector" (ne (dig "traces" "collectorJob" "" $m) "") "ratelimit" (ne (dig "rateLimit" "domain" "" $m) "") -}}
-{{- $uids := list "agents-overview" "agent-factory" "agent-room" "agent-run" "agent-identity" "agent-fleet" "upkeep-routines" -}}
+{{- $uids := list "agents-overview" "agent-factory" "agent-room" "agent-run" "agent-identity" "upkeep-routines" -}}
 {{- if or $gw.enabled (has "gateway" $cover) }}{{ $uids = append $uids "agent-gateway" }}{{ end -}}
 {{- range $uid := $uids }}
 {{- $text := $.Files.Get (printf "files/dashboards/%s.json" $uid)

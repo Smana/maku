@@ -772,7 +772,7 @@ lit="$(grep -noE 'system:serviceaccount:[a-z0-9]|namespace=\\"(agents|agent-gate
 out="$(helm template af . -n maku "${args[@]}")"
 ynone 'select(.kind == "ConfigMap" and (.metadata.name | test("^maku-dashboard-"))) | .metadata.name' 'dashboards off renders a dashboard ConfigMap'
 dash=(--set monitoring.dashboards.enabled=true --set-json 'monitoring.dashboards.annotations={"grafana_folder":"Agents"}')
-uids='agent-factory,agent-fleet,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines'
+uids='agent-factory,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines'
 dashboards() { yq ea -r '[select(.kind == "ConfigMap" and (.metadata.name | test("^maku-dashboard-"))) | .metadata.name | sub("^maku-dashboard-"; "")] | sort | join(",")' - <<<"$out"; }
 dashcheck() { # dashcheck WANT_UIDS: every dashboard ConfigMap holds <uid>.json, parses, keeps its uid, and is clean
   [[ "$(dashboards)" == "$1" ]] || { echo "FAIL: dashboards '$(dashboards)', want '$1'" >&2; fail=1; }
@@ -797,13 +797,13 @@ dsub="$(yq ea -r '[select(.kind == "ConfigMap" and (.metadata.name | test("^maku
 grep -qF 'system:serviceaccount:xr-runs:agt-' <<<"$dsub" && ! grep -qF 'system:serviceaccount:agents:run-' <<<"$dsub" ||
   { echo "FAIL: the dashboards' run subject does not follow maku-gateway.runs" >&2; fail=1; }
 out="$(helm template af . -n maku "${gwd[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true)" || { echo "FAIL: dashboards with maku-gateway do not render" >&2; fail=1; out=''; }
-dashcheck "agent-factory,agent-fleet,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
+dashcheck "agent-factory,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
 grep -qF 'job=\"model-gateway\", namespace=\"maku\"' <<<"$out" || { echo "FAIL: the gateway panels read maku-gateway's job and the release namespace by default" >&2; fail=1; }
 out="$(helm template af . -n maku "${gwd[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set monitoring.gateway.namespace=gateway-ns --set monitoring.gateway.name=other-gw)"
 grep -qF 'job=\"other-gw\", namespace=\"gateway-ns\"' <<<"$out" && ! grep -qF 'job=\"model-gateway\"' <<<"$out" ||
   { echo "FAIL: the gateway panels do not follow monitoring.gateway" >&2; fail=1; }
 out="$(helm template af . -n maku "${args[@]}" "${dash[@]}" --set monitoring.prometheusRule.enabled=true --set-json 'monitoring.alsoCover=["gateway","rooms"]' --set monitoring.gateway.namespace=gateway-ns)"
-dashcheck "agent-factory,agent-fleet,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
+dashcheck "agent-factory,agent-gateway,agent-identity,agent-room,agent-run,agents-overview,upkeep-routines"
 [[ " $(groups) " == *" maku-gateway "* && " $(groups) " == *" maku-rooms "* ]] || { echo "FAIL: monitoring.alsoCover renders the gateway and rooms groups" >&2; fail=1; }
 bad 'monitoring.dashboards.enabled needs monitoring.prometheusRule.enabled' "${args[@]}" "${dash[@]}"
 bad "at '/monitoring/alsoCover/0'" "${args[@]}" --set-json 'monitoring.alsoCover=["grafana"]'

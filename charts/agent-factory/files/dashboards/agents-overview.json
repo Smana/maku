@@ -22,7 +22,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     }
   ],
   "templating": {
@@ -588,8 +588,8 @@
       ],
       "links": [
         {
-          "title": "Open agent-fleet",
-          "url": "/d/agent-fleet/agent-fleet?${__url_time_range}",
+          "title": "Runs",
+          "url": "/d/agent-factory/agent-factory?viewPanel=61&${__url_time_range}",
           "targetBlank": false
         }
       ]
@@ -774,8 +774,8 @@
       ],
       "links": [
         {
-          "title": "Open agent-fleet",
-          "url": "/d/agent-fleet/agent-fleet?${__url_time_range}",
+          "title": "Runs",
+          "url": "/d/agent-factory/agent-factory?viewPanel=61&${__url_time_range}",
           "targetBlank": false
         }
       ]

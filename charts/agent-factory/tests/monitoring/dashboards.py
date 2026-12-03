@@ -18,7 +18,7 @@ import yaml
 src, out, bare_src, rules_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 errors = []
 boards = {f[:-5]: json.load(open(os.path.join(src, f))) for f in sorted(os.listdir(src)) if f.endswith(".json")}
-WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
+WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-gateway", "upkeep-routines"}
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
@@ -156,7 +156,7 @@ def run_model(*rs):
 room1 = dict(room="room1")
 alice, bob = dict(principal="github:alice"), dict(principal="github:bob")
 tests = [{"interval": "1m", "input_series": series, "promql_expr_test": [
-    rows(prep(expr("agent-fleet", "Runs by phase")), ph(("Succeeded", 1), ("Running", 2))),
+    rows(prep(expr("agents-overview", "Runs by phase")), ph(("Succeeded", 1), ("Running", 2))),
     rows(prep(expr("agents-overview", "Runs in flight")), [{"value": 2}]),
     rows(prep(expr("agent-room", "Runs", "A"), **room1), [{"value": 2}]),
     rows(prep(expr("agent-room", "Runs of this room", "B"), **room1),
@@ -177,7 +177,7 @@ tests = [{"interval": "1m", "input_series": series, "promql_expr_test": [
     rows(prep(expr("agent-run", "Cost by model"), run="ffffffff"), by_model(("m1", 2), ("m2", 4))),
     rows(prep(expr("agent-run", "Cost (USD)"), run="ffffffff"), [{"value": 6}]),
     rows(prep(expr("agent-room", "Runs of this room", "H"), room="room4"), run_model(("ffffffff", "m1", 1000000), ("ffffffff", "m2", 600000))),
-    rows(prep(expr("agent-fleet", "Spend by model and principal")),
+    rows(prep(expr("agent-factory", "Spend by model and principal")),
          [{"labels": '{gen_ai_request_model="m1", principal="github:alice"}', "value": 5}, {"labels": '{gen_ai_request_model="m2", principal="github:alice"}', "value": 4},
           {"labels": '{gen_ai_request_model="m1", principal="github:bob"}', "value": 1}]),
     rows(prep(expr("agents-overview", "PRs merged")), [{"value": 7}]),
@@ -412,9 +412,9 @@ for p in flat(b["panels"]):
 links = json.dumps(next((p for p in flat(b["panels"]) if p.get("title") == "Runs"), {}).get("fieldConfig", {}))
 if "/d/agent-run/agent-run?var-run=${__value.text}" not in links:
     errors.append("agent-identity Runs: a run_id opens its Agent run page")
-fleet_runs = json.dumps(next((p for p in flat(boards["agent-fleet"]["panels"]) if p.get("title") == "Runs"), {}).get("fieldConfig", {}))
-if "/d/agent-identity/agent-identity?var-principal=${__value.text}" not in fleet_runs:
-    errors.append("agent-fleet Runs: a payer opens its Spend per identity page")
+factory_runs = json.dumps(next((p for p in flat(boards["agent-factory"]["panels"]) if p.get("id") == 61 and p.get("title") == "Runs"), {}).get("fieldConfig", {}))
+if "/d/agent-identity/agent-identity?var-principal=${__value.text}" not in factory_runs:
+    errors.append("agent-factory Runs: a payer opens its Spend page")
 
 # No collapsed row is left without panels (its logs or traces panels gone).
 for uid, bd in boards.items():
@@ -437,7 +437,7 @@ OPTIONAL = {
     "MCP calls": "agent-run", "Errors": "agent-run", "Step log": "agent-run", "Run traces": "agent-run",
     "Budgets: reference tokens counted": "agent-gateway", "Budgets: over the limit": "agent-gateway",
     "Access log: 4xx and 5xx": "agent-gateway",
-    "Trace pipeline": "agent-fleet",
+    "Trace pipeline": "agent-gateway",
 }
 for title, uid in OPTIONAL.items():
     if any(p.get("title") == title for p in flat(bare[uid]["panels"])):
@@ -512,7 +512,7 @@ for line in unlinked:
     print("  " + line)
 
 # Three linked levels. Each restructuring task removes its pending check.
-PENDING_STRUCTURE = {"golden", "mcp", "fleet", "links", "exemplars"}
+PENDING_STRUCTURE = {"golden", "mcp", "links", "exemplars"}
 LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
           "agent-room": 3, "agent-run": 3}
 TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",

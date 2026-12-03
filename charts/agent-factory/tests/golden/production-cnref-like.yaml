@@ -685,20 +685,6 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: maku-dashboard-agent-fleet
-  namespace: agent-system
-  labels:
-    app.kubernetes.io/part-of: agent-factory
-    app.kubernetes.io/managed-by: Helm
-    grafana_dashboard: "1"
-data:
-  agent-fleet.json: |-
-    <dashboard JSON>
----
-# Source: agent-factory/templates/monitoring-dashboards.yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: maku-dashboard-upkeep-routines
   namespace: agent-system
   labels:
@@ -4612,7 +4598,7 @@ spec:
             severity: warning
         - alert: AgentModelRefusalsHigh
           annotations:
-            dashboard: /d/agent-fleet?viewPanel=11
+            dashboard: /d/agent-gateway?viewPanel=31
             description: Runs of that role end without a result. The fleet page's provider refusals split by cause; a quota cause is the provider's limit, a content cause is the task or the prompt.
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#factory-alerts
             summary: The model provider refused {{ $value }} calls of {{ $labels.role }} runs in an hour ({{ $labels.cause }})
@@ -4623,7 +4609,7 @@ spec:
       rules:
         - alert: RunControllerPreflightFailing
           annotations:
-            dashboard: /d/agent-fleet?viewPanel=22
+            dashboard: /d/agent-factory?viewPanel=73
             description: 'New runs end Failed (PreflightFailed) or wait Pending until the check passes; runs that already have a pod are untouched. The run-controller logs the check and its fix: kubectl logs -n agent-system -l app.kubernetes.io/name=run-controller | grep ''preflight failed'''
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#the-run-controllers-preflight
             summary: The run-controller's {{ $labels.check }} preflight has refused new runs for 10 minutes
@@ -4633,7 +4619,7 @@ spec:
             severity: warning
         - alert: RunControllerDown
           annotations:
-            dashboard: /d/agent-fleet?viewPanel=21
+            dashboard: /d/agent-factory?viewPanel=72
             description: No run starts, ends or is cleaned up while it is down; running pods keep running. kubectl get pods -n agent-system -l app.kubernetes.io/name=run-controller
             runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/operations/failures.md#run-path-alerts
             summary: The run-controller is not up

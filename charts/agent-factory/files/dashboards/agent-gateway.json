@@ -1,5 +1,5 @@
 {
-  "title": "Agent gateway (agentgateway)",
+  "title": "Gateway and MCP",
   "uid": "agent-gateway",
   "tags": [
     "agents"
@@ -20,7 +20,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     }
   ],
   "templating": {
@@ -514,6 +514,104 @@
               "refId": "A",
               "legendFormat": "{{job}} {{gen_ai_token_type}}",
               "expr": "count by (job, gen_ai_token_type) (agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Health",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "Model provider refusals",
+          "description": "Runs the model provider refused per hour, by cause and role (billing, auth, quota). A provider-wide outage appears here even when no run tokens are recorded.",
+          "gridPos": {
+            "x": 0,
+            "y": 50,
+            "w": 8,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "interval": "1h",
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "0",
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "stacking": {
+                  "mode": "normal"
+                }
+              },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{cause}} / {{role}}",
+              "expr": "sum by (cause, role) (increase(maku_factory_model_refused_total[1h]))"
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "type": "timeseries",
+          "title": "Trace pipeline",
+          "makuRequires": "collector",
+          "description": "Spans per second through the trace collector. The collector names its counters with or without a _total suffix depending on its version, so the queries accept both. A stalled pipeline reads accepted above exported, or export failed above 0; no line at all means the collector is not scraped.",
+          "gridPos": {
+            "x": 0,
+            "y": 58,
+            "w": 24,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "accepted",
+              "expr": "sum(rate({__name__=~\"otelcol_receiver_accepted_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "B",
+              "legendFormat": "refused",
+              "expr": "sum(rate({__name__=~\"otelcol_receiver_refused_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "C",
+              "legendFormat": "exported",
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_sent_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "D",
+              "legendFormat": "export failed",
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
             }
           ]
         }

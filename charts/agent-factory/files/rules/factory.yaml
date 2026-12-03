@@ -299,4 +299,4 @@ rules:
       summary: "The model provider refused {{ $value }} calls of {{ $labels.role }} runs in an hour ({{ $labels.cause }})"
       description: "Runs of that role end without a result. The fleet page's provider refusals split by cause; a quota cause is the provider's limit, a content cause is the task or the prompt."
       runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
-      dashboard: "/d/agent-fleet?viewPanel=11"
+      dashboard: "/d/agent-gateway?viewPanel=31"
