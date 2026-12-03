@@ -40,12 +40,12 @@ func TestRunToolCallsAreCountedAndTraced(t *testing.T) {
 	}{
 		{"initialize", map[string]any{"protocolVersion": "2025-11-25", "clientInfo": map[string]any{"name": "agent-run", "version": "1"}}},
 		{"tools/list", nil},
-		{"tools/call", named("room_read")},     // ok
-		{"tools/call", named("room_sealed")},   // the tool failed
-		{"tools/call", named("room_badargs")},  // the tool refused its arguments: still the tool's failure
-		{"tools/call", named("room_judge")},    // not the reviewer's: refused
+		{"tools/call", named("room_read")},      // ok
+		{"tools/call", named("room_sealed")},    // the tool failed
+		{"tools/call", named("room_badargs")},   // the tool refused its arguments: still the tool's failure
+		{"tools/call", named("room_judge")},     // not the reviewer's: refused
 		{"tools/call", named("ghp_not_a_tool")}, // unknown: refused, tool unknown
-		{"tools/call", map[string]any{}},       // no name: a JSON-RPC error
+		{"tools/call", map[string]any{}},        // no name: a JSON-RPC error
 	} {
 		c.add(time.Second)
 		rpc(t, s, "k", sub, req.method, req.params)
@@ -77,8 +77,7 @@ func TestRunToolCallsAreCountedAndTraced(t *testing.T) {
 	}
 	room, client := "", ""
 	for _, kv := range got[2].Attributes {
-		switch string(kv.Key) {
-		case "agent.room_id":
+		if string(kv.Key) == "agent.room_id" {
 			room = kv.Value.AsString()
 		}
 	}

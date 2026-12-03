@@ -29,8 +29,8 @@ func TestReadMeta(t *testing.T) {
 		"trace context rides in _meta": {"tools/call", `{"name":"task","_meta":{"traceparent":"` + tp + `","tracestate":"k=v"}}`,
 			Meta{Traceparent: tp, Tracestate: "k=v"}, Legacy},
 		"a traceparent that is not 55 bytes is dropped": {"tools/call", `{"_meta":{"traceparent":"00-abc-def-01","tracestate":"k=v"}}`, Meta{}, Legacy},
-		"an oversized tracestate is dropped":           {"tools/call", `{"_meta":{"traceparent":"` + tp + `","tracestate":"` + strings.Repeat("a", 513) + `"}}`, Meta{Traceparent: tp}, Legacy},
-		"a version that is no string is no version":    {"tools/call", `{"_meta":{"io.modelcontextprotocol/protocolVersion":7}}`, Meta{}, Legacy},
+		"an oversized tracestate is dropped":            {"tools/call", `{"_meta":{"traceparent":"` + tp + `","tracestate":"` + strings.Repeat("a", 513) + `"}}`, Meta{Traceparent: tp}, Legacy},
+		"a version that is no string is no version":     {"tools/call", `{"_meta":{"io.modelcontextprotocol/protocolVersion":7}}`, Meta{}, Legacy},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := ReadMeta(Request{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: c.method, Params: json.RawMessage(c.params)})

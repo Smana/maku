@@ -124,7 +124,7 @@ func TestOnlyToolCallsAreCounted(t *testing.T) {
 		span        string
 		spanIsError bool
 	}{
-		"a list is a span and no count":        {"tools/list", [2]string{}, nil, "mcp tools/list", false},
+		"a list is a span and no count":         {"tools/list", [2]string{}, nil, "mcp tools/list", false},
 		"an unsettled call is a protocol error": {"tools/call", [2]string{}, []counted{{"human", "unknown", "protocol_error", "other", "legacy", 2}}, "mcp tools/call", true},
 		"a failed task read counts under its tool": {"tasks/result", [2]string{"room_tail", OutcomeToolError},
 			[]counted{{"human", "room_tail", "tool_error", "other", "legacy", 2}}, "mcp tasks/result room_tail", true},
@@ -186,9 +186,9 @@ func TestTheClientIsReadInOrder(t *testing.T) {
 	for name, c := range map[string]struct {
 		ua, method, params, want string
 	}{
-		"_meta first":             {"cursor/1", "tools/call", `{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"opencode"}}}`, "opencode"},
-		"then initialize's":       {"cursor/1", "initialize", `{"clientInfo":{"name":"codex-mcp-client"}}`, "codex"},
-		"then the User-Agent":     {"claude-code/2.1.0 (cli)", "tools/call", `{}`, "claude-code"},
+		"_meta first":                {"cursor/1", "tools/call", `{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"opencode"}}}`, "opencode"},
+		"then initialize's":          {"cursor/1", "initialize", `{"clientInfo":{"name":"codex-mcp-client"}}`, "codex"},
+		"then the User-Agent":        {"claude-code/2.1.0 (cli)", "tools/call", `{}`, "claude-code"},
 		"and nothing known is other": {"", "tools/call", `{}`, "other"},
 	} {
 		t.Run(name, func(t *testing.T) {
