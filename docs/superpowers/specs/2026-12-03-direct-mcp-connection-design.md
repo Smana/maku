@@ -116,7 +116,8 @@ If (1) is "no" for a client, that client stays on the relay and the spec is unch
 - An unauthenticated or invalid `POST /mcp` answers `401` with `WWW-Authenticate: Bearer resource_metadata="…"`.
 - The broker accepts a bearer on `/mcp` when its `client_id` is either `maku`'s client (the relay) or the `maku-mcp` client. The web client's tokens are still refused: the reason P18 gives in `mcp.go` (nothing on `/mcp` carries the web UI's standing) is unchanged.
 - Group membership and the active GitHub user check apply as today.
-- The charts add the `maku-mcp` public client (redirect URIs: loopback, any port) and a second route rule that sends `/mcp` and the metadata path straight to the broker.
+- The operator creates the `maku-mcp` public client at the identity provider (authorization code with PKCE, loopback redirect URIs on any port, JWT access tokens), as for the web and CLI clients: no chart here creates identity clients. The chart carries its ID (`broker.oidc.keys.mcp`) and adds a second route rule that sends `/mcp` and the metadata path straight to the broker.
+- The setting requires access tokens (`tokenUse: access`): an MCP client never presents an ID token, so a configuration that validates ID tokens is refused at load.
 - The web UI shows, per coding agent, the one command that adds the server.
 
 ### Waiting (D7)
