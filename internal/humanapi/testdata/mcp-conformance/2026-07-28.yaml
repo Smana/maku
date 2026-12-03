@@ -1,0 +1,3 @@
+# Expected failures of /mcp against the 2026-07-28 conformance requirements
+# (TestMCPConformance). See ../README.md for what may be listed here.
+server: []
