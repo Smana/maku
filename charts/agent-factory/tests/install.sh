@@ -77,6 +77,8 @@ BUNDLED_PG_IMAGE=$(sed -nE '/^postgres:/,/^[a-z]/s/^  image: *([^ ]+)$/\1/p' cha
 TRACING="${TRACING:-}"
 PREFLIGHT="${PREFLIGHT:-}"
 [[ -z $TRACING || -n $GATEWAY ]] || { echo "FAIL: TRACING=1 needs GATEWAY=1" >&2; exit 2; }
+CLUSTER_TOOLS="${CLUSTER_TOOLS:-}"
+[[ -z $CLUSTER_TOOLS || (-n $GATEWAY && -n $TRACING) ]] || { echo "FAIL: CLUSTER_TOOLS=1 needs GATEWAY=1 TRACING=1" >&2; exit 2; }
 # The probe's pins (charts/maku-gateway/tests/probe): Gateway API's floor, the echo provider's image.
 GATEWAY_API=v1.2.1
 ECHO_IMAGE=docker.io/library/python:3.15-alpine@sha256:ff4d3c9b1a48f646eedd93182aaea385c7a5452f4c8a8cd7cef686babacf4928
@@ -268,6 +270,29 @@ maku-gateway:
     prices:
       echo-light: {input: 1.00, cacheRead: 0.10, output: 2.00}
 EOF
+if [[ -n $CLUSTER_TOOLS ]]; then
+  cat >"$work/cluster-tools-gateway.yaml" <<EOF
+maku:
+  runController:
+    model:
+      gateway:
+        aliases:
+          internal: [agent-default, tier-light]
+maku-gateway:
+  providers:
+    stub:
+      host: e2e-stub.e2e.svc.cluster.local
+      port: 8080
+      path: /v1/chat/completions
+      tls: false
+      egress:
+        peers: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: e2e}}}]
+  aliases:
+    internal:
+      agent-default: {provider: stub, model: e2e-stub}
+      tier-light: {provider: stub, model: e2e-stub}
+EOF
+fi
 # the gateway's caller below runs the echo image in agents: the run-pod policy must allow it
 values+=(-f "$work/gateway.yaml" --set demo.model.apiKey=not-a-key
   --set "maku.runPodPolicy.extraImages={${PROBE_IMAGE%%[:@]*},${ECHO_IMAGE%%[:@]*}}")
@@ -275,6 +300,16 @@ values+=(-f "$work/gateway.yaml" --set demo.model.apiKey=not-a-key
 # The OTLP sink is the e2e stub's plain http port; each run's policy opens it to the stub's pods.
 [[ -z $TRACING ]] || values+=(--set maku.runController.tracing.otlpEndpoint=http://e2e-stub.e2e.svc.cluster.local:8080
   --set maku.runController.tracing.collector.namespace=e2e --set-json 'maku.runController.tracing.collector.labels={"app.kubernetes.io/name":"e2e-stub"}')
+if [[ -n $CLUSTER_TOOLS ]]; then
+  values+=(--set maku.runController.clusterTools.url="http://cluster-tools.$NS.svc.cluster.local:8081/mcp"
+    --set maku.runController.clusterTools.audiencePrefix=cluster-tools
+    --set-json 'maku.runController.clusterTools.roles=["triager"]' --set-json 'maku.runController.clusterTools.classes=["internal"]'
+    --set maku.runController.clusterTools.gateway.namespace="$NS" --set maku.runController.clusterTools.gateway.port=8081
+    --set-json 'maku.runController.clusterTools.gateway.podLabels={"gateway.networking.k8s.io/gateway-name":"cluster-tools"}'
+    --set-json 'maku.runController.clusterTools.readOnlyTools=["stub_read_status"]'
+    --set maku.broker.roomTools.enabled=true --set maku.broker.roomTools.auth=tokenreview
+    -f "$work/cluster-tools-gateway.yaml")
+fi
 # Not --wait: Helm's status poller once held a fresh CI cluster's rooms CRD "InProgress" for 2m; Established is what matters.
 install_crds() {
   helm install af-crds charts/agent-factory-crds -n "$NS" --create-namespace --timeout 2m &&
@@ -1149,6 +1184,79 @@ EOF
     done
     ((traced)) || { kubectl -n agents logs "$run" -c harness --tail=60 >&2 || true; die "no span with the task's trace id $trace_id reached the sink: $(kubectl get --raw /api/v1/namespaces/e2e/services/http:e2e-stub:8080/proxy/__traces 2>&1)"; }
     echo "ok: the run's span reached the sink under the task's trace id $trace_id"
+  fi
+  if [[ -n $CLUSTER_TOOLS ]]; then
+    step "cluster tools: a triager reads through the gateway, another role has no server, and a write is denied"
+    sed -e "s#__ISSUER__#$issuer#" -e "s/namespace: maku/namespace: $NS/g" -e "s/kubernetes.io\/metadata.name: maku/kubernetes.io\/metadata.name: $NS/g" \
+      charts/agent-factory/tests/cluster-tools.yaml | kubectl apply -f - >/dev/null
+    kubectl -n "$NS" wait gateway/cluster-tools --for=condition=Programmed --timeout=180s >/dev/null
+    kubectl apply -f - >/dev/null <<EOF
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Room
+metadata: {name: clustab2, namespace: $NS}
+spec: {owner: "human:local", driver: "human:local", dataClass: internal, repository: ${GATEWAY_RUN_REPO:-Smana/maku-demo}}
+EOF
+    cluster_run() {
+      local run="$1" role="$2" task="$3" uid
+      kubectl apply --as="$sa:agent-factory" -f - >/dev/null <<EOF
+apiVersion: maku.ogenki.io/v1alpha1
+kind: AgentRun
+metadata: {name: $run, namespace: agents}
+spec:
+  role: $role
+  repository: ${GATEWAY_RUN_REPO:-Smana/maku-demo}
+  baseRef: main
+  principal: system:factory
+  dataClass: internal
+  model: agent-default
+  roomRef: clustab2
+  task: {text: "$task"}
+  budget: {maxMinutes: 10}
+EOF
+      uid=$(kubectl -n agents get agentrun "$run" -o jsonpath='{.metadata.uid}')
+      kubectl apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: $run-git
+  namespace: agents
+  labels: {app.kubernetes.io/managed-by: maku-factory, maku.ogenki.io/run: $run}
+  annotations: {maku.ogenki.io/expires-at: "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)"}
+  ownerReferences: [{apiVersion: maku.ogenki.io/v1alpha1, kind: AgentRun, name: $run, uid: $uid}]
+stringData: {token: dummy-not-a-token}
+EOF
+      for _ in $(seq 90); do kubectl -n agents get pod "$run" >/dev/null 2>&1 && break; sleep 2; done
+      kubectl -n agents get pod "$run" >/dev/null 2>&1 || die "the run-controller created no pod for $run"
+    }
+    cluster_run run-cltriage triager "cluster-tools-acceptance cluster_stub_read_status"
+    cluster_run run-climplem implementer "Finish without changing anything."
+    triage_pod=$(kubectl -n agents get pod run-cltriage -o json)
+    jq -e '[.spec.volumes[] | select(.name == "cluster-tools-token") | .projected.sources[].serviceAccountToken.audience] == ["cluster-tools.triager.internal"]' <<<"$triage_pod" >/dev/null ||
+      die "the triager lacks its cluster tools audience: $(jq -c '.spec.volumes' <<<"$triage_pod")"
+    jq -e '[.spec.containers[0].env[] | select(.name == "CLUSTER_MCP_URL" or .name == "CLUSTER_MCP_TOKEN_FILE")] | length == 2' <<<"$triage_pod" >/dev/null ||
+      die "the triager lacks CLUSTER_MCP_URL or CLUSTER_MCP_TOKEN_FILE"
+    implementer_pod=$(kubectl -n agents get pod run-climplem -o json)
+    jq -e '[.spec.volumes[].name] | index("cluster-tools-token") == null' <<<"$implementer_pod" >/dev/null || die "an implementer got the cluster tools token"
+    jq -e '[.spec.containers[0].env[] | select(.name | startswith("CLUSTER_MCP"))] | length == 0' <<<"$implementer_pod" >/dev/null || die "an implementer got the cluster tools environment"
+    echo "ok: an implementer run has no cluster server, token or variables"
+    calls=""
+    for _ in $(seq 90); do
+      calls=$(kubectl get --raw /api/v1/namespaces/e2e/services/http:e2e-stub:8080/proxy/__mcp 2>/dev/null || true)
+      jq -e 'index("read_status") != null' <<<"$calls" >/dev/null 2>&1 && break
+      sleep 4
+    done
+    jq -e 'index("read_status") != null' <<<"$calls" >/dev/null || die "the triager never called the read tool: $calls"
+    echo "ok: an internal triager called the gateway's read tool and got its answer"
+    cluster_run run-clwrites triager "cluster-tools-acceptance cluster_stub_write_restart"
+    denied=0
+    for _ in $(seq 90); do
+      if kubectl -n agents logs run-clwrites -c harness 2>/dev/null | grep -qF 'mcp.write'; then denied=1; break; fi
+      sleep 4
+    done
+    ((denied)) || die "the bridge did not deny the unlisted write tool as mcp.write"
+    calls=$(kubectl get --raw /api/v1/namespaces/e2e/services/http:e2e-stub:8080/proxy/__mcp)
+    jq -e 'index("write_restart") == null' <<<"$calls" >/dev/null || die "the denied write reached the MCP backend: $calls"
+    echo "ok: the bridge denied the triager's unlisted write tool and the backend never saw it"
   fi
   if [[ -n $METERING ]]; then
     step "metering: the run's tokens reach the meter's query, under agentgateway's names, and are priced"

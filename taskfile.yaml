@@ -236,6 +236,11 @@ tasks:
     cmds:
       - GATEWAY=1 TRACING=1 bash charts/agent-factory/tests/install.sh k3d
 
+  chart:cluster-tools:k3d:
+    desc: The gateway demo with cluster tools on k3d; an internal triager calls a read tool, an implementer has no cluster server, and a write tool is denied by the bridge
+    cmds:
+      - GATEWAY=1 TRACING=1 CLUSTER_TOOLS=1 bash charts/agent-factory/tests/install.sh k3d
+
   chart:gateway:probe:
     desc: Assert what maku-gateway relies on against agentgateway on a throwaway k3d (docker, k3d; not part of check)
     cmds:

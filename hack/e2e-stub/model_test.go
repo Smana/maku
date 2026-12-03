@@ -244,6 +244,22 @@ func TestModelScoperFinishesAfterHandoff(t *testing.T) {
 	}
 }
 
+func TestModelClusterToolsCallThenFinish(t *testing.T) {
+	_, ts := newStubServer(t)
+	body := `{"messages":[{"role":"user","content":"cluster-tools-acceptance cluster_stub_read_status"}]}`
+	status, raw := postCompletion(t, ts, body)
+	envelope := decodeResponse[completionEnvelope](t, raw)
+	if status != http.StatusOK || len(envelope.Choices) != 1 || len(envelope.Choices[0].Message.ToolCalls) != 1 ||
+		envelope.Choices[0].Message.ToolCalls[0].Function.Name != "cluster_stub_read_status" {
+		t.Fatalf("cluster tool status = %d, response %s", status, raw)
+	}
+	body = `{"messages":[{"role":"user","content":"cluster-tools-acceptance cluster_stub_read_status"},{"role":"tool","content":"kustomization flux-system/apps: Ready"}]}`
+	status, raw = postCompletion(t, ts, body)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"name":"finish"`) {
+		t.Fatalf("post-tool status = %d, response %s", status, raw)
+	}
+}
+
 func TestModelOtherRolesReceiveFinish(t *testing.T) {
 	stub, ts := newStubServer(t)
 	for _, stream := range []bool{false, true} {

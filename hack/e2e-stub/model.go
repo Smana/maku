@@ -108,6 +108,24 @@ func (r completionRequest) handedOff() bool {
 	return false
 }
 
+func (r completionRequest) clusterTool() string {
+	for _, message := range r.Messages {
+		if _, tool, ok := strings.Cut(message.Content, "cluster-tools-acceptance "); ok {
+			return strings.TrimSpace(tool)
+		}
+	}
+	return ""
+}
+
+func (r completionRequest) toolAnswered() bool {
+	for _, message := range r.Messages {
+		if message.Role == "tool" {
+			return true
+		}
+	}
+	return false
+}
+
 func newToolCall(name, arguments string) modelToolCall {
 	call := modelToolCall{ID: "call_1", Type: "function"}
 	call.Function.Name = name
@@ -277,6 +295,9 @@ func (s *Stub) completion(w http.ResponseWriter, r *http.Request) {
 		writeCompletion(w, request.Stream, &call, "")
 	default:
 		call := finishCall()
+		if tool := request.clusterTool(); tool != "" && !request.toolAnswered() {
+			call = newToolCall(tool, `{}`)
+		}
 		writeCompletion(w, request.Stream, &call, "")
 	}
 }

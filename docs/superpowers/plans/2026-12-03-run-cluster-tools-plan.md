@@ -1858,6 +1858,14 @@ Expected: no output.
 
 ---
 
+## Task 8 execution limits and measured facts
+
+- `go test ./hack/e2e-stub -race -count=1` passes, including the MCP read/write tools, their call record, and the scripted model's tool-call-then-finish exchange.
+- The vendored backend CRD confirms `mcp.prefixMode: Always` and the `static.host`, `port`, `path` and `protocol: StreamableHTTP` fields. The acceptance values therefore use `stub_read_status`; no runtime `tools/list` was needed to choose the spelling.
+- The internal model provider uses the same plain-HTTP `custom` provider shape as the existing demo's echo provider. Source inspection resolves the configuration shape, but not a live request.
+- `bash -n` passes. ShellCheck with the two pre-existing warnings (`SC2100` at the old gateway run assignment and `SC2206` at the old image-tag array) excluded passes; unfiltered ShellCheck reports only those old lines. The acceptance YAML parses as six documents.
+- `task chart:cluster-tools:k3d` was **not run** under the no-cluster constraint. Consequently the gateway's actual `tools/list`, the OpenCode proxy's streamable-HTTP behavior, the JWT route and the three end-to-end assertions remain unverified.
+
 ## Not confirmed while planning
 
 | Item | Why | Where it is settled |

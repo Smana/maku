@@ -39,6 +39,7 @@ type Stub struct {
 	slack slackPosts
 	// oauth is GitHub's OAuth web flow, for the broker's GitHub account link (v4 D8).
 	oauth *oauthFlow
+	mcp   *mcpStub
 }
 
 // New builds a stub with one throwaway signing key. It never contacts an external service.
@@ -47,7 +48,7 @@ func New() *Stub {
 	if err != nil {
 		panic("e2e-stub: generate throwaway RSA key: " + err.Error())
 	}
-	s := &Stub{key: key, issues: NewIssueStore(), repo: NewRepoStore(), oauth: newOAuthFlow()}
+	s := &Stub{key: key, issues: NewIssueStore(), repo: NewRepoStore(), oauth: newOAuthFlow(), mcp: &mcpStub{}}
 	mux := http.NewServeMux()
 	s.oauth.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -87,6 +88,8 @@ func New() *Stub {
 	s.registerIssueRoutes(mux)
 	s.registerRepoRoutes(mux)
 	mux.HandleFunc("POST /v1/chat/completions", s.completion)
+	mux.HandleFunc("POST /mcp", s.mcp.serve)
+	mux.HandleFunc("GET /__mcp", s.mcp.received)
 	s.handler = boundedBodies(mux)
 	return s
 }
