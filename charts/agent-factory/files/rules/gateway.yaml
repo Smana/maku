@@ -105,3 +105,45 @@ rules:
       description: "The ledger's total for the run and the gateway's priced counter differ by more than max(1 %, 0.01 USD), or the gateway priced spend the ledger never saw. Neither side is presumed right. Suspects: a double charge, a lost ledger write, a catalog price that differs from meter.prices, an unpriced lookup (AgentGatewayCostUnpriced), a scrape gap."
       runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
       dashboard: "/d/agent-run?var-run={{ $labels.run }}"
+  # Token spend, in tokens, whatever the price: the backstop behind the factory's USD caps.
+  - alert: AgentRunTokenSpendHigh
+    expr: sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_token_type=~"input|output"}[8h])) > 5e6
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "{{ $labels.ar_agent }} spent more than 5M tokens in 8h"
+      description: "The factory's caps should have stopped the run first: read its cost against its tier. To stop it by hand: kubectl annotate agentrun -n __RUNS_NAMESPACE__ <name> agents.ogenki.io/revoked=budget-run"
+      runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
+      dashboard: "/d/agent-gateway"
+  - alert: AgentFleetTokenSpendHigh
+    expr: sum(increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_token_type=~"input|output"}[1h])) > 1e7
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: "The runs spent more than 10M tokens in 1h"
+      description: "Find the noisiest run on the gateway page's tokens per agent, and stop it if needed: kubectl annotate agentrun -n __RUNS_NAMESPACE__ <name> agents.ogenki.io/revoked=budget-run"
+      runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
+      dashboard: "/d/agent-gateway"
+  # The gateway counts cache reads inside input, so the share is input_cache_read over input.
+  - record: agent_run:cache_read_share:ratio15m
+    expr: (sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_token_type="input_cache_read"}[15m])) or sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_token_type="input"}[15m])) * 0) / sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_token_type="input"}[15m]))
+  - alert: AgentCacheReadZero
+    expr: sum by (ar_agent) (agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input"}) >= 100000 unless on (ar_agent) sum by (ar_agent) (agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input_cache_read"}) > 0 and on (ar_agent) sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) > 0
+    labels:
+      severity: critical
+    annotations:
+      summary: "{{ $labels.ar_agent }} read nothing from the prompt cache in its first {{ $value | humanize }} input tokens"
+      description: "Every step pays the full input price. A gateway or harness change dropped the cache marker: read the run's log for 'prompt cache NOT applied'. A long run can be stopped: kubectl annotate agentrun -n __RUNS_NAMESPACE__ <name> agents.ogenki.io/revoked=budget-run"
+      runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
+      dashboard: "/d/agent-gateway"
+  - alert: AgentCacheReadShareLow
+    expr: (sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input_cache_read"}[15m])) or sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) * 0) / sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) < 0.6 and on (ar_agent) sum by (ar_agent) (increase(agentgateway_gen_ai_client_token_usage_sum{job="__GATEWAY_NAME__", namespace="__GATEWAY_NAMESPACE__", ar_agent=~"__RUN_SUBJECT__.+", gen_ai_system="anthropic", gen_ai_token_type="input"}[15m])) >= 200000
+    labels:
+      severity: warning
+    annotations:
+      summary: "{{ $labels.ar_agent }} read {{ $value | humanizePercentage }} of its input from the prompt cache over 15 minutes"
+      description: "One condensation or a resume dips the share for one window. A share that stays low is the tool list changing mid-run or something dynamic in the prompt; the run page's steps show which."
+      runbook_url: "__DOCS__/operations/failures.md#gateway-alerts"
+      dashboard: "/d/agent-gateway"
