@@ -105,7 +105,7 @@ func mcpPromptsList(w http.ResponseWriter, req mcpwire.Request, p authn.Principa
 			list = append(list, map[string]any{"name": pr.name, "description": pr.description, "arguments": args})
 		}
 	}
-	mcpwire.Write(w, req.ID, map[string]any{"prompts": list}, nil)
+	mcpwire.WriteList(w, req.ID, map[string]any{"prompts": list})
 }
 
 // mcpPromptsGet is prompts/get: the named prompt's message, its arguments filled in. An unknown

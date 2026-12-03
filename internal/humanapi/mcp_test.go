@@ -123,12 +123,14 @@ func TestMCPInitialize(t *testing.T) {
 	}
 }
 
-// A modern client's per-request version gets a 400 with no modern error code: a dual-era client
-// falls back to initialize.
+// A version header /mcp does not serve, with no _meta, is the specification's own refusal: a
+// dual-era client reads the supported list and retries, where it used to fall back to initialize.
 func TestMCPProtocolVersionHeader(t *testing.T) {
 	e := setup(t, mcpOn)
-	code, out := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2026-07-28"), "ping", nil)
-	if code != http.StatusBadRequest || rpcCode(out) != -32600 || fmt.Sprint(out["error"].(map[string]any)["data"]) != "map[supported:[2025-06-18 2025-11-25]]" {
+	code, out := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2025-03-26"), "ping", nil)
+	data, _ := out["error"].(map[string]any)["data"].(map[string]any)
+	if code != http.StatusBadRequest || rpcCode(out) != -32022 || out["id"] != float64(1) ||
+		fmt.Sprint(data["supported"]) != "[2026-07-28 2025-11-25 2025-06-18]" || data["requested"] != "2025-03-26" {
 		t.Fatalf("%d %v", code, out)
 	}
 	if code, _ := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2025-06-18"), "ping", nil); code != http.StatusOK {
