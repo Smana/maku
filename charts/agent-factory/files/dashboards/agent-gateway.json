@@ -29,6 +29,29 @@
         "name": "datasource",
         "type": "datasource",
         "query": "prometheus"
+      },
+      {
+        "name": "gateway",
+        "label": "Gateway",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "query": "label_values(agentgateway_requests_total{namespace=\"__GATEWAY_NAMESPACE__\"}, job)"
+      },
+      {
+        "name": "logs_datasource",
+        "type": "datasource",
+        "query": "victoriametrics-logs-datasource",
+        "makuRequires": "logs"
       }
     ]
   },
@@ -57,8 +80,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{status}}",
-          "expr": "sum by (status) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{status}}",
+          "expr": "sum by (job, status) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -87,8 +110,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{route}}",
-          "expr": "(sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{route}}",
+          "expr": "(sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -116,8 +139,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{status}} {{reason}}",
-          "expr": "sum by (status, reason) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{status}} {{reason}}",
+          "expr": "sum by (job, status, reason) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
         }
       ]
     },
@@ -145,8 +168,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{gen_ai_request_model}}",
+          "expr": "sum by (job, gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (job, gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -174,13 +197,13 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "p50",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} p50",
+          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
         },
         {
           "refId": "B",
-          "legendFormat": "p95",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} p95",
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
         }
       ]
     },
@@ -202,10 +225,16 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{gen_ai_token_type}}",
-          "expr": "sum by (gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{gen_ai_token_type}}",
+          "expr": "sum by (job, gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 7,
@@ -225,10 +254,16 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{ar_agent}}",
-          "expr": "topk(10, sum by (ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} {{ar_agent}}",
+          "expr": "topk(10, sum by (job, ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 8,
@@ -254,8 +289,129 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{server}} {{method}}",
-          "expr": "sum by (server, method) (rate(agentgateway_mcp_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{server}} {{method}}",
+          "expr": "sum by (job, server, method) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Budgets: reference tokens counted",
+      "makuRequires": "ratelimit",
+      "description": "The rate-limit service's hits per descriptor (key1): what each budget counted.",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{key1}}",
+          "expr": "sum by (key1) (increase(ratelimit_service_rate_limit_total_hits{namespace=\"__GATEWAY_NAMESPACE__\", domain=\"__RATELIMIT_DOMAIN__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Budgets: over the limit",
+      "makuRequires": "ratelimit",
+      "description": "Reference tokens past a budget, per descriptor. In shadow mode they were admitted (AgentBudgetShadowOverrun); enforcing, the next calls get 429 (AgentBudgetRefused).",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{key1}}",
+          "expr": "sum by (key1) (increase(ratelimit_service_rate_limit_over_limit{namespace=\"__GATEWAY_NAMESPACE__\", domain=\"__RATELIMIT_DOMAIN__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "logs",
+      "title": "Access log: 4xx and 5xx",
+      "makuRequires": "logs",
+      "description": "Access log lines answered 4xx or 5xx, for the selected gateways.",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "${logs_datasource}"
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "expr": "kubernetes.pod_namespace:\"__GATEWAY_NAMESPACE__\" AND kubernetes.pod_labels.gateway.networking.k8s.io/gateway-name:~\"${gateway:regex}\" AND log.http.status:~\"^[45]\""
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Prompt cache: share of input read, per run",
+      "description": "Under 60% with 200k input in 15 minutes fires AgentCacheReadShareLow; a run that never read after 100k input fires AgentCacheReadZero. One condensation or a resume dips one window.",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{ar_agent}}",
+          "expr": "agent_run:cache_read_share:ratio15m"
         }
       ]
     }

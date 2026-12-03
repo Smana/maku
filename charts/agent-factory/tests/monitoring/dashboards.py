@@ -22,7 +22,7 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
+PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "agent-fleet", "upkeep-routines"}
 
 
 def prom(p):
@@ -435,6 +435,8 @@ for uid, bd in boards.items():
 OPTIONAL = {
     "Steps": "agent-run", "Distinct steps": "agent-run", "Model calls through the gateway": "agent-run",
     "MCP calls": "agent-run", "Errors": "agent-run", "Step log": "agent-run", "Run traces": "agent-run",
+    "Budgets: reference tokens counted": "agent-gateway", "Budgets: over the limit": "agent-gateway",
+    "Access log: 4xx and 5xx": "agent-gateway",
 }
 for title, uid in OPTIONAL.items():
     if any(p.get("title") == title for p in flat(bare[uid]["panels"])):
@@ -469,6 +471,13 @@ for uid, bd in boards.items():
                 if fn == "increase" and (TITLED_WINDOW.search(title) or title in FIXED_BY_CONTRACT):
                     continue
                 errors.append(f"{uid} {title} {t['refId']}: {fn}() over [{rng}], not $__rate_interval")
+
+if "agent-gateway" not in PENDING:
+    for p in flat(boards["agent-gateway"]["panels"]):
+        for t in p.get("targets", []):
+            e = t.get("expr", "")
+            if prom(p) and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
+                errors.append(f"agent-gateway {p.get('title')} {t['refId']}: not split by gateway (job)")
 
 # No dashboard reads a run's gateway series with a bare increase(): it would drop the first call.
 BORN = PER_RUN + ("agentgateway_gen_ai_server_request_duration_count",)
