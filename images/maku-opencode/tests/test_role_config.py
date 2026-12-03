@@ -95,6 +95,17 @@ class RoleConfigTest(unittest.TestCase):
         env = {**PUBLIC, "BROWSER_MCP_URL": "http://10.0.0.1:9223/mcp"}
         self.assertNotIn("mcp", role_config.role_config(env))
 
+    def test_cluster_server_beside_the_platform(self):
+        c = role_config.role_config({**PUBLIC, "ROLE": "triager"}, mcp_proxy_url="http://127.0.0.1:41000/mcp",
+                                    cluster_proxy_url="http://127.0.0.1:41001/mcp")
+        self.assertEqual(set(c["mcp"]["servers"]), {"platform", "cluster"})
+        self.assertEqual(c["mcp"]["servers"]["cluster"],
+                         {"type": "remote", "url": "http://127.0.0.1:41001/mcp", "oauth": False, "codemode": False})
+
+    def test_no_cluster_server_without_its_proxy(self):
+        c = role_config.role_config(PUBLIC, mcp_proxy_url="http://127.0.0.1:41000/mcp")
+        self.assertEqual(set(c["mcp"]["servers"]), {"platform"})
+
     def test_real_opencode_accepts_generated_v2_config(self):
         tmp = tempfile.mkdtemp(prefix="oc-role-cfg-")
         paths = oc_config.workspace_paths(tmp)

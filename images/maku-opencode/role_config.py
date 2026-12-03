@@ -114,6 +114,7 @@ def role_config(
     *,
     rules: str = "",
     mcp_proxy_url: str | None = None,
+    cluster_proxy_url: str | None = None,
     test_paths: list[str] | None = None,
 ) -> dict:
     """Build a fresh OpenCode 2.3.0 V2 opencode.jsonc dictionary.
@@ -204,6 +205,13 @@ def role_config(
         servers["platform"] = {
             "type": "remote",
             "url": mcp_proxy_url,
+            "oauth": False,
+            "codemode": False,
+        }
+    if cluster_proxy_url:
+        servers["cluster"] = {
+            "type": "remote",
+            "url": cluster_proxy_url,
             "oauth": False,
             "codemode": False,
         }
