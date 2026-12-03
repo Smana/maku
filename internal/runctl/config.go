@@ -424,6 +424,12 @@ type InstallEgress struct {
 // now read from their bundled copy (gcp-0 drill, 2026-11-27).
 var defaultInstallHosts = []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
+// installProfileHosts are hosts the install alone reaches, for a run that requests the profile: mise
+// resolves a Java version from metadata at mise-java.jdx.dev, a host the maven profile's wrappers never
+// need once the toolchain is in place, so it is not in the profile (open the whole run) but here
+// (open during the install). The JDK itself comes from GitHub's release hosts.
+var installProfileHosts = map[string][]string{"maven": {"mise-java.jdx.dev"}}
+
 // installSpec names the design a warning points at.
 const installSpec = "docs/superpowers/specs/2026-11-26-github-egress-tightening-design.md"
 
@@ -777,8 +783,8 @@ func (c Config) FQDNs(r *v1alpha1.AgentRun) []string {
 }
 
 // InstallFQDNs are the hosts a check-enabled run reaches while its toolchain installs: the install
-// hosts, then its hook profiles' hosts, less any the run reaches for its whole run. A run without
-// checks installs nothing and has none.
+// hosts, its hook profiles' hosts and the install-only hosts of the profiles it requests, less any the
+// run reaches for its whole run. A run without checks installs nothing and has none.
 func (c Config) InstallFQDNs(r *v1alpha1.AgentRun) []string {
 	if !r.Spec.Loop.Checks {
 		return nil
@@ -795,6 +801,11 @@ func (c Config) InstallFQDNs(r *v1alpha1.AgentRun) []string {
 	}
 	for _, p := range c.InstallEgress.HookProfiles {
 		for _, h := range c.EgressProfiles[p] {
+			add(h)
+		}
+	}
+	for _, p := range r.Spec.Egress.Profiles {
+		for _, h := range installProfileHosts[string(p)] {
 			add(h)
 		}
 	}

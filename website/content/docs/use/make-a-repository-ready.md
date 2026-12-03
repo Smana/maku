@@ -25,7 +25,7 @@ possible. Without them, a run still opens a pull request, but nothing in the san
 The platform team grants the registries on the repository's `Repository` object
 ([`checks`]({{< relref "/docs/reference/config.md" >}})); your files never name a host. GitHub's
 release downloads are open only while the sandbox installs your pinned tools, before the agent
-starts: a tool the agent tries to download later is refused, so pin it in `mise.toml`.
+starts (with `maven`, so is `mise-java.jdx.dev`, where mise looks up Java versions): a tool the agent tries to download later is refused, so pin it in `mise.toml`.
 
 ### Services your tests need {#services}
 

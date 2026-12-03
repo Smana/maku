@@ -228,3 +228,41 @@ func TestInstallPodGolden(t *testing.T) {
 	StampInstallDeadline(p, time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC), c)
 	golden(t, "pod-install.golden.yaml", p)
 }
+
+// mise installs Java from metadata at mise-java.jdx.dev: that host is in the install set of a check run
+// that requests maven, and in no other run's set, nor in any run's whole-run set.
+func TestInstallSetCarriesMiseJavaHostOnlyForMaven(t *testing.T) {
+	const host = "mise-java.jdx.dev"
+	prof := func(ps ...v1alpha1.AgentRunEgressProfile) func(*v1alpha1.AgentRun) {
+		return func(r *v1alpha1.AgentRun) { r.Spec.Egress.Profiles = ps }
+	}
+	for _, tc := range []struct {
+		name        string
+		r           *v1alpha1.AgentRun
+		wantInstall bool
+	}{
+		{"maven requested", checksRun(prof("maven")), true},
+		{"maven among others", checksRun(prof("pypi", "maven")), true},
+		{"node only", checksRun(prof("node")), false},
+		{"no profile", checksRun(), false},
+		{"maven without checks", run("run-abcdefgh", prof("maven")), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testConfig(t)
+			if got := slices.Contains(c.InstallFQDNs(tc.r), host); got != tc.wantInstall {
+				t.Errorf("install set holds %s: %v, want %v", host, got, tc.wantInstall)
+			}
+			if slices.Contains(c.FQDNs(tc.r), host) {
+				t.Errorf("%s must not be open for the whole run", host)
+			}
+		})
+	}
+	// An installEgress.hosts override replaces the defaults, not the maven rule.
+	c, err := cfgFrom(t, goodConfig+"installEgress:\n  hosts: [release-assets.githubusercontent.com]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(c.InstallFQDNs(checksRun(prof("maven"))), host) {
+		t.Errorf("an hosts override drops %s", host)
+	}
+}
