@@ -195,6 +195,10 @@ Optional datasources and platform facts add rows without leaving broken panels w
 | `monitoring.traces.collectorJob` | Fleet page: trace pipeline; alert `AgentTraceCollectorDropping` |
 | `monitoring.rateLimit.domain`, `.podPrefix` | Gateway page: budget panels; rate-limit and budget alerts |
 
+Latency panels ask for exemplars. They show as points that open a trace when the metrics store keeps
+exemplars, the Prometheus datasource names the traces datasource for them, and the component emits
+them (the gateway with tracing on; the broker with its MCP spans). Without them the panels are unchanged.
+
 `monitoring.gateway.name` and `.namespace` locate the model gateway; they default to
 `maku-gateway.name` and the release namespace. Its scrape must set `job=<name>`. Set
 `monitoring.alsoCover` when another release installs the broker, run path, gateway or Slack App.

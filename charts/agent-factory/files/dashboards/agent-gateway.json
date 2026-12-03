@@ -537,12 +537,14 @@
         {
           "refId": "A",
           "legendFormat": "{{job}} p50",
-          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))",
+          "exemplar": true
         },
         {
           "refId": "B",
           "legendFormat": "{{job}} p95",
-          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))",
+          "exemplar": true
         }
       ]
     },
