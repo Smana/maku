@@ -38,10 +38,11 @@ flowchart LR
 The umbrella chart renders them as one `PrometheusRule`, `maku`, with `monitoring.prometheusRule.enabled`
 ([observability]({{< relref "/docs/install/observability.md" >}})). It holds one group per component, each rendered only with its
 component: `maku-rooms` (below), [`maku-factory`](#factory-alerts), [`maku-run-path`](#run-path-alerts),
-[`maku-slack`](#slack-alerts) and [`maku-gateway`](#gateway-alerts). The VictoriaMetrics operator converts it to a `VMRule`. Every rule is
-PromQL, evaluated by promtool in `charts/agent-factory/tests/monitoring.sh`, and carries two
-annotations: `runbook_url`, this page's section for its group, and `dashboard`, the Grafana path
-`/d/<uid>`.
+[`maku-slack`](#slack-alerts) and [`maku-gateway`](#gateway-alerts), plus optional `maku-budgets` and
+`maku-traces`. The VictoriaMetrics operator converts it to a `VMRule`. Every metrics rule is PromQL,
+evaluated by promtool in `charts/agent-factory/tests/monitoring.sh`, and carries two annotations:
+`runbook_url`, this page's section for its group, and `dashboard`, the Grafana path to its panel.
+`AgentCacheMarkerMissing` is LogsQL in `VMRule/maku-logs`, rendered with the VictoriaLogs datasource.
 
 | Value | Default | What it does |
 |---|---|---|
@@ -50,6 +51,10 @@ annotations: `runbook_url`, this page's section for its group, and `dashboard`, 
 | `monitoring.prometheusRule.disabled` | `[]` | Alert names left out, for an install that keeps its own variant. A name no group holds fails the render |
 | `monitoring.prometheusRule.kubeStateMetrics` | `false` | Renders the rules on kube-state-metrics: `AgentSandboxPodPending`, the [Repository conditions]({{< relref "/docs/install/observability.md#repository-conditions" >}}) |
 | `monitoring.prometheusRule.docsURL` | the release's `docs/` on GitHub | The base of each `runbook_url` |
+| `monitoring.alsoCover` | `[]` | Covers `rooms`, `run-path`, `gateway` or `slack` installed by another release |
+| `monitoring.rateLimit.domain`, `.podPrefix` | empty | Renders the rate-limit and token-budget rules |
+| `monitoring.traces.collectorJob` | empty | Renders `AgentTraceCollectorDropping` |
+| `monitoring.dashboards.logs.type` | empty | `victorialogs` renders `VMRule/maku-logs` |
 
 ### Room alerts
 
@@ -91,20 +96,11 @@ Every alert in `maku-slack` and its first step are listed in [Slack alerts]({{< 
 
 ### Gateway alerts
 
-Group `maku-gateway`, with `maku-gateway.enabled`. Every rule reads agentgateway's own names, as the
-meter does ([metering the runs]({{< relref "/docs/install/gateway.md#metering-the-runs" >}})), on the job the chart's `PodMonitor`
-sets (`maku-gateway.name`) in the release namespace. `AgentGatewayCostUnpriced` and the cost
-cross-check need a priced catalog (`maku-gateway.modelCatalog.prices`, or the factory's
-`meter.prices` through the umbrella); the cross-check also reads the factory's
-`maku_factory_run_settled_usd`, so its record `agent_cost:gateway_run_usd` and its alert render only
-with `maku-factory.enabled` and its `meter.url`.
-
-The record takes a run's cost as each gateway series' highest value in 6 h, summed over the proxies
-that served it: a run's series is born at its first priced call, so `increase()` would drop that
-call's cost, and a run that ends before the first scrape entirely. A proxy container that restarts
-mid-run resets its series: the record then reads the pre-restart total until the spend after the
-restart passes it, which can raise a mismatch the ledger is right about. A replaced pod is a new
-series and is summed.
+Group `maku-gateway`, with `maku-gateway.enabled` or `gateway` in `monitoring.alsoCover`. Rules use
+agentgateway's own names on `monitoring.gateway.name` and `.namespace`. `AgentGatewayCostUnpriced`
+and the cost cross-check need a priced catalog; the cross-check also needs the factory's ledger and
+`meter.url`. The shared `maku:run_charge_usd` record preserves a run's first priced call and totals
+across proxy pods.
 
 
 Every alert in `maku-gateway` and its first step are listed in [Gateway alerts]({{< relref "/docs/reference/alerts.md#gateway-alerts" >}}).
