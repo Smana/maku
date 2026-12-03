@@ -331,6 +331,14 @@ A `Routine` (`maku.ogenki.io/v1alpha1`, namespaced in the factory namespace) def
 - **`Repository.spec.routines[]` & status:** each binding supplies `name`, `mode` (`propose`, `draft`, `pr`, `disabled`), `cron` (5-field UTC, required unless `disabled`), optional `paused`, `repoPrompt` (default `true`), `skill` (`.agents/skills/<skill>/SKILL.md`), and narrower overrides (`workflow`, `dataClass: internal`, `maxOpenPRs`, `maxCostUSD`, `cooldown`, `maxFindings`, `breaker`, `egress[]`, `protectedPaths[]`). `Repository.status` reports `RoutinesValid`, per-binding breaker/yield status (`routines[]`), and `Deprecated` (`True` when `spec.schedules` is non-empty); `Routine.status` tracks `consumerCount`, `activeCount`, `pausedCount`, and `consumers[]`.
 - **Opt-in `routines.uiWrite` & state ConfigMaps:** keeping `routines.uiWrite: false` (default) keeps GitOps authoritative while letting `/routines/<owner>/<repo>/<name>/edit` validate and export `Repository.spec.routines[]` YAML. Setting `routines.uiWrite: true` stores UI-edited bindings in ConfigMap `agent-factory-routine-bindings` (optimistic `resourceVersion` concurrency; factory RBAC on `Repository` and `Routine` CRs stays read-only). `DefinedTwice` (`409` on `PUT`) refuses any routine name present in both `Repository.spec.routines[]` (or `schedules[]`) and the ConfigMap. Export UI-managed bindings to GitOps manifests with `maku config export --routines`. Operational pauses, skip diagnostics (14-day TTL, max 50), and rolling yield breaker state live in ConfigMap `agent-factory-routine-state`.
 
+## Run-controller fields
+
+The chart writes the run controller's strict configuration from `runController` values.
+
+| Key | Meaning |
+|---|---|
+| `clusterTools` | One extra, read-only MCP server for named roles and data classes, with its own token audience, pod selector and read-only tool list. Empty: off. See [Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}) |
+
 ## Broker fields
 
 ### The broker's configuration
