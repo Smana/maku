@@ -151,3 +151,11 @@ networkPolicy:
 # NetworkPolicy peers allowed to scrape the proxy's metrics (:15020). Empty: no scraper.
 metrics:
   allowFrom: []
+
+# Traces. Empty backendRef.name: off. Set, export every request over OTLP gRPC as a child of the
+# caller's traceparent. A collector in another namespace needs a ReferenceGrant. Spans remove the
+# request path and MCP error text, which callers control. collector.podLabels confines egress.
+tracing:
+  backendRef: {name: "", namespace: "", port: 4317}
+  serviceName: ""
+  collector: {podLabels: {}}
