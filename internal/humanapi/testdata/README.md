@@ -23,3 +23,25 @@ What the fixture pins (spec v5 §3.3 step 5):
 The broker's tests (`TestChatProof_DisplayBinding`) and the chat adapter's tests read this same
 file. When a live capture from a Slack workspace is available, replace the payload with it (ids
 rewritten) and keep the assertions: a capture is what proves the escape rule.
+
+## `mcp-conformance/<revision>.yaml`
+
+The expected-failures baselines `TestMCPConformance` hands the official MCP conformance suite
+(`@modelcontextprotocol/conformance`, pinned in `mcpconformance_test.go`), one per requirement set.
+The suite drives its own reference server's tools, prompts and resources, which `/mcp` does not
+have, so the scenarios that need them are listed here; the suite then fails on any failure that is
+not listed, and on any entry that passes.
+
+An entry carries its reason as a comment, one of two:
+
+- `fixture`: the scenario calls a tool, prompt or resource of the suite's reference server.
+- `not-served: <capability>`: `/mcp` does not declare that capability (resources, completion,
+  an SSE stream, the tasks extension, …).
+
+Nothing else is listed. A check of the protocol itself (discovery, the version and header
+refusals, the method-not-found statuses, the list results' caching hints, `wire-schema-valid`) is
+fixed in the server, never baselined. When `/mcp` starts serving a capability, its entries start
+passing and the suite asks for their removal.
+
+To change the pin: bump `conformanceSuite`, run `task mcp:conformance`, and reconcile both files
+with what the new version reports, under the same two reasons.

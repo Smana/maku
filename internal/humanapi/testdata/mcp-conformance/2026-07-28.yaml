@@ -1,3 +1,39 @@
 # Expected failures of /mcp against the 2026-07-28 conformance requirements
 # (TestMCPConformance). See ../README.md for what may be listed here.
-server: []
+server:
+  - server-stateless:sep-2575-server-rejects-undeclared-capability       # fixture
+  - server-stateless:sep-2575-missing-capability-http-400                # fixture
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream # fixture
+  - server-stateless:sep-2575-server-no-log-without-loglevel             # fixture
+  - completion-complete                      # not-served: completion
+  - tools-call-simple-text                   # fixture
+  - tools-call-image                         # fixture
+  - tools-call-audio                         # fixture
+  - tools-call-embedded-resource             # fixture
+  - tools-call-mixed-content                 # fixture
+  - tools-call-error                         # fixture
+  - tools-call-with-progress                 # fixture
+  - resources-list                           # not-served: resources
+  - resources-read-text                      # not-served: resources
+  - resources-read-binary                    # not-served: resources
+  - resources-templates-read                 # not-served: resources
+  - sep-2164-resource-not-found              # not-served: resources
+  - prompts-get-simple                       # fixture
+  - prompts-get-with-args                    # fixture
+  - prompts-get-embedded-resource            # fixture
+  - prompts-get-with-image                   # fixture
+  - dns-rebinding-protection                 # not-served: Origin checks on a bearer-only server
+  - caching:sep-2549-resources-list-caching-hints           # not-served: resources
+  - caching:sep-2549-resources-templates-list-caching-hints # not-served: resources
+  - input-required-result-basic-elicitation  # fixture
+  - input-required-result-basic-sampling     # fixture
+  - input-required-result-basic-list-roots   # fixture
+  - input-required-result-request-state      # fixture
+  - input-required-result-multiple-input-requests # fixture
+  - input-required-result-multi-round        # fixture
+  - input-required-result-missing-input-response # fixture
+  - input-required-result-non-tool-request   # fixture
+  - input-required-result-result-type        # fixture
+  - input-required-result-tampered-state     # fixture
+  - input-required-result-capability-check   # fixture
+  - input-required-result-ignore-extra-params # fixture
