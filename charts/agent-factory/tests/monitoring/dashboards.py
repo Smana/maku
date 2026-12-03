@@ -22,7 +22,7 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "agent-fleet", "upkeep-routines"}
+PENDING = {"agents-overview", "agent-factory", "agent-room", "agent-identity", "upkeep-routines"}
 
 
 def prom(p):
@@ -437,6 +437,7 @@ OPTIONAL = {
     "MCP calls": "agent-run", "Errors": "agent-run", "Step log": "agent-run", "Run traces": "agent-run",
     "Budgets: reference tokens counted": "agent-gateway", "Budgets: over the limit": "agent-gateway",
     "Access log: 4xx and 5xx": "agent-gateway",
+    "Trace pipeline": "agent-fleet",
 }
 for title, uid in OPTIONAL.items():
     if any(p.get("title") == title for p in flat(bare[uid]["panels"])):

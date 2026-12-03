@@ -238,7 +238,8 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
@@ -281,7 +282,13 @@
           "legendFormat": "{{ar_agent}}",
           "expr": "sum by (ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__rate_interval]))"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 11,
@@ -308,7 +315,8 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
@@ -317,6 +325,52 @@
           "refId": "A",
           "legendFormat": "{{cause}} / {{role}}",
           "expr": "sum by (cause, role) (increase(maku_factory_model_refused_total[1h]))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Trace pipeline",
+      "makuRequires": "collector",
+      "description": "Spans per second through the trace collector. The collector names its counters with or without a _total suffix depending on its version, so the queries accept both. A stalled pipeline reads accepted above exported, or export failed above 0; no line at all means the collector is not scraped.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "accepted",
+          "expr": "sum(rate({__name__=~\"otelcol_receiver_accepted_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "refused",
+          "expr": "sum(rate({__name__=~\"otelcol_receiver_refused_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "exported",
+          "expr": "sum(rate({__name__=~\"otelcol_exporter_sent_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+        },
+        {
+          "refId": "D",
+          "legendFormat": "export failed",
+          "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -455,7 +509,8 @@
       },
       "fieldConfig": {
         "defaults": {
-          "noValue": "0"
+          "noValue": "0",
+          "unit": "short"
         },
         "overrides": []
       },
