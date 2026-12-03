@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/version"
 )
@@ -206,6 +208,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	// From here every answer is one observed request: a span, and for a tool call a count.
+	ctx, obs := s.MCPObserver.Start(r.Context(), r.Header, req)
+	defer obs.End(ctx)
+	r = r.WithContext(ctx)
 	if !s.mcpAllow(p.ID) {
 		s.rejected(r.Context(), rejectRateLimited)
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: "rate_limited: 10 requests a second, burst 20"})
@@ -298,6 +304,9 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "unknown tool: " + c.Name})
 		return
 	}
+	obs := mcpobs.From(r.Context())
+	obs.Tool(t.name)
+	obs.Room(roomArg(c.Arguments))
 	ctx, cancel := mcpContext(r)
 	defer cancel()
 	if msg := s.mcpChatScoped(p, c.Arguments); msg != "" {
@@ -374,6 +383,29 @@ func (s *Server) mcpCounted(ctx context.Context, tool, outcome string) {
 	if s.Metrics != nil {
 		s.Metrics.MCPCalls.Add(ctx, 1, metric.WithAttributes(attribute.String("tool", tool), attribute.String("outcome", outcome)))
 	}
+	mcpobs.From(ctx).Settle(tool, mcpOutcome(outcome))
+}
+
+// mcpOutcome is the mcp_* series' outcome for the older counter's: its error is a tool's failure.
+func mcpOutcome(counted string) string {
+	if counted == "error" {
+		return mcpobs.OutcomeToolError
+	}
+	return counted
+}
+
+// roomIDRE is a room id (envelope's eight base32 characters), as the room tools' schemas spell it.
+var roomIDRE = regexp.MustCompile(`^[a-z2-7]{8}$`)
+
+// roomArg is the room a tool's arguments name, for the span: an id of the right shape, or "".
+func roomArg(args json.RawMessage) string {
+	var a struct {
+		Room string `json:"room"`
+	}
+	if json.Unmarshal(args, &a) != nil || !roomIDRE.MatchString(a.Room) {
+		return ""
+	}
+	return a.Room
 }
 
 // roomctlClient is the maku client id, read at use; "" while the broker has none.

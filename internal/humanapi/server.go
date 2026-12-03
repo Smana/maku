@@ -41,6 +41,7 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/intake"
+	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/redact"
@@ -183,6 +184,9 @@ type Server struct {
 	Dashboards []Dashboard
 	// MCP serves POST /mcp, the MCP server maku mcp relays (human.mcp.enabled). Off, /mcp is a 404.
 	MCP bool
+	// MCPObserver gives each /mcp request its span and each tool call its count on the mcp_*
+	// series; nil observes nothing. The older rooms_human_mcp_calls_total is counted either way.
+	MCPObserver *mcpobs.Observer
 	// Needs serves GET /api/needs, needs/v1's human door (CD28; human.needs.enabled, on unless a file
 	// turns it off). Off, /api/needs is a 404 and the App's own door is needs_list on /mcp.
 	Needs bool
