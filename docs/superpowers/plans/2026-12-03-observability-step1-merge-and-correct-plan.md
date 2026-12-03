@@ -2162,3 +2162,18 @@ Expected: `0`; no output; the alert count is the previous one (54) plus ten (fou
 | Grafana's test ids used by `shots.mjs` | They depend on the pinned Grafana version | Task 16, Step 3 |
 | The exact metric labels of the new health panels in Task 13 | Read from the rules' expressions, not from each instrument | Task 13, Step 3's `grep`, and the screenshots |
 | `AgentCacheReadZero` under agentgateway's `gen_ai_system` label | Translated from ai-native-ref's relabelled `gen_ai_provider_name`, per its scrape comment | A live Anthropic run, next live session |
+
+## Local execution evidence (2026-12-03)
+
+| Fact | Measured result |
+|---|---|
+| Base | `origin/main` at `9b4a2e55`; implementation in an isolated worktree |
+| Repeated query rewrite | Exactly 14 dashboard queries moved to `maku:run_charge_usd` or `maku:run_phase`; the pre-existing room, identity, run, fleet, phase and first-call behavior tests still pass |
+| Dashboard conventions | All eight pages left `PENDING`; 203 panel queries parse and the promtool behavior suite passes. `$__range` remains allowed for intentional whole-range totals; fixed one-hour and one-day windows use `$__rate_interval` with the former window as the panel minimum |
+| Alert inventory | 65 alert names were mapped: 64 in `PrometheusRule` and `AgentCacheMarkerMissing` in `VMRule/maku-logs`. Every rendered Prometheus alert links to an existing panel; 123 unlinked panels are reported informationally |
+| Gateway route contract | The alert selector was checked against the HTTPRoutes rendered by `maku-gateway`, including model and list routes |
+| Gateway tracing schema | The vendored agentgateway CRD confirms `frontend.tracing.backendRef`, GRPC, `randomSampling`, resources and attribute add/remove. Helm lint and both Kubernetes and Cilium network-policy render tests pass |
+| Optional rendering | Bare dashboards contain no logs/traces variables or panels; configured renders contain them. Budget and trace groups render only with their platform values |
+| Documentation | `task docs` exits 0 |
+| Screenshot proof | Skipped: Task 16 requires a k3d demo cluster and a real run, and this execution forbids cluster access. No screenshot tooling or images were added |
+| Still live-only | agentgateway 1.8 MCP `outcome` values, platform log fields, Grafana trace-link interpolation and logs/traces panel contents remain unverified; no cluster was touched |
