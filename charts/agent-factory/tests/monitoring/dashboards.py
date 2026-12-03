@@ -22,7 +22,7 @@ WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-id
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
 bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
-PENDING = {"agent-room", "agent-identity", "upkeep-routines"}
+PENDING = {"agent-room", "upkeep-routines"}
 
 
 def prom(p):
