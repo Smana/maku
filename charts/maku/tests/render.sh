@@ -693,6 +693,34 @@ bad 'runController.tracing.collector.labels: "io.kubernetes.pod.namespace" is no
 bad "at '/runController/tracing/otlpEndpoint'" --set runController.tracing.otlpEndpoint=http://collector.obs.svc.cluster.local
 bad "at '/runController/tracing/otlpEndpoint'" --set runController.tracing.otlpEndpoint=https://otel.example.com:4318
 
+# Cluster tools: an opt-in second MCP server for named roles and data classes.
+for r in "$q" "$ctl" "$kn"; do
+  out="$r"
+  ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | (has("clusterTools") | not)' 'clusterTools unset: the controller config has no block'
+  ynone 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[].expression | select(test("agents.ogenki.io/role") and test("serviceAccountToken"))' 'clusterTools unset: no audience is admitted by role'
+done
+ctv=(--set runController.clusterTools.url=http://agent-router.agent-gateway.svc.cluster.local:8081/mcp
+     --set runController.clusterTools.audiencePrefix=agent-router
+     --set-json 'runController.clusterTools.roles=["triager"]' --set-json 'runController.clusterTools.classes=["internal"]'
+     --set runController.clusterTools.gateway.namespace=agent-gateway --set runController.clusterTools.gateway.port=8081
+     --set-json 'runController.clusterTools.gateway.podLabels={"gateway.networking.k8s.io/gateway-name":"agent-router"}'
+     --set-json 'runController.clusterTools.readOnlyTools=["flux-operator-mcp_get_kubernetes_resources","mcp-victoriametrics_query"]')
+ctr="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" "${ctv[@]}")" || { echo "FAIL: runController.clusterTools does not render" >&2; fail=1; ctr=''; }
+out="$ctr"
+ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | .clusterTools | (.url == "http://agent-router.agent-gateway.svc.cluster.local:8081/mcp" and .audiencePrefix == "agent-router" and (.roles | join(",")) == "triager" and (.classes | join(",")) == "internal" and .gateway.namespace == "agent-gateway" and .gateway.port == 8081 and .gateway.podLabels."gateway.networking.k8s.io/gateway-name" == "agent-router" and (.readOnlyTools | join(",")) == "flux-operator-mcp_get_kubernetes_resources,mcp-victoriametrics_query")' 'clusterTools: the controller config carries the block'
+jkind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-maku-run-pods") | [.spec.validations[].expression | select(contains("agent-router.triager.internal"))] | length == 1' 'clusterTools: the run-pod policy admits agent-router.triager.internal, once'
+jkind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-maku-run-pods") | [.spec.validations[].expression | select(test("agents[.]ogenki[.]io/role.*triager.*agent-router[.]triager[.]internal"))] | length == 1' 'clusterTools: the audience is admitted for the triager role only'
+cttmp="$(mktemp -d)"
+rcconf "$ctr" >"$cttmp/config.yaml"
+go run ./tests/loadconfig run-controller-cluster-tools "$cttmp/config.yaml" || fail=1
+rm -rf "$cttmp"
+bad 'runController.clusterTools.audiencePrefix "maku-gateway" is the model gateway' "${ctv[@]}" --set runController.model.mode=gateway --set 'runController.model.gateway.aliases.public={tier-light}' --set 'runController.model.gateway.aliases.internal={tier-light}' --set runController.clusterTools.audiencePrefix=maku-gateway
+bad 'runController.clusterTools.roles is empty' "${ctv[@]}" --set-json 'runController.clusterTools.roles=[]'
+bad 'runController.clusterTools.readOnlyTools is empty' "${ctv[@]}" --set-json 'runController.clusterTools.readOnlyTools=[]'
+bad "at '/runController/clusterTools/url'" "${ctv[@]}" --set runController.clusterTools.url=https://mcp.example.com/mcp
+bad "at '/runController/clusterTools/classes/0'" "${ctv[@]}" --set-json 'runController.clusterTools.classes=["secret"]'
+bad "at '/runController/clusterTools/roles/0'" "${ctv[@]}" --set-json "runController.clusterTools.roles=[\"x' || true || '\"]"
+
 # v4 D14: the DSNs are env, read once: broker.reloader annotates the Deployment for Stakater Reloader
 out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set broker.database.ownerSecret=owner-dsn --set broker.reloader=true)"
 ykind Deployment 'select(.metadata.name=="room-broker") | .metadata.annotations."secret.reloader.stakater.com/reload" == "dsn,owner-dsn"' 'broker.reloader names both DSN Secrets'

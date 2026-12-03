@@ -146,6 +146,26 @@ data:
     {{- else if or $col.namespace $col.labels }}
     {{- fail "runController.tracing.collector is set without runController.tracing.otlpEndpoint: set both, or neither" }}
     {{- end }}
+    {{- $ct := $c.clusterTools | default dict }}
+    {{- if $ct.url }}
+    {{- if not $ct.roles }}{{ fail "runController.clusterTools.roles is empty: name the roles that get the server" }}{{ end }}
+    {{- if not $ct.classes }}{{ fail "runController.clusterTools.classes is empty: name the data classes that get the server" }}{{ end }}
+    {{- if not $ct.readOnlyTools }}{{ fail "runController.clusterTools.readOnlyTools is empty: every tool would be a write, denied in an unattended run" }}{{ end }}
+    {{- if and $gw (eq $ct.audiencePrefix $gw.audiencePrefix) }}
+    {{- fail (printf "runController.clusterTools.audiencePrefix %q is the model gateway's: a tool token would open a model listener" $ct.audiencePrefix) }}
+    {{- end }}
+    {{- $ctg := $ct.gateway | default dict }}
+    clusterTools:
+      url: {{ $ct.url | quote }}
+      audiencePrefix: {{ required "runController.clusterTools.audiencePrefix is required" $ct.audiencePrefix | quote }}
+      roles: {{ $ct.roles | toJson }}
+      classes: {{ $ct.classes | toJson }}
+      gateway:
+        namespace: {{ required "runController.clusterTools.gateway.namespace is required" $ctg.namespace | quote }}
+        podLabels: {{- toYaml (required "runController.clusterTools.gateway.podLabels is required" $ctg.podLabels) | nindent 10 }}
+        port: {{ required "runController.clusterTools.gateway.port is required" $ctg.port }}
+      readOnlyTools: {{ $ct.readOnlyTools | toJson }}
+    {{- end }}
     {{- with $c.egressProfiles }}
     egressProfiles:
       {{- toYaml . | nindent 6 }}

@@ -2,6 +2,17 @@
 {{- $name := printf "maku-%s-run-pods" .Release.Namespace -}}
 {{- $class := (include "ap.sandbox" . | fromJson).class -}}
 {{- $c := .Values.runController -}}
+{{- $ct := $c.clusterTools | default dict -}}
+{{- $ctClause := "" -}}
+{{- $ctWhat := "" -}}
+{{- if $ct.url -}}
+{{- range $role := $ct.roles -}}
+{{- $auds := list -}}
+{{- range $class := $ct.classes }}{{ $auds = append $auds (printf "'%s.%s.%s'" $ct.audiencePrefix $role $class) }}{{ end -}}
+{{- $ctClause = printf "%s || (variables.labels[?'agents.ogenki.io/role'].orValue('') == '%s' && s.serviceAccountToken.audience in [%s])" $ctClause $role (join ", " $auds) -}}
+{{- end -}}
+{{- $ctWhat = printf ", or %s.<role>.<class> on a pod of role %s" $ct.audiencePrefix (join ", " $ct.roles) -}}
+{{- end -}}
 {{- $images := list $c.images.harness.repository $c.images.bridge.repository $c.image.repository -}}
 {{- if and $c.images.opencode $c.images.opencode.tag }}{{ $images = append $images $c.images.opencode.repository }}{{ end -}}
 {{- if and $c.images.browser $c.images.browser.tag }}{{ $images = append $images $c.images.browser.repository }}{{ end -}}
@@ -55,6 +66,10 @@ spec:
       expression: "object.metadata.?annotations.orValue({})"
     - name: oldAnnotations
       expression: "request.operation == 'UPDATE' ? oldObject.metadata.?annotations.orValue({}) : {}"
+    {{- if $ctClause }}
+    - name: labels
+      expression: "object.metadata.?labels.orValue({})"
+    {{- end }}
   validations:
     - expression: "!has(request.subResource) || request.subResource != 'ephemeralcontainers'"
       message: "a run pod takes no ephemeral container: no kubectl debug into a run"
@@ -109,8 +124,8 @@ spec:
         !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.projected) || !has(v.projected.sources) ||
         v.projected.sources.all(s, !has(s.serviceAccountToken) || (has(s.serviceAccountToken.audience) &&
         (s.serviceAccountToken.audience in ['room-broker', 'room-tools'] || s.serviceAccountToken.audience.startsWith('{{ .audiencePrefix }}.public.') ||
-        s.serviceAccountToken.audience.startsWith('{{ .audiencePrefix }}.internal.')))))
-      message: {{ printf "a run pod's projected ServiceAccount tokens are for room-broker, room-tools or %s.<public|internal>.<alias> only" .audiencePrefix | quote }}
+        s.serviceAccountToken.audience.startsWith('{{ .audiencePrefix }}.internal.'){{ $ctClause }}))))
+      message: {{ printf "a run pod's projected ServiceAccount tokens are for room-broker, room-tools or %s.<public|internal>.<alias> only%s" .audiencePrefix $ctWhat | quote }}
     {{- /* The model Secret by every way a pod reads a Secret: a volume, a projected source, an env var, envFrom. */}}
     {{- $s := $.Values.runController.modelSecret }}
     - expression: >-
@@ -125,8 +140,8 @@ spec:
     - expression: >-
         !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.projected) || !has(v.projected.sources) ||
         v.projected.sources.all(s, !has(s.serviceAccountToken) || (has(s.serviceAccountToken.audience) &&
-        s.serviceAccountToken.audience in ['room-broker', 'room-tools'])))
-      message: "a run pod's projected ServiceAccount tokens are for room-broker or room-tools only"
+        (s.serviceAccountToken.audience in ['room-broker', 'room-tools']{{ $ctClause }}))))
+      message: {{ printf "a run pod's projected ServiceAccount tokens are for room-broker or room-tools only%s" $ctWhat | quote }}
     {{- end }}
     # The opt-in browser sidecar (v5 Q16, screenshots plan C3): the policy sees the pod only, so it keys
     # on the role label, which only the run-controller sets. The browser holds its own /tmp and cache

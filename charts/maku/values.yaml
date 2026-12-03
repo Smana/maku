@@ -437,6 +437,16 @@ runController:
   tracing:
     otlpEndpoint: ""
     collector: {namespace: "", labels: {}}
+  # One extra, read-only MCP server for the roles and data classes named here, reached through a
+  # gateway that authorizes each call itself. Empty: every run and its policy are unchanged. Set, a
+  # matching run with a room gets a server named cluster, a token of audience
+  # <audiencePrefix>.<role>.<class>, and one egress rule to gateway's pods on gateway.port.
+  #   url             http(s)://<service>.<namespace>.svc.<clusterDomain>:<port>/<path>
+  #   audiencePrefix  never the model gateway's (runController.model.gateway.audiencePrefix)
+  #   roles, classes  e.g. [triager] and [internal]
+  #   gateway         namespace (the url's), podLabels, port (the pods' port)
+  #   readOnlyTools   tool names as the gateway serves them; any other tool is a write
+  clusterTools: {}
 
 # The install's preflight (v4 D24): the run-controller image's `preflight` subcommand checks, seam by
 # seam, whether the install can work: the Kubernetes version, the CRDs, the RuntimeClass, and each

@@ -284,6 +284,27 @@
             }
           }
         },
+        "clusterTools": {
+          "description": "One extra, read-only MCP server for named roles and data classes. Empty: off.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": {"type": "string", "pattern": "^https?://[a-z0-9]([-a-z0-9]*[a-z0-9])?\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?\\.svc\\.[a-z0-9.-]+:[0-9]{1,5}/[^?#]+$"},
+            "audiencePrefix": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"},
+            "roles": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"}, "uniqueItems": true},
+            "classes": {"type": "array", "items": {"type": "string", "enum": ["public", "internal"]}, "uniqueItems": true},
+            "gateway": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+                "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+                "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+              }
+            },
+            "readOnlyTools": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"}, "uniqueItems": true}
+          }
+        },
         "model": {
           "description": "How runs reach a model (v4 step 4): gateway (the default since v4 step 8: the model gateway, with the run's own token), or secret (modelSecret, demo-only: needs demoValues).",
           "type": "object",
