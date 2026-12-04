@@ -253,3 +253,6 @@ func TestKnowledgeServedByConfig(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// The broker's room log is the store, so :8090 serves skill_list and skill_load.
+var _ mcp.SkillStore = (*meteredLog)(nil)

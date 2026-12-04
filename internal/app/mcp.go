@@ -100,6 +100,9 @@ func roomToolsServer(cfg config.Config, a auth, getenv func(string) string, room
 	}
 	s.Tools = append(s.Tools, forgeReadTools(cfg, roomLog)...)
 	s.Tools = append(s.Tools, knowledgeTools(cfg, m)...)
+	if st, ok := roomLog.(mcp.SkillStore); ok { // run skills: served to a run the factory pinned skills for
+		s.Tools = append(s.Tools, mcp.SkillTools(st, roomLog, time.Now, m.SkillLoad)...)
+	}
 	return s
 }
 
