@@ -93,7 +93,7 @@ Authenticated as `system:factory` (`OutputClient`), admitted through the system 
 
 ## Run skills
 
-The Skills tab and the skill stop (see [run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})). They are on when the broker has a `factoryURL`; without it each route answers `404 skills_disabled`.
+The Skills tab and the skill stop (see [run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})). They are on when the broker has a `factoryURL`; without it `GET /api/skills` and `GET /api/rooms/{id}/skills` answer `200 {"enabled": false}`, and the skill detail and actions routes answer `404 skills_disabled`.
 
 ### Broker Human API (`:8080`)
 
