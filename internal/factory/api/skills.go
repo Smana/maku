@@ -68,6 +68,7 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	commit, marked, err := s.Skills.MarkedSkills(r.Context(), repo)
 	if err != nil {
+		s.log().Warn("skills: the default branch could not be read", "repository", repo, "err", err)
 		refuse(w, http.StatusServiceUnavailable, "skills_unavailable")
 		return
 	}
@@ -93,6 +94,7 @@ func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	commit, marked, err := s.Skills.MarkedSkills(r.Context(), repo)
 	if err != nil {
+		s.log().Warn("skills: the default branch could not be read", "repository", repo, "err", err)
 		refuse(w, http.StatusServiceUnavailable, "skills_unavailable")
 		return
 	}

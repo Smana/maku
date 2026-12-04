@@ -124,7 +124,7 @@ func (s *Store) RoomSkills(ctx context.Context, roomID string) ([]RoomSkillRun, 
 		                 WHERE l.run_id = p.run_id AND l.outcome = 'served'), '{}'),
 		       coalesce((SELECT array_agg(DISTINCT l.name) FROM skill_loads l
 		                 JOIN skill_stops st ON st.repository = p.repository AND st.name = l.name AND st.state = 'stopped'
-		                 WHERE l.run_id = p.run_id AND l.outcome = 'served' AND st.updated_at > l.at), '{}')
+		                 WHERE l.run_id = p.run_id AND l.outcome = 'served'), '{}')
 		FROM skill_pins p
 		LEFT JOIN skill_pin_entries e ON e.run_id = p.run_id
 		WHERE p.room_id = $1

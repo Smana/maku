@@ -565,7 +565,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		rc.Created = perRun.Ensure // the first token, right after the claim exists (plan PR5)
 	}
 	perms := conns.permissions(cfg.API.Access)
-	skillReader := &skillpin.Reader{Sources: func(repo string) (skillpin.Source, bool) {
+	skillReader := &skillpin.Reader{Now: time.Now, Sources: func(repo string) (skillpin.Source, bool) {
 		c, ok := conns.get(repo)
 		if !ok || c.gh == nil {
 			return nil, false // never a typed-nil *forge.GitHub (C24)

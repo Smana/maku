@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/skills"
@@ -24,6 +25,10 @@ const cacheEntries = 256
 
 // maxEntries is skills.Pin's bound on listed entries: the rest are not listed.
 const maxEntries = 256
+
+// memoTTL is how long MarkedSkills reuses a repository's head and directory listing: the Skills tab
+// polls, and each read costs GitHub App budget the whole factory shares. Pin never uses it.
+const memoTTL = 30 * time.Second
 
 // ErrTruncated is a skills directory listing GitHub cut short.
 var ErrTruncated = errors.New("skillpin: the skills directory listing is truncated")
@@ -46,8 +51,46 @@ type Reader struct {
 	// Sources is the reader for one repository; false when the factory holds none.
 	Sources func(repository string) (Source, bool)
 
+	// Now is the clock the memo ages by; nil means time.Now.
+	Now func() time.Time
+
 	mu    sync.Mutex
 	cache map[string]checked
+	memo  map[string]dirsMemo
+}
+
+// dirsMemo is one repository's skillDirs result and when it was read.
+type dirsMemo struct {
+	at     time.Time
+	src    Source
+	commit string
+	dirs   []forge.TreeEntry
+}
+
+// memoDirs is skillDirs, reused for memoTTL per repository. A failure is never kept. The memo is
+// bounded by cacheEntries; a full one is emptied.
+func (r *Reader) memoDirs(ctx context.Context, repository string) (Source, string, []forge.TreeEntry, error) {
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	r.mu.Lock()
+	m, ok := r.memo[repository]
+	r.mu.Unlock()
+	if ok && now().Sub(m.at) < memoTTL {
+		return m.src, m.commit, slices.Clone(m.dirs), nil
+	}
+	src, commit, dirs, err := r.skillDirs(ctx, repository)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	r.mu.Lock()
+	if r.memo == nil || len(r.memo) >= cacheEntries {
+		r.memo = map[string]dirsMemo{}
+	}
+	r.memo[repository] = dirsMemo{at: now(), src: src, commit: commit, dirs: slices.Clone(dirs)}
+	r.mu.Unlock()
+	return src, commit, dirs, nil
 }
 
 // checked is one skill directory's verdict, keyed by its tree sha: skip (no SKILL.md, or not marked
@@ -148,9 +191,9 @@ type Marked struct {
 
 // MarkedSkills is every skill under .agents/skills marked for runs, valid or refused, in name order,
 // with the roles whose 20-skill cap a valid one falls past, counted as Pin counts. Same reads and
-// cache as Pin; it records nothing.
+// cache as Pin, but the head and listing are reused for 30 s per repository; it records nothing.
 func (r *Reader) MarkedSkills(ctx context.Context, repository string) (string, []Marked, error) {
-	src, commit, dirs, err := r.skillDirs(ctx, repository)
+	src, commit, dirs, err := r.memoDirs(ctx, repository)
 	if err != nil {
 		return "", nil, err
 	}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/skills"
@@ -21,11 +22,15 @@ type fakeSource struct {
 	dirs                  map[string]map[string]string
 	trees                 int // recursive tree reads: the cache's effect
 	blobs                 int
+	heads                 int // default-branch head reads: the memo's effect
 	fail                  error
 	truncate, truncateTop bool // the recursive per-skill reads, the skills directory listing
 }
 
-func (f *fakeSource) DefaultBranchHead(context.Context) (string, error) { return f.head, f.fail }
+func (f *fakeSource) DefaultBranchHead(context.Context) (string, error) {
+	f.heads++
+	return f.head, f.fail
+}
 
 func (f *fakeSource) SubtreeSHA(_ context.Context, commit, dir string) (string, bool, error) {
 	if commit != f.head || dir != skills.Dir || f.dirs == nil {
@@ -275,5 +280,53 @@ func TestMarkedSkillsFlagsTheCapPerRole(t *testing.T) {
 	}
 	if len(got[19].OverLimit) != 0 || !slices.Equal(got[20].OverLimit, []string{"implementer"}) || got[20].Refusal != "" {
 		t.Fatalf("s19 %+v, s20 %+v: past 20 a valid skill is over the limit, not refused", got[19].Listed, got[20].Listed)
+	}
+}
+
+func TestMarkedSkillsMemoisesTheHeadReadsForThirtySeconds(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("a", 40), dirs: map[string]map[string]string{"release": {"SKILL.md": md("release", "reviewer")}}}
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	r := reader(src)
+	r.Now = func() time.Time { return now }
+
+	if _, _, err := r.MarkedSkills(t.Context(), "o/r"); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(29 * time.Second)
+	if _, m, err := r.MarkedSkills(t.Context(), "o/r"); err != nil || len(m) != 1 {
+		t.Fatalf("second read = (%v, %v)", m, err)
+	}
+	if src.heads != 1 {
+		t.Fatalf("head reads within 30 s = %d, want 1", src.heads)
+	}
+
+	// Pin reads "now": never the memo.
+	if _, err := r.Pin(t.Context(), "o/r", "reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	if src.heads != 2 {
+		t.Fatalf("head reads after Pin = %d, want 2", src.heads)
+	}
+
+	now = now.Add(2 * time.Second)
+	if _, _, err := r.MarkedSkills(t.Context(), "o/r"); err != nil {
+		t.Fatal(err)
+	}
+	if src.heads != 3 {
+		t.Fatalf("head reads after 30 s = %d, want 3", src.heads)
+	}
+}
+
+func TestMarkedSkillsDoesNotMemoiseAFailure(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("a", 40), fail: errors.New("boom")}
+	r := reader(src)
+	r.Now = time.Now
+	for range 2 {
+		if _, _, err := r.MarkedSkills(t.Context(), "o/r"); err == nil {
+			t.Fatal("want the failure")
+		}
+	}
+	if src.heads != 2 {
+		t.Fatalf("head reads = %d, want 2", src.heads)
 	}
 }

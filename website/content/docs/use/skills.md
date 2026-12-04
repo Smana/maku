@@ -97,6 +97,7 @@ that run loaded a skill that was later stopped, and you can cancel the run. The 
 **Stop** button for each skill a run in that room was offered.
 
 The skill's files stay in the repository: remove them with a pull request. **Resume** lifts the stop.
+Stopping a skill does not admit the 21st marked skill: a stopped skill still takes its role's slot.
 A stop never expires and holds for the name: a stopped skill removed from the default branch stays
 listed, so you can resume it. Every stop and resume is kept with who made it, when and why, and
 cannot be edited.
