@@ -175,9 +175,10 @@ export DEMO_ISSUER=https://kubernetes.default.svc.cluster.local
 export DEMO_SLUG=maku-demo-it DEMO_REPO=octocat/it DEMO_LOGIN=octocat MODEL_BASE_URL=http://model.example.test/v1 \
   MODEL_NAME="m'1" MODEL_API_KEY=sk-test GITHUB_APP_ID=123 GITHUB_APP_KEY_FILE="$tmp/app.pem"
 d='v0.0.0@sha256:0000'
-export DEMO_TAG_BROKER=$d DEMO_TAG_RUN_CONTROLLER=$d DEMO_TAG_HARNESS=$d DEMO_TAG_BRIDGE=$d DEMO_TAG_FACTORY=$d
+export DEMO_TAG_BROKER=$d DEMO_TAG_RUN_CONTROLLER=$d DEMO_TAG_HARNESS=$d DEMO_TAG_BRIDGE=$d DEMO_TAG_FACTORY=$d DEMO_TAG_OPENCODE=$d
 no env GITHUB_APP_KEY_FILE=/nonexistent bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
 demo_render_values "$tmp/values.yaml"
+yq -e '.maku.runController.images.opencode.tag == "v0.0.0@sha256:0000"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: the OpenCode image" >&2; fail=1; }
 eq "$(stat -c %a "$tmp/values.yaml" 2>/dev/null || stat -f %Lp "$tmp/values.yaml")" 600 "values file mode"
 yq -e '.maku-factory.config.factoryLogin == "maku-demo-it[bot]" and .maku-factory.config.repositories[0].merge.mergerLogin == "maku-demo-it[bot]"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: the bot logins" >&2; fail=1; }
 yq -e '.maku-factory.config.repositories[0].name == "octocat/it" and .maku-factory.config.repositories[0].maintainers[0] == "octocat"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: repository and maintainer" >&2; fail=1; }

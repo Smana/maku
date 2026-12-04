@@ -87,6 +87,14 @@ type DirEntry struct {
 	Type string
 }
 
+// TreeEntry is one entry of a git tree as GitHub's trees API gives it: its path relative to the tree
+// read, its git mode (100644, 100755, 120000 for a symlink, 040000, 160000 for a submodule), its
+// type (blob, tree, commit), its object sha, and a blob's size.
+type TreeEntry struct {
+	Path, Mode, Type, SHA string
+	Size                  int64
+}
+
 // ErrMergedTruncated is MergedSince filling its window of 100: pull requests past it are unread,
 // so the caller narrows since and reads again.
 var ErrMergedTruncated = errors.New("forge: a window of 100 merged pull requests, the rest unread")

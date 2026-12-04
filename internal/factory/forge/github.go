@@ -3,12 +3,14 @@
 package forge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -1838,6 +1840,82 @@ func (g *GitHub) FileAtCommit(ctx context.Context, sha, path string) (FileConten
 		return FileContent{}, false, fmt.Errorf("forge: read %s: %q is not a 40-hex commit", path, sha)
 	}
 	return g.file(ctx, path, &github.RepositoryContentGetOptions{Ref: sha})
+}
+
+// SubtreeSHA is the tree sha of dir at commit (a 40-hex commit only), from one contents read of its
+// parent; found is false when dir is absent or not a directory there.
+func (g *GitHub) SubtreeSHA(ctx context.Context, commit, dir string) (string, bool, error) {
+	if !commitSHA.MatchString(commit) {
+		return "", false, fmt.Errorf("forge: read %s: %q is not a 40-hex commit", dir, commit)
+	}
+	parent, base := path.Split(strings.Trim(dir, "/"))
+	_, dc, resp, err := g.rest.Repositories.GetContents(ctx, g.owner, g.name, strings.TrimSuffix(parent, "/"),
+		&github.RepositoryContentGetOptions{Ref: commit})
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		g.mark(nil)
+		return "", false, nil
+	}
+	g.mark(err)
+	if err != nil {
+		return "", false, wrap("list "+parent, err)
+	}
+	for _, c := range dc {
+		if c.GetName() == base && c.GetType() == "dir" {
+			return c.GetSHA(), true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// Tree is the git tree sha's entries, recursive or one level; truncated is GitHub's flag that the
+// answer stopped short (100,000 entries or 7 MB).
+func (g *GitHub) Tree(ctx context.Context, sha string, recursive bool) ([]TreeEntry, bool, error) {
+	t, _, err := g.rest.Git.GetTree(ctx, g.owner, g.name, sha, recursive)
+	g.mark(err)
+	if err != nil {
+		return nil, false, wrap("read tree "+sha, err)
+	}
+	out := make([]TreeEntry, 0, len(t.Entries))
+	for _, e := range t.Entries {
+		out = append(out, TreeEntry{Path: e.GetPath(), Mode: e.GetMode(), Type: e.GetType(), SHA: e.GetSHA(), Size: int64(e.GetSize())})
+	}
+	return out, t.GetTruncated(), nil
+}
+
+// maxBlobBytes caps one blob read: 1 MiB is the whole-skill cap, so a larger blob is never a skill file.
+const maxBlobBytes = 1 << 20
+
+// errBlobTooLarge is a blob past maxBlobBytes.
+var errBlobTooLarge = errors.New("blob exceeds the size cap")
+
+// capWriter buffers at most max bytes and fails the write that would pass it.
+type capWriter struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	if c.buf.Len()+len(p) > c.max {
+		return 0, errBlobTooLarge
+	}
+	return c.buf.Write(p)
+}
+
+// Blob is the git blob sha's raw bytes, at most maxBlobBytes; a larger blob is an error and is not
+// buffered past the cap.
+func (g *GitHub) Blob(ctx context.Context, sha string) ([]byte, error) {
+	req, err := g.rest.NewRequest(ctx, http.MethodGet, fmt.Sprintf("repos/%s/%s/git/blobs/%s", g.owner, g.name, sha), nil)
+	if err != nil {
+		return nil, wrap("read blob "+sha, err)
+	}
+	req.Header.Set("Accept", "application/vnd.github.v3.raw")
+	w := &capWriter{max: maxBlobBytes}
+	_, err = g.rest.Do(req, w)
+	g.mark(err)
+	if err != nil {
+		return nil, wrap("read blob "+sha, err)
+	}
+	return w.buf.Bytes(), nil
 }
 
 // file is path at opts' ref (the default branch when nil). The sha is set on ErrNotAFile when

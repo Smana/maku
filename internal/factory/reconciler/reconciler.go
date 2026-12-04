@@ -150,6 +150,7 @@ type metrics interface {
 	ContractEnd(ctx context.Context, class, end string)
 	RoomClosedAtCap(ctx context.Context, reason string)
 	SteeringRead(ctx context.Context, class, read string)
+	SkillRead(ctx context.Context, outcome string)
 	ScoperRun(ctx context.Context, class, outcome string)
 	ProfileRecommendation(ctx context.Context, class, cohort, recommended string, applied bool)
 	// ProfilePin counts a pin seen at triage, honoured or refused with its code (P6).

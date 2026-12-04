@@ -151,6 +151,7 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 	s.RunBudgetFallback(ctx, "task", "unpriced")
 	s.ModelUnpriced(ctx, "claude-fable-5-1")
 	s.InputExcludesCache(ctx, "claude-opus-5-5")
+	s.SkillRead(ctx, "pinned")
 	body := scrape()
 	for _, want := range []string{
 		`maku_factory_time_to_pr_seconds_bucket{repository="other",source="issue",template="solo",tier="standard",le="600"} 1`,
@@ -170,6 +171,7 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 		`maku_factory_github_rate_remaining 4990`,
 		`maku_factory_github_up 1`,
 		`maku_factory_trace_export_abandoned_total 1`,
+		`maku_factory_skill_reads_total{outcome="pinned",repository="other"} 1`,
 		`maku_factory_resumes_total{reason="Disrupted"} 1`,
 		`maku_factory_rooms_closed_at_cap_total{reason="human_driver"} 1`,
 		`maku_factory_meter_usage_read_errors_total 1`,
