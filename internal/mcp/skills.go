@@ -84,7 +84,7 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 				// Unread loads mark none loaded: failing here would start the run without its skills.
 				loaded, err := st.SkillsLoaded(ctx, c.Run.ID)
 				if err != nil {
-					lg.Warn("skill_list: the run's loads could not be read, none is marked loaded", "room", c.Run.Room, "run", c.Run.ID)
+					lg.Warn("skill_list: the run's loads could not be read, none is marked loaded", "room", c.Run.Room, "run", c.Run.ID, errAttr(err))
 					loaded = nil
 				}
 				type item struct {
@@ -104,7 +104,7 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 					if !isLoaded {
 						stopped, err := st.SkillStopped(ctx, c.Run.ID, e.Name)
 						if err != nil { // listed: skill_load checks the stop again on every call
-							lg.Warn("skill_list: a skill's stop could not be read, it stays listed", "room", c.Run.Room, "run", c.Run.ID)
+							lg.Warn("skill_list: a skill's stop could not be read, it stays listed", "room", c.Run.Room, "run", c.Run.ID, errAttr(err))
 						}
 						if stopped {
 							continue

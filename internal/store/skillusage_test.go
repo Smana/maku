@@ -101,4 +101,19 @@ func TestSkillUsageAndRoomSkills(t *testing.T) {
 		len(a.Offered) != 2 {
 		t.Fatalf("run aaaaaaa6 = %+v", a)
 	}
+
+	// updated_at is the stop transaction's start: a load served between that start and the commit
+	// carries a later timestamp, and is still a load of a stopped skill.
+	if _, err := s.pool.Exec(ctx, `UPDATE skill_stops SET updated_at = updated_at - interval '1 hour' WHERE name = 'chart-check'`); err != nil {
+		t.Skipf("cannot backdate the stop: %v", err)
+	}
+	rs, err = s.RoomSkills(ctx, room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		if r.RunID == "aaaaaaa6" && len(r.StoppedAfterLoad) != 1 {
+			t.Fatalf("a load newer than the stop's updated_at: StoppedAfterLoad = %v, want chart-check", r.StoppedAfterLoad)
+		}
+	}
 }

@@ -147,8 +147,8 @@ func TestSkillListAnswersWhenLoadsCannotBeRead(t *testing.T) {
 	if !strings.Contains(string(got), `"name":"a"`) || !strings.Contains(string(got), `"loaded":false`) || strings.Contains(string(got), `"loaded":true`) {
 		t.Fatalf("answer %s", got)
 	}
-	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") || strings.Contains(buf.String(), "db down") {
-		t.Fatalf("log %q: a warning with ids only", buf.String())
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") || !strings.Contains(buf.String(), `err="db down"`) {
+		t.Fatalf("log %q: a warning with ids and the failure", buf.String())
 	}
 }
 
