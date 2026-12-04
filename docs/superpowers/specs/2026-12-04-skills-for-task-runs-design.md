@@ -119,13 +119,14 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D27 | Names: message kinds `skills_pinned` and `skill_loaded`; metrics `rooms_skill_pins_total` and `rooms_skill_loads_total`; pull-request footer `Agent-Skills`. No metric label carries a skill name. |
 | D28 | Not in this version: a scanner (structural rules block instead), an upstream-drift check for imports, a licence gate (the import pull request reports the licence GitHub finds), the MCP skills extension on `:8090`, and any change to routine skills beyond sharing the validator. |
 
-### After trial 1 (D29–D31)
+### After trial 1 (D29–D32)
 
 | # | Decision |
 |---|---|
 | D29 | Every run's checkout leaves `.agents/skills/` out (git sparse-checkout, so the files stay tracked and no commit deletes them); a run that must edit skills opts out with `AGENT_SKILLS_CHECKOUT=1`. The scoper's brief lists the skills the implementer will be offered, names and descriptions only, as data: it may say a skill applies, judged from the description, as the implementer would. Trial 1's scoper read `SKILL.md` from its clone and copied the steps into the plan (finding 1). |
 | D30 | `Agent-Skills` lists the skills the run loaded (a `served` load), not the ones it was offered; none loaded, no trailer. `skill_list`'s answer says per skill whether this run loaded it, and the footer reads it when the pull request is written (finding 3). |
 | D31 | The room page shows `skills_pinned` and `skill_loaded` as visible lines in the run's flow, in plan 1, ahead of plan 2's Skills panel (finding 4). |
+| D32 | `skill_list` keeps a stopped skill that this run already loaded, marked `loaded: true`, so the `Agent-Skills` footer still names what the run used. This follows D19: "a run that already loaded it continues". A stopped skill the run has not loaded is left out (plan 2's preflight, against D30). |
 
 ## The product contract
 
@@ -225,9 +226,11 @@ appends `skills_pinned`, and answers the offered names. The claim gains one CREA
 `agents.ogenki.io/skills: <commit>`, and only a run carrying it is listed `skill_list` and
 `skill_load`. The read and the post are bounded at 10 s; on failure the run starts without skills.
 
-Plan 2's catalogue for the Skills tab must not depend on a broker-to-factory call unless the
-factory's `api.systemIssuer` is configured: read the catalogue the way plan 1 reads the pin, or
-configure that issuer in the demo.
+Plan 2's Skills tab reads the default branch through two read-only factory routes,
+`GET /v1/skills/{owner}/{name}` (every marked skill, no text) and `GET /v1/skills/{owner}/{name}/{skill}`
+(one skill with its `SKILL.md` text). The broker forwards the human's own token, as it does for the
+workflows catalogue. These are not system calls, so they work without the factory's `api.systemIssuer`,
+which no demo sets. They need only `factoryURL`, which the demo sets.
 
 The factory reads the default branch's head commit and the tree under `.agents/skills/` with its
 GitHub App. It validates a skill once per Git tree SHA of the skill's directory and keeps the result
