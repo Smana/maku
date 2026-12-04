@@ -30,7 +30,7 @@ dependencies:
   # hack/agentgateway-vendor.sh and pinned in hack/agentgateway.sha256 (`task chart:deps`), so
   # building the umbrella needs no network.
   - name: agentgateway
-    version: v1.6.0
+    version: v1.8.1
     repository: file://vendor/agentgateway
     condition: agentgateway.enabled
 # The support floor (D26): the ValidatingAdmissionPolicies need 1.30.

@@ -101,7 +101,7 @@ ykind Gateway '(.metadata.name == "model-gateway") and (.spec.gatewayClassName =
 yeq 'select(.kind == "Gateway") | [.spec.listeners[] | .name + ":" + (.port | tostring)] | join(",")' 'public:8080,internal:8081,clients:8082' 'three listeners'
 yeq 'select(.kind == "Gateway") | [.spec.listeners[] | .allowedRoutes.namespaces.from] | unique | join(",")' 'Same' 'routes from the release namespace only'
 yeq 'select(.kind == "Gateway") | .spec.infrastructure.parametersRef.name' 'model-gateway' 'the Gateway names its parameters'
-ykind AgentgatewayParameters '(.spec.image.digest == "sha256:9d3e6044ddcdc0878b1787f77bd401252b95e22684203fb5e874c4c42d2ed90c") and (.spec.image.tag == "v1.6.0")' 'the proxy image by digest'
+ykind AgentgatewayParameters '(.spec.image.digest == "sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695") and (.spec.image.tag == "v1.8.1")' 'the proxy image by digest'
 ykind AgentgatewayParameters '(.spec.deployment.spec.template.spec.securityContext.seccompProfile.type == "RuntimeDefault") and (.spec.deployment.spec.template.spec.containers[0].livenessProbe.httpGet.port == 15021)' 'seccomp and the liveness probe'
 ykind AgentgatewayParameters '(.spec.shutdown.min == 10) and (.spec.shutdown.max == 660) and (.spec.service.spec.type == "ClusterIP") and (.spec.podDisruptionBudget.spec.minAvailable == 1)' 'shutdown window, ClusterIP, PDB'
 ykind AgentgatewayParameters '(.spec.resources.limits.memory == "1Gi") and (.spec.deployment.spec.replicas == 2)' 'limits and two replicas'

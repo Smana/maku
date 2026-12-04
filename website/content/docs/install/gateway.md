@@ -43,17 +43,16 @@ flowchart LR
 | Piece | Who brings it | How |
 |---|---|---|
 | Gateway API standard CRDs, v1.2 or later | the cluster | the [Gateway API release](https://gateway-api.sigs.k8s.io/guides/#installing-gateway-api) |
-| agentgateway's CRDs, v1.6.0 | `config/agentgateway` (vendored), or yours | applied server-side before the umbrella, apart from any Helm release ([below](#agentgateways-crds)) |
-| agentgateway's controller, v1.6.0 | the umbrella with `agentgateway.enabled: true`, or yours | its GatewayClass `agentgateway` |
+| agentgateway's CRDs, v1.8.1 | `config/agentgateway` (vendored), or yours | applied server-side before the umbrella, apart from any Helm release ([below](#agentgateways-crds)) |
+| agentgateway's controller, v1.8.1 | the umbrella with `agentgateway.enabled: true`, or yours | its GatewayClass `agentgateway` |
 | The Gateway, its policies, backends, routes, catalog and NetworkPolicy | `maku-gateway` (standalone, or the umbrella with `maku-gateway.enabled: true`) | these values |
 | One Secret per provider | you | `kubectl create secret`, ESO, Sealed Secrets: the chart only names it |
 
 ### agentgateway's CRDs
 
-agentgateway's four CRDs hold 2.3 MB of schema. Helm stores a release's chart and rendered manifest
-in one Secret, which the API caps at 1 MiB, and these CRDs alone take it to about 1 MB. So no Maku
-chart carries them: `config/agentgateway` holds them, vendored from the upstream chart and pinned
-(`hack/agentgateway.sha256`), to apply server-side before the umbrella. Unlike Maku's own CRDs in
+agentgateway's four CRDs hold 1.3 MB of schema before Helm's release-Secret compression. Maku keeps
+them out of its own releases: `config/agentgateway` holds them, vendored from the upstream chart and
+pinned (`hack/agentgateway.sha256`), to apply server-side before the umbrella. Unlike Maku's own CRDs in
 `agent-factory-crds`, these are applied outside Helm.
 
 With kubectl, from a checkout of the release tag:
@@ -114,10 +113,9 @@ These CRDs outlive an uninstall only while pruning is off: a Flux Kustomization 
 an Argo CD Application that prunes or is deleted with its resources, deletes them, and every Gateway
 object with them. `kubectl delete -f` does too.
 
-The alternative is the upstream chart, `oci://cr.agentgateway.dev/charts/agentgateway-crds` v1.6.0,
-pinned by digest `sha256:dd7f965d43e54dffa9c95af089b6f762397a23c963a159ad6d4992f6c582292a`. This is how
-cnref installs these CRDs today. Its release Secret is about 912 KB, under the 1 MiB cap with little
-headroom for a larger upstream schema. It sets no keep annotation, so uninstalling it deletes the CRDs.
+The alternative is the upstream chart, `oci://cr.agentgateway.dev/charts/agentgateway-crds` v1.8.1,
+pinned by digest `sha256:52711651d4afe72d690bc2c500094054a0a63f665ccc85b50b76062487d4d408`. This is how
+cnref installs these CRDs today. It sets no keep annotation, so uninstalling it deletes the CRDs.
 
 Both switches are off by default, so a release that sets none of them renders exactly what it did
 before. The umbrella fails the render when `maku-gateway.runs` differs from `maku.runs`, or when the
@@ -130,7 +128,7 @@ disagree about [the clients](#the-planner-and-the-classifier).
 |---|---|---|
 | `enabled` | `false` | Renders the gateway |
 | `name` | `model-gateway` | The Gateway and its Service: `<name>.<release namespace>.svc` |
-| `image` | `cr.agentgateway.dev/agentgateway:v1.6.0` by digest | The proxy, pinned by digest (`image.digest` is required); keep it on the controller's version |
+| `image` | `cr.agentgateway.dev/agentgateway:v1.8.1` by digest | The proxy, pinned by digest (`image.digest` is required); keep it on the controller's version |
 | `listeners` | `public: 8080`, `internal: 8081`, `clients: 8082` | One listener per data class, and one for the broker's clients |
 | `audiencePrefix` | `maku-gateway` | Every accepted audience starts with it |
 | `identity.issuer` | (required) | The cluster's ServiceAccount issuer (`kubectl get --raw /.well-known/openid-configuration`) |

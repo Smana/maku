@@ -159,7 +159,8 @@ together, and the PoC proved each on the cluster.
 
 ## D3: the version rule (amended 2026-10-15)
 
-agentgateway is pinned by tag and digest, at **v1.6.0** since 2026-10-15. **A new minor is taken
+agentgateway is pinned by tag and digest, at **v1.8.1** since 2026-12-03 (v1.6.0 from 2026-10-15).
+**A new minor is taken
 once it passes our live gate, the checks L1–L8**, after its breaking changes are read. An advisory
 overrides the rule.
 
@@ -193,7 +194,7 @@ serve each listener is [ADR-0054](https://airef.ogenki.io/docs/decisions/0054-ag
 
 ## References
 
-- [agentgateway v1.6.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.6.0), [v1.5.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.5.0) and its [security advisories](https://github.com/agentgateway/agentgateway/security/advisories)
+- [agentgateway v1.8.1](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.1), [v1.6.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.6.0), [v1.5.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.5.0) and its [security advisories](https://github.com/agentgateway/agentgateway/security/advisories)
 - [Agent Router security advisories](https://github.com/envoyproxy/ai-gateway/security/advisories), including GHSA-76mr-h444-pcqq
 - [envoyproxy/ratelimit](https://github.com/envoyproxy/ratelimit)
 - [Gateway API v1.6 conformance report for agentgateway v1.5.0](https://github.com/kubernetes-sigs/gateway-api/blob/main/conformance/reports/v1.6/agentgateway-agentgateway/v1.5.0-report.yaml)

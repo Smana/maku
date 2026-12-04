@@ -196,7 +196,7 @@ jobs:
           bash hack/agentgateway-vendor.sh check
           publish charts/agent-factory-crds agent-factory-crds
           # The umbrella carries its subcharts at $v: on a copy (never committed), the sibling subcharts
-          # and their file:// constraints take $v (the vendored agentgateway keeps v1.6.0), the copy's
+          # and their file:// constraints take $v (the vendored agentgateway keeps v1.8.1), the copy's
           # vendored files are checked against the pins, then the dependencies are built into it.
           work="$RUNNER_TEMP/charts"
           cp -r charts "$work"

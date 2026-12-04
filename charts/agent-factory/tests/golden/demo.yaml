@@ -154,11 +154,11 @@ metadata:
   name: af-agentgateway
   namespace: maku
   labels:
-    helm.sh/chart: agentgateway-v1.6.0
+    helm.sh/chart: agentgateway-v1.8.1
     agentgateway: agentgateway
     app.kubernetes.io/name: agentgateway
     app.kubernetes.io/instance: af
-    app.kubernetes.io/version: "v1.6.0"
+    app.kubernetes.io/version: "v1.8.1"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -699,6 +699,16 @@ rules:
   - referencegrants
   - tcproutes
   - tlsroutes
+  verbs:
+  - get
+  - list
+  - watch
+
+# CA certificates referenced by TLS validation. Only watched if the cluster serves the API.
+- apiGroups:
+  - certificates.k8s.io
+  resources:
+  - clustertrustbundles
   verbs:
   - get
   - list
@@ -1262,11 +1272,11 @@ metadata:
   name: af-agentgateway
   namespace: maku
   labels:
-    helm.sh/chart: agentgateway-v1.6.0
+    helm.sh/chart: agentgateway-v1.8.1
     agentgateway: agentgateway
     app.kubernetes.io/name: agentgateway
     app.kubernetes.io/instance: af
-    app.kubernetes.io/version: "v1.6.0"
+    app.kubernetes.io/version: "v1.8.1"
     app.kubernetes.io/managed-by: Helm
 spec:
   type: ClusterIP
@@ -1365,11 +1375,11 @@ metadata:
   name: af-agentgateway
   namespace: maku
   labels:
-    helm.sh/chart: agentgateway-v1.6.0
+    helm.sh/chart: agentgateway-v1.8.1
     agentgateway: agentgateway
     app.kubernetes.io/name: agentgateway
     app.kubernetes.io/instance: af
-    app.kubernetes.io/version: "v1.6.0"
+    app.kubernetes.io/version: "v1.8.1"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -1405,7 +1415,7 @@ spec:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
-          image: "cr.agentgateway.dev/controller:v1.6.0@sha256:d84259a7e2d87f8f39bae385d4b032d823c0a4450aecb32e0e31e2258449645b"
+          image: "cr.agentgateway.dev/controller:v1.8.1@sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813"
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9978
@@ -1455,8 +1465,6 @@ spec:
               value: "9978"
             - name: AGW_DISCOVERY_NAMESPACE_SELECTORS
               value: "[]"
-            - name: AGW_ENABLE_AGENTGATEWAY_MODELS
-              value: "true"
             - name: AGW_XDS_MODE
               value: "tls"
             - name: AGW_GATEWAY_CLASS_PARAMETERS_REFS
@@ -2095,8 +2103,8 @@ spec:
   image:
     registry: cr.agentgateway.dev
     repository: agentgateway
-    tag: "v1.6.0"
-    digest: sha256:9d3e6044ddcdc0878b1787f77bd401252b95e22684203fb5e874c4c42d2ed90c
+    tag: "v1.8.1"
+    digest: sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
   logging:
     format: json
   # The overlay that prices each response (the access log's `cost`), merged over the built-in catalog.
