@@ -37,6 +37,12 @@ def _valid_session_id(value: str) -> bool:
     return bool(value and len(value) <= 128 and SESSION_ID_RE.match(value))
 
 
+def cluster_tools(env: dict) -> tuple[str, str] | None:
+    """The cluster server's URL and token file, or None unless both are set."""
+    url, token = (env.get("CLUSTER_MCP_URL") or "").strip(), (env.get("CLUSTER_MCP_TOKEN_FILE") or "").strip()
+    return (url, token) if url and token else None
+
+
 class OpenCodeDriver(HarnessDriver):
     """Drives a version-pinned `opencode serve` process over loopback."""
 
@@ -53,6 +59,7 @@ class OpenCodeDriver(HarnessDriver):
         password_file: str | None = None,
         terminal_file: str | None = None,
         mcp_proxy=None,
+        cluster_proxy=None,
     ):
         self.env = dict(env)
         self.trace_env = dict(trace_env or {})
@@ -68,6 +75,7 @@ class OpenCodeDriver(HarnessDriver):
         self.password: str = ""
         self.paths: dict[str, str] = {}
         self.mcp_proxy = mcp_proxy
+        self.cluster_proxy = cluster_proxy
         self._loop_events: list[dict] = []
         self._seen_event_ids: set[str] = set()
         self._stuck_pattern: str | None = None
@@ -123,7 +131,8 @@ class OpenCodeDriver(HarnessDriver):
             try:
                 import role_config
                 proxy_url = self.mcp_proxy.url if self.mcp_proxy is not None else None
-                cfg = role_config.role_config(self.env, mcp_proxy_url=proxy_url)
+                cluster_url = self.cluster_proxy.url if self.cluster_proxy is not None else None
+                cfg = role_config.role_config(self.env, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url)
             except ImportError:
                 cfg = {"update": "disable", "share": "disabled"}
         oc_config.write_config(self.paths["config"], cfg)
@@ -141,6 +150,18 @@ class OpenCodeDriver(HarnessDriver):
                     vision=self.env.get("SCREENSHOTS_VISION") == "1",
                 )
                 self.mcp_proxy.start()
+            except ImportError:
+                pass
+        ct = cluster_tools(self.env)
+        if self.cluster_proxy is None and ct is not None:
+            try:
+                import mcp_proxy as mp
+                self.cluster_proxy = mp.MCPCredentialProxy(
+                    upstream_url=ct[0],
+                    token_file=ct[1],
+                    traceparent=self.env.get("TRACEPARENT"),
+                )
+                self.cluster_proxy.start()
             except ImportError:
                 pass
         self._write_initial_config()
@@ -198,7 +219,8 @@ class OpenCodeDriver(HarnessDriver):
         try:
             import role_config
             proxy_url = self.mcp_proxy.url if self.mcp_proxy is not None else None
-            cfg = role_config.role_config(request.env, rules=request.rules, mcp_proxy_url=proxy_url)
+            cluster_url = self.cluster_proxy.url if self.cluster_proxy is not None else None
+            cfg = role_config.role_config(request.env, rules=request.rules, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url)
             self._write_initial_config(cfg)
             try:
                 self._request("POST", "/api/location/reload", timeout=5)
@@ -486,11 +508,12 @@ class OpenCodeDriver(HarnessDriver):
             self._event_tracer.flush()
 
     def stop(self, timeout: float = 10) -> str:
-        if self.mcp_proxy is not None:
-            try:
-                self.mcp_proxy.stop()
-            except Exception:  # noqa: BLE001
-                pass
+        for proxy in (self.mcp_proxy, self.cluster_proxy):
+            if proxy is not None:
+                try:
+                    proxy.stop()
+                except Exception:  # noqa: BLE001
+                    pass
         if self.server is None:
             return "not started"
         self.server.terminate()

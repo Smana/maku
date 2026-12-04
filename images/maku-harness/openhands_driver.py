@@ -59,8 +59,8 @@ def _api_key(env: dict, var: str = "LLM_API_KEY_FILE") -> str:
         return f.read().strip()
 
 
-def _mcp_bearer(env: dict) -> str | None:
-    path = env.get("MCP_TOKEN_FILE")
+def _mcp_bearer(env: dict, var: str = "MCP_TOKEN_FILE") -> str | None:
+    path = env.get(var)
     if not path:
         return None
     try:
@@ -195,6 +195,19 @@ def build_request(
     browser = browser_tools.mcp_server(env)
     if browser:
         agent["mcp_config"] = {**(agent.get("mcp_config") or {}), "browser": browser}
+    cluster_url = env.get("CLUSTER_MCP_URL")
+    if cluster_url and env.get("CLUSTER_MCP_TOKEN_FILE"):
+        cluster = {"url": cluster_url, "transport": "http"}
+        headers = {}
+        tp = _span_traceparent(span)
+        if tp:
+            headers["traceparent"] = tp
+        bearer = _mcp_bearer(env, "CLUSTER_MCP_TOKEN_FILE")
+        if bearer:
+            headers["Authorization"] = bearer
+        if headers:
+            cluster["headers"] = headers
+        agent["mcp_config"] = {**(agent.get("mcp_config") or {}), "cluster": cluster}
     extra = {"tool_module_qualnames": {SEARCH_TOOL: SEARCH_MODULE}} if search else {}
     request = StartConversationRequest.model_validate({
         **extra,

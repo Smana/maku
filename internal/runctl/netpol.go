@@ -62,7 +62,8 @@ func dnsRule(c Config) networkingv1.NetworkPolicyEgressRule {
 // KubeNetworkPolicy is a kubernetes-mode run's policy (plan PR6): DNS to the cluster DNS, the egress
 // proxy on its port, the broker on 8443 (and roomToolsURL's port) when the run has a room, the model's
 // namespace on its port when the model is in-cluster, the OTLP collector's pods on its port when tracing
-// is configured. No ingress at all. The web is reached only through the proxy, which holds
+// is configured, and the cluster tools gateway's pods on their port for a run that gets the server.
+// No ingress at all. The web is reached only through the proxy, which holds
 // the run to Egress; DNS stays open, so DNS tunnelling is this mode's residual risk (docs/security.md).
 func KubeNetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *networkingv1.NetworkPolicy {
 	egress := []networkingv1.NetworkPolicyEgressRule{dnsRule(c), {
@@ -90,6 +91,12 @@ func KubeNetworkPolicy(r *v1alpha1.AgentRun, c Config, m Model, runID string) *n
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
 			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: nsSelector(c.Tracing.Collector.Namespace), PodSelector: &metav1.LabelSelector{MatchLabels: c.Tracing.Collector.Labels}}},
 			Ports: tcp(c.Tracing.port())})
+	}
+	if c.ClusterToolsFor(r) {
+		g := c.ClusterTools.Gateway
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
+			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: nsSelector(g.Namespace), PodSelector: &metav1.LabelSelector{MatchLabels: maps.Clone(g.PodLabels)}}},
+			Ports: tcp(g.Port)})
 	}
 	// No ingress rule (review of #492): NetworkPolicy always admits node-local traffic, so the
 	// kubelet's probe of the bridge needs none, and nothing else may reach a run.

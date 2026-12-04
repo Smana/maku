@@ -115,11 +115,12 @@ const roomToolsReadOnly = "platform__room_read,platform__room_post,platform__roo
 	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get"
 
 // mcpBridgePolicy returns MCP_BARE_SERVER and MCP_READ_ONLY_TOOLS for room-bridge. Both harnesses
-// register room-broker under "platform" and maku-browser-gate under "browser". fastmcp exposes
-// tools bare when a single MCP server is configured, and namespaces every tool as <server>_<tool>
-// once more than one server exists; the bridge's classifier resolves both shapes against
-// <server>__<tool> entries.
-func mcpBridgePolicy(roomTools, screenshots bool, outputs []string) (bareServer, readOnly string) {
+// register room-broker under "platform", maku-browser-gate under "browser" and the cluster tools
+// gateway under "cluster". fastmcp exposes tools bare when a single MCP server is configured, and
+// namespaces every tool as <server>_<tool> once more than one server exists; the bridge's
+// classifier resolves both shapes against <server>__<tool> entries. clusterTools are the gateway's
+// read-only tool names for a run that gets the server, nil otherwise.
+func mcpBridgePolicy(roomTools, screenshots bool, outputs, clusterTools []string) (bareServer, readOnly string) {
 	var tools []string
 	if roomTools {
 		bareServer = mcpPlatformServer
@@ -141,6 +142,14 @@ func mcpBridgePolicy(roomTools, screenshots bool, outputs []string) (bareServer,
 			bareServer = mcpBrowserServer
 		}
 		tools = append(tools, browserReadOnlyTools()...)
+	}
+	if len(clusterTools) > 0 {
+		if bareServer == "" {
+			bareServer = mcpClusterServer
+		}
+		for _, t := range clusterTools {
+			tools = append(tools, mcpClusterServer+"__"+t)
+		}
 	}
 	return bareServer, strings.Join(tools, ",")
 }
@@ -331,7 +340,11 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		if screenshotsOn(r) { // the bridge relays the gate's screenshots with its own token (C12)
 			bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "BROWSER_GATE_URL", Value: browserGateURL})
 		}
-		if bareServer, readOnly := mcpBridgePolicy(c.RoomToolsURL != "", screenshotsOn(r), outputs); readOnly != "" {
+		var clusterTools []string
+		if c.ClusterToolsFor(r) {
+			clusterTools = c.ClusterTools.ReadOnlyTools
+		}
+		if bareServer, readOnly := mcpBridgePolicy(c.RoomToolsURL != "", screenshotsOn(r), outputs, clusterTools); readOnly != "" {
 			if bareServer != "" {
 				bridgeEnv = append(bridgeEnv, corev1.EnvVar{Name: "MCP_BARE_SERVER", Value: bareServer})
 			}
@@ -375,6 +388,12 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 		harness.VolumeMounts = append(harness.VolumeMounts, corev1.VolumeMount{Name: "room-tools-token", MountPath: roomToolsDir, ReadOnly: true})
 		vols = append(vols, corev1.Volume{Name: "room-tools-token", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{DefaultMode: &mode,
 			Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Audience: "room-tools", ExpirationSeconds: &ttl, Path: "token"}}}}}})
+	}
+	if c.ClusterToolsFor(r) {
+		env, mount, vol := clusterToolsPod(r, c, deadline, &mode)
+		harness.Env = append(harness.Env, env...)
+		harness.VolumeMounts = append(harness.VolumeMounts, mount)
+		vols = append(vols, vol)
 	}
 	om := meta(r, runID, r.Name)
 	if runs.ValidLessons(ls) {

@@ -581,3 +581,66 @@ func TestRunPodPolicyBrowser(t *testing.T) {
 		}
 	}
 }
+
+var clusterToolsSets = []string{
+	"runController.model.mode=gateway", "runController.model.gateway.aliases.public={tier-light}",
+	"runController.model.gateway.aliases.internal={tier-light}",
+	"runController.clusterTools.url=http://agent-router.agent-gateway.svc.cluster.local:8081/mcp",
+	"runController.clusterTools.audiencePrefix=agent-router",
+	"runController.clusterTools.roles={triager}", "runController.clusterTools.classes={internal}",
+	"runController.clusterTools.gateway.namespace=agent-gateway", "runController.clusterTools.gateway.port=8081",
+	"runController.clusterTools.gateway.podLabels.app=agent-router",
+	"runController.clusterTools.readOnlyTools={mcp-victoriametrics_query}",
+}
+
+func clusterRunPod(t *testing.T, role string) *corev1.Pod {
+	t.Helper()
+	c := runctl.Config{Namespace: runsNS, NamePrefix: "run-", GitSecret: "agent-git", RuntimeClassName: "gvisor",
+		Model: runctl.ModelConfig{Mode: runctl.ModelModeGateway, Gateway: runctl.Gateway{URL: "http://model-gateway." + release + ".svc.cluster.local",
+			Ports: runctl.GatewayPorts{Public: 8080, Internal: 8081}, AudiencePrefix: "maku-gateway", LightAlias: "tier-light"}},
+		Broker: runctl.Broker{URL: "https://room-broker." + release + ".svc.cluster.local:8443", Namespace: release,
+			Labels: map[string]string{"app.kubernetes.io/name": "room-broker"}, CASecret: "room-broker-ca"},
+		RoomToolsURL: "http://room-broker." + release + ".svc.cluster.local:8090/mcp",
+		ClusterTools: runctl.ClusterTools{URL: "http://agent-router.agent-gateway.svc.cluster.local:8081/mcp", AudiencePrefix: "agent-router",
+			Roles: []string{"triager"}, Classes: []string{"internal"}, ReadOnlyTools: []string{"mcp-victoriametrics_query"},
+			Gateway: runctl.ClusterToolsGateway{Namespace: "agent-gateway", PodLabels: map[string]string{"app": "agent-router"}, Port: 8081}},
+		Images: runctl.Images{Harness: "ghcr.io/smana/maku-harness:" + digest, Bridge: "ghcr.io/smana/maku-bridge:" + digest}}
+	r := &v1alpha1.AgentRun{ObjectMeta: metav1.ObjectMeta{Name: runName, Namespace: runsNS, UID: "uid-1"},
+		Spec: v1alpha1.AgentRunSpec{Role: role, Repository: "o/r", BaseRef: "main", Principal: "human:a", Model: "tier-light",
+			DataClass: "internal", RoomRef: "roomroom", Task: v1alpha1.AgentRunTask{Text: "look into it"}, Budget: v1alpha1.AgentRunBudget{MaxMinutes: 30}, Size: "small"}}
+	return runctl.Pod(r, c, c.GatewayModel(r), "abcdefgh")
+}
+
+func TestRunPodPolicyClusterTools(t *testing.T) {
+	ctx := t.Context()
+	pe := startPodEnv(t, clusterToolsSets...)
+	if err := pe.ctl.Create(ctx, clusterRunPod(t, "triager"), client.DryRunAll); err != nil {
+		t.Fatalf("a triager's pod with its cluster tools token is refused: %v", err)
+	}
+	if err := pe.ctl.Create(ctx, clusterRunPod(t, "implementer"), client.DryRunAll); err != nil {
+		t.Fatalf("an implementer's pod, which holds no cluster token, is refused: %v", err)
+	}
+	token := func(aud string) func(*corev1.Pod) {
+		return func(p *corev1.Pod) {
+			ttl := int64(3600)
+			p.Spec.Volumes = append(p.Spec.Volumes, corev1.Volume{Name: "extra", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+				Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Audience: aud, ExpirationSeconds: &ttl, Path: "t"}}}}}})
+		}
+	}
+	for _, tc := range []struct{ name, role, aud string }{
+		{"an implementer asking for the triager's audience", "implementer", "agent-router.triager.internal"},
+		{"a triager asking for another role's audience", "triager", "agent-router.implementer.internal"},
+		{"a triager asking for the public class", "triager", "agent-router.triager.public"},
+		{"a triager asking for a longer audience", "triager", "agent-router.triager.internal.x"},
+	} {
+		p := clusterRunPod(t, tc.role)
+		token(tc.aud)(p)
+		if err := pe.ctl.Create(ctx, p, client.DryRunAll); !deniedByPolicy(err) || !strings.Contains(err.Error(), "projected ServiceAccount tokens") {
+			t.Errorf("%s: %v, want a denial naming the projected tokens", tc.name, err)
+		}
+	}
+	off := startPodEnv(t, clusterToolsSets[:3]...)
+	if err := off.ctl.Create(ctx, clusterRunPod(t, "triager"), client.DryRunAll); !deniedByPolicy(err) {
+		t.Fatalf("block unset: %v, want the cluster tools token refused", err)
+	}
+}

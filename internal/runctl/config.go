@@ -81,6 +81,9 @@ type Config struct {
 	Runtime RuntimeConfig `json:"runtime,omitzero"`
 	// Services are the loopback service sidecars' resources (developer review gap 3).
 	Services ServicesConfig `json:"services,omitzero"`
+	// ClusterTools is the opt-in second MCP server for named roles and data classes. Unset, every
+	// run is unchanged.
+	ClusterTools ClusterTools `json:"clusterTools,omitzero"`
 }
 
 // RuntimeConfig is the platform's list of image prefixes a repository's runtime image must start
@@ -548,6 +551,7 @@ func (c Config) validate() error {
 	}
 	errs = append(errs, c.roomToolsURL()...)
 	errs = append(errs, c.Tracing.validate(c.clusterDomain())...)
+	errs = append(errs, c.ClusterTools.validate(c.clusterDomain(), c.Model.Gateway.AudiencePrefix)...)
 	errs = append(errs, c.Browser.validate()...)
 	if len(c.Broker.Labels) == 0 {
 		errs = append(errs, errors.New("broker.labels: the CNP needs at least one to select the broker"))

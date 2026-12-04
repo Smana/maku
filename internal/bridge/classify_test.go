@@ -568,3 +568,29 @@ func TestOpenHandsMultiServerPlatformAndBrowser(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyClusterTools(t *testing.T) {
+	c := Classifier{BareServer: "platform", ReadOnlyMCP: map[string]bool{
+		"platform__room_read": true,
+		"cluster__flux-operator-mcp_get_kubernetes_resources": true,
+		"cluster__mcp-victoriametrics_query":                  true,
+	}}
+	for tool, want := range map[string]Class{
+		"cluster_flux-operator-mcp_get_kubernetes_resources": Plain,
+		"cluster_mcp-victoriametrics_query":                  Plain,
+		"cluster__mcp-victoriametrics_query":                 Plain,
+		"platform_room_read":                                 Plain,
+		"cluster_flux-operator-mcp_reconcile_kustomization":  MCPWrite,
+		"cluster_mcp-victoriametrics_delete_series":          MCPWrite,
+		"platform_mcp-victoriametrics_query":                 MCPWrite,
+		"mcp-victoriametrics_query":                          MCPWrite,
+		"cluster_room_read":                                  MCPWrite,
+	} {
+		if got := c.Classify(tool, nil, ""); got != want {
+			t.Errorf("%s: %q, want %q", tool, got, want)
+		}
+	}
+	if got := Decide(wire.ApprovalPolicy{Profile: "unattended"}, c.Classify("cluster_flux-operator-mcp_reconcile_kustomization", nil, "")); got != Deny {
+		t.Errorf("an unlisted cluster tool in an unattended run: %q, want deny", got)
+	}
+}

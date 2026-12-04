@@ -1,0 +1,141 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: cluster-tools
+  namespace: maku
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: model-gateway
+  listeners:
+    - name: mcp
+      protocol: HTTP
+      port: 8081
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: stub-mcp
+  namespace: maku
+spec:
+  mcp:
+    prefixMode: Always
+    targets:
+      - name: stub
+        static:
+          host: e2e-stub.e2e.svc.cluster.local
+          port: 8080
+          path: /mcp
+          protocol: StreamableHTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cluster-tools
+  namespace: maku
+spec:
+  parentRefs:
+    - name: cluster-tools
+      sectionName: mcp
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /mcp}
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: stub-mcp
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: cluster-tools-jwt
+  namespace: maku
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: cluster-tools
+      sectionName: mcp
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: __ISSUER__
+          jwks:
+            remote:
+              backendRef:
+                group: agentgateway.dev
+                kind: AgentgatewayBackend
+                name: model-gateway-jwks
+              jwksPath: openid/v1/jwks
+          validation:
+            requiredClaims: [exp, sub]
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - 'jwt.sub.startsWith("system:serviceaccount:agents:run-")'
+          - 'jwt.aud.exists(a, a == "cluster-tools.triager.internal")'
+    transformation:
+      request:
+        set:
+          - name: x-ar-agent
+            value: jwt.sub
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cluster-tools
+  namespace: maku
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: cluster-tools}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agents}
+          podSelector:
+            matchExpressions:
+              - {key: agents.ogenki.io/run-id, operator: Exists}
+      ports:
+        - {port: 8081, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: maku}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: agentgateway}
+      ports: [{port: 9978, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: e2e}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: e2e-stub}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: e2e-stub-cluster-tools
+  namespace: e2e
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: e2e-stub}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: maku}
+          podSelector:
+            matchLabels: {gateway.networking.k8s.io/gateway-name: cluster-tools}
+      ports: [{port: 8080, protocol: TCP}]
