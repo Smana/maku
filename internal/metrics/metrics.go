@@ -263,6 +263,8 @@ type Set struct {
 	learningActions       metric.Int64Counter
 	learningRecalls       metric.Int64Counter
 	learningRecallOmitted metric.Int64Counter
+	skillPins             metric.Int64Counter
+	skillLoads            metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -436,6 +438,12 @@ func New(meter metric.Meter) (*Set, error) {
 	s.learningRecallOmitted, err = meter.Int64Counter("learning_recall_omitted_total",
 		metric.WithDescription("Active repository lessons omitted by the recall cap, by repository."))
 	check(err)
+	s.skillPins, err = meter.Int64Counter("rooms_skill_pins_total",
+		metric.WithDescription("Run skill pins stored, by outcome: pinned, empty or unavailable (skills for task runs)."))
+	check(err)
+	s.skillLoads, err = meter.Int64Counter("rooms_skill_loads_total",
+		metric.WithDescription("skill_load calls, by outcome: served, stopped, unknown or error (skills for task runs)."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -557,6 +565,8 @@ var (
 	lessonActions = map[string]bool{"teach": true, "accept": true, "edit": true, "stop": true, "resume": true,
 		"not_relevant": true, "dismiss": true, "codify": true, "suspend": true, "dormant": true}
 	lessonRecallOutcomes = map[string]bool{"served": true, "empty": true, "skipped": true, "unavailable": true}
+	skillPinOutcomes     = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
+	skillLoadOutcomes    = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1015,6 +1025,16 @@ func (s *Set) LearningAction(ctx context.Context, repository, action string) {
 		attribute.String("repository", strings.ToLower(repository)),
 		attribute.String("action", closed(lessonActions, action)),
 	))
+}
+
+// SkillPin counts one run's pin as the broker stored it. No skill or repository label.
+func (s *Set) SkillPin(ctx context.Context, outcome string) {
+	s.skillPins.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillPinOutcomes, outcome))))
+}
+
+// SkillLoad counts one skill_load call. No skill or repository label.
+func (s *Set) SkillLoad(ctx context.Context, outcome string) {
+	s.skillLoads.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillLoadOutcomes, outcome))))
 }
 
 // LearningRecall counts one recall outcome (served, empty, skipped, or unavailable) and any
