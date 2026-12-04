@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -19,8 +20,14 @@ import (
 
 // fakeSkillPins records the input and answers as the store does: the first pin wins.
 type fakeSkillPins struct {
-	got  []store.SkillPinInput
-	pins map[string]skills.Pin
+	got      []store.SkillPinInput
+	pins     map[string]skills.Pin
+	stopped  map[string]store.SkillStop
+	stopsErr error
+}
+
+func (f *fakeSkillPins) StoppedSkills(context.Context, string) (map[string]store.SkillStop, error) {
+	return f.stopped, f.stopsErr
 }
 
 func (f *fakeSkillPins) PinSkills(_ context.Context, in store.SkillPinInput) (skills.Pin, bool, error) {
@@ -257,6 +264,68 @@ func TestPinSkillsRoute(t *testing.T) {
 		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pb)
 		if rec.Code != http.StatusNotFound || reason(t, rec) != "no_room" {
 			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestPinSkillsRefusesStoppedSkills(t *testing.T) {
+	pin := skills.Pin{Commit: pinCommit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{
+		offeredEntry("alpha", "# alpha\n"), offeredEntry("beta", "# beta\n"),
+	}}
+	setup := func(t *testing.T, f *fakeSkillPins) (http.Handler, *memLog) {
+		t.Helper()
+		s, log, _ := newServer(t)
+		s.OutputClient = factory
+		s.SkillPins = f
+		return s.Routes(), log
+	}
+	reply := func(t *testing.T, rec *httptest.ResponseRecorder) (out struct {
+		Outcome string
+		Offered []string
+	}) {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	t.Run("a stopped skill is pinned refused and named so in the room", func(t *testing.T) {
+		f := &fakeSkillPins{stopped: map[string]store.SkillStop{"beta": {Name: "beta", State: "stopped"}}}
+		h, log := setup(t, f)
+		out := reply(t, call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin)))
+		if out.Outcome != skills.OutcomePinned || !slices.Equal(out.Offered, []string{"alpha"}) {
+			t.Fatalf("reply %+v", out)
+		}
+		beta := f.got[0].Pin.Entries[1]
+		if beta.Name != "beta" || beta.Offered || beta.Refusal != skills.RefusedStopped || beta.Text != "" || beta.SHA256 != "" {
+			t.Fatalf("stored beta %+v", beta)
+		}
+		var mp envelope.MessagePayload
+		if err := json.Unmarshal(log.stored()[0].Payload, &mp); err != nil {
+			t.Fatal(err)
+		}
+		if len(mp.Skill.Refused) != 1 || mp.Skill.Refused[0] != (envelope.SkillRefusal{Name: "beta", Code: skills.RefusedStopped}) {
+			t.Fatalf("payload %+v", mp.Skill)
+		}
+	})
+
+	t.Run("every offered skill stopped leaves an empty pin", func(t *testing.T) {
+		f := &fakeSkillPins{stopped: map[string]store.SkillStop{"alpha": {Name: "alpha"}, "beta": {Name: "beta"}}}
+		h, _ := setup(t, f)
+		if out := reply(t, call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))); out.Outcome != skills.OutcomeEmpty || len(out.Offered) != 0 {
+			t.Fatalf("reply %+v", out)
+		}
+	})
+
+	t.Run("an unreadable stop list refuses the pin", func(t *testing.T) {
+		f := &fakeSkillPins{stopsErr: errors.New("db down")}
+		h, log := setup(t, f)
+		if rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin)); rec.Code != http.StatusServiceUnavailable || len(f.got) != 0 || len(log.stored()) != 0 {
+			t.Fatalf("code %d, stored %d, events %d", rec.Code, len(f.got), len(log.stored()))
 		}
 	})
 }

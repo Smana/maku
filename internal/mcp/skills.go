@@ -25,12 +25,18 @@ const SkillsDir = "/workspace/skills"
 // plain answer, not an argument refusal.
 const NoSuchSkill = "No such skill for this run."
 
+// SkillStoppedText is skill_load's answer for a skill a maintainer stopped (D19, outcome stopped):
+// a plain answer, not an error, so the run continues without it.
+const SkillStoppedText = "This skill was stopped by a maintainer. Continue without it."
+
 // SkillStore is the run's pin and its loads; *store.Store implements it.
 type SkillStore interface {
 	SkillPin(ctx context.Context, runID string) (skills.Pin, bool, error)
 	SkillText(ctx context.Context, runID, name string) (text, sha256 string, found bool, err error)
 	RecordSkillLoad(ctx context.Context, runID, name, outcome string) error
 	SkillsLoaded(ctx context.Context, runID string) ([]string, error)
+	// SkillStopped reports whether name is stopped in the repository runID was pinned for.
+	SkillStopped(ctx context.Context, runID, name string) (bool, error)
 }
 
 // skillRoles list the two tools; a run gets them only when the factory pinned it at least one skill.
@@ -92,8 +98,19 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 					Skills []item `json:"skills"`
 				}{Commit: p.Commit, Skills: []item{}}
 				for _, e := range p.Offered() {
-					out.Skills = append(out.Skills, item{Name: e.Name, Description: e.Description, Files: e.Files,
-						Loaded: slices.Contains(loaded, e.Name)})
+					isLoaded := slices.Contains(loaded, e.Name)
+					// D19: a stop made after the pin leaves the skill out. D32: a skill this run already
+					// loaded stays listed, loaded, so the Agent-Skills footer names what the run used.
+					if !isLoaded {
+						stopped, err := st.SkillStopped(ctx, c.Run.ID, e.Name)
+						if err != nil { // listed: skill_load checks the stop again on every call
+							lg.Warn("skill_list: a skill's stop could not be read, it stays listed", "room", c.Run.Room, "run", c.Run.ID)
+						}
+						if stopped {
+							continue
+						}
+					}
+					out.Skills = append(out.Skills, item{Name: e.Name, Description: e.Description, Files: e.Files, Loaded: isLoaded})
 				}
 				return out, nil
 			}},
@@ -124,6 +141,13 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 // loadSkill is one skill_load call before it is recorded and counted: its answer, outcome and error.
 // A served load appends skill_loaded, the name and the commit only.
 func loadSkill(ctx context.Context, st SkillStore, log Log, now func() time.Time, c Caller, name string) (any, string, error) {
+	stopped, err := st.SkillStopped(ctx, c.Run.ID, name)
+	switch {
+	case err != nil:
+		return nil, "error", err
+	case stopped:
+		return mcpwire.Content{"content": []map[string]string{{"type": "text", "text": SkillStoppedText}}}, "stopped", nil
+	}
 	text, sha, found, err := st.SkillText(ctx, c.Run.ID, name)
 	switch {
 	case err != nil:

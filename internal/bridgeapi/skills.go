@@ -19,9 +19,11 @@ import (
 // maxSkillPinBody bounds a pin: 20 offered SKILL.md texts of 32 KiB, their file lists, and the refused.
 const maxSkillPinBody = 2 << 20
 
-// SkillPins stores a run's skill pin; *store.Store implements it.
+// SkillPins stores a run's skill pin and reads the repository's stopped skills; *store.Store
+// implements it.
 type SkillPins interface {
 	PinSkills(ctx context.Context, in store.SkillPinInput) (skills.Pin, bool, error)
+	StoppedSkills(ctx context.Context, repository string) (map[string]store.SkillStop, error)
 }
 
 // pinSkills: POST /v1/skills/pin, the factory alone (skills for task runs). The factory read the
@@ -63,6 +65,11 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 	pin, err := s.withoutSecrets(r.Context(), in.Pin)
 	if err != nil {
 		s.log().Error("pin skills: redact", "room", in.RoomID, "run", in.RunID, errAttr(err))
+		fail(w, http.StatusServiceUnavailable, wire.ReasonLogUnavailable)
+		return
+	}
+	if pin, err = s.withoutStopped(r.Context(), in.Repository, pin); err != nil {
+		s.log().Error("pin skills: stops", "room", in.RoomID, "run", in.RunID, errAttr(err))
 		fail(w, http.StatusServiceUnavailable, wire.ReasonLogUnavailable)
 		return
 	}
@@ -123,6 +130,34 @@ func (s *Server) withoutSecrets(ctx context.Context, p skills.Pin) (skills.Pin, 
 		case bad:
 			p.Entries[i] = skills.Entry{Name: e.Name, Refusal: skills.RefusedSecret}
 		case e.Offered:
+			offered++
+		}
+	}
+	if offered == 0 && p.Outcome == skills.OutcomePinned {
+		p.Outcome = skills.OutcomeEmpty
+	}
+	return p, nil
+}
+
+// withoutStopped refuses, as stopped, every offered skill a maintainer stopped in repository
+// (D19): the run neither lists nor extracts it, and skills_pinned names it refused. Deny-only: it
+// never offers a skill the factory did not. A pin left with nothing offered becomes empty.
+func (s *Server) withoutStopped(ctx context.Context, repository string, p skills.Pin) (skills.Pin, error) {
+	stops, err := s.SkillPins.StoppedSkills(ctx, repository)
+	if err != nil {
+		return skills.Pin{}, err
+	}
+	if len(stops) == 0 {
+		return p, nil
+	}
+	p.Entries = slices.Clone(p.Entries)
+	offered := 0
+	for i, e := range p.Entries {
+		if _, stopped := stops[e.Name]; stopped && e.Offered {
+			p.Entries[i] = skills.Entry{Name: e.Name, Description: e.Description, Refusal: skills.RefusedStopped}
+			continue
+		}
+		if e.Offered {
 			offered++
 		}
 	}

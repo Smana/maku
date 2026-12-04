@@ -20,17 +20,25 @@ import (
 )
 
 type fakeSkillStore struct {
-	pin     skills.Pin
-	texts   map[string]string
-	textErr error
-	loads   []string
+	pin       skills.Pin
+	texts     map[string]string
+	textErr   error
+	loads     []string
+	stopped   map[string]bool
+	stopErr   error
+	textCalls int
 }
 
 func (f *fakeSkillStore) SkillPin(_ context.Context, _ string) (skills.Pin, bool, error) {
 	return f.pin, f.pin.Outcome != "", nil
 }
 
+func (f *fakeSkillStore) SkillStopped(_ context.Context, _, name string) (bool, error) {
+	return f.stopped[name], f.stopErr
+}
+
 func (f *fakeSkillStore) SkillText(_ context.Context, _, name string) (string, string, bool, error) {
+	f.textCalls++
 	if f.textErr != nil {
 		return "", "", false, f.textErr
 	}
@@ -284,5 +292,81 @@ func TestSkillListWarnsWhenAnAnnotatedRunHasNoPin(t *testing.T) {
 	got, _ := json.Marshal(out)
 	if string(got) != `{"commit":"","skills":[]}` || !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") {
 		t.Fatalf("answer %s, log %q", got, buf.String())
+	}
+}
+
+func TestSkillLoadAnswersAStoppedSkill(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		stopErr     error
+		wantLoad    string
+		wantErr     bool
+		wantStopped bool
+	}{
+		{name: "stopped", wantLoad: "a stopped", wantStopped: true},
+		{name: "the stop cannot be read", stopErr: errors.New("db down"), wantLoad: "a error", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := loadStore()
+			st.stopped, st.stopErr = map[string]bool{"a": true}, tc.stopErr
+			log := &memLog{}
+			var counted []string
+			out, err := tool(SkillTools(st, log, time.Now, func(_ context.Context, o string) { counted = append(counted, o) }, nil), "skill_load").
+				Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err %v", err)
+			}
+			if !slices.Equal(st.loads, []string{tc.wantLoad}) || !slices.Equal(counted, []string{strings.Fields(tc.wantLoad)[1]}) {
+				t.Fatalf("loads %v counted %v: recorded and counted once", st.loads, counted)
+			}
+			if st.textCalls != 0 || len(log.drafts) != 0 {
+				t.Fatalf("text reads %d, events %d: a stopped skill is neither read nor announced", st.textCalls, len(log.drafts))
+			}
+			got, _ := json.Marshal(out)
+			if tc.wantStopped && (!strings.Contains(string(got), SkillStoppedText) || strings.Contains(string(got), "Run scripts")) {
+				t.Fatalf("answer %s", got)
+			}
+		})
+	}
+}
+
+func TestSkillListLeavesOutAStoppedSkillUnlessLoaded(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		loads []string
+		want  []string
+	}{
+		{"a stopped skill the run did not load is left out (D19)", nil, []string{"a"}},
+		{"a stopped skill the run loaded stays listed, loaded (D32)", []string{"b served"}, []string{"a", "b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := loadStore()
+			st.pin.Entries = append(st.pin.Entries, skills.Entry{Name: "b", Description: "Use for b.", Offered: true})
+			st.stopped, st.loads = map[string]bool{"b": true}, tc.loads
+			out, err := tool(SkillTools(st, &memLog{}, time.Now, nil, nil), "skill_list").Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := json.Marshal(out)
+			var answer struct {
+				Skills []struct {
+					Name   string `json:"name"`
+					Loaded bool   `json:"loaded"`
+				} `json:"skills"`
+			}
+			if err := json.Unmarshal(got, &answer); err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, s := range answer.Skills {
+				names = append(names, s.Name)
+				if s.Name == "b" && !s.Loaded {
+					t.Fatalf("%s: a kept stopped skill is marked loaded", got)
+				}
+			}
+			if !slices.Equal(names, tc.want) {
+				t.Fatalf("listed %v, want %v", names, tc.want)
+			}
+		})
 	}
 }
