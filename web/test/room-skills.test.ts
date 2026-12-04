@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from "vitest";
+import { mountRoomSkills } from "../src/room-skills";
+
+const resp = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
+
+const room = {
+  enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, stopped: ["chart-check"],
+  runs: [
+    { runID: "aaaaaaaa", role: "implementer", commit: "0123456789", outcome: "pinned", offered: ["chart-check", "release"],
+      refused: { big: "skill_md_too_large" }, loaded: ["chart-check"], stoppedAfterLoad: ["chart-check"], at: "2026-12-20T10:00:00Z" },
+    { runID: "cccccccc", role: "tester", commit: "0123456789", outcome: "pinned", offered: ["release"],
+      refused: {}, loaded: [], stoppedAfterLoad: [], at: "2026-12-20T11:00:00Z" },
+  ],
+};
+
+describe("mountRoomSkills", () => {
+  it("lists each run's offered and loaded skills, refusals, and the later-stopped flag", async () => {
+    const get = vi.fn(async () => resp(room));
+    const host = document.createElement("div");
+    await mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch).refresh();
+
+    expect(host.textContent).toContain("Run aaaaaaaa · implementer · commit 0123456");
+    expect(host.textContent).toContain("Loaded: chart-check");
+    expect(host.textContent).toContain("Offered, not loaded: release");
+    expect(host.textContent).toContain("Not offered: big");
+    expect(host.textContent).toContain("loaded a skill that was later stopped");
+    // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
+    const stops = host.querySelectorAll('button[data-act="stop-skill"]');
+    expect(stops).toHaveLength(1);
+    expect(stops[0].textContent).toBe("Stop release");
+  });
+
+  it("stops a skill with a reason through the shared form, then refreshes", async () => {
+    let posted = "";
+    const get = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posted = String(init.body); return resp({ skill: { name: "release", state: "stopped" } }); }
+      return resp(room);
+    });
+    const host = document.createElement("div");
+    await mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch).refresh();
+
+    (host.querySelector('button[data-act="stop-skill"]') as HTMLButtonElement).click();
+    const form = host.querySelector('form[data-act="stop-skill-reason"]') as HTMLFormElement;
+    expect(form).not.toBeNull();
+    (form.querySelector("textarea") as HTMLTextAreaElement).value = "Wrong target.";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(posted).toContain('"action":"stop"'));
+    expect(posted).toContain("Wrong target.");
+    await vi.waitFor(() => expect(get.mock.calls.filter(([, init]) => !init || init.method !== "POST").length).toBe(2));
+    expect(host.textContent).toContain("release stopped");
+  });
+
+  it("renders nothing when disabled or when no run was pinned", async () => {
+    for (const body of [{ enabled: false }, { enabled: true, runs: [] }]) {
+      const host = document.createElement("div");
+      await mountRoomSkills(host, "bbbbbbbb", vi.fn(async () => resp(body)) as unknown as typeof fetch).refresh();
+      expect(host.childElementCount).toBe(0);
+    }
+  });
+});
