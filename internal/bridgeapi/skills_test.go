@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package bridgeapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/skills"
+	"github.com/Smana/maku/internal/store"
+)
+
+// fakeSkillPins records the input and answers as the store does: the first pin wins.
+type fakeSkillPins struct {
+	got  []store.SkillPinInput
+	pins map[string]skills.Pin
+}
+
+func (f *fakeSkillPins) PinSkills(_ context.Context, in store.SkillPinInput) (skills.Pin, bool, error) {
+	f.got = append(f.got, in)
+	if p, ok := f.pins[in.RunID]; ok {
+		return p, false, nil
+	}
+	if f.pins == nil {
+		f.pins = map[string]skills.Pin{}
+	}
+	stored := in.Pin
+	stored.Entries = slices.Clone(in.Pin.Entries)
+	for i := range stored.Entries {
+		stored.Entries[i].Text = ""
+	}
+	f.pins[in.RunID] = stored
+	return stored, true, nil
+}
+
+// secretRedactor flags any payload holding SECRET.
+type secretRedactor struct{}
+
+func (secretRedactor) Payload(_ context.Context, raw json.RawMessage) (json.RawMessage, []string, error) {
+	if bytes.Contains(raw, []byte("SECRET")) {
+		return raw, []string{"generic-api-key"}, nil
+	}
+	return raw, nil, nil
+}
+
+const pinCommit = "0123456789abcdef0123456789abcdef01234567"
+
+func offeredEntry(name, text string) skills.Entry {
+	return skills.Entry{Name: name, Description: name + " skill", Offered: true, SHA256: skills.SHA256Hex([]byte(text)), Text: text}
+}
+
+func pinBody(pin skills.Pin) map[string]any {
+	return map[string]any{"roomID": room, "runID": runA, "repository": "Smana/maku", "role": "implementer", "pin": pin}
+}
+
+func TestPinSkillsRoute(t *testing.T) {
+	const bodyA, bodyB = "# alpha\nDo the alpha thing.\n", "# beta\nDo the beta thing.\n"
+	pin := skills.Pin{Commit: pinCommit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{
+		offeredEntry("alpha", bodyA), offeredEntry("beta", bodyB),
+		{Name: "gamma", Refusal: skills.RefusedRoles},
+	}}
+	setup := func(t *testing.T) (http.Handler, *memLog, *fakeSkillPins) {
+		t.Helper()
+		s, log, _ := newServer(t)
+		s.OutputClient = factory
+		s.Redactor = secretRedactor{}
+		f := &fakeSkillPins{}
+		s.SkillPins = f
+		return s.Routes(), log, f
+	}
+	noText := func(t *testing.T, log *memLog, texts ...string) {
+		t.Helper()
+		for _, e := range log.stored() {
+			for _, x := range texts {
+				if strings.Contains(string(e.Payload), x) {
+					t.Fatalf("payload holds SKILL.md text %q: %s", x, e.Payload)
+				}
+			}
+		}
+	}
+
+	t.Run("pins two offered and one refused, appends one message", func(t *testing.T) {
+		h, log, f := setup(t)
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+		var out struct {
+			Commit, Outcome string
+			Offered         []string
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Commit != pinCommit || out.Outcome != "pinned" || !slices.Equal(out.Offered, []string{"alpha", "beta"}) {
+			t.Fatalf("reply %+v", out)
+		}
+		if len(f.got) != 1 || f.got[0].Repository != "Smana/maku" || f.got[0].Role != "implementer" {
+			t.Fatalf("stored %+v", f.got)
+		}
+		evs := log.stored()
+		if len(evs) != 1 {
+			t.Fatalf("%d events", len(evs))
+		}
+		e := evs[0]
+		if e.Type != envelope.Message || e.Actor != (envelope.Actor{Kind: envelope.ActorSystem, ID: envelope.BrokerActor}) ||
+			e.Origin != envelope.OriginBroker || e.RunID != runA {
+			t.Fatalf("event %+v", e)
+		}
+		var mp envelope.MessagePayload
+		if err := json.Unmarshal(e.Payload, &mp); err != nil {
+			t.Fatal(err)
+		}
+		if mp.Kind != envelope.KindSkillsPinned || mp.Skill == nil || !slices.Equal(mp.Skill.Offered, []string{"alpha", "beta"}) ||
+			len(mp.Skill.Refused) != 1 || mp.Skill.Refused[0] != (envelope.SkillRefusal{Name: "gamma", Code: skills.RefusedRoles}) {
+			t.Fatalf("payload %s", e.Payload)
+		}
+		for _, n := range []string{"alpha", "beta", "gamma"} {
+			if !strings.Contains(mp.Text, n) {
+				t.Fatalf("text %q misses %s", mp.Text, n)
+			}
+		}
+		noText(t, log, bodyA, bodyB)
+		if k := log.keys[room+"/broker:skills:"+runA+"/1"]; k != 1 {
+			t.Fatalf("origin client key %v", log.keys)
+		}
+	})
+
+	t.Run("the same run again answers the first pin and appends nothing", func(t *testing.T) {
+		h, log, _ := setup(t)
+		call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		other := skills.Pin{Commit: strings.Repeat("a", 40), Outcome: skills.OutcomePinned, Entries: []skills.Entry{offeredEntry("delta", "x")}}
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(other))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), pinCommit) || strings.Contains(rec.Body.String(), "delta") {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+		if n := len(log.stored()); n != 1 {
+			t.Fatalf("%d events", n)
+		}
+	})
+
+	t.Run("a flagged text is refused as secret_found", func(t *testing.T) {
+		h, log, f := setup(t)
+		leaky := skills.Pin{Commit: pinCommit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{
+			offeredEntry("alpha", bodyA), offeredEntry("leaky", "token SECRET here")}}
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(leaky))
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "leaky") {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+		got := f.got[0].Pin.Entries[1]
+		if got.Name != "leaky" || got.Offered || got.Refusal != skills.RefusedSecret || got.Text != "" || got.SHA256 != "" {
+			t.Fatalf("entry %+v", got)
+		}
+		if !f.got[0].Pin.Entries[0].Offered {
+			t.Fatalf("alpha should stay offered")
+		}
+		noText(t, log, "SECRET", bodyA)
+	})
+
+	t.Run("every skill flagged makes the pin empty", func(t *testing.T) {
+		h, _, f := setup(t)
+		leaky := skills.Pin{Commit: pinCommit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{offeredEntry("leaky", "SECRET")}}
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(leaky))
+		if rec.Code != http.StatusOK || f.got[0].Pin.Outcome != skills.OutcomeEmpty {
+			t.Fatalf("code %d: %s %+v", rec.Code, rec.Body, f.got)
+		}
+	})
+
+	t.Run("a principal other than the factory is not permitted", func(t *testing.T) {
+		h, log, f := setup(t)
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:system:other", pinBody(pin))
+		if rec.Code != http.StatusForbidden || reason(t, rec) != "not_permitted" || len(f.got) != 0 || len(log.stored()) != 0 {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+	})
+
+	t.Run("a bad pin, room, role or field is bad_message", func(t *testing.T) {
+		bad := pin
+		bad.Entries = slices.Clone(pin.Entries)
+		bad.Entries[0].SHA256 = strings.Repeat("0", 64)
+		badRoom := pinBody(pin)
+		badRoom["roomID"] = "NOT AN ID"
+		badRole := pinBody(pin)
+		badRole["role"] = "judge"
+		extra := pinBody(pin)
+		extra["extra"] = true
+		for name, body := range map[string]map[string]any{"hash mismatch": pinBody(bad), "room": badRoom, "role": badRole, "unknown field": extra} {
+			t.Run(name, func(t *testing.T) {
+				h, log, f := setup(t)
+				rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, body)
+				if rec.Code != http.StatusBadRequest || reason(t, rec) != "bad_message" || len(f.got) != 0 || len(log.stored()) != 0 {
+					t.Fatalf("code %d: %s", rec.Code, rec.Body)
+				}
+			})
+		}
+	})
+
+	t.Run("no store serves 404", func(t *testing.T) {
+		s, _, _ := newServer(t)
+		s.OutputClient = factory
+		rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("code %d", rec.Code)
+		}
+	})
+}
