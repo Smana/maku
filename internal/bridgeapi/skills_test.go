@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -207,6 +208,55 @@ func TestPinSkillsRoute(t *testing.T) {
 		rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("code %d", rec.Code)
+		}
+	})
+
+	t.Run("a flagged description is cleared and the entry refused", func(t *testing.T) {
+		for name, e := range map[string]skills.Entry{
+			"offered": {Name: "leaky", Description: "uses SECRET", Offered: true, SHA256: skills.SHA256Hex([]byte("ok")), Text: "ok"},
+			"refused": {Name: "leaky", Description: "uses SECRET", Refusal: skills.RefusedRoles},
+		} {
+			t.Run(name, func(t *testing.T) {
+				h, log, f := setup(t)
+				p := skills.Pin{Commit: pinCommit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{offeredEntry("alpha", bodyA), e}}
+				rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(p))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("code %d: %s", rec.Code, rec.Body)
+				}
+				got := f.got[0].Pin.Entries[1]
+				if got.Description != "" || got.Text != "" || got.Offered || got.Refusal != skills.RefusedSecret {
+					t.Fatalf("entry %+v", got)
+				}
+				noText(t, log, "SECRET")
+			})
+		}
+	})
+
+	t.Run("a failed append is retried into exactly one event", func(t *testing.T) {
+		h, log, _ := setup(t)
+		log.refuse = func(envelope.Draft) error { return errors.New("down") }
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if rec.Code != http.StatusServiceUnavailable || len(log.stored()) != 0 {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
+		}
+		log.refuse = nil
+		rec = call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if rec.Code != http.StatusOK || len(log.stored()) != 1 {
+			t.Fatalf("code %d: %s, %d events", rec.Code, rec.Body, len(log.stored()))
+		}
+		call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if n := len(log.stored()); n != 1 {
+			t.Fatalf("%d events", n)
+		}
+	})
+
+	t.Run("an unknown room is 404 no_room", func(t *testing.T) {
+		h, _, _ := setup(t)
+		pb := pinBody(pin)
+		pb["roomID"] = "zzzzzzzz"
+		rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pb)
+		if rec.Code != http.StatusNotFound || reason(t, rec) != "no_room" {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body)
 		}
 	})
 }

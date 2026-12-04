@@ -72,13 +72,13 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 		s.logFailure(w, err, "pin skills", "room", in.RoomID, "run", in.RunID)
 		return
 	}
-	if inserted {
-		if err := s.appendPinned(r.Context(), in.RoomID, in.RunID, in.Role, stored); err != nil {
-			s.log().Warn("pin skills: room message not appended", "room", in.RoomID, "run", in.RunID, errAttr(err))
-		}
-		if s.Metrics != nil {
-			s.Metrics.SkillPin(r.Context(), stored.Outcome)
-		}
+	// Always append: the origin key dedupes, so a retry after a failed append fills the gap.
+	if err := s.appendPinned(r.Context(), in.RoomID, in.RunID, in.Role, stored); err != nil {
+		s.logFailure(w, err, "pin skills: room message", "room", in.RoomID, "run", in.RunID)
+		return
+	}
+	if inserted && s.Metrics != nil {
+		s.Metrics.SkillPin(r.Context(), stored.Outcome)
 	}
 	out := struct {
 		Commit  string   `json:"commit"`
@@ -91,30 +91,40 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-// withoutSecrets refuses, as secret_found, every offered skill whose SKILL.md the redactor flags:
-// nothing unredacted is stored. A pin left with nothing offered becomes empty.
+// withoutSecrets refuses, as secret_found, every skill whose description or SKILL.md the redactor
+// flags, offered or not, and clears both from the entry: nothing unredacted is stored. A pin left
+// with nothing offered becomes empty.
 func (s *Server) withoutSecrets(ctx context.Context, p skills.Pin) (skills.Pin, error) {
 	if s.Redactor == nil {
 		return p, nil
 	}
-	offered := 0
-	for i, e := range p.Entries {
-		if !e.Offered {
-			continue
+	flagged := func(text string) (bool, error) {
+		if text == "" {
+			return false, nil
 		}
-		raw, err := json.Marshal(map[string]string{"text": e.Text})
+		raw, err := json.Marshal(map[string]string{"text": text})
 		if err != nil {
-			return skills.Pin{}, err
+			return false, err
 		}
 		_, found, err := s.Redactor.Payload(ctx, raw)
+		return len(found) > 0, err
+	}
+	p.Entries = slices.Clone(p.Entries)
+	offered := 0
+	for i, e := range p.Entries {
+		bad, err := flagged(e.Description)
+		if err == nil && !bad && e.Offered {
+			bad, err = flagged(e.Text)
+		}
 		if err != nil {
 			return skills.Pin{}, err
 		}
-		if len(found) > 0 {
-			p.Entries[i] = skills.Entry{Name: e.Name, Description: e.Description, Refusal: skills.RefusedSecret}
-			continue
+		switch {
+		case bad:
+			p.Entries[i] = skills.Entry{Name: e.Name, Refusal: skills.RefusedSecret}
+		case e.Offered:
+			offered++
 		}
-		offered++
 	}
 	if offered == 0 && p.Outcome == skills.OutcomePinned {
 		p.Outcome = skills.OutcomeEmpty
