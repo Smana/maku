@@ -1,0 +1,32 @@
+# Rate-limit budget alerts, rendered with monitoring.rateLimit.domain.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - {series: 'ratelimit_service_rate_limit_over_limit{namespace="maku", domain="agent-router", key1="agent"}', values: '0x5 0+1000x20'}
+      - {series: 'ratelimit_service_global_shadow_mode{namespace="maku"}', values: '0x5 0+1x20'}
+      - {series: 'up{namespace="maku", pod="agent-ratelimit-0"}', values: '1x30'}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentBudgetShadowOverrun
+        exp_alerts:
+          - exp_labels: {severity: info, key1: agent}
+      - {eval_time: 15m, alertname: AgentBudgetRefused, exp_alerts: []}
+      - {eval_time: 15m, alertname: AgentRateLimitDown, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'ratelimit_service_rate_limit_over_limit{namespace="maku", domain="agent-router", key1="fleet_agents"}', values: '0x5 0+1000x20'}
+      - {series: 'ratelimit_service_global_shadow_mode{namespace="maku"}', values: '0x30'}
+      - {series: 'up{namespace="maku", pod="agent-ratelimit-0"}', values: '1x30'}
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentBudgetRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, key1: fleet_agents}
+      - {eval_time: 15m, alertname: AgentBudgetShadowOverrun, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - {series: 'up{namespace="maku", pod="agent-ratelimit-0"}', values: '0x30'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: AgentRateLimitDown, exp_alerts: [{exp_labels: {severity: warning}}]}

@@ -28,10 +28,6 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 | `RoomChatProofRefusalsHigh` | More than five security-relevant chat proof refusals on `maku_rooms_chat_proof_total` (`invalid_sig`, `replay`, `text_hash_mismatch`, `action_mismatch`, `target_mismatch`, `not_requester`, or `downgrade_refused`) for a provider in 10 min | — | Break down by `result` (`sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m]))`) and read the broker's logs: a burst points to a compromised adapter, an out-of-sync signing secret, or probing against `/api/chat/*` ([security controls]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})) |
 
 
-`RoomWebhookDisabled` fires on `max by (subscriber) (maku_rooms_webhook_disabled) == 1`. The rule lives in
-ai-native-ref's `vmrule-agent-factory.yaml`, which comes with ai-native-ref's PR F: until it merges, nothing alerts.
-
-
 ## Factory alerts
 
 | Alert | Fires when | For | First step |
@@ -59,6 +55,7 @@ ai-native-ref's `vmrule-agent-factory.yaml`, which comes with ai-native-ref's PR
 | `FactoryMergeGateNotRequired` | `min by (repository) (maku_factory_merge_gate_required) == 0` | 30 min | The repository's ruleset no longer requires `maku/merge-gate` from the App that posts it: [branch protection for the merge gate]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}}) |
 | `FactoryMergeGateRulesUnread` | `increase(maku_factory_merge_gate_rules_unread_total[30m]) > 0` | 30 min | The gauge is stale: the factory's log names the failed read (the merger App id file, the repository, or the branch rules) |
 | `AgentFactoryPrivateCodeUnacknowledged` | `max by (repository) (maku_factory_private_code_unacknowledged) == 1` | 15 min | A served repository is private code without `spec.privateCode.acknowledged`: set it on the `Repository`, or stop serving it ([private code]({{< relref "/docs/install/_index.md#private-code" >}})). The next release refuses it |
+| `AgentModelRefusalsHigh` | At least three model-provider refusals in 1 h for one cause and role; a counter's first refusal counts | — | Read the fleet page by cause: `quota` is the provider's limit, `content_filter` is the task or prompt; affected runs end without a result |
 | `FactoryRoutinePaused` | `max by (repository, routine) (maku_factory_routine_paused) == 1` (info) | 5 min | Inspect state with `maku routine status <repo> <routine>` and resume with `maku routine resume <repo> <routine>` when ready |
 | `FactoryUpkeepBudgetExhausted` | `system:upkeep` spent reached `budgets.upkeepDailyUSD` (> 0) or cron upkeep skipped with `reason="upkeep_budget"` | 5 min | Human-triggered tasks and manual runs continue unaffected; inspects today's ledger or wait for 00:00 UTC reset ([Budget signals]({{< relref "/docs/operate/failures.md#budget-signals" >}})) |
 
@@ -73,6 +70,7 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 | `EgressProxyDown` | No egress proxy replica is up; rendered in `networkPolicies.mode kubernetes` | 5 min | `kubectl get pods -l app.kubernetes.io/name=egress-proxy`. The runs' HTTPS fails |
 | `MakuEgressInstallClosedRefusal` | The egress proxy refused a run's CONNECT to a host of its install set (GitHub's release hosts) after the set closed; rendered in `networkPolicies.mode kubernetes` | none | `kubectl logs -l app.kubernetes.io/name=egress-proxy \| grep install_closed` names the run; read its steps for the download it tried |
 | `AgentSandboxPodPending` | A pod in the runs namespace has been `Pending` 15 min; rendered with `kubeStateMetrics` | 15 min | `kubectl describe pod -n <runs namespace> <pod>`: capacity, the sandbox RuntimeClass's nodes, the runs quota |
+| `AgentTraceCollectorDropping` | The collector refuses spans or fails to export them; group `maku-traces`, rendered with `monitoring.traces.collectorJob` | 10 min | The fleet page's trace pipeline distinguishes refusal (memory limiter or malformed batch) from export failure (trace store down or unreachable) |
 
 ## Slack alerts
 
@@ -92,3 +90,12 @@ No series, no alert: on a release without a gauge the expression is empty, so a 
 | `AgentGatewayUnauthorizedBurst` | More than 20 `JwtAuth` or `Authorization` refusals in 5 min | — | Replayed or foreign tokens, or a caller whose token projection broke |
 | `AgentGatewayCostUnpriced` | A catalog lookup other than `Exact`, by caller, model and status | — | `Missing` or `Unpriced`: add the model to `meter.prices` (or `maku-gateway.modelCatalog.prices`). `NoCatalog`: the catalog is not mounted |
 | `AgentCostCrossCheckMismatch` | A run's ledger total and the gateway's priced cost differ by more than max(1 %, $0.01) once its cost stopped moving, or the gateway priced spend the ledger never saw | 15 min | Neither side is presumed right: a double charge, a lost ledger write, a catalog price that differs from `meter.prices`, an unpriced lookup, a scrape gap |
+| `AgentGatewayMCPErrorRatioHigh` | Over 10 % of MCP calls to a server fail, with more than five failures in 10 min; requires agentgateway 1.8's `outcome` label and is silent on older proxies | 10 min | Split by method and outcome on the gateway page; the access log names each failed call |
+| `AgentRunTokenSpendHigh` | One run spent over 5M input and output tokens in 8 h | 5 min | Compare its cost with its tier; the factory's USD caps should have stopped it first. Revoke the run by hand if needed |
+| `AgentFleetTokenSpendHigh` | Runs together spent over 10M input and output tokens in 1 h | 5 min | Find the noisiest run in tokens per agent and stop it if needed |
+| `AgentCacheReadZero` | An Anthropic run passed 100k input tokens, is still spending, and never read the prompt cache | — | Read the run log for `prompt cache NOT applied`; every step is paying full input price |
+| `AgentCacheReadShareLow` | An Anthropic run read under 60 % of at least 200k input tokens from cache over 15 min | — | One condensation or resume can dip one window; a persistent low share means the tool list or dynamic prompt changed |
+| `AgentRateLimitDown` | No configured rate-limit pod is up; group `maku-budgets` | 5 min | The gateway fails open and budgets count nothing; restore `monitoring.rateLimit.podPrefix` pods |
+| `AgentBudgetShadowOverrun` | Shadow mode admitted reference tokens over a budget in 10 min (info) | — | Nothing was refused. Judge each would-be refusal before enforcing |
+| `AgentBudgetRefused` | Enforcing mode counted reference tokens over a budget; subsequent calls get 429 | — | Read the harness's 429 and the run's cost against its tier; the factory's caps should have stopped it first |
+| `AgentCacheMarkerMissing` | A harness logged `prompt cache NOT applied`; LogsQL in `VMRule/maku-logs` | — | A harness SDK upgrade moved the patched model-call method. Roll back the harness image, then fix the patch |

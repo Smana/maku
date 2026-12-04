@@ -15,7 +15,7 @@ rules:
       summary: "No room-broker replica is up"
       description: "Runs keep working and their bridges buffer, but nothing reaches the room log. kubectl get pods -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=31"
   - alert: RoomLogAppendErrors
     expr: sum(increase(maku_rooms_append_errors_total[10m])) > 0
     for: 10m
@@ -25,7 +25,7 @@ rules:
       summary: "The room log is refusing appends"
       description: "The rooms database refuses writes the broker sends it. Check the database the broker's DSN names, and the broker's log: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep -i append"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=32"
   - alert: RoomRedactionsSpike
     expr: sum(increase(maku_rooms_redactions_total[15m])) > 20
     labels:
@@ -34,7 +34,7 @@ rules:
       summary: "More than 20 secrets redacted from room logs in 15 minutes"
       description: "An agent is handling credentials. Read the rooms with the newest redactions: SELECT room_id, seq, redactions FROM events WHERE redactions <> '{}' ORDER BY ts DESC LIMIT 20"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=32"
   # The gauge exists for every room with a Running run, whatever its phase: the room turns
   # AwaitingHuman at 30 min silent, and the series must outlive that flip.
   - alert: RoomStalled
@@ -45,7 +45,7 @@ rules:
       summary: "Room {{ $labels.room }} has a running run and no event for 30 minutes"
       description: "The run is Running but silent, and the room shows AwaitingHuman. Find its run: kubectl get agentrun -n __RUNS_NAMESPACE__ -o custom-columns=RUN:.metadata.name,ROOM:.spec.roomRef | grep {{ $labels.room }}, then read its bridge: kubectl logs -n __RUNS_NAMESPACE__ <the run's pod> -c room-bridge"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=37"
   # A stall or a 400 is a bridge/harness contract break, not load: alert on any.
   - alert: RoomBridgeHarnessStalled
     expr: sum by (reason) (increase(maku_rooms_bridge_harness_stalls_total[10m])) > 0
@@ -55,7 +55,7 @@ rules:
       summary: "A bridge cannot move past the harness log ({{ $labels.reason }})"
       description: "The bridge's cursor holds and its room was told a harness_error with code {{ $labels.reason }}, so the transcript stops there. List room runs: kubectl get agentrun -n __RUNS_NAMESPACE__ -o custom-columns=RUN:.metadata.name,ROOM:.spec.roomRef, then read the bridge: kubectl logs -n __RUNS_NAMESPACE__ <the run's pod> -c room-bridge"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=33"
   - alert: RoomBridgeItemsRefused
     expr: sum(increase(maku_rooms_bridge_items_stubbed_total{reason="refused"}[10m])) > 0
     labels:
@@ -64,7 +64,7 @@ rules:
       summary: "The broker refused harness items, kept as stubs in the room log"
       description: "The broker answered 400 to a lone item: the bridge and the broker disagree on the envelope. Read the broker's refusals: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep 'bridge item refused'"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=33"
   # Harness content the log cannot hold as sent: a value PostgreSQL rejects (a NUL in tool output)
   # or keys that collide once redacted. Expected now and then, so info.
   - alert: RoomBridgeItemsUnstorable
@@ -75,7 +75,7 @@ rules:
       summary: "Harness items were kept as stubs ({{ $labels.reason }})"
       description: "invalid_value: the store rejected a value; key_collision: keys collide once redacted. Neither loses the slot. Read the broker: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep -E 'payload refused by the database|keys collide once redacted'"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=33"
   # The broker's held keys stop verifying 24h after the last fetch: 6h leaves time to act.
   - alert: RoomAuthnJWKSStale
     expr: time() - max by (issuer) (maku_rooms_authn_jwks_last_refresh_timestamp_seconds) > 6 * 3600
@@ -86,7 +86,7 @@ rules:
       summary: "The broker has not refreshed {{ $labels.issuer }}'s JWKS for 6 hours"
       description: "At 24 hours its held keys stop verifying and every token from that issuer is refused. Check the broker's egress to the issuer: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep jwks"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=34"
   # The human issuer's verifier is lazy: an IdP unreachable since the broker started leaves no
   # series at all, which the age alert above cannot see.
   - alert: RoomAuthnHumanIssuerNeverFetched
@@ -98,7 +98,7 @@ rules:
       summary: "The broker has never fetched the human issuer's JWKS"
       description: "Every human is refused until it does. Check the broker's egress to __HUMAN_ISSUER__: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep jwks"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=34"
   - alert: RoomRejectedActionsSpike
     expr: sum(increase(maku_rooms_rejected_actions_total[10m])) > 30
     labels:
@@ -107,7 +107,7 @@ rules:
       summary: "The broker refused more than 30 actions in 10 minutes"
       description: "A client is probing the role matrix, or a UI bug is sending actions a role cannot take. Break down by reason: sum by (reason) (increase(maku_rooms_rejected_actions_total[10m]))"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=16"
   # A stuck verdict retries at most every 15 min plus a 15 s tick: the error window must outlast
   # that gap, or every gap resets `for`.
   - alert: RoomVerdictsNotReachingGitHub
@@ -119,7 +119,7 @@ rules:
       summary: "Agents' review verdicts have not reached GitHub for 30 minutes"
       description: "They stay in the room and the factory still reads them there. Check the broker's GitHub App key and its egress to api.github.com, then the broker log: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep -i verdict"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=15"
   - alert: RoomApprovalPendingTooLong
     expr: max(maku_rooms_approvals_oldest_pending_seconds) > 900
     labels:
@@ -128,7 +128,7 @@ rules:
       summary: "An approval has waited more than 15 minutes"
       description: "A run is parked, keeping its sandbox and spending no tokens. Open the room and decide; unattended rooms auto-deny at spec.approvals.ttl."
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=12"
   # Three given-up deliveries disable a subscriber until its generation is bumped. The series exists
   # only while the broker's config declares a webhook.
   - alert: RoomWebhookDisabled
@@ -140,7 +140,7 @@ rules:
       summary: "The broker disabled its webhook subscriber {{ $labels.subscriber }}: its events are not delivered"
       description: "Three deliveries were given up. Fix the receiver (its key, or the service behind it), bump generation on the webhooks entry in the broker's config and restart the broker: a webhooks change applies only at restart. The events of the disabled window are not replayed."
       runbook_url: "__DOCS__/operations/factory.md#webhooks"
-      dashboard: "/d/agent-factory"
+      dashboard: "/d/agent-factory?viewPanel=49"
   # RunLore's knowledge endpoint (EX11), rendered only with maku.broker.roomTools.knowledge.url: more
   # than half the forwarded calls failed or timed out, held 30 minutes. A role or arguments the broker
   # refused are not the endpoint's failure, so the ratio leaves them out.
@@ -155,7 +155,7 @@ rules:
       summary: "More than half of the knowledge base calls fail"
       description: "Triager runs get knowledge_unavailable or knowledge_timeout from kb_search and kb_get, and investigate without RunLore's knowledge base. Check the endpoint broker.roomTools.knowledge.url names, and the broker's log: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep 'knowledge call failed'"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=35"
   # Elevated chat proof refusals (v5 Observability): signals a compromised adapter, a rotated signing
   # secret out of sync with maku-broker, or probing against /api/chat/*.
   - alert: RoomChatProofRefusalsHigh
@@ -166,4 +166,4 @@ rules:
       summary: "More than five chat proof refusals for {{ $labels.provider }} in ten minutes"
       description: "The broker refused more than five chat requests from {{ $labels.provider }} with security-relevant proof errors in ten minutes (invalid_sig, replay, text_hash_mismatch, action_mismatch, target_mismatch, not_requester or downgrade_refused). Break down by result: sum by (provider, result) (increase(maku_rooms_chat_proof_total[10m])), and read the broker's logs: kubectl logs -n __NAMESPACE__ -l app.kubernetes.io/name=room-broker | grep -i chat"
       runbook_url: "__DOCS__/operations/failures.md#room-alerts"
-      dashboard: "/d/agent-room"
+      dashboard: "/d/agent-room?viewPanel=36"

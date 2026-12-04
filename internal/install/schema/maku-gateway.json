@@ -185,6 +185,29 @@
       "properties": {
         "allowFrom": {"description": "NetworkPolicy peers allowed to scrape :15020.", "type": "array", "items": {"type": "object"}}
       }
+    },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backendRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"},
+            "namespace": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"},
+            "port": {"$ref": "#/definitions/port"}
+          }
+        },
+        "serviceName": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"},
+        "collector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "podLabels": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }
+      }
     }
   },
   "definitions": {

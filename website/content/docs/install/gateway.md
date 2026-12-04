@@ -36,6 +36,7 @@ flowchart LR
 - [Metering the runs](#metering-the-runs)
 - [The planner and the classifier](#the-planner-and-the-classifier)
 - [Network](#network)
+- [Traces](#traces)
 - [Proving it](#proving-it)
 
 ## The seam
@@ -143,6 +144,7 @@ disagree about [the clients](#the-planner-and-the-classifier).
 | `timeouts` | `runs: 600s`, `clients: 60s` | A long completion must not be cut; the clients' own deadlines are 20 s and 5 s |
 | `networkPolicy.mode` | `""` (kubernetes) | `kubernetes`, `cilium` or `none`; see [Network](#network) |
 | `metrics.allowFrom` | none | NetworkPolicy peers allowed to scrape the proxy's `:15020` |
+| `tracing` | off | `backendRef` names an OTLP/gRPC collector, `serviceName` overrides the span service, and `collector.podLabels` confines egress; every request is traced |
 | `gcpCredentials` | `source: metadata` | Where a `vertex` provider's token comes from: `metadata` (GKE Workload Identity), or `external` with `configMap` and `key` (`credentials.json`), an `external_account` credential; see [Outside GKE](#outside-gke-workload-identity-federation) |
 | `proxy.env`, `proxy.sidecars`, `proxy.volumes` | none | Merged into the proxy pod the controller generates: env on the `agentgateway` container, sidecars and their volumes. A sidecar brings its own security context, resources, probes and egress |
 
@@ -491,6 +493,7 @@ same calls to the broker's `jwt.sub` and the route, which is enough for dashboar
 | in | `metrics.allowFrom` (in `cilium` mode, label selectors only) | 15020 |
 | out | the cluster DNS | 53 |
 | out | the controller (`networkPolicy.controller`) | 9978 (xDS) |
+| out | the trace collector, when `tracing.backendRef.name` is set | `tracing.backendRef.port` (default 4317) |
 | out | each provider: its `egress.peers`, else its `egress.cidrs`, else any address outside `networkPolicy.exceptCIDRs` | the provider's port |
 | out | with a `vertex` provider, the GKE metadata server (`169.254.169.254/32`, `169.254.169.252/32`) | 80, 988 |
 | out | with a `vertex` provider and `gcpCredentials.source: external`, `sts.googleapis.com` instead of the metadata server | 443 |
@@ -498,6 +501,29 @@ same calls to the broker's `jwt.sub` and the route, which is enough for dashboar
 `cilium` renders the same as a CiliumNetworkPolicy, with each provider by FQDN. Use it only for
 providers outside the cluster. `none` renders no policy. The JWKS is not on the list: the controller
 fetches it, so the controller's own network policy must allow the JWKS source.
+
+## Traces
+
+Set `tracing.backendRef` to export every request's span over OTLP/gRPC. `randomSampling` is `true`:
+there is no sampling. A caller's W3C trace context makes the gateway span a child of the run's trace;
+a call without one starts a trace.
+
+```yaml
+tracing:
+  backendRef: {name: agent-traces-collector, namespace: observability, port: 4317}
+  serviceName: ""  # empty: the Gateway's name
+  collector:
+    podLabels: {app.kubernetes.io/name: agent-traces-collector}
+```
+
+`collector.podLabels` is required with a backend: both NetworkPolicy modes open only those pods on
+the backend port. A collector Service in another namespace also needs a `ReferenceGrant` there,
+allowing `AgentgatewayPolicy` from the gateway namespace to reference that Service.
+
+The span's `service.name` is the gateway name unless `serviceName` overrides it. Attributes include
+the verified subject as `agent.principal`, the method, model and status. The chart removes `http.path`
+and `mcp.error.message`: request paths and error text can contain caller-controlled content and must
+not become telemetry.
 
 ## Proving it
 

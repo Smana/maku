@@ -264,6 +264,29 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "alsoCover": {"description": "Components another release installs, to cover with rules and dashboards.", "type": "array", "items": {"type": "string", "enum": ["rooms", "run-path", "gateway", "slack"]}, "uniqueItems": true},
+        "gateway": {
+          "description": "The model gateway the dashboards and rules read.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"},
+            "namespace": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"}
+          }
+        },
+        "traces": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"collectorJob": {"type": "string", "pattern": "^[A-Za-z0-9_./-]*$"}}
+        },
+        "rateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "domain": {"type": "string", "pattern": "^[A-Za-z0-9_.-]*$"},
+            "podPrefix": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"}
+          }
+        },
         "serviceMonitor": {
           "description": "ServiceMonitors for the broker and the factory; PodMonitors for the run-controller, the egress proxy (mode kubernetes) and the model-gateway proxies (maku-gateway.enabled).",
           "type": "object",
@@ -301,7 +324,9 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "labels": {"description": "The sidecar's label set. Empty: grafana_dashboard: \"1\". Set: replaces it.", "type": "object", "additionalProperties": {"type": "string"}},
-            "annotations": {"description": "Added to each ConfigMap, e.g. grafana_folder.", "type": "object", "additionalProperties": {"type": "string"}}
+            "annotations": {"description": "Added to each ConfigMap, e.g. grafana_folder.", "type": "object", "additionalProperties": {"type": "string"}},
+            "logs": {"type": "object", "additionalProperties": false, "properties": {"type": {"type": "string", "enum": ["", "victorialogs"]}}},
+            "traces": {"type": "object", "additionalProperties": false, "properties": {"uid": {"type": "string", "pattern": "^[A-Za-z0-9_-]*$"}}}
           }
         }
       }

@@ -75,6 +75,17 @@ spec:
           podSelector:
             matchLabels: {{- toYaml $v.networkPolicy.controller.labels | nindent 14 }}
       ports: [{port: {{ $v.networkPolicy.controller.port }}, protocol: TCP}]
+    {{- $t := $v.tracing | default dict }}
+    {{- $tb := $t.backendRef | default dict }}
+    {{- if $tb.name }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $tb.namespace | default $.Release.Namespace }}
+          podSelector:
+            matchLabels: {{- toYaml $v.tracing.collector.podLabels | nindent 14 }}
+      ports: [{port: {{ $tb.port | default 4317 }}, protocol: TCP}]
+    {{- end }}
     {{- range $d := $dials }}
     # provider {{ $d.name }}{{ with $d.host }} ({{ . }}){{ end }}
     - to:
@@ -190,6 +201,19 @@ spec:
       toPorts:
         - ports:
             - {port: {{ $v.networkPolicy.controller.port | quote }}, protocol: TCP}
+    {{- $t := $v.tracing | default dict }}
+    {{- $tb := $t.backendRef | default dict }}
+    {{- if $tb.name }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $tb.namespace | default $.Release.Namespace }}
+            {{- range $k, $val := $v.tracing.collector.podLabels }}
+            k8s:{{ $k }}: {{ $val }}
+            {{- end }}
+      toPorts:
+        - ports:
+            - {port: {{ $tb.port | default 4317 | quote }}, protocol: TCP}
+    {{- end }}
     {{- range $d := $dials }}
     - toFQDNs:
         - matchName: {{ $d.host }}

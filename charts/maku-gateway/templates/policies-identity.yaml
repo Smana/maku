@@ -113,6 +113,30 @@ spec:
   frontend:
     http:
       maxBufferSize: 8Mi
+    {{- $t := $v.tracing | default dict }}
+    {{- $tb := $t.backendRef | default dict }}
+    {{- if $tb.name }}
+    {{- if not (dig "collector" "podLabels" dict $t) }}
+    {{- fail "tracing.collector.podLabels: name the collector's pods so the proxy's network policy reaches only them" }}
+    {{- end }}
+    tracing:
+      backendRef:
+        name: {{ $tb.name }}
+        namespace: {{ $tb.namespace | default $.Release.Namespace }}
+        port: {{ $tb.port | default 4317 }}
+      protocol: GRPC
+      randomSampling: "true"
+      resources:
+        - name: service.name
+          expression: {{ printf "%q" ($t.serviceName | default $v.name) | squote }}
+      attributes:
+        remove:
+          - http.path
+          - mcp.error.message
+        add:
+          - name: agent.principal
+            expression: jwt.sub
+    {{- end }}
     accessLog:
       attributes:
         add:

@@ -13,7 +13,7 @@ rules:
       summary: "More than five forge.push approvals were decided from Slack in ten minutes"
       description: "The metric carries only {result, decision}, so this aggregate stands in for a per-person clause: six approvals in ten minutes from anywhere is already worth reading. Take the broker's 'slack decision' lines for those decisions (team, approval, user, result, decision) and the room log for the approvals they closed. An unexpected burst is the shape of a compromised App pod casting decisions as linked humans. Check the rooms' policies too: no forge.push approval should be decided from Slack in an unattended room."
       runbook_url: "__DOCS__/operations/failures.md#slack-alerts"
-      dashboard: "/d/agent-factory"
+      dashboard: "/d/agent-factory?viewPanel=48"
   - alert: SlackCardUpdatesFailing
     expr: sum(rate(maku_slack_app_requests_total{route=~"interactions|webhooks", outcome="error"}[10m])) > 0
     for: 1h
@@ -23,7 +23,7 @@ rules:
       summary: "The Slack App has failed an approval-card update for an hour"
       description: "The cards are then lying about being live. maku_slack_app_requests_total carries {route, outcome} and no approval id, so one flapping card and a hundred failures read the same: take the App's 'card update failed' lines (approval, channel, err) to tell them apart. Causes: a revoked chat:write, a removed message, Slack refusing metadata. The decisions themselves still land: the store, not the card, is the fence."
       runbook_url: "__DOCS__/operations/failures.md#slack-alerts"
-      dashboard: "/d/agent-factory"
+      dashboard: "/d/agent-factory?viewPanel=48"
   - alert: SlackSocketDown
     # max() of no series is no result: an Events API install, which never sets the gauge, never fires.
     expr: max(maku_slack_socket_state) == 0
@@ -34,4 +34,4 @@ rules:
       summary: "The Slack App's Socket Mode connection has been down for five minutes"
       description: "Under Socket Mode, the default, the App hears nothing from Slack while the connection is down: no mention, DM or button press arrives, and /readyz stays 200 on purpose (no traffic is routed to the pod). Take the App's 'slack socket' lines: an invalid_auth or not_allowed_token_type on apps.connections.open is a revoked or wrong app-level token (appTokenFile, scope connections:write); a dial or TLS error is blocked egress to Slack's Socket Mode hosts. The App keeps reconnecting with backoff."
       runbook_url: "__DOCS__/operations/failures.md#slack-alerts"
-      dashboard: "/d/agent-factory"
+      dashboard: "/d/agent-factory?viewPanel=48"

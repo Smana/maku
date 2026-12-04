@@ -1,5 +1,5 @@
 {
-  "title": "Agent gateway (agentgateway)",
+  "title": "Gateway and MCP",
   "uid": "agent-gateway",
   "tags": [
     "agents"
@@ -11,6 +11,28 @@
   },
   "links": [
     {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/agents-overview/agents-overview",
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Level 1: is the factory healthy?"
+    },
+    {
+      "title": "Factory",
+      "type": "link",
+      "url": "/d/agent-factory/agent-factory",
+      "keepTime": true,
+      "tooltip": "Level 2: are tasks flowing and landing?"
+    },
+    {
+      "title": "Spend",
+      "type": "link",
+      "url": "/d/agent-identity/agent-identity",
+      "keepTime": true,
+      "tooltip": "Level 2: who and what costs how much?"
+    },
+    {
       "title": "Agents",
       "type": "dashboards",
       "tags": [
@@ -20,7 +42,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     }
   ],
   "templating": {
@@ -29,10 +51,350 @@
         "name": "datasource",
         "type": "datasource",
         "query": "prometheus"
+      },
+      {
+        "name": "gateway",
+        "label": "Gateway",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "query": "label_values(agentgateway_requests_total{namespace=\"__GATEWAY_NAMESPACE__\"}, job)"
+      },
+      {
+        "name": "logs_datasource",
+        "type": "datasource",
+        "query": "victoriametrics-logs-datasource",
+        "makuRequires": "logs"
       }
     ]
   },
   "panels": [
+    {
+      "id": 80,
+      "type": "row",
+      "title": "Golden signals",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 81,
+      "type": "stat",
+      "title": "Requests",
+      "description": "Requests per second through the gateway.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "type": "stat",
+      "title": "Error ratio",
+      "description": "Share of requests answered 5xx. No traffic reads no traffic, not 0.",
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "type": "stat",
+      "title": "Latency p95",
+      "description": "95th percentile of a model call's duration.",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "type": "stat",
+      "title": "Time to first token p95",
+      "description": "95th percentile of the time to a streamed answer's first token. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_time_to_first_token_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "type": "stat",
+      "title": "Cost per hour",
+      "description": "What the factory's meter charged over the last hour, all models.",
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(maku_factory_model_cost_usd_total[1h]))"
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "type": "stat",
+      "title": "Proxy saturation",
+      "description": "Requests in flight at the gateway's proxies. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(agentgateway_active_requests{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+        }
+      ]
+    },
     {
       "id": 1,
       "type": "timeseries",
@@ -40,7 +402,7 @@
       "description": "Requests per second through the model gateway, by HTTP status.",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -57,8 +419,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{status}}",
-          "expr": "sum by (status) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{status}}",
+          "expr": "sum by (job, status) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -69,7 +431,7 @@
       "description": "5xx responses over all responses, per route. A route that served requests and no 5xx reads 0; a route with no traffic in the window has no line.",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -87,8 +449,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{route}}",
-          "expr": "(sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (route) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{route}}",
+          "expr": "(sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (job, route) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -99,7 +461,7 @@
       "description": "Non-2xx answers per second by status and reason: UpstreamFailure or Timeout is the provider or an MCP server, Internal is the proxy.",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 5,
         "w": 8,
         "h": 8
       },
@@ -116,8 +478,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{status}} {{reason}}",
-          "expr": "sum by (status, reason) (rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{status}} {{reason}}",
+          "expr": "sum by (job, status, reason) (rate(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status!~\"2..\"}[$__rate_interval]))"
         }
       ]
     },
@@ -128,7 +490,7 @@
       "description": "Model calls that ended in an error, over all model calls. 1.6 labels every failure _OTHER: the causes are in the panel on the left and the access log.",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -145,8 +507,8 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{gen_ai_request_model}}",
-          "expr": "sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{gen_ai_request_model}}",
+          "expr": "sum by (job, gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", error_type=~\".+\"}[$__rate_interval])) / sum by (job, gen_ai_request_model) (rate(agentgateway_gen_ai_server_request_duration_count{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
       ]
     },
@@ -157,7 +519,7 @@
       "description": "Time to answer a model call, median and 95th percentile, over all agents.",
       "gridPos": {
         "x": 8,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -174,13 +536,15 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "p50",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} p50",
+          "expr": "histogram_quantile(0.5, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))",
+          "exemplar": true
         },
         {
           "refId": "B",
-          "legendFormat": "p95",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} p95",
+          "expr": "histogram_quantile(0.95, sum by (job, le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))",
+          "exemplar": true
         }
       ]
     },
@@ -191,7 +555,7 @@
       "description": "Tokens per second by type as the factory's meter counts them: input, output, input_cache_read, input_cache_write.",
       "gridPos": {
         "x": 16,
-        "y": 8,
+        "y": 13,
         "w": 8,
         "h": 8
       },
@@ -202,10 +566,16 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{gen_ai_token_type}}",
-          "expr": "sum by (gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{job}} {{gen_ai_token_type}}",
+          "expr": "sum by (job, gen_ai_token_type) (rate(agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 7,
@@ -214,7 +584,7 @@
       "description": "Token rate of the ten busiest agents (run service accounts). Capacity view: it ranks runs, not people.",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -225,19 +595,26 @@
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{ar_agent}}",
-          "expr": "topk(10, sum by (ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
+          "legendFormat": "{{job}} {{ar_agent}}",
+          "expr": "topk(10, sum by (job, ar_agent) (rate(agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", gen_ai_token_type=~\"input|output\"}[$__rate_interval])))"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s"
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "timeseries",
-      "title": "MCP calls by method and server",
-      "description": "MCP requests per second by method and target server.",
+      "title": "Budgets: reference tokens counted",
+      "makuRequires": "ratelimit",
+      "description": "The rate-limit service's hits per descriptor (key1): what each budget counted.",
       "gridPos": {
-        "x": 12,
-        "y": 16,
+        "x": 0,
+        "y": 29,
         "w": 12,
         "h": 8
       },
@@ -247,15 +624,621 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "{{server}} {{method}}",
-          "expr": "sum by (server, method) (rate(agentgateway_mcp_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[$__rate_interval]))"
+          "legendFormat": "{{key1}}",
+          "expr": "sum by (key1) (increase(ratelimit_service_rate_limit_total_hits{namespace=\"__GATEWAY_NAMESPACE__\", domain=\"__RATELIMIT_DOMAIN__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Budgets: over the limit",
+      "makuRequires": "ratelimit",
+      "description": "Reference tokens past a budget, per descriptor. In shadow mode they were admitted (AgentBudgetShadowOverrun); enforcing, the next calls get 429 (AgentBudgetRefused).",
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{key1}}",
+          "expr": "sum by (key1) (increase(ratelimit_service_rate_limit_over_limit{namespace=\"__GATEWAY_NAMESPACE__\", domain=\"__RATELIMIT_DOMAIN__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "logs",
+      "title": "Access log: 4xx and 5xx",
+      "makuRequires": "logs",
+      "description": "Access log lines answered 4xx or 5xx, for the selected gateways.",
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "${logs_datasource}"
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "instant",
+          "expr": "kubernetes.pod_namespace:\"__GATEWAY_NAMESPACE__\" AND kubernetes.pod_labels.gateway.networking.k8s.io/gateway-name:~\"${gateway:regex}\" AND log.http.status:~\"^[45]\""
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Prompt cache: share of input read, per run",
+      "description": "Under 60% with 200k input in 15 minutes fires AgentCacheReadShareLow; a run that never read after 100k input fires AgentCacheReadZero. One condensation or a resume dips one window.",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{ar_agent}}",
+          "expr": "agent_run:cache_read_share:ratio15m"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "type": "row",
+      "title": "MCP",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Gateway: MCP calls, by server",
+      "description": "MCP requests per second through each gateway, by the server they reach.",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} {{server}}",
+          "expr": "sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Gateway: MCP error ratio, by server",
+      "description": "Share of MCP calls that did not succeed. Needs agentgateway 1.8 (the outcome label); AgentGatewayMCPErrorRatioHigh reads the same ratio.",
+      "gridPos": {
+        "x": 8,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{job}} {{server}}",
+          "expr": "(sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", outcome!=\"\", outcome!=\"success\"}[$__rate_interval])) or sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])) * 0) / sum by (job, server) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Gateway: MCP calls, by tool",
+      "description": "Tool calls per second, by server and tool. Needs agentgateway 1.8 (the tool label).",
+      "gridPos": {
+        "x": 16,
+        "y": 54,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "sum by (job, server, tool) (rate(agentgateway_mcp_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", method=\"tools/call\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "type": "timeseries",
+      "title": "Broker tools: calls, by tool",
+      "description": "Tool calls per second on the broker's two MCP servers: human (people's clients) and run (the runs' room tools).",
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "Broker tools: error ratio, by tool",
+      "description": "Share of calls that ended tool_error, refused or protocol_error.",
+      "gridPos": {
+        "x": 8,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "(sum by (server, tool) (rate(maku_mcp_calls_total{outcome!=\"ok\"}[$__rate_interval])) or sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval])) * 0) / sum by (server, tool) (rate(maku_mcp_calls_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Broker tools: duration p95, by tool",
+      "description": "95th percentile of a tool call's duration at the broker. Each point links to a trace where the metrics store keeps exemplars.",
+      "gridPos": {
+        "x": 16,
+        "y": 62,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{tool}}",
+          "expr": "histogram_quantile(0.95, sum by (le, server, tool) (rate(maku_mcp_call_duration_seconds_bucket[$__rate_interval])))",
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Broker tools: refusals and errors, by outcome",
+      "description": "Calls that did not end ok, by outcome.",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{server}} {{outcome}}",
+          "expr": "sum by (server, outcome) (rate(maku_mcp_calls_total{outcome!=\"ok\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Broker tools: calls, by client and protocol generation",
+      "description": "Who calls: the client's name (a closed list) and the MCP protocol generation it speaks.",
+      "gridPos": {
+        "x": 8,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{client}} {{generation}}",
+          "expr": "sum by (client, generation) (rate(maku_mcp_calls_total{server=\"human\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "type": "timeseries",
+      "title": "Waits, by mode and outcome",
+      "description": "Waits on a task or a bounded wait, by how they ended. Reads 0 until the developer loop that records them ships.",
+      "gridPos": {
+        "x": 16,
+        "y": 70,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{mode}} {{outcome}}",
+          "expr": "sum by (mode, outcome) (increase(maku_mcp_waits_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "type": "timeseries",
+      "title": "Questions, by mode and outcome",
+      "description": "Questions the planner asked through a client, answered or abandoned. Reads 0 until the developer loop that records them ships.",
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{mode}} {{outcome}}",
+          "expr": "sum by (mode, outcome) (increase(maku_mcp_questions_total[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Gateway health: sign-in refusals and pricing",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "Refused sign-ins",
+          "description": "Requests refused for an invalid token, a wrong audience or a foreign subject (AgentGatewayUnauthorizedBurst).",
+          "gridPos": {
+            "x": 0,
+            "y": 87,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{reason}}",
+              "expr": "sum by (job, reason) (increase(agentgateway_requests_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", reason=~\"JwtAuth|Authorization\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Catalog lookups that priced nothing",
+          "description": "Model calls the price catalog could not price exactly (AgentGatewayCostUnpriced).",
+          "gridPos": {
+            "x": 8,
+            "y": 87,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{gen_ai_request_model}} {{status}}",
+              "expr": "sum by (job, gen_ai_request_model, status) (increase(agentgateway_cost_catalog_lookups_total{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\", status!=\"Exact\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "type": "timeseries",
+          "title": "Token contract: token types seen",
+          "description": "The token types the gateway reports; one the meter does not price fires AgentRouterMetricContractBroken.",
+          "gridPos": {
+            "x": 16,
+            "y": 87,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{job}} {{gen_ai_token_type}}",
+              "expr": "count by (job, gen_ai_token_type) (agentgateway_gen_ai_client_token_usage_sum{job=~\"${gateway:regex}\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Health",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "Model provider refusals",
+          "description": "Runs the model provider refused per hour, by cause and role (billing, auth, quota). A provider-wide outage appears here even when no run tokens are recorded.",
+          "gridPos": {
+            "x": 0,
+            "y": 88,
+            "w": 8,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "interval": "1h",
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "0",
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "stacking": {
+                  "mode": "normal"
+                }
+              },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{cause}} / {{role}}",
+              "expr": "sum by (cause, role) (increase(maku_factory_model_refused_total[1h]))"
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "type": "timeseries",
+          "title": "Trace pipeline",
+          "makuRequires": "collector",
+          "description": "Spans per second through the trace collector. The collector names its counters with or without a _total suffix depending on its version, so the queries accept both. A stalled pipeline reads accepted above exported, or export failed above 0; no line at all means the collector is not scraped.",
+          "gridPos": {
+            "x": 0,
+            "y": 96,
+            "w": 24,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "accepted",
+              "expr": "sum(rate({__name__=~\"otelcol_receiver_accepted_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "B",
+              "legendFormat": "refused",
+              "expr": "sum(rate({__name__=~\"otelcol_receiver_refused_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "C",
+              "legendFormat": "exported",
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_sent_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            },
+            {
+              "refId": "D",
+              "legendFormat": "export failed",
+              "expr": "sum(rate({__name__=~\"otelcol_exporter_send_failed_spans(_total)?\", job=\"__TRACE_COLLECTOR_JOB__\"}[$__rate_interval]))"
+            }
+          ]
         }
       ]
     }

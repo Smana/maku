@@ -13,6 +13,28 @@
   },
   "links": [
     {
+      "title": "Overview",
+      "type": "link",
+      "url": "/d/agents-overview/agents-overview",
+      "keepTime": true,
+      "icon": "dashboard",
+      "tooltip": "Level 1: is the factory healthy?"
+    },
+    {
+      "title": "Factory",
+      "type": "link",
+      "url": "/d/agent-factory/agent-factory",
+      "keepTime": true,
+      "tooltip": "Level 2: are tasks flowing and landing?"
+    },
+    {
+      "title": "Gateway and MCP",
+      "type": "link",
+      "url": "/d/agent-gateway/agent-gateway",
+      "keepTime": true,
+      "tooltip": "Level 2: are model and tool calls working?"
+    },
+    {
       "title": "Agents",
       "type": "dashboards",
       "tags": [
@@ -22,7 +44,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     },
     {
       "title": "Room page",
@@ -159,7 +181,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(sum by (run_id) (label_replace(sum by (ar_agent) (sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[$__range]))), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
+          "expr": "sum(sum by (run_id) (label_replace(sum by (run) (max_over_time(maku:run_charge_usd[$__range])), \"run_id\", \"$1\", \"run\", \"(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
           "instant": true
         }
       ]
@@ -211,7 +233,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(sum by (run_id) (label_replace(sum by (ar_agent) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
+          "expr": "sum(sum by (run_id) (label_replace(sum by (ar_agent) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
           "instant": true
         }
       ]
@@ -539,6 +561,23 @@
                 ]
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "room"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open this room",
+                    "url": "/d/agent-room/agent-room?var-room=${__value.text}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
           }
         ]
       },
@@ -569,13 +608,13 @@
         },
         {
           "refId": "E",
-          "expr": "(sum by (run_id) (label_replace(sum by (ar_agent) (sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_cost_usd_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\"}[$__range]))), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\"))) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))",
+          "expr": "(sum by (run_id) (label_replace(sum by (run) (max_over_time(maku:run_charge_usd[$__range])), \"run_id\", \"$1\", \"run\", \"(.*)\"))) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))",
           "instant": true,
           "format": "table"
         },
         {
           "refId": "F",
-          "expr": "(sum by (run_id) (label_replace(sum by (ar_agent) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\"))) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))",
+          "expr": "(sum by (run_id) (label_replace(sum by (ar_agent) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run_id\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\"))) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))",
           "instant": true,
           "format": "table"
         },
@@ -589,7 +628,7 @@
           "refId": "H",
           "instant": true,
           "format": "table",
-          "expr": "sum by (run_id, gen_ai_request_model) (label_replace(sum by (run, gen_ai_request_model) (label_replace(sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")), \"run_id\", \"$1\", \"run\", \"(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))"
+          "expr": "sum by (run_id, gen_ai_request_model) (label_replace(sum by (run, gen_ai_request_model) (label_replace(sum by (ar_agent, gen_ai_request_model) (max_over_time(agentgateway_gen_ai_client_token_usage_sum{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", ar_agent=~\"__RUN_SUBJECT__.*\", gen_ai_token_type=~\"input|output\"}[$__range])), \"run\", \"$1\", \"ar_agent\", \"__RUN_SUBJECT__(.*)\")), \"run_id\", \"$1\", \"run\", \"(.*)\")) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range]))"
         },
         {
           "refId": "I",
@@ -788,14 +827,15 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (phase) (max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1)) and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
+          "expr": "sum by (phase) (maku:run_phase and on (run_id) max by (run_id) (last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", task=\"${room}\", task!=\"\"}[$__range]) or last_over_time(agentrun_info{namespace=\"__RUNS_NAMESPACE__\", branch=\"agent/${room}\"}[$__range])))",
           "legendFormat": "{{phase}}"
         }
       ]
@@ -1001,14 +1041,15 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (type) (increase(maku_rooms_events_appended_total[1h]))",
+          "expr": "sum by (type) (increase(maku_rooms_events_appended_total[$__rate_interval]))",
           "legendFormat": "{{type}}"
         }
       ]
@@ -1112,8 +1153,8 @@
     {
       "id": 17,
       "type": "bargauge",
-      "title": "Human MCP calls, by tool",
-      "description": "Calls a human's agent made to the broker's human MCP endpoint in the range, by tool and outcome.",
+      "title": "MCP calls by people, by tool",
+      "description": "Tool calls people's MCP clients made on the broker, by tool and outcome, over the range, all rooms.",
       "gridPos": {
         "x": 16,
         "y": 26,
@@ -1151,7 +1192,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool, outcome) (increase(maku_rooms_human_mcp_calls_total[$__range]))",
+          "expr": "sum by (tool, outcome) ((max_over_time(maku_mcp_calls_total{server=\"human\"}[$__range]) unless maku_mcp_calls_total{server=\"human\"} offset $__range) or increase(maku_mcp_calls_total{server=\"human\"}[$__range]))",
           "instant": true,
           "legendFormat": "{{tool}} {{outcome}}"
         }
@@ -1250,6 +1291,230 @@
           "expr": "sum by (kind) (increase(maku_intake_plan_tokens[$__range]))",
           "instant": true,
           "legendFormat": "{{kind}}"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Broker health: log, bridge, sign-in keys, knowledge",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 31,
+          "type": "timeseries",
+          "title": "Broker up",
+          "description": "1 = the broker is scraped and up (RoomBrokerDown).",
+          "gridPos": {
+            "x": 0,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "up",
+              "expr": "min(up{namespace=\"__NAMESPACE__\", job=\"room-broker\"})"
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "type": "timeseries",
+          "title": "Append errors and redactions",
+          "description": "Events the log refused, and secrets redacted before storage (RoomLogAppendErrors, RoomRedactionsSpike).",
+          "gridPos": {
+            "x": 8,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "append errors",
+              "expr": "sum(increase(maku_rooms_append_errors_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "type": "timeseries",
+          "title": "Bridge: harness stalls and stubbed items",
+          "description": "Bridges whose harness stopped answering, and items stored as stubs (RoomBridgeHarnessStalled, RoomBridgeItemsRefused, RoomBridgeItemsUnstorable).",
+          "gridPos": {
+            "x": 16,
+            "y": 37,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "stubbed {{reason}}",
+              "expr": "sum by (reason) (increase(maku_rooms_bridge_items_stubbed_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 34,
+          "type": "timeseries",
+          "title": "Sign-in keys: age of the last refresh",
+          "description": "Seconds since each issuer's keys were last fetched (RoomAuthnJWKSStale, RoomAuthnHumanIssuerNeverFetched).",
+          "gridPos": {
+            "x": 0,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{issuer}}",
+              "expr": "time() - max by (issuer) (maku_rooms_authn_jwks_last_refresh_timestamp_seconds)"
+            }
+          ]
+        },
+        {
+          "id": 35,
+          "type": "timeseries",
+          "title": "Knowledge calls, by outcome",
+          "description": "Calls the broker forwarded to the knowledge base (RoomKnowledgeFailing).",
+          "gridPos": {
+            "x": 8,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_rooms_knowledge_calls_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 36,
+          "type": "timeseries",
+          "title": "Chat proofs, by outcome",
+          "description": "Signed chat decisions the broker verified or refused (RoomChatProofRefusalsHigh).",
+          "gridPos": {
+            "x": 16,
+            "y": 44,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "{{outcome}}",
+              "expr": "sum by (outcome) (increase(maku_rooms_chat_proof_total[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "type": "timeseries",
+          "title": "Seconds since the last event, all rooms",
+          "description": "The oldest active room's silence (RoomStalled).",
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 8,
+            "h": 7
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "0"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "silence",
+              "expr": "time() - min(maku_rooms_last_event_timestamp_seconds)"
+            }
+          ]
         }
       ]
     }

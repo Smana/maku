@@ -87,15 +87,26 @@ For the per-repository, per-class breakdown of recent ended tasks (including `ty
 
 ## Alerts
 
-`monitoring.prometheusRule.enabled` renders one `PrometheusRule`, `maku`: a group per enabled
-component, every rule in PromQL with `runbook_url` and `dashboard` annotations. The release
-namespace, `maku.runs.namespace`, `maku.broker.human.issuer` and `monitoring.prometheusRule.docsURL`
-are substituted into it, so the schema refuses a double quote or a backslash in them.
-[Operations]({{< relref "/docs/operate/failures.md#alerts" >}}) lists each alert and the values that shape the rule.
-`AgentFactoryBindingRefused` fires after `BindingsValid` stays false for 15 minutes; the Repository's
-message names the binding and fix. `AgentFactoryPolicyPausedLong` fires after `spec.merge.paused`
-stays set for 24 hours; read its reason and resume by removing the block. Both render with
-`monitoring.prometheusRule.kubeStateMetrics` and need the condition gauge below.
+`monitoring.prometheusRule.enabled` renders one `PrometheusRule`, `maku`: shared recording rules and a
+group per enabled component, every alert with `runbook_url` and a `dashboard` annotation that names
+its panel. The release namespace, runs namespace, human issuer, gateway namespace and runbook base
+are substituted into it. [Operations]({{< relref "/docs/operate/failures.md#alerts" >}}) lists each
+alert and the values that shape the rule.
+
+The `maku-recording` group always renders with the rules: `maku:run_charge_usd` is the gateway's
+priced counter labelled by run, and `maku:run_phase` is each run's latest phase. Dashboards read both,
+so enabling dashboards without the rules fails the render. Optional groups and objects are:
+
+| Value | Adds |
+|---|---|
+| `monitoring.rateLimit.domain` and `.podPrefix` | `maku-budgets`: rate-limit availability and token-budget alerts |
+| `monitoring.traces.collectorJob` | `maku-traces`: `AgentTraceCollectorDropping` |
+| `monitoring.dashboards.logs.type: victorialogs` | `VMRule/maku-logs`: `AgentCacheMarkerMissing`, written in LogsQL rather than PromQL |
+
+`AgentFactoryBindingRefused` and `AgentFactoryPolicyPausedLong` render with
+`monitoring.prometheusRule.kubeStateMetrics` and need the condition gauge below. Components installed
+by another release can be covered by naming any of `rooms`, `run-path`, `gateway` and `slack` in
+`monitoring.alsoCover`.
 
 ### Repository conditions
 
@@ -134,21 +145,38 @@ Grafana's dashboard sidecar watches) and `monitoring.dashboards.annotations`, su
 
 ```yaml
 monitoring:
+  prometheusRule:
+    enabled: true
   dashboards:
     enabled: true
     annotations: {grafana_folder: Agents}
 ```
 
-| uid | Title | Rendered with |
-|---|---|---|
-| `agents-overview` | The fleet at a glance: health, spend, runs in flight, pull requests, firing alerts | always |
-| `agent-factory` | Tasks, pull request outcomes, budgets, automatic merges by policy and why other candidates waited, the ledger against the gateway, cost and effect by stage, ceiling use, workflow choices and step-ups, cost by harness | always |
-| `agent-room` | One room (`var-room`): its runs, spend, approvals, events | always |
-| `agent-run` | One run (`var-run`): phase, duration, models, tokens and cost, the ledger against the gateway | always |
-| `agent-identity` | Spend per identity (`var-principal`): one principal at a time, never ranked | always |
-| `agent-fleet` | Every run: phases, tokens, spend by model and principal | always |
-| `upkeep-routines` | Autonomous upkeep routines: merge rate, $/merged PR, outcomes, skips, `system:upkeep` budget, paused routines | always |
-| `agent-gateway` | The model gateway: requests, errors, latency, tokens, MCP calls | `maku-gateway.enabled` |
+| Level | uid | Title | Answers |
+|---|---|---|---|
+| 1 | `agents-overview` | Agents overview | Is the factory healthy? Requests, errors, latency, cost, what needs a human, firing alerts |
+| 2 | `agent-factory` | Agent factory | Are tasks flowing and landing? Tasks, pull requests, budgets, runs, the run path |
+| 2 | `agent-gateway` | Gateway and MCP | Are model and tool calls working, per gateway, per server, per tool? Rendered with `maku-gateway.enabled` or `gateway` in `monitoring.alsoCover` |
+| 2 | `agent-identity` | Spend | Who and what costs how much? One principal at a time |
+| 2 | `upkeep-routines` | Upkeep routines | Are the routines paying for themselves? |
+| 3 | `agent-room` | Agent room | What happened in this room? |
+| 3 | `agent-run` | Agent run | What did this run do, step by step, with its traces and logs? |
+
+Every page opens on a golden-signals row or its own headline figures. Every run, room and payer in a
+table opens its page, and every alert's `dashboard` annotation opens the panel that shows it.
+
+### The fleet page moved
+
+The dashboard `agent-fleet` is gone. A bookmark or a link to `/d/agent-fleet` no longer opens: point
+it at the page that now holds what you used.
+
+| On the fleet page | Now |
+|---|---|
+| Runs, tier and effort tables, spend by model and principal | `/d/agent-factory`, row "Runs" |
+| Sandbox pods, run controller, preflight, egress proxy | `/d/agent-factory`, row "Run path health" |
+| Model provider refusals, trace pipeline | `/d/agent-gateway`, row "Health" |
+| Runs by phase | `/d/agents-overview` |
+| Tokens per run | `/d/agent-gateway`, "Tokens per agent" |
 
 **grafana-operator.** Point a `GrafanaDashboard` at each ConfigMap:
 
@@ -168,9 +196,31 @@ example `https://grafana.example.com/d/agent-room/rooms?var-room={room}&from={cr
 opens on the room's own lifetime. A room's links back to the
 room page use `maku.broker.publicURL`.
 
-**The datasource** is the `${datasource}` variable, of type `prometheus`. Every query is PromQL:
-`tests/promql-only.sh` refuses MetricsQL-only functions in the chart's files, and
-`tests/monitoring/dashboards.sh` runs every query through promtool.
+**The metrics datasource** is the `${datasource}` variable, of type `prometheus`. Every metrics query
+is PromQL: `tests/promql-only.sh` refuses MetricsQL-only functions in the chart's files, and
+`tests/monitoring/dashboards.sh` runs every query through promtool. The dashboards read the recording
+rules above, so `monitoring.prometheusRule.enabled` must be on.
+
+Optional datasources and platform facts add rows without leaving broken panels when unset:
+
+| Value | Adds |
+|---|---|
+| `monitoring.dashboards.logs.type: victorialogs` | Run page: steps, model calls, MCP calls, errors and raw step log. Gateway page: access-log 4xx and 5xx |
+| `monitoring.dashboards.traces.uid` | Run page: run traces and a trace link on each step, through a Jaeger-compatible datasource |
+| `monitoring.traces.collectorJob` | Gateway and MCP page, row "Health": trace pipeline; alert `AgentTraceCollectorDropping` |
+| `monitoring.rateLimit.domain`, `.podPrefix` | Gateway page: budget panels; rate-limit and budget alerts |
+
+Latency panels ask for exemplars. They show as points that open a trace when the metrics store keeps
+exemplars, the Prometheus datasource names the traces datasource for them, and the component emits
+them (the gateway with tracing on; the broker with its MCP spans). Without them the panels are unchanged.
+
+`monitoring.gateway.name` and `.namespace` locate the model gateway; they default to
+`maku-gateway.name` and the release namespace. Its scrape must set `job=<name>`. Set
+`monitoring.alsoCover` when another release installs the broker, run path, gateway or Slack App.
+
+The logs panels read `kubernetes.pod_namespace`, `kubernetes.pod_labels.*`,
+`kubernetes.container_name`, and the gateway's JSON access log under `log.*`. Logs and traces rows,
+their variables and their datasources are absent from the render when their values are empty.
 
 **What the panels read.**
 
@@ -185,19 +235,19 @@ room page use `maku.broker.publicURL`.
   custom-resource configuration. The chart does not ship that configuration. Without it, those panels
   read no data and the rest still work. `kube_pod_status_phase` is kube-state-metrics' own.
 
-**Left in cloud-native-ref.** The VictoriaLogs and VictoriaTraces panels (a run's steps, its errors,
-its traces and the gateway's access log), the Karpenter pool panel, the trace collector's pipeline,
-the Envoy gateway's cross-check, the rate-limit budgets and the prompt-cache recording rule all read
-what cloud-native-ref runs, so they stay in one of its own dashboards.
+**Left in the platform.** Platform-specific dashboards and alerts, such as the Karpenter node pool,
+the vLLM fleet and the Envoy AI Gateway, stay with the platform that owns their metrics. Product
+logs, traces, budgets, cache and trace-pipeline panels come from this chart when configured.
 
 ## Traces
 
-Three components export spans over OTLP. Each is off until you give it an endpoint:
+Each emitter is off until you give it an endpoint:
 
 | Emitter | Span | Endpoint | Protocol |
 |---|---|---|---|
 | The factory | One root span per task, from its acceptance to its end, exported when the task ends. It carries ids, the tier, the phase and a reason code, never issue text | `maku-factory.config.tracing.otlpEndpoint`, as `host:port` | OTLP/gRPC |
 | The broker | One span per request on its two MCP servers (`POST /mcp` and `:8090`), named `mcp <method> <tool>`. It continues the caller's `traceparent`, read from the request's `_meta` first and the HTTP header second, and carries the tool, the outcome, the client, the protocol generation and the room id, never an argument, a result or an error's text | `maku.broker.tracing.otlpEndpoint`, as `host:port`, with the collector's pods in `maku.broker.tracing.networkPolicy.to` | OTLP/gRPC |
+| The model gateway | One span per request, a child of the caller's trace context, with 100% sampling. It carries the verified subject, method, model and status, never the request path or MCP error text | `maku-gateway.tracing.backendRef` | OTLP/gRPC |
 | Each run's harness | The run's root span, `agent-run`, a child of its task's span. It carries no attributes, events or links: its ids and its timing only | `maku.runController.tracing.otlpEndpoint`, as an `http(s)://` base URL | OTLP/HTTP, to `<endpoint>/v1/traces` |
 | Each run's harness | Two children of the run span: `agent-run.boot` (the wait for agent-server's `/ready`, ended when it answers) and `agent-run.clone` (the repository clone, ended after the branch checkout). `agent-run.clone` carries `resumed` and `filter` (`blob:none`, or `none` after a full-clone fallback) | same endpoint | same |
 
@@ -212,8 +262,8 @@ The run controller and the Slack App emit no spans.
 
 The run dashboard's "Start: pod, boot, clone" row answers where a run's first minute went. The
 Kubernetes half (the pod's first `Pending` reading to the harness starting) is PromQL over the run
-meter; `agent-run.boot` and `agent-run.clone` hold the rest. Their durations are trace-backed, so
-they render in cloud-native-ref's run dashboard: the portable chart stays PromQL-only.
+meter; `agent-run.boot` and `agent-run.clone` hold the rest. Configure the traces datasource to open
+the run's traces from the same page; the metrics panels remain available without it.
 
 ### The cache and condensation lines
 

@@ -141,3 +141,46 @@ tests:
       - {series: 'agentgateway_requests_total{job="model-gateway", namespace="maku", route="maku/maku-models-public-agent-default", status="403", reason="Authorization"}', values: '0+2x20'}
     alert_rule_test:
       - {eval_time: 6m, alertname: AgentGatewayUnauthorizedBurst, exp_alerts: []}
+  # One run past 5M input+output tokens in 8h; a run at 4M does not fire.
+  - interval: 10m
+    input_series:
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-bigbigbi", gen_ai_token_type="input"}', values: '0+200000x60'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-smallsma", gen_ai_token_type="input"}', values: '0+80000x60'}
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: AgentRunTokenSpendHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, ar_agent: "system:serviceaccount:agents:run-bigbigbi"}
+  # The runs together past 10M in 1h.
+  - interval: 1m
+    input_series:
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-aaaaaaaa", gen_ai_token_type="input"}', values: '0+100000x120'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-bbbbbbbb", gen_ai_token_type="output"}', values: '0+100000x120'}
+    alert_rule_test:
+      - {eval_time: 90m, alertname: AgentFleetTokenSpendHigh, exp_alerts: [{exp_labels: {severity: critical}}]}
+  # An Anthropic run past 100k input, still spending, that never read the cache.
+  - interval: 1m
+    input_series:
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-nocachen", gen_ai_system="anthropic", gen_ai_token_type="input"}', values: '0+20000x30'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-cachedca", gen_ai_system="anthropic", gen_ai_token_type="input"}', values: '0+20000x30'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-cachedca", gen_ai_system="anthropic", gen_ai_token_type="input_cache_read"}', values: '0+17000x30'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentCacheReadZero
+        exp_alerts:
+          - exp_labels: {severity: critical, ar_agent: "system:serviceaccount:agents:run-nocachen"}
+    promql_expr_test:
+      - expr: agent_run:cache_read_share:ratio15m{ar_agent="system:serviceaccount:agents:run-cachedca"}
+        eval_time: 20m
+        exp_samples:
+          - {labels: 'agent_run:cache_read_share:ratio15m{ar_agent="system:serviceaccount:agents:run-cachedca"}', value: 0.85}
+  # 30% read on 300k input in 15 minutes.
+  - interval: 1m
+    input_series:
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-lowlowlo", gen_ai_system="anthropic", gen_ai_token_type="input"}', values: '0+20000x30'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{job="model-gateway", namespace="maku", ar_agent="system:serviceaccount:agents:run-lowlowlo", gen_ai_system="anthropic", gen_ai_token_type="input_cache_read"}', values: '0+6000x30'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentCacheReadShareLow
+        exp_alerts:
+          - exp_labels: {severity: warning, ar_agent: "system:serviceaccount:agents:run-lowlowlo"}

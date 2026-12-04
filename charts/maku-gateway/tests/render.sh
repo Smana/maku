@@ -342,5 +342,20 @@ yeq "select(.kind == \"CiliumNetworkPolicy\") | [.spec.egress[] | .toFQDNs[]?.ma
   'aiplatform.eu.rep.googleapis.com,stub.models.svc.cluster.local,sts.googleapis.com' 'external, cilium: Google STS by FQDN beside Vertex'
 yeq "[select(.kind == \"CiliumNetworkPolicy\") | .spec.egress[] | select(.toCIDR)] | length" 0 'external, cilium: no metadata server'
 
+# Tracing: off by default; on, export every request over OTLP gRPC and open only the collector port.
+out="$(render "${minimal[@]}")"
+yeq '[select(.kind == "AgentgatewayPolicy" and .metadata.name == "model-gateway-frontend") | .spec.frontend | select(has("tracing"))] | length' 0 'tracing unset: no tracing block'
+trc=(--set tracing.backendRef.name=trace-collector --set tracing.backendRef.namespace=observability --set tracing.backendRef.port=4317
+     --set-json 'tracing.collector.podLabels={"app.kubernetes.io/name":"trace-collector"}')
+out="$(render "${minimal[@]}" "${trc[@]}")"
+yeq "$(pol frontend) | .spec.frontend.tracing | (.backendRef.name + \"/\" + .backendRef.namespace + \":\" + (.backendRef.port | tostring) + \" \" + .protocol + \" \" + .randomSampling)" 'trace-collector/observability:4317 GRPC true' 'tracing: collector, gRPC, every request'
+yeq "$(pol frontend) | .spec.frontend.tracing.resources[] | select(.name == \"service.name\") | .expression" '"model-gateway"' 'tracing: service.name is the gateway name'
+yeq "$(pol frontend) | [.spec.frontend.tracing.attributes.remove[]] | join(\",\")" 'http.path,mcp.error.message' 'tracing: no request path or MCP error text'
+yeq "$(pol frontend) | .spec.frontend.tracing.attributes.add[] | select(.name == \"agent.principal\") | .expression" 'jwt.sub' 'tracing: verified subject as agent.principal'
+yeq 'select(.kind == "NetworkPolicy") | [.spec.egress[] | select(.ports[0].port == 4317) | .to[0].podSelector.matchLabels."app.kubernetes.io/name"] | join(",")' 'trace-collector' 'tracing: NetworkPolicy opens the collector on 4317 only'
+out="$(render "${minimal[@]}" "${trc[@]}" --set networkPolicy.mode=cilium)"
+yeq 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[] | select(.toPorts[0].ports[0].port == "4317") | .toEndpoints[0].matchLabels."k8s:app.kubernetes.io/name"] | join(",")' 'trace-collector' 'tracing: CiliumNetworkPolicy opens the collector on 4317 only'
+rejects 'tracing without collector pod labels' 'tracing.collector.podLabels' "${minimal[@]}" --set tracing.backendRef.name=trace-collector --set tracing.backendRef.namespace=observability
+
 [[ $fail == 0 ]] || exit 1
 echo "maku-gateway chart render checks passed"

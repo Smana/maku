@@ -13,6 +13,27 @@
   },
   "links": [
     {
+      "title": "Factory",
+      "type": "link",
+      "url": "/d/agent-factory/agent-factory",
+      "keepTime": true,
+      "tooltip": "Level 2: are tasks flowing and landing?"
+    },
+    {
+      "title": "Gateway and MCP",
+      "type": "link",
+      "url": "/d/agent-gateway/agent-gateway",
+      "keepTime": true,
+      "tooltip": "Level 2: are model and tool calls working?"
+    },
+    {
+      "title": "Spend",
+      "type": "link",
+      "url": "/d/agent-identity/agent-identity",
+      "keepTime": true,
+      "tooltip": "Level 2: who and what costs how much?"
+    },
+    {
       "title": "Agents",
       "type": "dashboards",
       "tags": [
@@ -22,7 +43,7 @@
       "includeVars": true,
       "keepTime": true,
       "icon": "dashboard",
-      "tooltip": "Every dashboard of the Agents folder: overview, fleet, factory, gateway, identity, room, run"
+      "tooltip": "Every dashboard of the Agents folder: overview, factory, gateway and MCP, spend, room, run"
     }
   ],
   "templating": {
@@ -36,14 +57,331 @@
   },
   "panels": [
     {
+      "id": 80,
+      "type": "row",
+      "title": "Golden signals",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 81,
+      "type": "stat",
+      "title": "Requests",
+      "description": "Requests per second through the gateway.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "type": "stat",
+      "title": "Error ratio",
+      "description": "Share of requests answered 5xx. No traffic reads no traffic, not 0.",
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\", status=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval]))"
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "type": "stat",
+      "title": "Latency p95",
+      "description": "95th percentile of a model call's duration.",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no traffic",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_request_duration_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "type": "stat",
+      "title": "Time to first token p95",
+      "description": "95th percentile of the time to a streamed answer's first token. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentgateway_gen_ai_server_time_to_first_token_bucket{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"}[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "type": "stat",
+      "title": "Cost per hour",
+      "description": "What the factory's meter charged over the last hour, all models.",
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(maku_factory_model_cost_usd_total[1h]))"
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "type": "stat",
+      "title": "Proxy saturation",
+      "description": "Requests in flight at the gateway's proxies. Needs agentgateway 1.8.",
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "needs agentgateway 1.8",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(agentgateway_active_requests{job=\"__GATEWAY_NAME__\", namespace=\"__GATEWAY_NAMESPACE__\"})"
+        }
+      ]
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "Factory",
       "description": "Both factory replicas are scraped. DOWN = nothing creates runs, whatever else reads.",
       "gridPos": {
         "x": 0,
-        "y": 0,
-        "w": 3,
+        "y": 5,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -118,9 +456,9 @@
       "title": "GitHub link",
       "description": "The factory's GitHub reachability gauge (maku_factory_github_up). DOWN = no PRs opened or merged.",
       "gridPos": {
-        "x": 3,
-        "y": 0,
-        "w": 3,
+        "x": 4,
+        "y": 5,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -196,9 +534,9 @@
       "title": "Kill switch",
       "description": "ENGAGED = the factory refuses and revokes every run until the owner clears it.",
       "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 3,
+        "x": 8,
+        "y": 5,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -272,8 +610,8 @@
       "title": "Meter age",
       "description": "Seconds since the meter last read token usage. Over 300 s admission is refused (AgentFactoryMeterBlind).",
       "gridPos": {
-        "x": 9,
-        "y": 0,
+        "x": 12,
+        "y": 5,
         "w": 3,
         "h": 4
       },
@@ -338,8 +676,8 @@
       "title": "Room broker",
       "description": "Both room-broker replicas are scraped. DOWN = nobody can follow, steer or approve (RoomBrokerDown).",
       "gridPos": {
-        "x": 12,
-        "y": 0,
+        "x": 15,
+        "y": 5,
         "w": 3,
         "h": 4
       },
@@ -410,76 +748,13 @@
       ]
     },
     {
-      "id": 6,
-      "type": "stat",
-      "title": "Router 5xx now",
-      "description": "Share of model-gateway requests answered 5xx over the last 5 minutes. No traffic reads no traffic, not 0.",
-      "gridPos": {
-        "x": 15,
-        "y": 0,
-        "w": 3,
-        "h": 4
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "decimals": 1,
-          "noValue": "no traffic",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 0.05
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "(sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\", status=~\"5..\"}[5m])) or vector(0)) / sum(rate(agentgateway_requests_total{job=\"__GATEWAY_NAME__\", namespace=\"__NAMESPACE__\"}[5m]))",
-          "instant": true
-        }
-      ],
-      "links": [
-        {
-          "title": "Open agent-gateway",
-          "url": "/d/agent-gateway/agent-gateway?${__url_time_range}",
-          "targetBlank": false
-        }
-      ]
-    },
-    {
       "id": 7,
       "type": "stat",
       "title": "Agent alerts firing",
       "description": "Alerts of the chart's maku-* rule groups firing now (maku-rooms, maku-factory, maku-run-path, maku-slack, maku-gateway). The table at the bottom lists them.",
       "gridPos": {
         "x": 18,
-        "y": 0,
+        "y": 5,
         "w": 3,
         "h": 4
       },
@@ -540,7 +815,7 @@
       "description": "Run pods of the agents namespace stuck Pending (a node to scale up, an image to pull). A few seconds is normal; a minute is AgentSandboxPodPending.",
       "gridPos": {
         "x": 21,
-        "y": 0,
+        "y": 5,
         "w": 3,
         "h": 4
       },
@@ -588,8 +863,8 @@
       ],
       "links": [
         {
-          "title": "Open agent-fleet",
-          "url": "/d/agent-fleet/agent-fleet?${__url_time_range}",
+          "title": "Runs",
+          "url": "/d/agent-factory/agent-factory?viewPanel=61&${__url_time_range}",
           "targetBlank": false
         }
       ]
@@ -601,7 +876,7 @@
       "description": "What the fleet's ledger charged since 00:00 UTC (system:factory is the whole fleet).",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -660,7 +935,7 @@
       "description": "Spent today over the fleet's daily cap. Orange from 70 %, red from 90 % (AgentFactoryDailyBudgetHigh fires at 80 %).",
       "gridPos": {
         "x": 3,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -727,7 +1002,7 @@
       "description": "Runs Pending or Running now, each counted once at its latest phase (a replaced kube-state-metrics pod leaves a stale series behind).",
       "gridPos": {
         "x": 6,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -768,14 +1043,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\", phase=~\"Pending|Running\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1))) or vector(0)",
+          "expr": "count(maku:run_phase{phase=~\"Pending|Running\"}) or vector(0)",
           "instant": true
         }
       ],
       "links": [
         {
-          "title": "Open agent-fleet",
-          "url": "/d/agent-fleet/agent-fleet?${__url_time_range}",
+          "title": "Runs",
+          "url": "/d/agent-factory/agent-factory?viewPanel=61&${__url_time_range}",
           "targetBlank": false
         }
       ]
@@ -787,7 +1062,7 @@
       "description": "Tasks in AwaitingHuman or Escalated: each holds one of the factory's awaiting-human slots. Listed below with their wait.",
       "gridPos": {
         "x": 9,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -850,7 +1125,7 @@
       "description": "Approvals the room broker holds open, over all rooms. The oldest pending one is on the room dashboard.",
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -913,7 +1188,7 @@
       "description": "Pull requests the factory opened in the range. Recorded when the factory sees them.",
       "gridPos": {
         "x": 15,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -973,7 +1248,7 @@
       "description": "Pull requests merged in the range, by the factory, a human or the merger on a human's approval. Recorded at the factory's merge poll, so a merge can show up one poll late.",
       "gridPos": {
         "x": 18,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -1033,7 +1308,7 @@
       "description": "Merged pull requests reverted in the range. Red at 1: a revert is the factory's worst outcome (SC-11 allows 5 % of auto-merges). A drill revert (factory/drill) counts here too: the metric has no drill label, so subtract it by hand.",
       "gridPos": {
         "x": 21,
-        "y": 4,
+        "y": 9,
         "w": 3,
         "h": 4
       },
@@ -1096,7 +1371,7 @@
       "description": "What the meter priced per hour, by model (maku_factory_model_cost_usd_total), stacked. Hourly buckets, counted from 0 for a model first seen inside the range. The meter counter resets when the factory restarts and the ledger panel (Spend per UTC day on the factory dashboard) is the truth.",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -1134,7 +1409,7 @@
       "description": "Tasks waiting for a human now and for how long (task = room for a factory task). A task id opens its room dashboard.",
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 13,
         "w": 12,
         "h": 8
       },
@@ -1227,7 +1502,7 @@
       "description": "Runs per phase over time, each run at its latest phase only (two kube-state-metrics pods for a moment would otherwise count it twice).",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -1244,14 +1519,15 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (phase) (max by (run_id, phase) (agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace=\"__RUNS_NAMESPACE__\"} == 1)))",
+          "expr": "sum by (phase) (maku:run_phase)",
           "legendFormat": "{{phase}}"
         }
       ]
@@ -1263,7 +1539,7 @@
       "description": "Outcomes the factory recorded, per hour (opened is on the PRs opened tile). Hourly buckets, counted from 0.",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -1281,14 +1557,15 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "unit": "short"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (outcome) (increase(maku_factory_pr_outcomes_total[1h]))",
+          "expr": "sum by (outcome) (increase(maku_factory_pr_outcomes_total[$__rate_interval]))",
           "legendFormat": "{{outcome}}"
         }
       ]
@@ -1300,7 +1577,7 @@
       "description": "The alerts of the agent-* rule groups firing now; each carries its runbook and dashboard annotation.",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 29,
         "w": 24,
         "h": 6
       },

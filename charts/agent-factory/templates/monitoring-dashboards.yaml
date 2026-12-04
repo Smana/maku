@@ -1,30 +1,67 @@
 {{- include "afumbrella.gate" . -}}
-{{- /* v4 step 6 (D21, EX14): the product dashboards, one ConfigMap each, for Grafana's dashboard
-sidecar (or a grafana-operator GrafanaDashboard's configMapRef). The JSON is a plain file
-(files/dashboards/<uid>.json) read with .Files.Get and replace, never tpl, so Grafana's {{label}}
-legends and ${var} references reach Grafana as written. The uids are cloud-native-ref's, so links
-by uid (broker.human.dashboards, the dashboards' own) keep resolving. */}}
-{{- $d := .Values.monitoring.dashboards -}}
+{{- /* The product dashboards, one ConfigMap each, for Grafana's dashboard sidecar (or a
+ grafana-operator GrafanaDashboard's configMapRef). JSON is parsed after placeholder replacement so
+ optional panels and variables can be removed; Grafana's legends and variable references stay strings. */ -}}
+{{- $m := .Values.monitoring -}}
+{{- $d := $m.dashboards -}}
 {{- if $d.enabled }}
+{{- if not $m.prometheusRule.enabled }}
+{{- fail "monitoring.dashboards.enabled needs monitoring.prometheusRule.enabled: the dashboards read the chart's recording rules (maku:run_charge_usd, maku:run_phase)" }}
+{{- end }}
 {{- $maku := .Values.maku -}}
 {{- $runsNS := dig "runs" "namespace" "agents" $maku -}}
 {{- $gw := index .Values "maku-gateway" -}}
-{{- /* The runs' subject, as the gateway sees it (monitoring-rules.yaml's): maku-gateway.runs first.
-Kubernetes names carry no regex metacharacter, so it reads the same under = and =~. */ -}}
+{{- $cover := $m.alsoCover | default list -}}
+{{- $mg := $m.gateway | default dict -}}
+{{- $gwName := $mg.name | default $gw.name | default "model-gateway" -}}
+{{- $gwNS := $mg.namespace | default .Release.Namespace -}}
 {{- $gwRuns := $gw.runs | default dict -}}
 {{- $subject := printf "system:serviceaccount:%s:%s" ($gwRuns.namespace | default $runsNS) ($gwRuns.namePrefix | default (dig "runs" "namePrefix" "run-" $maku)) -}}
-{{- /* labels replace the sidecar's label rather than merge with it: empty, grafana_dashboard: "1". */ -}}
 {{- $labels := $d.labels | default (dict "grafana_dashboard" "1") -}}
 {{- $rooms := dig "broker" "publicURL" "" $maku | default "http://localhost:8080" | trimSuffix "/" -}}
-{{- $uids := list "agents-overview" "agent-factory" "agent-room" "agent-run" "agent-identity" "agent-fleet" "upkeep-routines" -}}
-{{- if $gw.enabled }}{{ $uids = append $uids "agent-gateway" }}{{ end -}}
+{{- $tracesUID := dig "traces" "uid" "" $d -}}
+{{- $have := dict "logs" (eq (dig "logs" "type" "" $d) "victorialogs") "traces" (ne $tracesUID "") "collector" (ne (dig "traces" "collectorJob" "" $m) "") "ratelimit" (ne (dig "rateLimit" "domain" "" $m) "") -}}
+{{- $uids := list "agents-overview" "agent-factory" "agent-room" "agent-run" "agent-identity" "upkeep-routines" -}}
+{{- if or $gw.enabled (has "gateway" $cover) }}{{ $uids = append $uids "agent-gateway" }}{{ end -}}
 {{- range $uid := $uids }}
 {{- $text := $.Files.Get (printf "files/dashboards/%s.json" $uid)
+  | replace "__GATEWAY_NAMESPACE__" $gwNS
   | replace "__NAMESPACE__" $.Release.Namespace
   | replace "__RUNS_NAMESPACE__" $runsNS
   | replace "__RUN_SUBJECT__" $subject
-  | replace "__GATEWAY_NAME__" ($gw.name | default "model-gateway")
+  | replace "__GATEWAY_NAME__" $gwName
+  | replace "__TRACE_COLLECTOR_JOB__" (dig "traces" "collectorJob" "" $m)
+  | replace "__RATELIMIT_DOMAIN__" (dig "rateLimit" "domain" "" $m)
   | replace "__ROOMS_URL__" $rooms }}
+{{- $b := fromJson $text -}}
+{{- if hasKey $b "Error" }}{{ fail (printf "files/dashboards/%s.json: %s" $uid $b.Error) }}{{ end -}}
+{{- $panels := list -}}
+{{- range $p := $b.panels -}}
+{{- $need := get $p "makuRequires" | default "" -}}
+{{- if or (not $need) (get $have $need) -}}
+{{- $_ := unset $p "makuRequires" -}}
+{{- if hasKey $p "panels" -}}
+{{- $kids := list -}}
+{{- range $k := $p.panels -}}
+{{- $kn := get $k "makuRequires" | default "" -}}
+{{- if or (not $kn) (get $have $kn) }}{{ $_ := unset $k "makuRequires" }}{{ $kids = append $kids $k }}{{ end -}}
+{{- end -}}
+{{- $_ := set $p "panels" $kids -}}
+{{- end -}}
+{{- $panels = append $panels $p -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $b "panels" $panels -}}
+{{- $vars := list -}}
+{{- range $v := (dig "templating" "list" list $b) -}}
+{{- $need := get $v "makuRequires" | default "" -}}
+{{- if or (not $need) (get $have $need) -}}
+{{- $_ := unset $v "makuRequires" -}}
+{{- if eq $v.name "traces_datasource" }}{{ $_ := set $v "query" $tracesUID }}{{ end -}}
+{{- $vars = append $vars $v -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $b.templating "list" $vars }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -39,6 +76,6 @@ metadata:
   {{- end }}
 data:
   {{ $uid }}.json: |-
-{{ $text | trimSuffix "\n" | indent 4 }}
+{{ $b | toPrettyJson | indent 4 }}
 {{- end }}
 {{- end }}

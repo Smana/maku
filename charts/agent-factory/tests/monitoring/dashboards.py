@@ -15,12 +15,17 @@ import sys
 
 import yaml
 
-src, out = sys.argv[1], sys.argv[2]
+src, out, bare_src, rules_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 errors = []
 boards = {f[:-5]: json.load(open(os.path.join(src, f))) for f in sorted(os.listdir(src)) if f.endswith(".json")}
-WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-fleet", "agent-gateway", "upkeep-routines"}
+WANT = {"agents-overview", "agent-factory", "agent-room", "agent-run", "agent-identity", "agent-gateway", "upkeep-routines"}
 if set(boards) != WANT:
     sys.exit(f"FAIL: rendered dashboards {sorted(boards)}, want {sorted(WANT)}")
+bare = {f[:-5]: json.load(open(os.path.join(bare_src, f))) for f in sorted(os.listdir(bare_src)) if f.endswith(".json")}
+
+
+def prom(p):
+    return (p.get("datasource") or {}).get("type", "prometheus") == "prometheus"
 
 
 def flat(ps):
@@ -38,6 +43,10 @@ for uid, b in boards.items():
         for t in p.get("targets", []):
             e = t.get("expr")
             if e is None:
+                continue
+            if re.search(r"__[A-Z_]+__", json.dumps(p)):
+                errors.append(f"{uid}: {p.get('title')}: a placeholder is left after the render")
+            if not prom(p):
                 continue
             where = f"{uid}: {p.get('title')} {t.get('refId')}"
             if "${datasource}" in e or "$datasource" in e:
@@ -58,7 +67,8 @@ yaml.safe_dump({"groups": [{"name": "dashboards", "rules": rules}]}, open(os.pat
 # 2. Behaviour: the queries cloud-native-ref's dashboard tests evaluated, on Maku's names.
 def expr(uid, title, ref="A"):
     p = next(p for p in flat(boards[uid]["panels"]) if p.get("title") == title and p.get("targets"))
-    return next(t["expr"] for t in p["targets"] if t["refId"] == ref)
+    e = next(t["expr"] for t in p["targets"] if t["refId"] == ref)
+    return e.replace("$__rate_interval", p["interval"]) if p.get("interval") else e
 
 
 def prep(e, rng="1h", **variables):
@@ -71,7 +81,7 @@ def prep(e, rng="1h", **variables):
 
 
 SUBJECT = "system:serviceaccount:agents:run-"
-GW = 'job="model-gateway", namespace="maku"'
+GW = 'job="model-gateway", namespace="gateway-ns"'
 
 
 def phase(run, ph, pod, values):
@@ -124,6 +134,10 @@ series = [
     {"series": 'maku_factory_class_paused{repository="o/a", class="revert"}', "values": "0x30"},
     {"series": 'maku_factory_class_paused{repository="o/b", class="docs-links"}', "values": "1x30"},
     {"series": 'maku_factory_class_paused{repository="o/a", class=""}', "values": "1x30"},
+    # Broker MCP: 9 ok and 1 tool_error on room_post for runs; 5 ok task calls for people.
+    {"series": 'maku_mcp_calls_total{server="run", tool="room_post", outcome="ok", client="maku", generation="modern"}', "values": "0+9x30"},
+    {"series": 'maku_mcp_calls_total{server="run", tool="room_post", outcome="tool_error", client="maku", generation="modern"}', "values": "0+1x30"},
+    {"series": 'maku_mcp_calls_total{server="human", tool="task", outcome="ok", client="claude-code", generation="legacy"}', "values": "0+5x30"},
 ]
 
 
@@ -146,7 +160,7 @@ def run_model(*rs):
 room1 = dict(room="room1")
 alice, bob = dict(principal="github:alice"), dict(principal="github:bob")
 tests = [{"interval": "1m", "input_series": series, "promql_expr_test": [
-    rows(prep(expr("agent-fleet", "Runs by phase")), ph(("Succeeded", 1), ("Running", 2))),
+    rows(prep(expr("agents-overview", "Runs by phase")), ph(("Succeeded", 1), ("Running", 2))),
     rows(prep(expr("agents-overview", "Runs in flight")), [{"value": 2}]),
     rows(prep(expr("agent-room", "Runs", "A"), **room1), [{"value": 2}]),
     rows(prep(expr("agent-room", "Runs of this room", "B"), **room1),
@@ -167,9 +181,12 @@ tests = [{"interval": "1m", "input_series": series, "promql_expr_test": [
     rows(prep(expr("agent-run", "Cost by model"), run="ffffffff"), by_model(("m1", 2), ("m2", 4))),
     rows(prep(expr("agent-run", "Cost (USD)"), run="ffffffff"), [{"value": 6}]),
     rows(prep(expr("agent-room", "Runs of this room", "H"), room="room4"), run_model(("ffffffff", "m1", 1000000), ("ffffffff", "m2", 600000))),
-    rows(prep(expr("agent-fleet", "Spend by model and principal")),
+    rows(prep(expr("agent-factory", "Spend by model and principal")),
          [{"labels": '{gen_ai_request_model="m1", principal="github:alice"}', "value": 5}, {"labels": '{gen_ai_request_model="m2", principal="github:alice"}', "value": 4},
           {"labels": '{gen_ai_request_model="m1", principal="github:bob"}', "value": 1}]),
+    rows(prep(expr("agent-gateway", "Broker tools: error ratio, by tool")),
+         [{"labels": '{server="run", tool="room_post"}', "value": 0.1}, {"labels": '{server="human", tool="task"}', "value": 0}]),
+    rows(prep(expr("agent-room", "MCP calls by people, by tool")), [{"labels": '{tool="task", outcome="ok"}', "value": 145}]),
     rows(prep(expr("agents-overview", "PRs merged")), [{"value": 7}]),
     # a run's error ratio counts the call its series was born with: one call, one error, 1
     rows(prep(expr("agent-run", "Error rate"), run="gggggggg"), [{"value": 1}]),
@@ -357,7 +374,7 @@ tests.append({
     ],
 })
 open(os.path.join(out, "rules.yaml"), "w").write("groups: []\n")
-yaml.safe_dump({"rule_files": ["rules.yaml"], "evaluation_interval": "1m", "tests": tests},
+yaml.safe_dump({"rule_files": ["recording.yaml"], "evaluation_interval": "1m", "tests": tests},
                open(os.path.join(out, "queries.test.yaml"), "w"), sort_keys=False, width=100000)
 
 # 3. The identity page (test-agent-identity-dashboard.py): one principal at a time, never ranked;
@@ -375,7 +392,7 @@ RANKS = re.compile(r"\b(by|without)\s*\([^)]*\bprincipal\b|\b(topk|bottomk|sort|
 COUNTERS = ("maku_factory_charged_usd_total", "maku_factory_prs_opened_total", "maku_factory_pr_outcomes_total",
             "maku_factory_admission_refusals_total", "maku_factory_run_revocations_total",
             "maku_factory_human_wait_seconds_total", "maku_factory_max_cost_usd_total")
-PER_RUN = ("agentgateway_gen_ai_client_token_usage_sum", "agentgateway_gen_ai_client_cost_usd_total")
+PER_RUN = ("agentgateway_gen_ai_client_token_usage_sum", "maku:run_charge_usd")
 for p in flat(b["panels"]):
     if p.get("type") in ("row", "text"):
         continue
@@ -402,9 +419,9 @@ for p in flat(b["panels"]):
 links = json.dumps(next((p for p in flat(b["panels"]) if p.get("title") == "Runs"), {}).get("fieldConfig", {}))
 if "/d/agent-run/agent-run?var-run=${__value.text}" not in links:
     errors.append("agent-identity Runs: a run_id opens its Agent run page")
-fleet_runs = json.dumps(next((p for p in flat(boards["agent-fleet"]["panels"]) if p.get("title") == "Runs"), {}).get("fieldConfig", {}))
-if "/d/agent-identity/agent-identity?var-principal=${__value.text}" not in fleet_runs:
-    errors.append("agent-fleet Runs: a payer opens its Spend per identity page")
+factory_runs = json.dumps(next((p for p in flat(boards["agent-factory"]["panels"]) if p.get("id") == 61 and p.get("title") == "Runs"), {}).get("fieldConfig", {}))
+if "/d/agent-identity/agent-identity?var-principal=${__value.text}" not in factory_runs:
+    errors.append("agent-factory Runs: a payer opens its Spend page")
 
 # No collapsed row is left without panels (its logs or traces panels gone).
 for uid, bd in boards.items():
@@ -412,14 +429,60 @@ for uid, bd in boards.items():
         if p.get("type") == "row" and p.get("collapsed") and not p.get("panels"):
             errors.append(f"{uid}: the collapsed row {p.get('title')!r} holds no panel")
 
-# Every agentgateway_* selector is scoped to the gateway's job and namespace, as the chart's
-# agent_cost:gateway_run_usd rule is: another gateway's series never reach these panels.
+# Every agentgateway_* selector is scoped to a gateway's job and to the gateway's namespace, which
+# may differ from the release's (monitoring.gateway.namespace).
 for uid, bd in boards.items():
     for p in flat(bd.get("panels", [])):
         for t in p.get("targets", []):
-            for m in re.finditer(r"(agentgateway_[a-z_]+)\{((?:[^{}]|\$\{[^}]*\})*)\}", t.get("expr", "")):
-                if 'job="model-gateway"' not in m.group(2) or 'namespace="maku"' not in m.group(2):
-                    errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without the gateway's job and namespace")
+            for m in re.finditer(r"(agentgateway_[a-z_]+)\{((?:[^{}]|\$\{[^}]*\})*)\}", t.get("expr", "") if prom(p) else ""):
+                job = 'job=~"${gateway:regex}"' if uid == "agent-gateway" else 'job="model-gateway"'
+                if job not in m.group(2) or 'namespace="gateway-ns"' not in m.group(2):
+                    errors.append(f"{uid} {p.get('title')} {t['refId']}: {m.group(1)} without {job} and the gateway's namespace")
+
+OPTIONAL = {
+    "Steps": "agent-run", "Distinct steps": "agent-run", "Model calls through the gateway": "agent-run",
+    "MCP calls": "agent-run", "Errors": "agent-run", "Step log": "agent-run", "Run traces": "agent-run",
+    "Budgets: reference tokens counted": "agent-gateway", "Budgets: over the limit": "agent-gateway",
+    "Access log: 4xx and 5xx": "agent-gateway",
+    "Trace pipeline": "agent-gateway",
+}
+for title, uid in OPTIONAL.items():
+    if any(p.get("title") == title for p in flat(bare[uid]["panels"])):
+        errors.append(f"{uid}: {title!r} is rendered without its datasource")
+    if not any(p.get("title") == title for p in flat(boards[uid]["panels"])):
+        errors.append(f"{uid}: {title!r} is missing from the full render")
+for uid, bd in bare.items():
+    text = json.dumps(bd)
+    for word in ("makuRequires", "logs_datasource", "traces_datasource", "victoriametrics-logs", "jaeger"):
+        if word in text:
+            errors.append(f"{uid}: the bare render holds {word}")
+for uid, bd in boards.items():
+    if "makuRequires" in json.dumps(bd):
+        errors.append(f"{uid}: makuRequires reaches Grafana")
+
+TITLED_WINDOW = re.compile(r"\b(7 d|per day|per UTC day|per hour)\b")
+FIXED_BY_CONTRACT = {"Model provider refusals"}
+RANGE = re.compile(r"\b(rate|irate|increase)\(\s*[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\[([^\]]+)\]")
+for uid, bd in boards.items():
+    for p in flat(bd.get("panels", [])):
+        title = p.get("title", "")
+        if p.get("type") in ("timeseries", "bargauge") and not ((p.get("fieldConfig") or {}).get("defaults") or {}).get("unit"):
+            errors.append(f"{uid} {title}: no unit")
+        if p.get("type") != "timeseries" or not prom(p):
+            continue
+        for t in p.get("targets", []):
+            for fn, rng in RANGE.findall(t.get("expr", "")):
+                if rng in ("$__rate_interval", "$__range"):
+                    continue
+                if fn == "increase" and (TITLED_WINDOW.search(title) or title in FIXED_BY_CONTRACT):
+                    continue
+                errors.append(f"{uid} {title} {t['refId']}: {fn}() over [{rng}], not $__rate_interval")
+
+for p in flat(boards["agent-gateway"]["panels"]):
+    for t in p.get("targets", []):
+        e = t.get("expr", "")
+        if prom(p) and p.get("type") != "stat" and "agentgateway_" in e and not re.search(r"\bby \([^)]*\bjob\b", e):
+            errors.append(f"agent-gateway {p.get('title')} {t['refId']}: not split by gateway (job)")
 
 # No dashboard reads a run's gateway series with a bare increase(): it would drop the first call.
 BORN = PER_RUN + ("agentgateway_gen_ai_server_request_duration_count",)
@@ -428,8 +491,108 @@ for uid, bd in boards.items():
         for t in p.get("targets", []):
             for s in BORN:
                 e = t.get("expr", "")
-                if re.search(r"increase\(\s*" + s + r"\{", e) and not re.search(r"unless\s+" + s + r"\{(?:[^{}]|\$\{[^}]*\})*\}\s+offset", e):
+                if re.search(r"increase\(\s*" + re.escape(s) + r"[\{\[]", e) and not re.search(r"unless\s+" + re.escape(s) + r"(?:\{(?:[^{}]|\$\{[^}]*\})*\})?\s+offset", e):
                     errors.append(f"{uid} {p.get('title')} {t['refId']}: {s} per run read with increase(), which drops its first sample")
+
+# A panel for every alert: each dashboard annotation names a dashboard and panel that exist.
+ruleset = yaml.safe_load(open(rules_path))
+linked = set()
+for g in ruleset["groups"]:
+    for r in g["rules"]:
+        if "alert" not in r:
+            continue
+        m = re.match(r"^/d/([a-z-]+)\?viewPanel=(\d+)(&.*)?$", (r.get("annotations") or {}).get("dashboard", ""))
+        if not m:
+            errors.append(f"alert {r['alert']}: dashboard annotation {r.get('annotations', {}).get('dashboard')!r} is not /d/<uid>?viewPanel=<id>")
+            continue
+        uid, pid = m.group(1), int(m.group(2))
+        if uid not in boards:
+            errors.append(f"alert {r['alert']}: dashboard {uid} does not exist")
+        elif not any(p.get("id") == pid and p.get("type") != "row" for p in flat(boards[uid]["panels"])):
+            errors.append(f"alert {r['alert']}: {uid} has no panel {pid}")
+        else:
+            linked.add((uid, pid))
+unlinked = sorted(f"{uid}: {p.get('title')}" for uid, bd in boards.items() for p in flat(bd["panels"])
+                  if p.get("type") not in ("row", "text") and (uid, p.get("id")) not in linked)
+print(f"{len(unlinked)} panels no alert links to (informational):")
+for line in unlinked:
+    print("  " + line)
+
+# Three linked levels. Each restructuring task removes its pending check.
+LEVELS = {"agents-overview": 1, "agent-factory": 2, "agent-gateway": 2, "agent-identity": 2, "upkeep-routines": 2,
+          "agent-room": 3, "agent-run": 3}
+TITLES = {"agents-overview": "Agents overview", "agent-factory": "Agent factory", "agent-gateway": "Gateway and MCP",
+          "agent-identity": "Spend", "agent-room": "Agent room", "agent-run": "Agent run"}
+GOLDEN = ["Requests", "Error ratio", "Latency p95", "Time to first token p95", "Cost per hour", "Proxy saturation"]
+
+
+def titles(uid):
+    return [p.get("title") for p in flat(boards[uid]["panels"])]
+
+
+def targets(uid):
+    for p in flat(boards[uid]["panels"]):
+        for t in p.get("targets", []):
+            yield p, t
+
+
+if set(boards) != set(LEVELS):
+    errors.append(f"dashboards {sorted(boards)}: the fleet page is folded into the factory and gateway pages")
+for uid, want in TITLES.items():
+    if boards[uid]["title"] != want:
+        errors.append(f"{uid}: title {boards[uid]['title']!r}, want {want!r}")
+for uid, bd in boards.items():
+    if "agent-fleet" in json.dumps(bd):
+        errors.append(f"{uid}: still links to agent-fleet")
+for want in ("Runs", "Tier vs tokens and steps per run", "Tokens by tier", "Runs by effort", "Spend by model and principal", "Sandbox pods by phase"):
+    if want not in titles("agent-factory"):
+        errors.append(f"agent-factory: {want!r} did not move from the fleet page")
+if "Model provider refusals" not in titles("agent-gateway"):
+    errors.append("agent-gateway: 'Model provider refusals' did not move from the fleet page")
+
+for uid in ("agents-overview", "agent-gateway"):
+    row = boards[uid]["panels"][0]
+    if row.get("type") != "row" or row.get("title") != "Golden signals":
+        errors.append(f"{uid}: the first panel is the row 'Golden signals'")
+    got = [p.get("title") for p in boards[uid]["panels"][1:7]]
+    if got != GOLDEN:
+        errors.append(f"{uid}: golden signals {got}, want {GOLDEN}")
+
+used = " ".join(t.get("expr", "") for _, t in targets("agent-gateway"))
+for metric in ("agentgateway_mcp_requests_total", "maku_mcp_calls_total", "maku_mcp_call_duration_seconds_bucket",
+               "maku_mcp_waits_total", "maku_mcp_questions_total"):
+    if metric not in used:
+        errors.append(f"agent-gateway: the MCP section does not read {metric}")
+for uid in boards:
+    for p, t in targets(uid):
+        if "maku_rooms_human_mcp_calls_total" in t.get("expr", ""):
+            errors.append(f"{uid} {p.get('title')}: reads maku_rooms_human_mcp_calls_total, replaced by maku_mcp_calls_total")
+
+WANT_LINK = {"run_id": "/d/agent-run/agent-run?var-run=", "room": "/d/agent-room/agent-room?var-room=", "payer": "/d/agent-identity/agent-identity?var-principal="}
+for uid, bd in boards.items():
+    for p in flat(bd["panels"]):
+        if p.get("type") != "table":
+            continue
+        overrides = json.dumps((p.get("fieldConfig") or {}).get("overrides", []))
+        shown = json.dumps(p.get("transformations", [])) + " ".join(t.get("expr", "") for t in p.get("targets", []))
+        for col, url in WANT_LINK.items():
+            if re.search(r"\b%s\b" % col, shown) and url not in overrides and not (uid == "agent-run" and col == "run_id" and "Run" == p.get("title")):
+                errors.append(f"{uid} {p.get('title')}: the {col} column does not link to its page")
+for uid, level in LEVELS.items():
+    urls = " ".join(l.get("url", "") for l in boards[uid].get("links", []))
+    if level > 1 and "/d/agents-overview" not in urls:
+        errors.append(f"{uid}: no link up to the overview")
+    if level == 3 and "/d/agent-factory" not in urls:
+        errors.append(f"{uid}: no link up to the factory page")
+over = " ".join(l.get("url", "") for l in boards["agents-overview"].get("links", []))
+for uid in ("agent-factory", "agent-gateway", "agent-identity"):
+    if f"/d/{uid}" not in over:
+        errors.append(f"agents-overview: no link down to {uid}")
+
+for uid in boards:
+    for p, t in targets(uid):
+        if prom(p) and "histogram_quantile(" in t.get("expr", "") and "_duration" in t.get("expr", "") and p.get("type") == "timeseries" and t.get("exemplar") is not True:
+            errors.append(f"{uid} {p.get('title')} {t['refId']}: a latency quantile without exemplars requested")
 
 if errors:
     print("\n".join("FAIL: " + e for e in errors), file=sys.stderr)
