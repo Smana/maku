@@ -172,6 +172,16 @@ class SkillsBootTest(unittest.TestCase):
         line = next(ln for ln in block.splitlines() if ln.startswith("- db: "))
         self.assertEqual(line[len("- db: "):], "a" + "é" * 255)  # 1 + 2 x 255 = 511 bytes
 
+    def test_a_lone_surrogate_in_a_description_never_raises(self):
+        a = self.answer()()
+        a["skills"][0]["description"] = "bad \ud800 text"
+        block = skills_boot.prepare(lambda: a, self.repo, self.root, self.footer)
+        self.assertIn("- db: bad ? text", block)
+
+    def test_a_rules_block_that_fails_is_no_block(self):
+        with mock.patch.object(skills_boot, "rules_block", side_effect=ValueError("boom")):
+            self.assertEqual(skills_boot.prepare(self.answer(), self.repo, self.root, self.footer), "")
+
     def test_a_commit_the_clone_lacks_is_fetched_from_origin(self):
         clone = os.path.join(self.d, "clone")
         sh("clone", "-q", "--branch", "agent/x", "--single-branch", "file://" + self.repo, clone, cwd=self.d)
