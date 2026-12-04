@@ -3,6 +3,7 @@
 package forge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1881,14 +1882,40 @@ func (g *GitHub) Tree(ctx context.Context, sha string, recursive bool) ([]TreeEn
 	return out, t.GetTruncated(), nil
 }
 
-// Blob is the git blob sha's raw bytes.
+// maxBlobBytes caps one blob read: 1 MiB is the whole-skill cap, so a larger blob is never a skill file.
+const maxBlobBytes = 1 << 20
+
+// errBlobTooLarge is a blob past maxBlobBytes.
+var errBlobTooLarge = errors.New("blob exceeds the size cap")
+
+// capWriter buffers at most max bytes and fails the write that would pass it.
+type capWriter struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	if c.buf.Len()+len(p) > c.max {
+		return 0, errBlobTooLarge
+	}
+	return c.buf.Write(p)
+}
+
+// Blob is the git blob sha's raw bytes, at most maxBlobBytes; a larger blob is an error and is not
+// buffered past the cap.
 func (g *GitHub) Blob(ctx context.Context, sha string) ([]byte, error) {
-	b, _, err := g.rest.Git.GetBlobRaw(ctx, g.owner, g.name, sha)
+	req, err := g.rest.NewRequest(ctx, http.MethodGet, fmt.Sprintf("repos/%s/%s/git/blobs/%s", g.owner, g.name, sha), nil)
+	if err != nil {
+		return nil, wrap("read blob "+sha, err)
+	}
+	req.Header.Set("Accept", "application/vnd.github.v3.raw")
+	w := &capWriter{max: maxBlobBytes}
+	_, err = g.rest.Do(req, w)
 	g.mark(err)
 	if err != nil {
 		return nil, wrap("read blob "+sha, err)
 	}
-	return b, nil
+	return w.buf.Bytes(), nil
 }
 
 // file is path at opts' ref (the default branch when nil). The sha is set on ErrNotAFile when

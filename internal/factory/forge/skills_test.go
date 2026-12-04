@@ -3,6 +3,7 @@
 package forge
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -31,6 +32,10 @@ func TestSkillsTreeReads(t *testing.T) {
 			http.Error(w, "accept", http.StatusBadRequest)
 			return
 		}
+		if r.PathValue("sha") == strings.Repeat("9", 40) {
+			_, _ = w.Write(make([]byte, maxBlobBytes+1))
+			return
+		}
 		_, _ = io.WriteString(w, "raw bytes")
 	})
 	g := connectToMux(t, mux)
@@ -57,5 +62,8 @@ func TestSkillsTreeReads(t *testing.T) {
 	b, err := g.Blob(t.Context(), strings.Repeat("2", 40))
 	if err != nil || string(b) != "raw bytes" {
 		t.Fatalf("Blob = %q %v", b, err)
+	}
+	if b, err := g.Blob(t.Context(), strings.Repeat("9", 40)); err == nil || b != nil || !errors.Is(err, errBlobTooLarge) {
+		t.Fatalf("an oversized blob: %d bytes, %v", len(b), err)
 	}
 }
