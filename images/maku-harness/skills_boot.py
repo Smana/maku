@@ -128,7 +128,7 @@ def _write_footer(path: str, text: str) -> None:
 
 def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_FILE) -> str:
     """call() is skill_list's answer. The rules block for the skills whose files were extracted,
-    and the footer file listing them, read-only; "" and no file when the run has none. Never raises."""
+    and the file listing them, read-only, which pr_footer narrows to those the run loaded; "" and no file when the run has none. Never raises."""
     try:
         _remove(footer_file)  # a previous pod's list never speaks for this one
     except OSError:

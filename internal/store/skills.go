@@ -143,3 +143,17 @@ func (s *Store) RecordSkillLoad(ctx context.Context, runID, name, outcome string
 	}
 	return nil
 }
+
+// SkillsLoaded is the names runID was served by skill_load, each once, in name order.
+func (s *Store) SkillsLoaded(ctx context.Context, runID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT name FROM skill_loads
+		WHERE run_id = $1 AND outcome = 'served' GROUP BY name ORDER BY name COLLATE "C"`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("store: skills loaded: %w", err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("store: skills loaded: %w", err)
+	}
+	return names, nil
+}
