@@ -2550,6 +2550,7 @@ def main() -> int:
         # either: it waits on a call's approval, a new message would reject that call, and a bare
         # run would execute it unconfirmed. The bridge answers it from the room's decision.
         resumed = driver.persisted() or clone(env, start_span=child_spans(provider, span))
+        skills_boot.leave_out(REPO_DIR, env)  # a resumed pod's clone too: it is idempotent
         disable_push(env)
         skills_rules = run_skills(env)
         decl = declared(env)

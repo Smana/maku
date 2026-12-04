@@ -450,7 +450,7 @@ func TestTheScoperBriefStartsWithItsMarker(t *testing.T) {
 		{"a zero config reads the defaults", config.Scoper{}, "<!-- agent-factory scoper nudgeAt=25 maxToolCalls=40 -->\n", "at most 25 tool calls"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := ScoperBrief(tk, "n0nce234", c.s, nil)
+			got := ScoperBrief(tk, "n0nce234", c.s, nil, nil)
 			if !strings.HasPrefix(got, c.marker) || strings.Count(got, runs.ScoperMarkerPrefix) != 1 || !strings.Contains(got, c.nudge) {
 				t.Fatalf("%q", got[:min(len(got), 200)])
 			}
@@ -680,10 +680,10 @@ func TestScoperBriefListsProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b := ScoperBrief(tk, "n0nce234", config.Scoper{}, nil); b != string(want) {
+		if b := ScoperBrief(tk, "n0nce234", config.Scoper{}, nil, nil); b != string(want) {
 			t.Errorf("split %v: nil choices changed the brief", split)
 		}
-		b := ScoperBrief(tk, "n0nce234", config.Scoper{}, choices)
+		b := ScoperBrief(tk, "n0nce234", config.Scoper{}, choices, nil)
 		for _, want := range []string{"## Profiles", "- standard (default): One pass of implement and review.",
 			"- test-first: Failing tests first, for a behaviour change.",
 			"profile", "profileWhy", "only when it fits this task better than the default"} {
@@ -835,7 +835,7 @@ func TestIssueScopeForwardedWithoutScoperAndReviewerGetsLeave(t *testing.T) {
 	})
 
 	t.Run("scoper brief carries committed-spec reading rule", func(t *testing.T) {
-		b := ScoperBrief(tk, "n0nce234", config.Scoper{}, nil)
+		b := ScoperBrief(tk, "n0nce234", config.Scoper{}, nil, nil)
 		if !strings.Contains(b, "spec or design file committed in this repository") {
 			t.Fatalf("ScoperBrief missing committed-spec rule:\n%s", b)
 		}

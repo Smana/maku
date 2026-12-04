@@ -280,6 +280,7 @@ class MainResumeTest(unittest.TestCase):
                     mock.patch("agent_run.wait_ready"), \
                     mock.patch("agent_run.persisted", return_value=persisted), \
                     mock.patch("agent_run.clone", return_value=False) as clone, \
+                    mock.patch("agent_run.skills_boot.leave_out") as leave_out, \
                     mock.patch("agent_run.build_request", return_value={"x": 1}), \
                     mock.patch("agent_run.http", return_value={"id": "c1"}) as http, \
                     mock.patch("agent_run.poll", return_value=0), \
@@ -287,6 +288,7 @@ class MainResumeTest(unittest.TestCase):
                     mock.patch("agent_run.stop", return_value="stopped"), \
                     mock.patch("agent_run.timed"):
                 self.assertEqual(agent_run.main(), 0)
+        self.leave_out = leave_out
         return clone, http
 
     def test_a_resumed_run_skips_the_clone_and_sends_nothing_but_the_start(self):
@@ -301,6 +303,15 @@ class MainResumeTest(unittest.TestCase):
         clone, http = self._main(False)
         clone.assert_called_once()
         self.assertEqual(http.call_args_list, [mock.call("POST", "/api/conversations", {"x": 1})])
+
+    def test_both_starts_leave_the_skills_out_of_the_checkout(self):
+        # Trial 1, finding 1: a clone on a resumed pod's PVC is held to the same checkout as a fresh one.
+        for persisted in (False, True):
+            with self.subTest(persisted=persisted):
+                self._main(persisted)
+                self.leave_out.assert_called_once()
+                self.assertEqual(self.leave_out.call_args.args[0], agent_run.REPO_DIR)
+                self.assertEqual(self.leave_out.call_args.args[1].get("ROLE"), "implementer")
 
 
 class OutcomeTest(unittest.TestCase):

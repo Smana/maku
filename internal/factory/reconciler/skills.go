@@ -55,3 +55,20 @@ func (r *Reconciler) pinSkills(ctx context.Context, t *v1alpha1.Task, s *runs.Sp
 		s.SkillsCommit = res.Commit
 	}
 }
+
+// implementerSkills are the skills an implementer of t would be offered now, for the scoper's brief
+// to name (trial 1, finding 1). It reads, never pins: the scoper itself is offered nothing. Any
+// failure is logged and the brief lists none.
+func (r *Reconciler) implementerSkills(ctx context.Context, t *v1alpha1.Task) []skills.Entry {
+	if r.Skills == nil {
+		return nil
+	}
+	pctx, cancel := context.WithTimeout(ctx, skillPinTimeout)
+	defer cancel()
+	pin, err := r.Skills.Pin(pctx, t.Spec.Repository, "implementer")
+	if err != nil {
+		r.log().Warn("the implementer's skills not read; the scoper's brief lists none", "task.id", t.Name, "err", err)
+		return nil
+	}
+	return pin.Offered()
+}
