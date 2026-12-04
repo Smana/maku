@@ -92,7 +92,9 @@ describe("the Skills tab", () => {
     await vi.waitFor(() => expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load skills for Smana/nope"));
     expect(app.querySelector(".lessons-error")?.textContent).toContain("Smana/nope is not a repository this broker knows.");
     const options = () => [...app.querySelectorAll<HTMLOptionElement>('select[name="repository"] option')].map((o) => o.value);
-    expect(options()).toEqual(["Smana/maku"]);
+    // The mistyped repository stays out; the select falls back to its disabled placeholder.
+    expect(options()).toEqual(["", "Smana/maku"]);
+    expect(app.querySelector<HTMLSelectElement>('select[name="repository"]')!.value).toBe("");
 
     fail = false;
     app.querySelector<HTMLButtonElement>('.lessons-error button[data-act="retry"]')!.click();
