@@ -28,11 +28,12 @@ FIELDS = (("Agent-Room", "ROOM_ID"), ("Agent-Run", "RUN_ID"), ("Agent-Role", "RO
           ("Agent-Task", "TASK_ID"), ("Agent-Task-URL", "TASK_URL"), ("Agent-Model", "MODEL"),
           ("Agent-Routine", "AGENT_ROUTINE"), ("Agent-Routine-Prompt-SHA", "AGENT_ROUTINE_PROMPT_SHA"),
           ("Agent-Lessons", "AGENT_LESSONS"), ("Agent-Skills", "AGENT_SKILLS"))
-# The run's skills, as the bootstrap wrote them (skills for task runs): name@short, comma separated.
+# The run's offered skills, as the bootstrap wrote them (skills for task runs): name@short, comma
+# separated. Agent-Skills keeps only those skill_list marks loaded.
 SKILLS_FILE = "/workspace/.agent-skills"
 SKILL_PIN = re.compile(r"[a-z0-9][-a-z0-9]{0,63}@[0-9a-f]{7}")
 # D9's 20 skills a role, each name@short at most 72 characters: the list is whole or absent, never cut,
-# since a shorter one would misstate what the run was offered.
+# since a shorter one would misstate what the run loaded.
 MAX_SKILLS, MAX_SKILLS_LEN = 20, 1600
 # gh pr create flags that take a separate value argument so with_draft never mistakes a value for a flag.
 VALUE_FLAGS = frozenset({
@@ -148,15 +149,47 @@ def skills_value(v: str) -> str:
     return ", ".join(parts)
 
 
-def with_skills(env: dict) -> dict:
-    """env with AGENT_SKILLS from the bootstrap's file when the environment has none (skills for task runs)."""
-    if env.get("AGENT_SKILLS"):
-        return env
+def with_skills(env: dict, call=None) -> dict:
+    """env with AGENT_SKILLS the skills the run loaded (skills for task runs): the bootstrap file's
+    name@short entries, in its order, that skill_list marks loaded, a served skill_load; none, an
+    unreadable file or a failed answer leaves it out. An inherited AGENT_SKILLS is dropped: the
+    model's shell can set any variable on `gh`, and only the broker's record of loads counts.
+    call() is skill_list's answer; skill_list(env) by default. Never raises: a provenance hint."""
+    env = {k: v for k, v in env.items() if k != "AGENT_SKILLS"}
     try:
         with open(SKILLS_FILE) as f:
-            return {**env, "AGENT_SKILLS": f.read(4096).strip()}
-    except OSError:
+            offered = f.read(4096)
+    except (OSError, ValueError):
         return env
+    loaded = loaded_skills(offered, call or (lambda: skill_list(env)))
+    return {**env, "AGENT_SKILLS": loaded} if loaded else env
+
+
+def loaded_skills(offered: str, call) -> str:
+    """The offered entries whose skill call()'s answer marks loaded at the same commit; "" on any failure."""
+    try:
+        answer = call()
+        commit, listed = answer["commit"], answer["skills"]
+        loaded = {s["name"] for s in listed if isinstance(s, dict) and s.get("loaded") is True}
+        short = commit[:7]
+        return ", ".join(p for p in (p.strip() for p in offered.split(","))
+                         if p.partition("@")[0] in loaded and p.partition("@")[2] == short)
+    except Exception:  # noqa: BLE001 -- no answer, no trailer: the gh command never fails for it
+        return ""
+
+
+def skill_list(env: dict) -> dict:
+    """skill_list's answer through agent-run's MCP client, the harness marker and MCP_TOKEN_FILE's bearer."""
+    if not env.get("MCP_URL"):
+        raise RuntimeError("the run has no MCP_URL")
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import agent_run
+
+    client = agent_run.ProgressNotes(env["MCP_URL"], env.get("ROLE") or "agent", token_file=env.get("MCP_TOKEN_FILE"))
+    try:
+        return agent_run._answer(client.harness_call("skill_list", {}))
+    finally:
+        client.close()
 
 
 def lines(text: str) -> str:
@@ -221,7 +254,6 @@ def with_draft(argv: list, env: dict) -> list:
 
 
 def main(argv: list, env: dict) -> int:
-    env = with_skills(env)
     parsed = parse_pr_argv(argv)
     is_edit = parsed.subcommand == "edit"
     run_argv = list(argv) if is_edit else with_draft(argv, env)
@@ -253,7 +285,8 @@ def main(argv: list, env: dict) -> int:
             [GH, "pr", "view", *repo_flags, ref, "--json", "body", "--jq", ".body"],
             check=True, capture_output=True, text=True,
         ).stdout
-        new = with_footer(body, env)
+        # Asked only now, after the PR exists: a load the run made before this call counts.
+        new = with_footer(body, with_skills(env))
         if new is not None:
             subprocess.run(
                 [GH, "pr", "edit", *repo_flags, ref, "--body-file", "-"],

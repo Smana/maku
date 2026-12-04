@@ -72,6 +72,31 @@ func TestRecordSkillLoad(t *testing.T) {
 	}
 }
 
+func TestSkillsLoadedIsTheServedNames(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	for _, run := range []string{"aaaaaaa4", "bbbbbbb4"} {
+		if _, _, err := s.PinSkills(ctx, SkillPinInput{RunID: run, RoomID: room, Repository: "o/r", Role: "implementer", Pin: skillPin()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.SkillsLoaded(ctx, "aaaaaaa4"); err != nil || len(got) != 0 {
+		t.Fatalf("before any load = %v %v", got, err)
+	}
+	for _, l := range [][3]string{
+		{"aaaaaaa4", "big", "unknown"}, {"aaaaaaa4", "zed", "error"}, {"aaaaaaa4", "zed", "stopped"},
+		{"aaaaaaa4", "db-migration", "served"}, {"aaaaaaa4", "db-migration", "served"}, {"bbbbbbb4", "other", "served"},
+	} {
+		if err := s.RecordSkillLoad(ctx, l[0], l[1], l[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.SkillsLoaded(ctx, "aaaaaaa4")
+	if err != nil || len(got) != 1 || got[0] != "db-migration" {
+		t.Fatalf("SkillsLoaded = %v %v, want the served name once, this run's only", got, err)
+	}
+}
+
 // SC-10: the broker appends and reads; it never rewrites a pin or a load.
 func TestBrokerCannotRewriteSkillPins(t *testing.T) {
 	ctx := t.Context()

@@ -251,6 +251,8 @@ Agent-Model: $MODEL
 `Agent-Task` is the task id and `Agent-Task-URL` the issue or PR (SP3 ruling SW). A value that is empty, over 256
 characters or holds a control character or line separator is left out, and `Agent-Task-URL` must be an
 `https://github.com/` URL. If the footer cannot be written, `gh pr create` and body-modifying `gh pr edit` exit 1.
+`Agent-Skills` lists the skills the run loaded, asked of `skill_list` when the footer is written; a run that
+loaded none, or a failed answer, gets no `Agent-Skills` line.
 
 Trailers and footer are provenance hints, never authorisation (SP3 ruling TB). An agent with a shell can skip
 or rewrite the hook, `gh api` bypasses the footer, and run IDs are public, so anyone

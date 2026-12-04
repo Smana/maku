@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
@@ -29,6 +30,7 @@ type SkillStore interface {
 	SkillPin(ctx context.Context, runID string) (skills.Pin, bool, error)
 	SkillText(ctx context.Context, runID, name string) (text, sha256 string, found bool, err error)
 	RecordSkillLoad(ctx context.Context, runID, name, outcome string) error
+	SkillsLoaded(ctx context.Context, runID string) ([]string, error)
 }
 
 // skillRoles list the two tools; a run gets them only when the factory pinned it at least one skill.
@@ -50,8 +52,8 @@ type skillFile struct {
 	Executable bool   `json:"executable"`
 }
 
-// SkillTools are skill_list, the harness's own read of the run's offered skills before the agent
-// starts, and skill_load, the model's: the reviewed SKILL.md of the run's pinned commit, counted and
+// SkillTools are skill_list, the harness's own read of the run's offered skills, each marked loaded
+// once the run had it served (read before the agent starts and again for the PR footer), and skill_load, the model's: the reviewed SKILL.md of the run's pinned commit, counted and
 // recorded in the room. count and lg may be nil.
 func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context.Context, string), lg *slog.Logger) []Tool {
 	if count == nil {
@@ -62,7 +64,7 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 	}
 	return []Tool{
 		{Name: "skill_list", Roles: skillRoles, Action: policy.Read, HarnessOnly: true, Gate: pinned,
-			Description: "The run's offered skills: names, descriptions and file hashes at the pinned commit.",
+			Description: "The run's offered skills: names, descriptions and file hashes at the pinned commit, and whether the run loaded each.",
 			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{}}`),
 			Call: func(ctx context.Context, c Caller, _ json.RawMessage) (any, error) {
 				p, found, err := st.SkillPin(ctx, c.Run.ID)
@@ -72,17 +74,26 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 				if !found { // the claim says skills were pinned, the store has none: the run starts without
 					lg.Warn("skill_list: the run carries the skills annotation but no stored pin", "room", c.Run.Room, "run", c.Run.ID)
 				}
+				// The bootstrap reads the files; pr_footer, at PR time, which skills a served load used.
+				// Unread loads mark none loaded: failing here would start the run without its skills.
+				loaded, err := st.SkillsLoaded(ctx, c.Run.ID)
+				if err != nil {
+					lg.Warn("skill_list: the run's loads could not be read, none is marked loaded", "room", c.Run.Room, "run", c.Run.ID)
+					loaded = nil
+				}
 				type item struct {
 					Name        string        `json:"name"`
 					Description string        `json:"description"`
 					Files       []skills.File `json:"files"`
+					Loaded      bool          `json:"loaded"`
 				}
 				out := struct {
 					Commit string `json:"commit"`
 					Skills []item `json:"skills"`
 				}{Commit: p.Commit, Skills: []item{}}
 				for _, e := range p.Offered() {
-					out.Skills = append(out.Skills, item{Name: e.Name, Description: e.Description, Files: e.Files})
+					out.Skills = append(out.Skills, item{Name: e.Name, Description: e.Description, Files: e.Files,
+						Loaded: slices.Contains(loaded, e.Name)})
 				}
 				return out, nil
 			}},

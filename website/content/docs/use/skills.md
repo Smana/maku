@@ -60,7 +60,8 @@ These two messages carry names, the commit and refusal codes only. The text a `s
 like any file the run reads, appears in the run's tool transcript in its room: redacted, visible to
 the room's viewers, and purged with the room.
 
-A pull request a run opens carries `Agent-Skills:` with the skills it was offered.
+A pull request a run opens carries `Agent-Skills:` with the skills the run loaded, as
+`<name>@<short commit>`. A run that loaded none carries no `Agent-Skills:` line.
 
 ## Rules a skill must meet
 

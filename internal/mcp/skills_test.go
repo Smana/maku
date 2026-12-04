@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,16 @@ func (f *fakeSkillStore) SkillText(_ context.Context, _, name string) (string, s
 	}
 	t, ok := f.texts[name]
 	return t, skills.SHA256Hex([]byte(t)), ok, nil
+}
+
+func (f *fakeSkillStore) SkillsLoaded(_ context.Context, _ string) ([]string, error) {
+	var names []string
+	for _, l := range f.loads {
+		if name, ok := strings.CutSuffix(l, " served"); ok && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 func (f *fakeSkillStore) RecordSkillLoad(_ context.Context, _, name, outcome string) error {
@@ -80,6 +91,56 @@ func TestSkillListAnswersTheOfferedSkills(t *testing.T) {
 	got, _ := json.Marshal(out)
 	if !strings.Contains(string(got), `"name":"a"`) || strings.Contains(string(got), "big") || !strings.Contains(string(got), `"commit":"`+strings.Repeat("a", 40)) {
 		t.Fatalf("%s", got)
+	}
+}
+
+func TestSkillListMarksTheSkillsTheRunLoaded(t *testing.T) {
+	st := loadStore()
+	st.pin.Entries = append(st.pin.Entries, skills.Entry{Name: "b", Description: "Use for b.", Offered: true})
+	st.loads = []string{"b unknown", "b error", "a served"}
+	out, err := tool(SkillTools(st, &memLog{}, time.Now, nil, nil), "skill_list").Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(out)
+	var answer struct {
+		Skills []struct {
+			Name   string `json:"name"`
+			Loaded *bool  `json:"loaded"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal(got, &answer); err != nil || len(answer.Skills) != 2 {
+		t.Fatalf("%s %v", got, err)
+	}
+	for _, s := range answer.Skills {
+		if s.Loaded == nil || *s.Loaded != (s.Name == "a") {
+			t.Fatalf("%s: only a served load marks a skill loaded", got)
+		}
+	}
+}
+
+// loadsDownStore cannot read the run's loads.
+type loadsDownStore struct{ *fakeSkillStore }
+
+func (loadsDownStore) SkillsLoaded(context.Context, string) ([]string, error) {
+	return nil, errors.New("db down")
+}
+
+func TestSkillListAnswersWhenLoadsCannotBeRead(t *testing.T) {
+	st := loadStore()
+	st.loads = []string{"a served"}
+	var buf bytes.Buffer
+	out, err := tool(SkillTools(loadsDownStore{st}, &memLog{}, time.Now, nil, slog.New(slog.NewTextHandler(&buf, nil))), "skill_list").
+		Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("the bootstrap would start without skills: %v", err)
+	}
+	got, _ := json.Marshal(out)
+	if !strings.Contains(string(got), `"name":"a"`) || !strings.Contains(string(got), `"loaded":false`) || strings.Contains(string(got), `"loaded":true`) {
+		t.Fatalf("answer %s", got)
+	}
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") || strings.Contains(buf.String(), "db down") {
+		t.Fatalf("log %q: a warning with ids only", buf.String())
 	}
 }
 
