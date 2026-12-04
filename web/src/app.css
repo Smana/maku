@@ -1866,9 +1866,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .lessons-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 12px 0; }
 .lessons-controls select, .lessons-controls input, .lessons-controls button { min-height: var(--hit); box-sizing: border-box; }
 .lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.lessons-notice, .room-lessons-notice { margin: 8px 0; font-size: var(--text-small); color: var(--destructive-text); }
-.lessons-notice[data-tone="ok"] { color: var(--success-text); }
-.lessons-notice:empty, .room-lessons-notice:empty { display: none; }
+.lessons-notice, .room-lessons-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--destructive-text); }
+.lessons-notice[data-tone="ok"], .room-skills-notice[data-tone="ok"] { color: var(--success-text); }
+.lessons-notice:empty, .room-lessons-notice:empty, .room-skills-notice:empty { display: none; }
 .lessons-off, .lessons-empty, .lesson-card, .lessons-teach-form {
   display: grid; gap: 10px; padding: var(--space-4); border: 1px solid var(--border);
   border-radius: var(--radius-md); background: var(--card); margin-bottom: 12px;

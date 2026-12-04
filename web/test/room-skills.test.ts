@@ -24,7 +24,8 @@ describe("mountRoomSkills", () => {
     expect(host.textContent).toContain("Run aaaaaaaa · implementer · commit 0123456");
     expect(host.textContent).toContain("Loaded: chart-check");
     expect(host.textContent).toContain("Offered, not loaded: release");
-    expect(host.textContent).toContain("Not offered: big");
+    expect(host.textContent).toContain("Not offered: big (SKILL.md is over 32 KiB)");
+    expect(host.textContent).toContain("Offered, not loaded: release");
     expect(host.textContent).toContain("loaded a skill that was later stopped");
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
     const stops = host.querySelectorAll('button[data-act="stop-skill"]');
@@ -50,6 +51,30 @@ describe("mountRoomSkills", () => {
     expect(posted).toContain("Wrong target.");
     await vi.waitFor(() => expect(get.mock.calls.filter(([, init]) => !init || init.method !== "POST").length).toBe(2));
     expect(host.textContent).toContain("release stopped");
+  });
+
+  it("keeps an open stop form and its typed reason across a refresh, and Cancel restores the buttons", async () => {
+    const get = vi.fn(async () => resp(room));
+    const host = document.createElement("div");
+    const panel = mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch);
+    await panel.refresh();
+    (host.querySelector('button[data-act="stop-skill"]') as HTMLButtonElement).click();
+    const ta = host.querySelector("textarea") as HTMLTextAreaElement;
+    ta.value = "half-typed";
+    await panel.refresh();
+    expect(host.querySelector("textarea")).toBe(ta);
+    expect(ta.value).toBe("half-typed");
+    (host.querySelector('button[data-act="cancel-stop-skill"]') as HTMLButtonElement).click();
+    expect(host.querySelector("form")).toBeNull();
+    expect(host.querySelectorAll('button[data-act="stop-skill"]')).toHaveLength(1);
+  });
+
+  it("marks a stopped offered-not-loaded skill and tones the notice", async () => {
+    const body = { ...room, stopped: ["release"], runs: [{ ...room.runs[1], offered: ["release"] }] };
+    const host = document.createElement("div");
+    await mountRoomSkills(host, "bbbbbbbb", vi.fn(async () => resp(body)) as unknown as typeof fetch).refresh();
+    expect(host.textContent).toContain("Offered, not loaded: release (stopped)");
+    expect(host.querySelector(".room-skills-notice")?.getAttribute("role")).toBe("alert");
   });
 
   it("renders nothing when disabled or when no run was pinned", async () => {

@@ -11,7 +11,7 @@ import { actOnSkill, fetchSkill, fetchSkills, type SkillView, type SkillViewer }
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
 // One sentence per refusal code in skills.Refusals.
-const REFUSALS: Record<string, string> = {
+export const REFUSALS: Record<string, string> = {
   skill_md_too_large: "SKILL.md is over 32 KiB",
   too_many_files: "it has more than 64 files",
   file_too_large: "a file is over 256 KiB",
@@ -34,7 +34,7 @@ function stateLine(s: SkillView): HTMLElement {
   if (s.state === "refused") return el("p", { className: "skill-state", textContent: `Not offered: ${REFUSALS[s.refusal ?? ""] ?? s.refusal ?? "refused"}.` });
   if (s.state === "stopped") {
     const gone = s.onDefaultBranch ? "" : " No longer on the default branch.";
-    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ?? "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}: ${s.stopReason ?? ""}${gone}` });
+    return el("p", { className: "skill-state", textContent: `Stopped by ${s.stoppedBy ?? "a maintainer"}${s.stoppedAt ? ` on ${fmtTime(s.stoppedAt)}` : ""}${s.stopReason ? `: ${s.stopReason}` : "."}${gone}` });
   }
   const over = s.overLimit?.length ? ` Not offered to ${s.overLimit.join(", ")}: over the 20-skill limit.` : "";
   return el("p", { className: "skill-state", textContent: `Offered to ${s.roles.join(", ")}.${over}` });
@@ -47,7 +47,7 @@ function counts(s: SkillView): HTMLElement {
 }
 
 // stopSkillForm asks for the reason a stop needs and posts it; done runs after a saved stop.
-export function stopSkillForm(repo: string, name: string, get: typeof fetch, setNotice: Notify, done: () => void): HTMLFormElement {
+export function stopSkillForm(repo: string, name: string, get: typeof fetch, setNotice: Notify, done: () => void, onCancel?: () => void): HTMLFormElement {
   const form = el("form", { className: "skill-stop-form" });
   form.dataset.act = "stop-skill-reason";
   const reason = el("textarea", { name: "reason", rows: 2, maxLength: 500, required: true,
@@ -55,6 +55,12 @@ export function stopSkillForm(repo: string, name: string, get: typeof fetch, set
   reason.setAttribute("aria-label", `Reason for stopping ${name}`);
   const go = el("button", { type: "submit", className: "primary", textContent: "Stop now" });
   form.append(reason, go);
+  if (onCancel) {
+    const cancel = el("button", { type: "button", textContent: "Cancel" });
+    cancel.dataset.act = "cancel-stop-skill";
+    cancel.onclick = onCancel;
+    form.append(cancel);
+  }
   form.onsubmit = (ev) => {
     ev.preventDefault();
     if (!reason.value.trim()) { setNotice("Give a reason for stopping the skill.", "bad"); return; }
@@ -82,7 +88,8 @@ function stopControls(repo: string, s: SkillView, viewer: SkillViewer, get: type
   } else if (s.state !== "stopped" && viewer.canStop) {
     const b = el("button", { type: "button", textContent: "Stop" });
     b.dataset.act = "stop-skill";
-    b.onclick = () => box.replaceChildren(stopSkillForm(repo, s.name, get, setNotice, reload));
+    const restore = () => box.replaceChildren(b);
+    b.onclick = () => box.replaceChildren(stopSkillForm(repo, s.name, get, setNotice, reload, restore));
     box.append(b);
   }
   return box.childElementCount > 0 ? box : null;
