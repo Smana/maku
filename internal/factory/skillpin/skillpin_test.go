@@ -17,11 +17,12 @@ import (
 // fakeSource is a repository whose .agents/skills holds dirs, each a map of path to content; a
 // path ending in "@link" is a symlink.
 type fakeSource struct {
-	head  string
-	dirs  map[string]map[string]string
-	trees int // recursive tree reads: the cache's effect
-	blobs int
-	fail  error
+	head                  string
+	dirs                  map[string]map[string]string
+	trees                 int // recursive tree reads: the cache's effect
+	blobs                 int
+	fail                  error
+	truncate, truncateTop bool // the recursive per-skill reads, the skills directory listing
 }
 
 func (f *fakeSource) DefaultBranchHead(context.Context) (string, error) { return f.head, f.fail }
@@ -37,14 +38,14 @@ func (f *fakeSource) Tree(_ context.Context, sha string, _ bool) ([]forge.TreeEn
 	if sha == "skills-tree" {
 		var out []forge.TreeEntry
 		for name := range f.dirs {
-			out = append(out, forge.TreeEntry{Path: name, Mode: "040000", Type: "tree", SHA: treeSHA(name, f.dirs[name])})
+			out = append(out, forge.TreeEntry{Path: name, Mode: "040000", Type: "tree", SHA: treeSHA(f.dirs[name])})
 		}
 		out = append(out, forge.TreeEntry{Path: "README.md", Mode: "100644", Type: "blob", SHA: "readme"})
-		return out, false, nil
+		return out, f.truncateTop, nil
 	}
 	f.trees++
 	for name, files := range f.dirs {
-		if treeSHA(name, files) != sha {
+		if treeSHA(files) != sha {
 			continue
 		}
 		var out []forge.TreeEntry
@@ -58,7 +59,7 @@ func (f *fakeSource) Tree(_ context.Context, sha string, _ bool) ([]forge.TreeEn
 			}
 			out = append(out, forge.TreeEntry{Path: p, Mode: mode, Type: "blob", SHA: name + "/" + p, Size: int64(len(c))})
 		}
-		return out, false, nil
+		return out, f.truncate, nil
 	}
 	return nil, false, errors.New("no such tree")
 }
@@ -70,13 +71,13 @@ func (f *fakeSource) Blob(_ context.Context, sha string) ([]byte, error) {
 }
 
 // treeSHA changes whenever a directory's content does, as git's does.
-func treeSHA(name string, files map[string]string) string {
+func treeSHA(files map[string]string) string {
 	keys := make([]string, 0, len(files))
 	for k := range files {
 		keys = append(keys, k+"="+files[k])
 	}
 	slices.Sort(keys)
-	return skills.SHA256Hex([]byte(name + strings.Join(keys, ";")))
+	return skills.SHA256Hex([]byte(strings.Join(keys, ";")))
 }
 
 func md(name, roles string) string {
@@ -188,5 +189,42 @@ func TestPinReadsAnUnchangedSkillOnce(t *testing.T) {
 	src.dirs["a"]["x.md"] = "changed"
 	if _, err := r.Pin(t.Context(), "o/r", "implementer"); err != nil || src.trees != 2 {
 		t.Fatalf("a changed skill is read again: trees %d, %v", src.trees, err)
+	}
+}
+
+func TestPinKeysTheCacheByDirectoryName(t *testing.T) {
+	same := map[string]string{"SKILL.md": md("foo", "implementer")}
+	src := &fakeSource{head: strings.Repeat("e", 40), dirs: map[string]map[string]string{"foo": same, "bar": same}}
+	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, e := range p.Entries {
+		got[e.Name] = e.Refusal
+	}
+	if fmt.Sprint(got) != fmt.Sprint(map[string]string{"foo": "", "bar": skills.RefusedFrontmatter}) {
+		t.Fatalf("entries %v", got)
+	}
+}
+
+func TestPinRefusesAnOversizedSkillMDWithoutReadingIt(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("f", 40), dirs: map[string]map[string]string{
+		"huge": {"SKILL.md": md("huge", "implementer") + strings.Repeat("x", skills.MaxSkillMD)}}}
+	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
+	if err != nil || len(p.Entries) != 1 || p.Entries[0].Refusal != skills.RefusedSkillMD || src.blobs != 0 {
+		t.Fatalf("%+v, %v, blobs %d", p, err, src.blobs)
+	}
+}
+
+func TestPinFailsClosedOnTruncatedTrees(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("1", 40), dirs: map[string]map[string]string{"a": {"SKILL.md": md("a", "implementer")}}, truncate: true}
+	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
+	if err != nil || len(p.Entries) != 1 || p.Entries[0].Refusal != skills.RefusedFiles {
+		t.Fatalf("per-skill: %+v, %v", p, err)
+	}
+	src.truncateTop = true
+	if _, err := reader(src).Pin(t.Context(), "o/r", "implementer"); !errors.Is(err, ErrTruncated) {
+		t.Fatalf("top: %v", err)
 	}
 }

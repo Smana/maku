@@ -21,6 +21,12 @@ import (
 // cacheEntries bounds the validated skills kept by tree sha; a full cache is emptied.
 const cacheEntries = 256
 
+// maxEntries is skills.Pin's bound on listed entries: the rest are not listed.
+const maxEntries = 256
+
+// ErrTruncated is a skills directory listing GitHub cut short.
+var ErrTruncated = errors.New("skillpin: the skills directory listing is truncated")
+
 // ErrNoSource is a repository the factory holds no GitHub reader for.
 var ErrNoSource = errors.New("skillpin: no reader for the repository")
 
@@ -75,9 +81,13 @@ func (r *Reader) Pin(ctx context.Context, repository, role string) (skills.Pin, 
 	if !found {
 		return skills.Pin{Commit: commit, Outcome: skills.OutcomeEmpty}, nil
 	}
-	dirs, _, err := src.Tree(ctx, dirSHA, false)
+	dirs, truncated, err := src.Tree(ctx, dirSHA, false)
 	if err != nil {
 		return skills.Pin{}, fmt.Errorf("skillpin: %w", err)
+	}
+	if truncated {
+		// A listing that lost entries would drop skills silently: the caller records unavailable.
+		return skills.Pin{}, ErrTruncated
 	}
 	slices.SortFunc(dirs, func(a, b forge.TreeEntry) int { return cmp.Compare(a.Path, b.Path) })
 	var entries []skills.Entry
@@ -100,11 +110,11 @@ func (r *Reader) Pin(ctx context.Context, repository, role string) (skills.Pin, 
 		case offered >= skills.MaxOffered:
 			e.Refusal = skills.RefusedOverLimit
 		default:
-			e.Offered, e.SHA256, e.Text, e.Files = true, c.sha, c.text, c.files
+			e.Offered, e.SHA256, e.Text, e.Files = true, c.sha, c.text, slices.Clone(c.files)
 			offered++
 		}
 		entries = append(entries, e)
-		if len(entries) == 256 { // skills.Pin's bound: the rest are not listed
+		if len(entries) == maxEntries {
 			break
 		}
 	}
@@ -117,7 +127,10 @@ func (r *Reader) Pin(ctx context.Context, repository, role string) (skills.Pin, 
 
 func (r *Reader) check(ctx context.Context, src Source, name, treeSHA string) (checked, error) {
 	r.mu.Lock()
-	c, ok := r.cache[treeSHA]
+	// A git tree sha covers the children only, not the directory's own name, which the verdict
+	// depends on (the frontmatter name must equal it): the key carries both.
+	key := name + "\x00" + treeSHA
+	c, ok := r.cache[key]
 	r.mu.Unlock()
 	if ok {
 		return c, nil
@@ -130,7 +143,7 @@ func (r *Reader) check(ctx context.Context, src Source, name, treeSHA string) (c
 	if r.cache == nil || len(r.cache) >= cacheEntries {
 		r.cache = map[string]checked{}
 	}
-	r.cache[treeSHA] = c
+	r.cache[key] = c
 	r.mu.Unlock()
 	return c, nil
 }
@@ -142,9 +155,20 @@ func read(ctx context.Context, src Source, name, treeSHA string) (checked, error
 	if err != nil {
 		return checked{}, fmt.Errorf("skillpin: %s: %w", name, err)
 	}
+	if truncated {
+		return checked{refusal: skills.RefusedFiles}, nil
+	}
 	i := slices.IndexFunc(files, func(f forge.TreeEntry) bool { return f.Path == skills.SkillFile && f.Type == "blob" })
 	if i < 0 {
 		return checked{skip: true}, nil
+	}
+	// From the tree's metadata alone, before SKILL.md is downloaded: whether the skill is marked
+	// is unknown unread, so an oversized or linked SKILL.md is refused to every role.
+	switch {
+	case files[i].Mode == "120000":
+		return checked{refusal: skills.RefusedNotAFile}, nil
+	case files[i].Size > skills.MaxSkillMD:
+		return checked{refusal: skills.RefusedSkillMD}, nil
 	}
 	raw, err := src.Blob(ctx, files[i].SHA)
 	if err != nil {
