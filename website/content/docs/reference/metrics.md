@@ -64,6 +64,7 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_learning_recalls_total` | counter | `repository`, `outcome` | Repository lesson recall outcomes (`served`, `empty`, `skipped`, `unavailable`, `other`) |
 | `maku_learning_recall_omitted_total` | counter | `repository` | Active repository lessons omitted by the per-run recall cap (`8` lessons / `2048` bytes) |
 | `maku_rooms_skill_pins_total` | counter | `outcome` | Run skill pins stored at run creation (`pinned`, `empty`, `unavailable`, `other`) |
+| `maku_rooms_skill_stop_actions_total` | counter | `action` | Skill stops and resumes by maintainers (`stop`, `resume`) |
 | `maku_rooms_skill_loads_total` | counter | `outcome` | `skill_load` calls (`served`, `stopped`, `unknown`, `error`, `other`) |
 
 

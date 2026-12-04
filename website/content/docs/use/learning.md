@@ -55,6 +55,8 @@ Open `/learning` in the [web UI]({{< relref "/docs/use/web-ui.md" >}}) and submi
 maku learning teach "Run task chart:check before handoff when a chart changes." --class docs --paths 'charts/**'
 ```
 
+Skills offered to runs have their own tab: choose **Skills** on `/learning` to see what each skill was offered and loaded, and to stop one ([See and stop run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})).
+
 ## Check what was recalled
 
 - **Run brief and PR footer:** Each implementer and reviewer run receives up to 8 active lessons (2 KiB total text; class-specific lessons before general ones, newest first) in a fenced `LESSONS-<nonce>` block immediately after the steering note:

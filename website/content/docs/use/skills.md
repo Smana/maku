@@ -63,6 +63,60 @@ the room's viewers, and purged with the room.
 A pull request a run opens carries `Agent-Skills:` with the skills the run loaded, as
 `<name>@<short commit>`. A run that loaded none carries no `Agent-Skills:` line.
 
+## See and stop run skills
+
+Open **Learning**, choose the repository, then **Skills**. Each skill on the default branch whose
+`SKILL.md` metadata has `maku-roles` is listed with:
+
+| Shown | Meaning |
+|---|---|
+| Offered | Runs whose role the skill was listed to |
+| Loaded | Runs that called `skill_load` for it at least once |
+| Last load | The newest of those loads |
+| Never loaded | Offered to 20 runs or more, the first offer at least 21 days ago, and no `skill_load` served: look at its description, or remove it |
+| Not offered: ... | The rule the skill breaks, such as `SKILL.md is over 32 KiB`, or a secret the broker found in it |
+
+The counts come from the runs the broker still keeps: a room's runs go with the room at its
+retention, 90 days unless the room says otherwise. When room retention is shorter than 21 days, no
+skill is ever flagged "never loaded".
+
+The tab shows no success rate and no cost per skill: a skill loads on the tasks that need it, so
+those numbers compare different work. Open a run from a skill's page to see that run's own result.
+Anyone who can read the repository can see the tab. Opening a skill shows its `SKILL.md`, its files,
+and its stop history.
+
+To stop a skill, choose **Stop** and give a reason (up to 500 bytes, redacted before it is stored).
+Only a person with write access to the repository can stop or resume a skill. From that moment no
+run can load it, runs already in progress included: `skill_load` answers "This skill was stopped by a
+maintainer. Continue without it." New runs no longer list it, and `skills_pinned` names it with the
+code `stopped`.
+
+A run that loaded the skill before the stop keeps the text it loaded and keeps the skill in its skill
+list, so its pull request's `Agent-Skills` line still names it. The room's **Skills** section says
+that run loaded a skill that was later stopped, and you can cancel the run. The same section has a
+**Stop** button for each skill a run in that room was offered.
+
+The skill's files stay in the repository: remove them with a pull request. **Resume** lifts the stop.
+A stop never expires and holds for the name: a stopped skill removed from the default branch stays
+listed, so you can resume it. Every stop and resume is kept with who made it, when and why, and
+cannot be edited.
+
+From the CLI, `maku learning skills` lists the skills and `maku learning skill` shows, stops or
+resumes one. `--repo` defaults to the checkout's `origin`:
+
+```bash
+maku learning skills --repo owner/name
+maku learning skill chart-check --repo owner/name
+maku learning skill chart-check stop --reason "Runs the wrong target." --repo owner/name
+maku learning skill chart-check resume --repo owner/name
+```
+
+`maku learning skills` prints one row per skill, with the never-loaded flag in its own column. Both
+commands take `--json`. Stop needs `--reason`.
+
+The Skills tab reads the repository through the factory, with your own token: it needs
+`factoryURL` set on the broker. Without it, the tab and the commands say skills need the factory.
+
 ## Rules a skill must meet
 
 | Rule | Limit | Code when broken |
@@ -79,6 +133,7 @@ A pull request a run opens carries `Agent-Skills:` with the skills the run loade
 | `maku-roles` names only `implementer`, `tester`, `reviewer` | | `bad_roles` |
 | At most 20 offered per role | | `over_limit` |
 | No secret in `SKILL.md` | | `secret_found` |
+| A maintainer has stopped the skill | | `stopped` |
 
 A skill that breaks a rule is not offered; `skills_pinned` names it with its code.
 

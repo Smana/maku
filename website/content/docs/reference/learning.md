@@ -91,6 +91,43 @@ Authenticated as `system:factory` (`OutputClient`), admitted through the system 
 | `maku learning codify L-<n> [--repo owner/name] [--json]` | Opens or reuses a steering-note PR for `L-<n>` and prints its URL |
 | `maku start --without-lessons ...` | Sends `withoutLessons: true` on `POST /api/handoffs/{id}/start` so the task sets `spec.learning.withoutRecall: true` |
 
+## Run skills
+
+The Skills tab and the skill stop (see [run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})). They are on when the broker has a `factoryURL`; without it each route answers `404 skills_disabled`.
+
+### Broker Human API (`:8080`)
+
+| Route | Request | Who may call, answer |
+|---|---|---|
+| `GET /api/skills` | `?repo=owner/name` | Repository read. `{enabled, repository, commit, viewer: {canStop, canResume}, skills: [...]}`: per skill its state (`offered`, `refused`, `stopped`), offered and loaded counts, last load and `neverLoaded` |
+| `GET /api/skills/{owner}/{name}/{skill}` | none | Repository read. One skill with its `SKILL.md` text, files, stop history and links |
+| `POST /api/skills/{owner}/{name}/{skill}/actions` | `{action: "stop" \| "resume", reason}` | Repository `write`. `reason` is required for `stop`, at most 500 bytes, redacted. `409 bad_transition` when the skill is already stopped, or not stopped. `{skill: {name, state, by, reason, updatedAt}}` |
+| `GET /api/rooms/{id}/skills` | none | Room read. Per run: skills offered and loaded, loaded skills stopped afterwards, and the names stopped now |
+
+A stopped skill is refused by `skill_load` with outcome `stopped`, and a run's pin records it with refusal code `stopped`.
+
+### Tables
+
+| Table | Holds | Grants for `rooms_broker` |
+|---|---|---|
+| `skill_stops` | One row per `(repository, name)`: `state` (`stopped` or `active`), `updated_at` | `SELECT, INSERT, UPDATE`, row-level security on |
+| `skill_stop_actions` | Every stop and resume: `action`, `actor`, `reason` (at most 500 bytes, required for `stop`), `at` | `SELECT, INSERT` only; a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`; row-level security on |
+
+A change of `skill_stops` commits only with its matching `skill_stop_actions` row.
+
+### Factory API (`:8082`)
+
+| Route | Answer |
+|---|---|
+| `GET /v1/skills/{owner}/{name}` | Every marked skill on the default branch, validated, with no file text |
+| `GET /v1/skills/{owner}/{name}/{skill}` | One marked skill with its `SKILL.md` text at the head commit; `404` when it is not marked on the default branch |
+
+Both need a human's own token, which the broker forwards: a system call, a sponsored or an internal principal gets `403 human_only`. They need read access to the repository and the factory that owns it (the fence); another factory's repository is a `404`. Neither writes anything.
+
+### Stop metric
+
+`maku_rooms_skill_stop_actions_total{action}` counts stops and resumes (`stop`, `resume`); see [metrics]({{< relref "/docs/reference/metrics.md" >}}).
+
 ## Metrics
 
 Exported on the broker's `:9090` `/metrics` endpoint (`internal/metrics/metrics.go`). `repository` is lowercased and bounded to configured repositories; every other label is a closed enum (unlisted values map to `other`).
