@@ -27,7 +27,10 @@ PR_URL = re.compile(r"https://github\.com/[^/\s]+/[^/\s]+/pull/[0-9]+")
 FIELDS = (("Agent-Room", "ROOM_ID"), ("Agent-Run", "RUN_ID"), ("Agent-Role", "ROLE"),
           ("Agent-Task", "TASK_ID"), ("Agent-Task-URL", "TASK_URL"), ("Agent-Model", "MODEL"),
           ("Agent-Routine", "AGENT_ROUTINE"), ("Agent-Routine-Prompt-SHA", "AGENT_ROUTINE_PROMPT_SHA"),
-          ("Agent-Lessons", "AGENT_LESSONS"))
+          ("Agent-Lessons", "AGENT_LESSONS"), ("Agent-Skills", "AGENT_SKILLS"))
+# The run's skills, as the bootstrap wrote them (skills for task runs): name@short, comma separated.
+SKILLS_FILE = "/workspace/.agent-skills"
+SKILL_PIN = re.compile(r"[a-z0-9][-a-z0-9]{0,63}@[0-9a-f]{7}")
 # gh pr create flags that take a separate value argument so with_draft never mistakes a value for a flag.
 VALUE_FLAGS = frozenset({
     "-a", "--assignee", "--attach", "-B", "--base", "-b", "--body", "-F", "--body-file",
@@ -126,7 +129,21 @@ def value(env: dict, var: str) -> str:
             return ""
     if var == "AGENT_LESSONS":
         return ", ".join(part.strip() for part in v.split(",") if part.strip())
+    if var == "AGENT_SKILLS":
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        return ", ".join(p for p in parts if SKILL_PIN.fullmatch(p))
     return v
+
+
+def with_skills(env: dict) -> dict:
+    """env with AGENT_SKILLS from the bootstrap's file when the environment has none (skills for task runs)."""
+    if env.get("AGENT_SKILLS"):
+        return env
+    try:
+        with open(SKILLS_FILE) as f:
+            return {**env, "AGENT_SKILLS": f.read(4096).strip()}
+    except OSError:
+        return env
 
 
 def lines(text: str) -> str:
@@ -191,6 +208,7 @@ def with_draft(argv: list, env: dict) -> list:
 
 
 def main(argv: list, env: dict) -> int:
+    env = with_skills(env)
     parsed = parse_pr_argv(argv)
     is_edit = parsed.subcommand == "edit"
     run_argv = list(argv) if is_edit else with_draft(argv, env)
