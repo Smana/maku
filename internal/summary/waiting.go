@@ -181,6 +181,7 @@ var summaryReasonCodes = []string{
 	"approval_required",
 	"steering_path",
 	"upkeep_path",
+	"skill_path",
 	"verdict_stale",
 	"human_commit_in_pr",
 	"head_unreported",

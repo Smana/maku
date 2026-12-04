@@ -127,6 +127,9 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	if in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return human("upkeep_path") // no agent pull request changes a routine prompt or bound skill
 	}
+	if in.DiffRead && touchesSkills(in.Stats) {
+		return human("skill_path") // no agent pull request changes a run skill (D22)
+	}
 	var live, shadow, liveWait, shadowWait, liveGuards []held
 	var considered []string
 	for _, name := range candidates(classes, in.Task) {
