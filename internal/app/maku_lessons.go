@@ -17,7 +17,7 @@ import (
 	"github.com/Smana/maku/internal/maku"
 )
 
-const learningUsage = "usage: maku learning <teach|list|show|edit|stop|resume|codify> ..."
+const learningUsage = "usage: maku learning <teach|list|show|edit|stop|resume|codify|skills|skill> ..."
 
 func (r Maku) learning(ctx context.Context, c maku.Client, args []string) error {
 	if len(args) == 0 {
@@ -38,6 +38,10 @@ func (r Maku) learning(ctx context.Context, c maku.Client, args []string) error 
 		return r.learningAct(ctx, c, "stop", rest)
 	case "resume":
 		return r.learningAct(ctx, c, "resume", rest)
+	case "skills":
+		return r.learningSkills(ctx, c, rest)
+	case "skill":
+		return r.learningSkill(ctx, c, rest)
 	case "codify":
 		return r.learningCodify(ctx, c, rest)
 	default:

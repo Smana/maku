@@ -101,6 +101,10 @@ const makuUsage = `usage: maku <command>
                                   resume recalling a stopped, suspended or dormant lesson
   learning codify <L-n> [--repo owner/name] [--json]
                                   open a pull request adding a lesson to the class steering note
+  learning skills [--repo owner/name] [--json]
+                                  list the repository's run skills: offered, loaded, last load
+  learning skill <name> [stop --reason R | resume] [--repo owner/name] [--json]
+                                  show a run skill, or stop or resume it
   retry <task> [--deeper]         queue a fresh run of an escalated task; --deeper steps it up once (also on a no-op task)
   answer <task> "<one line>"      answer a task's open question, recording the decision on the issue (and restarting for a maintainer)
   split accept|decline <task>     accept a proposed split (charged to you) or decline it to run the task whole
