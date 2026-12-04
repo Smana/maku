@@ -49,12 +49,13 @@ func TestEmbeddedMigrationCatalog(t *testing.T) {
 		"20261130120000_amendment_index.sql", "20261202120000_lessons.sql",
 		"20261202130000_handoff_starts_without_lessons.sql", "20261210120000_lesson_votes.sql",
 		"20261210130000_lesson_dormancy.sql", "20261211120000_tool_results_hash_index.sql",
+		"20261212120000_run_skills.sql",
 	}
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("files = %q, want %q", names, wantNames)
 	}
-	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261211120000" {
-		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261211120000", versions)
+	if !slices.IsSorted(versions) || versions[0] != "20260927120000" || versions[len(versions)-1] != "20261212120000" {
+		t.Fatalf("versions = %q, want sorted 20260927120000 through 20261212120000", versions)
 	}
 	// The txmode-none files are the ones with CREATE INDEX CONCURRENTLY; a change here changes how
 	// they are applied.
