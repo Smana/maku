@@ -1,4 +1,5 @@
 """Role configuration and OpenCode 2.4.1 debug config validation tests (OpenCode plan Task 6)."""
+import fnmatch
 import json
 import os
 import subprocess
@@ -129,8 +130,9 @@ class RoleConfigTest(unittest.TestCase):
         self.assertFalse(doc["automations"])
         self.assertEqual(doc["providers"]["maku"]["compatibility"]["cacheFormat"], "anthropic")
         self.assertEqual(doc["mcp"]["servers"]["platform"]["codemode"], False)
-        # OpenCode keeps the skill files' allow as written, after the base external_directory deny.
-        self.assertEqual(doc["agents"]["implementer"]["permissions"][-1], role_config.SKILL_FILES_RULE)
+        # OpenCode keeps the skill files' allow and write denies as written, after the base external_directory deny.
+        perms = doc["agents"]["implementer"]["permissions"]
+        self.assertEqual(perms[-len(role_config.SKILL_FILES_RULES):], list(role_config.SKILL_FILES_RULES))
         self.assertNotIn(role_config.SKILL_FILES_RULE, doc["agents"]["triager"]["permissions"])
 
 
@@ -148,6 +150,16 @@ class SkillsTest(unittest.TestCase):
             if want:  # last matching rule wins: the allow comes after the base deny
                 self.assertGreater(perms.index(role_config.SKILL_FILES_RULE),
                                    perms.index({"action": "external_directory", "resource": "*", "effect": "deny"}))
+
+
+    def test_skill_roles_may_never_write_the_extracted_skills(self):
+        path = "/workspace/skills/db/scripts/check.sh"
+        for role in ("implementer", "tester", "reviewer"):
+            perms = role_config._role_permissions(role, test_paths=["**"])
+            for action in ("edit", "write", "patch"):
+                # last matching rule wins: the deny must come after every allow the role holds
+                last = [r for r in perms if r["action"] == action and fnmatch.fnmatch(path, r["resource"].replace("**", "*"))][-1]
+                self.assertEqual(last, {"action": action, "resource": "/workspace/skills/**", "effect": "deny"}, (role, action))
 
 
 if __name__ == "__main__":
