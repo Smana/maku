@@ -1927,10 +1927,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }
 .lessons-tabs { display: flex; gap: 16px; margin: 12px 0 0; border-bottom: 1px solid var(--border, currentColor); }
 .lessons-tabs a { padding: 8px 2px; min-height: var(--hit); box-sizing: border-box; text-decoration: none; }
-.lessons-tabs a[aria-current="page"] { font-weight: 600; border-bottom: 2px solid currentColor; }
+.lessons-tabs a[aria-current="page"] { font-weight: 700; border-bottom: 2px solid currentColor; }
 .skills-list { display: grid; gap: 12px; }
 .skill-row { padding: 12px 0; border-bottom: 1px solid var(--border, currentColor); }
 .skill-row h3 { margin: 0 0 4px; }
-.skill-flag { display: inline-block; font-size: 0.85em; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
+.skill-flag { display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
 .skill-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 .skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; margin-bottom: 8px; }
