@@ -26,7 +26,14 @@ describe("mountRoomSkills", () => {
     expect(host.textContent).toContain("Offered, not loaded: release");
     expect(host.textContent).toContain("Not offered: big (SKILL.md is over 32 KiB)");
     expect(host.textContent).toContain("Offered, not loaded: release");
-    expect(host.textContent).toContain("loaded a skill that was later stopped");
+    const flag = host.querySelector(".room-skills-flag");
+    expect(flag?.querySelector("strong")?.textContent).toBe("Stopped after load:");
+    expect(flag?.textContent).toContain("Stopped after load: chart-check. This run keeps the text it loaded");
+    // Run skills has the lessons block's header: a title, and the way to the Skills tab.
+    expect(host.querySelector(".room-lessons-header .room-lessons-title")?.textContent).toBe("Run skills");
+    const manage = host.querySelector<HTMLAnchorElement>(".room-lessons-header a.room-lessons-manage");
+    expect(manage?.textContent).toBe("Manage skills");
+    expect(manage?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
     const stops = host.querySelectorAll('button[data-act="stop-skill"]');
     expect(stops).toHaveLength(1);
@@ -74,7 +81,8 @@ describe("mountRoomSkills", () => {
     const host = document.createElement("div");
     await mountRoomSkills(host, "bbbbbbbb", vi.fn(async () => resp(body)) as unknown as typeof fetch).refresh();
     expect(host.textContent).toContain("Offered, not loaded: release (stopped)");
-    expect(host.querySelector(".room-skills-notice")?.getAttribute("role")).toBe("alert");
+    // A success notice must not interrupt a screen reader: status, not alert.
+    expect(host.querySelector(".room-skills-notice")?.getAttribute("role")).toBe("status");
   });
 
   it("renders nothing when disabled or when no run was pinned", async () => {

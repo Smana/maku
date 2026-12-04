@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { api, SignInRequired } from "./api";
+import { renderFetchError } from "./controls";
 import { span } from "./duration";
 import { mountRoutineCatalog, type CatalogRoutine, type RoutineBreaker } from "./routine-catalog";
 import { mountRoutineDetail } from "./routine-detail";
@@ -207,17 +208,8 @@ export function renderSkeleton(rows = 3): HTMLElement {
   return wrap;
 }
 
-export function renderFetchError(message: string, onRetry: () => void): HTMLElement {
-  const box = el("div", undefined, "routine-fetch-error");
-  const p = el("p", message, "notice");
-  p.setAttribute("role", "alert");
-  const retry = el("button", "Retry");
-  retry.type = "button";
-  retry.dataset.act = "retry";
-  retry.onclick = onRetry;
-  box.append(p, retry);
-  return box;
-}
+// renderFetchError lives in controls.ts, shared with Learning; re-exported for the routine pages.
+export { renderFetchError };
 
 export function renderBreadcrumb(crumbs: { label: string; href?: string }[]): HTMLElement {
   const nav = el("nav", undefined, "routine-breadcrumb");

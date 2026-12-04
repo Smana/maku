@@ -314,13 +314,15 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Primary nav:** one horizontal link group (`.primary-nav`) inside `.page-header .header-actions`
   across every route (`Rooms`, `Routines`, `Policies`, `Learning`), each with its 1.5 px-stroke icon
   and full header foreground ink, driven by a single `GET /api/install` capability probe (`Rooms`
-  always shown; `Routines`, `Policies`, and `Learning` shown when their capability is enabled); the
+  always shown; `Routines`, `Policies`, and `Learning` shown when their capability is enabled, `Learning`
+  when lessons or skills are, linking to its Skills tab when only skills are); the
   active section takes a `--primary` border and subtle tint with `aria-current="page"`. Beside the
   theme toggle sits a compact icon-only **System** gear link (`.system-link`, `aria-label="System"`,
   always visible) pointing to `/system`. Below 640 px, `.header-actions` drops cleanly to row 2
   beneath `maku | Title`.
 - **Section nav:** unified sub-section tabs (`.section-nav`) on tabbed sections (`Policies`:
-  `Repositories`, `Evidence`, `Approval memory`; `Routines`: `Active`, `Catalog`), small 500 text in
+  `Repositories`, `Evidence`, `Approval memory`; `Routines`: `Active`, `Catalog`; `Learning`: `Lessons`,
+  `Skills`), small 500 text in
   muted ink; the current page in full ink with a 2 px blue bar under it. Below 640 px it is a single
   row that scrolls sideways under a fade. `/system` has no sub-tabs and renders the Environment panel
   and Accounts links (`/link/github`, `/link/slack`).

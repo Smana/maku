@@ -29,7 +29,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
 
-    expect(app.querySelector('.lessons-tabs a[aria-current="page"]')?.textContent).toBe("Skills");
+    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.textContent).toBe("Skills");
     const rows = app.querySelectorAll(".skill-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Offered 12");

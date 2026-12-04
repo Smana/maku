@@ -5,7 +5,7 @@
 // (spec D13), and no editor (D17). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
-import { el } from "./controls";
+import { el, labelled, renderFetchError } from "./controls";
 import { actOnSkill, fetchSkill, fetchSkills, type SkillView, type SkillViewer } from "./skills-api";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
@@ -30,6 +30,35 @@ export const REFUSALS: Record<string, string> = {
 const fmtTime = (iso: string) => new Date(iso).toLocaleString();
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+// A skill's state as a word plus a colour (DESIGN.md › The Word-and-Colour Rule); the sentence
+// below it says why.
+const PILLS: Record<SkillView["state"], [string, "ok" | "bad" | "warn"]> = {
+  offered: ["Offered", "ok"],
+  stopped: ["Stopped", "bad"],
+  refused: ["Not offered", "warn"],
+};
+
+function statePill(s: SkillView): HTMLElement {
+  const [word, tone] = PILLS[s.state] ?? [s.state, "muted"];
+  const pill = el("span", { className: "state-pill skill-pill", textContent: word });
+  pill.dataset.tone = tone;
+  return pill;
+}
+
+function skillHead(heading: HTMLElement, s: SkillView): HTMLElement {
+  const head = el("div", { className: "skill-head" });
+  head.append(heading, statePill(s));
+  return head;
+}
+
+// learningErrorCard is a failed load on /learning: a card naming what failed, the broker's
+// message, and Retry, in place of the content it could not load.
+export function learningErrorCard(title: string, message: string, onRetry: () => void): HTMLElement {
+  const card = el("section", { className: "lessons-empty lessons-error" });
+  card.append(el("h2", { textContent: title }), renderFetchError(message, onRetry));
+  return card;
+}
+
 function stateLine(s: SkillView): HTMLElement {
   if (s.state === "refused") return el("p", { className: "skill-state", textContent: `Not offered: ${REFUSALS[s.refusal ?? ""] ?? s.refusal ?? "refused"}.` });
   if (s.state === "stopped") {
@@ -51,10 +80,10 @@ export function stopSkillForm(repo: string, name: string, get: typeof fetch, set
   const form = el("form", { className: "skill-stop-form" });
   form.dataset.act = "stop-skill-reason";
   const reason = el("textarea", { name: "reason", rows: 2, maxLength: 500, required: true,
-    placeholder: `Why stop ${name}? Shown to everyone who sees it stopped.` });
-  reason.setAttribute("aria-label", `Reason for stopping ${name}`);
-  const go = el("button", { type: "submit", className: "primary", textContent: "Stop now" });
-  form.append(reason, go);
+    placeholder: `Why stop ${name}?` });
+  // Stop is reversible but not an approval: the ghost destructive button, never the blue primary.
+  const go = el("button", { type: "submit", className: "deny", textContent: "Stop now" });
+  form.append(labelled("Reason, shown to everyone", reason), go);
   if (onCancel) {
     const cancel = el("button", { type: "button", textContent: "Cancel" });
     cancel.dataset.act = "cancel-stop-skill";
@@ -99,13 +128,18 @@ function skillLink(repo: string, name: string): string {
   return `/learning?${new URLSearchParams({ repo, tab: "skills", skill: name })}`;
 }
 
-export async function renderSkillsTab(host: HTMLElement, repo: string, get: typeof fetch, setNotice: Notify, skill?: string): Promise<void> {
-  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill);
+// renderSkillsTab draws the list, or one skill's detail, into host and resolves true once drawn.
+// isCurrent is the caller's guard against a newer load: once it is false, a fetch that returns
+// late draws nothing, so one repository's list never lands under another's picker.
+export async function renderSkillsTab(host: HTMLElement, repo: string, get: typeof fetch, setNotice: Notify, skill?: string,
+  isCurrent: () => boolean = () => true): Promise<boolean> {
+  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, isCurrent);
   try {
     if (skill) {
       const d = await fetchSkill(repo, skill, get);
+      if (!isCurrent()) return false;
       const back = el("a", { href: `/learning?${new URLSearchParams({ repo, tab: "skills" })}`, textContent: "All skills" });
-      const nodes: Node[] = [back, el("h2", { textContent: d.skill.name }), el("p", { textContent: d.skill.description }), stateLine(d.skill), counts(d.skill)];
+      const nodes: Node[] = [back, skillHead(el("h2", { textContent: d.skill.name }), d.skill), el("p", { textContent: d.skill.description }), stateLine(d.skill), counts(d.skill)];
       const ctl = stopControls(repo, d.skill, d.viewer, get, setNotice, reload);
       if (ctl) nodes.push(ctl);
       const links = el("p", {});
@@ -116,7 +150,12 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       }
       links.append(el("a", { href: d.links.history, textContent: "History on GitHub", rel: "noopener noreferrer", target: "_blank" }));
       nodes.push(links);
-      if (d.text) nodes.push(el("pre", { className: "skill-text", textContent: d.text }));
+      if (d.text) {
+        // A scroller the keyboard can reach, named for what it holds: the repository's own text.
+        const pre = el("pre", { className: "skill-text", textContent: d.text, tabIndex: 0 });
+        pre.setAttribute("aria-label", `SKILL.md of ${d.skill.name}`);
+        nodes.push(pre);
+      }
       const files = el("ul", { className: "skill-files" });
       for (const f of d.skill.files) files.append(el("li", { textContent: `${f.path} (${f.size} bytes)` }));
       if (d.skill.files.length) nodes.push(el("h3", { textContent: "Files" }), files);
@@ -134,15 +173,16 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
         nodes.push(el("h3", { textContent: "Stops and resumes" }), history);
       }
       host.replaceChildren(...nodes);
-      return;
+      return true;
     }
     const data = await fetchSkills(repo, get);
+    if (!isCurrent()) return false;
     if (!data.enabled) {
       const card = el("section", { className: "lessons-off" });
       card.append(el("h2", { textContent: "Skills need the factory" }),
         el("p", { textContent: "Run skills are read from the repository's default branch through maku-factory. Ask an operator to set the broker's factoryURL." }));
       host.replaceChildren(card);
-      return;
+      return true;
     }
     const list = data.skills ?? [];
     if (list.length === 0) {
@@ -150,15 +190,18 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
       host.replaceChildren(empty);
-      return;
+      return true;
     }
     const viewer = data.viewer ?? { canStop: false, canResume: false };
+    // The list opens with an h2 under the page's h1, naming the repository and the commit read.
+    const heading = el("h2", { className: "skills-heading", textContent: `Skills on ${data.repository || repo}` });
+    if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });
       const title = el("h3", {});
       title.append(el("a", { href: skillLink(repo, s.name), textContent: s.name }));
-      row.append(title);
+      row.append(skillHead(title, s));
       if (s.description) row.append(el("p", { textContent: s.description }));
       row.append(stateLine(s), counts(s));
       if (s.neverLoaded) row.append(el("span", { className: "skill-flag", textContent: "Never loaded" }));
@@ -167,9 +210,12 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(rows);
+    host.replaceChildren(heading, rows);
+    return true;
   } catch (err) {
-    host.replaceChildren();
-    if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
+    if (!isCurrent()) return false;
+    if (err instanceof SignInRequired) host.replaceChildren();
+    else host.replaceChildren(learningErrorCard(skill ? `Couldn't load ${skill} from ${repo}` : `Couldn't load skills for ${repo}`, errText(err), reload));
+    return false;
   }
 }
