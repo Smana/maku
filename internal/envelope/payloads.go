@@ -87,6 +87,9 @@ type MessagePayload struct {
 	Output *OutputRecord `json:"output,omitempty"`
 	// Input is an input_read record (hardening UH7, HR35): counts and levels, never text.
 	Input *InputReadRecord `json:"input,omitempty"`
+	// Skill is a skills_pinned or skill_loaded record (skills for task runs): names, a commit and
+	// codes, never a skill's text. Additive; only the broker writes one.
+	Skill *SkillRecord `json:"skill,omitempty"`
 	// Proof is how a chat action that wrote this message reached the broker (v5 §3.1), as
 	// ApprovalDecidedPayload.Proof: "signed" or "unsigned" on a chat steer's queued message and a
 	// chat amendment's task_amended. Additive; only the broker's chat routes set it, and every other
