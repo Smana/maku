@@ -467,11 +467,11 @@ Recorded in this file under [Trial results](#trial-results) when run.
 
 | Task | Expect | Seen |
 |---|---|---|
-| A, fits the skill | `skill_loaded` early in the room; the script run from `/workspace/skills/` | |
-| B, fits the skill, other wording | the same | |
-| C, unrelated | `skills_pinned` only, no load | |
-| D, names the skill | `skill_loaded` | |
-| A again, other harness | as A | |
+| A, fits the skill | `skill_loaded` early in the room; the script run from `/workspace/skills/` | #65, room `yi2n26ts`, PR #66 (OpenHands): `skill_load` was the implementer's first call, before any edit; the script ran and passed; no approval; footer present; reviewer pin empty. The scoper had read `SKILL.md` from its clone and named the skill and the script in the plan (finding 1) |
+| B, fits the skill, other wording | the same | #67, room `jsf6ptvw`, PR #68: as A, finding 1 again |
+| C, unrelated | `skills_pinned` only, no load | #69, room `3vw6gmt7`, PR #70: offered, not loaded; the scoper did not read the skill; the footer still names it (finding 3) |
+| D, names the skill | `skill_loaded` | #72, room `qbzjmzxz`, PR #73: loaded first, the script ran twice. A first D (#71) asked for an output that already existed: the skill loaded, the implementer found nothing to do, and the task escalated `stalled` (finding 5) |
+| A again, other harness | as A | #74, room `6omwsmu6`, PR #75 (OpenCode): `platform_skill_load` first, the script ran, no approval, no read of the skill from the clone by the implementer |
 
 Questions the owner answers after it: did the skill load when it should; did it stay quiet when it
 should; could you tell from the room what happened; was the result better than without the skill;
@@ -484,7 +484,39 @@ filled in here; the owner's go or no-go is recorded with the date.
 
 ## Trial results
 
-None yet.
+### Trial 1, 2026-12-04
+
+Repository `Smana/terraform-aws-tailscale-subnet-router` at `ebf5fd1`, one skill
+(`module-interface`, implementers, one script: `scripts/check-readme.sh`), on `task demo` with the
+pre-release `v0.59.2-pr900.a2da29ac`; the sheet above has each task.
+
+| Question | Answer |
+|---|---|
+| Did the skill load when it should? | Yes, on A, B, D and A on OpenCode, each time as the implementer's first call |
+| Did it stay quiet when it should? | Yes, on C; reviewers were offered nothing |
+| Could you tell from the room what happened? | No: neither message is visible on the room page, they were read from the log (finding 4) |
+| Was the result better than without the skill? | The README row was kept in step and checked on every interface change; no run without the skill was made to compare |
+| Is this worth having? | Yes |
+
+Findings:
+
+1. **The scoper reads the skill from its clone.** It `cat`s `.agents/skills/<name>/SKILL.md` and
+   writes the skill and its script into the plan, so A and B show the skill followed when the plan
+   names it, not triggered by its description alone. Give the scoper the pinned list instead, or keep
+   it out of `.agents/skills/`.
+2. **The reviewer runs a script it was not given**: it read the path from the pull request body; the
+   call fails harmlessly, as nothing is extracted for its role.
+3. **The footer reads as "used"**: `Agent-Skills` lists offered skills (as specified), so a pull
+   request that never loaded one still names it. List the loaded skills, or split offered and loaded.
+4. **The room page shows neither message.** Render `skills_pinned` and `skill_loaded` as visible lines.
+5. **Not skills:** a task already done on the default branch loops between the implementer and the
+   completion judge until it escalates `stalled`.
+
+Also met on the way: `task demo` cannot fetch a maku CLI for a pull-request pre-release; the run
+sandbox has no `terraform`.
+
+**Go with findings** (2026-12-04): plan 2 starts; findings 1, 3 and 4 are fixed in it or just before
+it.
 
 ## Possible later directions
 
