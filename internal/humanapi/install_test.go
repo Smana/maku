@@ -43,6 +43,7 @@ type decodedInstall struct {
 		Policies       bool `json:"policies"`
 		ApprovalMemory bool `json:"approvalMemory"`
 		Learning       bool `json:"learning"`
+		Skills         bool `json:"skills"`
 	} `json:"capabilities"`
 }
 
@@ -102,7 +103,7 @@ func TestInstallUnsafeIsShownToEverySignedInHuman(t *testing.T) {
 			if got.Environment.Factory != nil {
 				t.Fatalf("unexpected factory env without FactoryInstall: %+v", got.Environment.Factory)
 			}
-			if got.Capabilities == nil || got.Capabilities.Routines || got.Capabilities.Policies || got.Capabilities.ApprovalMemory || got.Capabilities.Learning {
+			if got.Capabilities == nil || got.Capabilities.Routines || got.Capabilities.Policies || got.Capabilities.ApprovalMemory || got.Capabilities.Learning || got.Capabilities.Skills {
 				t.Fatalf("default capabilities must be all false, got %+v", got.Capabilities)
 			}
 		})
@@ -117,6 +118,8 @@ func TestInstallReportsServerCapabilities(t *testing.T) {
 		Policy:          &Policy{},
 		Grants:          &memGrants{},
 		LearningEnabled: true,
+		Skills:          &memSkillStore{},
+		SkillCatalogue:  memSkillCatalogue{},
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/install", nil)
 	req.Header.Set("X-Test-User", "alice")
@@ -126,8 +129,38 @@ func TestInstallReportsServerCapabilities(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	got := decodeInstall(t, rec.Body.String())
-	if got.Capabilities == nil || !got.Capabilities.Routines || !got.Capabilities.Policies || !got.Capabilities.ApprovalMemory || !got.Capabilities.Learning {
+	if got.Capabilities == nil || !got.Capabilities.Routines || !got.Capabilities.Policies || !got.Capabilities.ApprovalMemory || !got.Capabilities.Learning || !got.Capabilities.Skills {
 		t.Fatalf("capabilities %+v, want all true", got.Capabilities)
+	}
+}
+
+// The Skills tab needs both the stop store and the factory's catalogue: either alone reports
+// skills off, so the header never links a tab that answers "Skills need the factory".
+func TestInstallSkillsCapabilityNeedsStoreAndCatalogue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		srv  *Server
+		want bool
+	}{
+		{"neither", &Server{}, false},
+		{"store only", &Server{Skills: &memSkillStore{}}, false},
+		{"catalogue only", &Server{SkillCatalogue: memSkillCatalogue{}}, false},
+		{"both, lessons off", &Server{Skills: &memSkillStore{}, SkillCatalogue: memSkillCatalogue{}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.srv.Humans, tc.srv.Groups = headerAuth{}, groups
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/install", nil)
+			req.Header.Set("X-Test-User", "alice")
+			rec := httptest.NewRecorder()
+			tc.srv.Routes().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			got := decodeInstall(t, rec.Body.String())
+			if got.Capabilities == nil || got.Capabilities.Skills != tc.want || got.Capabilities.Learning {
+				t.Fatalf("capabilities %+v, want skills %v and learning false", got.Capabilities, tc.want)
+			}
+		})
 	}
 }
 
