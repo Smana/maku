@@ -130,10 +130,12 @@ function skillLink(repo: string, name: string): string {
 
 // renderSkillsTab draws the list, or one skill's detail, into host and resolves true once drawn.
 // isCurrent is the caller's guard against a newer load: once it is false, a fetch that returns
-// late draws nothing, so one repository's list never lands under another's picker.
+// late draws nothing, so one repository's list never lands under another's picker. onRetry, when
+// given, is what the error card's Retry runs instead of redrawing the tab alone: the page's own load,
+// which also settles the repository select.
 export async function renderSkillsTab(host: HTMLElement, repo: string, get: typeof fetch, setNotice: Notify, skill?: string,
-  isCurrent: () => boolean = () => true): Promise<boolean> {
-  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, isCurrent);
+  isCurrent: () => boolean = () => true, onRetry?: () => void): Promise<boolean> {
+  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, isCurrent, onRetry);
   try {
     if (skill) {
       const d = await fetchSkill(repo, skill, get);
@@ -215,7 +217,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
   } catch (err) {
     if (!isCurrent()) return false;
     if (err instanceof SignInRequired) host.replaceChildren();
-    else host.replaceChildren(learningErrorCard(skill ? `Couldn't load ${skill} from ${repo}` : `Couldn't load skills for ${repo}`, errText(err), reload));
+    else host.replaceChildren(learningErrorCard(skill ? `Couldn't load ${skill} from ${repo}` : `Couldn't load skills for ${repo}`, errText(err), onRetry ?? reload));
     return false;
   }
 }

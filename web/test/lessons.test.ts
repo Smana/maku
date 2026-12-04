@@ -11,15 +11,65 @@ function jsonResp(body: unknown, status = 200): Response {
 }
 
 describe("mountLessonsPage", () => {
-  it("shows Lessons are off, a link to the Skills tab, and learning.enabled: true when disabled", async () => {
-    const get = vi.fn(async () => jsonResp({ enabled: false }));
+  it("shows Lessons are off and learning.enabled: true, without a Skills link when skills are off", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/install" ? jsonResp({ unsafe: [], capabilities: { skills: false } }) : jsonResp({ enabled: false }));
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith("/api/install", expect.anything()));
+    await new Promise((r) => setTimeout(r, 0));
 
     expect(app.querySelector(".lessons-off h2")?.textContent).toBe("Lessons are off");
-    expect(app.querySelector(".lessons-off a")?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");
+    expect(app.querySelector(".lessons-off a")).toBeNull();
+    expect(app.textContent).not.toContain("Run skills don't need them");
     expect(app.textContent).toContain("learning.enabled: true");
     expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
+  });
+
+  it("links the Skills tab from the Lessons-off card when skills are on", async () => {
+    const get = vi.fn(async (url: string) =>
+      url === "/api/install" ? jsonResp({ unsafe: [], capabilities: { skills: true } }) : jsonResp({ enabled: false }));
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=lessons");
+    await vi.waitFor(() => expect(app.querySelector(".lessons-off a")?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills"));
+    expect(app.textContent).toContain("learning.enabled: true");
+  });
+
+  it("keeps a disabled placeholder option and selects it when the repository is not listed", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
+      if (url.includes("repo=Smana%2Fother")) return jsonResp({ code: "not_permitted", message: "no" }, 403);
+      return jsonResp({ enabled: true, repository: "smana/maku", viewer: { canTeach: false, canStop: false, canResume: false }, lessons: [] });
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/other");
+    await vi.waitFor(() => expect(app.querySelector(".lessons-error")).not.toBeNull());
+    const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    const none = [...select.options].find((o) => o.value === "");
+    expect(none?.disabled).toBe(true);
+    expect(none?.textContent).toBe("Select a repository…");
+    expect(select.value).toBe("");
+  });
+
+  it("Retry after a failed skills load that succeeds selects the repository", async () => {
+    let skillsCalls = 0;
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
+      if (url.startsWith("/api/skills")) {
+        skillsCalls++;
+        return skillsCalls === 1 ? jsonResp({ code: "boom", message: "down" }, 500) : jsonResp({ enabled: true, repository: "smana/maku", viewer: {}, skills: [] });
+      }
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/other&tab=skills");
+    await vi.waitFor(() => expect(app.querySelector('.lessons-error button[data-act="retry"]')).not.toBeNull());
+    const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+    expect(select.value).toBe("");
+    app.querySelector<HTMLButtonElement>('.lessons-error button[data-act="retry"]')!.click();
+    await vi.waitFor(() => expect(skillsCalls).toBe(2));
+    await vi.waitFor(() => expect(app.querySelector(".lessons-error")).toBeNull());
+    await vi.waitFor(() => expect(select.value).toBe("Smana/other"));
   });
 
   it("shows No lessons yet, three copyable examples, and Teach a lesson form when enabled with zero lessons", async () => {

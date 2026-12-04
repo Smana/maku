@@ -231,21 +231,24 @@ export async function mountLessonsPage(
     const skillsQuery = new URLSearchParams();
     if (currentRepo) skillsQuery.set("repo", currentRepo);
     skillsQuery.set("tab", "skills");
+    const enable = el("p", {});
     const skillsLine = el("p", {});
     skillsLine.append(
       "Lessons are off on this install. Run skills don't need them: see the ",
       el("a", { href: `/learning?${skillsQuery}`, textContent: "Skills" }),
       " tab.",
     );
+    // The line points at the Skills tab, so it shows only once the install says skills are on.
+    void fetchInstall(get).then((info) => {
+      if (info?.capabilities?.skills === true && content.contains(card)) enable.before(skillsLine);
+    });
     card.append(
       el("h2", { textContent: "Lessons are off" }),
-      skillsLine,
       el("p", {
         textContent:
           "Maintainers can teach repository-scoped lessons that are recalled into implementer and reviewer briefs on the next run. Every use stays visible in the room and can be stopped in one step.",
       }),
     );
-    const enable = el("p", {});
     enable.append("Turn lessons on with ", el("code", { textContent: "learning.enabled: true" }), " in the broker chart values.");
     card.append(enable);
     content.replaceChildren(card);
@@ -671,7 +674,14 @@ export async function mountLessonsPage(
   // After a failed load of a repository the select does not list, the select shows none rather
   // than the previous repository above the error.
   const unselectUnlisted = () => {
-    if ([...repoSelect.options].every((o) => o.value.toLowerCase() !== currentRepo.toLowerCase())) repoSelect.value = "";
+    if ([...repoSelect.options].every((o) => o.value.toLowerCase() !== currentRepo.toLowerCase())) {
+      if (![...repoSelect.options].some((o) => o.value === "")) {
+        const none = el("option", { value: "", textContent: "Select a repository…" });
+        none.disabled = true;
+        repoSelect.prepend(none);
+      }
+      repoSelect.value = "";
+    }
   };
 
   const renderLoadError = (err: unknown) => {
@@ -693,7 +703,8 @@ export async function mountLessonsPage(
         return;
       }
       content.replaceChildren(renderLessonsSkeleton(3));
-      const ok = await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined, () => seq === loadSeq);
+      const ok = await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined, () => seq === loadSeq,
+        () => void load());
       if (seq !== loadSeq) return;
       if (ok) keepRepoOption(currentRepo);
       else unselectUnlisted();
