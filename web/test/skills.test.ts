@@ -58,6 +58,16 @@ describe("Skills tab", () => {
     expect(app.querySelectorAll('button[data-act="resume-skill"]')).toHaveLength(2);
   });
 
+  it("ends a stop line with a full stop, not a colon, when the stop has no reason", async () => {
+    const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills: [
+      skill({ name: "chart-check", state: "stopped", stoppedBy: "bob" }),
+    ] });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    const line = app.querySelector(".skill-state")?.textContent ?? "";
+    expect(line).toMatch(/^Stopped by bob\.$/);
+  });
+
   it("asks for a reason, posts the stop and reloads", async () => {
     let posted = "";
     const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills: [skill()] },

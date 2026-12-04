@@ -69,6 +69,20 @@ describe("mountRoomSkills", () => {
     expect(host.querySelectorAll('button[data-act="stop-skill"]')).toHaveLength(1);
   });
 
+  it("replays a refresh skipped while the stop form was open once Cancel is pressed", async () => {
+    let body: unknown = room;
+    const get = vi.fn(async () => resp(body));
+    const host = document.createElement("div");
+    const panel = mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch);
+    await panel.refresh();
+    (host.querySelector('button[data-act="stop-skill"]') as HTMLButtonElement).click();
+    body = { ...room, runs: [{ ...room.runs[1], runID: "dddddddd" }] };
+    await panel.refresh(); // skipped: the form is open
+    expect(host.textContent).not.toContain("dddddddd");
+    (host.querySelector('button[data-act="cancel-stop-skill"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(host.textContent).toContain("Run dddddddd"));
+  });
+
   it("marks a stopped offered-not-loaded skill and tones the notice", async () => {
     const body = { ...room, stopped: ["release"], runs: [{ ...room.runs[1], offered: ["release"] }] };
     const host = document.createElement("div");
