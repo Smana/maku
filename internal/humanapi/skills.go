@@ -340,11 +340,20 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 	if !decodeLessonJSON(w, r, &in) {
 		return
 	}
+	_, write, login, err := s.repoStanding(r.Context(), p, repo)
+	switch {
+	case err != nil:
+		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		return
+	case !write:
+		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to %s a skill.", repo, in.Action))
+		return
+	}
 	if in.Action != "stop" && in.Action != "resume" {
 		writeLessonError(w, http.StatusBadRequest, "bad_action", "Choose stop or resume as the skill action.")
 		return
 	}
-	in.Reason = strings.TrimSpace(in.Reason) // the store trims it too; bound what it keeps
+	in.Reason = strings.Join(strings.Fields(in.Reason), " ") // one line on every surface; also trims
 	if in.Action == "stop" && in.Reason == "" {
 		writeLessonError(w, http.StatusBadRequest, "reason_required", "Give a reason for stopping the skill; it is shown to everyone who sees it stopped.")
 		return
@@ -355,15 +364,6 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(reason) > maxSkillReason { // the redacted text is what is stored
 		writeLessonError(w, http.StatusBadRequest, "reason_too_long", "Keep the reason to 500 bytes or fewer.")
-		return
-	}
-	_, write, login, err := s.repoStanding(r.Context(), p, repo)
-	switch {
-	case err != nil:
-		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
-		return
-	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to %s a skill.", repo, in.Action))
 		return
 	}
 	actor := login
@@ -426,7 +426,9 @@ func (s *Server) roomSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer, stopped := skillViewer{}, []string{}
 	if repo := room.Spec.Repository; repo != "" {
-		if _, write, _, err := s.repoStanding(ctx, p, repo); err == nil {
+		if _, write, _, err := s.repoStanding(ctx, p, repo); err != nil {
+			s.log().Warn("skill viewer standing failed", "room", r.PathValue("id"), "repository", repo, "err", err) // fail closed: no stop or resume
+		} else {
 			viewer = skillViewer{CanStop: write, CanResume: write}
 		}
 		stops, err := s.Skills.StoppedSkills(ctx, repo)

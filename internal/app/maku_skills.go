@@ -49,9 +49,9 @@ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) 
 		state := s.State
 		switch s.State {
 		case "stopped":
-			state = "stopped by " + s.StoppedBy + ": " + s.StopReason
+			state = "stopped by " + maku.OneLine(s.StoppedBy) + ": " + maku.OneLine(s.StopReason)
 		case "refused":
-			state = "refused: " + s.Refusal
+			state = "refused: " + maku.OneLine(s.Refusal)
 		}
 		last := "never"
 		if s.LastLoad != nil {
@@ -62,7 +62,7 @@ func (r Maku) learningSkills(ctx context.Context, c maku.Client, args []string) 
 			flagText = "never loaded"
 		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\toffered %d\tloaded %d\t%s\t%s\t\n",
-			maku.SafeText(s.Name), maku.SafeText(state), s.Offered, s.Loaded, last, flagText)
+			maku.OneLine(s.Name), maku.OneLine(state), s.Offered, s.Loaded, last, flagText)
 	}
 	return tw.Flush()
 }
@@ -119,8 +119,14 @@ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) e
 		return err
 	}
 	var d struct {
-		Skill maku.SkillItem `json:"skill"`
-		Text  string         `json:"text"`
+		Skill   maku.SkillItem `json:"skill"`
+		Text    string         `json:"text"`
+		History []struct {
+			Action string    `json:"action"`
+			Actor  string    `json:"actor"`
+			Reason string    `json:"reason"`
+			At     time.Time `json:"at"`
+		} `json:"history"`
 		Links struct {
 			File string `json:"file"`
 		} `json:"links"`
@@ -128,8 +134,31 @@ func (r Maku) learningSkill(ctx context.Context, c maku.Client, args []string) e
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return fmt.Errorf("learning skill: %w", err)
 	}
-	_, err = fmt.Fprintf(r.Out, "%s (%s): %s\noffered %d · loaded %d\n%s\n\n%s\n",
-		maku.SafeText(d.Skill.Name), maku.SafeText(d.Skill.State), maku.SafeText(d.Skill.Description),
-		d.Skill.Offered, d.Skill.Loaded, maku.SafeText(d.Links.File), maku.SafeText(d.Text))
+	sk := d.Skill
+	out := fmt.Sprintf("%s (%s): %s\noffered %d · loaded %d\n", maku.OneLine(sk.Name), maku.OneLine(sk.State), maku.OneLine(sk.Description), sk.Offered, sk.Loaded)
+	switch sk.State {
+	case "stopped":
+		out += fmt.Sprintf("stopped by %s: %s\n", maku.OneLine(sk.StoppedBy), maku.OneLine(sk.StopReason))
+	case "refused":
+		out += fmt.Sprintf("refused: %s\n", maku.OneLine(sk.Refusal))
+	}
+	out += maku.SafeText(d.Links.File) + "\n"
+	if len(sk.Files) > 0 {
+		out += "\nfiles:\n"
+		for _, f := range sk.Files {
+			out += fmt.Sprintf("  %s (%d bytes)\n", maku.OneLine(f.Path), f.Size)
+		}
+	}
+	if len(d.History) > 0 {
+		out += "\nstop history:\n"
+		for _, h := range d.History {
+			out += fmt.Sprintf("  %s %s by %s", h.At.Format(time.DateOnly), maku.OneLine(h.Action), maku.OneLine(h.Actor))
+			if reason := maku.OneLine(h.Reason); reason != "" {
+				out += ": " + reason
+			}
+			out += "\n"
+		}
+	}
+	_, err = fmt.Fprintf(r.Out, "%s\n%s\n", out, maku.SafeText(d.Text))
 	return err
 }

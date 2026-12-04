@@ -28,19 +28,26 @@ type SkillList struct {
 // Raw is the broker's JSON as received.
 func (l SkillList) Raw() json.RawMessage { return l.raw }
 
+// SkillFile is one file of a skill, as the broker lists it.
+type SkillFile struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
 // SkillItem is one row of SkillList.
 type SkillItem struct {
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Roles       []string   `json:"roles"`
-	State       string     `json:"state"`
-	Refusal     string     `json:"refusal"`
-	StoppedBy   string     `json:"stoppedBy"`
-	StopReason  string     `json:"stopReason"`
-	Offered     int        `json:"offered"`
-	Loaded      int        `json:"loaded"`
-	LastLoad    *time.Time `json:"lastLoad"`
-	NeverLoaded bool       `json:"neverLoaded"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Roles       []string    `json:"roles"`
+	State       string      `json:"state"`
+	Refusal     string      `json:"refusal"`
+	StoppedBy   string      `json:"stoppedBy"`
+	StopReason  string      `json:"stopReason"`
+	Files       []SkillFile `json:"files"`
+	Offered     int         `json:"offered"`
+	Loaded      int         `json:"loaded"`
+	LastLoad    *time.Time  `json:"lastLoad"`
+	NeverLoaded bool        `json:"neverLoaded"`
 }
 
 func (c Client) skillDo(ctx context.Context, op, method, path string, in any) ([]byte, error) {

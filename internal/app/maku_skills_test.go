@@ -92,3 +92,38 @@ func TestLearningSkillStopNeedsReason(t *testing.T) {
 		t.Fatalf("stop without reason = %v, calls %v; want a usage error naming --reason and no call", err, b.paths)
 	}
 }
+
+func TestLearningSkillDetailShowsFilesHistoryAndStop(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"enabled":true,"skill":{"name":"chart-check","description":"Check charts.","state":"stopped","stoppedBy":"bob","stopReason":"wrong\ntarget","offered":12,"loaded":7,
+			"files":[{"path":"scripts/run.sh","size":42}]},"text":"Run it.",
+			"history":[{"action":"resume","actor":"alice","reason":"fixed\nnow","at":"2026-12-02T10:00:00Z"},{"action":"stop","actor":"bob","reason":"wrong target","at":"2026-12-01T10:00:00Z"}],
+			"links":{"file":"https://github.com/o/n/blob/0123456/.agents/skills/chart-check/SKILL.md"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	m, out, _ := lessonApp(t, &fakeLessonBroker{srv: srv})
+	if err := m.Run(t.Context(), []string{"learning", "skill", "chart-check", "--repo", "o/n"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"stopped by bob: wrong target", "scripts/run.sh (42 bytes)", "2026-12-02 resume by alice: fixed now", "2026-12-01 stop by bob: wrong target", "Run it."} {
+		if !strings.Contains(out.String(), w) {
+			t.Fatalf("output missing %q:\n%s", w, out.String())
+		}
+	}
+}
+
+func TestLearningSkillsListIsOneRowPerSkill(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"enabled":true,"skills":[{"name":"idle","state":"stopped","stoppedBy":"bob","stopReason":"line one\nline two","offered":1,"loaded":0}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	m, out, _ := lessonApp(t, &fakeLessonBroker{srv: srv})
+	if err := m.Run(t.Context(), []string{"learning", "skills", "--repo", "o/n"}); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 2 || !strings.Contains(lines[1], "line one line two") {
+		t.Fatalf("output = %q, want a header and one row", out.String())
+	}
+}

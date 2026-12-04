@@ -310,7 +310,7 @@ held by the same rule: that is how "a human always merges" is enforced.
 |---|---|
 | Unit | One skill name in one repository |
 | Who | `repoStanding` write on the repository, the lessons' rule; sponsored principals and admins without write cannot |
-| Gestures | "Stop" and "Resume" on the Skills tab and in the room's skills panel; `maku learning skill stop\|resume <name>` |
+| Gestures | "Stop" and "Resume" on the Skills tab and in the room's skills panel; `maku learning skill <name> stop --reason R\|resume` |
 | Route | `POST /api/skills/{owner}/{name}/{skill}/actions` with `{"action":"stop"\|"resume","reason":"…"}`; a reason is required for a stop |
 | Effect | `skill_load` answers `stopped` at once in every run; `skill_list` leaves the skill out, so new runs neither list nor extract it |
 | Runs that already loaded it | continue; the room's skills panel shows "loaded a skill that was later stopped" |

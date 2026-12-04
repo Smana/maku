@@ -101,10 +101,12 @@ func (m memSkillCatalogue) Skill(_ context.Context, _, _, name string) (skills.L
 	return skills.ListedSkill{}, runrequest.ErrRefused{Status: http.StatusNotFound, Reason: "not_found"}
 }
 
-func skillsSetup(t *testing.T, st *memSkillStore) env {
+func skillsSetup(t *testing.T, st *memSkillStore) env { return skillsSetupWith(t, st) }
+
+func skillsSetupWith(t *testing.T, st *memSkillStore, opts ...option) env {
 	t.Helper()
 	old := time.Now().Add(-30 * 24 * time.Hour) // the principal's expiry is the real clock's, so s.Now stays real
-	return setup(t, func(s *Server, _ *fanout.Hub, _ *hubView) {
+	return setup(t, append(opts, func(s *Server, _ *fanout.Hub, _ *hubView) {
 		w := world(map[string][]string{"Smana/maku": {"alice", "bob"}})
 		w.writes = map[string][]string{"Smana/maku": {"bob"}}
 		w.unlinked["carol"] = true
@@ -129,7 +131,7 @@ func skillsSetup(t *testing.T, st *memSkillStore) env {
 			{Name: "big", Description: "Too large.", Roles: []string{"implementer"}, Refusal: skills.RefusedSkillMD, Files: []skills.File{}},
 			{Name: "leaky", Description: "Holds a key.", Roles: []string{"implementer"}, SkillMDSize: 60, Files: []skills.File{}},
 		}}}
-	})
+	})...)
 }
 
 type skillRow struct {
@@ -194,6 +196,7 @@ func TestSkillStopNeedsWriteAndReason(t *testing.T) {
 		wantErr  string
 	}{
 		{"a reader cannot stop", "alice", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to Smana/maku to stop a skill."},
+		{"an admin without write cannot stop", "alice+admin", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to Smana/maku to stop a skill."},
 		{"a stop needs a reason", "bob", map[string]any{"action": "stop"}, http.StatusBadRequest, "Give a reason for stopping the skill; it is shown to everyone who sees it stopped."},
 		{"an unknown action is refused", "bob", map[string]any{"action": "delete"}, http.StatusBadRequest, "Choose stop or resume as the skill action."},
 		{"a reason over 500 bytes is refused before the store", "bob", map[string]any{"action": "stop", "reason": strings.Repeat("x", 501)}, http.StatusBadRequest, "Keep the reason to 500 bytes or fewer."},
@@ -203,7 +206,8 @@ func TestSkillStopNeedsWriteAndReason(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			code, body := sendJSON(t, e, http.MethodPost, path, as(tc.user, false), tc.body)
+			user, admin := strings.CutSuffix(tc.user, "+admin")
+			code, body := sendJSON(t, e, http.MethodPost, path, as(user, admin), tc.body)
 			if code != tc.wantCode {
 				t.Fatalf("code = %d %s, want %d", code, body, tc.wantCode)
 			}
@@ -217,6 +221,30 @@ func TestSkillStopNeedsWriteAndReason(t *testing.T) {
 	}
 	if len(st.history) != 2 || st.history[1].Actor == "" {
 		t.Fatalf("history = %+v, want the stop then the resume, with an actor", st.history)
+	}
+}
+
+func TestSkillStopRefusesASponsoredPrincipal(t *testing.T) {
+	st := &memSkillStore{}
+	e := skillsSetupWith(t, st, withSponsored(sponsoredP))
+	code, body := sendJSON(t, e, http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", bearer("slack-app"), map[string]any{"action": "stop", "reason": "r"})
+	if code != http.StatusUnauthorized || len(st.history) != 0 { // refused at the principal, before the standing check
+		t.Fatalf("sponsored stop = %d %s, history %+v; want 401 and no write", code, body, st.history)
+	}
+}
+
+func TestSkillReasonIsOneLine(t *testing.T) {
+	st := &memSkillStore{}
+	e := skillsSetup(t, st)
+	path := "/api/skills/Smana/maku/chart-check/actions"
+	if code, body := sendJSON(t, e, http.MethodPost, path, as("bob", false), map[string]any{"action": "stop", "reason": "wrong\n  target\r\n\there"}); code != http.StatusOK {
+		t.Fatalf("stop = %d %s", code, body)
+	}
+	if code, body := sendJSON(t, e, http.MethodPost, path, as("bob", false), map[string]any{"action": "resume", "reason": "fixed\nnow"}); code != http.StatusOK {
+		t.Fatalf("resume = %d %s", code, body)
+	}
+	if len(st.history) != 2 || st.history[1].Reason != "wrong target here" || st.history[0].Reason != "fixed now" {
+		t.Fatalf("history = %+v, want one-line reasons", st.history)
 	}
 }
 
@@ -288,7 +316,7 @@ func TestSkillErrorsAreSentences(t *testing.T) {
 		{"no reason", http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", "bob", map[string]any{"action": "stop"}},
 		{"an unknown action", http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", "bob", map[string]any{"action": "teleport"}},
 		{"an unknown room", http.MethodGet, "/api/rooms/missing1/skills", "alice", nil},
-		{"a bad repository on an action", http.MethodPost, "/api/skills/Smana/maku/Bad_Name/actions", "bob", map[string]any{"action": "stop", "reason": "r"}},
+		{"a bad skill name on an action", http.MethodPost, "/api/skills/Smana/maku/Bad_Name/actions", "bob", map[string]any{"action": "stop", "reason": "r"}},
 		{"a reason over 500 bytes", http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", "bob", map[string]any{"action": "stop", "reason": strings.Repeat("x", 501)}},
 		{"a resume of a skill not stopped", http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", "bob", map[string]any{"action": "resume"}},
 		{"an unknown body field", http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", "bob", map[string]any{"action": "stop", "why": "r"}},
