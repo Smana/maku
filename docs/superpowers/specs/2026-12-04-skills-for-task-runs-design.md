@@ -526,6 +526,17 @@ sandbox has no `terraform`.
 **Go with findings** (2026-12-04): plan 2 starts; findings 1, 3 and 4 are fixed in it or just before
 it. They were fixed before plan 2, as D29, D30 and D31.
 
+### Retest of D29–D31, 2026-12-04
+
+Pre-release `v0.59.2-pr900.08647e18`, the same trial repository at `ebf5fd1`, OpenHands.
+
+| Task | Room, PR | Result |
+|---|---|---|
+| A again | `52cxqcpn`, #77 | D29: the scoper made no call touching `.agents/`; its brief carried the fenced `## Skills` block, and its plan said "Follow the module-interface skill" with no script path or copied step. The implementer loaded the skill as its first call, before any edit, and ran `check-readme.sh` (passed). D30: `Agent-Skills: module-interface@ebf5fd1`. D31: both lines visible on the room page. |
+| C again | `zreurmlp`, #79 | The skill was offered and not loaded; the scoper made no call touching `.agents/`. D30: the PR has no `Agent-Skills` line. |
+
+All three fixes hold. Findings 2 and 5 stay open.
+
 ## Possible later directions
 
 Only if use asks for them: binding a skill to a task class so it is always injected, should trial 1
