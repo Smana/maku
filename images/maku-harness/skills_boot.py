@@ -54,7 +54,7 @@ def leave_out(repo: str, env: dict) -> None:
         return
     try:
         _git(repo, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS, timeout=SPARSE_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as exc:
+    except Exception as exc:  # noqa: BLE001 -- best effort: the run never fails for its checkout's shape
         detail = getattr(exc, "stderr", None) or str(exc)
         if isinstance(detail, bytes):
             detail = detail.decode("utf-8", "replace")
