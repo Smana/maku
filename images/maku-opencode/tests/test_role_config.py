@@ -129,6 +129,25 @@ class RoleConfigTest(unittest.TestCase):
         self.assertFalse(doc["automations"])
         self.assertEqual(doc["providers"]["maku"]["compatibility"]["cacheFormat"], "anthropic")
         self.assertEqual(doc["mcp"]["servers"]["platform"]["codemode"], False)
+        # OpenCode keeps the skill files' allow as written, after the base external_directory deny.
+        self.assertEqual(doc["agents"]["implementer"]["permissions"][-1], role_config.SKILL_FILES_RULE)
+        self.assertNotIn(role_config.SKILL_FILES_RULE, doc["agents"]["triager"]["permissions"])
+
+
+class SkillsTest(unittest.TestCase):
+    def test_every_role_denies_the_harness_skill_feature(self):
+        for role in ("implementer", "tester", "reviewer", "triager", "search", "nonsense"):
+            perms = role_config._role_permissions(role)
+            last = [r for r in perms if r["action"] in ("skill", "*")][-1]
+            self.assertEqual(last["effect"], "deny", role)
+
+    def test_skill_roles_may_read_the_extracted_skills(self):
+        for role, want in (("implementer", True), ("tester", True), ("reviewer", True), ("triager", False), ("search", False)):
+            perms = role_config._role_permissions(role)
+            self.assertEqual(role_config.SKILL_FILES_RULE in perms, want, role)
+            if want:  # last matching rule wins: the allow comes after the base deny
+                self.assertGreater(perms.index(role_config.SKILL_FILES_RULE),
+                                   perms.index({"action": "external_directory", "resource": "*", "effect": "deny"}))
 
 
 if __name__ == "__main__":
