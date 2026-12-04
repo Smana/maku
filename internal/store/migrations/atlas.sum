@@ -1,4 +1,4 @@
-h1:D5PDJkNxHgHOVtC/MaWijtqKucepek307aMh8E0FfPU=
+h1:CtEGeLZ67ISt/sexdY5B2SIJc9/i0nA5x8nbPTkM3IA=
 20260927120000_rooms.sql h1:2iHh9ofAjF9QEjy2L4Nk4qPz6GPfyTyceOP/Lg2nitE=
 20260929120000_verdicts.sql h1:aat8qDZyfEMLP7P/FyvK90fwdXTcVbUIJte49wiEWNg=
 20261001120000_driver_queue.sql h1:nT+Seb7xn/lYr9A+WtDkWtuGeuR/5Qw7YvrF5ueKQ+k=
@@ -30,3 +30,4 @@ h1:D5PDJkNxHgHOVtC/MaWijtqKucepek307aMh8E0FfPU=
 20261210120000_lesson_votes.sql h1:XjRxRiwVVtgOuBSVlkMobkHPFNVPiydWjyUppChIMrM=
 20261210130000_lesson_dormancy.sql h1:uWMXqih0dy0VLXXDiDaVSg2IjlY+6os9iGuDe1HA6cc=
 20261211120000_tool_results_hash_index.sql h1:+1vzhyk5/r3gLf0gisCtmdkc8h/a2Np5aWrBCufS3wE=
+20261212120000_run_skills.sql h1:WqJXqnBwY8J5Kp8r3xx/tsTMWqrc365/EvSo3e1vkWE=
