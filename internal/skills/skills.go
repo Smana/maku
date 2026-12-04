@@ -47,11 +47,12 @@ const (
 	RefusedRoles       = "bad_roles"
 	RefusedOverLimit   = "over_limit"
 	RefusedSecret      = "secret_found"
+	RefusedStopped     = "stopped"
 )
 
 // Refusals is every refusal code, the store's CHECK in the same order.
 var Refusals = []string{RefusedSkillMD, RefusedFiles, RefusedFile, RefusedSize, RefusedNotText, RefusedInvisible,
-	RefusedNotAFile, RefusedType, RefusedFrontmatter, RefusedRoles, RefusedOverLimit, RefusedSecret}
+	RefusedNotAFile, RefusedType, RefusedFrontmatter, RefusedRoles, RefusedOverLimit, RefusedSecret, RefusedStopped}
 
 // A pin's outcomes.
 const (
