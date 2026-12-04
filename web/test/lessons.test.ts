@@ -574,4 +574,16 @@ describe("mountLessonsPage", () => {
     expect(select.value).toBe("smana/cloud-native-ref");
     expect([...select.options].map((o) => o.value)).toEqual(["smana/cloud-native-ref", "smana/maku"]);
   });
+
+  it("shows the tab strip with Lessons selected by default", async () => {
+    const get = vi.fn(async (url: string) =>
+      url.startsWith("/api/lessons")
+        ? jsonResp({ enabled: true, repository: "smana/maku", viewer: { canTeach: false, canStop: false, canResume: false }, lessons: [] })
+        : jsonResp({ repositories: ["Smana/maku"] }),
+    );
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
+    expect(app.querySelector('.lessons-tabs a[aria-current="page"]')?.textContent).toBe("Lessons");
+    expect(app.querySelector('a[href="/learning?repo=Smana%2Fmaku&tab=skills"]')).not.toBeNull();
+  });
 });

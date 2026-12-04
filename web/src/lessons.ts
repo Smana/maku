@@ -18,6 +18,7 @@ import {
   type LessonsResponse,
 } from "./lessons-api";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
+import { renderSkillsTab } from "./skills";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
 
@@ -123,6 +124,19 @@ export async function mountLessonsPage(
   const params = new URLSearchParams(search);
   let currentRepo = (params.get("repo") ?? "").trim();
   let currentState = (params.get("state") ?? "all").trim() || "all";
+  const currentTab: "lessons" | "skills" = params.get("tab") === "skills" ? "skills" : "lessons";
+  let currentSkill = (params.get("skill") ?? "").trim();
+  const tabs = el("nav", { className: "lessons-tabs" });
+  tabs.setAttribute("aria-label", "Learning");
+  const tabLink = (id: "lessons" | "skills", label: string) => {
+    const q = new URLSearchParams();
+    if (currentRepo) q.set("repo", currentRepo);
+    if (id === "skills") q.set("tab", "skills");
+    const a = el("a", { href: `/learning?${q}`, textContent: label });
+    if (id === currentTab) a.setAttribute("aria-current", "page");
+    return a;
+  };
+  const renderTabs = () => tabs.replaceChildren(tabLink("lessons", "Lessons"), tabLink("skills", "Skills"));
 
   const controls = el("div", { className: "lessons-controls" });
   const repoSelect = named(el("select", { name: "repository" }), "Repository");
@@ -140,14 +154,16 @@ export async function mountLessonsPage(
   const manualBtn = el("button", { type: "submit", textContent: "Load" });
   manualForm.append(manualInput, manualBtn);
 
-  controls.append(labelled("Repository", repoSelect), labelled("State", stateSelect), manualForm);
+  const stateField = labelled("State", stateSelect);
+  stateField.hidden = currentTab === "skills";
+  controls.append(labelled("Repository", repoSelect), stateField, manualForm);
 
   const notice = el("p", { className: "lessons-notice" });
   notice.setAttribute("role", "alert");
   notice.setAttribute("aria-live", "polite");
 
   const content = el("div", { className: "lessons-content" });
-  main.append(controls, notice, content);
+  main.append(tabs, controls, notice, content);
   app.replaceChildren(header, main);
 
   let inFlight = false;
@@ -608,6 +624,13 @@ export async function mountLessonsPage(
   };
 
   const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
+    if (currentTab === "skills") {
+      ++loadSeq;
+      content.replaceChildren(renderLessonsSkeleton(3));
+      if (!preserveNotice) setNotice("");
+      await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined);
+      return;
+    }
     const seq = ++loadSeq;
     // Clear previous repository state immediately on reload/switch so stale data or actions never linger.
     content.replaceChildren(renderLessonsSkeleton(3));
@@ -628,6 +651,7 @@ export async function mountLessonsPage(
   repoSelect.onchange = () => {
     currentRepo = repoSelect.value;
     codifyPRUrls.clear();
+    currentSkill = ""; renderTabs();
     void load();
   };
   stateSelect.onchange = () => {
@@ -642,9 +666,16 @@ export async function mountLessonsPage(
     codifyPRUrls.clear();
     populateRepos([...[...repoSelect.options].map((o) => o.value), val]);
     manualInput.value = "";
+    currentSkill = ""; renderTabs();
     void load();
   };
 
+  renderTabs();
+  if (currentTab === "skills") {
+    populateRepos(await fetchLessonRepositories(get));
+    if (currentRepo) await load();
+    return;
+  }
   content.replaceChildren(renderLessonsSkeleton(3));
   if (currentRepo) {
     const seq = ++loadSeq;
