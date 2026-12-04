@@ -119,6 +119,31 @@ func TestSkillListMarksTheSkillsTheRunLoaded(t *testing.T) {
 	}
 }
 
+// loadsDownStore cannot read the run's loads.
+type loadsDownStore struct{ *fakeSkillStore }
+
+func (loadsDownStore) SkillsLoaded(context.Context, string) ([]string, error) {
+	return nil, errors.New("db down")
+}
+
+func TestSkillListAnswersWhenLoadsCannotBeRead(t *testing.T) {
+	st := loadStore()
+	st.loads = []string{"a served"}
+	var buf bytes.Buffer
+	out, err := tool(SkillTools(loadsDownStore{st}, &memLog{}, time.Now, nil, slog.New(slog.NewTextHandler(&buf, nil))), "skill_list").
+		Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("the bootstrap would start without skills: %v", err)
+	}
+	got, _ := json.Marshal(out)
+	if !strings.Contains(string(got), `"name":"a"`) || !strings.Contains(string(got), `"loaded":false`) || strings.Contains(string(got), `"loaded":true`) {
+		t.Fatalf("answer %s", got)
+	}
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") || strings.Contains(buf.String(), "db down") {
+		t.Fatalf("log %q: a warning with ids only", buf.String())
+	}
+}
+
 const loadText = "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n---\nRun scripts/check.sh.\n"
 
 // loadStore is a run pinned skill a, with one script, and its SKILL.md.

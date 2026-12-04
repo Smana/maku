@@ -75,9 +75,11 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 					lg.Warn("skill_list: the run carries the skills annotation but no stored pin", "room", c.Run.Room, "run", c.Run.ID)
 				}
 				// The bootstrap reads the files; pr_footer, at PR time, which skills a served load used.
+				// Unread loads mark none loaded: failing here would start the run without its skills.
 				loaded, err := st.SkillsLoaded(ctx, c.Run.ID)
 				if err != nil {
-					return nil, err
+					lg.Warn("skill_list: the run's loads could not be read, none is marked loaded", "room", c.Run.Room, "run", c.Run.ID)
+					loaded = nil
 				}
 				type item struct {
 					Name        string        `json:"name"`
