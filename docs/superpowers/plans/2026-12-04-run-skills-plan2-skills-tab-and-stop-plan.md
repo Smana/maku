@@ -4065,10 +4065,10 @@ it from the branch with `go build -o bin/maku ./cmd/maku` and run `bin/maku`.
 
 | Step | Expect | Seen |
 |---|---|---|
-| Open Learning → Skills | trial 1's skill with offered and loaded counts matching trial 1's runs, its last load, no outcome or cost | |
+| Open Learning → Skills | trial 1's skill with offered and loaded counts matching trial 1's runs, its last load, no outcome or cost (if the trial-1 cluster was deleted, counts start at 0: run one task first) | |
 | Open the skill | its text, its script listed, trial 1's loading runs as room links, "Edit on GitHub" | |
-| Start a task the skill fits; stop the skill (with a reason) before the run loads it | the run's `skill_load` answers "stopped by a maintainer"; the room's Skills section shows it offered, not loaded | |
-| Start a second task the skill fits | the rules text lists no skill; the room's `skills_pinned` line and Skills section show it not offered (`stopped`) | |
+| Start a task the skill fits; stop the skill (with a reason) from the Skills tab, or `bin/maku learning skill <name> stop --reason …`, as soon as the room's `skills_pinned` line appears | the run's `skill_load` answers "stopped by a maintainer"; the room's Skills section shows it offered, not loaded, marked "(stopped)". A stopped load adds no room line: check the run's tool transcript or `maku_rooms_skill_loads_total{outcome="stopped"}`. If the run loads it first, this row becomes row 5 | |
+| Start a second task the skill fits | the rules text lists no skill; the room's `skills_pinned` line shows it refused (`stopped`) and the Skills section reads "Not offered: <name> (a maintainer stopped it)" | |
 | Stop a skill after a run has loaded it | that room shows "loaded a skill that was later stopped"; the run continues; its pull request's `Agent-Skills` still names the skill (D32) | |
 | Resume | the tab shows it offered; the next run lists it | |
 | `bin/maku learning skills` and `bin/maku learning skill <name>` | the same counts and text as the page | |
