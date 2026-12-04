@@ -282,8 +282,11 @@ type Server struct {
 	// Skills is the run skills' stop and bookkeeping (run skills plan 2); nil turns the Skills tab off.
 	Skills SkillStore
 	// SkillCatalogue reads the default branch's run skills through the factory with the caller's
-	// token; nil (no factoryURL) turns the Skills tab off.
+	// token, or LocalSkills' (D33); nil (no factoryURL) turns the Skills tab off.
 	SkillCatalogue SkillCatalogue
+	// LocalSkills is set under human.mode local (D33): the local human carries no token to forward,
+	// so the catalogue is read with the broker's own system token. Nil, every read is the human's.
+	LocalSkills *LocalSkillReads
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)

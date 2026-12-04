@@ -74,6 +74,12 @@ maku:
     # The factory's API has no TLS in the demo, and nothing reaches it but the broker.
     factoryURL: http://agent-factory:8082
     factoryInsecure: true
+    # The broker's own token for the factory's system audience (D33): the one local human has no
+    # token to forward, so the Skills tab reads the catalogue with this one, which the factory's
+    # api.systemPrincipals below maps to system:broker. It also mounts forge_read, which the factory
+    # answers read_filter_off in the demo.
+    hardening:
+      forgeRead: {audience: agent-factory}
     database:
       brokerSecret: rooms-broker-dsn
       ownerSecret: rooms-owner-dsn
@@ -186,6 +192,11 @@ maku-factory:
     caps: {activeTasks: 3, concurrentRuns: 2, tasksPerDay: 20, maxTextBytes: 14336, awaitingHumanWIP: 5}
     api:
       listen: ":8082"
+      # The apiserver vouches for the broker's token (kind's issuer is not reachable): the Skills
+      # tab's catalogue reads under human.mode local (D33).
+      systemIssuerMode: tokenreview
+      systemPrincipals:
+        "system:serviceaccount:{{ .Release.Namespace }}:room-broker": system:broker
 
 # The model gateway (D7; docs/gateway.md): agentgateway's controller and maku-gateway, in the release
 # namespace, with the demo's one OpenAI-compatible provider.

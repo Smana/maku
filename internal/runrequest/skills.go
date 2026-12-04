@@ -16,8 +16,8 @@ func skillsPath(repository string) string {
 	return "/v1/skills/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
 }
 
-// Skills is GET /v1/skills/{owner}/{name} with the caller's own token: every marked run skill on the
-// repository's default branch, without text. A refusal is an ErrRefused with its bounded reason.
+// Skills is GET /v1/skills/{owner}/{name} with accessToken, the caller's own or, under human.mode
+// local, the broker's (D33): every marked run skill on the repository's default branch, without text. A refusal is an ErrRefused with its bounded reason.
 func (f Factory) Skills(ctx context.Context, accessToken, repository string) (skills.Listing, error) {
 	var out skills.Listing
 	err := f.call(ctx, http.MethodGet, accessToken, skillsPath(repository), http.NoBody, &out)

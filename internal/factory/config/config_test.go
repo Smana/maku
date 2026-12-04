@@ -266,6 +266,9 @@ func TestGoodVariantsParse(t *testing.T) {
 		// R23: a system caller pairs issuer with JWKS (empty today: none exists).
 		"api with a system caller": {"humanJWKS: https://auth.ogenki.io/oauth/v2/keys",
 			"humanJWKS: https://auth.ogenki.io/oauth/v2/keys\n  systemIssuer: https://accounts.cluster.local\n  systemJWKS: https://accounts.cluster.local/keys"},
+		// D33: a cluster whose issuer is unreachable (kind, k3d) has the apiserver review system tokens.
+		"api with a reviewed system caller": {"humanJWKS: https://auth.ogenki.io/oauth/v2/keys",
+			"humanJWKS: https://auth.ogenki.io/oauth/v2/keys\n  systemIssuerMode: tokenreview\n  systemPrincipals: {sa: system:broker}"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := strings.Replace(good, c[0], c[1], 1)
@@ -501,6 +504,9 @@ func TestBadConfigsFail(t *testing.T) {
 			"humanIssuer: http://auth.ogenki.io\n  humanJWKS: ''", "api.humanJWKS is required unless api.humanIssuer is https://"},
 		"api without client ids":  {"clientIDFiles: [/etc/agent-factory-oidc/rooms-proxy-client-id, /etc/agent-factory-oidc/roomctl-client-id]", "clientIDFiles: []", "api.clientIDFiles is empty"},
 		"api system issuer alone": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuer: https://accounts.example", "api.systemIssuer and api.systemJWKS are both set or both empty"},
+		"api reviewed system tokens with an issuer": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuerMode: tokenreview\n  systemIssuer: https://accounts.example\n  systemJWKS: https://accounts.example/keys",
+			"api.systemIssuerMode tokenreview takes no api.systemIssuer or api.systemJWKS"},
+		"api unknown system issuer mode": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuerMode: oidc", `api.systemIssuerMode "oidc" is jwks or tokenreview`},
 		// FA-8 §1: every replica serves the RunLore intake, so its block is as required as api's.
 		"no runlore listen":       {`listen: ":8080"`, `listen: ''`, "runlore.listen is required"},
 		"no runlore token file":   {"tokenFile: /etc/agent-factory-intake/token", "tokenFile: ''", "runlore.tokenFile is required"},

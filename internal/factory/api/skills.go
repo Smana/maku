@@ -28,8 +28,15 @@ type SkillLister interface {
 
 var _ SkillLister = (*skillpin.Reader)(nil)
 
-// skillRepository authenticates a human caller, as the workflows catalogue does, and resolves the
-// repository they read and this factory owns (the fence). It writes the refusal and returns "".
+// skillReadByBroker reports the broker's own system token (D33): the one system caller the skills
+// routes admit, for a local-mode human, whose standing the broker has already checked.
+func skillReadByBroker(p authn.Principal) bool {
+	return p.Kind == envelope.ActorSystem && p.ID == BrokerPrincipal && !p.Sponsored && !p.Internal
+}
+
+// skillRepository authenticates a human caller, as the workflows catalogue does, or the broker
+// (D33), and resolves the repository they read and this factory owns (the fence). The broker skips
+// the per-human GitHub read check only. It writes the refusal and returns "".
 func (s *Server) skillRepository(w http.ResponseWriter, r *http.Request) string {
 	if s.Skills == nil {
 		http.NotFound(w, r)
@@ -37,6 +44,8 @@ func (s *Server) skillRepository(w http.ResponseWriter, r *http.Request) string 
 	}
 	cfg := s.Cfg.Current()
 	p, err := s.Auth.Authenticate(r)
+	asked := r.PathValue("owner") + "/" + r.PathValue("name")
+	var repo string
 	switch {
 	case errors.Is(err, authn.ErrForbidden):
 		refuse(w, http.StatusForbidden, "not_permitted")
@@ -44,13 +53,18 @@ func (s *Server) skillRepository(w http.ResponseWriter, r *http.Request) string 
 	case err != nil:
 		refuse(w, http.StatusUnauthorized, "unauthenticated")
 		return ""
+	case skillReadByBroker(p):
+		if repo = s.configured(cfg, asked); repo == "" {
+			refuse(w, http.StatusNotFound, "not_found")
+			return ""
+		}
 	case p.Internal || p.Sponsored || p.Kind != envelope.ActorHuman || p.Sub == "":
 		refuse(w, http.StatusForbidden, "human_only")
 		return ""
-	}
-	repo := s.readable(cfg, w, r, p, r.PathValue("owner")+"/"+r.PathValue("name"))
-	if repo == "" {
-		return ""
+	default:
+		if repo = s.readable(cfg, w, r, p, asked); repo == "" {
+			return ""
+		}
 	}
 	if s.Owned == nil || !s.Owned(repo) { // v2 D7: another factory's skills are not this one's to read
 		refuse(w, http.StatusNotFound, "not_found")

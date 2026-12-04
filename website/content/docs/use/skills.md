@@ -118,6 +118,12 @@ commands take `--json`. Stop needs `--reason`.
 The Skills tab reads the repository through the factory, with your own token: it needs
 `factoryURL` set on the broker. Without it, the tab and the commands say skills need the factory.
 
+A broker in `human.mode: local` has no token of yours to forward, so it reads with its own token
+for the factory: the maku chart's `broker.hardening.forgeRead.audience: agent-factory`, mapped to
+`system:broker` in the factory's `api.systemPrincipals`. On a cluster whose issuer the factory cannot
+reach, such as kind or k3d, set the factory's `api.systemIssuerMode: tokenreview`. The demo's values
+set all three. Without them, the tab says what to configure.
+
 ## Rules a skill must meet
 
 | Rule | Limit | Code when broken |

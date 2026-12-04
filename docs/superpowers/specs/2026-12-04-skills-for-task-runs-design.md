@@ -119,7 +119,7 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D27 | Names: message kinds `skills_pinned` and `skill_loaded`; metrics `rooms_skill_pins_total` and `rooms_skill_loads_total`; pull-request footer `Agent-Skills`. No metric label carries a skill name. |
 | D28 | Not in this version: a scanner (structural rules block instead), an upstream-drift check for imports, a licence gate (the import pull request reports the licence GitHub finds), the MCP skills extension on `:8090`, and any change to routine skills beyond sharing the validator. |
 
-### After trial 1 (D29–D32)
+### After trials 1 and 2 (D29–D33)
 
 | # | Decision |
 |---|---|
@@ -127,6 +127,7 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D30 | `Agent-Skills` lists the skills the run loaded (a `served` load), not the ones it was offered; none loaded, no trailer. `skill_list`'s answer says per skill whether this run loaded it, and the footer reads it when the pull request is written (finding 3). |
 | D31 | The room page shows `skills_pinned` and `skill_loaded` as visible lines in the run's flow, in plan 1, ahead of plan 2's Skills panel (finding 4). |
 | D32 | `skill_list` keeps a stopped skill that this run already loaded, marked `loaded: true`, so the `Agent-Skills` footer still names what the run used. This follows D19: "a run that already loaded it continues". A stopped skill the run has not loaded is left out (plan 2's preflight, against D30). |
+| D33 | Under `human.mode local` the broker reads the skills catalogue with its system token (the `forge_read` path); OIDC humans keep the human-token reads. The factory's two skills routes admit `system:broker` alone among system callers, read-only, behind the same config and ownership fence; the broker has already checked the human's standing. A cluster whose issuer is unreachable (the demo) has the apiserver review that token: the factory's `api.systemIssuerMode: tokenreview`. Trial 2 found the local sign-in carries no token. |
 
 ## The product contract
 

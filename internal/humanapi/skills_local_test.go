@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package humanapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Smana/maku/internal/runrequest"
+	"github.com/Smana/maku/internal/skills"
+)
+
+// tokenCatalogue is memSkillCatalogue that records the token each read was made with.
+type tokenCatalogue struct {
+	memSkillCatalogue
+	mu     *sync.Mutex
+	tokens *[]string
+}
+
+func (c tokenCatalogue) seen(tok string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*c.tokens = append(*c.tokens, tok)
+}
+
+func (c tokenCatalogue) Skills(ctx context.Context, tok, repo string) (skills.Listing, error) {
+	c.seen(tok)
+	return c.memSkillCatalogue.Skills(ctx, tok, repo)
+}
+
+func (c tokenCatalogue) Skill(ctx context.Context, tok, repo, name string) (skills.ListedSkill, error) {
+	c.seen(tok)
+	return c.memSkillCatalogue.Skill(ctx, tok, repo, name)
+}
+
+// recordTokens swaps e's catalogue for one that records tokens and answers err when set.
+func recordTokens(e env, err error) *[]string {
+	tokens := &[]string{}
+	inner := e.srv.SkillCatalogue.(memSkillCatalogue)
+	inner.err = err
+	e.srv.SkillCatalogue = tokenCatalogue{memSkillCatalogue: inner, mu: &sync.Mutex{}, tokens: tokens}
+	return tokens
+}
+
+func tokenFile(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+var skillReadPaths = []string{"/api/skills?repo=Smana/maku", "/api/skills/Smana/maku/chart-check"}
+
+// D33: under human.mode local the one local human carries no token, so the broker reads the
+// catalogue with its own system token, the file forge_read posts with; a signed-in human keeps
+// their own token, local mode or not.
+func TestSkillsLocalModeReadsWithTheBrokerToken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		local bool
+		who   http.Header
+		want  string
+	}{
+		"the local human, the broker's token": {true, as("local", true), "sys-token"},
+		"an OIDC human, their own token":      {false, withToken(as("bob", false), "human-token"), "human-token"},
+		"a token-bearing human in local mode": {true, withToken(as("bob", false), "human-token"), "human-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := skillsSetup(t, &memSkillStore{})
+			if tc.local {
+				e.srv.LocalSkills = &LocalSkillReads{TokenFile: tokenFile(t, "sys-token\n")}
+			}
+			tokens := recordTokens(e, nil)
+			for _, path := range skillReadPaths {
+				if code, body := get(t, e, path, tc.who); code != http.StatusOK {
+					t.Fatalf("%s = %d %s", path, code, body)
+				}
+			}
+			if len(*tokens) != 2 || (*tokens)[0] != tc.want || (*tokens)[1] != tc.want {
+				t.Fatalf("tokens = %q, want %q twice", *tokens, tc.want)
+			}
+		})
+	}
+}
+
+// D33: local mode with no factory token configured, or a factory that does not admit the broker,
+// answers one sentence naming what to configure; an unreadable token is a retryable 503.
+func TestSkillsLocalModeRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file    func(t *testing.T) string
+		factory error
+		code    int
+		reason  string
+		calls   int
+	}{
+		"no factory token configured": {func(*testing.T) string { return "" }, nil, http.StatusServiceUnavailable, "skills_unconfigured", 0},
+		"the token file is missing":   {func(t *testing.T) string { return filepath.Join(t.TempDir(), "none") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0},
+		"the token file is empty":     {func(t *testing.T) string { return tokenFile(t, " \n") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0},
+		"the factory has no system issuer": {func(t *testing.T) string { return tokenFile(t, "sys-token") },
+			runrequest.ErrRefused{Status: http.StatusUnauthorized, Reason: "unauthenticated"}, http.StatusServiceUnavailable, "skills_unconfigured", 2},
+		"the factory does not map the broker": {func(t *testing.T) string { return tokenFile(t, "sys-token") },
+			runrequest.ErrRefused{Status: http.StatusForbidden, Reason: "not_permitted"}, http.StatusServiceUnavailable, "skills_unconfigured", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := skillsSetup(t, &memSkillStore{})
+			e.srv.LocalSkills = &LocalSkillReads{TokenFile: tc.file(t)}
+			tokens := recordTokens(e, tc.factory)
+			for _, path := range skillReadPaths {
+				code, body := get(t, e, path, as("local", true))
+				var out lessonError
+				if code != tc.code || json.Unmarshal([]byte(body), &out) != nil || out.Code != tc.reason || !strings.HasSuffix(out.Message, ".") {
+					t.Fatalf("%s = %d %s, want %d %s with a sentence", path, code, body, tc.code, tc.reason)
+				}
+				if tc.reason == "skills_unconfigured" && (!strings.Contains(out.Message, "forgeRead") || !strings.Contains(out.Message, "systemPrincipals")) {
+					t.Fatalf("%s: %q does not say what to configure", path, out.Message)
+				}
+			}
+			if len(*tokens) != tc.calls {
+				t.Fatalf("factory reads = %d, want %d", len(*tokens), tc.calls)
+			}
+		})
+	}
+}
+
+func withToken(h http.Header, tok string) http.Header {
+	h.Set("X-Test-Token", tok)
+	return h
+}

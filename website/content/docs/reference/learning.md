@@ -122,7 +122,7 @@ A change of `skill_stops` commits only with its matching `skill_stop_actions` ro
 | `GET /v1/skills/{owner}/{name}` | Every marked skill on the default branch, validated, with no file text |
 | `GET /v1/skills/{owner}/{name}/{skill}` | One marked skill with its `SKILL.md` text at the head commit; `404` when it is not marked on the default branch |
 
-Both need a human's own token, which the broker forwards: a system call, a sponsored or an internal principal gets `403 human_only`. They need read access to the repository and the factory that owns it (the fence); another factory's repository is a `404`. Neither writes anything.
+Both need a human's own token, which the broker forwards, with one exception: under `human.mode: local`, whose one human carries no token, the broker calls with its own system token, the one `forge_read` posts with, which `api.systemPrincipals` maps to `system:broker`. Any other system call, a sponsored or an internal principal gets `403 human_only`. A human needs read access to the repository; the broker checks it before it calls for the local human. Every caller needs the factory that owns the repository (the fence); another factory's repository is a `404`. Neither writes anything.
 
 ### Stop metric
 

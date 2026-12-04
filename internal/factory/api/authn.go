@@ -26,7 +26,7 @@ type Authenticator struct {
 	Humans      *authn.Verifier   // ZITADEL, offline against its JWKS; nil in demo mode: every human token is refused
 	Groups      policy.Groups     // the two agents groups; a human must be in one (R23)
 	ClientIDs   func() []string   // rooms-proxy (the broker forwards it) and maku (the CLI)
-	Systems     *authn.Verifier   // the cluster's issuer; nil when no system caller is allowed
+	Systems     authn.RunVerifier // the cluster's issuer, or its TokenReview (D33); nil when no system caller is allowed
 	SystemAllow map[string]string // ServiceAccount sub → system:<component>; empty ships: none exists yet
 	// Sponsored is F4's third branch; nil while api.sponsored is empty.
 	Sponsored *authn.Sponsored

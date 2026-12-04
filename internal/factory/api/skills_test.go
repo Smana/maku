@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/skillpin"
 	"github.com/Smana/maku/internal/skills"
 )
@@ -96,6 +98,40 @@ func TestSkillRoutesRefusals(t *testing.T) {
 			w := getAs(tc.srv.Handler(), "human", list)
 			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
 				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// D33: the broker reads the catalogue with its own system token for a local-mode human. Only
+// system:broker is admitted, read-only, behind the same config and ownership fence; the broker
+// has already checked the human's standing, so no per-human GitHub read check applies.
+func TestSkillRoutesAdmitTheBroker(t *testing.T) {
+	list := "/v1/skills/" + coordPrimary
+	for name, tc := range map[string]struct {
+		token, path string
+		owned       bool
+		code        int
+		want        string
+	}{
+		"the broker lists the skills":          {"system-with-sub", list, true, http.StatusOK, `"name":"big"`},
+		"the broker reads one skill":           {"system-with-sub", list + "/chart-check", true, http.StatusOK, "Run task chart:check."},
+		"the broker on an unserved repository": {"system-with-sub", "/v1/skills/Smana/elsewhere", true, http.StatusNotFound, `"not_found"`},
+		"the broker on another factory's":      {"system-with-sub", list, false, http.StatusNotFound, `"not_found"`},
+		"the broker, a bad skill name":         {"system-with-sub", list + "/Bad_Name", true, http.StatusBadRequest, `"bad_skill"`},
+		"another system principal":             {"machine", list, true, http.StatusForbidden, `"human_only"`},
+		"a sponsored system:broker":            {"sponsored-broker", list, true, http.StatusForbidden, `"human_only"`},
+		"an internal system:broker":            {"internal-broker", list, true, http.StatusForbidden, `"human_only"`},
+		"an internal principal":                {"internal", list, true, http.StatusForbidden, `"human_only"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := skillsServer(lister(), tc.owned)
+			auth := s.Auth.(byToken)
+			auth["sponsored-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Sponsored: true}
+			auth["internal-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Internal: true}
+			w := getAs(s.Handler(), tc.token, tc.path)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("%d %s, want %d with %s", w.Code, w.Body, tc.code, tc.want)
 			}
 		})
 	}

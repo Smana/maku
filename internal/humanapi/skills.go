@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -47,7 +49,8 @@ type SkillStore interface {
 var _ SkillStore = (*store.Store)(nil)
 
 // SkillCatalogue reads a repository's marked run skills on its default branch through the factory,
-// with the caller's own token; runrequest.Factory implements it.
+// with the caller's own token, or the broker's under human.mode local (D33); runrequest.Factory
+// implements it.
 type SkillCatalogue interface {
 	Skills(ctx context.Context, accessToken, repository string) (skills.Listing, error)
 	Skill(ctx context.Context, accessToken, repository, name string) (skills.ListedSkill, error)
@@ -142,6 +145,49 @@ func notHumanToFactory(err error) bool {
 
 const notHumanMessage = "Sign in to the rooms UI as yourself to read a repository's skills."
 
+// localSkillsMessage is D33's refusal: a local-mode broker reads the catalogue with its factory
+// token, which either side has not been configured for.
+const localSkillsMessage = "Skills under human.mode local need the broker's factory token: set the maku chart's " +
+	"broker.hardening.forgeRead.audience to agent-factory, and the factory's api.systemIssuerMode (or api.systemIssuer) " +
+	"with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
+
+// LocalSkillReads is how a local-mode broker reads the skills catalogue (D33): with its own system
+// token for the factory's audience, the file forge_read posts with (roomTools.forgeReadTokenFile),
+// re-read at each call so the kubelet's rotation reaches it. An empty TokenFile is none configured.
+type LocalSkillReads struct {
+	TokenFile string
+}
+
+// skillToken is the token the factory's skills routes are read with: the caller's own, or, for the
+// local human under human.mode local, the broker's system token. system reports the latter. It
+// writes the refusal and returns ok=false when there is no token to read with.
+func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
+	if s.LocalSkills == nil || p.AccessToken != "" || p.ID != authn.LocalPrincipal {
+		return p.AccessToken, false, true
+	}
+	if s.LocalSkills.TokenFile == "" {
+		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
+		return "", true, false
+	}
+	b, err := os.ReadFile(filepath.Clean(s.LocalSkills.TokenFile))
+	if tok = strings.TrimSpace(string(b)); err != nil || tok == "" {
+		s.log().Warn("skills: the broker's factory token is unreadable", "err", err)
+		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
+		return "", true, false
+	}
+	return tok, true, true
+}
+
+// writeNotHuman is the factory refusing the token: the human's, who must sign in as themselves, or
+// the broker's, whose system path is not configured (D33).
+func writeNotHuman(w http.ResponseWriter, system bool) {
+	if system {
+		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
+		return
+	}
+	writeLessonError(w, http.StatusForbidden, "human_only", notHumanMessage)
+}
+
 // skillStanding checks repo's shape and that the caller reads it, and says whether they may stop.
 // It writes the refusal and returns ok=false when they may not read it.
 func (s *Server) skillStanding(w http.ResponseWriter, r *http.Request, p authn.Principal, repo string) (skillViewer, bool) {
@@ -193,15 +239,19 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tok, system, ok := s.skillToken(w, p)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
-	list, err := s.SkillCatalogue.Skills(ctx, p.AccessToken, repo)
+	list, err := s.SkillCatalogue.Skills(ctx, tok, repo)
 	switch {
 	case notOnFactory(err):
 		writeLessonError(w, http.StatusNotFound, "not_served", fmt.Sprintf("The factory does not serve %s; choose a repository it serves.", repo))
 		return
 	case notHumanToFactory(err):
-		writeLessonError(w, http.StatusForbidden, "human_only", notHumanMessage)
+		writeNotHuman(w, system)
 		return
 	case err != nil:
 		s.log().Warn("skill listing failed", "repository", repo, "err", err)
@@ -248,12 +298,16 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tok, system, ok := s.skillToken(w, p)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
-	one, err := s.SkillCatalogue.Skill(ctx, p.AccessToken, repo, name)
+	one, err := s.SkillCatalogue.Skill(ctx, tok, repo, name)
 	onBranch := err == nil
 	if notHumanToFactory(err) {
-		writeLessonError(w, http.StatusForbidden, "human_only", notHumanMessage)
+		writeNotHuman(w, system)
 		return
 	}
 	if err != nil && !notOnFactory(err) {

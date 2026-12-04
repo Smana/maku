@@ -314,5 +314,11 @@ out=$(helm template agent-factory . --namespace agent-system --set image.tag="$d
 ykind ConfigMap 'select(.metadata.name == "agent-factory-role-briefs") | .data."security-reviewer.md" == "Check auth boundaries.\n"' "roleBriefs renders agent-factory-role-briefs ConfigMap"
 ykind Deployment "$(vol config).projected.sources[1].configMap.name == \"agent-factory-role-briefs\"" "roleBriefs projects into the config volume"
 ykind Deployment "$(vol config).projected.sources[1].configMap.items[0].path == \"roles/security-reviewer.md\"" "roleBriefs projects under roles/"
+# D33: the apiserver reviews system tokens only under config.api.systemIssuerMode tokenreview.
+out="$base"
+ynone 'select(.kind == "ClusterRoleBinding" and .roleRef.name == "system:auth-delegator")' "no token review grant by default"
+out=$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
+  --set config.api.systemIssuerMode=tokenreview)
+ykind ClusterRoleBinding 'select(.roleRef.name == "system:auth-delegator") | ((.subjects[0].name == "agent-factory") and (.subjects[0].namespace == "agent-system"))' "systemIssuerMode tokenreview binds system:auth-delegator to the factory"
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

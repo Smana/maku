@@ -634,11 +634,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if err != nil {
 		return err
 	}
-	var systemsV *authn.Verifier
-	if cfg.API.SystemIssuer != "" {
-		if systemsV, err = authn.NewVerifier(ctx, cfg.API.SystemIssuer, cfg.API.SystemJWKS); err != nil {
-			return err
-		}
+	systemsV, err := factorySystems(ctx, cfg.API, clusterTokenReviews)
+	if err != nil {
+		return err
 	}
 	clientIDs := func() []string { // re-read: the ExternalSecret may rotate a rebuilt client
 		out := make([]string, 0, len(cfg.API.ClientIDFiles))
@@ -1633,4 +1631,25 @@ func syncRoutinePaused(ctx context.Context, cfg *config.Config, state *upkeep.St
 			m.RoutinePaused(ctx, rc.Name, b.Name, b.Paused || rs.Paused || rs.BreakerState == upkeep.BreakerPaused)
 		}
 	}
+}
+
+// factorySystems is the API's system-token verifier: the apiserver's TokenReview under
+// api.systemIssuerMode tokenreview (D33: kind and k3d, whose issuer is unreachable), the issuer's
+// JWKS when api.systemIssuer is set, else nil, and no system caller is admitted.
+func factorySystems(ctx context.Context, a config.API, reviews tokenReviewClient) (authn.RunVerifier, error) {
+	switch {
+	case a.SystemIssuerMode == config.SystemIssuerTokenReview:
+		c, err := reviews()
+		if err != nil {
+			return nil, fmt.Errorf("api.systemIssuerMode tokenreview: %w", err)
+		}
+		return authn.NewTokenReview(c, nil), nil
+	case a.SystemIssuer != "":
+		v, err := authn.NewVerifier(ctx, a.SystemIssuer, a.SystemJWKS)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, nil
 }

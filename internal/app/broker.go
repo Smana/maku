@@ -398,6 +398,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Skills = st        // run skill stops and bookkeeping (run skills plan 2)
 	if cfg.FactoryURL != "" { // the default branch's skills, read with each human's own token
 		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+		humans.LocalSkills = localSkillReads(cfg)
 	}
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st
@@ -1105,4 +1106,14 @@ func lessonCounts(l lessonLister, repos []string) func(context.Context) ([]metri
 		}
 		return out, nil
 	}
+}
+
+// localSkillReads is D33: under human.mode local the one local human has no token to forward, so
+// the Skills tab reads the catalogue with the broker's factory token, forge_read's file (empty
+// when none is configured, which the tab names). Nil under OIDC: every read is the human's own.
+func localSkillReads(cfg config.Config) *humanapi.LocalSkillReads {
+	if cfg.Human.EffectiveMode() != config.HumanModeLocal {
+		return nil
+	}
+	return &humanapi.LocalSkillReads{TokenFile: cfg.ForgeReadTokenFile()}
 }

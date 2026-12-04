@@ -368,6 +368,9 @@ data:
     agentsLogin: maku-demo[bot]
     api:
       listen: :8082
+      systemIssuerMode: tokenreview
+      systemPrincipals:
+        system:serviceaccount:maku:room-broker: system:broker
     broker:
       caFile: /etc/agent-factory/openbao-ca/ca.crt
       tokenFile: /var/run/secrets/agents/rooms/token
@@ -501,6 +504,7 @@ data:
     roomTools:
       auth: tokenreview
       enabled: true
+      forgeReadTokenFile: /var/run/secrets/maku/factory/token
     # The chart's unsafe settings: GET /api/install lists them, and every page shows a banner.
     install:
       unsafe: ["unsafe_allow_runc","network_policy_none"]
@@ -835,6 +839,21 @@ roleRef:
   kind: ClusterRole
   name: agentgateway-maku-deployer
   apiGroup: rbac.authorization.k8s.io
+
+---
+# Source: agent-factory/charts/maku-factory/templates/rbac.yaml
+# config.api.systemIssuerMode tokenreview (D33): the apiserver vouches for a system caller's token,
+# the broker's on a cluster whose issuer is unreachable (kind, k3d: the demo).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-factory-maku-token-review
+  labels:
+    app.kubernetes.io/name: agent-factory
+    app.kubernetes.io/version: "0.0.0"
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects:
+  - {kind: ServiceAccount, name: agent-factory, namespace: maku}
 
 ---
 # Source: agent-factory/charts/maku-gateway/templates/jwks.yaml
@@ -1500,7 +1519,7 @@ spec:
         app.kubernetes.io/name: agent-factory
         app.kubernetes.io/version: "0.0.0"
       annotations:
-        checksum/config: c49b0f79e2301e133e4386f8d8ecfdef65ff8d129e385b8ab3e7d9d42d1fd7fe
+        checksum/config: 50cab3b40ac4ce9c4874991ab990359c1d245c9c736bf4748976c83ae2c91b14
     spec:
       serviceAccountName: agent-factory
       automountServiceAccountToken: true  # a controller: it watches Tasks and AgentRuns
@@ -1598,7 +1617,7 @@ spec:
         app.kubernetes.io/version: "0.0.0"
       annotations:
         # The broker reads its config once at start: a changed config must roll the pods.
-        checksum/config: 5de02d3e04d81b610b7b0efd133bededccd3aae8355556a27b7dc8c0d965fff7
+        checksum/config: 8d7416ff1792174a0f0a2ee688d8e1ac0fe3c2ce61a0df49ffd654628cfa9282
     spec:
       # No runtimeClassName, ever: kubectl port-forward, local mode's only way in, cannot reach a runsc pod.
       serviceAccountName: room-broker
@@ -1675,6 +1694,7 @@ spec:
             - {name: config, mountPath: /etc/room-broker/config, readOnly: true}
             - {name: tls, mountPath: /etc/room-broker/tls, readOnly: true}
             - {name: tmp, mountPath: /tmp}
+            - {name: factory-token, mountPath: /var/run/secrets/maku/factory, readOnly: true}
       volumes:
         - name: config
           configMap: {name: room-broker-config}
@@ -1682,6 +1702,12 @@ spec:
           secret: {secretName: room-broker-tls}
         - name: tmp
           emptyDir: {}
+        # forge_read (hardening H4, HR35): the broker's token for the factory's system audience,
+        # which api.systemPrincipals maps to system:broker. Re-read at each call.
+        - name: factory-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: agent-factory, expirationSeconds: 3600, path: token}
 
 ---
 # Source: agent-factory/charts/maku/templates/run-controller-deployment.yaml

@@ -331,3 +331,35 @@ func TestAuthenticateTokenUseIDRefusals(t *testing.T) {
 		t.Fatalf("a malformed roles claim: %v, counted %v", err, refused)
 	}
 }
+
+// reviewedSystems is a TokenReview stand-in: the apiserver answers one token for one audience.
+type reviewedSystems map[string]string // token -> subject
+
+func (r reviewedSystems) Verify(_ context.Context, raw, audience string) (*authn.Claims, error) {
+	sub, ok := r[raw]
+	if !ok || audience != AudienceSystem {
+		return nil, authn.ErrWrongIssuer
+	}
+	return &authn.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: sub, ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}}, nil
+}
+
+// D33: under api.systemIssuerMode tokenreview the apiserver vouches for a system caller, which the
+// allowlist still maps; an unlisted ServiceAccount stays forbidden.
+func TestAuthenticateReviewedSystemCaller(t *testing.T) {
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: reviewedSystems{"b": "system:serviceaccount:maku:room-broker", "x": "system:serviceaccount:maku:other"},
+		SystemAllow: map[string]string{"system:serviceaccount:maku:room-broker": BrokerPrincipal}}
+	req := func(tok string) *http.Request {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/skills/a/b", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		return r
+	}
+	if p, err := a.Authenticate(req("b")); err != nil || p.ID != BrokerPrincipal {
+		t.Fatalf("the broker = %+v, %v", p, err)
+	}
+	if _, err := a.Authenticate(req("x")); !errors.Is(err, authn.ErrForbidden) {
+		t.Fatalf("an unlisted ServiceAccount = %v, want forbidden", err)
+	}
+	if _, err := a.Authenticate(req("nope")); !errors.Is(err, authn.ErrUnauthenticated) {
+		t.Fatalf("an unknown token = %v, want unauthenticated", err)
+	}
+}
