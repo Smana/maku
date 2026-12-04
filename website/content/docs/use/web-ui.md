@@ -94,7 +94,7 @@ Open **Routines** (`/routines`) to monitor and configure scheduled repository ma
 
 ## Learning
 
-Open **Learning** (`/learning`) to teach, browse, edit, stop, resume, or codify a repository's lessons, filtered by state ([Repository lessons]({{< relref "/docs/use/learning.md" >}})). Each lesson shows its scope, author, source, how often runs recalled it, and its not-relevant votes. With `learning.enabled` off, the page explains how to turn the feature on. The **Skills** tab lists the repository's run skills with how often each was offered and loaded, and lets a writer stop or resume one ([run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})).
+Open **Learning** (`/learning`) to teach, browse, edit, stop, resume, or codify a repository's lessons, filtered by state ([Repository lessons]({{< relref "/docs/use/learning.md" >}})). Each lesson shows its scope, author, source, how often runs recalled it, and its not-relevant votes. With `learning.enabled` off, the Lessons tab explains how to turn lessons on, and the page opens on the Skills tab when the broker has a factory. The **Skills** tab lists the repository's run skills with how often each was offered and loaded, and lets a writer stop or resume one ([run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}})).
 
 {{< themed-img light="/images/web-ui/learning-1280-light.png" dark="/images/web-ui/learning-1280-dark.png" width="1280" height="1756" alt="Learning page listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions" >}}
 

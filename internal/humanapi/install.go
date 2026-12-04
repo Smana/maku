@@ -46,6 +46,9 @@ type installCapabilities struct {
 	Policies       bool `json:"policies"`
 	ApprovalMemory bool `json:"approvalMemory"`
 	Learning       bool `json:"learning"`
+	// Skills is the run skills' Skills tab: on with a factory, whatever learning.enabled says,
+	// so the header still reaches the tab (and its Resume) when lessons are off.
+	Skills bool `json:"skills"`
 }
 
 type installEnvironment struct {
@@ -154,6 +157,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			Policies:       s.Policy != nil,
 			ApprovalMemory: s.Grants != nil,
 			Learning:       s.LearningEnabled,
+			Skills:         s.skillsEnabled(),
 		},
 	})
 }

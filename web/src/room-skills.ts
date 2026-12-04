@@ -12,8 +12,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
   let seq = 0;
   // The notice outlives a refresh, so "x stopped" stays readable after the panel redraws.
   const notice = el("p", { className: "room-skills-notice" });
-  notice.setAttribute("aria-live", "polite");
-  notice.setAttribute("role", "alert");
+  notice.setAttribute("role", "status");
   const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => { notice.textContent = msg; notice.dataset.tone = tone; };
 
   const render = (data: RoomSkillsResponse, refresh: () => Promise<void>) => {
@@ -23,7 +22,15 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
     const stopped = new Set(data.stopped ?? []);
     if (!data.enabled || runs.length === 0) { host.replaceChildren(); return; }
     const box = el("section", { className: "room-skills" });
-    box.append(el("h3", { textContent: "Skills" }));
+    box.setAttribute("aria-label", "Run skills");
+    // The same header row as the recalled lessons beside it: a title, then the way to the tab.
+    const header = el("div", { className: "room-lessons-header" });
+    header.append(el("span", { className: "room-lessons-title", textContent: "Run skills" }));
+    if (data.repository) {
+      header.append(el("a", { className: "room-lessons-manage", textContent: "Manage skills",
+        href: `/learning?${new URLSearchParams({ repo: data.repository, tab: "skills" })}` }));
+    }
+    box.append(header);
     for (const r of runs) {
       const item = el("div", { className: "room-skills-run" });
       item.append(el("p", { textContent: `Run ${r.runID} · ${r.role} · commit ${r.commit.slice(0, 7)}` }));
@@ -36,8 +43,11 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       const refused = Object.entries(r.refused ?? {});
       if (refused.length) item.append(el("p", { textContent: `Not offered: ${refused.map(([n, c]) => `${n} (${REFUSALS[c] ?? c})`).join(", ")}` }));
       if (r.stoppedAfterLoad.length) {
-        item.append(el("p", { className: "room-skills-flag", textContent:
-          `This run loaded a skill that was later stopped (${r.stoppedAfterLoad.join(", ")}). It keeps the text it loaded; cancel the run if it must not continue.` }));
+        // The one line here that may call for cancelling the run: led by its state word, toned amber.
+        const flag = el("p", { className: "room-skills-flag" });
+        flag.append(el("strong", { textContent: "Stopped after load:" }),
+          ` ${r.stoppedAfterLoad.join(", ")}. This run keeps the text it loaded; cancel the run if it must not continue.`);
+        item.append(flag);
       }
       box.append(item);
     }

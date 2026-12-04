@@ -57,7 +57,10 @@ function applyCapabilities(
   if (current !== "policies") policies.hidden = !hasPolicies;
   if (!caps.policies && caps.approvalMemory) policies.href = "/policies/approval-memory";
   else if (caps.policies) policies.href = "/policies";
-  if (current !== "learning") learning.hidden = !caps.learning;
+  // Learning holds two tabs with their own switches: Lessons (learning.enabled) and Skills (a
+  // factory). Skills alone still reaches the page, on its own tab, so a stopped skill can be resumed.
+  if (current !== "learning") learning.hidden = !(caps.learning || caps.skills);
+  learning.href = !caps.learning && caps.skills ? "/learning?tab=skills" : "/learning";
 }
 
 // mountPrimaryNav mounts the four top-level destinations in fixed order inside a Primary landmark,

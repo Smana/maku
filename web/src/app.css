@@ -1687,9 +1687,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-notice:empty { display: none; }
 .routine-notice[data-tone="bad"] { color: var(--destructive-text); }
 .routine-notice[data-tone="ok"] { color: var(--success-text); }
-.routine-fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.routine-fetch-error .notice { margin: 0; }
-.routine-fetch-error button { min-height: var(--hit); }
+.fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.fetch-error .notice { margin: 0; color: var(--destructive-text); }
+.fetch-error button { min-height: var(--hit); }
 .routine-back { display: inline-flex; align-items: center; min-height: var(--hit); margin-bottom: 8px; color: var(--link); text-decoration: none; }
 .routine-back:hover { text-decoration: underline; }
 .settings .routine-detail-title { margin: 0; font-size: var(--text-heading); line-height: var(--leading-heading); }
@@ -1866,6 +1866,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .lessons-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 12px 0; }
 .lessons-controls select, .lessons-controls input, .lessons-controls button { min-height: var(--hit); box-sizing: border-box; }
 .lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* The picker's labels sit beside their fields in muted small ink, as .controls' do. */
+.lessons-controls label.field { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.lessons-controls label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
 .lessons-notice, .room-lessons-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--destructive-text); }
 .lessons-notice[data-tone="ok"], .room-skills-notice[data-tone="ok"] { color: var(--success-text); }
 .lessons-notice:empty, .room-lessons-notice:empty, .room-skills-notice:empty { display: none; }
@@ -1906,8 +1909,12 @@ a.mode-badge:hover { text-decoration: underline; }
   text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
 }
 .lesson-meta-item dd { margin: 0; font-size: var(--text-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.lesson-actions, .room-lesson-actions, .remember-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button { min-height: var(--hit); }
+.lesson-actions, .room-lesson-actions, .remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button,
+.skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
+/* A card's own gap sets its rhythm: no inherited heading or paragraph margins inside it (scoped
+   under .settings so it outweighs .settings h2's 28 px). */
+.settings :is(.lessons-off, .lessons-empty, .skill-row) > * { margin: 0; }
 .lessons-teach-grid { display: grid; gap: 10px; }
 .lesson-example { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); }
 .lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
@@ -1925,12 +1932,23 @@ a.mode-badge:hover { text-decoration: underline; }
 .remember-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
 .remember-error:empty { display: none; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }
-.lessons-tabs { display: flex; gap: 16px; margin: 12px 0 0; border-bottom: 1px solid var(--border, currentColor); }
-.lessons-tabs a { padding: 8px 2px; min-height: var(--hit); box-sizing: border-box; text-decoration: none; }
-.lessons-tabs a[aria-current="page"] { font-weight: 700; border-bottom: 2px solid currentColor; }
+.skills-heading code { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
 .skills-list { display: grid; gap: 12px; }
-.skill-row { padding: 12px 0; border-bottom: 1px solid var(--border, currentColor); }
-.skill-row h3 { margin: 0 0 4px; }
-.skill-flag { display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
+.skill-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.skill-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.skill-head > h2, .skill-head > h3 { margin: 0; }
+.skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
+.skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
 .skill-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
-.skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; margin-bottom: 8px; }
+.skill-stop-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.skill-stop-form label.field { display: grid; gap: 4px; flex: 1 1 100%; }
+.skill-stop-form label.field > span { font-size: var(--text-small); color: var(--muted-foreground); }
+.skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; }
+/* The room page's run skills: the recalled lessons' header row and run boxes. */
+.room-skills { margin-top: 8px; display: grid; gap: 8px; }
+.room-skills p { margin: 0; font-size: var(--text-small); }
+.room-skills-run { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
+.room-skills-flag {
+  padding: 6px 10px; border: 1px solid var(--warning-border); border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 12%, var(--card)); color: var(--warning-foreground);
+}

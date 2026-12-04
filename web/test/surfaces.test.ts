@@ -137,3 +137,18 @@ describe("the browser's own surfaces", () => {
     expect(rule("::selection")).toMatch(/background:\s*color-mix\(in srgb, var\(--primary\) 25%, transparent\)/);
   });
 });
+
+describe("Learning and the room's run skills", () => {
+  it("draws Learning's tabs with the shared section nav, never a tab style of their own", () => {
+    expect(rules.some((r) => r.sel.includes(".lessons-tabs"))).toBe(false);
+  });
+  it("tones the room's stopped-after-load flag amber, as the lessons cap notice", () => {
+    const b = rule(".room-skills-flag");
+    expect(b).toMatch(/border:\s*1px solid var\(--warning-border\)/);
+    expect(b).toMatch(/color:\s*var\(--warning-foreground\)/);
+  });
+  it("brings the skills' buttons to --hit", () => {
+    const sels = rules.filter((r) => /min-height:\s*var\(--hit\)/.test(r.body)).map((r) => r.sel).join(",");
+    for (const s of [".skill-actions button", ".room-skills-actions button", ".skill-stop-form button"]) expect(sels).toContain(s);
+  });
+});

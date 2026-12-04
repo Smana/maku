@@ -17,8 +17,9 @@ import {
   type Lesson,
   type LessonsResponse,
 } from "./lessons-api";
+import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
-import { renderSkillsTab } from "./skills";
+import { learningErrorCard, renderSkillsTab } from "./skills";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
 
@@ -124,14 +125,20 @@ export async function mountLessonsPage(
   const params = new URLSearchParams(search);
   let currentRepo = (params.get("repo") ?? "").trim();
   let currentState = (params.get("state") ?? "all").trim() || "all";
-  const currentTab: "lessons" | "skills" = params.get("tab") === "skills" ? "skills" : "lessons";
+  // Lessons and Skills have their own switches: with no tab asked for, an install whose lessons
+  // are off but whose skills are on opens on Skills rather than on the Lessons-off card.
+  const tabParam = params.get("tab");
+  const skillsOnly = (caps: { learning?: boolean; skills?: boolean } | null | undefined) => caps?.learning === false && caps.skills === true;
+  let currentTab: "lessons" | "skills" =
+    tabParam === "skills" || (tabParam === null && skillsOnly(cachedCapabilities(get))) ? "skills" : "lessons";
   let currentSkill = (params.get("skill") ?? "").trim();
-  const tabs = el("nav", { className: "lessons-tabs" });
+  // The section's tabs sit on the header band, as Policies' and Routines' do (DESIGN.md › Section nav).
+  const tabs = el("nav", { className: "section-nav" });
   tabs.setAttribute("aria-label", "Learning");
   const tabLink = (id: "lessons" | "skills", label: string) => {
     const q = new URLSearchParams();
     if (currentRepo) q.set("repo", currentRepo);
-    if (id === "skills") q.set("tab", "skills");
+    q.set("tab", id);
     const a = el("a", { href: `/learning?${q}`, textContent: label });
     if (id === currentTab) a.setAttribute("aria-current", "page");
     return a;
@@ -147,24 +154,20 @@ export async function mountLessonsPage(
   stateSelect.value = LESSON_STATES.includes(currentState) ? currentState : "all";
 
   const manualForm = el("form", { className: "lessons-repo-manual" });
-  const manualInput = named(
-    el("input", { type: "text", name: "repoManual", placeholder: "owner/name" }),
-    "Load repository",
-  );
-  const manualBtn = el("button", { type: "submit", textContent: "Load" });
-  manualForm.append(manualInput, manualBtn);
+  const manualInput = el("input", { type: "text", name: "repoManual", placeholder: "owner/name" });
+  const manualBtn = el("button", { type: "submit", textContent: "Open" });
+  manualForm.append(labelled("Other repository", manualInput), manualBtn);
 
   const stateField = labelled("State", stateSelect);
   stateField.hidden = currentTab === "skills";
   controls.append(labelled("Repository", repoSelect), stateField, manualForm);
 
   const notice = el("p", { className: "lessons-notice" });
-  notice.setAttribute("role", "alert");
-  notice.setAttribute("aria-live", "polite");
+  notice.setAttribute("role", "status");
 
   const content = el("div", { className: "lessons-content" });
-  main.append(tabs, controls, notice, content);
-  app.replaceChildren(header, main);
+  main.append(controls, notice, content);
+  app.replaceChildren(header, tabs, main);
 
   let inFlight = false;
   let loadSeq = 0;
@@ -180,9 +183,6 @@ export async function mountLessonsPage(
     const seen = new Map<string, string>();
     for (const r of repos) {
       if (r && !seen.has(r.toLowerCase())) seen.set(r.toLowerCase(), r);
-    }
-    if (currentRepo && !seen.has(currentRepo.toLowerCase())) {
-      seen.set(currentRepo.toLowerCase(), currentRepo);
     }
     repoSelect.replaceChildren();
     if (seen.size === 0) {
@@ -200,6 +200,23 @@ export async function mountLessonsPage(
     repoSelect.value = seen.get(currentRepo.toLowerCase()) ?? currentRepo;
   };
 
+  // A repository typed by hand, or one ?repo= names outside the discovered list, joins the select
+  // only once it loaded: a typo never becomes a permanent option.
+  const keepRepoOption = (repo: string) => {
+    if (!repo) return;
+    const listed = [...repoSelect.options].map((o) => o.value).filter(Boolean);
+    if (listed.some((r) => r.toLowerCase() === repo.toLowerCase())) return;
+    populateRepos([...listed, repo]);
+  };
+
+  const pickRepoCard = (): HTMLElement => {
+    const card = el("section", { className: "lessons-empty" });
+    card.append(
+      el("h2", { textContent: "Pick a repository" }),
+      el("p", { textContent: "Choose one above, or type owner/name under Other repository to see its run skills." }),
+    );
+    return card;
+  };
   const setActionButtonsDisabled = (disabled: boolean) => {
     for (const btn of content.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
       "button, input, textarea, select",
@@ -211,15 +228,25 @@ export async function mountLessonsPage(
   const renderDisabled = () => {
     controls.hidden = true;
     const card = el("section", { className: "lessons-off" });
+    const skillsQuery = new URLSearchParams();
+    if (currentRepo) skillsQuery.set("repo", currentRepo);
+    skillsQuery.set("tab", "skills");
+    const skillsLine = el("p", {});
+    skillsLine.append(
+      "Lessons are off on this install. Run skills don't need them: see the ",
+      el("a", { href: `/learning?${skillsQuery}`, textContent: "Skills" }),
+      " tab.",
+    );
     card.append(
-      el("h2", { textContent: "Learning is off" }),
+      el("h2", { textContent: "Lessons are off" }),
+      skillsLine,
       el("p", {
         textContent:
           "Maintainers can teach repository-scoped lessons that are recalled into implementer and reviewer briefs on the next run. Every use stays visible in the room and can be stopped in one step.",
       }),
     );
     const enable = el("p", {});
-    enable.append("Enable it in the broker chart values with ", el("code", { textContent: "learning.enabled: true" }), ".");
+    enable.append("Turn lessons on with ", el("code", { textContent: "learning.enabled: true" }), " in the broker chart values.");
     card.append(enable);
     content.replaceChildren(card);
   };
@@ -614,37 +641,73 @@ export async function mountLessonsPage(
     return wrap;
   };
 
+  const showTab = (tab: "lessons" | "skills") => {
+    currentTab = tab;
+    stateField.hidden = tab === "skills";
+    renderTabs();
+  };
+
   const applyLoaded = (data: LessonsResponse, preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
     if (!data.enabled) {
       renderDisabled();
+      // The capability probe can land after the first paint: once it says lessons are off but
+      // skills are on, a page opened with no tab moves to Skills.
+      if (tabParam === null) {
+        const seq = loadSeq;
+        void fetchInstall(get).then((info) => {
+          if (seq !== loadSeq || currentTab !== "lessons" || !skillsOnly(info?.capabilities)) return;
+          controls.hidden = false;
+          showTab("skills");
+          void load();
+        });
+      }
       return;
     }
     renderEnabled(data);
+    keepRepoOption(currentRepo);
     if (preserveNotice) setNotice(preserveNotice.msg, preserveNotice.tone);
   };
 
-  const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
-    if (currentTab === "skills") {
-      ++loadSeq;
-      content.replaceChildren(renderLessonsSkeleton(3));
-      if (!preserveNotice) setNotice("");
-      await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined);
+  // After a failed load of a repository the select does not list, the select shows none rather
+  // than the previous repository above the error.
+  const unselectUnlisted = () => {
+    if ([...repoSelect.options].every((o) => o.value.toLowerCase() !== currentRepo.toLowerCase())) repoSelect.value = "";
+  };
+
+  const renderLoadError = (err: unknown) => {
+    if (err instanceof SignInRequired) {
+      content.replaceChildren();
       return;
     }
+    unselectUnlisted();
+    const title = currentRepo ? `Couldn't load lessons for ${currentRepo}` : "Couldn't load lessons";
+    content.replaceChildren(learningErrorCard(title, err instanceof Error ? err.message : String(err), () => void load()));
+  };
+
+  const load = async (preserveNotice?: { msg: string; tone: "ok" | "bad" }) => {
     const seq = ++loadSeq;
+    if (!preserveNotice) setNotice("");
+    if (currentTab === "skills") {
+      if (!currentRepo) {
+        content.replaceChildren(pickRepoCard());
+        return;
+      }
+      content.replaceChildren(renderLessonsSkeleton(3));
+      const ok = await renderSkillsTab(content, currentRepo, get, setNotice, currentSkill || undefined, () => seq === loadSeq);
+      if (seq !== loadSeq) return;
+      if (ok) keepRepoOption(currentRepo);
+      else unselectUnlisted();
+      return;
+    }
     // Clear previous repository state immediately on reload/switch so stale data or actions never linger.
     content.replaceChildren(renderLessonsSkeleton(3));
-    if (!preserveNotice) setNotice("");
     try {
       const data = await fetchLessons(currentRepo, currentState, get);
       if (seq !== loadSeq) return;
       applyLoaded(data, preserveNotice);
     } catch (err) {
       if (seq !== loadSeq) return;
-      content.replaceChildren();
-      if (!(err instanceof SignInRequired)) {
-        setNotice(err instanceof Error ? err.message : String(err), "bad");
-      }
+      renderLoadError(err);
     }
   };
 
@@ -664,7 +727,6 @@ export async function mountLessonsPage(
     if (!val) return;
     currentRepo = val;
     codifyPRUrls.clear();
-    populateRepos([...[...repoSelect.options].map((o) => o.value), val]);
     manualInput.value = "";
     currentSkill = ""; renderTabs();
     void load();
@@ -673,7 +735,7 @@ export async function mountLessonsPage(
   renderTabs();
   if (currentTab === "skills") {
     populateRepos(await fetchLessonRepositories(get));
-    if (currentRepo) await load();
+    await load();
     return;
   }
   content.replaceChildren(renderLessonsSkeleton(3));
@@ -690,10 +752,7 @@ export async function mountLessonsPage(
     if (lessonsResult.ok) {
       applyLoaded(lessonsResult.data);
     } else {
-      content.replaceChildren();
-      if (!(lessonsResult.err instanceof SignInRequired)) {
-        setNotice(lessonsResult.err instanceof Error ? lessonsResult.err.message : String(lessonsResult.err), "bad");
-      }
+      renderLoadError(lessonsResult.err);
     }
     return;
   }

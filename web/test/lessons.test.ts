@@ -11,12 +11,13 @@ function jsonResp(body: unknown, status = 200): Response {
 }
 
 describe("mountLessonsPage", () => {
-  it("shows Learning is off and learning.enabled: true when disabled", async () => {
+  it("shows Lessons are off, a link to the Skills tab, and learning.enabled: true when disabled", async () => {
     const get = vi.fn(async () => jsonResp({ enabled: false }));
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
 
-    expect(app.textContent).toContain("Learning is off");
+    expect(app.querySelector(".lessons-off h2")?.textContent).toBe("Lessons are off");
+    expect(app.querySelector(".lessons-off a")?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");
     expect(app.textContent).toContain("learning.enabled: true");
     expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
   });
@@ -213,8 +214,10 @@ describe("mountLessonsPage", () => {
     select.dispatchEvent(new Event("change"));
 
     await vi.waitFor(() =>
-      expect(app.querySelector(".lessons-notice")?.textContent).toContain("You need read access to Smana/other to view its lessons."),
+      expect(app.querySelector(".lessons-error h2")?.textContent).toBe("Couldn't load lessons for Smana/other"),
     );
+    expect(app.querySelector(".lessons-error")?.textContent).toContain("You need read access to Smana/other to view its lessons.");
+    expect(app.querySelector('.lessons-error button[data-act="retry"]')).not.toBeNull();
     expect(app.textContent).not.toContain("Lesson from maku.");
     expect(app.querySelectorAll(".lesson-card")).toHaveLength(0);
     expect(app.querySelector('form[data-act="teach-lesson"]')).toBeNull();
@@ -583,7 +586,10 @@ describe("mountLessonsPage", () => {
     );
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku");
-    expect(app.querySelector('.lessons-tabs a[aria-current="page"]')?.textContent).toBe("Lessons");
+    expect(app.querySelector('nav.section-nav a[aria-current="page"]')?.textContent).toBe("Lessons");
+    // The tabs sit on the header band, between the header and main, as Policies' do.
+    expect(app.querySelector("nav.section-nav")?.previousElementSibling?.tagName).toBe("HEADER");
+    expect(app.querySelector("main nav.section-nav")).toBeNull();
     expect(app.querySelector('a[href="/learning?repo=Smana%2Fmaku&tab=skills"]')).not.toBeNull();
   });
 });
