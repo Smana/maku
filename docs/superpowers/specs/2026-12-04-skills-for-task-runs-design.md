@@ -119,6 +119,14 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D27 | Names: message kinds `skills_pinned` and `skill_loaded`; metrics `rooms_skill_pins_total` and `rooms_skill_loads_total`; pull-request footer `Agent-Skills`. No metric label carries a skill name. |
 | D28 | Not in this version: a scanner (structural rules block instead), an upstream-drift check for imports, a licence gate (the import pull request reports the licence GitHub finds), the MCP skills extension on `:8090`, and any change to routine skills beyond sharing the validator. |
 
+### After trial 1 (D29–D31)
+
+| # | Decision |
+|---|---|
+| D29 | Every run's checkout leaves `.agents/skills/` out (git sparse-checkout, so the files stay tracked and no commit deletes them); a run that must edit skills opts out with `AGENT_SKILLS_CHECKOUT=1`. The scoper's brief lists the skills the implementer will be offered, names and descriptions only, as data: it may say a skill applies, judged from the description, as the implementer would. Trial 1's scoper read `SKILL.md` from its clone and copied the steps into the plan (finding 1). |
+| D30 | `Agent-Skills` lists the skills the run loaded (a `served` load), not the ones it was offered; none loaded, no trailer. `skill_list`'s answer says per skill whether this run loaded it, and the footer reads it when the pull request is written (finding 3). |
+| D31 | The room page shows `skills_pinned` and `skill_loaded` as visible lines in the run's flow, in plan 1, ahead of plan 2's Skills panel (finding 4). |
+
 ## The product contract
 
 1. A skill takes effect by a merge to the default branch and by nothing else.
@@ -316,8 +324,8 @@ stopped skill with who, when and why, and "Propose removal" beside "Resume".
 
 | Element | Content | Plan |
 |---|---|---|
-| `skills_pinned` message | commit, offered names, refused names with their codes | 1 |
-| `skill_loaded` message | skill name, commit | 1 |
+| `skills_pinned` message | commit, offered names, refused names with their codes | 1, shown as a line on the room page (D31) |
+| `skill_loaded` message | skill name, commit | 1, shown as a line on the room page (D31) |
 | Skills panel, per run | offered and loaded skills, the later-stopped flag, "Stop" for writers | 2 |
 
 These messages carry names, commits and codes, never skill text. The text a `skill_load` returns
@@ -439,8 +447,8 @@ survives, but import and removal must come from the tab or an issue written by h
 | `agent_factory_skill_requests_total` (plans 3, 4) | `maku_factory_skill_requests_total` | `kind`: `generate`, `import`, `remove`; `outcome`: `opened`, `refused`, `error` |
 
 Both tools are counted and traced by `mcpobs` like every tool on `:8090`. A pull request from a run
-that was offered skills carries the footer `Agent-Skills: <name>@<short commit> …`, beside
-`Agent-Lessons`; loads are in the room.
+that loaded skills carries the footer `Agent-Skills: <name>@<short commit> …` listing those it
+loaded (D30), beside `Agent-Lessons`; offers and loads are in the room.
 
 ## Configuration
 
@@ -516,7 +524,7 @@ Also met on the way: `task demo` cannot fetch a maku CLI for a pull-request pre-
 sandbox has no `terraform`.
 
 **Go with findings** (2026-12-04): plan 2 starts; findings 1, 3 and 4 are fixed in it or just before
-it.
+it. They were fixed before plan 2, as D29, D30 and D31.
 
 ## Possible later directions
 
