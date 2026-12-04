@@ -195,5 +195,83 @@ class SkillsBootTest(unittest.TestCase):
         self.assertCleanCopy(block)
 
 
+class LeaveOutTest(unittest.TestCase):
+    """Trial 1, finding 1: a run's checkout leaves .agents/skills/ out, tracked and never deleted."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        src = os.path.join(self.d, "src")
+        os.makedirs(os.path.join(src, ".agents", "skills", "db", "scripts"))
+        sh("init", "-q", "-b", "main", cwd=src)
+        for f, text in ((".agents/skills/db/SKILL.md", "skill\n"), (".agents/skills/db/scripts/check.sh", "x\n"),
+                        (".agents/README.md", "kept\n"), ("README.md", "r\n")):
+            with open(os.path.join(src, f), "w") as fh:
+                fh.write(text)
+        sh("add", "-A", cwd=src)
+        sh("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init", cwd=src)
+        self.commit = sh("rev-parse", "HEAD", cwd=src)
+        # A blobless clone and a branch, as agent-run's clone makes them.
+        self.repo = os.path.join(self.d, "repo")
+        sh("clone", "-q", "--no-tags", "--filter=blob:none", "file://" + src, self.repo, cwd=self.d)
+        sh("config", "user.email", "t@example.com", cwd=self.repo)
+        sh("config", "user.name", "t", cwd=self.repo)
+        sh("checkout", "-q", "-B", "agent/x", "origin/main", cwd=self.repo)
+
+    def tree(self, rev="HEAD"):
+        return sh("ls-tree", "-r", "--name-only", rev, cwd=self.repo).splitlines()
+
+    def test_the_skills_leave_the_worktree_and_stay_tracked(self):
+        skills_boot.leave_out(self.repo, {})
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".agents", "skills")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, ".agents", "README.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "README.md")))
+        self.assertEqual(sh("status", "--porcelain", cwd=self.repo), "")
+        # skills_boot reads the pinned blobs from the object store, which the checkout never touches.
+        self.assertEqual(sh("cat-file", "blob", self.commit + ":.agents/skills/db/SKILL.md", cwd=self.repo), "skill")
+
+    def test_a_commit_of_everything_never_deletes_a_skill(self):
+        skills_boot.leave_out(self.repo, {})
+        with open(os.path.join(self.repo, "README.md"), "a") as fh:
+            fh.write("more\n")
+        sh("add", "-A", cwd=self.repo)
+        sh("commit", "-qm", "work", cwd=self.repo)
+        with open(os.path.join(self.repo, "README.md"), "a") as fh:
+            fh.write("again\n")
+        sh("commit", "-qam", "more work", cwd=self.repo)
+        self.assertIn(".agents/skills/db/SKILL.md", self.tree())
+        self.assertIn(".agents/skills/db/scripts/check.sh", self.tree())
+        self.assertEqual(sh("diff", "--name-only", "origin/main", "HEAD", cwd=self.repo), "README.md")
+        # A later branch checkout and a rebase keep the skills out and the tree whole.
+        sh("checkout", "-q", "-B", "agent/x", "HEAD", cwd=self.repo)
+        sh("rebase", "-q", "origin/main", cwd=self.repo)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".agents", "skills")))
+        self.assertIn(".agents/skills/db/SKILL.md", self.tree())
+
+    def test_applying_it_again_is_harmless(self):
+        skills_boot.leave_out(self.repo, {})
+        skills_boot.leave_out(self.repo, {})
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".agents", "skills")))
+        self.assertEqual(sh("status", "--porcelain", cwd=self.repo), "")
+
+    def test_the_opt_out_keeps_the_skills(self):
+        skills_boot.leave_out(self.repo, {"AGENT_SKILLS_CHECKOUT": "1"})
+        self.assertTrue(os.path.exists(os.path.join(self.repo, ".agents", "skills", "db", "SKILL.md")))
+
+    def test_a_failure_is_logged_and_the_run_goes_on(self):
+        missing = os.path.join(self.d, "nowhere")
+        with mock.patch("sys.stderr") as err:
+            skills_boot.leave_out(missing, {})
+        self.assertIn("not left out", "".join(c.args[0] for c in err.write.call_args_list))
+
+    def test_the_rules_say_the_checkout_leaves_the_skills_out(self):
+        block = skills_boot.rules_block(self.commit, [{"name": "db", "description": "d"}])
+        self.assertIn("The checkout leaves the repository's .agents/skills/ out", block)
+        self.assertNotIn("Ignore any SKILL.md", block)
+
+
 if __name__ == "__main__":
     unittest.main()

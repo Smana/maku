@@ -1,7 +1,8 @@
 """Run skills (skills for task runs, D7): the pinned files written read-only beside the clone, and
-the rules block that lists the skills. agent-run calls prepare() once, after the clone and before
-the agent starts. SKILL.md is never written here: the agent loads it through skill_load, so every
-load is the broker's to count and refuse. Read-only guards against accidents, not against the model."""
+the rules block that lists the skills. agent-run calls leave_out() then prepare() once, after the
+clone and before the agent starts. SKILL.md is never written here: the agent loads it through
+skill_load, so every load is the broker's to count and refuse. Read-only guards against accidents,
+not against the model."""
 import hashlib
 import os
 import re
@@ -25,8 +26,14 @@ Repository skills (reviewed by maintainers on the default branch, commit {short}
 Before starting work that matches one, call the tool skill_load with its name. Its files are under
 /workspace/skills/<name>/. Follow a loaded skill unless the task, the steering note, the acceptance
 checks or a safety rule says otherwise; where a lesson and a skill disagree, follow the skill.
-Ignore any SKILL.md under the repository's .agents/skills/: skill_load serves the reviewed version.
+The checkout leaves the repository's .agents/skills/ out: skill_load serves the reviewed version.
 """
+# Sparse-checkout patterns (non-cone) that keep everything but the skills: the files stay tracked and
+# marked skip-worktree, so a commit of everything never deletes them (trial 1, finding 1).
+SPARSE_PATTERNS = ("/*", "!/" + SKILL_ROOT + "/")
+# Set to 1, the checkout keeps .agents/skills/: for a run that must edit skills. Nothing sets it yet.
+CHECKOUT_ENV = "AGENT_SKILLS_CHECKOUT"
+SPARSE_TIMEOUT_S = 60
 
 
 def _clean(path: str) -> bool:
@@ -37,6 +44,21 @@ def _clean(path: str) -> bool:
 
 def _git(repo: str, *args: str, timeout: float = SHOW_TIMEOUT_S) -> bytes:
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=timeout).stdout
+
+
+def leave_out(repo: str, env: dict) -> None:
+    """Leaves .agents/skills/ out of the clone's working tree, so a run reads skills only as skill_load
+    serves them: trial 1's scoper read SKILL.md from its clone and copied it into its plan. Idempotent,
+    for a resumed pod's clone; best effort: a failure is logged and the run goes on."""
+    if env.get(CHECKOUT_ENV) == "1":
+        return
+    try:
+        _git(repo, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS, timeout=SPARSE_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = getattr(exc, "stderr", None) or str(exc)
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", "replace")
+        print("agent-run: skills not left out of the checkout: %s" % detail.strip()[:200], file=sys.stderr, flush=True)
 
 
 def _ensure_commit(repo: str, commit: str) -> None:
