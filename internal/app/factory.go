@@ -63,6 +63,7 @@ import (
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/factory/skillpin"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/factory/taskid"
@@ -568,7 +569,14 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Lessons: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
-		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor}
+		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
+		SkillPins: broker, Skills: &skillpin.Reader{Sources: func(repo string) (skillpin.Source, bool) {
+			c, ok := conns.get(repo)
+			if !ok || c.gh == nil {
+				return nil, false // never a typed-nil *forge.GitHub (C24)
+			}
+			return c.gh, true
+		}}}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}

@@ -33,6 +33,10 @@ const (
 	ForgeAPIAnnotation = "agents.ogenki.io/forge-api"
 	// ForgeAPIDeny is ForgeAPIAnnotation's one value.
 	ForgeAPIDeny = "deny"
+	// SkillsAnnotation is the commit a run's skills were pinned at, set by the factory at CREATE when
+	// at least one skill was offered (skills for task runs): :8090 lists skill_list and skill_load to
+	// that run alone.
+	SkillsAnnotation = "agents.ogenki.io/skills"
 	// HeadAnnotation is the pull request head a verifier run was given, its full 40-hex sha,
 	// written by the factory at CREATE. room_verdict records it as the reviewed commit, so the
 	// agent never types one.
@@ -101,6 +105,8 @@ type Run struct {
 	SafeOutputs, LabelAllowlist []string
 	// ForgeAPIDenied is ForgeAPIAnnotation set to ForgeAPIDeny: the run reads through forge_read.
 	ForgeAPIDenied bool
+	// SkillsCommit is SkillsAnnotation when it is a full 40-hex sha, else "": the run was offered skills.
+	SkillsCommit string
 	// Head is HeadAnnotation when it is a full 40-hex sha, else "" (an implementer, an adopted run).
 	Head string
 	// ReviewChecks is ReviewChecksAnnotation, "" past MaxReviewChecks bytes.
@@ -164,6 +170,9 @@ func (k Kind) FromUnstructured(u *unstructured.Unstructured) (Run, bool) {
 	r.ForgeAPIDenied = ann[ForgeAPIAnnotation] == ForgeAPIDeny
 	if h := ann[HeadAnnotation]; fullSHA.MatchString(h) {
 		r.Head = h
+	}
+	if c := ann[SkillsAnnotation]; fullSHA.MatchString(c) {
+		r.SkillsCommit = c
 	}
 	if c := ann[ReviewChecksAnnotation]; len(c) <= MaxReviewChecks {
 		r.ReviewChecks = c
