@@ -318,7 +318,8 @@ ykind Deployment "$(vol config).projected.sources[1].configMap.items[0].path == 
 out="$base"
 ynone 'select(.kind == "ClusterRoleBinding" and .roleRef.name == "system:auth-delegator")' "no token review grant by default"
 out=$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
-  --set config.api.systemIssuerMode=tokenreview)
+  --set config.api.systemIssuerMode=tokenreview \
+  --set-json 'config.api.systemPrincipals={"system:serviceaccount:maku:room-broker":"system:broker"}')
 ykind ClusterRoleBinding 'select(.roleRef.name == "system:auth-delegator") | ((.subjects[0].name == "agent-factory") and (.subjects[0].namespace == "agent-system"))' "systemIssuerMode tokenreview binds system:auth-delegator to the factory"
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"
