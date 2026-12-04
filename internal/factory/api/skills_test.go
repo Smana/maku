@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Smana/maku/internal/factory/skillpin"
+	"github.com/Smana/maku/internal/skills"
+)
+
+type fakeSkillLister struct {
+	commit string
+	marked []skillpin.Marked
+	err    error
+}
+
+func (f *fakeSkillLister) MarkedSkills(context.Context, string) (string, []skillpin.Marked, error) {
+	return f.commit, f.marked, f.err
+}
+
+const skillText = "---\nname: chart-check\ndescription: Check charts.\nmetadata:\n  maku-roles: implementer tester\n---\nRun task chart:check.\n"
+
+func skillsServer(l SkillLister, owned bool) *Server {
+	s := catalogueServer(true)
+	s.Skills = l
+	s.Owned = func(string) bool { return owned }
+	return s
+}
+
+func lister() *fakeSkillLister {
+	return &fakeSkillLister{commit: strings.Repeat("c", 40), marked: []skillpin.Marked{
+		{Listed: skills.Listed{Name: "big", Description: "Too large.", Roles: []string{"implementer"}, Refusal: skills.RefusedSkillMD, Files: []skills.File{}}},
+		{Listed: skills.Listed{Name: "chart-check", Description: "Check charts.", Roles: []string{"implementer", "tester"}, SkillMDSize: int64(len(skillText)),
+			Files: []skills.File{{Path: "scripts/run.sh", Size: 20, SHA256: strings.Repeat("b", 64)}}}, Text: skillText},
+	}}
+}
+
+func TestSkillRoutes(t *testing.T) {
+	list := "/v1/skills/" + coordPrimary
+	for name, tc := range map[string]struct {
+		token, path string
+		code        int
+		want        string
+	}{
+		"a reader lists the skills":       {"human", list, http.StatusOK, `"name":"big"`},
+		"one skill carries its text":      {"human", list + "/chart-check", http.StatusOK, "Run task chart:check."},
+		"a skill not on the branch":       {"human", list + "/nope", http.StatusNotFound, `"not_found"`},
+		"a name that is not a skill name": {"human", list + "/Bad_Name", http.StatusBadRequest, `"bad_skill"`},
+		"served but not readable":         {"reader", list, http.StatusNotFound, `"not_found"`},
+		"an unserved repository":          {"human", "/v1/skills/Smana/elsewhere", http.StatusNotFound, `"not_found"`},
+		"a sponsored principal":           {"slack", list, http.StatusForbidden, `"human_only"`},
+		"a machine":                       {"machine", list, http.StatusForbidden, `"human_only"`},
+		"unauthenticated":                 {"", list, http.StatusUnauthorized, `"unauthenticated"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := getAs(skillsServer(lister(), true).Handler(), tc.token, tc.path)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("%d %s, want %d with %s", w.Code, w.Body, tc.code, tc.want)
+			}
+		})
+	}
+
+	w := getAs(skillsServer(lister(), true).Handler(), "human", list)
+	var got skills.Listing
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Commit == "" || len(got.Skills) != 2 {
+		t.Fatalf("listing = (%+v, %v)", got, err)
+	}
+	if strings.Contains(w.Body.String(), "Run task chart:check.") || strings.Contains(w.Body.String(), `"text"`) {
+		t.Fatal("the list carries SKILL.md text")
+	}
+	w = getAs(skillsServer(lister(), true).Handler(), "human", list+"/chart-check")
+	var one skills.ListedSkill
+	if err := json.Unmarshal(w.Body.Bytes(), &one); err != nil || one.Skill.Name != "chart-check" || one.Text != skillText || one.Commit == "" {
+		t.Fatalf("one skill = (%+v, %v)", one, err)
+	}
+}
+
+func TestSkillRoutesRefusals(t *testing.T) {
+	list := "/v1/skills/" + coordPrimary
+	for name, tc := range map[string]struct {
+		srv  *Server
+		code int
+		want string
+	}{
+		"another factory's repository": {skillsServer(lister(), false), http.StatusNotFound, `"not_found"`},
+		"GitHub cannot be read":        {skillsServer(&fakeSkillLister{err: errors.New("502")}, true), http.StatusServiceUnavailable, `"skills_unavailable"`},
+		"no reader configured":         {skillsServer(nil, true), http.StatusNotFound, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := getAs(tc.srv.Handler(), "human", list)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}

@@ -150,10 +150,12 @@ func SHA256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Frontmatter is what a run's offer reads of SKILL.md: Roles is empty for a skill not marked for runs.
+// Frontmatter is what a run's offer reads of SKILL.md: Roles is empty for a skill not marked for
+// runs; Source holds the github-* metadata keys `gh skill` writes on import, when present.
 type Frontmatter struct {
 	Name, Description string
 	Roles             []string
+	Source            map[string]string
 }
 
 var (
@@ -205,7 +207,16 @@ func Parse(text string) (Frontmatter, error) {
 			roles = append(roles, r)
 		}
 	}
-	return Frontmatter{Name: raw.Name, Description: desc, Roles: roles}, nil
+	var source map[string]string
+	for k, v := range raw.Metadata {
+		if strings.HasPrefix(k, "github-") && len(k) <= 64 && len(v) <= 256 && CheckText([]byte(k+v)) == "" {
+			if source == nil {
+				source = map[string]string{}
+			}
+			source[k] = v
+		}
+	}
+	return Frontmatter{Name: raw.Name, Description: desc, Roles: roles, Source: source}, nil
 }
 
 // Marked reports whether text names the marker key at all. A skill meant for runs whose frontmatter

@@ -153,3 +153,13 @@ func TestPinValidate(t *testing.T) {
 		t.Fatal("21 offered skills validated")
 	}
 }
+func TestParseKeepsProvenanceKeys(t *testing.T) {
+	text := "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n  github-repo: acme/skills\n  github-tree-sha: 0123abc\n  other: x\n---\n"
+	fm, err := Parse(text)
+	if err != nil || len(fm.Source) != 2 || fm.Source["github-repo"] != "acme/skills" || fm.Source["github-tree-sha"] != "0123abc" {
+		t.Fatalf("Parse = (%+v, %v), want the two github-* keys only", fm, err)
+	}
+	if fm, _ := Parse("---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n---\n"); fm.Source != nil {
+		t.Fatalf("Source = %v, want nil without provenance", fm.Source)
+	}
+}

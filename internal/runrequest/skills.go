@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package runrequest
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/Smana/maku/internal/skills"
+)
+
+func skillsPath(repository string) string {
+	owner, name, _ := strings.Cut(repository, "/")
+	return "/v1/skills/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
+// Skills is GET /v1/skills/{owner}/{name} with the caller's own token: every marked run skill on the
+// repository's default branch, without text. A refusal is an ErrRefused with its bounded reason.
+func (f Factory) Skills(ctx context.Context, accessToken, repository string) (skills.Listing, error) {
+	var out skills.Listing
+	err := f.call(ctx, http.MethodGet, accessToken, skillsPath(repository), http.NoBody, &out)
+	return out, err
+}
+
+// Skill is GET /v1/skills/{owner}/{name}/{skill} with the caller's own token: one marked run skill
+// and its SKILL.md text. A name not on the default branch is an ErrRefused with Status 404.
+func (f Factory) Skill(ctx context.Context, accessToken, repository, name string) (skills.ListedSkill, error) {
+	var out skills.ListedSkill
+	err := f.call(ctx, http.MethodGet, accessToken, skillsPath(repository)+"/"+url.PathEscape(name), http.NoBody, &out)
+	return out, err
+}

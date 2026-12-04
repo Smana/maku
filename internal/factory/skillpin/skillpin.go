@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -60,36 +61,49 @@ type checked struct {
 	files   []skills.File
 }
 
+// skillDirs is repository's default-branch head commit and its .agents/skills directories in name
+// order; dirs is nil when the directory does not exist.
+func (r *Reader) skillDirs(ctx context.Context, repository string) (Source, string, []forge.TreeEntry, error) {
+	src, ok := r.Sources(repository)
+	if !ok || src == nil {
+		return nil, "", nil, ErrNoSource
+	}
+	commit, err := src.DefaultBranchHead(ctx)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("skillpin: %w", err)
+	}
+	dirSHA, found, err := src.SubtreeSHA(ctx, commit, skills.Dir)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("skillpin: %w", err)
+	}
+	if !found {
+		return src, commit, nil, nil
+	}
+	dirs, truncated, err := src.Tree(ctx, dirSHA, false)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("skillpin: %w", err)
+	}
+	if truncated {
+		// A listing that lost entries would drop skills silently: the caller records unavailable.
+		return nil, "", nil, ErrTruncated
+	}
+	slices.SortFunc(dirs, func(a, b forge.TreeEntry) int { return cmp.Compare(a.Path, b.Path) })
+	return src, commit, dirs, nil
+}
+
 // Pin reads the skills role is offered on repository's default branch now. An error is the
 // caller's to record as unavailable: the run starts without skills.
 func (r *Reader) Pin(ctx context.Context, repository, role string) (skills.Pin, error) {
 	if !slices.Contains(skills.RunRoles, role) {
 		return skills.Pin{Outcome: skills.OutcomeEmpty}, nil
 	}
-	src, ok := r.Sources(repository)
-	if !ok || src == nil {
-		return skills.Pin{}, ErrNoSource
-	}
-	commit, err := src.DefaultBranchHead(ctx)
+	src, commit, dirs, err := r.skillDirs(ctx, repository)
 	if err != nil {
-		return skills.Pin{}, fmt.Errorf("skillpin: %w", err)
+		return skills.Pin{}, err
 	}
-	dirSHA, found, err := src.SubtreeSHA(ctx, commit, skills.Dir)
-	if err != nil {
-		return skills.Pin{}, fmt.Errorf("skillpin: %w", err)
-	}
-	if !found {
+	if dirs == nil {
 		return skills.Pin{Commit: commit, Outcome: skills.OutcomeEmpty}, nil
 	}
-	dirs, truncated, err := src.Tree(ctx, dirSHA, false)
-	if err != nil {
-		return skills.Pin{}, fmt.Errorf("skillpin: %w", err)
-	}
-	if truncated {
-		// A listing that lost entries would drop skills silently: the caller records unavailable.
-		return skills.Pin{}, ErrTruncated
-	}
-	slices.SortFunc(dirs, func(a, b forge.TreeEntry) int { return cmp.Compare(a.Path, b.Path) })
 	var entries []skills.Entry
 	offered := 0
 	for _, d := range dirs {
@@ -123,6 +137,58 @@ func (r *Reader) Pin(ctx context.Context, repository, role string) (skills.Pin, 
 		out.Outcome = skills.OutcomePinned
 	}
 	return out, nil
+}
+
+// Marked is one marked skill on the default branch, before any role's selection, with its
+// SKILL.md text when valid. Text never leaves the factory except on the one-skill read.
+type Marked struct {
+	skills.Listed
+	Text string
+}
+
+// MarkedSkills is every skill under .agents/skills marked for runs, valid or refused, in name order,
+// with the roles whose 20-skill cap a valid one falls past, counted as Pin counts. Same reads and
+// cache as Pin; it records nothing.
+func (r *Reader) MarkedSkills(ctx context.Context, repository string) (string, []Marked, error) {
+	src, commit, dirs, err := r.skillDirs(ctx, repository)
+	if err != nil {
+		return "", nil, err
+	}
+	var out []Marked
+	offered := map[string]int{}
+	for _, d := range dirs {
+		if d.Type != "tree" || !skills.ValidName(d.Path) {
+			continue
+		}
+		c, err := r.check(ctx, src, d.Path, d.SHA)
+		if err != nil {
+			return "", nil, err
+		}
+		if c.skip {
+			continue
+		}
+		m := Marked{Listed: skills.Listed{Name: d.Path, Description: c.fm.Description, Roles: slices.Clone(c.fm.Roles),
+			Refusal: c.refusal, Files: []skills.File{}, Source: maps.Clone(c.fm.Source)}}
+		if m.Roles == nil {
+			m.Roles = []string{}
+		}
+		if c.refusal == "" {
+			m.SkillMDSize, m.Text = int64(len(c.text)), c.text
+			m.Files = append(m.Files, c.files...)
+			for _, role := range m.Roles {
+				if offered[role] >= skills.MaxOffered {
+					m.OverLimit = append(m.OverLimit, role)
+					continue
+				}
+				offered[role]++
+			}
+		}
+		out = append(out, m)
+		if len(out) == maxEntries {
+			break
+		}
+	}
+	return commit, out, nil
 }
 
 func (r *Reader) check(ctx context.Context, src Source, name, treeSHA string) (checked, error) {

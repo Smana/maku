@@ -565,18 +565,19 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		rc.Created = perRun.Ensure // the first token, right after the claim exists (plan PR5)
 	}
 	perms := conns.permissions(cfg.API.Access)
+	skillReader := &skillpin.Reader{Sources: func(repo string) (skillpin.Source, bool) {
+		c, ok := conns.get(repo)
+		if !ok || c.gh == nil {
+			return nil, false // never a typed-nil *forge.GitHub (C24)
+		}
+		return c.gh, true
+	}}
 	rec := &reconciler.Reconciler{Kind: cfg.Runs.Kind, Client: mgr.GetClient(), Ledger: ledgers, Namespace: ns, Cfg: live, Clients: conns.task, Owned: fenced.Owned,
 		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Lessons: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
 		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
-		SkillPins: broker, Skills: &skillpin.Reader{Sources: func(repo string) (skillpin.Source, bool) {
-			c, ok := conns.get(repo)
-			if !ok || c.gh == nil {
-				return nil, false // never a typed-nil *forge.GitHub (C24)
-			}
-			return c.gh, true
-		}}}
+		SkillPins: broker, Skills: skillReader}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}
@@ -719,6 +720,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if hardened != nil {
 		apiSrv.Trust = hardened.Policies
 	}
+	apiSrv.Skills = skillReader     // the Skills tab's reads, same reader and cache as the pins (run skills plan 2)
 	apiSrv.Writers = perms.CanWrite // a factory/vouch from a writer who is not a maintainer (v2 D5)
 	// Hardening H5 (HR41): readiness, computed afresh on every read, from the live settings, the
 	// minter's role table and the broker's drills. The API and the Evidence page show it, the leader

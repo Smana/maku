@@ -242,3 +242,38 @@ func TestPinFailsClosedOnTruncatedTrees(t *testing.T) {
 		t.Fatalf("top: %v", err)
 	}
 }
+func TestMarkedSkillsListsEveryMarkedSkill(t *testing.T) {
+	cc := md("chart-check", "implementer tester")
+	src := &fakeSource{head: strings.Repeat("c", 40), dirs: map[string]map[string]string{
+		"chart-check": {"SKILL.md": cc, "scripts/run.sh": "#!/bin/sh\ntask chart:check\n"},
+		"big":         {"SKILL.md": md("big", "implementer") + strings.Repeat("x", 40<<10)},
+		"dev-only":    {"SKILL.md": md("dev-only", "")},
+	}}
+	commit, got, err := reader(src).MarkedSkills(t.Context(), "o/r")
+	if err != nil || commit != src.head || len(got) != 2 {
+		t.Fatalf("MarkedSkills = (%s, %+v, %v), want the two marked skills", commit, got, err)
+	}
+	big, chart := got[0], got[1] // name order
+	if big.Name != "big" || big.Refusal != skills.RefusedSkillMD || big.Text != "" || len(big.Files) != 0 {
+		t.Fatalf("big = %+v", big)
+	}
+	if chart.Name != "chart-check" || chart.Refusal != "" || !slices.Equal(chart.Roles, []string{"implementer", "tester"}) ||
+		len(chart.Files) != 1 || chart.Files[0].Path != "scripts/run.sh" || chart.SkillMDSize != int64(len(cc)) || chart.Text != cc {
+		t.Fatalf("chart-check = %+v", chart)
+	}
+}
+
+func TestMarkedSkillsFlagsTheCapPerRole(t *testing.T) {
+	dirs := map[string]map[string]string{}
+	for i := range 22 {
+		n := fmt.Sprintf("s%02d", i)
+		dirs[n] = map[string]string{"SKILL.md": md(n, "implementer")}
+	}
+	_, got, err := reader(&fakeSource{head: strings.Repeat("c", 40), dirs: dirs}).MarkedSkills(t.Context(), "o/r")
+	if err != nil || len(got) != 22 {
+		t.Fatalf("MarkedSkills = (%d, %v)", len(got), err)
+	}
+	if len(got[19].OverLimit) != 0 || !slices.Equal(got[20].OverLimit, []string{"implementer"}) || got[20].Refusal != "" {
+		t.Fatalf("s19 %+v, s20 %+v: past 20 a valid skill is over the limit, not refused", got[19].Listed, got[20].Listed)
+	}
+}
