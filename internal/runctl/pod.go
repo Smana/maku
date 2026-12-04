@@ -109,10 +109,11 @@ func emptyDir(name, size string, mem bool) corev1.Volume {
 const mcpPlatformServer = "platform"
 
 // roomToolsReadOnly is the bridge's MCP_READ_ONLY_TOOLS for a run given the room tools: they only
-// append to the room, or read the knowledge base the broker forwards to (EX11). The knowledge tools
-// are always listed: the broker alone decides whether it serves them, and an absent tool is harmless.
+// append to the room, or read the knowledge base the broker forwards to (EX11), or read a skill the
+// run was pinned (skill_load). The knowledge and skill tools are always listed: the broker alone
+// decides whether it serves them, and an absent tool is harmless.
 const roomToolsReadOnly = "platform__room_read,platform__room_post,platform__room_progress," +
-	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get"
+	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load"
 
 // mcpBridgePolicy returns MCP_BARE_SERVER and MCP_READ_ONLY_TOOLS for room-bridge. Both harnesses
 // register room-broker under "platform", maku-browser-gate under "browser" and the cluster tools
