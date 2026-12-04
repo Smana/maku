@@ -255,6 +255,9 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	if in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return human("upkeep_path", class) // no agent pull request changes a routine prompt or bound skill
 	}
+	if in.DiffRead && touchesSkills(in.Stats) {
+		return human("skill_path", class) // no agent pull request changes a run skill (D22)
+	}
 	d, _ := judge(in, rc, class, cl, rows)
 	return withIntegrationHold(in.Integration, d)
 }
@@ -824,6 +827,17 @@ func touchesSteering(stats []forge.FileStat) bool {
 	return slices.ContainsFunc(stats, func(f forge.FileStat) bool {
 		return strings.HasPrefix(f.Path, steering.Dir) || strings.HasPrefix(f.Previous, steering.Dir)
 	})
+}
+
+// skillsDir is the repository directory runs' skills are read from (internal/skills.Dir once
+// that package lands).
+const skillsDir = ".agents/skills"
+
+// touchesSkills is true when a changed file, or the path it was renamed from, lies under
+// .agents/skills/: only a maintainer on the default branch changes what runs are offered (D22).
+func touchesSkills(stats []forge.FileStat) bool {
+	under := func(p string) bool { return p == skillsDir || strings.HasPrefix(p, skillsDir+"/") }
+	return slices.ContainsFunc(stats, func(f forge.FileStat) bool { return under(f.Path) || under(f.Previous) })
 }
 
 func boundUpkeepSkills(rc *config.Repository) []string {
