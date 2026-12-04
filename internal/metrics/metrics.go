@@ -265,6 +265,7 @@ type Set struct {
 	learningRecallOmitted metric.Int64Counter
 	skillPins             metric.Int64Counter
 	skillLoads            metric.Int64Counter
+	skillStopActions      metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -444,6 +445,9 @@ func New(meter metric.Meter) (*Set, error) {
 	s.skillLoads, err = meter.Int64Counter("rooms_skill_loads_total",
 		metric.WithDescription("skill_load calls, by outcome: served, stopped, unknown or error (skills for task runs)."))
 	check(err)
+	s.skillStopActions, err = meter.Int64Counter("rooms_skill_stop_actions_total",
+		metric.WithDescription("Run skill stops and resumes, by action: stop or resume (skills for task runs)."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -567,6 +571,7 @@ var (
 	lessonRecallOutcomes = map[string]bool{"served": true, "empty": true, "skipped": true, "unavailable": true}
 	skillPinOutcomes     = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
 	skillLoadOutcomes    = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
+	skillStopActions     = map[string]bool{"stop": true, "resume": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1035,6 +1040,11 @@ func (s *Set) SkillPin(ctx context.Context, outcome string) {
 // SkillLoad counts one skill_load call. No skill or repository label.
 func (s *Set) SkillLoad(ctx context.Context, outcome string) {
 	s.skillLoads.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillLoadOutcomes, outcome))))
+}
+
+// SkillStopAction counts one stop or resume of a run skill. No skill or repository label.
+func (s *Set) SkillStopAction(ctx context.Context, action string) {
+	s.skillStopActions.Add(ctx, 1, metric.WithAttributes(attribute.String("action", closed(skillStopActions, action))))
 }
 
 // LearningRecall counts one recall outcome (served, empty, skipped, or unavailable) and any

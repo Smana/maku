@@ -279,6 +279,11 @@ type Server struct {
 	Codify          LessonCodifier
 	LearningEnabled bool
 	LessonRedactor  *redact.Redactor
+	// Skills is the run skills' stop and bookkeeping (run skills plan 2); nil turns the Skills tab off.
+	Skills SkillStore
+	// SkillCatalogue reads the default branch's run skills through the factory with the caller's
+	// token; nil (no factoryURL) turns the Skills tab off.
+	SkillCatalogue SkillCatalogue
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -390,6 +395,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/lessons/{owner}/{name}/{number}", s.editLesson)
 	mux.HandleFunc("POST /api/lessons/{owner}/{name}/{number}/actions", s.actOnLesson)
 	mux.HandleFunc("GET /api/rooms/{id}/lessons", s.roomLessons)
+	mux.HandleFunc("GET /api/skills", s.listSkills)
+	mux.HandleFunc("GET /api/skills/{owner}/{name}/{skill}", s.skillDetail)
+	mux.HandleFunc("POST /api/skills/{owner}/{name}/{skill}/actions", s.actOnSkill)
+	mux.HandleFunc("GET /api/rooms/{id}/skills", s.roomSkills)
 	if s.Screenshots != nil {
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots", s.screenshotList)
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots/{digest}", s.screenshotImage)

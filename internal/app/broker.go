@@ -395,6 +395,10 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			humans.Codify = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		}
 	}
+	humans.Skills = st        // run skill stops and bookkeeping (run skills plan 2)
+	if cfg.FactoryURL != "" { // the default branch's skills, read with each human's own token
+		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+	}
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
