@@ -20,6 +20,7 @@ import (
 	"github.com/Smana/maku/internal/factory/grant"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
+	"github.com/Smana/maku/internal/skills"
 )
 
 // ArmInputs is everything §5.1's rule decides on. ReportedHead, Verifiers and Files serve the
@@ -350,6 +351,9 @@ func judge(in ArmInputs, rc *config.Repository, name string, cl config.Class, ro
 func withGatePath(d ArmDecision, in ArmInputs, rc *config.Repository, extra []string) ArmDecision {
 	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return ArmDecision{Verdict: "human", Reason: "upkeep_path", Matched: "gate", Rows: d.Rows}
+	}
+	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && in.DiffRead && touchesSkills(in.Stats) {
+		return ArmDecision{Verdict: "human", Reason: "skill_path", Matched: "gate", Rows: d.Rows}
 	}
 	if d.Verdict != "arm" || d.Reason != "maintainer_approved" || rc.Merge.UsesPolicyBot() || !in.DiffRead {
 		return d
@@ -829,14 +833,10 @@ func touchesSteering(stats []forge.FileStat) bool {
 	})
 }
 
-// skillsDir is the repository directory runs' skills are read from (internal/skills.Dir once
-// that package lands).
-const skillsDir = ".agents/skills"
-
 // touchesSkills is true when a changed file, or the path it was renamed from, lies under
 // .agents/skills/: only a maintainer on the default branch changes what runs are offered (D22).
 func touchesSkills(stats []forge.FileStat) bool {
-	under := func(p string) bool { return p == skillsDir || strings.HasPrefix(p, skillsDir+"/") }
+	under := func(p string) bool { return p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") }
 	return slices.ContainsFunc(stats, func(f forge.FileStat) bool { return under(f.Path) || under(f.Previous) })
 }
 

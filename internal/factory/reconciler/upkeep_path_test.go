@@ -144,6 +144,20 @@ func TestUpkeepPathGateGuard(t *testing.T) {
 			wantHuman:  true,
 			wantReason: "upkeep_path",
 		},
+		"approveToMerge without policy-bot cannot bypass skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			approve:    true,
+			policyBot:  false,
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"approveToMerge WITH policy-bot cannot bypass skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			approve:    true,
+			policyBot:  true,
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
 		"approveToMerge WITH policy-bot cannot bypass upkeep_path": {
 			stats:      []forge.FileStat{{Path: ".agents/skills/docs-audit/SKILL.md"}},
 			repoPrompt: false,
