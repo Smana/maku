@@ -15,6 +15,7 @@ import (
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/skills"
 )
 
 const (
@@ -131,10 +132,8 @@ func ValidateSkill(text string) error {
 	if len(text) > MaxSkillBytes {
 		return fmt.Errorf("%w: %d bytes, at most %d", ErrSkillInvalid, len(text), MaxSkillBytes)
 	}
-	for _, c := range text {
-		if (unicode.IsControl(c) && c != '\n' && c != '\t') || unicode.Is(unicode.Cf, c) {
-			return fmt.Errorf("%w: control or invisible character U+%04X", ErrSkillInvalid, c)
-		}
+	if code := skills.CheckText([]byte(text)); code == skills.RefusedInvisible {
+		return fmt.Errorf("%w: control or invisible character", ErrSkillInvalid)
 	}
 	return nil
 }
