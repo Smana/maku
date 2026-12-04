@@ -385,3 +385,37 @@ func TestAuthenticateLogsAnUnavailableTokenReview(t *testing.T) {
 		t.Fatalf("log = %q, want a WARN naming the class and no token", out)
 	}
 }
+
+// The warning is rate-limited to one a minute, and a cancelled request (a client that left) logs none.
+func TestAuthenticateRateLimitsTheUnavailableReviewWarning(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	var buf bytes.Buffer
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: unavailableSystems{},
+		Log: slog.New(slog.NewTextHandler(&buf, nil)), Now: func() time.Time { return now }}
+	call := func(ctx context.Context) {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/skills/a/b", nil)
+		r.Header.Set("Authorization", "Bearer s3cret-token")
+		if _, err := a.Authenticate(r); !errors.Is(err, authn.ErrUnauthenticated) {
+			t.Fatalf("an unavailable review = %v, want unauthenticated", err)
+		}
+	}
+	lines := func() int { return strings.Count(buf.String(), "review_unavailable") }
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	call(cancelled)
+	if n := lines(); n != 0 {
+		t.Fatalf("a cancelled request logged %d lines, want 0", n)
+	}
+	call(t.Context())
+	now = now.Add(30 * time.Second)
+	call(t.Context())
+	if n := lines(); n != 1 {
+		t.Fatalf("two failures within a minute logged %d lines, want 1", n)
+	}
+	now = now.Add(31 * time.Second)
+	call(t.Context())
+	if n := lines(); n != 2 {
+		t.Fatalf("a failure after the minute logged %d lines in all, want 2", n)
+	}
+}

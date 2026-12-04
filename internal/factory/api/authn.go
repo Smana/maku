@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
@@ -45,8 +47,38 @@ type Authenticator struct {
 	Audience func() string
 	// Log receives the TokenReview-unavailable warning (class only, never a token). Optional.
 	Log *slog.Logger
+	// Now is the clock the review_unavailable rate limit reads; nil is time.Now.
+	Now func() time.Time
 	// RolesRefused counts a roles claim that gave no group, by its reason. Optional.
 	RolesRefused func(ctx context.Context, reason string)
+
+	logMu          sync.Mutex
+	reviewLoggedAt time.Time // when the review_unavailable warning last went out
+}
+
+// reviewUnavailableEvery bounds the review_unavailable warning: an outage fails every request.
+const reviewUnavailableEvery = time.Minute
+
+// warnReviewUnavailable logs the outage at most once a minute, and not at all for a request whose
+// caller already went away: a client disconnect cancels the review, which is not an outage.
+func (a *Authenticator) warnReviewUnavailable(ctx context.Context) {
+	if a.Log == nil || ctx.Err() != nil {
+		return
+	}
+	now := time.Now
+	if a.Now != nil {
+		now = a.Now
+	}
+	a.logMu.Lock()
+	t := now()
+	if !a.reviewLoggedAt.IsZero() && t.Sub(a.reviewLoggedAt) < reviewUnavailableEvery {
+		a.logMu.Unlock()
+		return
+	}
+	a.reviewLoggedAt = t
+	a.logMu.Unlock()
+	// No verdict on the token, not a bad credential: say so apart. The error text is a class, never the token.
+	a.Log.WarnContext(ctx, "system token review unavailable: check the factory's RBAC for tokenreviews and the Kubernetes API", "class", "review_unavailable")
 }
 
 // Authenticate maps r to its caller's principal, from the bearer token alone.
@@ -87,9 +119,8 @@ func (a *Authenticator) Authenticate(r *http.Request) (authn.Principal, error) {
 	}
 	if a.Systems != nil {
 		c, err := a.Systems.Verify(r.Context(), raw, AudienceSystem)
-		if errors.Is(err, authn.ErrReviewUnavailable) && a.Log != nil {
-			// No verdict on the token, not a bad credential: say so apart. The error text is a class, never the token.
-			a.Log.WarnContext(r.Context(), "system token review unavailable: check the factory's RBAC for tokenreviews and the Kubernetes API", "class", "review_unavailable")
+		if errors.Is(err, authn.ErrReviewUnavailable) {
+			a.warnReviewUnavailable(r.Context())
 		}
 		if err == nil {
 			id, ok := a.SystemAllow[c.Subject]
