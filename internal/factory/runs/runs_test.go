@@ -822,3 +822,23 @@ func TestLessonsProvenanceRoundTripAndValidation(t *testing.T) {
 		t.Fatal("Annotate allowed mutating CREATE-only AnnLessons")
 	}
 }
+
+// Skills for task runs: the commit a run's skills were pinned at is written at CREATE when set, and
+// never patched afterwards.
+func TestBuildWritesSkillsOnlyWhenPinned(t *testing.T) {
+	s := spec()
+	s.SkillsCommit = strings.Repeat("a", 40)
+	if got := Build(runwatch.DefaultKind, s).GetAnnotations()[AnnSkills]; got != s.SkillsCommit {
+		t.Fatalf("AnnSkills = %q, want %q", got, s.SkillsCommit)
+	}
+	if _, found := Build(runwatch.DefaultKind, spec()).GetAnnotations()[AnnSkills]; found {
+		t.Fatal("a run with no pin carries AnnSkills")
+	}
+	c := newClient()
+	if err := c.Create(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Annotate(t.Context(), s.RunID, map[string]string{AnnSkills: strings.Repeat("b", 40)}); err == nil {
+		t.Fatal("Annotate allowed mutating CREATE-only AnnSkills")
+	}
+}
