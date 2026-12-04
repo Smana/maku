@@ -652,7 +652,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	people, _ := access.(api.PersonResolver) // D1: the login the write check reads is the person charged
 	auth := &api.Authenticator{Humans: humansV, Groups: groups, ClientIDs: clientIDs,
 		Systems: systemsV, SystemAllow: cfg.API.SystemPrincipals,
-		TokenUse: cfg.API.EffectiveTokenUse(), RolesClaim: cfg.API.RolesClaim, RolesRefused: m.HumanRolesClaimRefused}
+		TokenUse: cfg.API.EffectiveTokenUse(), RolesClaim: cfg.API.RolesClaim, RolesRefused: m.HumanRolesClaimRefused, Log: log}
 	if cfg.API.EffectivePreset() == config.PresetGeneric {
 		auth.Generic = true
 		auth.Audience = apiAudience(cfg.API) // the zitadel preset's human path pins the client alone, as before

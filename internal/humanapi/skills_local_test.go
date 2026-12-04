@@ -6,12 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/skills"
 )
@@ -99,14 +102,15 @@ func TestSkillsLocalModeRefusals(t *testing.T) {
 		code    int
 		reason  string
 		calls   int
+		name401 bool
 	}{
-		"no factory token configured": {func(*testing.T) string { return "" }, nil, http.StatusServiceUnavailable, "skills_unconfigured", 0},
-		"the token file is missing":   {func(t *testing.T) string { return filepath.Join(t.TempDir(), "none") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0},
-		"the token file is empty":     {func(t *testing.T) string { return tokenFile(t, " \n") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0},
-		"the factory has no system issuer": {func(t *testing.T) string { return tokenFile(t, "sys-token") },
-			runrequest.ErrRefused{Status: http.StatusUnauthorized, Reason: "unauthenticated"}, http.StatusServiceUnavailable, "skills_unconfigured", 2},
+		"no factory token configured": {func(*testing.T) string { return "" }, nil, http.StatusServiceUnavailable, "skills_unconfigured", 0, false},
+		"the token file is missing":   {func(t *testing.T) string { return filepath.Join(t.TempDir(), "none") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0, false},
+		"the token file is empty":     {func(t *testing.T) string { return tokenFile(t, " \n") }, nil, http.StatusServiceUnavailable, "skills_unavailable", 0, false},
+		"the factory cannot vouch for the token": {func(t *testing.T) string { return tokenFile(t, "sys-token") },
+			runrequest.ErrRefused{Status: http.StatusUnauthorized, Reason: "unauthenticated"}, http.StatusServiceUnavailable, "skills_unavailable", 2, true},
 		"the factory does not map the broker": {func(t *testing.T) string { return tokenFile(t, "sys-token") },
-			runrequest.ErrRefused{Status: http.StatusForbidden, Reason: "not_permitted"}, http.StatusServiceUnavailable, "skills_unconfigured", 2},
+			runrequest.ErrRefused{Status: http.StatusForbidden, Reason: "not_permitted"}, http.StatusServiceUnavailable, "skills_unconfigured", 2, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := skillsSetup(t, &memSkillStore{})
@@ -117,6 +121,9 @@ func TestSkillsLocalModeRefusals(t *testing.T) {
 				var out lessonError
 				if code != tc.code || json.Unmarshal([]byte(body), &out) != nil || out.Code != tc.reason || !strings.HasSuffix(out.Message, ".") {
 					t.Fatalf("%s = %d %s, want %d %s with a sentence", path, code, body, tc.code, tc.reason)
+				}
+				if tc.name401 && !strings.Contains(out.Message, "api.systemIssuerMode") {
+					t.Fatalf("%s: %q does not name the factory's setting", path, out.Message)
 				}
 				if tc.reason == "skills_unconfigured" && (!strings.Contains(out.Message, "forgeRead") || !strings.Contains(out.Message, "systemPrincipals")) {
 					t.Fatalf("%s: %q does not say what to configure", path, out.Message)
@@ -132,4 +139,26 @@ func TestSkillsLocalModeRefusals(t *testing.T) {
 func withToken(h http.Header, tok string) http.Header {
 	h.Set("X-Test-Token", tok)
 	return h
+}
+
+// D33: only the unsponsored local human reads with the broker's token; a sponsored principal, or a
+// non-human one, that happens to carry the local ID gets none.
+func TestSkillTokenIsTheBrokersOnlyForTheLocalHuman(t *testing.T) {
+	s := &Server{LocalSkills: &LocalSkillReads{TokenFile: tokenFile(t, "sys-token\n")}}
+	for name, tc := range map[string]struct {
+		p          authn.Principal
+		want       string
+		wantSystem bool
+	}{
+		"the local human":        {authn.Principal{Kind: envelope.ActorHuman, ID: authn.LocalPrincipal}, "sys-token", true},
+		"a sponsored look-alike": {authn.Principal{Kind: envelope.ActorHuman, ID: authn.LocalPrincipal, Sponsored: true}, "", false},
+		"a system look-alike":    {authn.Principal{Kind: envelope.ActorSystem, ID: authn.LocalPrincipal}, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tok, system, ok := s.skillToken(httptest.NewRecorder(), tc.p)
+			if !ok || tok != tc.want || system != tc.wantSystem {
+				t.Fatalf("skillToken = %q %v %v, want %q %v", tok, system, ok, tc.want, tc.wantSystem)
+			}
+		})
+	}
 }

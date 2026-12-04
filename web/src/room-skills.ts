@@ -16,7 +16,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
   const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => { notice.textContent = msg; notice.dataset.tone = tone; };
 
   const render = (data: RoomSkillsResponse, refresh: () => Promise<void>) => {
-    // A redraw would wipe a stop form and the reason typed into it: keep the panel while one is open.
+    // A redraw would wipe a stop form and the reason typed into it: keep the panel while one is open; Cancel replays the skipped refresh.
     if (host.querySelector("form.skill-stop-form")) return;
     const runs = data.runs ?? [];
     const stopped = new Set(data.stopped ?? []);
@@ -59,7 +59,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       for (const n of stoppable) {
         const b = el("button", { type: "button", textContent: `Stop ${n}` });
         b.dataset.act = "stop-skill";
-        b.onclick = () => actions.replaceChildren(stopSkillForm(repo, n, get, setNotice, () => { actions.replaceChildren(); void refresh(); }, () => actions.replaceChildren(...buttons)));
+        b.onclick = () => actions.replaceChildren(stopSkillForm(repo, n, get, setNotice, () => { actions.replaceChildren(); void refresh(); }, () => { actions.replaceChildren(...buttons); void refresh(); }));
         buttons.push(b);
       }
       actions.append(...buttons);
