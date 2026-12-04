@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package skillpin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/skills"
+)
+
+// fakeSource is a repository whose .agents/skills holds dirs, each a map of path to content; a
+// path ending in "@link" is a symlink.
+type fakeSource struct {
+	head  string
+	dirs  map[string]map[string]string
+	trees int // recursive tree reads: the cache's effect
+	blobs int
+	fail  error
+}
+
+func (f *fakeSource) DefaultBranchHead(context.Context) (string, error) { return f.head, f.fail }
+
+func (f *fakeSource) SubtreeSHA(_ context.Context, commit, dir string) (string, bool, error) {
+	if commit != f.head || dir != skills.Dir || f.dirs == nil {
+		return "", false, nil
+	}
+	return "skills-tree", true, nil
+}
+
+func (f *fakeSource) Tree(_ context.Context, sha string, _ bool) ([]forge.TreeEntry, bool, error) {
+	if sha == "skills-tree" {
+		var out []forge.TreeEntry
+		for name := range f.dirs {
+			out = append(out, forge.TreeEntry{Path: name, Mode: "040000", Type: "tree", SHA: treeSHA(name, f.dirs[name])})
+		}
+		out = append(out, forge.TreeEntry{Path: "README.md", Mode: "100644", Type: "blob", SHA: "readme"})
+		return out, false, nil
+	}
+	f.trees++
+	for name, files := range f.dirs {
+		if treeSHA(name, files) != sha {
+			continue
+		}
+		var out []forge.TreeEntry
+		for p, c := range files {
+			mode := "100644"
+			if strings.HasSuffix(p, ".sh") {
+				mode = "100755"
+			}
+			if target, ok := strings.CutSuffix(p, "@link"); ok {
+				p, mode = target, "120000"
+			}
+			out = append(out, forge.TreeEntry{Path: p, Mode: mode, Type: "blob", SHA: name + "/" + p, Size: int64(len(c))})
+		}
+		return out, false, nil
+	}
+	return nil, false, errors.New("no such tree")
+}
+
+func (f *fakeSource) Blob(_ context.Context, sha string) ([]byte, error) {
+	f.blobs++
+	name, p, _ := strings.Cut(sha, "/")
+	return []byte(f.dirs[name][p]), nil
+}
+
+// treeSHA changes whenever a directory's content does, as git's does.
+func treeSHA(name string, files map[string]string) string {
+	keys := make([]string, 0, len(files))
+	for k := range files {
+		keys = append(keys, k+"="+files[k])
+	}
+	slices.Sort(keys)
+	return skills.SHA256Hex([]byte(name + strings.Join(keys, ";")))
+}
+
+func md(name, roles string) string {
+	meta := ""
+	if roles != "" {
+		meta = "metadata:\n  maku-roles: \"" + roles + "\"\n"
+	}
+	return "---\nname: " + name + "\ndescription: Use for " + name + ".\n" + meta + "---\nSteps.\n"
+}
+
+func reader(src *fakeSource) *Reader {
+	return &Reader{Sources: func(string) (Source, bool) { return src, true }}
+}
+
+func TestPinOffersMarkedSkillsForTheRole(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	src := &fakeSource{head: head, dirs: map[string]map[string]string{
+		"db-migration": {"SKILL.md": md("db-migration", "implementer tester"), "scripts/check.sh": "#!/bin/sh\necho ok\n"},
+		"review-sql":   {"SKILL.md": md("review-sql", "reviewer")},
+		"release":      {"SKILL.md": md("release", "")},                              // a developer's skill: never shown
+		"broken":       {"SKILL.md": "---\nname: broken\nmaku-roles: implementer\n"}, // marked, unparsable: refused to every role
+		"big":          {"SKILL.md": md("big", "implementer"), "data.md": strings.Repeat("x", skills.MaxFileBytes+1)},
+		"binary":       {"SKILL.md": md("binary", "implementer"), "x.pyc": "\x00"},
+		"linked":       {"SKILL.md": md("linked", "implementer"), "run.sh@link": "/etc/passwd"},
+		"misnamed":     {"SKILL.md": md("other-name", "implementer")},
+		"no-skill-md":  {"notes.md": "x"},
+	}}
+	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Commit != head || p.Outcome != skills.OutcomePinned {
+		t.Fatalf("pin %+v", p)
+	}
+	got := map[string]string{}
+	for _, e := range p.Entries {
+		got[e.Name] = e.Refusal
+	}
+	want := map[string]string{"db-migration": "", "broken": skills.RefusedFrontmatter, "big": skills.RefusedFile,
+		"binary": skills.RefusedType, "linked": skills.RefusedNotAFile, "misnamed": skills.RefusedFrontmatter}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("entries %v, want %v", got, want)
+	}
+	off := p.Offered()
+	if len(off) != 1 || off[0].Text != md("db-migration", "implementer tester") || off[0].SHA256 != skills.SHA256Hex([]byte(off[0].Text)) ||
+		len(off[0].Files) != 1 || off[0].Files[0].Path != "scripts/check.sh" || !off[0].Files[0].Executable {
+		t.Fatalf("offered %+v", off)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("the pin the broker receives must validate: %v", err)
+	}
+}
+
+func TestPinOutcomes(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, role string
+		src        *fakeSource
+		want       string
+		err        bool
+	}{
+		{"no skills directory", "implementer", &fakeSource{head: head}, skills.OutcomeEmpty, false},
+		{"nothing for this role", "tester", &fakeSource{head: head, dirs: map[string]map[string]string{"a": {"SKILL.md": md("a", "reviewer")}}}, skills.OutcomeEmpty, false},
+		{"a role that never gets skills", "triager", &fakeSource{head: head, dirs: map[string]map[string]string{"a": {"SKILL.md": md("a", "implementer")}}}, skills.OutcomeEmpty, false},
+		{"GitHub fails", "implementer", &fakeSource{fail: errors.New("502")}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := reader(tc.src).Pin(t.Context(), "o/r", tc.role)
+			if (err != nil) != tc.err || (!tc.err && p.Outcome != tc.want) {
+				t.Fatalf("Pin = %+v, %v", p, err)
+			}
+		})
+	}
+	if _, err := (&Reader{Sources: func(string) (Source, bool) { return nil, false }}).Pin(t.Context(), "o/r", "implementer"); !errors.Is(err, ErrNoSource) {
+		t.Fatalf("no source: %v", err)
+	}
+}
+
+func TestPinCapsTwentyByName(t *testing.T) {
+	dirs := map[string]map[string]string{}
+	for i := range 22 {
+		n := fmt.Sprintf("s%02d", i)
+		dirs[n] = map[string]string{"SKILL.md": md(n, "implementer")}
+	}
+	p, err := reader(&fakeSource{head: strings.Repeat("c", 40), dirs: dirs}).Pin(t.Context(), "o/r", "implementer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := p.Offered()
+	if len(off) != skills.MaxOffered || off[0].Name != "s00" || off[19].Name != "s19" {
+		t.Fatalf("offered %d, first %s", len(off), off[0].Name)
+	}
+	if last := p.Entries[len(p.Entries)-1]; last.Name != "s21" || last.Refusal != skills.RefusedOverLimit {
+		t.Fatalf("last %+v", last)
+	}
+}
+
+func TestPinReadsAnUnchangedSkillOnce(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("d", 40), dirs: map[string]map[string]string{"a": {"SKILL.md": md("a", "implementer"), "x.md": "x"}}}
+	r := reader(src)
+	for range 3 {
+		if _, err := r.Pin(t.Context(), "o/r", "implementer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if src.trees != 1 || src.blobs != 2 {
+		t.Fatalf("trees %d blobs %d: an unchanged skill is validated once", src.trees, src.blobs)
+	}
+	src.dirs["a"]["x.md"] = "changed"
+	if _, err := r.Pin(t.Context(), "o/r", "implementer"); err != nil || src.trees != 2 {
+		t.Fatalf("a changed skill is read again: trees %d, %v", src.trees, err)
+	}
+}
