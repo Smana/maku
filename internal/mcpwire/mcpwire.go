@@ -2,17 +2,20 @@
 
 // Package mcpwire is the wire both of the broker's MCP servers share: the agents' room tools on
 // :8090 and the humans' /mcp on :8080. One JSON-RPC 2.0 message in, one answer out: no batch,
-// nothing after the message. It knows no method and no caller; each server keeps its own. The
-// names of the tools both sides must agree on are its only vocabulary.
+// nothing after the message. It knows no method's handler and no caller; each server keeps its own.
+// Its vocabulary is the tool names both sides must agree on and a request's envelope: its generation,
+// its `_meta` and the headers that mirror it.
 package mcpwire
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 )
 
 // The tools the broker's /mcp and maku mcp share by name: maku mcp serves Start, Wait, Answer and
@@ -45,6 +48,24 @@ const (
 	// principal's user (v4): a draft only, never a confirmation.
 	CoordinationDraft = "coordination_draft"
 )
+
+// ToolOrder is the order tools/list gives the default tool surface in, on every protocol
+// generation: a fixed order lets a client cache the list and keeps a model's prompt cache warm.
+var ToolOrder = []string{Start, Wait, Answer, Cancel, Task, Inbox, Handoff}
+
+// Ordered is items with the ToolOrder tools first, in that order, then every other item in the
+// order given. items is not changed.
+func Ordered[T any](items []T, name func(T) string) []T {
+	rank := func(v T) int {
+		if i := slices.Index(ToolOrder, name(v)); i >= 0 {
+			return i
+		}
+		return len(ToolOrder)
+	}
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b T) int { return cmp.Compare(rank(a), rank(b)) })
+	return out
+}
 
 // The JSON-RPC 2.0 error codes the servers answer with.
 const (
@@ -104,8 +125,12 @@ func Response(id json.RawMessage, result any, e *Error) map[string]any {
 	return out
 }
 
-// Write sends Response(id, result, e) as the JSON body. The caller writes any status first.
+// Write sends Response(id, result, e) as the JSON body. The caller writes any status first. A
+// result written through a ModernWriter carries resultType.
 func Write(w http.ResponseWriter, id json.RawMessage, result any, e *Error) {
+	if e == nil && IsModern(w) {
+		result = complete(result)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(Response(id, result, e))
 }

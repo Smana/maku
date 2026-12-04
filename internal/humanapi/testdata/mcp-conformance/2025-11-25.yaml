@@ -1,0 +1,29 @@
+# Expected failures of /mcp against the 2025-11-25 conformance requirements
+# (TestMCPConformance). See ../README.md for what may be listed here.
+server:
+  - logging-set-level                      # not-served: logging
+  - completion-complete                    # not-served: completion
+  - tools-call-simple-text                 # fixture
+  - tools-call-image                       # fixture
+  - tools-call-audio                       # fixture
+  - tools-call-embedded-resource           # fixture
+  - tools-call-mixed-content               # fixture
+  - tools-call-with-logging                # fixture
+  - tools-call-error                       # fixture
+  - tools-call-with-progress               # fixture
+  - tools-call-sampling                    # fixture
+  - tools-call-elicitation                 # fixture
+  - elicitation-sep1034-defaults           # fixture
+  - server-sse-multiple-streams            # not-served: SSE streams
+  - elicitation-sep1330-enums              # fixture
+  - resources-list                         # not-served: resources
+  - resources-read-text                    # not-served: resources
+  - resources-read-binary                  # not-served: resources
+  - resources-templates-read               # not-served: resources
+  - resources-subscribe                    # not-served: resources
+  - resources-unsubscribe                  # not-served: resources
+  - prompts-get-simple                     # fixture
+  - prompts-get-with-args                  # fixture
+  - prompts-get-embedded-resource          # fixture
+  - prompts-get-with-image                 # fixture
+  - dns-rebinding-protection               # not-served: Origin checks on a bearer-only server

@@ -22,19 +22,31 @@ import (
 )
 
 // The MCP server for a human's local agent (factory interfaces F2, F3): POST /mcp, streamable
-// HTTP through oauth2-proxy with maku's bearer, as `maku mcp` relays it. Its tools mirror
+// HTTP through oauth2-proxy with maku's bearer, as `maku mcp` relays it. It serves two protocol
+// generations on the one route, decided per request: the initialize-based revisions, and
+// 2026-07-28, where each request names its version in `_meta`.
+// Its tools mirror
 // maku's standing: they read, queue, fork and draft; none labels, approves, steers or stops.
 // It keeps no session: each request stands alone, so either replica answers any of them.
 
 // mcpBody bounds a request: a 16 KiB text escaped as <… is 96 KiB of JSON, as on :8090.
 const mcpBody = 128 << 10
 
-// mcpProtocols are the MCP revisions /mcp serves, the initialize-based ones, oldest first. A
-// 2026-07-28 client falls back to them on the 400 its per-request version gets.
+// mcpProtocols are the initialize-based MCP revisions /mcp serves, oldest first.
 var mcpProtocols = []string{"2025-06-18", mcpTasks}
 
 // mcpTasks is the first revision with tasks (F5).
 const mcpTasks = "2025-11-25"
+
+// mcpModern are the per-request revisions /mcp serves next to them: no initialize, the version in
+// each request's _meta (mcpwire.Classify decides which generation a request is).
+var mcpModern = []string{"2026-07-28"}
+
+// mcpDiscoverMethod is the modern generation's discovery; mcpLegacyOnly are the methods it
+// removed or moved out of the core, which a per-request request finds unknown.
+const mcpDiscoverMethod = "server/discover"
+
+var mcpLegacyOnly = []string{"initialize", "ping", "tasks/get", "tasks/result"}
 
 // reasonMCPClient refuses /mcp to any token but maku's.
 const reasonMCPClient = "mcp_needs_maku"
@@ -94,7 +106,8 @@ type toolError string
 
 func (e toolError) Error() string { return string(e) }
 
-// mcpTools is the tool list, in tools/list order.
+// mcpTools is the tool list, in tools/list order: a developer's in mcpwire.ToolOrder, then as
+// declared; a sponsored principal's as sponsoredTools gives it.
 func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	all := []mcpTool{
 		s.handoffToolEntry(),
@@ -125,7 +138,8 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 		all = append(all, s.intentClassifyTool())
 	}
 	if !p.Sponsored {
-		return all
+		// One fixed order, on every protocol generation (mcpwire.ToolOrder): a client caches the list.
+		return mcpwire.Ordered(all, func(t mcpTool) string { return t.name })
 	}
 	out := make([]mcpTool, 0, len(sponsoredTools)+1)
 	out = append(out, mcpTool{name: "run_create", tasks: true, schema: runCreateSchema,
@@ -190,13 +204,6 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !slices.Contains(mcpProtocols, v) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		mcpwire.Write(w, nil, nil, &mcpwire.Error{Code: mcpwire.InvalidRequest,
-			Message: "unsupported MCP-Protocol-Version " + v + ": initialize with a supported one", Data: map[string]any{"supported": mcpProtocols}})
-		return
-	}
 	req, status, rerr := mcpwire.Decode(http.MaxBytesReader(w, r.Body, mcpBody))
 	if rerr != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -212,12 +219,31 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	ctx, obs := s.MCPObserver.Start(r.Context(), r.Header, req)
 	defer obs.End(ctx)
 	r = r.WithContext(ctx)
+	env, status, rerr := mcpwire.Classify(r.Header, req, mcpProtocols, mcpModern)
+	if rerr != nil { // the request's own id: a modern client matches the refusal to its request
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		mcpwire.Write(w, req.ID, nil, rerr)
+		return
+	}
+	modern := env.Generation == mcpwire.Modern
+	if modern {
+		w = mcpwire.ModernWriter(w) // every result below carries resultType; the lists, their caching hints
+	}
 	if !s.mcpAllow(p.ID) {
 		s.rejected(r.Context(), rejectRateLimited)
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: "rate_limited: 10 requests a second, burst 20"})
 		return
 	}
+	switch {
+	case modern && slices.Contains(mcpLegacyOnly, req.Method), // removed by the per-request generation
+		!modern && req.Method == mcpDiscoverMethod: // not a method of the initialize-based one
+		mcpNoMethod(w, req, modern)
+		return
+	}
 	switch req.Method {
+	case mcpDiscoverMethod:
+		s.mcpDiscover(w, req, p)
 	case "initialize":
 		s.mcpInitialize(w, req, p)
 	case "ping":
@@ -229,12 +255,12 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 			if t.output != nil {
 				entry["outputSchema"] = t.output
 			}
-			if t.tasks {
+			if t.tasks && !modern { // the 2025-11-25 task shape; per-request tasks are an extension
 				entry["execution"] = map[string]string{"taskSupport": "optional"}
 			}
 			tools = append(tools, entry)
 		}
-		mcpwire.Write(w, req.ID, map[string]any{"tools": tools}, nil)
+		mcpwire.WriteList(w, req.ID, map[string]any{"tools": tools})
 	case "tools/call":
 		s.mcpCall(w, r, req, p)
 	case "prompts/list":
@@ -250,7 +276,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 			s.tasksResult(ctx, w, req, p)
 		}
 	default:
-		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: "method not found: " + req.Method})
+		mcpNoMethod(w, req, modern)
 	}
 }
 
@@ -275,6 +301,31 @@ func (s *Server) mcpInitialize(w http.ResponseWriter, req mcpwire.Request, p aut
 	}
 	mcpwire.Write(w, req.ID, map[string]any{"protocolVersion": v, "capabilities": caps,
 		"serverInfo": map[string]string{"name": "maku-broker", "version": version.Version}, "instructions": mcpInstructionsFor(p)}, nil)
+}
+
+// mcpDiscover is server/discover, the per-request generation's discovery: the versions /mcp
+// serves, what it can do for p, who it is, and the instructions initialize gives a legacy client.
+// No tasks capability: the broker serves no per-request task yet.
+func (s *Server) mcpDiscover(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
+	caps := map[string]any{"tools": map[string]bool{"listChanged": false}}
+	if !p.Sponsored {
+		caps["prompts"] = map[string]bool{"listChanged": false}
+	}
+	mcpwire.WriteList(w, req.ID, map[string]any{
+		"supportedVersions": mcpwire.Supported(mcpProtocols, mcpModern),
+		"capabilities":      caps,
+		"_meta":             map[string]any{mcpwire.MetaServerInfo: map[string]string{"name": "maku-broker", "version": version.Version}},
+		"instructions":      mcpInstructionsFor(p)})
+}
+
+// mcpNoMethod answers a method /mcp does not serve under the request's generation: -32601, under
+// 404 for a per-request request (the specification's status for it) and 200 for a legacy one.
+func mcpNoMethod(w http.ResponseWriter, req mcpwire.Request, modern bool) {
+	if modern {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+	}
+	mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: "method not found: " + req.Method})
 }
 
 // mcpCall is tools/call: one tool, within mcpTimeout.
@@ -314,7 +365,7 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 		s.writeTool(ctx, w, req.ID, t.name, nil, toolError(msg))
 		return
 	}
-	if len(c.Task) > 0 && string(c.Task) != "null" {
+	if !mcpwire.IsModern(w) && len(c.Task) > 0 && string(c.Task) != "null" {
 		if !t.tasks {
 			// The spec's answer to a task on a tool that does not run as one.
 			mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: t.name + " does not run as a task"})

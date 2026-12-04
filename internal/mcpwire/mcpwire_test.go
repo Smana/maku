@@ -73,3 +73,30 @@ func TestToolResultText(t *testing.T) {
 		t.Fatal("isError set")
 	}
 }
+
+// tools/list has one fixed order: the default surface first, in the order the design gives it,
+// then every other tool as the server declares it.
+func TestOrdered(t *testing.T) {
+	name := func(s string) string { return s }
+	for in, want := range map[string]string{
+		"handoff,inbox,task,rooms_list,room_tail,room_fork":                "task,inbox,handoff,rooms_list,room_tail,room_fork",
+		"room_fork,handoff,cancel,answer,wait,start,inbox,task,rooms_list": "start,wait,answer,cancel,task,inbox,handoff,room_fork,rooms_list",
+		"rooms_list,room_tail": "rooms_list,room_tail",
+		"":                     "",
+	} {
+		var items []string
+		if in != "" {
+			items = strings.Split(in, ",")
+		}
+		before := strings.Join(items, ",")
+		if got := strings.Join(Ordered(items, name), ","); got != want {
+			t.Errorf("Ordered(%s) = %s, want %s", in, got, want)
+		}
+		if strings.Join(items, ",") != before {
+			t.Errorf("Ordered changed its argument: %v", items)
+		}
+	}
+	if strings.Join(ToolOrder, ",") != "start,wait,answer,cancel,task,inbox,handoff" {
+		t.Fatalf("ToolOrder = %v", ToolOrder)
+	}
+}

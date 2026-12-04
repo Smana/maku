@@ -123,12 +123,14 @@ func TestMCPInitialize(t *testing.T) {
 	}
 }
 
-// A modern client's per-request version gets a 400 with no modern error code: a dual-era client
-// falls back to initialize.
+// A version header /mcp does not serve, with no _meta, is the specification's own refusal: a
+// dual-era client reads the supported list and retries, where it used to fall back to initialize.
 func TestMCPProtocolVersionHeader(t *testing.T) {
 	e := setup(t, mcpOn)
-	code, out := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2026-07-28"), "ping", nil)
-	if code != http.StatusBadRequest || rpcCode(out) != -32600 || fmt.Sprint(out["error"].(map[string]any)["data"]) != "map[supported:[2025-06-18 2025-11-25]]" {
+	code, out := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2025-03-26"), "ping", nil)
+	data, _ := out["error"].(map[string]any)["data"].(map[string]any)
+	if code != http.StatusBadRequest || rpcCode(out) != -32022 || out["id"] != float64(1) ||
+		fmt.Sprint(data["supported"]) != "[2026-07-28 2025-11-25 2025-06-18]" || data["requested"] != "2025-03-26" {
 		t.Fatalf("%d %v", code, out)
 	}
 	if code, _ := rpc(t, e, viaRoomctl("dev", "MCP-Protocol-Version", "2025-06-18"), "ping", nil); code != http.StatusOK {
@@ -186,7 +188,7 @@ func TestMCPIsRateLimited(t *testing.T) {
 	}
 }
 
-func TestHumanToolListStartsWithThree(t *testing.T) {
+func TestHumanToolListOrderIsFixed(t *testing.T) {
 	for _, needs := range []bool{false, true} {
 		for _, intakeOn := range []bool{false, true} {
 			for _, catOn := range []bool{false, true} {
@@ -204,17 +206,20 @@ func TestHumanToolListStartsWithThree(t *testing.T) {
 					}
 					e := setup(t, opts...)
 					list := tools(t, e, viaRoomctl("dev"))
-					if len(list) < 3 {
+					if len(list) < 6 {
 						t.Fatalf("too few tools: %v", list)
 					}
-					got := []string{
-						fmt.Sprint(list[0]["name"]),
-						fmt.Sprint(list[1]["name"]),
-						fmt.Sprint(list[2]["name"]),
+					names := make([]string, 0, len(list))
+					for _, tool := range list {
+						names = append(names, fmt.Sprint(tool["name"]))
 					}
-					want := []string{"handoff", "inbox", "task"}
-					if got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
-						t.Fatalf("first three tools = %v, want %v", got, want)
+					got := strings.Join(names, ",")
+					// The default surface first, in the design's order; then the rest as declared.
+					if !strings.HasPrefix(got, "task,inbox,handoff,rooms_list,room_tail,room_fork") {
+						t.Fatalf("tools/list = %s, want task,inbox,handoff,rooms_list,room_tail,room_fork first", got)
+					}
+					if again := toolNames(t, e, viaRoomctl("dev")); again != got {
+						t.Fatalf("two lists differ: %s then %s", got, again)
 					}
 					const wantInboxDesc = "Use to see what is waiting for the developer across their tasks."
 					if list[1]["description"] != wantInboxDesc {

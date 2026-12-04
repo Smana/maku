@@ -102,6 +102,13 @@ tasks:
     cmds:
       - go test -count=1 -run TestSyntheticSetLive -v ./internal/intent
 
+  mcp:conformance:
+    desc: The official MCP conformance suite (pinned in internal/humanapi/mcpconformance_test.go) against /mcp, for 2025-11-25 and 2026-07-28, with each revision's expected-failures baseline (node, network; CI's mcp-conformance job, not part of check)
+    cmds:
+      - go test -race -count=1 -run '^TestMCPConformance$' -v ./internal/humanapi
+    env:
+      MAKU_MCP_CONFORMANCE: "1"
+
   migrations:
     desc: atlas.sum matches the migration directory, as the Atlas operator checks it. Offline.
     cmds:

@@ -118,11 +118,41 @@ jobs:
             ~/.local/share/kubebuilder-envtest
           key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
 
-  # The required check: `task check`, every slice of it. It runs whatever its needs did, so a failed or
+  # The official MCP conformance suite against /mcp, for both protocol generations
+  # (task mcp:conformance): its own runner, since it needs npm's registry.
+  mcp-conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+      - name: The Go caches, outside the checkout
+        run: |
+          {
+            echo "GOCACHE=$HOME/.cache/go-build"
+            echo "GOMODCACHE=$HOME/go/pkg/mod"
+          } >> "$GITHUB_ENV"
+      # check-test's cache, read only: main's pushes write it there.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}-
+            go-test-${{ runner.os }}-
+      - run: task mcp:conformance
+
+  # The required check: `task check`, every slice of it, and the MCP conformance suite. It runs whatever its needs did, so a failed or
   # skipped slice fails it rather than skipping it (a skipped required check would pass).
   check:
     if: ${{ !cancelled() }}
-    needs: [check-static, check-test]
+    needs: [check-static, check-test, mcp-conformance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -130,9 +160,10 @@ jobs:
       - env:
           STATIC: ${{ needs.check-static.result }}
           TEST: ${{ needs.check-test.result }}
+          CONFORMANCE: ${{ needs.mcp-conformance.result }}
         run: |
-          echo "check-static: $STATIC, check-test: $TEST"
-          [[ $STATIC == success && $TEST == success ]]
+          echo "check-static: $STATIC, check-test: $TEST, mcp-conformance: $CONFORMANCE"
+          [[ $STATIC == success && $TEST == success && $CONFORMANCE == success ]]
 
   # Once a main push has saved its Go caches, drop the older go-* entries (go-cache-cleanup.yaml).
   # It waits for both saves and runs whatever they did, so a failed slice still prunes; never its own sha.

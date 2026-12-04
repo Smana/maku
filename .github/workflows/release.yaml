@@ -68,10 +68,25 @@ jobs:
           target: test
           push: false
 
+  # The MCP conformance suite, before anything is pushed (task mcp:conformance).
+  gate-conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          cache: false
+      - run: task mcp:conformance
+
   # Run even after a failed dependency: a failed or skipped slice must fail the gate, not skip it.
   gate:
     if: ${{ !cancelled() }}
-    needs: [gate-static, gate-test, gate-harness]
+    needs: [gate-static, gate-test, gate-harness, gate-conformance]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -80,9 +95,10 @@ jobs:
           STATIC: ${{ needs.gate-static.result }}
           TEST: ${{ needs.gate-test.result }}
           HARNESS: ${{ needs.gate-harness.result }}
+          CONFORMANCE: ${{ needs.gate-conformance.result }}
         run: |
-          echo "gate-static: $STATIC, gate-test: $TEST, gate-harness: $HARNESS"
-          [[ $STATIC == success && $TEST == success && $HARNESS == success ]]
+          echo "gate-static: $STATIC, gate-test: $TEST, gate-harness: $HARNESS, gate-conformance: $CONFORMANCE"
+          [[ $STATIC == success && $TEST == success && $HARNESS == success && $CONFORMANCE == success ]]
 
   # Each image on native amd64 and arm64 runners, joined and signed (image.yaml).
   release:

@@ -25,7 +25,9 @@ wrapper then falls back to whatever golangci-lint is on PATH (it refuses a v1).
 lint, vuln, test, CRD check, chart check, quickstart check, migrations, docs lint, old-name check,
 operator scripts, UI test, UI check). CI runs the same steps on four runners, `check-static`
 (`task check:static`, all but the tests) and three disjoint slices of the tests (`check-test`,
-`task test:shard`), joined by the required `check` job. What each step catches is in the [table in AGENTS.md](AGENTS.md#quality-gate-run-before-every-commit).
+`task test:shard`), and a fifth runs the official MCP conformance suite against `/mcp`
+(`mcp-conformance`, `task mcp:conformance`: run it yourself after a change to `internal/mcpwire`
+or `internal/humanapi/mcp*.go`). The required `check` job joins all five. What each step catches is in the [table in AGENTS.md](AGENTS.md#quality-gate-run-before-every-commit).
 
 Every new `.go` file starts with:
 

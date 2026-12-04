@@ -151,8 +151,8 @@ func TestSponsoredToolsAfterRemoval(t *testing.T) {
 	if got := toolNames(t, linked, bearer("slack-app")); got != "run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink" {
 		t.Fatalf("with links: got %s, want run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink", got)
 	}
-	if got := toolNames(t, e, viaRoomctl("dev")); got != "handoff,inbox,task,rooms_list,room_tail,room_fork" {
-		t.Fatalf("human broker list: got %s, want handoff,inbox,task,rooms_list,room_tail,room_fork", got)
+	if got := toolNames(t, e, viaRoomctl("dev")); got != "task,inbox,handoff,rooms_list,room_tail,room_fork" {
+		t.Fatalf("human broker list: got %s, want task,inbox,handoff,rooms_list,room_tail,room_fork", got)
 	}
 	for _, name := range []string{"room_fork", "rooms_list", "task_note"} {
 		_, out := rpc(t, e, bearer("slack-app"), "tools/call", map[string]any{"name": name,
