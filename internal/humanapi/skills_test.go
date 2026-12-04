@@ -195,8 +195,8 @@ func TestSkillStopNeedsWriteAndReason(t *testing.T) {
 		wantCode int
 		wantErr  string
 	}{
-		{"a reader cannot stop", "alice", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to Smana/maku to stop a skill."},
-		{"an admin without write cannot stop", "alice+admin", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to Smana/maku to stop a skill."},
+		{"a reader cannot stop", "alice", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to this repository to stop or resume its skills."},
+		{"an admin without write cannot stop", "alice+admin", map[string]any{"action": "stop", "reason": "r"}, http.StatusForbidden, "You need write access to this repository to stop or resume its skills."},
 		{"a stop needs a reason", "bob", map[string]any{"action": "stop"}, http.StatusBadRequest, "Give a reason for stopping the skill; it is shown to everyone who sees it stopped."},
 		{"an unknown action is refused", "bob", map[string]any{"action": "delete"}, http.StatusBadRequest, "Choose stop or resume as the skill action."},
 		{"a reason over 500 bytes is refused before the store", "bob", map[string]any{"action": "stop", "reason": strings.Repeat("x", 501)}, http.StatusBadRequest, "Keep the reason to 500 bytes or fewer."},
@@ -342,6 +342,13 @@ func TestSkillErrorsAreSentences(t *testing.T) {
 		var out lessonError
 		if code < 400 || json.Unmarshal([]byte(body), &out) != nil || out.Code == "" || !strings.HasSuffix(out.Message, ".") {
 			t.Fatalf("error = %d %s (want {code, message} sentence ending with '.')", code, body)
+		}
+	}
+	for _, action := range []string{"", "teleport"} { // a reader's refusal names no action
+		code, body := sendJSON(t, e, http.MethodPost, "/api/skills/Smana/maku/chart-check/actions", as("alice", false), map[string]any{"action": action, "reason": "r"})
+		var out lessonError
+		if code != http.StatusForbidden || json.Unmarshal([]byte(body), &out) != nil || out.Message != "You need write access to this repository to stop or resume its skills." {
+			t.Fatalf("a reader's action %q = %d %s", action, code, body)
 		}
 	}
 	off := skillsSetup(t, nil)

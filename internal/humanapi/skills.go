@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
@@ -148,8 +149,8 @@ const notHumanMessage = "Sign in to the rooms UI as yourself to read a repositor
 // localSkillsMessage is D33's refusal: a local-mode broker reads the catalogue with its factory
 // token, which either side has not been configured for.
 const localSkillsMessage = "Skills under human.mode local need the broker's factory token: set the maku chart's " +
-	"broker.hardening.forgeRead.audience to agent-factory, and the factory's api.systemIssuerMode (or api.systemIssuer) " +
-	"with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
+	"broker.hardening.forgeRead.audience to agent-factory, and the factory's `api.systemIssuerMode: tokenreview` " +
+	"(or `api.systemIssuer` and `api.systemJWKS`) with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
 
 // LocalSkillReads is how a local-mode broker reads the skills catalogue (D33): with its own system
 // token for the factory's audience, the file forge_read posts with (roomTools.forgeReadTokenFile),
@@ -162,7 +163,7 @@ type LocalSkillReads struct {
 // local human under human.mode local, the broker's system token. system reports the latter. It
 // writes the refusal and returns ok=false when there is no token to read with.
 func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
-	if s.LocalSkills == nil || p.AccessToken != "" || p.ID != authn.LocalPrincipal {
+	if s.LocalSkills == nil || p.AccessToken != "" || p.ID != authn.LocalPrincipal || p.Kind != envelope.ActorHuman || p.Sponsored {
 		return p.AccessToken, false, true
 	}
 	if s.LocalSkills.TokenFile == "" {
@@ -180,7 +181,14 @@ func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok strin
 
 // writeNotHuman is the factory refusing the token: the human's, who must sign in as themselves, or
 // the broker's, whose system path is not configured (D33).
-func writeNotHuman(w http.ResponseWriter, system bool) {
+func writeNotHuman(w http.ResponseWriter, system bool, err error) {
+	var ref runrequest.ErrRefused
+	if system && errors.As(err, &ref) && ref.Status == http.StatusUnauthorized {
+		// The factory could not vouch for the token at all (its issuer mode, or its Kubernetes API).
+		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The factory did not accept the broker's token; "+
+			"check the factory's api.systemIssuerMode and api.systemPrincipals, and that it can reach the Kubernetes API.")
+		return
+	}
 	if system {
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
 		return
@@ -251,7 +259,7 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 		writeLessonError(w, http.StatusNotFound, "not_served", fmt.Sprintf("The factory does not serve %s; choose a repository it serves.", repo))
 		return
 	case notHumanToFactory(err):
-		writeNotHuman(w, system)
+		writeNotHuman(w, system, err)
 		return
 	case err != nil:
 		s.log().Warn("skill listing failed", "repository", repo, "err", err)
@@ -307,7 +315,7 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	one, err := s.SkillCatalogue.Skill(ctx, tok, repo, name)
 	onBranch := err == nil
 	if notHumanToFactory(err) {
-		writeNotHuman(w, system)
+		writeNotHuman(w, system, err)
 		return
 	}
 	if err != nil && !notOnFactory(err) {
@@ -400,7 +408,7 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
 		return
 	case !write:
-		writeLessonError(w, http.StatusForbidden, "not_permitted", fmt.Sprintf("You need write access to %s to %s a skill.", repo, in.Action))
+		writeLessonError(w, http.StatusForbidden, "not_permitted", "You need write access to this repository to stop or resume its skills.")
 		return
 	}
 	if in.Action != "stop" && in.Action != "resume" {

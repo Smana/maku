@@ -506,6 +506,8 @@ func TestBadConfigsFail(t *testing.T) {
 		"api system issuer alone": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuer: https://accounts.example", "api.systemIssuer and api.systemJWKS are both set or both empty"},
 		"api reviewed system tokens with an issuer": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuerMode: tokenreview\n  systemIssuer: https://accounts.example\n  systemJWKS: https://accounts.example/keys",
 			"api.systemIssuerMode tokenreview takes no api.systemIssuer or api.systemJWKS"},
+		"api reviewed system tokens map nobody": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuerMode: tokenreview",
+			"api.systemIssuerMode tokenreview needs api.systemPrincipals"},
 		"api unknown system issuer mode": {"humanIssuer: https://auth.ogenki.io", "humanIssuer: https://auth.ogenki.io\n  systemIssuerMode: oidc", `api.systemIssuerMode "oidc" is jwks or tokenreview`},
 		// FA-8 §1: every replica serves the RunLore intake, so its block is as required as api's.
 		"no runlore listen":       {`listen: ":8080"`, `listen: ''`, "runlore.listen is required"},

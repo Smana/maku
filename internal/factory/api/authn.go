@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 
@@ -42,6 +43,8 @@ type Authenticator struct {
 	// Audience is the aud value a generic access token must hold; nil or "" refuses. Unread under
 	// the zitadel preset, whose human path pins the client alone, and under token use id.
 	Audience func() string
+	// Log receives the TokenReview-unavailable warning (class only, never a token). Optional.
+	Log *slog.Logger
 	// RolesRefused counts a roles claim that gave no group, by its reason. Optional.
 	RolesRefused func(ctx context.Context, reason string)
 }
@@ -83,7 +86,12 @@ func (a *Authenticator) Authenticate(r *http.Request) (authn.Principal, error) {
 		}
 	}
 	if a.Systems != nil {
-		if c, err := a.Systems.Verify(r.Context(), raw, AudienceSystem); err == nil {
+		c, err := a.Systems.Verify(r.Context(), raw, AudienceSystem)
+		if errors.Is(err, authn.ErrReviewUnavailable) && a.Log != nil {
+			// No verdict on the token, not a bad credential: say so apart. The error text is a class, never the token.
+			a.Log.WarnContext(r.Context(), "system token review unavailable: check the factory's RBAC for tokenreviews and the Kubernetes API", "class", "review_unavailable")
+		}
+		if err == nil {
 			id, ok := a.SystemAllow[c.Subject]
 			if !ok {
 				return authn.Principal{}, fmt.Errorf("%w: the subject is not an allowlisted system caller", authn.ErrForbidden)

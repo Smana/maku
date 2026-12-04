@@ -2402,6 +2402,9 @@ func (c *Config) Validate() error {
 		if c.API.SystemIssuer != "" || c.API.SystemJWKS != "" {
 			bad("api.systemIssuerMode tokenreview takes no api.systemIssuer or api.systemJWKS: the apiserver is the issuer")
 		}
+		if len(c.API.SystemPrincipals) == 0 {
+			bad("api.systemIssuerMode tokenreview needs api.systemPrincipals: with none, every reviewed ServiceAccount is refused")
+		}
 	case "", SystemIssuerJWKS:
 		if (c.API.SystemIssuer == "") != (c.API.SystemJWKS == "") {
 			bad("api.systemIssuer and api.systemJWKS are both set or both empty (R23)")

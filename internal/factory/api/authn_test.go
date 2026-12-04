@@ -3,10 +3,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -361,5 +363,25 @@ func TestAuthenticateReviewedSystemCaller(t *testing.T) {
 	}
 	if _, err := a.Authenticate(req("nope")); !errors.Is(err, authn.ErrUnauthenticated) {
 		t.Fatalf("an unknown token = %v, want unauthenticated", err)
+	}
+}
+
+type unavailableSystems struct{}
+
+func (unavailableSystems) Verify(context.Context, string, string) (*authn.Claims, error) {
+	return nil, authn.ErrReviewUnavailable
+}
+
+// D33: a TokenReview outage is logged apart from a bad credential, and never with the token.
+func TestAuthenticateLogsAnUnavailableTokenReview(t *testing.T) {
+	var buf bytes.Buffer
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: unavailableSystems{}, Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/skills/a/b", nil)
+	r.Header.Set("Authorization", "Bearer s3cret-token")
+	if _, err := a.Authenticate(r); !errors.Is(err, authn.ErrUnauthenticated) {
+		t.Fatalf("an unavailable review = %v, want unauthenticated", err)
+	}
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "review_unavailable") || strings.Contains(out, "s3cret-token") {
+		t.Fatalf("log = %q, want a WARN naming the class and no token", out)
 	}
 }
