@@ -45,8 +45,20 @@ above repository lessons.
 
 | Message | Says |
 |---|---|
-| `skills_pinned` | the commit, the skills offered, and those marked for the role but not offered, with the rule each broke |
+| `skills_pinned` | the outcome, the commit, the skills offered, and those marked for the role but not offered, with the rule each broke |
 | `skill_loaded` | a skill the run loaded, and the commit |
+
+`skills_pinned`'s outcome is one of:
+
+| Outcome | Means |
+|---|---|
+| `pinned` | at least one skill is offered to the run |
+| `empty` | no skill is offered: none is marked for the role, or each one marked broke a rule |
+| `unavailable` | the skills on the default branch could not be read; the run starts without skills |
+
+These two messages carry names, the commit and refusal codes only. The text a `skill_load` returns,
+like any file the run reads, appears in the run's tool transcript in its room: redacted, visible to
+the room's viewers, and purged with the room.
 
 A pull request a run opens carries `Agent-Skills:` with the skills it was offered.
 
@@ -81,3 +93,4 @@ maintainer's merge.
   ordinary file. The rules tell the agent to use `skill_load`, which serves the reviewed copy.
 - Both harnesses' own skill features stay off; skills reach a run only through `skill_load`.
 - A run started before a skill merged keeps its pin; the next run sees the change.
+- Runs requested through `POST /v1/runs` are not offered skills in this version; only task runs are.

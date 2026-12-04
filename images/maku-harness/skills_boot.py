@@ -109,7 +109,7 @@ def extract(repo: str, commit: str, skill: dict, root: str = SKILLS_DIR) -> bool
 def _description(text) -> str:
     """One line, at most MAX_DESCRIPTION bytes of UTF-8, cut on a character boundary."""
     line = " ".join(str(text or "").split())
-    return line.encode("utf-8")[:MAX_DESCRIPTION].decode("utf-8", "ignore")
+    return line.encode("utf-8", "replace")[:MAX_DESCRIPTION].decode("utf-8", "ignore")
 
 
 def rules_block(commit: str, skills: list) -> str:
@@ -159,4 +159,8 @@ def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_F
         _write_footer(footer_file, ", ".join("%s@%s" % (s["name"], commit[:7]) for s in kept) + "\n")
     except OSError:
         pass  # the footer is a provenance hint
-    return rules_block(commit, kept)
+    try:
+        return rules_block(commit, kept)
+    except Exception as exc:  # noqa: BLE001 -- a block that cannot be written: the run starts without skills
+        print("agent-run: skills not listed: %s" % type(exc).__name__, file=sys.stderr, flush=True)
+        return ""

@@ -359,6 +359,8 @@ install_chart() {
   DEMO_TAG_OPENCODE=""
   if docker buildx imagetools inspect "ghcr.io/smana/maku-opencode:$v" >/dev/null 2>&1; then
     DEMO_TAG_OPENCODE=$(pin maku-opencode)
+  else
+    warn "ghcr.io/smana/maku-opencode:$v could not be read (not released, or the registry did not answer): the OpenCode harness will be unavailable; the demo goes on without it"
   fi
   export DEMO_TAG_BROKER DEMO_TAG_RUN_CONTROLLER DEMO_TAG_HARNESS DEMO_TAG_BRIDGE DEMO_TAG_FACTORY DEMO_TAG_OPENCODE
   DEMO_LIVE=${DEMO_LIVE:-$(demo_env_get DEMO_LIVE "$DEMO_DIR/answers.env")}
