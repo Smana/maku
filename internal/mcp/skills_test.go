@@ -3,21 +3,26 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/skills"
 )
 
 type fakeSkillStore struct {
-	pin   skills.Pin
-	texts map[string]string
-	loads []string
+	pin     skills.Pin
+	texts   map[string]string
+	textErr error
+	loads   []string
 }
 
 func (f *fakeSkillStore) SkillPin(_ context.Context, _ string) (skills.Pin, bool, error) {
@@ -25,6 +30,9 @@ func (f *fakeSkillStore) SkillPin(_ context.Context, _ string) (skills.Pin, bool
 }
 
 func (f *fakeSkillStore) SkillText(_ context.Context, _, name string) (string, string, bool, error) {
+	if f.textErr != nil {
+		return "", "", false, f.textErr
+	}
 	t, ok := f.texts[name]
 	return t, skills.SHA256Hex([]byte(t)), ok, nil
 }
@@ -41,7 +49,7 @@ func skillsCaller() Caller {
 }
 
 func TestSkillToolsAreServedToAPinnedRunOnly(t *testing.T) {
-	tools := SkillTools(&fakeSkillStore{}, &memLog{}, time.Now, nil)
+	tools := SkillTools(&fakeSkillStore{}, &memLog{}, time.Now, nil, nil)
 	list, load := tool(tools, "skill_list"), tool(tools, "skill_load")
 	if !list.HarnessOnly || list.Action != policy.Read || load.HarnessOnly || load.Action != policy.Read {
 		t.Fatalf("list %+v load %+v", list, load)
@@ -65,7 +73,7 @@ func TestSkillListAnswersTheOfferedSkills(t *testing.T) {
 		{Name: "a", Description: "Use for a.", Offered: true, SHA256: skills.SHA256Hex([]byte(text)), Files: []skills.File{{Path: "run.sh", Size: 3, SHA256: strings.Repeat("b", 64)}}},
 		{Name: "big", Refusal: "file_too_large"},
 	}}}
-	out, err := tool(SkillTools(st, &memLog{}, time.Now, nil), "skill_list").Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+	out, err := tool(SkillTools(st, &memLog{}, time.Now, nil, nil), "skill_list").Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,37 +83,78 @@ func TestSkillListAnswersTheOfferedSkills(t *testing.T) {
 	}
 }
 
+const loadText = "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n---\nRun scripts/check.sh.\n"
+
+// loadStore is a run pinned skill a, with one script, and its SKILL.md.
+func loadStore() *fakeSkillStore {
+	return &fakeSkillStore{pin: skills.Pin{Commit: strings.Repeat("a", 40), Outcome: "pinned", Entries: []skills.Entry{
+		{Name: "a", Description: "Use for a.", Offered: true, SHA256: skills.SHA256Hex([]byte(loadText)),
+			Files: []skills.File{{Path: "scripts/check.sh", Size: 42, SHA256: strings.Repeat("b", 64), Executable: true}}},
+	}}, texts: map[string]string{"a": loadText}}
+}
+
+// failingLog refuses every append: the room is unavailable.
+type failingLog struct{ memLog }
+
+func (*failingLog) Append(context.Context, envelope.Draft) (envelope.Event, bool, error) {
+	return envelope.Event{}, false, errors.New("log_unavailable")
+}
+
 func TestSkillLoad(t *testing.T) {
-	text := "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n---\nRun scripts/check.sh.\n"
 	for _, tc := range []struct {
-		name, args, wantLoad string
-		wantErr              bool
-		wantEvent            bool
+		name, args string
+		store      func() SkillStore
+		log        Log
+		wantLoad   string // the recorded load, "" for none
+		wantErr    bool
+		wantEvent  bool
 	}{
-		{"served", `{"name":"a"}`, "a served", false, true},
-		{"not in the pin", `{"name":"b"}`, "b unknown", true, false},
-		{"a name that is not one", `{"name":"../a"}`, "", true, false},
-		{"an extra argument", `{"name":"a","run":"x"}`, "", true, false},
+		{name: "served", args: `{"name":"a"}`, wantLoad: "a served", wantEvent: true},
+		{name: "not in the pin", args: `{"name":"b"}`, wantLoad: "b unknown"},
+		{name: "a store error", args: `{"name":"a"}`, wantLoad: "a error", wantErr: true,
+			store: func() SkillStore { st := loadStore(); st.textErr = errors.New("db down"); return st }},
+		{name: "the room refuses the event", args: `{"name":"a"}`, log: &failingLog{}, wantLoad: "a error", wantErr: true},
+		{name: "a name that is not one", args: `{"name":"../a"}`, wantErr: true},
+		{name: "an extra argument", args: `{"name":"a","run":"x"}`, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st := &fakeSkillStore{pin: skills.Pin{Commit: strings.Repeat("a", 40), Outcome: "pinned"}, texts: map[string]string{"a": text}}
+			st := loadStore()
+			var store SkillStore = st
+			if tc.store != nil {
+				store = tc.store()
+				st = store.(*fakeSkillStore)
+			}
 			log := &memLog{}
+			var l Log = log
+			if tc.log != nil {
+				l = tc.log
+			}
 			var counted []string
-			out, err := tool(SkillTools(st, log, time.Now, func(_ context.Context, o string) { counted = append(counted, o) }), "skill_load").
+			out, err := tool(SkillTools(store, l, time.Now, func(_ context.Context, o string) { counted = append(counted, o) }, nil), "skill_load").
 				Call(t.Context(), skillsCaller(), json.RawMessage(tc.args))
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err %v", err)
 			}
-			if tc.wantLoad != "" && (len(st.loads) != 1 || st.loads[0] != tc.wantLoad) {
-				t.Fatalf("loads %v", st.loads)
+			if tc.wantLoad == "" {
+				if len(st.loads) != 0 || len(counted) != 0 {
+					t.Fatalf("loads %v counted %v", st.loads, counted)
+				}
+			} else if len(st.loads) != 1 || st.loads[0] != tc.wantLoad || len(counted) != 1 || counted[0] != strings.Fields(tc.wantLoad)[1] {
+				t.Fatalf("loads %v counted %v", st.loads, counted)
 			}
 			if tc.wantEvent != (len(log.drafts) == 1) {
 				t.Fatalf("events %d", len(log.drafts))
 			}
+			if err != nil && strings.Contains(err.Error(), "Run scripts") {
+				t.Fatalf("the error carries the text: %v", err)
+			}
 			if tc.wantEvent {
 				got, _ := json.Marshal(out)
-				if !strings.Contains(string(got), "Run scripts/check.sh.") || !strings.Contains(string(got), "/workspace/skills/a") {
-					t.Fatalf("answer %s", got)
+				for _, want := range []string{`"text":"` + strings.ReplaceAll(loadText, "\n", `\n`) + `"`, `"directory":"/workspace/skills/a"`,
+					`"files":[{"path":"scripts/check.sh","size":42,"executable":true}]`} {
+					if !strings.Contains(string(got), want) {
+						t.Fatalf("answer %s lacks %s", got, want)
+					}
 				}
 				var p envelope.MessagePayload
 				_ = json.Unmarshal(log.drafts[0].Payload, &p)
@@ -113,10 +162,37 @@ func TestSkillLoad(t *testing.T) {
 					t.Fatalf("event %s", log.drafts[0].Payload)
 				}
 			}
-			if tc.wantLoad != "" && len(counted) != 1 {
-				t.Fatalf("counted %v", counted)
-			}
 		})
+	}
+}
+
+func TestSkillLoadAnswersAnUnknownSkillInPlainWords(t *testing.T) {
+	out, err := tool(SkillTools(loadStore(), &memLog{}, time.Now, nil, nil), "skill_load").
+		Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"b"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := out.(mcpwire.Content)
+	if !ok {
+		t.Fatalf("answer %#v", out)
+	}
+	parts, _ := c["content"].([]map[string]string)
+	if len(parts) != 1 || parts[0]["type"] != "text" || parts[0]["text"] != "No such skill for this run." || c["isError"] != nil {
+		t.Fatalf("answer %#v", c)
+	}
+}
+
+func TestSkillLoadedTwiceIsServedAndCountedTwice(t *testing.T) {
+	st, log := loadStore(), &memLog{}
+	var counted []string
+	load := tool(SkillTools(st, log, time.Now, func(_ context.Context, o string) { counted = append(counted, o) }, nil), "skill_load")
+	for range 2 {
+		if _, err := load.Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(st.loads, ",") != "a served,a served" || strings.Join(counted, ",") != "served,served" || len(log.drafts) != 2 {
+		t.Fatalf("loads %v counted %v events %d", st.loads, counted, len(log.drafts))
 	}
 }
 
@@ -131,8 +207,21 @@ func (f tamperedSkillStore) SkillText(ctx context.Context, run, name string) (st
 func TestSkillLoadRefusesATextThatDoesNotMatchItsPin(t *testing.T) {
 	st := &fakeSkillStore{pin: skills.Pin{Commit: strings.Repeat("a", 40), Outcome: "pinned"}, texts: map[string]string{"a": "secret guidance"}}
 	log := &memLog{}
-	_, err := tool(SkillTools(tamperedSkillStore{st}, log, time.Now, nil), "skill_load").Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`))
+	_, err := tool(SkillTools(tamperedSkillStore{st}, log, time.Now, nil, nil), "skill_load").Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`))
 	if err == nil || strings.Contains(err.Error(), "secret") || len(log.drafts) != 0 || len(st.loads) != 1 || st.loads[0] != "a error" {
 		t.Fatalf("err %v, %d events, loads %v", err, len(log.drafts), st.loads)
+	}
+}
+
+func TestSkillListWarnsWhenAnAnnotatedRunHasNoPin(t *testing.T) {
+	var buf bytes.Buffer
+	out, err := tool(SkillTools(&fakeSkillStore{}, &memLog{}, time.Now, nil, slog.New(slog.NewTextHandler(&buf, nil))), "skill_list").
+		Call(t.Context(), skillsCaller(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(out)
+	if string(got) != `{"commit":"","skills":[]}` || !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "run=") {
+		t.Fatalf("answer %s, log %q", got, buf.String())
 	}
 }
