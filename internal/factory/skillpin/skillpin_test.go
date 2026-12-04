@@ -208,11 +208,25 @@ func TestPinKeysTheCacheByDirectoryName(t *testing.T) {
 	}
 }
 
-func TestPinRefusesAnOversizedSkillMDWithoutReadingIt(t *testing.T) {
+func TestPinOversizedSkillMD(t *testing.T) {
+	pad := strings.Repeat("x", skills.MaxSkillMD)
 	src := &fakeSource{head: strings.Repeat("f", 40), dirs: map[string]map[string]string{
-		"huge": {"SKILL.md": md("huge", "implementer") + strings.Repeat("x", skills.MaxSkillMD)}}}
+		"marked":   {"SKILL.md": md("marked", "implementer") + pad},
+		"unmarked": {"SKILL.md": md("unmarked", "") + pad},
+	}}
 	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
-	if err != nil || len(p.Entries) != 1 || p.Entries[0].Refusal != skills.RefusedSkillMD || src.blobs != 0 {
+	if err != nil || len(p.Entries) != 1 || p.Entries[0].Name != "marked" || p.Entries[0].Refusal != skills.RefusedSkillMD {
+		t.Fatalf("%+v, %v", p, err)
+	}
+}
+
+func TestPinSkipsUnreadableSkillMDWithoutReadingIt(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("9", 40), dirs: map[string]map[string]string{
+		"huge":   {"SKILL.md": md("huge", "implementer") + strings.Repeat("x", skills.MaxSkillBytes)},
+		"linked": {"SKILL.md@link": "/etc/passwd"},
+	}}
+	p, err := reader(src).Pin(t.Context(), "o/r", "implementer")
+	if err != nil || len(p.Entries) != 0 || src.blobs != 0 {
 		t.Fatalf("%+v, %v, blobs %d", p, err, src.blobs)
 	}
 }

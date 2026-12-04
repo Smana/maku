@@ -162,13 +162,11 @@ func read(ctx context.Context, src Source, name, treeSHA string) (checked, error
 	if i < 0 {
 		return checked{skip: true}, nil
 	}
-	// From the tree's metadata alone, before SKILL.md is downloaded: whether the skill is marked
-	// is unknown unread, so an oversized or linked SKILL.md is refused to every role.
-	switch {
-	case files[i].Mode == "120000":
-		return checked{refusal: skills.RefusedNotAFile}, nil
-	case files[i].Size > skills.MaxSkillMD:
-		return checked{refusal: skills.RefusedSkillMD}, nil
+	// From the tree's metadata alone, before SKILL.md is downloaded: a linked or over-1-MiB SKILL.md
+	// can never be a valid skill and its marking is unknowable, so the directory is invisible, as an
+	// unmarked skill is. A marked one between 32 KiB and 1 MiB is read, then refused by shape.
+	if files[i].Mode == "120000" || files[i].Size > skills.MaxSkillBytes {
+		return checked{skip: true}, nil
 	}
 	raw, err := src.Blob(ctx, files[i].SHA)
 	if err != nil {
