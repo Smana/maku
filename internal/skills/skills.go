@@ -90,6 +90,9 @@ func CleanPath(p string) bool {
 	if p == "" || p == SkillFile || len(p) > 512 || strings.HasPrefix(p, "/") || strings.Contains(p, `\`) {
 		return false
 	}
+	if CheckText([]byte(p)) != "" || strings.ContainsAny(p, "\n\t") {
+		return false
+	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return false
@@ -114,11 +117,30 @@ func CheckText(b []byte) string {
 		return RefusedNotText
 	}
 	for _, c := range string(b) {
-		if (unicode.IsControl(c) && c != '\n' && c != '\t') || unicode.Is(unicode.Cf, c) {
+		if hiddenRune(c) {
 			return RefusedInvisible
 		}
 	}
 	return ""
+}
+
+// hiddenRune reports a character a reader cannot see or that reorders or hides text: control (other
+// than tab and newline), format (Cf), variation selectors other than U+FE0F, line and paragraph
+// separators, private use, Hangul fillers and the braille blank.
+func hiddenRune(c rune) bool {
+	switch {
+	case c == '\n' || c == '\t':
+		return false
+	case unicode.IsControl(c) || unicode.Is(unicode.Cf, c) || unicode.Is(unicode.Co, c):
+		return true
+	case c >= 0xFE00 && c <= 0xFE0E, c >= 0xE0100 && c <= 0xE01EF:
+		return true
+	}
+	switch c {
+	case 0x2028, 0x2029, 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800:
+		return true
+	}
+	return false
 }
 
 // SHA256Hex is b's SHA-256 in lowercase hex.
@@ -164,6 +186,9 @@ func Parse(text string) (Frontmatter, error) {
 		return Frontmatter{}, fmt.Errorf("%w: the YAML does not decode", ErrFrontmatter)
 	}
 	desc := strings.Join(strings.Fields(raw.Description), " ")
+	if CheckText([]byte(raw.Name+desc+raw.Metadata[RolesKey])) != "" {
+		return Frontmatter{}, fmt.Errorf("%w: unreadable or invisible characters", ErrFrontmatter)
+	}
 	switch {
 	case !ValidName(raw.Name):
 		return Frontmatter{}, fmt.Errorf("%w: name", ErrFrontmatter)
@@ -254,7 +279,7 @@ func (p Pin) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, e := range p.Entries {
-		if !ValidName(e.Name) || seen[e.Name] || len(e.Description) > MaxDescription {
+		if !ValidName(e.Name) || seen[e.Name] || len(e.Description) > MaxDescription || CheckText([]byte(e.Description)) != "" {
 			return errors.New("skills: an entry's name or description")
 		}
 		seen[e.Name] = true

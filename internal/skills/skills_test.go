@@ -29,6 +29,9 @@ func TestParse(t *testing.T) {
 		{"empty description", "---\nname: a\ndescription: \"\"\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"description over 512 bytes", "---\nname: a\ndescription: " + strings.Repeat("x", 513) + "\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"metadata is a map of strings", "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: [implementer]\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"RLO via YAML escape", "---\nname: a\ndescription: \"x\\u202ey\"\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"binary tag decoding to NUL", "---\nname: a\ndescription: !!binary AAEC\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"NUL via YAML escape", "---\nname: a\ndescription: \"x\\0y\"\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"unknown role", "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: \"implementer judge\"\n---\n", Frontmatter{}, ErrRoles},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,6 +57,18 @@ func TestCheckText(t *testing.T) {
 		{"NUL byte", []byte("a\x00b"), RefusedInvisible},
 		{"carriage return", []byte("a\r\nb"), RefusedInvisible},
 		{"zero-width joiner", []byte("a\u200db"), RefusedInvisible},
+		{"variation selector", []byte("a\ufe01b"), RefusedInvisible},
+		{"supplementary variation selector", []byte("a\U000e0100b"), RefusedInvisible},
+		{"line separator", []byte("a\u2028b"), RefusedInvisible},
+		{"paragraph separator", []byte("a\u2029b"), RefusedInvisible},
+		{"private use BMP", []byte("a\ue000b"), RefusedInvisible},
+		{"private use plane 15", []byte("a\U000f0000b"), RefusedInvisible},
+		{"hangul choseong filler", []byte("a\u115fb"), RefusedInvisible},
+		{"hangul jungseong filler", []byte("a\u1160b"), RefusedInvisible},
+		{"hangul filler 3164", []byte("a\u3164b"), RefusedInvisible},
+		{"halfwidth hangul filler", []byte("a\uffa0b"), RefusedInvisible},
+		{"braille blank", []byte("a\u2800b"), RefusedInvisible},
+		{"emoji presentation selector passes", []byte("\u2764\ufe0f"), ""},
 		{"right-to-left override", []byte("a\u202eb"), RefusedInvisible},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,7 +100,7 @@ func TestForRun(t *testing.T) {
 
 func TestCleanPathAndRefusedName(t *testing.T) {
 	for p, want := range map[string]bool{"scripts/check.sh": true, "references/a.md": true, "SKILL.md": false,
-		"/etc/passwd": false, "../x": false, "a//b": false, "a/./b": false, `a\b`: false, "": false} {
+		"/etc/passwd": false, "../x": false, "a//b": false, "a/./b": false, `a\b`: false, "": false, "a\nb": false, "a\tb": false, "a\u202eb": false} {
 		if CleanPath(p) != want {
 			t.Errorf("CleanPath(%q) = %v", p, !want)
 		}
@@ -119,6 +134,7 @@ func TestPinValidate(t *testing.T) {
 		{"refused entry carries text", Pin{Commit: commit, Outcome: OutcomeEmpty, Entries: []Entry{{Name: "a", Refusal: RefusedFile, Text: "x"}}}, false},
 		{"duplicate names", Pin{Commit: commit, Outcome: OutcomePinned, Entries: []Entry{ok, ok}}, false},
 		{"file path escapes", Pin{Commit: commit, Outcome: OutcomePinned, Entries: []Entry{{Name: "a", Offered: true, Text: text, SHA256: ok.SHA256, Files: []File{{Path: "../x", SHA256: strings.Repeat("b", 64)}}}}}, false},
+		{"description with RLO", Pin{Commit: commit, Outcome: OutcomeEmpty, Entries: []Entry{{Name: "a", Refusal: RefusedFile, Description: "x\u202ey"}}}, false},
 		{"bad outcome", Pin{Outcome: "served"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
