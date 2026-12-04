@@ -31,6 +31,9 @@ FIELDS = (("Agent-Room", "ROOM_ID"), ("Agent-Run", "RUN_ID"), ("Agent-Role", "RO
 # The run's skills, as the bootstrap wrote them (skills for task runs): name@short, comma separated.
 SKILLS_FILE = "/workspace/.agent-skills"
 SKILL_PIN = re.compile(r"[a-z0-9][-a-z0-9]{0,63}@[0-9a-f]{7}")
+# D9's 20 skills a role, each name@short at most 72 characters: the list is whole or absent, never cut,
+# since a shorter one would misstate what the run was offered.
+MAX_SKILLS, MAX_SKILLS_LEN = 20, 1600
 # gh pr create flags that take a separate value argument so with_draft never mistakes a value for a flag.
 VALUE_FLAGS = frozenset({
     "-a", "--assignee", "--attach", "-B", "--base", "-b", "--body", "-F", "--body-file",
@@ -121,6 +124,8 @@ def parse_pr_argv(argv: list) -> ParsedArgs:
 
 def value(env: dict, var: str) -> str:
     v = env.get(var) or ""
+    if var == "AGENT_SKILLS":
+        return skills_value(v)
     if not PRINTABLE.match(v):
         return ""
     if var == "TASK_URL":
@@ -129,10 +134,18 @@ def value(env: dict, var: str) -> str:
             return ""
     if var == "AGENT_LESSONS":
         return ", ".join(part.strip() for part in v.split(",") if part.strip())
-    if var == "AGENT_SKILLS":
-        parts = [p.strip() for p in v.split(",") if p.strip()]
-        return ", ".join(p for p in parts if SKILL_PIN.fullmatch(p))
     return v
+
+
+def skills_value(v: str) -> str:
+    """The Agent-Skills value, its own bound rather than PRINTABLE's: every part name@short, at most
+    MAX_SKILLS of them in MAX_SKILLS_LEN characters; "" otherwise."""
+    if len(v) > MAX_SKILLS_LEN:
+        return ""
+    parts = [p.strip() for p in v.split(",") if p.strip()]
+    if len(parts) > MAX_SKILLS or not all(SKILL_PIN.fullmatch(p) for p in parts):
+        return ""
+    return ", ".join(parts)
 
 
 def with_skills(env: dict) -> dict:

@@ -16,7 +16,9 @@ SKILL_ROOT = ".agents/skills"
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-MAX_DESCRIPTION = 512
+MAX_DESCRIPTION = 512  # bytes of UTF-8 (D9)
+FETCH_TIMEOUT_S = 60
+SHOW_TIMEOUT_S = 30
 RULES = """
 Repository skills (reviewed by maintainers on the default branch, commit {short}):
 {items}
@@ -33,44 +35,44 @@ def _clean(path: str) -> bool:
     return all(seg not in ("", ".", "..") for seg in path.split("/"))
 
 
-def _git(repo: str, *args: str) -> bytes:
-    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True).stdout
+def _git(repo: str, *args: str, timeout: float = SHOW_TIMEOUT_S) -> bytes:
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=timeout).stdout
 
 
 def _ensure_commit(repo: str, commit: str) -> None:
-    if subprocess.run(["git", "-C", repo, "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode != 0:
-        _git(repo, "fetch", "--no-tags", "--quiet", "origin", commit)
+    probe = subprocess.run(["git", "-C", repo, "cat-file", "-e", commit + "^{commit}"], capture_output=True,
+                           timeout=SHOW_TIMEOUT_S)
+    if probe.returncode != 0:
+        _git(repo, "fetch", "--no-tags", "--quiet", "origin", commit, timeout=FETCH_TIMEOUT_S)
 
 
-def _writable(path: str) -> None:
-    for dirpath, _dirs, files in os.walk(path):
+def _remove(path: str) -> None:
+    """Removes path without following a link: a resumed pod's leftover is the agent's to have planted.
+    A link or a file is unlinked; a directory is made writable, never through a link, then removed."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(st.st_mode):
+        os.unlink(path)
+        return
+    for dirpath, _dirs, _files in os.walk(path):  # followlinks=False: a linked directory is never entered
         os.chmod(dirpath, 0o755)
-        for f in files:
-            os.chmod(os.path.join(dirpath, f), 0o644)
+    shutil.rmtree(path)
 
 
 def _seal(path: str) -> None:
     for dirpath, _dirs, files in os.walk(path, topdown=False):
         for f in files:
             p = os.path.join(dirpath, f)
-            os.chmod(p, 0o555 if os.stat(p).st_mode & stat.S_IXUSR else 0o444)
+            os.chmod(p, 0o555 if os.lstat(p).st_mode & stat.S_IXUSR else 0o444)
         os.chmod(dirpath, 0o555)
-
-
-def _matches(dest: str, files: list) -> bool:
-    for f in files:
-        try:
-            with open(os.path.join(dest, f["path"]), "rb") as fh:
-                if hashlib.sha256(fh.read()).hexdigest() != f["sha256"]:
-                    return False
-        except OSError:
-            return False
-    return True
 
 
 def extract(repo: str, commit: str, skill: dict, root: str = SKILLS_DIR) -> bool:
     """Writes every file of one offered skill at commit under root/<name>/, read-only, each checked
-    against the pin's SHA-256. False, with nothing left behind, when any check or step fails."""
+    against the pin's SHA-256. Any leftover copy is removed first and never trusted. False, with
+    nothing left behind, when any check or step fails."""
     if not isinstance(skill, dict):
         return False
     name, files = skill.get("name", ""), skill.get("files") or []
@@ -80,43 +82,57 @@ def extract(repo: str, commit: str, skill: dict, root: str = SKILLS_DIR) -> bool
                and _clean(f["path"]) and SHA256.match(f["sha256"]) for f in files):
         return False
     dest = os.path.join(root, name)
-    if os.path.isdir(dest) and _matches(dest, files):
-        return True  # a resumed pod's copy is already the pinned one
-    if os.path.exists(dest):
-        _writable(dest)
-        shutil.rmtree(dest)
     try:
+        _remove(dest)
+        os.mkdir(dest, 0o755)
         for f in files:
-            data = _git(repo, "show", "%s:%s/%s/%s" % (commit, SKILL_ROOT, name, f["path"]))
+            data = _git(repo, "cat-file", "blob", "%s:%s/%s/%s" % (commit, SKILL_ROOT, name, f["path"]))
             if hashlib.sha256(data).hexdigest() != f["sha256"]:
                 raise ValueError("%s does not match the pin" % f["path"])
             path = os.path.join(dest, f["path"])
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "wb") as fh:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
             os.chmod(path, 0o755 if f.get("executable") else 0o644)
-        os.makedirs(dest, exist_ok=True)
         _seal(dest)
         return True
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print("agent-run: skill %s not extracted: %s" % (name, str(exc)[:200]), file=sys.stderr, flush=True)
-        if os.path.exists(dest):
-            _writable(dest)
-            shutil.rmtree(dest, True)
+        try:
+            _remove(dest)
+        except OSError:
+            pass  # a leftover the next pod removes; the skill is not listed
         return False
+
+
+def _description(text) -> str:
+    """One line, at most MAX_DESCRIPTION bytes of UTF-8, cut on a character boundary."""
+    line = " ".join(str(text or "").split())
+    return line.encode("utf-8")[:MAX_DESCRIPTION].decode("utf-8", "ignore")
 
 
 def rules_block(commit: str, skills: list) -> str:
     """The rules section listing each skill by name and one-line description; "" for none."""
     if not skills:
         return ""
-    items = "\n".join("- %s: %s" % (s["name"], " ".join(str(s.get("description", "")).split())[:MAX_DESCRIPTION]) for s in skills)
+    items = "\n".join("- %s: %s" % (s["name"], _description(s.get("description"))) for s in skills)
     return RULES.format(short=commit[:7], items=items)
+
+
+def _write_footer(path: str, text: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(text)
 
 
 def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_FILE) -> str:
     """call() is skill_list's answer. The rules block for the skills whose files were extracted,
-    and the footer file listing them; "" and no file when the run has none. Never raises."""
+    and the footer file listing them, read-only; "" and no file when the run has none. Never raises."""
+    try:
+        _remove(footer_file)  # a previous pod's list never speaks for this one
+    except OSError:
+        pass
     try:
         answer = call()
     except Exception as exc:  # noqa: BLE001 -- no tool or no answer: the run starts without skills
@@ -130,16 +146,17 @@ def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_F
         return ""
     try:
         _ensure_commit(repo, commit)
+        if os.path.islink(root):
+            os.unlink(root)
         os.makedirs(root, exist_ok=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        print("agent-run: skills commit not fetched: %s" % str(exc)[:200], file=sys.stderr, flush=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("agent-run: skills not prepared: %s" % str(exc)[:200], file=sys.stderr, flush=True)
         return ""
     kept = [s for s in offered if extract(repo, commit, s, root)]
     if not kept:
         return ""
     try:
-        with open(footer_file, "w") as fh:
-            fh.write(", ".join("%s@%s" % (s["name"], commit[:7]) for s in kept) + "\n")
+        _write_footer(footer_file, ", ".join("%s@%s" % (s["name"], commit[:7]) for s in kept) + "\n")
     except OSError:
         pass  # the footer is a provenance hint
     return rules_block(commit, kept)

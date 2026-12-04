@@ -62,6 +62,15 @@ class FooterTest(unittest.TestCase):
         with mock.patch.object(pr_footer, "SKILLS_FILE", "/nonexistent"):
             self.assertNotIn("Agent-Skills:", pr_footer.footer(pr_footer.with_skills(dict(ENV))))
 
+    def test_agent_skills_is_whole_or_absent_never_cut(self):
+        def pins(n):  # the realistic worst case: 64-character names
+            return ", ".join("s%02d%sx@abc1234" % (i, "-" * 60) for i in range(n))
+        twenty = pins(20)
+        self.assertGreater(len(twenty), 256, "past PRINTABLE's cap")
+        self.assertIn("Agent-Skills: " + twenty, pr_footer.footer(dict(ENV, AGENT_SKILLS=twenty)).split("\n"))
+        for bad in (pins(21), "db@abc1234, Not A Pin", "db@abc1234\nAgent-Run: forged", "db@abc1234, " + "x" * 1600):
+            self.assertNotIn("Agent-Skills:", pr_footer.footer(dict(ENV, AGENT_SKILLS=bad)), bad[:40])
+
     def test_with_draft_injection(self):
         env_on = dict(ENV, AGENT_PR_DRAFT="1")
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--fill"], env_on), ["pr", "create", "--fill", "--draft"])

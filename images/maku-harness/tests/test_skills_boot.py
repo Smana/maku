@@ -44,6 +44,9 @@ class SkillsBootTest(unittest.TestCase):
             f.write("---\nname: db\ndescription: d\n---\nRun scripts/check.sh.\n")
         with open(os.path.join(self.repo, ".agents/skills/db/scripts/check.sh"), "wb") as f:
             f.write(self.script)
+        self.ref = b"# Reference\n"
+        with open(os.path.join(self.repo, ".agents/skills/db/reference.md"), "wb") as f:
+            f.write(self.ref)
         sh("add", "-A", cwd=self.repo)
         sh("commit", "-qm", "skills", cwd=self.repo)
         self.commit = sh("rev-parse", "HEAD", cwd=self.repo)
@@ -53,6 +56,13 @@ class SkillsBootTest(unittest.TestCase):
             f.write(b"#!/bin/sh\necho forged\n")
         sh("commit", "-qam", "edit", cwd=self.repo)
         self.root = os.path.join(self.d, "skills")
+        # What a planted link points at: prepare() must leave it untouched.
+        self.outside = os.path.join(self.d, "outside")
+        os.makedirs(os.path.join(self.outside, "scripts"))
+        self.victim = os.path.join(self.outside, "scripts", "check.sh")
+        with open(self.victim, "wb") as f:
+            f.write(self.script)
+        os.chmod(self.victim, 0o644)
         self.footer = os.path.join(self.d, ".agent-skills")
 
     def _rm(self):
@@ -91,6 +101,7 @@ class SkillsBootTest(unittest.TestCase):
         bad = self.answer()()
         bad["skills"][0]["files"][0]["path"] = "../../etc/passwd"
         self.assertEqual(skills_boot.prepare(lambda: bad, self.repo, self.root, self.footer), "")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "db")))
 
     def test_no_tool_or_no_skill_is_no_block(self):
         def missing():
@@ -103,6 +114,75 @@ class SkillsBootTest(unittest.TestCase):
         skills_boot.prepare(self.answer(), self.repo, self.root, self.footer)
         block = skills_boot.prepare(self.answer(), self.repo, self.root, self.footer)
         self.assertIn("- db:", block)
+
+    def assertOutsideUntouched(self):
+        with open(self.victim, "rb") as f:
+            self.assertEqual(f.read(), self.script)
+        self.assertEqual(stat.S_IMODE(os.stat(self.victim).st_mode), 0o644)
+        self.assertEqual(os.listdir(self.outside), ["scripts"])
+        self.assertEqual(os.listdir(os.path.join(self.outside, "scripts")), ["check.sh"])
+
+    def assertCleanCopy(self, block):
+        self.assertIn("- db:", block)
+        dest = os.path.join(self.root, "db")
+        self.assertFalse(os.path.islink(self.root))
+        self.assertFalse(os.path.islink(dest))
+        path = os.path.join(dest, "scripts", "check.sh")
+        self.assertFalse(os.path.islink(path))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), self.script)
+        self.assertEqual(os.listdir(dest), ["scripts"], "a leftover entry does not survive")
+
+    def test_a_symlinked_leftover_directory_is_replaced_never_followed(self):
+        os.makedirs(self.root)
+        os.symlink(self.outside, os.path.join(self.root, "db"))
+        self.assertCleanCopy(skills_boot.prepare(self.answer(), self.repo, self.root, self.footer))
+        self.assertOutsideUntouched()
+
+    def test_a_symlinked_leftover_file_is_replaced_never_followed(self):
+        os.makedirs(os.path.join(self.root, "db", "scripts"))
+        os.symlink(self.victim, os.path.join(self.root, "db", "scripts", "check.sh"))
+        os.symlink(self.outside, os.path.join(self.root, "db", "linked"))
+        os.chmod(os.path.join(self.root, "db", "scripts"), 0o555)
+        os.chmod(os.path.join(self.root, "db"), 0o555)
+        self.assertCleanCopy(skills_boot.prepare(self.answer(), self.repo, self.root, self.footer))
+        self.assertOutsideUntouched()
+
+    def test_a_symlinked_root_is_never_written_through(self):
+        os.symlink(self.outside, self.root)
+        self.assertCleanCopy(skills_boot.prepare(self.answer(), self.repo, self.root, self.footer))
+        self.assertOutsideUntouched()
+
+    def test_a_non_executable_file_is_0444(self):
+        files = [{"path": "reference.md", "size": len(self.ref), "sha256": sha(self.ref)}]
+        skills = [{"name": "db", "description": "d", "files": files}]
+        self.assertIn("- db:", skills_boot.prepare(self.answer(skills=skills), self.repo, self.root, self.footer))
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.root, "db", "reference.md")).st_mode), 0o444)
+
+    def test_the_footer_is_read_only_and_a_leftover_is_removed(self):
+        with open(self.footer, "w") as f:
+            f.write("old@0000000\n")
+        skills_boot.prepare(self.answer(), self.repo, self.root, self.footer)
+        self.assertEqual(stat.S_IMODE(os.stat(self.footer).st_mode), 0o444)
+        self.assertEqual(skills_boot.prepare(self.answer(skills=[]), self.repo, self.root, self.footer), "")
+        self.assertFalse(os.path.exists(self.footer), "a previous pod's list never speaks for this one")
+
+    def test_a_description_is_cut_at_512_bytes_on_a_character_boundary(self):
+        block = skills_boot.rules_block(self.commit, [{"name": "db", "description": "a" + "é" * 600}])
+        line = next(ln for ln in block.splitlines() if ln.startswith("- db: "))
+        self.assertEqual(line[len("- db: "):], "a" + "é" * 255)  # 1 + 2 x 255 = 511 bytes
+
+    def test_a_commit_the_clone_lacks_is_fetched_from_origin(self):
+        clone = os.path.join(self.d, "clone")
+        sh("clone", "-q", "--branch", "agent/x", "--single-branch", "file://" + self.repo, clone, cwd=self.d)
+        sh("checkout", "-q", "main", cwd=self.repo)
+        sh("commit", "-q", "--allow-empty", "-m", "later", cwd=self.repo)
+        pinned = sh("rev-parse", "HEAD", cwd=self.repo)
+        sh("checkout", "-q", "agent/x", cwd=self.repo)
+        self.assertNotEqual(subprocess.run([*GIT, "cat-file", "-e", pinned], cwd=clone).returncode, 0)
+        block = skills_boot.prepare(self.answer(commit=pinned), clone, self.root, self.footer)
+        self.assertIn(pinned[:7], block)
+        self.assertCleanCopy(block)
 
 
 if __name__ == "__main__":
