@@ -289,6 +289,32 @@ fails the render.
 {{- end -}}
 
 {{/*
+broker.tracing, as JSON: {} when otlpEndpoint is unset, else {endpoint, port, to}. port is the
+endpoint's, or networkPolicy.port; to the peers the broker's egress opens on it.
+*/}}
+{{- define "ap.brokerTracing" -}}
+{{- $t := .Values.broker.tracing | default dict -}}
+{{- $np := $t.networkPolicy | default dict -}}
+{{- $to := $np.to | default list -}}
+{{- if $t.otlpEndpoint -}}
+{{- $port := regexFind "[0-9]+$" $t.otlpEndpoint -}}
+{{- with $np.port }}{{ $port = toString . }}{{ end -}}
+{{- range $i, $e := $to -}}
+{{- if hasKey $e "toPorts" }}{{ fail (printf "broker.tracing.networkPolicy.to[%d] sets toPorts: the port is the endpoint's, or networkPolicy.port" $i) }}{{ end -}}
+{{- end -}}
+{{- if and (ne (include "ap.netMode" .) "none") (not $to) -}}
+{{- fail (printf "broker.tracing.networkPolicy.to is empty: networkPolicies.mode %s denies the broker's egress to broker.tracing.otlpEndpoint but to these peers" (include "ap.netMode" .)) -}}
+{{- end -}}
+{{- dict "endpoint" $t.otlpEndpoint "port" $port "to" $to | toJson -}}
+{{- else -}}
+{{- if or $to $np.port -}}
+{{- fail "broker.tracing.networkPolicy is set without broker.tracing.otlpEndpoint: set both, or neither" -}}
+{{- end -}}
+{}
+{{- end -}}
+{{- end -}}
+
+{{/*
 broker.modelGateway (plan v4 step 4, GW8), as JSON: {} when service is unset, else {service,
 namespace, port, audiencePrefix, base, tokens}. base is the clients listener's URL, to which
 /clients/<client>/v1 is appended; tokens the directory of the projected tokens, one file per client.

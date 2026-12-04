@@ -346,6 +346,7 @@ func TestMakuName(t *testing.T) {
 		{"agent_factory_tasks", "maku_factory_tasks"},
 		{"agent_factory_build_info", "maku_factory_build_info"},
 		{"slack_app_build_info", "maku_slack_app_build_info"},
+		{"mcp_calls_total", "maku_mcp_calls_total"},
 		{"factory_slack_build_info", ""},
 		{"roomsx", ""},
 		{"go_goroutines", ""},

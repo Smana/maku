@@ -30,6 +30,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/humanapi/ui"
+	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/runwatch"
@@ -334,7 +335,8 @@ func setup(t *testing.T, opts ...option) env {
 	subs := &countingHub{Hub: hub}
 	srv := &Server{Humans: headerAuth{}, Groups: groups, WebClient: func() string { return "web" },
 		Rooms: fake.NewClientBuilder().WithScheme(s).WithObjects(room, elsewhere).Build(), Namespace: namespace,
-		Log: log, Hub: subs, Runs: runs, Metrics: m}
+		Log: log, Hub: subs, Runs: runs, Metrics: m,
+		MCPObserver: &mcpobs.Observer{Server: mcpobs.ServerHuman, Calls: m}}
 	w0().gate(srv) // every member can read every repository, unless an option says otherwise (D7)
 	for _, o := range opts {
 		o(srv, hub, view)

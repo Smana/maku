@@ -45,6 +45,7 @@ import (
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/lessons"
+	"github.com/Smana/maku/internal/mcpobs"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/preflight"
@@ -72,7 +73,7 @@ const (
 	sweepEvery   = 5 * time.Minute
 	sweepTimeout = time.Minute
 	// The drains fit the pod's 30 s grace: the manager, :8443, :8080 and :8090 in
-	// parallel, then :9090 and the metrics provider. :8080's covers a WebSocket
+	// parallel, then :9090, the tracer provider and the metrics provider. :8080's covers a WebSocket
 	// write blocked for WriteWait (10 s) plus the 5 s close handshake (review M11).
 	bridgeDrain  = 20 * time.Second
 	managerDrain = 20 * time.Second
@@ -300,6 +301,11 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	if err != nil {
 		return fmt.Errorf("room-broker: %w", err)
 	}
+	tp, stopTracing, err := brokerTracing(ctx, cfg.Tracing.OTLPEndpoint)
+	if err != nil {
+		return fmt.Errorf("room-broker: %w", err)
+	}
+	defer stopTracing(ctx) // before the metrics provider: the last calls' counts are still scraped
 	st, err := store.Open(ctx, dsn, store.RoleBroker)
 	if err != nil {
 		return fmt.Errorf("room-broker: %w", err)
@@ -371,6 +377,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	if a.sponsored != nil { // only a non-nil value: the interface is never a typed nil
 		humans.Sponsored = a.sponsored
 	}
+	humans.MCPObserver = mcpObserver(mcpobs.ServerHuman, tp, m)
 	wireChatLink(cfg, humans, api, st)
 	if l := cfg.Human.GitHubLink; l != nil { // the GitHub account link (v4 D8): a human links, the factory reads
 		if humans.GitHubLink, err = githubLinker(l, st, humans.Identity); err != nil {
@@ -421,7 +428,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	roomToolsEnabled := cfg.RoomToolsEnabled()
 	var tools http.Handler
 	if roomToolsEnabled {
-		tools = roomToolsServer(cfg, a, getenv, logStore, red, rw.watch, m, log)
+		rt := roomToolsServer(cfg, a, getenv, logStore, red, rw.watch, m, log)
+		rt.Observer = mcpObserver(mcpobs.ServerRun, tp, m)
+		tools = rt
 	} else {
 		log.Info(":8090 not started: roomTools.enabled is false")
 	}

@@ -1100,5 +1100,33 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 brokercfg "$cglob_ovr" >"$tmp/chat-global-override.yaml"
 go run ./tests/loadconfig broker-chat-socket "$tmp/chat-global-override.yaml" || fail=1
 
+# broker.tracing: the broker's own spans (its MCP servers'). Unset, the config carries no tracing key
+# and no policy opens a flow; set, the config carries the endpoint (never its networkPolicy) and the
+# broker's default-deny egress opens the endpoint's port to the named peers only.
+for r in "$q" "$p"; do
+  out="$r"
+  ynone 'select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | select(has("tracing"))' 'tracing unset: the broker config carries no tracing key'
+done
+btr=(--set broker.tracing.otlpEndpoint=collector.obs.svc.corp.local:4317)
+btc="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false "${btr[@]}" \
+  --set-json 'broker.tracing.networkPolicy.to=[{"matchLabels":{"io.kubernetes.pod.namespace":"obs","app.kubernetes.io/name":"collector"}}]')"
+out="$btc"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .tracing | (.otlpEndpoint == "collector.obs.svc.corp.local:4317" and (has("networkPolicy") | not))' 'tracing set: the broker config carries the endpoint, without its networkPolicy'
+ykind CiliumNetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.toEndpoints[0].matchLabels."app.kubernetes.io/name" == "collector") | (.toEndpoints[0].matchLabels."io.kubernetes.pod.namespace" == "obs" and .toPorts[0].ports[0].port == "4317" and (.toEndpoints | length) == 1)' 'cilium: the broker reaches the collector peers on the endpoint port'
+brokercfg "$btc" >"$tmp/broker-tracing.yaml"
+go run ./tests/loadconfig broker-tracing "$tmp/broker-tracing.yaml" || fail=1
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set networkPolicies.mode=kubernetes "${btr[@]}" \
+  --set broker.tracing.networkPolicy.port=14317 \
+  --set-json 'broker.tracing.networkPolicy.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"obs"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"collector"}}}]')"
+ykind NetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.to[0].podSelector.matchLabels."app.kubernetes.io/name" == "collector") | ((.to | length) == 1 and (.ports | length) == 1 and .ports[0].port == 14317)' 'kubernetes: the broker reaches the collector peers on networkPolicy.port only'
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false --set networkPolicies.mode=none "${btr[@]}")"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .tracing.otlpEndpoint == "collector.obs.svc.corp.local:4317"' 'mode none: the endpoint needs no peers'
+bad 'broker.tracing.networkPolicy.to is empty' --set networkPolicies.mode=kubernetes "${btr[@]}"
+bad 'broker.tracing.networkPolicy.to[0] sets toPorts' "${btr[@]}" \
+  --set-json 'broker.tracing.networkPolicy.to=[{"toFQDNs":[{"matchName":"otel.example.com"}],"toPorts":[]}]'
+bad 'broker.tracing.networkPolicy is set without broker.tracing.otlpEndpoint' \
+  --set-json 'broker.tracing.networkPolicy.to=[{"matchLabels":{"app.kubernetes.io/name":"collector"}}]'
+bad "at '/broker/tracing/otlpEndpoint'" --set broker.tracing.otlpEndpoint=http://collector.obs.svc.corp.local:4318
+
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"

@@ -67,8 +67,8 @@ type Exporter struct {
 
 // MakuName is name's maku_ spelling: rooms and rooms_x become maku_rooms and maku_rooms_x, needs_x
 // becomes maku_needs_x, intake_x becomes maku_intake_x, revision_x becomes maku_revision_x, slack_x
-// becomes maku_slack_x, and agent_factory_x becomes maku_factory_x. It is "" for any other name, which
-// keeps only its own.
+// becomes maku_slack_x, mcp_x becomes maku_mcp_x, and agent_factory_x becomes maku_factory_x. It is
+// "" for any other name, which keeps only its own.
 func MakuName(name string) string {
 	switch {
 	case name == "rooms" || strings.HasPrefix(name, "rooms_"):
@@ -100,6 +100,10 @@ func MakuName(name string) string {
 		return "maku_" + name
 	case strings.HasPrefix(name, "learning_"):
 		// The learning control plane's instruments are learning_*, served as maku_learning_* (A19).
+		return "maku_" + name
+	case strings.HasPrefix(name, "mcp_"):
+		// Both MCP servers' family is mcp_*, served as maku_mcp_*: the series the direct-connection
+		// design names, which a rooms_mcp_* instrument would have served as maku_rooms_mcp_*.
 		return "maku_" + name
 	}
 	return ""
@@ -215,6 +219,10 @@ type Set struct {
 	// knowledgeCalls is rooms_knowledge_calls_total{tool,outcome} (EX11): the knowledge endpoint's
 	// kb_search and kb_get calls on :8090, by a closed outcome.
 	knowledgeCalls metric.Int64Counter
+	// mcpCalls, mcpCallSeconds, mcpWaits and mcpQuestions are both MCP servers' series, mcp_* in
+	// Go and maku_mcp_* on scrape (mcp.go): unexported, since every label is a closed list.
+	mcpCalls, mcpWaits, mcpQuestions metric.Int64Counter
+	mcpCallSeconds                   metric.Float64Histogram
 	// chatProofs, chatActions and chatVerifySeconds are rooms_chat_proof_total{provider,transport,
 	// result}, rooms_chat_actions_total{provider,action,result} and
 	// rooms_chat_verify_duration_seconds{provider} (v5 chat): the broker's verification of a chat
@@ -382,6 +390,7 @@ func New(meter metric.Meter) (*Set, error) {
 	s.knowledgeCalls, err = meter.Int64Counter("rooms_knowledge_calls_total",
 		metric.WithDescription("Knowledge tool calls forwarded from :8090, by tool and outcome."))
 	check(err)
+	check(s.registerMCP())
 	s.chatProofs, err = meter.Int64Counter("rooms_chat_proof_total",
 		metric.WithDescription("Chat adapter proofs the broker verified, by provider, transport and the closed result."))
 	check(err)

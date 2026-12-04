@@ -952,12 +952,23 @@ type Config struct {
 	Install Install `json:"install,omitzero"`
 	// Learning turns on repository lessons on the broker (learning.enabled).
 	Learning LessonsConfig `json:"learning,omitzero"`
+	// Tracing is where the broker's spans go: the MCP servers', on POST /mcp and :8090.
+	Tracing TracingConfig `json:"tracing,omitzero"`
 }
 
 // LessonsConfig configures repository lessons (learning.enabled).
 type LessonsConfig struct {
 	Enabled bool `json:"enabled,omitempty"`
 }
+
+// TracingConfig is the broker's span export (tracing.otlpEndpoint): the trace collector's
+// OTLP/gRPC port as host:port, in the cluster, plaintext, as the factory's. Empty: no span leaves.
+type TracingConfig struct {
+	OTLPEndpoint string `json:"otlpEndpoint,omitempty"`
+}
+
+// otlpEndpointRE is host:port, the form the factory's tracing.otlpEndpoint takes.
+var otlpEndpointRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[0-9]{1,5}$`)
 
 // The codes of Install.Unsafe: the chart's unsafe settings (v4 D18, plan PR9), a bounded set.
 const (
@@ -1203,6 +1214,9 @@ func (c *Config) ApplyDefaults() {
 // Validate leaves Warnings alone: they are the load's, appended by ApplyDefaults.
 func (c *Config) Validate() error {
 	var errs []error
+	if e := c.Tracing.OTLPEndpoint; e != "" && !otlpEndpointRE.MatchString(e) {
+		errs = append(errs, fmt.Errorf("tracing.otlpEndpoint %q is not host:port", e))
+	}
 	if c.Human.MCP.SessionStart != nil {
 		errs = append(errs, errors.New("human.mcp.sessionStart was removed: use human.mcp.start"))
 	}

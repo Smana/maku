@@ -151,6 +151,22 @@ broker:
       networkPolicy:
         to: []
         # port: 8080
+  # The broker's own spans: one per request on its two MCP servers (POST /mcp and :8090), named
+  # "mcp <method> <tool>", with the tool, the outcome, the client, the protocol generation and the
+  # room id, never an argument or a result (docs/install/observability.md). Empty otlpEndpoint: no
+  # span leaves the broker and nothing renders.
+  #   otlpEndpoint   <service>.<namespace>.svc.<clusterDomain>:<port>, the collector's OTLP/gRPC
+  #                  port, plaintext, the same form as maku-factory.config.tracing.otlpEndpoint,
+  #                  e.g. collector.observability.svc.cluster.local:4317
+  #   networkPolicy  the peers the broker's egress opens on that port, required in
+  #                  networkPolicies.mode cilium and kubernetes, as roomTools.knowledge.networkPolicy:
+  #                  cilium endpoint selectors or whole peers, kubernetes NetworkPolicy peers.
+  #                  port overrides the endpoint's (the pod's port after service translation).
+  tracing:
+    otlpEndpoint: ""
+    networkPolicy:
+      to: []
+      # port: 4317
   # Hardening H4 (HR35): forgeRead.audience (the factory's system audience, agent-factory) mounts a
   # projected token for it and serves forge_read on :8090 to runs annotated forge-api: deny, read
   # and filtered by the factory at factoryURL, whose api.systemPrincipals maps this ServiceAccount

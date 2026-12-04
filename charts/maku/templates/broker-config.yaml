@@ -80,6 +80,11 @@ data:
     learning:
       enabled: true
     {{- end }}
+    {{- with (include "ap.brokerTracing" . | fromJson).endpoint }}
+    # The MCP servers' spans (POST /mcp and :8090), batched to the collector over OTLP/gRPC.
+    tracing:
+      otlpEndpoint: {{ . | quote }}
+    {{- end }}
     {{- with include "ap.unsafe" . | fromJsonArray }}
     # The chart's unsafe settings: GET /api/install lists them, and every page shows a banner.
     install:

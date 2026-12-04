@@ -118,7 +118,9 @@ packages that need a newer one.
   `maku_rooms_*` (the SP2 §9 set, e.g. `maku_rooms_events_appended_total`; the bridge's
   `maku_rooms_bridge_*` counters are served by the broker, the bridge serves none), and
   `maku_factory_*` in the factory (SP3 §7, `internal/factory/fmetrics`); counters end `_total`,
-  durations `_seconds`. Instruments are still created as `rooms_*` and `agent_factory_*` in Go: the
+  durations `_seconds`. The two MCP servers share `maku_mcp_*` (`mcp_*` in Go,
+  `internal/metrics/mcp.go`), counted through `internal/mcpobs`. Instruments are still created as
+  `rooms_*` and `agent_factory_*` in Go: the
   exporter renames every family on scrape (`metrics.MakuName`), so a new instrument takes the old
   prefix and is served under `maku_`; `hack/names.sh` refuses the old names outside Go. Buckets per
   histogram family sit on real thresholds (SC-12: fan-out p95 under 0.5 s). Instruments hang off an
@@ -127,15 +129,17 @@ packages that need a newer one.
   `maku_factory_run_charge_info`, whose `run` label already makes one series per run.
 - **`maku_rooms_build_info{version}` = 1** from the first metric; `maku_factory_build_info{version}`
   in the factory.
-- **Traces: the factory has them, the rooms side does not yet.** The factory emits one root span
+- **Traces: the factory and the broker's MCP servers have them.** The factory emits one root span
   per task, and its spans reach the trace router with no allowlist (O-1 M3): ids, tier, phase and
   a reason code only, never issue text; `internal/factory/tracing` and the rooms client pin it.
   The rooms client adds a client span per broker call (`broker <method> <route>`, the room id,
   the status) on the same exporter, and sends W3C `traceparent` to the broker.
-  The room broker and bridge have no span and propagate no `traceparent`; a tracked follow-up adds
-  OTel spans across bridge → broker → store and outbound calls, W3C `traceparent` on every hop.
-  When they land, spans carry ids (room, run, seq), event types and end reasons, never payload
-  text or an error message that could echo it.
+  The broker gives each request on `/mcp` and `:8090` a server span, `mcp <method> <tool>`
+  (`internal/mcpobs`), that continues `traceparent` from the request's `_meta`, else from the HTTP
+  header: the tool, the outcome, the client, the generation and the room id, on the provider
+  `tracing.otlpEndpoint` configures (`internal/app/tracing.go`). The bridge, `:8443` and the store
+  have no span yet. Spans carry ids, event types and codes, never payload text or an error message
+  that could echo it.
 
 ## Package map
 
@@ -183,6 +187,7 @@ flowchart LR
 | API | `internal/tlsreload` | a server key pair from two mounted files, TLS 1.3 minimum, re-read when cert-manager renews it: `:8443` and the factory's run-request API serve it; `tlsreload/tlsreloadtest`, its test-only pair writer |
 | API | `internal/mcp` | `:8090` MCP server, the `room_*` tools |
 | API | `internal/mcpwire` | the JSON-RPC wire both MCP servers share: one message in, one answer out |
+| API | `internal/mcpobs` | one MCP request's observation on either server: the span `mcp <method> <tool>` and a tool call's count and duration; closed names only |
 | API | `internal/github`, `internal/verdictpost` | the factory App client; the leader's verdict comments |
 | API | `internal/brief`, `internal/runrequest` | fenced brief; manifest and factory run requesters |
 | API | `internal/prpattern` | a repository's pull-request URL patterns, compiled once per repository in a bounded cache |
