@@ -320,7 +320,8 @@ stopped skill with who, when and why, and "Propose removal" beside "Resume".
 | `skill_loaded` message | skill name, commit | 1 |
 | Skills panel, per run | offered and loaded skills, the later-stopped flag, "Stop" for writers | 2 |
 
-Payloads carry names, commits and codes, never skill text.
+These messages carry names, commits and codes, never skill text. The text a `skill_load` returns
+appears in the run's tool transcript, like any file the run reads (amended after plan 1's final review).
 
 ### The Skills tab on `/learning` (plan 2)
 
@@ -421,7 +422,10 @@ survives, but import and removal must come from the tab or an issue written by h
 - An imported skill is untrusted until merged: no model reads it before a human has.
 - A stop can only subtract. No broker state adds a skill, edits one or widens its roles.
 - A skill grants nothing: no tool, permission or egress. `allowed-tools` is ignored.
-- Skill names, commits and refusal codes may appear in events, logs and spans. Skill text may not.
+- The broker's own events, logs and spans carry skill names, commits and refusal codes only.
+  The text a `skill_load` returns appears in the run's tool transcript in its room, like any
+  file the run reads: redacted, scoped to the room, purged with the room (amended after plan 1's
+  final review).
 - No metric label carries a skill name or a repository.
 
 ## Observability
