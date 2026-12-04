@@ -58,7 +58,12 @@ func (s *Store) PinSkills(ctx context.Context, in SkillPinInput) (skills.Pin, bo
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO skill_pin_entries (run_id, name, offered, refusal, description, skill_md_sha256, text, files)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, in.RunID, e.Name, e.Offered, e.Refusal, e.Description, e.SHA256, e.Text, raw); err != nil {
-			return skills.Pin{}, false, fmt.Errorf("store: pin skill entry: %w", err)
+			// A PgError's Detail echoes the failing row, SKILL.md text included: never wrap it.
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) {
+				return skills.Pin{}, false, fmt.Errorf("store: pin skills: entry %q refused by %s (%s)", e.Name, pg.ConstraintName, pg.Code)
+			}
+			return skills.Pin{}, false, fmt.Errorf("store: pin skill entry %q: %w", e.Name, err)
 		}
 	}
 	p, _, err := loadSkillPin(ctx, tx, in.RunID)
@@ -91,7 +96,7 @@ func loadSkillPin(ctx context.Context, tx pgx.Tx, runID string) (skills.Pin, boo
 		return skills.Pin{}, false, fmt.Errorf("store: skill pin: %w", err)
 	}
 	rows, err := tx.Query(ctx, `SELECT name, offered, refusal, description, skill_md_sha256, files
-		FROM skill_pin_entries WHERE run_id = $1 ORDER BY name`, runID)
+		FROM skill_pin_entries WHERE run_id = $1 ORDER BY name COLLATE "C"`, runID)
 	if err != nil {
 		return skills.Pin{}, false, fmt.Errorf("store: skill pin entries: %w", err)
 	}

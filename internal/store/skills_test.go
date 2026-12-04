@@ -4,6 +4,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -136,5 +137,21 @@ func TestPurgeExpiredDeletesSkillPins(t *testing.T) {
 		if got := query(t, super, `SELECT count(*)::text FROM `+table); got != want {
 			t.Errorf("%s: %s rows left, want %s (the live room's)", table, got, want)
 		}
+	}
+}
+
+// A refused entry's error names the skill, the constraint and the code, never the SKILL.md text.
+func TestPinSkillsErrorCarriesNoSkillText(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	secret := "SECRET-SKILL-BODY"
+	p := skills.Pin{Commit: strings.Repeat("a", 40), Outcome: skills.OutcomePinned, Entries: []skills.Entry{
+		{Name: "x", Offered: true, Text: secret, SHA256: "not-a-hash"}}}
+	_, _, err := s.PinSkills(ctx, SkillPinInput{RunID: "aaaaaaa7", RoomID: room, Repository: "o/r", Role: "implementer", Pin: p})
+	if err == nil {
+		t.Fatal("a malformed entry was stored")
+	}
+	if got := fmt.Sprintf("%+v", err); strings.Contains(got, secret) || !strings.Contains(got, `"x"`) || !strings.Contains(got, "23514") {
+		t.Fatalf("error = %s", got)
 	}
 }
