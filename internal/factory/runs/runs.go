@@ -82,6 +82,9 @@ const (
 	// AnnForgeAPI, "deny", marks every run of a repository in hardening mode enforce (HR36): the
 	// run-controller gives it no api.github.com egress and the broker serves it forge_read. CREATE only.
 	AnnForgeAPI = runwatch.ForgeAPIAnnotation
+	// AnnSkills is the commit the run's offered skills were pinned at (skills for task runs): the
+	// broker lists skill_list and skill_load to such a run alone. CREATE only.
+	AnnSkills = runwatch.SkillsAnnotation
 	// AnnPersona records the run's persona (e.g. scoper, security-reviewer) when it differs from
 	// spec.role (WR11): spec.role stays one of the four run roles. CREATE only.
 	AnnPersona = "agents.ogenki.io/persona"
@@ -185,6 +188,8 @@ type Spec struct {
 	LabelAllowlist []string
 	// ForgeAPIDeny writes AnnForgeAPI: deny, on a run of a repository in mode enforce (HR36).
 	ForgeAPIDeny bool
+	// SkillsCommit writes AnnSkills: the commit the run's offered skills were pinned at. CREATE only.
+	SkillsCommit string
 	// ReviewChecks is a reviewer's acceptance, written as AnnReviewChecks at CREATE only, clipped
 	// to runwatch.MaxReviewChecks bytes; "" writes none.
 	ReviewChecks string
@@ -455,6 +460,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.ForgeAPIDeny {
 		ann[AnnForgeAPI] = runwatch.ForgeAPIDeny
 	}
+	if s.SkillsCommit != "" {
+		ann[AnnSkills] = s.SkillsCommit
+	}
 	if s.Persona != "" && s.Persona != s.Role {
 		ann[AnnPersona] = s.Persona
 	}
@@ -724,7 +732,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 		return err
 	}
 	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
-		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
+		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
 		}
