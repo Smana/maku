@@ -1019,6 +1019,8 @@ By default (`repoPrompt: true`), the scheduler reads `.github/agent-factory/upke
 - **Optional Agent Skill:** setting `skill: <name>` attaches `.agents/skills/<skill>/SKILL.md` from the default branch (non-empty UTF-8, at most `8192` bytes, no control or `Cf` characters; missing or invalid skills fail closed). The combined fingerprint `EffectiveSHA = sha256(promptSHA + ":" + skillSHA)` is stamped onto `Task.spec.routine.promptSHA`.
 - **Brief fences & `upkeep_path` guard:** agent briefs carry the prompt, skill, history, and findings inside distinct nonce fences (`ROUTINE-PROMPT-<nonce>`, `ROUTINE-SKILL-<nonce>`, `UPKEEP-HISTORY-<nonce>`, `FINDINGS-DATA-<nonce>`). Even when `merge.approveToMerge` is enabled, the merge gate inspects the pull request diff and hands off any pull request adding, modifying, or renaming a path under `.github/agent-factory/upkeep/` or a bound `.agents/skills/<skill>/` as `upkeep_path` (`AwaitingHuman`).
 
+Run skills are a separate mechanism: a routine's bound skill is injected whole into its brief, while a skill marked with `maku-roles` is only listed in an implementer, tester or reviewer run's rules and loaded on demand through `skill_load`. The two share the text check (UTF-8, no control or invisible characters). See [Skills for task runs]({{< relref "/docs/use/skills.md" >}}).
+
 ### Delivery modes
 
 | Mode | Behaviour |
