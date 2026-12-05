@@ -28,7 +28,7 @@ const MaxDirs = 4
 // maxCache bounds each memory cache; the oldest entry goes first.
 const maxCache = 1024
 
-// The backoff of a head whose status could not be posted.
+// The backoff of a head whose status could not be posted or whose files could not be listed.
 const (
 	backoffMin = time.Minute
 	backoffMax = time.Hour
@@ -77,7 +77,8 @@ type Counter interface {
 // Watcher scans every open pull request that changes .agents/skills/, at each new head, and posts
 // maku/skill-scan through the merger App and one comment through the factory App (D45, S1–S3). The
 // status is the only record: the watcher keeps two bounded memory caches, heads that touch no
-// skill (quiet) and heads whose status could not be posted (backoff), lost on restart. Each pass
+// skill (quiet) and heads whose status could not be posted or whose files could not be listed
+// (backoff), lost on restart. Each pass
 // walks repositories and pull requests in order on the Start goroutine, one scan at a time; the
 // Runner's slots bound any overlap. It never writes a Task.
 //
@@ -417,8 +418,12 @@ func (h *head) scan(ctx context.Context) {
 	case errors.Is(err, forge.ErrDiffTooLarge):
 		fail = &Failure{Code: FailInputTooLarge} // a cut list cannot show no skill is touched
 	case err != nil:
-		h.log().Warn("skill scan: the head's files cannot be listed", "code", FailInputUnreadable, "err", err)
-		fail = &Failure{Code: FailInputUnreadable}
+		// A read that failed says nothing about the head, and a failure status is never scanned
+		// again: post nothing and retry after the backoff. The required status stays missing
+		// meanwhile, which blocks the merge as a failure would.
+		h.log().Warn("skill scan: the head's files cannot be listed; retried after the backoff", "err", err)
+		w.backOff(h.key)
+		return
 	}
 	// A head that moved since the listing gets nothing this pass; the new head is judged next pass.
 	if cur, err := h.f.PullRequest(ctx, h.pr.Number); err != nil || cur.HeadSHA != h.pr.HeadSHA {

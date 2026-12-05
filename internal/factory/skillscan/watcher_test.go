@@ -632,21 +632,6 @@ func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	}
 }
 
-// No verdict comes from a list not read at the head: a compare that cannot list the head's files
-// fails closed, with no Job, and a later pass never turns it into a success.
-func TestWatcherACompareErrorFailsClosed(t *testing.T) {
-	r := newWatcherRig(t)
-	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
-	r.f.filesErr = errBoom
-	r.pass(t)
-	if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" || len(r.s.calls) != 0 {
-		t.Fatalf("status %+v, scans %d", got, len(r.s.calls))
-	}
-	if r.f.filesCalls != 1 {
-		t.Fatalf("%d file listings, want the compare only", r.f.filesCalls)
-	}
-}
-
 // A status is recorded per head, whatever base a pull request names, so every head is judged
 // against the default branch: a pull request into a branch that already carries a skill change is
 // scanned, and retargeting it to the default branch finds the head's own verdict, never a
@@ -700,24 +685,57 @@ func TestWatcherJudgesEveryHeadAgainstTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// Without the default branch no list can judge the head: it fails closed, with no compare and no Job.
-func TestWatcherAnUnreadableDefaultBranchFailsClosed(t *testing.T) {
-	for name, set := range map[string]func(f *fakeForge){
-		"the repository read fails":         func(f *fakeForge) { f.infoErr = errBoom },
-		"the reply names no default branch": func(f *fakeForge) { f.branch = " " },
+// A read that failed says nothing about the head, and a failure status is never scanned again: the
+// head gets no status and no Job, stays blocked by the missing required status, and is judged on
+// a pass after the backoff. No verdict comes from a list that was not read.
+func TestWatcherATransientReadIsRetried(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breakIt, mend func(f *fakeForge)
+		compares      int // while broken
+	}{
+		"the default branch read fails": {
+			breakIt: func(f *fakeForge) { f.infoErr = errBoom }, mend: func(f *fakeForge) { f.infoErr = nil },
+		},
+		"the repository names no default branch": {
+			breakIt: func(f *fakeForge) { f.branch = " " }, mend: func(f *fakeForge) { f.branch = "" },
+		},
+		"the compare fails short of the cap": {
+			breakIt: func(f *fakeForge) { f.filesErr = errBoom }, mend: func(f *fakeForge) { f.filesErr = nil }, compares: 1,
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			r := newWatcherRig(t)
-			r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
-			set(r.f)
-			r.pass(t)
-			if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" {
-				t.Fatalf("status %+v, want failure input_unreadable", got)
-			}
-			if len(r.s.calls) != 0 || r.f.filesCalls != 0 {
-				t.Fatalf("scans %d, compares %d: want none", len(r.s.calls), r.f.filesCalls)
-			}
-		})
+		for kind, skill := range map[string]bool{"a head that changes a skill": true, "a head that changes none": false} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				r := newWatcherRig(t)
+				if skill {
+					r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+				} else {
+					r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+				}
+				tc.breakIt(r.f)
+				r.w.pass(t.Context())
+				if len(r.m.set) != 0 || len(r.s.calls) != 0 || len(r.f.posted) != 0 {
+					t.Fatalf("statuses %v, scans %d, comments %d: want nothing", r.m.set, len(r.s.calls), len(r.f.posted))
+				}
+				if r.f.filesCalls != tc.compares {
+					t.Fatalf("%d compares, want %d", r.f.filesCalls, tc.compares)
+				}
+				tc.mend(r.f)
+				r.clock = r.clock.Add(backoffMin - time.Second)
+				r.w.pass(t.Context()) // inside the backoff: not read again
+				if len(r.m.set) != 0 || r.f.filesCalls != tc.compares {
+					t.Fatalf("read again inside the backoff: statuses %v, compares %d", r.m.set, r.f.filesCalls)
+				}
+				r.clock = r.clock.Add(2 * time.Minute)
+				r.pass(t)
+				want, scans := []string{"success"}, 0
+				if skill {
+					want, scans = []string{"pending", "success"}, 1
+				}
+				if got := r.states(); !slices.Equal(got, want) || len(r.s.calls) != scans {
+					t.Fatalf("after the backoff: states %v, scans %d, want %v and %d", got, len(r.s.calls), want, scans)
+				}
+			})
+		}
 	}
 }
 
@@ -726,8 +744,8 @@ func TestWatcherNoSkillSuccessNeedsTheCompare(t *testing.T) {
 	r := newWatcherRig(t)
 	r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}} // another head's list only
 	r.pass(t)
-	if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" {
-		t.Fatalf("status %+v, want failure: headA's files were never listed", got)
+	if len(r.m.set) != 0 {
+		t.Fatalf("statuses %v, want none: headA's files were never listed", r.m.set)
 	}
 }
 
