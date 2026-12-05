@@ -148,6 +148,8 @@ type Config struct {
 	Hardening Hardening `json:"hardening,omitzero"`
 	// SkillScan is the static scan of a skill pull request (plan 4): off unless enabled.
 	SkillScan SkillScan `json:"skillScan,omitzero"`
+	// Skills is the run-skills settings: the trusted sources a skill draft may adapt (plan 4, D48).
+	Skills SkillsConfig `json:"skills,omitzero"`
 	// Runs is where AgentRuns live (adoption 3a): the run-controller's kind, runwatch.DefaultKind's
 	// fields where omitted.
 	Runs Runs `json:"runs,omitzero"`
@@ -2117,6 +2119,7 @@ func (c *Config) Validate() error {
 	c.Coordination.Validate(bad)
 	c.validateHardening(bad)
 	c.validateSkillScan(bad)
+	c.validateSkills(bad)
 	c.validateRunTokens(bad)
 	c.Intake.Overlap.Validate(bad)
 	rs := c.Repos()

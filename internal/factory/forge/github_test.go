@@ -3060,3 +3060,56 @@ func TestPullRequestReadsDraftAndCreatePRSetsDraft(t *testing.T) {
 		t.Fatalf("CreatePR draft=true: %+v err=%v", created, err)
 	}
 }
+
+// D48: Other reads another repository with the same client, never writes, and refuses a name that
+// is not owner/name.
+func TestOtherReadsAnotherRepositoryAndNeverWrites(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	r := ghFake(t, map[string]string{"/repos/Acme/skills/commits/main": sha})
+	o, err := r.g.Other("Acme/skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := o.ResolveRef(t.Context(), "main"); err != nil || got != sha {
+		t.Fatalf("ResolveRef = %q, %v", got, err)
+	}
+	r.gh.mu.Lock()
+	r.gh.calls = nil
+	r.gh.mu.Unlock()
+	writes := map[string]error{
+		"AddLabels":  o.AddLabels(t.Context(), 1, "x"),
+		"Comment":    o.Comment(t.Context(), 1, "x"),
+		"CloseIssue": o.CloseIssue(t.Context(), 1),
+		"ClosePR":    o.ClosePR(t.Context(), 1),
+	}
+	for name, err := range writes {
+		if !errors.Is(err, errReadOnly) {
+			t.Errorf("%s through Other: %v, want the read-only refusal", name, err)
+		}
+	}
+	r.gh.mu.Lock()
+	defer r.gh.mu.Unlock()
+	for _, c := range r.gh.calls {
+		if !strings.HasPrefix(c, "GET ") {
+			t.Errorf("a non-read reached GitHub: %s", c)
+		}
+	}
+}
+
+func TestOtherRefusesWhatIsNotOwnerName(t *testing.T) {
+	r := newRig(t)
+	for _, repo := range []string{"", "skills", "a/b/c", "../x", "Acme/..", "Acme/.", "a b/c", "Acme/sk ills", "/skills"} {
+		if _, err := r.g.Other(repo); err == nil {
+			t.Errorf("Other(%q) accepted", repo)
+		}
+	}
+}
+
+func TestResolveRefRefusesAStrayRef(t *testing.T) {
+	r := newRig(t)
+	for _, ref := range []string{"a/b", "..", "a..b", "-x", "a b", strings.Repeat("a", 200)} {
+		if _, err := r.g.ResolveRef(t.Context(), ref); err == nil {
+			t.Errorf("ResolveRef(%q) accepted", ref)
+		}
+	}
+}

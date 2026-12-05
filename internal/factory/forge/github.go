@@ -1829,6 +1829,70 @@ func (g *GitHub) DefaultBranchHead(ctx context.Context) (string, error) {
 	return sha, nil
 }
 
+// refRE is a branch, tag or "HEAD" as one path segment of a commits read: no slash, space or ".." is
+// reachable, so a ref cannot steer the request to another route.
+var refRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ResolveRef is ref's commit as a bare sha, one commits read; an empty ref is the default branch's
+// head. Anything but a full lowercase sha is an error, as DefaultBranchHead's.
+func (g *GitHub) ResolveRef(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	if !refRE.MatchString(ref) || strings.Contains(ref, "..") {
+		return "", fmt.Errorf("forge: %q is not a ref name", ref)
+	}
+	sha, _, err := g.rest.Repositories.GetCommitSHA1(ctx, g.owner, g.name, ref, "")
+	g.mark(err)
+	if err != nil {
+		return "", wrap("resolve "+ref, err)
+	}
+	if !commitSHA.MatchString(sha) {
+		return "", errors.New("forge: the ref did not resolve to a commit sha")
+	}
+	return sha, nil
+}
+
+// readOnly refuses every request that is not a GET or HEAD before it leaves the process, so no
+// write method of a client built over it can reach GitHub (REST writes and GraphQL are POST, PUT,
+// PATCH or DELETE).
+type readOnly struct{ base http.RoundTripper }
+
+// errReadOnly is what a write through Other's client answers.
+var errReadOnly = errors.New("forge: this client reads another repository and never writes")
+
+func (r readOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return nil, errReadOnly
+	}
+	return r.base.RoundTrip(req)
+}
+
+// Other is the same authenticated REST client pointed at another owner/name, for reads of a
+// repository the factory does not own: a trusted skill source (skills design D48). It carries the
+// receiver's installation token, which GitHub honours on any public repository; plan 4 reads no
+// private source, and the caller checks visibility first. No write method may be called on it, and
+// none can succeed: its transport refuses every method but GET and HEAD. repo must be owner/name.
+func (g *GitHub) Other(repo string) (*GitHub, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	if !repoRE.MatchString(repo) || name == "." || name == ".." {
+		return nil, fmt.Errorf("forge: repository %q is not owner/name", repo)
+	}
+	o := &GitHub{api: g.api, plain: g.plain, agent: g.agent, owner: owner, name: name, now: g.now, tokens: g.tokens}
+	hc := o.authed(g.plain)
+	hc.Transport = readOnly{base: hc.Transport}
+	base := o.api.String()
+	var err error
+	if o.rest, err = github.NewClient(github.WithHTTPClient(hc), github.WithURLs(&base, &base),
+		github.WithUserAgent(o.agent)); err != nil {
+		return nil, fmt.Errorf("forge: %w", err)
+	}
+	v4hc := *hc
+	v4hc.Transport = statusRT{base: hc.Transport}
+	o.v4 = githubv4.NewEnterpriseClient(o.api.JoinPath("graphql").String(), &v4hc)
+	return o, nil
+}
+
 // commitSHA is a full lowercase commit id: the one ref FileAtCommit reads at.
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
