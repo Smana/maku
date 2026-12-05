@@ -138,6 +138,9 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 				}
 			}
 		}
+		if total == 0 {
+			b.WriteString("No lint notes.\n")
+		}
 		if total > shown {
 			fmt.Fprintf(&b, "\n%d more lint notes not shown.\n", total-shown)
 		}

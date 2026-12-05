@@ -111,3 +111,10 @@ func TestCellMakesNoBareLink(t *testing.T) {
 		}
 	}
 }
+
+func TestCommentSaysWhenTheLintFoundNothing(t *testing.T) {
+	got := Comment("abc", &Report{Max: "LOW", Complete: true}, nil, map[string][]skilllint.Note{"chart-bump": nil}, RequiredPinned, "main")
+	if !strings.Contains(got, "### Lint (informs only)\n\nNo lint notes.") {
+		t.Fatalf("comment %q", got)
+	}
+}
