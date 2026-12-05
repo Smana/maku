@@ -53,8 +53,8 @@ def parse(raw: str) -> Policy:
 
 
 ACCEPTANCE_MAX = 4 << 10
-HEADING = re.compile(r"^#{1,6}[ \t]*acceptance\b[^\n]*$", re.I | re.M)
-SECTION_END = re.compile(r"^(?:#{1,6}[ \t]|TASK-DATA-)", re.M)
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]*acceptance\b[^\n]*$", re.I | re.M)
+SECTION_END = re.compile(r"^(?: {0,3}#{1,6}[ \t]|TASK-DATA-)", re.M)
 FENCE = re.compile(r"^TASK-DATA-\S+$", re.M)
 # HR3: a paragraph whose first line starts `Acceptance:` (any case, optionally bold: `**Acceptance**:`,
 # `**Acceptance:**`), up to the next blank line or fence line. It may start on the label's line or on the

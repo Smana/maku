@@ -12,10 +12,11 @@ import (
 // first line starts "Acceptance:" (any case, optionally bold: "**Acceptance**:", "**Acceptance:**"),
 // running to the next blank line or fence line. The paragraph may start on the label's line or on the
 // line after it, so a label followed by a list states the list. The two readers share
-// images/maku-harness/tests/acceptance.
+// images/maku-harness/tests/acceptance. A heading may be indented up to three spaces, as CommonMark
+// allows (four make a code block): issue #86 indented its "## Acceptance check" by two.
 var (
-	acceptanceHeadingRE = regexp.MustCompile(`(?im)^#{1,6}[ \t]*acceptance\b[^\n]*$`)
-	sectionEnd          = regexp.MustCompile(`(?m)^(?:#{1,6}[ \t]|TASK-DATA-)`)
+	acceptanceHeadingRE = regexp.MustCompile(`(?im)^ {0,3}#{1,6}[ \t]*acceptance\b[^\n]*$`)
+	sectionEnd          = regexp.MustCompile(`(?m)^(?: {0,3}#{1,6}[ \t]|TASK-DATA-)`)
 	inlineAcceptance    = regexp.MustCompile(`(?im)^[ \t]*(?:\*\*|__)?acceptance(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$`)
 	paragraphEnd        = regexp.MustCompile(`(?m)\n[ \t]*\n|^TASK-DATA-\S+$`)
 )
