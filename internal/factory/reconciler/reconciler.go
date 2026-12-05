@@ -1279,6 +1279,10 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	if err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
 		return err
 	}
+	if t.Spec.SkillRequest != nil { // D15: one implementer and the request block, never a scoper
+		t.Spec.Template = "solo"
+		t.Spec.ScopeMode = string(config.ScopeOff)
+	}
 	if t.Spec.Outcome == config.OutcomePlanFirst && !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		t.Spec.ScopeMode = string(config.ScopeScoper)
 	}

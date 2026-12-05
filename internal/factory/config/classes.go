@@ -372,6 +372,9 @@ func ValidateClass(name string, cl Class, bad func(string, ...any)) { validateCl
 
 // validateClass reports one class's problems.
 func validateClass(name string, cl Class, bad func(string, ...any)) {
+	if name == "skill" {
+		bad("class skill is reserved for skill requests (skills design D15)")
+	}
 	if n := utf8.RuneCountInString(cl.Description); n > 280 {
 		bad("class %s: description is %d characters, at most 280", name, n)
 	}

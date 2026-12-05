@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 )
@@ -119,5 +120,18 @@ func TestAnUnownedRepositoryIsNotRead(t *testing.T) {
 	}
 	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "review") || !strings.Contains(out, tk.Spec.Repository) {
 		t.Fatalf("log %q", out)
+	}
+}
+
+// Skills design D15, preflight R3: a skill request is one implementer with no scoper, whatever the
+// workflow row says after triage.
+func TestASkillRequestStaysSoloAndUnscoped(t *testing.T) {
+	task := issueTask("3buqdlot", 7, "# Skill\n\n## Acceptance check\nthe skill exists")
+	task.Spec.SkillRequest = &v1alpha1.TaskSkillRequest{Kind: "generate", Sentence: "Release notes"}
+	g := newRig(t, task)
+	g.r.Cfg.Current().Loops = map[string]config.Loop{"default": {Scope: config.ScopeScoper}}
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if tk.Spec.Template != "solo" || tk.Spec.ScopeMode != "off" || tk.Spec.Steering != nil {
+		t.Fatalf("template %q mode %q steering %+v", tk.Spec.Template, tk.Spec.ScopeMode, tk.Spec.Steering)
 	}
 }
