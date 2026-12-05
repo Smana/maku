@@ -163,10 +163,26 @@ type LocalSkillReads struct {
 // errLocalTokenUnconfigured is a local-mode broker with no factory token configured (D33).
 var errLocalTokenUnconfigured = errors.New("no broker factory token configured")
 
-// localSystemRead reports whether p's factory reads use the broker's system token (D33): the one
-// unsponsored local human, carrying no token of its own, under human.mode local.
+// localOperator reports p is the one unsponsored local human under human.mode local (D33): local
+// sign-in refuses remote browsers, so it is the cluster's operator.
+func (s *Server) localOperator(p authn.Principal) bool {
+	return s.LocalSkills != nil && p.ID == authn.LocalPrincipal && p.Kind == envelope.ActorHuman && !p.Sponsored
+}
+
+// localSystemRead reports whether p's factory reads use the broker's system token (D33): the local
+// operator, carrying no token of its own.
 func (s *Server) localSystemRead(p authn.Principal) bool {
-	return s.LocalSkills != nil && p.AccessToken == "" && p.ID == authn.LocalPrincipal && p.Kind == envelope.ActorHuman && !p.Sponsored
+	return s.localOperator(p) && p.AccessToken == ""
+}
+
+// skillRepoStanding is repoStanding for the Skills tab: the local operator under human.mode local
+// reads, stops and resumes every repository's skills without a GitHub account link (D33); every
+// other caller is held to GitHub, as everywhere else. Only the skills routes widen it.
+func (s *Server) skillRepoStanding(ctx context.Context, p authn.Principal, repository string) (read, write bool, login string, err error) {
+	if s.localOperator(p) {
+		return true, true, "", nil
+	}
+	return s.repoStanding(ctx, p, repository)
 }
 
 // localSystemToken is the broker's factory token, re-read from LocalSkills.TokenFile at each call:
@@ -230,7 +246,7 @@ func (s *Server) skillStanding(w http.ResponseWriter, r *http.Request, p authn.P
 		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
 		return skillViewer{}, false
 	}
-	read, write, _, err := s.repoStanding(r.Context(), p, repo)
+	read, write, _, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
 		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
@@ -429,7 +445,7 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 	if !decodeLessonJSON(w, r, &in) {
 		return
 	}
-	_, write, login, err := s.repoStanding(r.Context(), p, repo)
+	_, write, login, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
 		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
