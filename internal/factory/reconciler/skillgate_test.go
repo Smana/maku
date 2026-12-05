@@ -219,12 +219,14 @@ func TestAFailedSkillScanHoldsAsSkillSecurity(t *testing.T) {
 		statuses []forge.Status
 		want     string
 	}{
-		"a failed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "failure", Creator: merger}}, "skill_security"},
-		"a passed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: merger}}, "skill_path"},
+		"a failed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "FAILURE", Creator: merger}}, "skill_security"},
+		"a scan in error":              {[]forge.Status{{Context: skillscan.StatusContext, State: "ERROR", Creator: merger}}, "skill_security"},
+		"a failed scan, REST's casing": {[]forge.Status{{Context: skillscan.StatusContext, State: "failure", Creator: merger}}, "skill_security"},
+		"a passed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "SUCCESS", Creator: merger}}, "skill_path"},
 		"not yet scanned":              {nil, "skill_path"},
-		"a scan pending":               {[]forge.Status{{Context: skillscan.StatusContext, State: "pending", Creator: merger}}, "skill_path"},
-		"a foreign success (C2)":       {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: "someone-else"}}, "skill_security"},
-		"the merger's, another casing": {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: "Ogenki-Agent-Merger[bot]"}}, "skill_path"},
+		"a scan pending":               {[]forge.Status{{Context: skillscan.StatusContext, State: "PENDING", Creator: merger}}, "skill_path"},
+		"a foreign success (C2)":       {[]forge.Status{{Context: skillscan.StatusContext, State: "SUCCESS", Creator: "someone-else"}}, "skill_security"},
+		"the merger's, another casing": {[]forge.Status{{Context: skillscan.StatusContext, State: "SUCCESS", Creator: "Ogenki-Agent-Merger[bot]"}}, "skill_path"},
 	} {
 		inputs := func(t *testing.T) ArmInputs {
 			in := upkeepPathInputs(t, stats, false, "")

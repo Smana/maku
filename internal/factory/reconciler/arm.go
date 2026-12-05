@@ -839,11 +839,13 @@ func touchesSteering(stats []forge.FileStat) bool {
 // skillHold is the reason a head that changes a run skill is handed off with (D22, D45):
 // skill_security when its maku/skill-scan failed (a high finding, or a scan that could not answer:
 // S1), or when that status is present from anyone but the merger App, whose status alone counts
-// (C2); skill_path otherwise, the merger's pending and no status included.
+// (C2); skill_path otherwise, the merger's pending and no status included. The state is compared
+// in any casing: Checks carries GraphQL's (FAILURE, ERROR), REST writes failure, and an error
+// holds as a failure does.
 func skillHold(in ArmInputs, rc *config.Repository) string {
 	state, creator := in.Checks.StatusOf(skillscan.StatusContext)
 	switch {
-	case state == "failure":
+	case strings.EqualFold(state, "failure") || strings.EqualFold(state, "error"):
 		return skillscan.HoldReason
 	case state != "" && (rc == nil || !forge.SameLogin(creator, rc.Merge.MergerLogin)):
 		return skillscan.HoldReason
