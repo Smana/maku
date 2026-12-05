@@ -1048,6 +1048,8 @@ Routines with `probe.kind: issues` (such as `kb-gaps`) list the repository's ope
 
 Cron runs reserve from `budgets.upkeepDailyUSD` (`system:upkeep`, defaulting to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend), while manual runs charge `github:<login>` when `budgets.perPerson.enabled` is on. `caps.upkeepAwaitingHumanWIP` (defaults to `max(1, awaitingHumanWIP / 2)`) caps routine PRs in `AwaitingHuman` without starving non-routine queued tasks. Observability exposes `maku_factory_routine_runs_total`, `maku_factory_routine_skips_total`, `maku_factory_routine_prompt_reads_total`, `maku_factory_routine_config_writes_total`, `maku_factory_routine_usd_total`, `maku_factory_routine_paused`, and `maku_factory_routine_merge_rate`.
 
+Skill requests are counted as `maku_factory_skill_requests_total{kind, outcome}`: `kind` is `generate`, `import` or `remove`, `outcome` is `opened`, `refused` or `error`. The counter carries no repository or skill name.
+
 ## Escalation, reminders and stale tasks
 
 The factory re-reads the pull request right before starting the next run so newly submitted reviews join its brief and reviews dismissed beforehand are skipped (a review dismissed after being queued still drives that run).

@@ -146,14 +146,17 @@ A skill that breaks a rule is not offered; `skills_pinned` names it with its cod
 
 ## Changes to a skill
 
+To have the factory draft a skill as a pull request, see [Request a skill](request-a-skill.md).
+
 A pull request an agent opens that adds, changes, renames or removes anything under
 `.agents/skills/` is held for a maintainer with reason `skill_path`. Skills change only by a
 maintainer's merge.
 
 ## Limits
 
-- The working tree still holds the branch's own copy of `.agents/skills/`: a run can read it as an
-  ordinary file. The rules tell the agent to use `skill_load`, which serves the reviewed copy.
+- A run's checkout leaves `.agents/skills/` out, so a run cannot read its branch's copy as an ordinary
+  file; `skill_load` serves the reviewed copy. The exception is a skill request's run, which needs
+  the existing skills to write a new one: its checkout keeps the directory.
 - Both harnesses' own skill features stay off; skills reach a run only through `skill_load`.
 - A run started before a skill merged keeps its pin; the next run sees the change.
 - Runs requested through `POST /v1/runs` are not offered skills in this version; only task runs are.

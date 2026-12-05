@@ -59,6 +59,9 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 |---|---|
 | `unauthorised_labeller` | The label was not a maintainer's: ask one to apply it |
 | `edited_after_label` | The issue changed after the label: re-apply it |
+| `skill_request_invalid` | The issue's `skill:` line breaks the grammar: fix it and re-apply the label |
+| `skill_request_not_maintainer` | A skill request needs a maintainer's label |
+| `skill_request_unsupported` | Only `skill: generate` is acted on in this version |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
 

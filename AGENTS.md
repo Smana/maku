@@ -213,14 +213,18 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | untrusted text defused to a fixpoint; task names and room ids |
 | Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
-| Intake | `internal/factory/catalogue`, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
+| Intake | `internal/factory/skillrequest` | a skill request's grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |
+, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
 | Tasks | `api/factory/v1alpha1` | `Task` types and deepcopy; CRD generated into `config/crd/` |
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | the `AgentRun` claim; the stop object |
 | Tasks | `internal/factory/steering` | a task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | the budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | a class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
-| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
+| Gate | `internal/factory/skillref` | the paths and `task`/`make` targets a skill cites, found or missing at a pull request's head; informs, never blocks |
+| Gate | `internal/factory/skillpin` | the run skills a role is offered on the default branch: head commit, each skill validated once per git tree, at most 20 by name |
+| Gate | `internal/skills` | the Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, the limits, the pin; Kubernetes-free |
+ | the per-decision record: the values each declared row read, so the tally can replay a cap |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/narrate/notify` | a narration event's notification class (needs_you, changed, done), Kubernetes-free; `narrate` re-exports it |
