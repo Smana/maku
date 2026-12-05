@@ -1140,6 +1140,23 @@ Owner's verdict: go, with one fix before plan 3: the scoper's skill list leaves 
 Logged for later: the CLI's OFFERED and LOADED columns repeat their labels and LAST LOAD shows the
 date only; `task demo` should configure a separate CLI config; the minors parked in plan 2's ledger.
 
+### Trial 3, generation, 2026-12-05
+
+Run on the local demo (`v0.59.2-pr900.d279233c`), on the owner's trial repository. The web request and codify forms were removed before the trial (D37), so the request was filed as an issue.
+
+| Step | Seen |
+|---|---|
+| Issue #86 with `skill: generate …` first, label `factory/ready` | First attempt escalated `needs_author` at intake: a terminal paste indented every heading by two spaces and the acceptance reader did not see `## Acceptance check`. Fixed in `d279233c` (headings indented up to three spaces are read) |
+| The run's pull request | #87, then #88 after the fix: one directory, `.agents/skills/terraform-fmt-validate/` (`SKILL.md` and a script), the four body sections, "Already documented" listing the README, Taskfile, pre-commit config and CI workflow. Owner: "looks fine" |
+| Stall | The first run was marked `stalled` after pushing and opening #87: the completion judge cannot see the skill validator or reference check, so it answered "not yet" every round, and the step up rewrote the template to `pair`. Fixed in `d7baecd4`: a skill request runs solo with no completion judge, on every profile change |
+| Reference comment | Every cited path and `task` target found at the head; "valid at this head" |
+| Held for a human | #88: `maku/merge-gate` "skill: a human decides" (`skill_path`), task `AwaitingHuman` |
+| Codify lessons, non-maintainer refusal | Not run on the demo (lessons off, one account); covered by tests |
+
+Demo finding: `task demo` names the required check `ci` in the ruleset and in the factory's `requiredChecks`, `leakScanCheck` and `verifyChecks`; a repository whose workflow reports another name waits on `ci_pending` forever.
+
+**Go / no-go:** go, owner, 2026-12-05. The drafted skill was one the owner would accept, and it ends held for a human.
+
 ## Possible later directions
 
 Only if use asks for them: binding a skill to a task class so it is always injected, should trial 1
