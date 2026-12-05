@@ -112,15 +112,18 @@ demo_provider() {
 
 # demo_render_values OUT [CHECK [APP_ID]]: the demo's values file, mode 0600. CHECK (default ci) is the
 # required CI check's name, quoted into the three merge keys; APP_ID (default 15368) is validated here.
-# The rest comes from the environment: From the environment: DEMO_SLUG, DEMO_REPO,
+# The rest comes from the environment: DEMO_SLUG, DEMO_REPO,
 # DEMO_LOGIN, DEMO_ISSUER (the cluster's ServiceAccount issuer, for the model gateway), MODEL_BASE_URL,
 # MODEL_NAME, MODEL_API_KEY, GITHUB_APP_ID, GITHUB_APP_KEY_FILE, and
 # optionally DEMO_SHADOW (true, the default, or false: live merging for docs-links), and the five image
 # tags DEMO_TAG_BROKER, DEMO_TAG_RUN_CONTROLLER, DEMO_TAG_HARNESS, DEMO_TAG_BRIDGE, DEMO_TAG_FACTORY
-# (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). Helm replaces a list whole, so the whole repositories[0] entry is here.
+# (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). DEMO_SKILL_SCAN=1
+# turns the skill scan on, with DEMO_TAG_SKILLSPECTOR (the same shape) and the NetworkPolicy isolation
+# k3s and kind enforce. Helm replaces a list whole, so the whole repositories[0] entry is here.
 demo_render_values() {
   local out=$1 check=${2:-ci} app_id=${3:-15368} q bot shadow=${DEMO_SHADOW:-true} prov=() _line
   demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
+  demo_skill_scan_on && { [[ ${DEMO_TAG_SKILLSPECTOR:-} == *@sha256:* ]] || { echo "DEMO_SKILL_SCAN=1 needs DEMO_TAG_SKILLSPECTOR (<version>@sha256:<digest>)" >&2; return 1; }; }
   [[ -n $check ]] || { echo "DEMO_CI_CHECK must not be empty" >&2; return 1; }
   [[ $shadow == true || $shadow == false ]] || { echo "DEMO_SHADOW is true or false" >&2; return 1; }
   [[ -r ${GITHUB_APP_KEY_FILE:-} ]] || { echo "the App key file is not readable" >&2; return 1; }
@@ -165,6 +168,9 @@ demo_render_values() {
       echo "  config:"
       echo "    factoryLogin: $($q "$bot")"
       echo "    agentsLogin: $($q "$bot")"
+      if demo_skill_scan_on; then
+        echo "    skillScan: {enabled: true, image: $($q "ghcr.io/smana/maku-skillspector:$DEMO_TAG_SKILLSPECTOR"), isolation: networkpolicy}"
+      fi
       echo "    repositories:"
       echo "      - name: $($q "$DEMO_REPO")"
       echo "        maintainers: [$($q "$DEMO_LOGIN")]"
@@ -212,19 +218,33 @@ demo_issue_field() {
 # demo_ci_app_id_valid ID: digits only (a GitHub App's integration id).
 demo_ci_app_id_valid() { [[ $1 =~ ^[0-9]+$ ]]; }
 
-# demo_ruleset_json CHECK APP_ID: the ruleset the demo adds (owner decision D2): pull requests, and the
-# repository's CI check CHECK from GitHub App APP_ID (the template's GitHub Actions `ci`, 15368) on the
-# default branch. Never maku/merge-gate.
+# demo_skill_scan_on: DEMO_SKILL_SCAN=1 (trial 4: the skill scan and its required status).
+demo_skill_scan_on() { [[ ${DEMO_SKILL_SCAN:-} == 1 ]]; }
+
+# demo_ruleset_json CHECK APP_ID [SCAN_APP_ID]: the ruleset the demo adds (owner decision D2): pull
+# requests, and the repository's CI check CHECK from GitHub App APP_ID (the template's GitHub Actions
+# `ci`, 15368) on the default branch. With SCAN_APP_ID (the merger App, DEMO_SKILL_SCAN=1), also
+# maku/skill-scan from that App: D45's hold. Never maku/merge-gate.
 demo_ruleset_json() {
-  local check=${1:-ci} app_id=${2:-15368}
+  local check=${1:-ci} app_id=${2:-15368} scan_id=${3:-}
   demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
-  jq -n --arg ctx "$check" --argjson id "$app_id" '{
+  [[ -z $scan_id ]] || demo_ci_app_id_valid "$scan_id" || { echo "the merger App id must be digits only, not '$scan_id'" >&2; return 1; }
+  jq -n --arg ctx "$check" --argjson id "$app_id" --arg scan "$scan_id" '{
     name: "maku-demo", target: "branch", enforcement: "active",
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
     rules: [
       {type: "pull_request", parameters: {required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false}},
-      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: [{context: $ctx, integration_id: $id}]}}
+      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: ([{context: $ctx, integration_id: $id}] + (if $scan == "" then [] else [{context: "maku/skill-scan", integration_id: ($scan | tonumber)}] end))}}
     ]}'
+}
+
+# demo_values_files DEMO_VALUES VALUES [EXTRA]: helm's -f arguments, one per line, in order: the chart's
+# demo values, the rendered values, then EXTRA (DEMO_VALUES_EXTRA: trial settings such as trustedSources
+# that survive a re-run) last, so it wins. An EXTRA that is not a readable file fails.
+demo_values_files() {
+  [[ -z ${3:-} || ( -f $3 && -r $3 ) ]] || { echo "DEMO_VALUES_EXTRA '$3' is not a readable file" >&2; return 1; }
+  printf -- '-f\n%s\n-f\n%s\n' "$1" "$2"
+  [[ -z ${3:-} ]] || printf -- '-f\n%s\n' "$3"
 }
 
 # demo_pid_is_forward PID: is PID alive and a kubectl port-forward (guards against pid reuse)?

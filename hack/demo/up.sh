@@ -18,9 +18,15 @@
 #   DEMO_CI_CHECK=ci DEMO_CI_APP_ID=15368     the CI check the merge gate requires, and the id of the GitHub App that
 #                                             reports it (defaults: the template's GitHub Actions `ci`); set both for a
 #                                             repository whose workflow reports another name
+#   DEMO_SKILL_SCAN=1                         the skill scan (trial 4): the maku-skillspector image pinned like the
+#                                             others, NetworkPolicy isolation, and maku/skill-scan from the demo's App
+#                                             required by the ruleset; DEMO_SKILL_SCAN=0 undoes it
+#   DEMO_VALUES_EXTRA=FILE                    a values file applied last (trial settings such as trustedSources);
+#                                             absolute or relative to this checkout; DEMO_VALUES_EXTRA=none drops it
 #   DEMO_NO_GH=1                              never use gh, never write to GitHub
 #   DEMO_LOGIN                                the GitHub login allowed to file work
-# .demo/answers.env (0600) keeps your answers, the model key included, so a re-run does not ask again;
+# .demo/answers.env (0600) keeps your answers, the model key included, and the four DEMO_CI_CHECK,
+# DEMO_CI_APP_ID, DEMO_SKILL_SCAN and DEMO_VALUES_EXTRA settings, so a re-run does not ask again;
 # task demo:down removes it. .demo/values.yaml (0600) holds the model key and the App key too.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -31,12 +37,19 @@ ROOT="$PWD"
 . hack/demo/lib.sh
 demo_env_load "$ROOT/.env" MODEL_BASE_URL MODEL_NAME MODEL_API_KEY DEMO_REPO DEMO_LOGIN DEMO_SLUG \
   GITHUB_APP_ID GITHUB_APP_KEY_FILE CLUSTER MAKU_VERSION DEMO_LIVE DEMO_NO_GH DEMO_CONFIRM_CONTEXT \
-  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID
-DEMO_CI_CHECK="${DEMO_CI_CHECK:-ci}"
-DEMO_CI_APP_ID="${DEMO_CI_APP_ID:-15368}"
-demo_ci_app_id_valid "$DEMO_CI_APP_ID" || { echo "DEMO_CI_APP_ID must be digits only (a GitHub App id), not '$DEMO_CI_APP_ID'" >&2; exit 1; }
+  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA
 
 DEMO_DIR="$ROOT/.demo"
+# The settings an earlier run kept: the environment and .env still win.
+demo_env_load "$DEMO_DIR/answers.env" DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA
+DEMO_CI_CHECK="${DEMO_CI_CHECK:-ci}"
+DEMO_CI_APP_ID="${DEMO_CI_APP_ID:-15368}"
+DEMO_SKILL_SCAN="${DEMO_SKILL_SCAN:-0}"
+DEMO_VALUES_EXTRA="${DEMO_VALUES_EXTRA:-none}"
+demo_ci_app_id_valid "$DEMO_CI_APP_ID" || { echo "DEMO_CI_APP_ID must be digits only (a GitHub App id), not '$DEMO_CI_APP_ID'" >&2; exit 1; }
+[[ $DEMO_SKILL_SCAN == 0 || $DEMO_SKILL_SCAN == 1 ]] || { echo "DEMO_SKILL_SCAN is 0 or 1, not '$DEMO_SKILL_SCAN'" >&2; exit 1; }
+[[ $DEMO_VALUES_EXTRA == none || -r $DEMO_VALUES_EXTRA ]] || { echo "DEMO_VALUES_EXTRA '$DEMO_VALUES_EXTRA' is not readable (none drops it)" >&2; exit 1; }
+export DEMO_SKILL_SCAN
 NS=maku
 NAME=maku-demo
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.0-k3s1}"
@@ -75,6 +88,7 @@ resolve() {
   printf -v "$var" %s "$v"
   save_answer "$var"
 }
+for _s in DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA; do save_answer "$_s"; done
 
 # ---------------------------------------------------------------------------------------------
 preflight() {
@@ -218,14 +232,21 @@ seed_github() {
   else
     echo "    the repository has open issues: none seeded"
   fi
-  if gh api "repos/$DEMO_REPO/rulesets" --jq '.[].name' 2>/dev/null | grep -qxF maku-demo; then
-    echo "    the ruleset maku-demo exists"
-  else
-    if demo_ruleset_json "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID" | gh api -X POST "repos/$DEMO_REPO/rulesets" --input - >/dev/null 2>&1; then
-      echo "    added the ruleset maku-demo: pull requests and the check $DEMO_CI_CHECK (app $DEMO_CI_APP_ID)"
+  local rs rs_id scan_id='' checks="the check $DEMO_CI_CHECK (app $DEMO_CI_APP_ID)"
+  if demo_skill_scan_on; then scan_id=$GITHUB_APP_ID; checks+=" and maku/skill-scan (app $scan_id)"; fi
+  rs=$(demo_ruleset_json "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID" "$scan_id") || die "could not render the ruleset"
+  rs_id=$(gh api "repos/$DEMO_REPO/rulesets" --jq '.[] | select(.name == "maku-demo") | .id' 2>/dev/null | head -1 || true)
+  if [[ $rs_id =~ ^[0-9]+$ ]]; then
+    # The demo made it: keep it to what this run renders (a changed check, the scan turned on or off).
+    if gh api -X PUT "repos/$DEMO_REPO/rulesets/$rs_id" --input - <<<"$rs" >/dev/null 2>&1; then
+      echo "    updated the ruleset maku-demo: pull requests and $checks"
     else
-      warn "could not add the ruleset (admin rights needed): require pull requests and the check '$DEMO_CI_CHECK' (GitHub App $DEMO_CI_APP_ID; set DEMO_CI_CHECK and DEMO_CI_APP_ID to change them) on the default branch by hand"
+      warn "could not update the ruleset maku-demo (admin rights needed): make it require pull requests and $checks by hand"
     fi
+  elif gh api -X POST "repos/$DEMO_REPO/rulesets" --input - <<<"$rs" >/dev/null 2>&1; then
+    echo "    added the ruleset maku-demo: pull requests and $checks"
+  else
+    warn "could not add the ruleset (admin rights needed): require pull requests and $checks (set DEMO_CI_CHECK and DEMO_CI_APP_ID to change the CI check) on the default branch by hand"
   fi
 }
 
@@ -268,7 +289,8 @@ repository() {
         repository that names it; the template already has it)
       - open the issues of examples/demo-repo/ISSUES.md if the repository has none
       - add a ruleset on the default branch: require pull requests and the status check "$DEMO_CI_CHECK"
-        from GitHub App $DEMO_CI_APP_ID, set with DEMO_CI_CHECK and DEMO_CI_APP_ID (never maku/merge-gate)
+        from GitHub App $DEMO_CI_APP_ID, set with DEMO_CI_CHECK and DEMO_CI_APP_ID (never maku/merge-gate)$(
+  ! demo_skill_scan_on || printf '\n        and, with DEMO_SKILL_SCAN=1, the status check "maku/skill-scan" from GitHub App %s' "$GITHUB_APP_ID")
 MSG
   fi
   if [[ $APP_FROM_FLOW == 1 ]]; then
@@ -368,7 +390,10 @@ install_chart() {
   else
     warn "ghcr.io/smana/maku-opencode:$v could not be read (not released, or the registry did not answer): the OpenCode harness will be unavailable; the demo goes on without it"
   fi
-  export DEMO_TAG_BROKER DEMO_TAG_RUN_CONTROLLER DEMO_TAG_HARNESS DEMO_TAG_BRIDGE DEMO_TAG_FACTORY DEMO_TAG_OPENCODE
+  # The skill scan (DEMO_SKILL_SCAN=1) runs the scanner at the same version, pinned the same way.
+  DEMO_TAG_SKILLSPECTOR=""
+  if demo_skill_scan_on; then DEMO_TAG_SKILLSPECTOR=$(pin maku-skillspector); fi
+  export DEMO_TAG_BROKER DEMO_TAG_RUN_CONTROLLER DEMO_TAG_HARNESS DEMO_TAG_BRIDGE DEMO_TAG_FACTORY DEMO_TAG_OPENCODE DEMO_TAG_SKILLSPECTOR
   DEMO_LIVE=${DEMO_LIVE:-$(demo_env_get DEMO_LIVE "$DEMO_DIR/answers.env")}
   save_answer DEMO_LIVE
   DEMO_SHADOW=true
@@ -421,7 +446,12 @@ install_chart() {
   fi
   hl upgrade --install af-crds "$crds_chart" -n "$NS" --create-namespace --timeout 2m >/dev/null
   kc wait --for=condition=Established crd -l app.kubernetes.io/part-of=agent-factory --timeout=120s >/dev/null
-  hl upgrade --install af "$af_chart" -n "$NS" --create-namespace -f "$demo_vals" -f "$DEMO_DIR/values.yaml" --timeout 5m >/dev/null
+  local vf=() _f extra=$DEMO_VALUES_EXTRA
+  [[ $extra != none ]] || extra=''
+  while IFS= read -r _f; do vf+=("$_f"); done < <(demo_values_files "$demo_vals" "$DEMO_DIR/values.yaml" "$extra")
+  [[ ${#vf[@]} -ge 4 ]] || die "DEMO_VALUES_EXTRA '$extra' is not a readable file"
+  [[ -z $extra ]] || echo "    applying $extra last (DEMO_VALUES_EXTRA)"
+  hl upgrade --install af "$af_chart" -n "$NS" --create-namespace "${vf[@]}" --timeout 5m >/dev/null
   echo "    waiting for the workloads"
   rollout sts/rooms-db
   rollout deploy/room-broker

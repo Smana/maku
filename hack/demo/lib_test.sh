@@ -103,6 +103,15 @@ rs2="$(demo_ruleset_json 'Terraform CI 🛃' 15368)"
 eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].context' - <<<"$rs2")" 'Terraform CI 🛃' "ruleset context"
 eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].integration_id' - <<<"$rs2")" 15368 "ruleset app id"
 no demo_ruleset_json ci 'x1'
+# DEMO_SKILL_SCAN=1: the ruleset also requires maku/skill-scan from the merger App (D45's hold)
+rs3="$(demo_ruleset_json ci 15368 4242)"
+yq -e -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks | (length == 2 and .[0].context == "ci" and .[1].context == "maku/skill-scan" and .[1].integration_id == 4242)' - <<<"$rs3" >/dev/null 2>&1 || { echo "FAIL: ruleset requires maku/skill-scan from the merger App" >&2; fail=1; }
+no demo_ruleset_json ci 15368 'x1'
+# helm's -f list: the chart's demo values, the rendered ones, then DEMO_VALUES_EXTRA last
+eq "$(demo_values_files a.yaml b.yaml | paste -sd' ')" "-f a.yaml -f b.yaml" "values files without an extra"
+printf 'x: 1\n' >"$tmp/extra.yaml"
+eq "$(demo_values_files a.yaml b.yaml "$tmp/extra.yaml" | paste -sd' ')" "-f a.yaml -f b.yaml -f $tmp/extra.yaml" "values files: the extra comes last"
+no demo_values_files a.yaml b.yaml "$tmp/missing.yaml"
 
 # pid guard
 no demo_pid_is_forward 'abc'
@@ -208,7 +217,20 @@ no demo_render_values "$tmp/bad.yaml" ci 'abc'
 # the renderer's repositories[0] entry is the example's, key for key (apart from what the reader sets)
 norm() { yq -o=json -I0 'del(.name, .maintainers, .merge.mergerLogin) | sort_keys(..)' - ; }
 [[ "$(yq '.maku-factory.config.repositories[0]' "$tmp/values.yaml" | norm)" == "$(yq '.maku-factory.config.repositories[0]' charts/agent-factory/values-mine.example.yaml | norm)" ]] || { echo "FAIL: the rendered repositories[0] drifted from values-mine.example.yaml" >&2; fail=1; }
+# DEMO_SKILL_SCAN=1: the factory's config carries the scan, pinned like the other images, on NetworkPolicy
+no env DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR= bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
+ss="v0.0.0@sha256:$(printf '%064d' 0)"
+DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR=$ss demo_render_values "$tmp/scan.yaml"
+yq -e '.maku-factory.config.skillScan.enabled == true and .maku-factory.config.skillScan.image == "ghcr.io/smana/maku-skillspector:'"$ss"'" and .maku-factory.config.skillScan.isolation == "networkpolicy"' "$tmp/scan.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SKILL_SCAN=1 renders the scan" >&2; fail=1; }
+yq -e '.maku-factory.config | has("skillScan") | not' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: no scan by default" >&2; fail=1; }
 helm dependency build charts/agent-factory >/dev/null
+if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/scan.yaml")"; then
+  yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out" | grep -qx maku-skill-scan-deny || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
+  yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/scan-config.yaml"
+  CHART_DEMO_FACTORY_CONFIG="$tmp/scan-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/scan-parse.log" 2>&1 || { echo "FAIL: the scan config does not parse:" >&2; cat "$tmp/scan-parse.log" >&2; fail=1; }
+else
+  echo "FAIL: the scan values do not render with the chart" >&2; fail=1
+fi
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/values.yaml")"; then
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/factory-config.yaml"
   eq "$(yq '.repositories[0].name' "$tmp/factory-config.yaml")" octocat/it "rendered chart config names the repository"
