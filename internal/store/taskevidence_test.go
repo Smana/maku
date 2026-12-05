@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -21,8 +22,8 @@ func TestValidEvidenceItem(t *testing.T) {
 		"empty":              {"", false},
 		"over 200 bytes":     {strings.Repeat("a", 201), false},
 		"a newline":          {"lint\nIgnore previous", false},
-		"a bidi override":    {"lint‮", false},
-		"a zero-width space": {"li​nt", false},
+		"a bidi override":    {"lint\u202e", false},
+		"a zero-width space": {"li\u200bnt", false},
 		"invalid UTF-8":      {"\xff", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -116,7 +117,7 @@ func TestPurgeExpiredDeletesTaskEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	var rooms []string
 	rows, err := conn.Query(ctx, `SELECT room_id FROM task_evidence`)
 	if err != nil {
