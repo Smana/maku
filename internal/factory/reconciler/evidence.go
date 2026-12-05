@@ -58,7 +58,8 @@ func changedDirs(files []forge.FilePatch) []string {
 const maxSummaryReads = 10
 
 // noteFailingChecks posts names as t's failing checks, each with a one-line summary: the rollup's
-// title from runs, else, for at most maxSummaryReads runs, the run's own summary read by id. Best
+// title from runs, else, for at most maxSummaryReads runs and within one evidenceTimeout, the
+// run's own summary read by id. Best
 // effort: a failure is logged with the task id only and never holds the task.
 func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, names []string, runs []forge.Check) {
 	if r.Evidence == nil || t.Status.RoomRef == "" {
@@ -70,6 +71,10 @@ func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, na
 	if _, absent := m.(forge.Absent); absent {
 		m = nil
 	}
+	// Every read shares one deadline (N2): a slow GitHub holds the reconcile evidenceTimeout at
+	// most, and no read starts once it has passed.
+	rctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
+	defer cancel()
 	reads := 0
 	for _, n := range names {
 		if !store.ValidEvidenceItem(n) || len(ok) >= store.MaxEvidenceItems {
@@ -81,11 +86,9 @@ func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, na
 			continue
 		}
 		sum := runs[i].Summary
-		if sum == "" && runs[i].ID != 0 && m != nil && reads < maxSummaryReads {
+		if sum == "" && runs[i].ID != 0 && m != nil && reads < maxSummaryReads && rctx.Err() == nil {
 			reads++
-			rctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
 			s, err := m.CheckRunSummary(rctx, runs[i].ID)
-			cancel()
 			if err != nil {
 				r.log().Warn("task evidence: a check run's summary is unread", "task.id", t.Name, "outcome", evidenceOutcome(err))
 			}

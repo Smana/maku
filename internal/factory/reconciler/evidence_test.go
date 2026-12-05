@@ -211,3 +211,38 @@ func TestNoteFailingChecksReadsMissingSummariesBounded(t *testing.T) {
 		t.Fatalf("sent %+v", ev2.sent)
 	}
 }
+
+// slowSummaries blocks each CheckRunSummary until its context ends, counting the calls.
+type slowSummaries struct {
+	*forgetest.Fake
+	calls int
+}
+
+func (s *slowSummaries) CheckRunSummary(ctx context.Context, _ int64) (string, error) {
+	s.calls++
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// N2: every summary read of one post shares one deadline: once it passes, no further read starts,
+// so a slow GitHub holds a fixCI reconcile for at most that deadline, not one per run.
+func TestNoteFailingChecksSummaryReadsShareOneDeadline(t *testing.T) {
+	ev := &fakeEvidence{}
+	m := &slowSummaries{Fake: forgetest.NewFake()}
+	r := &Reconciler{Evidence: ev, Merger: m}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
+	var names []string
+	var runs []forge.Check
+	for i := range 5 {
+		name := fmt.Sprintf("job-%d", i)
+		names = append(names, name)
+		runs = append(runs, forge.Check{ID: int64(10 + i), Name: name})
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	r.noteFailingChecks(ctx, tk, names, runs)
+	if m.calls != 1 || time.Since(start) > 2*time.Second {
+		t.Fatalf("%d reads in %v, want one under the shared deadline", m.calls, time.Since(start))
+	}
+}
