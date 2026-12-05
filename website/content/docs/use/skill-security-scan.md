@@ -26,10 +26,11 @@ ignored, and so is an edited override.
 
 Every head is compared against the repository's default branch, whatever the pull request's base.
 A transient GitHub read posts nothing and is retried: the missing required status keeps the merge
-blocked meanwhile.
+blocked meanwhile. So does a scan that could not start, such as a missing deny policy or a
+Kubernetes API error: the status stays pending and the factory retries after a backoff.
 
-Prerequisites: Cilium in the cluster (without its CRDs the scan cannot run and every skill pull
-request is held, `not_run`), or `skillScan.isolation: networkpolicy`; the merger App with
+Prerequisites: Cilium in the cluster (without its CRDs the scan cannot run: every skill pull
+request stays pending, each try logged as `not_run`), or `skillScan.isolation: networkpolicy`; the merger App with
 `statuses: write`; and a branch ruleset requiring `maku/skill-scan` **from the merger App**
 (GitHub's "expected source"), so a status posted by any other token does not satisfy it. A ruleset
 cannot require a check by path: it applies to every pull request on the branch, so the factory

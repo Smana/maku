@@ -209,14 +209,20 @@ func TestSkillScanSmokeRunsTheJobsWrapper(t *testing.T) {
 	}
 }
 
-// maku/skill-scan is the merger App's status: its token asks statuses: write once the scan is on.
+// maku/skill-scan is the merger App's status: its token asks statuses: write once the scan is on,
+// as it does for maku/merge-gate alone.
 func TestMergerPostsStatusUnderSkillScan(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg  config.Config
 		want bool
 	}{
-		"neither":        {},
-		"the skill scan": {cfg: config.Config{SkillScan: config.SkillScan{Enabled: true, Image: scanDigest}}, want: true},
+		"neither": {},
+		"a repository with the gate status off": {cfg: config.Config{Repositories: []config.Repository{
+			{Name: "o/r", Merge: config.Merge{GateStatus: new(false)}}}}},
+		"the gate status only": {cfg: config.Config{Repositories: []config.Repository{{Name: "o/r"}}}, want: true},
+		"the skill scan":       {cfg: config.Config{SkillScan: config.SkillScan{Enabled: true, Image: scanDigest}}, want: true},
+		"the skill scan, the gate status off": {cfg: config.Config{SkillScan: config.SkillScan{Enabled: true, Image: scanDigest},
+			Repositories: []config.Repository{{Name: "o/r", Merge: config.Merge{GateStatus: new(false)}}}}, want: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := mergerScopeFor(&tc.cfg, "o/r").status; got != tc.want {
