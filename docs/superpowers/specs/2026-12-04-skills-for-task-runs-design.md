@@ -555,7 +555,7 @@ The lint lives in `internal/factory/skilllint`. It is pure and Kubernetes-free, 
 | `frontmatter` | `skills.Parse` refuses it (the error's code, never the text) |
 | `keys` | a frontmatter key outside `name`, `description`, `license`, `allowed-tools`, `compatibility` and `metadata` |
 | `description_short` | the description is under 40 bytes |
-| `description_when` | the description has no "use when", "use for" or "use to" phrase, nor a "when <subject>" clause (a bare "for" or "when" does not count) |
+| `description_when` | the description has no "use when", "use for" or "use to" phrase, nor a clause opening with when, before, after, whenever or if followed by a word (D53) |
 | `body_size` | `SKILL.md` is over 500 lines, or over 80% of `skills.MaxSkillMD` |
 | `script_missing` | a `scripts/…` or `./…` path in backticks or a relative Markdown link names no file in the directory |
 | `network_call` | a script line matches `curl`, `wget`, `Invoke-WebRequest`, `nc `, `requests.`, `urllib`, `http.Get`, `fetch(` or `/dev/tcp/` |
