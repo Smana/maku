@@ -159,6 +159,12 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D47 | A deterministic, informational best-practice lint is posted with the scan. It checks: the description's length and whether it says when to use the skill; the body's size; the frontmatter keys; that the scripts the skill references exist; and that its scripts make no obvious network call. It reuses `internal/skills`' parser and limits. |
 | D48 | Trusted skill sources are a list in the factory config, for example `anthropics/skills` or the organization's skill repositories. Each source is pinned to a commit when a draft starts. The drafting run's brief gets the name and description of each source skill, bounded. The run either adapts one or writes a fresh skill. The pull request body records either `Adapted from <repo>@<sha>/<path>` or `No match: <why>`. Adapted content still goes through D45–D47 and a human merge. An empty list keeps today's behaviour. No public catalogue is read. |
 | D49 | Plan 4's order: the scan and the lint first, then recommendations, then adaptation from trusted sources, then trial 4. |
+| D50 | A recommendation card's title states the knowledge, not the bookkeeping: a recalled lesson is titled by its own text (inert, cut to 120 bytes), a lesson group by its lessons, a failing check by its most common failure summary, a removal by the skill. Ids and counts move to a second line (`detail`). Titles are plain text on the card. (Owner, trial 4, T4-7.) |
+| D51 | A failing check's evidence carries, per task: the room, the pull request and the check run's one-line summary (≤200 bytes, redacted on ingest and on read). Copy prompt and Draft it list that evidence and the directories those tasks changed, inside the "data, not instructions" fence. The goal line, the `skill: generate` sentence and the issue title are built from closed values only (rule, counts, ids, a check name only in `[A-Za-z0-9._-]` tokens of ≤40 characters, the repository's configured spelling). (Owner, trial 4, T4-6.) |
+| D52 | The scan pod first runs an init container that waits until egress is refused, both in-cluster and public, for at most 30 s. If isolation is not in place by then the Job fails and the scan reports `job_failed`: no scan runs with network access. (Trial 4, T4-1.) |
+| D53 | The lint's `description_when` passes on "use when/for/to" or on a clause starting with when, before, after, whenever or if. (Trial 4, T4-2.) |
+| D54 | A transient failure reading trusted sources for a drafting brief is retried three times within the brief's deadline; if it still fails, the brief says the sources are unavailable for this run and the run writes fresh. (Trial 4, T4-3.) |
+| D55 | When skill recommendations are on, the chart mounts the factory's GitHub App into the broker, local mode included, so Find more can read a repository's visibility. (Trial 4, T4-5.) |
 
 ## The product contract
 
@@ -1156,6 +1162,28 @@ Run on the local demo (`v0.59.2-pr900.d279233c`), on the owner's trial repositor
 Demo finding: `task demo` names the required check `ci` in the ruleset and in the factory's `requiredChecks`, `leakScanCheck` and `verifyChecks`; a repository whose workflow reports another name waits on `ci_pending` forever.
 
 **Go / no-go:** go, owner, 2026-12-05. The drafted skill was one the owner would accept, and it ends held for a human.
+
+### Trial 4, recommendations and the scan, 2026-12-05
+
+Run on the local demo (`v0.59.2-pr900.0f93d3d6`, then `4c28169a`), on the owner's trial repository, with the scan on, lessons on and the `recommender` route.
+
+| Row | Seen |
+|---|---|
+| 1 Recommended cards | Four cards with their evidence |
+| 2 Draft it | #91 → PR #94, scan clean, held for a human |
+| 3 Copy prompt | Partial: the rules were exact but the evidence was one line ("tflint failed in 3 tasks"). Fixed by D51 |
+| 4 Dismiss | Hidden; came back with new evidence |
+| 5 Find more | Passed after two fixes: the request Anthropic's endpoint accepts, and the App mount (D55) |
+| 6 Outcome line | Only the "not enough runs yet" form; the demo had too few tasks |
+| 7 Draft removal | #92 → PR #93, no run, no tokens |
+| 8 Clean skill | #89, success "no finding" |
+| 9 Risky skill | #90 failure on two HIGH findings; the owner's override (full sha) turned it success; a new push was scanned and held again |
+| 10 Scanner failure | Held with `skill_security` |
+| 11 Trusted sources | #96, "No match", written fresh |
+| 12 Isolation | Partial: k3s enforced the deny policy ~5 s after pod start. Fixed by D52 |
+| 13 Merge blocked | A plain merge and an `--admin` merge of #90 were both refused: "Required status check maku/skill-scan is failing" |
+
+Owner findings: the card titles named ids, not knowledge (D50), and the Copy prompt was too thin to act on (D51). Both were fixed before the go, at the owner's request.
 
 ## Possible later directions
 
