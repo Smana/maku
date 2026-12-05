@@ -362,7 +362,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	api.Drills = st          // drill reports, written and read by the factory alone (HR38)
 	api.Screenshots = st     // the images a run's bridge relays from its browser gate (screenshots phase B)
 	api.Metrics = m
-	api.SkillPins = st // run skill pins, from the factory alone (skills for task runs)
+	skillStores(api, st)
 	if cfg.Learning.Enabled {
 		api.Lessons = st
 		if err := m.WatchLessons(lessonCounts(st, configuredRepositories(cfg))); err != nil {
@@ -1141,4 +1141,11 @@ func localSkillReads(cfg config.Config) *humanapi.LocalSkillReads {
 		return nil
 	}
 	return &humanapi.LocalSkillReads{TokenFile: cfg.ForgeReadTokenFile()}
+}
+
+// skillStores gives the factory's skill routes their stores: run skill pins and the task evidence
+// (failing check names, merged directories) that recommendations read; both from the factory alone.
+func skillStores(api *bridgeapi.Server, st *store.Store) {
+	api.SkillPins = st
+	api.TaskEvidence = st
 }

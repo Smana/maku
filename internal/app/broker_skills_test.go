@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
+	"github.com/Smana/maku/internal/store"
 )
 
 // D40: Find more exists only with human.skillRecommendations; its internal route only when enabled.
@@ -48,5 +50,14 @@ func TestLocalSkillReads(t *testing.T) {
 	local.RoomTools = &config.RoomToolsConfig{ForgeReadTokenFile: tok}
 	if got := localSkillReads(local); got == nil || got.TokenFile != tok {
 		t.Fatalf("local = %+v, want the forge_read token", got)
+	}
+}
+
+// The factory's skill routes need their stores: an unset TaskEvidence 403s every evidence post.
+func TestSkillStores(t *testing.T) {
+	api := &bridgeapi.Server{}
+	skillStores(api, &store.Store{})
+	if api.SkillPins == nil || api.TaskEvidence == nil {
+		t.Fatalf("SkillPins = %v, TaskEvidence = %v, want both set", api.SkillPins, api.TaskEvidence)
 	}
 }
