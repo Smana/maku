@@ -4,6 +4,7 @@ package rooms
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -44,5 +45,31 @@ func TestLessonAndMarkCodifying(t *testing.T) {
 	}
 	if err := c.MarkCodifying(t.Context(), "Smana/maku", 3, 0); err == nil {
 		t.Fatal("pr 0 is refused before the call")
+	}
+}
+
+// The skill request's two lesson calls map the broker's refusals as every lesson call does: 422
+// lesson_refused is a *LessonRefusedError carrying its code (a stopped lesson, another codify pull
+// request), 404 no_lesson is ErrNoLesson.
+func TestLessonAndMarkCodifyingMapTheBrokersRefusals(t *testing.T) {
+	refuse := func(status int, body string) *Client {
+		return newLessonTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}))
+	}
+	refused := refuse(http.StatusUnprocessableEntity, `{"error":"lesson_refused","code":"bad_transition","detail":"already being codified by #7"}`)
+	var ref *LessonRefusedError
+	if err := refused.MarkCodifying(t.Context(), "Smana/maku", 3, 42); !errors.As(err, &ref) || ref.Code != "bad_transition" ||
+		ref.Detail != "already being codified by #7" {
+		t.Fatalf("MarkCodifying 422: %v, want *LessonRefusedError", err)
+	}
+	missing := refuse(http.StatusNotFound, `{"error":"no_lesson"}`)
+	if err := missing.MarkCodifying(t.Context(), "Smana/maku", 3, 42); !errors.Is(err, ErrNoLesson) {
+		t.Fatalf("MarkCodifying 404: %v, want ErrNoLesson", err)
+	}
+	if _, err := missing.Lesson(t.Context(), "Smana/maku", 3); !errors.Is(err, ErrNoLesson) {
+		t.Fatalf("Lesson 404: %v, want ErrNoLesson", err)
 	}
 }

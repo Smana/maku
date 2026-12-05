@@ -5,6 +5,7 @@ package bridgeapi
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,7 +28,7 @@ type LessonStore interface {
 	CodifyingLessons(ctx context.Context) ([]store.Lesson, error)
 	FinishCodify(ctx context.Context, repository string, number int, merged bool) (store.Lesson, error)
 	GetLesson(ctx context.Context, repository string, number int) (store.Lesson, error)
-	SetCodifyPR(ctx context.Context, repository string, number, pr int) error
+	SetCodifyPROnce(ctx context.Context, repository string, number, pr int) error
 }
 
 var _ LessonStore = (*store.Store)(nil)
@@ -206,10 +207,8 @@ func (s *Server) actOnLesson(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	repo := r.PathValue("owner") + "/" + r.PathValue("name")
-	num, err := strconv.Atoi(r.PathValue("number"))
-	if !validLessonRepo(repo) || err != nil || num < 1 {
-		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
 		return
 	}
 	var in struct {
@@ -331,10 +330,8 @@ func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	repo := r.PathValue("owner") + "/" + r.PathValue("name")
-	num, err := strconv.Atoi(r.PathValue("number"))
-	if !validLessonRepo(repo) || err != nil || num < 1 {
-		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
 		return
 	}
 	var in struct {
@@ -363,10 +360,14 @@ func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
 }
 
 // lessonPath reads {owner}/{name}/{number}; false has answered 400.
+// storable is whether n is a lesson or pull request number the store's integer columns hold: from 1
+// to math.MaxInt32. Anything else is the caller's bad request, never a store failure.
+func storable(n int) bool { return n >= 1 && n <= math.MaxInt32 }
+
 func lessonPath(w http.ResponseWriter, r *http.Request) (repo string, num int, ok bool) {
 	repo = r.PathValue("owner") + "/" + r.PathValue("name")
 	num, err := strconv.Atoi(r.PathValue("number"))
-	if !validLessonRepo(repo) || err != nil || num < 1 {
+	if !validLessonRepo(repo) || err != nil || !storable(num) {
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return "", 0, false
 	}
@@ -401,8 +402,8 @@ func (s *Server) getLesson(w http.ResponseWriter, r *http.Request) {
 // markCodifying: POST /v1/lessons/{owner}/{name}/{number}/codifying, OutputClient only. The lesson
 // is codified by pull request pr, a skill's (D11): the codify watcher finishes it on merge. A lesson
 // another pull request already codifies, a steering one say, is refused rather than taken over
-// (ruling R9): overwriting it would leave that pull request's merge unrecorded. The read and the
-// write are two calls; the factory's own check (T6) narrows the window that leaves.
+// (ruling R9): overwriting it would leave that pull request's merge unrecorded. The store refuses it
+// under the row lock it writes under, so no concurrent mark slips between a read and the write.
 func (s *Server) markCodifying(w http.ResponseWriter, r *http.Request) {
 	release, ok := s.lessonCaller(w, r)
 	if !ok {
@@ -419,11 +420,11 @@ func (s *Server) markCodifying(w http.ResponseWriter, r *http.Request) {
 	if !decodeLessonBody(w, r, &in) {
 		return
 	}
-	if in.PR < 1 {
+	if !storable(in.PR) {
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return
 	}
-	err := s.codifyOnce(r.Context(), repo, num, in.PR)
+	err := s.Lessons.SetCodifyPROnce(r.Context(), repo, num, in.PR)
 	var ref *lessons.RefusedError
 	switch {
 	case err == nil:
@@ -435,19 +436,4 @@ func (s *Server) markCodifying(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.logFailure(w, err, "mark lesson codifying", "repository", repo, "number", num)
 	}
-}
-
-// codifyOnce sets pr as lesson num's codify pull request unless another one already holds it.
-func (s *Server) codifyOnce(ctx context.Context, repo string, num, pr int) error {
-	l, err := s.Lessons.GetLesson(ctx, repo, num)
-	if err != nil {
-		return err
-	}
-	if l.CodifyPR != nil && *l.CodifyPR != pr {
-		return &lessons.RefusedError{
-			Code:   lessons.BadTransition,
-			Detail: "already being codified by #" + strconv.Itoa(*l.CodifyPR),
-		}
-	}
-	return s.Lessons.SetCodifyPR(ctx, repo, num, pr)
 }

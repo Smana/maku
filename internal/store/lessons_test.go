@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1283,6 +1284,39 @@ func TestCodifyStoreLifecycle(t *testing.T) {
 	_, err = s.FinishCodify(ctx, repo, l1.Number, true)
 	if !errors.As(err, &ref) || ref.Code != lessons.BadTransition {
 		t.Fatalf("FinishCodify(true) on codified err = %v, want BadTransition", err)
+	}
+}
+
+// Ruling R9, atomically: SetCodifyPROnce never takes a lesson over from another codify pull
+// request (a steering one, say); the same pull request again is a no-op, and an unset one is set.
+func TestSetCodifyPROnceNeverTakesOverAnotherPullRequest(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	const repo = "smana/codify-once"
+	l, err := s.TeachLesson(ctx, LessonInput{Repository: repo, Text: "Run task chart:check.", Class: "docs",
+		DataClass: "public", Origin: "taught", Author: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCodifyPROnce(ctx, repo, l.Number, 7); err != nil {
+		t.Fatalf("unset: %v", err)
+	}
+	if err := s.SetCodifyPROnce(ctx, repo, l.Number, 7); err != nil {
+		t.Fatalf("the same pull request: %v", err)
+	}
+	var ref *lessons.RefusedError
+	if err := s.SetCodifyPROnce(ctx, repo, l.Number, 42); !errors.As(err, &ref) || ref.Code != lessons.BadTransition ||
+		!strings.Contains(ref.Detail, "#7") {
+		t.Fatalf("another pull request: %v, want BadTransition naming #7", err)
+	}
+	if got, err := s.GetLesson(ctx, repo, l.Number); err != nil || got.CodifyPR == nil || *got.CodifyPR != 7 {
+		t.Fatalf("after the refusal: %+v %v, want codify PR 7", got, err)
+	}
+	if err := s.SetCodifyPROnce(ctx, repo, 999, 1); !errors.Is(err, ErrNoLesson) {
+		t.Fatalf("missing: %v, want ErrNoLesson", err)
+	}
+	if err := s.SetCodifyPR(ctx, repo, l.Number, 42); err != nil { // a maintainer's codify still supersedes
+		t.Fatalf("SetCodifyPR: %v", err)
 	}
 }
 

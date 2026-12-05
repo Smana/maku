@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -58,11 +60,16 @@ func (f *fakeLessonStore) GetLesson(_ context.Context, repository string, number
 	return out, nil
 }
 
-func (f *fakeLessonStore) SetCodifyPR(_ context.Context, _ string, number, pr int) error {
+func (f *fakeLessonStore) SetCodifyPROnce(_ context.Context, _ string, number, pr int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.setErr != nil {
+	switch {
+	case f.setErr != nil:
 		return f.setErr
+	case f.getErr != nil:
+		return f.getErr
+	case f.getOut.CodifyPR != nil && *f.getOut.CodifyPR != pr:
+		return &lessons.RefusedError{Code: lessons.BadTransition, Detail: "already being codified by #" + strconv.Itoa(*f.getOut.CodifyPR)}
 	}
 	f.codifyPR = append(f.codifyPR, number, pr)
 	return nil
@@ -578,11 +585,38 @@ func TestReadALessonAndMarkItCodifying(t *testing.T) {
 	}
 	st.getErr = nil
 	st.setErr = &lessons.RefusedError{Code: lessons.BadTransition, Detail: "cannot codify a stopped lesson"}
-	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 42}); rec.Code < 400 {
-		t.Fatalf("a stopped lesson is refused: %d", rec.Code)
+	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 42}); rec.Code != http.StatusUnprocessableEntity ||
+		reason(t, rec) != wire.ReasonLessonRefused {
+		t.Fatalf("a stopped lesson: %d %s, want 422 %s", rec.Code, rec.Body, wire.ReasonLessonRefused)
 	}
-	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 0}); rec.Code != http.StatusBadRequest {
-		t.Fatalf("pr 0: %d", rec.Code)
+	st.setErr = nil
+	for name, pr := range map[string]int64{"pr 0": 0, "pr past int32": math.MaxInt32 + 1} {
+		if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": pr}); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d, want 400", name, rec.Code)
+		}
+	}
+}
+
+// A lesson number past the store's integer column is a bad request on every lesson route, never a
+// store failure (500).
+func TestALessonNumberPastInt32IsABadRequest(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	s.Lessons = &fakeLessonStore{getOut: store.Lesson{Version: 1, State: lessons.Active}}
+	h := s.Routes()
+	past := strconv.Itoa(math.MaxInt32 + 1)
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, "/v1/lessons/Smana/maku/" + past, nil},
+		{http.MethodPost, "/v1/lessons/Smana/maku/" + past + "/codifying", map[string]any{"pr": 42}},
+		{http.MethodPost, "/v1/lessons/Smana/maku/" + past + "/codified", map[string]any{"merged": true}},
+		{http.MethodPost, "/v1/lessons/Smana/maku/" + past + "/actions", map[string]any{"action": "stop", "actor": "Smana"}},
+	} {
+		if rec := call(t, h, c.method, c.path, "sys:"+factory, c.body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s %s: %d %s, want 400", c.method, c.path, rec.Code, rec.Body)
+		}
 	}
 }
 

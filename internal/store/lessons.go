@@ -789,8 +789,20 @@ func (s *Store) LatestOmittedRecallRun(ctx context.Context, repository string) (
 	return omitted, nil
 }
 
-// SetCodifyPR records the open pull request number for an active lesson being codified.
+// SetCodifyPR records the open pull request number for an active lesson being codified,
+// replacing any other: a maintainer's codify supersedes.
 func (s *Store) SetCodifyPR(ctx context.Context, repository string, number, pr int) error {
+	return s.setCodifyPR(ctx, repository, number, pr, false)
+}
+
+// SetCodifyPROnce is SetCodifyPR that never takes a lesson over (ruling R9): a lesson another pull
+// request already codifies is refused with lessons.BadTransition, under the same row lock as the
+// write, and the same pull request again is a no-op.
+func (s *Store) SetCodifyPROnce(ctx context.Context, repository string, number, pr int) error {
+	return s.setCodifyPR(ctx, repository, number, pr, true)
+}
+
+func (s *Store) setCodifyPR(ctx context.Context, repository string, number, pr int, once bool) error {
 	if pr < 1 {
 		return fmt.Errorf("store: set codify pr %s#%d: pr must be >= 1", strings.ToLower(repository), number)
 	}
@@ -802,7 +814,8 @@ func (s *Store) SetCodifyPR(ctx context.Context, repository string, number, pr i
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var stateStr string
-	err = tx.QueryRow(ctx, `SELECT state FROM lessons WHERE repository = $1 AND number = $2 FOR UPDATE`, repo, number).Scan(&stateStr)
+	var current *int
+	err = tx.QueryRow(ctx, `SELECT state, codify_pr FROM lessons WHERE repository = $1 AND number = $2 FOR UPDATE`, repo, number).Scan(&stateStr, &current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("store: set codify pr %s#%d: %w", repo, number, ErrNoLesson)
 	}
@@ -813,6 +826,12 @@ func (s *Store) SetCodifyPR(ctx context.Context, repository string, number, pr i
 		return &lessons.RefusedError{
 			Code:   lessons.BadTransition,
 			Detail: fmt.Sprintf("cannot codify a %s lesson", stateStr),
+		}
+	}
+	if once && current != nil && *current != pr {
+		return &lessons.RefusedError{
+			Code:   lessons.BadTransition,
+			Detail: fmt.Sprintf("already being codified by #%d", *current),
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE lessons SET codify_pr = $3 WHERE repository = $1 AND number = $2`, repo, number, pr); err != nil {
