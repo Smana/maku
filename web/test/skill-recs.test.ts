@@ -149,8 +149,61 @@ describe("fetchRecommendations", () => {
     expect(out.cards?.[0].draft).toEqual({ title: "T", body: "B" });
   });
 
-  it("reads a failed answer as off", async () => {
-    const get = vi.fn(async () => jsonResp({ code: "recommendations_unavailable" }, 503));
-    expect(await fetchRecommendations("Smana/maku", get as unknown as typeof fetch)).toEqual({ enabled: false });
+  it("reads a refused answer as off and a server error as unavailable", async () => {
+    const off = vi.fn(async () => jsonResp({ code: "bad_repository" }, 400));
+    expect(await fetchRecommendations("Smana/maku", off as unknown as typeof fetch)).toEqual({ enabled: false });
+    const down = vi.fn(async () => jsonResp({ code: "recommendations_unavailable" }, 503));
+    expect(await fetchRecommendations("Smana/maku", down as unknown as typeof fetch)).toEqual({ enabled: false, unavailable: true });
+  });
+});
+
+describe("fix round 1", () => {
+  const draft = { title: "t", body: "skill: generate x" };
+
+  it("opens the GitHub form for a writer the hand-off refuses as not_maintainer", async () => {
+    const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
+      : jsonResp({ canStart: false, canStartWhy: "not_maintainer" }));
+    await expect(fileDraft("Smana/maku", draft, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+  });
+
+  it("opens the GitHub form when start refuses not_linked", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ error: "not_linked", message: "link" }, 403);
+    });
+    await expect(fileDraft("Smana/maku", draft, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+  });
+
+  it("builds no GitHub link for a repository that is not owner/name", async () => {
+    const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "Link your account." }, 403));
+    const err = await fileDraft("evil/../x?y", draft, get as unknown as typeof fetch).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(DraftOnGitHub);
+    expect((err as Error).message).toBe("Link your account.");
+  });
+
+  it("after a filed draft, clears aria-busy, announces it and reloads", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ issue: 42, url: "https://github.com/Smana/maku/issues/42" });
+    });
+    const notes: string[] = [];
+    const reload = vi.fn();
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card()] }, get as unknown as typeof fetch, (m) => notes.push(m), reload);
+    const b = host.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!;
+    b.click();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(b.hasAttribute("aria-busy")).toBe(false);
+    expect(notes.at(-1)).toContain("Filed issue #42");
+  });
+
+  it("reads a network failure as unavailable and says so", async () => {
+    const get = vi.fn(async () => { throw new TypeError("network down"); });
+    const data = await fetchRecommendations("Smana/maku", get as unknown as typeof fetch);
+    expect(data.unavailable).toBe(true);
+    const host = renderRecommended("Smana/maku", data, get as unknown as typeof fetch, () => {}, () => {});
+    expect(host.textContent).toContain("could not be read right now");
   });
 });

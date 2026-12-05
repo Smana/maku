@@ -16,8 +16,11 @@ type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
 const triggerLabel = "factory/ready";
 const maxIssueURL = 7500;
-// The hand-off's refusals that mean "this sign-in cannot start a task here" (local sign-in).
-const onGitHubWhy = new Set(["not_linked", "access_unwired", "repository_unverified"]);
+// The hand-off's refusals that mean "this sign-in cannot start a task here": local sign-in, or a
+// writer who is not a maintainer (handoff.go's not_maintainer). GitHub's form still files the draft.
+const onGitHubWhy = new Set(["not_linked", "access_unwired", "repository_unverified", "not_maintainer"]);
+// The page's repository rule (summary.ts GITHUB_REPO_RE): anything else gets no GitHub link.
+const repoRE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 // One short label per skillrec rule, above a card's suggestion.
 export const SKILL_RULE_LABELS: Record<string, string> = {
@@ -29,7 +32,10 @@ class Refused extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
-/** DraftOnGitHub is a draft the hand-off cannot start under this sign-in: url is GitHub's pre-filled form. */
+/**
+ * DraftOnGitHub is a draft the hand-off cannot start under this sign-in: url is GitHub's pre-filled
+ * form. fileDraft throws it only with a URL: an invalid repository gets the refusal itself.
+ */
 export class DraftOnGitHub extends Error {
   constructor(readonly url: string) { super("Tasks cannot be started from this sign-in; file the issue on GitHub instead."); }
 }
@@ -45,7 +51,8 @@ async function postJSON(path: string, payload: unknown, get: typeof fetch): Prom
   return data;
 }
 
-function issueURL(repo: string, draft: { title: string; body: string }): string {
+function issueURL(repo: string, draft: { title: string; body: string }): string | null {
+  if (!repoRE.test(repo)) return null;
   const [owner, name] = repo.split("/");
   const build = (body: string) => `https://github.com/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/issues/new?${
     new URLSearchParams({ title: draft.title, body, labels: triggerLabel })}`;
@@ -56,18 +63,19 @@ function issueURL(repo: string, draft: { title: string; body: string }): string 
 
 /** fileDraft files draft on repo through the hand-off; DraftOnGitHub when this sign-in cannot start one. */
 export async function fileDraft(repo: string, draft: { title: string; body: string }, get: typeof fetch = fetch): Promise<{ issue: number; url: string }> {
+  const toGitHub = (code: string, fallback: Error): never => {
+    const url = onGitHubWhy.has(code) ? issueURL(repo, draft) : null;
+    throw url ? new DraftOnGitHub(url) : fallback;
+  };
   const onGitHub = (err: unknown): never => {
-    if (err instanceof Refused && onGitHubWhy.has(err.code)) throw new DraftOnGitHub(issueURL(repo, draft));
+    if (err instanceof Refused) toGitHub(err.code, err);
     throw err;
   };
   const created = await postJSON("/api/handoffs", { repository: repo, issues: [{ ...draft, outcome: "change" }] }, get).catch(onGitHub);
   const id = encodeURIComponent(String(created.id ?? ""));
   const checked = await postJSON(`/api/handoffs/${id}/check`, {}, get).catch(onGitHub);
-  if (!checked.canStart) {
-    if (onGitHubWhy.has(String(checked.canStartWhy ?? ""))) throw new DraftOnGitHub(issueURL(repo, draft));
-    throw new Error("You cannot start a task in this repository.");
-  }
-  const started = await postJSON(`/api/handoffs/${id}/start`, { hash: checked.hash }, get);
+  if (!checked.canStart) toGitHub(String(checked.canStartWhy ?? ""), new Error("You cannot start a task in this repository."));
+  const started = await postJSON(`/api/handoffs/${id}/start`, { hash: checked.hash }, get).catch(onGitHub);
   return { issue: Number(started.issue), url: String(started.url ?? "") };
 }
 
@@ -154,7 +162,9 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       b.setAttribute("aria-busy", "true");
       try {
         const out = await fileDraft(repo, draft, get);
+        b.removeAttribute("aria-busy");
         setNotice(`Filed issue #${out.issue}; a run will open the pull request.`, "ok");
+        reload();
       } catch (err) {
         b.disabled = false;
         b.removeAttribute("aria-busy");
@@ -204,6 +214,11 @@ export function renderRecommended(repo: string, data: RecsResponse, get: typeof 
   const cards = data.cards ?? [];
   const maint = data.viewer?.maintainer ?? false;
   const canFind = maint && (data.findMore?.configured ?? false);
+  if (data.unavailable) {
+    section.append(el("h2", { textContent: "Recommended" }),
+      el("p", { className: "rec-next", textContent: "Recommendations could not be read right now; reload the page to retry." }));
+    return section;
+  }
   if (!data.enabled || (cards.length === 0 && !canFind)) return section;
   section.setAttribute("aria-labelledby", "skills-recommended-heading");
   section.append(el("h2", { id: "skills-recommended-heading", textContent: "Recommended" }));

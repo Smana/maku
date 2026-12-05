@@ -2,7 +2,7 @@
 
 // Client types and fetch helpers for the broker's run-skill routes (/api/skills…, /api/rooms/{id}/skills).
 
-import { api } from "./api";
+import { api, SignInRequired } from "./api";
 import { LessonError } from "./lessons-api";
 
 export interface SkillView {
@@ -79,6 +79,8 @@ export interface RecCard {
 export interface RecsResponse {
   enabled: boolean; repository?: string; viewer?: { maintainer: boolean };
   findMore?: { configured: boolean; nextAt?: string | null }; cards?: RecCard[];
+  // unavailable is set by the page, never the broker: the request failed, the list still renders.
+  unavailable?: boolean;
 }
 export interface FindMoreResult { outcome: string; cards: RecCard[] }
 
@@ -95,10 +97,17 @@ function cardsOf(cards: unknown): RecCard[] {
   return Array.isArray(cards) ? (cards as RecCard[]).map((c) => ({ ...c, draft: draftOf(c.draft) })) : [];
 }
 
-// fetchRecommendations reads repo's Recommended section; an answer that is not OK reads as off,
-// so the Skills tab still renders its list.
+// fetchRecommendations reads repo's Recommended section. It never fails the Skills tab: a server
+// error or a network failure reads as unavailable, any other answer that is not OK as off.
 export async function fetchRecommendations(repo: string, get: typeof fetch = fetch): Promise<RecsResponse> {
-  const r = await api(`/api/skills/recommendations?${new URLSearchParams({ repo })}`, {}, get);
+  let r: Response;
+  try {
+    r = await api(`/api/skills/recommendations?${new URLSearchParams({ repo })}`, {}, get);
+  } catch (err) {
+    if (err instanceof SignInRequired) throw err;
+    return { enabled: false, unavailable: true };
+  }
+  if (r.status >= 500) return { enabled: false, unavailable: true };
   if (!r.ok) return { enabled: false };
   try {
     const data = (await r.json()) as RecsResponse;

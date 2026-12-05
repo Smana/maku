@@ -226,3 +226,17 @@ describe("Skills tab", () => {
     expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
   });
 });
+
+describe("Skills tab with recommendations down", () => {
+  it("still renders the list when the recommendations request fails on the network", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/skills/recommendations?")) throw new TypeError("network down");
+      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    expect(app.querySelectorAll(".skill-row")).toHaveLength(1);
+    expect(app.querySelector(".skills-recommended")?.textContent).toContain("could not be read right now");
+  });
+});
