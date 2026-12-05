@@ -4,9 +4,11 @@ package rooms
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -57,4 +59,32 @@ func TestTaskEvidence(t *testing.T) {
 			t.Fatal("want an error")
 		}
 	})
+}
+
+// M2: JSON escapes '<' to six bytes, so hostile text could push a post past the broker's 32 KiB:
+// the client drops the details, then trailing items, until the post fits.
+func TestTaskEvidenceFitsTheBrokersBound(t *testing.T) {
+	var size int
+	var got struct{ Items []string }
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/skills/evidence", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		size = len(b)
+		_ = json.Unmarshal(b, &got)
+		_, _ = io.WriteString(w, `{"stored":1}`)
+	})
+	var items []string
+	details := map[string]string{}
+	for i := range 50 {
+		it := fmt.Sprintf("%02d", i) + strings.Repeat("<", 198)
+		items = append(items, it)
+		details[it] = strings.Repeat("&", 200)
+	}
+	if err := newLessonTestClient(t, mux).TaskEvidence(t.Context(), "3buqdlot", "Smana/maku",
+		Evidence{Kind: "ci_failure", PR: 4, Items: items, Details: details}); err != nil {
+		t.Fatal(err)
+	}
+	if size == 0 || size > MaxEvidencePost || len(got.Items) == 0 || len(got.Items) == 50 || got.Items[0] != items[0] {
+		t.Fatalf("posted %d bytes, %d items", size, len(got.Items))
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 
@@ -17,6 +18,8 @@ import (
 )
 
 // maxEvidenceBody bounds one post: 50 items and 50 details of 200 bytes, quoted, and the envelope.
+// JSON may escape a byte to six (\u003c), so a post of hostile text can exceed it: the factory's
+// client trims its details, then its items, to fit (rooms.Client.TaskEvidence).
 const maxEvidenceBody = 32 << 10
 
 // TaskEvidenceStore keeps what the factory alone sees about a task; *store.Store implements it.
@@ -48,7 +51,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	if !envelope.ValidID(in.RoomID) || !validLessonRepo(in.Repository) ||
 		(in.Kind != store.EvidenceCIFailure && in.Kind != store.EvidenceChangedPath) ||
-		len(in.Items) == 0 || len(in.Items) > store.MaxEvidenceItems || in.PR < 0 || len(in.Details) > store.MaxEvidenceItems {
+		len(in.Items) == 0 || len(in.Items) > store.MaxEvidenceItems || in.PR < 0 || in.PR > math.MaxInt32 || len(in.Details) > store.MaxEvidenceItems {
 		s.evidenceMetric(r.Context(), in.Kind, "refused")
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return
@@ -106,7 +109,7 @@ func (s *Server) unflaggedDetails(ctx context.Context, items []string, details m
 	var out map[string]string
 	for _, it := range items {
 		d, ok := details[it]
-		if !ok || d == "" {
+		if !ok || !store.ValidEvidenceItem(d) { // what the store would refuse never reaches the redactor
 			continue
 		}
 		kept, err := s.unflagged(ctx, []string{d})

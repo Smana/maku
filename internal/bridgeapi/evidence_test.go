@@ -185,3 +185,35 @@ func TestTaskEvidenceCarriesSummariesAndThePullRequest(t *testing.T) {
 		t.Fatalf("a negative pull request: code %d", rec.Code)
 	}
 }
+
+// countingRedactor counts the payloads it scans.
+type countingRedactor struct{ n *int }
+
+func (c countingRedactor) Payload(ctx context.Context, raw json.RawMessage) (json.RawMessage, []string, error) {
+	*c.n++
+	return flagToken{}.Payload(ctx, raw)
+}
+
+// M2, M3: a detail the store would refuse is dropped before the redactor runs on it, and a pull
+// request number past the column's int32 is the caller's 400, not a 500.
+func TestTaskEvidenceBoundsDetailsAndPullRequests(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	f := &fakeEvidence{}
+	s.TaskEvidence = f
+	s.RoomRepository = roomRepos(map[string]string{room: "Smana/maku"})
+	scans := 0
+	s.Redactor = countingRedactor{&scans}
+	body := map[string]any{"roomID": room, "repository": "Smana/maku", "kind": "ci_failure", "items": []string{"lint"},
+		"details": map[string]string{"lint": strings.Repeat("x", 201)}}
+	if rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, body); rec.Code != http.StatusOK {
+		t.Fatalf("code %d", rec.Code)
+	}
+	if scans != 1 || len(f.got) != 1 || len(f.got[0].Details) != 0 {
+		t.Fatalf("scans %d (the item alone), stored %#v", scans, f.got)
+	}
+	big := map[string]any{"roomID": room, "repository": "Smana/maku", "kind": "ci_failure", "pr": int64(1) << 31, "items": []string{"lint"}}
+	if rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, big); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a pull request past int32: code %d", rec.Code)
+	}
+}
