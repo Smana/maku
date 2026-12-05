@@ -199,7 +199,7 @@ func TestPromptAndDraftOfACICard(t *testing.T) {
 	}
 	for name, text := range map[string]string{"prompt": p, "draft": is.Body} {
 		for _, want := range []string{
-			"Runs on Smana/Cloud-Native-Ref keep failing `tflint` (3 issues: terraform_unused_declarations). Write a skill that prevents it.",
+			"Runs on Smana/Cloud-Native-Ref keep failing the CI check `tflint` (3 tasks). Write a skill that prevents it.",
 			"https://rooms.example/r/k2m4p6qa", "https://github.com/Smana/Cloud-Native-Ref/pull/41",
 			"\"3 issues: terraform_unused_declarations\"", "https://rooms.example/r/k2m4p6qc",
 			"infra/modules", "docs",
@@ -232,9 +232,9 @@ func TestPromptGoals(t *testing.T) {
 		card Card
 		goal string
 	}{
-		"a recalled lesson":       {recalled, "Goal: Runs on Smana/Maku keep needing lesson L-4 (recalled in 10 runs): Run task crd:gen after editing api types. Write a skill that teaches it up front.\n"},
-		"a path group":            {paths, "Goal: Runs on Smana/Maku keep learning lessons on `charts/maku` (3 lessons). Write one skill that teaches them up front.\n"},
-		"a check with no summary": {bare, "Goal: Runs on Smana/Maku keep failing `lint` (4 tasks). Write a skill that prevents it.\n"},
+		"a recalled lesson":       {recalled, "Goal: Runs on Smana/Maku keep needing lesson L-4 (recalled in 10 runs). Write a skill that teaches it up front.\n"},
+		"a path group":            {paths, "Goal: Runs on Smana/Maku keep learning lessons on the same paths (3 lessons). Write one skill that teaches them up front.\n"},
+		"a check with no summary": {bare, "Goal: Runs on Smana/Maku keep failing the CI check `lint` (4 tasks). Write a skill that prevents it.\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if p := Prompt(c.card, "Smana/Maku", ""); !strings.Contains(p, c.goal) {

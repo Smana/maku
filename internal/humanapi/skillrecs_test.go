@@ -177,7 +177,7 @@ func TestRecommendationsRoute(t *testing.T) {
 func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
 	recs := &fakeRecs{ci: []store.EvidenceCount{{Item: "tflint", Count: 3, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}},
 		{Item: "rare", Count: 1, Rooms: []string{"k2m4p6qa"}}},
-		ciRooms: []store.EvidenceRoom{{Item: "tflint", Room: "k2m4p6qa", PR: 41, Detail: "3 issues", Paths: []string{"infra/modules"}},
+		ciRooms: []store.EvidenceRoom{{Item: "tflint", Room: "k2m4p6qa", PR: 41, Detail: "3 issues", Paths: []string{"infra/modules", "keys/" + findMorePAT}},
 			{Item: "tflint", Room: "k2m4p6qb", PR: 42, Detail: "3 issues"}, {Item: "tflint", Room: "k2m4p6qc", Detail: "token " + findMorePAT}}}
 	red, err := redact.New()
 	if err != nil {
@@ -206,7 +206,7 @@ func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
 		t.Fatalf("title %q / %q", c.Suggestion, c.Detail)
 	}
 	for _, text := range []string{c.Prompt, c.Draft.Body} {
-		for _, want := range []string{"Runs on Smana/Maku keep failing `tflint` (3 issues)", "https://github.com/Smana/Maku/pull/41", "https://rooms.example/r/k2m4p6qa", "infra/modules"} {
+		for _, want := range []string{"Runs on Smana/Maku keep failing the CI check `tflint` (3 tasks)", "\"3 issues\"", "https://github.com/Smana/Maku/pull/41", "https://rooms.example/r/k2m4p6qa", "infra/modules"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("lacks %q:\n%s", want, text)
 			}

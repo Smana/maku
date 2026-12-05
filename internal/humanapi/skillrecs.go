@@ -169,7 +169,7 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 }
 
 // ciRuns is what the rooms recorded of each check in ci that can make a card: pull request,
-// summary (redacted) and changed directories, newest first. A failed read leaves the cards without
+// summary and changed directories (redacted again), newest first. A failed read leaves the cards without
 // it, never an error: the counts alone still make them.
 func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCount, now time.Time) map[string][]skillrec.CIRun {
 	var items []string
@@ -186,14 +186,24 @@ func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCou
 		s.log().Warn("recommendations: the failures' rooms are unread; cards keep their counts", "repository", repo, "err", err)
 		return nil
 	}
-	// The route dropped a flagged summary; a detector updated since may flag one it stored.
+	// The route dropped a flagged summary or path; a detector updated since may flag one it
+	// stored: a summary is redacted, a path it changes is dropped.
 	red := s.lessonRedactor()
 	out := map[string][]skillrec.CIRun{}
 	for _, r := range rows {
-		if red != nil && r.Detail != "" {
-			r.Detail, _ = red.String(r.Detail)
+		paths := r.Paths
+		if red != nil {
+			if r.Detail != "" {
+				r.Detail, _ = red.String(r.Detail)
+			}
+			paths = nil
+			for _, p := range r.Paths {
+				if q, _ := red.String(p); q == p {
+					paths = append(paths, p)
+				}
+			}
 		}
-		out[r.Item] = append(out[r.Item], skillrec.CIRun{Room: r.Room, PR: r.PR, Summary: r.Detail, Paths: r.Paths})
+		out[r.Item] = append(out[r.Item], skillrec.CIRun{Room: r.Room, PR: r.PR, Summary: r.Detail, Paths: paths})
 	}
 	return out
 }

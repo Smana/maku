@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Smana/maku/internal/factory/sanitize"
 )
 
 // Title bounds (T4-7), in bytes: a card's title says what was learnt, its Detail the counts.
@@ -19,6 +21,14 @@ const (
 	maxCheckTitle  = 60  // a check's name in a title
 	maxSummary     = 120 // a check's failure summary in a title
 )
+
+// plain is s as a title's text: hidden and control characters gone, whitespace collapsed, cut to n
+// bytes. Markdown stays as written: a title is plain text on the page, which escapes it there, and
+// Draft and Prompt quote the raw parts once where Markdown is produced.
+func plain(s string, n int) string {
+	h, _ := sanitize.Hidden(s)
+	return cutBytes(strings.Join(strings.Fields(h), " "), n)
+}
 
 // cutBytes is s cut to n bytes at a rune boundary, "…" marking a cut.
 func cutBytes(s string, n int) string {
@@ -32,8 +42,9 @@ func cutBytes(s string, n int) string {
 	return strings.TrimSpace(s[:cut]) + "…"
 }
 
-// firstLine is s up to its first non-empty line's end.
+// firstLine is s up to its first non-empty line's end; U+2028 and U+2029 count as line ends.
 func firstLine(s string) string {
+	s, _ = sanitize.Hidden(s)
 	for l := range strings.SplitSeq(s, "\n") {
 		if strings.TrimSpace(l) != "" {
 			return l
@@ -42,12 +53,12 @@ func firstLine(s string) string {
 	return ""
 }
 
-// lessonTitle is l's first line, inert and cut to n bytes; an internal lesson's text is never in it.
+// lessonTitle is l's first line, plain and cut to n bytes; an internal lesson's text is never in it.
 func lessonTitle(l Lesson, n int) string {
 	if l.Internal {
 		return fmt.Sprintf("Lesson L-%d (internal: text not quoted)", l.Number)
 	}
-	return quote(firstLine(l.Text), n)
+	return plain(firstLine(l.Text), n)
 }
 
 // recalls is g's recall counts summed.
@@ -86,10 +97,20 @@ func groupDetail(g []Lesson) string {
 	return fmt.Sprintf("%d lessons · make them a skill", len(g))
 }
 
-// pathName is the path a path group's title names: its lowest-numbered lesson's shortest path,
-// inert, in a code span.
+// pathName is the path a path group's title names: its lowest-numbered public lesson's shortest
+// path, plain, in a code span; "the same paths" when no public lesson has one. An internal lesson's
+// path is never named.
 func pathName(g []Lesson) string {
-	low := slices.MinFunc(g, func(a, b Lesson) int { return cmp.Compare(a.Number, b.Number) })
+	var pub []Lesson
+	for _, l := range g {
+		if !l.Internal && len(l.Paths) > 0 {
+			pub = append(pub, l)
+		}
+	}
+	if len(pub) == 0 {
+		return "the same paths"
+	}
+	low := slices.MinFunc(pub, func(a, b Lesson) int { return cmp.Compare(a.Number, b.Number) })
 	var p string
 	for _, x := range low.Paths {
 		x = strings.Trim(x, "/")
@@ -100,31 +121,33 @@ func pathName(g []Lesson) string {
 	if p == "" {
 		return "the same paths"
 	}
-	return "`" + quote(p, maxGroupQuote) + "`"
+	return "`" + strings.ReplaceAll(plain(p, maxGroupQuote), "`", "") + "`"
 }
 
-// commonSummary is runs' most frequent non-empty summary, the newest on a tie; "" when none has one.
+// commonSummary is runs' most frequent non-empty summary; on a tie, the one that appears first, the
+// newest, runs being newest first. "" when none has one.
 func commonSummary(runs []CIRun) string {
 	count := map[string]int{}
+	for _, r := range runs {
+		if r.Summary != "" {
+			count[r.Summary]++
+		}
+	}
 	best := ""
 	for _, r := range runs {
-		if r.Summary == "" {
-			continue
-		}
-		count[r.Summary]++
-		if best == "" || count[r.Summary] > count[best] {
+		if r.Summary != "" && (best == "" || count[r.Summary] > count[best]) {
 			best = r.Summary
 		}
 	}
 	return best
 }
 
-// checkTitle is f's title: the check, inert in a code span, and what keeps failing when a summary
+// checkTitle is f's title: the check, plain in a code span, and what keeps failing when a summary
 // says so.
 func checkTitle(f CIFailure) string {
-	name := "`" + quote(f.Check, maxCheckTitle) + "`"
+	name := "`" + strings.ReplaceAll(plain(f.Check, maxCheckTitle), "`", "") + "`"
 	if s := commonSummary(f.Runs); s != "" {
-		return name + " keeps failing: " + quote(s, maxSummary)
+		return name + " keeps failing: " + plain(s, maxSummary)
 	}
 	return fmt.Sprintf("%s failed in %d tasks", name, f.Count)
 }
