@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,18 +106,36 @@ func TestSuggest(t *testing.T) {
 	}
 }
 
-// A reply over MaxModelCards keeps its first MaxModelCards cards: the schema cannot say maxItems to
-// every provider, so the bound is the code's.
+// A reply keeps its first MaxModelCards cited cards: the schema cannot say maxItems to every provider, so
+// the bound is the code's, and it counts cards that survive the evidence filter.
 func TestSuggestKeepsTheFirstCards(t *testing.T) {
 	ids := map[string]bool{"L-3": true}
-	one := `{"suggestion":"x","why":"y","evidence":["L-3"]}`
-	m, _ := gateway(t, completion(`{"recommendations":[`+strings.Repeat(one+",", MaxModelCards)+one+`]}`), 200, 0)
-	cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cards) != MaxModelCards {
-		t.Fatalf("%d cards, want %d", len(cards), MaxModelCards)
+	cited := `{"suggestion":"x","why":"y","evidence":["L-3"]}`
+	uncited := `{"suggestion":"u","why":"y","evidence":["L-9"]}`
+	for _, c := range []struct {
+		name  string
+		reply []string
+		want  int
+	}{
+		{name: "more cited cards than the cap keep the first five", reply: slices.Repeat([]string{cited}, MaxModelCards+1), want: MaxModelCards},
+		{name: "a cited card behind five uncited ones is kept", reply: append(slices.Repeat([]string{uncited}, MaxModelCards), cited), want: 1},
+		{name: "uncited cards do not count toward the cap", reply: append([]string{uncited, uncited}, slices.Repeat([]string{cited}, MaxModelCards)...), want: MaxModelCards},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, _ := gateway(t, completion(`{"recommendations":[`+strings.Join(c.reply, ",")+`]}`), 200, 0)
+			cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, func(s string) string { return s })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cards) != c.want {
+				t.Fatalf("%d cards, want %d", len(cards), c.want)
+			}
+			for i, card := range cards {
+				if card.Ordinal != i+1 || card.Suggestion != "x" {
+					t.Fatalf("card %d: %+v, want ordinal %d and a cited card", i, card, i+1)
+				}
+			}
+		})
 	}
 }
 

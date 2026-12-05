@@ -165,7 +165,12 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 		return nil, use, fmt.Errorf("%w: not the recommendations schema", ErrModelInvalid)
 	}
 	var cards []Card
-	for _, r := range recs.Recommendations[:min(len(recs.Recommendations), MaxModelCards)] {
+	// The cap counts the cards that cite their input, so an uncited card never hides a valid one behind it;
+	// MaxModelReply already bounds how many the loop can read.
+	for _, r := range recs.Recommendations {
+		if len(cards) == MaxModelCards {
+			break
+		}
 		var keep []string
 		for _, id := range r.Evidence {
 			if len(keep) < maxModelEvidence && ids[id] && modelIDRE.MatchString(id) && !slices.Contains(keep, id) {
