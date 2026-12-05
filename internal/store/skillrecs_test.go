@@ -4,6 +4,8 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +135,131 @@ func TestSkillWindowUsageCountsOnlyTheWindow(t *testing.T) {
 	all, err := s.SkillUsage(ctx, "smana/maku")
 	if err != nil || all["chart-check"].Offered != 2 {
 		t.Fatalf("usage %#v, %v, want both runs", all, err)
+	}
+}
+
+func TestRecPassesAreOnePerHourPerRepository(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	now := time.Now().UTC()
+	id, _, err := s.BeginRecPass(ctx, "Smana/maku", "smana", 20, now)
+	if err != nil || id == 0 {
+		t.Fatalf("first pass %d %v", id, err)
+	}
+	if _, next, err := s.BeginRecPass(ctx, "smana/maku", "other", 20, now.Add(59*time.Minute)); !errors.Is(err, ErrRecPassRate) || next.Sub(now.Add(time.Hour)).Abs() > time.Millisecond {
+		t.Fatalf("second pass err %v next %v, want the rate refusal at %v", err, next, now.Add(time.Hour))
+	}
+	otherID, _, err := s.BeginRecPass(ctx, "smana/other", "smana", 20, now)
+	if err != nil {
+		t.Fatalf("another repository: %v", err)
+	}
+	if _, _, err := s.BeginRecPass(ctx, "smana/third", "smana", 2, now); !errors.Is(err, ErrRecPassRate) {
+		t.Fatalf("the daily cap of 2 let a third pass through: %v", err)
+	}
+	cards := []RecCard{{Ordinal: 1, Suggestion: "s", Why: "w", Evidence: []string{"L-3", "room:3kq7x2ma"}}}
+	if err := s.FinishRecPass(ctx, id, "ok", 9, 1, cards); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LatestRecCards(ctx, "smana/maku", now.Add(-time.Hour))
+	if err != nil || len(got) != 1 || got[0].Pass != id || got[0].Ordinal != 1 || !slices.Equal(got[0].Evidence, cards[0].Evidence) {
+		t.Fatalf("cards %#v %v", got, err)
+	}
+	if at, ok, err := s.LastRecPass(ctx, "smana/maku"); err != nil || !ok || at.Sub(now).Abs() > time.Second {
+		t.Fatalf("last pass %v %v %v", at, ok, err)
+	}
+	if _, ok, err := s.LastRecPass(ctx, "smana/none"); err != nil || ok {
+		t.Fatalf("a repository with no pass: %v %v", ok, err)
+	}
+	if err := s.FinishRecPass(ctx, otherID, "ok", 0, 0, []RecCard{{Ordinal: 1, Suggestion: "s", Evidence: []string{"room:k2m4p6q8"}}}); err == nil {
+		t.Fatal("an evidence id outside the closed forms was stored")
+	}
+	if got, err := s.LatestRecCards(ctx, "smana/other", now.Add(-time.Hour)); err != nil || len(got) != 0 {
+		t.Fatalf("a refused finish left cards %#v %v", got, err)
+	}
+}
+
+func TestPurgeRecPassesAfterNinetyDays(t *testing.T) {
+	ctx := t.Context()
+	s, broker, retention, super := open(t)
+	now := time.Now().UTC()
+	old, _, err := s.BeginRecPass(ctx, "smana/maku", "smana", 20, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRecPass(ctx, old, "ok", 1, 1, []RecCard{{Ordinal: 1, Suggestion: "s", Evidence: []string{"L-1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	recent, _, err := s.BeginRecPass(ctx, "smana/other", "smana", 20, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRecPass(ctx, recent, "empty", 0, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, super, `UPDATE skill_rec_passes SET at = now() - interval '91 days' WHERE pass_id = $1`, old)
+	// The broker never deletes a pass.
+	if err := run(ctx, broker, `DELETE FROM skill_rec_passes`); err == nil {
+		t.Fatal("the broker deleted a pass")
+	}
+	r, err := Open(ctx, retention, RoleRetention)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	n, err := r.PurgeRecPasses(ctx, now)
+	if err != nil || n != 1 {
+		t.Fatalf("purged %d %v, want the old pass only", n, err)
+	}
+	var passes, results, cards int
+	if err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM skill_rec_passes), (SELECT count(*) FROM skill_rec_results),
+		(SELECT count(*) FROM skill_rec_cards)`).Scan(&passes, &results, &cards); err != nil {
+		t.Fatal(err)
+	}
+	if passes != 1 || results != 1 || cards != 0 {
+		t.Fatalf("left %d passes, %d results, %d cards; want the recent pass and its result only", passes, results, cards)
+	}
+}
+
+func TestRecentVerdictsReadsReviewersInTheRepositorysRoomsOnly(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	const other = "abcdefgh"
+	if _, err := s.EnsureRoom(ctx, NewRoom{ID: other, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
+	p := skills.Pin{Commit: strings.Repeat("a", 40), Outcome: skills.OutcomePinned, Entries: []skills.Entry{offered("chart-check")}}
+	if _, _, err := s.PinSkills(ctx, SkillPinInput{RunID: "aaaaaaa7", RoomID: other, Repository: "smana/other", Role: "implementer", Pin: p}); err != nil {
+		t.Fatal(err)
+	}
+	verdict := func(roomID string, n int64, actor envelope.Actor, text string) envelope.Draft {
+		d := verdictDraft(n, actor)
+		d.RoomID = roomID
+		d.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindReviewVerdict, Text: text, Verdict: "changes",
+			Commit: "4be1c9d", Delivery: envelope.DeliveryNone, PullRequest: "https://github.com/Smana/maku/pull/12"})
+		return d
+	}
+	long := strings.Repeat("é", 400)
+	forged := verdict(room, 3, reviewer, "forged")
+	forged.Origin, forged.OriginClient = envelope.OriginHarness, "agent:7f3cq2xz"
+	for _, d := range []envelope.Draft{
+		verdict(room, 1, reviewer, long),
+		verdict(room, 2, envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz", Role: "implementer"}, "an implementer's"),
+		forged,
+		verdict(other, 1, reviewer, "another repository's"),
+	} {
+		if _, _, err := s.Append(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.RecentVerdicts(ctx, "Smana/maku", time.Now().Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Room != room || got[0].Verdict != "changes" || len([]rune(got[0].Text)) != 280 {
+		t.Fatalf("verdicts %#v, want the reviewer's one in the repository's room, cut to 280 characters", got)
+	}
+	if got, err := s.RecentVerdicts(ctx, "smana/maku", time.Now().Add(time.Hour), 50); err != nil || len(got) != 0 {
+		t.Fatalf("verdicts after the window %#v %v", got, err)
 	}
 }
