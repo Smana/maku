@@ -70,7 +70,8 @@ export async function fetchRoomSkills(roomID: string, get: typeof fetch = fetch)
 // The Recommended section's shapes (GET /api/skills/recommendations). Every string is data.
 export interface RecEvidence { id: string; label: string; href?: string }
 export interface RecCard {
-  key: string; rule: string; suggestion: string; why?: string; skill?: string; model: boolean; removal: boolean;
+  // suggestion is the card's title, what was learnt; detail its second line, the counts.
+  key: string; rule: string; suggestion: string; detail?: string; why?: string; skill?: string; model: boolean; removal: boolean;
   at?: string; evidence: RecEvidence[];
   // ids is the server's Card.Evidence(), sent back verbatim on Dismiss.
   ids: string[];

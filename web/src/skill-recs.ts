@@ -22,7 +22,7 @@ const onGitHubWhy = new Set(["not_linked", "access_unwired", "repository_unverif
 // The page's repository rule (summary.ts GITHUB_REPO_RE): anything else gets no GitHub link.
 const repoRE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
-// One short label per skillrec rule, above a card's suggestion.
+// One short label per skillrec rule, above a card's title.
 export const SKILL_RULE_LABELS: Record<string, string> = {
   lessons_class: "Lessons on one class", lessons_paths: "Lessons on the same paths", lesson_recalled: "An often recalled lesson",
   ci_check: "A recurring CI failure", remove_unloaded: "Not loaded in 60 days", remove_worse: "Runs with it do worse", model: "Find more",
@@ -148,8 +148,10 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   const row = el("article", { className: "rec-card" });
   const sid = `rec-${i}-suggestion`;
   row.dataset.key = c.key;
+  // Two lines: the title says what was learnt, the detail the counts (an older broker sends none).
   row.append(el("span", { className: "rec-rule", textContent: SKILL_RULE_LABELS[c.rule] ?? c.rule }),
     el("p", { className: "rec-suggestion", id: sid, textContent: c.suggestion }));
+  if (c.detail) row.append(el("p", { className: "rec-detail", textContent: c.detail }));
   if (c.model) {
     const when = c.at ? new Date(c.at).toLocaleDateString() : "";
     row.append(el("p", { className: "rec-model", textContent: `Suggested by a model from summaries${when ? ` on ${when}` : ""}${c.why ? `: ${c.why}` : "."}` }));

@@ -31,6 +31,23 @@ describe("Recommended section", () => {
     expect(host.querySelectorAll(".rec-evidence a")).toHaveLength(2);
   });
 
+  it("shows a card's title and its detail as two lines of text", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
+      cards: [card({ suggestion: "`tflint` keeps failing: 3 issues", detail: "<b>3 tasks</b> · see evidence" })] },
+      vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    expect(host.querySelector(".rec-suggestion")?.textContent).toBe("`tflint` keeps failing: 3 issues");
+    expect(host.querySelector(".rec-detail")?.textContent).toBe("<b>3 tasks</b> · see evidence");
+    expect(host.querySelector(".rec-detail b")).toBeNull();
+    const copy = host.querySelector<HTMLButtonElement>('button[data-act="rec-copy"]');
+    expect(host.querySelector(`#${copy?.getAttribute("aria-describedby")}`)?.className).toBe("rec-suggestion");
+  });
+
+  it("shows no detail line when an older broker sends none", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
+      cards: [card()] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    expect(host.querySelector(".rec-detail")).toBeNull();
+  });
+
   it("gives a reader only Copy prompt", () => {
     const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: false }, findMore: { configured: true },
       cards: [card({ draft: undefined })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
