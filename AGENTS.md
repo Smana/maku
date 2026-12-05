@@ -195,6 +195,7 @@ flowchart LR
 | Viewers | `internal/fanout` | LISTEN/NOTIFY hub: coalesced per-room reads, a 1 s poll while the listener is down |
 | Viewers | `internal/policy`, `internal/policy/matrix` | the §1 permission matrix; `matrix` is its Kubernetes-free leaf (Subject, Action, Allowed), re-exported by `policy` |
 | Viewers | `internal/summary` | the pure fold of a room's log into `summary/v1`, the one object the room page and `maku status` render |
+| Viewers | `internal/skillrec` | skill recommendations: the rules, each task's outcome as the outcome line reads it, the drafted issue and copy prompt, and Find more's one bounded model call; Kubernetes-free, pure but for the call |
 | Viewers | `internal/roomview` | the factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
 | Viewers | `internal/coordinationwire` | a coordination parent's filtered view as its JSON reads, free of the Task CRD's types: the one `FlowOf`, the read model `roomview` and the Slack adapter render (`coordinationview.Wire` converts) |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |
@@ -213,6 +214,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | untrusted text defused to a fixpoint; task names and room ids |
 | Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
+| Intake | `internal/factory/skillsource` | the trusted skill sources a drafting run is shown: each pinned to a commit, names and descriptions only, bounded; no public catalogue |
 | Intake | `internal/factory/skillrequest` | a skill request's grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |
 | Intake | `internal/factory/catalogue`, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
 | Tasks | `api/factory/v1alpha1` | `Task` types and deepcopy; CRD generated into `config/crd/` |
@@ -226,6 +228,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Gate | `internal/skills` | the Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, the limits, the pin; Kubernetes-free |
 | Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
+| Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | the security scan of a pull request that changes `.agents/skills/`: SkillSpector in a Job with no token, credential or egress, its bounded report, the `maku/skill-scan` status that holds a high finding or a failed scan as `skill_security`, the head-bound `/factory skill-override`; the pure best-practice lint posted beside it |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/narrate/notify` | a narration event's notification class (needs_you, changed, done), Kubernetes-free; `narrate` re-exports it |
 | Out | `internal/factory/minter` | per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |

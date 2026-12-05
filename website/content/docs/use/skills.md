@@ -124,6 +124,11 @@ for the factory: the maku chart's `broker.hardening.forgeRead.audience: agent-fa
 reach, such as kind or k3d, set the factory's `api.systemIssuerMode: tokenreview`. The demo's values
 set all three. Without them, the tab says what to configure.
 
+## Recommendations and the security scan
+
+The tab opens with recommended places for a skill: see [Skill recommendations](skill-recommendations.md).
+A pull request that changes `.agents/skills/` is scanned: see [The skill security scan](skill-security-scan.md).
+
 ## Rules a skill must meet
 
 | Rule | Limit | Code when broken |

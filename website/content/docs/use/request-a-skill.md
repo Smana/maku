@@ -23,7 +23,7 @@ rest of the body has four sections: `## Goal` (the sentence), `## Requirements`,
 issue through the hand-off, from the CLI or an MCP client.
 
 Maku does not edit skills: write them in the repository with any skill creator, or file the request
-above.
+above. From the Skills tab, use a recommendation's **Draft it**: it files the same issue for you.
 
 The factory acts only on a maintainer's request. It starts one implementer run in the `skill` class,
 which reads what the repository already documents and opens a pull request adding one directory under
@@ -49,7 +49,25 @@ The factory answers a request it will not act on with a comment and removes the 
 |---|---|
 | `skill_request_invalid` | The first lines break the grammar: fix them and label again |
 | `skill_request_not_maintainer` | Only a maintainer's request is acted on |
-| `skill_request_unsupported` | Only `skill: generate` is acted on in this version |
+| `skill_request_unsupported` | Only `skill: generate` and `skill: remove` are acted on; `skill: import` is not on yet |
+
+## Remove a skill
+
+```text
+skill: remove release-notes
+```
+
+The factory opens a pull request deleting `.agents/skills/release-notes/`: no run and no model. It is
+held for a maintainer like any change to `.agents/skills/`. The Skills tab's removal cards file this
+request for you.
+
+## Adapt a trusted source
+
+When the factory's `skills.trustedSources` lists public repositories, a drafting run is shown their
+skills (names and descriptions, at a pinned commit) and may adapt one. The pull request body then has
+a fifth section, `## Source`, reading `Adapted from <repo>@<sha>/<path>` or `No match: <why>`. A
+source that is private, or whose visibility could not be read, is never shown. See
+[trusted sources](../operate/skill-config.md).
 
 ## Codify lessons into a skill
 
