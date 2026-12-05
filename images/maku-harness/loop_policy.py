@@ -354,10 +354,18 @@ INVALID = ("the completion judge could not confirm the acceptance checks from th
 
 # The same not_yet after two continuations in a row that added no commit, on a head with nothing left to act on:
 # the judge asks for what its evidence cannot show (room 26jhssij: the factory's own checks). A reason that
-# changes, or one commitless round, is a fixable not_yet: it keeps stalled (a step up) and not_met.
-UNSHOWABLE = ("two continuations in a row added no commit, the judge gave the same reason after each, and the head "
-              "is pushed with check runs none failing or pending and no named path missing, so the evidence cannot "
-              "show what the judge asks for; its reading was: %s")
+# changes, or one commitless round, is a fixable not_yet: it keeps stalled (a step up) and not_met. The note
+# leads with the judge's reason, cut so the whole note stays within REASON_MAX: the room's end note is cut at
+# 280 characters, and the reason is what a reader needs from it.
+UNSHOWABLE = ("the evidence cannot show what the judge asks for: %s (the same reason after two continuations in a row "
+              "that added no commit, on a pushed head with check runs none failing or pending and no named path "
+              "missing)")
+
+
+def unshowable(reason: str) -> str:
+    """UNSHOWABLE with reason, the reason cut so the note is at most REASON_MAX characters."""
+    room = REASON_MAX - len(UNSHOWABLE % "")
+    return UNSHOWABLE % (reason if len(reason) <= room else reason[:room - 1] + "…")
 
 
 def said(reason: str) -> str:
@@ -379,7 +387,7 @@ def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: 
     if v.kind == "impossible":
         return End("judge_impossible", v.reason)
     if v.kind == "not_yet" and settled and state.failed >= 2 and state.said and state.said == before:
-        return End("judge_impossible", UNSHOWABLE % v.reason)
+        return End("judge_impossible", unshowable(v.reason))
     reason = v.reason
     if v.kind == "invalid":
         state.invalid += 1

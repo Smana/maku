@@ -195,6 +195,19 @@ class DecideTest(unittest.TestCase):
                 else:
                     self.assertEqual(out, want)
 
+    # The unshowable end's note keeps the judge's reason bound (REASON_MAX) and leads with the reason, so the
+    # room's end note, cut at 280 characters, still shows what the judge asked for.
+    def test_the_unshowable_note_is_bounded_and_leads_with_the_reason(self):
+        for name, reason in (("a short reason", "run the validator"), ("a reason at the bound", "x" * lp.REASON_MAX)):
+            with self.subTest(name):
+                state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
+                v = lp.Verdict("not_yet", reason, ("diff",))
+                out = [lp.decide(policy, state, v, False, settled=True) for _ in range(3)][-1]
+                self.assertEqual(out.reason, "judge_impossible")
+                self.assertLessEqual(len(out.note), lp.REASON_MAX)
+                room = ("Harness (implementer): the run ended judge_impossible: %s" % out.note)[:280]
+                self.assertIn(reason[:100], room)
+
     def test_the_first_finish_is_no_iteration(self):
         _, state = self.run_rounds([(NOT_YET, False)])
         self.assertEqual(state.failed, 0)
