@@ -32,8 +32,12 @@ type skillForge interface {
 	PullFiles(ctx context.Context, number int) ([]forge.FilePatch, error)
 }
 
-// maxExistingSkills bounds the existing skills one brief lists.
+// maxExistingSkills bounds the skill directories one brief reads from the forge.
 const maxExistingSkills = 64
+
+// maxExistingBytes bounds the existing skills' lines in one brief; the rest are counted, not listed,
+// so 64 long descriptions cannot push the brief past AgentRun's task text cap.
+const maxExistingBytes = 4 << 10
 
 // unparsedSkill is an existing skill's description when its frontmatter does not parse: the brief
 // still names the directory, so the run does not reuse the name.
@@ -101,13 +105,15 @@ func (r *Reconciler) existingSkills(ctx context.Context, t *v1alpha1.Task) []Exi
 		return nil
 	}
 	var out []ExistingSkill
+	probed := 0 // every directory read counts, SKILL.md or not: the forge reads stay bounded
 	for _, e := range entries {
 		if e.Type != "dir" {
 			continue
 		}
-		if len(out) == maxExistingSkills {
+		if probed == maxExistingSkills {
 			break
 		}
+		probed++
 		text, _, ok, err := gh.DefaultBranchFile(ctx, e.Path+"/"+skills.SkillFile)
 		if err != nil || !ok {
 			continue
@@ -146,7 +152,7 @@ const skillPRBodyInstruction = "Write the pull request body under four headings,
 
 // prBodyFor is the pull request body contract of t's first brief.
 func prBodyFor(t *v1alpha1.Task) string {
-	if t.Spec.SkillRequest != nil {
+	if req := t.Spec.SkillRequest; req != nil && req.Kind == v1alpha1.SkillRequestGenerate {
 		return skillPRBodyInstruction
 	}
 	return prBodyInstruction
@@ -154,8 +160,10 @@ func prBodyFor(t *v1alpha1.Task) string {
 
 // skillRequestBlock is the request's data inside a SKILL-REQUEST-<nonce> fence, after the rules.
 // "" for nil. Every value is folded to one line and stripped of the fence and the nonce, as
-// lessonsBlock does.
-func skillRequestBlock(sr *SkillRequestContext, nonce string) string {
+// lessonsBlock does. The request and its lessons are always written (intake bounds them: 1 KiB and
+// 8 lessons of 500 bytes); the existing skills fill what is left of avail, at most maxExistingBytes,
+// and the ones that do not fit are counted on one line.
+func skillRequestBlock(sr *SkillRequestContext, nonce string, avail int) string {
 	if sr == nil {
 		return ""
 	}
@@ -181,15 +189,28 @@ func skillRequestBlock(sr *SkillRequestContext, nonce string) string {
 	for _, m := range sr.Missing {
 		fmt.Fprintf(&b, "Not available: %s\n", defang(m))
 	}
+	closing := fence + "\n\n"
 	if len(sr.Existing) == 0 {
 		b.WriteString("Existing skills: none.\n")
 	} else {
 		b.WriteString("Existing skills (do not duplicate one):\n")
+		const moreLine = len("and 64 more skills not listed.\n")
+		budget := min(maxExistingBytes, avail-b.Len()-len(closing)-moreLine)
+		listed := 0
 		for _, e := range sr.Existing {
-			fmt.Fprintf(&b, "- %s: %s\n", defang(e.Name), defang(e.Description))
+			line := fmt.Sprintf("- %s: %s\n", defang(e.Name), defang(e.Description))
+			if len(line) > budget {
+				break
+			}
+			budget -= len(line)
+			b.WriteString(line)
+			listed++
+		}
+		if n := len(sr.Existing) - listed; n > 0 {
+			fmt.Fprintf(&b, "and %d more skills not listed.\n", n)
 		}
 	}
-	fmt.Fprintf(&b, "%s\n\n", fence)
+	b.WriteString(closing)
 	return b.String()
 }
 

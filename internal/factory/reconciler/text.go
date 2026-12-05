@@ -151,14 +151,19 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 	}
 	fmt.Fprintf(&b, "%s\n", brief.ProgressInstruction)
 	b.WriteString(prBodyFor(t))
-	otherExtra := steeringBlock(t, nonce) + lessonsBlock(ls, nonce) + skillRequestBlock(sr, nonce) + scopeBlock(sc, nonce)
-	if sc == nil {
-		otherExtra += issueScopeBlock(t, nonce)
+	steer, lessonsB, scope := steeringBlock(t, nonce), lessonsBlock(ls, nonce), scopeBlock(sc, nonce)
+	issueScope := ""
+	if sc == nil && t.Spec.Parent == nil { // a part's brief has never carried the issue's scope
+		issueScope = issueScopeBlock(t, nonce)
 	}
+	tail := contractBlock(t.Status.Contract, nonce) + overlapEvidenceBlock(t.Status.Overlap)
+	// The skill request's block takes what the other blocks leave, so the brief stays under firstCap.
+	skill := skillRequestBlock(sr, nonce, firstCap-b.Len()-len(steer)-len(lessonsB)-len(scope)-len(issueScope)-len(tail)-len(snapshotPointer(t)))
+	otherExtra := steer + lessonsB + skill + scope + issueScope
 	if t.Spec.Parent != nil { // a part's scope first: the judge reads the part's checks before the whole issue's (loop_policy.acceptance)
-		otherExtra = scopeBlock(sc, nonce) + steeringBlock(t, nonce) + lessonsBlock(ls, nonce) + skillRequestBlock(sr, nonce)
+		otherExtra = scope + steer + lessonsB + skill
 	}
-	otherExtra += contractBlock(t.Status.Contract, nonce) + overlapEvidenceBlock(t.Status.Overlap)
+	otherExtra += tail
 	avail := firstCap - b.Len() - len(otherExtra) - len(snapshotPointer(t))
 	extra := otherExtra + routineBriefExtras(t, rp, history, nonce, avail)
 	return fit(b.String(), extra, snapshotBlock(t, fence), t)
