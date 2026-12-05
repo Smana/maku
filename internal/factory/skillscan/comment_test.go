@@ -71,8 +71,8 @@ func TestCommentIsBounded(t *testing.T) {
 
 func TestCellIsInert(t *testing.T) {
 	for name, tc := range map[string]struct{ in, absent string }{
-		"an entity cannot make a mention":    {in: "&#64;user", absent: "&#64;"},
-		"a hash makes no cross-reference":    {in: "owner/repo#12", absent: "#"},
+		"an entity cannot make a mention": {in: "&#64;user", absent: "&#64;"},
+		"a hash makes no cross-reference": {in: "owner/repo#12", absent: "#"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := cell(tc.in); strings.Contains(got, tc.absent) {
