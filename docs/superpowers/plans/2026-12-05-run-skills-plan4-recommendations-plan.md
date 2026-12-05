@@ -22,9 +22,9 @@
 
 ## Global Constraints
 
-- Skill scan (Tasks 1–7): the status context `maku/skill-scan` is the only record; `HIGH` or `CRITICAL`, and every failure (`job_failed`, `timeout`, `log_unreadable`, `input_too_large`, `input_unreadable`, `not_run`), set `failure` and the gate reason `skill_security` (S1); the override is a maintainer's `/factory skill-override <7–40 hex of the head> [reason]`, bound to that head (S2). The Job: image by digest only, `automountServiceAccountToken: false`, no env and no Secret unless the model stage is on, deny-all CiliumNetworkPolicy, read-only projected input of ConfigMaps ≤ 768 KiB, input ≤ 4 MiB, `backoffLimit: 0`, deadline 180 s by default, at most `maxConcurrent` (2) at once, report ≤ 256 KiB. Nothing in Maku executes a skill's file.
+- Skill scan (Tasks 1–7): the status context `maku/skill-scan` is the only record; `HIGH` or `CRITICAL`, and every failure (`job_failed`, `timeout`, `log_unreadable`, `input_too_large`, `input_unreadable`, `not_run`), set `failure` and the gate reason `skill_security` (S1); a status counts only when the merger App created it (C2); the override is a maintainer's unedited `/factory skill-override <12–40 hex of the head> [reason]`, newer than that head's scan comment (S2, I1). The hold binds a merge through branch protection requiring `maku/skill-scan` from the merger App (S3, provisional SQ2). The Job: image by digest only, `automountServiceAccountToken: false`, no env and no Secret (the model stage is not in plan 4, SQ1), the chart's static CiliumNetworkPolicy with `ingressDeny`/`egressDeny` to all entities on the scan label, checked present before any create (C1); ConfigMaps before the Job; read-only projected input of ConfigMaps ≤ 768 KiB, input ≤ 4 MiB, `backoffLimit: 0`, deadline 180 s by default, at most `maxConcurrent` (2) at once, report ≤ 256 KiB. Nothing in Maku executes a skill's file.
 - Scanner and lint output is untrusted: clipped, `sanitize.Text`, inert in Markdown; logs, spans and metric labels carry pull request numbers, heads, outcomes and codes only.
-- Trusted sources (Tasks 23–24): at most 8 sources, 64 skills each, 200 in all, names and descriptions only, a 12 KiB brief block; a non-public source is listed only for an internal task (S5); an empty list leaves the brief and the body instruction byte-identical.
+- Trusted sources (Tasks 23–24): at most 8 sources, 64 skills each, 200 in all, names and descriptions only, a 12 KiB brief block; a non-public source is never listed: plan 4 reads public sources only (S5, I4); an empty list leaves the brief and the body instruction byte-identical.
 - Every `.go` file starts with `// SPDX-License-Identifier: Apache-2.0`; exported symbols carry doc comments stating the contract.
 - Rule thresholds (spec *Rules (D39)*), as constants in `internal/skillrec`: `MinGroupLessons = 3`, `MinRecalls = 10`, `MinCIFailureRooms = 3` over `CIWindow = 30 days`, `MinUnloadedOffers = 20` over `RemovalWindow = 60 days`, `MinWorseTasks = 5`, `WorseGap = 0.25`, `OutcomeWindow = 30 days`, `MinOutcomeTasks = 5`, `MaxRuleCards = 10`, `MaxEvidenceLessons = 8`, `MaxEvidenceRooms = 10`.
 - Rule names: `lessons_class`, `lessons_paths`, `lesson_recalled`, `ci_check`, `remove_unloaded`, `remove_worse`, and `model` for Find more cards.
@@ -51,10 +51,11 @@
 |---|---|---|
 | `internal/factory/skilllint/skilllint.go` (+ `_test`) | Create | the D47 lint |
 | `internal/factory/skillscan/{skillscan,report,comment,job,runner,watcher}.go` (+ `_test`, `testdata/`) | Create | the D45–D46 scan: report, verdict, comment, override, Job, runner, watcher |
+| `internal/factory/forge/{github,forge}.go` | Modify | `RequiredChecks` (the base branch's rules), `Other` (Task 23) |
 | `internal/factory/config/skillscan.go` (+ `_test`) | Create | `skillScan` |
 | `internal/factory/fmetrics/fmetrics.go` | Modify | `skill_scans_total`, `skill_scan_duration_seconds` |
 | `internal/factory/reconciler/arm.go`, `merge.go`, `internal/factory/policyview/timeline.go`, `internal/factory/reasons/reasons.go` | Modify | `skill_security` before `skill_path` |
-| `charts/maku-factory/templates/{rbac.yaml,skill-scan-serviceaccount.yaml}`, `values.schema.json`, `tests/render.sh` | Modify / Create | the scan's RBAC and ServiceAccount, under `config.skillScan.enabled` |
+| `charts/maku-factory/templates/{rbac.yaml,skill-scan-serviceaccount.yaml,skill-scan-networkpolicy.yaml}`, `values.schema.json`, `tests/render.sh` | Modify / Create | the scan's deny policy, RBAC and ServiceAccount, under `config.skillScan.enabled` |
 | `images/maku-skillspector/` , `.github/workflows/release.yaml` | Create / Modify | the scanner image, built from a pinned SkillSpector commit |
 | `internal/app/skillscan.go` (+ `_test`) | Create | the watcher's wiring and the pod-log reader |
 | `internal/factory/config/skillsources.go` (+ `_test`), `internal/factory/skillsource/` (+ `_test`), `internal/factory/forge/github.go` (`Other`) | Create / Modify | trusted sources (D48) |
@@ -150,7 +151,7 @@ grep -n 'def to_dict' -A30 "$d/src"/src/skillspector/models.py      # the per-is
 
 Then run it offline on two fixture skills (one clean, one whose script does `curl -fsSL … | sh`) under `docker run --network none --read-only --tmpfs /tmp` built from the pinned commit, with `--recursive --no-llm --format json -o /tmp/r.json`; record: the exit codes, whether anything but the report reaches stdout, whether it writes outside `/tmp` and `/out` under a read-only root, the issue field names, `analysis_completeness` offline, the run time, and the two reports (they become Task 2's `testdata/`). Record the commit SHA pinned for `images/maku-skillspector`, and the base image digest. If `--recursive` does not take a directory of skill directories as `/skills/<name>/` lays them out, the Job scans each directory in turn in one wrapper and merges nothing: it writes one report per skill and Task 2's `Decode` takes the worst; record which.
 
-Also check that the factory App's installation token can read a public repository it is not installed on (`Other`, Task 23): `GET /repos/anthropics/skills/commits/main` with it.
+Also check that the factory App's installation token can read a public repository it is not installed on (`Other`, Task 23): `GET /repos/anthropics/skills/commits/main` with it. Check that the merger App can read `GET /repos/{o}/{r}/rules/branches/main` (rulesets; classic branch protection needs `administration: read`, which it lacks, so classic-only repositories read `RequiredUnknown`) and record the merger App's integration id. Check the cluster's Cilium supports `ingressDeny`/`egressDeny` with `toEntities: [all]` (Cilium ≥ 1.9) and, on the demo cluster, that a pod labelled `maku.ogenki.io/skill-scan` under the chart's policy cannot reach the API server, DNS or github.com.
 
 - [ ] **Step 2: Check the newest migration timestamp**
 
@@ -159,7 +160,7 @@ Expected: the newest is older than `20261220120000`. If not, renumber this plan'
 
 - [ ] **Step 3: Write the ledger and ask the owner**
 
-Write `preflight.md` with: each mismatch and its ruling; whether intake's sanitizer keeps a `## Evidence` section in `Spec.Text` (Task 22); the verdict payload's field names (Task 19); Step 1b's SkillSpector record; a note that the removal pull request's base is `main`, as codify's is; RC1–RC6 from the spec with "confirmed" or the owner's change. Stop and ask the owner on RC2 (tasks, not runs), RC5 (removal thresholds), RC6 (import out of plan 4) and SQ1 (the model stage's credential and egress exception; if the owner declines it, Task 4 refuses `skillScan.model.enabled: true` and Task 3's model branch and its test are dropped). Do not start Task 1 before the answers are recorded.
+Write `preflight.md` with: each mismatch and its ruling; whether intake's sanitizer keeps a `## Evidence` section in `Spec.Text` (Task 22); the verdict payload's field names (Task 19); Step 1b's SkillSpector record; a note that the removal pull request's base is `main`, as codify's is; RC1–RC6 from the spec with "confirmed" or the owner's change. Stop and ask the owner on RC2 (tasks, not runs), RC5 (removal thresholds), RC6 (import out of plan 4) and SQ1 (the model stage: not built in plan 4; it needs an allow-list design beside the chart's blanket deny and must never lower a static verdict) and SQ2 (the hold binds through branch protection only, S3). Do not start Task 1 before the answers are recorded.
 
 ---
 
@@ -205,6 +206,7 @@ func TestLint(t *testing.T) {
 		"no frontmatter": {files: map[string][]byte{"SKILL.md": []byte("# hi\n")}, want: []string{RuleFrontmatter}},
 		"an unknown key": {files: map[string][]byte{"SKILL.md": []byte(strings.Replace(good, "name:", "owner: me\nname:", 1)), "scripts/bump.sh": nil}, want: []string{RuleKeys}},
 		"a short description": {files: map[string][]byte{"SKILL.md": []byte(strings.Replace(good, "Bumps a Helm chart version. Use when a task changes a chart under charts/.", "Bumps charts.", 1)), "scripts/bump.sh": nil}, want: []string{RuleDescriptionShort, RuleDescriptionWhen}},
+		"a bare for is not a when clause": {files: map[string][]byte{"SKILL.md": []byte(strings.Replace(good, " Use when a task changes a chart under charts/.", " A helper for charts and for the changelog file.", 1)), "scripts/bump.sh": nil}, want: []string{RuleDescriptionWhen}},
 		"no when clause": {files: map[string][]byte{"SKILL.md": []byte(strings.Replace(good, " Use when a task changes a chart under charts/.", " It edits Chart.yaml and the changelog file.", 1)), "scripts/bump.sh": nil}, want: []string{RuleDescriptionWhen}},
 		"a long body": {files: map[string][]byte{"SKILL.md": []byte(good + strings.Repeat("line\n", 501)), "scripts/bump.sh": nil}, want: []string{RuleBodySize}},
 		"a missing script": {files: map[string][]byte{"SKILL.md": []byte(good)}, want: []string{RuleScriptMissing}},
@@ -295,7 +297,7 @@ type Note struct{ Rule, Path, Msg string }
 
 var (
 	knownKeys = []string{"name", "description", "license", "allowed-tools", "compatibility", "metadata"}
-	whenRE    = regexp.MustCompile(`(?i)\b(use (it |this )?(when|for|to)|when|for)\b`)
+	whenRE    = regexp.MustCompile(`(?i)\buse (it |this )?(when|for|to)\b|\bwhen (a|an|the|you|your|it|working|asked|editing|writing|adding|changing|running)\b`)
 	citeRE    = regexp.MustCompile("`((?:\\./|scripts/)[A-Za-z0-9._/-]+)`|\\]\\(((?:\\./)?scripts/[A-Za-z0-9._/-]+)\\)")
 	netRE     = regexp.MustCompile(`\b(curl|wget|Invoke-WebRequest|nc |requests\.|urllib|http\.Get|fetch\()|/dev/tcp/`)
 )
@@ -393,7 +395,7 @@ git commit -m "feat(skilllint): lint a skill directory against the authoring gui
 
 **Interfaces:**
 - Consumes: SkillSpector's JSON as Task 0 recorded it (`execution_successful`, `analysis_completeness.{is_complete,status}`, `risk_assessment.{severity,max_issue_severity,recommendation}`, `issues[]`, `metadata.skillspector_version`); `skilllint.Note` (Task 1); `sanitize.Text`.
-- Produces: `StatusContext = "maku/skill-scan"`; `type Outcome string` with `OutcomeClean`, `OutcomeFindings`, `OutcomeHigh`, `OutcomeFailed`, `OutcomeOverridden`; `type Finding struct{ Severity, Category, File, Title string; Line int }`; `type Report struct{ Version string; Complete bool; Incomplete string; Max string; Findings []Finding; More int; LLM bool }`; `func Decode(b []byte) (Report, error)` (`ErrFailed` wraps every refusal); `func (r Report) Outcome() Outcome`; `type Failure struct{ Code string }` with codes `job_failed`, `timeout`, `log_unreadable`, `input_too_large`, `input_unreadable`, `not_run`; `func Status(o Outcome, code, login string) (state, description string)`; `func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllint.Note) string`; `func Marker(head string) string`; `func ParseOverride(body string) (prefix, reason string, ok bool)`. Used by Tasks 5–7.
+- Produces: `StatusContext = "maku/skill-scan"`; `type Outcome string` with `OutcomeClean`, `OutcomeFindings`, `OutcomeHigh`, `OutcomeFailed`, `OutcomeOverridden`; `type Finding struct{ Severity, Category, File, Title string; Line int }`; `type Report struct{ Version string; Complete bool; Incomplete string; Max string; Findings []Finding; More int; LLM bool }`; `func Decode(b []byte) (Report, error)` (`ErrFailed` wraps every refusal); `func (r Report) Outcome() Outcome`; `type Failure struct{ Code string }` with codes `job_failed`, `timeout`, `log_unreadable`, `input_too_large`, `input_unreadable`, `not_run`; `func Status(o Outcome, code, login string) (state, description string)`; `func Marker(head string) string`; `func ParseOverride(body string) (prefix, reason string, ok bool)` (12–40 hex); `type Required int` with `RequiredPinned`, `RequiredNo`, `RequiredUnknown`; `func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllint.Note, req Required, base string) string`. Used by Tasks 5–7.
 
 - [ ] **Step 1: Write the fixtures and the failing tests**
 
@@ -447,12 +449,21 @@ func TestDecodeRefuses(t *testing.T) {
 		"unknown severity":        `{"execution_successful": true, "risk_assessment": {"max_issue_severity": "SEVERE"}}`,
 		"over the byte cap":       `{"x":"` + strings.Repeat("a", MaxReport) + `"}`,
 		"no execution field":      `{"issues": []}`,
+		"an unknown issue severity": `{"execution_successful": true, "issues": [{"severity": "SEVERE"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Decode([]byte(in)); !errors.Is(err, ErrFailed) {
 				t.Fatalf("err = %v, want ErrFailed", err)
 			}
 		})
+	}
+}
+
+func TestDecodeTakesTheWorstSeverity(t *testing.T) {
+	// a report whose summary reads NONE but lists a CRITICAL issue must not read clean (review 2, Minor 2)
+	r, err := Decode([]byte(`{"execution_successful": true, "risk_assessment": {"max_issue_severity": "NONE"}, "issues": [{"severity": "CRITICAL"}]}`))
+	if err != nil || r.Outcome() != OutcomeHigh {
+		t.Fatalf("Outcome = %q, %v; want high", r.Outcome(), err)
 	}
 }
 
@@ -498,13 +509,14 @@ func TestParseOverride(t *testing.T) {
 		body, prefix, reason string
 		ok                   bool
 	}{
-		"with a reason":     {body: "/factory skill-override 1a2b3c4 the curl is the installer", prefix: "1a2b3c4", reason: "the curl is the installer", ok: true},
-		"bare head":         {body: "/factory skill-override 1a2b3c4d5e", prefix: "1a2b3c4d5e", ok: true},
-		"short head":        {body: "/factory skill-override 1a2b3c"},
+		"with a reason":     {body: "/factory skill-override 1a2b3c4d5e6f the curl is the installer", prefix: "1a2b3c4d5e6f", reason: "the curl is the installer", ok: true},
+		"full head":         {body: "/factory skill-override 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d", prefix: "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d", ok: true},
+		"seven hex is too short (I1)": {body: "/factory skill-override 1a2b3c4"},
+		"eleven hex is too short":     {body: "/factory skill-override 1a2b3c4d5e6"},
 		"no head":           {body: "/factory skill-override"},
-		"not hex":           {body: "/factory skill-override zzzzzzz"},
-		"not first line":    {body: "lgtm\n/factory skill-override 1a2b3c4"},
-		"another command":   {body: "/factory remember 1a2b3c4"},
+		"not hex":           {body: "/factory skill-override zzzzzzzzzzzz"},
+		"not first line":    {body: "lgtm\n/factory skill-override 1a2b3c4d5e6f"},
+		"another command":   {body: "/factory remember 1a2b3c4d5e6f"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, r, ok := ParseOverride(tc.body)
@@ -536,20 +548,32 @@ func TestComment(t *testing.T) {
 		{Severity: "HIGH", Category: "remote_code", File: "chart-bump/scripts/x.sh", Line: 3, Title: "pipes `curl` to sh | <img src=x>"},
 	}}
 	lint := map[string][]skilllint.Note{"chart-bump": {{Rule: "network_call", Path: "scripts/x.sh", Msg: "m"}}}
-	got := Comment(head, rep, nil, lint)
-	for _, want := range []string{Marker(head), "skill_security", "/factory skill-override 1a2b3c4", "chart-bump/scripts/x.sh:3", "network_call", "osv offline"} {
+	lint["evil"] = []skilllint.Note{{Rule: "network_call", Path: "scripts/`a`|<b>.sh", Msg: "m"}}
+	got := Comment(head, rep, nil, lint, RequiredPinned, "main")
+	for _, want := range []string{Marker(head), "skill_security", "/factory skill-override 1a2b3c4d5e6f", "chart-bump/scripts/x.sh:3", "network_call", "osv offline"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment lacks %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "<img") || strings.Contains(got, "`curl`") {
+	if strings.Contains(got, "<img") || strings.Contains(got, "`curl`") || strings.Contains(got, "<b>") || strings.Contains(got, "`a`") {
 		t.Fatalf("scanner text not made inert:\n%s", got)
 	}
-	failed := Comment(head, nil, &Failure{Code: "timeout"}, nil)
+	if strings.Contains(got, "advisory") {
+		t.Fatal("a pinned required check is not advisory")
+	}
+	for req, want := range map[Required]string{
+		RequiredNo:      "this hold is advisory: `maku/skill-scan` is not a required check on `main`",
+		RequiredUnknown: "the hold binds only where branch protection requires `maku/skill-scan` from the merger App",
+	} {
+		if c := Comment(head, rep, nil, nil, req, "main"); !strings.Contains(c, want) {
+			t.Errorf("Required %d: comment lacks %q", req, want)
+		}
+	}
+	failed := Comment(head, nil, &Failure{Code: "timeout"}, nil, RequiredPinned, "main")
 	if !strings.Contains(failed, "scan failed: `timeout`") || !strings.Contains(failed, "skill_security") {
 		t.Fatalf("failure comment:\n%s", failed)
 	}
-	if len(Comment(head, &Report{Max: "LOW", Findings: make([]Finding, 50)}, nil, nil)) > 60000 {
+	if len(Comment(head, &Report{Max: "LOW", Findings: make([]Finding, 50)}, nil, nil, RequiredPinned, "main")) > 60000 {
 		t.Fatal("comment unbounded")
 	}
 }
@@ -689,6 +713,11 @@ func Decode(b []byte) (Report, error) {
 		r.Findings = append(r.Findings, Finding{Severity: is.Severity, Category: clip(cmpOr(is.Category, is.RuleID), 64),
 			File: clip(is.File, 200), Line: max(is.Line, 0), Title: clip(is.Title, 200)})
 	}
+	for _, f := range r.Findings { // the worst of the summary and every issue: a mismatched report never reads clean
+		if slices.Index(severities, f.Severity) > slices.Index(severities, r.Max) {
+			r.Max = f.Severity
+		}
+	}
 	sort.SliceStable(r.Findings, func(i, j int) bool {
 		return slices.Index(severities, r.Findings[i].Severity) > slices.Index(severities, r.Findings[j].Severity)
 	})
@@ -762,7 +791,20 @@ const (
 
 const overrideCmd = "/factory skill-override"
 
-var hexRE = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+// hexRE: at least 12 hex, so an override cannot be carried to a new head ground to share a short
+// prefix (review 2, I1); the watcher also requires the comment to be unedited and newer than the scan.
+var hexRE = regexp.MustCompile(`^[0-9a-f]{12,40}$`)
+
+// Required is whether the base branch's rules require maku/skill-scan from the merger App: the hold
+// binds a merge only then (S3).
+type Required int
+
+// The Required states.
+const (
+	RequiredUnknown Required = iota // the rules could not be read
+	RequiredPinned                  // required, and pinned to the merger App
+	RequiredNo                      // not required, or required from any source
+)
 
 // Marker is the hidden first line of head's comment, so a restart posts it once.
 func Marker(head string) string { return "<!-- maku:skill-scan " + head + " -->" }
@@ -783,7 +825,7 @@ func Status(o Outcome, code, login string) (state, description string) {
 }
 
 // ParseOverride reads a /factory skill-override command on body's first line: the head prefix it
-// names (7 to 40 lowercase hex) and an optional reason.
+// names (12 to 40 lowercase hex) and an optional reason.
 func ParseOverride(body string) (prefix, reason string, ok bool) {
 	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
 	rest, found := strings.CutPrefix(line, overrideCmd)
@@ -797,19 +839,26 @@ func ParseOverride(body string) (prefix, reason string, ok bool) {
 	return f[0], strings.Join(f[1:], " "), true
 }
 
-// Comment renders the scan of head (rep, or fail when the scan gave no answer) and the lint's notes
-// per skill directory. Scanner strings are untrusted: sanitized, backticks and pipes removed.
-func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllint.Note) string {
+// Comment renders the scan of head (rep, or fail when the scan gave no answer), whether the hold
+// binds on base (req), and the lint's notes per skill directory. Scanner strings and lint paths are
+// untrusted: sanitized, backticks, pipes and angle brackets removed.
+func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllint.Note, req Required, base string) string {
 	var b strings.Builder
 	b.WriteString(Marker(head) + "\n### Skill security scan\n\n")
-	short := head[:min(len(head), 7)]
+	short := head[:min(len(head), 12)]
+	switch req {
+	case RequiredNo:
+		fmt.Fprintf(&b, "Note: this hold is advisory: `%s` is not a required check on `%s` pinned to the merger App, so nothing stops a merge.\n\n", StatusContext, cell(base))
+	case RequiredUnknown:
+		fmt.Fprintf(&b, "Note: the hold binds only where branch protection requires `%s` from the merger App; the factory could not read `%s`'s rules.\n\n", StatusContext, cell(base))
+	}
 	hold := fmt.Sprintf("Held (`%s`): a maintainer who has read it overrides with `%s %s <reason>`.\n", HoldReason, overrideCmd, short)
 	switch {
 	case fail != nil:
 		fmt.Fprintf(&b, "SkillSpector did not answer at `%s`: scan failed: `%s`.\n\n%s", short, fail.Code, hold)
 	case rep != nil:
-		fmt.Fprintf(&b, "SkillSpector %s, static analysis%s, at `%s`: highest severity **%s**.\n\n",
-			cell(rep.Version), map[bool]string{true: " and the model stage", false: ""}[rep.LLM], short, rep.Max)
+		fmt.Fprintf(&b, "SkillSpector %s, static analysis, at `%s`: highest severity **%s**.\n\n",
+			cell(rep.Version), short, rep.Max)
 		if rep.Outcome() == OutcomeHigh {
 			b.WriteString(hold)
 		}
@@ -835,7 +884,7 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 		sort.Strings(dirs)
 		for _, d := range dirs {
 			for _, n := range lint[d] {
-				fmt.Fprintf(&b, "- `%s` %s/%s: %s\n", n.Rule, d, n.Path, n.Msg)
+				fmt.Fprintf(&b, "- `%s` %s: %s\n", n.Rule, cell(d+"/"+n.Path), n.Msg)
 			}
 		}
 	}
@@ -844,7 +893,7 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 
 // cell makes an untrusted string inert in a Markdown table cell.
 func cell(s string) string {
-	s = sanitize.Text(s)
+	s, _ = sanitize.Text(s) // (string, Report): the report is the sanitizer's, not ours
 	return strings.NewReplacer("`", "", "|", "/", "<", "‹", ">", "›", "\n", " ").Replace(s)
 }
 ```
@@ -852,7 +901,7 @@ func cell(s string) string {
 - [ ] **Step 4: Run the tests to see them pass**
 
 Run: `GOMAXPROCS=4 GOFLAGS=-p=2 go test -race -count=1 ./internal/factory/skillscan/ && task lint`
-Expected: PASS; lint exit 0. Check `sanitize.Text`'s signature at `internal/factory/sanitize/sanitize.go:114` first; if it takes a limit, pass 200.
+Expected: PASS; lint exit 0. `sanitize.Text` returns `(string, Report)` (`internal/factory/sanitize/sanitize.go:114`).
 
 - [ ] **Step 5: Commit**
 
@@ -871,8 +920,8 @@ git commit -m "feat(skillscan): decode SkillSpector's report and render the scan
 - Test: `internal/factory/skillscan/job_test.go`
 
 **Interfaces:**
-- Consumes: `batchv1`, `corev1`, `metav1`, `unstructured` (Cilium's `CiliumNetworkPolicy` as `internal/runctl/cnp.go` builds it, unstructured).
-- Produces: `type Input struct{ Repo string; Number int; Head string; Files map[string][]byte }` (keyed `<skill>/<path>`); `type JobSpec struct{ Namespace, Image, ServiceAccount, RuntimeClass string; Timeout time.Duration; MaxInputBytes int64; Model *ModelStage }`; `type ModelStage struct{ BaseURL, SecretName, SecretKey string; GatewayCIDRs []string; GatewayPort int32 }`; `type Objects struct{ Job *batchv1.Job; ConfigMaps []*corev1.ConfigMap; Policy *unstructured.Unstructured }`; `func Build(in Input, spec JobSpec) (Objects, error)` (`ErrInputTooLarge`); `func Name(repo string, number int, head string) string`; `const ChunkBytes = 768 << 10`, `LabelKey = "maku.ogenki.io/skill-scan"`. Used by Task 5.
+- Consumes: `batchv1`, `corev1`, `metav1`. No per-Job network policy: the chart's static deny policy (Task 7) selects every pod carrying `LabelKey` (review 2, C1).
+- Produces: `type Input struct{ Repo string; Number int; Head string; Files map[string][]byte }` (keyed `<skill>/<path>`); `type JobSpec struct{ Namespace, Image, ServiceAccount, RuntimeClass string; Timeout time.Duration; MaxInputBytes int64 }`; `type Objects struct{ Job *batchv1.Job; ConfigMaps []*corev1.ConfigMap }`; `func Build(in Input, spec JobSpec) (Objects, error)` (`ErrInputTooLarge`); `func Name(repo string, number int, head string) string`; `const ChunkBytes = 768 << 10`, `LabelKey = "maku.ogenki.io/skill-scan"`, `DenyPolicyName = "maku-skill-scan-deny"` (the chart's policy, Task 7). Used by Tasks 5, 7.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -918,11 +967,10 @@ func TestBuildIsolation(t *testing.T) {
 		}
 	}
 	if !strings.Contains(strings.Join(ps.Containers[0].Args, " "), "--no-llm") {
-		t.Error("model stage on by default")
+		t.Error("the model stage is not in plan 4")
 	}
-	spec, _ := o.Policy.Object["spec"].(map[string]any)
-	if eg, ok := spec["egress"].([]any); !ok || len(eg) != 0 {
-		t.Errorf("egress = %v, want an empty list (deny-all)", spec["egress"])
+	if o.Job.Spec.Template.Labels[LabelKey] == "" {
+		t.Error("the pod lacks the label the chart's deny policy selects")
 	}
 	if o.ConfigMaps[0].BinaryData["f0001"] == nil {
 		t.Error("binary file not in binaryData")
@@ -959,23 +1007,6 @@ func TestBuildChunks(t *testing.T) {
 	}
 }
 
-func TestBuildModelStage(t *testing.T) {
-	s := spec()
-	s.Model = &ModelStage{BaseURL: "http://gw:8080/skillscan/v1", SecretName: "scan-key", SecretKey: "key", GatewayCIDRs: []string{"10.0.0.5/32"}, GatewayPort: 8080}
-	o, err := Build(Input{Repo: "r/r", Number: 1, Head: "c", Files: map[string][]byte{"s/SKILL.md": []byte("x")}}, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := o.Job.Spec.Template.Spec.Containers[0]
-	if strings.Contains(strings.Join(c.Args, " "), "--no-llm") || len(c.Env) == 0 {
-		t.Fatal("model stage not wired")
-	}
-	spec, _ := o.Policy.Object["spec"].(map[string]any)
-	if eg, _ := spec["egress"].([]any); len(eg) != 1 {
-		t.Fatalf("egress = %v, want one rule to the gateway", eg)
-	}
-}
-
 func TestName(t *testing.T) {
 	a, b := Name("r/r", 1, "c"), Name("r/r", 1, "d")
 	if a == b || !strings.HasPrefix(a, "skill-scan-") || len(a) != len("skill-scan-")+8 {
@@ -993,15 +1024,14 @@ Expected: FAIL, `undefined: Build`.
 
 Key points, each pinned by the test:
 
-- `Name` is `skill-scan-` plus the first 8 hex of `sha256(repo + "\x00" + number + "\x00" + head)`; every object carries `LabelKey: <name>` and the ConfigMaps and policy get an owner reference to the Job, set by Task 5 once the Job has a UID.
+- `Name` is `skill-scan-` plus the first 8 hex of `sha256(repo + "\x00" + number + "\x00" + head)`; the Job, its pod template and the ConfigMaps carry `LabelKey: <name>`; the ConfigMaps get an owner reference to the Job, set by Task 5 once the Job has a UID.
 - Files are sorted by path and packed greedily into ConfigMaps `<name>-0`, `<name>-1`, … of at most `ChunkBytes`, keys `f0000`… across all of them. A file that is valid UTF-8 goes in `Data`, any other in `BinaryData`. A total over `spec.MaxInputBytes`, or a single file over `ChunkBytes`, returns `ErrInputTooLarge`.
 - One `projected` volume `skills` with one `configMap` source per chunk, each with `items` `{key: f0000, path: <skill>/<path>}`, `defaultMode: 0o444`; mounted at `/skills`, `readOnly: true`. `emptyDir` volumes `out` (`/out`) and `tmp` (`/tmp`), `sizeLimit: 16Mi`.
 - The container: `spec.Image`; `command: ["/bin/sh", "-c"]`, `args` the wrapper Task 0 verified, by default
   `skillspector scan /skills --recursive --max-skills 4 --no-llm --format json -o /out/report.json >/dev/null 2>&1; rc=$?; [ "$rc" -le 1 ] && cat /out/report.json; exit $(( rc <= 1 ? 0 : rc ))`
-  (`--no-llm` dropped when `Model` is set); `SecurityContext{RunAsNonRoot: true, RunAsUser: 65532, ReadOnlyRootFilesystem: true, AllowPrivilegeEscalation: false, Capabilities: drop ALL, SeccompProfile: RuntimeDefault}`; requests `cpu: 250m, memory: 256Mi`, limits `cpu: 1, memory: 512Mi`; Task 0 checks whether SkillSpector writes a cache under a read-only root, and if it does the wrapper starts with `export XDG_CACHE_HOME=/tmp/cache;`.
-- With `Model`: `env` gains `SKILLSPECTOR_PROVIDER=openai_compatible`, `SKILLSPECTOR_COMPAT_BASE_URL=<BaseURL>`, and `SKILLSPECTOR_COMPAT_API_KEY` from `secretKeyRef{SecretName, SecretKey}`; nothing else.
+  ; `SecurityContext{RunAsNonRoot: true, RunAsUser: 65532, ReadOnlyRootFilesystem: true, AllowPrivilegeEscalation: false, Capabilities: drop ALL, SeccompProfile: RuntimeDefault}`; requests `cpu: 250m, memory: 256Mi`, limits `cpu: 1, memory: 512Mi`; Task 0 checks whether SkillSpector writes a cache under a read-only root, and if it does the wrapper starts with `export XDG_CACHE_HOME=/tmp/cache;`.
 - Pod: `ServiceAccountName: spec.ServiceAccount`, `AutomountServiceAccountToken: false`, `RestartPolicy: Never`, `EnableServiceLinks: false`, `RuntimeClassName` when set. Job: `BackoffLimit: 0`, `ActiveDeadlineSeconds: Timeout.Seconds()`, `TTLSecondsAfterFinished: 300`.
-- Policy: `cilium.io/v2` `CiliumNetworkPolicy` `<name>`, `endpointSelector.matchLabels: {LabelKey: <name>}`, `ingress: []`, `egress: []`; with `Model`, `egress` holds one rule `toCIDR: GatewayCIDRs`, `toPorts: [{ports: [{port: GatewayPort, protocol: TCP}]}]` and no DNS rule (the base URL is an address, checked by Task 4's validation).
+- No policy object: an empty `egress: []` puts nothing in default-deny (`internal/runctl/cnp.go:40-42`) and Cilium allows add up, so isolation is the chart's `ingressDeny`/`egressDeny` policy on the label (Task 7), which a deny overrides any allow against.
 
 - [ ] **Step 4: Run the test to see it pass**
 
@@ -1012,7 +1042,7 @@ Expected: PASS.
 
 ```bash
 git add internal/factory/skillscan/job.go internal/factory/skillscan/job_test.go
-git commit -m "feat(skillscan): build the isolated scan Job, its input and its deny-all policy"
+git commit -m "feat(skillscan): build the isolated scan Job and its read-only input"
 ```
 
 ---
@@ -1027,7 +1057,7 @@ git commit -m "feat(skillscan): build the isolated scan Job, its input and its d
 
 **Interfaces:**
 - Consumes: the config's `bad(format, args...)` validation pattern (`validateHardening`, `hardening.go:471`).
-- Produces: `Config.SkillScan SkillScan` (`json:"skillScan,omitzero"`); `type SkillScan struct{ Enabled bool; Image, Namespace, ServiceAccount, RuntimeClassName string; MaxConcurrent int; Timeout Duration; MaxInputBytes int64; Model SkillScanModel }`; `type SkillScanModel struct{ Enabled, Internal bool; BaseURL, SecretName, SecretKey string; GatewayCIDRs []string }`; `func (s SkillScan) Effective() SkillScan` (defaults: `MaxConcurrent` 2, `Timeout` 180 s, `MaxInputBytes` 4 MiB, `ServiceAccount` `maku-skill-scan`, `SecretKey` `key`). Used by Tasks 5–7.
+- Produces: `Config.SkillScan SkillScan` (`json:"skillScan,omitzero"`); `type SkillScan struct{ Enabled bool; Image, Namespace, ServiceAccount, RuntimeClassName string; MaxConcurrent int; Timeout Duration; MaxInputBytes int64 }` (no `model` key: the model stage waits on SQ1, so `skillScan.model` is refused as unknown); `func (s SkillScan) Effective() SkillScan` (defaults: `MaxConcurrent` 2, `Timeout` 180 s, `MaxInputBytes` 4 MiB, `ServiceAccount` `maku-skill-scan`). Used by Tasks 5–7.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1053,9 +1083,7 @@ func TestSkillScanConfig(t *testing.T) {
 		"on with no image":       {block: "skillScan:\n  enabled: true\n", wantErr: "skillScan.image"},
 		"concurrency bounded":    {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  maxConcurrent: 9\n", wantErr: "skillScan.maxConcurrent"},
 		"timeout bounded":        {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  timeout: 20m\n", wantErr: "skillScan.timeout"},
-		"model needs a secret":   {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  model:\n    enabled: true\n    baseURL: http://10.0.0.5:8080/v1\n    gatewayCIDRs: [10.0.0.5/32]\n", wantErr: "skillScan.model.secretName"},
-		"model needs an address": {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  model:\n    enabled: true\n    baseURL: http://gateway.svc:8080/v1\n    secretName: k\n    gatewayCIDRs: [10.0.0.5/32]\n", wantErr: "skillScan.model.baseURL"},
-		"model wired":            {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  model:\n    enabled: true\n    baseURL: http://10.0.0.5:8080/v1\n    secretName: k\n    gatewayCIDRs: [10.0.0.5/32]\n"},
+		"no model stage yet":     {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  model:\n    enabled: true\n", wantErr: "model"},
 		"an unknown key":         {block: "skillScan:\n  enabled: true\n  image: " + digest + "\n  egress: open\n", wantErr: "egress"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1084,7 +1112,7 @@ Expected: FAIL, `c.SkillScan undefined`.
 
 - [ ] **Step 3: Write `skillscan.go` and wire the field**
 
-Validation, through `bad`: when `Enabled`, `Image` matches `^[^@\s]+@sha256:[0-9a-f]{64}$`; `MaxConcurrent` 1–4; `Timeout` 30 s–10 min; `MaxInputBytes` up to 8 MiB; `Namespace` and `ServiceAccount`, when set, are DNS-1123 labels. When `Model.Enabled`: `SecretName` set; `BaseURL` parses, is `http` or `https`, and its host is an IP literal inside one of `GatewayCIDRs` (the policy has no DNS, so a name could not resolve); `GatewayCIDRs` 1–4 valid CIDRs. Errors name the field path (`skillScan.image`). `Effective` fills the defaults; `Namespace` empty means the factory's own (`POD_NAMESPACE`, resolved in Task 7). Add the field to `Config` beside `Hardening` and call `c.validateSkillScan(bad)` after `c.validateHardening(bad)`. Run `task crd:gen` for the deepcopy.
+Validation, through `bad`: when `Enabled`, `Image` matches `^[^@\s]+@sha256:[0-9a-f]{64}$`; `MaxConcurrent` 1–4; `Timeout` 30 s–10 min; `MaxInputBytes` up to 8 MiB; `Namespace` and `ServiceAccount`, when set, are DNS-1123 labels. Errors name the field path (`skillScan.image`). `Effective` fills the defaults; `Namespace` empty means the factory's own (`POD_NAMESPACE`, resolved in Task 7). Add the field to `Config` beside `Hardening` and call `c.validateSkillScan(bad)` after `c.validateHardening(bad)`. Run `task crd:gen` for the deepcopy.
 
 - [ ] **Step 4: Run the test to see it pass**
 
@@ -1107,16 +1135,18 @@ git commit -m "feat(factory/config): add the skillScan block, digest-pinned and 
 - Test: `internal/factory/skillscan/runner_test.go`
 
 **Interfaces:**
-- Consumes: `Build`, `Name`, `Decode` (Tasks 2, 3); controller-runtime `client.Client` (create, get, delete); a consumer-side `LogReader`.
+- Consumes: `Build`, `Name`, `Decode`, `DenyPolicyName` (Tasks 2, 3); controller-runtime `client.Client` (create, get, patch, delete; the chart's `CiliumNetworkPolicy` read as `unstructured`, get only); a consumer-side `LogReader`.
 - Produces: `type LogReader interface{ JobLog(ctx context.Context, namespace, job string, limit int64) ([]byte, error) }`; `type Runner struct{ Client client.Client; Logs LogReader; Spec JobSpec; Slots chan struct{}; Now func() time.Time; Poll time.Duration; Log *slog.Logger }`; `func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure)`. Used by Task 6.
 
 - [ ] **Step 1: Write the failing test**
 
-Table-driven over a fake `client.Client` (controller-runtime's `fake.NewClientBuilder()` with `batchv1` and `corev1` in its scheme, and `unstructured` for the policy) and a `fakeLogs`:
+Table-driven over a fake `client.Client` (controller-runtime's `fake.NewClientBuilder()` with `batchv1` and `corev1` in its scheme, and the deny policy seeded as `unstructured`) and a `fakeLogs`:
 
 | Case | Setup | Want |
 |---|---|---|
-| a clean scan | after create, the test marks the Job `Complete`; `fakeLogs` returns `testdata/clean.json` | `OutcomeClean`, no failure; the Job, its ConfigMaps and its policy deleted |
+| a clean scan | the deny policy present; after create, the test marks the Job `Complete`; `fakeLogs` returns `testdata/clean.json` | `OutcomeClean`, no failure; the ConfigMaps created before the Job; the Job and its ConfigMaps deleted |
+| a crash before the owner patch | labelled ConfigMaps older than `Timeout`, no Job | swept at the next `Scan` |
+| no deny policy | the chart's `maku-skill-scan-deny` absent (Cilium missing, or the chart not upgraded) | `Failure{not_run}`; nothing created (fail closed) |
 | a high finding | as above with `high.json` | `OutcomeHigh` |
 | the Job failed | the Job gets condition `Failed` | `Failure{job_failed}`; objects deleted |
 | the deadline passed | the Job stays active; the injected clock passes `Spec.Timeout` + 30 s | `Failure{timeout}`; objects deleted |
@@ -1153,6 +1183,9 @@ func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 	case <-ctx.Done():
 		return Report{}, &Failure{Code: FailNotRun}
 	}
+	if !r.denyPolicyPresent(ctx) { // C1: no pod starts unless the chart's deny policy already selects it
+		return Report{}, &Failure{Code: FailNotRun}
+	}
 	defer r.cleanup(objs)
 	if err := r.create(ctx, objs); err != nil { // AlreadyExists on the Job: a restart reads the one there
 		r.Log.Warn("skill scan: create", "job", objs.Job.Name, "err", err)
@@ -1177,7 +1210,7 @@ func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 }
 ```
 
-`create` creates the Job first, then the ConfigMaps and the policy with an owner reference to the Job's UID (`BlockOwnerDeletion: false`), so a crash between creates leaves nothing the garbage collector will not take; the pod cannot start before its ConfigMaps exist (it waits in `ContainerCreating`), which the deadline covers. `wait` reads the Job each `Poll` until a `Complete` or `Failed` condition or the deadline. `cleanup` deletes the Job with `PropagationPolicy: Background`; the owner references take the rest. Logs carry the Job's name, the pull request number and the failure code only.
+`denyPolicyPresent` gets `maku-skill-scan-deny` in the scan namespace. `create` creates the ConfigMaps first and the Job last, then patches each ConfigMap with an owner reference to the Job's UID (`BlockOwnerDeletion: false`). A crash before the patch leaves labelled ConfigMaps: `cleanup` and every pass's start sweep ConfigMaps carrying `LabelKey` whose Job is absent and that are older than `Timeout`. `wait` reads the Job each `Poll` until a `Complete` or `Failed` condition or the deadline. `cleanup` deletes the Job with `PropagationPolicy: Background`; the owner references take the rest. Logs carry the Job's name, the pull request number and the failure code only.
 
 - [ ] **Step 4: Run the test to see it pass**
 
@@ -1199,12 +1232,13 @@ git commit -m "feat(skillscan): run one scan Job at a time per slot and read its
 - Create: `internal/factory/skillscan/watcher.go`
 - Test: `internal/factory/skillscan/watcher_test.go`
 - Modify: `internal/factory/fmetrics/fmetrics.go` (+ `_test`) (`SkillScan(ctx, outcome)`, `SkillScanDuration(ctx, seconds)`)
+- Modify: `internal/factory/forge/github.go` (+ `_test`), `forge.go`: `func (g *GitHub) RequiredChecks(ctx context.Context, branch string) ([]RequiredCheck, error)` over `GET /repos/{o}/{r}/rules/branches/{branch}` (`RequiredCheck{Context string; IntegrationID int64}`), and `AppID(ctx) (int64, error)` on the merger if absent (Task 0)
 - Modify: `internal/factory/reasons/reasons.go` (`skill_security`), `web/src/reasons.ts` and `website/content/docs/use/merge-policies.md` (regenerated as plan 3 did for `skill_path`)
 - Modify: `internal/factory/reconciler/arm.go` (+ `arm_test.go`), `internal/factory/reconciler/merge.go` (the human-reason set at `:556`), `internal/factory/policyview/timeline.go:74`
 
 **Interfaces:**
-- Consumes: `Runner.Scan` (Task 5); `skilllint.Lint` (Task 1); `Comment`, `Status`, `ParseOverride`, `Marker` (Task 2); `skills.Dir`, `skills.ValidName`; the forge's `OpenPullRequests` (`forge.PRSummary{Number, HeadSHA, …}`, `forge.go:555`), `PullFiles` (`github.go:940`), `FileAtCommit` (`github.go:1838`), `Tree` (`github.go:1872`), `CommentWithID` (`:246`), `RecentComments` (`:269`, `forge.Comment{Author, Body, …}`); the merger's `PullRequestChecks` (`:1320`, `forge.Checks.StatusOf`) and `SetStatus` (`:1261`); `config.Repository.IsMaintainer` (`config.go:490`).
-- Produces: `type Watcher struct{ Clients func(repo string) (Forge, Merger, bool); Repos func() []config.Repository; Runner Scanner; Every time.Duration; Metrics Counter; Now func() time.Time; Log *slog.Logger }` with `Start(ctx) error` (a leader-only `manager.Runnable`); consumer interfaces `Forge`, `Merger`, `Scanner`, `Counter`; the reconciler's `skill_security` reason. Used by Task 7.
+- Consumes: `Runner.Scan` (Task 5); `skilllint.Lint` (Task 1); `Comment`, `Status`, `ParseOverride`, `Marker` (Task 2); `skills.Dir`, `skills.ValidName`; the forge's `OpenPullRequests` (`forge.PRSummary{Number, HeadSHA, …}`, `forge.go:555`), `PullFiles` (`github.go:940`), `FileAtCommit` (`github.go:1838`), `Tree` (`github.go:1872`), `CommentWithID` (`:246`), `RecentComments` (`:269`, `forge.Comment{Author, Body, …}`); the merger's `PullRequestChecks` (`:1320`, `forge.Checks.StatusOf` returning `(state, creator)`, `forge.go:398`) and `SetStatus` (`:1261`); `forge.SameLogin` and `Repository.Merge.MergerLogin` (`config.go:736`), as `merge.go:781` checks policy-bot's creator; `forge.Comment{At, Edited}`; `forge.Absent`; `config.Repository.IsMaintainer` (`config.go:490`).
+- Produces: `type Watcher struct{ Clients func(repo string) (Forge, Merger, bool); Repos func() []config.Repository; Runner Scanner; Every time.Duration; Metrics Counter; Now func() time.Time; Log *slog.Logger }` (with unexported bounded caches: `backoff` per head and `quiet` heads, each at most 1024 entries, oldest evicted) with `Start(ctx) error` (a leader-only `manager.Runnable`); consumer interfaces `Forge`, `Merger`, `Scanner`, `Counter`; the reconciler's `skill_security` reason. Used by Task 7.
 
 - [ ] **Step 1: Write the failing watcher test**
 
@@ -1212,21 +1246,28 @@ Fakes: `fakeForge` (open pull requests, files per number, file contents per head
 
 | Case | Setup | Want |
 |---|---|---|
-| a pull request not touching skills | files `README.md` | no status, no scan |
+| a pull request not touching skills | files `README.md` | no status, no scan; the head cached `quiet`, so the next pass reads no files for it (Minor 6) |
 | a new head touching a skill | files `.agents/skills/chart-bump/SKILL.md`; no `maku/skill-scan` on the head | status `pending` first, then one scan of every file under `.agents/skills/chart-bump/` at the head (read through `Tree` + `FileAtCommit`, not only the changed ones); one comment with the marker; status `success` |
 | a high finding | the scanner returns `HIGH` | status `failure`, description from `Status`; the comment names `skill_security` and the override |
 | a failed scan | the scanner returns `Failure{timeout}` | status `failure` "scan failed: timeout" |
-| a head already scanned | the head carries `maku/skill-scan` `success` | no scan, no comment |
+| a head already scanned | the head carries `maku/skill-scan` `success` created by the merger App | no scan, no comment; `PullFiles` not called (the status is read first) |
+| a foreign success before the scan (C2) | `success` on the head created by another login (a workflow's token) | treated as absent: scanned; the merger's verdict posted |
+| a foreign success after a failure (C2) | the merger's `failure`, then a newer foreign `success` (the rollup's latest) | the merger's verdict re-posted (`failure`), with no new comment and no rescan when the marker comment records the verdict; otherwise rescanned |
 | a head left pending by a restart | the head carries `pending` from this factory and no marker comment | scanned (the Runner reuses the Job by name) |
 | a comment already posted | the marker for this head is in `RecentComments` | no second comment; status still set |
 | a removed skill | the file's status is `removed` and the directory is gone at head | no scan input for it; with nothing left to scan, status `success` "no skill content at head" |
 | more than four skill directories | five directories touched | the first four scanned; the comment says one was not; status `failure` `input_too_large` (fail closed) |
-| a maintainer's override | status `failure`; a comment `/factory skill-override <7 hex of head> reason` by a maintainer | status `success` "overridden by <login>"; counted `overridden`; one acknowledging comment |
+| a maintainer's override | status `failure` from the merger; a comment `/factory skill-override <12 hex of head> reason` by a maintainer, unedited, newer than the head's marker comment | status `success` "overridden by <login>"; counted `overridden`; one acknowledging comment |
+| an edited override (I1) | the same comment with `Edited: true` | nothing changes |
+| an override older than this head's scan (I1) | heads A and B share a 7-hex prefix and a 12-hex one in the fake; the override was posted for A before B's marker comment | B stays `failure` |
 | an override by a non-maintainer | the same comment by another login | nothing changes |
 | an override naming another head | the prefix does not match the head | nothing changes |
 | an override after a push | the override names the old head; the new head scans `HIGH` | the new head stays `failure` |
 | a read fails | `PullFiles` errors | no status written for that head this pass; logged; next pass retries |
 | an unowned repository | `Clients` returns false | skipped |
+| no merger, or `forge.Absent` (I3) | `Clients` returns a merger that is `forge.Absent` | skipped; logged once per repository per process; counted `unwired` once |
+| `SetStatus` keeps failing (I3) | the merger refuses every `SetStatus` (no `statuses: write`) | the scanner is called once over three passes; the head is retried after its backoff (1 min doubling to 1 h); counted `unwired` once |
+| the advisory notice (I2) | `RequiredChecks` returns no `maku/skill-scan`; or it with the merger App's id; or an error | the comment carries `RequiredNo`'s notice; none; `RequiredUnknown`'s notice |
 
 Each pass walks repositories and pull requests in order; scans run one at a time per pass on the watcher's goroutine, the Runner's slots bounding any overlap with a previous pass's late result; nothing starts a goroutine per pull request.
 
@@ -1247,9 +1288,13 @@ In `internal/factory/reconciler/arm_test.go`, beside the `skill_path` cases plan
 			in:   armInput(withSkillDiff()),
 			want: human("skill_path", "gate"),
 		},
+		"a foreign success on a skill pull request reads skill_security (C2)": {
+			in:   armInput(withSkillDiff(), withStatusBy(skillscan.StatusContext, "success", "someone-else")),
+			want: human("skill_security", "gate"),
+		},
 ```
 
-(`armInput`, `withSkillDiff` and `withStatus` are the helpers `arm_test.go` already has or plan 1 added for `skill_path`; Task 0 confirms the names, and if `withStatus` is missing it is added here as a one-line option setting `in.Checks.Statuses`.)
+(`armInput`, `withSkillDiff` and `withStatus` are the helpers `arm_test.go` already has or plan 1 added for `skill_path`; Task 0 confirms the names. `withStatus` sets the creator to the fixture's merger login; `withStatusBy` names another; either is added here as a one-line option setting `in.Checks.Statuses` if missing.)
 
 - [ ] **Step 3: Run both to see them fail**
 
@@ -1258,18 +1303,18 @@ Expected: FAIL.
 
 - [ ] **Step 4: Write the watcher and the gate check**
 
-`watcher.go`, per pull request whose `PullFiles` touch `skills.Dir + "/"`:
+`watcher.go`. `Clients` returns false for a repository whose merger is missing or `forge.Absent` (logged once, counted `unwired` once). Per open pull request, skipping heads cached `quiet` or still in `backoff`:
 
-1. Read `PullRequestChecks`; `state, _ := checks.StatusOf(StatusContext)`. If `state` is `failure`, look for an override (`RecentComments`, newest first; the first `ParseOverride` match from a maintainer whose prefix is a prefix of the head wins), and if found set `success` with `Status(OutcomeOverridden, "", login)`, post `Override by @<login> recorded for <short head>.` and count `overridden`. Return.
-2. If `state` is `success` or `failure`: return. If `state` is `pending`, a restart left the scan unfinished: scan again (the Runner reuses the Job by name, and the marker stops a second comment).
-3. Set `pending` ("scanning"). Collect the skill directory names from the touched paths (`<name>` after `skills.Dir`, `skills.ValidName` only, at most 4); for each, list `Tree(head, true)` entries under `.agents/skills/<name>/`, at most `skills.MaxFiles`, and read each with `FileAtCommit`. A read error is `input_unreadable`. Lint each directory with `skilllint.Lint`.
-4. `Scan` the collected input; `Comment` the result (unless the marker is already there); `SetStatus` with `Status(outcome, code, "")`; count the outcome and the duration.
+1. Read `PullRequestChecks`; `state, creator := checks.StatusOf(StatusContext)`; the status counts only when `forge.SameLogin(creator, rc.Merge.MergerLogin)`, else `state` is `""` (C2). If `state` is `failure`, look for an override (`RecentComments`, newest first): the first comment that `ParseOverride` accepts, by a maintainer, with `Edited` false, `At` after this head's marker comment's `At`, and whose prefix is a prefix of the head (I1). If found set `success` with `Status(OutcomeOverridden, "", login)`, post `Override by @<login> recorded for <12 hex of head>.` and count `overridden`. Return.
+2. If `state` is `success` or `failure`: return. If `state` is `""` but a foreign status exists and this head's marker comment records a verdict, re-post that verdict and return. If `state` is `pending`, a restart left the scan unfinished: scan again (the Runner reuses the Job by name, and the marker stops a second comment).
+3. Only now read `PullFiles`; a pull request touching nothing under `skills.Dir + "/"` caches its head `quiet` and returns. Set `pending` ("scanning"). Collect the skill directory names from the touched paths (`<name>` after `skills.Dir`, `skills.ValidName` only, at most 4); for each, list `Tree(head, true)` entries under `.agents/skills/<name>/`, at most `skills.MaxFiles`, and read each with `FileAtCommit`. A read error is `input_unreadable`. Lint each directory with `skilllint.Lint`.
+4. Read `RequiredChecks(base)`: `RequiredPinned` when it lists `maku/skill-scan` with the merger App's integration id, `RequiredNo` when it does not, `RequiredUnknown` on an error. `Scan` the collected input; `Comment` the result with that state (unless the marker is already there; the marker comment also records the verdict in a hidden line `<!-- maku:skill-scan-verdict <outcome> <code> -->`); `SetStatus` with `Status(outcome, code, "")`; count the outcome and the duration.
 
-A `SetStatus` failure is logged and the pass moves on; the head, still `pending` or unscanned, is retried next pass. The watcher never writes a Task.
+A `SetStatus` failure is logged and puts the head in `backoff` (1 min, doubling to 1 h); the caches are memory only, bounded, and lost on restart, so the status stays the record (S3). The watcher never writes a Task.
 
-`arm.go`: in the branch that returns `human("skill_path", class)` (`:240-242`), first read `in.Checks.StatusOf(skillscan.StatusContext)`; on `failure` return `human(skillscan.HoldReason, class)`. Add `skill_security` to the human-reason set in `merge.go:556` and to `policyview/timeline.go:74`. `reasons.go`: `"skill_security": {Short: "a skill security finding", Long: "the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head>", Next: "read the scan comment, then override or push a fix"}`; regenerate `web/src/reasons.ts` and `merge-policies.md` with the generator plan 1 used for `skill_path` (Task 0 names it).
+`arm.go`: in the branch that returns `human("skill_path", class)` (`:240-242`), first read `state, creator := in.Checks.StatusOf(skillscan.StatusContext)`; return `human(skillscan.HoldReason, class)` when `state` is `failure`, or when a status is present from a creator other than `rc.Merge.MergerLogin` (C2). Absent or the merger's `pending` reads `skill_path`. Add `skill_security` to the human-reason set in `merge.go:556` and to `policyview/timeline.go:74`. `reasons.go`: `"skill_security": {Short: "a skill security finding", Long: "the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head>", Next: "read the scan comment, then override or push a fix"}`; regenerate `web/src/reasons.ts` and `merge-policies.md` with the generator plan 1 used for `skill_path` (Task 0 names it).
 
-`fmetrics.go`: `agent_factory_skill_scans_total{outcome}` (closed: `clean`, `findings`, `high`, `failed`, `overridden`; `oneOf` else `other`) and `agent_factory_skill_scan_duration_seconds` (buckets 5, 15, 30, 60, 120, 180), no repository label, with a test that a value outside the set reads `other`.
+`fmetrics.go`: `agent_factory_skill_scans_total{outcome}` (closed: `clean`, `findings`, `high`, `failed`, `overridden`, `unwired`; `oneOf` else `other`) and `agent_factory_skill_scan_duration_seconds` (buckets 5, 15, 30, 60, 120, 180), no repository label, with a test that a value outside the set reads `other`.
 
 - [ ] **Step 5: Run the tests to see them pass**
 
@@ -1280,6 +1325,7 @@ Expected: PASS.
 
 ```bash
 git add internal/factory/skillscan/watcher.go internal/factory/skillscan/watcher_test.go \
+  internal/factory/forge/github.go internal/factory/forge/github_test.go internal/factory/forge/forge.go \
   internal/factory/fmetrics/fmetrics.go internal/factory/fmetrics/fmetrics_test.go \
   internal/factory/reasons/reasons.go web/src/reasons.ts website/content/docs/use/merge-policies.md \
   internal/factory/reconciler/arm.go internal/factory/reconciler/arm_test.go internal/factory/reconciler/merge.go \
@@ -1292,7 +1338,8 @@ git commit -m "feat(skillscan): scan every skill pull request's head and hold a 
 ### Task 7: The chart and the wiring
 
 **Files:**
-- Modify: `charts/maku-factory/templates/rbac.yaml` (the Role: `jobs` create/get/delete in `batch`; `pods` list and `pods/log` get; `ciliumnetworkpolicies` create/delete in `cilium.io`; `configmaps` already granted at `:31-33`)
+- Modify: `charts/maku-factory/templates/rbac.yaml` (the Role: `jobs` create/get/delete in `batch`; `pods` list and `pods/log` get; `ciliumnetworkpolicies` get in `cilium.io`, to check the deny policy exists; `configmaps` already granted at `:31-33`)
+- Create: `charts/maku-factory/templates/skill-scan-networkpolicy.yaml`: the static `CiliumNetworkPolicy` `maku-skill-scan-deny` in the scan namespace, `endpointSelector.matchExpressions: [{key: maku.ogenki.io/skill-scan, operator: Exists}]`, `ingressDeny: [{fromEntities: [all]}]`, `egressDeny: [{toEntities: [all]}]` (C1)
 - Create: `charts/maku-factory/templates/skill-scan-serviceaccount.yaml` (the scan's ServiceAccount: no RoleBinding, `automountServiceAccountToken: false`)
 - Modify: `charts/maku-factory/values.schema.json` (a `config.skillScan.image` digest pattern), `charts/maku-factory/tests/render.sh` (a case with `config.skillScan.enabled: true`). The factory config passes through `.Values.config` verbatim (`templates/configmap.yaml:1`), so `skillScan` and `skills.trustedSources` need no template of their own
 - Create: `internal/app/skillscan.go` (+ `_test`): the `LogReader` over a `kubernetes.Clientset`, the `Runner` and the `Watcher` built from config
@@ -1306,9 +1353,9 @@ git commit -m "feat(skillscan): scan every skill pull request's head and hold a 
 
 - [ ] **Step 1: Write the failing tests**
 
-`internal/app/skillscan_test.go`: `skillScanWatcher(cfg, …)` returns nil when `Enabled` is false; with it true, the runner's `Spec` carries the image, the namespace (`POD_NAMESPACE` when unset), the ServiceAccount, the timeout, and `Model` only when `Model.Enabled`; `cap(Slots) == MaxConcurrent`. The `LogReader` is tested against a `k8s.io/client-go/kubernetes/fake` clientset: it lists the Job's pod by the `job-name` label and reads its log with `LimitBytes`; no pod is an error.
+`internal/app/skillscan_test.go`: `skillScanWatcher(cfg, …)` returns nil when `Enabled` is false; with it true, the runner's `Spec` carries the image, the namespace (`POD_NAMESPACE` when unset), the ServiceAccount, the timeout; `cap(Slots) == MaxConcurrent`. The `LogReader` is tested against a `k8s.io/client-go/kubernetes/fake` clientset: it lists the Job's pod by the `job-name` label and reads its log with `LimitBytes`; no pod is an error.
 
-`charts/maku-factory/tests/render.sh`: with `config.skillScan.enabled: true` the Role grants exactly `jobs` {create, get, delete}, `pods` {list}, `pods/log` {get}, `ciliumnetworkpolicies` {create, delete}, the scan ServiceAccount renders with `automountServiceAccountToken: false` and no binding, and the config carries the digest; with it false, none of these render.
+`charts/maku-factory/tests/render.sh`: with `config.skillScan.enabled: true` the deny policy renders with the `Exists` selector, `ingressDeny` from `all` and `egressDeny` to `all`, and no allow section; the Role grants exactly `jobs` {create, get, delete}, `pods` {list}, `pods/log` {get}, `ciliumnetworkpolicies` {get}, the scan ServiceAccount renders with `automountServiceAccountToken: false` and no binding, and the config carries the digest; with it false, none of these render.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -1326,7 +1373,7 @@ config:
     image: ghcr.io/<org>/skillspector@sha256:<digest>   # built from Task 0's pinned commit
 ```
 
-The RBAC rules and the ServiceAccount render only under `{{- if dig "skillScan" "enabled" false .Values.config }}`, each with a comment saying why (the Role's namespace bounds them, as the ConfigMap rule's comment says). `internal/app/skillscan.go` builds the clientset once from the manager's rest config, wraps it as `LogReader`, and returns the `Watcher` with `Every: cfg.Poll.<adopt interval>` (Task 0 names the field), `Clients` from `conns.schedule` narrowed to the two interfaces, and `Metrics: m`.
+The deny policy, the RBAC rules and the ServiceAccount render only under `{{- if dig "skillScan" "enabled" false .Values.config }}`, each with a comment saying why (the Role's namespace bounds them, as the ConfigMap rule's comment says). `internal/app/skillscan.go` builds the clientset once from the manager's rest config, wraps it as `LogReader`, and returns the `Watcher` with `Every: cfg.Poll.<adopt interval>` (Task 0 names the field), `Clients` from `conns.schedule` narrowed to the two interfaces, and `Metrics: m`.
 
 - [ ] **Step 4: Build the image and smoke it offline**
 
@@ -1344,7 +1391,7 @@ Expected: PASS.
 
 ```bash
 git add images/maku-skillspector .github/workflows/release.yaml \
-  charts/maku-factory/templates/rbac.yaml charts/maku-factory/templates/skill-scan-serviceaccount.yaml \
+  charts/maku-factory/templates/skill-scan-networkpolicy.yaml charts/maku-factory/templates/rbac.yaml charts/maku-factory/templates/skill-scan-serviceaccount.yaml \
   charts/maku-factory/values.schema.json charts/maku-factory/tests/render.sh internal/app/skillscan.go internal/app/skillscan_test.go internal/app/factory.go
 git commit -m "feat(factory): wire the skill scan watcher and its chart"
 ```
@@ -5540,7 +5587,7 @@ function jsonResp(body: unknown, status = 200): Response {
 const card = (over: Record<string, unknown> = {}) => ({
   key: "lessons_class:chart", rule: "lessons_class", suggestion: "Turn the 3 lessons on class `chart` into a skill",
   model: false, removal: false,
-  evidence: [{ id: "L-3", label: "L-3", href: "/learning?repo=Smana/maku#L-3" }, { id: "room:3kq7x2ma", label: "Task 10kq7x2ma", href: "/r/3kq7x2ma" }],
+  evidence: [{ id: "L-3", label: "L-3", href: "/learning?repo=Smana/maku#L-3" }, { id: "room:3kq7x2ma", label: "Task 3kq7x2ma", href: "/r/3kq7x2ma" }],
   ids: ["L-3", "room:3kq7x2ma"],
   draft: { title: "skills: Turn the 3 lessons", body: "skill: generate Turn the 3 lessons\nlessons: L-3" },
   prompt: "Write one Agent Skill for the repository Smana/maku", ...over,
@@ -6462,7 +6509,7 @@ git commit -m "feat(factory): open a skill removal pull request with no model"
 
 **Interfaces:**
 - Consumes: `skills.Parse`, `skills.CheckText`, `skills.MaxDescription`, `skills.ValidName`; the forge's `DefaultBranchHead`-style ref resolution and `Tree` and `FileAtCommit`, through `Other`; `intake.Publicity.Public(ctx, repo)`.
-- Produces: `Config.Skills SkillsConfig` (`json:"skills,omitzero"`), `type SkillsConfig struct{ TrustedSources []TrustedSource }`, `type TrustedSource struct{ Repo, Ref, Path string }`; in `skillsource`: `type Entry struct{ Repo, SHA, Path, Name, Description string }`, `type Source struct{ Repo, SHA string; Public bool; Entries []Entry; Unavailable bool }`, `type Reader interface{ ResolveRef(ctx context.Context, repo, ref string) (string, error); Tree(ctx context.Context, repo, sha, dir string) ([]string, error); File(ctx context.Context, repo, sha, path string) ([]byte, bool, error) }`, `func Resolve(ctx context.Context, rd Reader, pub Publicity, srcs []config.TrustedSource) []Source`; limits `MaxSources = 8`, `MaxPerSource = 64`, `MaxEntries = 200`. Used by Task 24.
+- Produces: `Config.Skills SkillsConfig` (`json:"skills,omitzero"`), `type SkillsConfig struct{ TrustedSources []TrustedSource }`, `type TrustedSource struct{ Repo, Ref, Path string }`; in `skillsource`: `type Entry struct{ Repo, SHA, Path, Name, Description string }`, `type Source struct{ Repo, SHA string; Entries []Entry; Unavailable bool; Why string }`, `type Reader interface{ ResolveRef(ctx context.Context, repo, ref string) (string, error); Tree(ctx context.Context, repo, sha, dir string) ([]string, error); File(ctx context.Context, repo, sha, path string) ([]byte, bool, error) }`, `type Resolver struct{ Reader Reader; Public Publicity; cache (bounded, by repo and sha) }` with `func (r *Resolver) Resolve(ctx context.Context, srcs []config.TrustedSource) []Source`; limits `MaxSources = 8`, `MaxPerSource = 64`, `MaxEntries = 200`. Used by Task 24.
 
 - [ ] **Step 1: Write the failing config test**
 
@@ -6474,11 +6521,12 @@ A `fakeReader` with two repositories and a `fakePublicity`:
 
 | Case | Want |
 |---|---|
-| a public source | `Source{Repo, SHA: <resolved>, Public: true}` with one `Entry` per `<path>/<name>/SKILL.md` whose frontmatter parses, `Path` `<path>/<name>`, sorted by name |
+| a public source | `Source{Repo, SHA: <resolved>}` with one `Entry` per `<path>/<name>/SKILL.md` whose frontmatter parses, `Path` `<path>/<name>`, sorted by name |
 | a directory whose `SKILL.md` does not parse, or whose name is not `skills.ValidName` | left out |
 | a description `skills.CheckText` refuses (a bidi character) | left out |
-| a private source | `Public: false`, entries read |
-| visibility unreadable | `Public: false` (fails closed, as C1) |
+| a private source (I4) | `Unavailable: true`, reason `not_public`, no entry read: plan 4 lists public repositories only |
+| visibility unreadable | `Unavailable: true`, `not_public` (fails closed) |
+| the same `(repo, sha)` resolved by a second draft | no `SKILL.md` read again: served from a bounded in-memory cache (16 commits) (Minor 8) |
 | the ref does not resolve, or the tree is unreadable | `Unavailable: true`, no entries |
 | 70 skills in one source | 64 entries |
 | four sources of 64 | 200 entries in all, the last source cut |
@@ -6491,7 +6539,7 @@ Expected: FAIL.
 
 - [ ] **Step 4: Write them**
 
-`skillsource.go`'s package doc: "Package skillsource reads the trusted skill sources the factory's config names (skills design D48): each pinned to a commit when a draft starts, listed by name and description only, bounded. It never reads a public catalogue and never writes." `Resolve` resolves each source's ref once, lists `<path>/` one level deep through `Tree`, reads each `SKILL.md` with `File` (at most `skills.MaxSkillMD` bytes), parses it with `skills.Parse` (`ErrRoles` is ignored: a source skill is not marked for Maku's runs), and keeps `Name` and `Description` only. `forge.(*GitHub).Other` copies the receiver with another owner and name; its doc says it is for reads of a repository the factory does not own, through the same installation token (public repositories read with any token; a private one needs the App installed on it, which Task 0 checks), and that no write method may be called on it — a test asserts `Other` refuses a repo not `owner/name`.
+`skillsource.go`'s package doc: "Package skillsource reads the trusted skill sources the factory's config names (skills design D48): each pinned to a commit when a draft starts, listed by name and description only, bounded. It never reads a public catalogue and never writes." `Resolve` checks `Public` first and reads nothing of a source that is not public (I4); it resolves each source's ref once, lists `<path>/` one level deep through `Tree`, reads each `SKILL.md` with `File` (at most `skills.MaxSkillMD` bytes), parses it with `skills.Parse` (`ErrRoles` is ignored: a source skill is not marked for Maku's runs), and keeps `Name` and `Description` only. `forge.(*GitHub).Other` copies the receiver with another owner and name; its doc says it is for reads of a repository the factory does not own, through the same installation token (public repositories read with any token; plan 4 reads no private source), and that no write method may be called on it — a test asserts `Other` refuses a repo not `owner/name`.
 
 - [ ] **Step 5: Run the tests to see them pass**
 
@@ -6513,11 +6561,11 @@ git commit -m "feat(factory): read trusted skill sources pinned to a commit"
 
 **Files:**
 - Modify: `internal/factory/reconciler/skillrequest.go` (+ `skillrequest_test.go`): `SkillRequestContext.Sources`, `hydrateSkillRequest`, the brief block, `skillPRBodyInstruction`, `skillReferences`
-- Modify: `internal/factory/reconciler/reconciler.go` (a `SkillSources` field: `func(ctx context.Context, repo string) skillsource.Reader`, nil when none are configured)
+- Modify: `internal/factory/reconciler/reconciler.go` (a `SkillSources` field: `func(ctx context.Context, repo string) *skillsource.Resolver`, one Resolver per repository connection so its cache outlives a draft; nil when none are configured)
 - Modify: `internal/app/factory.go` (wire `SkillSources` from the repository's connection's `Other`)
 
 **Interfaces:**
-- Consumes: `skillsource.Resolve`, `Source`, `Entry` (Task 23); `hydrateSkillRequest` and `lessonLeftOut`'s data-class rule (`skillrequest.go:63-104`); `FirstBriefForSkillRequest` (`:280`); `skillPRBodyInstruction` (`:178`); `skillReferences` (`:353`); `skillRequestShape` (d7baecd4: solo, no scoper, no completion judge — unchanged here).
+- Consumes: `skillsource.Resolver.Resolve`, `Source`, `Entry` (Task 23); `hydrateSkillRequest` (`skillrequest.go:63-90`); `FirstBriefForSkillRequest` (`:280`); `skillPRBodyInstruction` (`:178`); `skillReferences` (`:353`); `skillRequestShape` (d7baecd4: solo, no scoper, no completion judge — unchanged here).
 - Produces: a skill request's brief with a `## Trusted skill sources` block when sources are configured; the pull request body's `## Source` section; the reference check's source line.
 
 - [ ] **Step 1: Write the failing tests**
@@ -6528,8 +6576,7 @@ In `skillrequest_test.go`:
 |---|---|
 | no sources configured | the brief and `skillPRBodyInstruction` are byte-identical to today's (golden of plan 3's brief unchanged) |
 | one public source, a public task | the brief has `## Trusted skill sources` listing `anthropics/skills@<sha>/skills/pdf: <description>` and a fetch URL `https://github.com/anthropics/skills/tree/<sha>/skills/pdf`; the body instruction asks for a fifth heading `## Source` with `Adapted from <repo>@<sha>/<path>` or `No match: <why>` |
-| a private source, a public task | not listed; the brief says "1 source is not listed for a public task" without naming it |
-| a private source, an internal task | listed |
+| a private source, any task (I4) | not listed, for a public or an internal task: the run's token is minted for its own repository alone and could not fetch it; the brief says "1 configured source is not public and is not listed" without naming it |
 | an unavailable source | named as unavailable, nothing listed from it |
 | descriptions carrying a fence or `</data>` | fenced as lessons are: inert |
 | the block's size | at most 12 KiB, entries past it counted ("and N more") |
@@ -6540,7 +6587,7 @@ In `skillrequest_test.go`:
 | | no `## Source` with sources configured: "Source: the body does not record one." |
 | | no sources configured: no source line at all |
 
-The pinned set must survive from the brief to the reference check, which runs at a later head: `hydrateSkillRequest` records `<repo>@<sha>` pairs on the Task as an annotation `maku.ogenki.io/skill-sources` (at most 8 pairs, ≤ 1 KiB), set once when the brief is first built and never rewritten, and `skillReferences` reads it. A test pins that a second hydrate (a continuation) does not re-resolve.
+The pinned set must survive from the brief to the reference check, which runs at a later head: `hydrateSkillRequest` records `<repo>@<sha>` pairs on the Task as an annotation `maku.ogenki.io/skill-sources` (at most 8 pairs, ≤ 1 KiB), set once when the brief is first built and never rewritten, and `skillReferences` reads it. A test pins that a second hydrate (a continuation) does not re-resolve. An annotation rather than a status field: it is an input the reconciler writes once, beside the Task's other `maku.ogenki.io/*` annotations, with the `tasks` update the factory's Role already grants (`charts/maku-factory/templates/rbac.yaml:14`), and it needs no CRD change; a status field would be rewritten by every status patch's owner.
 
 - [ ] **Step 2: Run them to see them fail**
 
@@ -6549,7 +6596,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Write it**
 
-- `SkillRequestContext` gains `Sources []skillsource.Source` and `HiddenSources int`. `hydrateSkillRequest` calls `skillsource.Resolve` when `r.SkillSources != nil` and the config lists sources, then drops non-public sources unless `t.Spec.DataClass == "internal"` (counting them in `HiddenSources`), then writes the annotation on first build only.
+- `SkillRequestContext` gains `Sources []skillsource.Source` and `HiddenSources int`. `hydrateSkillRequest` calls the repository's `Resolver.Resolve` when `r.SkillSources != nil` and the config lists sources, counts the `not_public` ones in `HiddenSources` and lists the rest, then writes the annotation on first build only. Private sources are future work: the factory would deliver the chosen skill's files itself, bounded and fenced; the run token is never widened.
 - The brief block, after the existing skills list and before the closing: `## Trusted skill sources` with one line per entry inside the same data fence lessons use, then: "Adapt one of these if it fits the request: fetch it at the pinned commit only, keep its licence notice, and change what this repository needs. Otherwise write a fresh skill. Either way, record it under `## Source`."
 - `skillPRBodyInstruction` becomes a function of whether sources were listed; with none it returns today's constant unchanged.
 - `skillReferences` appends the source line after `skillValidation`'s lines when the annotation is present.
@@ -6640,6 +6687,11 @@ against the authoring guidance, and sets the commit status `maku/skill-scan`.
 A maintainer who has read a held pull request clears it with a comment naming its commit:
 `/factory skill-override 1a2b3c4 <why>`. A new push is scanned again. To hold hand-written pull
 requests too, make `maku/skill-scan` a required status check on the default branch.
+
+Prerequisites: Cilium in the cluster (without its CRDs the scan cannot run and every skill pull
+request is held, `not_run`); the merger App with `statuses: write`; and a branch ruleset requiring
+`maku/skill-scan` **from the merger App** (GitHub's "expected source"), so a status posted by any
+other token does not satisfy it. Without that rule the hold is advisory, and the scan comment says so.
 ```
 
 `request-a-skill.md`: when `skills.trustedSources` is set, say that a drafting run is shown those sources' skills at a pinned commit and records `Adapted from …` or `No match: …` under `## Source`. Then add the `skill: remove <name>` row to the grammar table ("the factory opens a pull request deleting `.agents/skills/<name>/`; no run, no model"), state that `skill: import` is refused as not on yet, and replace any web-form instructions with "From the Skills tab, use a recommendation's Draft it."
@@ -6702,11 +6754,11 @@ Expected: exit 0. Any failure is fixed in the task that owns the file, never by 
 
 - [ ] **Step 2: Publish the pre-release and seed the trial**
 
-Push the branch to the draft pull request; wait for CI to publish `vX.Y.Z-prN.<sha8>`; run `MAKU_VERSION=vX.Y.Z-prN.<sha8> task demo` against the trial repository. Seed, per the spec's *Trial 4 sheet*: three active lessons on one class; one lesson whose `recall_count` reaches 10 through real recalls or a store-level backfill in the demo database (record which); a check failing in three tasks (three small tasks on a branch with a deliberately failing workflow job); one marked skill offered twenty times with its first offer backdated 61 days in the demo database (record the SQL in the ledger). Configure `human.skillRecommendations` against the demo gateway's route, `config.skillScan` with the pre-release's `maku-skillspector` digest, and `config.skills.trustedSources: [{repo: anthropics/skills, path: skills}]`; make `maku/skill-scan` required on the trial repository's default branch.
+Push the branch to the draft pull request; wait for CI to publish `vX.Y.Z-prN.<sha8>`; run `MAKU_VERSION=vX.Y.Z-prN.<sha8> task demo` against the trial repository. Seed, per the spec's *Trial 4 sheet*: three active lessons on one class; one lesson whose `recall_count` reaches 10 through real recalls or a store-level backfill in the demo database (record which); a check failing in three tasks (three small tasks on a branch with a deliberately failing workflow job); one marked skill offered twenty times with its first offer backdated 61 days in the demo database (record the SQL in the ledger). Configure `human.skillRecommendations` against the demo gateway's route, `config.skillScan` with the pre-release's `maku-skillspector` digest, and `config.skills.trustedSources: [{repo: anthropics/skills, path: skills}]`; make `maku/skill-scan` required from the merger App by a ruleset on the trial repository's default branch.
 
 - [ ] **Step 3: Run the sheet with the owner**
 
-Walk rows 8–10 (the scan) first, then rows 1–7, then row 11, of the Trial 4 sheet with the owner, filling **Seen** with rooms, issues and pull request numbers as trials 1 and 2 did. Then ask the owner the sheet's questions and record the answers.
+Walk rows 8–10 and 12–13 (the scan) first, then rows 1–7, then row 11, of the Trial 4 sheet with the owner, filling **Seen** with rooms, issues and pull request numbers as trials 1 and 2 did. Then ask the owner the sheet's questions and record the answers.
 
 - [ ] **Step 4: Record the result**
 
@@ -6725,7 +6777,7 @@ git commit -m "docs(spec): record trial 4 and the owner's verdict on plan 4"
 
 Checked against the spec's *Recommendations (plan 4)* section on 2026-12-05, then again after the
 plan review (`plan4-review.md`: 2 Critical, 11 Important, 14 Minor), then against D45–D49 and
-HEAD d7baecd4 and d279233c (tasks renumbered: the scan is 1–7, recommendations 8–22, sources 23–24).
+HEAD d7baecd4 and d279233c, then after review 2 (`plan4-review-2.md`: 2 Critical, 4 Important, 9 Minor) (tasks renumbered: the scan is 1–7, recommendations 8–22, sources 23–24).
 
 | Spec requirement | Task |
 |---|---|
@@ -6740,10 +6792,15 @@ HEAD d7baecd4 and d279233c (tasks renumbered: the scan is 1–7, recommendations
 | The `recommender` gateway client and the broker's token, in this repository's charts | 17 |
 | D14 stands for the model; D45 adds the scan beside the reference check | 6; 24 adds the source line to the reference check |
 | D45: every skill pull request scanned, comment beside the reference check, `HIGH`/`CRITICAL` hold `skill_security`, lower informs, static default, model off by default | 2, 3, 4, 6 |
-| D45 override: maintainer, head-bound, not an approval (S2) | 2 (`ParseOverride`), 6 (watcher cases) |
+| D45 override: maintainer, head-bound, not an approval (S2); 12+ hex, unedited, newer than the scan (I1) | 2 (`ParseOverride`), 6 (watcher cases) |
+| Status creator is the merger App, in the watcher and the gate (C2) | 6 |
+| The hold is the required status; advisory notice; docs prerequisite (I2, SQ2) | 2 (`Required`), 6, 25, 26 |
+| Unwired merger and `SetStatus` failure do not rescan forever (I3) | 6 |
+| Isolation by the chart's deny policy, present before any Job (C1) | 3, 5, 7, 26 |
 | D46: Job per head, digest, no token, no credential, deny-all, read-only input, size limits, bounded JSON, concurrency, timeout, failure holds (S1) | 3, 4, 5, 6, 7 |
+| D45's optional model stage | deferred to SQ1: `skillScan.model` refused (4) |
 | D47: lint rules, informational, reuses `internal/skills` | 1, 6 |
-| D48: config list, pinned per draft, bounded brief, `## Source` record, empty list unchanged, private sources for internal tasks only (S5), no public catalogue | 23, 24 |
+| D48: config list, pinned per draft, bounded brief, `## Source` record, empty list unchanged, public sources only (S5, I4), no public catalogue | 23, 24 |
 | D49 order | task numbering; Task 0 gates Task 1 |
 | HEAD d7baecd4 (solo, no judge) and d279233c (indented acceptance heading) not contradicted | 24 (shape test); Task 15's drafted `## Acceptance check` is unindented, which both readers accept |
 | Scan metrics, the scanner image | 6, 7 |
@@ -6765,7 +6822,7 @@ to preflight because the code must be read first name their default: the `skillT
 names and `httpx.New`'s signature (Task 19, 19b). Task 19's verdict-scope test is described by its
 assertions because it reuses `verdicts_test.go`'s event fixtures.
 
-Type consistency, scan and sources: `skilllint.Note` (Task 1); `skillscan.Report`, `Finding`, `Outcome`, `Failure`, `Input`, `JobSpec`, `ModelStage`, `Objects` (Tasks 2, 3); `Runner`, `LogReader`, `Watcher` (Tasks 5, 6); `config.SkillScan`, `SkillScanModel` (Task 4), `config.TrustedSource` and `skillsource.Source`, `Entry`, `Reader` (Task 23) are each defined once; Task 7 converts `config.SkillScan` into `skillscan.JobSpec`. Choices left to Task 0 name their default: the issue field names (Task 2), the wrapper's form and the cache directory (Task 3), the arm test helpers and the reason-docs generator (Task 6), the adopt poll field (Task 7), the cross-repository read (Task 23).
+Type consistency, scan and sources: `skilllint.Note` (Task 1); `skillscan.Report`, `Finding`, `Outcome`, `Failure`, `Required`, `Input`, `JobSpec`, `Objects` (Tasks 2, 3); `Runner`, `LogReader`, `Watcher` (Tasks 5, 6); `config.SkillScan` (Task 4), `config.TrustedSource` and `skillsource.Source`, `Entry`, `Reader`, `Resolver` (Task 23) are each defined once; Task 7 converts `config.SkillScan` into `skillscan.JobSpec`. Choices left to Task 0 name their default: the issue field names (Task 2), the wrapper's form and the cache directory (Task 3), the arm test helpers and the reason-docs generator (Task 6), the adopt poll field (Task 7), the cross-repository read (Task 23).
 
 Type consistency, recommendations: `skillrec.Card` (with `Group`, `Tasks`), `Lesson` (with `Internal`), `RoomUse`,
 `TaskOutcome`, `Outcome` and `Group` (Task 11), `CIFailure` and `ModelCount` (with `Count`),
