@@ -182,6 +182,12 @@ spec:
               {{- if $chat.classifierInternal }}
               - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.classifier-internal, expirationSeconds: 3600, path: classifier-internal}
               {{- end }}
+              {{- if kindIs "map" $b.human.skillRecommendations }}
+              - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.recommender, expirationSeconds: 3600, path: recommender}
+              {{- if dig "internal" "enabled" false $b.human.skillRecommendations }}
+              - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.recommender-internal, expirationSeconds: 3600, path: recommender-internal}
+              {{- end }}
+              {{- end }}
         {{- end }}
         {{- with dig "hardening" "forgeRead" "audience" "" $b }}
         # forge_read (hardening H4, HR35): the broker's token for the factory's system audience,

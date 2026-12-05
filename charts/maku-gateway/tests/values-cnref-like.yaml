@@ -26,6 +26,7 @@ aliases:
     tier-light: {provider: anthropic, model: claude-haiku-5-5}
 clients:
   planner: {enabled: true, provider: zai, model: glm-5.3}
+  recommender: {enabled: true, provider: zai, model: glm-5.3-flashx}
 modelCatalog:
   prices:
     glm-5.3: {input: 1.40, cacheRead: 0.26, output: 4.40, source: "https://docs.z.ai/guides/overview/pricing", checkedAt: "2026-10-16"}

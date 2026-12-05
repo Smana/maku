@@ -531,6 +531,14 @@ go to another endpoint, or another key to the gateway.
 {{- with $h.slackIntents -}}
 {{- include "ap.gatewayPair" (dict "block" . "key" "broker.human.slackIntents" "url" (printf "%s/clients/classifier/v1" $g.base) "token" (printf "%s/classifier" $g.tokens)) -}}
 {{- end -}}
+{{- if kindIs "map" $h.skillRecommendations -}}
+{{- $sr := $h.skillRecommendations -}}
+{{- include "ap.gatewayPair" (dict "block" $sr "key" "broker.human.skillRecommendations" "url" (printf "%s/clients/recommender/v1" $g.base) "token" (printf "%s/recommender" $g.tokens)) -}}
+{{- $ri := $sr.internal | default dict -}}
+{{- if $ri.enabled -}}
+{{- include "ap.gatewayPair" (dict "block" $ri "key" "broker.human.skillRecommendations.internal" "url" (printf "%s/clients/recommender-internal/v1" $g.base) "token" (printf "%s/recommender-internal" $g.tokens)) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- toYaml $h -}}
 {{- end -}}

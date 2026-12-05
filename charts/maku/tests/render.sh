@@ -405,6 +405,17 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience + "@" + (.expirationSeconds | tostring)) | join(",")) == "planner=maku-gateway.client.planner@3600,planner-internal=maku-gateway.client.planner-internal@3600,classifier=maku-gateway.client.classifier@3600"' 'modelGateway: internal planner mounts its own projected token only when enabled'
 mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
   --set broker.human.slackIntents.url=https://api.openai.com/v1
+# human.skillRecommendations (Find more, D40): an empty block takes the recommender route and token;
+# a url alone fails the render; the internal twin's token is projected only when it is enabled.
+mgbad 'broker.human.skillRecommendations.url and broker.human.skillRecommendations.apiKeyFile: set both or neither' \
+  --set broker.human.skillRecommendations.url=https://api.openai.com/v1
+mgrec="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false "${mgplan[@]}" \
+  --set broker.modelGateway.service=model-gateway --set-json broker.human.skillRecommendations='{}')"
+out="$mgrec"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.human.skillRecommendations.url | test("/clients/recommender/v1$")) and (.human.skillRecommendations.apiKeyFile | test("/recommender$")))' 'modelGateway: an empty skillRecommendations gets the recommender route and its projected token'
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'modelGateway: skillRecommendations projects the recommender token, and the internal one only when enabled'
+brokercfg "$mgrec" >"$mgtmp/recommender-gateway.yaml"
+go run ./tests/loadconfig broker "$mgtmp/recommender-gateway.yaml" || fail=1
 mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
   --set broker.human.slackIntents.apiKeyFile=/etc/classifier/key
 
