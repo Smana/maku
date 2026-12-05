@@ -19,6 +19,7 @@ import {
 } from "./lessons-api";
 import { cachedCapabilities, fetchInstall } from "./install-banner";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
+import { maxLessons, skillRequestForm } from "./skill-request";
 import { learningErrorCard, renderSkillsTab } from "./skills";
 import { when } from "./summary";
 import { mountThemeButton, type ThemeController } from "./theme";
@@ -171,6 +172,9 @@ export async function mountLessonsPage(
 
   let inFlight = false;
   let loadSeq = 0;
+  // The lessons picked for "Codify into a skill"; a redraw clears them with the cards.
+  const selected = new Set<number>();
+  let onSelection = () => {};
   const codifyPRUrls = new Map<number, string>();
 
   const setNotice = (msg: string, tone: "ok" | "bad" | "" = "") => {
@@ -547,6 +551,18 @@ export async function mountLessonsPage(
       if (prLink) actions.append(prLink);
       else actions.append(el("span", { className: "lesson-pr-link", textContent: `PR #${lesson.codifyPR}` }));
     } else if (canCodify && lesson.state === "active") {
+      const pick = el("input", { type: "checkbox" });
+      pick.dataset.act = "select-lesson";
+      // click, not change: it fires for a mouse, the keyboard and the label alike, and a detached
+      // page (the tests') fires no change event.
+      pick.onclick = () => {
+        if (pick.checked) selected.add(lesson.number);
+        else selected.delete(lesson.number);
+        onSelection();
+      };
+      const pickLabel = el("label", { className: "lesson-select" });
+      pickLabel.append(pick, "Add to a skill");
+      actions.append(pickLabel);
       const codifyBtn = button("Codify", "codify-lesson", () => {
         if (inFlight) return;
         inFlight = true;
@@ -578,6 +594,26 @@ export async function mountLessonsPage(
     return card;
   };
 
+  // renderCodifySkill is "Codify into a skill": the lessons ticked on their cards become one skill
+  // request (plan 3), filed through the hand-off. Up to maxLessons, the factory's recall cap.
+  const renderCodifySkill = (repo: string): HTMLElement => {
+    const box = el("section", { className: "lessons-skill-actions" });
+    const slot = el("div", { className: "skill-request-slot" });
+    const hint = el("p", { className: "hint", textContent: "Tick the lessons a skill should hold, then codify them together." });
+    const codifySkill = button("Codify into a skill", "codify-into-skill", () => {
+      slot.replaceChildren(skillRequestForm(repo, get, [...selected].sort((a, b) => a - b), (msg) => setNotice(msg, "ok")));
+    });
+    codifySkill.disabled = true;
+    onSelection = () => {
+      codifySkill.disabled = selected.size === 0 || selected.size > maxLessons;
+      hint.textContent = selected.size > maxLessons
+        ? `A skill codifies at most ${maxLessons} lessons; ${selected.size} are ticked.`
+        : "Tick the lessons a skill should hold, then codify them together.";
+    };
+    box.append(codifySkill, hint, slot);
+    return box;
+  };
+
   const renderEnabled = (data: LessonsResponse) => {
     controls.hidden = false;
     const repo = data.repository || currentRepo;
@@ -586,6 +622,8 @@ export async function mountLessonsPage(
     const canCodify = viewer.canCodify ?? viewer.canStop;
     const lessons = sortAttentionFirst(data.lessons ?? []);
     const nodes: HTMLElement[] = [];
+    selected.clear();
+    onSelection = () => {};
 
     if ((data.omittedLastRun ?? 0) > 0) {
       nodes.push(
@@ -628,6 +666,9 @@ export async function mountLessonsPage(
         list.append(renderLessonCard(repo, l, viewer.canStop, viewer.canResume, canEdit, canCodify));
       }
       nodes.push(list);
+      if (canCodify && repo && lessons.some((l) => l.state === "active" && !l.codifyPR)) {
+        nodes.push(renderCodifySkill(repo));
+      }
     }
 
     if (viewer.canTeach && repo) {

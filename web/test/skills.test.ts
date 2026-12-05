@@ -97,8 +97,27 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
     const intro = app.querySelector(".skills-heading + p.skills-intro");
-    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them; they don't write them.");
+    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. A skill request's run proposes a new one as a pull request.");
     expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
+  });
+
+  it("offers Request a skill to a writer, in the list and when there are no skills yet, and not to a reader", async () => {
+    for (const skills of [[skill()], []]) {
+      const writer = document.createElement("div");
+      await mountLessonsPage(writer, fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills }) as unknown as typeof fetch,
+        "?repo=Smana/maku&tab=skills");
+      const req = writer.querySelector<HTMLButtonElement>('.skills-header button[data-act="request-skill"]');
+      expect(req).not.toBeNull();
+      expect(writer.querySelector(".skills-header .skills-intro")).not.toBeNull();
+      req!.click();
+      expect(writer.querySelector('form[data-act="skill-request"]')).not.toBeNull();
+
+      const reader = document.createElement("div");
+      await mountLessonsPage(reader, fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills }) as unknown as typeof fetch,
+        "?repo=Smana/maku&tab=skills");
+      expect(reader.querySelector(".skills-header")).not.toBeNull();
+      expect(reader.querySelector('button[data-act="request-skill"]')).toBeNull();
+    }
   });
 
   const SKILL_MD = [
