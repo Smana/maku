@@ -178,6 +178,18 @@ func TestApplyFloorNumberingAndPlacement(t *testing.T) {
 	if !strings.HasPrefix(got.Issues[0].Body, "[NEEDS CLARIFICATION: g1 ") {
 		t.Fatalf("scope marker not first:\n%s", got.Issues[0].Body)
 	}
+
+	// Lines above the first heading stay first: a skill request's grammar lines open the body, so the
+	// scope marker goes between them and the first heading, still in the scope section.
+	grammar := "skill: generate How to change a chart\nlessons: L-3\n\n"
+	got = intake.ApplyFloor(floorPlan(grammar+body(goodShould, goodAcceptance)), "make it nicer")
+	b = got.Issues[0].Body
+	if !strings.HasPrefix(b, grammar+"[NEEDS CLARIFICATION: g1 ") || len(got.Gaps) != 1 || got.Gaps[0].Section != "scope" {
+		t.Fatalf("scope marker not below the grammar lines:\n%s\n%+v", b, got.Gaps)
+	}
+	if again := intake.ApplyFloor(got, "make it nicer"); len(again.Gaps) != 1 {
+		t.Fatalf("the marker below the grammar lines is not seen as the scope's: %+v", again.Gaps)
+	}
 }
 
 // The floor is deterministic, and the input plan is never mutated.

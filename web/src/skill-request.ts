@@ -3,8 +3,8 @@
 // Skill requests (skills design D15, D36): a request is an ordinary issue whose first lines the
 // factory reads. The Skills and Lessons tabs file it through the existing hand-off with a drafted
 // issue, so the planner never rewrites those lines; the draft holds the template sanitize.CheckDraft
-// accepts. A viewer the hand-off cannot start for under local sign-in (not_linked, access_unwired)
-// gets GitHub's new-issue form pre-filled with the same issue and the trigger label instead. Every
+// accepts. A viewer the hand-off cannot start for under local sign-in (not_linked, access_unwired,
+// repository_unverified, refused by create or check alike) gets GitHub's new-issue form pre-filled with the same issue and the trigger label instead. Every
 // string enters the DOM as text.
 
 import { api, SignInRequired } from "./api";
@@ -24,8 +24,17 @@ const triggerLabel = "factory/ready";
 // GitHub refuses a new-issue URL much past 8 KB; stay under it.
 const maxIssueURL = 7500;
 
-// The check's refusals a GitHub issue still gets past: the maintainer labels it there.
-const onGitHubWhy = new Set(["not_linked", "access_unwired"]);
+// The refusals a GitHub issue still gets past: the maintainer labels it there. Under local sign-in
+// the draft hand-off answers them before any check does (403 not_linked, 503 repository_unverified),
+// and the check reports them as canStartWhy (not_linked, access_unwired).
+const onGitHubWhy = new Set(["not_linked", "access_unwired", "repository_unverified"]);
+
+/** HandoffRefused is a hand-off route's refusal: code is the response's error. */
+class HandoffRefused extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
 
 /** SkillRequestOnGitHub is a request the hand-off cannot start: url is GitHub's pre-filled form. */
 export class SkillRequestOnGitHub extends Error {
@@ -54,6 +63,11 @@ export function skillRequestIssue(d: SkillRequestDraft): { title: string; body: 
   );
   if (lessons.length > 0) lines.push(`- Codify the lessons ${lessons.join(", ")}.`);
   lines.push(
+    "",
+    // Names the path the change touches, so the hand-off's floor asks no scope question (C1).
+    "## Scope",
+    "",
+    "Touches: `.agents/skills/<name>/` only.",
     "",
     "## Acceptance check",
     "",
@@ -86,13 +100,17 @@ export function skillIssueURL(repository: string, issue: { title: string; body: 
 async function postJSON(path: string, payload: unknown, get: typeof fetch): Promise<any> {
   const r = await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, get);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.message || data.error || `request failed (${r.status})`);
+  if (!r.ok) {
+    const code = typeof data.error === "string" ? data.error : "";
+    throw new HandoffRefused(code, data.message || code || `request failed (${r.status})`);
+  }
   return data;
 }
 
 /**
  * fileSkillRequest files d on repo as the viewer: create with a drafted issue, check, start. It
- * throws SkillRequestOnGitHub when the check answers not_linked or access_unwired.
+ * throws SkillRequestOnGitHub when create or check refuses with, or the check answers, a reason a
+ * GitHub issue gets past (onGitHubWhy).
  */
 export async function fileSkillRequest(
   repo: string,
@@ -100,9 +118,13 @@ export async function fileSkillRequest(
   get: typeof fetch = fetch,
 ): Promise<{ issue: number; url: string }> {
   const issue = skillRequestIssue(d);
-  const created = await postJSON("/api/handoffs", { repository: repo, issues: [{ ...issue, outcome: "change" }] }, get);
+  const onGitHub = (err: unknown): never => {
+    if (err instanceof HandoffRefused && onGitHubWhy.has(err.code)) throw new SkillRequestOnGitHub(skillIssueURL(repo, issue));
+    throw err;
+  };
+  const created = await postJSON("/api/handoffs", { repository: repo, issues: [{ ...issue, outcome: "change" }] }, get).catch(onGitHub);
   const id = encodeURIComponent(created.id);
-  const checked = await postJSON(`/api/handoffs/${id}/check`, {}, get);
+  const checked = await postJSON(`/api/handoffs/${id}/check`, {}, get).catch(onGitHub);
   if (!checked.canStart) {
     if (onGitHubWhy.has(checked.canStartWhy)) throw new SkillRequestOnGitHub(skillIssueURL(repo, issue));
     throw new Error("You cannot start a task in this repository.");

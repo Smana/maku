@@ -21,13 +21,15 @@ describe("skillRequestIssue", () => {
     expect(issue.title.length).toBeLessThanOrEqual("skills: ".length + 60);
   });
 
-  it("holds the draft template: Goal, Requirements and Acceptance check, in order", () => {
+  it("holds the draft template: Goal, Requirements, Scope and Acceptance check, in order", () => {
     const { body } = skillRequestIssue({ sentence: "Release notes", lessons: [3, 7] });
     const headings = body.split("\n").filter((l) => l.startsWith("## "));
-    expect(headings).toEqual(["## Goal", "## Requirements", "## Acceptance check"]);
+    expect(headings).toEqual(["## Goal", "## Requirements", "## Scope", "## Acceptance check"]);
+    // The hand-off floor asks a scope question unless Scope names a path (internal/intake/floor.go).
+    expect(body.slice(body.indexOf("## Scope"), body.indexOf("## Acceptance check"))).toContain("`.agents/skills/<name>/`");
     const goal = body.slice(body.indexOf("## Goal"), body.indexOf("## Requirements"));
     expect(goal).toContain("Release notes");
-    const req = body.slice(body.indexOf("## Requirements"), body.indexOf("## Acceptance check"));
+    const req = body.slice(body.indexOf("## Requirements"), body.indexOf("## Scope"));
     expect(req).toContain(".agents/skills/<name>/");
     expect(req).toContain("maku-roles");
     for (const s of ["Request", "Lessons used", "Already documented", "Should load / should not load"]) expect(req).toContain(s);
@@ -47,7 +49,7 @@ describe("skillRequestIssue hardening", () => {
   for (const sentence of ["## Requirements", "``` x"]) {
     it(`keeps "${sentence}" from forming a heading or fence`, () => {
       const { body } = skillRequestIssue({ sentence });
-      expect(body.split("\n").filter((l) => l.startsWith("## "))).toEqual(["## Goal", "## Requirements", "## Acceptance check"]);
+      expect(body.split("\n").filter((l) => l.startsWith("## "))).toEqual(["## Goal", "## Requirements", "## Scope", "## Acceptance check"]);
       expect(body.split("\n").filter((l) => l.startsWith("```"))).toEqual([]);
     });
   }
@@ -121,6 +123,48 @@ describe("fileSkillRequest", () => {
       expect(get).toHaveBeenCalledTimes(2);
     });
   }
+});
+
+// The real shapes, pinned by internal/humanapi TestTheSkillRequestRefusalsTheWebFallsBackOn: under
+// local sign-in the draft hand-off refuses at create (and again at check) before any canStartWhy.
+const refusals: [string, number, Record<string, string>][] = [
+  ["create", 403, { error: "not_linked", message: "Link your GitHub account to start a task." }],
+  ["create", 503, { error: "repository_unverified", message: "Access to the repository could not be verified." }],
+  ["check", 403, { error: "not_linked", message: "Link your GitHub account to start a task." }],
+];
+
+describe("fileSkillRequest under local sign-in", () => {
+  for (const [route, status, body] of refusals) {
+    it(`offers GitHub's pre-filled issue when ${route} answers ${status} ${body.error}`, async () => {
+      const get = vi.fn(async (url: string) => {
+        if (url === "/api/handoffs") return route === "create" ? jsonResp(body, status) : jsonResp({ id: "h1", ready: true });
+        return jsonResp(body, status);
+      });
+      const err = await fileSkillRequest("Smana/maku", { sentence: "Release notes", lessons: [3] }, get as unknown as typeof fetch).catch((e) => e);
+      expect(err).toBeInstanceOf(SkillRequestOnGitHub);
+      const q = new URL((err as SkillRequestOnGitHub).url).searchParams;
+      expect(q.get("body")?.startsWith("skill: generate Release notes\nlessons: L-3\n")).toBe(true);
+      expect(q.get("labels")).toBe("factory/ready");
+      expect(get).toHaveBeenCalledTimes(route === "create" ? 1 : 2);
+    });
+  }
+
+  it("keeps any other refusal an error with its message", async () => {
+    const get = vi.fn(async () => jsonResp({ error: "unresolved_marker", message: "The plan has an open question." }, 400));
+    const err = await fileSkillRequest("Smana/maku", { sentence: "x" }, get as unknown as typeof fetch).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(SkillRequestOnGitHub);
+    expect((err as Error).message).toBe("The plan has an open question.");
+  });
+
+  it("shows the GitHub link in the form when create answers 403 not_linked", async () => {
+    const get = vi.fn(async () => jsonResp({ error: "not_linked" }, 403));
+    const form = skillRequestForm("Smana/maku", get as unknown as typeof fetch, [3, 7]);
+    form.querySelector("textarea")!.value = "Release notes";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(form.querySelector('a[data-act="skill-request-github"]')).not.toBeNull());
+    expect(form.querySelector(".skill-request-status")?.textContent).not.toContain("Could not file");
+  });
 });
 
 describe("skillRequestForm", () => {
