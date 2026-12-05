@@ -59,6 +59,9 @@ type JobSpec struct {
 	Namespace, Image, ServiceAccount, RuntimeClass string
 	Timeout                                        time.Duration
 	MaxInputBytes                                  int64
+	// Isolation names the deny policy the runner requires before any Job: config's
+	// SkillScanIsolationCilium (also when empty) or SkillScanIsolationNetworkPolicy (preflight R15).
+	Isolation string
 }
 
 // Objects are a scan's Job and the ConfigMaps holding its input. The caller creates the Job, then
