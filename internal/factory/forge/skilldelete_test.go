@@ -47,6 +47,9 @@ func TestDeleteFilesMakesOneCommitAndMovesNoRef(t *testing.T) {
 		if v, ok := m["sha"]; !ok || v != nil {
 			t.Fatalf("entry %v is not a deletion (sha: null)", m)
 		}
+		if m["mode"] != "100644" || m["type"] != "blob" || m["path"] == nil {
+			t.Fatalf("entry %v lacks path, mode or type", m)
+		}
 	}
 	if refMoved {
 		t.Fatal("DeleteFiles moved a ref")

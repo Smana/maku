@@ -67,7 +67,7 @@ func (g *GitHub) DeleteFiles(ctx context.Context, base string, paths []string, m
 	entries := make([]*github.TreeEntry, 0, len(paths))
 	for _, p := range paths {
 		// A nil SHA and nil Content is go-github's deletion: it sends "sha": null.
-		entries = append(entries, &github.TreeEntry{Path: new(p)})
+		entries = append(entries, &github.TreeEntry{Path: new(p), Mode: new("100644"), Type: new("blob")})
 	}
 	tree, _, err := g.rest.Git.CreateTree(ctx, g.owner, g.name, parent.GetTree().GetSHA(), entries)
 	g.mark(err)
