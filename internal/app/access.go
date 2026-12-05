@@ -32,6 +32,26 @@ type gitHubVisibilities interface {
 	Repository(ctx context.Context, owner, repo string) (github.Repository, error)
 }
 
+// appDirs is where the factory App is mounted for the broker, by what it arms. full
+// (ROOMS_GITHUB_APP_DIR) arms every App feature: D7's access reads, the web start's issue filing,
+// the verdict poster and the visibility read. visibility is full when set, else
+// ROOMS_VISIBILITY_GITHUB_APP_DIR, the mount Find more needs (trial 4 T4-5): with it alone the
+// broker reads repository visibility and nothing else, so turning Find more on never arms the
+// App's writers.
+type appDirs struct {
+	full, visibility string
+}
+
+// brokerAppDirs reads the two mounts from the environment.
+func brokerAppDirs(getenv func(string) string) appDirs {
+	d := appDirs{full: getenv("ROOMS_GITHUB_APP_DIR")}
+	d.visibility = d.full
+	if d.visibility == "" {
+		d.visibility = getenv("ROOMS_VISIBILITY_GITHUB_APP_DIR")
+	}
+	return d
+}
+
 // factoryApp is the factory App mounted at dir (ROOMS_GITHUB_APP_DIR); nil when unset.
 func factoryApp(dir string) *github.App {
 	if dir == "" {
@@ -49,8 +69,8 @@ func accessApp(dir string) gitHubUsers {
 	return nil
 }
 
-// visibilityApp is the factory App the planner's public-only read goes through, mounted at dir
-// (ROOMS_GITHUB_APP_DIR); nil when unset. Its own instance too: a visibility read never waits behind
+// visibilityApp is the factory App the planner's public-only read and Find more go through, mounted
+// at dir (appDirs.visibility); nil when unset. Its own instance too: a visibility read never waits behind
 // a permission check's token mint.
 func visibilityApp(dir string) gitHubVisibilities {
 	if a := factoryApp(dir); a != nil {

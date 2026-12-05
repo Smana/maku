@@ -12,12 +12,19 @@ Three optional blocks, all off until set.
 **`human.skillRecommendations`** (the broker) turns on **Find more** on the Skills tab. Without it the
 rule cards still show.
 
-Find more also needs the factory App (`ROOMS_GITHUB_APP_DIR`): it reads each repository's visibility
-through the App to pick the public or the internal route. Without the App every repository reads as
-private, and Find more answers 403. With `human.skillRecommendations` set, the maku chart mounts
+Find more also needs the factory App: it reads each repository's visibility through the App to
+pick the public or the internal route. Without the App every repository reads as private, and Find
+more answers 403. With `human.skillRecommendations` set, the maku chart mounts
 `broker.factoryApp.existingSecret` (`agent-factory-github` by default) in mode `local` too, so
-`task demo` needs no extra values. A values file whose `broker.extraEnv` already sets
-`ROOMS_GITHUB_APP_DIR` keeps its own mount.
+`task demo` needs no extra values. The chart names the mount in `ROOMS_VISIBILITY_GITHUB_APP_DIR`,
+which arms the visibility read alone: the access reads, the web start's issue filing and the verdict
+poster stay off unless `ROOMS_GITHUB_APP_DIR` is set. A values file whose `broker.extraEnv` already
+sets either variable keeps its own mount.
+
+The visibility read calls `api.github.com` on 443. In `networkPolicies.mode: cilium` the chart opens
+that host alone. In mode `kubernetes` a NetworkPolicy cannot name a host, so the chart opens nothing:
+set `broker.factoryApp.publicEgress: true`, which opens every public address on 443, or use mode
+`cilium`, or give `broker.networkPolicy.extraEgress` GitHub's address ranges.
 
 | Key | Meaning |
 |---|---|
@@ -91,10 +98,12 @@ Each is read pinned to a commit when the draft starts, names and descriptions on
 repositories only: a private one is never read. Visibility is cached for 10 minutes, so a source made
 private is still read until the cache expires.
 
-A read that fails with a transient error (a GitHub 5xx, a rate limit, a network error) is tried
-again, three tries in all, with a backoff of 1 s and then 2 s, all within the draft's 20 s bound. If
-no trusted skill can be listed after that, the brief says `Trusted sources: unavailable this run
-(<code>)`, the run writes the skill fresh and says so in its pull request, and the task records the
-code in its `maku.ogenki.io/skill-sources-unavailable` annotation. The next draft of the task reads
-the sources again. A source GitHub refuses for good (not found, private, a ref that names nothing,
-a renamed repository) is not retried: the brief names it unavailable.
+A read that fails with a transient error (a GitHub 5xx or a network error) is tried again, three
+tries in all, with a backoff of 1 s and then 2 s, all within the draft's 20 s bound. A source is
+pinned only once it is read completely, its listing and every `SKILL.md`. A source still failing is
+not pinned: the brief names it on one line, `Trusted sources: unavailable this run (<repo>: <code>)`,
+and the task records the same text in its `maku.ogenki.io/skill-sources-unavailable` annotation. When
+no other source lists a skill, the run writes the skill fresh and says so in its pull request. The
+next draft of the task reads every source not yet pinned again; a pinned one stays at its commit. A
+source GitHub refuses (not found, private, a ref that names nothing, a renamed repository) or rate
+limits is not tried again within the draft: the brief names it unavailable.

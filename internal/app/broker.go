@@ -85,7 +85,7 @@ const (
 
 // RunBroker runs room-broker's subcommand args[0]: serve (the default),
 // retention or migrate. getenv reads ROOMS_CONFIG, ROOMS_DATABASE_URL, POD_NAMESPACE,
-// ROOMS_MCP_KEY, ROOMS_GITHUB_APP_DIR and, for migrate alone, ROOMS_MIGRATION_DATABASE_URL.
+// ROOMS_MCP_KEY, ROOMS_GITHUB_APP_DIR, ROOMS_VISIBILITY_GITHUB_APP_DIR and, for migrate alone, ROOMS_MIGRATION_DATABASE_URL.
 func RunBroker(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) error {
 	cmd := "serve"
 	if len(args) > 0 {
@@ -376,8 +376,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		return fmt.Errorf("room-broker: %w", err)
 	}
 	api.Hub, api.LastAck = hub, st.LastAck // the stream's deliveries (phase 4)
-	humans, err := humanSide(cfg, a.humans, mgr.GetClient(), ns, logStore, red, hub, rw.watch, accessApp(getenv("ROOMS_GITHUB_APP_DIR")),
-		visibilityApp(getenv("ROOMS_GITHUB_APP_DIR")), mgr.Add, m, log)
+	apps := brokerAppDirs(getenv)
+	humans, err := humanSide(cfg, a.humans, mgr.GetClient(), ns, logStore, red, hub, rw.watch, accessApp(apps.full),
+		visibilityApp(apps.visibility), mgr.Add, m, log)
 	if err != nil {
 		return fmt.Errorf("room-broker: %w", err)
 	}
@@ -423,7 +424,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	}
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
-	humans.IssueStarter = issueStarterApp(getenv("ROOMS_GITHUB_APP_DIR"))
+	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st
 	if humans.IssueStarter != nil { // broker-confirmed handoff: the factory reads the record of a web start
 		api.HandoffStarts, api.LinkReader = st, fconfig.PrincipalFactory
@@ -449,7 +450,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	} else {
 		log.Info(":8090 not started: roomTools.enabled is false")
 	}
-	if err := addVerdictPoster(getenv("ROOMS_GITHUB_APP_DIR"), mgr.Add, logStore, mgr.GetClient(), ns, cfg.PublicURL, m, log); err != nil {
+	if err := addVerdictPoster(apps.full, mgr.Add, logStore, mgr.GetClient(), ns, cfg.PublicURL, m, log); err != nil {
 		return fmt.Errorf("room-broker: verdict poster: %w", err)
 	}
 	if len(cfg.Webhooks) > 0 { // R30: no subscriber, no emitter

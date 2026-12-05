@@ -202,3 +202,50 @@ func TestHumanSideWiresRoomAccess(t *testing.T) {
 		t.Fatal("human.access without ROOMS_GITHUB_APP_DIR must stop start-up")
 	}
 }
+
+// TestBrokerAppDirsVisibilityOnly: ROOMS_VISIBILITY_GITHUB_APP_DIR (Find more's mount) arms the
+// repository-visibility read alone; the access reads, the web-start issue filing and the verdict
+// poster stay off. ROOMS_GITHUB_APP_DIR keeps arming all four.
+func TestBrokerAppDirsVisibilityOnly(t *testing.T) {
+	cases := []struct {
+		name                                         string
+		env                                          map[string]string
+		wantFull, wantVisibility                     string
+		wantAccess, wantStarter, wantVis, wantPoster bool
+	}{
+		{name: "neither: nothing", env: map[string]string{}},
+		{name: "the visibility dir alone: visibility reads only",
+			env:            map[string]string{"ROOMS_VISIBILITY_GITHUB_APP_DIR": "/vis"},
+			wantVisibility: "/vis", wantVis: true},
+		{name: "the full dir: every feature", env: map[string]string{"ROOMS_GITHUB_APP_DIR": "/app"},
+			wantFull: "/app", wantVisibility: "/app", wantAccess: true, wantStarter: true, wantVis: true, wantPoster: true},
+		{name: "both: the full dir wins for visibility too",
+			env:      map[string]string{"ROOMS_GITHUB_APP_DIR": "/app", "ROOMS_VISIBILITY_GITHUB_APP_DIR": "/vis"},
+			wantFull: "/app", wantVisibility: "/app", wantAccess: true, wantStarter: true, wantVis: true, wantPoster: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := brokerAppDirs(func(k string) string { return tc.env[k] })
+			if d.full != tc.wantFull || d.visibility != tc.wantVisibility {
+				t.Fatalf("dirs = %+v, want full %q visibility %q", d, tc.wantFull, tc.wantVisibility)
+			}
+			if got := accessApp(d.full) != nil; got != tc.wantAccess {
+				t.Errorf("access reads armed = %v, want %v", got, tc.wantAccess)
+			}
+			if got := issueStarterApp(d.full) != nil; got != tc.wantStarter {
+				t.Errorf("issue filing armed = %v, want %v", got, tc.wantStarter)
+			}
+			if got := visibilityApp(d.visibility) != nil; got != tc.wantVis {
+				t.Errorf("visibility reads armed = %v, want %v", got, tc.wantVis)
+			}
+			added := 0
+			add := func(manager.Runnable) error { added++; return nil }
+			if err := addVerdictPoster(d.full, add, nil, nil, "", "", nil, slog.New(slog.DiscardHandler)); err != nil {
+				t.Fatal(err)
+			}
+			if got := added > 0; got != tc.wantPoster {
+				t.Errorf("verdict poster added = %v, want %v", got, tc.wantPoster)
+			}
+		})
+	}
+}

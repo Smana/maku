@@ -559,15 +559,17 @@ evaluates nothing else of it. */}}
 {{- end -}}
 {{- end -}}
 
-{{/* The factory App's mount for Find more's visibility read (trial 4 T4-5), as JSON: {secret, dir}
+{{/* The factory App's visibility-only mount for Find more (trial 4 T4-5), as JSON: {secret, dir}
 when human.skillRecommendations is set, broker.factoryApp.existingSecret names a Secret and
-broker.extraEnv does not already set ROOMS_GITHUB_APP_DIR (a values file that mounts the App itself
-keeps its own), else {}. Read it with `include "ap.factoryApp" . | fromJson`. */}}
+broker.extraEnv sets neither ROOMS_GITHUB_APP_DIR (the full App, which reads visibility too: the
+install wizard mounts it) nor ROOMS_VISIBILITY_GITHUB_APP_DIR, else {}. The broker reads it as
+ROOMS_VISIBILITY_GITHUB_APP_DIR: repository visibility only, never the access reads, the web
+start's issue filing or the verdict poster. Read it with `include "ap.factoryApp" . | fromJson`. */}}
 {{- define "ap.factoryApp" -}}
 {{- $b := .Values.broker -}}
 {{- $secret := dig "factoryApp" "existingSecret" "" $b -}}
 {{- $own := false -}}
-{{- range $b.extraEnv | default list }}{{ if eq (.name | default "") "ROOMS_GITHUB_APP_DIR" }}{{ $own = true }}{{ end }}{{ end -}}
+{{- range $b.extraEnv | default list }}{{ if has (.name | default "") (list "ROOMS_GITHUB_APP_DIR" "ROOMS_VISIBILITY_GITHUB_APP_DIR") }}{{ $own = true }}{{ end }}{{ end -}}
 {{- if and (kindIs "map" ($b.human | default dict).skillRecommendations) $secret (not $own) -}}
 {{- dict "secret" $secret "dir" "/etc/room-broker/factory-app" | toJson -}}
 {{- else -}}
@@ -656,9 +658,8 @@ else the human.githubLink keys the Secret's mount fills. Read it with
 {{- end }}
 
 {{/* The hosts the GitHub account link calls, as a JSON list: GitHub's site and API (github.com and
-api.github.com), or a GHES's one host. Without the link, whether broker.githubLink's Secret or the
-human block turns it on: api.github.com when the chart mounts the factory App (ap.factoryApp), else
-empty. */}}
+api.github.com), or a GHES's one host. Empty without the link, whether broker.githubLink's Secret or
+the human block turns it on. */}}
 {{- define "ap.githubLinkHosts" -}}
 {{- $l := include "ap.githubLink" . | fromJson -}}
 {{- $h := (.Values.broker.human | default dict).githubLink | default dict -}}
@@ -666,9 +667,6 @@ empty. */}}
 {{- $web := $h.webURL | default ($l.webURL | default "https://github.com") -}}
 {{- $host := (urlParse $web).hostname -}}
 {{- if eq $host "github.com" }}{{ toJson (list "github.com" "api.github.com") }}{{ else }}{{ toJson (list $host) }}{{ end -}}
-{{- else if include "ap.factoryApp" . | fromJson -}}
-{{- /* Find more's visibility read through the chart-mounted factory App: GitHub's API alone. */ -}}
-{{ toJson (list "api.github.com") }}
 {{- else -}}
 []
 {{- end -}}

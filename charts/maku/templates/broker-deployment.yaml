@@ -82,8 +82,9 @@ spec:
               valueFrom:
                 fieldRef: {fieldPath: metadata.namespace}
             {{- with $fapp.dir }}
-            # Find more reads a repository's visibility through the factory App (broker.factoryApp).
-            - {name: ROOMS_GITHUB_APP_DIR, value: {{ . }}}
+            # Find more reads a repository's visibility through the factory App (broker.factoryApp), and
+            # nothing else: not ROOMS_GITHUB_APP_DIR, which also arms the App's writers.
+            - {name: ROOMS_VISIBILITY_GITHUB_APP_DIR, value: {{ . }}}
             {{- end }}
             {{- with $b.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -212,8 +213,9 @@ spec:
         {{- end }}
         {{- with $fapp.secret }}
         # The factory App (app_id, private_key), read at use: Find more's visibility read (broker.factoryApp).
+        # optional: a missing Secret leaves the broker up, and Find more fails closed (private or retry).
         - name: factory-app
-          secret: {secretName: {{ . }}, defaultMode: 0440}
+          secret: {secretName: {{ . }}, defaultMode: 0440, optional: true}
         {{- end }}
         {{- with $b.extraVolumes }}
         {{- toYaml . | nindent 8 }}
