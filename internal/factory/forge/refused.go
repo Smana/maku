@@ -27,3 +27,11 @@ func Refused(err error) bool {
 	}
 	return false
 }
+
+// RateLimited is whether err is GitHub's rate limit, primary or secondary: it resets in minutes, so
+// a retry within seconds gets the same answer.
+func RateLimited(err error) bool {
+	var rl *github.RateLimitError
+	var ab *github.AbuseRateLimitError
+	return errors.As(err, &rl) || errors.As(err, &ab)
+}

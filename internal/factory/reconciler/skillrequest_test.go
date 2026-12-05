@@ -910,7 +910,7 @@ func TestAFailedVisibilityReadIsUnavailable(t *testing.T) {
 	g.r.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
 	sr := g.r.hydrateSkillRequest(t.Context(), g.r.Cfg.Current(), tk)
 	text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr)
-	if sr.HiddenSources != 0 || !strings.Contains(text, "Unavailable: anthropics/skills (visibility_unread).\n") || strings.Contains(text, "not public") {
+	if sr.HiddenSources != 0 || !strings.Contains(text, "Trusted sources: unavailable this run (anthropics/skills: visibility_unread).\n") || strings.Contains(text, "not public") {
 		t.Fatalf("hidden %d, brief:\n%s", sr.HiddenSources, text)
 	}
 }
@@ -984,7 +984,7 @@ func TestATransientSourceFailureIsRetried(t *testing.T) {
 		"transient, then read": {pub: &flakyPublic{fails: 1, err: transient}, calls: 2, waits: []time.Duration{time.Second},
 			listed: true, pinned: "anthropics/skills@" + pdfSHA},
 		"transient three times": {pub: &flakyPublic{fails: 3, err: transient}, calls: 3, waits: []time.Duration{time.Second, 2 * time.Second},
-			why: skillsource.WhyVisibility, briefLine: "Trusted sources: unavailable this run (visibility_unread).\n"},
+			why: "anthropics/skills: visibility_unread", briefLine: "Trusted sources: unavailable this run (anthropics/skills: visibility_unread).\n"},
 		"permanent": {pub: &flakyPublic{fails: 3, err: permanent}, calls: 1, pinned: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1040,5 +1040,105 @@ func TestASlowResolveSaysSoInTheBrief(t *testing.T) {
 	}
 	if text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr); !strings.Contains(text, "Trusted sources: unavailable this run (sources_timeout).\n") {
 		t.Fatalf("brief:\n%s", text)
+	}
+}
+
+// failingFiles fails every SKILL.md read, as a GitHub outage between the tree read and the files does.
+type failingFiles struct{ *fakeSourceReader }
+
+func (failingFiles) File(context.Context, string, string, string) ([]byte, bool, error) {
+	return nil, false, errors.New("502 bad gateway")
+}
+
+// publicUnless is every repository public, but fails the visibility read of those in fail.
+type publicUnless struct {
+	mu   sync.Mutex
+	fail map[string]bool
+}
+
+func (p *publicUnless) Public(_ context.Context, repo string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fail[repo] {
+		return false, errors.New("502 bad gateway")
+	}
+	return true, nil
+}
+
+// A source whose every SKILL.md read failed lists nothing yet is no clean source: it is not pinned,
+// is named unavailable this run, and the reason is recorded.
+func TestASourceWhoseSkillReadsAllFailIsNotPinned(t *testing.T) {
+	g, tk, rd := sourceRig(t, anthropics)
+	res := &skillsource.Resolver{Reader: failingFiles{rd}, Public: fakePublic{"anthropics/skills": true}}
+	g.r.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
+	sr := g.r.hydrateSkillRequest(t.Context(), g.r.Cfg.Current(), tk)
+	stored := taskNamed(t, g, tk.Name)
+	if v, ok := stored.Annotations[AnnotationSkillSources]; ok {
+		t.Fatalf("pinned %q from an incomplete listing", v)
+	}
+	if got, want := stored.Annotations[AnnotationSkillSourcesUnavailable], "anthropics/skills: "+skillsource.WhySkill; got != want {
+		t.Fatalf("recorded %q, want %q", got, want)
+	}
+	text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr)
+	if !strings.Contains(text, "Trusted sources: unavailable this run (anthropics/skills: skill_unreadable).\n") ||
+		!strings.Contains(text, skillSourcesUnavailableAdvice) {
+		t.Fatalf("brief:\n%s", text)
+	}
+}
+
+// One source lists, another still fails transiently after the retries: the first is pinned and
+// listed, the second named unavailable this run and left open, and the next brief reads it again,
+// pins it once it reads, and keeps the first at its pinned commit.
+func TestAMixedReadPinsTheCleanSourceAndKeepsTheOtherOpen(t *testing.T) {
+	flaky := config.TrustedSource{Repo: "acme/flaky", Path: "skills"}
+	g, tk, rd := sourceRig(t, anthropics, flaky)
+	rd.mu.Lock()
+	rd.refs["acme/flaky@"] = movedSHA
+	rd.dirs["acme/flaky@"+movedSHA+":skills"] = []string{"docx"}
+	rd.files["acme/flaky@"+movedSHA+":skills/docx/SKILL.md"] = sourceSkill("docx", "Write Word files.")
+	rd.mu.Unlock()
+	pub := &publicUnless{fail: map[string]bool{"acme/flaky": true}}
+	res := &skillsource.Resolver{Reader: rd, Public: pub}
+	g.r.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
+
+	sr := g.r.hydrateSkillRequest(t.Context(), g.r.Cfg.Current(), tk)
+	stored := taskNamed(t, g, tk.Name)
+	if got := stored.Annotations[AnnotationSkillSources]; got != "anthropics/skills@"+pdfSHA {
+		t.Fatalf("pinned %q, want only the clean source", got)
+	}
+	if got := stored.Annotations[AnnotationSkillSourcesUnavailable]; got != "acme/flaky: visibility_unread" {
+		t.Fatalf("recorded %q", got)
+	}
+	text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr)
+	for _, want := range []string{"Trusted sources: unavailable this run (acme/flaky: visibility_unread).\n",
+		"- anthropics/skills@" + pdfSHA + "/skills/pdf", skillSourceAdvice} {
+		if !strings.Contains(text, want) {
+			t.Errorf("brief lacks %q", want)
+		}
+	}
+	if strings.Contains(text, "Unavailable: acme/flaky") || strings.Contains(text, "No trusted skill is listed.") {
+		t.Errorf("brief names the transient source twice or lists nothing:\n%s", text)
+	}
+
+	pub.mu.Lock()
+	pub.fail = nil
+	pub.mu.Unlock()
+	rd.mu.Lock()
+	rd.refs["anthropics/skills@"] = strings.Repeat("3", 40) // the branch moved: the pin holds
+	rd.resolved = nil
+	rd.mu.Unlock()
+	sr = g.r.hydrateSkillRequest(t.Context(), g.r.Cfg.Current(), stored)
+	stored = taskNamed(t, g, tk.Name)
+	if got, want := stored.Annotations[AnnotationSkillSources], "anthropics/skills@"+pdfSHA+",acme/flaky@"+movedSHA; got != want {
+		t.Fatalf("pinned %q, want %q", got, want)
+	}
+	if v, ok := stored.Annotations[AnnotationSkillSourcesUnavailable]; ok {
+		t.Fatalf("a clean brief left the reason %q", v)
+	}
+	if want := []string{"anthropics/skills@" + pdfSHA, "acme/flaky@"}; !reflect.DeepEqual(rd.resolved, want) {
+		t.Fatalf("resolved %v, want %v", rd.resolved, want)
+	}
+	if len(sr.Sources) != 2 || sr.Sources[0].SHA != pdfSHA || sr.Sources[1].SHA != movedSHA || sr.SourcesUnavailable != "" {
+		t.Fatalf("sources %+v unavailable %q", sr.Sources, sr.SourcesUnavailable)
 	}
 }

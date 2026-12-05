@@ -120,10 +120,10 @@ func (s skillSourceReader) public(ctx context.Context, repo string) (bool, error
 	return !info.PrivateCode(), nil
 }
 
-// settled marks err skillsource.ErrPermanent when GitHub refuses the read for good (forge.Refused):
-// the brief does not read that source again.
+// settled marks err skillsource.ErrPermanent when GitHub refuses the read for good (forge.Refused)
+// or rate limits it (forge.RateLimited, reset in minutes): the brief does not try that source again.
 func settled(err error) error {
-	if err != nil && forge.Refused(err) {
+	if err != nil && (forge.Refused(err) || forge.RateLimited(err)) {
 		return refused(err)
 	}
 	return err

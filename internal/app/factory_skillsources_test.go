@@ -154,6 +154,9 @@ func TestASourceReadIsTransientUnlessGitHubRefusesIt(t *testing.T) {
 			src: config.TrustedSource{Repo: "a/b", Ref: "v9"}, why: "ref_unresolved"},
 		"a server error on the ref": {other: func(string) (otherRepo, error) { return &fakeOther{info: pub, refErr: status(502)}, nil },
 			src: config.TrustedSource{Repo: "a/b"}, why: "ref_unresolved", transient: true},
+		"a rate limit on the ref": {other: func(string) (otherRepo, error) {
+			return &fakeOther{info: pub, refErr: fmt.Errorf("forge: resolve: %w", &github.RateLimitError{Message: "slow down"})}, nil
+		}, src: config.TrustedSource{Repo: "a/b"}, why: "ref_unresolved"},
 		"a renamed source": {other: func(string) (otherRepo, error) {
 			return &fakeOther{sha: sha, info: forge.RepositoryInfo{FullName: "a/renamed", Visibility: "public"}}, nil
 		}, src: config.TrustedSource{Repo: "a/b"}, why: "visibility_unread"},

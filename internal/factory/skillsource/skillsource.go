@@ -45,11 +45,13 @@ const (
 	WhyRef = "ref_unresolved"
 	// WhyTree: the skills directory could not be listed.
 	WhyTree = "tree_unreadable"
+	// WhySkill: a skill's SKILL.md could not be read, so the listing is incomplete.
+	WhySkill = "skill_unreadable"
 )
 
-// ErrPermanent marks a read GitHub will refuse the same way on every try (not found, gone, an
-// invalid ref, a renamed repository): a Reader or Publicity wraps it so the source is not retried.
-// Any other failed read is transient.
+// ErrPermanent marks a read a retry within the same brief would not change (not found, gone, an
+// invalid ref, a renamed repository, a rate limit that resets in minutes): a Reader or Publicity
+// wraps it so the source is not retried. Any other failed read is transient.
 var ErrPermanent = errors.New("skillsource: a refusal a retry would repeat")
 
 // Entry is one skill of a source: where it lives at the pinned commit, and what it says of itself.

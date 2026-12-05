@@ -37,3 +37,21 @@ func TestRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimited(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"a rate limit":           {wrap("read", &github.RateLimitError{Message: "slow down"}), true},
+		"a secondary rate limit": {wrap("read", &github.AbuseRateLimitError{Message: "slow down"}), true},
+		"a server error":         {wrap("read", &github.ErrorResponse{Response: &http.Response{StatusCode: 502}}), false},
+		"no error":               {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := RateLimited(tc.err); got != tc.want {
+				t.Fatalf("RateLimited(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
