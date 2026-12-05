@@ -3,17 +3,23 @@
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/runs"
 )
 
 type fakeSkillRequests struct {
@@ -202,5 +208,215 @@ func TestTheSkillPullRequestBodyIsForAGenerateRequest(t *testing.T) {
 	}
 	if prBodyFor(other) != prBodyInstruction || prBodyFor(&v1alpha1.Task{}) != prBodyInstruction {
 		t.Error("any other task writes the default pull request body")
+	}
+}
+
+type fakeSkillCount struct{ got []string }
+
+func (f *fakeSkillCount) SkillRequest(_ context.Context, kind, outcome string) {
+	f.got = append(f.got, kind+"/"+outcome)
+}
+
+// skillHeadForge is the fake forge plus skillpin's tree reads: the one skill directory skill holds
+// files (path to text) at every commit.
+type skillHeadForge struct {
+	*forgetest.Fake
+	skill string
+	files map[string]string
+}
+
+func (f *skillHeadForge) SubtreeSHA(_ context.Context, _, dir string) (string, bool, error) {
+	return "skill-tree", dir == ".agents/skills/"+f.skill && f.files != nil, nil
+}
+
+func (f *skillHeadForge) Tree(context.Context, string, bool) ([]forge.TreeEntry, bool, error) {
+	var out []forge.TreeEntry
+	for p, text := range f.files {
+		out = append(out, forge.TreeEntry{Path: p, Mode: "100644", Type: "blob", SHA: p, Size: int64(len(text))})
+	}
+	return out, false, nil
+}
+
+func (f *skillHeadForge) Blob(_ context.Context, sha string) ([]byte, error) {
+	return []byte(f.files[sha]), nil
+}
+
+func activeLessons(ns ...int) map[int]rooms.Lesson {
+	out := map[int]rooms.Lesson{}
+	for _, n := range ns {
+		out[n] = rooms.Lesson{Number: n, State: "active", DataClass: "public"}
+	}
+	return out
+}
+
+func TestOnSkillRequestPR(t *testing.T) {
+	head := strings.Repeat("c", 40)
+	const skillMD = "---\nname: chart-changes\ndescription: Change a chart.\nmetadata:\n  maku-roles: \"implementer\"\n---\n" +
+		"Read `docs/charts.md` and `docs/gone.md`, then run `task chart:check`.\n"
+	f := &skillHeadForge{Fake: forgetest.NewFake(), skill: "chart-changes",
+		files: map[string]string{"SKILL.md": skillMD, "scripts/check.sh": "echo ok\n"}}
+	f.SetPullFiles(42,
+		forge.FilePatch{Path: ".agents/skills/chart-changes/SKILL.md", Status: "added"},
+		forge.FilePatch{Path: ".agents/skills/chart-changes/scripts/check.sh", Status: "added"},
+		forge.FilePatch{Path: "go.mod", Status: "modified"})
+	f.SetFileAt(head, ".agents/skills/chart-changes/SKILL.md", skillMD)
+	f.SetFileAt(head, "docs/charts.md", "x")
+	f.SetFileAt(head, "Taskfile.yml", "version: '3'\ntasks:\n  chart:check: {}\n")
+	other := 40
+	ls := activeLessons(3, 7)
+	ls[9] = rooms.Lesson{Number: 9, State: "active", DataClass: "public", CodifyPR: &other}
+	sr := &fakeSkillRequests{lessons: ls}
+	count := &fakeSkillCount{}
+	r := &Reconciler{Forge: f, SkillRequests: sr, SkillMetrics: count}
+	tk := skillTask(3, 7, 9)
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: head}
+
+	r.onSkillRequestPR(t.Context(), tk, true)
+
+	if want := [][2]int{{3, 42}, {7, 42}}; !reflect.DeepEqual(sr.marked, want) {
+		t.Fatalf("marked %v, want %v (L-9 is another pull request's)", sr.marked, want)
+	}
+	if !reflect.DeepEqual(count.got, []string{"generate/opened"}) {
+		t.Fatalf("counted %v", count.got)
+	}
+	if len(tk.Status.Outbox) != 1 || tk.Status.Outbox[0].Number != 42 ||
+		tk.Status.Outbox[0].Key != "skill-references-"+head[:12] {
+		t.Fatalf("outbox %+v", tk.Status.Outbox)
+	}
+	body := tk.Status.Outbox[0].Body
+	for _, want := range []string{"| `docs/charts.md` | path | found |", "| `docs/gone.md` | path | missing |",
+		"| `task chart:check` | task | found |", "`go.mod`", "`chart-changes` is valid at this head"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("comment lacks %q:\n%s", want, body)
+		}
+	}
+
+	r.onSkillRequestPR(t.Context(), tk, false) // a later reconcile: no second count, mark or comment for this head
+	if len(count.got) != 1 || len(sr.marked) != 2 || len(tk.Status.Outbox) != 1 {
+		t.Fatalf("counted %v, marked %v, outbox %d", count.got, sr.marked, len(tk.Status.Outbox))
+	}
+
+	next := strings.Repeat("e", 40) // a push: the check runs again at the head shown for review (R8)
+	f.SetFileAt(next, ".agents/skills/chart-changes/SKILL.md", skillMD)
+	tk.Status.PullRequest.HeadSHA = next
+	r.onSkillRequestPR(t.Context(), tk, false)
+	if len(count.got) != 1 || len(tk.Status.Outbox) != 2 || tk.Status.Outbox[1].Key != "skill-references-"+next[:12] {
+		t.Fatalf("counted %v, outbox %+v", count.got, tk.Status.Outbox)
+	}
+}
+
+func TestOnSkillRequestPRReportsTheSkillsValidation(t *testing.T) {
+	head := strings.Repeat("c", 40)
+	for name, tc := range map[string]struct {
+		skill string
+		files map[string]string
+		want  string
+	}{
+		"refused": {skill: "chart-changes", want: "`chart-changes` is refused at this head (`refused_type`)",
+			files: map[string]string{"SKILL.md": "---\nname: chart-changes\ndescription: d\nmetadata:\n  maku-roles: \"implementer\"\n---\nx\n",
+				"tool.zip": "PK"}},
+		"not marked": {skill: "chart-changes", want: "`chart-changes` is not marked for runs at this head",
+			files: map[string]string{"SKILL.md": "---\nname: chart-changes\ndescription: d\n---\nx\n"}},
+		"absent": {skill: "other", want: "`chart-changes` is not marked for runs at this head"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &skillHeadForge{Fake: forgetest.NewFake(), skill: tc.skill, files: tc.files}
+			f.SetPullFiles(42, forge.FilePatch{Path: ".agents/skills/chart-changes/SKILL.md", Status: "added"})
+			r := &Reconciler{Forge: f}
+			tk := skillTask()
+			tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: head}
+			r.onSkillRequestPR(t.Context(), tk, true)
+			if len(tk.Status.Outbox) != 1 || !strings.Contains(tk.Status.Outbox[0].Body, tc.want) {
+				t.Fatalf("outbox %+v, want %q", tk.Status.Outbox, tc.want)
+			}
+		})
+	}
+}
+
+func TestOnSkillRequestPRLogsARefusedMarkByItsCodeOnly(t *testing.T) {
+	var logs bytes.Buffer
+	sr := &fakeSkillRequests{lessons: activeLessons(3, 7),
+		markErr: &rooms.LessonRefusedError{Code: "lesson_codified", Detail: "the secret lesson text"}}
+	r := &Reconciler{Forge: forgetest.NewFake(), SkillRequests: sr, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	tk := skillTask(3, 7)
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: strings.Repeat("c", 40)}
+
+	r.onSkillRequestPR(t.Context(), tk, true)
+
+	if len(sr.marked) != 2 {
+		t.Fatalf("marked %v: one refusal must not stop the next lesson", sr.marked)
+	}
+	if out := logs.String(); !strings.Contains(out, "lesson_codified") || strings.Contains(out, "secret") {
+		t.Fatalf("log %q: want the code, never the detail", out)
+	}
+}
+
+func TestOnSkillRequestPRMarksNoLessonItCannotRead(t *testing.T) {
+	sr := &fakeSkillRequests{lessons: map[int]rooms.Lesson{
+		5: {Number: 5, State: "stopped", DataClass: "public"},
+		6: {Number: 6, State: "active", DataClass: "internal"},
+	}}
+	r := &Reconciler{Forge: forgetest.NewFake(), SkillRequests: sr}
+	tk := skillTask(4, 5, 6) // L-4 unreadable, L-5 stopped, L-6 internal in a public task: none was in the brief
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: strings.Repeat("c", 40)}
+	r.onSkillRequestPR(t.Context(), tk, true)
+	if len(sr.marked) != 0 {
+		t.Fatalf("marked %v", sr.marked)
+	}
+}
+
+func TestAnOrdinaryPullRequestIsNotASkillRequest(t *testing.T) {
+	count := &fakeSkillCount{}
+	r := &Reconciler{Forge: forgetest.NewFake(), SkillRequests: &fakeSkillRequests{}, SkillMetrics: count}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{PullRequest: &v1alpha1.PullRequestRef{Number: 1, HeadSHA: strings.Repeat("d", 40)}}}
+	r.onSkillRequestPR(t.Context(), tk, true)
+	if len(tk.Status.Outbox) != 0 || len(count.got) != 0 {
+		t.Fatalf("outbox %+v, counted %v", tk.Status.Outbox, count.got)
+	}
+}
+
+// labelsFailOnce fails the first AddLabels, as a GitHub hiccup would.
+type labelsFailOnce struct {
+	*forgetest.Fake
+	failed bool
+}
+
+func (f *labelsFailOnce) AddLabels(ctx context.Context, n int, labels ...string) error {
+	if !f.failed {
+		f.failed = true
+		return errors.New("labels: 502")
+	}
+	return f.Fake.AddLabels(ctx, n, labels...)
+}
+
+// R8: detectPR counts and marks after its writes that can fail, so the retry of a failed detection
+// counts the opening once.
+func TestDetectPRCountsASkillRequestOnceAcrossARetry(t *testing.T) {
+	g := newRig(t)
+	f := &labelsFailOnce{Fake: g.f}
+	g.r.Forge = f
+	count := &fakeSkillCount{}
+	sr := &fakeSkillRequests{lessons: activeLessons(3)}
+	g.r.SkillMetrics, g.r.SkillRequests = count, sr
+	g.f.SetBranch("agent/sk1llreq", 42)
+	g.f.SetPR(forge.PR{Number: 42, URL: "https://github.com/Smana/maku/pull/42", State: "OPEN", HeadSHA: strings.Repeat("c", 40)})
+	g.f.SetPullFiles(42)
+	stored := skillTask(3)
+
+	if err := g.r.detectPR(t.Context(), stored.DeepCopy(), runs.Run{ID: "run-1"}); err == nil {
+		t.Fatal("the first detection must fail on its labels")
+	}
+	if len(count.got) != 0 || len(sr.marked) != 0 {
+		t.Fatalf("a failed detection counted %v, marked %v", count.got, sr.marked)
+	}
+	tk := stored.DeepCopy() // the failed reconcile's status was never written
+	if err := g.r.detectPR(t.Context(), tk, runs.Run{ID: "run-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(count.got, []string{"generate/opened"}) || !reflect.DeepEqual(sr.marked, [][2]int{{3, 42}}) {
+		t.Fatalf("counted %v, marked %v", count.got, sr.marked)
+	}
+	if !slices.ContainsFunc(tk.Status.Outbox, func(o v1alpha1.Narration) bool { return strings.HasPrefix(o.Key, "skill-references-") }) {
+		t.Fatalf("no reference check queued: %+v", tk.Status.Outbox)
 	}
 }

@@ -236,6 +236,11 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	human := func(reason, matched string) ArmDecision {
 		return withIntegrationHold(in.Integration, ArmDecision{Verdict: "human", Reason: reason, Matched: matched, Rows: rows})
 	}
+	// No agent pull request changes a run skill (D22), whatever its class's policy: a skill
+	// request's always reads skill_path (R4). A routine-bound skill reads upkeep_path below.
+	if in.DiffRead && touchesSkills(in.Stats) && !touchesUpkeepPath(rc, in.Stats) {
+		return human("skill_path", class)
+	}
 	if !cl.Live && !cl.Shadow {
 		// The class is one the factory never merges: a maintainer merges it. Not a mismatch: no
 		// policy was matched, so none is counted.
@@ -255,9 +260,6 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	}
 	if in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return human("upkeep_path", class) // no agent pull request changes a routine prompt or bound skill
-	}
-	if in.DiffRead && touchesSkills(in.Stats) {
-		return human("skill_path", class) // no agent pull request changes a run skill (D22)
 	}
 	d, _ := judge(in, rc, class, cl, rows)
 	return withIntegrationHold(in.Integration, d)

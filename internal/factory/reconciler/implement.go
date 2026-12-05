@@ -1381,6 +1381,7 @@ func (r *Reconciler) afterWriter(ctx context.Context, cfg *config.Config, t *v1a
 }
 
 func (r *Reconciler) detectPR(ctx context.Context, t *v1alpha1.Task, run runs.Run) error {
+	first := t.Status.PullRequest == nil
 	n, err := r.gh(ctx).PullRequestForBranch(ctx, "agent/"+t.Name)
 	if err != nil || n == 0 {
 		return err
@@ -1403,6 +1404,7 @@ func (r *Reconciler) detectPR(ctx context.Context, t *v1alpha1.Task, run runs.Ru
 	if err := r.gh(ctx).AddLabels(ctx, pr.Number, labels...); err != nil {
 		return err
 	}
+	r.onSkillRequestPR(ctx, t, first) // after the writes that can fail: a retry counts nothing twice (R8)
 	d, source, tier, tmpl := r.Now().Sub(t.CreationTimestamp.Time), t.Spec.Source.Kind, t.Spec.Budget.Tier, t.Spec.Template
 	record(ctx, func(ctx context.Context) {
 		r.Metrics.TimeToPR(ctx, d, source, tier, tmpl)

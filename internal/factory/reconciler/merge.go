@@ -312,6 +312,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			return nil
 		}
 		t.Status.PullRequest.HeadSHA = pr.HeadSHA // what reenter holds the hand-off to
+		r.onSkillRequestPR(ctx, t, false)         // the reference check at the head shown for review (R8)
 		r.to(t, v1alpha1.PhaseAwaitingHuman, d.Reason)
 		narrateOn(t, pr.Number, r.withRecord(cfg, r.handOff(cfg, t, d.Reason, adopted), t, d, pr.HeadSHA))
 		return nil

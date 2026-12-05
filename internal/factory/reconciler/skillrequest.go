@@ -4,14 +4,19 @@ package reconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/sanitize"
+	"github.com/Smana/maku/internal/factory/skillpin"
+	"github.com/Smana/maku/internal/factory/skillref"
 	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/skills"
 )
@@ -74,18 +79,28 @@ func (r *Reconciler) hydrateSkillRequest(ctx context.Context, t *v1alpha1.Task) 
 		case err != nil:
 			r.log().Warn("skill request: lesson unreadable", "task.id", t.Name, "lesson", id, "err", err)
 			sr.Missing = append(sr.Missing, id+": could not be read")
-		case l.State != "active":
-			sr.Missing = append(sr.Missing, fmt.Sprintf("%s: %s, not active", id, l.State))
-		case l.DataClass == "internal" && t.Spec.DataClass != "internal":
-			sr.Missing = append(sr.Missing, id+": internal, and this task is public")
-		case l.CodifyPR != nil: // R9: another pull request codifies it; this one neither takes it nor marks it
-			sr.Missing = append(sr.Missing, fmt.Sprintf("%s: already being codified by #%d", id, *l.CodifyPR))
+		case lessonLeftOut(t, l) != "":
+			sr.Missing = append(sr.Missing, id+": "+lessonLeftOut(t, l))
 		default:
 			sr.Lessons = append(sr.Lessons, l)
 		}
 	}
 	sr.Existing = r.existingSkills(ctx, t)
 	return sr
+}
+
+// lessonLeftOut is why a generate request leaves lesson l out of t's brief and its codify marks, ""
+// when it uses it.
+func lessonLeftOut(t *v1alpha1.Task, l rooms.Lesson) string {
+	switch {
+	case l.State != "active":
+		return l.State + ", not active"
+	case l.DataClass == "internal" && t.Spec.DataClass != "internal":
+		return "internal, and this task is public"
+	case l.CodifyPR != nil: // R9: another pull request codifies it; this one neither takes it nor marks it
+		return fmt.Sprintf("already being codified by #%d", *l.CodifyPR)
+	}
+	return ""
 }
 
 // existingSkills lists the default branch's skills by their frontmatter, at most maxExistingSkills.
@@ -218,4 +233,163 @@ func skillRequestBlock(sr *SkillRequestContext, nonce string, avail int) string 
 // recalled lessons ls and the request's block (no scope, no routine).
 func FirstBriefForSkillRequest(t *v1alpha1.Task, nonce string, ls []rooms.Lesson, sr *SkillRequestContext) string {
 	return firstBriefWithRoutine(t, nonce, nil, RoutinePrompt{}, nil, ls, sr)
+}
+
+// skillRequestCounter is the part of fmetrics.Set the reconciler counts skill requests on.
+type skillRequestCounter interface {
+	SkillRequest(ctx context.Context, kind, outcome string)
+}
+
+// maxCheckedSkills bounds the skill directories one reference check validates: a skill request
+// writes one.
+const maxCheckedSkills = 4
+
+// onSkillRequestPR runs when t's pull request is found (first) and whenever the gate reads its head
+// again: the first time it counts the request opened and marks its lessons as codified by that pull
+// request, so the codify watcher finishes them on merge (D11); at each new head it queues the
+// reference check (D14). A lesson the brief left out is not marked (R9). Failures are logged by id
+// and code; none blocks the task.
+func (r *Reconciler) onSkillRequestPR(ctx context.Context, t *v1alpha1.Task, first bool) {
+	req, pr := t.Spec.SkillRequest, t.Status.PullRequest
+	if req == nil || pr == nil || pr.Number < 1 {
+		return
+	}
+	if first {
+		if r.SkillMetrics != nil {
+			r.SkillMetrics.SkillRequest(ctx, req.Kind, "opened")
+		}
+		r.markCodifying(ctx, t, pr.Number)
+	}
+	key := narrate.SkillReferences(pr.HeadSHA, "").Key
+	if pr.HeadSHA == "" || slices.Contains(t.Status.Narrated, key) ||
+		slices.ContainsFunc(t.Status.Outbox, func(o v1alpha1.Narration) bool { return o.Key == key }) {
+		return
+	}
+	if body, ok := r.skillReferences(ctx, t, pr.Number, pr.HeadSHA); ok {
+		narrateOn(t, pr.Number, narrate.SkillReferences(pr.HeadSHA, body))
+	}
+}
+
+// markCodifying marks each lesson t's brief used as codified by pull request number. A lesson that
+// cannot be read, or that the brief left out, is not marked; a broker refusal is logged by its code.
+func (r *Reconciler) markCodifying(ctx context.Context, t *v1alpha1.Task, number int) {
+	if r.SkillRequests == nil {
+		return
+	}
+	for _, n := range t.Spec.SkillRequest.Lessons {
+		id := lessons.ID(n)
+		l, err := r.SkillRequests.Lesson(ctx, t.Spec.Repository, n)
+		if err != nil {
+			r.log().Warn("skill request: lesson unreadable, not marked codifying", "task.id", t.Name, "lesson", id, "err", err)
+			continue
+		}
+		if lessonLeftOut(t, l) != "" {
+			continue
+		}
+		err = r.SkillRequests.MarkCodifying(ctx, t.Spec.Repository, n, number)
+		var refused *rooms.LessonRefusedError
+		switch {
+		case errors.As(err, &refused): // its detail is the broker's words: the code only
+			r.log().Warn("skill request: lesson not marked codifying", "task.id", t.Name, "lesson", id, "pr", number, "code", refused.Code)
+		case err != nil:
+			r.log().Warn("skill request: lesson not marked codifying", "task.id", t.Name, "lesson", id, "pr", number, "err", err)
+		}
+	}
+}
+
+// skillReferences renders the reference check of pull request number at head: the citations of its
+// Markdown files under .agents/skills/, the files it changes elsewhere, and each skill's validation
+// (R10). false when the forge cannot list the pull request's files.
+func (r *Reconciler) skillReferences(ctx context.Context, t *v1alpha1.Task, number int, head string) (string, bool) {
+	gh := r.gh(ctx)
+	sf, ok := gh.(skillForge)
+	if !ok {
+		return "", false
+	}
+	files, err := sf.PullFiles(ctx, number)
+	if err != nil {
+		r.log().Warn("skill request: pull request files unreadable", "task.id", t.Name, "pr", number, "err", err)
+		return "", false
+	}
+	src := headSource{gh: gh, head: head}
+	var outside, texts, names []string
+	for _, f := range files {
+		rel, under := strings.CutPrefix(f.Path, skills.Dir+"/")
+		if !under {
+			outside = append(outside, f.Path)
+			continue
+		}
+		if name, _, _ := strings.Cut(rel, "/"); f.Status != "removed" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+		if f.Status == "removed" || !strings.HasSuffix(f.Path, ".md") {
+			continue
+		}
+		if text, found, err := src.Text(ctx, f.Path); err == nil && found {
+			texts = append(texts, text)
+		}
+	}
+	body := skillref.Render(head, skillref.Check(ctx, src, skillref.Cites(texts...)), outside)
+	return body + r.skillValidation(ctx, t, gh, head, names), true
+}
+
+// skillValidation is one line per skill directory the pull request writes: how skillpin judges it at
+// head. It informs the review and never blocks (R10).
+func (r *Reconciler) skillValidation(ctx context.Context, t *v1alpha1.Task, gh TaskForge, head string, names []string) string {
+	pin, ok := gh.(skillpin.Source)
+	if !ok || len(names) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n")
+	for i, name := range names {
+		if i == maxCheckedSkills {
+			fmt.Fprintf(&b, "%d more skill directories not validated.\n", len(names)-i)
+			break
+		}
+		if !skills.ValidName(name) {
+			b.WriteString("A directory under `.agents/skills/` is not a valid skill name: no run will be offered it.\n")
+			continue
+		}
+		refusal, err := skillpin.CheckAt(ctx, pin, head, name)
+		switch {
+		case errors.Is(err, skillpin.ErrNotMarked):
+			fmt.Fprintf(&b, "`%s` is not marked for runs at this head: no run will be offered it.\n", name)
+		case err != nil:
+			r.log().Warn("skill request: skill not validated", "task.id", t.Name, "skill", name, "err", err)
+			fmt.Fprintf(&b, "`%s` could not be validated at this head.\n", name)
+		case refusal != "":
+			fmt.Fprintf(&b, "`%s` is refused at this head (`%s`): runs will not be offered it as it stands.\n", name, refusal)
+		default:
+			fmt.Fprintf(&b, "`%s` is valid at this head: the roles it names will be offered it once it merges.\n", name)
+		}
+	}
+	return b.String()
+}
+
+// headSource reads the repository at a pull request's head for skillref.
+type headSource struct {
+	gh   TaskForge
+	head string
+}
+
+// Text is path's text at the head.
+func (s headSource) Text(ctx context.Context, path string) (string, bool, error) {
+	fc, found, err := s.gh.FileAtCommit(ctx, s.head, path)
+	if errors.Is(err, forge.ErrNotAFile) {
+		return "", false, nil
+	}
+	if err != nil || !found {
+		return "", false, err
+	}
+	return string(fc.Bytes), true, nil
+}
+
+// Exists reports a file or a directory (GitHub answers a directory as not a file) at the head.
+func (s headSource) Exists(ctx context.Context, path string) (bool, error) {
+	_, found, err := s.gh.FileAtCommit(ctx, s.head, path)
+	if errors.Is(err, forge.ErrNotAFile) {
+		return true, nil
+	}
+	return found, err
 }
