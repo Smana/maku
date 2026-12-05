@@ -9,7 +9,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
@@ -497,10 +499,12 @@ func (s headSource) Exists(ctx context.Context, path string) (bool, error) {
 	return found, err
 }
 
-// AnnotationSkillSources records the trusted sources a skill request's first brief listed, as
-// "<repo>@<sha>" pairs joined by commas (D48): set once, when that brief is built, and never
-// rewritten. A later brief lists the same commits, and the reference check, at a later head, reads
-// which commits the draft was given. Present and empty: the brief listed none.
+// AnnotationSkillSources records the trusted sources a skill request's first brief listed (D48), joined
+// by commas: "<repo>@<sha>" for a source on its default branch, "<repo>@<ref>@<sha>" for one on a
+// configured ref, so two refs of one repository stay apart, and "hidden=<n>" when n configured sources
+// were left out as not public. Set once, when that brief is built, and never rewritten. A later brief
+// lists the same commits and the same count, and the reference check, at a later head, reads which
+// commits the draft was given. Present and empty: the brief listed none and hid none.
 const AnnotationSkillSources = "maku.ogenki.io/skill-sources"
 
 // The bounds on the pinned set: one pair per listed source, at most maxPinnedPairs in
@@ -510,16 +514,42 @@ const (
 	maxPinnedBytes = 1 << 10
 )
 
+// sourcesResolveTimeout bounds one resolve of the trusted sources: past it the brief lists none, as
+// with no source configured, and nothing is pinned.
+const sourcesResolveTimeout = 20 * time.Second
+
 // maxSourcesBytes bounds the brief's trusted sources section; the skills past it are counted.
 const maxSourcesBytes = 12 << 10
 
 // whyNotPinned is a source left out because the pinned set is full.
 const whyNotPinned = "too_many_sources"
 
+// pinKey is a configured source's key in the pinned set: its repository, lowercased, and its ref.
+type pinKey struct{ repo, ref string }
+
+func pinKeyOf(s config.TrustedSource) pinKey { return pinKey{strings.ToLower(s.Repo), s.Ref} }
+
+// pinSet is AnnotationSkillSources parsed: each pinned source's commit, and the hidden count.
+type pinSet struct {
+	at     map[pinKey]string
+	hidden int
+}
+
+// gave is whether the set pins repo at sha, under any ref.
+func (p pinSet) gave(repo, sha string) bool {
+	for k, v := range p.at {
+		if k.repo == strings.ToLower(repo) && v == sha {
+			return true
+		}
+	}
+	return false
+}
+
 // trustedSources is what cfg's trusted sources offer t's draft, and how many are hidden as not public.
 // The first call pins them on t (AnnotationSkillSources); a later one lists the pinned commits only,
-// never resolving a branch again. nil when none are configured, when no resolver serves t's
-// repository, or when the pins cannot be recorded: then the brief is today's.
+// never resolving a branch again, and keeps the first call's hidden count. nil when none are
+// configured, when no resolver serves t's repository, when the resolve outlasts
+// sourcesResolveTimeout, or when the pins cannot be recorded: then the brief is today's.
 func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) ([]skillsource.Source, int) {
 	if cfg == nil || len(cfg.Skills.TrustedSources) == 0 || r.SkillSources == nil {
 		return nil, 0
@@ -528,28 +558,44 @@ func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *
 	if res == nil {
 		return nil, 0
 	}
+	cfgSrcs := cfg.Skills.TrustedSources[:min(len(cfg.Skills.TrustedSources), skillsource.MaxSources)]
+	rctx, cancel := context.WithTimeout(ctx, sourcesResolveTimeout)
+	defer cancel()
 	if raw, pinned := t.Annotations[AnnotationSkillSources]; pinned {
 		pins := pinnedSources(raw)
 		var at []config.TrustedSource
-		for _, s := range cfg.Skills.TrustedSources {
-			if sha, ok := pins[strings.ToLower(s.Repo)]; ok {
+		var want []string
+		for _, s := range cfgSrcs {
+			if sha, ok := pins.at[pinKeyOf(s)]; ok {
 				s.Ref = sha // the commit the first brief listed: a moved branch is not read
 				at = append(at, s)
+				want = append(want, sha)
 			}
 		}
 		if len(at) == 0 {
+			return nil, pins.hidden
+		}
+		all := res.Resolve(rctx, at)
+		if rctx.Err() != nil {
+			r.log().Warn("skill request: trusted sources not read in time, none listed", "task.id", t.Name)
 			return nil, 0
 		}
-		srcs, hidden := splitSources(res.Resolve(ctx, at))
-		for i, s := range srcs {
-			if !s.Unavailable && pins[strings.ToLower(s.Repo)] != s.SHA {
-				srcs[i] = skillsource.Source{Repo: s.Repo, Unavailable: true, Why: skillsource.WhyRef}
+		for i, s := range all {
+			if !s.Unavailable && s.SHA != want[i] {
+				all[i] = skillsource.Source{Repo: s.Repo, Unavailable: true, Why: skillsource.WhyRef}
 			}
 		}
-		return srcs, hidden
+		srcs, _ := splitSources(all) // the first brief's count stands
+		return srcs, pins.hidden
 	}
-	srcs, hidden := splitSources(res.Resolve(ctx, cfg.Skills.TrustedSources))
-	value := pinSources(srcs)
+	all := res.Resolve(rctx, cfgSrcs)
+	if rctx.Err() != nil {
+		r.log().Warn("skill request: trusted sources not read in time, none listed", "task.id", t.Name)
+		return nil, 0
+	}
+	_, hidden := splitSources(all)
+	value := pinSources(cfgSrcs, all, hidden)
+	srcs, _ := splitSources(all)
 	if err := r.recordSources(ctx, t, value); err != nil {
 		r.log().Warn("skill request: trusted sources not recorded, none listed", "task.id", t.Name, "err", err)
 		return nil, 0
@@ -557,7 +603,8 @@ func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *
 	return srcs, hidden
 }
 
-// splitSources leaves out the sources that are not public, and counts them.
+// splitSources leaves out the sources that are not public, and counts them. A source whose
+// visibility could not be read stays, named unavailable.
 func splitSources(all []skillsource.Source) ([]skillsource.Source, int) {
 	var out []skillsource.Source
 	hidden := 0
@@ -571,23 +618,28 @@ func splitSources(all []skillsource.Source) ([]skillsource.Source, int) {
 	return out, hidden
 }
 
-// pinSources is the annotation's value for srcs: each listed source's pair, once. A source whose pair
-// does not fit the bounds is made unavailable in srcs, so the brief never lists an unpinned commit.
-func pinSources(srcs []skillsource.Source) string {
+// pinSources is the annotation's value for srcs, resolved from cfgSrcs in order: each listed source's
+// pair, once, then the hidden count. A source whose pair does not fit the bounds is made unavailable
+// in srcs, so the brief never lists an unpinned commit.
+func pinSources(cfgSrcs []config.TrustedSource, srcs []skillsource.Source, hidden int) string {
 	var pairs []string
-	size := 0
+	tail := ""
+	if hidden > 0 {
+		tail = fmt.Sprintf("hidden=%d", hidden)
+	}
+	size := len(tail)
 	for i, s := range srcs {
-		if s.Unavailable || len(s.Entries) == 0 {
+		if s.Unavailable || len(s.Entries) == 0 || i >= len(cfgSrcs) {
 			continue
 		}
 		pair := s.Repo + "@" + s.SHA
+		if ref := cfgSrcs[i].Ref; ref != "" {
+			pair = s.Repo + "@" + ref + "@" + s.SHA
+		}
 		if slices.ContainsFunc(pairs, func(p string) bool { return strings.EqualFold(p, pair) }) {
 			continue
 		}
-		add := len(pair)
-		if len(pairs) > 0 {
-			add++
-		}
+		add := len(pair) + 1 // its comma
 		if len(pairs) == maxPinnedPairs || size+add > maxPinnedBytes {
 			srcs[i] = skillsource.Source{Repo: s.Repo, Unavailable: true, Why: whyNotPinned}
 			continue
@@ -595,22 +647,43 @@ func pinSources(srcs []skillsource.Source) string {
 		pairs = append(pairs, pair)
 		size += add
 	}
+	if tail != "" {
+		pairs = append(pairs, tail)
+	}
 	return strings.Join(pairs, ",")
 }
 
-// pinnedSources parses the annotation: lowercased repository to its commit. A malformed pair is
-// skipped.
-func pinnedSources(raw string) map[string]string {
-	out := map[string]string{}
+// pinnedSources parses the annotation. A malformed pair is skipped.
+func pinnedSources(raw string) pinSet {
+	out := pinSet{at: map[pinKey]string{}}
 	if len(raw) > maxPinnedBytes {
 		return out
 	}
 	for pair := range strings.SplitSeq(raw, ",") {
-		repo, sha, ok := strings.Cut(pair, "@")
-		if !ok || repo == "" || !skills.ValidCommit(sha) || len(out) == maxPinnedPairs {
+		if n, ok := strings.CutPrefix(pair, "hidden="); ok {
+			if v, err := strconv.Atoi(n); err == nil && v > 0 && v <= skillsource.MaxSources {
+				out.hidden = v
+			}
 			continue
 		}
-		out[strings.ToLower(repo)] = sha
+		parts := strings.Split(pair, "@")
+		var k pinKey
+		var sha string
+		switch len(parts) {
+		case 2:
+			k, sha = pinKey{repo: strings.ToLower(parts[0])}, parts[1]
+		case 3:
+			k, sha = pinKey{repo: strings.ToLower(parts[0]), ref: parts[1]}, parts[2]
+			if !skills.ValidRef(k.ref) {
+				continue
+			}
+		default:
+			continue
+		}
+		if k.repo == "" || !skills.ValidCommit(sha) || len(out.at) == maxPinnedPairs {
+			continue
+		}
+		out.at[k] = sha
 	}
 	return out
 }
@@ -642,7 +715,7 @@ func listsSources(sr *SkillRequestContext) bool {
 
 // pinnedOn is whether t's first brief listed a trusted source (a non-empty AnnotationSkillSources).
 func pinnedOn(t *v1alpha1.Task) bool {
-	return len(pinnedSources(t.Annotations[AnnotationSkillSources])) > 0
+	return len(pinnedSources(t.Annotations[AnnotationSkillSources]).at) > 0
 }
 
 // skillSourceAdvice is the factory's instruction after the sources: trusted text, outside the fence.
@@ -650,33 +723,50 @@ const skillSourceAdvice = "Adapt one of these if it fits the request: fetch it a
 	"and change what this repository needs. Otherwise write a fresh skill. Either way, record it under `## Source`.\n\n"
 
 // sourcesSection is the trusted sources inside the request's fence: the unavailable ones by name, the
-// hidden ones counted, then one line per skill and its fetch URL, at most budget bytes and
-// maxSourcesBytes; the skills past them are counted. Every value from another repository is
-// sanitised and defanged. "" when no source is configured.
+// hidden ones counted, then one line per skill and its fetch URL, never more than budget bytes nor
+// maxSourcesBytes; the lines past them are counted. Every value from another repository is sanitised
+// and defanged. "" when no source is configured, or when not even the heading fits.
 func sourcesSection(sr *SkillRequestContext, defang func(string) string, budget int) string {
 	if len(sr.Sources) == 0 && sr.HiddenSources == 0 {
 		return ""
 	}
+	const (
+		heading  = "## Trusted skill sources\n"
+		none     = "No trusted skill is listed.\n"
+		moreLine = len("and 200 more trusted skills not listed.\n")
+	)
+	limit := min(budget, maxSourcesBytes)
+	if limit < len(heading)+max(len(none), moreLine) {
+		return ""
+	}
 	var b strings.Builder
-	b.WriteString("## Trusted skill sources\n")
+	b.WriteString(heading)
+	left := limit - len(heading) - max(len(none), moreLine) // the last line always fits
+	write := func(line string) bool {
+		if len(line) > left {
+			left = -1 // keep the list in order: nothing after the first line that does not fit
+			return false
+		}
+		left -= len(line)
+		b.WriteString(line)
+		return true
+	}
 	for _, s := range sr.Sources {
 		if s.Unavailable {
-			fmt.Fprintf(&b, "Unavailable: %s (%s).\n", defang(s.Repo), defang(s.Why))
+			write(fmt.Sprintf("Unavailable: %s (%s).\n", defang(s.Repo), defang(s.Why)))
 		}
 	}
 	switch sr.HiddenSources {
 	case 0:
 	case 1:
-		b.WriteString("1 configured source is not public and is not listed.\n")
+		write("1 configured source is not public and is not listed.\n")
 	default:
-		fmt.Fprintf(&b, "%d configured sources are not public and are not listed.\n", sr.HiddenSources)
+		write(fmt.Sprintf("%d configured sources are not public and are not listed.\n", sr.HiddenSources))
 	}
 	if !listsSources(sr) {
-		b.WriteString("No trusted skill is listed.\n")
+		b.WriteString(none)
 		return b.String()
 	}
-	const moreLine = len("and 200 more trusted skills not listed.\n")
-	left := min(budget, maxSourcesBytes) - b.Len() - moreLine
 	total, listed := 0, 0
 	for _, s := range sr.Sources {
 		for _, e := range s.Entries {
@@ -686,15 +776,10 @@ func sourcesSection(sr *SkillRequestContext, defang func(string) string, budget 
 			}
 			desc, _ := sanitize.Text(e.Description)
 			ref := defang(e.Repo + "@" + e.SHA + "/" + e.Path)
-			line := fmt.Sprintf("- %s: %s\n  Fetch: https://github.com/%s/tree/%s/%s\n", ref, defang(desc),
-				defang(e.Repo), defang(e.SHA), defang(e.Path))
-			if len(line) > left {
-				left = -1 // keep the list in order: nothing after the first skill that does not fit
-				continue
+			if write(fmt.Sprintf("- %s: %s\n  Fetch: https://github.com/%s/tree/%s/%s\n", ref, defang(desc),
+				defang(e.Repo), defang(e.SHA), defang(e.Path))) {
+				listed++
 			}
-			left -= len(line)
-			b.WriteString(line)
-			listed++
 		}
 	}
 	if n := total - listed; n > 0 {
@@ -705,21 +790,23 @@ func sourcesSection(sr *SkillRequestContext, defang func(string) string, budget 
 
 // The reference check's source lines (D48).
 const (
-	sourceAdapted = "Source: adapted from a trusted source at its pinned commit."
-	sourceForeign = "Source: names a commit this draft was not given."
-	sourceFresh   = "Source: written fresh (no match)."
-	sourceMissing = "Source: the body does not record one."
-	sourceUnread  = "Source: the pull request body could not be read."
+	sourceAdapted   = "Source: adapted from a trusted source at its pinned commit."
+	sourceForeign   = "Source: names a commit this draft was not given."
+	sourceUnlisted  = "Source: names no skill its pinned commit lists."
+	sourceUnchecked = "Source: names a pinned commit; its listing could not be read again to check the skill."
+	sourceFresh     = "Source: written fresh (no match)."
+	sourceMissing   = "Source: the body does not record one."
+	sourceUnread    = "Source: the pull request body could not be read."
 )
 
-// adaptedFrom is the body's "Adapted from <repo>@<sha>/<path>" line.
-var adaptedFrom = regexp.MustCompile(`^Adapted from ([A-Za-z0-9-]+/[A-Za-z0-9._-]+)@([0-9a-f]{40})(?:/|\s|$)`)
+// adaptedFrom is the body's "Adapted from <repo>@<sha>/<path>" line; the path is required.
+var adaptedFrom = regexp.MustCompile(`^Adapted from ([A-Za-z0-9-]+/[A-Za-z0-9._-]+)@([0-9a-f]{40})(?:/([^\s]*))?(?:\s|$)`)
 
 // skillSourceLine is the reference check's line on the body's "## Source" section, "" when t's brief
 // listed no trusted source.
 func (r *Reconciler) skillSourceLine(ctx context.Context, t *v1alpha1.Task, gh TaskForge, number int) string {
 	pins := pinnedSources(t.Annotations[AnnotationSkillSources])
-	if len(pins) == 0 {
+	if len(pins.at) == 0 {
 		return ""
 	}
 	pr, err := gh.PullRequest(ctx, number)
@@ -727,11 +814,37 @@ func (r *Reconciler) skillSourceLine(ctx context.Context, t *v1alpha1.Task, gh T
 		r.log().Warn("skill request: pull request body unreadable", "task.id", t.Name, "pr", number, "err", err)
 		return "\n" + sourceUnread + "\n"
 	}
-	return "\n" + judgeSource(pr.Body, pins) + "\n"
+	return "\n" + judgeSource(pr.Body, pins, r.pinnedListing(ctx, t)) + "\n"
 }
 
-// judgeSource reads the first line under body's "## Source" heading against the pinned commits.
-func judgeSource(body string, pins map[string]string) string {
+// pinnedListing is the skills each pinned source listed, keyed "<repo, lowercased>@<sha>" to their
+// paths, read again at the pinned commits (the resolver keeps them); a source that cannot be read is
+// absent.
+func (r *Reconciler) pinnedListing(ctx context.Context, t *v1alpha1.Task) map[string][]string {
+	var cfg *config.Config
+	if r.Cfg != nil {
+		cfg = r.Cfg.Current()
+	}
+	srcs, _ := r.trustedSources(ctx, cfg, t)
+	out := map[string][]string{}
+	for _, s := range srcs {
+		if s.Unavailable {
+			continue
+		}
+		key := strings.ToLower(s.Repo) + "@" + s.SHA
+		for _, e := range s.Entries {
+			out[key] = append(out[key], e.Path)
+		}
+		if _, ok := out[key]; !ok {
+			out[key] = nil
+		}
+	}
+	return out
+}
+
+// judgeSource reads the first line under body's "## Source" heading against the pinned commits and
+// the skills listed at each: an adaptation must name one of them, by its path.
+func judgeSource(body string, pins pinSet, listed map[string][]string) string {
 	in := false
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
@@ -750,10 +863,21 @@ func judgeSource(body string, pins map[string]string) string {
 		if m == nil {
 			return sourceMissing
 		}
-		if pins[strings.ToLower(m[1])] == m[2] {
+		if !pins.gave(m[1], m[2]) {
+			return sourceForeign
+		}
+		p := strings.TrimRight(m[3], ".,;:)/")
+		if p == "" {
+			return sourceUnlisted
+		}
+		paths, ok := listed[strings.ToLower(m[1])+"@"+m[2]]
+		if !ok {
+			return sourceUnchecked
+		}
+		if slices.Contains(paths, p) {
 			return sourceAdapted
 		}
-		return sourceForeign
+		return sourceUnlisted
 	}
 	return sourceMissing
 }
