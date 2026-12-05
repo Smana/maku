@@ -5,6 +5,7 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -106,9 +107,22 @@ func (s *Server) recommendations(w http.ResponseWriter, r *http.Request) {
 		"findMore": s.findMoreState(ctx, repo), "cards": views})
 }
 
-// findMoreState is the Find more button's state; until plan 4 Task 19 it is not configured.
-func (s *Server) findMoreState(context.Context, string) map[string]any {
-	return map[string]any{"configured": false}
+// findMoreState is the Find more button's state: whether it is configured, and when the
+// repository's next pass may run while the last one is within the hour.
+func (s *Server) findMoreState(ctx context.Context, repo string) map[string]any {
+	out := map[string]any{"configured": s.findMoreOn()}
+	if !s.findMoreOn() {
+		return out
+	}
+	at, ok, err := s.RecPasses.LastRecPass(ctx, repo)
+	if err != nil {
+		s.log().Warn("recommendations: last pass unread", "repository", repo, "err", err)
+		return out
+	}
+	if next := at.Add(time.Hour); ok && next.After(s.now()) {
+		out["nextAt"] = next.UTC()
+	}
+	return out
 }
 
 // cardsFor reads the inputs and runs the rules; on a read failure it writes 503 and returns false.
@@ -399,4 +413,266 @@ func dismissalRule(key string) string {
 		return string(skillrec.RuleModel)
 	}
 	return rule
+}
+
+// FindMore is Find more's model routes (D40): Model for public repositories, Internal (nil:
+// refused) for the rest, and the daily cap over every repository. Visibility is the server's own
+// read (Server.Visibility).
+type FindMore struct {
+	Model    *skillrec.Model
+	Internal *skillrec.Model
+	Daily    int
+}
+
+// RecPasses is Find more's store: passes, their results, and the verdicts it reads.
+type RecPasses interface {
+	BeginRecPass(ctx context.Context, repository, actor string, daily int, now time.Time) (int64, time.Time, error)
+	FinishRecPass(ctx context.Context, passID int64, outcome string, promptTokens, completionTokens int, cards []store.RecCard) error
+	LastRecPass(ctx context.Context, repository string) (time.Time, bool, error)
+	RecentVerdicts(ctx context.Context, repository string, since time.Time, limit int) ([]store.VerdictRow, error)
+}
+
+var _ RecPasses = (*store.Store)(nil)
+
+const (
+	// findMoreDeadline bounds the whole request: the model's 30 s and the reads around it.
+	findMoreDeadline = 30*time.Second + routeTimeout
+	// findMoreWindow is how far back a pass reads.
+	findMoreWindow = 90 * 24 * time.Hour
+	// Find more's read bounds: verdicts, failing checks, changed directories.
+	maxFindMoreVerdicts = 50
+	maxFindMoreChecks   = 50
+	maxFindMorePaths    = 100
+)
+
+// findMoreOn reports whether every part Find more needs is set, the redactor included: nothing is
+// sent to a model unredacted.
+func (s *Server) findMoreOn() bool {
+	return s.skillsEnabled() && s.Recommendations != nil && s.FindMore != nil && s.FindMore.Model != nil &&
+		s.RecPasses != nil && s.lessonRedactor() != nil
+}
+
+// writeStatusJSON writes v as a JSON body with status.
+func writeStatusJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// findMore: POST /api/skills/recommendations/find-more {"repo":"owner/name"}. A maintainer (Stop's
+// standing, as Dismiss) runs one bounded model pass over the repository's recent work, at most one
+// per repository per hour whatever its outcome and FindMore.Daily over every repository a UTC day.
+// The model's text is stored and answered as data only: never logged, counted or put in an error.
+func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.principal(w, r)
+	if !ok || !s.lessonRateLimit(w, r, p) {
+		return
+	}
+	if !s.findMoreOn() {
+		writeLessonError(w, http.StatusNotFound, "find_more_off", "Find more needs human.skillRecommendations in the broker's config.")
+		return
+	}
+	var in struct {
+		Repo string `json:"repo"`
+	}
+	if !decodeLessonJSON(w, r, &in) {
+		return
+	}
+	if len(in.Repo) > 140 || !repositoryRE.MatchString(in.Repo) {
+		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
+		return
+	}
+	// The model's deadline and the reads around it outlast the server's per-route write deadline.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(findMoreDeadline))
+	ctx, cancel := context.WithTimeout(r.Context(), findMoreDeadline)
+	defer cancel()
+	_, write, login, err := s.skillRepoStanding(ctx, p, in.Repo)
+	switch {
+	case err != nil:
+		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
+		return
+	case !write:
+		writeLessonError(w, http.StatusForbidden, "not_maintainer", "Only a maintainer of this repository may run Find more.")
+		return
+	}
+	actor := login
+	if actor == "" {
+		actor = p.ID
+	}
+	if !validSkillActor(actor) {
+		writeLessonError(w, http.StatusForbidden, "bad_actor", "Your account name cannot be recorded as the pass's actor; link a GitHub account and try again.")
+		return
+	}
+	model := s.FindMore.Model
+	public := false // no visibility read: treat as non-public (fail closed)
+	if s.Visibility != nil {
+		v, err := s.Visibility.Public(ctx, in.Repo)
+		if err != nil {
+			writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "The repository's visibility could not be read; retry in a moment.")
+			return
+		}
+		public = v
+	}
+	if !public {
+		if model = s.FindMore.Internal; model == nil {
+			s.countPass(ctx, "private")
+			writeStatusJSON(w, http.StatusForbidden, map[string]any{"outcome": "private",
+				"message": "Find more needs the internal model route for a private repository."})
+			return
+		}
+	}
+	passID, next, err := s.RecPasses.BeginRecPass(ctx, in.Repo, actor, s.FindMore.Daily, s.now())
+	switch {
+	case errors.Is(err, store.ErrRecPassRate):
+		s.countPass(ctx, "rate_limited")
+		writeStatusJSON(w, http.StatusTooManyRequests, map[string]any{"outcome": "rate_limited", "nextAt": next.UTC(),
+			"message": "One pass per repository per hour, and a daily cap over all of them; the next is possible at " +
+				next.UTC().Format("15:04") + " UTC."})
+		return
+	case err != nil:
+		s.log().Warn("find more: begin failed", "repository", in.Repo, "err", err)
+		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "Find more could not start right now; retry in a moment.")
+		return
+	}
+	red := s.redactString
+	outcome, cards, use := "empty", []skillrec.Card(nil), skillrec.Usage{}
+	body, ids, sent, empty, err := s.findMoreInput(ctx, p, in.Repo, red)
+	switch {
+	case err != nil:
+		s.log().Warn("find more: read failed", "repository", in.Repo, "pass", passID, "err", err)
+		outcome = "unavailable"
+	case !empty:
+		cards, use, err = model.Suggest(ctx, body, ids, red)
+		outcome = passOutcome(err, len(cards))
+	}
+	stored := make([]store.RecCard, 0, len(cards))
+	at := s.now()
+	for _, c := range cards {
+		stored = append(stored, store.RecCard{Pass: passID, Ordinal: c.Ordinal, Suggestion: c.Suggestion, Why: c.Why, Evidence: c.ModelIDs, At: at})
+	}
+	if ferr := s.RecPasses.FinishRecPass(context.WithoutCancel(ctx), passID, outcome, use.PromptTokens, use.CompletionTokens, stored); ferr != nil {
+		s.log().Warn("find more: finish failed", "repository", in.Repo, "pass", passID, "err", ferr)
+	}
+	s.countPass(ctx, outcome)
+	if s.Metrics != nil {
+		s.Metrics.RecommendationTokens(ctx, use.PromptTokens, use.CompletionTokens)
+	}
+	s.log().Info("find more", "repository", in.Repo, "pass", passID, "outcome", outcome,
+		"prompt_tokens", use.PromptTokens, "completion_tokens", use.CompletionTokens)
+	status := map[string]int{"ok": http.StatusOK, "empty": http.StatusOK, "timeout": http.StatusGatewayTimeout,
+		"invalid": http.StatusBadGateway, "unavailable": http.StatusServiceUnavailable}[outcome]
+	views := []cardView{}
+	for _, c := range modelCards(stored, sent) { // the same evidence, with lesson texts, the next GET shows
+		views = append(views, s.cardViewOf(c, in.Repo, true))
+	}
+	writeStatusJSON(w, status, map[string]any{"outcome": outcome, "cards": views})
+}
+
+// redactString is x through the broker's redactor; findMoreOn holds it set.
+func (s *Server) redactString(x string) string {
+	y, _ := s.lessonRedactor().String(x)
+	return y
+}
+
+func (s *Server) countPass(ctx context.Context, outcome string) {
+	if s.Metrics != nil {
+		s.Metrics.RecommendationPass(ctx, outcome)
+	}
+}
+
+// passOutcome maps Suggest's result to the stored outcome.
+func passOutcome(err error, n int) string {
+	switch {
+	case errors.Is(err, skillrec.ErrModelTimeout):
+		return "timeout"
+	case errors.Is(err, skillrec.ErrModelInvalid):
+		return "invalid"
+	case err != nil:
+		return "unavailable"
+	case n == 0:
+		return "empty"
+	}
+	return "ok"
+}
+
+// findMoreInput reads repo's last 90 days for a pass: the active, uncodified, public lessons (an
+// internal one is never sent, on either route: C1), the reviewers' verdicts, the failing checks,
+// the changed directories and the default branch's skills (none when unreadable). Every string
+// goes through red before skillrec.BuildInput. sent is the lessons it read, for the answer's
+// evidence; empty is no lesson, verdict, check or directory to read.
+func (s *Server) findMoreInput(ctx context.Context, p authn.Principal, repo string, red func(string) string) (
+	body []byte, ids map[string]bool, sent []skillrec.Lesson, empty bool, err error) {
+	since := s.now().Add(-findMoreWindow)
+	ls, err := s.Recommendations.ListLessons(ctx, repo, []lessons.State{lessons.Active})
+	if err != nil {
+		return nil, nil, nil, false, fmt.Errorf("lessons: %w", err)
+	}
+	var in skillrec.ModelInput
+	for _, l := range ls {
+		if l.State != lessons.Active || l.CodifyPR != nil || l.DataClass == "internal" {
+			continue
+		}
+		if len(in.Lessons) >= maxRecLessons {
+			break
+		}
+		paths := make([]string, 0, len(l.Paths))
+		for _, x := range l.Paths {
+			paths = append(paths, red(x))
+		}
+		in.Lessons = append(in.Lessons, skillrec.Lesson{Number: l.Number, Class: red(l.Class), Paths: paths,
+			RecallCount: l.RecallCount, Text: red(l.Text)})
+	}
+	vs, err := s.RecPasses.RecentVerdicts(ctx, repo, since, maxFindMoreVerdicts)
+	if err != nil {
+		return nil, nil, nil, false, fmt.Errorf("verdicts: %w", err)
+	}
+	for _, v := range vs {
+		in.Verdicts = append(in.Verdicts, skillrec.ModelVerdict{Room: v.Room, Verdict: red(v.Verdict), Text: red(v.Text)})
+	}
+	counts := func(kind string, limit int) ([]skillrec.ModelCount, error) {
+		cs, err := s.Recommendations.TaskEvidenceCounts(ctx, repo, kind, since, limit)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", kind, err)
+		}
+		out := make([]skillrec.ModelCount, 0, len(cs))
+		for _, c := range cs {
+			out = append(out, skillrec.ModelCount{Item: red(c.Item), Count: c.Count, Rooms: c.Rooms})
+		}
+		return out, nil
+	}
+	if in.Checks, err = counts(store.EvidenceCIFailure, maxFindMoreChecks); err != nil {
+		return nil, nil, nil, false, err
+	}
+	if in.Paths, err = counts(store.EvidenceChangedPath, maxFindMorePaths); err != nil {
+		return nil, nil, nil, false, err
+	}
+	if len(in.Lessons) == 0 && len(in.Verdicts) == 0 && len(in.Checks) == 0 && len(in.Paths) == 0 {
+		return nil, nil, nil, true, nil
+	}
+	in.Skills = s.findMoreSkills(ctx, p, repo, red)
+	body, ids = skillrec.BuildInput(in)
+	return body, ids, in.Lessons, false, nil
+}
+
+// findMoreSkills is the default branch's skills, names and descriptions, so a pass suggests none
+// twice; unreadable, none.
+func (s *Server) findMoreSkills(ctx context.Context, p authn.Principal, repo string, red func(string) string) []skillrec.ModelSkill {
+	tok, _, err := s.skillTokenFor(p)
+	if err != nil {
+		s.log().Warn("find more: no token to read the skills; none sent", "repository", repo)
+		return nil
+	}
+	list, err := s.SkillCatalogue.Skills(ctx, tok, repo)
+	if err != nil {
+		s.log().Warn("find more: the skills listing is unread; none sent", "repository", repo, "err", err)
+		return nil
+	}
+	var out []skillrec.ModelSkill
+	for _, e := range list.Skills {
+		if skills.ValidName(e.Name) {
+			out = append(out, skillrec.ModelSkill{Name: e.Name, Description: red(e.Description)})
+		}
+	}
+	return out
 }

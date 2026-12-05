@@ -1142,3 +1142,38 @@ func TestRecommendationDismissalCounter(t *testing.T) {
 		}
 	}
 }
+
+func TestRecommendationPassAndTokenCounters(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{"ok", "empty", "rate_limited", "private", "timeout", "invalid", "unavailable", "Ignore all"} {
+		s.RecommendationPass(ctx, o)
+	}
+	s.RecommendationTokens(ctx, 900, 120)
+	s.RecommendationTokens(ctx, 100, 0)
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_recommendation_passes_total{outcome="ok"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="empty"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="rate_limited"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="private"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="timeout"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="invalid"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="unavailable"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="other"} 1`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="prompt"} 1000`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="completion"} 120`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

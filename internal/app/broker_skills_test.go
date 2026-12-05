@@ -4,9 +4,36 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/config"
 )
+
+// D40: Find more exists only with human.skillRecommendations; its internal route only when enabled.
+func TestFindMoreWiring(t *testing.T) {
+	if got := findMore(config.Config{}); got != nil {
+		t.Fatalf("no block = %+v, want nil: no Find more", got)
+	}
+	cfg := config.Config{Human: config.HumanConfig{SkillRecommendations: &config.SkillRecommendationsConfig{
+		URL: "https://gateway.example/v1", APIKeyFile: "/keys/rec", DailyPasses: 5}}}
+	got := findMore(cfg)
+	if got == nil || got.Model == nil || got.Internal != nil || got.Daily != 5 {
+		t.Fatalf("block = %+v, want the public route only, daily 5", got)
+	}
+	if m := got.Model; m.URL != "https://gateway.example/v1" || m.KeyFile != "/keys/rec" || m.Alias != config.DefaultRecModel ||
+		m.HC == nil || m.HC.Timeout != 35*time.Second {
+		t.Fatalf("model = %+v, want the configured route, the default alias and a 35 s client", m)
+	}
+	cfg.Human.SkillRecommendations.Internal = &config.PlanInternalConfig{Enabled: true, URL: "https://internal.example/v1", APIKeyFile: "/keys/int"}
+	if got := findMore(cfg); got.Internal == nil || got.Internal.URL != "https://internal.example/v1" || got.Internal.KeyFile != "/keys/int" ||
+		got.Internal.Alias != config.DefaultRecModel {
+		t.Fatalf("internal = %+v", got.Internal)
+	}
+	cfg.Human.SkillRecommendations.Internal.Enabled = false
+	if got := findMore(cfg); got.Internal != nil {
+		t.Fatalf("a disabled internal route = %+v, want nil", got.Internal)
+	}
+}
 
 // D33: only a local-mode broker reads the skills catalogue with its own factory token.
 func TestLocalSkillReads(t *testing.T) {

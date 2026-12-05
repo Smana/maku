@@ -53,6 +53,7 @@ import (
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
+	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/suspend"
 	"github.com/Smana/maku/internal/tlsreload"
@@ -176,6 +177,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	}
 	purgedLessons, err := st.PurgeLessons(ctx, now)
 	log.Info("purged expired lessons", "lessons", purgedLessons)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	purgedPasses, err := st.PurgeRecPasses(ctx, now)
+	log.Info("purged expired recommendation passes", "passes", purgedPasses)
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
@@ -395,7 +401,10 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			humans.Codify = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		}
 	}
-	humans.Skills = st        // run skill stops and bookkeeping (run skills plan 2)
+	humans.Skills = st          // run skill stops and bookkeeping (run skills plan 2)
+	humans.Recommendations = st // the Recommended section and the outcome lines (run skills plan 4)
+	humans.RecPasses = st
+	humans.FindMore = findMore(cfg)
 	if cfg.FactoryURL != "" { // the default branch's skills, read with each human's own token
 		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		humans.LocalSkills = localSkillReads(cfg)
@@ -1106,6 +1115,22 @@ func lessonCounts(l lessonLister, repos []string) func(context.Context) ([]metri
 		}
 		return out, nil
 	}
+}
+
+// findMore is Find more's model routes (run skills plan 4, D40): nil without
+// human.skillRecommendations. Both routes share one audited client, bounded above the model's
+// 30 s deadline; each key is read from its file at use.
+func findMore(cfg config.Config) *humanapi.FindMore {
+	rc, ok := cfg.SkillRecommendations()
+	if !ok {
+		return nil
+	}
+	hc := httpx.New(35*time.Second, nil)
+	fm := &humanapi.FindMore{Model: &skillrec.Model{URL: rc.URL, Alias: rc.Model, KeyFile: rc.APIKeyFile, HC: hc}, Daily: rc.DailyPasses}
+	if rc.Internal != nil && rc.Internal.Enabled {
+		fm.Internal = &skillrec.Model{URL: rc.Internal.URL, Alias: rc.Model, KeyFile: rc.Internal.APIKeyFile, HC: hc}
+	}
+	return fm
 }
 
 // localSkillReads is D33: under human.mode local the one local human has no token to forward, so

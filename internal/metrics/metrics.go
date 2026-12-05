@@ -268,6 +268,8 @@ type Set struct {
 	skillStopActions      metric.Int64Counter
 	taskEvidence          metric.Int64Counter
 	recDismissals         metric.Int64Counter
+	recPasses             metric.Int64Counter
+	recTokens             metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -456,6 +458,12 @@ func New(meter metric.Meter) (*Set, error) {
 	s.recDismissals, err = meter.Int64Counter("rooms_skill_recommendation_dismissals_total",
 		metric.WithDescription("Skill recommendation dismissals, by rule. No repository, key or evidence label."))
 	check(err)
+	s.recPasses, err = meter.Int64Counter("rooms_skill_recommendation_passes_total",
+		metric.WithDescription("Find more passes, by outcome. No repository or model text label."))
+	check(err)
+	s.recTokens, err = meter.Int64Counter("rooms_skill_recommendation_tokens_total",
+		metric.WithDescription("Find more's model tokens, by kind: prompt or completion."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -584,6 +592,9 @@ var (
 	taskEvidenceKinds    = map[string]bool{"ci_failure": true, "changed_path": true}
 	taskEvidenceOutcomes = map[string]bool{"stored": true, "refused": true}
 
+	// recPassOutcomes are Find more's request outcomes.
+	recPassOutcomes = map[string]bool{"ok": true, "empty": true, "rate_limited": true, "private": true,
+		"timeout": true, "invalid": true, "unavailable": true}
 	// recRules are skillrec's seven rule names, a model card's included.
 	recRules = map[string]bool{"lessons_class": true, "lessons_paths": true, "lesson_recalled": true,
 		"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
@@ -1081,6 +1092,22 @@ func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, om
 // No repository, key or evidence label.
 func (s *Set) RecommendationDismissal(ctx context.Context, rule string) {
 	s.recDismissals.Add(ctx, 1, metric.WithAttributes(attribute.String("rule", closed(recRules, rule))))
+}
+
+// RecommendationPass counts one Find more request by its outcome, the closed set recPassOutcomes.
+// No repository label.
+func (s *Set) RecommendationPass(ctx context.Context, outcome string) {
+	s.recPasses.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(recPassOutcomes, outcome))))
+}
+
+// RecommendationTokens adds one Find more call's prompt and completion tokens.
+func (s *Set) RecommendationTokens(ctx context.Context, prompt, completion int) {
+	if prompt > 0 {
+		s.recTokens.Add(ctx, int64(prompt), metric.WithAttributes(attribute.String("kind", "prompt")))
+	}
+	if completion > 0 {
+		s.recTokens.Add(ctx, int64(completion), metric.WithAttributes(attribute.String("kind", "completion")))
+	}
 }
 
 // TaskEvidence counts one task evidence post by kind and outcome. No repository or item label.

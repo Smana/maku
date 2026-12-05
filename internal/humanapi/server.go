@@ -290,6 +290,10 @@ type Server struct {
 	// Recommendations is what the Skills tab's Recommended section and each skill's outcome line
 	// read, and where a maintainer's dismissal is kept (run skills plan 4); nil hides both.
 	Recommendations RecommendationStore
+	// FindMore is Find more's model routes and daily cap (human.skillRecommendations, D40); nil
+	// turns the button off. RecPasses is its store; both are needed, with Recommendations.
+	FindMore  *FindMore
+	RecPasses RecPasses
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -404,6 +408,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/skills", s.listSkills)
 	mux.HandleFunc("GET /api/skills/recommendations", s.recommendations)
 	mux.HandleFunc("POST /api/skills/recommendations/dismiss", s.dismissRecommendation)
+	mux.HandleFunc("POST /api/skills/recommendations/find-more", s.findMore)
 	mux.HandleFunc("GET /api/skills/{owner}/{name}/{skill}", s.skillDetail)
 	mux.HandleFunc("POST /api/skills/{owner}/{name}/{skill}/actions", s.actOnSkill)
 	mux.HandleFunc("GET /api/rooms/{id}/skills", s.roomSkills)

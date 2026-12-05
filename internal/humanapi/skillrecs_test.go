@@ -8,10 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +23,8 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/lessons"
+	"github.com/Smana/maku/internal/redact"
+	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/store"
 )
 
@@ -304,5 +310,214 @@ func TestSkillTokenForAgreesWithSkillToken(t *testing.T) {
 				t.Fatalf("quiet (%q, %v, %v), written (%q, %v, %v)", qt, qs, err, wt, ws, ok)
 			}
 		})
+	}
+}
+
+// fakePasses is Find more's store: BeginRecPass refuses with ErrRecPassRate when rate is set, and
+// every call is recorded.
+type fakePasses struct {
+	rate     bool
+	begun    []string
+	outcome  string
+	tokens   [2]int
+	cards    []store.RecCard
+	finished int
+	verdicts []store.VerdictRow
+	last     time.Time
+}
+
+func (f *fakePasses) BeginRecPass(_ context.Context, repository, actor string, _ int, now time.Time) (int64, time.Time, error) {
+	if f.rate {
+		return 0, now.Add(30 * time.Minute), store.ErrRecPassRate
+	}
+	f.begun = append(f.begun, repository+" "+actor)
+	return 7, time.Time{}, nil
+}
+func (f *fakePasses) FinishRecPass(_ context.Context, _ int64, outcome string, prompt, completion int, cards []store.RecCard) error {
+	f.finished++
+	f.outcome, f.tokens, f.cards = outcome, [2]int{prompt, completion}, cards
+	return nil
+}
+func (f *fakePasses) LastRecPass(context.Context, string) (time.Time, bool, error) {
+	return f.last, !f.last.IsZero(), nil
+}
+func (f *fakePasses) RecentVerdicts(context.Context, string, time.Time, int) ([]store.VerdictRow, error) {
+	return f.verdicts, nil
+}
+
+// fakeRecGateway is the model gateway answering content as its one completion, recording each body.
+func fakeRecGateway(t *testing.T, content string, sent *[]string) skillrec.Model {
+	t.Helper()
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		*sent = append(*sent, string(b))
+		mu.Unlock()
+		reply, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": content}}},
+			"usage":   map[string]any{"prompt_tokens": 900, "completion_tokens": 80},
+		})
+		_, _ = w.Write(reply)
+	}))
+	t.Cleanup(srv.Close)
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return skillrec.Model{URL: srv.URL + "/v1", Alias: "tier-standard", KeyFile: key, HC: srv.Client()}
+}
+
+const findMorePAT = "ghp_A9bC3dE7fG1hI5jK9lM2nO4pQ6rS8tU0vW2x"
+
+func TestFindMore(t *testing.T) {
+	cardsReply := `{"recommendations":[{"suggestion":"A skill for chart bumps","why":"lessons","evidence":["L-1","L-4"]}]}`
+	for name, c := range map[string]struct {
+		user     string
+		public   bool
+		internal bool
+		rateErr  bool
+		reply    string
+		code     int
+		outcome  string
+		called   bool
+	}{
+		"a maintainer gets cards":                     {user: "bob", public: true, reply: cardsReply, code: http.StatusOK, outcome: "ok", called: true},
+		"the local operator gets cards":               {user: "local", public: true, reply: cardsReply, code: http.StatusOK, outcome: "ok", called: true},
+		"a reader is refused before any call":         {user: "alice", public: true, reply: cardsReply, code: http.StatusForbidden},
+		"within the hour":                             {user: "bob", public: true, rateErr: true, reply: cardsReply, code: http.StatusTooManyRequests, outcome: "rate_limited"},
+		"a private repository with no internal route": {user: "bob", reply: cardsReply, code: http.StatusForbidden, outcome: "private"},
+		"a private repository on the internal route":  {user: "bob", internal: true, reply: cardsReply, code: http.StatusOK, outcome: "ok", called: true},
+		"the model's answer is unusable":              {user: "bob", public: true, reply: `{"x":1}`, code: http.StatusBadGateway, outcome: "invalid", called: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ls := append(chartLessons(),
+				store.Lesson{Number: 4, State: lessons.Active, Class: "chart", DataClass: "internal", Text: "SECRET-INTERNAL"},
+				store.Lesson{Number: 5, State: lessons.Active, Class: "ci", DataClass: "public", Text: "use " + findMorePAT})
+			e := setupRecs(t, &fakeRecs{lessons: ls}, !c.public)
+			red, err := redact.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.srv.LessonRedactor = red
+			passes := &fakePasses{rate: c.rateErr, verdicts: []store.VerdictRow{{Room: "3kq7x2ma", Verdict: "changes", Text: "bump " + findMorePAT}}}
+			e.srv.RecPasses = passes
+			var sent []string
+			m := fakeRecGateway(t, c.reply, &sent)
+			e.srv.FindMore = &FindMore{Model: &m, Daily: 20}
+			if c.internal {
+				e.srv.FindMore.Internal = &m
+			}
+			h := reader(c.user == "bob")
+			if c.user == "local" {
+				e.srv.LocalSkills = &LocalSkillReads{}
+				h = as("local", false)
+			}
+			h.Set("Content-Type", "application/json")
+			code, body := sendJSON(t, e, http.MethodPost, "/api/skills/recommendations/find-more", h, `{"repo":"Smana/maku"}`)
+			if code != c.code {
+				t.Fatalf("code %d: %s", code, body)
+			}
+			if (len(sent) > 0) != c.called {
+				t.Fatalf("model calls %d, want called %v", len(sent), c.called)
+			}
+			if (c.code == http.StatusForbidden) && len(passes.begun) != 0 {
+				t.Fatal("a refused request began a pass")
+			}
+			for _, raw := range sent {
+				var req struct {
+					MaxTokens int `json:"max_tokens"`
+					Messages  []struct {
+						Content string `json:"content"`
+					} `json:"messages"`
+				}
+				if err := json.Unmarshal([]byte(raw), &req); err != nil || len(req.Messages) != 2 || req.MaxTokens != 1200 {
+					t.Fatalf("request %s, want two messages and max_tokens 1200", raw)
+				}
+				b := req.Messages[1].Content
+				if strings.Contains(raw, "SECRET-INTERNAL") || strings.Contains(b, `"L-4"`) {
+					t.Fatal("an internal lesson was sent to the model")
+				}
+				if strings.Contains(raw, findMorePAT) {
+					t.Fatal("an unredacted secret was sent to the model")
+				}
+				if !strings.Contains(b, `"L-5"`) || !strings.Contains(b, `"room:3kq7x2ma"`) {
+					t.Fatalf("the input lacks the lessons or the verdicts: %s", b)
+				}
+			}
+			if c.outcome != "" && !strings.Contains(body, `"outcome":"`+c.outcome+`"`) {
+				t.Fatalf("body %s, want outcome %s", body, c.outcome)
+			}
+			if c.called && (passes.finished != 1 || passes.outcome != c.outcome || passes.tokens != [2]int{900, 80}) {
+				t.Fatalf("finished %d %q %v, want one %s with the tokens", passes.finished, passes.outcome, passes.tokens, c.outcome)
+			}
+			if c.outcome == "ok" {
+				if len(passes.cards) != 1 || !slices.Equal(passes.cards[0].Evidence, []string{"L-1"}) {
+					t.Fatalf("stored %#v, want the one card citing L-1 only", passes.cards)
+				}
+				var out struct {
+					Cards []cardView `json:"cards"`
+				}
+				if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Cards) != 1 || out.Cards[0].Key != "pass:7:1" {
+					t.Fatalf("cards %s", body)
+				}
+			}
+			if c.rateErr && !strings.Contains(body, `"nextAt"`) {
+				t.Fatalf("body %s, want the next allowed time", body)
+			}
+			if strings.Contains(body, "<script>") || strings.Contains(body, "SECRET-INTERNAL") {
+				t.Fatal("a lesson text reached the answer unescaped, or an internal one at all")
+			}
+		})
+	}
+}
+
+func TestFindMoreIsCountedAndShown(t *testing.T) {
+	e := setupRecs(t, &fakeRecs{lessons: chartLessons()}, false)
+	red, err := redact.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.LessonRedactor = red
+	passes := &fakePasses{}
+	e.srv.RecPasses = passes
+	var sent []string
+	m := fakeRecGateway(t, `{"recommendations":[{"suggestion":"s","why":"w","evidence":["L-1"]}]}`, &sent)
+	e.srv.FindMore = &FindMore{Model: &m, Daily: 20}
+	h := reader(true)
+	h.Set("Content-Type", "application/json")
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/skills/recommendations/find-more", h, `{"repo":"Smana/maku"}`); code != http.StatusOK {
+		t.Fatalf("find more = %d %s", code, body)
+	}
+	body := scrape(t, e)
+	for _, want := range []string{
+		`maku_rooms_skill_recommendation_passes_total{outcome="ok"} 1`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="prompt"} 900`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="completion"} 80`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	passes.last = time.Now().Add(-10 * time.Minute)
+	_, got := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(true))
+	var out struct {
+		Find struct {
+			Configured bool       `json:"configured"`
+			NextAt     *time.Time `json:"nextAt"`
+		} `json:"findMore"`
+	}
+	if err := json.Unmarshal([]byte(got), &out); err != nil || !out.Find.Configured || out.Find.NextAt == nil ||
+		out.Find.NextAt.Sub(passes.last.Add(time.Hour)).Abs() > time.Second {
+		t.Fatalf("findMore %s, want configured with the next allowed time", got)
+	}
+}
+
+func TestFindMoreOff(t *testing.T) {
+	e := setupRecs(t, &fakeRecs{}, false)
+	h := reader(true)
+	h.Set("Content-Type", "application/json")
+	if code, body := sendJSON(t, e, http.MethodPost, "/api/skills/recommendations/find-more", h, `{"repo":"Smana/maku"}`); code != http.StatusNotFound {
+		t.Fatalf("no FindMore = %d %s, want 404", code, body)
 	}
 }
