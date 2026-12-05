@@ -70,13 +70,15 @@ Answer with one JSON object {"recommendations": [...]} and nothing else; an empt
 var modelIDRE = regexp.MustCompile(`^(L-[1-9][0-9]{0,8}|room:[a-z2-7]{8})$`)
 
 func schema() map[string]any {
-	str := func(n int) map[string]any { return map[string]any{"type": "string", "maxLength": n} }
+	// No maxItems or maxLength: Anthropic's endpoint refuses them in a strict schema (trial 4). Suggest
+	// bounds the cards, the strings and the ids after the decode.
+	str := map[string]any{"type": "string"}
 	return map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "recommendations", "strict": true,
 		"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"recommendations"},
-			"properties": map[string]any{"recommendations": map[string]any{"type": "array", "maxItems": MaxModelCards,
+			"properties": map[string]any{"recommendations": map[string]any{"type": "array",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"suggestion", "why", "evidence"},
-					"properties": map[string]any{"suggestion": str(MaxSuggestion), "why": str(MaxWhy),
-						"evidence": map[string]any{"type": "array", "maxItems": maxModelEvidence, "items": str(16)}}}}}}}}
+					"properties": map[string]any{"suggestion": str, "why": str,
+						"evidence": map[string]any{"type": "array", "items": str}}}}}}}}
 }
 
 // Suggest makes the one call with body as the user message and returns its cards: each id checked
@@ -100,7 +102,8 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 	if key == "" {
 		return nil, Usage{}, fmt.Errorf("%w: the key file is empty", ErrModelUnavailable)
 	}
-	req := map[string]any{"model": m.Alias, "temperature": 0, "max_tokens": MaxCompletion, "response_format": schema(),
+	// No temperature: current Anthropic models refuse it (trial 4).
+	req := map[string]any{"model": m.Alias, "max_tokens": MaxCompletion, "response_format": schema(),
 		"messages": []any{map[string]any{"role": "system", "content": systemPrompt}, map[string]any{"role": "user", "content": string(body)}}}
 	reqBody, _ := json.Marshal(req)
 	u, err := url.JoinPath(m.URL, "chat/completions")
@@ -158,11 +161,11 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 	}
 	dec := json.NewDecoder(strings.NewReader(out.Choices[0].Message.Content))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&recs) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) || recs.Recommendations == nil || len(recs.Recommendations) > MaxModelCards {
+	if dec.Decode(&recs) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) || recs.Recommendations == nil {
 		return nil, use, fmt.Errorf("%w: not the recommendations schema", ErrModelInvalid)
 	}
 	var cards []Card
-	for _, r := range recs.Recommendations {
+	for _, r := range recs.Recommendations[:min(len(recs.Recommendations), MaxModelCards)] {
 		var keep []string
 		for _, id := range r.Evidence {
 			if len(keep) < maxModelEvidence && ids[id] && modelIDRE.MatchString(id) && !slices.Contains(keep, id) {

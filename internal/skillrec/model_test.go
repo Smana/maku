@@ -65,7 +65,6 @@ func TestSuggest(t *testing.T) {
 		"a valid card keeps only the ids it was given; a card with none is dropped": {reply: completion(ok), status: 200, cards: 1},
 		"not the schema":       {reply: completion(`{"recs":[]}`), status: 200, wantErr: ErrModelInvalid},
 		"no card left":         {reply: completion(`{"recommendations":[{"suggestion":"x","why":"y","evidence":["L-42"]}]}`), status: 200, wantErr: ErrModelInvalid},
-		"too many cards":       {reply: completion(`{"recommendations":[` + strings.Repeat(`{"suggestion":"x","why":"y","evidence":["L-3"]},`, 5) + `{"suggestion":"x","why":"y","evidence":["L-3"]}]}`), status: 200, wantErr: ErrModelInvalid},
 		"a reply over the cap": {reply: completion(strings.Repeat("x", MaxModelReply)), status: 200, wantErr: ErrModelInvalid},
 		"the gateway refuses":  {reply: `{}`, status: 503, wantErr: ErrModelUnavailable},
 		"the deadline passes":  {reply: completion(ok), status: 200, delay: time.Second, wantErr: ErrModelTimeout},
@@ -93,10 +92,31 @@ func TestSuggest(t *testing.T) {
 			}
 			var req map[string]any
 			_ = json.Unmarshal(*seen, &req)
-			if req["model"] != "tier-standard" || req["temperature"].(float64) != 0 || req["max_tokens"].(float64) != MaxCompletion {
+			// Trial 4 row 5: Anthropic's endpoint refuses temperature on current models, and maxItems or
+			// maxLength in a strict schema; the bounds are the code's, after the decode.
+			_, temp := req["temperature"]
+			if req["model"] != "tier-standard" || temp || req["max_tokens"].(float64) != MaxCompletion {
 				t.Fatalf("request %v", req)
 			}
+			if raw := string(*seen); strings.Contains(raw, "maxItems") || strings.Contains(raw, "maxLength") {
+				t.Fatalf("the schema carries a length keyword: %s", raw)
+			}
 		})
+	}
+}
+
+// A reply over MaxModelCards keeps its first MaxModelCards cards: the schema cannot say maxItems to
+// every provider, so the bound is the code's.
+func TestSuggestKeepsTheFirstCards(t *testing.T) {
+	ids := map[string]bool{"L-3": true}
+	one := `{"suggestion":"x","why":"y","evidence":["L-3"]}`
+	m, _ := gateway(t, completion(`{"recommendations":[`+strings.Repeat(one+",", MaxModelCards)+one+`]}`), 200, 0)
+	cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != MaxModelCards {
+		t.Fatalf("%d cards, want %d", len(cards), MaxModelCards)
 	}
 }
 
