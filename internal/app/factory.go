@@ -848,7 +848,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			return nil, false
 		}
 		return &intake.IssuePoller{Forge: c.gh, Client: mgr.GetClient(), Namespace: ns, Cfg: live,
-			Repository: name, Demo: cfg.Demo, Errors: m, Log: log.With("repository", name), Stopped: stopped, Owned: fenced.Owned, Ledger: ledgers,
+			Repository: name, Demo: cfg.Demo, Errors: m, Skills: m, Log: log.With("repository", name), Stopped: stopped, Owned: fenced.Owned, Ledger: ledgers,
 			CanWrite:      func(ctx context.Context, login string) (bool, error) { return perms.CanWrite(ctx, name, login) },
 			HandoffStarts: handoffStarts(broker), Logins: logins,
 			Proposal: proposal, Redact: redactor, Breaker: breaker}, true

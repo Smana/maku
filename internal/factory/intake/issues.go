@@ -114,7 +114,9 @@ type IssuePoller struct {
 	Owned   func(repository string) bool
 	Stopped func(context.Context) bool
 	Errors  errorCounter
-	Log     *slog.Logger
+	// Skills counts skill requests refused at intake; nil counts nothing.
+	Skills skillRequestCounter
+	Log    *slog.Logger
 	// Demo is demo mode (config demo): a private repository's label is refused before any Task
 	// exists, acknowledged or not, and a failed visibility read leaves the label for the next poll.
 	// Outside the demo, only an unacknowledged private repository's label is refused (v4 D3).
@@ -424,6 +426,12 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if iss.LastEditedAt.After(last.At) || iss.TitleEditedAt.After(last.At) {
 		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
 	}
+	// Skills design D15: a request is read from the issue as labelled, by a maintainer only.
+	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), requester, iss.Body)
+	if skillRefusal != "" {
+		p.countSkillRequest(ctx, skillKind, "refused")
+		return p.refuse(ctx, cfg, n, last, skillRefusal)
+	}
 	clean := p.Sanitize
 	if clean == nil {
 		clean = sanitize.Text
@@ -464,6 +472,7 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 		}
 	}
 	t := p.issueTask(cfg, n, key, "github:"+requester, iss, text, sum)
+	t.Spec.SkillRequest = skillReq
 	if handoff != nil {
 		// The intake record names the confirmed human, so the App's workflow pin is theirs: triage
 		// applies it only while they maintain the repository (P6), and attributes it to them.
