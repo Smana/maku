@@ -150,6 +150,9 @@ demo_render_values() {
       # Find more (trial 4 T4-5): the recommender through the model gateway; the chart then mounts
       # the factory App, through which the broker reads each repository's visibility.
       echo "    modelGateway: {service: model-gateway}"
+      # The visibility read's egress under --set maku.networkPolicies.mode=kubernetes, which names no
+      # host (public 443); mode none and cilium need nothing more.
+      echo "    factoryApp: {publicEgress: true}"
       echo "    human: {skillRecommendations: {}}"
       if [[ -n ${DEMO_TAG_BROKER:-} ]]; then
         echo "  runController:"
@@ -260,7 +263,9 @@ demo_values_files() {
 # apply conflict on .data.config.yaml. Beside helm's Apply entry they are removed, the higher index
 # first. Without one, the first becomes helm's Apply entry and the others are removed: removing the
 # last entry makes the apiserver attribute every field to before-first-apply, which conflicts the same
-# way. Field paths and manager names only, never a value.
+# way. Assumes helm v4, whose upgrade is a server-side apply as the field manager helm: under helm v3
+# (client-side, no helm Apply entry) the rewrite makes a helm Apply owner helm itself never wrote.
+# Field paths and manager names only, never a value.
 demo_csa_patch() {
   jq -c '(.metadata.managedFields // []) as $mf
     | ([$mf | to_entries[] | select(.value.manager == "kubectl-client-side-apply") | .key] | sort) as $csa
@@ -273,12 +278,23 @@ demo_csa_patch() {
     | if length == 0 then empty else . end'
 }
 
-# demo_restart_needed DATA_BEFORE DATA_AFTER GEN_BEFORE GEN_AFTER: a ConfigMap's data hash and its
-# Deployment's generation, before and after the upgrade. True when the upgrade changed the data but
-# did not roll the Deployment: a run that failed halfway already rolled it with the old ConfigMap,
-# and the pods read their config once, at start. Empty values (a first install) are false.
+# demo_config_state CM_JSON DEPLOY_JSON: one line, "<data checksum>;<pod template checksum>", of a
+# ConfigMap and the Deployment that reads it, each part empty for an object that does not exist yet
+# (empty JSON). The template, not the generation: a scale bumps the generation without a roll.
+demo_config_state() {
+  local data='' tmpl=''
+  if [[ -n $1 ]]; then data=$(jq -cS .data <<<"$1" | cksum) || return 1; fi
+  if [[ -n $2 ]]; then tmpl=$(jq -cS .spec.template <<<"$2" | cksum) || return 1; fi
+  printf '%s;%s\n' "$data" "$tmpl"
+}
+
+# demo_restart_needed BEFORE AFTER: demo_config_state's lines from before and after the upgrade. True
+# when the upgrade changed the ConfigMap's data but not the pod template: a run that failed halfway
+# already rolled the pods with the old ConfigMap, and they read their config once, at start. A part
+# empty on either side (a first install, a missing object) is false.
 demo_restart_needed() {
-  [[ -n $1 && -n $2 && -n $3 && -n $4 && $1 != "$2" && $3 == "$4" ]]
+  local bd=${1%%;*} bt=${1#*;} ad=${2%%;*} at=${2#*;}
+  [[ $1 == *';'* && $2 == *';'* && -n $bd && -n $bt && -n $ad && -n $at && $bd != "$ad" && $bt == "$at" ]]
 }
 
 # demo_pid_is_forward PID: is PID alive and a kubectl port-forward (guards against pid reuse)?

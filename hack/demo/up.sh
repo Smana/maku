@@ -382,29 +382,27 @@ drop_csa_manager() {
   patch=$(demo_csa_patch <<<"$obj") || die "could not read the field managers of $1"
   [[ -n $patch ]] || return 0
   printf '%s' "$patch" >"$f"
-  kc -n "$NS" patch "$1" --type=json --patch-file "$f" >/dev/null || die "could not drop the kubectl-client-side-apply field manager from $1"
+  # Each op tests its entry first, and the patch is atomic: a changed managedFields fails it whole,
+  # nothing half-applied, and a re-run reads the new state.
+  kc -n "$NS" patch "$1" --type=json --patch-file "$f" >/dev/null || die "could not drop the kubectl-client-side-apply field manager from $1 (it changed meanwhile: run task demo again)"
   rm -f "$f"
   echo "    dropped a stale kubectl-client-side-apply field manager from $1"
 }
 
-# config_state CONFIGMAP DEPLOYMENT: the ConfigMap's data checksum and the Deployment's generation, one
-# per line; empty lines for what does not exist yet.
+# config_state CONFIGMAP DEPLOYMENT: demo_config_state of the two objects, as the cluster holds them now.
 config_state() {
-  local cm data='' gen
-  if cm=$(kc -n "$NS" get configmap "$1" -o json 2>/dev/null); then data=$(jq -cS .data <<<"$cm" | cksum); fi
-  gen=$(kc -n "$NS" get deploy "$2" -o jsonpath='{.metadata.generation}' 2>/dev/null) || gen=''
-  printf '%s\n%s\n' "$data" "$gen"
+  local cm dep
+  cm=$(kc -n "$NS" get configmap "$1" -o json 2>/dev/null) || cm=''
+  dep=$(kc -n "$NS" get deploy "$2" -o json 2>/dev/null) || dep=''
+  demo_config_state "$cm" "$dep"
 }
 
 # restart_if_stale CONFIGMAP DEPLOYMENT BEFORE: restart the Deployment when the upgrade changed its
-# ConfigMap but did not roll it (a run that failed halfway rolled it with the old one, and the pods
-# read their config once, at start); the wait below then sees the new pods.
+# ConfigMap but not its pod template (demo_restart_needed); the wait below then sees the new pods.
 restart_if_stale() {
-  local after b_data b_gen a_data a_gen
+  local after
   after=$(config_state "$1" "$2")
-  { IFS= read -r b_data; IFS= read -r b_gen; } <<<"$3"
-  { IFS= read -r a_data; IFS= read -r a_gen; } <<<"$after"
-  demo_restart_needed "$b_data" "$a_data" "$b_gen" "$a_gen" || return 0
+  demo_restart_needed "$3" "$after" || return 0
   echo "    $1 changed under a running $2: restarting it"
   kc -n "$NS" rollout restart "deploy/$2" >/dev/null
   kc -n "$NS" rollout status "deploy/$2" --timeout=240s >/dev/null 2>&1 || warn "deploy/$2 did not finish restarting"

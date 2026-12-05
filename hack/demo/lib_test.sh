@@ -135,12 +135,31 @@ ok demo_csa_patch <<<"$(mf '["helm"]')"
 eq "$(jq -cn '{metadata: {name: "x"}}' | demo_csa_patch)" '' "csa patch: no managedFields, no patch"
 no demo_csa_patch <<<'not json'
 
-# demo_restart_needed: a ConfigMap whose data this upgrade changed, under a Deployment it did not roll
-ok demo_restart_needed 111 222 4 4
-no demo_restart_needed 111 222 4 5
-no demo_restart_needed 111 111 4 4
-no demo_restart_needed '' 222 4 4
-no demo_restart_needed 111 222 '' 1
+# demo_config_state CM_JSON DEPLOY_JSON: one line, "<data checksum>;<pod template checksum>", each part
+# empty for an object that does not exist yet (a fresh cluster)
+cmj='{"data":{"config.yaml":"a"}}'; cmj2='{"data":{"config.yaml":"b"}}'
+dj='{"metadata":{"generation":4},"spec":{"replicas":1,"template":{"metadata":{"annotations":{"checksum/config":"x"}}}}}'
+dj_scaled='{"metadata":{"generation":5},"spec":{"replicas":2,"template":{"metadata":{"annotations":{"checksum/config":"x"}}}}}'
+dj_rolled='{"metadata":{"generation":5},"spec":{"replicas":1,"template":{"metadata":{"annotations":{"checksum/config":"y"}}}}}'
+eq "$(demo_config_state '' '')" ';' "config state: a fresh cluster is one line of two empty parts"
+eq "$(demo_config_state "$cmj" '' | grep -c '^[0-9][0-9 ]*;$')" 1 "config state: the ConfigMap alone"
+eq "$(demo_config_state '' "$dj" | grep -c '^;[0-9][0-9 ]*$')" 1 "config state: the Deployment alone"
+eq "$(demo_config_state "$cmj" "$dj" | wc -l | tr -d ' ')" 1 "config state: one line"
+[[ "$(demo_config_state "$cmj" "$dj")" == "$(demo_config_state "$cmj" "$dj_scaled")" ]] || { echo "FAIL: config state: a scale is not a roll" >&2; fail=1; }
+no demo_config_state 'not json' "$dj"
+
+# demo_restart_needed BEFORE AFTER: the ConfigMap's data changed across the upgrade and the pod template did not
+b="$(demo_config_state "$cmj" "$dj")"
+ok demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj")"
+ok demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj_scaled")"
+no demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj_rolled")"
+no demo_restart_needed "$b" "$b"
+no demo_restart_needed "$(demo_config_state '' '')" "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed "$(demo_config_state "$cmj" '')" "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed '' "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed '' ''
+# the fresh-cluster path under set -e: up.sh's caller exits on nothing here (trial 4 C1)
+( set -euo pipefail; demo_restart_needed "$(demo_config_state '' '')" "$(demo_config_state "$cmj" "$dj")" || true; echo reached ) | grep -qx reached || { echo "FAIL: the fresh-cluster restart check exits under set -e" >&2; fail=1; }
 
 # pid guard
 no demo_pid_is_forward 'abc'
@@ -253,7 +272,7 @@ DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR=$ss demo_render_values "$tmp/scan.yaml"
 yq -e '.maku-factory.config.skillScan.enabled == true and .maku-factory.config.skillScan.image == "ghcr.io/smana/maku-skillspector:'"$ss"'" and .maku-factory.config.skillScan.isolation == "networkpolicy"' "$tmp/scan.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SKILL_SCAN=1 renders the scan" >&2; fail=1; }
 yq -e '.maku-factory.config | has("skillScan") | not' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: no scan by default" >&2; fail=1; }
 # Find more by default (trial 4 T4-5): the broker's recommender block, its gateway route, the gateway's client
-yq -e '.maku.broker.modelGateway.service == "model-gateway" and (.maku.broker.human.skillRecommendations | (tag == "!!map" and length == 0)) and .maku-gateway.clients.recommender.enabled == true and .maku-gateway.clients.recommender.provider == "demo" and .maku-gateway.clients.recommender.model == "m'"'"'1"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: Find more on by default" >&2; fail=1; }
+yq -e '.maku.broker.modelGateway.service == "model-gateway" and .maku.broker.factoryApp.publicEgress == true and (.maku.broker.human.skillRecommendations | (tag == "!!map" and length == 0)) and .maku-gateway.clients.recommender.enabled == true and .maku-gateway.clients.recommender.provider == "demo" and .maku-gateway.clients.recommender.model == "m'"'"'1"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: Find more on by default" >&2; fail=1; }
 helm dependency build charts/agent-factory >/dev/null
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/scan.yaml")"; then
   yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out" | grep -qx maku-skill-scan-deny || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
@@ -265,7 +284,7 @@ fi
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/values.yaml")"; then
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/factory-config.yaml"
   eq "$(yq '.repositories[0].name' "$tmp/factory-config.yaml")" octocat/it "rendered chart config names the repository"
-  yq ea -e 'select(.kind == "Deployment" and .metadata.name == "room-broker") | .spec.template.spec | ((.volumes[] | select(.name == "factory-app") | .secret.secretName == "agent-factory-github") and (.containers[0].env[] | select(.name == "ROOMS_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app"))' - <<<"$out" >/dev/null 2>&1 || { echo "FAIL: the demo's broker does not mount the factory App for Find more" >&2; fail=1; }
+  yq ea -e 'select(.kind == "Deployment" and .metadata.name == "room-broker") | .spec.template.spec | ((.volumes[] | select(.name == "factory-app") | .secret.secretName == "agent-factory-github") and (.containers[0].env[] | select(.name == "ROOMS_VISIBILITY_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app") and (.containers[0].env | map(select(.name == "ROOMS_GITHUB_APP_DIR")) | length == 0))' - <<<"$out" >/dev/null 2>&1 || { echo "FAIL: the demo's broker does not mount the factory App for Find more" >&2; fail=1; }
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" | yq -e '.human.mode == "local" and (.human.skillRecommendations.url | test("/clients/recommender/v1$"))' - >/dev/null 2>&1 || { echo "FAIL: the demo's broker config has no Find more" >&2; fail=1; }
   CHART_DEMO_FACTORY_CONFIG="$tmp/factory-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse.log" 2>&1 || { echo "FAIL: the rendered config does not parse:" >&2; cat "$tmp/parse.log" >&2; fail=1; }
 else
