@@ -101,8 +101,9 @@ func (s skillSourceReader) File(ctx context.Context, repo, sha, path string) ([]
 	return fc.Bytes, true, nil
 }
 
-// public is whether GitHub reports repo public: a private flag, an internal visibility or a failed
-// read is not.
+// public is whether GitHub reports repo public: a private flag or an internal visibility is not. A
+// failed read is an error, and so is a reply naming another repository: GitHub follows a rename's
+// redirect, and the configured name no longer is the source it read.
 func (s skillSourceReader) public(ctx context.Context, repo string) (bool, error) {
 	o, err := s.other(repo)
 	if err != nil {
@@ -111,6 +112,9 @@ func (s skillSourceReader) public(ctx context.Context, repo string) (bool, error
 	info, err := o.RepositoryInfo(ctx)
 	if err != nil {
 		return false, err
+	}
+	if !strings.EqualFold(info.FullName, repo) {
+		return false, fmt.Errorf("skill source %s: GitHub answers as %q (renamed or moved)", repo, info.FullName)
 	}
 	return !info.PrivateCode(), nil
 }

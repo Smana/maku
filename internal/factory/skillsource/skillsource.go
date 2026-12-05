@@ -36,8 +36,11 @@ const (
 
 // The reasons a source is unavailable.
 const (
-	// WhyNotPublic: the repository is private, or its visibility could not be read.
+	// WhyNotPublic: GitHub reports the repository private or internal.
 	WhyNotPublic = "not_public"
+	// WhyVisibility: the repository's visibility could not be read (a failed read, or a rename that
+	// redirected it): unavailable, not known to be private.
+	WhyVisibility = "visibility_unread"
 	// WhyRef: the ref did not resolve to a commit.
 	WhyRef = "ref_unresolved"
 	// WhyTree: the skills directory could not be listed.
@@ -82,9 +85,9 @@ type Resolver struct {
 	order []string
 }
 
-// Resolve reads each configured source, at most MaxSources, in order. A source that is not public
-// is reported unavailable and nothing of it is read. The ref is resolved once per source, and the
-// commit pins the whole listing. A listing is kept per (repository, commit, path) for later drafts.
+// Resolve reads each configured source, at most MaxSources, in order. A source that is not public, or
+// whose visibility cannot be read, is reported unavailable and nothing of it is read. The ref is
+// resolved once per source, and the commit pins the whole listing. A listing is kept per (repository, commit, path) for later drafts.
 func (r *Resolver) Resolve(ctx context.Context, srcs []config.TrustedSource) []Source {
 	srcs = srcs[:min(len(srcs), MaxSources)]
 	out := make([]Source, 0, len(srcs))
@@ -106,7 +109,11 @@ func (r *Resolver) one(ctx context.Context, s config.TrustedSource) Source {
 	if r.Public == nil || r.Reader == nil {
 		return gone(WhyNotPublic)
 	}
-	if ok, err := r.Public.Public(ctx, s.Repo); err != nil || !ok {
+	ok, err := r.Public.Public(ctx, s.Repo)
+	if err != nil {
+		return gone(WhyVisibility)
+	}
+	if !ok {
 		return gone(WhyNotPublic)
 	}
 	sha, err := r.Reader.ResolveRef(ctx, s.Repo, s.Ref)

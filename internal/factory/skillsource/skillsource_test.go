@@ -148,7 +148,7 @@ func TestResolveUnavailable(t *testing.T) {
 		touched bool
 	}{
 		"private":              {pub: fakePublic{public: map[string]bool{"acme/a": false}}, why: WhyNotPublic},
-		"visibility unread":    {pub: fakePublic{public: map[string]bool{"acme/a": true}, err: errors.New("x")}, why: WhyNotPublic},
+		"visibility unread":    {pub: fakePublic{public: map[string]bool{"acme/a": true}, err: errors.New("x")}, why: WhyVisibility},
 		"ref does not resolve": {pub: fakePublic{public: map[string]bool{"acme/a": true}}, mutate: func(f *fakeReader) { delete(f.shas, "acme/a") }, why: WhyRef, touched: true},
 		"tree unreadable":      {pub: fakePublic{public: map[string]bool{"acme/a": true}}, mutate: func(f *fakeReader) { f.treeErr = true }, why: WhyTree, touched: true},
 	} {

@@ -83,16 +83,26 @@ func TestATrustedSourceIsPublicOnlyWhenGitHubSaysSo(t *testing.T) {
 		info forge.RepositoryInfo
 		want bool
 	}{
-		{forge.RepositoryInfo{Visibility: "public"}, true},
-		{forge.RepositoryInfo{Visibility: "public", Private: true}, false},
-		{forge.RepositoryInfo{Visibility: "internal"}, false},
-		{forge.RepositoryInfo{Visibility: "private", Private: true}, false},
+		{forge.RepositoryInfo{FullName: "a/b", Visibility: "public"}, true},
+		{forge.RepositoryInfo{FullName: "A/B", Visibility: "public"}, true},
+		{forge.RepositoryInfo{FullName: "a/b", Visibility: "public", Private: true}, false},
+		{forge.RepositoryInfo{FullName: "a/b", Visibility: "internal"}, false},
+		{forge.RepositoryInfo{FullName: "a/b", Visibility: "private", Private: true}, false},
 	} {
 		o := &fakeOther{info: tc.info}
 		res := newSkillSourceResolver(func(string) (otherRepo, error) { return o, nil })
 		if got, _ := res.Public.Public(t.Context(), "a/b"); got != tc.want {
 			t.Errorf("%+v: public %v, want %v", tc.info, got, tc.want)
 		}
+	}
+	// A renamed source answers through GitHub's redirect under its new name: unavailable, not public.
+	renamed := &fakeOther{sha: "1111111111111111111111111111111111111111", info: forge.RepositoryInfo{FullName: "a/renamed", Visibility: "public"}}
+	res := newSkillSourceResolver(func(string) (otherRepo, error) { return renamed, nil })
+	if ok, err := res.Public.Public(t.Context(), "a/b"); ok || err == nil {
+		t.Errorf("a renamed source: public %v, err %v; want an error", ok, err)
+	}
+	if srcs := res.Resolve(t.Context(), []config.TrustedSource{{Repo: "a/b"}}); len(srcs) != 1 || !srcs[0].Unavailable || srcs[0].Why != "visibility_unread" {
+		t.Errorf("a renamed source resolves %+v, want unavailable", srcs)
 	}
 	failing := newSkillSourceResolver(func(string) (otherRepo, error) { return nil, errors.New("not owner/name") })
 	if srcs := failing.Resolve(t.Context(), []config.TrustedSource{{Repo: "a/b"}}); len(srcs) != 1 || !srcs[0].Unavailable {
