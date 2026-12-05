@@ -1934,27 +1934,6 @@ a.mode-badge:hover { text-decoration: underline; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }
 .skills-heading code { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
 .skills-list { display: grid; gap: 12px; }
-/* The Skills list's header row: heading and intro on the left, "Request a skill" on the right,
-   wrapping under them on a narrow screen. */
-.skills-header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; justify-content: space-between; }
-.skills-header-text { flex: 1 1 24em; min-width: 0; }
-.skills-header > button { min-height: var(--hit); margin-bottom: 16px; }
-/* A skill request: one sentence and File the request, in a card like the teach form's. */
-.skill-request-slot:empty { display: none; }
-.skill-request-form {
-  display: grid; gap: 10px; padding: var(--space-4); border: 1px solid var(--border);
-  border-radius: var(--radius-md); background: var(--card); margin-bottom: 16px;
-}
-.skill-request-field { display: grid; gap: 6px; }
-.skill-request-field textarea { width: 100%; }
-.skill-request-form button { justify-self: start; min-height: var(--hit); }
-.skill-request-status { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
-.skill-request-status:empty { display: none; }
-.lessons-skill-actions { display: grid; gap: 8px; justify-items: start; margin-bottom: 16px; }
-.lessons-skill-actions > button { min-height: var(--hit); }
-.lessons-skill-actions .hint { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
-.lessons-skill-actions .skill-request-slot { justify-self: stretch; }
-.lesson-select { display: inline-flex; gap: 6px; align-items: center; min-height: var(--hit); font-size: var(--text-small); color: var(--muted-foreground); cursor: pointer; }
 .skill-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .skill-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .skill-head > h2, .skill-head > h3 { margin: 0; }

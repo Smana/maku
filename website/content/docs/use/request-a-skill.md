@@ -9,9 +9,8 @@ A maintainer can ask the factory to draft a [skill](skills.md) instead of writin
 
 ## Ask for a skill
 
-A maintainer asks for a skill in one sentence. On **Learning**, open **Skills** and choose **Request a
-skill**, or file an issue and label it `factory/ready`. The issue's title is `skills: <sentence>`, and
-its first lines are the request:
+A maintainer asks for a skill in one sentence: file an issue and label it `factory/ready`. The
+issue's title is `skills: <sentence>`, and its first lines are the request:
 
 ```text
 skill: generate How we add a release notes entry for a user-facing change
@@ -20,13 +19,11 @@ lessons: L-3 L-7
 
 The `lessons:` line is optional; see [Codify lessons into a skill](#codify-lessons-into-a-skill). The
 rest of the body has four sections: `## Goal` (the sentence), `## Requirements`, `## Scope`
-(``Touches: `.agents/skills/<name>/` only.``) and `## Acceptance check`. The UI button files this
-issue for you.
+(``Touches: `.agents/skills/<name>/` only.``) and `## Acceptance check`. You can also file the same
+issue through the hand-off, from the CLI or an MCP client.
 
-When the hand-off cannot start a task for you, the button gives you a link to GitHub's new-issue form
-instead, filled in with the same title and body and the `factory/ready` label. This happens when you
-sign in locally rather than through your own GitHub account, or when Maku cannot check your access to
-the repository. A maintainer submits the issue there.
+Maku does not edit skills: write them in the repository with any skill creator, or file the request
+above.
 
 The factory acts only on a maintainer's request. It starts one implementer run in the `skill` class,
 which reads what the repository already documents and opens a pull request adding one directory under
@@ -43,8 +40,7 @@ The hold's reason is usually `skill_path`, but another hold reason, such as `no_
 show instead. A skill is offered to runs from the first run after the merge, and only if its
 `SKILL.md` has `maku-roles`.
 
-From the CLI or an MCP client, hand off a drafted issue in the same shape: keep the `skill:` line
-first and the `## Scope` section. Without a scope, the hand-off asks which files the change touches.
+In the hand-off, keep the `skill:` line first and the `## Scope` section. Without a scope, the hand-off asks which files the change touches.
 The answer goes below the request lines, so the issue is still a skill request.
 
 The factory answers a request it will not act on with a comment and removes the label:
@@ -58,8 +54,7 @@ The factory answers a request it will not act on with a comment and removes the 
 ## Codify lessons into a skill
 
 When several lessons describe one procedure, or a steering note has no room left, turn them into a
-skill. On **Learning**, select up to eight active lessons and choose **Codify into a skill**, or add
-the `lessons:` line to the request:
+skill. Add a `lessons:` line, naming up to eight active lessons, to the request:
 
 ```text
 skill: generate How to change a Helm chart safely

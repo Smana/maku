@@ -5,12 +5,11 @@
 // (spec D13), and no editor (D17). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
-import { button, el, labelled, renderFetchError } from "./controls";
+import { el, labelled, renderFetchError } from "./controls";
 import { timeEl } from "./duration";
 import { icon } from "./icons";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
-import { skillRequestForm } from "./skill-request";
 import { actOnSkill, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
@@ -259,33 +258,6 @@ function skillLink(repo: string, name: string): string {
   return `/learning?${new URLSearchParams({ repo, tab: "skills", skill: name })}`;
 }
 
-// skillsHeader is the list's header row, drawn over the list and over "No run skills yet": the
-// heading, where skills live, and, for a viewer who may stop a skill (D6's write standing), "Request
-// a skill", whose form opens under the row.
-function skillsHeader(repo: string, shown: string, commit: string | undefined, viewer: SkillViewer, get: typeof fetch, setNotice: Notify): HTMLElement[] {
-  const header = el("header", { className: "skills-header" });
-  const text = el("div", { className: "skills-header-text" });
-  // An h2 under the page's h1, naming the repository and the commit read.
-  const heading = el("h2", { className: "skills-heading", textContent: `Skills on ${shown}` });
-  if (commit) heading.append(" · ", el("code", { textContent: commit.slice(0, 7) }));
-  const intro = el("p", { className: "skills-intro" });
-  intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
-    " folder. Runs read them. A skill request's run proposes a new one as a pull request.");
-  text.append(heading, intro);
-  header.append(text);
-  const slot = el("div", { className: "skill-request-slot" });
-  if (viewer.canStop) {
-    const b = button("Request a skill", "request-skill", () => {
-      if (slot.firstChild) return;
-      const form = skillRequestForm(repo, get, [], (msg) => setNotice(msg, "ok"));
-      slot.replaceChildren(form);
-      form.querySelector("textarea")?.focus();
-    });
-    header.append(b);
-  }
-  return [header, slot];
-}
-
 // renderSkillsTab draws the list, or one skill's detail, into host and resolves true once drawn.
 // isCurrent is the caller's guard against a newer load: once it is false, a fetch that returns
 // late draws nothing, so one repository's list never lands under another's picker. onRetry, when
@@ -311,15 +283,20 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       return true;
     }
     const list = data.skills ?? [];
-    const viewer = data.viewer ?? { canStop: false, canResume: false };
-    const header = skillsHeader(repo, data.repository || repo, data.commit, viewer, get, setNotice);
     if (list.length === 0) {
       const empty = el("section", { className: "lessons-empty" });
-      empty.append(el("h3", { textContent: "No run skills yet" }),
+      empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
-      host.replaceChildren(...header, empty);
+      host.replaceChildren(empty);
       return true;
     }
+    const viewer = data.viewer ?? { canStop: false, canResume: false };
+    // The list opens with an h2 under the page's h1, naming the repository and the commit read.
+    const heading = el("h2", { className: "skills-heading", textContent: `Skills on ${data.repository || repo}` });
+    if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
+    const intro = el("p", { className: "skills-intro" });
+    intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
+      " folder. Runs read them. Maku does not edit skills: write them here, or file a skill request.");
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });
@@ -334,7 +311,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(...header, rows);
+    host.replaceChildren(heading, intro, rows);
     return true;
   } catch (err) {
     if (!isCurrent()) return false;

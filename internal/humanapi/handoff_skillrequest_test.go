@@ -13,8 +13,8 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 )
 
-// webSkillRequests are web/src/skill-request.ts skillRequestIssue's exact output, produced by the TS
-// function (a request without lessons, and one codifying L-3 and L-7). Regenerate them when it changes.
+// webSkillRequests are two skill request issues a maintainer can file through the hand-off over the
+// CLI or MCP (a request without lessons, and one codifying L-3 and L-7).
 var webSkillRequests = []struct{ title, body string }{
 	{"skills: How to change a Helm chart safely",
 		"skill: generate How to change a Helm chart safely\n\n## Goal\n\n> How to change a Helm chart safely\n\n## Requirements\n\n- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `maku-roles`.\n- The pull request body has four sections: Request, Lessons used, Already documented, Should load / should not load.\n\n## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n## Acceptance check\n\n- `.agents/skills/<name>/SKILL.md` exists.\n- Its frontmatter parses.\n- Nothing outside `.agents/skills/` changes."},
@@ -22,10 +22,10 @@ var webSkillRequests = []struct{ title, body string }{
 		"skill: generate How to change a Helm chart safely\nlessons: L-3 L-7\n\n## Goal\n\n> How to change a Helm chart safely\n\n## Requirements\n\n- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `maku-roles`.\n- The pull request body has four sections: Request, Lessons used, Already documented, Should load / should not load.\n- Codify the lessons L-3, L-7.\n\n## Scope\n\nTouches: `.agents/skills/<name>/` only.\n\n## Acceptance check\n\n- `.agents/skills/<name>/SKILL.md` exists.\n- Its frontmatter parses.\n- Nothing outside `.agents/skills/` changes."},
 }
 
-// Skills design D15, D36, final review C1: the web's skill request goes through the real draft
+// Skills design D15, D36, final review C1: a skill request goes through the real draft
 // hand-off (create, check, start) ready at once, with no floor question, and the filed issue still
 // opens with the grammar lines skillrequest.Parse reads.
-func TestTheWebSkillRequestFilesThroughTheDraftHandoff(t *testing.T) {
+func TestASkillRequestFilesThroughTheDraftHandoff(t *testing.T) {
 	for i, sr := range webSkillRequests {
 		t.Run(sr.title+string(rune('0'+i)), func(t *testing.T) {
 			st := newMemHandoffStore()
@@ -46,7 +46,7 @@ func TestTheWebSkillRequestFilesThroughTheDraftHandoff(t *testing.T) {
 				e.srv.Routes().ServeHTTP(rec, req)
 				return rec
 			}
-			// The web's exact calls: fileSkillRequest in web/src/skill-request.ts.
+			// The hand-off's calls: create, check, start.
 			cRec := post("/api/handoffs", map[string]any{"repository": "smana/ai-native-ref",
 				"issues": []map[string]any{{"title": sr.title, "body": sr.body, "outcome": "change"}}})
 			var created handoffCreateResponse
@@ -116,10 +116,10 @@ func TestAnAcceptedScopeAnswerKeepsTheSkillRequestFirst(t *testing.T) {
 }
 
 // Final review C2: under local sign-in the draft hand-off refuses before any check answers
-// canStartWhy. These are the shapes web/src/skill-request.ts falls back to GitHub on: 403
+// canStartWhy. These are the shapes the hand-off answers when the caller may not file: 403
 // {"error":"not_linked"} for a viewer with no GitHub link, 503 {"error":"repository_unverified"}
 // when access is not wired.
-func TestTheSkillRequestRefusalsTheWebFallsBackOn(t *testing.T) {
+func TestTheDraftHandoffRefusesASkillRequestItMayNotFile(t *testing.T) {
 	for name, c := range map[string]struct {
 		viewer string
 		unwire bool
