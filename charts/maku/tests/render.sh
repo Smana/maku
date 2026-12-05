@@ -152,6 +152,12 @@ BHOST="$bhost" ykind Certificate '.spec.dnsNames | contains([strenv(BHOST)])' "a
 fwd="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.publicURL=http://localhost:18080)"
 out="$fwd"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .publicURL == "http://localhost:18080"' 'local publicURL takes broker.publicURL'
+# Find more in mode local (the demo, trial 4 row 5): the broker accepts human.skillRecommendations
+# there, so the local branch keeps it, with the recommender route and token; nothing else of human.
+localrec="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
+  --set-json broker.human.skillRecommendations='{}')"
+out="$localrec"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (.mode == "local" and (.skillRecommendations.url | test("/clients/recommender/v1$")) and (.skillRecommendations.apiKeyFile | test("/recommender$")) and (keys | sort | join(",")) == "mode,skillRecommendations")' 'local mode keeps skillRecommendations, with the recommender route and token'
 # ALLOW_UNSANDBOXED=1's overrides never reach the broker pod
 out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set sandbox.unsafeAllowRunc=true \
   --set sandbox.runtimeClassName= --set runController.createRuntimeClass=false)"
@@ -416,6 +422,8 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'modelGateway: skillRecommendations projects the recommender token, and the internal one only when enabled'
 brokercfg "$mgrec" >"$mgtmp/recommender-gateway.yaml"
 go run ./tests/loadconfig broker "$mgtmp/recommender-gateway.yaml" || fail=1
+brokercfg "$localrec" >"$mgtmp/recommender-local.yaml"
+go run ./tests/loadconfig broker "$mgtmp/recommender-local.yaml" || fail=1
 mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
   --set broker.human.slackIntents.apiKeyFile=/etc/classifier/key
 
