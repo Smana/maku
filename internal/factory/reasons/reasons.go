@@ -217,6 +217,7 @@ var table = map[string]Words{
 	"unsanitisable":                 {Short: "the issue text could not be made safe f…", Long: "the issue text could not be made safe for an agent to read; simplify its markup", Next: "remove raw HTML and unusual markup from the issue, then label it `factory/ready` again"},
 	"upkeep_path":                   {Short: "changes an upkeep prompt or skill", Long: "it changes an upkeep routine prompt or bound skill, which only a maintainer on the default branch may do", Next: ""},
 	"skill_path":                    {Short: "changes a run skill", Long: "it changes a skill under .agents/skills/, which only a maintainer on the default branch may do", Next: ""},
+	"skill_security":                {Short: "a skill security finding", Long: "the skill security scan found a high-severity issue or could not run at this head; a maintainer who has read it overrides with /factory skill-override <head>", Next: "read the scan comment, then override or push a fix"},
 	"verdict_missing":               {Short: "it recorded no verdict", Long: "it recorded no verdict", Next: ""},
 	"verdict_stale":                 {Short: "the review verdict is for an older head", Long: "the reviewer's approval was not for the pull request's current head", Next: "a maintainer reviews the current head, or the factory asks for a new review"},
 	"waiting_active_tasks":          {Short: "waiting for other tasks to finish", Long: "the factory's cap on active tasks is reached", Next: ""},

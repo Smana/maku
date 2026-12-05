@@ -41,3 +41,32 @@ func TestANilSetCountsNoSkillRequest(t *testing.T) {
 	var s *Set
 	s.SkillRequest(t.Context(), "generate", "opened") // must not panic
 }
+
+// The skill scan counter has one closed label and no repository; a value outside it reads "other".
+// The duration histogram sits on the scan's 3-minute ceiling (D46).
+func TestSkillScansAreCountedWithAClosedOutcome(t *testing.T) {
+	ctx := t.Context()
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	for _, o := range []string{"clean", "findings", "high", "failed", "overridden", "unwired", "bogus"} {
+		s.SkillScan(ctx, o)
+	}
+	s.SkillScanDuration(ctx, 42)
+
+	body := scrape()
+	for _, want := range []string{
+		`maku_factory_skill_scans_total{outcome="clean"} 1`,
+		`maku_factory_skill_scans_total{outcome="findings"} 1`,
+		`maku_factory_skill_scans_total{outcome="high"} 1`,
+		`maku_factory_skill_scans_total{outcome="failed"} 1`,
+		`maku_factory_skill_scans_total{outcome="overridden"} 1`,
+		`maku_factory_skill_scans_total{outcome="unwired"} 1`,
+		`maku_factory_skill_scans_total{outcome="other"} 1`,
+		`maku_factory_skill_scan_duration_seconds_bucket{le="60"} 1`,
+		`maku_factory_skill_scan_duration_seconds_bucket{le="30"} 0`,
+		`maku_factory_skill_scan_duration_seconds_bucket{le="180"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s\n%s", want, body)
+		}
+	}
+}

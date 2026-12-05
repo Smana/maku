@@ -24,15 +24,15 @@ type rulesReader interface {
 	BranchRules(ctx context.Context, branch string) ([]forge.RequiredStatus, error)
 }
 
-// GateRequired reports whether rules require maku/merge-gate from the App appID. A requirement
-// without an integration id, or with another App's, lets a status anyone else posts count, so it
-// is no requirement (D11).
-func GateRequired(rules []forge.RequiredStatus, appID int64) bool {
+// GateRequired reports whether rules require statusContext (maku/merge-gate, or
+// maku/skill-scan) from the App appID. A requirement without an integration id, or with another
+// App's, lets a status anyone else posts count, so it is no requirement (D11).
+func GateRequired(rules []forge.RequiredStatus, statusContext string, appID int64) bool {
 	if appID < 1 {
 		return false
 	}
 	for _, r := range rules {
-		if r.Context == reconciler.GateStatusContext && r.IntegrationID == appID {
+		if r.Context == statusContext && r.IntegrationID == appID {
 			return true
 		}
 	}
@@ -77,7 +77,7 @@ func gateGuardObserver(live func() *config.Config, readers func(repo string) rul
 			unread(ctx, repo)
 			return
 		}
-		required := GateRequired(rules, appID)
+		required := GateRequired(rules, reconciler.GateStatusContext, appID)
 		record(ctx, repo, required)
 		key := strings.ToLower(repo)
 		mu.Lock()

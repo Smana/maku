@@ -553,7 +553,7 @@ const maxGateReentries = 3
 // so an approval cannot return it; the room's report does (reenter), or a human's merge.
 var byHandReasons = map[string]bool{"not_agent_authored": true, "gate_path": true, "contract_modified": true,
 	"contract_check_not_run": true, "checks_truncated": true, "base_not_main": true, "not_owned": true,
-	"steering_path": true, "upkeep_path": true, "skill_path": true, "foreign_trailer": true, "not_mergeable": true, "changes_requested": true, "human_commit_in_pr": true,
+	"steering_path": true, "upkeep_path": true, "skill_path": true, "skill_security": true, "foreign_trailer": true, "not_mergeable": true, "changes_requested": true, "human_commit_in_pr": true,
 	"head_unreported": true, "draft_pr": true, "draft_mode_mismatch": true}
 
 func draftModeMismatch(t *v1alpha1.Task, pr forge.PR) bool {

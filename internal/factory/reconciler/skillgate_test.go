@@ -11,6 +11,7 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/skillscan"
 )
 
 // Skills design D14 and D22: a skill request's pull request is held for a human, always. It reads
@@ -200,6 +201,53 @@ func TestAnApprovedHeadWithAnUnreadableFileIsReadOnItsFileList(t *testing.T) {
 			}
 			if !c.armed && tk.Status.Reason != c.reason {
 				t.Fatalf("held as %s/%s, want %s", tk.Status.Phase, tk.Status.Reason, c.reason)
+			}
+		})
+	}
+}
+
+// D45, S1, C2 (preflight R6): a skill pull request whose maku/skill-scan failed reads
+// skill_security, before skill_path, on both paths that hold a skill change: the class path
+// (DecideArm's select path, Matched ""; the one-policy path, Matched the class) and the approved
+// head's gate path (Matched "gate"). The status counts only
+// from the merger App: a success anyone else posted holds too. Absent or the merger's pending reads
+// skill_path.
+func TestAFailedSkillScanHoldsAsSkillSecurity(t *testing.T) {
+	stats := []forge.FileStat{{Path: ".agents/skills/chart-changes/SKILL.md"}}
+	const merger = "ogenki-agent-merger[bot]"
+	for name, c := range map[string]struct {
+		statuses []forge.Status
+		want     string
+	}{
+		"a failed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "failure", Creator: merger}}, "skill_security"},
+		"a passed scan":                {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: merger}}, "skill_path"},
+		"not yet scanned":              {nil, "skill_path"},
+		"a scan pending":               {[]forge.Status{{Context: skillscan.StatusContext, State: "pending", Creator: merger}}, "skill_path"},
+		"a foreign success (C2)":       {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: "someone-else"}}, "skill_security"},
+		"the merger's, another casing": {[]forge.Status{{Context: skillscan.StatusContext, State: "success", Creator: "Ogenki-Agent-Merger[bot]"}}, "skill_path"},
+	} {
+		inputs := func(t *testing.T) ArmInputs {
+			in := upkeepPathInputs(t, stats, false, "")
+			in.Cfg.Repositories[0].Merge.MergerLogin = merger
+			in.Checks.Statuses = append(in.Checks.Statuses, c.statuses...)
+			return in
+		}
+		t.Run(name+", the select path", func(t *testing.T) {
+			if d := DecideArm(inputs(t)); d.Verdict != "human" || d.Reason != c.want || d.Matched != "" {
+				t.Fatalf("got %+v, want human/%s matched nothing", d, c.want)
+			}
+		})
+		t.Run(name+", the one-policy path", func(t *testing.T) {
+			if d := DecideArmUnder(inputs(t), nil, nil); d.Verdict != "human" || d.Reason != c.want || d.Matched != "docs" {
+				t.Fatalf("got %+v, want human/%s matched docs", d, c.want)
+			}
+		})
+		t.Run(name+", the gate path", func(t *testing.T) {
+			in := inputs(t)
+			rc := &in.Cfg.Repositories[0]
+			d := withGatePath(ArmDecision{Verdict: "arm", Reason: "maintainer_approved"}, in, rc, nil)
+			if d.Verdict != "human" || d.Reason != c.want || d.Matched != "gate" {
+				t.Fatalf("got %+v, want human/%s matched gate", d, c.want)
 			}
 		})
 	}

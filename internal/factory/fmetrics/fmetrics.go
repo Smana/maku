@@ -201,6 +201,8 @@ var (
 	// post, and the 15-minute retention bound past which no settled cost is readable any more.
 	spendFinalBuckets = []float64{60, 150, 300, 600, 900, 1800, 3600}
 	// Overlap retrieval ranges from a local exact match to candidate reads and scoped review.
+	// skillScanBuckets sit under and on the scan Job's 3-minute ceiling (skills design D46).
+	skillScanBuckets         = []float64{5, 15, 30, 60, 120, 180}
 	overlapEvaluationBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
 	// WR5: actual task USD over the workflow card's shown ceiling.
 	ceilingUseRatioBuckets = []float64{0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 1.25, 1.5}
@@ -249,6 +251,8 @@ type Set struct {
 	steeringReads        metric.Int64Counter
 	skillRequests        metric.Int64Counter
 	skillReads           metric.Int64Counter
+	skillScans           metric.Int64Counter
+	skillScanDuration    metric.Float64Histogram
 	scoperRuns           metric.Int64Counter
 	overlapEvaluations   metric.Int64Counter
 	overlapScoperRuns    metric.Int64Counter
@@ -551,6 +555,13 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.skillReads, err = meter.Int64Counter("agent_factory_skill_reads_total",
 		metric.WithDescription("Run skill pins read from the default branch at run creation, by outcome: pinned, empty or unavailable (skills for task runs)."))
+	check(err)
+	s.skillScans, err = meter.Int64Counter("agent_factory_skill_scans_total",
+		metric.WithDescription("Skill pull request heads scanned, by outcome: clean, findings, high, failed, overridden or unwired; no repository (skills design D45)."))
+	check(err)
+	s.skillScanDuration, err = meter.Float64Histogram("agent_factory_skill_scan_duration_seconds",
+		metric.WithDescription("Time one head's skill scan took, from its first read to its verdict (skills design D46)."),
+		metric.WithExplicitBucketBoundaries(skillScanBuckets...))
 	check(err)
 	s.scoperRuns, err = meter.Int64Counter("agent_factory_scoper_runs_total",
 		metric.WithDescription("Scoper runs as they end, by class and outcome: ready, question, assumed, missing, failed, budget or budget_calls (scoper design SC11, SC12; harness roles HR2)."))
@@ -1619,6 +1630,23 @@ func (s *Set) SkillRequest(ctx context.Context, kind, outcome string) {
 func (s *Set) SkillRead(ctx context.Context, outcome string) {
 	s.skillReads.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("outcome", oneOf(outcome, []string{"pinned", "empty", "unavailable"})), s.repoOf(ctx)))
+}
+
+// SkillScan counts one head's skill scan outcome; a value outside the closed set reads "other".
+func (s *Set) SkillScan(ctx context.Context, outcome string) {
+	if s == nil {
+		return
+	}
+	s.skillScans.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome",
+		oneOf(outcome, []string{"clean", "findings", "high", "failed", "overridden", "unwired"}))))
+}
+
+// SkillScanDuration records how long one head's skill scan took.
+func (s *Set) SkillScanDuration(ctx context.Context, seconds float64) {
+	if s == nil {
+		return
+	}
+	s.skillScanDuration.Record(ctx, seconds)
 }
 
 // ScoperRun counts a scoper run's outcome once it ends.
