@@ -36,7 +36,7 @@ func LessonCards(ls []Lesson) []Card {
 		mark(grouped, g)
 		named := "one class"
 		if safeClass.MatchString(class) {
-			named = "class `" + class + "`"
+			named = "class " + class
 		}
 		shown := top(g)
 		out = append(out, Card{Key: hashKey(RuleLessonsClass, class), Rule: RuleLessonsClass, Lessons: shown, Group: numbers(g),

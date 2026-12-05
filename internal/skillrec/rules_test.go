@@ -23,7 +23,7 @@ func TestCICards(t *testing.T) {
 			t.Fatalf("key %q is not the name's hash", c.Key)
 		}
 	}
-	if cs[0].Check != "lint" || cs[0].Suggestion != "`lint` failed in 14 tasks" || cs[0].Detail != "14 tasks · see evidence" {
+	if cs[0].Check != "lint" || cs[0].Suggestion != "lint failed in 14 tasks" || cs[0].Detail != "14 tasks · see evidence" {
 		t.Fatalf("first card %#v", cs[0])
 	}
 }

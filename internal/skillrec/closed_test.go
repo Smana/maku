@@ -62,7 +62,7 @@ func TestTitlesArePlainAndTheBodyEscapesOnce(t *testing.T) {
 		t.Fatalf("title %q body:\n%s", is.Title, is.Body)
 	}
 	ci := CICards([]CIFailure{{Check: "lint", Count: 3, Runs: []CIRun{{Room: "k2m4p6qa", Summary: "a && b"}}}})[0]
-	if ci.Suggestion != "`lint` keeps failing: a && b" {
+	if ci.Suggestion != "lint keeps failing: a && b" {
 		t.Fatalf("title %q", ci.Suggestion)
 	}
 	if p := Prompt(ci, "Smana/maku", ""); strings.Count(p, `"a &amp;&amp; b"`) != 1 || strings.Contains(p, "&amp;amp;") {
@@ -102,7 +102,7 @@ func TestPathGroupNeverNamesAnInternalPath(t *testing.T) {
 	}
 	cs = LessonCards([]Lesson{{Number: 1, Internal: true, Paths: []string{"secret/dir"}}, {Number: 2, Paths: []string{"secret/dir/a"}, Text: "x"},
 		{Number: 3, Paths: []string{"secret/dir/b"}, Text: "y"}})
-	if len(cs) != 1 || cs[0].Suggestion != "3 lessons on `secret/dir/a`: x, y" {
+	if len(cs) != 1 || cs[0].Suggestion != "3 lessons on secret/dir/a: x, y" {
 		t.Fatalf("title %q", cs[0].Suggestion)
 	}
 }

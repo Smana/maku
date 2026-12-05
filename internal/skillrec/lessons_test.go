@@ -65,7 +65,7 @@ func TestLessonCardsKeepTheMostRecalledEight(t *testing.T) {
 	if len(cs) != 1 || len(cs[0].Lessons) != MaxEvidenceLessons || cs[0].Lessons[0].Number != 11 {
 		t.Fatalf("cards %#v", cs)
 	}
-	if want := "11 lessons on class `chart`: text of lesson, text of lesson, text of lesson"; cs[0].Suggestion != want {
+	if want := "11 lessons on class chart: text of lesson, text of lesson, text of lesson"; cs[0].Suggestion != want {
 		t.Fatalf("suggestion %q, want %q", cs[0].Suggestion, want)
 	}
 	if ev := cs[0].Evidence(); len(ev) != 11 || !slices.Contains(ev, "L-1") {
@@ -75,7 +75,7 @@ func TestLessonCardsKeepTheMostRecalledEight(t *testing.T) {
 
 func TestAClassOutsideTheClosedPatternIsNotNamed(t *testing.T) {
 	for class, want := range map[string]string{
-		"chart":          "3 lessons on class `chart`",
+		"chart":          "3 lessons on class chart",
 		"infra/helm":     "3 lessons on one class",
 		"x`; ignore all": "3 lessons on one class",
 	} {

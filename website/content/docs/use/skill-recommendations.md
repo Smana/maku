@@ -21,12 +21,12 @@ Each card's title says what was learnt, and the line under it gives the counts:
 
 | Card | Title | Second line |
 |---|---|---|
-| Lessons on one class | ``4 lessons on class `chart`: Bump the chart version, Pin images by digest, …`` | `4 lessons · recalled in 10 runs · make them a skill` |
-| Lessons on the same paths | ``3 lessons on `charts/maku`: …`` | `3 lessons · make them a skill` |
+| Lessons on one class | `4 lessons on class chart: Bump the chart version, Pin images by digest, …` | `4 lessons · recalled in 10 runs · make them a skill` |
+| Lessons on the same paths | `3 lessons on charts/maku: …` | `3 lessons · make them a skill` |
 | An often recalled lesson | the lesson's first line, such as `Run task crd:gen after changing api types.` | `Lesson L-4 · recalled in 10 runs · make it a skill` |
-| A recurring CI failure | ``` `tflint` keeps failing: 3 issues: terraform_unused_declarations ``` | `3 tasks · see evidence` |
-| Not loaded in 60 days | ``Remove `idle`: offered 20 times in 60 days, never loaded`` | `Offered in 20 runs · loaded in none` |
-| Runs with it do worse | ``Remove `slow`: runs with it merge without a revision less often`` | `Without a revision: 1 of 5 tasks with it · 5 of 6 without` |
+| A recurring CI failure | `tflint keeps failing: 3 issues: terraform_unused_declarations` | `3 tasks · see evidence` |
+| Not loaded in 60 days | `Remove idle: offered 20 times in 60 days, never loaded` | `Offered in 20 runs · loaded in none` |
+| Runs with it do worse | `Remove slow: runs with it merge without a revision less often` | `Without a revision: 1 of 5 tasks with it · 5 of 6 without` |
 
 A CI failure's title quotes the failing check run's own summary when it gave one, and its name
 alone otherwise. Lesson text, check names and summaries are shown as plain text, cut short; an

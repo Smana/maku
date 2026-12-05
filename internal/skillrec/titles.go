@@ -121,7 +121,7 @@ func pathName(g []Lesson) string {
 	if p == "" {
 		return "the same paths"
 	}
-	return "`" + strings.ReplaceAll(plain(p, maxGroupQuote), "`", "") + "`"
+	return strings.ReplaceAll(plain(p, maxGroupQuote), "`", "")
 }
 
 // commonSummary is runs' most frequent non-empty summary; on a tie, the one that appears first, the
@@ -145,7 +145,7 @@ func commonSummary(runs []CIRun) string {
 // checkTitle is f's title: the check, plain in a code span, and what keeps failing when a summary
 // says so.
 func checkTitle(f CIFailure) string {
-	name := "`" + strings.ReplaceAll(plain(f.Check, maxCheckTitle), "`", "") + "`"
+	name := strings.ReplaceAll(plain(f.Check, maxCheckTitle), "`", "")
 	if s := commonSummary(f.Runs); s != "" {
 		return name + " keeps failing: " + plain(s, maxSummary)
 	}

@@ -76,7 +76,7 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 		}
 		if s.Loads == 0 && s.Offers >= MinUnloadedOffers && s.FirstOffer != nil && now.Sub(*s.FirstOffer) >= RemovalWindow {
 			out = append(out, Card{Key: "remove_unloaded:" + s.Name, Rule: RuleRemoveUnloaded, Skill: s.Name, Offers: s.Offers,
-				Suggestion: fmt.Sprintf("Remove `%s`: offered %d times in 60 days, never loaded", s.Name, s.Offers),
+				Suggestion: fmt.Sprintf("Remove %s: offered %d times in 60 days, never loaded", s.Name, s.Offers),
 				Detail:     fmt.Sprintf("Offered in %d runs · loaded in none", s.Offers)})
 			continue
 		}
@@ -86,7 +86,7 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 			100*(n.Clean*l.Tasks-l.Clean*n.Tasks) >= WorseGapPoints*n.Tasks*l.Tasks {
 			o := s.Outcome
 			out = append(out, Card{Key: "remove_worse:" + s.Name, Rule: RuleRemoveWorse, Skill: s.Name, Outcome: &o,
-				Suggestion: fmt.Sprintf("Remove `%s`: runs with it merge without a revision less often", s.Name),
+				Suggestion: fmt.Sprintf("Remove %s: runs with it merge without a revision less often", s.Name),
 				Detail:     fmt.Sprintf("Without a revision: %d of %d tasks with it · %d of %d without", l.Clean, l.Tasks, n.Clean, n.Tasks)})
 		}
 	}
