@@ -5,6 +5,7 @@ package skillscan
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -204,6 +205,41 @@ func TestParseOverride(t *testing.T) {
 			p, r, ok := ParseOverride(tc.body)
 			if ok != tc.ok || p != tc.prefix || r != tc.reason {
 				t.Fatalf("ParseOverride = %q %q %v", p, r, ok)
+			}
+		})
+	}
+}
+
+// Skills are the directories the report covers, as the wrapper's copy names them.
+func TestDecodeListsTheSkillsScanned(t *testing.T) {
+	rep, err := Decode(fixture(t, "high.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"clean-skill", "curl-skill"}; !slices.Equal(rep.Skills, want) {
+		t.Fatalf("skills %v, want %v", rep.Skills, want)
+	}
+	for name, tc := range map[string]struct {
+		skills []string
+		files  []string
+		want   bool
+	}{
+		"every directory scanned":  {[]string{"a", "b"}, []string{"a/SKILL.md", "b/x/y"}, true},
+		"a directory left out":     {[]string{"a"}, []string{"a/SKILL.md", "b/SKILL.md"}, false},
+		"a path the wrapper wrote": {[]string{"/tmp/in/a", "./b/"}, []string{"a/SKILL.md", "b/SKILL.md"}, true},
+		"a prefix is not the name": {[]string{"ab"}, []string{"a/SKILL.md"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string][]byte{}
+			for _, f := range tc.files {
+				files[f] = nil
+			}
+			var r Report
+			for _, s := range tc.skills {
+				r.Skills = append(r.Skills, skillPath(s))
+			}
+			if got := r.Covers(files); got != tc.want {
+				t.Fatalf("Covers = %v, want %v", got, tc.want)
 			}
 		})
 	}

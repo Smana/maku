@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
+	"strings"
 )
 
 // ErrFailed marks a report the factory cannot take as an answer: the scan failed (S1).
@@ -33,8 +35,10 @@ type Report struct {
 	Incomplete string // the first analysis status that is not complete, and its first limitation, clipped
 	Max        string // the worst severity of the report, one of severities
 	Findings   []Finding
-	More       int  // findings beyond MaxFindings
-	LLM        bool // a model stage ran; Decode refuses such a report (SQ1), so a decoded one is false
+	More       int // findings beyond MaxFindings
+	// Skills are the directories the report covers, each skills[].path as skillPath reads it.
+	Skills []string
+	LLM    bool // a model stage ran; Decode refuses such a report (SQ1), so a decoded one is false
 }
 
 // completeness is an analysis_completeness object, at the top and per skill.
@@ -149,6 +153,7 @@ func Decode(b []byte) (Report, error) {
 			return Report{}, err
 		}
 		incomplete(s.Completeness)
+		r.Skills = append(r.Skills, skillPath(s.Path))
 		for _, is := range s.Issues {
 			if err := worse(is.Severity, false); err != nil {
 				return Report{}, err
@@ -169,6 +174,27 @@ func Decode(b []byte) (Report, error) {
 	}
 	r.Findings = all
 	return r, nil
+}
+
+// scanRoot is where the Job's wrapper copies the input: /skills/<skill> becomes /tmp/in/<skill>.
+const scanRoot = "/tmp/in/"
+
+// skillPath is a report's skills[].path as an input directory names it: relative to the wrapper's
+// copy, cleaned.
+func skillPath(p string) string {
+	return strings.TrimPrefix(path.Clean(strings.TrimPrefix(p, scanRoot)), "./")
+}
+
+// Covers is whether r lists every skill directory of files (an Input's, keyed <skill>/<path>): a
+// report that leaves one out gave no verdict on it, whatever it says of the others.
+func (r Report) Covers(files map[string][]byte) bool {
+	for p := range files {
+		dir, _, _ := strings.Cut(p, "/")
+		if !slices.Contains(r.Skills, dir) {
+			return false
+		}
+	}
+	return true
 }
 
 // Outcome is r's verdict: high for HIGH or CRITICAL, findings for LOW or MEDIUM, clean for NONE;

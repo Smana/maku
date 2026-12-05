@@ -47,7 +47,7 @@ func TestANilSetCountsNoSkillRequest(t *testing.T) {
 func TestSkillScansAreCountedWithAClosedOutcome(t *testing.T) {
 	ctx := t.Context()
 	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
-	for _, o := range []string{"clean", "findings", "high", "failed", "overridden", "unwired", "bogus"} {
+	for _, o := range []string{"clean", "findings", "high", "failed", "overridden", "unwired", "not_run", "bogus"} {
 		s.SkillScan(ctx, o)
 	}
 	s.SkillScanDuration(ctx, 42)
@@ -55,6 +55,7 @@ func TestSkillScansAreCountedWithAClosedOutcome(t *testing.T) {
 	body := scrape()
 	for _, want := range []string{
 		`maku_factory_skill_scans_total{outcome="clean"} 1`,
+		`maku_factory_skill_scans_total{outcome="not_run"} 1`,
 		`maku_factory_skill_scans_total{outcome="findings"} 1`,
 		`maku_factory_skill_scans_total{outcome="high"} 1`,
 		`maku_factory_skill_scans_total{outcome="failed"} 1`,

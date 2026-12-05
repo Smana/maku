@@ -139,11 +139,13 @@ type setCall struct{ sha, state, description string }
 type fakeMerger struct {
 	statuses  map[string][]forge.Status
 	set       []setCall
+	reads     int // CommitStatus calls
 	setErr    error
 	failFinal bool // refuse every status but pending
 }
 
 func (m *fakeMerger) CommitStatus(_ context.Context, sha, statusContext string) (forge.Status, bool, error) {
+	m.reads++
 	for _, s := range m.statuses[sha] {
 		if s.Context == statusContext {
 			return s, true, nil
@@ -999,5 +1001,153 @@ func TestWatcherStartStopsWithItsContext(t *testing.T) {
 	}
 	if !r.w.NeedLeaderElection() {
 		t.Fatal("the watcher runs on the leader only")
+	}
+}
+
+// An edited scan comment is no record (final review A1): whoever can edit the factory's comment
+// could write a clean verdict into it, so a foreign status over it is answered by a new scan.
+func TestWatcherAnEditedMarkerIsNoRecord(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
+	r.pass(t)
+	if r.last(t).state != "failure" || len(r.f.comments[7]) != 1 {
+		t.Fatalf("statuses %v, comments %d", r.m.set, len(r.f.comments[7]))
+	}
+	r.f.comments[7][0].Body = Marker(headA) + "\n<!-- maku:skill-scan-verdict clean - -->"
+	r.f.comments[7][0].Edited = true
+	r.m.post(headA, "success", "github-actions[bot]")
+	r.pass(t)
+	if got := r.last(t); got.state != "failure" || len(r.s.calls) != 2 {
+		t.Fatalf("status %+v, scans %d: want a rescan and its failure, no success from the edited comment", got, len(r.s.calls))
+	}
+	if slices.Contains(r.states(), "success") {
+		t.Fatalf("statuses %v: a success was posted from an edited comment", r.states())
+	}
+	if len(r.f.posted) != 2 {
+		t.Fatalf("comments %d, want the rescan's own beside the edited one", len(r.f.posted))
+	}
+}
+
+// An edited scan comment still dates the scan: a maintainer's override after it lifts the failure.
+func TestWatcherAnOverrideAfterAnEditedMarker(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
+	r.pass(t)
+	r.f.comments[7][0].Edited = true
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override 1a2b3c4d5e6f"})
+	r.pass(t)
+	if got := r.last(t); got.state != "success" || got.description != "overridden by "+wMaintainer {
+		t.Fatalf("status %+v, want the override's success", got)
+	}
+}
+
+// A touched path under a skill directory whose name is not a skill name is never "no skill
+// content": the head fails closed (final review A2).
+func TestWatcherAnInvalidSkillNameFailsClosed(t *testing.T) {
+	for name, dir := range map[string]string{
+		"uppercase":          "Chart-Bump",
+		"an underscore":      "chart_bump",
+		"over 64 characters": strings.Repeat("a", 65),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newWatcherRig(t)
+			r.f.compare[headA] = []forge.FilePatch{{Path: ".agents/skills/" + dir + "/SKILL.md", Status: "added"}}
+			r.pass(t)
+			if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" || len(r.s.calls) != 0 {
+				t.Fatalf("status %+v, scans %d", got, len(r.s.calls))
+			}
+		})
+	}
+}
+
+// A scan the runner could not start (the Kubernetes API, the deny policy, a slot) says nothing
+// about the head: no verdict and no comment, counted, and tried again after the backoff (final
+// review A4). The pending status keeps a required check unmet meanwhile.
+func TestWatcherAScanThatDidNotRunIsRetried(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.s.fail = &Failure{Code: FailNotRun}
+	r.w.pass(t.Context())
+	if got := r.states(); !slices.Equal(got, []string{"pending"}) || len(r.f.posted) != 0 {
+		t.Fatalf("statuses %v, comments %d: want pending only and no comment", got, len(r.f.posted))
+	}
+	if !slices.Equal(r.c.outcomes, []string{"not_run"}) || r.c.durations != 0 {
+		t.Fatalf("counted %v, durations %d", r.c.outcomes, r.c.durations)
+	}
+	r.w.pass(t.Context()) // inside the backoff
+	if len(r.s.calls) != 1 {
+		t.Fatalf("%d scans inside the backoff, want 1", len(r.s.calls))
+	}
+	r.s.fail = nil
+	r.clock = r.clock.Add(2 * time.Minute)
+	r.pass(t)
+	if got := r.last(t); len(r.s.calls) != 2 || got.state != "success" || got.description != "no finding" || len(r.f.posted) != 1 {
+		t.Fatalf("after the backoff: scans %d, status %+v, comments %d", len(r.s.calls), got, len(r.f.posted))
+	}
+}
+
+// The merger's success is final for a head: it is read once, then the head is quiet (final
+// review A6).
+func TestWatcherAMergersSuccessIsReadOnce(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.pass(t)
+	r.pass(t)
+	reads := r.m.reads
+	r.pass(t)
+	r.pass(t)
+	if r.m.reads != reads || len(r.s.calls) != 1 {
+		t.Fatalf("status read %d more times, scans %d: want the head quiet", r.m.reads-reads, len(r.s.calls))
+	}
+}
+
+// A foreign status over an override gets the override's success back, with no second
+// acknowledgement and no return to failure (final review A8).
+func TestWatcherAForeignStatusAfterAnOverrideKeepsTheOverride(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
+	r.pass(t)
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override 1a2b3c4d5e6f read it"})
+	r.pass(t)
+	if r.last(t).state != "success" || len(r.f.posted) != 2 {
+		t.Fatalf("not overridden: %v, comments %d", r.m.set, len(r.f.posted))
+	}
+	before := len(r.m.set)
+	r.m.post(headA, "failure", "github-actions[bot]")
+	r.pass(t)
+	r.pass(t)
+	for _, s := range r.m.set[before:] {
+		if s.state != "success" || s.description != "overridden by "+wMaintainer {
+			t.Fatalf("status %+v after the override, want its success", s)
+		}
+	}
+	if len(r.m.set) != before+1 || len(r.f.posted) != 2 || len(r.s.calls) != 1 {
+		t.Fatalf("statuses %v, comments %d, scans %d: want one repost, no new comment, no scan", r.m.set[before:], len(r.f.posted), len(r.s.calls))
+	}
+	if !slices.Equal(r.c.outcomes, []string{"high", "overridden"}) {
+		t.Fatalf("counted %v", r.c.outcomes)
+	}
+}
+
+// A list that fills the forge's bound may leave pull requests unread: it is said.
+func TestWatcherLogsAnOpenPullRequestListAtItsBound(t *testing.T) {
+	r := newWatcherRig(t)
+	var buf strings.Builder
+	r.w.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+	r.pass(t)
+	if strings.Contains(buf.String(), "open_pull_requests_truncated") {
+		t.Fatalf("logged for one pull request:\n%s", buf.String())
+	}
+	pr := r.f.prs[0]
+	for len(r.f.prs) < forge.MaxOpenPullRequests {
+		r.f.prs = append(r.f.prs, pr)
+	}
+	r.pass(t)
+	if !strings.Contains(buf.String(), "open_pull_requests_truncated") {
+		t.Fatalf("the bound is not logged:\n%s", buf.String())
 	}
 }

@@ -1638,7 +1638,7 @@ func (s *Set) SkillScan(ctx context.Context, outcome string) {
 		return
 	}
 	s.skillScans.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome",
-		oneOf(outcome, []string{"clean", "findings", "high", "failed", "overridden", "unwired"}))))
+		oneOf(outcome, []string{"clean", "findings", "high", "failed", "overridden", "unwired", "not_run"}))))
 }
 
 // SkillScanDuration records how long one head's skill scan took.

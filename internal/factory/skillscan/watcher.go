@@ -168,6 +168,10 @@ func (w *Watcher) repository(ctx context.Context, rc *config.Repository) {
 		w.Log.Warn("skill scan: open pull requests unreadable", "repository", rc.Name, "err", err)
 		return
 	}
+	if len(prs) >= forge.MaxOpenPullRequests {
+		w.Log.Warn("skill scan: the open pull requests fill the list read; the rest are not scanned this pass",
+			"repository", rc.Name, "code", "open_pull_requests_truncated", "read", len(prs))
+	}
 	def := &defaultRef{}
 	for _, pr := range prs {
 		if ctx.Err() != nil {
@@ -282,6 +286,9 @@ func (h *head) run(ctx context.Context) {
 			return
 		}
 	case "pending": // a restart left the scan unfinished: scan again, the Runner reuses its Job
+	case "success":
+		w.quiet.put(h.key, struct{}{}) // final for this head: not read again, also after a restart's first read
+		return
 	default:
 		return // the merger's verdict stands
 	}
@@ -300,19 +307,41 @@ func (h *head) comments(ctx context.Context) ([]forge.Comment, error) {
 	return h.cs, nil
 }
 
-// marker is the factory App's newest scan comment for this head: a marker anyone else posts is
-// no record.
+// marker is the factory App's newest scan comment for this head, the record of its verdict: a
+// marker anyone else posts is no record, and neither is one edited since, whose verdict line is
+// whatever its editor wrote.
 func (h *head) marker(cs []forge.Comment) (forge.Comment, bool) {
+	return h.scanComment(cs, false)
+}
+
+// scanComment is marker, with edited comments read too when edited is set: an edit changes what a
+// comment says, never when the scan it dates was posted, which is all an override reads of it.
+func (h *head) scanComment(cs []forge.Comment, edited bool) (forge.Comment, bool) {
 	login := ""
 	if h.w.FactoryLogin != nil {
 		login = h.w.FactoryLogin()
 	}
 	for _, c := range cs {
-		if login != "" && forge.SameLogin(c.Author, login) && strings.HasPrefix(c.Body, Marker(h.pr.HeadSHA)) {
+		if login != "" && forge.SameLogin(c.Author, login) && strings.HasPrefix(c.Body, Marker(h.pr.HeadSHA)) && (edited || !c.Edited) {
 			return c, true
 		}
 	}
 	return forge.Comment{}, false
+}
+
+// overrider is the maintainer whose /factory skill-override names this head: unedited, and newer
+// than the head's scan comment mk (S2, I1). cs is newest first.
+func (h *head) overrider(cs []forge.Comment, mk forge.Comment) (string, bool) {
+	for _, c := range cs {
+		if !c.At.After(mk.At) {
+			break // the rest predate the scan
+		}
+		prefix, _, ok := ParseOverride(c.Body)
+		if ok && !c.Edited && h.rc.IsMaintainer(c.Author) && strings.HasPrefix(h.pr.HeadSHA, prefix) {
+			return c.Author, true
+		}
+	}
+	return "", false
 }
 
 // verdictRE is the hidden line a scan comment records its verdict in.
@@ -326,7 +355,9 @@ func verdictLine(o Outcome, code string) string {
 }
 
 // repost answers a foreign status on the head (C2): the merger's verdict, as this head's scan
-// comment records it, posted again. False when no comment records one: the head is scanned.
+// comment records it, posted again. False when no comment records one, an edited one included:
+// the head is scanned. A failure a maintainer has overridden since comes back as the override's
+// success, which was acknowledged when it was first recorded.
 func (h *head) repost(ctx context.Context) bool {
 	cs, err := h.comments(ctx)
 	if err != nil {
@@ -348,6 +379,12 @@ func (h *head) repost(ctx context.Context) bool {
 		return false
 	}
 	state, desc := Status(o, code, "")
+	if state == "failure" {
+		if by, ok := h.overrider(cs, mk); ok {
+			o = OutcomeOverridden
+			state, desc = Status(o, "", by)
+		}
+	}
 	h.log().Info("skill scan: a foreign status replaced by the merger's verdict", "outcome", string(o))
 	h.post(ctx, state, desc)
 	return true
@@ -361,29 +398,23 @@ func (h *head) override(ctx context.Context) {
 		h.log().Warn("skill scan: comments unreadable", "err", err)
 		return
 	}
-	mk, ok := h.marker(cs)
+	mk, ok := h.scanComment(cs, true)
 	if !ok {
 		return // no scan comment to be newer than
 	}
-	for _, c := range cs {
-		if !c.At.After(mk.At) {
-			return // newest first: the rest predate the scan
-		}
-		prefix, _, ok := ParseOverride(c.Body)
-		if !ok || c.Edited || !h.rc.IsMaintainer(c.Author) || !strings.HasPrefix(h.pr.HeadSHA, prefix) {
-			continue
-		}
-		state, desc := Status(OutcomeOverridden, "", c.Author)
-		if !h.post(ctx, state, desc) {
-			return
-		}
-		if _, err := h.f.CommentWithID(ctx, h.pr.Number, fmt.Sprintf("Override by @%s recorded for %s.", c.Author, h.pr.HeadSHA[:12])); err != nil {
-			h.log().Warn("skill scan: override acknowledgement not posted", "err", err)
-		}
-		h.log().Info("skill scan overridden", "maintainer", c.Author)
-		h.w.count(ctx, string(OutcomeOverridden))
+	by, ok := h.overrider(cs, mk)
+	if !ok {
 		return
 	}
+	state, desc := Status(OutcomeOverridden, "", by)
+	if !h.post(ctx, state, desc) {
+		return
+	}
+	if _, err := h.f.CommentWithID(ctx, h.pr.Number, fmt.Sprintf("Override by @%s recorded for %s.", by, h.pr.HeadSHA[:12])); err != nil {
+		h.log().Warn("skill scan: override acknowledgement not posted", "err", err)
+	}
+	h.log().Info("skill scan overridden", "maintainer", by)
+	h.w.count(ctx, string(OutcomeOverridden))
 }
 
 // post sets the merger's status on the head; a refusal backs the head off and reports the
@@ -466,6 +497,16 @@ func (h *head) scan(ctx context.Context) {
 		r, f := w.Runner.Scan(ctx, Input{Repo: h.rc.Name, Number: h.pr.Number, Head: h.pr.HeadSHA, Files: in})
 		if ctx.Err() != nil {
 			return // stopping: the pending status stays, and the next leader scans again
+		}
+		if f != nil && f.Code == FailNotRun {
+			// The scan could not be started or followed: that says nothing about the head, and a
+			// failure status is never scanned again. Post no verdict and retry after the backoff;
+			// the pending status keeps a required check unmet meanwhile. Counted, so a deny policy
+			// that is missing does not block every skill pull request in silence.
+			h.log().Warn("skill scan: the scan did not run; retried after the backoff", "code", FailNotRun)
+			w.count(ctx, FailNotRun)
+			w.backOff(h.key)
+			return
 		}
 		rep, fail = &r, f
 	}
@@ -595,8 +636,9 @@ func (h *head) collect(ctx context.Context, dirs []string) (map[string][]byte, m
 
 // skillDirs is the sorted skill directory names files touch (a rename's old path included), valid
 // names only; whether any path is .agents/skills or under it (as the gate's touchesSkills reads);
-// and whether a changed path is .agents, .agents/skills or .agents/skills/<name> itself: a
-// directory is never listed as changed, so that path is a file, a link or a submodule on one side.
+// and whether a changed path has a shape no scan reads: .agents, .agents/skills or
+// .agents/skills/<name> itself (a directory is never listed as changed, so that path is a file, a
+// link or a submodule on one side), or a path under a directory whose name is no skill name.
 func skillDirs(files []forge.FilePatch) (dirs []string, touched, shape bool) {
 	for _, f := range files {
 		for _, p := range []string{f.Path, f.Previous} {
@@ -614,7 +656,11 @@ func skillDirs(files []forge.FilePatch) (dirs []string, touched, shape bool) {
 				shape = true
 				continue
 			}
-			if skills.ValidName(name) && path.Clean(rest) == rest && !slices.Contains(dirs, name) {
+			if !skills.ValidName(name) || path.Clean(rest) != rest {
+				shape = true // no skill a run could load, and no directory the scanner is given
+				continue
+			}
+			if !slices.Contains(dirs, name) {
 				dirs = append(dirs, name)
 			}
 		}

@@ -68,7 +68,7 @@ func omitted(t *testing.T) []byte {
 }
 
 func scanInput() Input {
-	return Input{Repo: "o/r", Number: 7, Head: "abc123", Files: map[string][]byte{"lint/SKILL.md": []byte("# lint\n")}}
+	return Input{Repo: "o/r", Number: 7, Head: "abc123", Files: map[string][]byte{"clean-skill/SKILL.md": []byte("# lint\n")}}
 }
 
 func ciliumDeny(ns string) *unstructured.Unstructured {
@@ -196,7 +196,9 @@ func TestRunnerScan(t *testing.T) {
 	npSpec := spec()
 	npSpec.Isolation = config.SkillScanIsolationNetworkPolicy
 	big := scanInput()
-	big.Files["lint/big.bin"] = bytes.Repeat([]byte{0xff}, int(spec().MaxInputBytes))
+	big.Files["clean-skill/big.bin"] = bytes.Repeat([]byte{0xff}, int(spec().MaxInputBytes))
+	two := scanInput()
+	two.Files["other/SKILL.md"] = []byte("# other\n")
 	bad := scanInput()
 	bad.Files["../escape"] = []byte("x")
 
@@ -239,6 +241,8 @@ func TestRunnerScan(t *testing.T) {
 			logs: &fakeLogs{b: nil}, code: FailLogUnreadable, created: true, readsLogs: true},
 		"skills omitted by the scanner": {policy: []client.Object{ciliumDeny(ns)}, cond: batchv1.JobComplete,
 			logs: &fakeLogs{b: omitted(t)}, code: FailInputTooLarge, created: true, readsLogs: true},
+		"a report that leaves an input directory out": {in: two, policy: []client.Object{ciliumDeny(ns)}, cond: batchv1.JobComplete,
+			logs: &fakeLogs{b: fixture(t, "clean.json")}, code: FailJobFailed, created: true, readsLogs: true},
 		"input too large": {in: big, policy: []client.Object{ciliumDeny(ns)}, cond: batchv1.JobComplete,
 			logs: &fakeLogs{}, code: FailInputTooLarge},
 		"an invalid path": {in: bad, policy: []client.Object{ciliumDeny(ns)}, cond: batchv1.JobComplete,
@@ -435,5 +439,24 @@ func TestRunnerContextEndsWaitingForSlot(t *testing.T) {
 	}
 	if k := rec.kinds(); len(k) != 0 {
 		t.Fatalf("created %v", k)
+	}
+}
+
+// A Job the API server stops answering for was not shown to fail: the scan did not run to an
+// answer, which the watcher retries, where a timeout would hold the head for good.
+func TestRunnerAnAPIErrorWhileWaitingIsNotRun(t *testing.T) {
+	ns := spec().Namespace
+	c := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(ciliumDeny(ns)).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if _, ok := o.(*batchv1.Job); ok {
+				return errors.New("boom")
+			}
+			return c.Get(ctx, key, o, opts...)
+		},
+	}).Build()
+	r := newRunner(c, &fakeLogs{}, spec(), 1)
+	r.Now = stepClock(time.Minute)
+	if _, f := r.Scan(context.Background(), scanInput()); f == nil || f.Code != FailNotRun {
+		t.Fatalf("failure = %+v, want %q", f, FailNotRun)
 	}
 }

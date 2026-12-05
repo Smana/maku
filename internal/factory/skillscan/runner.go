@@ -44,6 +44,10 @@ type Runner struct {
 // it starts nothing unless the configured deny policy exists (R15), and it deletes the Job and its
 // ConfigMaps, whatever the outcome, with a detached context bounded at 10 s. A Job already under
 // Name is read only when its annotations match in's head; another is deleted and the scan fails.
+//
+// FailNotRun is the one code that says nothing about the head: the scan could not be started or
+// followed (the Kubernetes API, the deny policy, a slot), so the caller retries it. A report that
+// does not cover every input directory is FailJobFailed.
 func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 	objs, err := Build(in, r.Spec)
 	switch {
@@ -52,27 +56,32 @@ func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 	case errors.Is(err, ErrInvalidPath):
 		return Report{}, r.fail(in, "", FailInputUnreadable)
 	case err != nil:
-		return Report{}, r.fail(in, "", FailNotRun)
+		return Report{}, r.notRun(in, "", "build")
 	}
 	name := objs.Job.Name
 	select {
 	case r.Slots <- struct{}{}:
 		defer func() { <-r.Slots }()
 	case <-ctx.Done():
-		return Report{}, r.fail(in, name, FailNotRun)
+		return Report{}, r.notRun(in, name, "slot_wait_cancelled")
 	}
 	if !r.isolated(ctx) { // no pod starts unless the deny policy already selects it
-		return Report{}, r.fail(in, name, FailNotRun)
+		return Report{}, r.notRun(in, name, "deny_policy_absent")
 	}
 
 	job, code := r.start(ctx, in, objs)
 	if job != nil {
 		defer r.cleanup(ctx, objs)
 	}
+	if code == FailNotRun {
+		return Report{}, r.notRun(in, name, "kubernetes_api")
+	}
 	if code != "" {
 		return Report{}, r.fail(in, name, code)
 	}
-	if code = r.wait(ctx, job, r.Now().Add(r.Spec.Timeout+30*time.Second)); code != "" {
+	if code = r.wait(ctx, job, r.Now().Add(r.Spec.Timeout+30*time.Second)); code == FailNotRun {
+		return Report{}, r.notRun(in, name, "wait")
+	} else if code != "" {
 		return Report{}, r.fail(in, name, code)
 	}
 	b, err := r.Logs.JobLog(ctx, job.Namespace, job.Name, MaxReport+1)
@@ -86,7 +95,17 @@ func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 	case err != nil:
 		return Report{}, r.fail(in, name, FailLogUnreadable)
 	}
+	if !rep.Covers(in.Files) { // a directory the scanner skipped has no verdict
+		return Report{}, r.fail(in, name, FailJobFailed)
+	}
 	return rep, nil
+}
+
+// notRun is fail for FailNotRun, with the closed cause an operator needs: build,
+// slot_wait_cancelled, deny_policy_absent, kubernetes_api or wait.
+func (r *Runner) notRun(in Input, job, cause string) *Failure {
+	r.Log.Warn("skill scan not run", "job", job, "number", in.Number, "code", FailNotRun, "cause", cause)
+	return &Failure{Code: FailNotRun}
 }
 
 // fail logs a failure by ids and code only and returns it.
@@ -140,7 +159,8 @@ func (r *Runner) start(ctx context.Context, in Input, objs Objects) (*batchv1.Jo
 }
 
 // wait reads job every Poll until it completes, fails or deadline passes, and returns the failure
-// code, or "" for a complete Job.
+// code, or "" for a complete Job. A deadline that passes on a read the API server refused is
+// FailNotRun, not a timeout: the Job was not seen to run out of time.
 func (r *Runner) wait(ctx context.Context, job *batchv1.Job, deadline time.Time) string {
 	poll := r.Poll
 	if poll <= 0 {
@@ -170,6 +190,9 @@ func (r *Runner) wait(ctx context.Context, job *batchv1.Job, deadline time.Time)
 			}
 		}
 		if !r.Now().Before(deadline) {
+			if err != nil {
+				return FailNotRun
+			}
 			return FailTimeout
 		}
 		t := time.NewTimer(poll)
