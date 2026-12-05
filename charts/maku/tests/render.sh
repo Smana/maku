@@ -158,6 +158,26 @@ localrec="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set
   --set-json broker.human.skillRecommendations='{}')"
 out="$localrec"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (.mode == "local" and (.skillRecommendations.url | test("/clients/recommender/v1$")) and (.skillRecommendations.apiKeyFile | test("/recommender$")) and (keys | sort | join(",")) == "mode,skillRecommendations")' 'local mode keeps skillRecommendations, with the recommender route and token'
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'local mode projects the recommender token'
+# Find more reads a repository's visibility through the factory App (trial 4 T4-5): with
+# skillRecommendations, the chart mounts broker.factoryApp.existingSecret and names it in
+# ROOMS_GITHUB_APP_DIR, local mode included; the broker's egress reaches GitHub's API.
+appdir='select(.metadata.name=="room-broker") | .spec.template.spec | ((.containers[0].env[] | select(.name == "ROOMS_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app") and (.volumes[] | select(.name == "factory-app") | (.secret.secretName == "agent-factory-github" and .secret.defaultMode == "0440")) and (.containers[0].volumeMounts[] | select(.name == "factory-app") | (.mountPath == "/etc/room-broker/factory-app" and .readOnly)))'
+ykind Deployment "$appdir" 'local mode with skillRecommendations mounts the factory App and sets ROOMS_GITHUB_APP_DIR'
+[[ "$(yq ea 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "room-broker")' - <<<"$out" | yq '[.spec.egress[] | select(.toFQDNs != null) | .toFQDNs[].matchName] | join(",")' -)" == "api.github.com" ]] || { echo "FAIL: Find more's visibility read: the broker may reach api.github.com" >&2; fail=1; }
+out="$q"
+ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name=="factory-app")' 'no skillRecommendations, no factory App mount'
+# a values file that already mounts the App (the install wizard's extraEnv) keeps its own, alone
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set-json broker.human.skillRecommendations='{}' \
+  --set-json 'broker.extraEnv=[{"name":"ROOMS_GITHUB_APP_DIR","value":"/etc/maku/github-app"}]')"
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec | ((.containers[0].env | map(select(.name == "ROOMS_GITHUB_APP_DIR")) | (length == 1 and .[0].value == "/etc/maku/github-app")) and (.volumes | map(select(.name == "factory-app")) | length == 0))' 'extraEnv naming ROOMS_GITHUB_APP_DIR: the chart adds no second one'
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set-json broker.human.skillRecommendations='{}' --set broker.factoryApp.existingSecret=)"
+ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name=="factory-app")' 'broker.factoryApp.existingSecret empty: no mount'
+# local mode renders only skillRecommendations of human: a half-set pair in another block is not read (M4)
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
+  --set-json broker.human.skillRecommendations='{}' --set broker.human.intake.plan.enabled=true \
+  --set broker.human.intake.plan.url=https://planner.example/v1)" || { echo "FAIL: local mode fails on a half-set pair in a block it does not render" >&2; fail=1; }
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (keys | sort | join(",")) == "mode,skillRecommendations"' 'local mode with an unrelated block: still mode and skillRecommendations only'
 # ALLOW_UNSANDBOXED=1's overrides never reach the broker pod
 out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set sandbox.unsafeAllowRunc=true \
   --set sandbox.runtimeClassName= --set runController.createRuntimeClass=false)"
@@ -420,6 +440,7 @@ mgrec="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runC
 out="$mgrec"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.human.skillRecommendations.url | test("/clients/recommender/v1$")) and (.human.skillRecommendations.apiKeyFile | test("/recommender$")))' 'modelGateway: an empty skillRecommendations gets the recommender route and its projected token'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'modelGateway: skillRecommendations projects the recommender token, and the internal one only when enabled'
+ykind Deployment "$appdir" 'oidc mode with skillRecommendations mounts the factory App too'
 brokercfg "$mgrec" >"$mgtmp/recommender-gateway.yaml"
 go run ./tests/loadconfig broker "$mgtmp/recommender-gateway.yaml" || fail=1
 brokercfg "$localrec" >"$mgtmp/recommender-local.yaml"

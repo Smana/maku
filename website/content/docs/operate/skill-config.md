@@ -12,6 +12,13 @@ Three optional blocks, all off until set.
 **`human.skillRecommendations`** (the broker) turns on **Find more** on the Skills tab. Without it the
 rule cards still show.
 
+Find more also needs the factory App (`ROOMS_GITHUB_APP_DIR`): it reads each repository's visibility
+through the App to pick the public or the internal route. Without the App every repository reads as
+private, and Find more answers 403. With `human.skillRecommendations` set, the maku chart mounts
+`broker.factoryApp.existingSecret` (`agent-factory-github` by default) in mode `local` too, so
+`task demo` needs no extra values. A values file whose `broker.extraEnv` already sets
+`ROOMS_GITHUB_APP_DIR` keeps its own mount.
+
 | Key | Meaning |
 |---|---|
 | `url` | the model gateway's chat/completions route |

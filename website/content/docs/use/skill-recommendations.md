@@ -51,7 +51,8 @@ Each card lists its evidence. A maintainer can:
   review verdicts, failing check names, changed directories). Summaries only: no code and no
   message text, redacted before they leave the broker. Maintainers only, once per repository per
   hour (a pass that fails also uses the hour), and a daily cap across repositories
-  (`dailyPasses`, 20 by default). It needs `human.skillRecommendations` in the broker's config; see
+  (`dailyPasses`, 20 by default). It needs `human.skillRecommendations` in the broker's config and the factory App mounted in the
+  broker, which reads each repository's visibility through it; see
   [Skill recommendations, the scan and trusted sources](../operate/skill-config.md).
 
 ## The outcome line

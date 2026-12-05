@@ -46,9 +46,9 @@ data:
     human:
       mode: local
       {{- /* The one human block mode local accepts beyond mode: Find more, its gateway route filled in. */}}
-      {{- with (include "ap.human" . | fromYaml).skillRecommendations }}
-      skillRecommendations:
-        {{- toYaml . | nindent 8 }}
+      {{- $sr := include "ap.skillRecommendations" . | fromJson }}
+      {{- if hasKey $sr "block" }}
+      skillRecommendations: {{- toYaml $sr.block | nindent 8 }}
       {{- end }}
     {{- else }}
     human:

@@ -281,6 +281,14 @@ broker:
     # secretName: that Secret also holds the broker's tls.key.
     caSecretName: room-broker-ca
     issuerRef: {kind: ClusterIssuer, name: ""}
+  # The factory App's Secret (keys app_id, private_key; the umbrella's maku-factory.apps.factory.existingSecret).
+  # With human.skillRecommendations set, mode local included, the chart mounts it read-only at
+  # /etc/room-broker/factory-app and sets ROOMS_GITHUB_APP_DIR: Find more reads each repository's
+  # visibility through it, and without it every repository reads as private (403). The broker's
+  # egress then reaches api.github.com on 443. Skipped when extraEnv already sets ROOMS_GITHUB_APP_DIR
+  # (the install wizard mounts the App itself); "" mounts nothing.
+  factoryApp:
+    existingSecret: agent-factory-github
   # The model gateway's clients listener (charts/maku-gateway, docs/gateway.md): the planner, the
   # Slack intent classifier and the skill recommender (Find more) call it with a projected ServiceAccount token each (audience
   # <audiencePrefix>.client.planner and .client.classifier, 3600 s, read at use), never a static key.
