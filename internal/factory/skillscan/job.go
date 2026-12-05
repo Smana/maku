@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package skillscan
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// ChunkBytes bounds one input ConfigMap's file bytes, under the API server's 1 MiB object cap.
+const ChunkBytes = 768 << 10
+
+// LabelKey marks a scan's Job, pod and ConfigMaps; its value is Name. The chart's deny policy
+// (DenyPolicyName) selects every pod carrying it, so Build adds no policy of its own: Cilium allows
+// add up and an empty egress list denies nothing, while a deny overrides any allow.
+const LabelKey = "maku.ogenki.io/skill-scan"
+
+// DenyPolicyName is the chart's policy that denies a scan pod all ingress and egress.
+const DenyPolicyName = "maku-skill-scan-deny"
+
+// ErrInputTooLarge is an input over JobSpec.MaxInputBytes, or one file over ChunkBytes.
+var ErrInputTooLarge = errors.New("skillscan: input too large")
+
+// ErrInvalidPath is an input path that is not a plain relative <skill>/<path>.
+var ErrInvalidPath = errors.New("skillscan: invalid input path")
+
+// Input is a head's skill files, keyed <skill>/<path> as the pull request names them (untrusted).
+type Input struct {
+	Repo   string
+	Number int
+	Head   string
+	Files  map[string][]byte
+}
+
+// JobSpec is the deployment's scan settings.
+type JobSpec struct {
+	Namespace, Image, ServiceAccount, RuntimeClass string
+	Timeout                                        time.Duration
+	MaxInputBytes                                  int64
+}
+
+// Objects are a scan's Job and the ConfigMaps holding its input. The caller creates the Job, then
+// the ConfigMaps owned by it.
+type Objects struct {
+	Job        *batchv1.Job
+	ConfigMaps []*corev1.ConfigMap
+}
+
+const (
+	runAsUser = 65532
+	ttl       = 300
+	// maxSegment is the longest path segment a filesystem takes.
+	maxSegment = 255
+	// minTmp is the floor of the /tmp emptyDir, which holds the input's copy (preflight R3).
+	minTmp = 16 << 20
+	outDir = 16 << 20
+)
+
+// wrapper copies the projected volume first: it is a symlink farm SkillSpector refuses (preflight
+// R3; /skills/* skips the volume's ..data entries). Only exit 0 (clean) and 1 (score over 50) leave
+// a report; it is the log's only content. A failed copy or scan exits non-zero and prints nothing.
+const wrapper = `mkdir /tmp/in && cp -rL /skills/* /tmp/in/ || exit 3; ` +
+	`skillspector scan /tmp/in --recursive --max-skills 4 --no-llm --format json -o /out/report.json >/dev/null 2>&1; ` +
+	`rc=$?; [ "$rc" -le 1 ] || exit "$rc"; exec cat /out/report.json`
+
+// Name is the scan's Job name for a head: DNS-1123, deterministic per (repo, number, head).
+func Name(repo string, number int, head string) string {
+	sum := sha256.Sum256([]byte(repo + "\x00" + strconv.Itoa(number) + "\x00" + head))
+	return "skill-scan-" + hex.EncodeToString(sum[:])[:8]
+}
+
+// Build returns a head's scan Job and its input ConfigMaps: files sorted by path, packed into
+// ConfigMaps of at most ChunkBytes under keys f0000…, projected read-only at /skills with their
+// layout restored. The pod mounts no token, carries no credential and runs non-root on a read-only
+// root with no capability.
+func Build(in Input, spec JobSpec) (Objects, error) {
+	paths, err := checkPaths(in.Files)
+	if err != nil {
+		return Objects{}, err
+	}
+	name := Name(in.Repo, in.Number, in.Head)
+	labels := func() map[string]string { return map[string]string{LabelKey: name} }
+
+	var (
+		cms     []*corev1.ConfigMap
+		sources []corev1.VolumeProjection
+		total   int64
+		used    int
+	)
+	for i, p := range paths {
+		b := in.Files[p]
+		total += int64(len(b))
+		if len(b) > ChunkBytes || total > spec.MaxInputBytes {
+			return Objects{}, fmt.Errorf("%w: over %d bytes", ErrInputTooLarge, spec.MaxInputBytes)
+		}
+		if len(cms) == 0 || used+len(b) > ChunkBytes {
+			cms = append(cms, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+				Name: fmt.Sprintf("%s-%d", name, len(cms)), Namespace: spec.Namespace, Labels: labels()}})
+			sources = append(sources, corev1.VolumeProjection{ConfigMap: &corev1.ConfigMapProjection{
+				LocalObjectReference: corev1.LocalObjectReference{Name: cms[len(cms)-1].Name}}})
+			used = 0
+		}
+		used += len(b)
+		cm, src := cms[len(cms)-1], sources[len(sources)-1].ConfigMap
+		key := fmt.Sprintf("f%04d", i)
+		if utf8.Valid(b) {
+			if cm.Data == nil {
+				cm.Data = map[string]string{}
+			}
+			cm.Data[key] = string(b)
+		} else {
+			if cm.BinaryData == nil {
+				cm.BinaryData = map[string][]byte{}
+			}
+			cm.BinaryData[key] = b
+		}
+		src.Items = append(src.Items, corev1.KeyToPath{Key: key, Path: p})
+	}
+
+	tmp := max(2*spec.MaxInputBytes, minTmp)
+	pod := corev1.PodSpec{
+		ServiceAccountName:           spec.ServiceAccount,
+		AutomountServiceAccountToken: ptrTo(false),
+		EnableServiceLinks:           ptrTo(false),
+		RestartPolicy:                corev1.RestartPolicyNever,
+		Containers: []corev1.Container{{
+			Name:    "skillspector",
+			Image:   spec.Image,
+			Command: []string{"/bin/sh", "-c"},
+			Args:    []string{wrapper},
+			SecurityContext: &corev1.SecurityContext{
+				RunAsNonRoot:             ptrTo(true),
+				RunAsUser:                ptrTo(int64(runAsUser)),
+				ReadOnlyRootFilesystem:   ptrTo(true),
+				AllowPrivilegeEscalation: ptrTo(false),
+				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+				SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+			},
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("512Mi")},
+			},
+			VolumeMounts: []corev1.VolumeMount{
+				{Name: "skills", MountPath: "/skills", ReadOnly: true},
+				{Name: "out", MountPath: "/out"},
+				{Name: "tmp", MountPath: "/tmp"},
+			},
+		}},
+		Volumes: []corev1.Volume{
+			{Name: "skills", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+				Sources: sources, DefaultMode: ptrTo(int32(0o444))}}},
+			{Name: "out", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{
+				SizeLimit: resource.NewQuantity(outDir, resource.BinarySI)}}},
+			{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{
+				SizeLimit: resource.NewQuantity(tmp, resource.BinarySI)}}},
+		},
+	}
+	if spec.RuntimeClass != "" {
+		pod.RuntimeClassName = ptrTo(spec.RuntimeClass)
+	}
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: spec.Namespace, Labels: labels()},
+		Spec: batchv1.JobSpec{
+			BackoffLimit:            ptrTo(int32(0)),
+			ActiveDeadlineSeconds:   ptrTo(int64(spec.Timeout.Seconds())),
+			TTLSecondsAfterFinished: ptrTo(int32(ttl)),
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels()},
+				Spec:       pod,
+			},
+		},
+	}
+	return Objects{Job: job, ConfigMaps: cms}, nil
+}
+
+// checkPaths returns the input's paths sorted, or ErrInvalidPath for one that is not
+// <skill>/<path> of plain segments: no absolute path, no "." or "..", no empty segment, no
+// backslash or control byte, no skill directory the wrapper's /skills/* glob would skip, and no
+// file that is also another file's directory.
+func checkPaths(files map[string][]byte) ([]string, error) {
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%w: no file", ErrInvalidPath)
+	}
+	paths := make([]string, 0, len(files))
+	dirs := map[string]bool{}
+	for p := range files {
+		segs := strings.Split(p, "/")
+		if len(segs) < 2 || !utf8.ValidString(p) || strings.HasPrefix(segs[0], ".") {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidPath, p)
+		}
+		for _, s := range segs {
+			if s == "" || s == "." || s == ".." || len(s) > maxSegment || strings.ContainsFunc(s, badRune) {
+				return nil, fmt.Errorf("%w: %q", ErrInvalidPath, p)
+			}
+		}
+		for i := 1; i < len(segs); i++ {
+			dirs[strings.Join(segs[:i], "/")] = true
+		}
+		paths = append(paths, p)
+	}
+	for _, p := range paths {
+		if dirs[p] {
+			return nil, fmt.Errorf("%w: %q is a file and a directory", ErrInvalidPath, p)
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+func badRune(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }
+
+func ptrTo[T any](v T) *T { return &v }
