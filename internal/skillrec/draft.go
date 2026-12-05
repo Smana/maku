@@ -3,7 +3,9 @@
 package skillrec
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -30,15 +32,16 @@ const internalText = "(internal lesson: text not quoted)"
 // sanitize.MaxDraftText.
 const evidenceBudget = sanitize.MaxDraftText - 3<<10
 
+// skillName is a valid skill name, the pattern skillrequest.Parse holds a remove request to.
+var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
 // Issue is a drafted issue: what the hand-off files.
 type Issue struct{ Title, Body string }
 
-// quote is s on one line, defused, cut to n bytes at a rune boundary, with no backtick, bracket or angle bracket: data that
+// quote is s on one line, defused, cut to n bytes at a rune boundary, made sanitize.Inert (no mention, reference, autolink, link, tag or escape): data that
 // can neither close its quote nor open a heading, a fence or a link.
 func quote(s string, n int) string {
-	s, _ = sanitize.Text(strings.Join(strings.Fields(s), " "))
-	s = strings.NewReplacer("`", "'", "[", "'", "]", "'", "<", "'", ">", "'").Replace(s)
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(sanitize.Inert(strings.Join(strings.Fields(s), " "))), " ")
 	if len(s) > n {
 		cut := n
 		for cut > 0 && !utf8.RuneStart(s[cut]) {
@@ -64,6 +67,9 @@ func lessonText(l Lesson, n int) string {
 // list is cut with "and N more" to fit. The body passes sanitize.CheckDraft and skillrequest.Parse;
 // the acceptance headings sit at column 0, where the issue intake reads them.
 func Draft(c Card, publicURL string) (Issue, error) {
+	if c.Removal() && !skillName.MatchString(c.Skill) {
+		return Issue{}, errors.New("skillrec: draft: the skill name is not a valid name")
+	}
 	var b strings.Builder
 	var lessons []string
 	for _, l := range c.Lessons {
@@ -147,7 +153,7 @@ func Draft(c Card, publicURL string) (Issue, error) {
 // Prompt is c as a prompt for a local skill creator (spec, Copy prompt), at most MaxPrompt bytes;
 // "" for a removal card. An internal lesson's text is never in it.
 func Prompt(c Card, repository string) string {
-	if c.Removal() {
+	if c.Removal() || c.Skill != "" && !skillName.MatchString(c.Skill) {
 		return ""
 	}
 	var b strings.Builder

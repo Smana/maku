@@ -123,3 +123,24 @@ func TestCheckNameStaysInertQuotedEvidence(t *testing.T) {
 		t.Fatal("check in title")
 	}
 }
+
+func TestDraftAndPromptKeepUntrustedTextInert(t *testing.T) {
+	for _, v := range []string{"@x", "a/b#1", "#123", "https://evil", "&#64;x", `a\`, "www.evil.example"} {
+		c := Card{Rule: RuleModel, Suggestion: "s " + v, Why: "w " + v, Check: v, Lessons: []Lesson{{Number: 1, Text: "l " + v}}, Rooms: []string{"k2m4p6qa"}}
+		is, err := Draft(c, "https://rooms.example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := is.Body
+		for _, text := range []string{is.Title, body, Prompt(c, "o/r")} {
+			for _, bad := range []string{"@x", "b#1", "#123", "://evil", "&#64;", "www.", `a\"`, "a\\\n"} {
+				if strings.Contains(strings.ReplaceAll(text, "https://rooms.example", ""), bad) {
+					t.Fatalf("%q: %q live in:\n%s", v, bad, text)
+				}
+			}
+		}
+	}
+	if _, err := Draft(Card{Rule: RuleRemoveUnloaded, Skill: "Bad Name"}, "https://r"); err == nil {
+		t.Fatal("an invalid skill name drafted")
+	}
+}
