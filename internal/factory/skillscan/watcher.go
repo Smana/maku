@@ -45,10 +45,8 @@ type Forge interface {
 	OpenPullRequests(ctx context.Context) ([]forge.PRSummary, error)
 	// PullRequest is read after the file list, so a head that moved meanwhile posts nothing.
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
-	// CompareFiles is the head's file list, bound to the head; PullFiles, bound to the pull
-	// request's current head, is the fallback when a compare cannot list it.
+	// CompareFiles is the head's file list, bound to the head: the only list a verdict comes from.
 	CompareFiles(ctx context.Context, base, head string) ([]forge.FilePatch, error)
-	PullFiles(ctx context.Context, number int) ([]forge.FilePatch, error)
 	Tree(ctx context.Context, sha string, recursive bool) ([]forge.TreeEntry, bool, error)
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
 	CommentWithID(ctx context.Context, number int, body string) (int64, error)
@@ -369,20 +367,18 @@ func (h *head) post(ctx context.Context, state, desc string) bool {
 // scan reads the head's skill directories, scans them, comments and posts the verdict.
 func (h *head) scan(ctx context.Context) {
 	w := h.w
+	// Only a list read at the head judges it: no list by pull request number, which reads whatever
+	// head the pull request has now, so a push away and back cannot lend one head another's files.
 	files, err := h.f.CompareFiles(ctx, h.pr.BaseRef, h.pr.HeadSHA)
-	if err != nil { // past a compare's page, or a head a compare cannot reach: GitHub's 3,000-file list
-		files, err = h.f.PullFiles(ctx, h.pr.Number)
-	}
 	var fail *Failure
 	switch {
 	case errors.Is(err, forge.ErrDiffTooLarge):
 		fail = &Failure{Code: FailInputTooLarge} // a cut list cannot show no skill is touched
 	case err != nil:
-		h.log().Warn("skill scan: pull request files unreadable", "err", err)
-		return
+		h.log().Warn("skill scan: the head's files cannot be listed", "code", FailInputUnreadable, "err", err)
+		fail = &Failure{Code: FailInputUnreadable}
 	}
-	// PullFiles reads the pull request's current head: whatever was read, a head that moved since
-	// the listing gets nothing this pass, and the new head is judged on its own next pass.
+	// A head that moved since the listing gets nothing this pass; the new head is judged next pass.
 	if cur, err := h.f.PullRequest(ctx, h.pr.Number); err != nil || cur.HeadSHA != h.pr.HeadSHA {
 		h.log().Info("skill scan: the head moved during the pass; retried next pass", "code", "head_moved")
 		return

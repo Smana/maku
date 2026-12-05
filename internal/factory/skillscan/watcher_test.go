@@ -34,7 +34,6 @@ var errBoom = errors.New("boom")
 type fakeForge struct {
 	now        func() time.Time
 	prs        []forge.PRSummary
-	files      map[int][]forge.FilePatch    // PullFiles, by number: the fallback
 	compare    map[string][]forge.FilePatch // CompareFiles, by head
 	live       string                       // the pull request's head as PullRequest reads it now ("" : the listed one)
 	filesErr   error
@@ -49,18 +48,6 @@ type fakeForge struct {
 }
 
 func (f *fakeForge) OpenPullRequests(context.Context) ([]forge.PRSummary, error) { return f.prs, nil }
-
-func (f *fakeForge) PullFiles(_ context.Context, number int) ([]forge.FilePatch, error) {
-	f.filesCalls++
-	if f.filesErr != nil {
-		return nil, f.filesErr
-	}
-	fs, ok := f.files[number]
-	if !ok {
-		return nil, errors.New("pull files not set")
-	}
-	return fs, nil
-}
 
 func (f *fakeForge) CompareFiles(_ context.Context, base, head string) ([]forge.FilePatch, error) {
 	f.filesCalls++
@@ -204,7 +191,7 @@ func newWatcherRig(t *testing.T) *watcherRig {
 	t.Helper()
 	r := &watcherRig{clock: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}
 	now := func() time.Time { return r.clock }
-	r.f = &fakeForge{now: now, files: map[int][]forge.FilePatch{}, compare: map[string][]forge.FilePatch{}, trees: map[string][]forge.TreeEntry{}, contents: map[string]map[string]string{}}
+	r.f = &fakeForge{now: now, compare: map[string][]forge.FilePatch{}, trees: map[string][]forge.TreeEntry{}, contents: map[string]map[string]string{}}
 	r.m = &fakeMerger{}
 	r.s = &fakeScanner{rep: Report{Version: "2.13.9", Complete: true, Max: "NONE"}}
 	r.c = &fakeCounter{}
@@ -626,18 +613,28 @@ func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	}
 }
 
-func TestWatcherAReadFails(t *testing.T) {
+// No verdict comes from a list not read at the head: a compare that cannot list the head's files
+// fails closed, with no Job, and a later pass never turns it into a success.
+func TestWatcherACompareErrorFailsClosed(t *testing.T) {
 	r := newWatcherRig(t)
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.f.filesErr = errBoom
 	r.pass(t)
-	if len(r.m.set) != 0 || len(r.s.calls) != 0 {
-		t.Fatalf("statuses %v, scans %d", r.m.set, len(r.s.calls))
+	if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" || len(r.s.calls) != 0 {
+		t.Fatalf("status %+v, scans %d", got, len(r.s.calls))
 	}
-	r.f.filesErr = nil
+	if r.f.filesCalls != 1 {
+		t.Fatalf("%d file listings, want the compare only", r.f.filesCalls)
+	}
+}
+
+// A head that touches no skill passes only on a compare read at that head.
+func TestWatcherNoSkillSuccessNeedsTheCompare(t *testing.T) {
+	r := newWatcherRig(t)
+	r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}} // another head's list only
 	r.pass(t)
-	if len(r.s.calls) != 1 || r.last(t).state != "success" {
-		t.Fatalf("not retried: statuses %v, scans %d", r.m.set, len(r.s.calls))
+	if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" {
+		t.Fatalf("status %+v, want failure: headA's files were never listed", got)
 	}
 }
 
@@ -729,21 +726,13 @@ func TestWatcherFinalStatusRefused(t *testing.T) {
 // The verdict binds to the head it read: a head that moved since the listing gets nothing this
 // pass, whichever read saw it.
 func TestWatcherHeadMovedDuringThePass(t *testing.T) {
-	for name, fallback := range map[string]bool{"compare by sha": false, "PullFiles, by number": true} {
-		t.Run(name, func(t *testing.T) {
-			r := newWatcherRig(t)
-			r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
-			r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}}
-			if fallback {
-				delete(r.f.compare, headA)
-				r.f.files[7] = []forge.FilePatch{{Path: "README.md"}} // B's list, read by number
-			}
-			r.f.live = headB // pushed after the listing
-			r.pass(t)
-			if len(r.m.set) != 0 || len(r.s.calls) != 0 || len(r.f.posted) != 0 {
-				t.Fatalf("statuses %v, scans %d, comments %d: want nothing for either head", r.m.set, len(r.s.calls), len(r.f.posted))
-			}
-		})
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}}
+	r.f.live = headB // pushed after the listing
+	r.pass(t)
+	if len(r.m.set) != 0 || len(r.s.calls) != 0 || len(r.f.posted) != 0 {
+		t.Fatalf("statuses %v, scans %d, comments %d: want nothing for either head", r.m.set, len(r.s.calls), len(r.f.posted))
 	}
 }
 
