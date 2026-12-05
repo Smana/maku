@@ -286,19 +286,19 @@ func (s *Server) skillBookkeeping(ctx context.Context, w http.ResponseWriter, re
 	return stops, usage, true
 }
 
-// outcomeUses is repo's room uses over skillrec.OutcomeWindow, grouped by skill, for the outcome
+// outcomeUses is repo's outcome counts over skillrec.OutcomeWindow, by skill, for the outcome
 // line; ok=false without a recommendation store or when they cannot be read, which leaves the lines
 // out and the page whole.
-func (s *Server) outcomeUses(ctx context.Context, repo string, now time.Time) (map[string][]skillrec.RoomUse, bool) {
+func (s *Server) outcomeUses(ctx context.Context, repo string, now time.Time) (map[string]store.SkillOutcome, bool) {
 	if s.Recommendations == nil {
 		return nil, false
 	}
-	rows, err := s.Recommendations.SkillRoomUses(ctx, repo, now.Add(-skillrec.OutcomeWindow))
+	outcomes, err := s.Recommendations.SkillOutcomes(ctx, repo, now.Add(-skillrec.OutcomeWindow))
 	if err != nil {
 		s.log().Warn("skill outcomes unread; no outcome line", "repository", repo, "err", err)
 		return nil, false
 	}
-	return usesBySkill(rows), true
+	return outcomes, true
 }
 
 // listSkills: GET /api/skills?repo=owner/name
@@ -355,7 +355,7 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	if by, ok := s.outcomeUses(ctx, repo, now); ok {
 		for i := range views {
 			if views[i].OnDefaultBranch {
-				views[i].Outcome = skillrec.OutcomeOf(by[views[i].Name]).Line()
+				views[i].Outcome = outcomeOf(by[views[i].Name]).Line(skillrec.OutcomeWindow)
 			}
 		}
 	}
@@ -452,7 +452,7 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	view := skillViewFor(one.Skill, onBranch, stop, usage[name], now)
 	if by, ok := s.outcomeUses(ctx, repo, now); ok && onBranch {
-		view.Outcome = skillrec.OutcomeOf(by[name]).Line()
+		view.Outcome = outcomeOf(by[name]).Line(skillrec.OutcomeWindow)
 	}
 	writeJSON(w, map[string]any{
 		"enabled": true, "repository": repo, "commit": one.Commit, "viewer": viewer,

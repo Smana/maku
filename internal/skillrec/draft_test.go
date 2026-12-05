@@ -144,3 +144,16 @@ func TestDraftAndPromptKeepUntrustedTextInert(t *testing.T) {
 		t.Fatal("an invalid skill name drafted")
 	}
 }
+
+// A remove_worse card's outcome is counted over RemovalWindow: its line says 60 days.
+func TestDraftOfARemoveWorseCardNamesItsWindow(t *testing.T) {
+	o := Outcome{Loaded: Group{Tasks: 5, Merged: 5, Clean: 1}, NotLoaded: Group{Tasks: 5, Merged: 5, Clean: 5}}
+	is, err := Draft(Card{Key: "remove_worse:slow", Rule: RuleRemoveWorse, Skill: "slow", Outcome: &o,
+		Suggestion: "Remove a skill whose runs merge without a revision less often than runs without it"}, "https://rooms.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(is.Body, "- 60 days: loaded in 5 tasks") || strings.Contains(is.Body, "30 days") {
+		t.Fatalf("want the 60-day line:\n%s", is.Body)
+	}
+}

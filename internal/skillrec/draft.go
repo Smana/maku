@@ -100,7 +100,7 @@ func Draft(c Card, publicURL string) (Issue, error) {
 		}
 	}
 	if c.Outcome != nil {
-		ev = append(ev, "- "+c.Outcome.Line())
+		ev = append(ev, "- "+c.Outcome.Line(RemovalWindow)) // only remove_worse carries one
 	}
 	if c.Rule == RuleModel {
 		ev = append(ev, fmt.Sprintf("- Suggested by a model from summaries on %s: \"%s\"", c.At.UTC().Format("2006-01-02"), quote(c.Why, 300)))

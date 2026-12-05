@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,59 +48,91 @@ func (s *Store) RecDismissals(ctx context.Context, repository string) ([]RecDism
 	return out, nil
 }
 
-// maxSkillRoomUses bounds SkillRoomUses' room-skill pairs.
-const maxSkillRoomUses = 2000
+// OutcomeCounts is one group's ended tasks (rooms, RC2) as the outcome line counts them (D41):
+// merged (Verifying, or Done with a merged reason), merged with no run triggered by review or ci,
+// with a first reviewer verdict (approve or changes, RC7), and that verdict approve.
+type OutcomeCounts struct{ Tasks, Merged, Clean, Reviewed, Approved int }
 
-// RoomUseRow is one room's offer of one skill: whether any of its runs loaded it, and the room's
-// last task facts as stored (nil when it has none). The consumer folds them.
-type RoomUseRow struct {
-	Room, Skill string
-	Loaded      bool
-	Facts       json.RawMessage
-}
+// SkillOutcome is one skill's two groups: the ended tasks in which a run loaded it, and those
+// offered it in which none did.
+type SkillOutcome struct{ Loaded, NotLoaded OutcomeCounts }
 
-// skillRoomUsesSQL: the facts lateral keeps the events_task_facts index's predicate verbatim
-// (lastTaskStateSQL), bounded below by the room's fork point as LastTaskState is: a fork's copied
-// prefix holds its source's task, which the source counts already. The fork point is the seq the
-// room's own forked_from record names, the highest such seq in its log (a fork of a fork copies
-// its source's record, at a lower seq naming a lower point); 0 for a room that is no fork.
-const skillRoomUsesSQL = `
+// forkPointSQL is room_id's fork point; its predicate is the events_forked_from index's, verbatim.
+// It reads r.room_id, the enclosing query's column.
+const forkPointSQL = `SELECT coalesce(max(CASE WHEN payload->>'seq' ~ '^[0-9]{1,18}$' THEN (payload->>'seq')::bigint END), 0)
+				FROM events WHERE room_id = r.room_id AND type = 'state_changed' AND payload->>'kind' = 'forked_from'`
+
+// skillOutcomesSQL folds, per skill, every room of the repository with a pin since $2 offering it,
+// in SQL, so no room is cut. The facts are the room's last task facts, read with the
+// events_task_facts index's predicate verbatim (lastTaskStateSQL), above the room's fork point as
+// LastTaskState is: a fork's copied prefix holds its source's task, which the source counts
+// already. The fork point is the seq the room's own forked_from record names, the highest such seq
+// in its log (a fork of a fork copies its source's record, at a lower seq naming a lower point); 0
+// for a room that is no fork; read once per room, through events_forked_from. Facts whose phase is
+// not a string, or whose runs are not an array, count as not ended, as facts that do not decode.
+const skillOutcomesSQL = `
 		WITH offers AS (
-			SELECT p.room_id, e.name, max(p.at) AS at,
+			SELECT p.room_id, e.name,
 			       bool_or(EXISTS (SELECT 1 FROM skill_loads l WHERE l.run_id = p.run_id AND l.name = e.name AND l.outcome = 'served')) AS loaded
 			FROM skill_pins p JOIN skill_pin_entries e ON e.run_id = p.run_id
 			WHERE p.repository = $1 AND p.at >= $2 AND e.offered
-			GROUP BY p.room_id, e.name
-			ORDER BY max(p.at) DESC, p.room_id, e.name
-			LIMIT $3)
-		SELECT o.room_id, o.name, o.loaded, t.payload
-		FROM offers o
-		CROSS JOIN LATERAL (SELECT coalesce(max(CASE WHEN payload->>'seq' ~ '^[0-9]{1,18}$' THEN (payload->>'seq')::bigint END), 0) AS after
-			FROM events WHERE room_id = o.room_id AND type = 'state_changed' AND payload->>'kind' = 'forked_from') f
-		LEFT JOIN LATERAL (SELECT payload FROM events
-			WHERE room_id = o.room_id AND type = 'state_changed' AND payload->>'kind' = 'task' AND seq > f.after
-			ORDER BY seq DESC LIMIT 1) t ON true
-		ORDER BY o.at DESC, o.room_id, o.name`
+			GROUP BY p.room_id, e.name),
+		forks AS (
+			SELECT r.room_id, (`+forkPointSQL+`) AS after
+			FROM (SELECT DISTINCT room_id FROM offers) r),
+		facts AS (
+			SELECT f.room_id, t.payload,
+			       CASE WHEN jsonb_typeof(t.payload->'runs') = 'array' THEN t.payload->'runs' ELSE '[]'::jsonb END AS runs
+			FROM forks f
+			JOIN LATERAL (SELECT payload FROM events
+				WHERE room_id = f.room_id AND type = 'state_changed' AND payload->>'kind' = 'task' AND seq > f.after
+				ORDER BY seq DESC LIMIT 1) t ON true
+			WHERE jsonb_typeof(t.payload->'phase') = 'string'
+			  AND coalesce(jsonb_typeof(t.payload->'runs'), 'null') IN ('array', 'null')
+			  AND t.payload->>'phase' IN ('Done', 'Verifying', 'Escalated', 'Closed', 'Stopped', 'Reverted', 'NoOp', 'Rejected')),
+		tasks AS (
+			SELECT room_id,
+			       (payload->>'phase' = 'Verifying' OR (payload->>'phase' = 'Done'
+			        AND coalesce(payload->>'reason', '') IN ('merged', 'merged_verified', 'merged_unverified'))) AS merged,
+			       EXISTS (SELECT 1 FROM jsonb_array_elements(runs) r WHERE r->>'trigger' IN ('review', 'ci')) AS revised,
+			       (SELECT r->>'verdict' FROM jsonb_array_elements(runs) WITH ORDINALITY x(r, i)
+			        WHERE r->>'role' = 'reviewer' AND r->>'verdict' IN ('approve', 'changes') ORDER BY i LIMIT 1) AS first_review
+			FROM facts)
+		SELECT o.name, o.loaded, count(*),
+		       count(*) FILTER (WHERE t.merged),
+		       count(*) FILTER (WHERE t.merged AND NOT t.revised),
+		       count(*) FILTER (WHERE t.first_review IS NOT NULL),
+		       count(*) FILTER (WHERE t.first_review = 'approve')
+		FROM offers o JOIN tasks t USING (room_id)
+		GROUP BY o.name, o.loaded`
 
-// SkillRoomUses is, per room of repository with a pin since since and per skill that pin offered,
-// whether any run of the room had a served load of it, and the room's last task facts (a fork's
-// own only). At most 2,000 pairs, the newest rooms first.
-func (s *Store) SkillRoomUses(ctx context.Context, repository string, since time.Time) ([]RoomUseRow, error) {
-	rows, err := s.pool.Query(ctx, skillRoomUsesSQL, strings.ToLower(repository), since, maxSkillRoomUses)
+// SkillOutcomes is, per skill offered by a pin of repository since since, the outcome counts of
+// the ended tasks of the rooms holding such a pin: each room counts once per skill, in Loaded when
+// any of its runs had a served load of it. A skill with no ended task has no entry.
+func (s *Store) SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]SkillOutcome, error) {
+	rows, err := s.pool.Query(ctx, skillOutcomesSQL, strings.ToLower(repository), since)
 	if err != nil {
-		return nil, fmt.Errorf("store: skill room uses: %w", err)
+		return nil, fmt.Errorf("store: skill outcomes: %w", err)
 	}
 	defer rows.Close()
-	var out []RoomUseRow
+	out := map[string]SkillOutcome{}
 	for rows.Next() {
-		var u RoomUseRow
-		if err := rows.Scan(&u.Room, &u.Skill, &u.Loaded, &u.Facts); err != nil {
-			return nil, fmt.Errorf("store: skill room uses: %w", err)
+		var name string
+		var loaded bool
+		var c OutcomeCounts
+		if err := rows.Scan(&name, &loaded, &c.Tasks, &c.Merged, &c.Clean, &c.Reviewed, &c.Approved); err != nil {
+			return nil, fmt.Errorf("store: skill outcomes: %w", err)
 		}
-		out = append(out, u)
+		o := out[name]
+		if loaded {
+			o.Loaded = c
+		} else {
+			o.NotLoaded = c
+		}
+		out[name] = o
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: skill room uses: %w", err)
+		return nil, fmt.Errorf("store: skill outcomes: %w", err)
 	}
 	return out, nil
 }

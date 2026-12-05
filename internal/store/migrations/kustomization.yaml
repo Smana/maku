@@ -41,6 +41,7 @@ configMapGenerator:
       - ./20261215120000_skill_stops.sql
       - ./20261220120000_task_evidence.sql
       - ./20261220130000_skill_recommendations.sql
+      - ./20261220140000_forked_from_index.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true

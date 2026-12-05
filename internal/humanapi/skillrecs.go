@@ -26,7 +26,7 @@ import (
 type RecommendationStore interface {
 	ListLessons(ctx context.Context, repository string, states []lessons.State) ([]store.Lesson, error)
 	TaskEvidenceCounts(ctx context.Context, repository, kind string, since time.Time, limit int) ([]store.EvidenceCount, error)
-	SkillRoomUses(ctx context.Context, repository string, since time.Time) ([]store.RoomUseRow, error)
+	SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]store.SkillOutcome, error)
 	SkillWindowUsage(ctx context.Context, repository string, since time.Time) (map[string]store.SkillUsage, error)
 	RecDismissals(ctx context.Context, repository string) ([]store.RecDismissal, error)
 	DismissRecommendation(ctx context.Context, d store.RecDismissal) error
@@ -221,27 +221,9 @@ func modelCards(rcs []store.RecCard, eligible []skillrec.Lesson) []skillrec.Card
 	return out
 }
 
-// roomUses folds the store's rows; facts that do not decode count as not ended.
-func roomUses(rows []store.RoomUseRow) []skillrec.RoomUse {
-	out := make([]skillrec.RoomUse, 0, len(rows))
-	for _, r := range rows {
-		u := skillrec.RoomUse{Room: r.Room, Skill: r.Skill, Loaded: r.Loaded}
-		var f envelope.TaskFacts
-		if len(r.Facts) > 0 && json.Unmarshal(r.Facts, &f) == nil {
-			u.Task = skillrec.FoldTask(f)
-		}
-		out = append(out, u)
-	}
-	return out
-}
-
-// usesBySkill is rows folded and grouped by skill name.
-func usesBySkill(rows []store.RoomUseRow) map[string][]skillrec.RoomUse {
-	by := map[string][]skillrec.RoomUse{}
-	for _, u := range roomUses(rows) {
-		by[u.Skill] = append(by[u.Skill], u)
-	}
-	return by
+// outcomeOf is the store's counts as the rules and the outcome line read them.
+func outcomeOf(o store.SkillOutcome) skillrec.Outcome {
+	return skillrec.Outcome{Loaded: skillrec.Group(o.Loaded), NotLoaded: skillrec.Group(o.NotLoaded)}
 }
 
 // skillStates joins the default branch's skills, their stops and their 60-day use for the removal
@@ -262,7 +244,7 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.Recommendations.SkillRoomUses(ctx, repo, since)
+	outcomes, err := s.Recommendations.SkillOutcomes(ctx, repo, since)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +258,6 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 		s.log().Warn("recommendations: the skills listing is unread; no removal card", "repository", repo, "err", err)
 		return nil, nil
 	}
-	by := usesBySkill(rows)
 	var out []skillrec.SkillState
 	for _, e := range list.Skills {
 		if !skills.ValidName(e.Name) {
@@ -285,7 +266,7 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 		_, stopped := stops[e.Name]
 		out = append(out, skillrec.SkillState{Name: e.Name, OnBranch: true, Stopped: stopped,
 			Offers: win[e.Name].Offered, Loads: win[e.Name].Loaded, FirstOffer: all[e.Name].FirstOffered,
-			Outcome: skillrec.OutcomeOf(by[e.Name])})
+			Outcome: outcomeOf(outcomes[e.Name])})
 	}
 	return out, nil
 }
@@ -322,7 +303,7 @@ func (s *Server) cardViewOf(c skillrec.Card, repo string, maintainer bool) cardV
 		v.Evidence = append(v.Evidence, evidenceView{ID: "skill:" + c.Skill, Label: c.Skill, Href: skillLinkFor(repo, c.Skill)})
 	}
 	if c.Outcome != nil {
-		v.Evidence = append(v.Evidence, evidenceView{ID: "outcome", Label: c.Outcome.Line()})
+		v.Evidence = append(v.Evidence, evidenceView{ID: "outcome", Label: c.Outcome.Line(skillrec.RemovalWindow)})
 	}
 	if maintainer {
 		if is, err := skillrec.Draft(c, s.PublicURL); err == nil {

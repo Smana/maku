@@ -3,8 +3,9 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -66,32 +67,96 @@ func pinIn(t *testing.T, s *Store, run, roomID string, entries ...skills.Entry) 
 	}
 }
 
-func TestSkillRoomUsesReadsEachRoomsLastTaskFacts(t *testing.T) {
+// D41, RC2, RC7: each ended task counts once per skill, in its group, folded in SQL.
+func TestSkillOutcomesFoldEachRoomsLastTaskFacts(t *testing.T) {
+	impl := envelope.RunFact{ID: "aaaaaaa2", Role: "implementer", Trigger: "initial"}
+	rev := func(v string) envelope.RunFact { return envelope.RunFact{ID: "aaaaaaa3", Role: "reviewer", Verdict: v} }
+	for _, c := range []struct {
+		name   string
+		facts  []envelope.TaskFacts // appended in order; the last one counts
+		loaded bool
+		want   SkillOutcome
+	}{
+		{name: "merged by a human, first review approve", loaded: true,
+			facts: []envelope.TaskFacts{{Phase: "Planning"}, {Phase: "Done", Reason: "merged", Runs: []envelope.RunFact{impl, rev("approve")}}},
+			want:  SkillOutcome{Loaded: OutcomeCounts{Tasks: 1, Merged: 1, Clean: 1, Reviewed: 1, Approved: 1}}},
+		{name: "auto-merged and verifying", facts: []envelope.TaskFacts{{Phase: "Verifying", Runs: []envelope.RunFact{impl}}},
+			want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1, Merged: 1, Clean: 1}}},
+		{name: "merged after a review round, the first verdict counts", facts: []envelope.TaskFacts{{Phase: "Done", Reason: "merged_verified",
+			Runs: []envelope.RunFact{impl, rev("changes"), {ID: "aaaaaaa4", Role: "implementer", Trigger: "review"}, rev("approve")}}},
+			want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1, Merged: 1, Reviewed: 1}}},
+		{name: "merged after a CI fix", facts: []envelope.TaskFacts{{Phase: "Done", Reason: "merged",
+			Runs: []envelope.RunFact{impl, {ID: "aaaaaaa4", Role: "implementer", Trigger: "ci"}}}},
+			want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1, Merged: 1}}},
+		{name: "escalated", facts: []envelope.TaskFacts{{Phase: "Escalated", Reason: "ci_red"}},
+			want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1}}},
+		{name: "done without merging", facts: []envelope.TaskFacts{{Phase: "Done", Reason: "proposal_ready"}},
+			want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1}}},
+		{name: "reverted is not merged", facts: []envelope.TaskFacts{{Phase: "Reverted"}}, want: SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1}}},
+		{name: "still implementing is not counted", facts: []envelope.TaskFacts{{Phase: "Done", Reason: "merged"}, {Phase: "Implementing"}}},
+		{name: "no facts is not counted"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := t.Context()
+			s, _, _, _ := open(t)
+			pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
+			if c.loaded {
+				if err := s.RecordSkillLoad(ctx, "aaaaaaa6", "chart-check", "served"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, f := range c.facts {
+				appendTaskFacts(t, s, room, int64(i+1), f)
+			}
+			got, err := s.SkillOutcomes(ctx, "Smana/Maku", time.Now().Add(-time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got["chart-check"] != c.want || (c.want == SkillOutcome{}) != (len(got) == 0) {
+				t.Fatalf("outcomes %#v, want chart-check %#v", got, c.want)
+			}
+			if got, err := s.SkillOutcomes(ctx, "smana/maku", time.Now().Add(time.Hour)); err != nil || len(got) != 0 {
+				t.Fatalf("outcomes after the window %#v, %v", got, err)
+			}
+		})
+	}
+}
+
+// More rooms than any cap: every one counts, each once per skill, in the group of any loaded run.
+func TestSkillOutcomesCountEveryRoom(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
-	pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
-	if err := s.RecordSkillLoad(ctx, "aaaaaaa6", "chart-check", "served"); err != nil {
-		t.Fatal(err)
+	const n = 30
+	for i := range n {
+		id := fmt.Sprintf("aa%c%caaaa", 'a'+i/26, 'a'+i%26)
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: id, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		first, second := fmt.Sprintf("ab%c%caaaa", 'a'+i/26, 'a'+i%26), fmt.Sprintf("ac%c%caaaa", 'a'+i/26, 'a'+i%26)
+		pinIn(t, s, first, id, offered("chart-check"), offered("lint"))
+		pinIn(t, s, second, id, offered("chart-check"))
+		if i%3 == 0 {
+			if err := s.RecordSkillLoad(ctx, second, "chart-check", "served"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		appendTaskFacts(t, s, id, 1, envelope.TaskFacts{Phase: "Done", Reason: "merged"})
 	}
-	appendTaskFacts(t, s, room, 1, envelope.TaskFacts{Phase: "Planning"})
-	appendTaskFacts(t, s, room, 2, envelope.TaskFacts{Phase: "Done", Reason: "merged",
-		Runs: []envelope.RunFact{{ID: "aaaaaaa6", Role: "implementer", Trigger: "initial"}}})
-	uses, err := s.SkillRoomUses(ctx, "Smana/Maku", time.Now().Add(-time.Hour))
+	got, err := s.SkillOutcomes(ctx, "smana/maku", time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got envelope.TaskFacts
-	if len(uses) != 1 || uses[0].Room != room || uses[0].Skill != "chart-check" || !uses[0].Loaded ||
-		json.Unmarshal(uses[0].Facts, &got) != nil || got.Reason != "merged" {
-		t.Fatalf("uses %#v", uses)
+	want := map[string]SkillOutcome{
+		"chart-check": {Loaded: OutcomeCounts{Tasks: 10, Merged: 10, Clean: 10}, NotLoaded: OutcomeCounts{Tasks: 20, Merged: 20, Clean: 20}},
+		"lint":        {NotLoaded: OutcomeCounts{Tasks: n, Merged: n, Clean: n}},
 	}
-	if uses, err := s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(time.Hour)); err != nil || len(uses) != 0 {
-		t.Fatalf("uses after the window %#v, %v", uses, err)
+	if !maps.Equal(got, want) {
+		t.Fatalf("outcomes %#v, want %#v", got, want)
 	}
 }
 
 // A fork's log starts with its source's prefix: its source's task facts are not the fork's.
-func TestSkillRoomUsesReadsAForksOwnFactsOnly(t *testing.T) {
+func TestSkillOutcomesReadAForksOwnFactsOnly(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
 	appendTaskFacts(t, s, room, 1, envelope.TaskFacts{Phase: "Done", Reason: "merged"})
@@ -101,17 +166,14 @@ func TestSkillRoomUsesReadsAForksOwnFactsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinIn(t, s, "aaaaaaa7", "abcdefgh", offered("chart-check"))
-	uses, err := s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(-time.Hour))
-	if err != nil {
-		t.Fatal(err)
+	got, err := s.SkillOutcomes(ctx, "smana/maku", time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 0 {
+		t.Fatalf("outcomes %#v, %v, want none: the fork has no facts of its own", got, err)
 	}
-	if len(uses) != 1 || uses[0].Room != "abcdefgh" || uses[0].Facts != nil {
-		t.Fatalf("uses %#v, want the fork with no facts of its own", uses)
-	}
-	appendTaskFacts(t, s, "abcdefgh", 2, envelope.TaskFacts{Phase: "Failed", Reason: "budget"})
-	uses, err = s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(-time.Hour))
-	if err != nil || len(uses) != 1 || !strings.Contains(string(uses[0].Facts), `"budget"`) {
-		t.Fatalf("uses %#v, %v, want the fork's own facts", uses, err)
+	appendTaskFacts(t, s, "abcdefgh", 2, envelope.TaskFacts{Phase: "Escalated", Reason: "budget"})
+	got, err = s.SkillOutcomes(ctx, "smana/maku", time.Now().Add(-time.Hour))
+	if want := (SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1}}); err != nil || got["chart-check"] != want {
+		t.Fatalf("outcomes %#v, %v, want the fork's own facts", got, err)
 	}
 }
 
@@ -318,5 +380,27 @@ func openRoom(t *testing.T, s *Store, roomID, dataClass string) {
 		Payload: envelope.StatePayload("room_phase", map[string]any{"phase": "Open", "owner": "human:alice",
 			"driver": "system:factory", "dataClass": dataClass})}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The fork point is read through events_forked_from, once per room.
+func TestForkPointUsesItsIndex(t *testing.T) {
+	s, _, _, _ := open(t)
+	ctx := t.Context()
+	rows, err := s.pool.Query(ctx, "EXPLAIN SELECT ("+forkPointSQL+") FROM (SELECT $1::text AS room_id) r", room)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	if !strings.Contains(plan.String(), "events_forked_from") {
+		t.Fatalf("the plan does not use the partial index:\n%s", plan.String())
 	}
 }

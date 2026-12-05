@@ -32,7 +32,7 @@ type fakeRecs struct {
 	lessons    []store.Lesson
 	ci         []store.EvidenceCount
 	cards      []store.RecCard
-	uses       []store.RoomUseRow
+	outcomes   map[string]store.SkillOutcome
 	usesErr    error
 	dismissals []store.RecDismissal
 	dismissed  []store.RecDismissal
@@ -54,8 +54,8 @@ func (f *fakeRecs) ListLessons(context.Context, string, []lessons.State) ([]stor
 func (f *fakeRecs) TaskEvidenceCounts(context.Context, string, string, time.Time, int) ([]store.EvidenceCount, error) {
 	return f.ci, nil
 }
-func (f *fakeRecs) SkillRoomUses(context.Context, string, time.Time) ([]store.RoomUseRow, error) {
-	return f.uses, f.usesErr
+func (f *fakeRecs) SkillOutcomes(context.Context, string, time.Time) (map[string]store.SkillOutcome, error) {
+	return f.outcomes, f.usesErr
 }
 func (f *fakeRecs) SkillWindowUsage(context.Context, string, time.Time) (map[string]store.SkillUsage, error) {
 	return map[string]store.SkillUsage{}, nil
@@ -239,21 +239,8 @@ func TestDismissalIsCountedByRule(t *testing.T) {
 	}
 }
 
-func TestRoomUsesFoldsFacts(t *testing.T) {
-	done, _ := json.Marshal(envelope.TaskFacts{Phase: "Done", Reason: "merged"})
-	got := roomUses([]store.RoomUseRow{
-		{Room: "aaaaaaaa", Skill: "chart-check", Loaded: true, Facts: done},
-		{Room: "bbbbbbbb", Skill: "chart-check", Facts: json.RawMessage(`{"phase":`)},
-		{Room: "cccccccc", Skill: "chart-check"},
-	})
-	if len(got) != 3 || !got[0].Task.Ended || !got[0].Task.Merged || !got[0].Loaded || got[1].Task.Ended || got[2].Task.Ended {
-		t.Fatalf("uses %#v: want the first ended and merged, the undecodable and the factless not ended", got)
-	}
-}
-
 func TestSkillListCarriesTheOutcomeLine(t *testing.T) {
-	done, _ := json.Marshal(envelope.TaskFacts{Phase: "Done", Reason: "merged"})
-	f := &fakeRecs{uses: []store.RoomUseRow{{Room: "aaaaaaaa", Skill: "chart-check", Loaded: true, Facts: done}}}
+	f := &fakeRecs{outcomes: map[string]store.SkillOutcome{"chart-check": {Loaded: store.OutcomeCounts{Tasks: 1, Merged: 1, Clean: 1}}}}
 	e := setupRecs(t, f, false)
 	code, body := get(t, e, "/api/skills?repo=Smana/maku", reader(false))
 	if code != http.StatusOK {
@@ -519,5 +506,17 @@ func TestFindMoreOff(t *testing.T) {
 	h.Set("Content-Type", "application/json")
 	if code, body := sendJSON(t, e, http.MethodPost, "/api/skills/recommendations/find-more", h, `{"repo":"Smana/maku"}`); code != http.StatusNotFound {
 		t.Fatalf("no FindMore = %d %s, want 404", code, body)
+	}
+}
+
+// A remove_worse card reads its outcome over the removal window, and its evidence line says so.
+func TestRemoveWorseCardNamesSixtyDays(t *testing.T) {
+	f := &fakeRecs{outcomes: map[string]store.SkillOutcome{"chart-check": {
+		Loaded: store.OutcomeCounts{Tasks: 5, Merged: 5, Clean: 1}, NotLoaded: store.OutcomeCounts{Tasks: 5, Merged: 5, Clean: 5}}}}
+	e := setupRecs(t, f, false)
+	code, body := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(true))
+	if code != http.StatusOK || !strings.Contains(body, `"remove_worse:chart-check"`) ||
+		!strings.Contains(body, `60 days: loaded in 5 tasks`) || strings.Contains(body, `30 days`) {
+		t.Fatalf("recommendations = %d %s, want a remove_worse card with its 60-day line", code, body)
 	}
 }
