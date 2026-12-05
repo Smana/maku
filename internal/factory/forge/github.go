@@ -1540,7 +1540,7 @@ func (g *GitHub) DisableAutoMerge(ctx context.Context, nodeID string) error {
 // created by the merger App, which is why only that App bypasses agent-merge (R16). A revert already
 // open on such a branch by of.By is the one a previous call opened and lost the answer of (F-11):
 // it is returned, never doubled, since a second revert would count twice against the breaker. The
-// list is one page of 100 open pull requests, newest first, where a revert just opened is.
+// list is OpenPullRequests', newest first, where a revert just opened is.
 func (g *GitHub) RevertPR(ctx context.Context, of RevertOf) (Revert, error) {
 	open, err := g.OpenPullRequests(ctx)
 	if err != nil {
@@ -1682,13 +1682,30 @@ func (g *GitHub) BranchActivity(ctx context.Context, branch string) ([]Push, err
 	return out, ErrActivityTruncated
 }
 
-// OpenPullRequests are the repository's open pull requests, one page of 100: the factory App's
-// read of the queue (the merger reads PR state through Merger, not here).
+// maxOpenPRPages bounds OpenPullRequests' read.
+const maxOpenPRPages = 10
+
+// MaxOpenPullRequests is the most pull requests OpenPullRequests returns: a list that long may
+// have more behind it, and a caller that must see every one says so.
+const MaxOpenPullRequests = maxOpenPRPages * 100
+
+// OpenPullRequests are the repository's open pull requests, newest first, at most
+// MaxOpenPullRequests of them (ten pages of 100): the factory App's read of the queue (the merger
+// reads PR state through Merger, not here).
 func (g *GitHub) OpenPullRequests(ctx context.Context) ([]PRSummary, error) {
-	prs, _, err := g.rest.PullRequests.List(ctx, g.owner, g.name, &github.PullRequestListOptions{State: "open", ListOptions: github.ListOptions{PerPage: 100}})
-	g.mark(err)
-	if err != nil {
-		return nil, wrap("list open pull requests", err)
+	var prs []*github.PullRequest
+	opt := &github.PullRequestListOptions{State: "open", ListOptions: github.ListOptions{PerPage: 100}}
+	for range maxOpenPRPages {
+		page, resp, err := g.rest.PullRequests.List(ctx, g.owner, g.name, opt)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list open pull requests", err)
+		}
+		prs = append(prs, page...)
+		if resp.NextPage == 0 {
+			break
+		}
+		opt.Page = resp.NextPage
 	}
 	out := make([]PRSummary, 0, len(prs))
 	for _, p := range prs {

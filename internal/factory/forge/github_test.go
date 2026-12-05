@@ -133,6 +133,8 @@ type fakeGitHub struct {
 	// mergeReply: every mergePullRequest answers 200 with it (F-1).
 	mergeReply string
 	open       []string                         // the open pull requests GET /pulls lists (state=open, no head filter)
+	openPages  int                              // above 0: GET /pulls answers full pages, with a next link through page openPages
+	openListed int                              // GET /pulls (state=open) calls
 	revertN    int                              // revertPullRequest calls
 	loseRevert bool                             // the next revertPullRequest opens the revert, then answers 502
 	revertHead string                           // the branch revertPullRequest opens; "" opens none in the list
@@ -586,8 +588,21 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 	}))
 	mux.HandleFunc("GET /repos/Smana/demo/pulls", g.authed(func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("head") == "" && q.Get("state") == "open" {
+			page, _ := strconv.Atoi(q.Get("page"))
+			page = max(page, 1)
 			g.mu.Lock()
-			body := "[" + strings.Join(g.open, ",") + "]"
+			open := g.open
+			if g.openPages > 0 { // every page full, openPages of them and one more behind the last
+				open = nil
+				for i := range 100 {
+					open = append(open, openPull(page*1000+i, "PR_x", "Smana", "b"))
+				}
+				if page <= g.openPages {
+					w.Header().Set("Link", fmt.Sprintf(`<%s/repos/Smana/demo/pulls?state=open&per_page=100&page=%d>; rel="next"`, g.srv.URL, page+1))
+				}
+			}
+			g.openListed++
+			body := "[" + strings.Join(open, ",") + "]"
 			g.mu.Unlock()
 			_, _ = io.WriteString(w, body)
 			return
@@ -2527,6 +2542,28 @@ func TestOpenPullRequestsCarryTheirLabels(t *testing.T) {
 	}
 	if !slices.Equal(prs[0].Labels, []string{"ready-to-merge", "kb"}) || len(prs[1].Labels) != 0 {
 		t.Fatalf("labels %v, %v", prs[0].Labels, prs[1].Labels)
+	}
+}
+
+// The list is read past its first page, to a bound: ten pages, however many more GitHub has.
+func TestOpenPullRequestsReadsEveryPageToItsBound(t *testing.T) {
+	for name, c := range map[string]struct{ pages, want, calls int }{
+		"three pages":         {pages: 2, want: 300, calls: 3},
+		"more than the bound": {pages: 50, want: MaxOpenPullRequests, calls: 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.mu.Lock()
+			r.gh.openPages = c.pages
+			r.gh.mu.Unlock()
+			prs, err := r.g.OpenPullRequests(t.Context())
+			r.gh.mu.Lock()
+			calls := r.gh.openListed
+			r.gh.mu.Unlock()
+			if err != nil || len(prs) != c.want || calls != c.calls {
+				t.Fatalf("%d pull requests in %d calls (%v), want %d in %d", len(prs), calls, err, c.want, c.calls)
+			}
+		})
 	}
 }
 
