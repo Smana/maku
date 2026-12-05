@@ -12,13 +12,14 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/store"
 )
 
 // EvidenceSink is the broker's task evidence route (rooms.Client): the facts only the factory
 // sees, which skill recommendations read (run skills plan 4).
 type EvidenceSink interface {
-	TaskEvidence(ctx context.Context, room, repository, kind string, items []string) error
+	TaskEvidence(ctx context.Context, room, repository string, e rooms.Evidence) error
 }
 
 // evidenceTimeout bounds each network call evidence makes on the reconcile path.
@@ -53,16 +54,27 @@ func changedDirs(files []forge.FilePatch) []string {
 	return out
 }
 
-// noteFailingChecks posts names as t's failing checks. Best effort: a failure is logged with the
-// task id only and never holds the task.
-func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, names []string) {
-	var ok []string // check names are attacker-influenced: only what the broker would store
+// noteFailingChecks posts names as t's failing checks, each with its check run's summary from runs
+// when it has one. Best effort: a failure is logged with the task id only and never holds the task.
+func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, names []string, runs []forge.Check) {
+	var ok []string // check names and summaries are attacker-influenced: only what the broker would store
+	var details map[string]string
 	for _, n := range names {
-		if store.ValidEvidenceItem(n) && len(ok) < store.MaxEvidenceItems {
-			ok = append(ok, n)
+		if !store.ValidEvidenceItem(n) || len(ok) >= store.MaxEvidenceItems {
+			continue
+		}
+		ok = append(ok, n)
+		for _, c := range runs {
+			if c.Name == n && store.ValidEvidenceItem(c.Summary) {
+				if details == nil {
+					details = map[string]string{}
+				}
+				details[n] = c.Summary
+				break
+			}
 		}
 	}
-	r.postEvidence(ctx, t, "ci_failure", ok)
+	r.postEvidence(ctx, t, rooms.Evidence{Kind: "ci_failure", Items: ok, Details: details})
 }
 
 // noteMerged posts the directories t's merged pull request changed, read once from GitHub.
@@ -86,17 +98,21 @@ func (r *Reconciler) noteMerged(ctx context.Context, t *v1alpha1.Task) {
 		r.log().Warn("task evidence: the merged files are unread", "task.id", t.Name, "outcome", evidenceOutcome(err))
 		return
 	}
-	r.postEvidence(ctx, t, "changed_path", changedDirs(files))
+	r.postEvidence(ctx, t, rooms.Evidence{Kind: "changed_path", Items: changedDirs(files)})
 }
 
-func (r *Reconciler) postEvidence(ctx context.Context, t *v1alpha1.Task, kind string, items []string) {
-	if r.Evidence == nil || t.Status.RoomRef == "" || len(items) == 0 {
+// postEvidence posts e for t, with t's pull request number.
+func (r *Reconciler) postEvidence(ctx context.Context, t *v1alpha1.Task, e rooms.Evidence) {
+	if r.Evidence == nil || t.Status.RoomRef == "" || len(e.Items) == 0 {
 		return
+	}
+	if t.Status.PullRequest != nil {
+		e.PR = t.Status.PullRequest.Number
 	}
 	pctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
 	defer cancel()
-	if err := r.Evidence.TaskEvidence(pctx, t.Status.RoomRef, t.Spec.Repository, kind, items); err != nil {
-		r.log().Warn("task evidence: not posted", "task.id", t.Name, "kind", kind, "outcome", evidenceOutcome(err))
+	if err := r.Evidence.TaskEvidence(pctx, t.Status.RoomRef, t.Spec.Repository, e); err != nil {
+		r.log().Warn("task evidence: not posted", "task.id", t.Name, "kind", e.Kind, "outcome", evidenceOutcome(err))
 	}
 }
 

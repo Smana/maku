@@ -158,3 +158,30 @@ func TestTaskEvidenceTakesTheRoomsRepository(t *testing.T) {
 		})
 	}
 }
+
+// A failing check's summary and the pull request reach the store; a summary the redactor flags is
+// dropped, its check kept; a summary for an item not posted is ignored.
+func TestTaskEvidenceCarriesSummariesAndThePullRequest(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	f := &fakeEvidence{}
+	s.TaskEvidence = f
+	s.RoomRepository = roomRepos(map[string]string{room: "Smana/maku"})
+	s.Redactor = flagToken{}
+	body := map[string]any{"roomID": room, "repository": "Smana/maku", "kind": "ci_failure", "pr": 41, "items": []string{"tflint", "test"},
+		"details": map[string]string{"tflint": "3 issues found", "test": "token ghp_0123456789abcdef0123456789abcdef0123 leaked", "other": "x"}}
+	rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code %d: %s", rec.Code, rec.Body)
+	}
+	if len(f.got) != 1 || f.got[0].PR != 41 || len(f.got[0].Items) != 2 {
+		t.Fatalf("stored %#v", f.got)
+	}
+	if d := f.got[0].Details; len(d) != 1 || d["tflint"] != "3 issues found" {
+		t.Fatalf("details %#v, want tflint's alone", d)
+	}
+	neg := map[string]any{"roomID": room, "repository": "Smana/maku", "kind": "ci_failure", "pr": -1, "items": []string{"lint"}}
+	if rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, neg); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a negative pull request: code %d", rec.Code)
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/skills"
 
@@ -1314,6 +1315,26 @@ func (g *GitHub) CheckAnnotations(ctx context.Context, id int64) ([]Annotation, 
 	return out, nil
 }
 
+// checkSummary is title, else summary's first non-empty line, its whitespace collapsed and cut to
+// MaxCheckSummary bytes at a rune boundary.
+func checkSummary(title, summary string) string {
+	line := strings.Join(strings.Fields(title), " ")
+	for l := range strings.SplitSeq(summary, "\n") {
+		if line != "" {
+			break
+		}
+		line = strings.Join(strings.Fields(l), " ")
+	}
+	if len(line) <= MaxCheckSummary {
+		return line
+	}
+	cut := MaxCheckSummary
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut]
+}
+
 // annotationMessage is a check's message, cut to maxAnnotationMessage runes with the cut marked.
 func annotationMessage(s string) string {
 	r := []rune(s)
@@ -1342,6 +1363,8 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 											Name       string
 											Status     string
 											Conclusion string
+											Title      string
+											Summary    string
 											CheckSuite struct {
 												App *struct{ DatabaseID int64 }
 											}
@@ -1382,7 +1405,8 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 	for _, n := range rollup.Contexts.Nodes {
 		switch n.Typename {
 		case "CheckRun":
-			c := Check{ID: n.CheckRun.DatabaseID, Name: n.CheckRun.Name, State: checkState(n.CheckRun.Status, n.CheckRun.Conclusion), Conclusion: n.CheckRun.Conclusion}
+			c := Check{ID: n.CheckRun.DatabaseID, Name: n.CheckRun.Name, State: checkState(n.CheckRun.Status, n.CheckRun.Conclusion), Conclusion: n.CheckRun.Conclusion,
+				Summary: checkSummary(n.CheckRun.Title, n.CheckRun.Summary)}
 			if a := n.CheckRun.CheckSuite.App; a != nil {
 				c.App = a.DatabaseID
 			}

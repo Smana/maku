@@ -15,15 +15,18 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/rooms"
 )
 
 type fakeEvidence struct {
 	posts []string // "room kind item,item"
+	sent  []rooms.Evidence
 	err   error
 }
 
-func (f *fakeEvidence) TaskEvidence(_ context.Context, room, _, kind string, items []string) error {
-	f.posts = append(f.posts, room+" "+kind+" "+strings.Join(items, ","))
+func (f *fakeEvidence) TaskEvidence(_ context.Context, room, _ string, e rooms.Evidence) error {
+	f.posts = append(f.posts, room+" "+e.Kind+" "+strings.Join(e.Items, ","))
+	f.sent = append(f.sent, e)
 	return f.err
 }
 
@@ -57,12 +60,12 @@ func TestNoteFailingChecksPostsOnceAndNeverBlocks(t *testing.T) {
 	ev := &fakeEvidence{err: errors.New("broker down")}
 	r := &Reconciler{Evidence: ev}
 	tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Repository: "Smana/maku"}, Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
-	r.noteFailingChecks(t.Context(), tk, []string{"lint", "test"})
+	r.noteFailingChecks(t.Context(), tk, []string{"lint", "test"}, nil)
 	if len(ev.posts) != 1 || ev.posts[0] != "k2m4p6qa ci_failure lint,test" {
 		t.Fatalf("posts %v", ev.posts)
 	}
-	(&Reconciler{}).noteFailingChecks(t.Context(), tk, []string{"lint"}) // no sink: no panic, no post
-	r.noteFailingChecks(t.Context(), &v1alpha1.Task{}, []string{"lint"}) // no room: no post
+	(&Reconciler{}).noteFailingChecks(t.Context(), tk, []string{"lint"}, nil) // no sink: no panic, no post
+	r.noteFailingChecks(t.Context(), &v1alpha1.Task{}, []string{"lint"}, nil) // no room: no post
 	if len(ev.posts) != 1 {
 		t.Fatalf("posts %v", ev.posts)
 	}
@@ -119,7 +122,7 @@ func TestNoteFailingChecksBoundsUntrustedNames(t *testing.T) {
 	for i := range 60 {
 		names = append(names, "job"+strings.Repeat("a", i%5)+string(rune('A'+i%26))+string(rune('a'+i/26)))
 	}
-	r.noteFailingChecks(t.Context(), tk, names)
+	r.noteFailingChecks(t.Context(), tk, names, nil)
 	if len(sent) > 50 || len(sent) == 0 || slices.Contains(sent, names[0]) {
 		t.Fatalf("sent %d names", len(sent))
 	}
@@ -127,8 +130,8 @@ func TestNoteFailingChecksBoundsUntrustedNames(t *testing.T) {
 
 type sinkFunc func(ctx context.Context, items []string) error
 
-func (f sinkFunc) TaskEvidence(ctx context.Context, _, _, _ string, items []string) error {
-	return f(ctx, items)
+func (f sinkFunc) TaskEvidence(ctx context.Context, _, _ string, e rooms.Evidence) error {
+	return f(ctx, e.Items)
 }
 
 func TestEvidenceCallsAreBounded(t *testing.T) {
@@ -141,7 +144,7 @@ func TestEvidenceCallsAreBounded(t *testing.T) {
 	}),
 		Log: slog.New(slog.NewTextHandler(&buf, nil))}
 	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
-	r.noteFailingChecks(ctx, tk, []string{"lint"})
+	r.noteFailingChecks(ctx, tk, []string{"lint"}, nil)
 	if !strings.Contains(buf.String(), "outcome=timeout") || strings.Contains(buf.String(), "secret") {
 		t.Fatalf("log %q", buf.String())
 	}
@@ -155,5 +158,22 @@ func TestNoteMergedPullFilesErrorPostsNothing(t *testing.T) {
 	g.f.SetPR(forge.PR{Number: 12, NodeID: "PR_12", State: "MERGED", MergedBy: "Smana", MergeCommitSHA: "m1"})
 	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseDone || len(ev.posts) != 0 {
 		t.Fatalf("%s %v", tk.Status.Phase, ev.posts)
+	}
+}
+
+// A failing check's summary and the pull request number ride with its name; a summary the broker
+// would not store (a control character) is left out, its name kept.
+func TestNoteFailingChecksSendsSummariesAndThePullRequest(t *testing.T) {
+	ev := &fakeEvidence{}
+	r := &Reconciler{Evidence: ev}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa", PullRequest: &v1alpha1.PullRequestRef{Number: 41}}}
+	runs := []forge.Check{{Name: "tflint", Summary: "3 issues: unused variable"}, {Name: "test", Summary: "bad\u202esummary"}, {Name: "docs"}}
+	r.noteFailingChecks(t.Context(), tk, []string{"tflint", "test", "docs"}, runs)
+	if len(ev.sent) != 1 {
+		t.Fatalf("sent %v", ev.sent)
+	}
+	e := ev.sent[0]
+	if e.PR != 41 || len(e.Items) != 3 || len(e.Details) != 1 || e.Details["tflint"] != "3 issues: unused variable" {
+		t.Fatalf("sent %+v", e)
 	}
 }

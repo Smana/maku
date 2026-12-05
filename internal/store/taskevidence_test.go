@@ -139,3 +139,52 @@ func TestPurgeExpiredDeletesTaskEvidence(t *testing.T) {
 		t.Fatalf("evidence rooms = (%v, %v), want only %s", rooms, err, room)
 	}
 }
+
+func TestTaskEvidenceRoomsCarryThePullRequestTheSummaryAndThePaths(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	const other, internalRoom = "4kq7x2mb", "qrstuvwx"
+	for _, r := range []string{other, internalRoom} {
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: r, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := func(in TaskEvidenceInput) {
+		t.Helper()
+		in.Repository = "Smana/Maku"
+		if _, err := s.RecordTaskEvidence(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec(TaskEvidenceInput{RoomID: room, Kind: EvidenceCIFailure, PR: 41, Items: []string{"tflint", "test"},
+		Details: map[string]string{"tflint": "3 issues: terraform_unused_declarations", "test": "bad\nsummary"}})
+	rec(TaskEvidenceInput{RoomID: room, Kind: EvidenceChangedPath, PR: 41, Items: []string{"infra/modules", "docs"}})
+	rec(TaskEvidenceInput{RoomID: other, Kind: EvidenceCIFailure, Items: []string{"tflint"}})
+	rec(TaskEvidenceInput{RoomID: internalRoom, Kind: EvidenceCIFailure, PR: 9, Items: []string{"tflint"}, Details: map[string]string{"tflint": "internal"}})
+	openRoom(t, s, room, "public")
+	openRoom(t, s, other, "public")
+	openRoom(t, s, internalRoom, "internal")
+	got, err := s.TaskEvidenceRooms(ctx, "smana/maku", EvidenceCIFailure, []string{"tflint", "test"}, time.Now().Add(-time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]EvidenceRoom{}
+	for _, r := range got {
+		byKey[r.Item+" "+r.Room] = r
+	}
+	if len(got) != 3 {
+		t.Fatalf("rooms %#v, want tflint in two public rooms and test in one", got)
+	}
+	if r := byKey["tflint "+room]; r.PR != 41 || r.Detail != "3 issues: terraform_unused_declarations" || !slices.Equal(r.Paths, []string{"docs", "infra/modules"}) {
+		t.Fatalf("tflint in %s = %#v", room, r)
+	}
+	if r := byKey["tflint "+other]; r.PR != 0 || r.Detail != "" || len(r.Paths) != 0 {
+		t.Fatalf("tflint in %s = %#v, want no pull request, summary or path", other, r)
+	}
+	if r := byKey["test "+room]; r.Detail != "" {
+		t.Fatalf("an invalid summary was stored: %#v", r)
+	}
+	if _, ok := byKey["tflint "+internalRoom]; ok {
+		t.Fatal("an internal room's evidence was read")
+	}
+}

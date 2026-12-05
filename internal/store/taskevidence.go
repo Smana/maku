@@ -40,10 +40,14 @@ func ValidEvidenceItem(s string) bool {
 	return true
 }
 
-// TaskEvidenceInput is one post of one kind for one room.
+// TaskEvidenceInput is one post of one kind for one room: its items, the task's pull request
+// number (0 when unknown) and, per item, a one-line detail (a failing check's summary). A detail
+// that is not a valid evidence item is left out; the item is kept.
 type TaskEvidenceInput struct {
 	RoomID, Repository, Kind string
+	PR                       int
 	Items                    []string
+	Details                  map[string]string
 }
 
 var errEvidenceKind = errors.New("store: task evidence kind is ci_failure or changed_path")
@@ -81,8 +85,16 @@ func (s *Store) RecordTaskEvidence(ctx context.Context, in TaskEvidenceInput) (i
 		if have+stored >= MaxEvidenceItems {
 			break
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO task_evidence (room_id, repository, kind, item) VALUES ($1, $2, $3, $4)
-			ON CONFLICT DO NOTHING`, in.RoomID, strings.ToLower(in.Repository), in.Kind, it)
+		var detail *string
+		if d, ok := in.Details[it]; ok && ValidEvidenceItem(d) {
+			detail = &d
+		}
+		var pr *int
+		if in.PR > 0 {
+			pr = &in.PR
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO task_evidence (room_id, repository, kind, item, detail, pr) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT DO NOTHING`, in.RoomID, strings.ToLower(in.Repository), in.Kind, it, detail, pr)
 		if err != nil {
 			return 0, fmt.Errorf("store: task evidence: %w", err)
 		}
@@ -126,6 +138,52 @@ func (s *Store) TaskEvidenceCounts(ctx context.Context, repository, kind string,
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: task evidence counts: %w", err)
+	}
+	return out, nil
+}
+
+// maxRoomPaths bounds the changed paths TaskEvidenceRooms reads per room.
+const maxRoomPaths = 10
+
+// EvidenceRoom is one room's record of one item: the task's pull request number (0 when not
+// recorded), the item's detail ("" when none) and the directories the room's merged pull request
+// changed, sorted, at most maxRoomPaths.
+type EvidenceRoom struct {
+	Item, Room string
+	PR         int
+	Detail     string
+	Paths      []string
+}
+
+// TaskEvidenceRooms is, for each of items of kind on repository since since, its newest perItem
+// public rooms (C1, as TaskEvidenceCounts), by item, then newest first.
+func (s *Store) TaskEvidenceRooms(ctx context.Context, repository, kind string, items []string, since time.Time, perItem int) ([]EvidenceRoom, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT e.item, e.room_id, coalesce(e.pr, 0), coalesce(e.detail, ''),
+		       coalesce((SELECT (array_agg(p.item ORDER BY p.item))[1:$6] FROM task_evidence p
+		                 WHERE p.room_id = e.room_id AND p.kind = 'changed_path'), '{}')
+		FROM (SELECT e.*, row_number() OVER (PARTITION BY e.item ORDER BY e.at DESC, e.room_id) AS n
+		      FROM task_evidence e
+		      WHERE e.repository = $1 AND e.kind = $2 AND e.item = ANY($3) AND e.at >= $4 AND `+publicRoomSQL+`) e
+		WHERE e.n <= $5
+		ORDER BY e.item, e.n`, strings.ToLower(repository), kind, items, since, perItem, maxRoomPaths)
+	if err != nil {
+		return nil, fmt.Errorf("store: task evidence rooms: %w", err)
+	}
+	defer rows.Close()
+	var out []EvidenceRoom
+	for rows.Next() {
+		var r EvidenceRoom
+		if err := rows.Scan(&r.Item, &r.Room, &r.PR, &r.Detail, &r.Paths); err != nil {
+			return nil, fmt.Errorf("store: task evidence rooms: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: task evidence rooms: %w", err)
 	}
 	return out, nil
 }

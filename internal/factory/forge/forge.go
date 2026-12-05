@@ -332,7 +332,14 @@ type Check struct {
 	// it runs. State folds NEUTRAL and SKIPPED into SUCCESS, as classic protection does; a gate
 	// that needs the job to have run reads this.
 	Conclusion string
+	// Summary is the check run's output title, else its summary's first non-empty line, on one
+	// line and cut to MaxCheckSummary bytes; "" when the run gave neither (a status context, or
+	// CommitChecks). The check's own text: untrusted, evidence only.
+	Summary string
 }
+
+// MaxCheckSummary bounds Check.Summary, in bytes.
+const MaxCheckSummary = 200
 
 // ActionsApp is GitHub Actions' App id on github.com, the one classic protection pins required
 // checks to (15368).

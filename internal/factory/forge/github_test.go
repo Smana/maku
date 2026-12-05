@@ -108,7 +108,7 @@ const appID = "123456"
 const rollupJSON = `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
    {"__typename":"CheckRun","name":"Pre-commit checks","status":"COMPLETED","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"CheckRun","name":"Kubernetes validation","status":"IN_PROGRESS","conclusion":null},
-   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE"},
+   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE","title":"","summary":"\n  2 high findings in   go.sum\nmore detail"},
    {"__typename":"CheckRun","name":"External links","status":"COMPLETED","conclusion":"SKIPPED","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"StatusContext","context":"policy-bot: main","state":"PENDING","creator":{"__typename":"Bot","login":"ogenki-merge-gate"}}
  ]}}}}]}}}}}`
@@ -1492,7 +1492,7 @@ func TestChecksAndMutations(t *testing.T) {
 	}
 	// Conclusion is the raw word: a skipped job reads State SUCCESS but is not a pass (holdoutChecks).
 	want := []Check{{Name: "Pre-commit checks", State: "SUCCESS", App: ActionsApp, Conclusion: "SUCCESS"}, {Name: "Kubernetes validation", State: "PENDING"},
-		{Name: "Security scanning", State: "FAILURE", Conclusion: "FAILURE"}, {Name: "External links", State: "SUCCESS", App: ActionsApp, Conclusion: "SKIPPED"}}
+		{Name: "Security scanning", State: "FAILURE", Conclusion: "FAILURE", Summary: "2 high findings in go.sum"}, {Name: "External links", State: "SUCCESS", App: ActionsApp, Conclusion: "SKIPPED"}}
 	if len(c.Runs) != 4 || c.Runs[0] != want[0] || c.Runs[1] != want[1] || c.Runs[2] != want[2] || c.Runs[3] != want[3] {
 		t.Fatalf("%+v", c.Runs)
 	}
@@ -3164,5 +3164,20 @@ func TestResolveRefAcceptsASlashedRef(t *testing.T) {
 	r := ghFake(t, map[string]string{"/repos/Smana/demo/commits/release/v1": sha})
 	if got, err := r.g.ResolveRef(t.Context(), "release/v1"); err != nil || got != sha {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestCheckSummary(t *testing.T) {
+	for name, c := range map[string]struct{ title, summary, want string }{
+		"the title wins":                {"3 issues", "ignored", "3 issues"},
+		"else the first non-empty line": {"", "\n\n  first   line \nsecond", "first line"},
+		"neither":                       {"", "", ""},
+		"cut at a rune boundary":        {strings.Repeat("é", 150), "", strings.Repeat("é", 100)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := checkSummary(c.title, c.summary); got != c.want {
+				t.Fatalf("checkSummary = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
