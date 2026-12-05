@@ -121,6 +121,9 @@ type Server struct {
 	// TaskEvidence keeps the factory's failing check names and merged directories (run skills
 	// plan 4); nil answers 403 on POST /v1/skills/evidence.
 	TaskEvidence TaskEvidenceStore
+	// RoomRepository is a room's repository as its Room names it: "" for no Room or one naming none.
+	// The evidence route stores under it, never under the post's; nil refuses the route.
+	RoomRepository func(ctx context.Context, roomID string) (string, error)
 	// Limits bound each principal on the events endpoint and the system API.
 	Limits Limits
 	// Queue serves the system queue routes (SP3 R9); nil answers them 501.

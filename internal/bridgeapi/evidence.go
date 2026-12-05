@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -28,7 +29,7 @@ type TaskEvidenceStore interface {
 // drops any that is not a short single line, the redactor drops any that holds a secret, and
 // nothing here logs one.
 func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
-	_, release, ok := s.outputCaller(w, r, s.TaskEvidence != nil)
+	_, release, ok := s.outputCaller(w, r, s.TaskEvidence != nil && s.RoomRepository != nil)
 	if !ok {
 		return
 	}
@@ -49,6 +50,17 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 		return
 	}
+	// The repository is the room's: a factory bug or a forged post cannot file evidence under another.
+	repo, err := s.RoomRepository(r.Context(), in.RoomID)
+	if err != nil {
+		s.logFailure(w, err, "task evidence room", "room", in.RoomID, "kind", in.Kind)
+		return
+	}
+	if repo == "" || !strings.EqualFold(repo, in.Repository) {
+		s.evidenceMetric(r.Context(), in.Kind, "refused")
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return
+	}
 	items, err := s.unflagged(r.Context(), in.Items)
 	if err != nil {
 		s.logFailure(w, err, "task evidence redact", "room", in.RoomID, "kind", in.Kind)
@@ -58,7 +70,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 		s.evidenceMetric(r.Context(), in.Kind, "refused")
 	}
 	n, err := s.TaskEvidence.RecordTaskEvidence(r.Context(), store.TaskEvidenceInput{RoomID: in.RoomID,
-		Repository: in.Repository, Kind: in.Kind, Items: items})
+		Repository: repo, Kind: in.Kind, Items: items})
 	if err != nil {
 		// An unknown room (foreign key) or a value a CHECK refuses is the caller's: a 4xx, and the
 		// database's text, which can quote the value, is neither echoed nor logged.

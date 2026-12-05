@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
 	"github.com/Smana/maku/internal/bridgeapi"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/store"
@@ -56,8 +58,8 @@ func TestLocalSkillReads(t *testing.T) {
 // The factory's skill routes need their stores: an unset TaskEvidence 403s every evidence post.
 func TestSkillStores(t *testing.T) {
 	api := &bridgeapi.Server{}
-	skillStores(api, &store.Store{})
-	if api.SkillPins == nil || api.TaskEvidence == nil {
-		t.Fatalf("SkillPins = %v, TaskEvidence = %v, want both set", api.SkillPins, api.TaskEvidence)
+	skillStores(api, &store.Store{}, fake.NewClientBuilder().Build(), "agent-system")
+	if api.SkillPins == nil || api.TaskEvidence == nil || api.RoomRepository == nil {
+		t.Fatalf("SkillPins = %v, TaskEvidence = %v, RoomRepository set %v, want all set", api.SkillPins, api.TaskEvidence, api.RoomRepository != nil)
 	}
 }

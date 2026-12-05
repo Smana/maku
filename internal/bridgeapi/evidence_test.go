@@ -61,6 +61,7 @@ func TestTaskEvidenceRoute(t *testing.T) {
 			s.OutputClient = factory
 			f := &fakeEvidence{}
 			s.TaskEvidence = f
+			s.RoomRepository = roomRepos(map[string]string{room: "Smana/maku"})
 			s.Redactor = flagToken{}
 			rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", c.token, c.body)
 			if rec.Code != c.code {
@@ -99,12 +100,60 @@ func TestTaskEvidenceStoreErrors(t *testing.T) {
 			s, _, _ := newServer(t)
 			s.OutputClient = factory
 			s.TaskEvidence = &fakeEvidence{err: c.err}
+			s.RoomRepository = roomRepos(map[string]string{room: "Smana/maku"})
 			rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, body)
 			if rec.Code != c.code {
 				t.Fatalf("code %d: %s", rec.Code, rec.Body)
 			}
 			if strings.Contains(rec.Body.String(), "secret-ish") {
 				t.Fatalf("the error text leaked: %s", rec.Body)
+			}
+		})
+	}
+}
+
+// roomRepos answers each room's repository from m; a room missing from it is not found.
+func roomRepos(m map[string]string) func(context.Context, string) (string, error) {
+	return func(_ context.Context, id string) (string, error) { return m[id], nil }
+}
+
+// The repository is the room's: a post naming another, or a room with none, is refused; the store
+// gets the room's spelling.
+func TestTaskEvidenceTakesTheRoomsRepository(t *testing.T) {
+	post := func(repo string) map[string]any {
+		return map[string]any{"roomID": room, "repository": repo, "kind": "ci_failure", "items": []string{"lint"}}
+	}
+	for _, c := range []struct {
+		name  string
+		repos func(context.Context, string) (string, error)
+		body  map[string]any
+		code  int
+	}{
+		{name: "the room's repository, another case", repos: roomRepos(map[string]string{room: "Smana/maku"}), body: post("smana/MAKU"), code: http.StatusOK},
+		{name: "another repository is refused", repos: roomRepos(map[string]string{room: "Smana/maku"}), body: post("Smana/other"), code: http.StatusBadRequest},
+		{name: "a room naming none is refused", repos: roomRepos(map[string]string{room: ""}), body: post("Smana/maku"), code: http.StatusBadRequest},
+		{name: "an unknown room is refused", repos: roomRepos(nil), body: post("Smana/maku"), code: http.StatusBadRequest},
+		{name: "an unreadable room is unavailable", repos: func(context.Context, string) (string, error) { return "", errors.New("down") },
+			body: post("Smana/maku"), code: http.StatusServiceUnavailable},
+		{name: "no room reader refuses, as an unwired route", body: post("Smana/maku"), code: http.StatusForbidden},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, _ := newServer(t)
+			s.OutputClient = factory
+			f := &fakeEvidence{}
+			s.TaskEvidence, s.RoomRepository = f, c.repos
+			rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, c.body)
+			if rec.Code != c.code {
+				t.Fatalf("code %d: %s", rec.Code, rec.Body)
+			}
+			if c.code != http.StatusOK {
+				if len(f.got) != 0 {
+					t.Fatal("a refused post reached the store")
+				}
+				return
+			}
+			if len(f.got) != 1 || f.got[0].Repository != "Smana/maku" {
+				t.Fatalf("stored %#v, want the room's repository", f.got)
 			}
 		})
 	}
