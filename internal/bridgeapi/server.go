@@ -216,6 +216,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/actions", s.bounded(maxLessonBody, s.actOnLesson))
 	mux.HandleFunc("GET /v1/lessons/codifying", s.bounded(0, s.codifyingLessons))
 	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/codified", s.bounded(maxLessonBody, s.finishCodify))
+	mux.HandleFunc("GET /v1/lessons/{owner}/{name}/{number}", s.bounded(0, s.getLesson))
+	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/codifying", s.bounded(maxLessonBody, s.markCodifying))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every response, the mux's own 404 and 405 included, has a write deadline;
 		// the stream replaces it with one per write.

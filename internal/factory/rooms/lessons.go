@@ -21,6 +21,8 @@ const (
 	lessonsRecallRoute    = "/v1/lessons/recall"
 	lessonsCodifyingRoute = "/v1/lessons/codifying"
 	lessonCodifiedRoute   = "/v1/lessons/{owner}/{name}/{number}/codified"
+	lessonRoute           = "/v1/lessons/{owner}/{name}/{number}"
+	lessonCodifyingRoute  = "/v1/lessons/{owner}/{name}/{number}/codifying"
 	maxLessonReply        = 64 << 10
 	maxCodifyingReply     = 512 << 10
 )
@@ -61,6 +63,7 @@ type Lesson struct {
 	Paths      []string `json:"paths,omitempty"`
 	State      string   `json:"state"`
 	CodifyPR   *int     `json:"codifyPR,omitempty"`
+	DataClass  string   `json:"dataClass,omitempty"`
 }
 
 // TeachRequest is the payload sent to POST /v1/lessons.
@@ -201,4 +204,55 @@ func (c *Client) FinishCodify(ctx context.Context, repository string, number int
 		return Lesson{}, mapLessonError(err)
 	}
 	return out.Lesson, nil
+}
+
+// lessonURL is the path of lesson number in repository.
+func lessonURL(repository string, number int) (string, error) {
+	owner, name, err := splitRepo(repository)
+	if err != nil {
+		return "", err
+	}
+	if number < 1 {
+		return "", fmt.Errorf("rooms: lesson number %d must be positive", number)
+	}
+	return "/v1/lessons/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/" + strconv.Itoa(number), nil
+}
+
+// Lesson reads lesson number of repository, whatever its state, with the pull request already
+// codifying it if any (skills design D11).
+func (c *Client) Lesson(ctx context.Context, repository string, number int) (Lesson, error) {
+	path, err := lessonURL(repository, number)
+	if err != nil {
+		return Lesson{}, err
+	}
+	var out struct {
+		Lesson Lesson `json:"lesson"`
+	}
+	if err := c.call(ctx, http.MethodGet, lessonRoute, path, "", "", nil, maxLessonReply, &out); err != nil {
+		return Lesson{}, mapLessonError(err)
+	}
+	return out.Lesson, nil
+}
+
+// MarkCodifying records pull request pr as the one codifying lesson number: a skill request's (D11).
+// The codify watcher then finishes the lesson when pr merges or closes. A lesson another pull
+// request already codifies is refused with a *LessonRefusedError, never taken over.
+func (c *Client) MarkCodifying(ctx context.Context, repository string, number, pr int) error {
+	path, err := lessonURL(repository, number)
+	if err != nil {
+		return err
+	}
+	if pr < 1 {
+		return fmt.Errorf("rooms: pull request %d must be positive", pr)
+	}
+	in := struct {
+		PR int `json:"pr"`
+	}{PR: pr}
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	if err := c.call(ctx, http.MethodPost, lessonCodifyingRoute, path+"/codifying", "", "", in, maxLessonReply, &out); err != nil {
+		return mapLessonError(err)
+	}
+	return nil
 }

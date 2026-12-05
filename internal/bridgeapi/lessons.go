@@ -26,6 +26,8 @@ type LessonStore interface {
 	RecallLessons(ctx context.Context, req store.LessonRecall) (store.LessonRecallResult, error)
 	CodifyingLessons(ctx context.Context) ([]store.Lesson, error)
 	FinishCodify(ctx context.Context, repository string, number int, merged bool) (store.Lesson, error)
+	GetLesson(ctx context.Context, repository string, number int) (store.Lesson, error)
+	SetCodifyPR(ctx context.Context, repository string, number, pr int) error
 }
 
 var _ LessonStore = (*store.Store)(nil)
@@ -40,6 +42,7 @@ type bridgeLesson struct {
 	Paths      []string `json:"paths,omitempty"`
 	State      string   `json:"state"`
 	CodifyPR   *int     `json:"codifyPR,omitempty"`
+	DataClass  string   `json:"dataClass,omitempty"`
 }
 
 func toBridgeLesson(l store.Lesson) bridgeLesson {
@@ -57,6 +60,7 @@ func toBridgeLesson(l store.Lesson) bridgeLesson {
 		Paths:      paths,
 		State:      string(l.State),
 		CodifyPR:   l.CodifyPR,
+		DataClass:  l.DataClass,
 	}
 }
 
@@ -356,4 +360,94 @@ func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
 		s.Metrics.LearningAction(r.Context(), l.Repository, string(lessons.Codify))
 	}
 	reply(w, http.StatusOK, map[string]any{"lesson": toBridgeLesson(l)})
+}
+
+// lessonPath reads {owner}/{name}/{number}; false has answered 400.
+func lessonPath(w http.ResponseWriter, r *http.Request) (repo string, num int, ok bool) {
+	repo = r.PathValue("owner") + "/" + r.PathValue("name")
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if !validLessonRepo(repo) || err != nil || num < 1 {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return "", 0, false
+	}
+	return repo, num, true
+}
+
+// getLesson: GET /v1/lessons/{owner}/{name}/{number}, OutputClient only. A skill request reads the
+// lessons it codifies (skills design D11); the factory checks state, data class and an existing
+// codify pull request itself.
+func (s *Server) getLesson(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
+		return
+	}
+	l, err := s.Lessons.GetLesson(r.Context(), repo, num)
+	switch {
+	case errors.Is(err, store.ErrNoLesson):
+		fail(w, http.StatusNotFound, wire.ReasonNoLesson)
+		return
+	case err != nil:
+		s.logFailure(w, err, "get lesson", "repository", repo, "number", num)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"lesson": toBridgeLesson(l)})
+}
+
+// markCodifying: POST /v1/lessons/{owner}/{name}/{number}/codifying, OutputClient only. The lesson
+// is codified by pull request pr, a skill's (D11): the codify watcher finishes it on merge. A lesson
+// another pull request already codifies, a steering one say, is refused rather than taken over
+// (ruling R9): overwriting it would leave that pull request's merge unrecorded. The read and the
+// write are two calls; the factory's own check (T6) narrows the window that leaves.
+func (s *Server) markCodifying(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		PR int `json:"pr"`
+	}
+	if !decodeLessonBody(w, r, &in) {
+		return
+	}
+	if in.PR < 1 {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return
+	}
+	err := s.codifyOnce(r.Context(), repo, num, in.PR)
+	var ref *lessons.RefusedError
+	switch {
+	case err == nil:
+		reply(w, http.StatusOK, map[string]any{"ok": true})
+	case errors.Is(err, store.ErrNoLesson):
+		fail(w, http.StatusNotFound, wire.ReasonNoLesson)
+	case errors.As(err, &ref):
+		s.writeLessonRefusal(w, ref)
+	default:
+		s.logFailure(w, err, "mark lesson codifying", "repository", repo, "number", num)
+	}
+}
+
+// codifyOnce sets pr as lesson num's codify pull request unless another one already holds it.
+func (s *Server) codifyOnce(ctx context.Context, repo string, num, pr int) error {
+	l, err := s.Lessons.GetLesson(ctx, repo, num)
+	if err != nil {
+		return err
+	}
+	if l.CodifyPR != nil && *l.CodifyPR != pr {
+		return &lessons.RefusedError{
+			Code:   lessons.BadTransition,
+			Detail: "already being codified by #" + strconv.Itoa(*l.CodifyPR),
+		}
+	}
+	return s.Lessons.SetCodifyPR(ctx, repo, num, pr)
 }

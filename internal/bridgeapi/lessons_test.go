@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +41,31 @@ type fakeLessonStore struct {
 	}
 	finishOut store.Lesson
 	finishErr error
+	getOut    store.Lesson
+	getErr    error
+	codifyPR  []int
+	setErr    error
+}
+
+func (f *fakeLessonStore) GetLesson(_ context.Context, repository string, number int) (store.Lesson, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.getErr != nil {
+		return store.Lesson{}, f.getErr
+	}
+	out := f.getOut
+	out.Repository, out.Number = repository, number
+	return out, nil
+}
+
+func (f *fakeLessonStore) SetCodifyPR(_ context.Context, _ string, number, pr int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.setErr != nil {
+		return f.setErr
+	}
+	f.codifyPR = append(f.codifyPR, number, pr)
+	return nil
 }
 
 func (f *fakeLessonStore) TeachLessonOnce(_ context.Context, in store.LessonInput) (store.Lesson, bool, error) {
@@ -158,6 +184,8 @@ func TestLessonRoutesRefuseOtherSystemCallers(t *testing.T) {
 		{http.MethodPost, "/v1/lessons/recall", map[string]any{"repository": "Smana/maku", "dataClass": "public", "roomID": room, "runID": runA}},
 		{http.MethodGet, "/v1/lessons/codifying", nil},
 		{http.MethodPost, "/v1/lessons/Smana/maku/1/codified", map[string]any{"merged": true}},
+		{http.MethodGet, "/v1/lessons/Smana/maku/3", nil},
+		{http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", map[string]any{"pr": 42}},
 	} {
 		t.Run(tc.path+"/no-token", func(t *testing.T) {
 			rec := call(t, h, tc.method, tc.path, "", tc.body)
@@ -189,6 +217,8 @@ func TestLessonRoutesAnswerDisabled(t *testing.T) {
 		{http.MethodPost, "/v1/lessons/recall", map[string]any{"repository": "Smana/maku", "dataClass": "public", "roomID": room, "runID": runA}},
 		{http.MethodGet, "/v1/lessons/codifying", nil},
 		{http.MethodPost, "/v1/lessons/Smana/maku/1/codified", map[string]any{"merged": true}},
+		{http.MethodGet, "/v1/lessons/Smana/maku/3", nil},
+		{http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", map[string]any{"pr": 42}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			rec := call(t, h, tc.method, tc.path, "sys:"+factory, tc.body)
@@ -520,5 +550,66 @@ func TestCodifyingAndFinishCodifyRoutes(t *testing.T) {
 	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/99/codified", "sys:"+factory, map[string]any{"merged": true})
 	if rec.Code != http.StatusNotFound || reason(t, rec) != wire.ReasonNoLesson {
 		t.Fatalf("missing = %d %s, want 404 %s", rec.Code, rec.Body.String(), wire.ReasonNoLesson)
+	}
+}
+
+// Skills design D11: the factory reads a lesson a skill request names, and marks it codifying on the
+// skill's pull request so the codify watcher finishes it on merge.
+func TestReadALessonAndMarkItCodifying(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	st := &fakeLessonStore{getOut: store.Lesson{Version: 2, State: lessons.Active, Text: "Run task chart:check", DataClass: "internal"}}
+	s.Lessons = st
+	h := s.Routes()
+
+	rec := call(t, h, http.MethodGet, "/v1/lessons/Smana/maku/3", "sys:"+factory, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"dataClass":"internal"`) ||
+		!strings.Contains(rec.Body.String(), `"id":"L-3"`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 42})
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(st.codifyPR, []int{3, 42}) {
+		t.Fatalf("got %d %s, marks %v", rec.Code, rec.Body, st.codifyPR)
+	}
+
+	st.getErr = store.ErrNoLesson
+	if rec := call(t, h, http.MethodGet, "/v1/lessons/Smana/maku/9", "sys:"+factory, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing lesson: %d", rec.Code)
+	}
+	st.getErr = nil
+	st.setErr = &lessons.RefusedError{Code: lessons.BadTransition, Detail: "cannot codify a stopped lesson"}
+	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 42}); rec.Code < 400 {
+		t.Fatalf("a stopped lesson is refused: %d", rec.Code)
+	}
+	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 0}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("pr 0: %d", rec.Code)
+	}
+}
+
+// Ruling R9: a lesson already being codified by another pull request, such as a steering one, is
+// not taken over; the read shows that pull request, and marking it again with the same one is a no-op.
+func TestMarkCodifyingNeverTakesOverAnotherPullRequest(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	steering := 7
+	st := &fakeLessonStore{getOut: store.Lesson{Version: 1, State: lessons.Active, Text: "Run task chart:check", CodifyPR: &steering}}
+	s.Lessons = st
+	h := s.Routes()
+
+	rec := call(t, h, http.MethodGet, "/v1/lessons/Smana/maku/3", "sys:"+factory, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"codifyPR":7`) {
+		t.Fatalf("read: got %d %s", rec.Code, rec.Body)
+	}
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 42})
+	if rec.Code != http.StatusUnprocessableEntity || reason(t, rec) != wire.ReasonLessonRefused || len(st.codifyPR) != 0 {
+		t.Fatalf("another pr: got %d %s, marks %v", rec.Code, rec.Body, st.codifyPR)
+	}
+	rec = call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/3/codifying", "sys:"+factory, map[string]any{"pr": 7})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("same pr: got %d %s", rec.Code, rec.Body)
+	}
+	st.getErr = store.ErrNoLesson
+	if rec := call(t, h, http.MethodPost, "/v1/lessons/Smana/maku/9/codifying", "sys:"+factory, map[string]any{"pr": 42}); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing lesson: %d", rec.Code)
 	}
 }
