@@ -239,6 +239,7 @@ type TaskSkillRequest struct {
 	// +optional
 	Lessons []int `json:"lessons,omitempty"`
 	// Name is the skill to remove, for remove.
+	// +kubebuilder:validation:MaxLength=64
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`
 	// +optional
 	Name string `json:"name,omitempty"`

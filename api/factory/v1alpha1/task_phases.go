@@ -156,9 +156,10 @@ func ActivePhase(p string) bool {
 // SpendsDailyCap reports whether t counts against the factory's daily task cap (§6.2) on now's UTC day:
 // created that day, past its first reconcile (a phase is set) and not rejected, and not an adopted pull
 // request (R39), which starts no run, and not a coordination parent (MR2), which runs nothing itself:
-// its children and integration Tasks spend their own slots. The reconciler's admission and the API's
-// refusal both read it.
+// its children and integration Tasks spend their own slots, and not a skill removal (D44), which opens
+// its pull request with no model. The reconciler's admission and the API's refusal both read it.
 func SpendsDailyCap(t *Task, now time.Time) bool {
-	return t.Spec.Source.Kind != "adopt" && t.Spec.Kind != TaskKindCoordination && t.Status.Phase != "" && t.Status.Phase != PhaseRejected &&
+	removal := t.Spec.SkillRequest != nil && t.Spec.SkillRequest.Kind == SkillRequestRemove
+	return t.Spec.Source.Kind != "adopt" && t.Spec.Kind != TaskKindCoordination && !removal && t.Status.Phase != "" && t.Status.Phase != PhaseRejected &&
 		t.CreationTimestamp.UTC().Format(time.DateOnly) == now.UTC().Format(time.DateOnly)
 }
