@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Skill recommendations: failing check summaries](#skill-recommendations-failing-check-summaries)
 - [v0.59.0](#v0590)
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
@@ -65,6 +66,14 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Skill recommendations: failing check summaries
+
+Upgrade the broker before the factory. The factory now posts each failing check's one-line summary
+and the task's pull request number with its task evidence, and an older broker refuses a post with
+those fields. Until the broker is upgraded, the factory's evidence posts fail: the task carries on,
+the factory logs `task evidence: not posted`, and that task's evidence is lost. The broker's
+migration adds two nullable columns to `task_evidence`; nothing else changes in the install.
 
 ## v0.59.0
 
