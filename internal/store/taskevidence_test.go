@@ -56,6 +56,17 @@ func TestTaskEvidenceRecordsDistinctItemsAndCountsRooms(t *testing.T) {
 		t.Fatalf("stored %d again, want 0: one row per item per room", n)
 	}
 	rec(other, "lint")
+	// C1: an internal room's evidence, and a room with no Open record, never count.
+	const internalRoom, unopened = "qrstuvwx", "mnopqrst"
+	for _, r := range []string{internalRoom, unopened} {
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: r, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		rec(r, "lint", "internal-only")
+	}
+	openRoom(t, s, room, "public")
+	openRoom(t, s, other, "public")
+	openRoom(t, s, internalRoom, "internal")
 	got, err := s.TaskEvidenceCounts(ctx, "smana/maku", EvidenceCIFailure, time.Now().Add(-time.Hour), 10)
 	if err != nil {
 		t.Fatal(err)

@@ -99,6 +99,7 @@ func TestSkillOutcomesFoldEachRoomsLastTaskFacts(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := t.Context()
 			s, _, _, _ := open(t)
+			openRoom(t, s, room, "public")
 			pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
 			if c.loaded {
 				if err := s.RecordSkillLoad(ctx, "aaaaaaa6", "chart-check", "served"); err != nil {
@@ -132,6 +133,7 @@ func TestSkillOutcomesCountEveryRoom(t *testing.T) {
 		if _, err := s.EnsureRoom(ctx, NewRoom{ID: id, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
 			t.Fatal(err)
 		}
+		openRoom(t, s, id, "public")
 		first, second := fmt.Sprintf("ab%c%caaaa", 'a'+i/26, 'a'+i%26), fmt.Sprintf("ac%c%caaaa", 'a'+i/26, 'a'+i%26)
 		pinIn(t, s, first, id, offered("chart-check"), offered("lint"))
 		pinIn(t, s, second, id, offered("chart-check"))
@@ -159,10 +161,11 @@ func TestSkillOutcomesCountEveryRoom(t *testing.T) {
 func TestSkillOutcomesReadAForksOwnFactsOnly(t *testing.T) {
 	ctx := t.Context()
 	s, _, _, _ := open(t)
+	openRoom(t, s, room, "public")
 	appendTaskFacts(t, s, room, 1, envelope.TaskFacts{Phase: "Done", Reason: "merged"})
 	by := envelope.Draft{Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"}, Origin: envelope.OriginClient,
 		OriginClient: "human:bob:s1", OriginSeq: 1, Payload: []byte(`{}`), Type: envelope.StateChanged}
-	if _, err := s.Fork(ctx, room, 1, NewRoom{ID: "abcdefgh", Driver: "human:bob", Retention: 24 * time.Hour}, by, nil); err != nil {
+	if _, err := s.Fork(ctx, room, 2, NewRoom{ID: "abcdefgh", Driver: "human:bob", Retention: 24 * time.Hour}, by, nil); err != nil {
 		t.Fatal(err)
 	}
 	pinIn(t, s, "aaaaaaa7", "abcdefgh", offered("chart-check"))
@@ -171,6 +174,17 @@ func TestSkillOutcomesReadAForksOwnFactsOnly(t *testing.T) {
 		t.Fatalf("outcomes %#v, %v, want none: the fork has no facts of its own", got, err)
 	}
 	appendTaskFacts(t, s, "abcdefgh", 2, envelope.TaskFacts{Phase: "Escalated", Reason: "budget"})
+	// C1: the same facts in an internal room, or one with no Open record, feed no outcome.
+	for _, r := range []struct{ id, class string }{{"qrstuvwx", "internal"}, {"mnopqrst", ""}} {
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: r.id, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		if r.class != "" {
+			openRoom(t, s, r.id, r.class)
+		}
+		pinIn(t, s, map[string]string{"qrstuvwx": "aaaaaab2", "mnopqrst": "aaaaaab3"}[r.id], r.id, offered("chart-check"))
+		appendTaskFacts(t, s, r.id, 1, envelope.TaskFacts{Phase: "Done", Reason: "merged"})
+	}
 	got, err = s.SkillOutcomes(ctx, "smana/maku", time.Now().Add(-time.Hour))
 	if want := (SkillOutcome{NotLoaded: OutcomeCounts{Tasks: 1}}); err != nil || got["chart-check"] != want {
 		t.Fatalf("outcomes %#v, %v, want the fork's own facts", got, err)

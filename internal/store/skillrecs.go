@@ -79,7 +79,8 @@ const skillOutcomesSQL = `
 			GROUP BY p.room_id, e.name),
 		forks AS (
 			SELECT r.room_id, (` + forkPointSQL + `) AS after
-			FROM (SELECT DISTINCT room_id FROM offers) r),
+			FROM (SELECT DISTINCT room_id FROM offers) r
+			WHERE ` + publicRoomOf + `r.room_id` + publicRoomEnd + `),
 		facts AS (
 			SELECT f.room_id, t.payload,
 			       CASE WHEN jsonb_typeof(t.payload->'runs') = 'array' THEN t.payload->'runs' ELSE '[]'::jsonb END AS runs
@@ -107,8 +108,9 @@ const skillOutcomesSQL = `
 		GROUP BY o.name, o.loaded`
 
 // SkillOutcomes is, per skill offered by a pin of repository since since, the outcome counts of
-// the ended tasks of the rooms holding such a pin: each room counts once per skill, in Loaded when
-// any of its runs had a served load of it. A skill with no ended task has no entry.
+// the ended tasks of the public rooms holding such a pin (an internal room's feed no card: C1):
+// each room counts once per skill, in Loaded when any of its runs had a served load of it. A skill
+// with no ended task has no entry.
 func (s *Store) SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]SkillOutcome, error) {
 	rows, err := s.pool.Query(ctx, skillOutcomesSQL, strings.ToLower(repository), since)
 	if err != nil {
@@ -272,13 +274,19 @@ func (s *Store) PurgeRecPasses(ctx context.Context, now time.Time) (int64, error
 // VerdictRow is one reviewer's verdict as Find more reads it.
 type VerdictRow struct{ Room, Verdict, Text string }
 
-// publicRoomSQL holds for an e.room_id whose Open record, the Room controller's seq-1 append
-// (broker:room, origin seq 1; a fork carries its source's, as it carries its class), names the
-// public data class. A room with no such record fails closed: its class is unknown (C1). The
+// publicRoomOf, then a room id column, then publicRoomEnd, holds for a room whose Open record,
+// the Room controller's seq-1 append (broker:room, origin seq 1; a fork carries its source's, as
+// it carries its class), names the public data class. A room with no such record fails closed: its
+// class is unknown (C1). Every evidence read that feeds a card or Find more holds to it. The
 // predicate is the unique (room_id, origin_client, origin_seq) key's, one index probe per room.
-const publicRoomSQL = `EXISTS (SELECT 1 FROM events o WHERE o.room_id = e.room_id
+const (
+	publicRoomOf  = `EXISTS (SELECT 1 FROM events o WHERE o.room_id = `
+	publicRoomEnd = `
 			AND o.origin_client = 'broker:room' AND o.origin_seq = 1 AND o.origin = 'broker'
 			AND o.type = 'state_changed' AND o.payload->>'kind' = 'room_phase' AND o.payload->>'dataClass' = 'public')`
+	// publicRoomSQL is the check on e.room_id.
+	publicRoomSQL = publicRoomOf + `e.room_id` + publicRoomEnd
+)
 
 // RecentVerdicts is the review verdicts agents' reviewer runs wrote through room_verdict (origin
 // client, the run's own tools scope, as agentVerdicts reads them) since since, in rooms with a pin

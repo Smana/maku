@@ -101,15 +101,16 @@ type EvidenceCount struct {
 	Rooms []string
 }
 
-// TaskEvidenceCounts is repository's items of kind recorded since since, the most rooms first, at
-// most limit items, each with its room count and its newest 10 rooms.
+// TaskEvidenceCounts is repository's items of kind recorded since since in public rooms (an
+// internal room's never feed a card or Find more: C1), the most rooms first, at most limit items,
+// each with its room count and its newest 10 rooms.
 func (s *Store) TaskEvidenceCounts(ctx context.Context, repository, kind string, since time.Time, limit int) ([]EvidenceCount, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT item, count(*), (array_agg(room_id ORDER BY at DESC))[1:10]
-		FROM task_evidence
-		WHERE repository = $1 AND kind = $2 AND at >= $3
-		GROUP BY item
-		ORDER BY count(*) DESC, item
+		SELECT e.item, count(*), (array_agg(e.room_id ORDER BY e.at DESC))[1:10]
+		FROM task_evidence e
+		WHERE e.repository = $1 AND e.kind = $2 AND e.at >= $3 AND `+publicRoomSQL+`
+		GROUP BY e.item
+		ORDER BY count(*) DESC, e.item
 		LIMIT $4`, strings.ToLower(repository), kind, since, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: task evidence counts: %w", err)
