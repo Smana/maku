@@ -36,6 +36,9 @@ type fakeRecs struct {
 	usesErr    error
 	dismissals []store.RecDismissal
 	dismissed  []store.RecDismissal
+	ciRooms    []store.EvidenceRoom
+	ciRoomsErr error
+	roomsAsked []string
 }
 
 // fakeVisibility is intake.Publicity: every repository public or not.
@@ -53,6 +56,10 @@ func (f *fakeRecs) ListLessons(context.Context, string, []lessons.State) ([]stor
 }
 func (f *fakeRecs) TaskEvidenceCounts(context.Context, string, string, time.Time, int) ([]store.EvidenceCount, error) {
 	return f.ci, nil
+}
+func (f *fakeRecs) TaskEvidenceRooms(_ context.Context, _, _ string, items []string, _ time.Time, _ int) ([]store.EvidenceRoom, error) {
+	f.roomsAsked = append(f.roomsAsked, items...)
+	return f.ciRooms, f.ciRoomsErr
 }
 func (f *fakeRecs) SkillOutcomes(context.Context, string, time.Time) (map[string]store.SkillOutcome, error) {
 	return f.outcomes, f.usesErr
@@ -162,6 +169,56 @@ func TestRecommendationsRoute(t *testing.T) {
 				t.Fatal("an internal lesson's text left the broker")
 			}
 		})
+	}
+}
+
+// T4-6/T4-7: a CI card carries its title and Detail, and its prompt and draft name each failure
+// with its pull request and summary, on the repository as the broker is configured to spell it.
+func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
+	recs := &fakeRecs{ci: []store.EvidenceCount{{Item: "tflint", Count: 3, Rooms: []string{"k2m4p6qa", "k2m4p6qb", "k2m4p6qc"}},
+		{Item: "rare", Count: 1, Rooms: []string{"k2m4p6qa"}}},
+		ciRooms: []store.EvidenceRoom{{Item: "tflint", Room: "k2m4p6qa", PR: 41, Detail: "3 issues", Paths: []string{"infra/modules"}},
+			{Item: "tflint", Room: "k2m4p6qb", PR: 42, Detail: "3 issues"}, {Item: "tflint", Room: "k2m4p6qc", Detail: "token " + findMorePAT}}}
+	red, err := redact.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := skillsSetupWith(t, &memSkillStore{}, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.LessonRedactor = red
+		s.PublicURL = "https://rooms.example"
+		s.Recommendations = recs
+		s.Visibility = fakeVisibility(true)
+		s.Intake = &Intake{Allow: map[string]bool{"Smana/Maku": true}}
+	})
+	code, body := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(true))
+	if code != http.StatusOK {
+		t.Fatalf("code %d: %s", code, body)
+	}
+	var out struct{ Cards []cardView }
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Cards) != 1 || !slices.Equal(recs.roomsAsked, []string{"tflint"}) {
+		t.Fatalf("cards %d, asked %v: %s", len(out.Cards), recs.roomsAsked, body)
+	}
+	c := out.Cards[0]
+	if c.Suggestion != "`tflint` keeps failing: 3 issues" || c.Detail != "3 tasks · see evidence" || !strings.Contains(body, `"detail":"3 tasks · see evidence"`) {
+		t.Fatalf("title %q / %q", c.Suggestion, c.Detail)
+	}
+	for _, text := range []string{c.Prompt, c.Draft.Body} {
+		for _, want := range []string{"Runs on Smana/Maku keep failing `tflint` (3 issues)", "https://github.com/Smana/Maku/pull/41", "https://rooms.example/r/k2m4p6qa", "infra/modules"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("lacks %q:\n%s", want, text)
+			}
+		}
+	}
+	if strings.Contains(body, findMorePAT) {
+		t.Fatal("a secret in a stored summary left the broker")
+	}
+	// The rooms read failing leaves the card, without its per-room evidence.
+	recs.ciRoomsErr, recs.roomsAsked = errors.New("down"), nil
+	if code, body := get(t, e, "/api/skills/recommendations?repo=Smana/maku", reader(true)); code != http.StatusOK || !strings.Contains(body, "failed in 3 tasks") {
+		t.Fatalf("code %d: %s", code, body)
 	}
 }
 

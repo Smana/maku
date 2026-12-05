@@ -83,15 +83,19 @@ func hashKey(rule Rule, s string) string {
 	return string(rule) + ":" + hex.EncodeToString(sum[:])[:12]
 }
 
-// Card is one recommendation. Suggestion is built from closed values only; every other string is
-// evidence and stays data.
+// Card is one recommendation. Suggestion is its title, what was learnt: a lesson's first line, a
+// failing check and its most common failure, a skill to remove; every untrusted string in it is
+// made inert (quote) and bounded. Detail is the second line, the counts, from closed values only.
+// Neither enters Key or Evidence, so a dismissal never depends on the wording.
 type Card struct {
 	Key        string
 	Rule       Rule
 	Suggestion string
+	Detail     string
 	Lessons    []Lesson // shown: the top MaxEvidenceLessons
 	Group      []int    // group cards: every lesson number, at most maxGroupEvidence, for dismissal evidence
 	Rooms      []string
+	Runs       []CIRun  // ci_check: what each room recorded of the failure, newest first
 	Check      string   // ci_check: the failing check's name, evidence only
 	Tasks      int      // ci_check: the distinct tasks it failed in
 	Offers     int      // remove_unloaded: the runs offered the skill in RemovalWindow

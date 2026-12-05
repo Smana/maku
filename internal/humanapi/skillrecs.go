@@ -26,6 +26,7 @@ import (
 type RecommendationStore interface {
 	ListLessons(ctx context.Context, repository string, states []lessons.State) ([]store.Lesson, error)
 	TaskEvidenceCounts(ctx context.Context, repository, kind string, since time.Time, limit int) ([]store.EvidenceCount, error)
+	TaskEvidenceRooms(ctx context.Context, repository, kind string, items []string, since time.Time, perItem int) ([]store.EvidenceRoom, error)
 	SkillOutcomes(ctx context.Context, repository string, since time.Time) (map[string]store.SkillOutcome, error)
 	SkillWindowUsage(ctx context.Context, repository string, since time.Time) (map[string]store.SkillUsage, error)
 	RecDismissals(ctx context.Context, repository string) ([]store.RecDismissal, error)
@@ -58,12 +59,13 @@ type evidenceView struct {
 	Href  string `json:"href,omitempty"`
 }
 
-// cardView is one card as the page reads it. Suggestion, Why and an evidence Label (a CI check's
-// name) are data: the page escapes them.
+// cardView is one card as the page reads it: Suggestion its title, Detail its second line. They,
+// Why and an evidence Label (a CI check's name) are data: the page escapes them.
 type cardView struct {
 	Key        string          `json:"key"`
 	Rule       string          `json:"rule"`
 	Suggestion string          `json:"suggestion"`
+	Detail     string          `json:"detail,omitempty"`
 	Why        string          `json:"why,omitempty"`
 	Skill      string          `json:"skill,omitempty"`
 	Model      bool            `json:"model"`
@@ -100,8 +102,9 @@ func (s *Server) recommendations(w http.ResponseWriter, r *http.Request) {
 	}
 	maint := viewer.CanStop
 	views := make([]cardView, 0, len(cards))
+	shown := s.repoSpelling(ctx, p, repo)
 	for _, c := range cards {
-		views = append(views, s.cardViewOf(c, repo, maint))
+		views = append(views, s.cardViewOf(c, repo, shown, maint))
 	}
 	writeJSON(w, map[string]any{"enabled": true, "repository": repo, "viewer": map[string]bool{"maintainer": maint},
 		"findMore": s.findMoreState(ctx, repo), "cards": views})
@@ -142,8 +145,9 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 	if err != nil {
 		return fail("ci", err)
 	}
+	runs := s.ciRuns(ctx, repo, ci, now)
 	for _, c := range ci {
-		in.CIFailures = append(in.CIFailures, skillrec.CIFailure{Check: c.Item, Count: c.Count, Rooms: c.Rooms})
+		in.CIFailures = append(in.CIFailures, skillrec.CIFailure{Check: c.Item, Count: c.Count, Rooms: c.Rooms, Runs: runs[c.Item]})
 	}
 	if in.Skills, err = s.skillStates(ctx, p, repo, now); err != nil {
 		return fail("skills", err)
@@ -162,6 +166,61 @@ func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Pr
 		ds = append(ds, skillrec.Dismissal{Key: d.Key, Evidence: d.Evidence})
 	}
 	return skillrec.Visible(skillrec.Recommend(in), ds), true
+}
+
+// ciRuns is what the rooms recorded of each check in ci that can make a card: pull request,
+// summary (redacted) and changed directories, newest first. A failed read leaves the cards without
+// it, never an error: the counts alone still make them.
+func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCount, now time.Time) map[string][]skillrec.CIRun {
+	var items []string
+	for _, c := range ci {
+		if c.Count >= skillrec.MinCIFailureRooms {
+			items = append(items, c.Item)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	rows, err := s.Recommendations.TaskEvidenceRooms(ctx, repo, store.EvidenceCIFailure, items, now.Add(-skillrec.CIWindow), skillrec.MaxEvidenceRooms)
+	if err != nil {
+		s.log().Warn("recommendations: the failures' rooms are unread; cards keep their counts", "repository", repo, "err", err)
+		return nil
+	}
+	// The route dropped a flagged summary; a detector updated since may flag one it stored.
+	red := s.lessonRedactor()
+	out := map[string][]skillrec.CIRun{}
+	for _, r := range rows {
+		if red != nil && r.Detail != "" {
+			r.Detail, _ = red.String(r.Detail)
+		}
+		out[r.Item] = append(out[r.Item], skillrec.CIRun{Room: r.Room, PR: r.PR, Summary: r.Detail, Paths: r.Paths})
+	}
+	return out
+}
+
+// repoSpelling is repo as the deployment spells it (the factory's served list, else intake's
+// allow list): the store and the picker lower-case it, a prompt names it as its owner does. repo
+// itself when neither names it.
+func (s *Server) repoSpelling(ctx context.Context, p authn.Principal, repo string) string {
+	var names []string
+	if s.Catalogue != nil {
+		if served, err := s.Catalogue.Repositories(ctx, p); err == nil {
+			names = served
+		}
+	}
+	if s.Intake != nil {
+		for r, on := range s.Intake.Allow {
+			if on {
+				names = append(names, r)
+			}
+		}
+	}
+	for _, n := range names {
+		if n = strings.TrimSpace(n); strings.EqualFold(n, repo) {
+			return n
+		}
+	}
+	return repo
 }
 
 // eligibleLessons is ls as the rules may read them: active, uncodified, at most maxRecLessons. An
@@ -277,11 +336,11 @@ func skillLinkFor(repo, name string) string {
 }
 
 // cardViewOf renders c for the page: evidence as ids, labels and links; the draft for maintainers
-// only; the prompt for every reader.
-func (s *Server) cardViewOf(c skillrec.Card, repo string, maintainer bool) cardView {
-	v := cardView{Key: c.Key, Rule: string(c.Rule), Suggestion: c.Suggestion, Why: c.Why, Skill: c.Skill,
+// only; the prompt for every reader. The prompt and the draft name the repository as shown.
+func (s *Server) cardViewOf(c skillrec.Card, repo, shown string, maintainer bool) cardView {
+	v := cardView{Key: c.Key, Rule: string(c.Rule), Suggestion: c.Suggestion, Detail: c.Detail, Why: c.Why, Skill: c.Skill,
 		Model: c.Rule == skillrec.RuleModel, Removal: c.Removal(), Evidence: []evidenceView{}, IDs: c.Evidence(),
-		Prompt: skillrec.Prompt(c, repo)}
+		Prompt: skillrec.Prompt(c, shown, s.PublicURL)}
 	if v.IDs == nil {
 		v.IDs = []string{}
 	}
@@ -306,7 +365,7 @@ func (s *Server) cardViewOf(c skillrec.Card, repo string, maintainer bool) cardV
 		v.Evidence = append(v.Evidence, evidenceView{ID: "outcome", Label: c.Outcome.Line(skillrec.RemovalWindow)})
 	}
 	if maintainer {
-		if is, err := skillrec.Draft(c, s.PublicURL); err == nil {
+		if is, err := skillrec.Draft(c, shown, s.PublicURL); err == nil {
 			v.Draft = &is
 		} else {
 			// The rule only: a draft's refusal can echo the card's untrusted text.
@@ -550,7 +609,7 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 		"invalid": http.StatusBadGateway, "unavailable": http.StatusServiceUnavailable}[outcome]
 	views := []cardView{}
 	for _, c := range modelCards(stored, sent) { // the same evidence, with lesson texts, the next GET shows
-		views = append(views, s.cardViewOf(c, in.Repo, true))
+		views = append(views, s.cardViewOf(c, in.Repo, s.repoSpelling(ctx, p, in.Repo), true))
 	}
 	writeStatusJSON(w, status, map[string]any{"outcome": outcome, "cards": views})
 }

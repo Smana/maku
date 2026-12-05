@@ -38,8 +38,9 @@ func LessonCards(ls []Lesson) []Card {
 		if safeClass.MatchString(class) {
 			named = "class `" + class + "`"
 		}
-		out = append(out, Card{Key: hashKey(RuleLessonsClass, class), Rule: RuleLessonsClass, Lessons: top(g), Group: numbers(g),
-			Suggestion: fmt.Sprintf("Turn the %d lessons on %s into a skill", len(g), named)})
+		shown := top(g)
+		out = append(out, Card{Key: hashKey(RuleLessonsClass, class), Rule: RuleLessonsClass, Lessons: shown, Group: numbers(g),
+			Suggestion: groupTitle(len(g), named, shown), Detail: groupDetail(g)})
 	}
 	for _, g := range pathGroups(ls) {
 		if len(g) < MinGroupLessons || seen[setKey(g)] {
@@ -47,13 +48,15 @@ func LessonCards(ls []Lesson) []Card {
 		}
 		mark(grouped, g)
 		low := slices.MinFunc(g, func(a, b Lesson) int { return cmp.Compare(a.Number, b.Number) }).Number
-		out = append(out, Card{Key: fmt.Sprintf("lessons_paths:L-%d", low), Rule: RuleLessonsPaths, Lessons: top(g), Group: numbers(g),
-			Suggestion: fmt.Sprintf("Turn the %d lessons on the same paths into a skill", len(g))})
+		shown := top(g)
+		out = append(out, Card{Key: fmt.Sprintf("lessons_paths:L-%d", low), Rule: RuleLessonsPaths, Lessons: shown, Group: numbers(g),
+			Suggestion: groupTitle(len(g), pathName(g), shown), Detail: groupDetail(g)})
 	}
 	for _, l := range ls {
 		if l.RecallCount >= MinRecalls && !grouped[l.Number] {
 			out = append(out, Card{Key: fmt.Sprintf("lesson_recalled:L-%d", l.Number), Rule: RuleLessonRecalled, Lessons: []Lesson{l},
-				Suggestion: fmt.Sprintf("Turn lesson L-%d, recalled in %d runs, into a skill", l.Number, l.RecallCount)})
+				Suggestion: lessonTitle(l, maxLessonTitle),
+				Detail:     fmt.Sprintf("Lesson L-%d · recalled in %d runs · make it a skill", l.Number, l.RecallCount)})
 		}
 	}
 	return out

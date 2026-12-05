@@ -22,11 +22,8 @@ func TestCICards(t *testing.T) {
 		if !strings.HasPrefix(c.Key, "ci_check:") || len(c.Key) != len("ci_check:")+12 {
 			t.Fatalf("key %q is not the name's hash", c.Key)
 		}
-		if strings.Contains(c.Suggestion, "Ignore") || strings.Contains(c.Suggestion, "lint") {
-			t.Fatalf("suggestion %q quotes the check's name", c.Suggestion)
-		}
 	}
-	if cs[0].Check != "lint" || cs[0].Suggestion != "Write a skill for a CI check failing in 14 tasks" {
+	if cs[0].Check != "lint" || cs[0].Suggestion != "`lint` failed in 14 tasks" || cs[0].Detail != "14 tasks · see evidence" {
 		t.Fatalf("first card %#v", cs[0])
 	}
 }
