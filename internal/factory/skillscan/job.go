@@ -30,7 +30,17 @@ const LabelKey = "maku.ogenki.io/skill-scan"
 // DenyPolicyName is the chart's policy that denies a scan pod all ingress and egress.
 const DenyPolicyName = "maku-skill-scan-deny"
 
-// ErrInputTooLarge is an input over JobSpec.MaxInputBytes, or one file over ChunkBytes.
+// MaxFiles bounds an input's file count: each file is an item in the pod spec.
+const MaxFiles = 256
+
+// The annotations that carry the head a scan Job ran for in full; Name is only its digest.
+const (
+	AnnotationRepo   = "maku.ogenki.io/skill-scan-repo"
+	AnnotationNumber = "maku.ogenki.io/skill-scan-number"
+	AnnotationHead   = "maku.ogenki.io/skill-scan-head"
+)
+
+// ErrInputTooLarge is an input over JobSpec.MaxInputBytes or MaxFiles, or one file over ChunkBytes.
 var ErrInputTooLarge = errors.New("skillscan: input too large")
 
 // ErrInvalidPath is an input path that is not a plain relative <skill>/<path>.
@@ -63,6 +73,10 @@ const (
 	ttl       = 300
 	// maxSegment is the longest path segment a filesystem takes.
 	maxSegment = 255
+	// maxPath is the longest input path.
+	maxPath = 1024
+	// nameHex is Name's digest length: 128 bits, so no head is brute-forced onto another's name.
+	nameHex = 32
 	// minTmp is the floor of the /tmp emptyDir, which holds the input's copy (preflight R3).
 	minTmp = 16 << 20
 	outDir = 16 << 20
@@ -75,10 +89,22 @@ const wrapper = `mkdir /tmp/in && cp -rL /skills/* /tmp/in/ || exit 3; ` +
 	`skillspector scan /tmp/in --recursive --max-skills 4 --no-llm --format json -o /out/report.json >/dev/null 2>&1; ` +
 	`rc=$?; [ "$rc" -le 1 ] || exit "$rc"; exec cat /out/report.json`
 
-// Name is the scan's Job name for a head: DNS-1123, deterministic per (repo, number, head).
+// Name is the scan's Job name for a head: DNS-1123, deterministic per (repo, number, head), and
+// short enough that its ConfigMaps' "-<n>" names stay within 63 characters.
 func Name(repo string, number int, head string) string {
 	sum := sha256.Sum256([]byte(repo + "\x00" + strconv.Itoa(number) + "\x00" + head))
-	return "skill-scan-" + hex.EncodeToString(sum[:])[:8]
+	return "skill-scan-" + hex.EncodeToString(sum[:])[:nameHex]
+}
+
+// Matches is whether job is the scan of exactly (repo, number, head), by its annotations: a caller
+// checks it before reading the Job's log as that head's result.
+func Matches(job *batchv1.Job, repo string, number int, head string) bool {
+	if job == nil {
+		return false
+	}
+	a := job.Annotations
+	return a[AnnotationRepo] == repo && a[AnnotationNumber] == strconv.Itoa(number) && a[AnnotationHead] == head &&
+		a[AnnotationHead] != ""
 }
 
 // Build returns a head's scan Job and its input ConfigMaps: files sorted by path, packed into
@@ -86,12 +112,21 @@ func Name(repo string, number int, head string) string {
 // layout restored. The pod mounts no token, carries no credential and runs non-root on a read-only
 // root with no capability.
 func Build(in Input, spec JobSpec) (Objects, error) {
+	if spec.Timeout < time.Second {
+		return Objects{}, fmt.Errorf("skillscan: timeout %s under a second", spec.Timeout)
+	}
+	if len(in.Files) > MaxFiles {
+		return Objects{}, fmt.Errorf("%w: over %d files", ErrInputTooLarge, MaxFiles)
+	}
 	paths, err := checkPaths(in.Files)
 	if err != nil {
 		return Objects{}, err
 	}
 	name := Name(in.Repo, in.Number, in.Head)
 	labels := func() map[string]string { return map[string]string{LabelKey: name} }
+	annotations := func() map[string]string {
+		return map[string]string{AnnotationRepo: in.Repo, AnnotationNumber: strconv.Itoa(in.Number), AnnotationHead: in.Head}
+	}
 
 	var (
 		cms     []*corev1.ConfigMap
@@ -171,13 +206,13 @@ func Build(in Input, spec JobSpec) (Objects, error) {
 		pod.RuntimeClassName = ptrTo(spec.RuntimeClass)
 	}
 	job := &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: spec.Namespace, Labels: labels()},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: spec.Namespace, Labels: labels(), Annotations: annotations()},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            ptrTo(int32(0)),
 			ActiveDeadlineSeconds:   ptrTo(int64(spec.Timeout.Seconds())),
 			TTLSecondsAfterFinished: ptrTo(int32(ttl)),
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels()},
+				ObjectMeta: metav1.ObjectMeta{Labels: labels(), Annotations: annotations()},
 				Spec:       pod,
 			},
 		},
@@ -187,7 +222,7 @@ func Build(in Input, spec JobSpec) (Objects, error) {
 
 // checkPaths returns the input's paths sorted, or ErrInvalidPath for one that is not
 // <skill>/<path> of plain segments: no absolute path, no "." or "..", no empty segment, no
-// backslash or control byte, no skill directory the wrapper's /skills/* glob would skip, and no
+// backslash or control byte, nothing over maxPath bytes, no skill directory the wrapper's /skills/* glob would skip, and no
 // file that is also another file's directory.
 func checkPaths(files map[string][]byte) ([]string, error) {
 	if len(files) == 0 {
@@ -197,7 +232,7 @@ func checkPaths(files map[string][]byte) ([]string, error) {
 	dirs := map[string]bool{}
 	for p := range files {
 		segs := strings.Split(p, "/")
-		if len(segs) < 2 || !utf8.ValidString(p) || strings.HasPrefix(segs[0], ".") {
+		if len(segs) < 2 || len(p) > maxPath || !utf8.ValidString(p) || strings.HasPrefix(segs[0], ".") {
 			return nil, fmt.Errorf("%w: %q", ErrInvalidPath, p)
 		}
 		for _, s := range segs {

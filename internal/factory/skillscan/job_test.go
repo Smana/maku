@@ -4,11 +4,13 @@ package skillscan
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -217,14 +219,78 @@ func TestBuildChunks(t *testing.T) {
 }
 
 func TestName(t *testing.T) {
-	a, b := Name("r/r", 1, "c"), Name("r/r", 1, "d")
-	if a == b || !strings.HasPrefix(a, "skill-scan-") || len(a) != len("skill-scan-")+8 {
+	head := strings.Repeat("b", 40)
+	a, b := Name("r/r", 1, head), Name("r/r", 1, head[:39]+"c")
+	if a == b || !strings.HasPrefix(a, "skill-scan-") || len(a) < len("skill-scan-")+24 {
 		t.Fatalf("Name = %q %q", a, b)
 	}
-	if a != Name("r/r", 1, "c") || a == Name("r/r", 11, "c") || Name("r/r1", 1, "c") == Name("r/r", 11, "c") {
+	if a != Name("r/r", 1, head) || a == Name("r/r", 11, head) || Name("r/r1", 1, "c") == Name("r/r", 11, "c") {
 		t.Fatal("Name not deterministic or collides on a shifted separator")
 	}
-	if !regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`).MatchString(Name("Evil/Repo..\x00", -1, "../../x")) {
+	dns := regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	if !dns.MatchString(Name("Evil/Repo..\x00", -1, "../../x")) {
 		t.Fatal("Name not DNS-1123")
+	}
+	// The longest ConfigMap name: MaxFiles files of one chunk each.
+	if n := len(fmt.Sprintf("%s-%d", a, MaxFiles-1)); n > 63 {
+		t.Fatalf("the longest ConfigMap name is %d chars", n)
+	}
+}
+
+func TestMatches(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	o, err := Build(Input{Repo: "smana/x", Number: 7, Head: head, Files: map[string][]byte{"a/SKILL.md": []byte("x")}}, spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Job.Spec.Template.Annotations[AnnotationHead] != head {
+		t.Error("pod template lacks the head annotation")
+	}
+	bare := o.Job.DeepCopy()
+	bare.Annotations = nil
+	for _, tc := range []struct {
+		name   string
+		job    *batchv1.Job
+		repo   string
+		number int
+		head   string
+		want   bool
+	}{
+		{"own input", o.Job, "smana/x", 7, head, true},
+		{"other repo", o.Job, "smana/y", 7, head, false},
+		{"other number", o.Job, "smana/x", 8, head, false},
+		{"other head", o.Job, "smana/x", 7, head[:39] + "c", false},
+		{"no annotations", bare, "smana/x", 7, head, false},
+		{"nil job", nil, "smana/x", 7, head, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Matches(tc.job, tc.repo, tc.number, tc.head); got != tc.want {
+				t.Fatalf("Matches = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildLimits(t *testing.T) {
+	one := map[string][]byte{"a/SKILL.md": []byte("x")}
+	short := spec()
+	short.Timeout = 500 * time.Millisecond
+	if _, err := Build(Input{Repo: "r/r", Number: 1, Head: "c", Files: one}, short); err == nil {
+		t.Error("a sub-second timeout builds a Job with activeDeadlineSeconds 0")
+	}
+	long := "a/" + strings.Repeat("d/", 600) + "x"
+	if _, err := Build(Input{Repo: "r/r", Number: 1, Head: "c", Files: map[string][]byte{long: []byte("x")}}, spec()); !errors.Is(err, ErrInvalidPath) {
+		t.Errorf("a %d-byte path: err = %v, want ErrInvalidPath", len(long), err)
+	}
+	many := map[string][]byte{}
+	for i := range MaxFiles + 1 {
+		many[fmt.Sprintf("a/f%d", i)] = []byte("x")
+	}
+	if _, err := Build(Input{Repo: "r/r", Number: 1, Head: "c", Files: many}, spec()); !errors.Is(err, ErrInputTooLarge) {
+		t.Errorf("%d files: err = %v, want ErrInputTooLarge", len(many), err)
+	}
+	delete(many, "a/f0")
+	if _, err := Build(Input{Repo: "r/r", Number: 1, Head: "c", Files: many}, spec()); err != nil {
+		t.Errorf("MaxFiles files: %v", err)
 	}
 }
