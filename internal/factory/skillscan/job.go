@@ -4,6 +4,7 @@ package skillscan
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -92,6 +93,26 @@ const wrapper = `mkdir /tmp/in && cp -rL /skills/* /tmp/in/ || exit 3; ` +
 	`skillspector scan /tmp/in --recursive --max-skills 4 --no-llm --format json -o /out/report.json >/dev/null 2>&1; ` +
 	`rc=$?; [ "$rc" -le 1 ] || exit "$rc"; exec cat /out/report.json`
 
+// ProbeContainer is the scan pod's init container: it runs egressProbe and the scan starts only
+// once it exits 0, egress seen refused (T4-1).
+const ProbeContainer = "egress-probe"
+
+// probeSeconds bounds the probe's wait for the deny policy to be enforced; past it the Job fails.
+// probePublic is the public address it must not reach, beside the API server.
+const (
+	probeSeconds = "30"
+	probePublic  = "1.1.1.1:443"
+)
+
+// egressProbe is the init container's program, run by the image's python3 in isolated mode with
+// the stdlib only: a CNI that enforces the deny policy only seconds after the pod starts (k3s's
+// NetworkPolicy, about 5 s) would give the scanner those seconds of egress. It exits 0 once the
+// API server and probePublic both refuse or time out, and non-zero at probeSeconds otherwise, so
+// the Job fails and the scan posts job_failed: no scan runs before isolation holds.
+//
+//go:embed egressprobe.py
+var egressProbe string
+
 // Name is the scan's Job name for a head: DNS-1123, deterministic per (repo, number, head), and
 // short enough that its ConfigMaps' "-<n>" names stay within 63 characters.
 func Name(repo string, number int, head string) string {
@@ -113,7 +134,7 @@ func Matches(job *batchv1.Job, repo string, number int, head string) bool {
 // Build returns a head's scan Job and its input ConfigMaps: files sorted by path, packed into
 // ConfigMaps of at most ChunkBytes under keys f0000…, projected read-only at /skills with their
 // layout restored. The pod mounts no token, carries no credential and runs non-root on a read-only
-// root with no capability.
+// root with no capability; the scan starts after ProbeContainer has seen egress refused.
 func Build(in Input, spec JobSpec) (Objects, error) {
 	if spec.Timeout < time.Second {
 		return Objects{}, fmt.Errorf("skillscan: timeout %s under a second", spec.Timeout)
@@ -168,24 +189,38 @@ func Build(in Input, spec JobSpec) (Objects, error) {
 	}
 
 	tmp := max(2*spec.MaxInputBytes, minTmp)
+	hardened := func() *corev1.SecurityContext {
+		return &corev1.SecurityContext{
+			RunAsNonRoot:             ptrTo(true),
+			RunAsUser:                ptrTo(int64(runAsUser)),
+			ReadOnlyRootFilesystem:   ptrTo(true),
+			AllowPrivilegeEscalation: ptrTo(false),
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+			SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+		}
+	}
 	pod := corev1.PodSpec{
 		ServiceAccountName:           spec.ServiceAccount,
 		AutomountServiceAccountToken: ptrTo(false),
 		EnableServiceLinks:           ptrTo(false),
 		RestartPolicy:                corev1.RestartPolicyNever,
-		Containers: []corev1.Container{{
-			Name:    "skillspector",
-			Image:   spec.Image,
-			Command: []string{"/bin/sh", "-c"},
-			Args:    []string{wrapper},
-			SecurityContext: &corev1.SecurityContext{
-				RunAsNonRoot:             ptrTo(true),
-				RunAsUser:                ptrTo(int64(runAsUser)),
-				ReadOnlyRootFilesystem:   ptrTo(true),
-				AllowPrivilegeEscalation: ptrTo(false),
-				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-				SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+		InitContainers: []corev1.Container{{
+			Name:            ProbeContainer,
+			Image:           spec.Image,
+			Command:         []string{"python3", "-I", "-c", egressProbe},
+			Args:            []string{probeSeconds, probePublic},
+			SecurityContext: hardened(),
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m"), corev1.ResourceMemory: resource.MustParse("32Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
 			},
+		}},
+		Containers: []corev1.Container{{
+			Name:            "skillspector",
+			Image:           spec.Image,
+			Command:         []string{"/bin/sh", "-c"},
+			Args:            []string{wrapper},
+			SecurityContext: hardened(),
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
 				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("512Mi")},

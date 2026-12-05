@@ -115,3 +115,26 @@ projected "$work/empty"
 scan "$work/empty"
 ((rc == 3)) || fail "empty input: exit $rc, want 3"
 echo "ok: empty input exits 3"
+
+# The Job's init container (T4-1): the embedded egress probe, run by the image's python3 under the
+# same hardening and with no network. Every target refused: exit 0. One that accepts, a listener on
+# the container's loopback standing in for a reachable address: it fails closed at its deadline.
+probe=$(cat "$(dirname "$0")/../../../internal/factory/skillscan/egressprobe.py")
+listen='import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 8443)); s.listen(); time.sleep(30)'
+# probe <public target>: runs the probe beside a loopback listener on :8443; the code lands in $rc.
+probe() {
+	set +e
+	# shellcheck disable=SC2016 # expanded by the container's shell, not this one
+	docker run --rm --network none --read-only --user 65532:65532 --cap-drop ALL \
+		--security-opt no-new-privileges -e KUBERNETES_SERVICE_HOST=10.43.0.1 -e KUBERNETES_SERVICE_PORT=443 \
+		-e LISTEN="$listen" -e PROBE="$probe" -e TARGET="$1" --entrypoint /bin/sh "$image" \
+		-c 'python3 -I -c "$LISTEN" & sleep 1; exec python3 -I -c "$PROBE" 3 "$TARGET"' >/dev/null 2>"$work/err.txt"
+	rc=$?
+	set -e
+}
+probe 1.1.1.1:443
+((rc == 0)) || fail "egress probe without a network: exit $rc, want 0"
+echo "ok: the egress probe passes with no network"
+probe 127.0.0.1:8443
+((rc == 1)) || fail "egress probe with an address reachable: exit $rc, want 1"
+echo "ok: the egress probe fails closed while an address is reachable"

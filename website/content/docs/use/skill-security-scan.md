@@ -42,6 +42,13 @@ A transient GitHub read posts nothing and is retried: the missing required statu
 blocked meanwhile. So does a scan that could not start, such as a missing deny policy or a
 Kubernetes API error: the status stays pending and the factory retries after a backoff.
 
+Some network plugins enforce the scan's deny policy only seconds after the pod starts: k3s's
+NetworkPolicy took about 5 s. So the scan pod first runs an init container, the scanner's own image
+with the same hardening and no token, that tries to reach the API server and a public address
+(`1.1.1.1:443`). The scan starts only once both connections are refused or time out. If either still
+connects after 30 s, the Job fails and the status is a failure, `job_failed`: no scan runs before
+isolation holds, and none posts success. The wait counts against `skillScan.timeout`.
+
 Prerequisites: Cilium in the cluster (without its CRDs the scan cannot run: every skill pull
 request stays pending, each try logged as `not_run`), or `skillScan.isolation: networkpolicy`; the merger App with
 `statuses: write`; and a branch ruleset requiring `maku/skill-scan` **from the merger App**
