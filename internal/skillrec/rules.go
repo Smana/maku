@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package skillrec
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// CIFailure is one check name, how many distinct rooms' pull requests it failed, and the newest 10.
+type CIFailure struct {
+	Check string
+	Count int
+	Rooms []string
+}
+
+// CICards is ci_check over fs: a check failing in MinCIFailureRooms or more tasks. The name is
+// evidence; the key is its hash, so a dismissal never stores the name either.
+func CICards(fs []CIFailure) []Card {
+	var out []Card
+	for _, f := range fs {
+		if f.Count < MinCIFailureRooms {
+			continue
+		}
+		out = append(out, Card{Key: hashKey(RuleCICheck, f.Check), Rule: RuleCICheck, Check: boundCheck(f.Check), Tasks: f.Count,
+			Rooms:      f.Rooms[:min(len(f.Rooms), MaxEvidenceRooms)],
+			Suggestion: fmt.Sprintf("Write a skill for a CI check failing in %d tasks", f.Count)})
+	}
+	return out
+}
+
+// maxCheckRunes bounds a check name carried as evidence.
+const maxCheckRunes = 100
+
+// boundCheck is name cut to maxCheckRunes; it comes from CI, so it stays evidence and never enters
+// a Suggestion.
+func boundCheck(name string) string {
+	if r := []rune(name); len(r) > maxCheckRunes {
+		return string(r[:maxCheckRunes])
+	}
+	return name
+}
+
+// SkillState is one skill as the removal rules read it: Offers, Loads and Outcome over
+// RemovalWindow, FirstOffer over all the pins retention keeps.
+type SkillState struct {
+	Name              string
+	OnBranch, Stopped bool
+	Offers, Loads     int
+	FirstOffer        *time.Time
+	Outcome           Outcome
+}
+
+// RemovalCards is remove_unloaded and remove_worse over ss (D44). A stopped skill is left to its
+// stop; a skill no longer on the default branch has nothing to remove.
+func RemovalCards(ss []SkillState, now time.Time) []Card {
+	var out []Card
+	for _, s := range ss {
+		if !s.OnBranch || s.Stopped {
+			continue
+		}
+		if s.Loads == 0 && s.Offers >= MinUnloadedOffers && s.FirstOffer != nil && now.Sub(*s.FirstOffer) >= RemovalWindow {
+			out = append(out, Card{Key: "remove_unloaded:" + s.Name, Rule: RuleRemoveUnloaded, Skill: s.Name,
+				Suggestion: fmt.Sprintf("Remove a skill offered in %d runs and not loaded in 60 days", s.Offers)})
+			continue
+		}
+		l, n := s.Outcome.Loaded, s.Outcome.NotLoaded
+		if l.Tasks >= MinWorseTasks && n.Tasks >= MinWorseTasks &&
+			float64(n.Clean)/float64(n.Tasks)-float64(l.Clean)/float64(l.Tasks) >= WorseGap {
+			o := s.Outcome
+			out = append(out, Card{Key: "remove_worse:" + s.Name, Rule: RuleRemoveWorse, Skill: s.Name, Outcome: &o,
+				Suggestion: "Remove a skill whose runs merge without a revision less often than runs without it"})
+		}
+	}
+	return out
+}
+
+// Inputs is everything Recommend reads.
+type Inputs struct {
+	Lessons    []Lesson
+	CIFailures []CIFailure
+	Skills     []SkillState
+	Model      []Card
+	Now        time.Time
+}
+
+// Recommend is the rule cards in rule order, then by evidence count, at most MaxRuleCards, then the
+// newest pass's model cards as given.
+func Recommend(in Inputs) []Card {
+	cs := LessonCards(in.Lessons)
+	cs = append(cs, CICards(in.CIFailures)...)
+	cs = append(cs, RemovalCards(in.Skills, in.Now)...)
+	order := func(r Rule) int { return slices.Index(Rules, r) }
+	slices.SortStableFunc(cs, func(a, b Card) int {
+		return cmp.Or(cmp.Compare(order(a.Rule), order(b.Rule)), cmp.Compare(len(b.Evidence()), len(a.Evidence())))
+	})
+	if len(cs) > MaxRuleCards {
+		cs = cs[:MaxRuleCards]
+	}
+	return append(cs, in.Model...)
+}
