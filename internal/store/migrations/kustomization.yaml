@@ -39,6 +39,7 @@ configMapGenerator:
       - ./20261211120000_tool_results_hash_index.sql
       - ./20261212120000_run_skills.sql
       - ./20261215120000_skill_stops.sql
+      - ./20261220120000_task_evidence.sql
       - atlas.sum
     options:
       disableNameSuffixHash: true
