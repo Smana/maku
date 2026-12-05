@@ -480,7 +480,8 @@ flowchart LR
   poll["scan watcher<br/>(factory, leader)"] -->|"open PRs touching<br/>.agents/skills/, new head"| pend["status maku/skill-scan<br/>pending"]
   pend --> fetch["read the touched skill<br/>directories at head"]
   fetch --> cm["ConfigMaps ≤ 768 KiB each<br/>one projected volume, read-only"]
-  cm --> job["Job: SkillSpector --no-llm<br/>no SA token, deny-all egress<br/>digest-pinned, timeout"]
+  deny["chart CiliumNetworkPolicy<br/>ingressDeny + egressDeny all<br/>on the scan label"] -.->|"present before any Job"| job
+  cm --> job["Job: SkillSpector --no-llm<br/>no SA token, no credential<br/>digest-pinned, timeout"]
   job --> logs["pod log ≤ 256 KiB<br/>bounded JSON"]
   fetch --> lint["lint (D47)<br/>internal/factory/skilllint"]
   logs --> verdict{"HIGH or CRITICAL,<br/>or scan failed?"}
@@ -493,7 +494,7 @@ flowchart LR
 
 ### Trigger
 
-A leader-only watcher in the factory lists each owned repository's open pull requests at the adopt poller's interval. A pull request whose files touch `.agents/skills/`, and whose head carries no `maku/skill-scan` status, is queued. The status is the only record, so the watcher keeps no state and a restart scans nothing twice. A push moves the head, the new head has no status, and it is scanned again. A pull request from a fork is scanned like any other. Its files are read through the base repository's API, so nothing from the fork is executed.
+A leader-only watcher in the factory lists each owned repository's open pull requests at the adopt poller's interval. It reads each head's `maku/skill-scan` status first, and counts it only when the merger App created it, as the gate already checks policy-bot's creator (review 2, C2): a status posted by the pull request's own workflow token or any other login is treated as absent, and the merger's verdict is posted again. A head with no status of the merger's, whose files touch `.agents/skills/`, is queued. The status is the only record. The watcher keeps two bounded memory caches, never a record: heads that touch no skill, and a backoff (1 min doubling to 1 h) for a head whose status could not be posted. A repository with no merger connection, or whose merger cannot post statuses, is skipped and reported once (review 2, I3), so nothing rescans forever. A push moves the head, the new head has no status, and it is scanned again. A pull request from a fork is scanned like any other. Its files are read through the base repository's API, so nothing from the fork is executed.
 
 ### The Job (D46)
 
@@ -503,11 +504,11 @@ A leader-only watcher in the factory lists each owned repository's open pull req
 | Command | `skillspector scan /skills --recursive --max-skills 4 --no-llm --format json -o /out/report.json`. A one-line wrapper then prints the report and exits 0 on SkillSpector's exit 0 or 1 (a score, not an error), or on its own code otherwise. The exact form is verified at Task 0. |
 | Input | the touched skill directories at the head (at most `maxCheckedSkills` = 4, each within `skills.MaxSkillBytes` = 1 MiB). They go into ConfigMaps of at most 768 KiB each (a ConfigMap is capped at 1 MiB), keyed `f0000`…, with `items` mapping each key back to `<skill>/<path>`. All of them are mounted in one projected volume at `/skills`, `readOnly`. Binary files go in `binaryData`. Input over `skillScan.maxInputBytes` (4 MiB by default) is not scanned: `input_too_large`. |
 | Pod | `automountServiceAccountToken: false`, a ServiceAccount with no bindings, `runAsNonRoot`, `readOnlyRootFilesystem`, all capabilities dropped, `seccompProfile: RuntimeDefault`. An `emptyDir` for `/out` and `/tmp` with a 16 MiB limit. CPU 1, memory 512 MiB. `restartPolicy: Never`, `backoffLimit: 0`, `activeDeadlineSeconds` = `skillScan.timeout` (180 s by default), `ttlSecondsAfterFinished: 300`. |
-| Network | a CiliumNetworkPolicy selecting the Job's pods with empty ingress and egress rules (deny-all, DNS included). SkillSpector's OSV lookups then fall back to its built-in list. That is expected, and the comment says so. |
+| Network | no egress and no ingress, by deny rules: the factory chart installs one static CiliumNetworkPolicy, `maku-skill-scan-deny`, in the scan namespace, selecting every pod that carries `maku.ogenki.io/skill-scan`, with `ingressDeny` from and `egressDeny` to all entities. A deny overrides any allow another policy grants, and an empty allow list would deny nothing (`internal/runctl/cnp.go:40-42`). The runner checks the policy exists before it creates anything, and without it the scan fails closed `not_run` (review 2, C1). SkillSpector's OSV lookups then fall back to its built-in list. That is expected, and the comment says so. |
 | Placement | `skillScan.namespace` (the factory's namespace by default), with `skillScan.runtimeClassName` when set (gVisor or Kata, as runs use) |
 | Concurrency | `skillScan.maxConcurrent` (2 by default) Jobs at once across the factory. The watcher waits on a semaphore and never starts a goroutine per pull request. |
 | Result | the factory reads the pod's log with `LimitBytes` 256 KiB. A truncated or undecodable log is a failure. It decodes only what it uses: `execution_successful`, `analysis_completeness.is_complete`, `risk_assessment.{severity,max_issue_severity,recommendation}`, and per issue its severity, rule or category, file and line, and a title clipped to 200 bytes. A count beyond 50 issues is reported as a number. |
-| Cleanup | the ConfigMaps and the policy carry an owner reference to the Job. The Job is deleted, propagation background, once read or timed out. |
+| Cleanup | the ConfigMaps are created first and the Job last; the ConfigMaps then get an owner reference to the Job. The Job is deleted, propagation background, once read or timed out; labelled ConfigMaps left by a crash before the owner patch are swept. |
 
 Objects are named `skill-scan-<8 hex of sha256(repo, number, head)>` and labelled `maku.ogenki.io/skill-scan`. A watcher that restarts mid-scan finds its Job by name and reads it rather than starting a second one.
 
@@ -523,9 +524,11 @@ Objects are named `skill-scan-<8 hex of sha256(repo, number, head)>` and labelle
 
 **Ruling S1: a failed scan holds.** D45's hold exists for high risk. A scan that cannot answer has not shown the risk is low, so it fails closed, as the gate does with `diff_unreadable`. An incomplete analysis that still ran (offline OSV) informs: holding on it would hold every pull request, because D46 cuts the egress that analyser needs.
 
-**Ruling S2: the override is a `/factory skill-override` comment, not an approval.** The comment must come from a maintainer of the repository (`Repository.IsMaintainer`) and name the head's first 7 or more hex characters. It may add a reason: `/factory skill-override 1a2b3c4 the curl call is the documented installer`. The factory then sets the status to `success`, records the login and the reason in the comment thread, and counts the override. Approval is not used, for three reasons. First, under D22 an approval is already the ordinary review signal on a skill pull request, so it would also clear a finding nobody read. Second, a hand-written pull request has no gate pass to read an approval on. Third, `/factory remember` and `/factory forget` already set the comment-command form. Naming the head binds the override to the content it covers, as AM1 binds an approval to a head: a later push needs a new scan and, if it is still high, a new override.
+**Ruling S2: the override is a `/factory skill-override` comment, not an approval.** The comment must come from a maintainer of the repository (`Repository.IsMaintainer`) and name the head's first 12 or more hex characters. It must be unedited and newer than this head's scan comment, so an override cannot carry to a later head ground to share a short prefix, and no collaborator can edit a maintainer's comment into one (review 2, I1). It may add a reason: `/factory skill-override 1a2b3c4d5e6f the curl call is the documented installer`. The factory then sets the status to `success`, records the login and the reason in the comment thread, and counts the override. Approval is not used, for three reasons. First, under D22 an approval is already the ordinary review signal on a skill pull request, so it would also clear a finding nobody read. Second, a hand-written pull request has no gate pass to read an approval on. Third, `/factory remember` and `/factory forget` already set the comment-command form. Naming the head binds the override to the content it covers, as AM1 binds an approval to a head: a later push needs a new scan and, if it is still high, a new override.
 
-`skill_security` is a gate reason beside `skill_path`. On a factory pull request the gate checks it before `skill_path`, so the hand-off names the real cause. On a hand-written pull request, the status alone holds the merge. That holds only when branch protection requires `maku/skill-scan`, which the reader docs ask for. Without it, the comment still shows the finding.
+`skill_security` is a gate reason beside `skill_path`. On a factory pull request the gate checks it before `skill_path`, so the hand-off names the real cause; it also reads `skill_security` when a `maku/skill-scan` status from anyone but the merger App is present.
+
+**What holds the merge (S3, provisional default SQ2).** A factory pull request that touches `.agents/skills/` is already merged by a human (`skill_path`), so the gate reason names the cause but cannot stop a maintainer pressing Merge. For every skill pull request, factory-made or hand-written, D45's "held until a maintainer overrides" is the required status: a branch ruleset requiring `maku/skill-scan` from the merger App. The setup docs make that rule a prerequisite. When the factory can read the base branch's rules and the check is not required from the merger App, the scan comment says the hold is advisory; when it cannot read them, the comment states the requirement. Trial 4 checks that a held pull request cannot be merged before its override. The owner confirms this reading of D45 with SQ1.
 
 ### The comment
 
@@ -546,26 +549,20 @@ The lint lives in `internal/factory/skilllint`. It is pure and Kubernetes-free, 
 | `frontmatter` | `skills.Parse` refuses it (the error's code, never the text) |
 | `keys` | a frontmatter key outside `name`, `description`, `license`, `allowed-tools`, `compatibility` and `metadata` |
 | `description_short` | the description is under 40 bytes |
-| `description_when` | the description has no "use when", "use for", "use to", "when " or "for " clause |
+| `description_when` | the description has no "use when", "use for" or "use to" phrase, nor a "when <subject>" clause (a bare "for" or "when" does not count) |
 | `body_size` | `SKILL.md` is over 500 lines, or over 80% of `skills.MaxSkillMD` |
 | `script_missing` | a `scripts/…` or `./…` path in backticks or a relative Markdown link names no file in the directory |
 | `network_call` | a script line matches `curl`, `wget`, `Invoke-WebRequest`, `nc `, `requests.`, `urllib`, `http.Get`, `fetch(` or `/dev/tcp/` |
 
 ### The model stage
 
-`skillScan.model.enabled` is `false` by default. When it is `true`, the Job differs in three ways:
-
-- It runs without `--no-llm`, with `SKILLSPECTOR_PROVIDER=openai_compatible`.
-- Its base URL is the model gateway's `skillscan` client route.
-- `SKILLSPECTOR_COMPAT_API_KEY` comes from the Secret `skillScan.model.secretName`, and the policy gains one egress rule to the gateway's address and port.
-
-This is D46's only exception, so it is an owner question (SQ1). A skill text then reaches a model. That is allowed only because the skill is already in a pull request a human reviews, and the gateway keeps it inside the platform. It never runs for an internal repository's skill unless `skillScan.model.internal` is also `true`.
+Not built in plan 4 (SQ1). `skillScan.model` is refused by the config loader. Two findings of the plan review keep it out until the owner decides: the one egress exception it needs (a gateway credential from a Secret and a route to the gateway) cannot sit beside the chart's blanket `egressDeny`, so it needs an allow-list design of its own; and a model stage fed the skill's text could be steered to lower a verdict, so when it comes, the hold reads the higher of the static and the model severity.
 
 ### Metrics
 
 | Instrument (in Go) | Served as | Labels |
 |---|---|---|
-| `agent_factory_skill_scans_total` | `maku_factory_skill_scans_total` | `outcome`: `clean`, `findings`, `high`, `failed`, `overridden` |
+| `agent_factory_skill_scans_total` | `maku_factory_skill_scans_total` | `outcome`: `clean`, `findings`, `high`, `failed`, `overridden`, `unwired` (a repository skipped for want of a merger that can post statuses, once per process) |
 | `agent_factory_skill_scan_duration_seconds` | `maku_factory_skill_scan_duration_seconds` | none; buckets 5, 15, 30, 60, 120, 180 |
 
 Logs and spans carry the pull request number, the head, the outcome and a failure code. They never carry a finding's text or a path.
@@ -583,7 +580,7 @@ skills:
 ```
 
 - **Pinning.** When a drafting run's brief is built (`hydrateSkillRequest`), the factory resolves each source's `ref` to a commit and reads `<path>/*/SKILL.md` frontmatter at that commit. Limits: at most 8 sources, 64 skills per source and 200 in all, each description within `skills.MaxDescription`. Text that `skills.CheckText` refuses is dropped.
-- **Visibility.** A source the factory cannot read as public is listed only in an internal task's brief, by C1's rule for internal lessons. A public task's pull request body could otherwise name a private repository's skills. A source that cannot be read is named in the brief as unavailable and skipped.
+- **Public sources only (review 2, I4).** A run's token is minted for its own repository alone, so it could not fetch a private source's skill, and widening it is ruled out. Plan 4 lists only sources the factory reads as public; any other, or one whose visibility cannot be read, is left out and the brief says how many, without naming them. A source that cannot be read is named as unavailable and skipped. Private sources are future work: the factory would deliver the chosen skill's files itself, bounded and fenced like the brief, never through a wider run token.
 - **The brief.** Under `## Trusted skill sources`, as data: `<repo>@<sha>/<path>/<name>: <description>`, and a fetch URL pinned to the commit. The block is capped at 12 KiB, and the brief stays within its existing ceiling. The run fetches a skill it adapts over its existing `github` egress, at the pinned commit only.
 - **The pull request body** gains a `## Source` section with one line: `Adapted from <repo>@<sha>/<path>` or `No match: <why>`. The factory's reference check comment reads it. If it is missing, or it names a repository and commit outside this draft's pinned set, the comment says so. That is informational, because D45's scan and the human merge are what decide.
 - **Unchanged:** adapted content is scanned, linted and held like any skill pull request. Nothing is imported or merged by the factory, and no public catalogue (skills.sh or a marketplace) is read.
@@ -963,8 +960,13 @@ the controller's rulings on the plan review, which are settled.
 | S2 | settled | the override is a maintainer's `/factory skill-override <head>` comment, bound to that head, not an approval |
 | S3 | settled | the status `maku/skill-scan` is the scan's only record; the watcher keeps no state |
 | S4 | settled | input as ConfigMaps of at most 768 KiB in one projected volume; over `maxInputBytes` (4 MiB) fails closed `input_too_large` |
-| S5 | settled | a private trusted source is listed only in an internal task's brief |
-| SQ1 | **owner question** | the model stage, when enabled, needs D46's one exception: a gateway credential from a Secret and one egress rule to the gateway. Accept, or keep the model stage out until the gateway can authenticate a tokenless Job |
+| S5 | settled | trusted sources are public repositories only (review 2, I4) |
+| C1 (review 2) | settled | isolation is the chart's static deny policy (`ingressDeny`/`egressDeny` to all entities) on the scan label, present before any Job, and the pod has no ServiceAccount token |
+| C2 (review 2) | settled | a `maku/skill-scan` status counts only when the merger App created it, in the watcher and the gate; the docs pin the required check to that App |
+| I1 (review 2) | settled | an override is an unedited maintainer comment newer than this head's scan, naming at least 12 hex of the head |
+| I3 (review 2) | settled | a repository without a merger that can post statuses is skipped and reported once; a bounded per-head backoff in memory |
+| SQ1 | **owner question** | the model stage is not built in plan 4. To add it: accept a gateway credential and an allow-listed route to the gateway as D46's one exception, with the hold reading the higher of the static and the model severity; or leave it out |
+| SQ2 | **provisional default, owner to confirm** | D45's hold binds a merge through a branch ruleset requiring `maku/skill-scan` from the merger App, for factory and hand-written pull requests alike; the scan comment says when it is advisory |
 
 
 ## Trust rules
@@ -981,7 +983,8 @@ the controller's rulings on the plan review, which are settled.
   final review).
 - No metric label carries a skill name or a repository.
 - A skill in a pull request is never executed by Maku: SkillSpector reads it statically in a Job with
-  no token, no credential and no egress (D46). A high finding or a failed scan holds it for a
+  no token, no credential and no network, denied by the chart's policy (D46). A high finding or a failed
+  scan holds it, through the required `maku/skill-scan` status from the merger App, until a
   maintainer's explicit, head-bound override (D45).
 - A trusted source only informs a run's brief; its text is fetched by the run at a pinned commit and
   reaches the default branch only through a scanned pull request a human merges (D48).
@@ -1058,6 +1061,8 @@ three tasks, and one skill offered twenty times and never loaded over a backdate
 | 9. Scan a risky skill | a pull request whose script pipes `curl` to `sh`: a `HIGH` or `CRITICAL` finding, status `failure`, the gate reads `skill_security`; a `/factory skill-override <head>` from a maintainer turns it `success`; a push after it scans again | |
 | 10. Scan failure | an image digest that does not exist (or `timeout: 5s`): status `failure`, "scan failed: …", the pull request held; restored, the next head scans | |
 | 11. Trusted sources | `anthropics/skills` configured: a Draft it run's brief lists its skills at a commit; the pull request body's `## Source` names that commit or says "No match"; the scan runs on it | |
+| 12. Isolation | from a pod carrying the scan label, `curl` to the API server and to github.com both fail; the scan of row 8 still completes | |
+| 13. The hold binds | with the ruleset requiring `maku/skill-scan` from the merger App, row 9's pull request cannot be merged until the override; a `success` posted with another token does not lift it | |
 
 Questions the owner answers: did the scan find what a reviewer would worry about, and stay quiet
 otherwise; were the lint notes useful; did an adapted skill beat a fresh one; were the rule cards worth reading; did any card mislead; did Find more
