@@ -1939,7 +1939,68 @@ a.mode-badge:hover { text-decoration: underline; }
 .skill-head > h2, .skill-head > h3 { margin: 0; }
 .skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
 .skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
-.skill-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+.settings .skills-intro { margin: -4px 0 16px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); }
+.skills-intro code, .skill-files code { font-family: var(--font-mono); font-size: var(--text-small); }
+/* A skill's page: the state card, the instructions, then files and runs. From 900 px the
+   instructions take the left column at a reading measure and both cards stack on the right. */
+.skill-detail-head { display: grid; gap: 8px; margin: 0 0 24px; }
+.settings .skill-detail-head h2 { margin: 0; }
+.skill-lead { margin: 0; max-width: 72ch; }
+.skill-detail { display: grid; gap: 24px; grid-template-areas: "summary" "doc" "more"; margin-bottom: 48px; }
+.skill-summary { grid-area: summary; }
+.skill-doc { grid-area: doc; min-width: 0; }
+.skill-more { grid-area: more; }
+@media (min-width: 900px) {
+  .skill-detail {
+    grid-template-columns: minmax(0, 72ch) minmax(280px, 340px); grid-template-rows: auto 1fr;
+    grid-template-areas: "doc summary" "doc more"; column-gap: 48px; align-items: start; justify-content: start;
+  }
+}
+.skill-card { display: grid; gap: 16px; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.skill-card > * { margin: 0; }
+.settings .skill-side-heading {
+  margin: 0 0 -8px; font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+.skill-stats, .skill-meta { margin: 0; display: grid; gap: 12px 16px; }
+.skill-stats { grid-template-columns: repeat(3, minmax(0, auto)); justify-content: start; column-gap: 24px; }
+.skill-meta {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); padding: 12px 16px; margin-bottom: 24px;
+  border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--surface-raised);
+}
+.skill-stats > div, .skill-meta > div { display: grid; gap: 4px; align-content: start; }
+.skill-stats dt, .skill-meta dt {
+  font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+.skill-stats dd, .skill-meta dd {
+  margin: 0; font-family: var(--font-mono); font-size: var(--text-small); line-height: var(--leading-small);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.skill-stats dd { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.skill-stats dd time { font-size: var(--text-small); font-weight: 400; }
+.skill-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+.skill-links { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: var(--text-small); }
+.skill-links a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.skill-files, .skill-runs, .skill-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: var(--text-small); }
+.skill-files li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.skill-files code { overflow-wrap: anywhere; min-width: 0; }
+.skill-size, .skill-run-meta { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.skill-runs li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.skill-runs a { display: inline-flex; align-items: center; min-height: var(--hit); font-family: var(--font-mono); }
+.skill-history li { color: var(--muted-foreground); }
+.breadcrumb a .icon-back { margin-right: 4px; }
+/* The instructions read as a document: the body's size and leading, at a reading measure. */
+.skill-doc .md { max-width: 72ch; font-size: var(--text-body); line-height: var(--leading-body); }
+.skill-doc .md > :first-child { margin-top: 0; }
+.skill-doc .md :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 16px; }
+.skill-doc .md :is(ul, ol) { padding-left: 1.5em; }
+.skill-doc .md li + li { margin-top: 4px; }
+.skill-doc .md li > p { margin: 0; }
+.skill-doc .md h3 { font-size: var(--text-heading); line-height: var(--leading-heading); margin: 32px 0 12px; }
+.skill-doc .md :is(h4, h5, h6) { font-size: var(--text-body); line-height: var(--leading-body); margin: 24px 0 8px; }
+.skill-doc .md pre { max-height: none; font-size: var(--text-small); line-height: var(--leading-small); padding: 12px 16px; border-radius: var(--radius-row); tab-size: 4; }
+.skill-doc .md blockquote { padding-left: 12px; color: var(--muted-foreground); }
 .skill-stop-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .skill-stop-form label.field { display: grid; gap: 4px; flex: 1 1 100%; }
 .skill-stop-form label.field > span { font-size: var(--text-small); color: var(--muted-foreground); }

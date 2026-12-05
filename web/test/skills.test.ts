@@ -92,24 +92,97 @@ describe("Skills tab", () => {
     expect(app.textContent).toContain("Skills need the factory");
   });
 
-  it("opens a skill's detail with its text as text, its runs as room links, and GitHub links", async () => {
-    const get = vi.fn(async (url: string) => {
-      if (url.startsWith("/api/skills/Smana/maku/chart-check")) {
-        return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456", viewer: { canStop: true, canResume: true },
-          skill: skill(), text: "---\nname: chart-check\n---\n<script>x</script>Run it.",
-          runs: [{ runID: "aaaaaaaa", roomID: "bbbbbbbb", role: "implementer", commit: "0123456", at: "2026-12-20T10:00:00Z" }],
-          history: [], links: { file: "https://github.com/Smana/maku/blob/0123456/.agents/skills/chart-check/SKILL.md", history: "https://github.com/Smana/maku/commits/HEAD/.agents/skills/chart-check" } });
+  it("says under the list's heading where skills are written and that runs only read them", async () => {
+    const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    const intro = app.querySelector(".skills-heading + p.skills-intro");
+    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them; they don't write them.");
+    expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
+  });
+
+  const SKILL_MD = [
+    "---", "name: module-interface", "description: Shape a Go package's exported surface.", "metadata:", "  maku-roles: \"implementer tester\"", "---", "",
+    "# Module interface", "", "Keep the surface small.", "", "## Steps", "", "1. Read the package comment.", "2. Run `task check`.", "",
+    "```go", "func New() *T", "```", "", "<script>alert(1)</script><img src=x onerror=alert(1)> stays text.",
+  ].join("\n");
+
+  function detailFetcher(over: Record<string, unknown> = {}, text = SKILL_MD) {
+    return vi.fn(async (url: string) => {
+      if (url.startsWith("/api/skills/Smana/maku/module-interface")) {
+        return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456789abcdef", viewer: { canStop: true, canResume: true },
+          skill: skill({ name: "module-interface", roles: ["implementer", "tester"], ...over }), text,
+          runs: [{ runID: "aaaaaaaa", roomID: "4qfrg7kc", role: "implementer", commit: "0123456", at: "2026-12-20T10:00:00Z" }],
+          history: [], links: { file: "https://github.com/Smana/maku/blob/0123456/.agents/skills/module-interface/SKILL.md", history: "https://github.com/Smana/maku/commits/HEAD/.agents/skills/module-interface" } });
       }
       if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
       return jsonResp({}, 404);
     });
-    const app = document.createElement("div");
-    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills&skill=chart-check");
+  }
 
-    expect(app.querySelector("pre.skill-text")?.textContent).toContain("<script>x</script>Run it.");
+  async function openDetail(get: ReturnType<typeof detailFetcher>) {
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills&skill=module-interface");
+    return app;
+  }
+
+  it("takes the front matter off the body and shows name, roles, pinned commit and size in a details panel", async () => {
+    const app = await openDetail(detailFetcher());
+    const doc = app.querySelector("article.skill-doc") as HTMLElement;
+    expect(doc.querySelector(".md")?.textContent).not.toContain("maku-roles");
+    expect(doc.querySelector(".md")?.textContent).not.toMatch(/^---/);
+    const meta = doc.querySelector("dl.skill-meta")?.textContent ?? "";
+    expect(meta).toContain("module-interface");
+    expect(meta).toContain("implementer");
+    expect(meta).toContain("tester");
+    expect(meta).toContain("0123456");
+    expect(meta).not.toContain("0123456789");
+    expect(meta).toContain("1.2 KiB · 2 files");
+  });
+
+  it("renders SKILL.md as markdown under the skill's heading, with no raw markup left", async () => {
+    const app = await openDetail(detailFetcher());
+    const md = app.querySelector("article.skill-doc .md") as HTMLElement;
+    // The file's h1 and h2 sit under the page's h1 and the skill's h2.
+    expect(md.querySelector("h3")?.textContent).toBe("Module interface");
+    expect(md.querySelector("h4")?.textContent).toBe("Steps");
+    expect(md.querySelector("h1, h2")).toBeNull();
+    expect(md.querySelectorAll("ol > li")).toHaveLength(2);
+    expect((md.querySelector("ol") as HTMLOListElement).start).toBe(1); // no start attribute: the list counts from 1, not 0
+    expect(md.querySelector("p code")?.textContent).toBe("task check");
+    expect(md.querySelector("pre > code")?.textContent).toContain("func New() *T");
+    expect(md.textContent).not.toContain("##");
+    expect(app.querySelector("pre.skill-text")).toBeNull();
+  });
+
+  it("keeps a script or raw HTML in SKILL.md inert text", async () => {
+    const app = await openDetail(detailFetcher());
     expect(app.querySelector("script")).toBeNull();
-    expect(app.querySelector('a[href="/r/bbbbbbbb"]')).not.toBeNull();
+    expect(app.querySelector(".skill-doc img")).toBeNull();
+    expect(app.querySelector(".skill-doc .md")?.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("keeps the whole text when the front matter has no closing line", async () => {
+    const app = await openDetail(detailFetcher({}, "---\nname: module-interface\nRun it."));
+    expect(app.querySelector(".skill-doc .md")?.textContent).toContain("name: module-interface");
+  });
+
+  it("links each run as its room, with the role beside it, and offers Stop and the GitHub links", async () => {
+    const app = await openDetail(detailFetcher());
+    const run = app.querySelector(".skill-runs a") as HTMLAnchorElement;
+    expect(run.textContent).toBe("Room 4qfrg7kc");
+    expect(run.getAttribute("href")).toBe("/r/4qfrg7kc");
+    expect(app.querySelector(".skill-run-meta")?.textContent).toContain("implementer");
+    expect(app.querySelector('.skill-summary button[data-act="stop-skill"]')).not.toBeNull();
+    expect(app.querySelector('nav.breadcrumb a')?.textContent).toBe("All skills");
     expect(app.querySelector('a[data-act="edit-on-github"]')?.getAttribute("href")).toContain("/blob/0123456/");
     expect(app.querySelector("textarea.skill-editor")).toBeNull(); // no in-browser editing (D17)
+    expect(app.querySelector(".skill-stats")?.textContent).toContain("Offered12");
+  });
+
+  it("offers Resume, not Stop, on a stopped skill's page", async () => {
+    const app = await openDetail(detailFetcher({ state: "stopped", stoppedBy: "bob" }));
+    expect(app.querySelector('button[data-act="resume-skill"]')).not.toBeNull();
+    expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
   });
 });

@@ -42,7 +42,9 @@ function open(t: Token): HTMLElement {
     return a;
   }
   const e = el(blocks.has(t.tag) ? t.tag : "span", "");
-  const start = Number(t.attrGet("start"));
+  // A list with no start attribute starts at 1: Number(null) is 0, so read the attribute only when set.
+  const raw = t.attrGet("start");
+  const start = raw === null ? NaN : Number(raw);
   if (t.type === "ordered_list_open" && Number.isInteger(start) && start >= 0) (e as HTMLOListElement).start = start;
   return e;
 }

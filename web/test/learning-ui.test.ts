@@ -180,7 +180,7 @@ describe("the Skills tab", () => {
     expect(go.className).toBe("deny");
   });
 
-  it("lets the keyboard reach a skill's SKILL.md and names it", async () => {
+  it("names a skill's SKILL.md as a document, not a scroller the keyboard must reach", async () => {
     const get = vi.fn(async (url: string) => {
       if (url.startsWith("/api/skills/Smana/maku/chart-check")) {
         return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456", viewer: { canStop: false, canResume: false },
@@ -191,8 +191,9 @@ describe("the Skills tab", () => {
     });
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills&skill=chart-check");
-    const pre = app.querySelector<HTMLElement>("pre.skill-text")!;
-    expect(pre.tabIndex).toBe(0);
-    expect(pre.getAttribute("aria-label")).toBe("SKILL.md of chart-check");
+    const doc = app.querySelector<HTMLElement>("article.skill-doc")!;
+    expect(doc.getAttribute("aria-label")).toBe("SKILL.md of chart-check");
+    expect(doc.querySelector(".md")?.textContent).toBe("Run it.");
+    expect(app.querySelector("pre.skill-text")).toBeNull();
   });
 });
