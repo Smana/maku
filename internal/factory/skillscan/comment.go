@@ -33,9 +33,9 @@ const (
 	maxCell = 200
 )
 
-// hexRE: at least 12 hex, so an override cannot be carried to a new head ground to share a short
+// hexRE: the full 40-hex head, so an override cannot be carried to a new head ground to share a
 // prefix (review 2, I1); the watcher also requires the comment to be unedited and newer than the scan.
-var hexRE = regexp.MustCompile(`^[0-9a-f]{12,40}$`)
+var hexRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // Required is whether the base branch's rules require maku/skill-scan from the merger App: the hold
 // binds a merge only then (S3).
@@ -67,8 +67,8 @@ func Status(o Outcome, code, login string) (state, description string) {
 	return "success", "no finding"
 }
 
-// ParseOverride reads a /factory skill-override command on body's first line: the head prefix it
-// names (12 to 40 lowercase hex) and an optional reason.
+// ParseOverride reads a /factory skill-override command on body's first line: the head it names,
+// in full (40 lowercase hex; a shorter form is no override), and an optional reason.
 func ParseOverride(body string) (prefix, reason string, ok bool) {
 	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
 	rest, found := strings.CutPrefix(line, overrideCmd)
@@ -96,7 +96,7 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 	case RequiredUnknown:
 		fmt.Fprintf(&b, "Note: the hold binds only where branch protection requires `%s` from the merger App; the factory could not read `%s`'s rules.\n\n", StatusContext, cell(base))
 	}
-	hold := fmt.Sprintf("Held (`%s`): a maintainer who has read it overrides with `%s %s <reason>`.\n", HoldReason, overrideCmd, short)
+	hold := fmt.Sprintf("Held (`%s`): a maintainer who has read it overrides with `%s %s <reason>`.\n", HoldReason, overrideCmd, head)
 	switch {
 	case fail != nil:
 		fmt.Fprintf(&b, "SkillSpector did not answer at `%s`: scan failed: `%s`.\n\n%s", short, cell(fail.Code), hold)

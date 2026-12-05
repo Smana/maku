@@ -17,7 +17,7 @@ func TestComment(t *testing.T) {
 	lint := map[string][]skilllint.Note{"chart-bump": {{Rule: "network_call", Path: "scripts/x.sh", Msg: "m"}}}
 	lint["evil"] = []skilllint.Note{{Rule: "network_call", Path: "scripts/`a`|<b>.sh", Msg: "m"}}
 	got := Comment(head, rep, nil, lint, RequiredPinned, "main")
-	for _, want := range []string{Marker(head), "skill_security", "/factory skill-override 1a2b3c4d5e6f", "chart-bump/scripts/x.sh:3", "network_call", "osv offline"} {
+	for _, want := range []string{Marker(head), "skill_security", "`/factory skill-override " + head + " <reason>`", "chart-bump/scripts/x.sh:3", "network_call", "osv offline"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment lacks %q:\n%s", want, got)
 		}

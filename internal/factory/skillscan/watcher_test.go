@@ -24,7 +24,7 @@ const (
 	wMaintainer = "Smana"
 	wMergerID   = 424242
 	headA       = "1a2b3c4d5e6f00000000000000000000000000aa"
-	headB       = "1a2b3c4d5e6f00000000000000000000000000bb" // shares A's 12-hex prefix
+	headB       = "1a2b3c4d5e6f00000000000000000000000000bb" // shares A's first 38 hex
 )
 
 var errBoom = errors.New("boom")
@@ -388,7 +388,7 @@ func TestWatcherVerdicts(t *testing.T) {
 			rep:     Report{Version: "2.13.9", Complete: true, Max: "HIGH", Findings: []Finding{{Severity: "HIGH", File: "SKILL.md", Line: 3, Category: "exfil", Title: "curl"}}},
 			state:   "failure",
 			desc:    "high finding: a maintainer overrides with /factory skill-override",
-			comment: []string{HoldReason, "/factory skill-override 1a2b3c4d5e6f", "<!-- maku:skill-scan-verdict high - -->"},
+			comment: []string{HoldReason, "`/factory skill-override " + headA + " <reason>`", "<!-- maku:skill-scan-verdict high - -->"},
 			outcome: "high",
 		},
 		"a failed scan": {
@@ -562,13 +562,15 @@ func TestWatcherOverride(t *testing.T) {
 		before bool // posted before the scan comment
 		want   string
 	}{
-		"a maintainer's override":          {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f the curl call is the installer", want: "success"},
-		"a maintainer, another casing":     {author: "smana", body: "/factory skill-override 1a2b3c4d5e6f00", want: "success"},
-		"an edited override (I1)":          {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f", edited: true, want: "failure"},
-		"an override before the scan (I1)": {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f", before: true, want: "failure"},
-		"a non-maintainer's":               {author: "mallory", body: "/factory skill-override 1a2b3c4d5e6f", want: "failure"},
-		"another head":                     {author: wMaintainer, body: "/factory skill-override 9a2b3c4d5e6f", want: "failure"},
-		"a short prefix":                   {author: wMaintainer, body: "/factory skill-override 1a2b3c4", want: "failure"},
+		"a maintainer's override":          {author: wMaintainer, body: "/factory skill-override " + headA + " the curl call is the installer", want: "success"},
+		"a maintainer, another casing":     {author: "smana", body: "/factory skill-override " + headA, want: "success"},
+		"an edited override (I1)":          {author: wMaintainer, body: "/factory skill-override " + headA, edited: true, want: "failure"},
+		"an override before the scan (I1)": {author: wMaintainer, body: "/factory skill-override " + headA, before: true, want: "failure"},
+		"a non-maintainer's":               {author: "mallory", body: "/factory skill-override " + headA, want: "failure"},
+		"another head, the same prefix":    {author: wMaintainer, body: "/factory skill-override " + headB, want: "failure"},
+		"twelve hex of the head":           {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f", want: "failure"},
+		"all but one hex of the head":      {author: wMaintainer, body: "/factory skill-override " + headA[:39], want: "failure"},
+		"the head in upper case":           {author: wMaintainer, body: "/factory skill-override " + strings.ToUpper(headA), want: "failure"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newWatcherRig(t)
@@ -610,15 +612,16 @@ func TestWatcherOverride(t *testing.T) {
 	}
 }
 
-// I1: heads A and B share a 12-hex prefix. An override posted for A before B's scan comment does
-// not carry to B.
+// I1: heads A and B share a prefix. An override naming A does not carry to B, whether it was
+// posted before B's scan comment or after it: an override names the full head, so no head ground to
+// share a prefix takes another's.
 func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	r := newWatcherRig(t)
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.skill(headB, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
 	r.pass(t)
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override 1a2b3c4d5e6f"})
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA})
 	r.pass(t)
 	if r.last(t).state != "success" || r.last(t).sha != headA {
 		t.Fatalf("A not overridden: %v", r.m.set)
@@ -628,6 +631,11 @@ func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	r.pass(t)
 	if got := r.last(t); got.sha != headB || got.state != "failure" {
 		t.Fatalf("B: %+v, want failure", got)
+	}
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA}) // after B's scan
+	r.pass(t)
+	if got := r.last(t); got.sha != headB || got.state != "failure" {
+		t.Fatalf("B after A's override again: %+v, want failure", got)
 	}
 	if len(r.s.calls) != 2 {
 		t.Fatalf("%d scans, want A's and B's", len(r.s.calls))
@@ -1036,7 +1044,7 @@ func TestWatcherAnOverrideAfterAnEditedMarker(t *testing.T) {
 	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
 	r.pass(t)
 	r.f.comments[7][0].Edited = true
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override 1a2b3c4d5e6f"})
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA})
 	r.pass(t)
 	if got := r.last(t); got.state != "success" || got.description != "overridden by "+wMaintainer {
 		t.Fatalf("status %+v, want the override's success", got)
@@ -1110,7 +1118,7 @@ func TestWatcherAForeignStatusAfterAnOverrideKeepsTheOverride(t *testing.T) {
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
 	r.pass(t)
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override 1a2b3c4d5e6f read it"})
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA + " read it"})
 	r.pass(t)
 	if r.last(t).state != "success" || len(r.f.posted) != 2 {
 		t.Fatalf("not overridden: %v, comments %d", r.m.set, len(r.f.posted))

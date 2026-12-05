@@ -329,15 +329,15 @@ func (h *head) scanComment(cs []forge.Comment, edited bool) (forge.Comment, bool
 	return forge.Comment{}, false
 }
 
-// overrider is the maintainer whose /factory skill-override names this head: unedited, and newer
+// overrider is the maintainer whose /factory skill-override names this head in full: unedited, and newer
 // than the head's scan comment mk (S2, I1). cs is newest first.
 func (h *head) overrider(cs []forge.Comment, mk forge.Comment) (string, bool) {
 	for _, c := range cs {
 		if !c.At.After(mk.At) {
 			break // the rest predate the scan
 		}
-		prefix, _, ok := ParseOverride(c.Body)
-		if ok && !c.Edited && h.rc.IsMaintainer(c.Author) && strings.HasPrefix(h.pr.HeadSHA, prefix) {
+		named, _, ok := ParseOverride(c.Body)
+		if ok && !c.Edited && h.rc.IsMaintainer(c.Author) && named == h.pr.HeadSHA { // the full head, never a prefix
 			return c.Author, true
 		}
 	}
@@ -550,7 +550,7 @@ func (h *head) comment(ctx context.Context, rep *Report, fail *Failure, lint map
 		}
 		body += fmt.Sprintf("\n%d skill %s past the first %d %s not scanned: scan failed: `%s`.\n", extra, dirs, MaxDirs, was, FailInputTooLarge)
 		if fail == nil && rep != nil && rep.Outcome() != OutcomeHigh && rep.Outcome() != OutcomeFailed {
-			body += fmt.Sprintf("Held (`%s`): a maintainer who has read them overrides with `%s %s <reason>`.\n", HoldReason, overrideCmd, h.pr.HeadSHA[:12])
+			body += fmt.Sprintf("Held (`%s`): a maintainer who has read them overrides with `%s %s <reason>`.\n", HoldReason, overrideCmd, h.pr.HeadSHA)
 		}
 	}
 	body += verdictLine(o, code)

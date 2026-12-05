@@ -190,10 +190,12 @@ func TestParseOverride(t *testing.T) {
 		body, prefix, reason string
 		ok                   bool
 	}{
-		"with a reason":               {body: "/factory skill-override 1a2b3c4d5e6f the curl is the installer", prefix: "1a2b3c4d5e6f", reason: "the curl is the installer", ok: true},
+		"with a reason":               {body: "/factory skill-override 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d the curl is the installer", prefix: "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d", reason: "the curl is the installer", ok: true},
 		"full head":                   {body: "/factory skill-override 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d", prefix: "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d", ok: true},
 		"seven hex is too short (I1)": {body: "/factory skill-override 1a2b3c4"},
-		"eleven hex is too short":     {body: "/factory skill-override 1a2b3c4d5e6"},
+		"twelve hex is too short":     {body: "/factory skill-override 1a2b3c4d5e6f"},
+		"thirty-nine hex":             {body: "/factory skill-override 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0"},
+		"upper case":                  {body: "/factory skill-override 1A2B3C4D5E6F7A8B9C0D1A2B3C4D5E6F7A8B9C0D"},
 		"over forty hex":              {body: "/factory skill-override 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d1"},
 		"no head":                     {body: "/factory skill-override"},
 		"not hex":                     {body: "/factory skill-override zzzzzzzzzzzz"},
