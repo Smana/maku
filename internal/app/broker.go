@@ -850,7 +850,7 @@ func intakeServer(cfg config.Config, vis gitHubVisibilities, actor *humanapi.Act
 		return nil, nil
 	}
 	if vis == nil {
-		return nil, errors.New("human.intake.plan needs the factory App: ROOMS_GITHUB_APP_DIR is not set, so no repository's visibility can be read")
+		return nil, errors.New("human.intake.plan needs the factory App: neither ROOMS_GITHUB_APP_DIR nor ROOMS_VISIBILITY_GITHUB_APP_DIR is set, so no repository's visibility can be read")
 	}
 	if actor == nil || actor.Redactor == nil {
 		return nil, errors.New("human.intake.plan needs Actor.Redactor: a plan's text is scanned as issue_draft's is")

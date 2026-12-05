@@ -286,8 +286,10 @@ broker:
   # mounts it read-only (optional: a missing Secret leaves the broker up and Find more fails closed) at
   # /etc/room-broker/factory-app and sets ROOMS_VISIBILITY_GITHUB_APP_DIR: Find more reads each
   # repository's visibility through it, and without it every repository reads as private (403). That
-  # variable arms the visibility read alone, never the access reads, the web start's issue filing or
-  # the verdict poster, which only ROOMS_GITHUB_APP_DIR arms. Skipped when extraEnv sets either
+  # variable arms read-only uses alone (visibility and, with human.intake.plan on, the planner's
+  # file-existence check), never the access reads, the web start's issue filing or the verdict poster,
+  # which only ROOMS_GITHUB_APP_DIR arms. Both mount the same App key: they separate code paths, not
+  # credentials; an App granted read-only permissions is the stronger guarantee. Skipped when extraEnv sets either
   # variable (the install wizard mounts the full App itself); "" mounts nothing.
   # Egress: networkPolicies.mode cilium opens api.github.com:443 alone. Mode kubernetes cannot name a
   # host, so it opens nothing unless publicEgress: true, which opens every public address on 443 (the

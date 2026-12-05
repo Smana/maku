@@ -386,7 +386,7 @@ fetch at start fails the rollout too; the `human` issuer does not: until it answ
 | `LOG_FORMAT`, `LOG_LEVEL` | `json`, `info` (defaults); `text` and `debug` locally |
 | `ROOMS_MCP_KEY` | The key the MCPRoute injects. Unset: `:8090` refuses every call |
 | `ROOMS_GITHUB_APP_DIR` | The factory App's key volume (`app_id`, `private_key`; optional, `defaultMode: 0440` with the pod's `fsGroup`). Unset: no verdict is posted. Set but empty: verdicts wait, up to 24 h, for the key, and room access checks fail closed. Room access reads `GET /user/{id}` and `GET /repos/{o}/{r}/collaborators/{login}/permission` with it (`metadata: read`) |
-| `ROOMS_VISIBILITY_GITHUB_APP_DIR` | The factory App's key volume for repository visibility alone (`GET /repos/{o}/{r}`): Find more and the planner's public-only guard. It arms nothing else: no access check, no web-start issue filing, no verdict poster. Ignored when `ROOMS_GITHUB_APP_DIR` is set, which reads visibility too. The maku chart sets it with `human.skillRecommendations` |
+| `ROOMS_VISIBILITY_GITHUB_APP_DIR` | The factory App's key volume for read-only uses: repository visibility (`GET /repos/{o}/{r}`) for Find more and the planner's public-only guard, and, with `human.intake.plan` on, the planner's file-existence check. It arms no access check, no web-start issue filing and no verdict poster. It mounts the same App key as `ROOMS_GITHUB_APP_DIR`: the two separate code paths, not credentials, and an App granted read-only permissions is the stronger guarantee. Ignored when `ROOMS_GITHUB_APP_DIR` is set, which reads visibility too. The maku chart sets it with `human.skillRecommendations` |
 
 ### The bridge's environment
 

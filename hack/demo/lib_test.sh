@@ -158,8 +158,27 @@ no demo_restart_needed "$(demo_config_state '' '')" "$(demo_config_state "$cmj2"
 no demo_restart_needed "$(demo_config_state "$cmj" '')" "$(demo_config_state "$cmj2" "$dj")"
 no demo_restart_needed '' "$(demo_config_state "$cmj2" "$dj")"
 no demo_restart_needed '' ''
-# the fresh-cluster path under set -e: up.sh's caller exits on nothing here (trial 4 C1)
-( set -euo pipefail; demo_restart_needed "$(demo_config_state '' '')" "$(demo_config_state "$cmj" "$dj")" || true; echo reached ) | grep -qx reached || { echo "FAIL: the fresh-cluster restart check exits under set -e" >&2; fail=1; }
+# the fresh-cluster path under set -e (trial 4 C1): up.sh's own config_state and restart_if_stale, with
+# a kc that finds nothing before the upgrade and both objects after it, return and restart nothing
+# shellcheck disable=SC2034,SC2329 # NS, warn and kc serve the functions eval'd from up.sh
+fresh_restart() {
+  set -euo pipefail
+  eval "$(sed -n '/^config_state()/,/^}/p;/^restart_if_stale()/,/^}/p' "${1:-hack/demo/up.sh}")"
+  NS=maku
+  warn() { :; }
+  kc() {
+    [[ ${*: -1} == json ]] || { echo restarted; return 0; }
+    [[ -n ${AFTER:-} ]] || return 1
+    if [[ $* == *configmap* ]]; then echo "$cmj"; else echo "$dj"; fi
+  }
+  local before
+  before=$(config_state agent-factory-config agent-factory)
+  AFTER=1 restart_if_stale agent-factory-config agent-factory "$before"
+  echo reached
+}
+fresh_out=$( (fresh_restart) 2>&1) || true
+grep -qx reached <<<"$fresh_out" || { echo "FAIL: the fresh-cluster restart check exits under set -e: $fresh_out" >&2; fail=1; }
+! grep -q restarted <<<"$fresh_out" || { echo "FAIL: a fresh cluster restarts a Deployment" >&2; fail=1; }
 
 # pid guard
 no demo_pid_is_forward 'abc'

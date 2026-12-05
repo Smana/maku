@@ -36,8 +36,10 @@ type gitHubVisibilities interface {
 // (ROOMS_GITHUB_APP_DIR) arms every App feature: D7's access reads, the web start's issue filing,
 // the verdict poster and the visibility read. visibility is full when set, else
 // ROOMS_VISIBILITY_GITHUB_APP_DIR, the mount Find more needs (trial 4 T4-5): with it alone the
-// broker reads repository visibility and nothing else, so turning Find more on never arms the
-// App's writers.
+// broker only reads, repository visibility and, with human.intake.plan on, the planner's
+// file-existence check, so turning Find more on never arms the App's writers. Both variables mount
+// the same App key: they separate code paths, not credentials, and an App granted read-only
+// permissions is the stronger guarantee.
 type appDirs struct {
 	full, visibility string
 }

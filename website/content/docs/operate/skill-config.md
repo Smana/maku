@@ -17,7 +17,8 @@ pick the public or the internal route. Without the App every repository reads as
 more answers 403. With `human.skillRecommendations` set, the maku chart mounts
 `broker.factoryApp.existingSecret` (`agent-factory-github` by default) in mode `local` too, so
 `task demo` needs no extra values. The chart names the mount in `ROOMS_VISIBILITY_GITHUB_APP_DIR`,
-which arms the visibility read alone: the access reads, the web start's issue filing and the verdict
+which arms read-only uses alone (visibility, and the planner's file-existence check with
+`human.intake.plan` on): the access reads, the web start's issue filing and the verdict
 poster stay off unless `ROOMS_GITHUB_APP_DIR` is set. A values file whose `broker.extraEnv` already
 sets either variable keeps its own mount.
 
