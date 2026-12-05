@@ -30,6 +30,13 @@ const (
 // MaxCites bounds the citations one check reads, and so its forge calls.
 const MaxCites = 64
 
+// MaxOutside bounds the files outside a skill directory one comment lists; maxShown clips each, so
+// the comment stays far below GitHub's 65,536 characters whatever the pull request changes.
+const (
+	MaxOutside = 20
+	maxShown   = 200
+)
+
 // Cite is one citation.
 type Cite struct {
 	Kind  Kind
@@ -193,13 +200,19 @@ func readTaskfile(ctx context.Context, src Source) (tasks, includes map[string]b
 	return nil, nil
 }
 
-// inert keeps an untrusted citation inside its code span and its table cell.
+// inert keeps an untrusted citation inside its code span and its table cell, clipped to maxShown
+// runes.
 func inert(s string) string {
-	return strings.NewReplacer("`", "'", "|", "/", "\n", " ", "\r", " ").Replace(s)
+	s = strings.NewReplacer("`", "'", "|", "/", "\n", " ", "\r", " ").Replace(s)
+	if r := []rune(s); len(r) > maxShown {
+		s = string(r[:maxShown-1]) + "…"
+	}
+	return s
 }
 
 // Render is the pull request comment for results at head. outside lists files the pull request
-// changes outside .agents/skills/: a skill request changes only its skill's directory.
+// changes outside a skill directory, under .agents/skills/ or not: a skill request changes only its
+// skill's directory. The first MaxOutside are named, then how many more.
 func Render(head string, results []Result, outside []string) string {
 	short := head
 	if len(short) > 12 {
@@ -228,12 +241,16 @@ func Render(head string, results []Result, outside []string) string {
 		}
 	}
 	if len(outside) > 0 {
-		quoted := make([]string, len(outside))
-		for i, p := range outside {
-			quoted[i] = "`" + inert(p) + "`"
+		quoted := make([]string, 0, min(len(outside), MaxOutside))
+		for _, p := range outside[:min(len(outside), MaxOutside)] {
+			quoted = append(quoted, "`"+inert(p)+"`")
 		}
-		fmt.Fprintf(&b, "\nFiles outside `.agents/skills/`: %s. A skill request changes only its skill's directory.\n",
-			strings.Join(quoted, ", "))
+		more := ""
+		if n := len(outside) - len(quoted); n > 0 {
+			more = fmt.Sprintf(" and %d more", n)
+		}
+		fmt.Fprintf(&b, "\nFiles outside a skill directory under `.agents/skills/`: %s%s. A skill request changes only its skill's directory.\n",
+			strings.Join(quoted, ", "), more)
 	}
 	return b.String()
 }

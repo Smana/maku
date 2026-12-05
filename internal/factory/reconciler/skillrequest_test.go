@@ -420,3 +420,66 @@ func TestDetectPRCountsASkillRequestOnceAcrossARetry(t *testing.T) {
 		t.Fatalf("no reference check queued: %+v", tk.Status.Outbox)
 	}
 }
+
+// A file directly under .agents/skills/, a README say, is in no skill directory: the comment lists
+// it with the files outside one, never as a skill name no run will be offered, and reads none of it.
+func TestAFileDirectlyUnderTheSkillsDirectoryIsNotASkill(t *testing.T) {
+	head := strings.Repeat("c", 40)
+	f := &skillHeadForge{Fake: forgetest.NewFake(), skill: "chart-changes",
+		files: map[string]string{"SKILL.md": "---\nname: chart-changes\ndescription: d\nmetadata:\n  maku-roles: \"implementer\"\n---\nx\n"}}
+	f.SetPullFiles(42,
+		forge.FilePatch{Path: ".agents/skills/README.md", Status: "added"},
+		forge.FilePatch{Path: ".agents/skills/chart-changes/SKILL.md", Status: "added"})
+	r := &Reconciler{Forge: f}
+	tk := skillTask()
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: head}
+	r.onSkillRequestPR(t.Context(), tk, true)
+	if len(tk.Status.Outbox) != 1 {
+		t.Fatalf("outbox %+v", tk.Status.Outbox)
+	}
+	body := tk.Status.Outbox[0].Body
+	if strings.Contains(body, "not a valid skill name") || !strings.Contains(body, "`.agents/skills/README.md`") ||
+		!strings.Contains(body, "`chart-changes` is valid at this head") {
+		t.Fatalf("comment:\n%s", body)
+	}
+	if slices.Contains(f.FileReads(), head+":.agents/skills/README.md") {
+		t.Fatalf("read the README: %v", f.FileReads())
+	}
+}
+
+// A huge skill request reads at most maxSkillTexts Markdown files at its head, and its comment
+// stays far below GitHub's 65,536 characters whatever it changes outside the skill.
+func TestTheReferenceCheckOfAHugePullRequestIsBounded(t *testing.T) {
+	head := strings.Repeat("c", 40)
+	f := &skillHeadForge{Fake: forgetest.NewFake(), skill: "chart-changes"}
+	var files []forge.FilePatch
+	for i := range 200 {
+		p := fmt.Sprintf(".agents/skills/chart-changes/ref/%03d.md", i)
+		files = append(files, forge.FilePatch{Path: p, Status: "added"})
+		f.SetFileAt(head, p, fmt.Sprintf("See `docs/%03d.md` and `cmd/%03d/main.go`.\n", i, i))
+	}
+	for i := range 2900 {
+		files = append(files, forge.FilePatch{Path: fmt.Sprintf("vendor/%s/%04d.go", strings.Repeat("x", 300), i), Status: "added"})
+	}
+	f.SetPullFiles(42, files...)
+	r := &Reconciler{Forge: f}
+	tk := skillTask()
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 42, HeadSHA: head}
+	r.onSkillRequestPR(t.Context(), tk, true)
+	if len(tk.Status.Outbox) != 1 {
+		t.Fatalf("outbox %+v", tk.Status.Outbox)
+	}
+	md := 0
+	for _, read := range f.FileReads() {
+		if strings.HasPrefix(read, head+":.agents/skills/") {
+			md++
+		}
+	}
+	if md > maxSkillTexts {
+		t.Fatalf("%d Markdown reads, want at most %d", md, maxSkillTexts)
+	}
+	body := tk.Status.Outbox[0].Body
+	if len(body) > 32<<10 || !strings.Contains(body, "and 2880 more") || !strings.Contains(body, "168 more Markdown files") {
+		t.Fatalf("comment of %d bytes:\n%.2000s", len(body), body)
+	}
+}

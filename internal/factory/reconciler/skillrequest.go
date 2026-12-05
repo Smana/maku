@@ -244,6 +244,10 @@ type skillRequestCounter interface {
 // writes one.
 const maxCheckedSkills = 4
 
+// maxSkillTexts bounds the Markdown files one reference check reads at a head: its forge calls,
+// and with skillref's caps the comment's size.
+const maxSkillTexts = 32
+
 // onSkillRequestPR runs when t's pull request is found (first) and whenever the gate reads its head
 // again: the first time it counts the request opened and marks its lessons as codified by that pull
 // request, so the codify watcher finishes them on merge (D11); at each new head it queues the
@@ -313,23 +317,33 @@ func (r *Reconciler) skillReferences(ctx context.Context, t *v1alpha1.Task, numb
 	}
 	src := headSource{gh: gh, head: head}
 	var outside, texts, names []string
+	read, unread := 0, 0
 	for _, f := range files {
-		rel, under := strings.CutPrefix(f.Path, skills.Dir+"/")
-		if !under {
+		rel, _ := strings.CutPrefix(f.Path, skills.Dir+"/")
+		name, _, inSkill := strings.Cut(rel, "/")
+		if rel == f.Path || !inSkill { // outside .agents/skills/, or a file directly under it: in no skill
 			outside = append(outside, f.Path)
 			continue
 		}
-		if name, _, _ := strings.Cut(rel, "/"); f.Status != "removed" && !slices.Contains(names, name) {
+		if f.Status != "removed" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 		if f.Status == "removed" || !strings.HasSuffix(f.Path, ".md") {
 			continue
 		}
+		if read == maxSkillTexts {
+			unread++
+			continue
+		}
+		read++
 		if text, found, err := src.Text(ctx, f.Path); err == nil && found {
 			texts = append(texts, text)
 		}
 	}
 	body := skillref.Render(head, skillref.Check(ctx, src, skillref.Cites(texts...)), outside)
+	if unread > 0 {
+		body += fmt.Sprintf("\n%d more Markdown files under `.agents/skills/` were not read for references.\n", unread)
+	}
 	return body + r.skillValidation(ctx, t, gh, head, names), true
 }
 

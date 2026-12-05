@@ -94,3 +94,69 @@ func TestRender(t *testing.T) {
 		t.Error("no cites says so")
 	}
 }
+
+// A path that path.Clean changes is not cited: a doubled slash, a dot segment or a parent hop.
+func TestCitesSkipsAnUncleanPath(t *testing.T) {
+	for _, span := range []string{"a//b.md", "a/../b.md", "a/./b.md", "../b.md", "a/b/../../../c.md"} {
+		if got := Cites("see `" + span + "`"); len(got) != 0 {
+			t.Errorf("%q cited as %+v", span, got)
+		}
+	}
+}
+
+// Untrusted text stays inside its code span and its table cell: a pipe, a backtick or a line break
+// in a cite or a path neither opens a cell nor ends the span or the row.
+func TestRenderKeepsHostileTextInert(t *testing.T) {
+	hostile := []string{"a|b.md", "a`b.md", "a\nb.md", "a\r\n| x | y | z |"}
+	var results []Result
+	for _, v := range hostile {
+		results = append(results, Result{Cite: Cite{KindPath, v}})
+	}
+	out := Render("abc", results, hostile)
+	lines := strings.Split(out, "\n")
+	rows := 0
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "| ") || strings.HasPrefix(l, "| Cited") {
+			continue
+		}
+		rows++
+		if n := strings.Count(l, "|"); n != 4 {
+			t.Errorf("row %q has %d pipes, want 4", l, n)
+		}
+		if n := strings.Count(l, "`"); n != 2 {
+			t.Errorf("row %q has %d backticks, want 2", l, n)
+		}
+	}
+	if rows != len(hostile) {
+		t.Fatalf("%d rows, want %d:\n%s", rows, len(hostile), out)
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "Files outside") && strings.Count(l, "`")%2 != 0 {
+			t.Errorf("outside line %q has an odd number of backticks", l)
+		}
+	}
+}
+
+// A pull request that changes thousands of files outside a skill directory lists the first
+// MaxOutside, then how many more, each clipped: the comment stays far below GitHub's 65,536
+// characters even with MaxCites rows.
+func TestRenderBoundsTheOutsideList(t *testing.T) {
+	outside := make([]string, 5000)
+	for i := range outside {
+		outside[i] = strings.Repeat("d/", 1000) + "f" + strings.Repeat("x", i%7) + ".go"
+	}
+	results := make([]Result, MaxCites)
+	for i := range results {
+		results[i] = Result{Cite: Cite{KindPath, strings.Repeat("p", 199) + string(rune('a'+i%26))}}
+	}
+	out := Render(strings.Repeat("a", 40), results, outside)
+	if len(out) > 32<<10 {
+		t.Fatalf("comment is %d bytes", len(out))
+	}
+	if want := "and 4980 more"; !strings.Contains(out, want) {
+		t.Fatalf("lacks %q", want)
+	}
+	if strings.Count(out, "`d/d/") != MaxOutside {
+		t.Fatalf("%d listed, want %d", strings.Count(out, "`d/d/"), MaxOutside)
+	}
+}
