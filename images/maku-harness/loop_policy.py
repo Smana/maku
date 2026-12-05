@@ -350,16 +350,26 @@ INVALID = ("the completion judge could not confirm the acceptance checks from th
            "push your branch and let its checks complete")
 
 
-def decide(policy: Policy, state: State, v: Verdict, new_commit: bool) -> End | Continue:
+# A not_yet the agent answered with no commit, on a head with nothing left to act on: the judge asks for what
+# its evidence cannot show (room 26jhssij: the factory's own checks), and another round would only end stalled.
+UNSHOWABLE = ("the continuation added no commit, and the head is pushed with no check failing or pending and no "
+              "named path missing, so the evidence cannot show what the judge asks for; its reading was: %s")
+
+
+def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: bool = False) -> End | Continue:
     """What follows a finished conversation and its judge's verdict (L2, L3). Updates state.
-    met and impossible win; a discarded verdict counts not_yet once, then impossible; two
-    continuations in a row with no new commit end the run stalled; then continuations run out."""
+    met and impossible win; a discarded verdict counts not_yet once, then impossible; a not_yet
+    after a commitless continuation on a settled head (pushed, no check failing or pending, no
+    named path missing) is impossible too; two continuations in a row with no new commit end
+    the run stalled; then continuations run out."""
     if state.sent:
         state.failed = 0 if new_commit else state.failed + 1
     if v.kind == "met":
         return End(None)
     if v.kind == "impossible":
         return End("judge_impossible", v.reason)
+    if v.kind == "not_yet" and settled and state.sent and not new_commit:
+        return End("judge_impossible", UNSHOWABLE % v.reason)
     reason = v.reason
     if v.kind == "invalid":
         state.invalid += 1

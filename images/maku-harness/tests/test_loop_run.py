@@ -486,6 +486,19 @@ class DriveTest(unittest.TestCase):
         result, _ = self.drive([0, 0, 0], [self.answer("not_yet", "x")] * 3)
         self.assertEqual(result, (1, "not_met", "x"))
 
+    def test_room_26jhssij_a_commitless_continuation_on_a_settled_head_ends_judge_impossible(self):
+        settled = lp.Offered(["diff", "check:ci"])  # pushed, nothing failing, pending or missing
+        result, state = self.drive([0, 0], [self.answer("not_yet", "run the validator")] * 2, commits=0, offered=settled)
+        self.assertEqual(result[:2], (1, "judge_impossible"))
+        self.assertIn("run the validator", result[2])
+        self.assertEqual(state.sent, 1)
+
+    def test_a_failing_check_keeps_the_continuations_going(self):
+        failing = lp.Offered(["diff", "check:ci"])
+        failing.failing = ("check:ci",)
+        result, _ = self.drive([0, 0, 0], [self.answer("not_yet", "ci fails")] * 3, commits=0, offered=failing)
+        self.assertEqual(result[:2], (1, "stalled"))
+
     def test_a_stall_interrupts_the_agent_and_asks_no_judge(self):
         result, _ = self.drive(["stall"], [])
         self.assertEqual(result, (1, "stalled", "no commit after 80 steps"))

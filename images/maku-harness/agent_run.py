@@ -1819,6 +1819,13 @@ class QuietWindow:
             print("agent-run: progress note not posted: %s" % exc, file=sys.stderr, flush=True)
 
 
+def settled(offered) -> bool:
+    """The head leaves the agent nothing to act on: pushed, no check failing or pending, no named path missing or
+    unmakeable. Evidence the harness could not read is never settled."""
+    return (isinstance(offered, loop_policy.Offered) and not offered.unpushed
+            and not (offered.failing or offered.pending or offered.missing or offered.unmakeable))
+
+
 def pending_only(v, guarded, offered) -> bool:
     """The judge said met and the guard's only objection is a pending check."""
     return (v.kind == "met" and guarded.kind == "not_yet" and isinstance(offered, loop_policy.Offered) and bool(offered.pending)
@@ -2200,7 +2207,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 notes.judge(v.kind, v.reason, v.evidence)
             print("agent-run judge %d: %s by %s, evidence %s: %s" % (rounds, v.kind, answer[1] or "?", ",".join(v.evidence) or "-",
                                                                    _short(v.reason, 300)), flush=True)
-            d = loop_policy.decide(policy, state, v, new_commit)
+            d = loop_policy.decide(policy, state, v, new_commit, settled(offered))
             log_tail = log_note = None
             seconds = box_for(deadline, clock)
             if isinstance(d, loop_policy.Continue) and failing and seconds is not None:

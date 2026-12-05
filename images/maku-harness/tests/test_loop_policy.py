@@ -162,6 +162,28 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(out[-1], lp.End(None))
         self.assertEqual(state.failed, 2)
 
+    # Room 26jhssij: the acceptance named the factory's own checks, which the evidence never shows. The judge said
+    # not_yet three times on a pushed, green head, the agent rightly changed nothing, and the run ended stalled, so
+    # the task stepped up and looped again. A commitless continuation on a settled head ends judge_impossible.
+    def test_a_commitless_continuation_on_a_settled_head_ends_it_judge_impossible(self):
+        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
+        self.assertEqual(lp.decide(policy, state, NOT_YET, True, settled=True), lp.Continue("lint fails"))
+        out = lp.decide(policy, state, NOT_YET, False, settled=True)
+        self.assertIsInstance(out, lp.End)
+        self.assertEqual(out.reason, "judge_impossible")
+        self.assertIn("lint fails", out.note)
+
+    def test_a_settled_head_does_not_end_a_continuation_that_committed(self):
+        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
+        lp.decide(policy, state, NOT_YET, True, settled=True)
+        self.assertEqual(lp.decide(policy, state, NOT_YET, True, settled=True), lp.Continue("lint fails"))
+
+    def test_an_unsettled_head_keeps_the_stall_rule(self):
+        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
+        out = [lp.decide(policy, state, NOT_YET, new, settled=False) for new in (True, False, False)]
+        self.assertEqual(out[1], lp.Continue("lint fails"))
+        self.assertEqual(out[2], lp.End("stalled", "two continuations in a row ended with no new commit"))
+
     def test_the_first_finish_is_no_iteration(self):
         _, state = self.run_rounds([(NOT_YET, False)])
         self.assertEqual(state.failed, 0)
