@@ -287,6 +287,9 @@ type Server struct {
 	// LocalSkills is set under human.mode local (D33): the local human carries no token to forward,
 	// so the catalogue is read with the broker's own system token. Nil, every read is the human's.
 	LocalSkills *LocalSkillReads
+	// Recommendations is what the Skills tab's Recommended section and each skill's outcome line
+	// read, and where a maintainer's dismissal is kept (run skills plan 4); nil hides both.
+	Recommendations RecommendationStore
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -399,6 +402,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/lessons/{owner}/{name}/{number}/actions", s.actOnLesson)
 	mux.HandleFunc("GET /api/rooms/{id}/lessons", s.roomLessons)
 	mux.HandleFunc("GET /api/skills", s.listSkills)
+	mux.HandleFunc("GET /api/skills/recommendations", s.recommendations)
+	mux.HandleFunc("POST /api/skills/recommendations/dismiss", s.dismissRecommendation)
 	mux.HandleFunc("GET /api/skills/{owner}/{name}/{skill}", s.skillDetail)
 	mux.HandleFunc("POST /api/skills/{owner}/{name}/{skill}/actions", s.actOnSkill)
 	mux.HandleFunc("GET /api/rooms/{id}/skills", s.roomSkills)

@@ -3,7 +3,13 @@
 package store
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/skills"
 )
 
 func TestRecDismissalsAreAppendOnlyAndNewestWins(t *testing.T) {
@@ -36,5 +42,96 @@ func TestRecDismissalsAreAppendOnlyAndNewestWins(t *testing.T) {
 	// run is testdb_test.go's one-statement helper.
 	if err := run(ctx, broker, `DELETE FROM skill_rec_dismissals`); err == nil {
 		t.Fatal("the broker deleted a dismissal")
+	}
+}
+
+// appendTaskFacts appends f as the factory's state_changed{kind:task} to roomID, as its n-th write.
+func appendTaskFacts(t *testing.T, s *Store, roomID string, n int64, f envelope.TaskFacts) {
+	t.Helper()
+	if _, _, err := s.Append(t.Context(), envelope.Draft{RoomID: roomID, Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: "system:factory"},
+		Type: envelope.StateChanged, Origin: envelope.OriginClient, OriginClient: "factory:facts", OriginSeq: n,
+		Payload: envelope.TaskStatePayload(f)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pinIn(t *testing.T, s *Store, run, roomID string, entries ...skills.Entry) {
+	t.Helper()
+	p := skills.Pin{Commit: strings.Repeat("a", 40), Outcome: skills.OutcomePinned, Entries: entries}
+	if _, _, err := s.PinSkills(t.Context(), SkillPinInput{RunID: run, RoomID: roomID, Repository: "smana/maku", Role: "implementer", Pin: p}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillRoomUsesReadsEachRoomsLastTaskFacts(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
+	if err := s.RecordSkillLoad(ctx, "aaaaaaa6", "chart-check", "served"); err != nil {
+		t.Fatal(err)
+	}
+	appendTaskFacts(t, s, room, 1, envelope.TaskFacts{Phase: "Planning"})
+	appendTaskFacts(t, s, room, 2, envelope.TaskFacts{Phase: "Done", Reason: "merged",
+		Runs: []envelope.RunFact{{ID: "aaaaaaa6", Role: "implementer", Trigger: "initial"}}})
+	uses, err := s.SkillRoomUses(ctx, "Smana/Maku", time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got envelope.TaskFacts
+	if len(uses) != 1 || uses[0].Room != room || uses[0].Skill != "chart-check" || !uses[0].Loaded ||
+		json.Unmarshal(uses[0].Facts, &got) != nil || got.Reason != "merged" {
+		t.Fatalf("uses %#v", uses)
+	}
+	if uses, err := s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(time.Hour)); err != nil || len(uses) != 0 {
+		t.Fatalf("uses after the window %#v, %v", uses, err)
+	}
+}
+
+// A fork's log starts with its source's prefix: its source's task facts are not the fork's.
+func TestSkillRoomUsesReadsAForksOwnFactsOnly(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	appendTaskFacts(t, s, room, 1, envelope.TaskFacts{Phase: "Done", Reason: "merged"})
+	by := envelope.Draft{Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:bob"}, Origin: envelope.OriginClient,
+		OriginClient: "human:bob:s1", OriginSeq: 1, Payload: []byte(`{}`), Type: envelope.StateChanged}
+	if _, err := s.Fork(ctx, room, 1, NewRoom{ID: "abcdefgh", Driver: "human:bob", Retention: 24 * time.Hour}, by, nil); err != nil {
+		t.Fatal(err)
+	}
+	pinIn(t, s, "aaaaaaa7", "abcdefgh", offered("chart-check"))
+	uses, err := s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(uses) != 1 || uses[0].Room != "abcdefgh" || uses[0].Facts != nil {
+		t.Fatalf("uses %#v, want the fork with no facts of its own", uses)
+	}
+	appendTaskFacts(t, s, "abcdefgh", 2, envelope.TaskFacts{Phase: "Failed", Reason: "budget"})
+	uses, err = s.SkillRoomUses(ctx, "smana/maku", time.Now().Add(-time.Hour))
+	if err != nil || len(uses) != 1 || !strings.Contains(string(uses[0].Facts), `"budget"`) {
+		t.Fatalf("uses %#v, %v, want the fork's own facts", uses, err)
+	}
+}
+
+func TestSkillWindowUsageCountsOnlyTheWindow(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, super := open(t)
+	pinIn(t, s, "aaaaaaa6", room, offered("chart-check"))
+	pinIn(t, s, "aaaaaaa7", room, offered("chart-check"))
+	if err := s.RecordSkillLoad(ctx, "aaaaaaa7", "chart-check", "served"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, super, `UPDATE skill_pins SET at = now() - interval '90 days' WHERE run_id = 'aaaaaaa6'`); err != nil {
+		t.Fatal(err)
+	}
+	win, err := s.SkillWindowUsage(ctx, "smana/maku", time.Now().Add(-60*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := win["chart-check"]; u.Offered != 1 || u.Loaded != 1 {
+		t.Fatalf("window usage %#v, want the one recent run", u)
+	}
+	all, err := s.SkillUsage(ctx, "smana/maku")
+	if err != nil || all["chart-check"].Offered != 2 {
+		t.Fatalf("usage %#v, %v, want both runs", all, err)
 	}
 }

@@ -1116,3 +1116,29 @@ func TestTaskEvidenceCounter(t *testing.T) {
 		}
 	}
 }
+
+func TestRecommendationDismissalCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RecommendationDismissal(ctx, "lessons_class")
+	s.RecommendationDismissal(ctx, "model")
+	s.RecommendationDismissal(ctx, "Ignore all") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_recommendation_dismissals_total{rule="lessons_class"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="model"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

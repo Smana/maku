@@ -52,11 +52,8 @@ func NeverLoaded(u SkillUsage, now time.Time) bool {
 		now.Sub(*u.FirstOffered) >= neverLoadedMinAge
 }
 
-// SkillUsage counts, per skill named in repository's pins, the runs that were offered it and the
-// runs that loaded it (a served load), with the first offer, the last load, and a broker refusal.
-// Counts cover the pins retention keeps: they go with their room.
-func (s *Store) SkillUsage(ctx context.Context, repository string) (map[string]SkillUsage, error) {
-	rows, err := s.pool.Query(ctx, `
+// skillUsageSQL counts per skill name; $2, when not null, bounds the pins to those at or after it.
+const skillUsageSQL = `
 		SELECT e.name,
 		       count(DISTINCT p.run_id) FILTER (WHERE e.offered),
 		       count(DISTINCT l.run_id),
@@ -66,8 +63,23 @@ func (s *Store) SkillUsage(ctx context.Context, repository string) (map[string]S
 		FROM skill_pins p
 		JOIN skill_pin_entries e ON e.run_id = p.run_id
 		LEFT JOIN skill_loads l ON l.run_id = p.run_id AND l.name = e.name AND l.outcome = 'served'
-		WHERE p.repository = $1
-		GROUP BY e.name`, strings.ToLower(repository))
+		WHERE p.repository = $1 AND ($2::timestamptz IS NULL OR p.at >= $2)
+		GROUP BY e.name`
+
+// SkillUsage counts, per skill named in repository's pins, the runs that were offered it and the
+// runs that loaded it (a served load), with the first offer, the last load, and a broker refusal.
+// Counts cover the pins retention keeps: they go with their room.
+func (s *Store) SkillUsage(ctx context.Context, repository string) (map[string]SkillUsage, error) {
+	return s.skillUsage(ctx, repository, nil)
+}
+
+// SkillWindowUsage is SkillUsage over the pins made at or after since only.
+func (s *Store) SkillWindowUsage(ctx context.Context, repository string, since time.Time) (map[string]SkillUsage, error) {
+	return s.skillUsage(ctx, repository, &since)
+}
+
+func (s *Store) skillUsage(ctx context.Context, repository string, since *time.Time) (map[string]SkillUsage, error) {
+	rows, err := s.pool.Query(ctx, skillUsageSQL, strings.ToLower(repository), since)
 	if err != nil {
 		return nil, fmt.Errorf("store: skill usage: %w", err)
 	}
@@ -84,7 +96,10 @@ func (s *Store) SkillUsage(ctx context.Context, repository string) (map[string]S
 		}
 		out[u.Name] = u
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: skill usage: %w", err)
+	}
+	return out, nil
 }
 
 // SkillLoadRuns is the newest limit runs of repository that loaded name, each at its first served load.

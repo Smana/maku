@@ -17,6 +17,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/runrequest"
+	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
 )
@@ -88,6 +89,9 @@ type skillView struct {
 	Loaded          int               `json:"loaded"`
 	LastLoad        *time.Time        `json:"lastLoad"`
 	NeverLoaded     bool              `json:"neverLoaded"`
+	// Outcome is skillrec's 30-day outcome line, counts only (D41); empty without a recommendation
+	// store, for a skill off the default branch, or when the uses could not be read.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 func (s *Server) skillsEnabled() bool { return s.Skills != nil && s.SkillCatalogue != nil }
@@ -202,24 +206,31 @@ func (s *Server) localSystemToken() (string, error) {
 	return tok, nil
 }
 
-// skillToken is the token the factory's skills routes are read with: the caller's own, or, for the
-// local human under human.mode local, the broker's system token. system reports the latter. It
-// writes the refusal and returns ok=false when there is no token to read with.
-func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
+// skillTokenFor is the token the factory's skills routes are read with: the caller's own, or, for
+// the local human under human.mode local, the broker's system token. system reports the latter. An
+// error is errLocalTokenUnconfigured, or the system token being unreadable.
+func (s *Server) skillTokenFor(p authn.Principal) (tok string, system bool, err error) {
 	if !s.localSystemRead(p) {
-		return p.AccessToken, false, true
+		return p.AccessToken, false, nil
 	}
-	tok, err := s.localSystemToken()
+	tok, err = s.localSystemToken()
+	return tok, true, err
+}
+
+// skillToken is skillTokenFor that writes the refusal and returns ok=false when there is no token
+// to read with.
+func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
+	tok, system, err := s.skillTokenFor(p)
 	switch {
 	case errors.Is(err, errLocalTokenUnconfigured):
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
-		return "", true, false
+		return "", system, false
 	case err != nil:
 		s.log().Warn("skills: the broker's factory token is unreadable", "err", err)
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
-		return "", true, false
+		return "", system, false
 	}
-	return tok, true, true
+	return tok, system, true
 }
 
 // writeNotHuman is the factory refusing the token: the human's, who must sign in as themselves, or
@@ -275,6 +286,21 @@ func (s *Server) skillBookkeeping(ctx context.Context, w http.ResponseWriter, re
 	return stops, usage, true
 }
 
+// outcomeUses is repo's room uses over skillrec.OutcomeWindow, grouped by skill, for the outcome
+// line; ok=false without a recommendation store or when they cannot be read, which leaves the lines
+// out and the page whole.
+func (s *Server) outcomeUses(ctx context.Context, repo string, now time.Time) (map[string][]skillrec.RoomUse, bool) {
+	if s.Recommendations == nil {
+		return nil, false
+	}
+	rows, err := s.Recommendations.SkillRoomUses(ctx, repo, now.Add(-skillrec.OutcomeWindow))
+	if err != nil {
+		s.log().Warn("skill outcomes unread; no outcome line", "repository", repo, "err", err)
+		return nil, false
+	}
+	return usesBySkill(rows), true
+}
+
 // listSkills: GET /api/skills?repo=owner/name
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
@@ -324,6 +350,13 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	for name := range stops {
 		if !onBranch[name] {
 			views = append(views, skillViewFor(skills.Listed{Name: name}, false, stopFor(stops, name), usage[name], now))
+		}
+	}
+	if by, ok := s.outcomeUses(ctx, repo, now); ok {
+		for i := range views {
+			if views[i].OnDefaultBranch {
+				views[i].Outcome = skillrec.OutcomeOf(by[views[i].Name]).Line()
+			}
 		}
 	}
 	slices.SortFunc(views, func(a, b skillView) int { return strings.Compare(a.Name, b.Name) })
@@ -416,9 +449,14 @@ func (s *Server) skillDetail(w http.ResponseWriter, r *http.Request) {
 	if onBranch {
 		links["file"] = base + "/blob/" + one.Commit + "/.agents/skills/" + name + "/SKILL.md"
 	}
+	now := s.now()
+	view := skillViewFor(one.Skill, onBranch, stop, usage[name], now)
+	if by, ok := s.outcomeUses(ctx, repo, now); ok && onBranch {
+		view.Outcome = skillrec.OutcomeOf(by[name]).Line()
+	}
 	writeJSON(w, map[string]any{
 		"enabled": true, "repository": repo, "commit": one.Commit, "viewer": viewer,
-		"skill": skillViewFor(one.Skill, onBranch, stop, usage[name], s.now()), "text": one.Text,
+		"skill": view, "text": one.Text,
 		"runs": rv, "history": hv, "links": links,
 	})
 }

@@ -267,6 +267,7 @@ type Set struct {
 	skillLoads            metric.Int64Counter
 	skillStopActions      metric.Int64Counter
 	taskEvidence          metric.Int64Counter
+	recDismissals         metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -452,6 +453,9 @@ func New(meter metric.Meter) (*Set, error) {
 	s.taskEvidence, err = meter.Int64Counter("rooms_task_evidence_total",
 		metric.WithDescription("Task evidence posts from the factory, by kind and outcome. No repository or item label."))
 	check(err)
+	s.recDismissals, err = meter.Int64Counter("rooms_skill_recommendation_dismissals_total",
+		metric.WithDescription("Skill recommendation dismissals, by rule. No repository, key or evidence label."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -579,6 +583,10 @@ var (
 
 	taskEvidenceKinds    = map[string]bool{"ci_failure": true, "changed_path": true}
 	taskEvidenceOutcomes = map[string]bool{"stored": true, "refused": true}
+
+	// recRules are skillrec's seven rule names, a model card's included.
+	recRules = map[string]bool{"lessons_class": true, "lessons_paths": true, "lesson_recalled": true,
+		"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1067,6 +1075,12 @@ func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, om
 			attribute.String("repository", repo),
 		))
 	}
+}
+
+// RecommendationDismissal counts one maintainer's dismissal of a skill recommendation, by its rule.
+// No repository, key or evidence label.
+func (s *Set) RecommendationDismissal(ctx context.Context, rule string) {
+	s.recDismissals.Add(ctx, 1, metric.WithAttributes(attribute.String("rule", closed(recRules, rule))))
 }
 
 // TaskEvidence counts one task evidence post by kind and outcome. No repository or item label.
