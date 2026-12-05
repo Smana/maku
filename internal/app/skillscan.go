@@ -25,7 +25,8 @@ import (
 // runner's own default (1 ms) is for tests.
 const skillScanPoll = 2 * time.Second
 
-// skillScanContainer is the scan pod's one container, the one whose log is the report.
+// skillScanContainer is the scan pod's container whose log is the report; its init container,
+// skillscan.ProbeContainer, logs only the egress probe's line.
 const skillScanContainer = "skillspector"
 
 // skillScanWatcher is the skill scan's leader-only runnable, or nil when skillScan is off (the

@@ -94,21 +94,25 @@ const wrapper = `mkdir /tmp/in && cp -rL /skills/* /tmp/in/ || exit 3; ` +
 	`rc=$?; [ "$rc" -le 1 ] || exit "$rc"; exec cat /out/report.json`
 
 // ProbeContainer is the scan pod's init container: it runs egressProbe and the scan starts only
-// once it exits 0, egress seen refused (T4-1).
+// once it exits 0, egress seen blocked (T4-1).
 const ProbeContainer = "egress-probe"
 
-// probeSeconds bounds the probe's wait for the deny policy to be enforced; past it the Job fails.
-// probePublic is the public address it must not reach, beside the API server.
+// probeSeconds bounds the probe's wait for the deny policy to be enforced: no round starts past it,
+// so it ends within about 33 s. probeResolv names the nameserver it must not reach (TCP 53), and
+// probePublic the public address, beside the API server.
 const (
 	probeSeconds = "30"
+	probeResolv  = "/etc/resolv.conf:53"
 	probePublic  = "1.1.1.1:443"
 )
 
 // egressProbe is the init container's program, run by the image's python3 in isolated mode with
 // the stdlib only: a CNI that enforces the deny policy only seconds after the pod starts (k3s's
-// NetworkPolicy, about 5 s) would give the scanner those seconds of egress. It exits 0 once the
-// API server and probePublic both refuse or time out, and non-zero at probeSeconds otherwise, so
-// the Job fails and the scan posts job_failed: no scan runs before isolation holds.
+// NetworkPolicy, about 5 s) would give the scanner those seconds of egress. It exits 0 after two
+// consecutive rounds, at least 2 s apart, in which the API server, the pod's nameserver and
+// probePublic were all refused, unreachable or timed out (3 s each), and non-zero otherwise, so the
+// Job fails and the scan posts job_failed: no scan runs before the deny policy is seen enforced. It
+// proves those three blocked, not every address (egressprobe.py).
 //
 //go:embed egressprobe.py
 var egressProbe string
@@ -134,7 +138,7 @@ func Matches(job *batchv1.Job, repo string, number int, head string) bool {
 // Build returns a head's scan Job and its input ConfigMaps: files sorted by path, packed into
 // ConfigMaps of at most ChunkBytes under keys f0000…, projected read-only at /skills with their
 // layout restored. The pod mounts no token, carries no credential and runs non-root on a read-only
-// root with no capability; the scan starts after ProbeContainer has seen egress refused.
+// root with no capability; the scan starts after ProbeContainer has seen egress blocked.
 func Build(in Input, spec JobSpec) (Objects, error) {
 	if spec.Timeout < time.Second {
 		return Objects{}, fmt.Errorf("skillscan: timeout %s under a second", spec.Timeout)
@@ -208,7 +212,7 @@ func Build(in Input, spec JobSpec) (Objects, error) {
 			Name:            ProbeContainer,
 			Image:           spec.Image,
 			Command:         []string{"python3", "-I", "-c", egressProbe},
-			Args:            []string{probeSeconds, probePublic},
+			Args:            []string{probeSeconds, probeResolv, probePublic},
 			SecurityContext: hardened(),
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m"), corev1.ResourceMemory: resource.MustParse("32Mi")},

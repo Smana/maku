@@ -17,9 +17,10 @@ The factory's Job runs it with no network, no ServiceAccount token, a read-only 
 projected skill volume to `/tmp/in` (the volume is a symlink farm SkillSpector refuses), scans it
 statically (`--no-llm`) and prints the JSON report. Before it, the Job's `egress-probe` init
 container runs this image's `python3 -I` with the probe embedded in the factory
-(`internal/factory/skillscan/egressprobe.py`): it exits 0 once the API server and `1.1.1.1:443`
-both refuse or time out, and fails the Job if either still connects after 30 s. The image needs no
-change for it, only `python3` on `PATH`.
+(`internal/factory/skillscan/egressprobe.py`): it exits 0 after two consecutive rounds in which the
+API server, the pod's nameserver (TCP 53) and `1.1.1.1:443` were all refused, unreachable or timed
+out, and fails the Job if that has not happened within 30 s. The image needs no change for it, only
+`python3` on `PATH`.
 
 ## Build and smoke test
 

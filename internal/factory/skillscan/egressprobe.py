@@ -1,22 +1,63 @@
 # SPDX-License-Identifier: Apache-2.0
-# The skill scan pod's init container (T4-1), run as `python3 -I -c <this> <seconds> <host:port>...`
-# with the scan's own image. A CNI may enforce the deny policy seconds after the pod starts, so the
-# scanner waits until egress is seen refused: this exits 0 once a connection to the API server
-# (KUBERNETES_SERVICE_HOST, KUBERNETES_SERVICE_PORT or 443) and to every argument fails, refused or
-# timed out, in the same round. One still connecting at the deadline exits 1, and an unknown API
-# server address exits 2: the Job fails and the scan posts job_failed, never an unisolated result.
+# The skill scan pod's init container (T4-1), run with the scan's own image as
+#   python3 -I -c <this> <seconds> <resolv.conf>:<port> <host:port>...
+# A CNI may enforce the deny policy seconds after the pod starts, so the scanner waits until egress
+# is seen blocked. The targets: the API server (KUBERNETES_SERVICE_HOST, at KUBERNETES_SERVICE_PORT
+# or 443), the first nameserver of <resolv.conf> at <port> over TCP (no file or no nameserver line:
+# skipped), and every <host:port>. A round tries them all in parallel, CONNECT seconds each, and
+# rounds start at least GAP seconds apart. A target is blocked when its connection is refused, finds
+# no route or times out; any other error is not taken as blocked. The probe exits 0 after two
+# consecutive rounds that saw every target blocked. No round starts past <seconds>, so it ends within
+# <seconds> + CONNECT otherwise: 1 when the rounds did not get there, 2 when the API server's address
+# is unknown. Either fails the Job and the scan posts job_failed. It proves these targets blocked,
+# not every address: a policy that allows anything else is not seen.
+import errno
 import os
 import socket
 import sys
+import threading
 import time
 
+CONNECT = 3.0  # covers the SYN retransmits at 1 s and 3 s
+GAP = 2.0
+BLOCKED = {errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT, errno.EPERM, errno.EACCES}
 
-def connects(host, port, timeout):
+
+def blocked(host, port):
     try:
-        socket.create_connection((host, port), timeout=timeout).close()
+        socket.create_connection((host, port), timeout=CONNECT).close()
+    except TimeoutError:
+        return True
+    except OSError as e:
+        return e.errno in BLOCKED
+    return False
+
+
+def nameserver(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                fields = line.split()
+                if len(fields) >= 2 and fields[0] == "nameserver":
+                    return fields[1]
     except OSError:
-        return False
-    return True
+        pass
+    return None
+
+
+def reached(targets):
+    """Returns the targets one parallel round did not see blocked."""
+    seen = [False] * len(targets)
+
+    def one(i):
+        seen[i] = blocked(*targets[i])
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(len(targets))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return [f"{h}:{p}" for (h, p), b in zip(targets, seen) if not b]
 
 
 def main(argv):
@@ -26,19 +67,27 @@ def main(argv):
         print("egress probe: KUBERNETES_SERVICE_HOST is unset", file=sys.stderr)
         return 2
     targets = [(host, int(os.environ.get("KUBERNETES_SERVICE_PORT") or 443))]
-    for t in argv[2:]:
+    path, _, port = argv[2].rpartition(":")
+    ns = nameserver(path)
+    if ns:
+        targets.append((ns, int(port)))
+    for t in argv[3:]:
         h, _, p = t.rpartition(":")
         targets.append((h.strip("[]"), int(p)))
+    streak = 0
     while True:
-        left = deadline - time.monotonic()
-        reached = [f"{h}:{p}" for h, p in targets if connects(h, p, min(1.0, max(left, 0.1)))]
-        if not reached:
-            print("egress probe: egress refused")
+        start = time.monotonic()
+        still = reached(targets)
+        streak = 0 if still else streak + 1
+        if streak >= 2:
+            print("egress probe: egress blocked in two consecutive rounds")
             return 0
-        if time.monotonic() >= deadline:
-            print("egress probe: egress still open to " + ", ".join(reached), file=sys.stderr)
+        wake = start + GAP
+        if max(time.monotonic(), wake) >= deadline:
+            why = "egress still open to " + ", ".join(still) if still else "no second blocked round before the deadline"
+            print("egress probe: " + why, file=sys.stderr)
             return 1
-        time.sleep(min(1.0, max(deadline - time.monotonic(), 0)))
+        time.sleep(max(wake - time.monotonic(), 0))
 
 
 sys.exit(main(sys.argv))

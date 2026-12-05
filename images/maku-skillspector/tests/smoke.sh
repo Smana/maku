@@ -128,7 +128,7 @@ probe() {
 	docker run --rm --network none --read-only --user 65532:65532 --cap-drop ALL \
 		--security-opt no-new-privileges -e KUBERNETES_SERVICE_HOST=10.43.0.1 -e KUBERNETES_SERVICE_PORT=443 \
 		-e LISTEN="$listen" -e PROBE="$probe" -e TARGET="$1" --entrypoint /bin/sh "$image" \
-		-c 'python3 -I -c "$LISTEN" & sleep 1; exec python3 -I -c "$PROBE" 3 "$TARGET"' >/dev/null 2>"$work/err.txt"
+		-c 'python3 -I -c "$LISTEN" & sleep 1; exec python3 -I -c "$PROBE" 5 /etc/resolv.conf:53 "$TARGET"' >/dev/null 2>"$work/err.txt"
 	rc=$?
 	set -e
 }

@@ -44,10 +44,21 @@ Kubernetes API error: the status stays pending and the factory retries after a b
 
 Some network plugins enforce the scan's deny policy only seconds after the pod starts: k3s's
 NetworkPolicy took about 5 s. So the scan pod first runs an init container, the scanner's own image
-with the same hardening and no token, that tries to reach the API server and a public address
-(`1.1.1.1:443`). The scan starts only once both connections are refused or time out. If either still
-connects after 30 s, the Job fails and the status is a failure, `job_failed`: no scan runs before
-isolation holds, and none posts success. The wait counts against `skillScan.timeout`.
+with the same hardening and no token. It tries three targets in parallel, 3 s each: the API server,
+the pod's nameserver on TCP 53, and a public address (`1.1.1.1:443`). The scan starts only after two
+consecutive rounds, at least 2 s apart, in which all three were refused, unreachable or timed out.
+If that has not happened within 30 s (about 33 s at most, with the last round), the Job fails and
+the status is a failure, `job_failed`: no scan runs before the deny policy is seen enforced, and
+none posts success. The wait counts against `skillScan.timeout`: at its 30 s floor, a slow plugin
+leaves the scanner no time and the scan reports `timeout`, so keep the 180 s default or more.
+
+The probe proves those three targets blocked when the scan starts, not that every address is, and
+it does not watch enforcement during the scan. With `skillScan.isolation: networkpolicy`, policies
+only add allows: any other NetworkPolicy that selects the scan pods, such as a namespace-wide DNS
+allow, opens what it allows. The scan namespace must then hold no other policy selecting them; a
+dedicated namespace is recommended. A service mesh sidecar or ambient redirection makes every
+connection succeed against the local proxy, so the probe fails every scan: keep mesh injection off
+the scan namespace.
 
 Prerequisites: Cilium in the cluster (without its CRDs the scan cannot run: every skill pull
 request stays pending, each try logged as `not_run`), or `skillScan.isolation: networkpolicy`; the merger App with
