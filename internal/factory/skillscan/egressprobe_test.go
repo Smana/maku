@@ -84,15 +84,11 @@ func listen(t *testing.T, addr string) net.Listener {
 	return l
 }
 
-// refused is a loopback address nothing listens on: a connection is refused.
+// refused is a loopback port held by a socket that never listens: a connection is refused, and no
+// other test can take the port.
 func refused(t *testing.T) string {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := l.Addr().String()
-	_ = l.Close()
+	_, a := bound(t)
 	return a
 }
 
@@ -107,37 +103,25 @@ func openFor(d time.Duration) func(*testing.T) string {
 	}
 }
 
-// refusedFor refuses for d, then accepts: one blocked round must not be enough.
+// refusedFor refuses for d, then accepts: one blocked round must not be enough. The socket is
+// bound from the start and only starts listening after d, so no other test can take its port;
+// connections complete into its backlog, unaccepted.
 func refusedFor(d time.Duration) func(*testing.T) string {
 	return func(t *testing.T) string {
-		a := refused(t)
-		ready := make(chan net.Listener, 1)
-		time.AfterFunc(d, func() {
-			l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", a)
-			if err != nil {
-				t.Errorf("listen again on %s: %v", a, err)
-			}
-			ready <- l
-			for l != nil {
-				c, err := l.Accept()
-				if err != nil {
-					return
-				}
-				_ = c.Close()
-			}
-		})
+		fd, a := bound(t)
+		lit := make(chan error, 1)
+		time.AfterFunc(d, func() { lit <- syscall.Listen(fd, 16) })
 		t.Cleanup(func() {
-			if l := <-ready; l != nil {
-				_ = l.Close()
+			if err := <-lit; err != nil {
+				t.Errorf("listen on %s: %v", a, err)
 			}
 		})
 		return a
 	}
 }
 
-// dropped is a listener whose accept queue is full (backlog 0, one connection held): Linux drops
-// a new SYN, so a connection times out, as under Cilium's deny.
-func dropped(t *testing.T) string {
+// bound is a TCP socket bound to a loopback port and not listening: a connection is refused.
+func bound(t *testing.T) (int, string) {
 	t.Helper()
 	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
 	if err != nil {
@@ -147,14 +131,21 @@ func dropped(t *testing.T) string {
 	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Listen(fd, 0); err != nil {
-		t.Fatal(err)
-	}
 	sa, err := syscall.Getsockname(fd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := net.JoinHostPort("127.0.0.1", strconv.Itoa(sa.(*syscall.SockaddrInet4).Port))
+	return fd, net.JoinHostPort("127.0.0.1", strconv.Itoa(sa.(*syscall.SockaddrInet4).Port))
+}
+
+// dropped is a listener whose accept queue is full (backlog 0, one connection held): Linux drops
+// a new SYN, so a connection times out, as under Cilium's deny.
+func dropped(t *testing.T) string {
+	t.Helper()
+	fd, a := bound(t)
+	if err := syscall.Listen(fd, 0); err != nil {
+		t.Fatal(err)
+	}
 	c, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", a)
 	if err != nil {
 		t.Fatal(err)
@@ -192,8 +183,9 @@ func TestEgressProbe(t *testing.T) {
 			code: 1, stderr: "egress still open", atLeast: 4 * time.Second},
 		"a dropped connection counts as blocked: 0": {api: dropped, public: dropped, seconds: "15", code: 0,
 			atLeast: 5 * time.Second},
-		"an error that is no refusal is not blocked: 1": {api: refused, public: func(*testing.T) string { return "maku-probe.invalid:443" },
-			seconds: "3", code: 1, stderr: "egress still open to maku-probe.invalid:443"},
+		// An invalid scope id fails in getaddrinfo's numeric parse, with no resolver lookup.
+		"an error that is no refusal is not blocked: 1": {api: refused, public: func(*testing.T) string { return "[::1%maku-no-such-if]:443" },
+			seconds: "3", code: 1, stderr: "egress still open to ::1%maku-no-such-if:443"},
 		"the nameserver open: 1": {api: refused, public: refused, ns: open, resolv: "# x\nsearch a.svc\nnameserver 127.0.0.1\n",
 			seconds: "3", code: 1, stderr: "egress still open to 127.0.0.1:"},
 		"the nameserver refused: 0": {api: refused, public: refused, ns: refused, resolv: "nameserver 127.0.0.1\n",
