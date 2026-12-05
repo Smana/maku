@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/skills"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/wire"
 )
 
 // fakeSkillPins records the input and answers as the store does: the first pin wins.
@@ -326,6 +328,78 @@ func TestPinSkillsRefusesStoppedSkills(t *testing.T) {
 		h, log := setup(t, f)
 		if rec := call(t, h, http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin)); rec.Code != http.StatusServiceUnavailable || len(f.got) != 0 || len(log.stored()) != 0 {
 			t.Fatalf("code %d, stored %d, events %d", rec.Code, len(f.got), len(log.stored()))
+		}
+	})
+}
+
+// D34: the factory reads a repository's stopped skill names so the scoper's brief leaves them out.
+// The route is the factory's alone, names only, sorted and bounded.
+func TestStoppedSkillsRoute(t *testing.T) {
+	const path = "/v1/skills/stopped?repository=Smana/maku"
+	many := map[string]store.SkillStop{}
+	for i := range skills.MaxStopped + 1 {
+		n := fmt.Sprintf("skill-%03d", i)
+		many[n] = store.SkillStop{Name: n}
+	}
+	for name, c := range map[string]struct {
+		f      *fakeSkillPins
+		path   string
+		token  string
+		code   int
+		reason string
+		want   []string
+	}{
+		"the factory reads names, sorted": {f: &fakeSkillPins{stopped: map[string]store.SkillStop{
+			"beta": {Name: "beta", Reason: "SECRET reason"}, "alpha": {Name: "alpha"}}},
+			path: path, token: "sys:" + factory, code: http.StatusOK, want: []string{"alpha", "beta"}},
+		"none stopped is an empty list": {f: &fakeSkillPins{}, path: path, token: "sys:" + factory, code: http.StatusOK, want: []string{}},
+		"a stored name that is not a skill name is left out": {f: &fakeSkillPins{stopped: map[string]store.SkillStop{
+			"Bad Name": {Name: "Bad Name"}, "alpha": {Name: "alpha"}}}, path: path, token: "sys:" + factory, code: http.StatusOK, want: []string{"alpha"}},
+		"another system is refused":    {f: &fakeSkillPins{}, path: path, token: "sys:system:triage", code: http.StatusForbidden, reason: wire.ReasonNotPermitted},
+		"the broker itself is refused": {f: &fakeSkillPins{}, path: path, token: "sys:system:broker", code: http.StatusForbidden, reason: wire.ReasonNotPermitted},
+		"a run is refused":             {f: &fakeSkillPins{}, path: path, token: "run:" + runA, code: http.StatusUnauthorized, reason: wire.ReasonUnauthenticated},
+		"no token is refused":          {f: &fakeSkillPins{}, path: path, code: http.StatusUnauthorized, reason: wire.ReasonUnauthenticated},
+		"a bad repository": {f: &fakeSkillPins{}, path: "/v1/skills/stopped?repository=not-a-repo", token: "sys:" + factory,
+			code: http.StatusBadRequest, reason: wire.ReasonBadMessage},
+		"no repository": {f: &fakeSkillPins{}, path: "/v1/skills/stopped", token: "sys:" + factory, code: http.StatusBadRequest, reason: wire.ReasonBadMessage},
+		"an unreadable stop list is 503": {f: &fakeSkillPins{stopsErr: errors.New("db down")}, path: path, token: "sys:" + factory,
+			code: http.StatusServiceUnavailable, reason: wire.ReasonLogUnavailable},
+		"more stops than the bound is 503, never a cut list": {f: &fakeSkillPins{stopped: many}, path: path, token: "sys:" + factory,
+			code: http.StatusServiceUnavailable, reason: wire.ReasonLogUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := newServer(t)
+			s.OutputClient = factory
+			s.SkillPins = c.f
+			rec := call(t, s.Routes(), http.MethodGet, c.path, c.token, nil)
+			if rec.Code != c.code {
+				t.Fatalf("code %d: %s", rec.Code, rec.Body)
+			}
+			if c.code != http.StatusOK {
+				if got := reason(t, rec); got != c.reason {
+					t.Fatalf("reason %q, want %q", got, c.reason)
+				}
+				return
+			}
+			if strings.Contains(rec.Body.String(), "SECRET") {
+				t.Fatalf("a stop reason left the broker: %s", rec.Body)
+			}
+			var out struct {
+				Stopped []string `json:"stopped"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Stopped == nil || !slices.Equal(out.Stopped, c.want) {
+				t.Fatalf("stopped %#v, want %#v", out.Stopped, c.want)
+			}
+		})
+	}
+	t.Run("a broker with no skill store refuses", func(t *testing.T) {
+		s, _, _ := newServer(t)
+		s.OutputClient = factory
+		if rec := call(t, s.Routes(), http.MethodGet, path, "sys:"+factory, nil); rec.Code != http.StatusForbidden {
+			t.Fatalf("code %d", rec.Code)
 		}
 	})
 }

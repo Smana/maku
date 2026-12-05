@@ -98,6 +98,40 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
+// stoppedSkills: GET /v1/skills/stopped?repository=<owner/name>, the factory alone (D34). The names
+// of the repository's stopped skills, sorted, so the scoper's brief leaves them out as the pin does;
+// never a reason or an actor. More than skills.MaxStopped is an error, never a cut list: the factory
+// then lists no skill at all.
+func (s *Server) stoppedSkills(w http.ResponseWriter, r *http.Request) {
+	_, release, ok := s.outputCaller(w, r, s.SkillPins != nil)
+	if !ok {
+		return
+	}
+	defer release()
+	repo := r.URL.Query().Get("repository")
+	if !validLessonRepo(repo) {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return
+	}
+	stops, err := s.SkillPins.StoppedSkills(r.Context(), repo)
+	if err == nil && len(stops) > skills.MaxStopped {
+		err = fmt.Errorf("%d stopped skills, over %d", len(stops), skills.MaxStopped)
+	}
+	if err != nil {
+		s.log().Error("stopped skills", errAttr(err))
+		fail(w, http.StatusServiceUnavailable, wire.ReasonLogUnavailable)
+		return
+	}
+	names := make([]string, 0, len(stops))
+	for n := range stops {
+		if skills.ValidName(n) { // any other could match no offered skill
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	reply(w, http.StatusOK, map[string][]string{"stopped": names})
+}
+
 // withoutSecrets refuses, as secret_found, every skill whose description or SKILL.md the redactor
 // flags, offered or not, and clears both from the entry: nothing unredacted is stored. A pin left
 // with nothing offered becomes empty.

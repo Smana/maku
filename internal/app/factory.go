@@ -577,7 +577,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
 		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
-		SkillPins: broker, Skills: skillReader}
+		SkillPins: broker, SkillStops: broker, Skills: skillReader}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}

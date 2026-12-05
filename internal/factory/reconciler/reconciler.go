@@ -245,8 +245,10 @@ type Reconciler struct {
 	// (skills for task runs); either nil offers no run a skill.
 	Skills    SkillReader
 	SkillPins SkillPinStore
-	Triage    triage.Triager
-	Metrics   metrics
+	// SkillStops reads a repository's stopped skills for the scoper's brief (D34); nil lists none.
+	SkillStops SkillStopReader
+	Triage     triage.Triager
+	Metrics    metrics
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
 	// fmetrics.Set implements it in Task 9; falls back to type-asserting Metrics).
 	RoutineMetrics interface {

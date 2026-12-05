@@ -3,8 +3,11 @@
 package reconciler
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -103,44 +106,91 @@ func TestScoperBriefListsTheImplementersSkills(t *testing.T) {
 	})
 }
 
+// fakeSkillStops answers the broker's stopped skill names for a repository.
+type fakeSkillStops struct {
+	names []string
+	err   error
+	repos []string
+}
+
+func (f *fakeSkillStops) StoppedSkills(_ context.Context, repository string) ([]string, error) {
+	f.repos = append(f.repos, repository)
+	return f.names, f.err
+}
+
 // The scoper's brief lists what the implementer will be offered, read for the implementer's role;
-// the scoper itself is pinned nothing. A failed read leaves the block out and the run starts.
+// the scoper itself is pinned nothing. A failed read leaves the block out and the run starts. D34:
+// a skill stopped in the repository is left out, as the implementer's pin refuses it, and when the
+// stops cannot be read the whole block is left out (fail closed) with one warning.
 func TestStartScoperListsTheImplementersSkills(t *testing.T) {
 	commit := strings.Repeat("a", 40)
 	pinned := skills.Pin{Commit: commit, Outcome: skills.OutcomePinned, Entries: []skills.Entry{
 		{Name: "module-interface", Description: "Keep the README in step.", Offered: true},
+		{Name: "release-notes", Description: "Write the release notes.", Offered: true},
 		{Name: "refused", Refusal: skills.RefusedSize},
 	}}
+	const mi, rn = "- module-interface: Keep the README in step.", "- release-notes: Write the release notes."
 	for _, tc := range []struct {
-		name   string
-		reader *fakeSkillReader
-		want   bool
+		name      string
+		reader    *fakeSkillReader
+		stops     *fakeSkillStops
+		listed    []string
+		notListed []string
+		warn      string
 	}{
-		{"offered", &fakeSkillReader{pin: pinned}, true},
-		{"the read fails", &fakeSkillReader{err: errors.New("502")}, false},
-		{"nothing offered", &fakeSkillReader{pin: skills.Pin{Commit: commit, Outcome: skills.OutcomeEmpty}}, false},
+		{name: "offered, none stopped", reader: &fakeSkillReader{pin: pinned}, stops: &fakeSkillStops{names: []string{}}, listed: []string{mi, rn}},
+		{name: "a stopped skill is left out, the others listed", reader: &fakeSkillReader{pin: pinned},
+			stops: &fakeSkillStops{names: []string{"module-interface", "not-offered"}}, listed: []string{rn}, notListed: []string{"module-interface"}},
+		{name: "every offered skill stopped: no block", reader: &fakeSkillReader{pin: pinned},
+			stops: &fakeSkillStops{names: []string{"module-interface", "release-notes"}}, notListed: []string{"## Skills", "module-interface", "release-notes"}},
+		{name: "the stops cannot be read: no block", reader: &fakeSkillReader{pin: pinned}, stops: &fakeSkillStops{err: errors.New("503")},
+			notListed: []string{"## Skills", "module-interface", "release-notes"}, warn: "stopped skills not read"},
+		{name: "no stop reader: no block", reader: &fakeSkillReader{pin: pinned},
+			notListed: []string{"## Skills", "module-interface", "release-notes"}, warn: "stopped skills not read"},
+		{name: "the read fails", reader: &fakeSkillReader{err: errors.New("502")}, stops: &fakeSkillStops{}, notListed: []string{"## Skills"}},
+		{name: "nothing offered", reader: &fakeSkillReader{pin: skills.Pin{Commit: commit, Outcome: skills.OutcomeEmpty}}, stops: &fakeSkillStops{},
+			notListed: []string{"## Skills"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := scopeRig(t, config.ScopeScoper)
+			var logs bytes.Buffer
+			g.r.Log = slog.New(slog.NewTextHandler(&logs, nil))
 			g.f.SetFile(".github/agent-factory/steering/review.md", reviewNote)
 			pins := &fakeSkillPins{}
 			g.r.Skills, g.r.SkillPins = tc.reader, pins
+			if tc.stops != nil {
+				g.r.SkillStops = tc.stops
+			}
 			g.reconcile(t, "3buqdlot", 3)
 			s := g.runs.specs[rid(0)]
 			if s.Role != "triager" {
 				t.Fatalf("first run %+v", s)
 			}
-			if got := strings.Contains(s.TaskText, "- module-interface: Keep the README in step."); got != tc.want {
-				t.Fatalf("skill listed %v, want %v:\n%s", got, tc.want, s.TaskText)
+			for _, l := range tc.listed {
+				if !strings.Contains(s.TaskText, l) {
+					t.Errorf("%q not listed:\n%s", l, s.TaskText)
+				}
 			}
-			if strings.Contains(s.TaskText, "refused") {
-				t.Fatal("a refused skill listed")
+			for _, l := range append(tc.notListed, "refused") {
+				if strings.Contains(s.TaskText, l) {
+					t.Errorf("%q listed:\n%s", l, s.TaskText)
+				}
 			}
 			if len(tc.reader.roles) != 1 || tc.reader.roles[0] != "implementer" {
 				t.Fatalf("read for %v", tc.reader.roles)
 			}
+			if tc.stops != nil && tc.reader.err == nil && len(tc.reader.pin.Offered()) > 0 &&
+				(len(tc.stops.repos) != 1 || tc.stops.repos[0] != "Smana/cloud-native-ref") {
+				t.Fatalf("stops read for %v", tc.stops.repos)
+			}
 			if len(pins.got) != 0 || s.SkillsCommit != "" {
 				t.Fatalf("the scoper was pinned skills: %+v %q", pins.got, s.SkillsCommit)
+			}
+			if tc.warn != "" && strings.Count(logs.String(), tc.warn) != 1 {
+				t.Fatalf("want one %q warning, log:\n%s", tc.warn, logs.String())
+			}
+			if strings.Contains(logs.String(), "Keep the README") {
+				t.Fatalf("a description reached the log:\n%s", logs.String())
 			}
 		})
 	}

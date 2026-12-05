@@ -119,7 +119,7 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D27 | Names: message kinds `skills_pinned` and `skill_loaded`; metrics `rooms_skill_pins_total` and `rooms_skill_loads_total`; pull-request footer `Agent-Skills`. No metric label carries a skill name. |
 | D28 | Not in this version: a scanner (structural rules block instead), an upstream-drift check for imports, a licence gate (the import pull request reports the licence GitHub finds), the MCP skills extension on `:8090`, and any change to routine skills beyond sharing the validator. |
 
-### After trials 1 and 2 (D29–D33)
+### After trials 1 and 2 (D29–D34)
 
 | # | Decision |
 |---|---|
@@ -128,6 +128,7 @@ pages were read through extracts in places: re-check a quote before citing it ve
 | D31 | The room page shows `skills_pinned` and `skill_loaded` as visible lines in the run's flow, in plan 1, ahead of plan 2's Skills panel (finding 4). |
 | D32 | `skill_list` keeps a stopped skill that this run already loaded, marked `loaded: true`, so the `Agent-Skills` footer still names what the run used. This follows D19: "a run that already loaded it continues". A stopped skill the run has not loaded is left out (plan 2's preflight, against D30). |
 | D33 | Under `human.mode local` the broker reads the skills catalogue with its system token (the `forge_read` path); OIDC humans keep the human-token reads. The factory's two skills routes admit `system:broker` alone among system callers, read-only, behind the same config and ownership fence; the broker has already checked the human's standing. A cluster whose issuer is unreachable (the demo) has the apiserver review that token: the factory's `api.systemIssuerMode: tokenreview`. Trial 2 found the local sign-in carries no token. The same local fallback covers the served-repository catalogue: the broker reads `GET /v1/catalogue` with its system token, and the factory lists `system:broker` every repository it serves and owns, without the per-human GitHub read check; when that list is still empty, the Lessons and Skills pickers fall back to the repositories of the viewer's rooms. Under `human.mode local` the local operator may also stop and resume skills without a GitHub account link, since local sign-in refuses remote browsers; OIDC humans still need GitHub write, and the widening is scoped to the skills routes. |
+| D34 | The scoper's brief leaves out the skills stopped in the repository at brief time, the set the implementer's pin refuses as `stopped` (D19), so the plan never says to follow one. The factory reads the names from the broker: `GET /v1/skills/stopped?repository=<owner/name>` on the system API (`:8443`), admitting `system:factory` alone, names only (no reason, no actor), sorted; more than 256 stopped names is an error, never a cut list. Fail closed: when the stops cannot be read, the brief omits the whole Skills block for that run and the factory logs one warning; the implementer's pin is unchanged. Trial 2, row 4, found the brief still named a stopped skill; this reverses plan 2's deferral of preflight C8. |
 
 ## The product contract
 
@@ -552,7 +553,7 @@ then `9fb49989` (the fixes below).
 | 1. The tab lists the skill | | Pass after two fixes: D33 (the tab could not read skills under local sign-in), then the served-repository list (the picker was empty for the same reason; it also falls back to the rooms' repositories). Offered 1, loaded 1, pinned `ebf5fd1`. |
 | 2. The skill page | | Pass on function; the owner found it raw (SKILL.md as one monospace block), so it was rebuilt: rendered Markdown, front matter as a details panel, a side card with status, counts, actions, files and runs. The list states that skills are written in `.agents/skills/` and that runs only read them. |
 | 3. Stop mid-run, before the load | | Not run: timing-dependent. The refusal is unit-tested and row 4 used the same stop. |
-| 4. A run while stopped | `goloz4dd`, #83 | Pass: "none offered; not offered module-interface (stopped)", no skill call, no `Agent-Skills` line. Finding: the scoper's brief still listed the skill, so its plan said "Follow the module-interface skill". |
+| 4. A run while stopped | `goloz4dd`, #83 | Pass: "none offered; not offered module-interface (stopped)", no skill call, no `Agent-Skills` line. Finding: the scoper's brief still listed the skill, so its plan said "Follow the module-interface skill"; fixed in D34. |
 | 5. Stop after a load (D32) | `4p6bkldj`, #81 | Pass: the tab shows Stopped with Resume; the room still shows the skill loaded, marked stopped. Local sign-in could not stop at first (no GitHub link); the local operator now counts as a writer for stop and resume, under `human.mode: local` only. |
 | 6. Resume, then a run loads it | `6katf3sa`, #85 | Pass: offered, loaded, `check-readme.sh` passed twice, `Agent-Skills: module-interface@ebf5fd1`; counts offered 2, loaded 2. |
 | 7. The CLI | | Pass, once the demo CLI has its own config (`XDG_CONFIG_HOME`); the default one points at the owner's cloud install. |
