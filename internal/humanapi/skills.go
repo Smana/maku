@@ -152,26 +152,53 @@ const localSkillsMessage = "Skills under human.mode local need the broker's fact
 	"broker.hardening.forgeRead.audience to agent-factory, and the factory's `api.systemIssuerMode: tokenreview` " +
 	"(or `api.systemIssuer` and `api.systemJWKS`) with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
 
-// LocalSkillReads is how a local-mode broker reads the skills catalogue (D33): with its own system
+// LocalSkillReads is how a local-mode broker reads the skills catalogue and the served repository
+// list (D33): with its own system
 // token for the factory's audience, the file forge_read posts with (roomTools.forgeReadTokenFile),
 // re-read at each call so the kubelet's rotation reaches it. An empty TokenFile is none configured.
 type LocalSkillReads struct {
 	TokenFile string
 }
 
+// errLocalTokenUnconfigured is a local-mode broker with no factory token configured (D33).
+var errLocalTokenUnconfigured = errors.New("no broker factory token configured")
+
+// localSystemRead reports whether p's factory reads use the broker's system token (D33): the one
+// unsponsored local human, carrying no token of its own, under human.mode local.
+func (s *Server) localSystemRead(p authn.Principal) bool {
+	return s.LocalSkills != nil && p.AccessToken == "" && p.ID == authn.LocalPrincipal && p.Kind == envelope.ActorHuman && !p.Sponsored
+}
+
+// localSystemToken is the broker's factory token, re-read from LocalSkills.TokenFile at each call:
+// errLocalTokenUnconfigured when none is configured, another error when it cannot be read.
+func (s *Server) localSystemToken() (string, error) {
+	if s.LocalSkills.TokenFile == "" {
+		return "", errLocalTokenUnconfigured
+	}
+	b, err := os.ReadFile(filepath.Clean(s.LocalSkills.TokenFile))
+	if err != nil {
+		return "", fmt.Errorf("read the broker's factory token: %w", err)
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
+		return "", errors.New("the broker's factory token is empty")
+	}
+	return tok, nil
+}
+
 // skillToken is the token the factory's skills routes are read with: the caller's own, or, for the
 // local human under human.mode local, the broker's system token. system reports the latter. It
 // writes the refusal and returns ok=false when there is no token to read with.
 func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
-	if s.LocalSkills == nil || p.AccessToken != "" || p.ID != authn.LocalPrincipal || p.Kind != envelope.ActorHuman || p.Sponsored {
+	if !s.localSystemRead(p) {
 		return p.AccessToken, false, true
 	}
-	if s.LocalSkills.TokenFile == "" {
+	tok, err := s.localSystemToken()
+	switch {
+	case errors.Is(err, errLocalTokenUnconfigured):
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
 		return "", true, false
-	}
-	b, err := os.ReadFile(filepath.Clean(s.LocalSkills.TokenFile))
-	if tok = strings.TrimSpace(string(b)); err != nil || tok == "" {
+	case err != nil:
 		s.log().Warn("skills: the broker's factory token is unreadable", "err", err)
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
 		return "", true, false
