@@ -150,7 +150,7 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 		fmt.Fprintf(&b, "Source: %s %s.\n", t.Spec.Source.Kind, t.Spec.Source.Ref)
 	}
 	fmt.Fprintf(&b, "%s\n", brief.ProgressInstruction)
-	b.WriteString(prBodyFor(t))
+	b.WriteString(prBodyFor(t, sr))
 	steer, lessonsB, scope := steeringBlock(t, nonce), lessonsBlock(ls, nonce), scopeBlock(sc, nonce)
 	issueScope := ""
 	if sc == nil && t.Spec.Parent == nil { // a part's brief has never carried the issue's scope

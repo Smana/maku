@@ -578,6 +578,13 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
 		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
 		SkillPins: broker, SkillStops: broker, Skills: skillReader, SkillRequests: broker, SkillMetrics: m}
+	// D48: a skill draft is offered the trusted sources' skills, read through its repository's
+	// connection, read-only. The reconciler reads skills.trustedSources live: an empty list reads nothing.
+	sources := &skillSourceResolvers{conn: func(repo string) (*forge.GitHub, bool) {
+		c, ok := conns.get(repo)
+		return c.gh, ok && c.gh != nil
+	}}
+	rec.SkillSources = sources.For
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}

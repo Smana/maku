@@ -39,6 +39,7 @@ import (
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/factory/skillsource"
 	"github.com/Smana/maku/internal/factory/tracing"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/factory/upkeep"
@@ -254,8 +255,11 @@ type Reconciler struct {
 	SkillPins SkillPinStore
 	// SkillStops reads a repository's stopped skills for the scoper's brief (D34); nil lists none.
 	SkillStops SkillStopReader
-	Triage     triage.Triager
-	Metrics    metrics
+	// SkillSources is a repository's trusted skill source resolver (D48), one per repository
+	// connection so its listings outlive a draft; nil, or a nil resolver, offers a draft no source.
+	SkillSources func(ctx context.Context, repository string) *skillsource.Resolver
+	Triage       triage.Triager
+	Metrics      metrics
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
 	// fmetrics.Set implements it in Task 9; falls back to type-asserting Metrics).
 	RoutineMetrics interface {
