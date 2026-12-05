@@ -541,6 +541,26 @@ Pre-release `v0.59.2-pr900.08647e18`, the same trial repository at `ebf5fd1`, Op
 
 All three fixes hold. Findings 2 and 5 stay open.
 
+### Trial 2, 2026-12-05
+
+Plan 2 (the Skills tab and the stop), on the k3d demo under `human.mode: local`, the same trial
+repository at `ebf5fd1`, OpenHands. Pre-releases `v0.59.2-pr900.ad445796`, then `9d636c68` (D33),
+then `9fb49989` (the fixes below).
+
+| Row | Room, PR | Result |
+|---|---|---|
+| 1. The tab lists the skill | | Pass after two fixes: D33 (the tab could not read skills under local sign-in), then the served-repository list (the picker was empty for the same reason; it also falls back to the rooms' repositories). Offered 1, loaded 1, pinned `ebf5fd1`. |
+| 2. The skill page | | Pass on function; the owner found it raw (SKILL.md as one monospace block), so it was rebuilt: rendered Markdown, front matter as a details panel, a side card with status, counts, actions, files and runs. The list states that skills are written in `.agents/skills/` and that runs only read them. |
+| 3. Stop mid-run, before the load | | Not run: timing-dependent. The refusal is unit-tested and row 4 used the same stop. |
+| 4. A run while stopped | `goloz4dd`, #83 | Pass: "none offered; not offered module-interface (stopped)", no skill call, no `Agent-Skills` line. Finding: the scoper's brief still listed the skill, so its plan said "Follow the module-interface skill". |
+| 5. Stop after a load (D32) | `4p6bkldj`, #81 | Pass: the tab shows Stopped with Resume; the room still shows the skill loaded, marked stopped. Local sign-in could not stop at first (no GitHub link); the local operator now counts as a writer for stop and resume, under `human.mode: local` only. |
+| 6. Resume, then a run loads it | `6katf3sa`, #85 | Pass: offered, loaded, `check-readme.sh` passed twice, `Agent-Skills: module-interface@ebf5fd1`; counts offered 2, loaded 2. |
+| 7. The CLI | | Pass, once the demo CLI has its own config (`XDG_CONFIG_HOME`); the default one points at the owner's cloud install. |
+
+Owner's verdict: go, with one fix before plan 3: the scoper's skill list leaves out stopped skills.
+Logged for later: the CLI's OFFERED and LOADED columns repeat their labels and LAST LOAD shows the
+date only; `task demo` should configure a separate CLI config; the minors parked in plan 2's ledger.
+
 ## Possible later directions
 
 Only if use asks for them: binding a skill to a task class so it is always injected, should trial 1
