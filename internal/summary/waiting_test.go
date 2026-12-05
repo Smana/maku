@@ -189,6 +189,23 @@ func TestTheNextStepUnderApproveToMergeSaysApprove(t *testing.T) {
 	}
 }
 
+// Final review I1: under approveToMerge an approval arms a head with an unreadable file on GitHub's
+// list of its files, so diff_unreadable's NEXT box asks for the inspection and the approval, not a
+// merge by hand; without the switch it keeps the merge by hand.
+func TestTheUnreadableFileStepUnderApproveToMergeSaysApprove(t *testing.T) {
+	f := envelope.TaskFacts{Phase: "AwaitingHuman", Reason: "diff_unreadable", MergeByApproval: true, PR: &envelope.PRFact{Number: 2267, URL: prURL}}
+	st := taskView(f, owner()).Status
+	for _, s := range []string{st.Reason, st.Next} {
+		if !strings.Contains(s, "inspects") || !strings.Contains(s, "approves the current commit") || strings.Contains(s, "by hand") {
+			t.Fatalf("reason %q next %q", st.Reason, st.Next)
+		}
+	}
+	f.MergeByApproval = false
+	if st = taskView(f, owner()).Status; !strings.Contains(st.Next, "merges by hand") {
+		t.Fatalf("without approveToMerge: next %q", st.Next)
+	}
+}
+
 // A pull request holding a commit no run of the task reported waits on the one path that takes it: a
 // repository admin's bypass, and both the NEXT box and the step say so in one sentence, with the
 // reason. Waiting is the door the factory's issue comment reads, so the two surfaces cannot diverge.

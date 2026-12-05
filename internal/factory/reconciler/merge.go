@@ -189,10 +189,12 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// would arm, or shadow a class with a condition on its diff, pays its 2N+1 API calls. The
 		// first pass held those conditions vacuously; this second pass decides on the real diff.
 		diff, ferr := r.merger(ctx).Diff(ctx, "main", pr.HeadSHA)
-		if errors.Is(ferr, forge.ErrDiffTooLarge) && d.Verdict == "arm" && d.Reason == "maintainer_approved" {
+		if (errors.Is(ferr, forge.ErrDiffTooLarge) || errors.Is(ferr, forge.ErrNotAFile)) && d.Verdict == "arm" && d.Reason == "maintainer_approved" {
 			// Final review I1: an approval arms on the human's judgement of a diff too large to
-			// compare. The paths no approval covers are still read, on GitHub's list of the pull
-			// request's files (3,000 at most); a list cut there is no proof of none.
+			// compare, or holding a file the contents API cannot inline (over 1 MB, a symlink, a
+			// submodule), which the class's diff_unreadable hand-off asked the maintainer to inspect.
+			// The paths no approval covers are still read, on GitHub's list of the pull request's
+			// files (3,000 at most, renames' old paths included); a list cut there is no proof of none.
 			diff.Files, ferr = r.listedFiles(ctx, pr.Number)
 		}
 		switch {

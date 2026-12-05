@@ -1161,6 +1161,35 @@ func TestAnApprovalMergesAPatchTooLargeToRead(t *testing.T) {
 	}
 }
 
+// Final review I1, on an unreadable file: the class's hand-off reads diff_unreadable and asks for an
+// approval in its own words (the file is inspected, not merged by hand), and the approval that
+// follows arms on GitHub's list of the pull request's files instead of handing the head off again.
+func TestAnApprovalMergesAHeadWithAnUnreadableFile(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+	g.f.SetDiffError(fmt.Errorf("wrapped: %w", forge.ErrNotAFile))
+	g.f.SetPullFiles(12, forge.FilePatch{Path: testFile, Status: "modified"})
+	g.f.SetChecks(12, green("SUCCESS"))
+	got := g.reconcile(t, "3buqdlot", 1)
+	if got.Status.Phase != v1alpha1.PhaseAwaitingHuman || got.Status.Reason != "diff_unreadable" {
+		t.Fatalf("hand-off: %s %s", got.Status.Phase, got.Status.Reason)
+	}
+	c := strings.Join(eventCommentBodies(g.f, 12), "\n")
+	if !strings.Contains(c, "could not be read") || !strings.Contains(c, "inspects") || strings.Contains(c, "merges by hand") {
+		t.Fatalf("the hand-off does not say the file is inspected, then approved: %q", c)
+	}
+	pr, _ := g.f.PullRequest(t.Context(), 12)
+	pr.Reviews = []forge.Review{{ID: 77, Author: "Smana", State: "APPROVED", Commit: "abc", At: now.Add(time.Minute)}}
+	g.f.SetPR(pr)
+	if got = g.reconcile(t, "3buqdlot", 1); got.Status.Phase != v1alpha1.PhaseAwaitingCI || got.Status.Reason != "reentered_approved" {
+		t.Fatalf("return: %s %s", got.Status.Phase, got.Status.Reason)
+	}
+	got = g.reconcile(t, "3buqdlot", 1)
+	if got.Status.Phase != v1alpha1.PhaseAutoMerging || got.Status.PullRequest.MergedHow != "approved" {
+		t.Fatalf("arms on the approval: %s %s %+v", got.Status.Phase, got.Status.Reason, got.Status.PullRequest)
+	}
+}
+
 // Final review M1: a shadow hand-off records the head it judged, so a maintainer's approval of
 // that head returns the agent task to the gate, which merges it on the approval.
 func TestAnApprovalOfAShadowHandOffReturnsIt(t *testing.T) {

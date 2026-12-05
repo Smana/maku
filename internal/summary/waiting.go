@@ -242,6 +242,7 @@ func approvalReasons() map[string]string {
 		"class_unarmed":            "the factory does not merge this class on its own: it merges once a maintainer approves the current commit",
 		"no_policy_matched":        "no merge policy of the repository holds on this diff: it merges once a maintainer approves the current commit",
 		"reviewer_verdict_missing": "no reviewer read this change, and its policy has no shape to check it",
+		"diff_unreadable":          "a changed file could not be read, so the gate cannot prove the diff: it merges once a maintainer inspects that file and approves the current commit",
 	}
 }
 
@@ -313,6 +314,10 @@ func nextStep(reason string, byApproval bool) string {
 		return humanCommitNext
 	case "head_unreported":
 		return headUnreportedNext
+	case "diff_unreadable":
+		if byApproval { // the approval arms on GitHub's list of the files (final review I1)
+			return "a maintainer inspects the unreadable file, then approves the current commit or closes the pull request on GitHub; the merger App merges that commit"
+		}
 	case "contract_unread", "contract_push_unrecorded":
 		return "nothing to do: the task goes on when GitHub answers"
 	case "contract_modified":

@@ -173,3 +173,34 @@ func TestAnApprovedPatchTooLargeIsReadOnItsFileList(t *testing.T) {
 		})
 	}
 }
+
+// Final review I1 again, on a file the contents API cannot inline (over 1 MB, a symlink, a
+// submodule): an approved head is decided on GitHub's list of its files, as a head too large to
+// compare is. Without a skill it arms on the approval; with one it is held for a human.
+func TestAnApprovedHeadWithAnUnreadableFileIsReadOnItsFileList(t *testing.T) {
+	for name, c := range map[string]struct {
+		files  []forge.FilePatch
+		armed  bool
+		reason string
+	}{
+		"no skill":              {files: []forge.FilePatch{{Path: "docs/assets/run.webp", Status: "modified"}}, armed: true},
+		"a skill on the list":   {files: []forge.FilePatch{{Path: "docs/assets/run.webp", Status: "modified"}, {Path: ".agents/skills/a/SKILL.md", Status: "added"}}, reason: "skill_path"},
+		"a rename from a skill": {files: []forge.FilePatch{{Path: "docs/x.md", Previous: ".agents/skills/a/SKILL.md", Status: "renamed"}}, reason: "skill_path"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true // policy-bot stays on: mergeRig's default
+			g.f.SetDiffError(fmt.Errorf("wrapped: %w", forge.ErrNotAFile))
+			g.f.SetPullFiles(12, c.files...)
+			g.f.SetChecks(12, green("SUCCESS"))
+			approve(g, t, 77, "abc")
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if armed := len(g.f.Armed()) != 0 || tk.Status.Phase == v1alpha1.PhaseAutoMerging; armed != c.armed {
+				t.Fatalf("armed=%v (%s/%s %v), want %v", armed, tk.Status.Phase, tk.Status.Reason, g.f.Armed(), c.armed)
+			}
+			if !c.armed && tk.Status.Reason != c.reason {
+				t.Fatalf("held as %s/%s, want %s", tk.Status.Phase, tk.Status.Reason, c.reason)
+			}
+		})
+	}
+}
