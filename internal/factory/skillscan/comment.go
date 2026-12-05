@@ -145,18 +145,12 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 	return b.String()
 }
 
-// inert removes or escapes what Markdown or GitHub would act on in a table cell or list item:
-// code spans, cell separators, tags, links, mentions (an entity such as &#64; included) and
-// cross-references, bare autolinks ("://" made ":⁄⁄", see wwwRE for "www."). Backslashes are escaped so none can undo a bracket's escape; the sanitiser's own
-// "&lt;" and "&gt;" match before "&", whose escape keeps every other entity literal.
-var inert = strings.NewReplacer("&lt;", "‹", "&gt;", "›", "\\", `\\`, "&", "&amp;", "`", "", "|", "/", "<", "‹", ">", "›",
-	"\n", " ", "[", `\[`, "]", `\]`, "@", "＠", "#", "＃", "://", ":⁄⁄")
+// cellShape keeps an inert string inside one table cell or list item.
+var cellShape = strings.NewReplacer("|", "/", "\n", " ")
 
-// wwwRE finds what GitHub would autolink without a scheme; its dot becomes U+2024.
-var wwwRE = regexp.MustCompile(`(?i)(www)\.`)
-
-// cell makes an untrusted string inert and bounded.
+// cell makes an untrusted string inert (sanitize.Inert: no code span, tag, link, mention,
+// cross-reference, autolink, entity or backslash escape), one cell wide and bounded.
 func cell(s string) string {
-	s, _ = sanitize.Text(clip(s, 4*maxCell)) // bounded before the sanitiser; its Report is not ours
-	return clip(wwwRE.ReplaceAllString(inert.Replace(s), "${1}․"), maxCell)
+	// bounded before the sanitiser, and again after its escapes
+	return clip(cellShape.Replace(sanitize.Inert(clip(s, 4*maxCell))), maxCell)
 }

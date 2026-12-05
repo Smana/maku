@@ -80,11 +80,14 @@ func TestCellIsInert(t *testing.T) {
 			}
 		})
 	}
-	if got := cell(`\[a\](x)`); got != `\\\[a\\\](x)` {
-		t.Fatalf("backslashes not escaped before the brackets: %q", got)
+	if got := cell(`\[a\](x)`); got != `\\'a\\'(x)` {
+		t.Fatalf("backslashes and brackets not made inert: %q", got)
 	}
-	if got := cell("<b> & c"); got != "‹b› &amp; c" {
+	if got := cell("<b> & c"); got != "'b' &amp; c" {
 		t.Fatalf("cell = %q", got)
+	}
+	if got := cell("a|b\nc"); got != "a/b c" {
+		t.Fatalf("cell = %q, want one cell on one line", got)
 	}
 }
 

@@ -9,7 +9,10 @@ import (
 
 var wwwRE = regexp.MustCompile(`(?i)www\.`)
 
+// inertReplacer reads left to right and takes the first pair that matches at a position, so Text's
+// own "&lt;" (and a "&gt;" the input carried) is replaced whole before "&" could escape it twice.
 var inertReplacer = strings.NewReplacer(
+	"&lt;", "'", "&gt;", "'",
 	`\`, `\\`,
 	"&", "&amp;",
 	"@", "＠",
