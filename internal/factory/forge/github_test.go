@@ -1442,6 +1442,12 @@ func TestIssueAndLabels(t *testing.T) {
 	if _, err := r.g.PullRequestForBranch(ctx, ""); err == nil {
 		t.Fatal("an empty head filter would match every pull request")
 	}
+	if n, err := r.g.PullRequestForBranchInto(ctx, "agent/release-only", "release-1"); err != nil || n != 99 {
+		t.Fatalf("a PR into the named base: %d %v", n, err)
+	}
+	if _, err := r.g.PullRequestForBranchInto(ctx, "agent/release-only", ""); err == nil {
+		t.Fatal("an empty base reads every base")
+	}
 	for _, n := range []int{0, -1, 1 << 31} {
 		if _, err := r.g.Issue(ctx, n); err == nil {
 			t.Fatalf("issue %d", n)

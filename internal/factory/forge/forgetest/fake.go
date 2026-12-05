@@ -460,6 +460,12 @@ func (f *Fake) PullRequestForBranch(_ context.Context, branch string) (int, erro
 	return f.branches[branch], nil
 }
 
+// PullRequestForBranchInto implements the forge's PullRequestForBranchInto: the fake keeps one pull
+// request per branch, whatever its base.
+func (f *Fake) PullRequestForBranchInto(ctx context.Context, branch, _ string) (int, error) {
+	return f.PullRequestForBranch(ctx, branch)
+}
+
 // ClosePR implements the forge's ClosePR. The stored pull request, if any, reads CLOSED after it.
 func (f *Fake) ClosePR(_ context.Context, n int) error {
 	f.mu.Lock()

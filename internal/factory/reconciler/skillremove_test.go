@@ -59,6 +59,8 @@ func TestSkillRemoval(t *testing.T) {
 			phase: v1alpha1.PhaseRejected, reason: "skill_not_found", comment: "`idle`"},
 		{name: "a leftover branch", remover: &fakeRemover{err: skillremove.ErrBranchExists},
 			phase: v1alpha1.PhaseRejected, reason: "skill_removal_branch_exists", comment: "maku/skill-remove-idle"},
+		{name: "a directory a removal commit is not built for", remover: &fakeRemover{err: &skillremove.UnsupportedError{Why: "it holds a submodule"}},
+			phase: v1alpha1.PhaseRejected, reason: skillremove.ReasonUnsupported, comment: "cannot be removed this way: it holds a submodule"},
 		{name: "no remover wired", phase: v1alpha1.PhaseRejected, reason: "skill_removal_off"},
 		{name: "no connection for the repository", remover: &fakeRemover{err: skillremove.ErrOff},
 			phase: v1alpha1.PhaseRejected, reason: "skill_removal_off"},

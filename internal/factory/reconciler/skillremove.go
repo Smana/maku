@@ -18,34 +18,50 @@ type SkillRemover interface {
 }
 
 // receivedSkillRemoval acts on a `skill: remove` task at Received, before admission, overlap and
-// triage: no room, no run, no model, and no daily task budget spent. It comments the outcome on the
-// issue and ends the task; the pull request is held for a human like any skill change.
+// triage: no room, no run, no model, and no daily task budget spent. It ends the task, then comments
+// the outcome on the issue, so a retried status write never posts the comment twice. The factory
+// never merges the pull request: the task ends here, and a human reviews and merges it.
 func (r *Reconciler) receivedSkillRemoval(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	name := t.Spec.SkillRequest.Name
 	if r.SkillRemover == nil {
 		return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_removal_off")
 	}
 	res, err := r.SkillRemover.RemoveSkill(ctx, t.Spec.Repository, name, t.Spec.Issue, skillremove.Evidence(t.Spec.Text))
+	var unsupported *skillremove.UnsupportedError
 	switch {
 	case errors.Is(err, skillremove.ErrOff):
 		return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_removal_off")
 	case errors.Is(err, skillremove.ErrNotFound):
-		r.removalComment(ctx, t, fmt.Sprintf("There is no run skill `%s` on the default branch, so nothing was removed.", name))
 		r.countRemoval(ctx, "refused")
-		return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_not_found")
+		return r.endThenComment(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_not_found",
+			fmt.Sprintf("There is no run skill `%s` on the default branch, so nothing was removed.", name))
 	case errors.Is(err, skillremove.ErrBranchExists):
-		r.removalComment(ctx, t, fmt.Sprintf("The branch `maku/skill-remove-%s` is left from an earlier removal; "+
-			"a maintainer deletes it, then files the request again.", name))
 		r.countRemoval(ctx, "refused")
-		return r.end(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_removal_branch_exists")
+		return r.endThenComment(ctx, cfg, t, v1alpha1.PhaseRejected, "skill_removal_branch_exists",
+			fmt.Sprintf("The branch `maku/skill-remove-%s` is left from an earlier removal; "+
+				"a maintainer deletes it, then files the request again.", name))
+	case errors.As(err, &unsupported):
+		r.countRemoval(ctx, "refused")
+		return r.endThenComment(ctx, cfg, t, v1alpha1.PhaseRejected, skillremove.ReasonUnsupported,
+			fmt.Sprintf("The run skill `%s` cannot be removed this way: %s. A maintainer removes it by a pull request of their own.",
+				name, unsupported.Why))
 	case err != nil:
 		return err // transient: the next reconcile tries again, and Open reuses what it made
 	}
-	r.removalComment(ctx, t, fmt.Sprintf("Opened %s to remove `%s`. A human reviews and merges it.", res.URL, name))
 	if res.Created {
 		r.countRemoval(ctx, "opened")
 	}
-	return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "skill_pr_opened")
+	return r.endThenComment(ctx, cfg, t, v1alpha1.PhaseDone, "skill_pr_opened",
+		fmt.Sprintf("Opened %s to remove `%s`. A human reviews and merges it.", res.URL, name))
+}
+
+// endThenComment ends t with phase and reason, then posts body on its issue.
+func (r *Reconciler) endThenComment(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason, body string) error {
+	if err := r.end(ctx, cfg, t, phase, reason); err != nil {
+		return err
+	}
+	r.removalComment(ctx, t, body)
+	return nil
 }
 
 // removalComment posts body on t's issue. Best effort: the task's end carries the reason either way.

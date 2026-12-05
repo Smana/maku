@@ -758,17 +758,23 @@ func restPR(p *github.PullRequest) PR {
 // PullRequestForBranch is the newest pull request from branch targeting main in the repository, 0
 // when none.
 func (g *GitHub) PullRequestForBranch(ctx context.Context, branch string) (int, error) {
-	if branch == "" {
+	return g.PullRequestForBranchInto(ctx, branch, "main")
+}
+
+// PullRequestForBranchInto is the newest pull request from branch targeting base, 0 when none: a
+// caller that opens its pull request into the repository's default branch looks it up there.
+func (g *GitHub) PullRequestForBranchInto(ctx context.Context, branch, base string) (int, error) {
+	if branch == "" || base == "" {
 		return 0, errors.New("forge: no branch") // an empty head filter would match every pull request
 	}
 	prs, _, err := g.rest.PullRequests.List(ctx, g.owner, g.name, &github.PullRequestListOptions{
-		State: "all", Base: "main", Head: g.owner + ":" + branch, ListOptions: github.ListOptions{PerPage: 10}})
+		State: "all", Base: base, Head: g.owner + ":" + branch, ListOptions: github.ListOptions{PerPage: 10}})
 	g.mark(err)
 	if err != nil {
 		return 0, wrap("list pull requests", err)
 	}
 	for _, pr := range prs {
-		if pr.GetBase().GetRef() == "main" {
+		if pr.GetBase().GetRef() == base {
 			return pr.GetNumber(), nil // newest first
 		}
 	}
