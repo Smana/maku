@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package reconciler
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/forge"
+)
+
+type fakeEvidence struct {
+	posts []string // "room kind item,item"
+	err   error
+}
+
+func (f *fakeEvidence) TaskEvidence(_ context.Context, room, _, kind string, items []string) error {
+	f.posts = append(f.posts, room+" "+kind+" "+joinComma(items))
+	return f.err
+}
+
+func joinComma(s []string) string {
+	out := ""
+	for i, x := range s {
+		if i > 0 {
+			out += ","
+		}
+		out += x
+	}
+	return out
+}
+
+func TestChangedDirs(t *testing.T) {
+	for name, c := range map[string]struct {
+		in   []forge.FilePatch
+		want []string
+	}{
+		"two segments deep, distinct, sorted": {in: []forge.FilePatch{{Path: "internal/store/a.go"}, {Path: "internal/store/b.go"}, {Path: "web/src/x.ts"}},
+			want: []string{"internal/store", "web/src"}},
+		"a top-level file is its own name": {in: []forge.FilePatch{{Path: "README.md"}}, want: []string{"README.md"}},
+		"a rename counts its new path":     {in: []forge.FilePatch{{Path: "docs/new/a.md", Previous: "docs/old/a.md"}}, want: []string{"docs/new"}},
+		"none":                             {in: nil, want: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := changedDirs(c.in); !slices.Equal(got, c.want) {
+				t.Fatalf("changedDirs = %v, want %v", got, c.want)
+			}
+		})
+	}
+	many := make([]forge.FilePatch, 0, 80)
+	for i := range 80 {
+		many = append(many, forge.FilePatch{Path: "d" + string(rune('a'+i%26)) + string(rune('a'+i/26)) + "/x/f.go"})
+	}
+	if got := changedDirs(many); len(got) != 50 {
+		t.Fatalf("changedDirs kept %d, want 50", len(got))
+	}
+}
+
+func TestNoteFailingChecksPostsOnceAndNeverBlocks(t *testing.T) {
+	ev := &fakeEvidence{err: errors.New("broker down")}
+	r := &Reconciler{Evidence: ev}
+	tk := &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Repository: "Smana/maku"}, Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
+	r.noteFailingChecks(t.Context(), tk, []string{"lint", "test"})
+	if len(ev.posts) != 1 || ev.posts[0] != "k2m4p6qa ci_failure lint,test" {
+		t.Fatalf("posts %v", ev.posts)
+	}
+	(&Reconciler{}).noteFailingChecks(t.Context(), tk, []string{"lint"}) // no sink: no panic, no post
+	r.noteFailingChecks(t.Context(), &v1alpha1.Task{}, []string{"lint"}) // no room: no post
+	if len(ev.posts) != 1 {
+		t.Fatalf("posts %v", ev.posts)
+	}
+}
+
+func TestCIRedPostsTheFailingCheckOnEachFixAndTheEnding(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	ev := &fakeEvidence{}
+	g.r.Evidence = ev
+	red := green("SUCCESS")
+	red.Runs[1].State = "FAILURE"
+	g.f.SetChecks(12, red)
+	for i := range 2 {
+		id := rid(i + 1)
+		g.reconcile(t, "3buqdlot", 2)
+		g.runs.set(id, "Succeeded")
+		g.log.end(id, "Succeeded", "agent_finished")
+		g.reconcile(t, "3buqdlot", 1)
+	}
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Reason != "ci_red" {
+		t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
+	}
+	if len(ev.posts) != 3 {
+		t.Fatalf("posts %v, want one per fix run and one for the ending", ev.posts)
+	}
+	for _, p := range ev.posts {
+		if !strings.HasPrefix(p, "3buqdlot ci_failure ") {
+			t.Fatalf("post %q", p)
+		}
+	}
+}
+
+func TestAMergedPullRequestPostsItsChangedDirectories(t *testing.T) {
+	for name, by := range map[string]string{"human merge": "Smana", "auto merge": "ogenki-agent-merger[bot]"} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			ev := &fakeEvidence{err: errors.New("broker down")} // never blocks the task
+			g.r.Evidence = ev
+			g.f.SetPullFiles(12, forge.FilePatch{Path: "internal/store/a.go"})
+			g.f.SetPR(forge.PR{Number: 12, NodeID: "PR_12", State: "MERGED", MergedBy: by, MergeCommitSHA: "m1"})
+			g.reconcile(t, "3buqdlot", 1)
+			if len(ev.posts) == 0 || ev.posts[0] != "3buqdlot changed_path internal/store" {
+				t.Fatalf("posts %v", ev.posts)
+			}
+		})
+	}
+}

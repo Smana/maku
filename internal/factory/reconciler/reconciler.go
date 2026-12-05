@@ -238,9 +238,11 @@ type Reconciler struct {
 	// Overlap retrieves outcome-overlap candidates; nil reads the factory's own sources.
 	Overlap overlapEvaluator
 	// Kind is the runs kind, required: SetupWithManager watches its AgentRuns.
-	Kind    runwatch.Kind
-	Rooms   RoomLog
-	Lessons LessonClient
+	Kind  runwatch.Kind
+	Rooms RoomLog
+	// Evidence takes task evidence for skill recommendations; nil posts none.
+	Evidence EvidenceSink
+	Lessons  LessonClient
 	// SkillRequests reads the lessons a skill request codifies and marks them on its pull request
 	// (skills design D11); nil reads none.
 	SkillRequests SkillRequestClient
@@ -983,6 +985,9 @@ func (r *Reconciler) ended(ctx context.Context, cfg *config.Config, t *v1alpha1.
 // finish is the ending every task shares: its unheld reservations released, the move, a terminal
 // approved parent's parts counted (SL14), the narration and the outcome.
 func (r *Reconciler) finish(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason string, e narrate.Event) {
+	if phase == v1alpha1.PhaseDone && reason == "merged" {
+		r.noteMerged(ctx, t)
+	}
 	r.closeRuns(ctx, t, goneRunPhase(phase), reason)
 	r.releaseUnheld(ctx, t)
 	r.to(t, phase, reason)

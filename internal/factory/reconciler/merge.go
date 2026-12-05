@@ -1204,6 +1204,7 @@ func (r *Reconciler) rerunCancelled(ctx context.Context, cfg *config.Config, t *
 // room message and narration has an id of its own.
 func (r *Reconciler) fixCI(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR, c forge.Checks) error {
 	names := failing(c, requiredFor(r.repo(cfg, t), t))
+	r.noteFailingChecks(ctx, t, names)
 	if t.Status.FixRuns-t.Status.FixRunsBeforeStep >= r.repo(cfg, t).Merge.FixRuns {
 		narrateOn(t, pr.Number, narrate.CIExhausted(t, names))
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, "ci_red")
@@ -1346,6 +1347,7 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 		}
 		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "auto_merged") })
+		r.noteMerged(ctx, t)
 		r.to(t, v1alpha1.PhaseVerifying, "")
 	case pr.State == "CLOSED":
 		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "closed") })
