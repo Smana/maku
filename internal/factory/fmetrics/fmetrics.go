@@ -547,7 +547,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 		metric.WithDescription("Steering notes read at triage, by class and read: used, absent, invalid or unowned (scoper design SC4, SC12)."))
 	check(err)
 	s.skillRequests, err = meter.Int64Counter("agent_factory_skill_requests_total",
-		metric.WithDescription("Skill requests by kind (generate, import, remove) and outcome (opened, refused, error); no repository or skill name (skills design)."))
+		metric.WithDescription("Skill requests by kind (generate, import, remove) and outcome (opened, refused); no repository or skill name (skills design)."))
 	check(err)
 	s.skillReads, err = meter.Int64Counter("agent_factory_skill_reads_total",
 		metric.WithDescription("Run skill pins read from the default branch at run creation, by outcome: pinned, empty or unavailable (skills for task runs)."))
@@ -1612,7 +1612,7 @@ func (s *Set) SkillRequest(ctx context.Context, kind, outcome string) {
 	}
 	s.skillRequests.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("kind", oneOf(kind, []string{"generate", "import", "remove"})),
-		attribute.String("outcome", oneOf(outcome, []string{"opened", "refused", "error"}))))
+		attribute.String("outcome", oneOf(outcome, []string{"opened", "refused"}))))
 }
 
 // SkillRead counts one run's skill pin read on the default branch at run creation.

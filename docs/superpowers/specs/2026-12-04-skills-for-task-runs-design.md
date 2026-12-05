@@ -456,7 +456,7 @@ survives, but import and removal must come from the tab or an issue written by h
 | `rooms_skill_loads_total` | `maku_rooms_skill_loads_total` | `outcome`: `served`, `stopped`, `unknown`, `error` |
 | `rooms_skill_stop_actions_total` (plan 2) | `maku_rooms_skill_stop_actions_total` | `action`: `stop`, `resume` |
 | `agent_factory_skill_reads_total` | `maku_factory_skill_reads_total` | `outcome`: `pinned`, `empty`, `unavailable`; `repository`, as every factory family |
-| `agent_factory_skill_requests_total` (plans 3, 4) | `maku_factory_skill_requests_total` | `kind`: `generate`, `import`, `remove`; `outcome`: `opened`, `refused`, `error` |
+| `agent_factory_skill_requests_total` (plans 3, 4) | `maku_factory_skill_requests_total` | `kind`: `generate`, `import`, `remove`; `outcome`: `opened`, `refused` (no internal error ends a request, so no `error` outcome) |
 
 Both tools are counted and traced by `mcpobs` like every tool on `:8090`. A pull request from a run
 that loaded skills carries the footer `Agent-Skills: <name>@<short commit> …` listing those it
