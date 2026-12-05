@@ -42,8 +42,12 @@ type mergerScope struct{ needs, rerun, label, status bool }
 
 func mergerScopeFor(cfg *config.Config, repository string) mergerScope {
 	return mergerScope{needs: cfg.RepositoryFor(repository).NeedsMerger(), rerun: cfg.AnyCheckReruns(),
-		label: cfg.AnyLive() || cfg.AnyMonitored(), status: cfg.AnyGateStatus()}
+		label: cfg.AnyLive() || cfg.AnyMonitored(), status: mergerPostsStatus(cfg)}
 }
+
+// mergerPostsStatus is whether the merger App posts a commit status, so its token asks
+// statuses: write: maku/merge-gate under merge.gateStatus, or maku/skill-scan under skillScan.
+func mergerPostsStatus(cfg *config.Config) bool { return cfg.AnyGateStatus() || cfg.SkillScan.Enabled }
 
 // repoConns holds a connection pair per served repository, keyed by GitHub's case-insensitive
 // name. Every lookup that misses answers "no connection", so nothing acts on an unlisted one. The

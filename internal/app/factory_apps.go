@@ -33,7 +33,7 @@ type permissionGauge func(ctx context.Context, app, permission string, missing b
 // merger is folded into it (D12; appIdentities says).
 func factoryAppNeed(cfg *config.Config, folded bool) minter.Permissions {
 	return githubapps.Factory(githubapps.MergerOptions{Folded: folded, Reruns: cfg.AnyCheckReruns(),
-		Labels: cfg.AnyLive() || cfg.AnyMonitored(), Status: cfg.AnyGateStatus()})
+		Labels: cfg.AnyLive() || cfg.AnyMonitored(), Status: mergerPostsStatus(cfg)})
 }
 
 // appIdentities holds D12's two-App invariants on App ids, not file paths (review of #510): one

@@ -33,7 +33,32 @@ rule cards still show.
 | `isolation` | `cilium` (default) or `networkpolicy` |
 
 There is no model key: the scan is static only. The merger App needs `statuses: write`, and a ruleset
-must require `maku/skill-scan` from it.
+must require `maku/skill-scan` from it. With the scan on, the factory asks the merger App for
+`statuses: write`, so an App not granted it fails every merger call. Every repository needs
+`merge.mergerLogin`.
+
+Set the block under the `maku-factory` chart's `config:` value. The image is
+`ghcr.io/smana/maku-skillspector`, pinned by digest:
+
+```yaml
+config:
+  skillScan:
+    enabled: true
+    image: ghcr.io/smana/maku-skillspector@sha256:<digest>
+    isolation: cilium   # or networkpolicy
+```
+
+With `enabled: true`, the chart renders these objects in the scan namespace:
+
+| Object | Name | Purpose |
+|---|---|---|
+| ServiceAccount | `maku-skill-scan`, or `serviceAccount` | the Jobs' account: no binding, no token mounted |
+| Role and RoleBinding | `agent-factory-skill-scan` | lets the factory create, get and delete Jobs, list pods, read pod logs and get the deny policy by name |
+| `CiliumNetworkPolicy` (`cilium`) or `NetworkPolicy` (`networkpolicy`) | `maku-skill-scan-deny` | denies scan pods all ingress and egress |
+
+The factory starts no scan unless the deny policy exists, and a scan that cannot start holds the pull
+request. Use `networkpolicy` on a cluster without Cilium: it denies traffic only where the CNI
+enforces Kubernetes NetworkPolicy.
 
 **`skills.trustedSources`** (the factory) lists up to 8 public repositories a skill draft may adapt:
 

@@ -5,6 +5,24 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
+    "config": {
+      "description": "The factory's config file, rendered verbatim (the binary validates it at start). The chart reads skillScan to render the scan's ServiceAccount, Role and deny policy.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "skillScan": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "image": {"description": "The scanner, pinned by digest (maku-skillspector).", "type": "string", "pattern": "^[^@\\s]+@sha256:[0-9a-f]{64}$"},
+            "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"},
+            "serviceAccount": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"},
+            "isolation": {"description": "Which deny policy the chart renders and the runner requires.", "enum": ["cilium", "networkpolicy"]}
+          }
+        }
+      }
+    },
     "learning": {"description": "Removed by ADR-0063. The one value it allows is the message a render shows.", "enum": ["learning was removed (ADR-0063)"]},
     "clusterRoles": {
       "description": "Render the cluster's shared ClusterRoles (the three aggregated roles, and agent-factory-flux-reader with monitor.flux). The umbrella sets false: agent-factory-crds renders them once per cluster (step 7 R10).",

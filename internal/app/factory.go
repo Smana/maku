@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -917,6 +918,15 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	}
 	apiSrv.Tasks = mgr.GetClient()
 	wired := &wiring{log: log, conns: conns, pollers: pollers, m: m, routineState: routineState, kick: fenced.Kick}
+	// Plan 4: the skill scan, off unless skillScan.enabled; leader-only, through the uncached client
+	// (the Role grants Jobs and the deny policy by name, never a list or watch).
+	if cfg.SkillScan.Enabled {
+		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+		if err != nil {
+			return fmt.Errorf("skill scan client: %w", err)
+		}
+		runnables = append(runnables, skillScanWatcher(cfg, live.Current, ns, ledgers, cs, skillScanClients(conns.get), m, log))
+	}
 	for _, r := range append(runnables,
 		sched,
 		// MC10: off unless a class adopts; leader-only, through the Scheduler's connections.
@@ -1287,7 +1297,7 @@ func connectMerger(ctx context.Context, log *slog.Logger, cfg *config.Config, re
 	}
 	return forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.MergerAppIDFile,
 		PrivateKeyFile: cfg.GitHub.MergerKeyFile, APIURL: githubAPIURL(), UserAgent: "agent-factory-merger/" + version.Version,
-		HTTP: httpx.New(githubTimeout, nil), Now: time.Now, Permissions: forge.MergerPermissions(cfg.AnyCheckReruns(), cfg.AnyLive() || cfg.AnyMonitored(), cfg.AnyGateStatus())})
+		HTTP: httpx.New(githubTimeout, nil), Now: time.Now, Permissions: forge.MergerPermissions(cfg.AnyCheckReruns(), cfg.AnyLive() || cfg.AnyMonitored(), mergerPostsStatus(cfg))})
 }
 
 // taskSink exports task spans (R46) when tracing.otlpEndpoint is set, and is a nil interface

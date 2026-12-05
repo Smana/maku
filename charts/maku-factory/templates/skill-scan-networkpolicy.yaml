@@ -1,0 +1,39 @@
+{{- $scan := dig "skillScan" dict (.Values.config | default dict) }}
+{{- if dig "enabled" false $scan }}
+{{- $ns := $scan.namespace | default .Release.Namespace }}
+---
+{{- if eq ($scan.isolation | default "cilium") "networkpolicy" }}
+# skillScan.isolation networkpolicy (preflight R15): every scan pod, selected by the label each scan
+# Job carries, gets no ingress and no egress: both policy types, no rule. Enforced only where the
+# CNI enforces NetworkPolicy. The runner starts no Job unless this policy exists.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maku-skill-scan-deny
+  namespace: {{ $ns }}
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: maku.ogenki.io/skill-scan, operator: Exists}
+  policyTypes: [Ingress, Egress]
+{{- else }}
+# skillScan.isolation cilium (C1): every scan pod, selected by the label each scan Job carries, is
+# denied all ingress and all egress. A deny wins over any allow another policy adds, so no rule
+# elsewhere can open the scanner to the network. The runner starts no Job unless this policy exists.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: maku-skill-scan-deny
+  namespace: {{ $ns }}
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: maku.ogenki.io/skill-scan, operator: Exists}
+  ingressDeny:
+    - fromEntities: [all]
+  egressDeny:
+    - toEntities: [all]
+{{- end }}
+{{- end }}

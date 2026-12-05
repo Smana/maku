@@ -389,7 +389,7 @@ jobs:
     strategy:
       max-parallel: 4
       matrix:
-        image: [maku-broker, maku-bridge, maku-browser, maku-factory, maku-harness, maku-opencode, maku-run-controller, maku-slack]
+        image: [maku-broker, maku-bridge, maku-browser, maku-factory, maku-harness, maku-opencode, maku-run-controller, maku-skillspector, maku-slack]
     uses: ./.github/workflows/image.yaml
     with:
       image: ${{ matrix.image }}
@@ -441,7 +441,7 @@ jobs:
           BUILDS: ${{ needs.prerelease.result }}
         run: >-
           bash hack/prerelease-publish.sh "$RUNNER_TEMP/digests" "$VERSION"
-          maku-broker maku-bridge maku-browser maku-factory maku-harness maku-opencode maku-run-controller maku-slack
+          maku-broker maku-bridge maku-browser maku-factory maku-harness maku-opencode maku-run-controller maku-skillspector maku-slack
 
   # One signed chart per PR push, <next-patch>-pr<N>.g<sha8>, whose appVersion is the image
   # pre-release of the same push. The `g` keeps a digits-only sha a valid semver identifier
