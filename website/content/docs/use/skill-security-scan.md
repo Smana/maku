@@ -25,6 +25,18 @@ another that shares its first digits. A new push is scanned again. A pull reques
 factory App's own scan comment counts as the scan's record; a lookalike comment from anyone else is
 ignored, and so is an edited override.
 
+The lint informs and never holds a pull request. Its rules, by the name each note carries:
+
+| Rule | Notes a skill whose |
+|---|---|
+| `frontmatter` | frontmatter does not parse, or breaks the name or description rule |
+| `keys` | frontmatter has a key outside the Agent Skills standard's (put it under `metadata`) |
+| `description_short` | description is under 40 bytes |
+| `description_when` | description does not say when to use the skill: it has neither "use when", "use for" nor "use to", nor a clause opening on "when", "before", "after", "whenever" or "if" followed by a word ("…before opening a pull request…") |
+| `body_size` | `SKILL.md` is over 500 lines or near its size limit |
+| `script_missing` | `SKILL.md` cites a file the directory does not have |
+| `network_call` | script makes a network call |
+
 Every head is compared against the repository's default branch, whatever the pull request's base.
 A transient GitHub read posts nothing and is retried: the missing required status keeps the merge
 blocked meanwhile. So does a scan that could not start, such as a missing deny policy or a

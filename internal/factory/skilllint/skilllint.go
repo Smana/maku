@@ -44,9 +44,11 @@ type Note struct{ Rule, Path, Msg string }
 
 var (
 	knownKeys = []string{"name", "description", "license", "allowed-tools", "compatibility", "metadata"}
-	whenRE    = regexp.MustCompile(`(?i)\buse (it |this )?(when|for|to)\b|\bwhen (a|an|the|you|your|it|working|asked|editing|writing|adding|changing|running)\b`)
-	citeRE    = regexp.MustCompile("`((?:\\./|scripts/)[A-Za-z0-9._/-]+)`|\\]\\(((?:\\./)?scripts/[A-Za-z0-9._/-]+)\\)")
-	netRE     = regexp.MustCompile(`\b(curl|wget|Invoke-WebRequest|nc |requests\.|urllib|http\.Get|fetch\()|/dev/tcp/`)
+	// whenRE is a "use when|for|to" phrase, or a clause opening on when, before, after, whenever
+	// or if with a word after it: "…before opening a pull request…" says when as plainly.
+	whenRE = regexp.MustCompile(`(?i)\buse (it |this )?(when|for|to)\b|\b(when|before|after|whenever|if)\s+\w`)
+	citeRE = regexp.MustCompile("`((?:\\./|scripts/)[A-Za-z0-9._/-]+)`|\\]\\(((?:\\./)?scripts/[A-Za-z0-9._/-]+)\\)")
+	netRE  = regexp.MustCompile(`\b(curl|wget|Invoke-WebRequest|nc |requests\.|urllib|http\.Get|fetch\()|/dev/tcp/`)
 )
 
 // Lint returns files' notes, at most MaxNotes, sorted by rule then path.
@@ -70,7 +72,7 @@ func Lint(files map[string][]byte) []Note {
 		if len(fm.Description) < minDescription {
 			add(RuleDescriptionShort, "SKILL.md", "the description is under 40 bytes: say what the skill does and when to use it")
 		}
-		if !whenRE.MatchString(fm.Description) {
+		if !describesWhen(fm.Description) {
 			add(RuleDescriptionWhen, "SKILL.md", "the description does not say when to use the skill")
 		}
 	}
@@ -96,6 +98,9 @@ func Lint(files map[string][]byte) []Note {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rule+out[i].Path < out[j].Rule+out[j].Path })
 	return out[:min(len(out), MaxNotes)]
 }
+
+// describesWhen reports whether a description says when to use the skill.
+func describesWhen(desc string) bool { return whenRE.MatchString(desc) }
 
 // frontmatterKeys is the top-level keys of md's frontmatter; false when it has none or does not decode.
 func frontmatterKeys(md string) ([]string, bool) {

@@ -62,3 +62,31 @@ func TestLintIsBounded(t *testing.T) {
 		t.Fatalf("%d notes, want at most %d", n, MaxNotes)
 	}
 }
+
+func TestDescriptionWhen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		desc string
+		want bool
+	}{
+		"use when":              {"Bumps a Helm chart version. Use when a task changes a chart.", true},
+		"use for":               {"Chart helper. Use for chart bumps under charts/.", true},
+		"use to":                {"Chart helper. USE TO bump a chart version.", true},
+		"use before (PR 88)":    {"Run terraform fmt and terraform validate the way this repository's CI does (pre-commit terraform_fmt and terraform_validate). Use before opening a pull request that changes any .tf file, in the root module or under examples/.", true},
+		"before clause (PR 89)": {"Run tflint on this module with the repository's .tflint.hcl before opening a pull request that changes Terraform files.", true},
+		"when clause (PR 90)":   {"Install terraform and tflint in the sandbox before running the repository's checks, when they are missing.", true},
+		"after clause":          {"Regenerates the CRDs after editing api/ types.", true},
+		"whenever clause":       {"Reruns the golden tests whenever a template changes.", true},
+		"if clause":             {"Rebuilds the bundle if web/ changed.", true},
+		"a bare noun":           {"A skill.", false},
+		"no clause":             {"Formats code.", false},
+		"a trailing when":       {"Formats code when.", false},
+		"a bare for":            {"A helper for charts and for the changelog file.", false},
+		"when inside a word":    {"Formats the code of somewhen modules.", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := describesWhen(tc.desc); got != tc.want {
+				t.Fatalf("describesWhen(%q) = %v, want %v", tc.desc, got, tc.want)
+			}
+		})
+	}
+}
