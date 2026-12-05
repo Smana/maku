@@ -43,6 +43,11 @@ const noSkill = "no skill files changed"
 // Forge is what the watcher reads and writes through the factory App.
 type Forge interface {
 	OpenPullRequests(ctx context.Context) ([]forge.PRSummary, error)
+	// PullRequest is read after the file list, so a head that moved meanwhile posts nothing.
+	PullRequest(ctx context.Context, number int) (forge.PR, error)
+	// CompareFiles is the head's file list, bound to the head; PullFiles, bound to the pull
+	// request's current head, is the fallback when a compare cannot list it.
+	CompareFiles(ctx context.Context, base, head string) ([]forge.FilePatch, error)
 	PullFiles(ctx context.Context, number int) ([]forge.FilePatch, error)
 	Tree(ctx context.Context, sha string, recursive bool) ([]forge.TreeEntry, bool, error)
 	FileAtCommit(ctx context.Context, sha, path string) (forge.FileContent, bool, error)
@@ -54,7 +59,7 @@ type Forge interface {
 // Merger is what the watcher reads and posts through the merger App: the one identity whose
 // maku/skill-scan counts (C2).
 type Merger interface {
-	PullRequestChecks(ctx context.Context, number int) (forge.Checks, error)
+	CommitStatus(ctx context.Context, sha, statusContext string) (forge.Status, bool, error)
 	SetStatus(ctx context.Context, sha, state, statusContext, description string) error
 }
 
@@ -149,6 +154,10 @@ func (w *Watcher) repository(ctx context.Context, rc *config.Repository) {
 		w.unwire(ctx, rc.Name, "no merger App connection")
 		return
 	}
+	if rc.Merge.MergerLogin == "" { // no status could be told the merger's: post none
+		w.unwire(ctx, rc.Name, "merge.mergerLogin is unset")
+		return
+	}
 	prs, err := f.OpenPullRequests(ctx)
 	if err != nil {
 		w.Log.Warn("skill scan: open pull requests unreadable", "repository", rc.Name, "err", err)
@@ -221,14 +230,14 @@ func (h *head) run(ctx context.Context) {
 		h.log().Warn("skill scan: the head is not a commit id")
 		return
 	}
-	checks, err := h.m.PullRequestChecks(ctx, h.pr.Number)
+	st, _, err := h.m.CommitStatus(ctx, h.pr.HeadSHA, StatusContext) // bound to the head, never the PR's current one
 	if err != nil {
-		h.log().Warn("skill scan: checks unreadable", "err", err)
+		h.log().Warn("skill scan: status unreadable", "err", err)
 		return
 	}
-	raw, creator := checks.StatusOf(StatusContext)
+	raw := st.State
 	state := raw
-	if h.rc.Merge.MergerLogin == "" || !forge.SameLogin(creator, h.rc.Merge.MergerLogin) {
+	if !forge.SameLogin(st.Creator, h.rc.Merge.MergerLogin) {
 		state = "" // C2: only the merger App's status is a record
 	}
 	switch state {
@@ -360,7 +369,10 @@ func (h *head) post(ctx context.Context, state, desc string) bool {
 // scan reads the head's skill directories, scans them, comments and posts the verdict.
 func (h *head) scan(ctx context.Context) {
 	w := h.w
-	files, err := h.f.PullFiles(ctx, h.pr.Number)
+	files, err := h.f.CompareFiles(ctx, h.pr.BaseRef, h.pr.HeadSHA)
+	if err != nil { // past a compare's page, or a head a compare cannot reach: GitHub's 3,000-file list
+		files, err = h.f.PullFiles(ctx, h.pr.Number)
+	}
 	var fail *Failure
 	switch {
 	case errors.Is(err, forge.ErrDiffTooLarge):
@@ -369,7 +381,16 @@ func (h *head) scan(ctx context.Context) {
 		h.log().Warn("skill scan: pull request files unreadable", "err", err)
 		return
 	}
-	dirs, touched := skillDirs(files)
+	// PullFiles reads the pull request's current head: whatever was read, a head that moved since
+	// the listing gets nothing this pass, and the new head is judged on its own next pass.
+	if cur, err := h.f.PullRequest(ctx, h.pr.Number); err != nil || cur.HeadSHA != h.pr.HeadSHA {
+		h.log().Info("skill scan: the head moved during the pass; retried next pass", "code", "head_moved")
+		return
+	}
+	dirs, touched, shape := skillDirs(files)
+	if fail == nil && shape {
+		fail = &Failure{Code: FailInputUnreadable} // a skill path that is no directory
+	}
 	if fail == nil && !touched {
 		// A ruleset cannot scope a required check by path: without this pass, a required
 		// maku/skill-scan would block every pull request that changes no skill.
@@ -383,8 +404,8 @@ func (h *head) scan(ctx context.Context) {
 		return
 	}
 	started := w.Now()
-	if err := h.m.SetStatus(ctx, h.pr.HeadSHA, "pending", StatusContext, "scanning"); err != nil {
-		h.log().Warn("skill scan: pending status not posted", "err", err)
+	if !h.post(ctx, "pending", "scanning") {
+		return // no Job starts while no verdict could be posted: retried after the backoff
 	}
 	extra := max(len(dirs)-MaxDirs, 0)
 	dirs = dirs[:min(len(dirs), MaxDirs)]
@@ -492,6 +513,9 @@ func (h *head) collect(ctx context.Context, dirs []string) (map[string][]byte, m
 		var paths []string
 		var size int64
 		for _, e := range entries {
+			if e.Path == skills.Dir+"/"+name && e.Type != "tree" {
+				return nil, nil, &Failure{Code: FailInputUnreadable} // the skill's own path is a file or a link
+			}
 			if !strings.HasPrefix(e.Path, prefix) || e.Type == "tree" {
 				continue
 			}
@@ -527,25 +551,33 @@ func (h *head) collect(ctx context.Context, dirs []string) (map[string][]byte, m
 }
 
 // skillDirs is the sorted skill directory names files touch (a rename's old path included), valid
-// names only, and whether any path lies under .agents/skills/.
-func skillDirs(files []forge.FilePatch) ([]string, bool) {
-	var dirs []string
-	touched := false
+// names only; whether any path is .agents/skills or under it (as the gate's touchesSkills reads);
+// and whether a changed path is .agents, .agents/skills or .agents/skills/<name> itself: a
+// directory is never listed as changed, so that path is a file, a link or a submodule on one side.
+func skillDirs(files []forge.FilePatch) (dirs []string, touched, shape bool) {
 	for _, f := range files {
 		for _, p := range []string{f.Path, f.Previous} {
+			if p == path.Dir(skills.Dir) || p == skills.Dir {
+				touched, shape = true, true
+				continue
+			}
 			rest, ok := strings.CutPrefix(p, skills.Dir+"/")
 			if !ok {
 				continue
 			}
 			touched = true
 			name, _, nested := strings.Cut(rest, "/")
-			if nested && skills.ValidName(name) && path.Clean(rest) == rest && !slices.Contains(dirs, name) {
+			if !nested {
+				shape = true
+				continue
+			}
+			if skills.ValidName(name) && path.Clean(rest) == rest && !slices.Contains(dirs, name) {
 				dirs = append(dirs, name)
 			}
 		}
 	}
 	slices.Sort(dirs)
-	return dirs, touched
+	return dirs, touched, shape
 }
 
 // bounded is a map of at most max keys; inserting past it evicts the oldest key.

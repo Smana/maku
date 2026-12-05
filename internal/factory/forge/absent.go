@@ -88,3 +88,8 @@ func (Absent) PullFiles(context.Context, int) ([]FilePatch, error) { return nil,
 func (Absent) BlameAtParent(context.Context, string, string) ([]BlameRange, error) {
 	return nil, ErrNoMerger
 }
+
+// CommitStatus answers ErrNoMerger: no status is read without the merger App.
+func (Absent) CommitStatus(context.Context, string, string) (Status, bool, error) {
+	return Status{}, false, ErrNoMerger
+}

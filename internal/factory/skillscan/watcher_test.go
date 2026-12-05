@@ -34,7 +34,9 @@ var errBoom = errors.New("boom")
 type fakeForge struct {
 	now        func() time.Time
 	prs        []forge.PRSummary
-	files      map[int][]forge.FilePatch
+	files      map[int][]forge.FilePatch    // PullFiles, by number: the fallback
+	compare    map[string][]forge.FilePatch // CompareFiles, by head
+	live       string                       // the pull request's head as PullRequest reads it now ("" : the listed one)
 	filesErr   error
 	filesCalls int
 	trees      map[string][]forge.TreeEntry
@@ -53,7 +55,31 @@ func (f *fakeForge) PullFiles(_ context.Context, number int) ([]forge.FilePatch,
 	if f.filesErr != nil {
 		return nil, f.filesErr
 	}
-	return f.files[number], nil
+	fs, ok := f.files[number]
+	if !ok {
+		return nil, errors.New("pull files not set")
+	}
+	return fs, nil
+}
+
+func (f *fakeForge) CompareFiles(_ context.Context, base, head string) ([]forge.FilePatch, error) {
+	f.filesCalls++
+	if f.filesErr != nil {
+		return nil, f.filesErr
+	}
+	fs, ok := f.compare[head]
+	if base != "main" || !ok {
+		return nil, errors.New("compare not set")
+	}
+	return fs, nil
+}
+
+func (f *fakeForge) PullRequest(_ context.Context, number int) (forge.PR, error) {
+	head := f.live
+	if head == "" {
+		head = f.prs[0].HeadSHA
+	}
+	return forge.PR{Number: number, HeadSHA: head}, nil
 }
 
 func (f *fakeForge) Tree(_ context.Context, sha string, recursive bool) ([]forge.TreeEntry, bool, error) {
@@ -105,14 +131,19 @@ type setCall struct{ sha, state, description string }
 // fakeMerger is the merger App: the rollup per head (the latest status per context), and the
 // statuses it set.
 type fakeMerger struct {
-	heads    map[int]string
-	statuses map[string][]forge.Status
-	set      []setCall
-	setErr   error
+	statuses  map[string][]forge.Status
+	set       []setCall
+	setErr    error
+	failFinal bool // refuse every status but pending
 }
 
-func (m *fakeMerger) PullRequestChecks(_ context.Context, number int) (forge.Checks, error) {
-	return forge.Checks{Statuses: m.statuses[m.heads[number]]}, nil
+func (m *fakeMerger) CommitStatus(_ context.Context, sha, statusContext string) (forge.Status, bool, error) {
+	for _, s := range m.statuses[sha] {
+		if s.Context == statusContext {
+			return s, true, nil
+		}
+	}
+	return forge.Status{}, false, nil
 }
 
 func (m *fakeMerger) SetStatus(_ context.Context, sha, state, statusContext, description string) error {
@@ -121,6 +152,9 @@ func (m *fakeMerger) SetStatus(_ context.Context, sha, state, statusContext, des
 	}
 	if m.setErr != nil {
 		return m.setErr
+	}
+	if m.failFinal && state != "pending" {
+		return errBoom
 	}
 	m.set = append(m.set, setCall{sha, state, description})
 	m.post(sha, state, wMerger)
@@ -170,8 +204,8 @@ func newWatcherRig(t *testing.T) *watcherRig {
 	t.Helper()
 	r := &watcherRig{clock: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}
 	now := func() time.Time { return r.clock }
-	r.f = &fakeForge{now: now, files: map[int][]forge.FilePatch{}, trees: map[string][]forge.TreeEntry{}, contents: map[string]map[string]string{}}
-	r.m = &fakeMerger{heads: map[int]string{}}
+	r.f = &fakeForge{now: now, files: map[int][]forge.FilePatch{}, compare: map[string][]forge.FilePatch{}, trees: map[string][]forge.TreeEntry{}, contents: map[string]map[string]string{}}
+	r.m = &fakeMerger{}
 	r.s = &fakeScanner{rep: Report{Version: "2.13.9", Complete: true, Max: "NONE"}}
 	r.c = &fakeCounter{}
 	r.setHead(headA)
@@ -205,7 +239,6 @@ func newWatcherRig(t *testing.T) *watcherRig {
 // setHead moves #7 to head.
 func (r *watcherRig) setHead(head string) {
 	r.f.prs = []forge.PRSummary{{Number: 7, HeadSHA: head, BaseRef: "main"}}
-	r.m.heads[7] = head
 }
 
 // skill puts a skill directory's files at head and on #7's file list.
@@ -219,7 +252,7 @@ func (r *watcherRig) skill(head, name string, files map[string]string) {
 		r.f.contents[head][full] = body
 	}
 	r.f.trees[head] = append(r.f.trees[head], forge.TreeEntry{Path: ".agents/skills/" + name, Mode: "040000", Type: "tree"})
-	r.f.files[7] = append(r.f.files[7], forge.FilePatch{Path: ".agents/skills/" + name + "/SKILL.md", Status: "modified"})
+	r.f.compare[head] = append(r.f.compare[head], forge.FilePatch{Path: ".agents/skills/" + name + "/SKILL.md", Status: "modified"})
 }
 
 func (r *watcherRig) pass(t *testing.T) {
@@ -250,7 +283,7 @@ const skillMD = "---\nname: chart-bump\ndescription: Bumps a Helm chart's versio
 // by path), so a head that changes no skill passes once, with no scan and no comment.
 func TestWatcherPullRequestNotTouchingSkills(t *testing.T) {
 	r := newWatcherRig(t)
-	r.f.files[7] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+	r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
 	r.pass(t)
 	r.pass(t)
 	if want := []setCall{{headA, "success", "no skill files changed"}}; !slices.Equal(r.m.set, want) {
@@ -260,7 +293,7 @@ func TestWatcherPullRequestNotTouchingSkills(t *testing.T) {
 		t.Fatalf("scans %d, comments %d: want none", len(r.s.calls), len(r.f.posted))
 	}
 	if r.f.filesCalls != 1 {
-		t.Fatalf("PullFiles read %d times over two passes, want once: the head is quiet", r.f.filesCalls)
+		t.Fatalf("files listed %d times over two passes, want once: the head is quiet", r.f.filesCalls)
 	}
 
 	r.w.quiet = newBounded[struct{}](maxCache) // a restart: the merger's status is the record
@@ -280,7 +313,7 @@ func TestWatcherPullRequestNotTouchingSkills(t *testing.T) {
 // A refused status leaves the head unquiet, backed off, and posted later.
 func TestWatcherNoSkillStatusRefused(t *testing.T) {
 	r := newWatcherRig(t)
-	r.f.files[7] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+	r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
 	r.m.setErr = errBoom
 	r.pass(t)
 	r.m.setErr = nil
@@ -294,7 +327,7 @@ func TestWatcherNoSkillStatusRefused(t *testing.T) {
 func TestWatcherScansANewHead(t *testing.T) {
 	r := newWatcherRig(t)
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD, "scripts/bump.sh": "#!/bin/sh\necho ok\n"})
-	r.f.files[7] = []forge.FilePatch{{Path: ".agents/skills/chart-bump/SKILL.md", Status: "modified"}} // one file changed
+	r.f.compare[headA] = []forge.FilePatch{{Path: ".agents/skills/chart-bump/SKILL.md", Status: "modified"}} // one file changed
 	r.pass(t)
 
 	if got := r.states(); !slices.Equal(got, []string{"pending", "success"}) {
@@ -476,7 +509,7 @@ func TestWatcherACommentAlreadyPosted(t *testing.T) {
 
 func TestWatcherARemovedSkill(t *testing.T) {
 	r := newWatcherRig(t)
-	r.f.files[7] = []forge.FilePatch{{Path: ".agents/skills/old/SKILL.md", Status: "removed"}}
+	r.f.compare[headA] = []forge.FilePatch{{Path: ".agents/skills/old/SKILL.md", Status: "removed"}}
 	r.pass(t)
 	if len(r.s.calls) != 0 {
 		t.Fatalf("scanned %v", r.s.calls)
@@ -647,7 +680,8 @@ func TestWatcherNoMerger(t *testing.T) {
 	}
 }
 
-// I3, R14: a merger that cannot post statuses is backed off, not rescanned every pass.
+// I3, R14: a merger that cannot post statuses is backed off, and no Job starts while it refuses
+// the pending status.
 func TestWatcherSetStatusKeepsFailing(t *testing.T) {
 	r := newWatcherRig(t)
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
@@ -656,22 +690,124 @@ func TestWatcherSetStatusKeepsFailing(t *testing.T) {
 		r.pass(t) // passes at 0, 29 and 58 s: within the first backoff, one minute
 		r.clock = r.clock.Add(-31 * time.Second)
 	}
+	if len(r.s.calls) != 0 || len(r.f.posted) != 0 {
+		t.Fatalf("%d scans, %d comments with the pending status refused, want none", len(r.s.calls), len(r.f.posted))
+	}
+	if !slices.Equal(r.c.outcomes, []string{"unwired"}) {
+		t.Fatalf("counted %v, want unwired once", r.c.outcomes)
+	}
+	r.m.setErr = nil
+	r.clock = r.clock.Add(2 * time.Minute)
+	r.pass(t)
+	if len(r.s.calls) != 1 || r.last(t).state != "success" {
+		t.Fatalf("%d scans, statuses %v: want a scan after the backoff", len(r.s.calls), r.m.set)
+	}
+}
+
+// A final status refused backs the head off: one scan over three passes, one comment after the retry.
+func TestWatcherFinalStatusRefused(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.m.failFinal = true
+	for range 3 {
+		r.pass(t)
+		r.clock = r.clock.Add(-31 * time.Second)
+	}
 	if len(r.s.calls) != 1 {
 		t.Fatalf("%d scans over three passes, want 1", len(r.s.calls))
 	}
-	if !slices.Equal(r.c.outcomes, []string{"unwired"}) {
-		t.Fatalf("counted %v, want unwired once", r.c.outcomes)
-	}
 	r.clock = r.clock.Add(2 * time.Minute)
 	r.pass(t)
-	if len(r.s.calls) != 2 {
-		t.Fatalf("%d scans, want a retry after the backoff", len(r.s.calls))
+	if len(r.s.calls) != 2 || len(r.f.posted) != 1 {
+		t.Fatalf("%d scans, %d comments: want a retry, the marker stopping a second comment", len(r.s.calls), len(r.f.posted))
 	}
 	if !slices.Equal(r.c.outcomes, []string{"unwired"}) {
 		t.Fatalf("counted %v, want unwired once", r.c.outcomes)
 	}
-	if len(r.f.posted) != 1 {
-		t.Fatalf("comments %d, want one: the marker stops the second", len(r.f.posted))
+}
+
+// The verdict binds to the head it read: a head that moved since the listing gets nothing this
+// pass, whichever read saw it.
+func TestWatcherHeadMovedDuringThePass(t *testing.T) {
+	for name, fallback := range map[string]bool{"compare by sha": false, "PullFiles, by number": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newWatcherRig(t)
+			r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+			r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}}
+			if fallback {
+				delete(r.f.compare, headA)
+				r.f.files[7] = []forge.FilePatch{{Path: "README.md"}} // B's list, read by number
+			}
+			r.f.live = headB // pushed after the listing
+			r.pass(t)
+			if len(r.m.set) != 0 || len(r.s.calls) != 0 || len(r.f.posted) != 0 {
+				t.Fatalf("statuses %v, scans %d, comments %d: want nothing for either head", r.m.set, len(r.s.calls), len(r.f.posted))
+			}
+		})
+	}
+}
+
+// A force-push back to a head already judged keeps that head's verdict, read on that head; a
+// later head's pass never lands on it.
+func TestWatcherForcePushBackKeepsTheHeadsOwnVerdict(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
+	r.pass(t)
+	r.setHead(headB)
+	r.f.compare[headB] = []forge.FilePatch{{Path: "README.md"}}
+	r.pass(t)
+	r.setHead(headA)
+	r.pass(t)
+	want := []setCall{{headA, "pending", "scanning"}, {headA, "failure", "high finding: a maintainer overrides with /factory skill-override"},
+		{headB, "success", "no skill files changed"}}
+	if !slices.Equal(r.m.set, want) || len(r.s.calls) != 1 {
+		t.Fatalf("statuses %v, scans %d: want %v and one scan", r.m.set, len(r.s.calls), want)
+	}
+}
+
+// A change that makes .agents, .agents/skills or a skill's own path a non-directory fails closed.
+func TestWatcherASkillPathThatIsNoDirectoryFailsClosed(t *testing.T) {
+	for name, f := range map[string]forge.FilePatch{
+		"a skill name that is a file":    {Path: ".agents/skills/chart-bump", Status: "added"},
+		"a skill directory now a file":   {Path: "docs/x.md", Previous: ".agents/skills/chart-bump", Status: "renamed"},
+		".agents/skills a file":          {Path: ".agents/skills", Status: "added"},
+		".agents/skills removed as file": {Path: ".agents/skills", Status: "removed"},
+		".agents a file":                 {Path: ".agents", Status: "modified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newWatcherRig(t)
+			r.f.compare[headA] = []forge.FilePatch{f}
+			r.pass(t)
+			if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" || len(r.s.calls) != 0 {
+				t.Fatalf("status %+v, scans %d", got, len(r.s.calls))
+			}
+		})
+	}
+}
+
+// A skill directory's path that is a symlink or a file in the head's tree fails closed too.
+func TestWatcherASkillEntryThatIsNoTreeFailsClosed(t *testing.T) {
+	r := newWatcherRig(t)
+	r.f.compare[headA] = []forge.FilePatch{{Path: ".agents/skills/chart-bump/SKILL.md", Status: "removed"}}
+	r.f.trees[headA] = []forge.TreeEntry{{Path: ".agents/skills/chart-bump", Mode: "120000", Type: "blob"}}
+	r.pass(t)
+	if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" {
+		t.Fatalf("status %+v", got)
+	}
+}
+
+// A repository with no merger login cannot tell the merger's status from anyone's: nothing posts.
+func TestWatcherNoMergerLogin(t *testing.T) {
+	r := newWatcherRig(t)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.w.Repos = func() []config.Repository {
+		return []config.Repository{{Name: wRepo, Maintainers: []string{wMaintainer}}}
+	}
+	r.pass(t)
+	r.pass(t)
+	if len(r.m.set) != 0 || len(r.s.calls) != 0 || !slices.Equal(r.c.outcomes, []string{"unwired"}) {
+		t.Fatalf("statuses %v, scans %d, counted %v", r.m.set, len(r.s.calls), r.c.outcomes)
 	}
 }
 
@@ -748,7 +884,7 @@ func TestWatcherRequired(t *testing.T) {
 
 func TestWatcherStartStopsWithItsContext(t *testing.T) {
 	r := newWatcherRig(t)
-	r.f.files[7] = []forge.FilePatch{{Path: "README.md"}}
+	r.f.compare[headA] = []forge.FilePatch{{Path: "README.md"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- r.w.Start(ctx) }()

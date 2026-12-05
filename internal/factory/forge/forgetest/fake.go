@@ -84,6 +84,7 @@ type Fake struct {
 	calls        []string
 	merged       []forge.MergedPull
 	pullFiles    map[int][]forge.FilePatch
+	compareFiles map[string][]forge.FilePatch // CompareFiles' answer, keyed "<base>...<head>"
 	blame        map[string][]forge.BlameRange
 	blameCalls   int
 	mergedErr    error
@@ -1524,6 +1525,41 @@ func (f *Fake) PullFiles(_ context.Context, n int) ([]forge.FilePatch, error) {
 		return nil, fmt.Errorf("pull request %d files not set", n)
 	}
 	return slices.Clone(fs), nil
+}
+
+// SetCompareFiles sets what CompareFiles answers for base...head.
+func (f *Fake) SetCompareFiles(base, head string, fs ...forge.FilePatch) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.compareFiles == nil {
+		f.compareFiles = map[string][]forge.FilePatch{}
+	}
+	f.compareFiles[base+"..."+head] = fs
+}
+
+// CompareFiles implements GitHub's CompareFiles; a pair never set is an error.
+func (f *Fake) CompareFiles(_ context.Context, base, head string) ([]forge.FilePatch, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fs, ok := f.compareFiles[base+"..."+head]
+	if !ok {
+		return nil, fmt.Errorf("compare %s...%s not set", base, head)
+	}
+	return slices.Clone(fs), nil
+}
+
+// CommitStatus implements GitHub's CommitStatus: the newest status of statusContext SetStatus
+// recorded on sha.
+func (f *Fake) CommitStatus(_ context.Context, sha, statusContext string) (forge.Status, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ss := f.statuses[sha]
+	for i := len(ss) - 1; i >= 0; i-- {
+		if ss[i].Context == statusContext {
+			return ss[i], true, nil
+		}
+	}
+	return forge.Status{}, false, nil
 }
 
 // SetBlame sets the blame ranges of path at the parent of mergeSHA.
