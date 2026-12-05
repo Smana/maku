@@ -55,7 +55,7 @@ describe("mountLessonsPage", () => {
     let skillsCalls = 0;
     const get = vi.fn(async (url: string) => {
       if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
-      if (url.startsWith("/api/skills")) {
+      if (url.startsWith("/api/skills?")) {
         skillsCalls++;
         return skillsCalls === 1 ? jsonResp({ code: "boom", message: "down" }, 500) : jsonResp({ enabled: true, repository: "smana/maku", viewer: {}, skills: [] });
       }

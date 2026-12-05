@@ -10,6 +10,8 @@ export interface SkillView {
   refusal?: string; overLimit?: string[]; stoppedBy?: string; stoppedAt?: string; stopReason?: string;
   source?: Record<string, string>; onDefaultBranch: boolean; skillMDSize: number; fileCount: number;
   files: { path: string; size: number }[]; offered: number; loaded: number; lastLoad: string | null; neverLoaded: boolean;
+  // outcome is the broker's 30-day outcome line, counts only (D41), shown as served.
+  outcome?: string;
 }
 export interface SkillViewer { canStop: boolean; canResume: boolean }
 export interface SkillsResponse { enabled: boolean; repository?: string; commit?: string; viewer?: SkillViewer; skills?: SkillView[] }
@@ -63,4 +65,77 @@ export async function fetchRoomSkills(roomID: string, get: typeof fetch = fetch)
   const r = await api(`/api/rooms/${encodeURIComponent(roomID)}/skills`, {}, get);
   if (!r.ok) throw await readError(r);
   return (await r.json()) as RoomSkillsResponse;
+}
+
+// The Recommended section's shapes (GET /api/skills/recommendations). Every string is data.
+export interface RecEvidence { id: string; label: string; href?: string }
+export interface RecCard {
+  key: string; rule: string; suggestion: string; why?: string; skill?: string; model: boolean; removal: boolean;
+  at?: string; evidence: RecEvidence[];
+  // ids is the server's Card.Evidence(), sent back verbatim on Dismiss.
+  ids: string[];
+  draft?: { title: string; body: string }; prompt?: string;
+}
+export interface RecsResponse {
+  enabled: boolean; repository?: string; viewer?: { maintainer: boolean };
+  findMore?: { configured: boolean; nextAt?: string | null }; cards?: RecCard[];
+}
+export interface FindMoreResult { outcome: string; cards: RecCard[] }
+
+// The broker encodes a draft as skillrec.Issue, whose fields carry no JSON tags (Title, Body):
+// both spellings are read so the card works either way.
+function draftOf(d: unknown): RecCard["draft"] {
+  if (!d || typeof d !== "object") return undefined;
+  const o = d as Record<string, unknown>;
+  const title = o.title ?? o.Title, body = o.body ?? o.Body;
+  return typeof title === "string" && typeof body === "string" ? { title, body } : undefined;
+}
+
+function cardsOf(cards: unknown): RecCard[] {
+  return Array.isArray(cards) ? (cards as RecCard[]).map((c) => ({ ...c, draft: draftOf(c.draft) })) : [];
+}
+
+// fetchRecommendations reads repo's Recommended section; an answer that is not OK reads as off,
+// so the Skills tab still renders its list.
+export async function fetchRecommendations(repo: string, get: typeof fetch = fetch): Promise<RecsResponse> {
+  const r = await api(`/api/skills/recommendations?${new URLSearchParams({ repo })}`, {}, get);
+  if (!r.ok) return { enabled: false };
+  try {
+    const data = (await r.json()) as RecsResponse;
+    return { ...data, cards: cardsOf(data.cards) };
+  } catch {
+    return { enabled: false };
+  }
+}
+
+function postJSON(path: string, payload: unknown, get: typeof fetch): Promise<Response> {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, get);
+}
+
+// dismissRecommendation hides card until new evidence (D42): it sends the card's ids as served.
+export async function dismissRecommendation(repo: string, card: RecCard, get: typeof fetch = fetch): Promise<void> {
+  const r = await postJSON("/api/skills/recommendations/dismiss", { repo, key: card.key, evidence: card.ids }, get);
+  if (!r.ok) throw await readError(r);
+}
+
+// What a Find more pass that added nothing says, by the outcome the broker answers with.
+export const FIND_MORE_OUTCOMES: Record<string, string> = {
+  empty: "Find more found nothing new.",
+  timeout: "The model did not answer in time. The pass counts toward the hourly limit; retry after it.",
+  invalid: "The model's answer could not be read, so nothing was added. The pass counts toward the hourly limit.",
+  unavailable: "Find more could not read the repository's recent work. The pass counts toward the hourly limit.",
+};
+
+// findMore runs one model pass for repo (a maintainer's click, one per repository per hour).
+export async function findMore(repo: string, get: typeof fetch = fetch): Promise<FindMoreResult> {
+  const r = await postJSON("/api/skills/recommendations/find-more", { repo }, get);
+  let body: { outcome?: unknown; code?: unknown; message?: unknown; cards?: unknown } = {};
+  try { body = await r.json(); } catch { /* the status speaks */ }
+  const outcome = typeof body.outcome === "string" ? body.outcome : "";
+  if (!r.ok) {
+    const message = typeof body.message === "string" && body.message ? body.message
+      : FIND_MORE_OUTCOMES[outcome] ?? `The request failed (${r.status}).`;
+    throw new LessonError(typeof body.code === "string" ? body.code : outcome || `http_${r.status}`, r.status, message);
+  }
+  return { outcome, cards: cardsOf(body.cards) };
 }

@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from "vitest";
+import { fileDraft, DraftOnGitHub, renderRecommended } from "../src/skill-recs";
+import { fetchRecommendations } from "../src/skills-api";
+
+function jsonResp(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+const card = (over: Record<string, unknown> = {}) => ({
+  key: "lessons_class:chart", rule: "lessons_class", suggestion: "Turn the 3 lessons on class `chart` into a skill",
+  model: false, removal: false,
+  evidence: [{ id: "L-3", label: "L-3", href: "/learning?repo=Smana/maku#L-3" }, { id: "room:3kq7x2ma", label: "Task 3kq7x2ma", href: "/r/3kq7x2ma" }],
+  ids: ["L-3", "room:3kq7x2ma"],
+  draft: { title: "skills: Turn the 3 lessons", body: "skill: generate Turn the 3 lessons\nlessons: L-3" },
+  prompt: "Write one Agent Skill for the repository Smana/maku", ...over,
+});
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("Recommended section", () => {
+  it("shows each card's suggestion and evidence as text, with Draft it, Copy prompt and Dismiss for a maintainer", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
+      cards: [card({ suggestion: "<img src=x onerror=alert(1)>" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    expect(host.querySelector("h2")?.textContent).toBe("Recommended");
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.querySelector(".rec-card p")?.textContent).toContain("<img");
+    const acts = [...host.querySelectorAll("button")].map((b) => b.textContent);
+    expect(acts).toEqual(expect.arrayContaining(["Draft it", "Copy prompt", "Dismiss", "Find more"]));
+    expect(host.querySelectorAll(".rec-evidence a")).toHaveLength(2);
+  });
+
+  it("gives a reader only Copy prompt", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: false }, findMore: { configured: true },
+      cards: [card({ draft: undefined })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    const acts = [...host.querySelectorAll("button")].map((b) => b.textContent);
+    expect(acts).toEqual(["Copy prompt"]);
+  });
+
+  it("offers Draft removal pull request, and no prompt, on a removal card", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card({ key: "remove_unloaded:idle", rule: "remove_unloaded", removal: true, skill: "idle", prompt: undefined })] },
+      vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    const acts = [...host.querySelectorAll("button")].map((b) => b.textContent);
+    expect(acts).toEqual(["Draft removal pull request", "Dismiss"]);
+  });
+
+  it("marks a model card", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
+      cards: [card({ model: true, rule: "model", key: "pass:7:1", at: "2026-12-20T10:00:00Z", why: "three lessons" })] },
+      vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    expect(host.querySelector(".rec-model")?.textContent).toContain("Suggested by a model from summaries");
+  });
+
+  it("shows no section when there is no card and Find more is off", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false }, cards: [] },
+      vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    expect(host.childElementCount).toBe(0);
+  });
+
+  it("names the card each repeated button acts on", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card(), card({ key: "lessons_class:docs", suggestion: "Docs skill" })] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    const dismiss = [...host.querySelectorAll<HTMLButtonElement>('button[data-act="rec-dismiss"]')];
+    expect(dismiss).toHaveLength(2);
+    const described = dismiss.map((b) => host.querySelector(`#${b.getAttribute("aria-describedby")}`)?.textContent);
+    expect(described).toEqual(["Turn the 3 lessons on class `chart` into a skill", "Docs skill"]);
+  });
+
+  it("says when the next Find more pass is possible, with the button disabled", () => {
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true },
+      findMore: { configured: true, nextAt: "2026-12-20T11:00:00Z" }, cards: [] }, vi.fn() as unknown as typeof fetch, () => {}, () => {});
+    const b = host.querySelector<HTMLButtonElement>('button[data-act="rec-find-more"]');
+    expect(b?.disabled).toBe(true);
+    expect(host.querySelector(".rec-next")?.textContent).toContain("next pass is possible at");
+  });
+
+  it("posts exactly the card's ids on Dismiss, then reloads", async () => {
+    let posted: unknown;
+    const get = vi.fn(async (_url: string, init?: RequestInit) => { posted = JSON.parse(String(init?.body)); return jsonResp({ dismissed: true }); });
+    const reload = vi.fn();
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card({ model: true, rule: "model", key: "pass:7:1", ids: ["L-3", "L-9", "pass:7:1"] })] }, get as unknown as typeof fetch, () => {}, reload);
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-dismiss"]')!.click();
+    await flush();
+    expect(get.mock.calls[0][0]).toBe("/api/skills/recommendations/dismiss");
+    expect(posted).toEqual({ repo: "Smana/maku", key: "pass:7:1", evidence: ["L-3", "L-9", "pass:7:1"] });
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("announces a Find more pass that timed out, from its outcome", async () => {
+    const get = vi.fn(async () => jsonResp({ outcome: "timeout", cards: [] }, 504));
+    const notes: string[] = [];
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true }, cards: [] },
+      get as unknown as typeof fetch, (m) => notes.push(m), () => {});
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-find-more"]')!.click();
+    await flush();
+    expect(notes.at(-1)).toContain("did not answer in time");
+  });
+
+  it("under local sign-in, Draft it offers GitHub's pre-filled issue form", async () => {
+    const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
+      : jsonResp({ canStart: false, canStartWhy: "access_unwired" }));
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card()] }, get as unknown as typeof fetch, () => {}, () => {});
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    await flush(); await flush();
+    const link = host.querySelector<HTMLAnchorElement>("a.rec-github");
+    expect(link?.href).toMatch(/^https:\/\/github\.com\/Smana\/maku\/issues\/new\?/);
+    expect(new URL(link!.href).searchParams.get("labels")).toBe("factory/ready");
+    expect(open).toHaveBeenCalled();
+    open.mockRestore();
+  });
+});
+
+describe("fileDraft", () => {
+  it("files through the hand-off: create, check, start", async () => {
+    const calls: string[] = [];
+    const get = vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ issue: 42, url: "https://github.com/Smana/maku/issues/42" });
+    });
+    const out = await fileDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch);
+    expect(out.issue).toBe(42);
+    expect(calls).toEqual(["/api/handoffs", "/api/handoffs/h1/check", "/api/handoffs/h1/start"]);
+  });
+
+  it("falls back to GitHub's pre-filled form under local sign-in", async () => {
+    const get = vi.fn(async (url: string) => url === "/api/handoffs" ? jsonResp({ id: "h1", ready: true })
+      : jsonResp({ canStart: false, canStartWhy: "not_linked" }));
+    await expect(fileDraft("Smana/maku", { title: "t", body: "skill: generate x" }, get as unknown as typeof fetch))
+      .rejects.toBeInstanceOf(DraftOnGitHub);
+  });
+
+  it("falls back when the create itself refuses not_linked", async () => {
+    const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "link" }, 403));
+    await expect(fileDraft("Smana/maku", { title: "t", body: "x" }, get as unknown as typeof fetch)).rejects.toBeInstanceOf(DraftOnGitHub);
+  });
+});
+
+describe("fetchRecommendations", () => {
+  it("reads a draft the broker encodes with capitalised keys", async () => {
+    const get = vi.fn(async () => jsonResp({ enabled: true, cards: [card({ draft: { Title: "T", Body: "B" } })] }));
+    const out = await fetchRecommendations("Smana/maku", get as unknown as typeof fetch);
+    expect(out.cards?.[0].draft).toEqual({ title: "T", body: "B" });
+  });
+
+  it("reads a failed answer as off", async () => {
+    const get = vi.fn(async () => jsonResp({ code: "recommendations_unavailable" }, 503));
+    expect(await fetchRecommendations("Smana/maku", get as unknown as typeof fetch)).toEqual({ enabled: false });
+  });
+});

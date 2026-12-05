@@ -1938,6 +1938,33 @@ a.mode-badge:hover { text-decoration: underline; }
 .skill-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .skill-head > h2, .skill-head > h3 { margin: 0; }
 .skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
+/* The Recommended section above the list: the lessons cards' surface, one card per suggestion. */
+.skills-recommended { display: grid; gap: 12px; margin: 0 0 32px; }
+.skills-recommended:empty { display: none; }
+.settings .skills-recommended > h2 { margin: 0; }
+.rec-list { display: grid; gap: 12px; }
+.rec-card {
+  display: grid; gap: 8px; padding: var(--space-4); border: 1px solid var(--border);
+  border-radius: var(--radius-md); background: var(--card);
+}
+.rec-card > * { margin: 0; }
+.rec-suggestion { overflow-wrap: anywhere; }
+.rec-rule {
+  justify-self: start; font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+.rec-model, .rec-why, .rec-next { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.rec-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 16px; font-size: var(--text-small); overflow-wrap: anywhere; }
+.rec-evidence a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.rec-evidence li:not(:has(a)) { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--muted-foreground); }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rec-actions button { min-height: var(--hit); }
+.rec-github { display: inline-flex; align-items: center; min-height: var(--hit); font-size: var(--text-small); color: var(--link); }
+.rec-prompt {
+  width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--text-small);
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); color: inherit;
+}
+.skill-outcome { margin: 0; color: var(--muted-foreground); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
 .settings .skills-intro { margin: -4px 0 16px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); }
 .skills-intro code, .skill-files code { font-family: var(--font-mono); font-size: var(--text-small); }

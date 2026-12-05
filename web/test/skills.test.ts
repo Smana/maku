@@ -35,8 +35,43 @@ describe("Skills tab", () => {
     expect(rows[0].textContent).toContain("Offered 12");
     expect(rows[0].textContent).toContain("Loaded 7");
     expect(rows[1].querySelector(".skill-flag")?.textContent).toBe("Never loaded");
-    expect(app.querySelector(".lessons-content")?.textContent).not.toMatch(/success|cost|verdict/i);
+    // The outcome line's own words may show (D41); a score, a rate or a cost may not.
+    expect(app.querySelector(".lessons-content")?.textContent).not.toMatch(/success|cost|%|score/i);
     expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
+  });
+
+  it("shows each skill's outcome line as served, with no score", async () => {
+    const get = fetcher({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [
+      skill({ outcome: "30 days: not enough runs yet (2)" }),
+      skill({ name: "busy", outcome: "30 days: loaded in 5 tasks: 4 merged, 3 without a revision, first review approve in 3 of 4 · offered, not loaded, in 5: 2 merged, 1 without a revision, first review approve in 1 of 2" }),
+    ] });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+    const lines = [...app.querySelectorAll(".skill-row .skill-outcome")].map((p) => p.textContent);
+    expect(lines[0]).toBe("30 days: not enough runs yet (2)");
+    expect(lines[1]).toContain("first review approve");
+    expect(app.querySelector(".lessons-content")?.textContent).not.toMatch(/success|cost|%|score/i);
+  });
+
+  it("puts the Recommended section above the list, and on the empty state", async () => {
+    const recs = { enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
+      cards: [{ key: "ci_check:lint", rule: "ci_check", suggestion: "A skill for lint", model: false, removal: false,
+        evidence: [{ id: "check", label: "Check: <b>lint</b>" }], ids: ["room:3kq7x2ma"], prompt: "Write one Agent Skill" }] };
+    for (const skills of [[skill()], []]) {
+      const get = vi.fn(async (url: string) => {
+        if (url.startsWith("/api/skills/recommendations?")) return jsonResp(recs);
+        if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills });
+        return jsonResp({}, 404);
+      });
+      const app = document.createElement("div");
+      await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+      const content = app.querySelector(".lessons-content") as HTMLElement;
+      const section = content.querySelector("section.skills-recommended") as HTMLElement;
+      expect(section).not.toBeNull();
+      expect(content.firstElementChild).toBe(section);
+      expect(section.querySelector("b")).toBeNull();
+      expect(section.textContent).toContain("Check: <b>lint</b>");
+    }
   });
 
   it("shows each refusal's rule, a stopped skill's who, when and why, and a stopped skill gone from the branch", async () => {
@@ -97,7 +132,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
     const intro = app.querySelector(".skills-heading + p.skills-intro");
-    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them here, or file a skill request.");
+    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them here. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
     expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
   });
 
@@ -178,6 +213,11 @@ describe("Skills tab", () => {
     expect(app.querySelector('a[data-act="edit-on-github"]')?.getAttribute("href")).toContain("/blob/0123456/");
     expect(app.querySelector("textarea.skill-editor")).toBeNull(); // no in-browser editing (D17)
     expect(app.querySelector(".skill-stats")?.textContent).toContain("Offered12");
+  });
+
+  it("shows the outcome line on the skill's side card", async () => {
+    const app = await openDetail(detailFetcher({ outcome: "30 days: not enough runs yet (1)" }));
+    expect(app.querySelector(".skill-summary .skill-outcome")?.textContent).toBe("30 days: not enough runs yet (1)");
   });
 
   it("offers Resume, not Stop, on a stopped skill's page", async () => {

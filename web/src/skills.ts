@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Skills tab of /learning: the default branch's run skills with what runs were offered and
-// loaded, a skill's detail, and the maintainer's stop. It shows no outcome, cost or verdict
-// (spec D13), and no editor (D17). Every untrusted string enters the DOM as text.
+// loaded, a skill's detail, the maintainer's stop, and above them the Recommended section
+// (skill-recs.ts). Its only outcome is the broker's 30-day counts line (D41): no score, cost or
+// rate; and no editor (D37). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
@@ -10,7 +11,8 @@ import { timeEl } from "./duration";
 import { icon } from "./icons";
 import { markdown } from "./render";
 import { breadcrumb } from "./settings";
-import { actOnSkill, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
+import { renderRecommended } from "./skill-recs";
+import { actOnSkill, fetchRecommendations, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
@@ -77,6 +79,11 @@ function counts(s: SkillView): HTMLElement {
   const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}` : "";
   return el("p", { className: "skill-counts", textContent:
     `Offered ${s.offered} · Loaded ${s.loaded} · Last load ${s.lastLoad ? fmtTime(s.lastLoad) : "never"}${size}` });
+}
+
+// outcomeLine is the broker's 30-day outcome line as served, or nothing.
+function outcomeLine(s: SkillView): HTMLElement[] {
+  return s.outcome ? [el("p", { className: "skill-outcome", textContent: s.outcome })] : [];
 }
 
 // splitFrontMatter takes a SKILL.md's leading front matter off its body. The broker has already
@@ -148,7 +155,8 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   const summary = el("section", { className: "skill-card skill-summary" });
   summary.setAttribute("aria-label", "Status");
   const lastLoad: string | Node = s.lastLoad ? timeEl(Date.now() - new Date(s.lastLoad).getTime(), s.lastLoad, "ago") : "never";
-  summary.append(stateLine(s), facts("skill-stats", [["Offered", String(s.offered)], ["Loaded", String(s.loaded)], ["Last load", lastLoad]]));
+  summary.append(stateLine(s), facts("skill-stats", [["Offered", String(s.offered)], ["Loaded", String(s.loaded)], ["Last load", lastLoad]]),
+    ...outcomeLine(s));
   const ctl = stopControls(repo, s, d.viewer, get, setNotice, reload);
   if (ctl) summary.append(ctl);
   const links = el("p", { className: "skill-links" });
@@ -273,7 +281,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       host.replaceChildren(...skillDetail(repo, d, get, setNotice, reload));
       return true;
     }
-    const data = await fetchSkills(repo, get);
+    const [data, recs] = await Promise.all([fetchSkills(repo, get), fetchRecommendations(repo, get)]);
     if (!isCurrent()) return false;
     if (!data.enabled) {
       const card = el("section", { className: "lessons-off" });
@@ -287,7 +295,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       const empty = el("section", { className: "lessons-empty" });
       empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
-      host.replaceChildren(empty);
+      host.replaceChildren(renderRecommended(repo, recs, get, setNotice, reload), empty);
       return true;
     }
     const viewer = data.viewer ?? { canStop: false, canResume: false };
@@ -296,7 +304,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
     const intro = el("p", { className: "skills-intro" });
     intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
-      " folder. Runs read them. Maku does not edit skills: write them here, or file a skill request.");
+      " folder. Runs read them. Maku does not edit skills: write them here. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });
@@ -304,14 +312,14 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       title.append(el("a", { href: skillLink(repo, s.name), textContent: s.name }));
       row.append(skillHead(title, s));
       if (s.description) row.append(el("p", { textContent: s.description }));
-      row.append(stateLine(s), counts(s));
+      row.append(stateLine(s), counts(s), ...outcomeLine(s));
       if (s.neverLoaded) row.append(el("span", { className: "skill-flag", textContent: "Never loaded" }));
       if (s.source?.["github-repo"]) row.append(el("p", { className: "skill-source", textContent: `Imported from ${s.source["github-repo"]} at ${(s.source["github-tree-sha"] ?? "").slice(0, 7)}` }));
       const ctl = stopControls(repo, s, viewer, get, setNotice, reload);
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(heading, intro, rows);
+    host.replaceChildren(renderRecommended(repo, recs, get, setNotice, reload), heading, intro, rows);
     return true;
   } catch (err) {
     if (!isCurrent()) return false;
