@@ -1481,6 +1481,12 @@ func (s *Server) handoffRepositoriesRoute(w http.ResponseWriter, r *http.Request
 	}
 	if repos == nil {
 		repos = []string{}
+	} else if spelled := s.repoSpellings(ctx, p); len(spelled) > 0 {
+		for i, r := range repos { // the picker shows the configured spelling; matching stays case-insensitive
+			if n, ok := spelled[strings.ToLower(r)]; ok {
+				repos[i] = n
+			}
+		}
 	}
 	writeJSON(w, struct {
 		Repositories []string `json:"repositories"`

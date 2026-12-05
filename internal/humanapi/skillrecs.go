@@ -212,6 +212,14 @@ func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCou
 // allow list): the store and the picker lower-case it, a prompt names it as its owner does. repo
 // itself when neither names it.
 func (s *Server) repoSpelling(ctx context.Context, p authn.Principal, repo string) string {
+	if n, ok := s.repoSpellings(ctx, p)[strings.ToLower(repo)]; ok {
+		return n
+	}
+	return repo
+}
+
+// repoSpellings maps each lower-cased repository the deployment names to its configured spelling.
+func (s *Server) repoSpellings(ctx context.Context, p authn.Principal) map[string]string {
 	var names []string
 	if s.Catalogue != nil {
 		if served, err := s.Catalogue.Repositories(ctx, p); err == nil {
@@ -225,12 +233,15 @@ func (s *Server) repoSpelling(ctx context.Context, p authn.Principal, repo strin
 			}
 		}
 	}
+	out := make(map[string]string, len(names))
 	for _, n := range names {
-		if n = strings.TrimSpace(n); strings.EqualFold(n, repo) {
-			return n
+		if n = strings.TrimSpace(n); n != "" {
+			if _, ok := out[strings.ToLower(n)]; !ok {
+				out[strings.ToLower(n)] = n
+			}
 		}
 	}
-	return repo
+	return out
 }
 
 // eligibleLessons is ls as the rules may read them: active, uncodified, at most maxRecLessons. An

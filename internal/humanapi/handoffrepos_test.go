@@ -79,3 +79,18 @@ func TestHandoffRepositoriesLocalModeUsesTheBrokerToken(t *testing.T) {
 		t.Fatalf("factory reads = %q, want the broker's token", src.calls)
 	}
 }
+
+// The picker shows a repository as the deployment spells it; matching stays case-insensitive.
+func TestHandoffRepositoriesKeepTheConfiguredSpelling(t *testing.T) {
+	e := setup(t, mcpOn, withIntake(t, "session"), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Catalogue = NewCatalogueCache(factoryServing("Acme/B", "acme/a"), nil, nil)
+		s.Intake.Allow = nil
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/handoffs/repositories", nil)
+	req.Header = header("dev").Clone()
+	rec := httptest.NewRecorder()
+	e.srv.Routes().ServeHTTP(rec, req)
+	if want := "{\"repositories\":[\"acme/a\",\"Acme/B\"]}\n"; rec.Body.String() != want {
+		t.Fatalf("got %s, want %s", rec.Body.String(), want)
+	}
+}
