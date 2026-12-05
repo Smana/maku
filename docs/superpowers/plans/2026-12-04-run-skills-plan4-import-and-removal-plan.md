@@ -1,5 +1,7 @@
 # Skills for task runs, plan 4: import and removal — Implementation Plan
 
+> **Superseded by [2026-12-05-run-skills-plan4-recommendations-plan.md](2026-12-05-run-skills-plan4-recommendations-plan.md) (D44).** Kept for the record; do not execute it.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A maintainer imports a skill from a GitHub repository, or proposes a skill's removal, by filing an issue (pre-filled from the Skills tab); the factory, with no model, copies or deletes the skill's directory and opens a pull request a human merges.
