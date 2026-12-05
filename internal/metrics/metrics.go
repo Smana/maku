@@ -266,6 +266,7 @@ type Set struct {
 	skillPins             metric.Int64Counter
 	skillLoads            metric.Int64Counter
 	skillStopActions      metric.Int64Counter
+	taskEvidence          metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -448,6 +449,9 @@ func New(meter metric.Meter) (*Set, error) {
 	s.skillStopActions, err = meter.Int64Counter("rooms_skill_stop_actions_total",
 		metric.WithDescription("Run skill stops and resumes, by action: stop or resume (skills for task runs)."))
 	check(err)
+	s.taskEvidence, err = meter.Int64Counter("rooms_task_evidence_total",
+		metric.WithDescription("Task evidence posts from the factory, by kind and outcome. No repository or item label."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -572,6 +576,9 @@ var (
 	skillPinOutcomes     = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
 	skillLoadOutcomes    = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
 	skillStopActions     = map[string]bool{"stop": true, "resume": true}
+
+	taskEvidenceKinds    = map[string]bool{"ci_failure": true, "changed_path": true}
+	taskEvidenceOutcomes = map[string]bool{"stored": true, "refused": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1060,4 +1067,10 @@ func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, om
 			attribute.String("repository", repo),
 		))
 	}
+}
+
+// TaskEvidence counts one task evidence post by kind and outcome. No repository or item label.
+func (s *Set) TaskEvidence(ctx context.Context, kind, outcome string) {
+	s.taskEvidence.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", closed(taskEvidenceKinds, kind)),
+		attribute.String("outcome", closed(taskEvidenceOutcomes, outcome))))
 }

@@ -1092,3 +1092,27 @@ func TestSkillStopActionCounter(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskEvidenceCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TaskEvidence(ctx, "ci_failure", "stored")
+	s.TaskEvidence(ctx, "secret kind", "refused") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_task_evidence_total{kind="ci_failure",outcome="stored"} 1`,
+		`maku_rooms_task_evidence_total{kind="other",outcome="refused"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

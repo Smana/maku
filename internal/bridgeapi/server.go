@@ -118,6 +118,9 @@ type Server struct {
 	// deliveries resume (phase 4). The stream refuses to start without them.
 	Hub     Hub
 	LastAck func(ctx context.Context, room, run string) (int64, error)
+	// TaskEvidence keeps the factory's failing check names and merged directories (run skills
+	// plan 4); nil answers 403 on POST /v1/skills/evidence.
+	TaskEvidence TaskEvidenceStore
 	// Limits bound each principal on the events endpoint and the system API.
 	Limits Limits
 	// Queue serves the system queue routes (SP3 R9); nil answers them 501.
@@ -211,6 +214,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
 	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))
 	mux.HandleFunc("POST /v1/skills/pin", s.bounded(maxSkillPinBody, s.pinSkills))
+	mux.HandleFunc("POST /v1/skills/evidence", s.bounded(maxEvidenceBody, s.taskEvidence))
 	mux.HandleFunc("GET /v1/skills/stopped", s.bounded(0, s.stoppedSkills))
 	mux.HandleFunc("POST /v1/lessons/recall", s.bounded(maxLessonBody, s.recallLessons))
 	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/actions", s.bounded(maxLessonBody, s.actOnLesson))
