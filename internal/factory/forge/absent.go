@@ -37,6 +37,9 @@ func (Absent) RerunCheck(context.Context, int64) error { return ErrNoMerger }
 // not read the failing check, rather than quoting nothing as if the check had said nothing.
 func (Absent) CheckAnnotations(context.Context, int64) ([]Annotation, error) { return nil, ErrNoMerger }
 
+// CheckRunSummary implements the Merger's CheckRunSummary and fails closed.
+func (Absent) CheckRunSummary(context.Context, int64) (string, error) { return "", ErrNoMerger }
+
 // WorkflowRuns implements the Merger's WorkflowRuns and fails closed.
 func (Absent) WorkflowRuns(context.Context, string) ([]WorkflowRun, error) { return nil, ErrNoMerger }
 

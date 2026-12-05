@@ -54,24 +54,48 @@ func changedDirs(files []forge.FilePatch) []string {
 	return out
 }
 
-// noteFailingChecks posts names as t's failing checks, each with its check run's summary from runs
-// when it has one. Best effort: a failure is logged with the task id only and never holds the task.
+// maxSummaryReads bounds the check runs whose summary one post reads by id (I3).
+const maxSummaryReads = 10
+
+// noteFailingChecks posts names as t's failing checks, each with a one-line summary: the rollup's
+// title from runs, else, for at most maxSummaryReads runs, the run's own summary read by id. Best
+// effort: a failure is logged with the task id only and never holds the task.
 func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, names []string, runs []forge.Check) {
+	if r.Evidence == nil || t.Status.RoomRef == "" {
+		return
+	}
 	var ok []string // check names and summaries are attacker-influenced: only what the broker would store
 	var details map[string]string
+	m := r.merger(ctx)
+	if _, absent := m.(forge.Absent); absent {
+		m = nil
+	}
+	reads := 0
 	for _, n := range names {
 		if !store.ValidEvidenceItem(n) || len(ok) >= store.MaxEvidenceItems {
 			continue
 		}
 		ok = append(ok, n)
-		for _, c := range runs {
-			if c.Name == n && store.ValidEvidenceItem(c.Summary) {
-				if details == nil {
-					details = map[string]string{}
-				}
-				details[n] = c.Summary
-				break
+		i := slices.IndexFunc(runs, func(c forge.Check) bool { return c.Name == n })
+		if i < 0 {
+			continue
+		}
+		sum := runs[i].Summary
+		if sum == "" && runs[i].ID != 0 && m != nil && reads < maxSummaryReads {
+			reads++
+			rctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
+			s, err := m.CheckRunSummary(rctx, runs[i].ID)
+			cancel()
+			if err != nil {
+				r.log().Warn("task evidence: a check run's summary is unread", "task.id", t.Name, "outcome", evidenceOutcome(err))
 			}
+			sum = s
+		}
+		if store.ValidEvidenceItem(sum) {
+			if details == nil {
+				details = map[string]string{}
+			}
+			details[n] = sum
 		}
 	}
 	r.postEvidence(ctx, t, rooms.Evidence{Kind: "ci_failure", Items: ok, Details: details})

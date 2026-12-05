@@ -108,7 +108,7 @@ const appID = "123456"
 const rollupJSON = `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
    {"__typename":"CheckRun","name":"Pre-commit checks","status":"COMPLETED","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"CheckRun","name":"Kubernetes validation","status":"IN_PROGRESS","conclusion":null},
-   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE","title":"","summary":"\n  2 high findings in   go.sum\nmore detail"},
+   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE","title":"  2 high findings in   go.sum "},
    {"__typename":"CheckRun","name":"External links","status":"COMPLETED","conclusion":"SKIPPED","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"StatusContext","context":"policy-bot: main","state":"PENDING","creator":{"__typename":"Bot","login":"ogenki-merge-gate"}}
  ]}}}}]}}}}}`
@@ -1496,6 +1496,10 @@ func TestChecksAndMutations(t *testing.T) {
 	if len(c.Runs) != 4 || c.Runs[0] != want[0] || c.Runs[1] != want[1] || c.Runs[2] != want[2] || c.Runs[3] != want[3] {
 		t.Fatalf("%+v", c.Runs)
 	}
+	// I3: the hot rollup reads a run's title at most, never its summary, which may be 64 KiB.
+	if q := r.gh.graphqlBodies()[0]; !strings.Contains(q, "title") || strings.Contains(q, "summary") {
+		t.Fatalf("rollup query: %s", q)
+	}
 	if st, by := c.StatusOf("policy-bot: main"); st != "PENDING" || by != "ogenki-merge-gate[bot]" {
 		t.Fatalf("%s %s", st, by)
 	}
@@ -2018,6 +2022,23 @@ func TestCheckAnnotationsBoundsItsEvidence(t *testing.T) {
 	if got, err := short.g.CheckAnnotations(t.Context(), 9003); err != nil || len(got) != 1 || got[0].Message != "ok" ||
 		got[0].Level != "warning" || got[0].StartLine != 3 {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// I3: a failing run's summary is read on its own, by id: the output title, else the summary's first line.
+func TestCheckRunSummary(t *testing.T) {
+	srv := ghFake(t, map[string]string{
+		"/repos/Smana/demo/check-runs/9101": `{"id":9101,"output":{"title":"","summary":"\n\n  3 issues:   unused\n` + strings.Repeat("x", 70000) + `"}}`,
+		"/repos/Smana/demo/check-runs/9102": `{"id":9102,"output":{"title":"tflint failed","summary":"ignored"}}`,
+	})
+	if got, err := srv.g.CheckRunSummary(t.Context(), 9101); err != nil || got != "3 issues: unused" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := srv.g.CheckRunSummary(t.Context(), 9102); err != nil || got != "tflint failed" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := srv.g.CheckRunSummary(t.Context(), 9103); err == nil {
+		t.Fatal("an unknown run read")
 	}
 }
 

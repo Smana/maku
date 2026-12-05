@@ -15,6 +15,7 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/rooms"
 )
 
@@ -175,5 +176,38 @@ func TestNoteFailingChecksSendsSummariesAndThePullRequest(t *testing.T) {
 	e := ev.sent[0]
 	if e.PR != 41 || len(e.Items) != 3 || len(e.Details) != 1 || e.Details["tflint"] != "3 issues: unused variable" {
 		t.Fatalf("sent %+v", e)
+	}
+}
+
+// I3: a failing run with no title has its summary read by id, at most maxSummaryReads of them;
+// a run whose title the rollup gave is not read again.
+func TestNoteFailingChecksReadsMissingSummariesBounded(t *testing.T) {
+	ev := &fakeEvidence{}
+	f := forgetest.NewFake()
+	r := &Reconciler{Evidence: ev, Merger: f}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
+	var names []string
+	runs := []forge.Check{{ID: 1, Name: "titled", Summary: "from the title"}}
+	names = append(names, "titled")
+	for i := range 15 {
+		id := int64(100 + i)
+		name := fmt.Sprintf("job-%02d", i)
+		f.SetCheckRunSummary(id, "summary of "+name)
+		runs = append(runs, forge.Check{ID: id, Name: name})
+		names = append(names, name)
+	}
+	r.noteFailingChecks(t.Context(), tk, names, runs)
+	if reads := f.CheckRunSummaryReads(); len(reads) != maxSummaryReads || slices.Contains(reads, 1) {
+		t.Fatalf("reads %v", reads)
+	}
+	d := ev.sent[0].Details
+	if d["titled"] != "from the title" || d["job-00"] != "summary of job-00" || len(d) != 1+maxSummaryReads || len(ev.sent[0].Items) != 16 {
+		t.Fatalf("details %v", d)
+	}
+	// No merger: names only, no panic.
+	ev2 := &fakeEvidence{}
+	(&Reconciler{Evidence: ev2}).noteFailingChecks(t.Context(), tk, []string{"job-00"}, runs)
+	if len(ev2.sent) != 1 || len(ev2.sent[0].Details) != 0 {
+		t.Fatalf("sent %+v", ev2.sent)
 	}
 }

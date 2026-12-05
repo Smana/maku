@@ -1315,6 +1315,16 @@ func (g *GitHub) CheckAnnotations(ctx context.Context, id int64) ([]Annotation, 
 	return out, nil
 }
 
+// CheckRunSummary reads one check run by id: its output title, else its summary's first line.
+func (g *GitHub) CheckRunSummary(ctx context.Context, id int64) (string, error) {
+	cr, _, err := g.rest.Checks.GetCheckRun(ctx, g.owner, g.name, id)
+	g.mark(err)
+	if err != nil {
+		return "", wrap("read a check run", err)
+	}
+	return checkSummary(cr.GetOutput().GetTitle(), cr.GetOutput().GetSummary()), nil
+}
+
 // checkSummary is title, else summary's first non-empty line, its whitespace collapsed and cut to
 // MaxCheckSummary bytes at a rune boundary.
 func checkSummary(title, summary string) string {
@@ -1364,7 +1374,6 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 											Status     string
 											Conclusion string
 											Title      string
-											Summary    string
 											CheckSuite struct {
 												App *struct{ DatabaseID int64 }
 											}
@@ -1406,7 +1415,7 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 		switch n.Typename {
 		case "CheckRun":
 			c := Check{ID: n.CheckRun.DatabaseID, Name: n.CheckRun.Name, State: checkState(n.CheckRun.Status, n.CheckRun.Conclusion), Conclusion: n.CheckRun.Conclusion,
-				Summary: checkSummary(n.CheckRun.Title, n.CheckRun.Summary)}
+				Summary: checkSummary(n.CheckRun.Title, "")}
 			if a := n.CheckRun.CheckSuite.App; a != nil {
 				c.App = a.DatabaseID
 			}

@@ -48,6 +48,8 @@ type Fake struct {
 	commitChecks    map[string][]forge.Check
 	annotations     map[int64][]forge.Annotation
 	annotationErr   map[int64]error
+	runSummaries    map[int64]string
+	runSummaryReads []int64
 	ancestors       map[string][]string
 	commits         map[int][]forge.Commit
 	commitsCut      map[int]bool
@@ -1209,6 +1211,35 @@ func (f *Fake) CheckAnnotations(_ context.Context, id int64) ([]forge.Annotation
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.annotations[id]), f.annotationErr[id]
+}
+
+// CheckRunSummary implements the Merger's CheckRunSummary: SetCheckRunSummary's text, else an error.
+func (f *Fake) CheckRunSummary(_ context.Context, id int64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runSummaryReads = append(f.runSummaryReads, id)
+	s, ok := f.runSummaries[id]
+	if !ok {
+		return "", fmt.Errorf("forgetest: no check run %d", id)
+	}
+	return s, nil
+}
+
+// SetCheckRunSummary sets what CheckRunSummary answers for the check run id.
+func (f *Fake) SetCheckRunSummary(id int64, summary string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runSummaries == nil {
+		f.runSummaries = map[int64]string{}
+	}
+	f.runSummaries[id] = summary
+}
+
+// CheckRunSummaryReads is the check run ids CheckRunSummary was asked for, in order.
+func (f *Fake) CheckRunSummaryReads() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.runSummaryReads)
 }
 
 // SetAncestors sets the commits each sha descends from (or is), as IsAncestor answers.
