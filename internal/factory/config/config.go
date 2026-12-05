@@ -146,6 +146,8 @@ type Config struct {
 	Coordination Coordination `json:"coordination,omitzero"`
 	// Hardening is the untrusted-input hardening track (hardening design): off unless set.
 	Hardening Hardening `json:"hardening,omitzero"`
+	// SkillScan is the static scan of a skill pull request (plan 4): off unless enabled.
+	SkillScan SkillScan `json:"skillScan,omitzero"`
 	// Runs is where AgentRuns live (adoption 3a): the run-controller's kind, runwatch.DefaultKind's
 	// fields where omitted.
 	Runs Runs `json:"runs,omitzero"`
@@ -2114,6 +2116,7 @@ func (c *Config) Validate() error {
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
 	c.Coordination.Validate(bad)
 	c.validateHardening(bad)
+	c.validateSkillScan(bad)
 	c.validateRunTokens(bad)
 	c.Intake.Overlap.Validate(bad)
 	rs := c.Repos()
