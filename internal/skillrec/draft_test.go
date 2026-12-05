@@ -114,7 +114,7 @@ func TestCheckNameStaysInertQuotedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"\n## Requirements\n", "](http", "[", "```"} {
+	for _, bad := range []string{"# x\n", "](http", "[", "```"} {
 		if strings.Contains(is.Body, bad) || strings.Contains(Prompt(c, "o/r"), bad) {
 			t.Fatalf("check text not inert (%q):\n%s", bad, is.Body)
 		}
