@@ -221,6 +221,9 @@ type TaskLearning struct {
 // SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
 const SkillRequestGenerate = "generate"
 
+// SkillRequestRemove is TaskSkillRequest.Kind for a removal (run skills plan 4, D44).
+const SkillRequestRemove = "remove"
+
 // TaskSkillRequest is a skill request as intake parsed it (internal/factory/skillrequest).
 type TaskSkillRequest struct {
 	// Kind is generate, import or remove.
@@ -235,6 +238,10 @@ type TaskSkillRequest struct {
 	// +kubebuilder:validation:items:Minimum=1
 	// +optional
 	Lessons []int `json:"lessons,omitempty"`
+	// Name is the skill to remove, for remove.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`
+	// +optional
+	Name string `json:"name,omitempty"`
 }
 
 // SourceKindRoutine is Source.Kind for a scheduled or manual upkeep routine task.

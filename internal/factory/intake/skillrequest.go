@@ -25,7 +25,8 @@ type skillRequestCounter interface {
 
 // skillRequestOf reads body's skill request for requester on rc. spec is nil for an ordinary issue;
 // reason is set when the request must be refused. kind is a closed word, safe as a metric label;
-// the parse error's text quotes the request and is never kept. Only generate is acted on until plan 4.
+// the parse error's text quotes the request and is never kept. Generate and remove are acted on;
+// import is refused until its plan ships (RC6).
 func skillRequestOf(rc *config.Repository, requester, body string) (spec *v1alpha1.TaskSkillRequest, kind, reason string) {
 	r, isRequest, err := skillrequest.Parse(body)
 	switch {
@@ -35,6 +36,8 @@ func skillRequestOf(rc *config.Repository, requester, body string) (spec *v1alph
 		return nil, string(r.Kind), ReasonSkillRequestInvalid
 	case !rc.IsMaintainer(requester):
 		return nil, string(r.Kind), ReasonSkillRequestNotMaintainer
+	case r.Kind == skillrequest.Remove:
+		return &v1alpha1.TaskSkillRequest{Kind: v1alpha1.SkillRequestRemove, Name: r.Name}, string(r.Kind), ""
 	case r.Kind != skillrequest.Generate:
 		return nil, string(r.Kind), ReasonSkillRequestUnsupported
 	}

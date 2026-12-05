@@ -45,6 +45,31 @@ func TestAMaintainersSkillRequestBecomesASkillTask(t *testing.T) {
 	}
 }
 
+func TestAMaintainersRemovalBecomesASkillTask(t *testing.T) {
+	f := forgetest.NewFake()
+	labelled(f, 7, "Smana")
+	f.SetIssue(forge.Issue{Number: 7, Title: "Remove the idle skill", Body: "skill: remove idle\n\n## Evidence\n- x"})
+	p, c := poller(t, f)
+	counter := &fakeSkillCounter{}
+	p.Skills = counter
+	if err := p.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := tasks(t, c)
+	if len(got) != 1 {
+		t.Fatalf("%d tasks", len(got))
+	}
+	want := &v1alpha1.TaskSkillRequest{Kind: v1alpha1.SkillRequestRemove, Name: "idle"}
+	if !reflect.DeepEqual(got[0].Spec.SkillRequest, want) {
+		t.Fatalf("SkillRequest = %+v, want %+v", got[0].Spec.SkillRequest, want)
+	}
+	for _, g := range counter.got {
+		if strings.HasSuffix(g, "/refused") {
+			t.Fatalf("counted %q", counter.got)
+		}
+	}
+}
+
 func TestAnOrdinaryIssueHasNoSkillRequest(t *testing.T) {
 	f := forgetest.NewFake()
 	labelled(f, 7, "Smana")

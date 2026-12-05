@@ -626,6 +626,10 @@ spec:
                       type: integer
                     maxItems: 8
                     type: array
+                  name:
+                    description: Name is the skill to remove, for remove.
+                    pattern: ^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$
+                    type: string
                   sentence:
                     description: The maintainer's sentence, for generate.
                     maxLength: 1024

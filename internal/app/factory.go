@@ -586,6 +586,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		return c.gh, ok && c.gh != nil
 	}}
 	rec.SkillSources = sources.For
+	// D44: a skill: remove request's pull request, the factory's own commit over writeGit.
+	rec.SkillRemover = skillRemover{conns: conns}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}

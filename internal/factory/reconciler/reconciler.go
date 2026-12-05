@@ -249,6 +249,9 @@ type Reconciler struct {
 	SkillRequests SkillRequestClient
 	// SkillMetrics counts a skill request's pull request opening; nil counts nothing.
 	SkillMetrics skillRequestCounter
+	// SkillRemover opens a `skill: remove` request's pull request (D44); nil refuses the request
+	// with skill_removal_off.
+	SkillRemover SkillRemover
 	// Skills reads a run's skills on the default branch and SkillPins keeps the pin on the broker
 	// (skills for task runs); either nil offers no run a skill.
 	Skills    SkillReader
@@ -1230,6 +1233,11 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		// MR2: a child's admission is its confirmed plan's, not the label intake's daily cap, and
 		// it comes before the splitter's Parent: the two lineages never mix.
 		return r.receivedCoordinationChild(ctx, cfg, t)
+	}
+	if sr := t.Spec.SkillRequest; sr != nil && sr.Kind == v1alpha1.SkillRequestRemove {
+		// D44: the factory's own commit, no model: no daily task budget, and never overlap's
+		// scoper run.
+		return r.receivedSkillRemoval(ctx, cfg, t)
 	}
 	reason, err := r.admit(ctx, cfg, t)
 	if err != nil {

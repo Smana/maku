@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/skillremove"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/httpx"
@@ -243,6 +244,32 @@ func (c *repoConns) writeGit(name string) (promote.Git, bool) {
 		return nil, false
 	}
 	return rc.gh, true
+}
+
+// skillRemoveGit is name's connection for a removal pull request: writeGit's (the merger when
+// connected, else the factory App), which must also read trees and write commits.
+func (c *repoConns) skillRemoveGit(name string) (skillremove.Git, bool) {
+	g, ok := c.writeGit(name)
+	if !ok {
+		return nil, false
+	}
+	sg, ok := g.(skillremove.Git)
+	return sg, ok
+}
+
+// skillRemover is reconciler.SkillRemover over the repositories' write connections (D44).
+type skillRemover struct{ conns *repoConns }
+
+var _ reconciler.SkillRemover = skillRemover{}
+
+// RemoveSkill opens, or finds open, repository's pull request removing name; skillremove.ErrOff
+// when the repository has no write connection.
+func (s skillRemover) RemoveSkill(ctx context.Context, repository, name string, issue int, evidence string) (skillremove.Result, error) {
+	g, ok := s.conns.skillRemoveGit(repository)
+	if !ok {
+		return skillremove.Result{}, skillremove.ErrOff
+	}
+	return skillremove.Open(ctx, g, name, issue, evidence)
 }
 
 // fenceFile reads repository's fence file through its factory App (contents: read).
