@@ -274,3 +274,51 @@ func TestResolveBounds(t *testing.T) {
 		}
 	})
 }
+
+// errReader answers every read with err.
+type errReader struct{ err error }
+
+func (e errReader) ResolveRef(context.Context, string, string) (string, error) { return "", e.err }
+func (e errReader) Tree(context.Context, string, string, string) ([]string, error) {
+	return nil, e.err
+}
+
+func (e errReader) File(context.Context, string, string, string) ([]byte, bool, error) {
+	return nil, false, e.err
+}
+
+// A failed read is transient unless the reader marks it ErrPermanent: then a retry gets the same
+// answer, and the caller does not try again.
+func TestAFailureIsTransientUnlessPermanent(t *testing.T) {
+	transient := errors.New("502")
+	permanent := fmt.Errorf("%w: 404", ErrPermanent)
+	public := fakePublic{public: map[string]bool{"acme/a": true}}
+	for name, tc := range map[string]struct {
+		rd   Reader
+		pub  Publicity
+		want bool
+		why  string
+	}{
+		"visibility unread":           {rd: errReader{transient}, pub: fakePublic{err: transient}, want: true, why: WhyVisibility},
+		"visibility refused for good": {rd: errReader{transient}, pub: fakePublic{err: permanent}, why: WhyVisibility},
+		"private":                     {rd: errReader{transient}, pub: fakePublic{public: map[string]bool{}}, why: WhyNotPublic},
+		"ref unread":                  {rd: errReader{transient}, pub: public, want: true, why: WhyRef},
+		"ref not found":               {rd: errReader{permanent}, pub: public, why: WhyRef},
+		"tree unread":                 {rd: &fakeReader{shas: map[string]string{"acme/a": sha('a')}, treeErr: true}, pub: public, want: true, why: WhyTree},
+		"a skill read failed":         {rd: &flaky{fakeReader: oneSkill()}, pub: public, want: true},
+		"a good source":               {rd: oneSkill(), pub: public},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := (&Resolver{Reader: tc.rd, Public: tc.pub}).Resolve(t.Context(), []config.TrustedSource{src("acme/a")})
+			if got[0].Transient != tc.want || got[0].Why != tc.why {
+				t.Fatalf("got %+v, want transient %v why %q", got[0], tc.want, tc.why)
+			}
+		})
+	}
+}
+
+func oneSkill() *fakeReader {
+	f := newFake()
+	manySkills(f, "acme/a", 1, 'a')
+	return f
+}

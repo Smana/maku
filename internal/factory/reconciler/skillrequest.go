@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -68,6 +70,9 @@ type SkillRequestContext struct {
 	// HiddenSources counts the configured sources left out as not public (I4): the run's token is
 	// minted for its own repository alone, so it could not fetch one. The brief never names them.
 	HiddenSources int
+	// SourcesUnavailable is the code of the transient failure that left this brief with no trusted
+	// skill to list, after sourceTries reads: the run writes fresh and says so. "" otherwise.
+	SourcesUnavailable string
 }
 
 // hydrateSkillRequest reads what t's generate request needs: its lessons (active ones not already
@@ -98,7 +103,7 @@ func (r *Reconciler) hydrateSkillRequest(ctx context.Context, cfg *config.Config
 		}
 	}
 	sr.Existing = r.existingSkills(ctx, t)
-	sr.Sources, sr.HiddenSources = r.trustedSources(ctx, cfg, t)
+	sr.Sources, sr.HiddenSources, sr.SourcesUnavailable = r.trustedSources(ctx, cfg, t)
 	return sr
 }
 
@@ -311,8 +316,11 @@ func skillRequestBlock(sr *SkillRequestContext, nonce string, avail int) string 
 		}
 	}
 	advice := ""
-	if listsSources(sr) {
+	switch {
+	case listsSources(sr):
 		advice = skillSourceAdvice
+	case sr.SourcesUnavailable != "":
+		advice = skillSourcesUnavailableAdvice
 	}
 	b.WriteString(sourcesSection(sr, defang, avail-b.Len()-len(closing)-len(advice)))
 	b.WriteString(closing)
@@ -514,9 +522,27 @@ const (
 	maxPinnedBytes = 1 << 10
 )
 
-// sourcesResolveTimeout bounds one resolve of the trusted sources: past it the brief lists none, as
-// with no source configured, and nothing is pinned.
+// sourcesResolveTimeout bounds one brief's reads of the trusted sources, its retries included: past
+// it the brief lists none, says so, and nothing is pinned.
 const sourcesResolveTimeout = 20 * time.Second
+
+// sourceTries is how many times one brief reads the trusted sources while a read fails transiently;
+// sourceBackoff is the wait before the second try, doubled before each later one.
+const (
+	sourceTries   = 3
+	sourceBackoff = time.Second
+)
+
+// AnnotationSkillSourcesUnavailable records why a skill request's latest brief listed no trusted
+// skill after its retries: the failure's code (a skillsource Why, whySourcesTimeout or
+// whySourcesNotRecorded). A brief that pins its sources clears it.
+const AnnotationSkillSourcesUnavailable = "maku.ogenki.io/skill-sources-unavailable"
+
+// The codes of a brief's sources unavailable this run that are not one source's Why.
+const (
+	whySourcesTimeout     = "sources_timeout"
+	whySourcesNotRecorded = "sources_not_recorded"
+)
 
 // maxSourcesBytes bounds the brief's trusted sources section; the skills past it are counted.
 const maxSourcesBytes = 12 << 10
@@ -545,18 +571,21 @@ func (p pinSet) gave(repo, sha string) bool {
 	return false
 }
 
-// trustedSources is what cfg's trusted sources offer t's draft, and how many are hidden as not public.
-// The first call pins them on t (AnnotationSkillSources); a later one lists the pinned commits only,
-// never resolving a branch again, and keeps the first call's hidden count. nil when none are
-// configured, when no resolver serves t's repository, when the resolve outlasts
-// sourcesResolveTimeout, or when the pins cannot be recorded: then the brief is today's.
-func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) ([]skillsource.Source, int) {
+// trustedSources is what cfg's trusted sources offer t's draft, how many are hidden as not public,
+// and the code of a transient failure that left nothing to list. The first call pins them on t
+// (AnnotationSkillSources); a later one lists the pinned commits only, never resolving a branch
+// again, and keeps the first call's hidden count. A transient read is retried (resolveSources) within
+// sourcesResolveTimeout; still failing, or past the deadline, or when the pins cannot be recorded,
+// nothing is pinned, the code is recorded on t (AnnotationSkillSourcesUnavailable) and the next brief
+// reads them again. A permanent refusal only names its source unavailable. nil and no code when none
+// are configured or no resolver serves t's repository: then the brief is today's.
+func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) ([]skillsource.Source, int, string) {
 	if cfg == nil || len(cfg.Skills.TrustedSources) == 0 || r.SkillSources == nil {
-		return nil, 0
+		return nil, 0, ""
 	}
 	res := r.SkillSources(ctx, t.Spec.Repository)
 	if res == nil {
-		return nil, 0
+		return nil, 0, ""
 	}
 	cfgSrcs := cfg.Skills.TrustedSources[:min(len(cfg.Skills.TrustedSources), skillsource.MaxSources)]
 	rctx, cancel := context.WithTimeout(ctx, sourcesResolveTimeout)
@@ -573,12 +602,12 @@ func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *
 			}
 		}
 		if len(at) == 0 {
-			return nil, pins.hidden
+			return nil, pins.hidden, ""
 		}
-		all := res.Resolve(rctx, at)
+		all := r.resolveSources(rctx, res, at)
 		if rctx.Err() != nil {
 			r.log().Warn("skill request: trusted sources not read in time, none listed", "task.id", t.Name)
-			return nil, 0
+			return nil, pins.hidden, whySourcesTimeout
 		}
 		for i, s := range all {
 			if !s.Unavailable && s.SHA != want[i] {
@@ -586,21 +615,118 @@ func (r *Reconciler) trustedSources(ctx context.Context, cfg *config.Config, t *
 			}
 		}
 		srcs, _ := splitSources(all) // the first brief's count stands
-		return srcs, pins.hidden
+		return srcs, pins.hidden, transientWhy(srcs)
 	}
-	all := res.Resolve(rctx, cfgSrcs)
+	all := r.resolveSources(rctx, res, cfgSrcs)
 	if rctx.Err() != nil {
 		r.log().Warn("skill request: trusted sources not read in time, none listed", "task.id", t.Name)
-		return nil, 0
+		r.recordSourcesUnavailable(ctx, t, whySourcesTimeout)
+		return nil, 0, whySourcesTimeout
 	}
 	_, hidden := splitSources(all)
+	if why := transientWhy(all); why != "" {
+		srcs, _ := splitSources(all)
+		r.log().Warn("skill request: trusted sources unavailable this run", "task.id", t.Name, "reason", why)
+		r.recordSourcesUnavailable(ctx, t, why)
+		return srcs, hidden, why
+	}
 	value := pinSources(cfgSrcs, all, hidden)
 	srcs, _ := splitSources(all)
-	if err := r.recordSources(ctx, t, value); err != nil {
+	if err := r.retrySources(rctx, func() error { return r.recordSources(ctx, t, value) }); err != nil {
 		r.log().Warn("skill request: trusted sources not recorded, none listed", "task.id", t.Name, "err", err)
-		return nil, 0
+		return nil, 0, whySourcesNotRecorded
 	}
-	return srcs, hidden
+	return srcs, hidden, ""
+}
+
+// resolveSources resolves srcs, again while a source failed transiently, sourceTries times in all
+// and within ctx, with sourceBackoff doubling between tries. A try reads every source: a listing
+// already read comes from the resolver's cache, and the bound on the skills listed holds.
+func (r *Reconciler) resolveSources(ctx context.Context, res *skillsource.Resolver, srcs []config.TrustedSource) []skillsource.Source {
+	var all []skillsource.Source
+	_ = r.retrySources(ctx, func() error {
+		all = res.Resolve(ctx, srcs)
+		if slices.ContainsFunc(all, func(s skillsource.Source) bool { return s.Transient }) {
+			return errTransientSource
+		}
+		return nil
+	})
+	return all
+}
+
+// errTransientSource is a resolve with a source that failed transiently.
+var errTransientSource = errors.New("a trusted source failed transiently")
+
+// retrySources calls try up to sourceTries times while it fails, waiting sourceBackoff, then twice
+// that, between tries; it stops early when ctx ends. A conflict is not retried: the task moved, and
+// the next reconcile reads it again. The last error is returned.
+func (r *Reconciler) retrySources(ctx context.Context, try func() error) error {
+	wait := sourceBackoff
+	var err error
+	for n := range sourceTries {
+		if n > 0 {
+			if werr := r.sourcesWait(ctx, wait); werr != nil {
+				return err
+			}
+			wait *= 2
+		}
+		if err = try(); err == nil || apierrors.IsConflict(err) || ctx.Err() != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// sourcesWait waits d or until ctx ends: SourcesWait when set, a timer otherwise.
+func (r *Reconciler) sourcesWait(ctx context.Context, d time.Duration) error {
+	if r.SourcesWait != nil {
+		return r.SourcesWait(ctx, d)
+	}
+	tm := time.NewTimer(d)
+	defer tm.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-tm.C:
+		return nil
+	}
+}
+
+// transientWhy is the Why of the first source that failed transiently when srcs list no trusted
+// skill; "" when they list one, or when every failure was permanent.
+func transientWhy(srcs []skillsource.Source) string {
+	if slices.ContainsFunc(srcs, func(s skillsource.Source) bool { return !s.Unavailable && len(s.Entries) > 0 }) {
+		return ""
+	}
+	for _, s := range srcs {
+		if s.Transient && s.Unavailable {
+			return s.Why
+		}
+	}
+	return ""
+}
+
+// recordSourcesUnavailable records why on t (AnnotationSkillSourcesUnavailable), once; a failure is
+// logged, never returned: the brief goes out either way.
+func (r *Reconciler) recordSourcesUnavailable(ctx context.Context, t *v1alpha1.Task, why string) {
+	if r.Client == nil || t.Annotations[AnnotationSkillSourcesUnavailable] == why {
+		return
+	}
+	if t.Annotations == nil {
+		t.Annotations = map[string]string{}
+	}
+	prev, had := t.Annotations[AnnotationSkillSourcesUnavailable]
+	t.Annotations[AnnotationSkillSourcesUnavailable] = why
+	status := t.Status
+	if err := r.Client.Update(ctx, t); err != nil {
+		if had {
+			t.Annotations[AnnotationSkillSourcesUnavailable] = prev
+		} else {
+			delete(t.Annotations, AnnotationSkillSourcesUnavailable)
+		}
+		r.log().Warn("skill request: sources' unavailable reason not recorded", "task.id", t.Name, "reason", why, "err", err)
+	}
+	t.Status = status
 }
 
 // splitSources leaves out the sources that are not public, and counts them. A source whose
@@ -697,9 +823,14 @@ func (r *Reconciler) recordSources(ctx context.Context, t *v1alpha1.Task, value 
 		t.Annotations = map[string]string{}
 	}
 	t.Annotations[AnnotationSkillSources] = value
-	status := t.Status // Update returns the server's status into t; keep ours
+	why, had := t.Annotations[AnnotationSkillSourcesUnavailable]
+	delete(t.Annotations, AnnotationSkillSourcesUnavailable) // the sources are read now
+	status := t.Status                                       // Update returns the server's status into t; keep ours
 	if err := r.Client.Update(ctx, t); err != nil {
 		delete(t.Annotations, AnnotationSkillSources)
+		if had {
+			t.Annotations[AnnotationSkillSourcesUnavailable] = why
+		}
 		t.Status = status
 		return err
 	}
@@ -722,19 +853,26 @@ func pinnedOn(t *v1alpha1.Task) bool {
 const skillSourceAdvice = "Adapt one of these if it fits the request: fetch it at the pinned commit only, keep its licence notice, " +
 	"and change what this repository needs. Otherwise write a fresh skill. Either way, record it under `## Source`.\n\n"
 
+// skillSourcesUnavailableAdvice follows the fence when the trusted sources could not be read this run.
+const skillSourcesUnavailableAdvice = "The trusted skill sources could not be read for this run: write the skill fresh, and say in the " +
+	"pull request body that the trusted sources were unavailable.\n\n"
+
 // sourcesSection is the trusted sources inside the request's fence: the unavailable ones by name, the
 // hidden ones counted, then one line per skill and its fetch URL, never more than budget bytes nor
 // maxSourcesBytes; the lines past them are counted. Every value from another repository is sanitised
 // and defanged. "" when no source is configured, or when not even the heading fits.
 func sourcesSection(sr *SkillRequestContext, defang func(string) string, budget int) string {
-	if len(sr.Sources) == 0 && sr.HiddenSources == 0 {
+	if len(sr.Sources) == 0 && sr.HiddenSources == 0 && sr.SourcesUnavailable == "" {
 		return ""
 	}
 	const (
 		heading  = "## Trusted skill sources\n"
-		none     = "No trusted skill is listed.\n"
 		moreLine = len("and 200 more trusted skills not listed.\n")
 	)
+	none := "No trusted skill is listed.\n"
+	if sr.SourcesUnavailable != "" {
+		none = fmt.Sprintf("Trusted sources: unavailable this run (%s).\n", defang(sr.SourcesUnavailable))
+	}
 	limit := min(budget, maxSourcesBytes)
 	if limit < len(heading)+max(len(none), moreLine) {
 		return ""
@@ -825,7 +963,7 @@ func (r *Reconciler) pinnedListing(ctx context.Context, t *v1alpha1.Task) map[st
 	if r.Cfg != nil {
 		cfg = r.Cfg.Current()
 	}
-	srcs, _ := r.trustedSources(ctx, cfg, t)
+	srcs, _, _ := r.trustedSources(ctx, cfg, t)
 	out := map[string][]string{}
 	for _, s := range srcs {
 		if s.Unavailable {

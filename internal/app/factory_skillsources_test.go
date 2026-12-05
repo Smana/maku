@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/go-github/v92/github"
 
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -22,9 +25,10 @@ type fakeOther struct {
 	files    map[string]string            // path → text; "dir/" paths answer ErrNotAFile
 	info     forge.RepositoryInfo
 	reads    int
+	refErr   error
 }
 
-func (f *fakeOther) ResolveRef(context.Context, string) (string, error) { return f.sha, nil }
+func (f *fakeOther) ResolveRef(context.Context, string) (string, error) { return f.sha, f.refErr }
 
 func (f *fakeOther) SubtreeSHA(_ context.Context, _, dir string) (string, bool, error) {
 	s, ok := f.subtrees[dir]
@@ -127,5 +131,42 @@ func TestOneSkillSourceResolverPerConnection(t *testing.T) {
 	}
 	if s.For(t.Context(), "x/y") != nil {
 		t.Error("a repository not served has a resolver")
+	}
+}
+
+// A read GitHub refuses for good (404, 410, 422, a rename, an absent directory, a bad name) is not
+// retried; any other failed read is.
+func TestASourceReadIsTransientUnlessGitHubRefusesIt(t *testing.T) {
+	sha := "1111111111111111111111111111111111111111"
+	status := func(code int) error {
+		return fmt.Errorf("forge: resolve: %w", &github.ErrorResponse{Response: &http.Response{StatusCode: code}, Message: "m"})
+	}
+	pub := forge.RepositoryInfo{FullName: "a/b", Visibility: "public"}
+	for name, tc := range map[string]struct {
+		other     func(string) (otherRepo, error)
+		src       config.TrustedSource
+		why       string
+		transient bool
+	}{
+		"a ref not found": {other: func(string) (otherRepo, error) { return &fakeOther{info: pub, refErr: status(404)}, nil },
+			src: config.TrustedSource{Repo: "a/b", Ref: "v9"}, why: "ref_unresolved"},
+		"a ref GitHub cannot process": {other: func(string) (otherRepo, error) { return &fakeOther{info: pub, refErr: status(422)}, nil },
+			src: config.TrustedSource{Repo: "a/b", Ref: "v9"}, why: "ref_unresolved"},
+		"a server error on the ref": {other: func(string) (otherRepo, error) { return &fakeOther{info: pub, refErr: status(502)}, nil },
+			src: config.TrustedSource{Repo: "a/b"}, why: "ref_unresolved", transient: true},
+		"a renamed source": {other: func(string) (otherRepo, error) {
+			return &fakeOther{sha: sha, info: forge.RepositoryInfo{FullName: "a/renamed", Visibility: "public"}}, nil
+		}, src: config.TrustedSource{Repo: "a/b"}, why: "visibility_unread"},
+		"an absent directory": {other: func(string) (otherRepo, error) { return &fakeOther{sha: sha, info: pub}, nil },
+			src: config.TrustedSource{Repo: "a/b", Path: "absent"}, why: "tree_unreadable"},
+		"no client for the name": {other: func(string) (otherRepo, error) { return nil, errors.New("not owner/name") },
+			src: config.TrustedSource{Repo: "a/b"}, why: "visibility_unread"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := newSkillSourceResolver(tc.other).Resolve(t.Context(), []config.TrustedSource{tc.src})
+			if len(got) != 1 || !got[0].Unavailable || got[0].Why != tc.why || got[0].Transient != tc.transient {
+				t.Fatalf("got %+v, want unavailable %s transient %v", got, tc.why, tc.transient)
+			}
+		})
 	}
 }

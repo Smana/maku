@@ -542,7 +542,7 @@ func (f *fakeSourceReader) ResolveRef(_ context.Context, repo, ref string) (stri
 	}
 	sha, ok := f.refs[repo+"@"+ref]
 	if !ok {
-		return "", errors.New("no such ref")
+		return "", fmt.Errorf("no such ref: %w", skillsource.ErrPermanent) // GitHub's 404
 	}
 	return sha, nil
 }
@@ -552,7 +552,7 @@ func (f *fakeSourceReader) Tree(_ context.Context, repo, sha, dir string) ([]str
 	defer f.mu.Unlock()
 	names, ok := f.dirs[repo+"@"+sha+":"+dir]
 	if !ok {
-		return nil, errors.New("no such tree")
+		return nil, fmt.Errorf("no such tree: %w", skillsource.ErrPermanent)
 	}
 	return names, nil
 }
@@ -588,6 +588,7 @@ func sourceRig(t *testing.T, srcs ...config.TrustedSource) (*rig, *v1alpha1.Task
 	rd := pdfReader()
 	res := &skillsource.Resolver{Reader: rd, Public: fakePublic{"anthropics/skills": true, "acme/gone": true}}
 	g.r.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
+	g.r.SourcesWait = func(context.Context, time.Duration) error { return nil }
 	got := &v1alpha1.Task{}
 	if err := g.c.Get(t.Context(), types.NamespacedName{Namespace: "agent-system", Name: tk.Name}, got); err != nil {
 		t.Fatal(err)
@@ -944,5 +945,100 @@ func TestTheSourcesSectionNeverOvershootsItsBudget(t *testing.T) {
 		if got := sourcesSection(sr, id, budget); len(got) > max(budget, 0) {
 			t.Fatalf("budget %d: the section is %d bytes:\n%s", budget, len(got), got)
 		}
+	}
+}
+
+// flakyPublic fails its first fails reads with err, then answers public.
+type flakyPublic struct {
+	mu    sync.Mutex
+	fails int
+	err   error
+	calls int
+}
+
+func (p *flakyPublic) Public(context.Context, string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	if p.calls <= p.fails {
+		return false, p.err
+	}
+	return true, nil
+}
+
+// A transient failure reading the trusted sources is retried, three tries in all, with a
+// backoff; still failing, the brief says the sources are unavailable this run and the task records
+// why; a permanent refusal is not retried.
+func TestATransientSourceFailureIsRetried(t *testing.T) {
+	transient := errors.New("502 bad gateway")
+	permanent := fmt.Errorf("404: %w", skillsource.ErrPermanent)
+	for name, tc := range map[string]struct {
+		pub       *flakyPublic
+		calls     int
+		waits     []time.Duration
+		listed    bool
+		why       string // the recorded reason, "" for none
+		pinned    string
+		briefLine string
+	}{
+		"transient, then read": {pub: &flakyPublic{fails: 1, err: transient}, calls: 2, waits: []time.Duration{time.Second},
+			listed: true, pinned: "anthropics/skills@" + pdfSHA},
+		"transient three times": {pub: &flakyPublic{fails: 3, err: transient}, calls: 3, waits: []time.Duration{time.Second, 2 * time.Second},
+			why: skillsource.WhyVisibility, briefLine: "Trusted sources: unavailable this run (visibility_unread).\n"},
+		"permanent": {pub: &flakyPublic{fails: 3, err: permanent}, calls: 1, pinned: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, tk, rd := sourceRig(t, anthropics)
+			res := &skillsource.Resolver{Reader: rd, Public: tc.pub}
+			g.r.SkillSources = func(context.Context, string) *skillsource.Resolver { return res }
+			var waits []time.Duration
+			g.r.SourcesWait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+			sr := g.r.hydrateSkillRequest(t.Context(), g.r.Cfg.Current(), tk)
+			if tc.pub.calls != tc.calls || !slices.Equal(waits, tc.waits) {
+				t.Fatalf("%d reads, waits %v; want %d reads, waits %v", tc.pub.calls, waits, tc.calls, tc.waits)
+			}
+			if listsSources(sr) != tc.listed {
+				t.Fatalf("listed %v, sources %+v", listsSources(sr), sr.Sources)
+			}
+			stored := taskNamed(t, g, tk.Name)
+			pins, pinned := stored.Annotations[AnnotationSkillSources]
+			if tc.why != "" {
+				if pinned {
+					t.Errorf("a transient failure pinned %q: a later brief would not read the sources again", pins)
+				}
+			} else if pins != tc.pinned {
+				t.Errorf("pinned %q, want %q", pins, tc.pinned)
+			}
+			if got := stored.Annotations[AnnotationSkillSourcesUnavailable]; got != tc.why {
+				t.Errorf("recorded reason %q, want %q", got, tc.why)
+			}
+			text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr)
+			if tc.briefLine == "" {
+				if strings.Contains(text, "unavailable this run") {
+					t.Errorf("brief says unavailable:\n%s", text)
+				}
+				return
+			}
+			if !strings.Contains(text, tc.briefLine) || !strings.Contains(text, skillSourcesUnavailableAdvice) {
+				t.Errorf("brief lacks the unavailable line or its advice:\n%s", text)
+			}
+			if strings.Contains(text, skillSourceAdvice) || !strings.Contains(text, plan3SkillPRBody) {
+				t.Error("nothing listed, yet the brief asks for a source")
+			}
+		})
+	}
+}
+
+// A read that outlasts the brief's deadline is unavailable this run, by its own code.
+func TestASlowResolveSaysSoInTheBrief(t *testing.T) {
+	g, tk, _ := sourceRig(t, anthropics)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer cancel()
+	sr := g.r.hydrateSkillRequest(ctx, g.r.Cfg.Current(), tk)
+	if sr.SourcesUnavailable != whySourcesTimeout {
+		t.Fatalf("unavailable %q, want %q", sr.SourcesUnavailable, whySourcesTimeout)
+	}
+	if text := FirstBriefForSkillRequest(tk, "n0nce", nil, sr); !strings.Contains(text, "Trusted sources: unavailable this run (sources_timeout).\n") {
+		t.Fatalf("brief:\n%s", text)
 	}
 }

@@ -44,9 +44,10 @@ var _ skillsource.Reader = skillSourceReader{}
 func (s skillSourceReader) ResolveRef(ctx context.Context, repo, ref string) (string, error) {
 	o, err := s.other(repo)
 	if err != nil {
-		return "", err
+		return "", refused(err)
 	}
-	return o.ResolveRef(ctx, ref)
+	sha, err := o.ResolveRef(ctx, ref)
+	return sha, settled(err)
 }
 
 // Tree is the names of the directories directly under dir at commit sha, at most maxSourceDirs: one
@@ -55,22 +56,22 @@ func (s skillSourceReader) ResolveRef(ctx context.Context, repo, ref string) (st
 func (s skillSourceReader) Tree(ctx context.Context, repo, sha, dir string) ([]string, error) {
 	o, err := s.other(repo)
 	if err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	tree := sha
 	if dir != "" {
 		sub, found, err := o.SubtreeSHA(ctx, sha, dir)
 		if err != nil {
-			return nil, err
+			return nil, settled(err)
 		}
 		if !found {
-			return nil, fmt.Errorf("skill source %s: %s is not a directory at %s", repo, dir, sha)
+			return nil, fmt.Errorf("skill source %s: %s is not a directory at %s: %w", repo, dir, sha, skillsource.ErrPermanent)
 		}
 		tree = sub
 	}
 	entries, _, err := o.Tree(ctx, tree, false)
 	if err != nil {
-		return nil, err
+		return nil, settled(err)
 	}
 	var names []string
 	for _, e := range entries {
@@ -107,17 +108,29 @@ func (s skillSourceReader) File(ctx context.Context, repo, sha, path string) ([]
 func (s skillSourceReader) public(ctx context.Context, repo string) (bool, error) {
 	o, err := s.other(repo)
 	if err != nil {
-		return false, err
+		return false, refused(err)
 	}
 	info, err := o.RepositoryInfo(ctx)
 	if err != nil {
-		return false, err
+		return false, settled(err)
 	}
 	if !strings.EqualFold(info.FullName, repo) {
-		return false, fmt.Errorf("skill source %s: GitHub answers as %q (renamed or moved)", repo, info.FullName)
+		return false, fmt.Errorf("skill source %s: GitHub answers as %q (renamed or moved): %w", repo, info.FullName, skillsource.ErrPermanent)
 	}
 	return !info.PrivateCode(), nil
 }
+
+// settled marks err skillsource.ErrPermanent when GitHub refuses the read for good (forge.Refused):
+// the brief does not read that source again.
+func settled(err error) error {
+	if err != nil && forge.Refused(err) {
+		return refused(err)
+	}
+	return err
+}
+
+// refused is err marked skillsource.ErrPermanent.
+func refused(err error) error { return fmt.Errorf("%w: %w", skillsource.ErrPermanent, err) }
 
 // newSkillSourceResolver is a trusted source resolver reading through other, its visibility reads
 // cached for sourcePublicityTTL.

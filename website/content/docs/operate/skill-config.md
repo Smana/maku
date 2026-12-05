@@ -90,3 +90,11 @@ config:
 Each is read pinned to a commit when the draft starts, names and descriptions only. Public
 repositories only: a private one is never read. Visibility is cached for 10 minutes, so a source made
 private is still read until the cache expires.
+
+A read that fails with a transient error (a GitHub 5xx, a rate limit, a network error) is tried
+again, three tries in all, with a backoff of 1 s and then 2 s, all within the draft's 20 s bound. If
+no trusted skill can be listed after that, the brief says `Trusted sources: unavailable this run
+(<code>)`, the run writes the skill fresh and says so in its pull request, and the task records the
+code in its `maku.ogenki.io/skill-sources-unavailable` annotation. The next draft of the task reads
+the sources again. A source GitHub refuses for good (not found, private, a ref that names nothing,
+a renamed repository) is not retried: the brief names it unavailable.

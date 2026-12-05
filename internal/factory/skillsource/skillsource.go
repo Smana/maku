@@ -47,16 +47,23 @@ const (
 	WhyTree = "tree_unreadable"
 )
 
+// ErrPermanent marks a read GitHub will refuse the same way on every try (not found, gone, an
+// invalid ref, a renamed repository): a Reader or Publicity wraps it so the source is not retried.
+// Any other failed read is transient.
+var ErrPermanent = errors.New("skillsource: a refusal a retry would repeat")
+
 // Entry is one skill of a source: where it lives at the pinned commit, and what it says of itself.
 type Entry struct{ Repo, SHA, Path, Name, Description string }
 
 // Source is one configured source as resolved: its commit and its skills, or why it is not
-// available.
+// available. Transient is a failed read that is not ErrPermanent: the source is unavailable, or its
+// listing is short a skill it could not read, and a retry may read it.
 type Source struct {
 	Repo, SHA   string
 	Entries     []Entry
 	Unavailable bool
 	Why         string
+	Transient   bool
 }
 
 // Reader is the read of another repository, at a commit: *forge.GitHub through Other implements it
@@ -106,19 +113,23 @@ func (r *Resolver) Resolve(ctx context.Context, srcs []config.TrustedSource) []S
 func (r *Resolver) one(ctx context.Context, s config.TrustedSource) Source {
 	out := Source{Repo: s.Repo}
 	gone := func(why string) Source { out.Unavailable, out.Why = true, why; return out }
+	failed := func(why string, err error) Source {
+		out.Transient = err != nil && !errors.Is(err, ErrPermanent)
+		return gone(why)
+	}
 	if r.Public == nil || r.Reader == nil {
 		return gone(WhyNotPublic)
 	}
 	ok, err := r.Public.Public(ctx, s.Repo)
 	if err != nil {
-		return gone(WhyVisibility)
+		return failed(WhyVisibility, err)
 	}
 	if !ok {
 		return gone(WhyNotPublic)
 	}
 	sha, err := r.Reader.ResolveRef(ctx, s.Repo, s.Ref)
 	if err != nil || !skills.ValidCommit(sha) {
-		return gone(WhyRef)
+		return failed(WhyRef, err) // a reply that is not a commit is no transient failure
 	}
 	out.SHA = sha
 	key := s.Repo + "@" + sha + ":" + s.Path
@@ -129,7 +140,7 @@ func (r *Resolver) one(ctx context.Context, s config.TrustedSource) Source {
 	names, err := r.Reader.Tree(ctx, s.Repo, sha, s.Path)
 	if err != nil {
 		out.SHA = ""
-		return gone(WhyTree)
+		return failed(WhyTree, err)
 	}
 	names = names[:min(len(names), maxScanned)]
 	slices.Sort(names)
@@ -146,6 +157,7 @@ func (r *Resolver) one(ctx context.Context, s config.TrustedSource) Source {
 		}
 	}
 	// A read that failed may have hidden a good skill: that listing is this call's only.
+	out.Transient = partial
 	if ctx.Err() == nil && !partial {
 		r.put(key, out.Entries)
 	}

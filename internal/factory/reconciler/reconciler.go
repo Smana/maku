@@ -261,8 +261,11 @@ type Reconciler struct {
 	// SkillSources is a repository's trusted skill source resolver (D48), one per repository
 	// connection so its listings outlive a draft; nil, or a nil resolver, offers a draft no source.
 	SkillSources func(ctx context.Context, repository string) *skillsource.Resolver
-	Triage       triage.Triager
-	Metrics      metrics
+	// SourcesWait waits between two reads of the trusted sources until d passes or ctx ends;
+	// nil is a timer. Tests inject it.
+	SourcesWait func(ctx context.Context, d time.Duration) error
+	Triage      triage.Triager
+	Metrics     metrics
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
 	// fmetrics.Set implements it in Task 9; falls back to type-asserting Metrics).
 	RoutineMetrics interface {
