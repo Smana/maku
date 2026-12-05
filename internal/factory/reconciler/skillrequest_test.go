@@ -898,7 +898,9 @@ func TestTwoRefsOfOneSourceStayApart(t *testing.T) {
 
 type failingPublic struct{}
 
-func (failingPublic) Public(context.Context, string) (bool, error) { return false, errors.New("rate limited") }
+func (failingPublic) Public(context.Context, string) (bool, error) {
+	return false, errors.New("rate limited")
+}
 
 // A source whose visibility could not be read is named unavailable, not counted as not public.
 func TestAFailedVisibilityReadIsUnavailable(t *testing.T) {
