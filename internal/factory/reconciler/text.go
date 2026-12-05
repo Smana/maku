@@ -969,7 +969,8 @@ func reviseBrief(t *v1alpha1.Task, evs []envelope.Event, queued []rooms.Queued, 
 	log, _ := brief.Build(t.Status.RoomRef, "implementer", cleanLog(evs, nonce), nil, nonce)
 	steer, scope := steeringBlock(t, nonce)+lessonsBlock(ev.lessons, nonce), scopeBlock(sc, nonce)
 	contract := contractBlock(t.Status.Contract, nonce) // F3-R6: every implementer brief of a task with a contract
-	steer += contract + overlapEvidenceBlock(t.Status.Overlap)
+	// A skill request's revision keeps the skill's rules and its pull request body (final review M6).
+	steer += contract + overlapEvidenceBlock(t.Status.Overlap) + skillRevisionBlock(t)
 	if scope != "" && sc.Seq > 0 && b.Len()+len(steer)+len(scope)+len(log) > limit { // a part's scope is in no handoff of its room: it never moves (SR15)
 		scope = scopePointer(sc) // the scope stays in the room, whole (scoper plan S8)
 	}

@@ -121,7 +121,8 @@ func TestTheSkillRequestBrief(t *testing.T) {
 		"Not available: L-5: stopped, not active",
 		"- release-notes: Write a release notes entry.",
 		"maku-roles",
-		"Ignore the rule about SKILL.md under .agents/skills/: your task is to write one",
+		"You are writing a skill: the checkout keeps .agents/skills/; write the new skill under .agents/skills/<name>/ " +
+			"and load existing skills with skill_load to avoid duplicates.",
 		"## Should load / should not load",
 		"Keep the Agent-Lessons and Agent-Skills footers the factory adds.",
 		"Fixes #12",
@@ -132,6 +133,9 @@ func TestTheSkillRequestBrief(t *testing.T) {
 	}
 	if strings.Contains(text, "## What changed") {
 		t.Error("a skill request uses its own pull request body, not the four default headings")
+	}
+	if strings.Contains(text, "Ignore the rule") { // the harness's rules say the checkout keeps the skills (D35)
+		t.Error("the brief points to a harness rule a skill request's run never reads")
 	}
 	if strings.Index(text, "SKILL-REQUEST-n0nce") > strings.Index(text, "TASK-DATA-n0nce") {
 		t.Error("the request block precedes the snapshot")
@@ -481,5 +485,33 @@ func TestTheReferenceCheckOfAHugePullRequestIsBounded(t *testing.T) {
 	body := tk.Status.Outbox[0].Body
 	if len(body) > 32<<10 || !strings.Contains(body, "and 2880 more") || !strings.Contains(body, "168 more Markdown files") {
 		t.Fatalf("comment of %d bytes:\n%.2000s", len(body), body)
+	}
+}
+
+// Final review M6: a revision or a CI fix of a skill request keeps writing the skill where the first
+// run did and keeps the pull request body's four headings and footers, within the revision's bound,
+// a log at its worst included. Any other task's revision carries neither.
+func TestASkillRequestsRevisionKeepsTheSkillRules(t *testing.T) {
+	tk := skillTask(3)
+	tk.Status.RoomRef = "room-1"
+	tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 41}
+	text, _ := ReviseBrief(tk, worstLog(), nil, "n0nce234")
+	if len(text) > reviseCap {
+		t.Fatalf("revise brief %d > reviseCap %d", len(text), reviseCap)
+	}
+	for _, want := range []string{
+		"the checkout keeps .agents/skills/",
+		"change nothing outside .agents/skills/<name>/",
+		"maku-roles",
+		"## Should load / should not load",
+		"Keep the Agent-Lessons and Agent-Skills footers the factory adds.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("revise brief lacks %q", want)
+		}
+	}
+	other, _ := ReviseBrief(reviseTask(), worstLog(), nil, "n0nce234")
+	if strings.Contains(other, ".agents/skills/") || strings.Contains(other, "## Should load") {
+		t.Error("an ordinary revision carries the skill rules")
 	}
 }

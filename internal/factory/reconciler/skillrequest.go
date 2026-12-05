@@ -143,19 +143,34 @@ func (r *Reconciler) existingSkills(ctx context.Context, t *v1alpha1.Task) []Exi
 	return out
 }
 
-// skillRequestRules are the factory's own instructions for a generate request: trusted text, outside
-// the fence. They restate the spec's Validation table so the run writes a skill that will be offered.
-const skillRequestRules = "This task asks for one repository skill. Write exactly one skill and change nothing else:\n" +
-	"- Ignore the rule about SKILL.md under .agents/skills/: your task is to write one.\n" +
-	"- Create .agents/skills/<name>/SKILL.md. <name> is lowercase letters, digits and hyphens, at most 64 characters, and not the name of an existing skill.\n" +
-	"- Its YAML frontmatter has name (equal to <name>), description (one line, at most 512 bytes, saying what the skill does and when to use it) " +
+// skillShapeRules restate the spec's Validation table so the run writes a skill that will be offered:
+// the first brief and every revision of a skill request carry them.
+const skillShapeRules = "- Its YAML frontmatter has name (equal to <name>), description (one line, at most 512 bytes, saying what the skill does and when to use it) " +
 	"and metadata with maku-roles: \"implementer\". Add tester or reviewer to that string only when the request is about testing or reviewing.\n" +
 	"- SKILL.md is at most 32 KiB. Other files are optional: text only, at most 64 files, 256 KiB each and 1 MiB in all; " +
 	"no binaries, archives or symlinks. A script is run through its interpreter (bash scripts/check.sh), never by its executable bit.\n" +
+	"- Cite repository paths and task or make targets in backticks: the factory checks each one exists.\n"
+
+// skillRequestRules are the factory's own instructions for a generate request: trusted text, outside
+// the fence. The first line matches what the harness tells a run whose checkout keeps the skills
+// (skills_boot.py's CHECKOUT_KEPT, D35).
+const skillRequestRules = "This task asks for one repository skill. Write exactly one skill and change nothing else:\n" +
+	"- You are writing a skill: the checkout keeps .agents/skills/; write the new skill under .agents/skills/<name>/ " +
+	"and load existing skills with skill_load to avoid duplicates.\n" +
+	"- Create .agents/skills/<name>/SKILL.md. <name> is lowercase letters, digits and hyphens, at most 64 characters, and not the name of an existing skill.\n" +
+	skillShapeRules +
 	"- Before writing, read what the repository already documents on the topic (README, docs/, AGENTS.md, CLAUDE.md, " +
 	".github/agent-factory/steering/). The skill holds what a run could not find there, and points to the rest by path.\n" +
-	"- Turn each lesson below into the skill's procedure; do not drop one silently.\n" +
-	"- Cite repository paths and task or make targets in backticks: the factory checks each one exists.\n"
+	"- Turn each lesson below into the skill's procedure; do not drop one silently.\n"
+
+// skillRevisionRules are a skill request's revision and CI-fix briefs' own instructions (final review
+// M6): the run keeps writing the one skill where the first run did, and keeps the pull request body's
+// contract. Trusted, constant text: its size is fixed, so reviseCap's arithmetic holds.
+const skillRevisionRules = "This task writes one repository skill, and its pull request holds it. " +
+	"Keep to that skill:\n" +
+	"- As on the first run, the checkout keeps .agents/skills/: change nothing outside .agents/skills/<name>/, the skill's directory.\n" +
+	skillShapeRules +
+	"- " + skillPRBodyInstruction
 
 // skillPRBodyInstruction replaces prBodyInstruction for a skill request (skills design D14). The
 // footers carry what the run loaded and followed (D30), so the custom body must keep them.
@@ -165,12 +180,26 @@ const skillPRBodyInstruction = "Write the pull request body under four headings,
 	"two example tasks for each). A maintainer merges it; the factory never does. " +
 	"Keep the Agent-Lessons and Agent-Skills footers the factory adds.\n"
 
+// generatesSkill is whether t is a generate skill request.
+func generatesSkill(t *v1alpha1.Task) bool {
+	req := t.Spec.SkillRequest
+	return req != nil && req.Kind == v1alpha1.SkillRequestGenerate
+}
+
 // prBodyFor is the pull request body contract of t's first brief.
 func prBodyFor(t *v1alpha1.Task) string {
-	if req := t.Spec.SkillRequest; req != nil && req.Kind == v1alpha1.SkillRequestGenerate {
+	if generatesSkill(t) {
 		return skillPRBodyInstruction
 	}
 	return prBodyInstruction
+}
+
+// skillRevisionBlock is skillRevisionRules for a skill request's revision brief, "" for any other task.
+func skillRevisionBlock(t *v1alpha1.Task) string {
+	if !generatesSkill(t) {
+		return ""
+	}
+	return skillRevisionRules + "\n"
 }
 
 // skillRequestBlock is the request's data inside a SKILL-REQUEST-<nonce> fence, after the rules.
