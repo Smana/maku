@@ -266,6 +266,9 @@ function skillLink(repo: string, name: string): string {
   return `/learning?${new URLSearchParams({ repo, tab: "skills", skill: name })}`;
 }
 
+// draws numbers each host's latest renderSkillsTab call.
+const draws = new WeakMap<HTMLElement, number>();
+
 // renderSkillsTab draws the list, or one skill's detail, into host and resolves true once drawn.
 // isCurrent is the caller's guard against a newer load: once it is false, a fetch that returns
 // late draws nothing, so one repository's list never lands under another's picker. onRetry, when
@@ -274,6 +277,11 @@ function skillLink(repo: string, name: string): string {
 export async function renderSkillsTab(host: HTMLElement, repo: string, get: typeof fetch, setNotice: Notify, skill?: string,
   isCurrent: () => boolean = () => true, onRetry?: () => void): Promise<boolean> {
   const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, isCurrent, onRetry);
+  // Each draw of host takes the next number: a reload that answers after a newer one draws nothing.
+  const mine = (draws.get(host) ?? 0) + 1;
+  draws.set(host, mine);
+  const caller = isCurrent;
+  isCurrent = () => caller() && draws.get(host) === mine;
   try {
     if (skill) {
       const d = await fetchSkill(repo, skill, get);
@@ -281,8 +289,17 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       host.replaceChildren(...skillDetail(repo, d, get, setNotice, reload));
       return true;
     }
-    const [data, recs] = await Promise.all([fetchSkills(repo, get), fetchRecommendations(repo, get)]);
+    // Recommendations never hold up the list: it is drawn first, and their section fills a slot.
+    const recsP = fetchRecommendations(repo, get);
+    const data = await fetchSkills(repo, get);
     if (!isCurrent()) return false;
+    const slot = el("div", { className: "rec-slot" });
+    const fillRecs = async (): Promise<boolean> => {
+      const recs = await recsP;
+      if (!isCurrent()) return false;
+      slot.replaceWith(renderRecommended(repo, recs, get, setNotice, reload));
+      return true;
+    };
     if (!data.enabled) {
       const card = el("section", { className: "lessons-off" });
       card.append(el("h2", { textContent: "Skills need the factory" }),
@@ -295,8 +312,8 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       const empty = el("section", { className: "lessons-empty" });
       empty.append(el("h2", { textContent: "No run skills yet" }),
         el("p", { textContent: `Add a directory under .agents/skills/ on ${repo}'s default branch whose SKILL.md metadata has maku-roles, for example: maku-roles: "implementer tester".` }));
-      host.replaceChildren(renderRecommended(repo, recs, get, setNotice, reload), empty);
-      return true;
+      host.replaceChildren(slot, empty);
+      return fillRecs();
     }
     const viewer = data.viewer ?? { canStop: false, canResume: false };
     // The list opens with an h2 under the page's h1, naming the repository and the commit read.
@@ -319,8 +336,8 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(renderRecommended(repo, recs, get, setNotice, reload), heading, intro, rows);
-    return true;
+    host.replaceChildren(slot, heading, intro, rows);
+    return fillRecs();
   } catch (err) {
     if (!isCurrent()) return false;
     if (err instanceof SignInRequired) host.replaceChildren();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
-import { fileDraft, DraftOnGitHub, renderRecommended } from "../src/skill-recs";
+import { fileDraft, DraftOnGitHub, renderRecommended, withoutEvidence } from "../src/skill-recs";
 import { fetchRecommendations } from "../src/skills-api";
 
 function jsonResp(body: unknown, status = 200): Response {
@@ -205,5 +205,24 @@ describe("fix round 1", () => {
     expect(data.unavailable).toBe(true);
     const host = renderRecommended("Smana/maku", data, get as unknown as typeof fetch, () => {}, () => {});
     expect(host.textContent).toContain("could not be read right now");
+  });
+});
+
+describe("the GitHub form for a long draft", () => {
+  it("drops the Evidence section only, keeping the sections after it", () => {
+    const body = "skill: generate x\n\n## Goal\n\ng\n\n## Evidence\n\n- a\n- b\n\n## Scope\n\ns";
+    expect(withoutEvidence(body)).toBe("skill: generate x\n\n## Goal\n\ng\n\n## Scope\n\ns");
+    expect(withoutEvidence("a\n\n## Evidence\n\n- e")).toBe("a\n");
+    expect(withoutEvidence("no evidence")).toBe("no evidence");
+  });
+
+  it("builds a form URL that keeps the Scope past a long Evidence list", async () => {
+    const body = "skill: generate x\n\n## Evidence\n\n" + "- evidence line\n".repeat(1000) + "\n## Scope\n\nkeep me";
+    const get = vi.fn(async () => jsonResp({ error: "not_linked", message: "link" }, 403));
+    const err = await fileDraft("Smana/maku", { title: "t", body }, get as unknown as typeof fetch).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DraftOnGitHub);
+    const sent = new URL((err as DraftOnGitHub).url).searchParams.get("body") ?? "";
+    expect(sent).toContain("## Scope\n\nkeep me");
+    expect(sent).not.toContain("## Evidence");
   });
 });

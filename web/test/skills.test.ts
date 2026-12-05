@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { mountLessonsPage } from "../src/lessons";
+import { renderSkillsTab } from "../src/skills";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -238,5 +239,46 @@ describe("Skills tab with recommendations down", () => {
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
     expect(app.querySelectorAll(".skill-row")).toHaveLength(1);
     expect(app.querySelector(".skills-recommended")?.textContent).toContain("could not be read right now");
+  });
+});
+
+describe("Skills tab loading", () => {
+  it("draws the list before the recommendations answer, then fills their section", async () => {
+    let answer: (r: Response) => void = () => {};
+    const recsAnswer = new Promise<Response>((r) => { answer = r; });
+    const get = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/skills/recommendations?")) return recsAnswer;
+      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill()] });
+      return jsonResp({}, 404);
+    });
+    const host = document.createElement("div");
+    const done = renderSkillsTab(host, "Smana/maku", get as unknown as typeof fetch, () => {});
+    await vi.waitFor(() => expect(host.querySelectorAll(".skill-row")).toHaveLength(1));
+    expect(host.querySelector(".rec-slot")).not.toBeNull();
+    answer(jsonResp({ enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
+      cards: [{ key: "ci_check:lint", rule: "ci_check", suggestion: "A skill for lint", model: false, removal: false, evidence: [], ids: ["x"], prompt: "p" }] }));
+    await expect(done).resolves.toBe(true);
+    expect(host.querySelector(".rec-slot")).toBeNull();
+    expect(host.textContent).toContain("A skill for lint");
+  });
+
+  it("lets no older load draw over a newer one on the same host", async () => {
+    let first: (r: Response) => void = () => {};
+    let calls = 0;
+    const list = (name: string) => jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: false, canResume: false }, skills: [skill({ name })] });
+    const get = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/skills/recommendations?")) return jsonResp({ enabled: false });
+      if (url.startsWith("/api/skills?")) {
+        calls++;
+        return calls === 1 ? new Promise<Response>((r) => { first = r; }) : list("newer");
+      }
+      return jsonResp({}, 404);
+    });
+    const host = document.createElement("div");
+    const older = renderSkillsTab(host, "Smana/maku", get as unknown as typeof fetch, () => {});
+    await renderSkillsTab(host, "Smana/maku", get as unknown as typeof fetch, () => {});
+    first(list("older"));
+    await expect(older).resolves.toBe(false);
+    expect(host.querySelector(".skill-row h3")?.textContent).toBe("newer");
   });
 });

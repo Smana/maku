@@ -57,8 +57,17 @@ function issueURL(repo: string, draft: { title: string; body: string }): string 
   const build = (body: string) => `https://github.com/${encodeURIComponent(owner ?? "")}/${encodeURIComponent(name ?? "")}/issues/new?${
     new URLSearchParams({ title: draft.title, body, labels: triggerLabel })}`;
   const url = build(draft.body);
-  // A long Evidence list would overflow GitHub's URL limit: the form then carries the rest of the draft.
-  return url.length <= maxIssueURL ? url : build(draft.body.split("\n## Evidence")[0]);
+  // A long Evidence list would overflow GitHub's URL limit: the form then drops that section alone
+  // and keeps every other one, before and after it.
+  return url.length <= maxIssueURL ? url : build(withoutEvidence(draft.body));
+}
+
+/** withoutEvidence is body without its "## Evidence" section, up to the next "## " heading. */
+export function withoutEvidence(body: string): string {
+  const at = body.indexOf("\n## Evidence");
+  if (at < 0) return body;
+  const next = body.indexOf("\n## ", at + 1);
+  return next < 0 ? body.slice(0, at) : body.slice(0, at) + body.slice(next);
 }
 
 /** fileDraft files draft on repo through the hand-off; DraftOnGitHub when this sign-in cannot start one. */

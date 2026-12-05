@@ -84,8 +84,8 @@ export interface RecsResponse {
 }
 export interface FindMoreResult { outcome: string; cards: RecCard[] }
 
-// The broker encodes a draft as skillrec.Issue, whose fields carry no JSON tags (Title, Body):
-// both spellings are read so the card works either way.
+// The broker encodes a draft as skillrec.Issue, with JSON tags (title, body); an older broker sent
+// its untagged field names (Title, Body), so both spellings are still read.
 function draftOf(d: unknown): RecCard["draft"] {
   if (!d || typeof d !== "object") return undefined;
   const o = d as Record<string, unknown>;
