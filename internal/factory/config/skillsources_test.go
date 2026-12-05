@@ -28,6 +28,8 @@ func TestTrustedSourcesConfig(t *testing.T) {
 		"path with dot dot":       {block: src("    - repo: acme/s\n      path: a/../b\n"), wantErr: "skills.trustedSources[0].path"},
 		"path leading slash":      {block: src("    - repo: acme/s\n      path: /skills\n"), wantErr: "skills.trustedSources[0].path"},
 		"ref with dot dot":        {block: src("    - repo: acme/s\n      ref: a..b\n"), wantErr: "skills.trustedSources[0].ref"},
+		"ref empty segment":       {block: src("    - repo: acme/s\n      ref: a//b\n"), wantErr: "skills.trustedSources[0].ref"},
+		"ref traversal":           {block: src("    - repo: acme/s\n      ref: a/../b\n"), wantErr: "skills.trustedSources[0].ref"},
 		"nine sources":            {block: src(nine.String()), wantErr: "at most 8"},
 		"duplicate repo and path": {block: src("    - repo: acme/s\n      path: skills\n    - repo: Acme/S\n      path: skills\n"), wantErr: "listed twice"},
 		"same repo other path":    {block: src("    - repo: acme/s\n      path: a\n    - repo: acme/s\n      path: b\n")},

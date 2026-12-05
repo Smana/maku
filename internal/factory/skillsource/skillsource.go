@@ -14,7 +14,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -125,45 +124,52 @@ func (r *Resolver) one(ctx context.Context, s config.TrustedSource) Source {
 		out.SHA = ""
 		return gone(WhyTree)
 	}
+	names = names[:min(len(names), maxScanned)]
 	slices.Sort(names)
 	names = slices.Compact(names)
+	partial := false
 	for i, name := range names {
 		if i >= maxScanned || len(out.Entries) >= MaxPerSource || ctx.Err() != nil {
 			break
 		}
-		if e, ok := r.entry(ctx, s, sha, name); ok {
+		e, ok, failed := r.entry(ctx, s, sha, name)
+		partial = partial || failed
+		if ok {
 			out.Entries = append(out.Entries, e)
 		}
 	}
-	if ctx.Err() == nil {
+	// A read that failed may have hidden a good skill: that listing is this call's only.
+	if ctx.Err() == nil && !partial {
 		r.put(key, out.Entries)
 	}
 	return out
 }
 
 // entry reads one skill's SKILL.md; ok is false for anything that is not a well-formed skill.
-func (r *Resolver) entry(ctx context.Context, s config.TrustedSource, sha, name string) (Entry, bool) {
+func (r *Resolver) entry(ctx context.Context, s config.TrustedSource, sha, name string) (e Entry, ok, failed bool) {
 	if !skills.ValidName(name) {
-		return Entry{}, false
+		return Entry{}, false, false
 	}
 	dir := name
 	if s.Path != "" {
 		dir = s.Path + "/" + name
 	}
 	b, found, err := r.Reader.File(ctx, s.Repo, sha, dir+"/"+skills.SkillFile)
-	if err != nil || !found || len(b) > skills.MaxSkillMD {
-		return Entry{}, false
+	if err != nil {
+		return Entry{}, false, true
+	}
+	if !found || len(b) > skills.MaxSkillMD {
+		return Entry{}, false, false
 	}
 	// A skill not marked for Maku's runs is still a source: ErrRoles is no reason to leave it out.
 	fm, err := skills.Parse(string(b))
 	if err != nil && !errors.Is(err, skills.ErrRoles) {
-		return Entry{}, false
+		return Entry{}, false, false
 	}
-	if fm.Name != name || fm.Description == "" || len(fm.Description) > skills.MaxDescription ||
-		strings.ContainsAny(fm.Description, "\x00") {
-		return Entry{}, false
+	if fm.Name != name || fm.Description == "" || len(fm.Description) > skills.MaxDescription {
+		return Entry{}, false, false
 	}
-	return Entry{Repo: s.Repo, SHA: sha, Path: dir, Name: fm.Name, Description: fm.Description}, true
+	return Entry{Repo: s.Repo, SHA: sha, Path: dir, Name: fm.Name, Description: fm.Description}, true, false
 }
 
 func (r *Resolver) cached(key string) ([]Entry, bool) {

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Smana/maku/internal/skills"
+
 	"github.com/google/go-github/v92/github"
 	"github.com/shurcooL/githubv4"
 )
@@ -1829,17 +1831,13 @@ func (g *GitHub) DefaultBranchHead(ctx context.Context) (string, error) {
 	return sha, nil
 }
 
-// refRE is a branch, tag or "HEAD" as one path segment of a commits read: no slash, space or ".." is
-// reachable, so a ref cannot steer the request to another route.
-var refRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-
 // ResolveRef is ref's commit as a bare sha, one commits read; an empty ref is the default branch's
 // head. Anything but a full lowercase sha is an error, as DefaultBranchHead's.
 func (g *GitHub) ResolveRef(ctx context.Context, ref string) (string, error) {
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if !refRE.MatchString(ref) || strings.Contains(ref, "..") {
+	if !skills.ValidRef(ref) {
 		return "", fmt.Errorf("forge: %q is not a ref name", ref)
 	}
 	sha, _, err := g.rest.Repositories.GetCommitSHA1(ctx, g.owner, g.name, ref, "")

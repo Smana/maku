@@ -54,6 +54,45 @@ func (f *fakeReader) File(_ context.Context, repo, sha, path string) ([]byte, bo
 	return b, ok, nil
 }
 
+// failOnce makes the first SKILL.md read fail, as a transient GitHub error does.
+type flaky struct {
+	*fakeReader
+	failed bool
+}
+
+func (f *flaky) File(ctx context.Context, repo, sha, path string) ([]byte, bool, error) {
+	if !f.failed {
+		f.failed = true
+		return nil, false, errors.New("transient")
+	}
+	return f.fakeReader.File(ctx, repo, sha, path)
+}
+
+func TestAFailedReadIsNeverCached(t *testing.T) {
+	f := newFake()
+	manySkills(f, "acme/a", 1, 'a')
+	r := &Resolver{Reader: &flaky{fakeReader: f}, Public: fakePublic{public: map[string]bool{"acme/a": true}}}
+	if got := r.Resolve(t.Context(), []config.TrustedSource{src("acme/a")}); len(got[0].Entries) != 0 {
+		t.Fatalf("first: %+v", got)
+	}
+	if got := r.Resolve(t.Context(), []config.TrustedSource{src("acme/a")}); len(got[0].Entries) != 1 {
+		t.Fatalf("second: %+v", got)
+	}
+}
+
+func TestTreeIsCappedBeforeItIsSorted(t *testing.T) {
+	f := newFake()
+	manySkills(f, "acme/a", 1, 'a')
+	for i := range 1000 {
+		f.dirs["acme/a:skills"] = append(f.dirs["acme/a:skills"], fmt.Sprintf("x%04d", i))
+	}
+	(&Resolver{Reader: f, Public: fakePublic{public: map[string]bool{"acme/a": true}}}).
+		Resolve(t.Context(), []config.TrustedSource{src("acme/a")})
+	if f.reads > maxScanned {
+		t.Fatalf("%d reads", f.reads)
+	}
+}
+
 type fakePublic struct {
 	public map[string]bool
 	err    error

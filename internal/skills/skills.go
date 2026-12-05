@@ -84,6 +84,16 @@ var (
 // ValidName is the Agent Skills name rule: lowercase letters, digits and hyphens, 1 to 64.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 
+var refRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+
+// ValidRef is a branch or tag name a factory may resolve on another repository: 1 to 128 of letters,
+// digits, ".", "_", "-" and "/", starting with a letter or digit, with no "..", no empty segment
+// and no trailing slash. The one rule the config and the forge share.
+func ValidRef(ref string) bool {
+	return refRE.MatchString(ref) && !strings.Contains(ref, "..") && !strings.Contains(ref, "//") &&
+		!strings.HasSuffix(ref, "/")
+}
+
 // ValidCommit is a full lowercase commit id.
 func ValidCommit(c string) bool { return commitRE.MatchString(c) }
 

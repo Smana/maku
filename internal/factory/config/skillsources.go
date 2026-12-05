@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/Smana/maku/internal/skills"
 )
 
 // MaxTrustedSources bounds skills.trustedSources: every source costs a visibility read, a ref
@@ -14,7 +16,6 @@ const MaxTrustedSources = 8
 
 var (
 	trustedRepoRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
-	trustedRefRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 )
 
 // SkillsConfig is the factory's run-skills settings (plan 4): off unless it names a source.
@@ -64,7 +65,7 @@ func (c *Config) validateSkills(bad func(string, ...any)) {
 		if !repoOK {
 			bad("%s.repo %q is not owner/name", at, s.Repo)
 		}
-		if s.Ref != "" && (!trustedRefRE.MatchString(s.Ref) || strings.Contains(s.Ref, "..")) {
+		if s.Ref != "" && !skills.ValidRef(s.Ref) {
 			bad("%s.ref %q is not a branch or tag name", at, s.Ref)
 		}
 		if !cleanSourcePath(s.Path) {

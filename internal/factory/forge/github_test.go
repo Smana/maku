@@ -937,6 +937,8 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			_, _ = io.WriteString(w, `{"status":"weird","files":[]}`)
 		case "anc...empty":
 			_, _ = io.WriteString(w, `{"files":[]}`)
+		case "main...1a2b3c4d5e6f00000000000000000000000000aa": // CompareFiles: a diverged pull request head
+			_, _ = io.WriteString(w, `{"status":"diverged","total_commits":2,"files":[{"filename":".agents/skills/a/SKILL.md","status":"added"},{"filename":"b.md","previous_filename":"a.md","status":"renamed"}]}`)
 		case "main...nobase": // a compare without a merge base cannot say which side is the PR's.
 			_, _ = io.WriteString(w, `{"files":[{"filename":"docs/b.md","status":"modified"}]}`)
 		default: // mid...new: GitHub's cap of 300 files, so more changed files are unread.
@@ -3107,9 +3109,17 @@ func TestOtherRefusesWhatIsNotOwnerName(t *testing.T) {
 
 func TestResolveRefRefusesAStrayRef(t *testing.T) {
 	r := newRig(t)
-	for _, ref := range []string{"a/b", "..", "a..b", "-x", "a b", strings.Repeat("a", 200)} {
+	for _, ref := range []string{"a/../b", "a//b", "/a", "a/", "..", "a..b", "-x", "a b", strings.Repeat("a", 200)} {
 		if _, err := r.g.ResolveRef(t.Context(), ref); err == nil {
 			t.Errorf("ResolveRef(%q) accepted", ref)
 		}
+	}
+}
+
+func TestResolveRefAcceptsASlashedRef(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	r := ghFake(t, map[string]string{"/repos/Smana/demo/commits/release/v1": sha})
+	if got, err := r.g.ResolveRef(t.Context(), "release/v1"); err != nil || got != sha {
+		t.Fatalf("%q %v", got, err)
 	}
 }
