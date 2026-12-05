@@ -936,7 +936,7 @@ const (
 )
 
 // PullFiles lists the files a pull request changed, with their patches. GitHub lists 3,000 at
-// most, so a list that reaches it may be missing files and is an error.
+// most, so a list that reaches it may be missing files and is ErrDiffTooLarge.
 func (g *GitHub) PullFiles(ctx context.Context, number int) ([]FilePatch, error) {
 	var out []FilePatch
 	opt := &github.ListOptions{PerPage: 100}
@@ -958,7 +958,7 @@ func (g *GitHub) PullFiles(ctx context.Context, number int) ([]FilePatch, error)
 		}
 		opt.Page = resp.NextPage
 	}
-	return nil, fmt.Errorf("forge: pull request #%d lists %d files, GitHub's cap: files past it are unread", number, filesCap)
+	return nil, fmt.Errorf("%w: pull request #%d lists %d files, GitHub's cap: files past it are unread", ErrDiffTooLarge, number, filesCap)
 }
 
 // patchMissing: GitHub gave no patch for a file whose lines may have changed. A rename, a copy or

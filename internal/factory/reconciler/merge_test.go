@@ -1130,12 +1130,14 @@ func TestAHumanCommitUnderAnApprovalIsHandedOffByHand(t *testing.T) {
 }
 
 // Final review I1: a page-filling diff hands a class's decision off patch_too_large, saying
-// "approve"; the approval that follows arms on the human's judgement without reading the diff
-// again, so it merges instead of handing the same head off once more.
+// "approve"; the approval that follows arms on the human's judgement without comparing the diff
+// again, so it merges instead of handing the same head off once more. Only GitHub's list of the
+// pull request's files is read, for the paths no approval covers (D22).
 func TestAnApprovalMergesAPatchTooLargeToRead(t *testing.T) {
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
 	g.f.SetDiffError(fmt.Errorf("wrapped: %w", forge.ErrDiffTooLarge))
+	g.f.SetPullFiles(12, forge.FilePatch{Path: testFile, Status: "modified"})
 	g.f.SetChecks(12, green("SUCCESS"))
 	got := g.reconcile(t, "3buqdlot", 1)
 	if got.Status.Phase != v1alpha1.PhaseAwaitingHuman || got.Status.Reason != "patch_too_large" {

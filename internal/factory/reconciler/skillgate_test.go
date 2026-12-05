@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -62,5 +63,113 @@ func TestTheGateChecksASkillRequestsReferencesAtTheHeadItHandsOff(t *testing.T) 
 	}
 	if len(count.got) != 0 {
 		t.Fatalf("counted %v at the gate", count.got)
+	}
+}
+
+// D22, any path: no decision arms a pull request whose diff it did not read, so no head that
+// touches .agents/skills/ is armed. Two arms used to skip the read: the one-policy path on a class
+// with no condition on the diff (the unbounded revert class MR6 exempts), and a maintainer's
+// approval with policy-bot on. Each reads the diff now; without a skill the decision is unchanged.
+func TestNoArmSkipsTheDiffOfASkillChange(t *testing.T) {
+	skill := map[string]string{".agents/skills/chart-changes/SKILL.md": "---\nname: chart-changes\n---\n"}
+	docs := map[string]string{testFile: "[x](https://example.com/new)"}
+	for name, c := range map[string]struct {
+		approved bool
+		head     map[string]string
+		armed    bool
+		reason   string
+	}{
+		"revert class, a skill":              {false, skill, false, "skill_path"},
+		"revert class, no skill":             {false, docs, true, ""},
+		"approved with policy-bot, a skill":  {true, skill, false, "skill_path"},
+		"approved with policy-bot, no skill": {true, docs, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			repo := &g.r.Cfg.Current().Repositories[0]
+			g.f.SetFiles(map[string]string{testFile: "[x](https://example.com/old)"}, c.head)
+			g.f.SetChecks(12, green("SUCCESS"))
+			if c.approved { // the approval is there at the first decision: front arms on it
+				repo.Merge.ApproveToMerge = true // policy-bot stays on: mergeRig's default
+				approve(g, t, 77, "abc")
+			} else {
+				g.patch(t, func(tk *v1alpha1.Task) { // the one-policy path on the unbounded revert class
+					tk.Spec.PredictedClass, tk.Spec.Template = "revert", "pair"
+					tk.Spec.Findings = []v1alpha1.Finding{{File: testFile, URL: "https://example.com/old"}}
+					tk.Status.Verdict = "approve"
+					tk.Status.Runs = append(tk.Status.Runs,
+						v1alpha1.RunRecord{ID: rid(1), Role: "reviewer", Trigger: "review", Phase: "Succeeded", Verdict: "approve", HeadSHA: "abc"})
+				})
+			}
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if armed := len(g.f.Armed()) != 0 || tk.Status.Phase == v1alpha1.PhaseAutoMerging; armed != c.armed {
+				t.Fatalf("armed=%v (%s/%s %v), want %v", armed, tk.Status.Phase, tk.Status.Reason, g.f.Armed(), c.armed)
+			}
+			if !c.armed && tk.Status.Reason != c.reason {
+				t.Fatalf("held as %s/%s, want %s", tk.Status.Phase, tk.Status.Reason, c.reason)
+			}
+		})
+	}
+}
+
+// D22, any path: the merger's green revert reads its diff too. One that touches .agents/skills/,
+// or whose diff cannot be read whole, stays with a maintainer; any other merges at its head.
+func TestAGreenRevertOfASkillChangeIsNotMerged(t *testing.T) {
+	for name, c := range map[string]struct {
+		head   map[string]string
+		err    error
+		merged bool
+	}{
+		"a skill":          {head: map[string]string{".agents/skills/chart-changes/SKILL.md": "x"}},
+		"a diff too large": {head: map[string]string{testFile: "y"}, err: forge.ErrDiffTooLarge},
+		"no skill":         {head: map[string]string{testFile: "y"}, merged: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseReverted)
+			pr := forge.PR{Number: 901, NodeID: "PR_revert", State: "OPEN", Author: "ogenki-agent-merger[bot]", BaseRef: "main",
+				HeadRef: "revert-12-head", HeadSHA: "r1"}
+			g.f.SetPR(pr)
+			g.f.SetActivity(pr.HeadRef, forge.Push{Type: "branch_creation", Actor: "ogenki-agent-merger[bot]", After: "r1"})
+			g.f.SetChecks(901, green("SUCCESS"))
+			g.f.SetFiles(map[string]string{testFile: "x"}, c.head)
+			if c.err != nil {
+				g.f.SetDiffError(c.err)
+			}
+			var tk v1alpha1.Task
+			_ = g.c.Get(t.Context(), keyFor("3buqdlot"), &tk)
+			tk.Status.PullRequest.RevertNumber, tk.Status.PullRequest.RevertHeadSHA = 901, "r1"
+			merged, err := g.r.mergeGreenRevert(t.Context(), g.r.Cfg.Current(), &tk, pr)
+			if err != nil || merged != c.merged || (len(g.f.Armed()) != 0) != c.merged {
+				t.Fatalf("merged %v err %v calls %q, want merged %v", merged, err, g.f.Armed(), c.merged)
+			}
+		})
+	}
+}
+
+// D22 on Final review I1's path: an approved head too large to compare is read on GitHub's list
+// of its files. A skill on the list, or a list cut at GitHub's cap, is never armed.
+func TestAnApprovedPatchTooLargeIsReadOnItsFileList(t *testing.T) {
+	for name, c := range map[string]struct {
+		files  []forge.FilePatch
+		err    error
+		reason string
+	}{
+		"a skill on the list":   {files: []forge.FilePatch{{Path: ".agents/skills/chart-changes/SKILL.md", Status: "added"}}, reason: "skill_path"},
+		"a rename from a skill": {files: []forge.FilePatch{{Path: "docs/x.md", Previous: ".agents/skills/a/SKILL.md", Status: "renamed"}}, reason: "skill_path"},
+		"a list cut at its cap": {err: fmt.Errorf("wrapped: %w", forge.ErrDiffTooLarge), reason: "patch_too_large"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+			g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+			g.f.SetDiffError(fmt.Errorf("wrapped: %w", forge.ErrDiffTooLarge))
+			g.f.SetPullFiles(12, c.files...)
+			g.f.FailPullFiles(12, c.err)
+			g.f.SetChecks(12, green("SUCCESS"))
+			approve(g, t, 77, "abc")
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if len(g.f.Armed()) != 0 || tk.Status.Reason != c.reason {
+				t.Fatalf("%s/%s armed %v, want held as %s", tk.Status.Phase, tk.Status.Reason, g.f.Armed(), c.reason)
+			}
+		})
 	}
 }
