@@ -19,10 +19,14 @@ lessons: L-3 L-7
 ```
 
 The `lessons:` line is optional; see [Codify lessons into a skill](#codify-lessons-into-a-skill). The
-rest of the body has three sections: `## Goal` (the sentence), `## Requirements` and
-`## Acceptance check`. The UI button files this issue for you. When you sign in locally rather than
-through your own GitHub account, the button opens GitHub's new-issue form pre-filled with the same
-title and body, and you submit and label it there.
+rest of the body has four sections: `## Goal` (the sentence), `## Requirements`, `## Scope`
+(``Touches: `.agents/skills/<name>/` only.``) and `## Acceptance check`. The UI button files this
+issue for you.
+
+When the hand-off cannot start a task for you, the button gives you a link to GitHub's new-issue form
+instead, filled in with the same title and body and the `factory/ready` label. This happens when you
+sign in locally rather than through your own GitHub account, or when Maku cannot check your access to
+the repository. A maintainer submits the issue there.
 
 The factory acts only on a maintainer's request. It starts one implementer run in the `skill` class,
 which reads what the repository already documents and opens a pull request adding one directory under
@@ -34,11 +38,14 @@ cites, found or missing at the pull request's head, and a validation line for ea
 the pull request writes: whether the skill would be offered, or the rule it breaks. The check informs
 and never blocks. A missing path is for the reviewer to judge.
 
-The pull request is always held for a maintainer with reason `skill_path`: Maku never merges a change
-to `.agents/skills/`. A skill is offered to runs from the first run after the merge, and only if its
+The pull request is always held for a maintainer: Maku never merges a change to `.agents/skills/`.
+The hold's reason is usually `skill_path`, but another hold reason, such as `no_policy_matched`, can
+show instead. A skill is offered to runs from the first run after the merge, and only if its
 `SKILL.md` has `maku-roles`.
 
-From the CLI or an MCP client, hand off a drafted issue in the same shape.
+From the CLI or an MCP client, hand off a drafted issue in the same shape: keep the `skill:` line
+first and the `## Scope` section. Without a scope, the hand-off asks which files the change touches.
+The answer goes below the request lines, so the issue is still a skill request.
 
 The factory answers a request it will not act on with a comment and removes the label:
 

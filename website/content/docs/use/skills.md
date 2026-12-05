@@ -149,8 +149,8 @@ A skill that breaks a rule is not offered; `skills_pinned` names it with its cod
 To have the factory draft a skill as a pull request, see [Request a skill](request-a-skill.md).
 
 A pull request an agent opens that adds, changes, renames or removes anything under
-`.agents/skills/` is held for a maintainer with reason `skill_path`. Skills change only by a
-maintainer's merge.
+`.agents/skills/` is held for a maintainer, usually with reason `skill_path`. Skills change only by
+a maintainer's merge.
 
 ## Limits
 
