@@ -427,6 +427,9 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	// Search rides every implementer claim of a task triaged with it (v3 feature 5, ST9), the loop's
 	// keys only when its loop is on.
 	s.Search = t.Spec.Search && s.Role == "implementer"
+	// A skill request's implementer writes .agents/skills/, so its checkout keeps it (D35); every
+	// other claim leaves it out (D29).
+	s.SkillsCheckout = t.Spec.SkillRequest != nil && s.Role == "implementer"
 	source := r.pinModel(cfg, t, &s)
 	wf := r.workflow(cfg, t)
 	if eff := cfg.EffortFor(wf, cmp.Or(s.Persona, s.Role)); eff != "" {

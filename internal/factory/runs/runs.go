@@ -101,6 +101,9 @@ const (
 	// AnnLessons carries the comma-joined recalled lesson IDs (e.g. L-12,L-15) for the run pod
 	// env AGENT_LESSONS and PR provenance footer Agent-Lessons. CREATE only.
 	AnnLessons = "agents.ogenki.io/lessons"
+	// AnnSkillsCheckout "1" keeps .agents/skills/ in a skill-request run's checkout (skills design
+	// D35): the run-controller hands the harness AGENT_SKILLS_CHECKOUT=1. CREATE only.
+	AnnSkillsCheckout = "agents.ogenki.io/skills-checkout"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -202,6 +205,9 @@ type Spec struct {
 	Routine, RoutinePromptSHA string
 	// Lessons holds recalled lesson IDs (e.g. L-12, L-15) written as AnnLessons at CREATE only.
 	Lessons []string
+	// SkillsCheckout writes AnnSkillsCheckout "1" at CREATE only: a skill-request run, which writes
+	// .agents/skills/, keeps that directory in its checkout (D35). Every other run leaves it out (D29).
+	SkillsCheckout bool
 	// Size is spec.size, small when empty; Image is spec.image, the harness image when empty: the
 	// repository's runtime (developer review gap 2).
 	Size, Image string
@@ -481,6 +487,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if len(s.Lessons) > 0 {
 		ann[AnnLessons] = strings.Join(s.Lessons, ",")
 	}
+	if s.SkillsCheckout {
+		ann[AnnSkillsCheckout] = "1"
+	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
 		slices.Sort(types)
@@ -732,7 +741,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 		return err
 	}
 	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
-		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
+		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnSkillsCheckout, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
 		}

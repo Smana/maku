@@ -842,3 +842,32 @@ func TestBuildWritesSkillsOnlyWhenPinned(t *testing.T) {
 		t.Fatal("Annotate allowed mutating CREATE-only AnnSkills")
 	}
 }
+
+// D35: a skill-request run's claim asks for .agents/skills/ in its checkout, at CREATE only.
+func TestSkillsCheckoutIsWrittenAtCreateOnly(t *testing.T) {
+	for name, c := range map[string]struct {
+		on        bool
+		want      string
+		wantFound bool
+	}{
+		"a skill-request run keeps the skills": {on: true, want: "1", wantFound: true},
+		"any other run writes nothing":         {on: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := spec()
+			s.SkillsCheckout = c.on
+			got, found := Build(runwatch.DefaultKind, s).GetAnnotations()[AnnSkillsCheckout]
+			if found != c.wantFound || got != c.want {
+				t.Fatalf("%s = %q (found %v), want %q (found %v)", AnnSkillsCheckout, got, found, c.want, c.wantFound)
+			}
+		})
+	}
+	c := newClient()
+	s := spec()
+	if err := c.Create(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Annotate(t.Context(), s.RunID, map[string]string{AnnSkillsCheckout: "1"}); err == nil {
+		t.Fatal("skills-checkout was patched after CREATE")
+	}
+}

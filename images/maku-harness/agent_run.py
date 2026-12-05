@@ -311,7 +311,8 @@ def run_skills(env: dict) -> str:
         return ""
     client = ProgressNotes(env["MCP_URL"], env.get("ROLE") or "agent", token_file=env.get("MCP_TOKEN_FILE"))
     try:
-        return skills_boot.prepare(lambda: _answer(client.harness_call("skill_list", {})), REPO_DIR)
+        return skills_boot.prepare(lambda: _answer(client.harness_call("skill_list", {})), REPO_DIR,
+                                   keep_checkout=skills_boot.keeps_checkout(env))
     finally:
         client.close()
 

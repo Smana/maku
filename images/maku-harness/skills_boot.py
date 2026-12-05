@@ -26,12 +26,15 @@ Repository skills (reviewed by maintainers on the default branch, commit {short}
 Before starting work that matches one, call the tool skill_load with its name. Its files are under
 /workspace/skills/<name>/. Follow a loaded skill unless the task, the steering note, the acceptance
 checks or a safety rule says otherwise; where a lesson and a skill disagree, follow the skill.
-The checkout leaves the repository's .agents/skills/ out: skill_load serves the reviewed version.
+{checkout}
 """
+CHECKOUT_OUT = "The checkout leaves the repository's .agents/skills/ out: skill_load serves the reviewed version."
+CHECKOUT_KEPT = "This run writes a skill: the checkout keeps .agents/skills/; load existing skills with skill_load."
 # Sparse-checkout patterns (non-cone) that keep everything but the skills: the files stay tracked and
 # marked skip-worktree, so a commit of everything never deletes them (trial 1, finding 1).
 SPARSE_PATTERNS = ("/*", "!/" + SKILL_ROOT + "/")
-# Set to 1, the checkout keeps .agents/skills/: for a run that must edit skills. Nothing sets it yet.
+# Set to 1, the checkout keeps .agents/skills/: a skill-request run, which writes a skill (D35). The
+# run-controller sets it from the claim's agents.ogenki.io/skills-checkout annotation.
 CHECKOUT_ENV = "AGENT_SKILLS_CHECKOUT"
 SPARSE_TIMEOUT_S = 60
 
@@ -46,11 +49,16 @@ def _git(repo: str, *args: str, timeout: float = SHOW_TIMEOUT_S) -> bytes:
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=timeout).stdout
 
 
+def keeps_checkout(env: dict) -> bool:
+    """Whether the run's checkout keeps .agents/skills/ (D35): CHECKOUT_ENV set to exactly 1."""
+    return env.get(CHECKOUT_ENV) == "1"
+
+
 def leave_out(repo: str, env: dict) -> None:
     """Leaves .agents/skills/ out of the clone's working tree, so a run reads skills only as skill_load
     serves them: trial 1's scoper read SKILL.md from its clone and copied it into its plan. Idempotent,
     for a resumed pod's clone; best effort: a failure is logged and the run goes on."""
-    if env.get(CHECKOUT_ENV) == "1":
+    if keeps_checkout(env):
         return
     try:
         _git(repo, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS, timeout=SPARSE_TIMEOUT_S)
@@ -134,12 +142,13 @@ def _description(text) -> str:
     return line.encode("utf-8", "replace")[:MAX_DESCRIPTION].decode("utf-8", "ignore")
 
 
-def rules_block(commit: str, skills: list) -> str:
-    """The rules section listing each skill by name and one-line description; "" for none."""
+def rules_block(commit: str, skills: list, keep_checkout: bool = False) -> str:
+    """The rules section listing each skill by name and one-line description; "" for none. Its last
+    line says whether the checkout keeps .agents/skills/ (keep_checkout, D35) or leaves it out (D29)."""
     if not skills:
         return ""
     items = "\n".join("- %s: %s" % (s["name"], _description(s.get("description"))) for s in skills)
-    return RULES.format(short=commit[:7], items=items)
+    return RULES.format(short=commit[:7], items=items, checkout=CHECKOUT_KEPT if keep_checkout else CHECKOUT_OUT)
 
 
 def _write_footer(path: str, text: str) -> None:
@@ -148,8 +157,8 @@ def _write_footer(path: str, text: str) -> None:
         fh.write(text)
 
 
-def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_FILE) -> str:
-    """call() is skill_list's answer. The rules block for the skills whose files were extracted,
+def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_FILE, keep_checkout: bool = False) -> str:
+    """call() is skill_list's answer; keep_checkout is keeps_checkout(env), for the rules' last line. The rules block for the skills whose files were extracted,
     and the file listing them, read-only, which pr_footer narrows to those the run loaded; "" and no file when the run has none. Never raises."""
     try:
         _remove(footer_file)  # a previous pod's list never speaks for this one
@@ -182,7 +191,7 @@ def prepare(call, repo: str, root: str = SKILLS_DIR, footer_file: str = FOOTER_F
     except OSError:
         pass  # the footer is a provenance hint
     try:
-        return rules_block(commit, kept)
+        return rules_block(commit, kept, keep_checkout)
     except Exception as exc:  # noqa: BLE001 -- a block that cannot be written: the run starts without skills
         print("agent-run: skills not listed: %s" % type(exc).__name__, file=sys.stderr, flush=True)
         return ""

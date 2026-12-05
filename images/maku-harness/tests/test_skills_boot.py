@@ -91,6 +91,11 @@ class SkillsBootTest(unittest.TestCase):
         with open(self.footer) as f:
             self.assertEqual(f.read().strip(), "db@" + self.commit[:7])
 
+    def test_a_skill_request_runs_rules_say_the_checkout_keeps_the_skills(self):
+        block = skills_boot.prepare(self.answer(), self.repo, self.root, self.footer, keep_checkout=True)
+        self.assertTrue(block.strip().endswith("load existing skills with skill_load."))
+        self.assertNotIn("leaves the repository's .agents/skills/ out", block)
+
     def test_a_hash_mismatch_drops_the_skill(self):
         bad = self.answer()()
         bad["skills"][0]["files"][0]["sha256"] = "0" * 64
@@ -271,6 +276,26 @@ class LeaveOutTest(unittest.TestCase):
         block = skills_boot.rules_block(self.commit, [{"name": "db", "description": "d"}])
         self.assertIn("The checkout leaves the repository's .agents/skills/ out", block)
         self.assertNotIn("Ignore any SKILL.md", block)
+        self.assertNotIn("This run writes a skill", block)
+
+    def test_a_skill_request_run_keeps_the_skills_and_says_so(self):
+        # D35: AGENT_SKILLS_CHECKOUT=1 (a skill-request run) applies no sparse exclusion, and the rules'
+        # last line says the checkout keeps .agents/skills/.
+        env = {"AGENT_SKILLS_CHECKOUT": "1"}
+        skills_boot.leave_out(self.repo, env)
+        self.assertTrue(os.path.exists(os.path.join(self.repo, ".agents", "skills", "db", "SKILL.md")))
+        sparse = subprocess.run([*GIT, "config", "--get", "core.sparseCheckout"], cwd=self.repo, capture_output=True, text=True)
+        self.assertNotEqual(sparse.stdout.strip(), "true")
+        block = skills_boot.rules_block(self.commit, [{"name": "db", "description": "d"}], skills_boot.keeps_checkout(env))
+        self.assertEqual(block.strip().splitlines()[-1],
+                         "This run writes a skill: the checkout keeps .agents/skills/; load existing skills with skill_load.")
+        self.assertNotIn("leaves the repository's .agents/skills/ out", block)
+
+    def test_only_exactly_1_keeps_the_checkout(self):
+        for env, want in (({}, False), ({"AGENT_SKILLS_CHECKOUT": "1"}, True),
+                          ({"AGENT_SKILLS_CHECKOUT": "true"}, False), ({"AGENT_SKILLS_CHECKOUT": "0"}, False)):
+            with self.subTest(env=env):
+                self.assertEqual(skills_boot.keeps_checkout(env), want)
 
 
 if __name__ == "__main__":

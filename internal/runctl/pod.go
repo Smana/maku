@@ -230,6 +230,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if runs.ValidLessons(ls) {
 		env = append(env, corev1.EnvVar{Name: "AGENT_LESSONS", Value: ls})
 	}
+	if r.Annotations[runs.AnnSkillsCheckout] == "1" { // D35: a skill request's checkout keeps .agents/skills/
+		env = append(env, corev1.EnvVar{Name: "AGENT_SKILLS_CHECKOUT", Value: "1"})
+	}
 	if forgeAPIDenied(r) { // HR37: the gh wrapper refuses forge reads; the run uses forge_read
 		env = append(env, corev1.EnvVar{Name: "FORGE_READ", Value: "1"})
 	}
