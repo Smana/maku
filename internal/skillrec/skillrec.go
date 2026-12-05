@@ -94,6 +94,7 @@ type Card struct {
 	Rooms      []string
 	Check      string   // ci_check: the failing check's name, evidence only
 	Tasks      int      // ci_check: the distinct tasks it failed in
+	Offers     int      // remove_unloaded: the runs offered the skill in RemovalWindow
 	Skill      string   // removal rules: the skill's name
 	Outcome    *Outcome // remove_worse: the outcome the rule read
 	Why        string   // model cards: the model's reason, bounded and defused

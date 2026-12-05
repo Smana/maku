@@ -62,7 +62,7 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 			continue
 		}
 		if s.Loads == 0 && s.Offers >= MinUnloadedOffers && s.FirstOffer != nil && now.Sub(*s.FirstOffer) >= RemovalWindow {
-			out = append(out, Card{Key: "remove_unloaded:" + s.Name, Rule: RuleRemoveUnloaded, Skill: s.Name,
+			out = append(out, Card{Key: "remove_unloaded:" + s.Name, Rule: RuleRemoveUnloaded, Skill: s.Name, Offers: s.Offers,
 				Suggestion: fmt.Sprintf("Remove a skill offered in %d runs and not loaded in 60 days", s.Offers)})
 			continue
 		}

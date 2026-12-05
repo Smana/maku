@@ -102,6 +102,9 @@ func Draft(c Card, publicURL string) (Issue, error) {
 			ev = append(ev, fmt.Sprintf("- Task %s/r/%s", base, r))
 		}
 	}
+	if c.Rule == RuleRemoveUnloaded {
+		ev = append(ev, fmt.Sprintf("- Offered in %d runs in 60 days, loaded in none.", c.Offers))
+	}
 	if c.Outcome != nil {
 		ev = append(ev, "- "+c.Outcome.Line(RemovalWindow)) // only remove_worse carries one
 	}

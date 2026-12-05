@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/factory/skillrequest"
@@ -147,6 +148,22 @@ func TestDraftAndPromptKeepUntrustedTextInert(t *testing.T) {
 }
 
 // A remove_worse card's outcome is counted over RemovalWindow: its line says 60 days.
+// Trial 4 row 7: a remove_unloaded draft's Evidence was empty; the spec has it carry the counts.
+func TestDraftOfARemoveUnloadedCardCarriesItsCounts(t *testing.T) {
+	first := time.Now().Add(-61 * 24 * time.Hour)
+	cs := RemovalCards([]SkillState{{Name: "idle", OnBranch: true, Offers: 20, FirstOffer: &first}}, time.Now())
+	if len(cs) != 1 {
+		t.Fatalf("cards %#v", cs)
+	}
+	is, err := Draft(cs[0], "https://rooms.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(is.Body, "- Offered in 20 runs in 60 days, loaded in none.\n") {
+		t.Fatalf("no counts in the Evidence:\n%s", is.Body)
+	}
+}
+
 func TestDraftOfARemoveWorseCardNamesItsWindow(t *testing.T) {
 	o := Outcome{Loaded: Group{Tasks: 5, Merged: 5, Clean: 1}, NotLoaded: Group{Tasks: 5, Merged: 5, Clean: 5}}
 	is, err := Draft(Card{Key: "remove_worse:slow", Rule: RuleRemoveWorse, Skill: "slow", Outcome: &o,
