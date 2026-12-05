@@ -152,6 +152,7 @@ func TestOutcome(t *testing.T) {
 	}{
 		"none": {"NONE", OutcomeClean}, "low": {"LOW", OutcomeFindings}, "medium": {"MEDIUM", OutcomeFindings},
 		"high": {"HIGH", OutcomeHigh}, "critical": {"CRITICAL", OutcomeHigh},
+		"empty fails closed": {"", OutcomeFailed}, "unknown fails closed": {"SEVERE", OutcomeFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := (Report{Max: tc.max}).Outcome(); got != tc.want {

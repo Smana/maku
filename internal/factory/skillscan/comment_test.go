@@ -68,3 +68,34 @@ func TestCommentIsBounded(t *testing.T) {
 		t.Fatalf("the cut is not stated:\n%s", got[len(got)-500:])
 	}
 }
+
+func TestCellIsInert(t *testing.T) {
+	for name, tc := range map[string]struct{ in, absent string }{
+		"an entity cannot make a mention":    {in: "&#64;user", absent: "&#64;"},
+		"a hash makes no cross-reference":    {in: "owner/repo#12", absent: "#"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := cell(tc.in); strings.Contains(got, tc.absent) {
+				t.Fatalf("cell(%q) = %q, holds %q", tc.in, got, tc.absent)
+			}
+		})
+	}
+	if got := cell(`\[a\](x)`); got != `\\\[a\\\](x)` {
+		t.Fatalf("backslashes not escaped before the brackets: %q", got)
+	}
+	if got := cell("<b> & c"); got != "‹b› &amp; c" {
+		t.Fatalf("cell = %q", got)
+	}
+}
+
+func TestCommentWithNoAnswerIsFailed(t *testing.T) {
+	const head = "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d"
+	for name, rep := range map[string]*Report{"no report": nil, "an unbuilt report": {}} {
+		t.Run(name, func(t *testing.T) {
+			got := Comment(head, rep, nil, nil, RequiredPinned, "main")
+			if !strings.Contains(got, "scan failed") || !strings.Contains(got, HoldReason) {
+				t.Fatalf("comment:\n%s", got)
+			}
+		})
+	}
+}

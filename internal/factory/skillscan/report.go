@@ -171,15 +171,18 @@ func Decode(b []byte) (Report, error) {
 	return r, nil
 }
 
-// Outcome is r's verdict: high for HIGH or CRITICAL, findings for LOW or MEDIUM, else clean.
+// Outcome is r's verdict: high for HIGH or CRITICAL, findings for LOW or MEDIUM, clean for NONE;
+// any other Max (a Report that Decode did not build) fails closed.
 func (r Report) Outcome() Outcome {
 	switch r.Max {
 	case "HIGH", "CRITICAL":
 		return OutcomeHigh
 	case "LOW", "MEDIUM":
 		return OutcomeFindings
+	case "NONE":
+		return OutcomeClean
 	}
-	return OutcomeClean
+	return OutcomeFailed
 }
 
 // clip cuts s to n bytes on a rune boundary.

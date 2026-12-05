@@ -100,7 +100,9 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 	switch {
 	case fail != nil:
 		fmt.Fprintf(&b, "SkillSpector did not answer at `%s`: scan failed: `%s`.\n\n%s", short, cell(fail.Code), hold)
-	case rep != nil:
+	case rep == nil || rep.Outcome() == OutcomeFailed: // no answer, or a report Decode did not build
+		fmt.Fprintf(&b, "SkillSpector gave no verdict at `%s`: scan failed.\n\n%s", short, hold)
+	default:
 		fmt.Fprintf(&b, "SkillSpector %s, static analysis, at `%s`: highest severity **%s**.\n\n", cell(rep.Version), short, cell(rep.Max))
 		if rep.Outcome() == OutcomeHigh {
 			b.WriteString(hold)
@@ -144,8 +146,11 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 }
 
 // inert removes or escapes what Markdown or GitHub would act on in a table cell or list item:
-// code spans, cell separators, tags, links and mentions.
-var inert = strings.NewReplacer("`", "", "|", "/", "<", "‹", ">", "›", "\n", " ", "[", `\[`, "]", `\]`, "@", "＠")
+// code spans, cell separators, tags, links, mentions (an entity such as &#64; included) and
+// cross-references. Backslashes are escaped so none can undo a bracket's escape; the sanitiser's own
+// "&lt;" and "&gt;" match before "&", whose escape keeps every other entity literal.
+var inert = strings.NewReplacer("&lt;", "‹", "&gt;", "›", "\\", `\\`, "&", "&amp;", "`", "", "|", "/", "<", "‹", ">", "›",
+	"\n", " ", "[", `\[`, "]", `\]`, "@", "＠", "#", "＃")
 
 // cell makes an untrusted string inert and bounded.
 func cell(s string) string {
