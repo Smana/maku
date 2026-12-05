@@ -21,6 +21,8 @@ export const maxSentence = 1024;
 export const maxLessons = 8;
 const maxTitleSentence = 60;
 const triggerLabel = "factory/ready";
+// GitHub refuses a new-issue URL much past 8 KB; stay under it.
+const maxIssueURL = 7500;
 
 // The check's refusals a GitHub issue still gets past: the maintainer labels it there.
 const onGitHubWhy = new Set(["not_linked", "access_unwired"]);
@@ -42,7 +44,8 @@ export function skillRequestIssue(d: SkillRequestDraft): { title: string; body: 
     "",
     "## Goal",
     "",
-    sentence,
+    // Quoted, so a sentence such as "## Requirements" or "``` x" is never a heading or a fence.
+    `> ${sentence}`,
     "",
     "## Requirements",
     "",
@@ -58,15 +61,26 @@ export function skillRequestIssue(d: SkillRequestDraft): { title: string; body: 
     "- Its frontmatter parses.",
     "- Nothing outside `.agents/skills/` changes.",
   );
-  const short = sentence.length > maxTitleSentence ? `${sentence.slice(0, maxTitleSentence - 1).trimEnd()}…` : sentence;
+  const points = Array.from(sentence);
+  const short = points.length > maxTitleSentence ? `${points.slice(0, maxTitleSentence - 1).join("").trimEnd()}…` : sentence;
   return { title: `skills: ${short}`, body: lines.join("\n") };
 }
 
 /** skillIssueURL is GitHub's new-issue form on repository, pre-filled with issue and the trigger label. */
 export function skillIssueURL(repository: string, issue: { title: string; body: string }): string {
   const [owner, name] = repository.split("/");
-  const q = new URLSearchParams({ title: issue.title, body: issue.body, labels: triggerLabel });
-  return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name ?? "")}/issues/new?${q.toString()}`;
+  const build = (body: string) => {
+    const q = new URLSearchParams({ title: issue.title, body, labels: triggerLabel });
+    return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name ?? "")}/issues/new?${q.toString()}`;
+  };
+  let url = build(issue.body);
+  if (url.length <= maxIssueURL) return url;
+  // Too long: the Goal repeats the first line's sentence, so point at it instead of copying it.
+  const lean = issue.body.replace(/(## Goal\n\n)> .*\n/, "$1> See the first line.\n");
+  url = build(lean);
+  if (url.length <= maxIssueURL) return url;
+  // Still too long: keep the lines the factory reads, and let the maintainer add the rest.
+  return build(lean.split("\n## Goal")[0]);
 }
 
 async function postJSON(path: string, payload: unknown, get: typeof fetch): Promise<any> {
@@ -112,20 +126,28 @@ export function skillRequestForm(
   const input = el("textarea", { name: "sentence", maxLength: maxSentence, rows: 2 });
   const label = labelled(prompt, input, "skill-request-field");
   const submit = el("button", { type: "submit", className: "primary", textContent: "File the request" });
+  let filed = false;
   const status = el("p", { className: "skill-request-status" });
   status.setAttribute("role", "status");
   form.append(label, submit, status);
   form.onsubmit = (ev) => {
     ev.preventDefault();
+    if (filed) return;
     const sentence = input.value.trim();
     if (!sentence) {
       status.textContent = "Write one sentence first.";
+      return;
+    }
+    const bytes = new TextEncoder().encode(sentence.replace(/\s+/g, " ")).length;
+    if (bytes > maxSentence) {
+      status.textContent = `The sentence is ${bytes} bytes; at most ${maxSentence} bytes of UTF-8. Shorten it.`;
       return;
     }
     submit.disabled = true;
     status.textContent = "Filing…";
     void fileSkillRequest(repo, { sentence, lessons }, get)
       .then((f) => {
+        filed = true;
         status.replaceChildren("Filed ", safeLink(`#${f.issue}`, f.url), ". A run will open the pull request.");
         onDone(`Filed #${f.issue}.`);
       })
@@ -140,7 +162,7 @@ export function skillRequestForm(
         }
       })
       .finally(() => {
-        submit.disabled = false;
+        submit.disabled = filed;
       });
   };
   return form;

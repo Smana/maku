@@ -601,7 +601,10 @@ export async function mountLessonsPage(
     const slot = el("div", { className: "skill-request-slot" });
     const hint = el("p", { className: "hint", textContent: "Tick the lessons a skill should hold, then codify them together." });
     const codifySkill = button("Codify into a skill", "codify-into-skill", () => {
-      slot.replaceChildren(skillRequestForm(repo, get, [...selected].sort((a, b) => a - b), (msg) => setNotice(msg, "ok")));
+      if (slot.firstChild) return;
+      const form = skillRequestForm(repo, get, [...selected].sort((a, b) => a - b), (msg) => setNotice(msg, "ok"));
+      slot.replaceChildren(form);
+      form.querySelector("textarea")?.focus();
     });
     codifySkill.disabled = true;
     onSelection = () => {

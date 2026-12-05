@@ -5,7 +5,7 @@
 // (spec D13), and no editor (D17). Every untrusted string enters the DOM as text.
 
 import { SignInRequired } from "./api";
-import { el, labelled, renderFetchError } from "./controls";
+import { button, el, labelled, renderFetchError } from "./controls";
 import { timeEl } from "./duration";
 import { icon } from "./icons";
 import { markdown } from "./render";
@@ -275,14 +275,12 @@ function skillsHeader(repo: string, shown: string, commit: string | undefined, v
   header.append(text);
   const slot = el("div", { className: "skill-request-slot" });
   if (viewer.canStop) {
-    const b = el("button", { type: "button", textContent: "Request a skill" });
-    b.dataset.act = "request-skill";
-    b.onclick = () => {
+    const b = button("Request a skill", "request-skill", () => {
       if (slot.firstChild) return;
       const form = skillRequestForm(repo, get, [], (msg) => setNotice(msg, "ok"));
       slot.replaceChildren(form);
       form.querySelector("textarea")?.focus();
-    };
+    });
     header.append(b);
   }
   return [header, slot];

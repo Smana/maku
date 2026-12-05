@@ -720,6 +720,13 @@ describe("Codify into a skill", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(posted.length).toBe(3));
     expect(posted[0].body.issues[0].body.startsWith("skill: generate How to change a chart\nlessons: L-3 L-7")).toBe(true);
+
+    // A second click keeps the open form and what was typed.
+    const again = app.querySelector<HTMLButtonElement>('button[data-act="codify-into-skill"]')!;
+    form.querySelector("textarea")!.value = "typed";
+    again.click();
+    expect(app.querySelector('form[data-act="skill-request"]')).toBe(form);
+    expect(form.querySelector("textarea")!.value).toBe("typed");
   });
 
   it("offers no selection to a viewer who cannot codify", async () => {

@@ -43,7 +43,30 @@ describe("skillRequestIssue", () => {
   });
 });
 
+describe("skillRequestIssue hardening", () => {
+  for (const sentence of ["## Requirements", "``` x"]) {
+    it(`keeps "${sentence}" from forming a heading or fence`, () => {
+      const { body } = skillRequestIssue({ sentence });
+      expect(body.split("\n").filter((l) => l.startsWith("## "))).toEqual(["## Goal", "## Requirements", "## Acceptance check"]);
+      expect(body.split("\n").filter((l) => l.startsWith("```"))).toEqual([]);
+    });
+  }
+
+  it("cuts the title by code points", () => {
+    const { title } = skillRequestIssue({ sentence: "😀".repeat(80) });
+    expect(Array.from(title).length).toBe("skills: ".length + 60);
+    expect(title).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+});
+
 describe("skillIssueURL", () => {
+  it("stays under GitHub's URL limit for the longest sentence", () => {
+    const issue = skillRequestIssue({ sentence: "😀".repeat(256), lessons: [1, 2, 3, 4, 5, 6, 7, 8] });
+    const url = skillIssueURL("Smana/maku", issue);
+    expect(url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(url).searchParams.get("body")?.startsWith("skill: generate ")).toBe(true);
+  });
+
   it("builds GitHub's new-issue page with the trigger label", () => {
     const url = skillIssueURL("Smana/maku", { title: "skills: x", body: "skill: generate x" });
     expect(url.startsWith("https://github.com/Smana/maku/issues/new?")).toBe(true);
@@ -108,6 +131,32 @@ describe("skillRequestForm", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     expect(get).not.toHaveBeenCalled();
     expect(form.querySelector(".skill-request-status")?.textContent).toContain("one sentence");
+  });
+
+  it("refuses a sentence over the factory's byte limit", () => {
+    const get = vi.fn(async () => jsonResp({}, 500));
+    const form = skillRequestForm("Smana/maku", get as unknown as typeof fetch);
+    form.querySelector("textarea")!.value = "é".repeat(600);
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(get).not.toHaveBeenCalled();
+    expect(form.querySelector(".skill-request-status")?.textContent).toContain("1024 bytes");
+  });
+
+  it("stays disabled after filing, so a second click files nothing", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ id: "h1", hash: "abc", canStart: true });
+      return jsonResp({ issue: 12, url: "https://github.com/Smana/maku/issues/12" });
+    });
+    const form = skillRequestForm("Smana/maku", get as unknown as typeof fetch);
+    form.querySelector("textarea")!.value = "Release notes";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(form.querySelector(".skill-request-status a")).not.toBeNull());
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await vi.waitFor(() => expect(submit.disabled).toBe(true));
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(get).toHaveBeenCalledTimes(3);
   });
 
   it("links the filed issue", async () => {
