@@ -1059,7 +1059,7 @@ three tasks, and one skill offered twenty times and never loaded over a backdate
 | 7. Draft removal pull request | the factory's pull request deletes the directory, is held for a human, and runs no model (no scoper run, no daily-cap charge) | |
 | 8. Scan a clean hand-written skill | a maintainer's pull request adding a skill: `maku/skill-scan` pending, then `success`; one comment with no high finding and the lint's notes; the Job gone after; no egress seen in Hubble | |
 | 9. Scan a risky skill | a pull request whose script pipes `curl` to `sh`: a `HIGH` or `CRITICAL` finding, status `failure`, the gate reads `skill_security`; a `/factory skill-override <head>` from a maintainer turns it `success`; a push after it scans again | |
-| 10. Scan failure | an image digest that does not exist (or `timeout: 5s`): status `failure`, "scan failed: …", the pull request held; restored, the next head scans | |
+| 10. Scan failure | an image digest that does not exist (`timeout` cannot go under its 30 s minimum): status `failure`, "scan failed: …", the pull request held; restored, the next head scans | |
 | 11. Trusted sources | `anthropics/skills` configured: a Draft it run's brief lists its skills at a commit; the pull request body's `## Source` names that commit or says "No match"; the scan runs on it | |
 | 12. Isolation | from a pod carrying the scan label, `curl` to the API server and to github.com both fail; the scan of row 8 still completes | |
 | 13. The hold binds | with the ruleset requiring `maku/skill-scan` from the merger App, row 9's pull request cannot be merged until the override; a `success` posted with another token does not lift it | |
