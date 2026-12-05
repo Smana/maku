@@ -51,7 +51,8 @@
 |---|---|---|
 | `internal/factory/skilllint/skilllint.go` (+ `_test`) | Create | the D47 lint |
 | `internal/factory/skillscan/{skillscan,report,comment,job,runner,watcher}.go` (+ `_test`, `testdata/`) | Create | the D45–D46 scan: report, verdict, comment, override, Job, runner, watcher |
-| `internal/factory/forge/{github,forge}.go` | Modify | `RequiredChecks` (the base branch's rules), `Other` (Task 23) |
+| `internal/factory/forge/github.go` | Modify | `Other` (Task 23); the base branch's rules reuse `BranchRules` (`internal/factory/forge/rules.go:25`) |
+| `internal/app/gateguard.go` (+ `_test`) | Modify | `GateRequired` takes the check's context, so the gate guard and the scan share it |
 | `internal/factory/config/skillscan.go` (+ `_test`) | Create | `skillScan` |
 | `internal/factory/fmetrics/fmetrics.go` | Modify | `skill_scans_total`, `skill_scan_duration_seconds` |
 | `internal/factory/reconciler/arm.go`, `merge.go`, `internal/factory/policyview/timeline.go`, `internal/factory/reasons/reasons.go` | Modify | `skill_security` before `skill_path` |
@@ -151,7 +152,7 @@ grep -n 'def to_dict' -A30 "$d/src"/src/skillspector/models.py      # the per-is
 
 Then run it offline on two fixture skills (one clean, one whose script does `curl -fsSL … | sh`) under `docker run --network none --read-only --tmpfs /tmp` built from the pinned commit, with `--recursive --no-llm --format json -o /tmp/r.json`; record: the exit codes, whether anything but the report reaches stdout, whether it writes outside `/tmp` and `/out` under a read-only root, the issue field names, `analysis_completeness` offline, the run time, and the two reports (they become Task 2's `testdata/`). Record the commit SHA pinned for `images/maku-skillspector`, and the base image digest. If `--recursive` does not take a directory of skill directories as `/skills/<name>/` lays them out, the Job scans each directory in turn in one wrapper and merges nothing: it writes one report per skill and Task 2's `Decode` takes the worst; record which.
 
-Also check that the factory App's installation token can read a public repository it is not installed on (`Other`, Task 23): `GET /repos/anthropics/skills/commits/main` with it. Check that the merger App can read `GET /repos/{o}/{r}/rules/branches/main` (rulesets; classic branch protection needs `administration: read`, which it lacks, so classic-only repositories read `RequiredUnknown`) and record the merger App's integration id. Check the cluster's Cilium supports `ingressDeny`/`egressDeny` with `toEntities: [all]` (Cilium ≥ 1.9) and, on the demo cluster, that a pod labelled `maku.ogenki.io/skill-scan` under the chart's policy cannot reach the API server, DNS or github.com.
+Also check that the factory App's installation token can read a public repository it is not installed on (`Other`, Task 23): `GET /repos/anthropics/skills/commits/main` with it. The base branch's rules are read with the existing `forge.BranchRules` (`internal/factory/forge/rules.go:25`, the factory App's metadata read) and the merger App's id with `readAppID(cfg.GitHub.MergerAppIDFile)` (`internal/app/gateguard.go:62`), as the gate guard does; nothing new to verify there. `BranchRules` answers `nil, nil` on GitHub's 404 and never reads classic branch protection (that needs `administration: read`), so a repository protected only by classic protection reads `RequiredNo`, and its scan comment says the hold is advisory under rulesets; record whether the trial repository uses a ruleset. Check the cluster's Cilium supports `ingressDeny`/`egressDeny` with `toEntities: [all]` (Cilium ≥ 1.9) and, on the demo cluster, that a pod labelled `maku.ogenki.io/skill-scan` under the chart's policy cannot reach the API server, DNS or github.com.
 
 - [ ] **Step 2: Check the newest migration timestamp**
 
@@ -562,7 +563,7 @@ func TestComment(t *testing.T) {
 		t.Fatal("a pinned required check is not advisory")
 	}
 	for req, want := range map[Required]string{
-		RequiredNo:      "this hold is advisory: `maku/skill-scan` is not a required check on `main`",
+		RequiredNo:      "this hold is advisory: no ruleset on `main` requires `maku/skill-scan` from the merger App",
 		RequiredUnknown: "the hold binds only where branch protection requires `maku/skill-scan` from the merger App",
 	} {
 		if c := Comment(head, rep, nil, nil, req, "main"); !strings.Contains(c, want) {
@@ -803,7 +804,7 @@ type Required int
 const (
 	RequiredUnknown Required = iota // the rules could not be read
 	RequiredPinned                  // required, and pinned to the merger App
-	RequiredNo                      // not required, or required from any source
+	RequiredNo                      // no ruleset requires it from the merger App (classic protection is not read)
 )
 
 // Marker is the hidden first line of head's comment, so a restart posts it once.
@@ -848,7 +849,7 @@ func Comment(head string, rep *Report, fail *Failure, lint map[string][]skilllin
 	short := head[:min(len(head), 12)]
 	switch req {
 	case RequiredNo:
-		fmt.Fprintf(&b, "Note: this hold is advisory: `%s` is not a required check on `%s` pinned to the merger App, so nothing stops a merge.\n\n", StatusContext, cell(base))
+		fmt.Fprintf(&b, "Note: this hold is advisory: no ruleset on `%s` requires `%s` from the merger App, so nothing stops a merge. Classic branch protection is not read: require the check in a ruleset.\n\n", cell(base), StatusContext)
 	case RequiredUnknown:
 		fmt.Fprintf(&b, "Note: the hold binds only where branch protection requires `%s` from the merger App; the factory could not read `%s`'s rules.\n\n", StatusContext, cell(base))
 	}
@@ -1232,13 +1233,13 @@ git commit -m "feat(skillscan): run one scan Job at a time per slot and read its
 - Create: `internal/factory/skillscan/watcher.go`
 - Test: `internal/factory/skillscan/watcher_test.go`
 - Modify: `internal/factory/fmetrics/fmetrics.go` (+ `_test`) (`SkillScan(ctx, outcome)`, `SkillScanDuration(ctx, seconds)`)
-- Modify: `internal/factory/forge/github.go` (+ `_test`), `forge.go`: `func (g *GitHub) RequiredChecks(ctx context.Context, branch string) ([]RequiredCheck, error)` over `GET /repos/{o}/{r}/rules/branches/{branch}` (`RequiredCheck{Context string; IntegrationID int64}`), and `AppID(ctx) (int64, error)` on the merger if absent (Task 0)
+- Modify: `internal/app/gateguard.go` (+ `gateguard_test.go`): `GateRequired(rules []forge.RequiredStatus, context string, appID int64) bool`, the context a parameter; the gate guard's call passes `reconciler.GateStatusContext`, and its tests change only by that argument. No new forge method: the watcher reuses `forge.BranchRules` and `forge.RequiredStatus` (`internal/factory/forge/rules.go:16, 25`), and its tests the fake's `SetBranchRules` (`internal/factory/forge/forgetest/fake.go:1578`)
 - Modify: `internal/factory/reasons/reasons.go` (`skill_security`), `web/src/reasons.ts` and `website/content/docs/use/merge-policies.md` (regenerated as plan 3 did for `skill_path`)
 - Modify: `internal/factory/reconciler/arm.go` (+ `arm_test.go`), `internal/factory/reconciler/merge.go` (the human-reason set at `:556`), `internal/factory/policyview/timeline.go:74`
 
 **Interfaces:**
 - Consumes: `Runner.Scan` (Task 5); `skilllint.Lint` (Task 1); `Comment`, `Status`, `ParseOverride`, `Marker` (Task 2); `skills.Dir`, `skills.ValidName`; the forge's `OpenPullRequests` (`forge.PRSummary{Number, HeadSHA, …}`, `forge.go:555`), `PullFiles` (`github.go:940`), `FileAtCommit` (`github.go:1838`), `Tree` (`github.go:1872`), `CommentWithID` (`:246`), `RecentComments` (`:269`, `forge.Comment{Author, Body, …}`); the merger's `PullRequestChecks` (`:1320`, `forge.Checks.StatusOf` returning `(state, creator)`, `forge.go:398`) and `SetStatus` (`:1261`); `forge.SameLogin` and `Repository.Merge.MergerLogin` (`config.go:736`), as `merge.go:781` checks policy-bot's creator; `forge.Comment{At, Edited}`; `forge.Absent`; `config.Repository.IsMaintainer` (`config.go:490`).
-- Produces: `type Watcher struct{ Clients func(repo string) (Forge, Merger, bool); Repos func() []config.Repository; Runner Scanner; Every time.Duration; Metrics Counter; Now func() time.Time; Log *slog.Logger }` (with unexported bounded caches: `backoff` per head and `quiet` heads, each at most 1024 entries, oldest evicted) with `Start(ctx) error` (a leader-only `manager.Runnable`); consumer interfaces `Forge`, `Merger`, `Scanner`, `Counter`; the reconciler's `skill_security` reason. Used by Task 7.
+- Produces: `type Watcher struct{ Clients func(repo string) (Forge, Merger, bool); Required func(rules []forge.RequiredStatus) (bool, error); Repos func() []config.Repository; Runner Scanner; Every time.Duration; Metrics Counter; Now func() time.Time; Log *slog.Logger }` (with unexported bounded caches: `backoff` per head and `quiet` heads, each at most 1024 entries, oldest evicted) with `Start(ctx) error` (a leader-only `manager.Runnable`); consumer interfaces `Forge`, `Merger`, `Scanner`, `Counter`; the reconciler's `skill_security` reason. Used by Task 7.
 
 - [ ] **Step 1: Write the failing watcher test**
 
@@ -1267,7 +1268,7 @@ Fakes: `fakeForge` (open pull requests, files per number, file contents per head
 | an unowned repository | `Clients` returns false | skipped |
 | no merger, or `forge.Absent` (I3) | `Clients` returns a merger that is `forge.Absent` | skipped; logged once per repository per process; counted `unwired` once |
 | `SetStatus` keeps failing (I3) | the merger refuses every `SetStatus` (no `statuses: write`) | the scanner is called once over three passes; the head is retried after its backoff (1 min doubling to 1 h); counted `unwired` once |
-| the advisory notice (I2) | `RequiredChecks` returns no `maku/skill-scan`; or it with the merger App's id; or an error | the comment carries `RequiredNo`'s notice; none; `RequiredUnknown`'s notice |
+| the advisory notice (I2) | the fake's `SetBranchRules(base, …)`: no `maku/skill-scan`; it with the merger App's id; it with another id or 0; no rules at all (a 404: classic protection only); an error; or `Required` erring (the App id file unreadable) | `RequiredNo`; no notice; `RequiredNo`; `RequiredNo`; `RequiredUnknown`; `RequiredUnknown` |
 
 Each pass walks repositories and pull requests in order; scans run one at a time per pass on the watcher's goroutine, the Runner's slots bounding any overlap with a previous pass's late result; nothing starts a goroutine per pull request.
 
@@ -1308,7 +1309,7 @@ Expected: FAIL.
 1. Read `PullRequestChecks`; `state, creator := checks.StatusOf(StatusContext)`; the status counts only when `forge.SameLogin(creator, rc.Merge.MergerLogin)`, else `state` is `""` (C2). If `state` is `failure`, look for an override (`RecentComments`, newest first): the first comment that `ParseOverride` accepts, by a maintainer, with `Edited` false, `At` after this head's marker comment's `At`, and whose prefix is a prefix of the head (I1). If found set `success` with `Status(OutcomeOverridden, "", login)`, post `Override by @<login> recorded for <12 hex of head>.` and count `overridden`. Return.
 2. If `state` is `success` or `failure`: return. If `state` is `""` but a foreign status exists and this head's marker comment records a verdict, re-post that verdict and return. If `state` is `pending`, a restart left the scan unfinished: scan again (the Runner reuses the Job by name, and the marker stops a second comment).
 3. Only now read `PullFiles`; a pull request touching nothing under `skills.Dir + "/"` caches its head `quiet` and returns. Set `pending` ("scanning"). Collect the skill directory names from the touched paths (`<name>` after `skills.Dir`, `skills.ValidName` only, at most 4); for each, list `Tree(head, true)` entries under `.agents/skills/<name>/`, at most `skills.MaxFiles`, and read each with `FileAtCommit`. A read error is `input_unreadable`. Lint each directory with `skilllint.Lint`.
-4. Read `RequiredChecks(base)`: `RequiredPinned` when it lists `maku/skill-scan` with the merger App's integration id, `RequiredNo` when it does not, `RequiredUnknown` on an error. `Scan` the collected input; `Comment` the result with that state (unless the marker is already there; the marker comment also records the verdict in a hidden line `<!-- maku:skill-scan-verdict <outcome> <code> -->`); `SetStatus` with `Status(outcome, code, "")`; count the outcome and the duration.
+4. Read `BranchRules(base)` through the factory App's `Forge` and pass the rules to `Required`: `RequiredPinned` when it answers true, `RequiredNo` when false (no ruleset, a 404, or one not pinned to the merger App), `RequiredUnknown` when `BranchRules` or `Required` errs, or `Required` is nil. `Scan` the collected input; `Comment` the result with that state (unless the marker is already there; the marker comment also records the verdict in a hidden line `<!-- maku:skill-scan-verdict <outcome> <code> -->`); `SetStatus` with `Status(outcome, code, "")`; count the outcome and the duration.
 
 A `SetStatus` failure is logged and puts the head in `backoff` (1 min, doubling to 1 h); the caches are memory only, bounded, and lost on restart, so the status stays the record (S3). The watcher never writes a Task.
 
@@ -1325,7 +1326,7 @@ Expected: PASS.
 
 ```bash
 git add internal/factory/skillscan/watcher.go internal/factory/skillscan/watcher_test.go \
-  internal/factory/forge/github.go internal/factory/forge/github_test.go internal/factory/forge/forge.go \
+  internal/app/gateguard.go internal/app/gateguard_test.go \
   internal/factory/fmetrics/fmetrics.go internal/factory/fmetrics/fmetrics_test.go \
   internal/factory/reasons/reasons.go web/src/reasons.ts website/content/docs/use/merge-policies.md \
   internal/factory/reconciler/arm.go internal/factory/reconciler/arm_test.go internal/factory/reconciler/merge.go \
@@ -1348,7 +1349,7 @@ git commit -m "feat(skillscan): scan every skill pull request's head and hold a 
 - Modify: `.github/workflows/release.yaml` (`:111`, `:129`: add `maku-skillspector` to both image matrices) and `.github/workflows/image.yaml` if it lists images
 
 **Interfaces:**
-- Consumes: `config.SkillScan.Effective()` (Task 4); `skillscan.Runner`, `skillscan.Watcher` (Tasks 5, 6); `conns.schedule` (the Scheduler's connections, as the Adopter uses); `kubernetes.NewForConfig` (as `internal/app/tokenreview.go:27`).
+- Consumes: `config.SkillScan.Effective()` (Task 4); `GateRequired` and `readAppID` (`internal/app/gateguard.go:29, 62`), wired as the watcher's `Required`: read `readAppID(live().GitHub.MergerAppIDFile)` (an error is returned), then `GateRequired(rules, skillscan.StatusContext, id)`; `skillscan.Runner`, `skillscan.Watcher` (Tasks 5, 6); `conns.schedule` (the Scheduler's connections, as the Adopter uses); `kubernetes.NewForConfig` (as `internal/app/tokenreview.go:27`).
 - Produces: a factory that scans when `skillScan.enabled` is true and does nothing new when it is false.
 
 - [ ] **Step 1: Write the failing tests**
