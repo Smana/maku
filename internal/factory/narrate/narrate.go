@@ -1464,7 +1464,7 @@ func TriageNote(i int, note string) Event {
 func stepUpTriggerPhrase(trigger string) string {
 	switch trigger {
 	case "stalled":
-		return "a run that committed nothing"
+		return "a run that made no new commit"
 	case "budget-run":
 		return "the run's budget was spent"
 	case "budget-task":

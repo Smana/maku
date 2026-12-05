@@ -20,7 +20,7 @@ const SOURCE_REASONS: Record<string, string> = {
 };
 
 const TRIGGER_WORDS: Record<string, string> = {
-  stalled: "a run that committed nothing",
+  stalled: "a run that made no new commit",
   "budget-run": "spending its budget",
   "budget-task": "spending its budget",
   outOfBudget: "spending its budget",

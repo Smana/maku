@@ -15,7 +15,7 @@ func TestTheReasonIsBuiltFromFactsOnly(t *testing.T) {
 		{"repository", "", "", "", "this repository's default"},
 		{"repository", "", "quick", "", "this repository's default; the planner suggested quick"},
 		{"label", "alice", "", "", "pinned by @alice"},
-		{"escalation", "", "", "stalled", "stepped up after a run that committed nothing"},
+		{"escalation", "", "", "stalled", "stepped up after a run that made no new commit"},
 		{"something-new", "", "", "", "this repository's default"},
 	} {
 		if got := Reason(tc.source, tc.by, tc.rec, tc.trigger, nil); got != tc.want {

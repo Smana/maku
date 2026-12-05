@@ -771,7 +771,7 @@ func TestProfileChosen(t *testing.T) {
 
 func TestProfileEscalated(t *testing.T) {
 	ev := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2)
-	for _, want := range []string{"from `standard` to `careful`", "a run that committed nothing", "New ceiling: $13.60", "`factory/stop`"} {
+	for _, want := range []string{"from `standard` to `careful`", "a run that made no new commit", "New ceiling: $13.60", "`factory/stop`"} {
 		if !strings.Contains(ev.Body, want) {
 			t.Errorf("missing %q in:\n%s", want, ev.Body)
 		}
