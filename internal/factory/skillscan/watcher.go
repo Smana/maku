@@ -45,6 +45,8 @@ type Forge interface {
 	OpenPullRequests(ctx context.Context) ([]forge.PRSummary, error)
 	// PullRequest is read after the file list, so a head that moved meanwhile posts nothing.
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
+	// RepositoryInfo names the default branch: the one base every head's file list is read against.
+	RepositoryInfo(ctx context.Context) (forge.RepositoryInfo, error)
 	// CompareFiles is the head's file list, bound to the head: the only list a verdict comes from.
 	CompareFiles(ctx context.Context, base, head string) ([]forge.FilePatch, error)
 	Tree(ctx context.Context, sha string, recursive bool) ([]forge.TreeEntry, bool, error)
@@ -78,6 +80,10 @@ type Counter interface {
 // skill (quiet) and heads whose status could not be posted (backoff), lost on restart. Each pass
 // walks repositories and pull requests in order on the Start goroutine, one scan at a time; the
 // Runner's slots bound any overlap. It never writes a Task.
+//
+// A status is recorded per head, and one head can be the head of pull requests into several
+// bases, so every head is judged by what it changes since the default branch, whatever base its
+// pull request names: a verdict earned against one base holds for every other.
 //
 // Clients answers false for a repository the factory does not own. Required reads whether the
 // base branch's rules require maku/skill-scan from the merger App. FactoryLogin is the factory
@@ -161,11 +167,12 @@ func (w *Watcher) repository(ctx context.Context, rc *config.Repository) {
 		w.Log.Warn("skill scan: open pull requests unreadable", "repository", rc.Name, "err", err)
 		return
 	}
+	def := &defaultRef{}
 	for _, pr := range prs {
 		if ctx.Err() != nil {
 			return
 		}
-		h := &head{w: w, rc: rc, f: f, m: m, pr: pr, key: strings.ToLower(rc.Name) + "@" + pr.HeadSHA}
+		h := &head{w: w, rc: rc, f: f, m: m, pr: pr, def: def, key: strings.ToLower(rc.Name) + "@" + pr.HeadSHA}
 		h.run(ctx)
 	}
 }
@@ -200,6 +207,32 @@ func (w *Watcher) backOff(key string) {
 	w.backoff.put(key, e)
 }
 
+// defaultRef is a repository's default branch as a fully qualified ref, read at most once a pass
+// and only when a head needs its file list.
+type defaultRef struct {
+	ref  string
+	err  error
+	read bool
+}
+
+// get is refs/heads/<default branch>: fully qualified, so a tag of the same name is never the
+// base. A read that fails or names no branch is an error for the rest of the pass.
+func (d *defaultRef) get(ctx context.Context, f Forge) (string, error) {
+	if !d.read {
+		d.read = true
+		info, err := f.RepositoryInfo(ctx)
+		switch {
+		case err != nil:
+			d.err = fmt.Errorf("read the default branch: %w", err)
+		case info.DefaultBranch == "":
+			d.err = errors.New("read the default branch: the repository names none")
+		default:
+			d.ref = "refs/heads/" + info.DefaultBranch
+		}
+	}
+	return d.ref, d.err
+}
+
 // head is one pass over one pull request at its head.
 type head struct {
 	w      *Watcher
@@ -207,6 +240,7 @@ type head struct {
 	f      Forge
 	m      Merger
 	pr     forge.PRSummary
+	def    *defaultRef
 	key    string
 	cs     []forge.Comment
 	csRead bool
@@ -369,7 +403,15 @@ func (h *head) scan(ctx context.Context) {
 	w := h.w
 	// Only a list read at the head judges it: no list by pull request number, which reads whatever
 	// head the pull request has now, so a push away and back cannot lend one head another's files.
-	files, err := h.f.CompareFiles(ctx, h.pr.BaseRef, h.pr.HeadSHA)
+	// And only a list against the default branch: the status is per head, not per base, so a list
+	// against the pull request's own base would pass a head that adds one commit to a branch
+	// already carrying a skill change, and that success would stand when the head is proposed to
+	// the default branch.
+	var files []forge.FilePatch
+	base, err := h.def.get(ctx, h.f)
+	if err == nil {
+		files, err = h.f.CompareFiles(ctx, base, h.pr.HeadSHA)
+	}
 	var fail *Failure
 	switch {
 	case errors.Is(err, forge.ErrDiffTooLarge):

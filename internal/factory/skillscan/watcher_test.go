@@ -34,8 +34,12 @@ var errBoom = errors.New("boom")
 type fakeForge struct {
 	now        func() time.Time
 	prs        []forge.PRSummary
-	compare    map[string][]forge.FilePatch // CompareFiles, by head
-	live       string                       // the pull request's head as PullRequest reads it now ("" : the listed one)
+	compare    map[string][]forge.FilePatch // CompareFiles against the default branch, by head
+	pairs      map[string][]forge.FilePatch // CompareFiles against any other base, by "<base>...<head>"
+	bases      []string                     // every base CompareFiles was asked for
+	branch     string                       // the default branch ("" : main)
+	infoErr    error
+	live       string // the pull request's head as PullRequest reads it now ("" : the listed one)
 	filesErr   error
 	filesCalls int
 	trees      map[string][]forge.TreeEntry
@@ -54,11 +58,26 @@ func (f *fakeForge) CompareFiles(_ context.Context, base, head string) ([]forge.
 	if f.filesErr != nil {
 		return nil, f.filesErr
 	}
+	f.bases = append(f.bases, base)
+	if fs, ok := f.pairs[base+"..."+head]; ok {
+		return fs, nil
+	}
+	info, _ := f.RepositoryInfo(context.Background())
 	fs, ok := f.compare[head]
-	if base != "main" || !ok {
+	if base != "refs/heads/"+info.DefaultBranch || !ok {
 		return nil, errors.New("compare not set")
 	}
 	return fs, nil
+}
+
+func (f *fakeForge) RepositoryInfo(context.Context) (forge.RepositoryInfo, error) {
+	if f.infoErr != nil {
+		return forge.RepositoryInfo{}, f.infoErr
+	}
+	if f.branch == "" {
+		return forge.RepositoryInfo{FullName: wRepo, DefaultBranch: "main"}, nil
+	}
+	return forge.RepositoryInfo{FullName: wRepo, DefaultBranch: strings.TrimSpace(f.branch)}, nil
 }
 
 func (f *fakeForge) PullRequest(_ context.Context, number int) (forge.PR, error) {
@@ -625,6 +644,80 @@ func TestWatcherACompareErrorFailsClosed(t *testing.T) {
 	}
 	if r.f.filesCalls != 1 {
 		t.Fatalf("%d file listings, want the compare only", r.f.filesCalls)
+	}
+}
+
+// A status is recorded per head, whatever base a pull request names, so every head is judged
+// against the default branch: a pull request into a branch that already carries a skill change is
+// scanned, and retargeting it to the default branch finds the head's own verdict, never a
+// "no skill files changed" earned against the other base.
+func TestWatcherJudgesEveryHeadAgainstTheDefaultBranch(t *testing.T) {
+	readme := []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+	for name, tc := range map[string]struct {
+		base   string
+		own    []forge.FilePatch // the head's files against the pull request's own base
+		branch string
+	}{
+		"one trivial commit over a pushed skill branch":       {base: "skill-branch", own: readme},
+		"a feature branch whose skills differ from default":   {base: "feature/long-lived", own: []forge.FilePatch{}},
+		"a base named as a tag might be":                      {base: "v1", own: readme},
+		"a default branch that is not main":                   {base: "skill-branch", own: readme, branch: "trunk"},
+		"a pull request into the default branch, as before":   {base: "main"},
+		"a pull request into a non-default branch named main": {base: "main", own: readme, branch: "trunk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newWatcherRig(t)
+			r.f.branch = tc.branch
+			def := "refs/heads/main"
+			if tc.branch != "" {
+				def = "refs/heads/" + tc.branch
+			}
+			r.f.prs = []forge.PRSummary{{Number: 7, HeadSHA: headA, BaseRef: tc.base}}
+			r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD}) // against the default branch
+			if tc.own != nil {
+				r.f.pairs = map[string][]forge.FilePatch{tc.base + "..." + headA: tc.own, "refs/heads/" + tc.base + "..." + headA: tc.own}
+			}
+			r.pass(t)
+			if !slices.Equal(r.f.bases, []string{def}) {
+				t.Fatalf("compared against %q, want %q only", r.f.bases, def)
+			}
+			if got := r.states(); !slices.Equal(got, []string{"pending", "success"}) || len(r.s.calls) != 1 {
+				t.Fatalf("states %v, scans %d: want the head scanned", got, len(r.s.calls))
+			}
+
+			r.f.prs[0].BaseRef = "main" // retargeted, or a second pull request from the same head
+			r.w.quiet = newBounded[struct{}](maxCache)
+			r.pass(t)
+			for _, s := range r.m.set {
+				if s.description == noSkill {
+					t.Fatalf("statuses %v: the head carries a skill change and was passed unscanned", r.m.set)
+				}
+			}
+			if len(r.s.calls) != 1 || len(r.m.set) != 2 {
+				t.Fatalf("scans %d, statuses %v: want the head's one verdict", len(r.s.calls), r.m.set)
+			}
+		})
+	}
+}
+
+// Without the default branch no list can judge the head: it fails closed, with no compare and no Job.
+func TestWatcherAnUnreadableDefaultBranchFailsClosed(t *testing.T) {
+	for name, set := range map[string]func(f *fakeForge){
+		"the repository read fails":         func(f *fakeForge) { f.infoErr = errBoom },
+		"the reply names no default branch": func(f *fakeForge) { f.branch = " " },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newWatcherRig(t)
+			r.f.compare[headA] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+			set(r.f)
+			r.pass(t)
+			if got := r.last(t); got.state != "failure" || got.description != "scan failed: input_unreadable" {
+				t.Fatalf("status %+v, want failure input_unreadable", got)
+			}
+			if len(r.s.calls) != 0 || r.f.filesCalls != 0 {
+				t.Fatalf("scans %d, compares %d: want none", len(r.s.calls), r.f.filesCalls)
+			}
+		})
 	}
 }
 
