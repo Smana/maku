@@ -246,16 +246,48 @@ func (r *watcherRig) last(t *testing.T) setCall {
 
 const skillMD = "---\nname: chart-bump\ndescription: Bumps a Helm chart's version. Use it when a chart changes.\n---\nBody.\n"
 
+// A required maku/skill-scan applies to every pull request on the branch (a ruleset cannot scope it
+// by path), so a head that changes no skill passes once, with no scan and no comment.
 func TestWatcherPullRequestNotTouchingSkills(t *testing.T) {
 	r := newWatcherRig(t)
 	r.f.files[7] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
 	r.pass(t)
 	r.pass(t)
-	if len(r.m.set) != 0 || len(r.s.calls) != 0 || len(r.f.posted) != 0 {
-		t.Fatalf("set %v, scans %d, comments %d: want nothing", r.m.set, len(r.s.calls), len(r.f.posted))
+	if want := []setCall{{headA, "success", "no skill files changed"}}; !slices.Equal(r.m.set, want) {
+		t.Fatalf("statuses %v, want %v", r.m.set, want)
+	}
+	if len(r.s.calls) != 0 || len(r.f.posted) != 0 {
+		t.Fatalf("scans %d, comments %d: want none", len(r.s.calls), len(r.f.posted))
 	}
 	if r.f.filesCalls != 1 {
 		t.Fatalf("PullFiles read %d times over two passes, want once: the head is quiet", r.f.filesCalls)
+	}
+
+	r.w.quiet = newBounded[struct{}](maxCache) // a restart: the merger's status is the record
+	r.pass(t)
+	if len(r.m.set) != 1 || r.f.filesCalls != 1 {
+		t.Fatalf("after a restart: statuses %v, file reads %d", r.m.set, r.f.filesCalls)
+	}
+
+	r.setHead(headB) // a push adds a skill
+	r.skill(headB, "chart-bump", map[string]string{"SKILL.md": skillMD})
+	r.pass(t)
+	if len(r.s.calls) != 1 || r.last(t).sha != headB || r.last(t).state != "success" || len(r.f.posted) != 1 {
+		t.Fatalf("the new head was not scanned: scans %d, statuses %v", len(r.s.calls), r.m.set)
+	}
+}
+
+// A refused status leaves the head unquiet, backed off, and posted later.
+func TestWatcherNoSkillStatusRefused(t *testing.T) {
+	r := newWatcherRig(t)
+	r.f.files[7] = []forge.FilePatch{{Path: "README.md", Status: "modified"}}
+	r.m.setErr = errBoom
+	r.pass(t)
+	r.m.setErr = nil
+	r.clock = r.clock.Add(2 * time.Minute)
+	r.pass(t)
+	if want := []setCall{{headA, "success", "no skill files changed"}}; !slices.Equal(r.m.set, want) {
+		t.Fatalf("statuses %v, want %v", r.m.set, want)
 	}
 }
 

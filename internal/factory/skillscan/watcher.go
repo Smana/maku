@@ -37,6 +37,9 @@ const (
 // noContent is the status of a head whose touched skill directories are all gone at the head.
 const noContent = "no skill content at head"
 
+// noSkill is the status of a head whose files touch no path under .agents/skills/.
+const noSkill = "no skill files changed"
+
 // Forge is what the watcher reads and writes through the factory App.
 type Forge interface {
 	OpenPullRequests(ctx context.Context) ([]forge.PRSummary, error)
@@ -368,7 +371,11 @@ func (h *head) scan(ctx context.Context) {
 	}
 	dirs, touched := skillDirs(files)
 	if fail == nil && !touched {
-		w.quiet.put(h.key, struct{}{})
+		// A ruleset cannot scope a required check by path: without this pass, a required
+		// maku/skill-scan would block every pull request that changes no skill.
+		if h.post(ctx, "success", noSkill) {
+			w.quiet.put(h.key, struct{}{})
+		}
 		return
 	}
 	if _, err := h.comments(ctx); err != nil {
