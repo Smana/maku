@@ -6,7 +6,11 @@
 
 import { SignInRequired } from "./api";
 import { el, labelled, renderFetchError } from "./controls";
-import { actOnSkill, fetchSkill, fetchSkills, type SkillView, type SkillViewer } from "./skills-api";
+import { timeEl } from "./duration";
+import { icon } from "./icons";
+import { markdown } from "./render";
+import { breadcrumb } from "./settings";
+import { actOnSkill, fetchSkill, fetchSkills, type SkillDetailResponse, type SkillView, type SkillViewer } from "./skills-api";
 
 export type Notify = (msg: string, tone?: "ok" | "bad" | "") => void;
 
@@ -70,9 +74,135 @@ function stateLine(s: SkillView): HTMLElement {
 }
 
 function counts(s: SkillView): HTMLElement {
-  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${s.skillMDSize} bytes, ${s.fileCount} files` : "";
+  const size = s.onDefaultBranch && s.skillMDSize > 0 ? ` · ${bytes(s.skillMDSize)}, ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}` : "";
   return el("p", { className: "skill-counts", textContent:
     `Offered ${s.offered} · Loaded ${s.loaded} · Last load ${s.lastLoad ? fmtTime(s.lastLoad) : "never"}${size}` });
+}
+
+// splitFrontMatter takes a SKILL.md's leading front matter off its body. The broker has already
+// parsed it (name, description, maku-roles arrive as fields), so the page only cuts it, and only
+// when it is the simple shape: an opening "---" line, key, list or indented lines, and a closing
+// "---" or "..." within 64 lines. On any doubt the text is returned whole, front matter and all,
+// rather than guess where the instructions start.
+export function splitFrontMatter(text: string): { body: string; stripped: boolean } {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  if (lines[0]?.trimEnd() !== "---") return { body: text, stripped: false };
+  for (let i = 1; i < lines.length && i <= 64; i++) {
+    const line = lines[i];
+    if (line.trimEnd() === "---" || line.trimEnd() === "...") {
+      return { body: lines.slice(i + 1).join("\n").replace(/^\s*\n/, ""), stripped: true };
+    }
+    if (line.trim() === "" || /^\s*#/.test(line) || /^\s/.test(line) || /^- /.test(line) || /^[A-Za-z0-9_.-]+\s*:/.test(line)) continue;
+    break;
+  }
+  return { body: text, stripped: false };
+}
+
+// bytes is a size in the unit the refusals use: bytes under 1 KiB, else KiB to one place.
+export function bytes(n: number): string {
+  return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1).replace(/\.0$/, "")} KiB`;
+}
+
+// The repository's own text, rendered by chat's safe renderer (HTML off, web links only). Its
+// headings move down two levels so they sit under the page's h1 and the skill's h2.
+function skillBody(text: string): HTMLElement {
+  const md = markdown(text);
+  for (const h of Array.from(md.querySelectorAll("h1, h2, h3, h4, h5, h6"))) {
+    const level = Math.min(6, Number(h.tagName[1]) + 2);
+    const moved = document.createElement(`h${level}`);
+    moved.append(...Array.from(h.childNodes));
+    h.replaceWith(moved);
+  }
+  return md;
+}
+
+// A fact list: eyebrow labels over mono values, the details panel's and the stats' shape.
+function facts(className: string, rows: [string, string | Node][]): HTMLDListElement {
+  const dl = el("dl", { className });
+  for (const [k, v] of rows) {
+    const item = el("div", {});
+    const dd = el("dd", {});
+    dd.append(v);
+    item.append(el("dt", { textContent: k }), dd);
+    dl.append(item);
+  }
+  return dl;
+}
+
+function sideHeading(text: string): HTMLElement {
+  return el("h3", { className: "skill-side-heading", textContent: text });
+}
+
+// skillDetail is one skill's page: the instructions on the left, and beside them its state,
+// counts, actions and links, then its files and the runs that loaded it. On a narrow screen the
+// state card comes first, the instructions next, the files and runs last.
+function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, setNotice: Notify, reload: () => void): Node[] {
+  const s = d.skill;
+  const crumb = breadcrumb([["All skills", `/learning?${new URLSearchParams({ repo, tab: "skills" })}`], [s.name]]);
+  crumb.querySelector("a")?.prepend(icon("back"));
+  const head = el("header", { className: "skill-detail-head" });
+  head.append(skillHead(el("h2", { textContent: s.name }), s));
+  if (s.description) head.append(el("p", { className: "skill-lead", textContent: s.description }));
+
+  // State, counts, actions, links.
+  const summary = el("section", { className: "skill-card skill-summary" });
+  summary.setAttribute("aria-label", "Status");
+  const lastLoad: string | Node = s.lastLoad ? timeEl(Date.now() - new Date(s.lastLoad).getTime(), s.lastLoad, "ago") : "never";
+  summary.append(stateLine(s), facts("skill-stats", [["Offered", String(s.offered)], ["Loaded", String(s.loaded)], ["Last load", lastLoad]]));
+  const ctl = stopControls(repo, s, d.viewer, get, setNotice, reload);
+  if (ctl) summary.append(ctl);
+  const links = el("p", { className: "skill-links" });
+  if (d.links.file) {
+    const edit = el("a", { href: d.links.file, textContent: "Edit on GitHub", rel: "noopener noreferrer", target: "_blank" });
+    edit.dataset.act = "edit-on-github";
+    links.append(edit);
+  }
+  links.append(el("a", { href: d.links.history, textContent: "History on GitHub", rel: "noopener noreferrer", target: "_blank" }));
+  summary.append(links);
+
+  // The instructions: what the front matter said as a fact panel, then the body.
+  const doc = el("article", { className: "skill-doc" });
+  doc.setAttribute("aria-label", `SKILL.md of ${s.name}`);
+  const roles = el("span", { className: "skill-roles" });
+  for (const r of s.roles) roles.append(el("span", { className: "chip", textContent: r }));
+  const meta: [string, string | Node][] = [["Name", s.name], ["Roles", s.roles.length ? roles : "none"]];
+  if (d.commit) meta.push(["Pinned at", d.commit.slice(0, 7)]);
+  if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}`]);
+  doc.append(facts("skill-meta", meta));
+  if (d.text) doc.append(skillBody(splitFrontMatter(d.text).body));
+  else doc.append(el("p", { className: "skill-state", textContent: "SKILL.md is not on the default branch any more." }));
+
+  // Files, the runs that loaded it, and its stops and resumes.
+  const more = el("section", { className: "skill-card skill-more" });
+  more.setAttribute("aria-label", "Files and runs");
+  if (s.files.length) {
+    const files = el("ul", { className: "skill-files" });
+    for (const f of s.files) {
+      const li = el("li", {});
+      li.append(el("code", { textContent: f.path }), el("span", { className: "skill-size", textContent: bytes(f.size) }));
+      files.append(li);
+    }
+    more.append(sideHeading("Files"), files);
+  }
+  const runs = el("ul", { className: "skill-runs" });
+  for (const r of d.runs) {
+    const li = el("li", {});
+    const meta = el("span", { className: "skill-run-meta" });
+    meta.append(`${r.role} · `, timeEl(Date.now() - new Date(r.at).getTime(), r.at, "ago"));
+    li.append(el("a", { href: `/r/${r.roomID}`, textContent: `Room ${r.roomID}` }), meta);
+    runs.append(li);
+  }
+  if (d.runs.length === 0) runs.append(el("li", { className: "skill-state", textContent: "No run has loaded it yet." }));
+  more.append(sideHeading("Runs that loaded it"), runs);
+  if (d.history.length) {
+    const history = el("ul", { className: "skill-history" });
+    for (const h of d.history) history.append(el("li", { textContent: `${h.action} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
+    more.append(sideHeading("Stops and resumes"), history);
+  }
+
+  const grid = el("div", { className: "skill-detail" });
+  grid.append(summary, doc, more);
+  return [crumb, head, grid];
 }
 
 // stopSkillForm asks for the reason a stop needs and posts it; done runs after a saved stop.
@@ -140,41 +270,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     if (skill) {
       const d = await fetchSkill(repo, skill, get);
       if (!isCurrent()) return false;
-      const back = el("a", { href: `/learning?${new URLSearchParams({ repo, tab: "skills" })}`, textContent: "All skills" });
-      const nodes: Node[] = [back, skillHead(el("h2", { textContent: d.skill.name }), d.skill), el("p", { textContent: d.skill.description }), stateLine(d.skill), counts(d.skill)];
-      const ctl = stopControls(repo, d.skill, d.viewer, get, setNotice, reload);
-      if (ctl) nodes.push(ctl);
-      const links = el("p", {});
-      if (d.links.file) {
-        const edit = el("a", { href: d.links.file, textContent: "Edit on GitHub", rel: "noopener noreferrer", target: "_blank" });
-        edit.dataset.act = "edit-on-github";
-        links.append(edit, " · ");
-      }
-      links.append(el("a", { href: d.links.history, textContent: "History on GitHub", rel: "noopener noreferrer", target: "_blank" }));
-      nodes.push(links);
-      if (d.text) {
-        // A scroller the keyboard can reach, named for what it holds: the repository's own text.
-        const pre = el("pre", { className: "skill-text", textContent: d.text, tabIndex: 0 });
-        pre.setAttribute("aria-label", `SKILL.md of ${d.skill.name}`);
-        nodes.push(pre);
-      }
-      const files = el("ul", { className: "skill-files" });
-      for (const f of d.skill.files) files.append(el("li", { textContent: `${f.path} (${f.size} bytes)` }));
-      if (d.skill.files.length) nodes.push(el("h3", { textContent: "Files" }), files);
-      const runs = el("ul", { className: "skill-runs" });
-      for (const r of d.runs) {
-        const li = el("li", {});
-        li.append(el("a", { href: `/r/${r.roomID}`, textContent: `Run ${r.runID}` }), ` · ${r.role} · ${fmtTime(r.at)}`);
-        runs.append(li);
-      }
-      if (d.runs.length === 0) runs.append(el("li", { textContent: "No run has loaded it yet." }));
-      nodes.push(el("h3", { textContent: "Runs that loaded it" }), runs);
-      if (d.history.length) {
-        const history = el("ul", { className: "skill-history" });
-        for (const h of d.history) history.append(el("li", { textContent: `${h.action} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
-        nodes.push(el("h3", { textContent: "Stops and resumes" }), history);
-      }
-      host.replaceChildren(...nodes);
+      host.replaceChildren(...skillDetail(repo, d, get, setNotice, reload));
       return true;
     }
     const data = await fetchSkills(repo, get);
@@ -198,6 +294,9 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     // The list opens with an h2 under the page's h1, naming the repository and the commit read.
     const heading = el("h2", { className: "skills-heading", textContent: `Skills on ${data.repository || repo}` });
     if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
+    const intro = el("p", { className: "skills-intro" });
+    intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
+      " folder. Runs read them; they don't write them.");
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });
@@ -212,7 +311,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
       if (ctl) row.append(ctl);
       rows.append(row);
     }
-    host.replaceChildren(heading, rows);
+    host.replaceChildren(heading, intro, rows);
     return true;
   } catch (err) {
     if (!isCurrent()) return false;
