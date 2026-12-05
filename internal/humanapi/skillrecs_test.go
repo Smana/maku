@@ -202,7 +202,7 @@ func TestRecommendationsCICardCarriesItsEvidence(t *testing.T) {
 		t.Fatalf("cards %d, asked %v: %s", len(out.Cards), recs.roomsAsked, body)
 	}
 	c := out.Cards[0]
-	if c.Suggestion != "`tflint` keeps failing: 3 issues" || c.Detail != "3 tasks · see evidence" || !strings.Contains(body, `"detail":"3 tasks · see evidence"`) {
+	if c.Suggestion != "tflint keeps failing: 3 issues" || c.Detail != "3 tasks · see evidence" || !strings.Contains(body, `"detail":"3 tasks · see evidence"`) {
 		t.Fatalf("title %q / %q", c.Suggestion, c.Detail)
 	}
 	for _, text := range []string{c.Prompt, c.Draft.Body} {
