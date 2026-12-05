@@ -44,3 +44,24 @@ func TestPodLessonsEnvAndAnnotation(t *testing.T) {
 		}
 	}
 }
+
+// D35: the claim's skills-checkout "1", and only "1", hands the harness AGENT_SKILLS_CHECKOUT=1.
+func TestPodSkillsCheckoutEnv(t *testing.T) {
+	for name, c := range map[string]struct {
+		ann  map[string]string
+		want bool
+	}{
+		"1 keeps .agents/skills/": {map[string]string{runs.AnnSkillsCheckout: "1"}, true},
+		"absent":                  {nil, false},
+		"true is not 1":           {map[string]string{runs.AnnSkillsCheckout: "true"}, false},
+		"0":                       {map[string]string{runs.AnnSkillsCheckout: "0"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := Pod(run("run-abcdefgh", func(r *v1alpha1.AgentRun) { r.Annotations = c.ann }), testConfig(t), testModel, "abcdefgh")
+			v, ok := harnessEnv(p)["AGENT_SKILLS_CHECKOUT"]
+			if ok != c.want || (ok && v != "1") {
+				t.Fatalf("AGENT_SKILLS_CHECKOUT = %q (set %v), want set %v", v, ok, c.want)
+			}
+		})
+	}
+}

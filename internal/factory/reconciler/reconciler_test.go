@@ -447,6 +447,9 @@ func (m *fakeMetrics) ContractEnd(_ context.Context, class, end string) {
 func (m *fakeMetrics) SteeringRead(_ context.Context, class, read string) {
 	m.add("steering " + class + " " + read)
 }
+func (m *fakeMetrics) SkillRead(_ context.Context, outcome string) {
+	m.add("skill_read " + outcome)
+}
 
 func (m *fakeMetrics) ScoperRun(_ context.Context, class, outcome string) {
 	m.add("scoper " + class + " " + outcome)

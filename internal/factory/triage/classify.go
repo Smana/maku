@@ -119,6 +119,12 @@ func (c Classify) Triage(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 	// Declared is no pin (P8): only an honoured workflow, harness or model pin is labeled, so a
 	// pinned model never joins an evaluation cohort.
 	cohort := CohortOf(t.Name, pin.Honoured() || harnessPin.Honoured() || modelPin.Honoured(), cfg.Evaluation.ControlPercent)
+	if t.Spec.SkillRequest != nil { // D15: one implementer writes one skill; no classifier call
+		return Decision{Template: "solo", PredictedClass: SkillClass, DataClass: dataClass, Outcome: config.OutcomeChange,
+			Budget:         BudgetFor(cfg, "standard"),
+			Classification: v1alpha1.Classification{Tier: "standard", Classifier: "static", Fallback: "none"}, Declared: true,
+			HarnessPin: harnessPin, ModelPin: modelPin, Cohort: cohort, Notes: notes}, nil
+	}
 	if outcome == config.OutcomeReview {
 		return Decision{Template: "review", PredictedClass: "review", DataClass: dataClass, Outcome: config.OutcomeReview,
 			Budget:         BudgetFor(cfg, "standard"),
@@ -161,6 +167,10 @@ func (c Classify) Triage(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 
 // profileName is a harness profile's name as config and the Task's CRD spell it.
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// SkillClass is the built-in class of a skill request (skills design D15). The merge gate holds its
+// pull request for a human through skill_path (D22), like any agent change to .agents/skills/.
+const SkillClass = "skill"
 
 // LegacyLabelNote is triage's note on a task whose issue carries a class: or a profile: label,
 // which nothing reads since the workflow left the class (WF4, WF13).

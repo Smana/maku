@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/repoaccess"
 	"github.com/Smana/maku/internal/roomview"
+	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/sponsored"
 )
 
@@ -792,7 +794,9 @@ func (s *Server) probe(a intakeArgs, served []string) []string {
 
 // planRepositories is the sorted list of repositories the planner serves for p (WF12): the factory's
 // served list when human.intake.plan.repositories is unset, or its intersection with Allow when set
-// (logging a warning naming any Allow entry the factory does not serve).
+// (logging a warning naming any Allow entry the factory does not serve). The local human under
+// human.mode local reads the list with the broker's system token (D33); errCatalogueUnconfigured
+// says that path is not set up.
 func (s *Server) planRepositories(ctx context.Context, p authn.Principal) ([]string, error) {
 	var allow map[string]bool
 	if s.Intake != nil {
@@ -814,8 +818,23 @@ func (s *Server) planRepositories(ctx context.Context, p authn.Principal) ([]str
 		}
 		return nil, errCatalogueUnavailable
 	}
+	system := s.localSystemRead(p)
+	if system { // D33: the local human carries no token; the broker reads the list with its own
+		tok, err := s.localSystemToken()
+		if errors.Is(err, errLocalTokenUnconfigured) {
+			return nil, errCatalogueUnconfigured
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
+		}
+		p.AccessToken = tok
+	}
 	served, err := s.Catalogue.Repositories(ctx, p)
 	if err != nil {
+		var ref runrequest.ErrRefused
+		if system && errors.As(err, &ref) && ref.Status == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: %w", errCatalogueUnconfigured, err)
+		}
 		if !errors.Is(err, errCatalogueUnavailable) {
 			err = fmt.Errorf("%w: %w", errCatalogueUnavailable, err)
 		}

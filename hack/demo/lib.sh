@@ -115,7 +115,7 @@ demo_provider() {
 # MODEL_NAME, MODEL_API_KEY, GITHUB_APP_ID, GITHUB_APP_KEY_FILE, and
 # optionally DEMO_SHADOW (true, the default, or false: live merging for docs-links), and the five image
 # tags DEMO_TAG_BROKER, DEMO_TAG_RUN_CONTROLLER, DEMO_TAG_HARNESS, DEMO_TAG_BRIDGE, DEMO_TAG_FACTORY
-# (`<version>@sha256:<digest>`). Helm replaces a list whole, so the whole repositories[0] entry is here.
+# (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). Helm replaces a list whole, so the whole repositories[0] entry is here.
 demo_render_values() {
   local out=$1 q bot shadow=${DEMO_SHADOW:-true} prov=() _line
   [[ $shadow == true || $shadow == false ]] || { echo "DEMO_SHADOW is true or false" >&2; return 1; }
@@ -145,6 +145,7 @@ demo_render_values() {
         echo "    images:"
         echo "      harness: {tag: $($q "$DEMO_TAG_HARNESS")}"
         echo "      bridge: {tag: $($q "$DEMO_TAG_BRIDGE")}"
+        [[ -z ${DEMO_TAG_OPENCODE:-} ]] || echo "      opencode: {tag: $($q "$DEMO_TAG_OPENCODE")}"
       fi
       # The model gateway (step 7 R4): the runs reach MODEL_BASE_URL through it, and only it holds the key.
       echo "maku-gateway:"

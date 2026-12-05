@@ -247,6 +247,8 @@ type Set struct {
 	runTokenRevokes      metric.Int64Counter
 	runTokenRefusals     metric.Int64Counter
 	steeringReads        metric.Int64Counter
+	skillRequests        metric.Int64Counter
+	skillReads           metric.Int64Counter
 	scoperRuns           metric.Int64Counter
 	overlapEvaluations   metric.Int64Counter
 	overlapScoperRuns    metric.Int64Counter
@@ -543,6 +545,12 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.steeringReads, err = meter.Int64Counter("agent_factory_steering_reads_total",
 		metric.WithDescription("Steering notes read at triage, by class and read: used, absent, invalid or unowned (scoper design SC4, SC12)."))
+	check(err)
+	s.skillRequests, err = meter.Int64Counter("agent_factory_skill_requests_total",
+		metric.WithDescription("Skill requests by kind (generate, import, remove) and outcome (opened, refused); no repository or skill name (skills design)."))
+	check(err)
+	s.skillReads, err = meter.Int64Counter("agent_factory_skill_reads_total",
+		metric.WithDescription("Run skill pins read from the default branch at run creation, by outcome: pinned, empty or unavailable (skills for task runs)."))
 	check(err)
 	s.scoperRuns, err = meter.Int64Counter("agent_factory_scoper_runs_total",
 		metric.WithDescription("Scoper runs as they end, by class and outcome: ready, question, assumed, missing, failed, budget or budget_calls (scoper design SC11, SC12; harness roles HR2)."))
@@ -1594,6 +1602,23 @@ func (s *Set) ClassPaused(ctx context.Context, repository, class string, paused 
 func (s *Set) SteeringRead(ctx context.Context, class, read string) {
 	s.steeringReads.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
 		attribute.String("read", oneOf(read, []string{"used", "absent", "invalid", "unowned"})), s.repoOf(ctx)))
+}
+
+// SkillRequest counts one skill request's outcome: refused at intake, or its pull request opened
+// (skills design, Observability). Both labels are closed; a value outside them reads "other".
+func (s *Set) SkillRequest(ctx context.Context, kind, outcome string) {
+	if s == nil {
+		return
+	}
+	s.skillRequests.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("kind", oneOf(kind, []string{"generate", "import", "remove"})),
+		attribute.String("outcome", oneOf(outcome, []string{"opened", "refused"}))))
+}
+
+// SkillRead counts one run's skill pin read on the default branch at run creation.
+func (s *Set) SkillRead(ctx context.Context, outcome string) {
+	s.skillReads.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("outcome", oneOf(outcome, []string{"pinned", "empty", "unavailable"})), s.repoOf(ctx)))
 }
 
 // ScoperRun counts a scoper run's outcome once it ends.

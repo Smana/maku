@@ -298,7 +298,12 @@ bq '.human.mode == "local"' 'local human mode'
 # task 6: the room tools on, the broker verifying each run's own token (no gateway in the demo)
 bq '.roomTools.enabled == true and .roomTools.auth == "tokenreview"' 'room tools on, verified by tokenreview'
 ykind Service 'select(.metadata.name == "room-broker") | .spec.ports[] | select(.name == "room-tools") | .port == 8090' 'the broker Service exposes :8090 to the runs'
-ykind ClusterRoleBinding 'select(.roleRef.name == "system:auth-delegator") | .subjects[0].name == "room-broker"' "the broker's auth-delegator binding (the run issuer's, reused)"
+ykind ClusterRoleBinding 'select(.metadata.name == "room-broker-maku-token-review") | ((.roleRef.name == "system:auth-delegator") and (.subjects[0].name == "room-broker"))' "the broker's auth-delegator binding (the run issuer's, reused)"
+# D33: the local human's Skills tab reads the catalogue with the broker's factory token, which the
+# factory's apiserver-reviewed systemPrincipals maps to system:broker.
+bq '.roomTools.forgeReadTokenFile == "/var/run/secrets/maku/factory/token"' 'the broker names its factory token'
+ykind ClusterRoleBinding 'select(.metadata.name == "agent-factory-maku-token-review") | ((.roleRef.name == "system:auth-delegator") and (.subjects[0].name == "agent-factory"))' "the factory's auth-delegator binding (systemIssuerMode tokenreview)"
+ykind ConfigMap 'select(.metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .api | (.systemIssuerMode == "tokenreview" and .systemPrincipals."system:serviceaccount:maku:room-broker" == "system:broker")' "the factory maps the broker's ServiceAccount to system:broker"
 bq '.runIssuers[0].mode == "tokenreview"' 'runs are verified by tokenreview'
 bq '.systemIssuer.mode == "tokenreview"' 'the system issuer is tokenreview'
 bq '.systemPrincipals."system:serviceaccount:maku:agent-factory" == "system:factory"' "the factory's ServiceAccount, in the release namespace, is system:factory"

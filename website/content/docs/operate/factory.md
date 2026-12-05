@@ -222,8 +222,8 @@ output types, on the run-controller.
    open. With no repository at `mode: enforce` nothing changes.
 2. **The broker's token.** The `maku` chart's `broker.hardening.forgeRead.audience: agent-factory`
    (it needs `broker.factoryURL`), and a NetworkPolicy from the broker to the factory API.
-3. **The factory's principal.** `api.systemIssuer`, `api.systemJWKS`, and `api.systemPrincipals`
-   mapping the broker's ServiceAccount to `system:broker`.
+3. **The factory's principal.** `api.systemIssuer` and `api.systemJWKS`, or
+   `api.systemIssuerMode: tokenreview`; `api.systemPrincipals` maps the broker's ServiceAccount to `system:broker`.
 4. **The role permissions.** `forge_read` in every role's.
 5. **The mode.** `hardening.repositories.<repo>.mode: enforce`, and restart the factory.
 

@@ -90,11 +90,39 @@ func TestUpkeepPathGateGuard(t *testing.T) {
 			wantHuman:  true,
 			wantReason: "upkeep_path",
 		},
-		"edit unbound skill allowed": {
+		"edit unbound skill held as skill_path": {
 			stats:      []forge.FileStat{{Path: ".agents/skills/other/SKILL.md"}},
 			repoPrompt: false,
 			skill:      "docs-audit",
-			wantHuman:  false,
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"new run skill held as skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"rename out of a run skill held as skill_path": {
+			stats:      []forge.FileStat{{Path: "docs/x.md", Previous: ".agents/skills/a/x.md"}},
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"multi-class select path holds skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			multiClass: true,
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"routine-bound skill path stays upkeep_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/docs-audit/SKILL.md"}},
+			skill:      "docs-audit",
+			multiClass: true,
+			wantHuman:  true,
+			wantReason: "upkeep_path",
+		},
+		".agents/skillset.md is not a skill path": {
+			stats:     []forge.FileStat{{Path: ".agents/skillset.md"}},
+			wantHuman: false,
 		},
 		"upkeep dir ignored when all routines have repoPrompt false and no skill": {
 			stats:      []forge.FileStat{{Path: ".github/agent-factory/upkeep/dead-code.md"}},
@@ -115,6 +143,20 @@ func TestUpkeepPathGateGuard(t *testing.T) {
 			policyBot:  false,
 			wantHuman:  true,
 			wantReason: "upkeep_path",
+		},
+		"approveToMerge without policy-bot cannot bypass skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			approve:    true,
+			policyBot:  false,
+			wantHuman:  true,
+			wantReason: "skill_path",
+		},
+		"approveToMerge WITH policy-bot cannot bypass skill_path": {
+			stats:      []forge.FileStat{{Path: ".agents/skills/db-migration/SKILL.md"}},
+			approve:    true,
+			policyBot:  true,
+			wantHuman:  true,
+			wantReason: "skill_path",
 		},
 		"approveToMerge WITH policy-bot cannot bypass upkeep_path": {
 			stats:      []forge.FileStat{{Path: ".agents/skills/docs-audit/SKILL.md"}},
@@ -439,5 +481,22 @@ func TestNextImplementerRoutinePromptErrorEscalates(t *testing.T) {
 				t.Fatalf("got %s/%s runs=%d, want Escalated/%s/0", out.Status.Phase, out.Status.Reason, len(g.runs.specs), tc.wantReason)
 			}
 		})
+	}
+}
+
+func TestTouchesSkills(t *testing.T) {
+	for _, tc := range []struct {
+		f    forge.FileStat
+		want bool
+	}{
+		{forge.FileStat{Path: ".agents/skills/a/SKILL.md"}, true},
+		{forge.FileStat{Path: "docs/x.md", Previous: ".agents/skills/a/x.md"}, true},
+		{forge.FileStat{Path: ".agents/skills"}, true},
+		{forge.FileStat{Path: ".agents/skillset.md"}, false},
+		{forge.FileStat{Path: "src/.agents/skills/a.md"}, false},
+	} {
+		if got := touchesSkills([]forge.FileStat{tc.f}); got != tc.want {
+			t.Errorf("%+v: %v", tc.f, got)
+		}
 	}
 }

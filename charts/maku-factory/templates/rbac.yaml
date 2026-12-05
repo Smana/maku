@@ -124,3 +124,16 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: agent-fa
 subjects:
   - {kind: ServiceAccount, name: agent-factory, namespace: {{ .Release.Namespace }}}
 {{- end }}
+{{- if eq (dig "api" "systemIssuerMode" "" (.Values.config | default dict)) "tokenreview" }}
+---
+# config.api.systemIssuerMode tokenreview (D33): the apiserver vouches for a system caller's token,
+# the broker's on a cluster whose issuer is unreachable (kind, k3d: the demo).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-factory-{{ .Release.Namespace }}-token-review
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects:
+  - {kind: ServiceAccount, name: agent-factory, namespace: {{ .Release.Namespace }}}
+{{- end }}

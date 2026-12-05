@@ -259,13 +259,18 @@ Task rooms list the repository's maintainers as `github:<login>` approvers, so a
 
 <span id="v3x"></span>
 
-One item is in progress: merge policies. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
+Two items are in progress: merge policies, and the Skills tab for run skills. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
 
 {{< status-ledger variant="active" >}}
 
 {{< status-row title="Merge policies: shadow to repository authority" state="active" >}}
 Dual evaluation runs live. The cutover to `classAuthority: repository` is blocked on resolving cloud-native-ref's divergence on 6 classes, an owner decision. Not started: `maku policy init` and generated policy-bot rules, which do not exist in the code yet.
 {{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Skills tab and skill stop for run skills" state="active" tag="Skills" >}}
+Built on the run-skills branch, not released: the Skills tab on `/learning`, the room's Skills section, a maintainer's stop and resume, and `maku learning skills` and `maku learning skill`. No release is cut before the plan's trial passes.
+{{< status-refs >}}[Run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}

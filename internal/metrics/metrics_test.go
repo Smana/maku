@@ -751,6 +751,37 @@ func TestCoordinationInstruments(t *testing.T) {
 }
 
 // EX11: a knowledge call is counted by tool and outcome, both closed sets.
+func TestSkillCounters(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SkillPin(ctx, "pinned")
+	s.SkillPin(ctx, "db-migration") // a skill name is never a label value
+	s.SkillLoad(ctx, "served")
+	s.SkillLoad(ctx, "stopped")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_pins_total{outcome="pinned"} 1`,
+		`maku_rooms_skill_pins_total{outcome="other"} 1`,
+		`maku_rooms_skill_loads_total{outcome="served"} 1`,
+		`maku_rooms_skill_loads_total{outcome="stopped"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "db-migration") {
+		t.Error("a skill name reached a label")
+	}
+}
+
 func TestKnowledgeCallsCounter(t *testing.T) {
 	ctx := t.Context()
 	exp, err := NewExporter(BrokerBuildInfo, "test")
@@ -1035,5 +1066,29 @@ func TestLearningInstruments(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(body)
+	}
+}
+
+func TestSkillStopActionCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SkillStopAction(ctx, "stop")
+	s.SkillStopAction(ctx, "drop table") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_stop_actions_total{action="stop"} 1`,
+		`maku_rooms_skill_stop_actions_total{action="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
 	}
 }

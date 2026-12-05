@@ -1,4 +1,5 @@
 """Role configuration and OpenCode 2.4.1 debug config validation tests (OpenCode plan Task 6)."""
+import fnmatch
 import json
 import os
 import subprocess
@@ -129,6 +130,36 @@ class RoleConfigTest(unittest.TestCase):
         self.assertFalse(doc["automations"])
         self.assertEqual(doc["providers"]["maku"]["compatibility"]["cacheFormat"], "anthropic")
         self.assertEqual(doc["mcp"]["servers"]["platform"]["codemode"], False)
+        # OpenCode keeps the skill files' allow and write denies as written, after the base external_directory deny.
+        perms = doc["agents"]["implementer"]["permissions"]
+        self.assertEqual(perms[-len(role_config.SKILL_FILES_RULES):], list(role_config.SKILL_FILES_RULES))
+        self.assertNotIn(role_config.SKILL_FILES_RULE, doc["agents"]["triager"]["permissions"])
+
+
+class SkillsTest(unittest.TestCase):
+    def test_every_role_denies_the_harness_skill_feature(self):
+        for role in ("implementer", "tester", "reviewer", "triager", "search", "nonsense"):
+            perms = role_config._role_permissions(role)
+            last = [r for r in perms if r["action"] in ("skill", "*")][-1]
+            self.assertEqual(last["effect"], "deny", role)
+
+    def test_skill_roles_may_read_the_extracted_skills(self):
+        for role, want in (("implementer", True), ("tester", True), ("reviewer", True), ("triager", False), ("search", False)):
+            perms = role_config._role_permissions(role)
+            self.assertEqual(role_config.SKILL_FILES_RULE in perms, want, role)
+            if want:  # last matching rule wins: the allow comes after the base deny
+                self.assertGreater(perms.index(role_config.SKILL_FILES_RULE),
+                                   perms.index({"action": "external_directory", "resource": "*", "effect": "deny"}))
+
+
+    def test_skill_roles_may_never_write_the_extracted_skills(self):
+        path = "/workspace/skills/db/scripts/check.sh"
+        for role in ("implementer", "tester", "reviewer"):
+            perms = role_config._role_permissions(role, test_paths=["**"])
+            for action in ("edit", "write", "patch"):
+                # last matching rule wins: the deny must come after every allow the role holds
+                last = [r for r in perms if r["action"] == action and fnmatch.fnmatch(path, r["resource"].replace("**", "*"))][-1]
+                self.assertEqual(last, {"action": action, "resource": "/workspace/skills/**", "effect": "deny"}, (role, action))
 
 
 if __name__ == "__main__":

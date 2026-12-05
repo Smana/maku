@@ -178,19 +178,25 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	d := decideUnder(in, policy)
 	evaluated := d // the evaluator's own decision, before the rows read after it, for dual evaluation
-	// A maintainer's approval arms on a human's judgement of the head, never on its diff: reading it
-	// again could only hand the approved head off for the diff the approval already covered (AM1).
-	// Without policy-bot, though, an approved head's diff is read for one row only: a gate path is
-	// never the gate's to merge, approval or not (S9, D11).
-	approved := d.Verdict == "arm" && d.Reason == "maintainer_approved"
-	upkeepProtected := upkeepPathProtected(r.repo(cfg, t))
-	gatePathRead := approved && (!r.repo(cfg, t).Merge.UsesPolicyBot() || upkeepProtected)
-	if gatePathRead || !approved && (d.Verdict == "arm" || d.Verdict == "shadow") && (byDiff || policy.readsDiff(r.repo(cfg, t), t.Spec.PredictedClass) ||
-		cfg.SteeringOn() || upkeepProtected) {
-		// The diff is read late (steering on: always, to refuse a changed note): only a decision that would arm or shadow a class with a condition
-		// on its diff pays its 2N+1 API calls. The first pass held those conditions vacuously;
-		// this second pass decides on the real diff.
+	// Every arm reads the diff, whatever the class declares: no head that touches .agents/skills/
+	// merges on any path (D22), a maintainer's approval with policy-bot on and a class with no
+	// condition on its diff (the unbounded revert class MR6 exempts) included. On an approval the
+	// diff decides the paths no approval covers only (skill, upkeep, and without policy-bot a gate
+	// path: S9, D11); the approval itself is never re-judged on it (AM1).
+	if d.Verdict == "arm" || d.Verdict == "shadow" && (byDiff || policy.readsDiff(r.repo(cfg, t), t.Spec.PredictedClass) ||
+		cfg.SteeringOn() || upkeepPathProtected(r.repo(cfg, t))) {
+		// The diff is read late (steering on: always, to refuse a changed note): only a decision that
+		// would arm, or shadow a class with a condition on its diff, pays its 2N+1 API calls. The
+		// first pass held those conditions vacuously; this second pass decides on the real diff.
 		diff, ferr := r.merger(ctx).Diff(ctx, "main", pr.HeadSHA)
+		if (errors.Is(ferr, forge.ErrDiffTooLarge) || errors.Is(ferr, forge.ErrNotAFile)) && d.Verdict == "arm" && d.Reason == "maintainer_approved" {
+			// Final review I1: an approval arms on the human's judgement of a diff too large to
+			// compare, or holding a file the contents API cannot inline (over 1 MB, a symlink, a
+			// submodule), which the class's diff_unreadable hand-off asked the maintainer to inspect.
+			// The paths no approval covers are still read, on GitHub's list of the pull request's
+			// files (3,000 at most, renames' old paths included); a list cut there is no proof of none.
+			diff.Files, ferr = r.listedFiles(ctx, pr.Number)
+		}
 		switch {
 		case errors.Is(ferr, forge.ErrDiffTooLarge):
 			// A compare at GitHub's 300-file cap may hide files: hand it off, as the gate does.
@@ -209,6 +215,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			d = decideUnder(in, policy)
 			evaluated = d
 		}
+	}
+	if d.Verdict == "arm" && !in.DiffRead {
+		// Fail closed (D22): an arm on a diff it never read could merge a skill. The read above
+		// makes this unreachable; it stays so no later path can arm past it.
+		d = ArmDecision{Verdict: "human", Reason: "diff_unreadable", Matched: d.Matched, Rows: d.Rows}
 	}
 	if adopted && d.Reason == "push_unrecorded" && r.pushRecordWait(t, pr) {
 		// GitHub records a push a little after it lands: wait for the head's, then hand off.
@@ -312,6 +323,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			return nil
 		}
 		t.Status.PullRequest.HeadSHA = pr.HeadSHA // what reenter holds the hand-off to
+		r.onSkillRequestPR(ctx, t, false)         // the reference check at the head shown for review (R8)
 		r.to(t, v1alpha1.PhaseAwaitingHuman, d.Reason)
 		narrateOn(t, pr.Number, r.withRecord(cfg, r.handOff(cfg, t, d.Reason, adopted), t, d, pr.HeadSHA))
 		return nil
@@ -541,7 +553,7 @@ const maxGateReentries = 3
 // so an approval cannot return it; the room's report does (reenter), or a human's merge.
 var byHandReasons = map[string]bool{"not_agent_authored": true, "gate_path": true, "contract_modified": true,
 	"contract_check_not_run": true, "checks_truncated": true, "base_not_main": true, "not_owned": true,
-	"steering_path": true, "upkeep_path": true, "foreign_trailer": true, "not_mergeable": true, "changes_requested": true, "human_commit_in_pr": true,
+	"steering_path": true, "upkeep_path": true, "skill_path": true, "foreign_trailer": true, "not_mergeable": true, "changes_requested": true, "human_commit_in_pr": true,
 	"head_unreported": true, "draft_pr": true, "draft_mode_mismatch": true}
 
 func draftModeMismatch(t *v1alpha1.Task, pr forge.PR) bool {
@@ -1571,6 +1583,20 @@ func (r *Reconciler) revertTrusted(ctx context.Context, rc *config.Repository, p
 	return pushed == pushFactory, nil
 }
 
+// listedFiles is a pull request's changed files as GitHub lists them, without their lines: what an
+// approved head whose compare is past 300 files is read on.
+func (r *Reconciler) listedFiles(ctx context.Context, number int) ([]forge.FileStat, error) {
+	fs, err := r.merger(ctx).PullFiles(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]forge.FileStat, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, forge.FileStat{Path: f.Path, Previous: f.Previous, Status: f.Status})
+	}
+	return out, nil
+}
+
 // mergeGreenRevert merges a green revert only at the head GitHub created and the Task persisted.
 // A missing pinned head (a pre-upgrade Task) or any later push leaves the revert with a maintainer.
 func (r *Reconciler) mergeGreenRevert(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) (bool, error) {
@@ -1587,6 +1613,17 @@ func (r *Reconciler) mergeGreenRevert(ctx context.Context, cfg *config.Config, t
 	checks, err := r.merger(ctx).PullRequestChecks(ctx, pr.Number)
 	if err != nil || CIState(checks, requiredFor(rc, t)) != "SUCCESS" {
 		return false, err
+	}
+	// D22, any path: a revert merges no change to a run skill either, and a diff not read whole is
+	// no proof of none. Either stays with a maintainer.
+	diff, err := r.merger(ctx).Diff(ctx, "main", expected)
+	switch {
+	case errors.Is(err, forge.ErrDiffTooLarge), errors.Is(err, forge.ErrNotAFile):
+		return false, nil
+	case err != nil:
+		return false, err
+	case touchesSkills(diff.Files):
+		return false, nil
 	}
 	// D11: the merger's own merge carries maku/merge-gate's success, so the status is accurate
 	// whether or not the gate's ruleset lets the merger bypass it. A rollback is never held on it:

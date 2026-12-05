@@ -5,6 +5,7 @@ package bridgeapi
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ type LessonStore interface {
 	RecallLessons(ctx context.Context, req store.LessonRecall) (store.LessonRecallResult, error)
 	CodifyingLessons(ctx context.Context) ([]store.Lesson, error)
 	FinishCodify(ctx context.Context, repository string, number int, merged bool) (store.Lesson, error)
+	GetLesson(ctx context.Context, repository string, number int) (store.Lesson, error)
+	SetCodifyPROnce(ctx context.Context, repository string, number, pr int) error
 }
 
 var _ LessonStore = (*store.Store)(nil)
@@ -40,6 +43,7 @@ type bridgeLesson struct {
 	Paths      []string `json:"paths,omitempty"`
 	State      string   `json:"state"`
 	CodifyPR   *int     `json:"codifyPR,omitempty"`
+	DataClass  string   `json:"dataClass,omitempty"`
 }
 
 func toBridgeLesson(l store.Lesson) bridgeLesson {
@@ -57,6 +61,7 @@ func toBridgeLesson(l store.Lesson) bridgeLesson {
 		Paths:      paths,
 		State:      string(l.State),
 		CodifyPR:   l.CodifyPR,
+		DataClass:  l.DataClass,
 	}
 }
 
@@ -202,10 +207,8 @@ func (s *Server) actOnLesson(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	repo := r.PathValue("owner") + "/" + r.PathValue("name")
-	num, err := strconv.Atoi(r.PathValue("number"))
-	if !validLessonRepo(repo) || err != nil || num < 1 {
-		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
 		return
 	}
 	var in struct {
@@ -327,10 +330,8 @@ func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	repo := r.PathValue("owner") + "/" + r.PathValue("name")
-	num, err := strconv.Atoi(r.PathValue("number"))
-	if !validLessonRepo(repo) || err != nil || num < 1 {
-		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
 		return
 	}
 	var in struct {
@@ -356,4 +357,83 @@ func (s *Server) finishCodify(w http.ResponseWriter, r *http.Request) {
 		s.Metrics.LearningAction(r.Context(), l.Repository, string(lessons.Codify))
 	}
 	reply(w, http.StatusOK, map[string]any{"lesson": toBridgeLesson(l)})
+}
+
+// lessonPath reads {owner}/{name}/{number}; false has answered 400.
+// storable is whether n is a lesson or pull request number the store's integer columns hold: from 1
+// to math.MaxInt32. Anything else is the caller's bad request, never a store failure.
+func storable(n int) bool { return n >= 1 && n <= math.MaxInt32 }
+
+func lessonPath(w http.ResponseWriter, r *http.Request) (repo string, num int, ok bool) {
+	repo = r.PathValue("owner") + "/" + r.PathValue("name")
+	num, err := strconv.Atoi(r.PathValue("number"))
+	if !validLessonRepo(repo) || err != nil || !storable(num) {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return "", 0, false
+	}
+	return repo, num, true
+}
+
+// getLesson: GET /v1/lessons/{owner}/{name}/{number}, OutputClient only. A skill request reads the
+// lessons it codifies (skills design D11); the factory checks state, data class and an existing
+// codify pull request itself.
+func (s *Server) getLesson(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
+		return
+	}
+	l, err := s.Lessons.GetLesson(r.Context(), repo, num)
+	switch {
+	case errors.Is(err, store.ErrNoLesson):
+		fail(w, http.StatusNotFound, wire.ReasonNoLesson)
+		return
+	case err != nil:
+		s.logFailure(w, err, "get lesson", "repository", repo, "number", num)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"lesson": toBridgeLesson(l)})
+}
+
+// markCodifying: POST /v1/lessons/{owner}/{name}/{number}/codifying, OutputClient only. The lesson
+// is codified by pull request pr, a skill's (D11): the codify watcher finishes it on merge. A lesson
+// another pull request already codifies, a steering one say, is refused rather than taken over
+// (ruling R9): overwriting it would leave that pull request's merge unrecorded. The store refuses it
+// under the row lock it writes under, so no concurrent mark slips between a read and the write.
+func (s *Server) markCodifying(w http.ResponseWriter, r *http.Request) {
+	release, ok := s.lessonCaller(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	repo, num, ok := lessonPath(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		PR int `json:"pr"`
+	}
+	if !decodeLessonBody(w, r, &in) {
+		return
+	}
+	if !storable(in.PR) {
+		fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
+		return
+	}
+	err := s.Lessons.SetCodifyPROnce(r.Context(), repo, num, in.PR)
+	var ref *lessons.RefusedError
+	switch {
+	case err == nil:
+		reply(w, http.StatusOK, map[string]any{"ok": true})
+	case errors.Is(err, store.ErrNoLesson):
+		fail(w, http.StatusNotFound, wire.ReasonNoLesson)
+	case errors.As(err, &ref):
+		s.writeLessonRefusal(w, ref)
+	default:
+		s.logFailure(w, err, "mark lesson codifying", "repository", repo, "number", num)
+	}
 }

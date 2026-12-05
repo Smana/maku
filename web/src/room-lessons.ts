@@ -64,8 +64,7 @@ export function mountRoomLessons(
       section.append(header);
     }
     const notice = el("p", { className: "room-lessons-notice" });
-    notice.setAttribute("role", "alert");
-    notice.setAttribute("aria-live", "polite");
+    notice.setAttribute("role", "status");
     section.append(notice);
 
     const canStop = !!data.viewer?.canStop;

@@ -82,6 +82,9 @@ const (
 	// AnnForgeAPI, "deny", marks every run of a repository in hardening mode enforce (HR36): the
 	// run-controller gives it no api.github.com egress and the broker serves it forge_read. CREATE only.
 	AnnForgeAPI = runwatch.ForgeAPIAnnotation
+	// AnnSkills is the commit the run's offered skills were pinned at (skills for task runs): the
+	// broker lists skill_list and skill_load to such a run alone. CREATE only.
+	AnnSkills = runwatch.SkillsAnnotation
 	// AnnPersona records the run's persona (e.g. scoper, security-reviewer) when it differs from
 	// spec.role (WR11): spec.role stays one of the four run roles. CREATE only.
 	AnnPersona = "agents.ogenki.io/persona"
@@ -98,6 +101,9 @@ const (
 	// AnnLessons carries the comma-joined recalled lesson IDs (e.g. L-12,L-15) for the run pod
 	// env AGENT_LESSONS and PR provenance footer Agent-Lessons. CREATE only.
 	AnnLessons = "agents.ogenki.io/lessons"
+	// AnnSkillsCheckout "1" keeps .agents/skills/ in a skill-request run's checkout (skills design
+	// D35): the run-controller hands the harness AGENT_SKILLS_CHECKOUT=1. CREATE only.
+	AnnSkillsCheckout = "agents.ogenki.io/skills-checkout"
 )
 
 // safeOutputTypes are the types a claim may name as safe outputs: H2's four, and push from stage H3.
@@ -185,6 +191,8 @@ type Spec struct {
 	LabelAllowlist []string
 	// ForgeAPIDeny writes AnnForgeAPI: deny, on a run of a repository in mode enforce (HR36).
 	ForgeAPIDeny bool
+	// SkillsCommit writes AnnSkills: the commit the run's offered skills were pinned at. CREATE only.
+	SkillsCommit string
 	// ReviewChecks is a reviewer's acceptance, written as AnnReviewChecks at CREATE only, clipped
 	// to runwatch.MaxReviewChecks bytes; "" writes none.
 	ReviewChecks string
@@ -197,6 +205,9 @@ type Spec struct {
 	Routine, RoutinePromptSHA string
 	// Lessons holds recalled lesson IDs (e.g. L-12, L-15) written as AnnLessons at CREATE only.
 	Lessons []string
+	// SkillsCheckout writes AnnSkillsCheckout "1" at CREATE only: a skill-request run, which writes
+	// .agents/skills/, keeps that directory in its checkout (D35). Every other run leaves it out (D29).
+	SkillsCheckout bool
 	// Size is spec.size, small when empty; Image is spec.image, the harness image when empty: the
 	// repository's runtime (developer review gap 2).
 	Size, Image string
@@ -455,6 +466,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	if s.ForgeAPIDeny {
 		ann[AnnForgeAPI] = runwatch.ForgeAPIDeny
 	}
+	if s.SkillsCommit != "" {
+		ann[AnnSkills] = s.SkillsCommit
+	}
 	if s.Persona != "" && s.Persona != s.Role {
 		ann[AnnPersona] = s.Persona
 	}
@@ -472,6 +486,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 	}
 	if len(s.Lessons) > 0 {
 		ann[AnnLessons] = strings.Join(s.Lessons, ",")
+	}
+	if s.SkillsCheckout {
+		ann[AnnSkillsCheckout] = "1"
 	}
 	if len(s.SafeOutputs) > 0 {
 		types := slices.Clone(s.SafeOutputs)
@@ -724,7 +741,7 @@ func (c Client) Annotate(ctx context.Context, id string, kv map[string]string) e
 		return err
 	}
 	for _, k := range []string{AnnTaskURL, AnnTraceparent, AnnStartSeq, AnnHead, AnnRequestHash, AnnChargedTo, AnnChargedSponsor, AnnFactoryVersion, AnnMaxMicroUSD,
-		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
+		AnnCohort, AnnProfile, AnnCanary, AnnSafeOutputs, AnnLabelAllowlist, AnnForgeAPI, AnnSkills, AnnPersona, AnnReviewChecks, AnnRoutine, AnnRoutinePromptSHA, AnnLessons, AnnSkillsCheckout, AnnCoordinationArtifacts, AnnCoordinationArtifactsHash, AnnCoordinationManifest, AnnCoordinationManifestHash} {
 		if _, ok := kv[k]; ok {
 			return fmt.Errorf("annotate run %s: %s is set at CREATE only", id, k)
 		}

@@ -607,6 +607,32 @@ spec:
                   loops.<class>.search at triage so a config change never moves a task already triaged; every
                   implementer claim of the task carries spec.loop.search.
                 type: boolean
+              skillRequest:
+                description: |-
+                  SkillRequest is a maintainer's request for a repository skill, read at intake from the
+                  issue's first lines (skills design D15). Set, the task is of the built-in class skill.
+                properties:
+                  kind:
+                    description: Kind is generate, import or remove.
+                    enum:
+                    - generate
+                    - import
+                    - remove
+                    type: string
+                  lessons:
+                    description: Lesson numbers to codify into the skill, for generate.
+                    items:
+                      minimum: 1
+                      type: integer
+                    maxItems: 8
+                    type: array
+                  sentence:
+                    description: The maintainer's sentence, for generate.
+                    maxLength: 1024
+                    type: string
+                required:
+                - kind
+                type: object
               source:
                 description: |-
                   Source is where the task came from and how far its text is trusted. No rule holds the whole

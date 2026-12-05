@@ -1017,7 +1017,9 @@ By default (`repoPrompt: true`), the scheduler reads `.github/agent-factory/upke
 - **Strict validation:** valid UTF-8, at most `4096` bytes, no C0/C1/DEL control or Unicode invisible (`Cf`) characters, an optional `# ` title on line 1, at most `5` `## ` sections, and a mandatory `## Verify` section containing at least one `- ` or `* ` check item.
 - **Fail-closed fallback:** the factory falls back to `Routine.spec.defaultPrompt` **only** when `.github/agent-factory/upkeep/<name>.md` does not exist. A file present on the default branch that fails validation refuses the tick (`ErrPromptInvalid`, recorded under `maku_factory_routine_prompt_reads_total{outcome="invalid"}`) rather than silently falling back.
 - **Optional Agent Skill:** setting `skill: <name>` attaches `.agents/skills/<skill>/SKILL.md` from the default branch (non-empty UTF-8, at most `8192` bytes, no control or `Cf` characters; missing or invalid skills fail closed). The combined fingerprint `EffectiveSHA = sha256(promptSHA + ":" + skillSHA)` is stamped onto `Task.spec.routine.promptSHA`.
-- **Brief fences & `upkeep_path` guard:** agent briefs carry the prompt, skill, history, and findings inside distinct nonce fences (`ROUTINE-PROMPT-<nonce>`, `ROUTINE-SKILL-<nonce>`, `UPKEEP-HISTORY-<nonce>`, `FINDINGS-DATA-<nonce>`). Even when `merge.approveToMerge` is enabled, the merge gate inspects the pull request diff and hands off any pull request adding, modifying, or renaming a path under `.github/agent-factory/upkeep/` or a bound `.agents/skills/<skill>/` as `upkeep_path` (`AwaitingHuman`).
+- **Brief fences & `upkeep_path` guard:** agent briefs carry the prompt, skill, history, and findings inside distinct nonce fences (`ROUTINE-PROMPT-<nonce>`, `ROUTINE-SKILL-<nonce>`, `UPKEEP-HISTORY-<nonce>`, `FINDINGS-DATA-<nonce>`). Even when `merge.approveToMerge` is enabled, the merge gate inspects the pull request diff and hands off any pull request adding, modifying, or renaming a path under `.github/agent-factory/upkeep/` or a bound `.agents/skills/<skill>/` as `upkeep_path` (`AwaitingHuman`). A pull request that changes any other path under `.agents/skills/` (a [run skill]({{< relref "/docs/use/skills.md" >}})) is handed off the same way, with reason `skill_path`.
+
+Run skills are a separate mechanism: a routine's bound skill is injected whole into its brief, while a skill marked with `maku-roles` is only listed in an implementer, tester or reviewer run's rules and loaded on demand through `skill_load`. The two share the text check (UTF-8, no control or invisible characters). See [Skills for task runs]({{< relref "/docs/use/skills.md" >}}).
 
 ### Delivery modes
 
@@ -1045,6 +1047,8 @@ Routines with `probe.kind: issues` (such as `kb-gaps`) list the repository's ope
 ### Budgets, caps, and metrics
 
 Cron runs reserve from `budgets.upkeepDailyUSD` (`system:upkeep`, defaulting to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend), while manual runs charge `github:<login>` when `budgets.perPerson.enabled` is on. `caps.upkeepAwaitingHumanWIP` (defaults to `max(1, awaitingHumanWIP / 2)`) caps routine PRs in `AwaitingHuman` without starving non-routine queued tasks. Observability exposes `maku_factory_routine_runs_total`, `maku_factory_routine_skips_total`, `maku_factory_routine_prompt_reads_total`, `maku_factory_routine_config_writes_total`, `maku_factory_routine_usd_total`, `maku_factory_routine_paused`, and `maku_factory_routine_merge_rate`.
+
+Skill requests are counted as `maku_factory_skill_requests_total{kind, outcome}`: `kind` is `generate`, `import` or `remove`, `outcome` is `opened` or `refused`. The counter carries no repository or skill name.
 
 ## Escalation, reminders and stale tasks
 

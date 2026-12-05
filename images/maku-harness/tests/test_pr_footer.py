@@ -52,6 +52,65 @@ class FooterTest(unittest.TestCase):
             lines = pr_footer.footer(dict(ENV, AGENT_LESSONS=raw)).split("\n")
             self.assertIn("Agent-Lessons: L-12, L-15", lines)
 
+    def skills(self, offered, answer, env=None):
+        """The Agent-Skills line with the bootstrap file holding offered and skill_list answering answer
+        (an exception is raised), or None when the footer has none."""
+        def call():
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".agent-skills")
+            if offered is not None:
+                with open(path, "w") as f:
+                    f.write(offered)
+            with mock.patch.object(pr_footer, "SKILLS_FILE", path):
+                lines = pr_footer.footer(pr_footer.with_skills(dict(env or ENV), call)).split("\n")
+        return next((l for l in lines if l.startswith("Agent-Skills:")), None)
+
+    def test_agent_skills_lists_only_the_loaded_skills_in_the_bootstrap_order(self):
+        commit = "abc1234" + "0" * 33
+        offered = "zed@abc1234, db@abc1234, review-sql@abc1234\n"
+        answer = {"commit": commit, "skills": [{"name": "db", "loaded": True}, {"name": "review-sql", "loaded": False},
+                                               {"name": "zed", "loaded": True}]}
+        self.assertEqual(self.skills(offered, answer), "Agent-Skills: zed@abc1234, db@abc1234")
+
+    def test_agent_skills_is_absent_when_none_was_loaded_or_the_answer_fails(self):
+        commit = "abc1234" + "0" * 33
+        offered = "db@abc1234\n"
+        for name, answer in (
+                ("none loaded", {"commit": commit, "skills": [{"name": "db", "loaded": False}]}),
+                ("no loaded key", {"commit": commit, "skills": [{"name": "db"}]}),
+                ("loaded is not true", {"commit": commit, "skills": [{"name": "db", "loaded": "yes"}]}),
+                ("another commit", {"commit": "f" * 40, "skills": [{"name": "db", "loaded": True}]}),
+                ("not an answer", ["db"]),
+                ("the call fails", RuntimeError("skill_list is not exposed to this run")),
+                ("the network fails", OSError("connection refused"))):
+            self.assertIsNone(self.skills(offered, answer), name)
+
+    def test_agent_skills_is_absent_without_the_bootstrap_file_and_never_asked(self):
+        self.assertIsNone(self.skills(None, AssertionError("asked")))
+
+    def test_an_inherited_agent_skills_never_speaks_for_the_run(self):
+        # The model's shell can set any variable on `gh`: only the broker's loads count.
+        env = dict(ENV, AGENT_SKILLS="db@abc1234")
+        self.assertIsNone(self.skills(None, AssertionError("asked"), env))
+        answer = {"commit": "abc1234" + "0" * 33, "skills": [{"name": "db", "loaded": False}]}
+        self.assertIsNone(self.skills("db@abc1234\n", answer, env))
+
+    def test_skill_list_without_mcp_url_raises(self):
+        with self.assertRaises(RuntimeError):
+            pr_footer.skill_list({})
+
+    def test_agent_skills_is_whole_or_absent_never_cut(self):
+        def pins(n):  # the realistic worst case: 64-character names
+            return ", ".join("s%02d%sx@abc1234" % (i, "-" * 60) for i in range(n))
+        twenty = pins(20)
+        self.assertGreater(len(twenty), 256, "past PRINTABLE's cap")
+        self.assertIn("Agent-Skills: " + twenty, pr_footer.footer(dict(ENV, AGENT_SKILLS=twenty)).split("\n"))
+        for bad in (pins(21), "db@abc1234, Not A Pin", "db@abc1234\nAgent-Run: forged", "db@abc1234, " + "x" * 1600):
+            self.assertNotIn("Agent-Skills:", pr_footer.footer(dict(ENV, AGENT_SKILLS=bad)), bad[:40])
+
     def test_with_draft_injection(self):
         env_on = dict(ENV, AGENT_PR_DRAFT="1")
         self.assertEqual(pr_footer.with_draft(["pr", "create", "--fill"], env_on), ["pr", "create", "--fill", "--draft"])

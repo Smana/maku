@@ -21,6 +21,7 @@ import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
 import { mountCoordinationPanel } from "./coordination";
 import { mountRoomLessons } from "./room-lessons";
+import { mountRoomSkills } from "./room-skills";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
@@ -59,11 +60,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const policyBlock = document.createElement("div");
   const profileBlock = document.createElement("div");
   const lessonsBlock = document.createElement("div");
+  const skillsBlock = document.createElement("div");
   const summaryError = document.createElement("p");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, policyBlock, profileBlock, lessonsBlock, summaryError);
+  lead.append(blocks, policyBlock, profileBlock, lessonsBlock, skillsBlock, summaryError);
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
@@ -268,6 +270,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     for (const sev of steeringEvents.values()) attachRemember(sev);
   });
 
+  const roomSkills = mountRoomSkills(skillsBlock, id, o.get);
+
   let requested = 0;
   let rendered = 0;
   let shown = "";
@@ -275,6 +279,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     refreshTimer = undefined;
     const n = ++requested;
     void roomLessons.refresh();
+    void roomSkills.refresh();
     fetchSummary(id, o.get).then((sum) => {
       if (stopped || n < rendered) return;
       rendered = n;

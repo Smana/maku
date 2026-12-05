@@ -9,5 +9,7 @@
   "label-list.md": {"states": true, "text": "- Only cheat-sheet.md changes.\n- task docs passes."},
   "bold-label-list.md": {"states": true, "text": "1. task docs passes.\n2. The page lists every command."},
   "bold-inline.md": {"states": true, "text": "task docs passes"},
-  "empty-then-label.md": {"states": true, "text": "a later non-empty label states it"}
+  "empty-then-label.md": {"states": true, "text": "a later non-empty label states it"},
+  "heading-indented.md": {"states": true, "text": "- The skill names `task pre-commit`."},
+  "heading-code-block.md": {"states": false, "text": null}
 }

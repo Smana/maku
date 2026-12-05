@@ -25,7 +25,9 @@ const catalogueRoute = "GET /v1/catalogue/{owner}/{name}"
 
 // catalogueRepositories is GET /v1/catalogue: the names of the repositories this factory serves
 // (public ones and private ones whose acknowledgement is set, sorted, WF12), for a caller with the
-// member role or a declared sponsored principal narrowed to its own repositories.
+// member role or a declared sponsored principal narrowed to its own repositories. The broker's own
+// system token (D33, for a local-mode human) reads every one this factory owns: it has no human to
+// check on GitHub, and has already checked the human's standing itself.
 func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Cfg.Current()
 	p, err := s.Auth.Authenticate(r)
@@ -38,7 +40,10 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var sp *config.Sponsored
+	broker := false
 	switch {
+	case brokerRead(p):
+		broker = true
 	case p.Internal:
 		refuse(w, http.StatusForbidden, "human_only")
 		return
@@ -58,6 +63,10 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 	g.SetLimit(repoCheckLimit)
 	for i, name := range served {
 		if s.PrivateRefused != nil && s.PrivateRefused(name) && !cfg.RepositoryFor(name).PrivateCodeAcknowledged() {
+			continue
+		}
+		if broker { // v2 D7: another factory's repositories are not this one's to list
+			keep[i] = s.Owned != nil && s.Owned(name)
 			continue
 		}
 		if sp != nil {

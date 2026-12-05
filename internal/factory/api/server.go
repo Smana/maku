@@ -100,6 +100,9 @@ type Server struct {
 	// Owned is v2 D7's fence: whether the repository's default branch names this factory. nil owns
 	// nothing.
 	Owned func(repository string) bool
+	// Skills reads a repository's marked run skills for the broker's Skills tab (run skills plan 2);
+	// nil serves 404.
+	Skills SkillLister
 	// PrivateRefused is v4 D3: whether the repository is private code without its acknowledgement,
 	// refused new tasks (403 private_code_unacknowledged). nil refuses none.
 	PrivateRefused func(repository string) bool
@@ -281,6 +284,8 @@ func (s *Server) Handler() http.Handler {
 	// P17: the catalogue is mounted whenever the API is, not behind policyManagement.promotion.
 	mux.HandleFunc(catalogueListRoute, s.catalogueRepositories)
 	mux.HandleFunc(catalogueRoute, s.catalogue)
+	mux.HandleFunc(skillsRoute, s.listSkills)
+	mux.HandleFunc(skillRoute, s.getSkill)
 	// WR5: per-stage cost and effect report.
 	mux.HandleFunc(stagesRoute, s.stagesReport)
 	// WR11: workflow dry-run over recent ended tasks (in-memory only, never stores).

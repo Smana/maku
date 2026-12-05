@@ -54,7 +54,7 @@ func (r *Reconciler) scoperSpec(cfg *config.Config, t *v1alpha1.Task, text strin
 // brief. Either quotes the room's queued messages, and the run consumes what it quoted.
 func (r *Reconciler) startScoper(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	text, refs, err := r.briefWithQueue(ctx, t, func(nonce string) string {
-		return ScoperBrief(t, nonce, cfg.Scoper, r.profileChoices(cfg, t))
+		return ScoperBrief(t, nonce, cfg.Scoper, r.profileChoices(cfg, t), r.implementerSkills(ctx, t))
 	})
 	if err != nil {
 		return err

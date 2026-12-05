@@ -1148,6 +1148,12 @@ type Groups struct {
 	Member string `json:"member"`
 }
 
+// The two ways api.systemIssuerMode verifies a system token.
+const (
+	SystemIssuerJWKS        = "jwks"
+	SystemIssuerTokenReview = "tokenreview"
+)
+
 // API is the run-request API's configuration (§4): what it binds, which repositories it
 // accepts (OD-6), and how it authenticates callers (Task 5.1's Authenticator).
 type API struct {
@@ -1184,8 +1190,12 @@ type API struct {
 	// Groups defaults to agents-admin and agents-member.
 	Groups Groups `json:"groups"`
 	// Empty today (R23): no system caller of POST /v1/runs exists.
-	SystemIssuer     string            `json:"systemIssuer,omitempty"`
-	SystemJWKS       string            `json:"systemJWKS,omitempty"`
+	SystemIssuer string `json:"systemIssuer,omitempty"`
+	SystemJWKS   string `json:"systemJWKS,omitempty"`
+	// SystemIssuerMode is how a system token is verified: "" or "jwks", against systemIssuer and
+	// systemJWKS; "tokenreview", the apiserver reviews it (a cluster whose issuer is unreachable, such
+	// as kind or k3d: the demo, D33), with neither set.
+	SystemIssuerMode string            `json:"systemIssuerMode,omitempty"`
 	SystemPrincipals map[string]string `json:"systemPrincipals,omitempty"`
 	// Access is v2 D4's lookup: the broker's GitHub account links that resolve a caller to their
 	// GitHub login (v4 D8), and how long an answer is trusted. Without it the
@@ -2387,8 +2397,20 @@ func (c *Config) Validate() error {
 	if len(c.API.ClientIDFiles) == 0 && !c.Demo {
 		bad("api.clientIDFiles is empty: the rooms-proxy and maku client ids name the human callers")
 	}
-	if (c.API.SystemIssuer == "") != (c.API.SystemJWKS == "") {
-		bad("api.systemIssuer and api.systemJWKS are both set or both empty (R23)")
+	switch c.API.SystemIssuerMode {
+	case SystemIssuerTokenReview:
+		if c.API.SystemIssuer != "" || c.API.SystemJWKS != "" {
+			bad("api.systemIssuerMode tokenreview takes no api.systemIssuer or api.systemJWKS: the apiserver is the issuer")
+		}
+		if len(c.API.SystemPrincipals) == 0 {
+			bad("api.systemIssuerMode tokenreview needs api.systemPrincipals: with none, every reviewed ServiceAccount is refused")
+		}
+	case "", SystemIssuerJWKS:
+		if (c.API.SystemIssuer == "") != (c.API.SystemJWKS == "") {
+			bad("api.systemIssuer and api.systemJWKS are both set or both empty (R23)")
+		}
+	default:
+		bad("api.systemIssuerMode %q is jwks or tokenreview", c.API.SystemIssuerMode)
 	}
 	if a := c.API.Access; a != nil {
 		if a.Links != LinksBroker {

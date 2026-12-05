@@ -106,6 +106,21 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(nav2.querySelector<HTMLAnchorElement>("a.policies-link")!.getAttribute("href")).toBe("/policies/approval-memory");
   });
 
+  it("shows Learning on its Skills tab when only skills is on, and on /learning when lessons are on", async () => {
+    const cases: [Record<string, boolean>, boolean, string][] = [
+      [{ learning: false, skills: true }, false, "/learning?tab=skills"],
+      [{ learning: true, skills: true }, false, "/learning"],
+      [{ learning: true, skills: false }, false, "/learning"],
+      [{ learning: false, skills: false }, true, "/learning"],
+    ];
+    for (const [caps, hidden, href] of cases) {
+      const nav = mountPrimaryNav(document.createElement("div"), "rooms", installFetch(caps));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const a = nav.querySelector<HTMLAnchorElement>("a.learning-link")!;
+      expect([JSON.stringify(caps), a.hidden, a.getAttribute("href")]).toEqual([JSON.stringify(caps), hidden, href]);
+    }
+  });
+
   it("keeps the active section visible immediately even if the install probe fails", async () => {
     const fail = (() => Promise.reject(new Error("offline"))) as typeof fetch;
     for (const [section, sel] of [
