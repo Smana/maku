@@ -36,6 +36,10 @@ var ErrTruncated = errors.New("skillpin: the skills directory listing is truncat
 // ErrNoSource is a repository the factory holds no GitHub reader for.
 var ErrNoSource = errors.New("skillpin: no reader for the repository")
 
+// ErrNotMarked is CheckAt's skill directory that runs would never see: absent at the commit, not a
+// skill name, without a SKILL.md, or not marked for any run role.
+var ErrNotMarked = errors.New("skillpin: no skill marked for runs")
+
 // Source is the factory App's read of one repository; *forge.GitHub implements it.
 type Source interface {
 	DefaultBranchHead(ctx context.Context) (string, error)
@@ -232,6 +236,30 @@ func (r *Reader) MarkedSkills(ctx context.Context, repository string) (string, [
 		}
 	}
 	return commit, out, nil
+}
+
+// CheckAt validates skill directory name at commit as Pin would read it on the default branch: ""
+// when runs would be offered it, else the refusal code. It reads without the cache: a skill
+// request's pull request head is checked once (skills design D14). It informs and never blocks.
+func CheckAt(ctx context.Context, src Source, commit, name string) (string, error) {
+	if !skills.ValidName(name) {
+		return "", ErrNotMarked
+	}
+	sha, found, err := src.SubtreeSHA(ctx, commit, skills.Dir+"/"+name)
+	if err != nil {
+		return "", fmt.Errorf("skillpin: %w", err)
+	}
+	if !found {
+		return "", ErrNotMarked
+	}
+	c, err := read(ctx, src, name, sha)
+	if err != nil {
+		return "", err
+	}
+	if c.skip {
+		return "", ErrNotMarked
+	}
+	return c.refusal, nil
 }
 
 func (r *Reader) check(ctx context.Context, src Source, name, treeSHA string) (checked, error) {

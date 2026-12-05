@@ -33,10 +33,16 @@ func (f *fakeSource) DefaultBranchHead(context.Context) (string, error) {
 }
 
 func (f *fakeSource) SubtreeSHA(_ context.Context, commit, dir string) (string, bool, error) {
-	if commit != f.head || dir != skills.Dir || f.dirs == nil {
+	if commit != f.head || f.dirs == nil {
 		return "", false, nil
 	}
-	return "skills-tree", true, nil
+	if dir == skills.Dir {
+		return "skills-tree", true, nil
+	}
+	if files, ok := f.dirs[strings.TrimPrefix(dir, skills.Dir+"/")]; ok {
+		return treeSHA(files), true, nil
+	}
+	return "", false, nil
 }
 
 func (f *fakeSource) Tree(_ context.Context, sha string, _ bool) ([]forge.TreeEntry, bool, error) {
@@ -329,4 +335,45 @@ func TestMarkedSkillsDoesNotMemoiseAFailure(t *testing.T) {
 	if src.heads != 2 {
 		t.Fatalf("head reads = %d, want 2", src.heads)
 	}
+}
+
+func TestCheckAtValidatesOneSkillAtACommit(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("c", 40), dirs: map[string]map[string]string{
+		"good":     {"SKILL.md": md("good", "implementer")},
+		"misnamed": {"SKILL.md": md("other", "implementer")},
+		"unmarked": {"SKILL.md": md("unmarked", "")},
+		"binary":   {"SKILL.md": md("binary", "implementer"), "tool.zip": "PK"},
+	}}
+	for name, tc := range map[string]struct {
+		commit, skill, refusal string
+		err                    error
+	}{
+		"a valid skill":                 {commit: src.head, skill: "good"},
+		"a name its frontmatter denies": {commit: src.head, skill: "misnamed", refusal: skills.RefusedFrontmatter},
+		"a refused file":                {commit: src.head, skill: "binary", refusal: skills.RefusedType},
+		"a skill not marked for runs":   {commit: src.head, skill: "unmarked", err: ErrNotMarked},
+		"no such directory":             {commit: src.head, skill: "absent", err: ErrNotMarked},
+		"a name no skill can have":      {commit: src.head, skill: "../good", err: ErrNotMarked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			refusal, err := CheckAt(t.Context(), src, tc.commit, tc.skill)
+			if refusal != tc.refusal || !errors.Is(err, tc.err) {
+				t.Fatalf("got %q, %v; want %q, %v", refusal, err, tc.refusal, tc.err)
+			}
+		})
+	}
+}
+
+func TestCheckAtReportsAFailedRead(t *testing.T) {
+	src := &fakeSource{head: strings.Repeat("c", 40), dirs: map[string]map[string]string{"good": {"SKILL.md": md("good", "implementer")}}}
+	if _, err := CheckAt(t.Context(), &failingTree{src}, src.head, "good"); err == nil || errors.Is(err, ErrNotMarked) {
+		t.Fatalf("err %v, want a read failure", err)
+	}
+}
+
+// failingTree fails every per-skill tree read.
+type failingTree struct{ *fakeSource }
+
+func (f *failingTree) Tree(context.Context, string, bool) ([]forge.TreeEntry, bool, error) {
+	return nil, false, errors.New("tree read failed")
 }
