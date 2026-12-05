@@ -135,3 +135,18 @@ func TestASkillRequestStaysSoloAndUnscoped(t *testing.T) {
 		t.Fatalf("template %q mode %q steering %+v", tk.Spec.Template, tk.Spec.ScopeMode, tk.Spec.Steering)
 	}
 }
+
+// Room 26jhssij: the completion judge sees the acceptance, the diff and CI's check runs, never the
+// factory's skill validation or reference check, so on a skill request it answered not_yet until two
+// continuations added no commit and the run ended stalled. A skill request keeps the stall rule and
+// runs no judge: its pull request always waits for a maintainer (skill_path).
+func TestASkillRequestRunsNoCompletionJudge(t *testing.T) {
+	task := issueTask("3buqdlot", 7, "# Skill\n\n## Acceptance check\nthe skill passes the reference check")
+	task.Spec.SkillRequest = &v1alpha1.TaskSkillRequest{Kind: "generate", Sentence: "Release notes"}
+	g := newRig(t, task)
+	g.r.Cfg.Current().Loops = map[string]config.Loop{"default": {Judge: "tier-light"}}
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if l := tk.Spec.Loop; l == nil || l.JudgeModel != "" || l.StallSteps != config.DefaultStallSteps {
+		t.Fatalf("loop %+v, want the stall rule with no judge", l)
+	}
+}

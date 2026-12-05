@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/rooms"
@@ -179,6 +180,22 @@ const skillPRBodyInstruction = "Write the pull request body under four headings,
 	"repository covers this topic, with paths, and why the skill is still needed), \"## Should load / should not load\" (at least " +
 	"two example tasks for each). A maintainer merges it; the factory never does. " +
 	"Keep the Agent-Lessons and Agent-Skills footers the factory adds.\n"
+
+// skillRequestShape holds a skill request to D15 whatever workflow row was written on it, at triage
+// and at a step up: one implementer, no scoper, and no completion judge. The judge reads the
+// acceptance, the diff and CI's check runs, never the factory's skill validation or reference check,
+// so it cannot see a skill request done and answered not_yet until the run ended stalled (room
+// 26jhssij). The stall rule stays; the pull request always waits for a maintainer (skill_path).
+func skillRequestShape(t *v1alpha1.Task) {
+	if t.Spec.SkillRequest == nil {
+		return
+	}
+	t.Spec.Template = "solo"
+	t.Spec.ScopeMode = string(config.ScopeOff)
+	if t.Spec.Loop != nil {
+		t.Spec.Loop.JudgeModel = ""
+	}
+}
 
 // generatesSkill is whether t is a generate skill request.
 func generatesSkill(t *v1alpha1.Task) bool {

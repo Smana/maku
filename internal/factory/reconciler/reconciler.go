@@ -1284,10 +1284,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	if err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
 		return err
 	}
-	if t.Spec.SkillRequest != nil { // D15: one implementer and the request block, never a scoper
-		t.Spec.Template = "solo"
-		t.Spec.ScopeMode = string(config.ScopeOff)
-	}
+	skillRequestShape(t) // D15: one implementer and the request block, never a scoper
 	if t.Spec.Outcome == config.OutcomePlanFirst && !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		t.Spec.ScopeMode = string(config.ScopeScoper)
 	}
@@ -1337,7 +1334,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 // profileSpec writes what workflow p, called name, changes on t's spec: its template when set, the
 // loop, search and scope of its row (RowFor: its loop, else its own name's, else default's), and its
 // tier only when above t's, through the same ceiling as triage so a sponsored task's cap holds. An
-// empty name is default's row.
+// empty name is default's row. A skill request keeps its own shape (skillRequestShape).
 func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
 	if !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		if tmpl := cfg.TemplateForProfile(name, p); tmpl != "" {
@@ -1361,6 +1358,7 @@ func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name stri
 		t.Spec.Search = false
 	}
 	t.Spec.ScopeMode = string(mode)
+	skillRequestShape(t)
 	rc := r.repo(cfg, t)
 	tier := p.EffectiveTier()
 	if rc != nil && rc.Workflow.Budget != "" {

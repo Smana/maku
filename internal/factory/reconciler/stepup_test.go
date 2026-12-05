@@ -530,6 +530,23 @@ func TestAStandardTaskStepsUpToCarefulOnce(t *testing.T) {
 	}
 }
 
+// D15 on the step too (room 26jhssij): careful's template is pair and its loop has a judge, and the
+// step used to write both onto a skill request. The step keeps one implementer and no judge.
+func TestASteppedSkillRequestStaysSoloWithNoJudge(t *testing.T) {
+	g, tk := stepRig(t, ladderCfg(), func(tk *v1alpha1.Task) {
+		tk.Status.Profile.Name = "standard"
+		tk.Spec.PredictedClass = triage.SkillClass
+		tk.Spec.SkillRequest = &v1alpha1.TaskSkillRequest{Kind: v1alpha1.SkillRequestGenerate, Sentence: "Release notes"}
+	})
+	got := g.fail(t, tk, "stalled")
+	if got.Status.Profile.Name != "careful" {
+		t.Fatalf("not stepped: %s %+v", got.Status.Phase, got.Status.Profile)
+	}
+	if got.Spec.Template != "solo" || got.Spec.ScopeMode != string(config.ScopeOff) || (got.Spec.Loop != nil && got.Spec.Loop.JudgeModel != "") {
+		t.Fatalf("template %q scope %q loop %+v, want solo, off and no judge", got.Spec.Template, got.Spec.ScopeMode, got.Spec.Loop)
+	}
+}
+
 func TestLadderTriggersIncludeCIRedAndBudgetTask(t *testing.T) {
 	for _, reason := range []string{"budget-run", "budget-task", "stalled", "not_met", "review_rounds_exhausted", "ci_red"} {
 		t.Run(reason, func(t *testing.T) {
