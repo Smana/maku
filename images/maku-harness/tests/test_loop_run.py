@@ -486,12 +486,43 @@ class DriveTest(unittest.TestCase):
         result, _ = self.drive([0, 0, 0], [self.answer("not_yet", "x")] * 3)
         self.assertEqual(result, (1, "not_met", "x"))
 
-    def test_room_26jhssij_a_commitless_continuation_on_a_settled_head_ends_judge_impossible(self):
-        settled = lp.Offered(["diff", "check:ci"])  # pushed, nothing failing, pending or missing
-        result, state = self.drive([0, 0], [self.answer("not_yet", "run the validator")] * 2, commits=0, offered=settled)
+    def test_room_26jhssij_the_same_not_yet_after_two_commitless_rounds_on_a_settled_head_ends_judge_impossible(self):
+        settled = lp.Offered(["diff", "check:ci"])  # pushed, a check run, nothing failing, pending or missing
+        settled.runs = ({"name": "ci", "status": "completed", "conclusion": "success"},)
+        policy = lp.Policy(80, 5, "tier-light")
+        result, state = self.drive([0, 0, 0], [self.answer("not_yet", "run the validator")] * 3, policy=policy,
+                                   commits=0, offered=settled)
         self.assertEqual(result[:2], (1, "judge_impossible"))
         self.assertIn("run the validator", result[2])
-        self.assertEqual(state.sent, 1)
+        self.assertEqual(state.sent, 2)
+        # a reason that changes is a fixable not_yet: the run ends stalled and steps up
+        answers = [self.answer("not_yet", r) for r in ("add a test", "run the validator", "add a test")]
+        result, _ = self.drive([0, 0, 0], answers, policy=policy, commits=0, offered=settled)
+        self.assertEqual(result[:2], (1, "stalled"))
+
+    def test_settled_needs_a_pushed_head_with_check_runs_none_failing_or_pending_and_no_path_missing(self):
+        run = ({"name": "ci", "status": "completed", "conclusion": "success"},)
+
+        def offered(**kw):
+            o = lp.Offered(["diff"])
+            o.runs = run
+            for k, v in kw.items():
+                setattr(o, k, v)
+            return o
+
+        cases = [
+            ("a pushed head with a green check run", offered(), True),
+            ("no check runs at all", offered(runs=()), False),
+            ("unpushed", offered(unpushed=True), False),
+            ("a failing check", offered(failing=("check:ci",)), False),
+            ("a pending check", offered(pending=("check:ci",)), False),
+            ("a missing path", offered(missing=("path:a",)), False),
+            ("an unmakeable path", offered(unmakeable=("path:a",)), False),
+            ("unreadable evidence", {"diff"}, False),
+        ]
+        for name, o, want in cases:
+            with self.subTest(name):
+                self.assertEqual(agent_run.settled(o), want)
 
     def test_a_failing_check_keeps_the_continuations_going(self):
         failing = lp.Offered(["diff", "check:ci"])

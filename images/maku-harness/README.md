@@ -60,8 +60,8 @@ says why on stderr.
 | The run ends when | Exit | `endReason` | Room note |
 |---|---|---|---|
 | the judge answers `met`, `judgeModel` is `none`, or no judge answers | 0 | none | none |
-| the judge answers `impossible`, or a second verdict in the run is discarded | 1 | `judge_impossible` | the judge's reason |
-| the agent has made no commit by `stallSteps` steps, a continuation adds no commit within its time box, or two continuations in a row end with no new commit | 1 | `stalled` | which of the three |
+| the judge answers `impossible`; a second verdict in the run is discarded; or the judge answers `not_yet` with the same reason (case, spacing and trailing punctuation ignored) after two continuations in a row that added no commit, on a head that is pushed, has check runs, none failing or pending, and no named path missing | 1 | `judge_impossible` | the judge's reason, or why the evidence cannot show it |
+| the agent has made no commit by `stallSteps` steps, a continuation adds no commit within its time box, or two continuations in a row end with no new commit and the `judge_impossible` repeat rule does not hold (the reason changed, or the head has no check run, a failing or pending one, or a missing path) | 1 | `stalled` | which of the three |
 | the judge answers `not_yet` and the continuations are spent, a continuation that committed does not finish within its time box, too little of the run is left for one, or the head's checks are still pending when a wait's box ends | 1 | `not_met` | the last reason, or `checks still pending after N minutes` |
 
 - **A continuation is boxed in time**: at most 15 minutes, ending 3 minutes before `AGENT_RUN_SECONDS`

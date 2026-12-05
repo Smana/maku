@@ -164,25 +164,36 @@ class DecideTest(unittest.TestCase):
 
     # Room 26jhssij: the acceptance named the factory's own checks, which the evidence never shows. The judge said
     # not_yet three times on a pushed, green head, the agent rightly changed nothing, and the run ended stalled, so
-    # the task stepped up and looped again. A commitless continuation on a settled head ends judge_impossible.
-    def test_a_commitless_continuation_on_a_settled_head_ends_it_judge_impossible(self):
-        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
-        self.assertEqual(lp.decide(policy, state, NOT_YET, True, settled=True), lp.Continue("lint fails"))
-        out = lp.decide(policy, state, NOT_YET, False, settled=True)
-        self.assertIsInstance(out, lp.End)
-        self.assertEqual(out.reason, "judge_impossible")
-        self.assertIn("lint fails", out.note)
-
-    def test_a_settled_head_does_not_end_a_continuation_that_committed(self):
-        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
-        lp.decide(policy, state, NOT_YET, True, settled=True)
-        self.assertEqual(lp.decide(policy, state, NOT_YET, True, settled=True), lp.Continue("lint fails"))
-
-    def test_an_unsettled_head_keeps_the_stall_rule(self):
-        state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
-        out = [lp.decide(policy, state, NOT_YET, new, settled=False) for new in (True, False, False)]
-        self.assertEqual(out[1], lp.Continue("lint fails"))
-        self.assertEqual(out[2], lp.End("stalled", "two continuations in a row ended with no new commit"))
+    # the task stepped up and looped again. Only the same not_yet after two commitless continuations on a settled
+    # head ends judge_impossible; a fixable not_yet keeps stalled (a step up) and not_met.
+    def test_the_judge_impossible_rule_needs_two_commitless_rounds_the_same_reason_and_a_settled_head(self):
+        other = lp.Verdict("not_yet", "no test covers foo.go", ("diff",))
+        same = lp.Verdict("not_yet", "  Lint   FAILS. ", ("diff",))  # the same reason, spaced and cased otherwise
+        stalled = lp.End("stalled", "two continuations in a row ended with no new commit")
+        cases = [
+            ("a fixable not_yet with a changing reason ends stalled",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True), (other, False, True)], stalled),
+            ("the same reason after two commitless rounds on a settled head ends judge_impossible",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True), (same, False, True)], "judge_impossible"),
+            ("a head with no check runs is not settled, so the same reason ends stalled",
+             5, [(NOT_YET, True, False), (NOT_YET, False, False), (NOT_YET, False, False)], stalled),
+            ("one commitless round on a settled head continues",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True)], lp.Continue("lint fails")),
+            ("a settled head does not end a continuation that committed",
+             5, [(NOT_YET, True, True), (NOT_YET, True, True)], lp.Continue("lint fails")),
+            ("with one continuation, its commitless end on a settled head is not_met",
+             1, [(NOT_YET, True, True), (NOT_YET, False, True)], lp.End("not_met", "lint fails")),
+        ]
+        for name, continuations, rounds, want in cases:
+            with self.subTest(name):
+                state, policy = lp.State(start="s"), lp.Policy(80, continuations, "tier-light")
+                out = [lp.decide(policy, state, v, new, settled=settled) for v, new, settled in rounds][-1]
+                if want == "judge_impossible":
+                    self.assertIsInstance(out, lp.End)
+                    self.assertEqual(out.reason, "judge_impossible")
+                    self.assertIn("Lint   FAILS", out.note)
+                else:
+                    self.assertEqual(out, want)
 
     def test_the_first_finish_is_no_iteration(self):
         _, state = self.run_rounds([(NOT_YET, False)])
@@ -192,7 +203,8 @@ class DecideTest(unittest.TestCase):
 class StateTest(unittest.TestCase):
     def test_wrong_types_in_the_file_start_fresh(self):
         bad = ['{"start": 1}', '{"start": "a", "sent": "2"}', '{"start": "a", "sent": true}',
-               '{"start": "a", "committed": 1}', '{"start": "a", "mark": null}', '[1]', '"x"']
+               '{"start": "a", "committed": 1}', '{"start": "a", "mark": null}', '{"start": "a", "said": 1}',
+               '[1]', '"x"']
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "loop.json")
             for raw in bad:

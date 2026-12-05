@@ -1820,9 +1820,10 @@ class QuietWindow:
 
 
 def settled(offered) -> bool:
-    """The head leaves the agent nothing to act on: pushed, no check failing or pending, no named path missing or
-    unmakeable. Evidence the harness could not read is never settled."""
-    return (isinstance(offered, loop_policy.Offered) and not offered.unpushed
+    """The head leaves the agent nothing to act on: pushed, with check runs none failing or pending, no named path
+    missing or unmakeable. A head with no check run (CI not registered or not triggered) and evidence the harness
+    could not read are never settled."""
+    return (isinstance(offered, loop_policy.Offered) and not offered.unpushed and bool(offered.runs)
             and not (offered.failing or offered.pending or offered.missing or offered.unmakeable))
 
 

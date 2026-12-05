@@ -310,6 +310,7 @@ class State:
     invalid: int = 0  # verdicts discarded
     failed: int = 0  # consecutive continuations that ended with no new commit
     mark: str = ""  # the head when the last continuation was sent
+    said: str = ""  # the last verdict's not_yet reason, normalized; empty after any other verdict
 
     @classmethod
     def load(cls, path: str, head: str, resumed: bool = False) -> "State":
@@ -319,7 +320,8 @@ class State:
         try:
             with open(path) as f:
                 state = cls(**json.load(f))
-            ok = (isinstance(state.start, str) and isinstance(state.mark, str) and type(state.committed) is bool
+            ok = (isinstance(state.start, str) and isinstance(state.mark, str) and isinstance(state.said, str)
+                  and type(state.committed) is bool
                   and all(type(n) is int and n >= 0 for n in (state.sent, state.invalid, state.failed)))
             if ok:
                 return state
@@ -350,25 +352,33 @@ INVALID = ("the completion judge could not confirm the acceptance checks from th
            "push your branch and let its checks complete")
 
 
-# A not_yet the agent answered with no commit, on a head with nothing left to act on: the judge asks for what
-# its evidence cannot show (room 26jhssij: the factory's own checks), and another round would only end stalled.
-UNSHOWABLE = ("the continuation added no commit, and the head is pushed with no check failing or pending and no "
-              "named path missing, so the evidence cannot show what the judge asks for; its reading was: %s")
+# The same not_yet after two continuations in a row that added no commit, on a head with nothing left to act on:
+# the judge asks for what its evidence cannot show (room 26jhssij: the factory's own checks). A reason that
+# changes, or one commitless round, is a fixable not_yet: it keeps stalled (a step up) and not_met.
+UNSHOWABLE = ("two continuations in a row added no commit, the judge gave the same reason after each, and the head "
+              "is pushed with check runs none failing or pending and no named path missing, so the evidence cannot "
+              "show what the judge asks for; its reading was: %s")
+
+
+def said(reason: str) -> str:
+    """A not_yet reason as the repeat rule compares it: case, spacing and trailing punctuation ignored."""
+    return " ".join(reason.split()).lower().rstrip(".!;: ")
 
 
 def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: bool = False) -> End | Continue:
     """What follows a finished conversation and its judge's verdict (L2, L3). Updates state.
-    met and impossible win; a discarded verdict counts not_yet once, then impossible; a not_yet
-    after a commitless continuation on a settled head (pushed, no check failing or pending, no
-    named path missing) is impossible too; two continuations in a row with no new commit end
-    the run stalled; then continuations run out."""
+    met and impossible win; a discarded verdict counts not_yet once, then impossible; the same
+    not_yet after two continuations in a row with no new commit, on a settled head (pushed, check
+    runs none failing or pending, no named path missing), is impossible too; otherwise two
+    continuations in a row with no new commit end the run stalled; then continuations run out."""
     if state.sent:
         state.failed = 0 if new_commit else state.failed + 1
+    before, state.said = state.said, said(v.reason) if v.kind == "not_yet" else ""
     if v.kind == "met":
         return End(None)
     if v.kind == "impossible":
         return End("judge_impossible", v.reason)
-    if v.kind == "not_yet" and settled and state.sent and not new_commit:
+    if v.kind == "not_yet" and settled and state.failed >= 2 and state.said and state.said == before:
         return End("judge_impossible", UNSHOWABLE % v.reason)
     reason = v.reason
     if v.kind == "invalid":
