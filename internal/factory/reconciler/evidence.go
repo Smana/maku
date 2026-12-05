@@ -4,12 +4,15 @@ package reconciler
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/store"
 )
 
 // EvidenceSink is the broker's task evidence route (rooms.Client): the facts only the factory
@@ -17,6 +20,9 @@ import (
 type EvidenceSink interface {
 	TaskEvidence(ctx context.Context, room, repository, kind string, items []string) error
 }
+
+// evidenceTimeout bounds each network call evidence makes on the reconcile path.
+const evidenceTimeout = 5 * time.Second
 
 // maxChangedDirs is the broker's per-room cap on one kind of evidence.
 const maxChangedDirs = 50
@@ -50,7 +56,13 @@ func changedDirs(files []forge.FilePatch) []string {
 // noteFailingChecks posts names as t's failing checks. Best effort: a failure is logged with the
 // task id only and never holds the task.
 func (r *Reconciler) noteFailingChecks(ctx context.Context, t *v1alpha1.Task, names []string) {
-	r.postEvidence(ctx, t, "ci_failure", names)
+	var ok []string // check names are attacker-influenced: only what the broker would store
+	for _, n := range names {
+		if store.ValidEvidenceItem(n) && len(ok) < store.MaxEvidenceItems {
+			ok = append(ok, n)
+		}
+	}
+	r.postEvidence(ctx, t, "ci_failure", ok)
 }
 
 // noteMerged posts the directories t's merged pull request changed, read once from GitHub.
@@ -67,9 +79,11 @@ func (r *Reconciler) noteMerged(ctx context.Context, t *v1alpha1.Task) {
 			src = g
 		}
 	}
-	files, err := src.PullFiles(ctx, t.Status.PullRequest.Number)
+	rctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
+	defer cancel()
+	files, err := src.PullFiles(rctx, t.Status.PullRequest.Number)
 	if err != nil {
-		r.log().Warn("task evidence: the merged files are unread", "task.id", t.Name, "err", err)
+		r.log().Warn("task evidence: the merged files are unread", "task.id", t.Name, "outcome", evidenceOutcome(err))
 		return
 	}
 	r.postEvidence(ctx, t, "changed_path", changedDirs(files))
@@ -79,7 +93,17 @@ func (r *Reconciler) postEvidence(ctx context.Context, t *v1alpha1.Task, kind st
 	if r.Evidence == nil || t.Status.RoomRef == "" || len(items) == 0 {
 		return
 	}
-	if err := r.Evidence.TaskEvidence(ctx, t.Status.RoomRef, t.Spec.Repository, kind, items); err != nil {
-		r.log().Warn("task evidence: not posted", "task.id", t.Name, "kind", kind, "err", err)
+	pctx, cancel := context.WithTimeout(ctx, evidenceTimeout)
+	defer cancel()
+	if err := r.Evidence.TaskEvidence(pctx, t.Status.RoomRef, t.Spec.Repository, kind, items); err != nil {
+		r.log().Warn("task evidence: not posted", "task.id", t.Name, "kind", kind, "outcome", evidenceOutcome(err))
 	}
+}
+
+// evidenceOutcome is the closed code logged for a failed call: never the error, which may echo a response.
+func evidenceOutcome(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "error"
 }

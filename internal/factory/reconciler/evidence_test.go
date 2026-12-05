@@ -3,11 +3,15 @@
 package reconciler
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
@@ -19,19 +23,8 @@ type fakeEvidence struct {
 }
 
 func (f *fakeEvidence) TaskEvidence(_ context.Context, room, _, kind string, items []string) error {
-	f.posts = append(f.posts, room+" "+kind+" "+joinComma(items))
+	f.posts = append(f.posts, room+" "+kind+" "+strings.Join(items, ","))
 	return f.err
-}
-
-func joinComma(s []string) string {
-	out := ""
-	for i, x := range s {
-		if i > 0 {
-			out += ","
-		}
-		out += x
-	}
-	return out
 }
 
 func TestChangedDirs(t *testing.T) {
@@ -115,5 +108,52 @@ func TestAMergedPullRequestPostsItsChangedDirectories(t *testing.T) {
 				t.Fatalf("posts %v", ev.posts)
 			}
 		})
+	}
+}
+
+func TestNoteFailingChecksBoundsUntrustedNames(t *testing.T) {
+	var sent []string
+	r := &Reconciler{Evidence: sinkFunc(func(_ context.Context, items []string) error { sent = items; return nil })}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
+	names := []string{strings.Repeat("x", 300)}
+	for i := range 60 {
+		names = append(names, "job"+strings.Repeat("a", i%5)+string(rune('A'+i%26))+string(rune('a'+i/26)))
+	}
+	r.noteFailingChecks(t.Context(), tk, names)
+	if len(sent) > 50 || len(sent) == 0 || slices.Contains(sent, names[0]) {
+		t.Fatalf("sent %d names", len(sent))
+	}
+}
+
+type sinkFunc func(ctx context.Context, items []string) error
+
+func (f sinkFunc) TaskEvidence(ctx context.Context, _, _, _ string, items []string) error {
+	return f(ctx, items)
+}
+
+func TestEvidenceCallsAreBounded(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond) // the 5 s bound is the child of this
+	defer cancel()
+	var buf bytes.Buffer
+	r := &Reconciler{Evidence: sinkFunc(func(ctx context.Context, _ []string) error {
+		<-ctx.Done()
+		return fmt.Errorf("secret body: %w", ctx.Err())
+	}),
+		Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{RoomRef: "k2m4p6qa"}}
+	r.noteFailingChecks(ctx, tk, []string{"lint"})
+	if !strings.Contains(buf.String(), "outcome=timeout") || strings.Contains(buf.String(), "secret") {
+		t.Fatalf("log %q", buf.String())
+	}
+}
+
+func TestNoteMergedPullFilesErrorPostsNothing(t *testing.T) {
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	ev := &fakeEvidence{}
+	g.r.Evidence = ev
+	g.f.FailPullFiles(12, errors.New("boom"))
+	g.f.SetPR(forge.PR{Number: 12, NodeID: "PR_12", State: "MERGED", MergedBy: "Smana", MergeCommitSHA: "m1"})
+	if tk := g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseDone || len(ev.posts) != 0 {
+		t.Fatalf("%s %v", tk.Status.Phase, ev.posts)
 	}
 }
