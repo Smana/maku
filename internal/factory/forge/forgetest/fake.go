@@ -717,6 +717,34 @@ func (f *Fake) DeleteBranch(_ context.Context, branch string) error {
 	return nil
 }
 
+// DeleteFiles implements the forge's DeleteFiles, recorded in Calls as "delete-files <base> <paths,>
+// <message>"; it answers the fixed sha DeletedCommit.
+func (f *Fake) DeleteFiles(_ context.Context, base string, paths []string, message string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "delete-files "+base+" "+strings.Join(paths, ",")+" "+message)
+	return DeletedCommit, nil
+}
+
+// DeletedCommit is the commit sha the fake's DeleteFiles answers.
+const DeletedCommit = "4444444444444444444444444444444444444444"
+
+// CreateBranchAt implements the forge's CreateBranchAt, recorded in Calls as "create-branch-at
+// <branch> <sha>"; a branch that already exists answers forge.ErrBranchExists.
+func (f *Fake) CreateBranchAt(_ context.Context, branch, sha string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "create-branch-at "+branch+" "+sha)
+	if _, ok := f.branches[branch]; ok {
+		return forge.ErrBranchExists
+	}
+	if f.branches == nil {
+		f.branches = map[string]int{}
+	}
+	f.branches[branch] = 0
+	return nil
+}
+
 // Created are the issues CreateIssue recorded, in order, for tests of what the factory proposed.
 func (f *Fake) Created() []string {
 	f.mu.Lock()
