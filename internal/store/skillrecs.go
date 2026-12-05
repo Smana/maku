@@ -241,10 +241,18 @@ func (s *Store) PurgeRecPasses(ctx context.Context, now time.Time) (int64, error
 // VerdictRow is one reviewer's verdict as Find more reads it.
 type VerdictRow struct{ Room, Verdict, Text string }
 
+// publicRoomSQL holds for an e.room_id whose Open record, the Room controller's seq-1 append
+// (broker:room, origin seq 1; a fork carries its source's, as it carries its class), names the
+// public data class. A room with no such record fails closed: its class is unknown (C1). The
+// predicate is the unique (room_id, origin_client, origin_seq) key's, one index probe per room.
+const publicRoomSQL = `EXISTS (SELECT 1 FROM events o WHERE o.room_id = e.room_id
+			AND o.origin_client = 'broker:room' AND o.origin_seq = 1 AND o.origin = 'broker'
+			AND o.type = 'state_changed' AND o.payload->>'kind' = 'room_phase' AND o.payload->>'dataClass' = 'public')`
+
 // RecentVerdicts is the review verdicts agents' reviewer runs wrote through room_verdict (origin
 // client, the run's own tools scope, as agentVerdicts reads them) since since, in rooms with a pin
-// of repository since since; newest first, at most limit, each text cut to 280 characters
-// (BuildInput re-cuts it to bytes).
+// of repository since since whose data class is public (an internal room's never leave: C1);
+// newest first, at most limit, each text cut to 280 characters (BuildInput re-cuts it to bytes).
 func (s *Store) RecentVerdicts(ctx context.Context, repository string, since time.Time, limit int) ([]VerdictRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT e.room_id, coalesce(e.payload->>'verdict', ''), left(coalesce(e.payload->>'text', ''), 280)
@@ -254,6 +262,7 @@ func (s *Store) RecentVerdicts(ctx context.Context, repository string, since tim
 		  AND e.origin = 'client' AND e.origin_client = 'agent:' || e.run_id || ':tools'
 		  AND e.ts >= $2
 		  AND e.room_id IN (SELECT room_id FROM skill_pins WHERE repository = $1 AND at >= $2)
+		  AND `+publicRoomSQL+`
 		ORDER BY e.ts DESC, e.room_id, e.seq DESC LIMIT $3`, strings.ToLower(repository), since, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: recent verdicts: %w", err)

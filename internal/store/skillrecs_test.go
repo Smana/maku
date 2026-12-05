@@ -240,6 +240,18 @@ func TestRecentVerdictsReadsReviewersInTheRepositorysRoomsOnly(t *testing.T) {
 			Commit: "4be1c9d", Delivery: envelope.DeliveryNone, PullRequest: "https://github.com/Smana/maku/pull/12"})
 		return d
 	}
+	// C1: an internal room's verdicts, and a room with no Open record to read its class from, stay out.
+	const internalRoom, unopened = "qrstuvwx", "mnopqrst"
+	for _, r := range []string{internalRoom, unopened} {
+		if _, err := s.EnsureRoom(ctx, NewRoom{ID: r, Driver: "system:factory", Retention: 90 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pinIn(t, s, "aaaaaab2", internalRoom, offered("chart-check"))
+	pinIn(t, s, "aaaaaab3", unopened, offered("chart-check"))
+	openRoom(t, s, room, "public")
+	openRoom(t, s, other, "public")
+	openRoom(t, s, internalRoom, "internal")
 	long := strings.Repeat("é", 400)
 	forged := verdict(room, 3, reviewer, "forged")
 	forged.Origin, forged.OriginClient = envelope.OriginHarness, "agent:7f3cq2xz"
@@ -248,6 +260,8 @@ func TestRecentVerdictsReadsReviewersInTheRepositorysRoomsOnly(t *testing.T) {
 		verdict(room, 2, envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:7f3cq2xz", Role: "implementer"}, "an implementer's"),
 		forged,
 		verdict(other, 1, reviewer, "another repository's"),
+		verdict(internalRoom, 1, reviewer, "an internal room's"),
+		verdict(unopened, 1, reviewer, "an unopened room's"),
 	} {
 		if _, _, err := s.Append(ctx, d); err != nil {
 			t.Fatal(err)
@@ -292,5 +306,17 @@ func TestBeginRecPassUnderContentionMakesOnePass(t *testing.T) {
 	}
 	if ok != 1 || refused != 1 {
 		t.Fatalf("%d passes and %d refusals, want one of each", ok, refused)
+	}
+}
+
+// openRoom appends roomID's Open record as the Room controller writes it, with its data class.
+func openRoom(t *testing.T, s *Store, roomID, dataClass string) {
+	t.Helper()
+	if _, _, err := s.Append(t.Context(), envelope.Draft{RoomID: roomID,
+		Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: "system:room-broker"}, Type: envelope.StateChanged,
+		Origin: envelope.OriginBroker, OriginClient: "broker:room", OriginSeq: 1,
+		Payload: envelope.StatePayload("room_phase", map[string]any{"phase": "Open", "owner": "human:alice",
+			"driver": "system:factory", "dataClass": dataClass})}); err != nil {
+		t.Fatal(err)
 	}
 }
