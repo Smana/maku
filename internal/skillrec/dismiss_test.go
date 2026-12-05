@@ -3,6 +3,7 @@
 package skillrec
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -27,5 +28,26 @@ func TestVisible(t *testing.T) {
 				t.Fatalf("visible %d, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// A dismissal stores at most 64 ids (skill_rec_dismissals): a group card's whole group is kept
+// first, then as many shown lessons as fit.
+func TestEvidenceIsAtMost64GroupFirst(t *testing.T) {
+	c := Card{Key: "lessons_class:chart", Rule: RuleLessonsClass}
+	for n := 61; n <= 120; n++ {
+		c.Group = append(c.Group, n)
+	}
+	for n := 1; n <= 8; n++ {
+		c.Lessons = append(c.Lessons, Lesson{Number: n})
+	}
+	got := c.Evidence()
+	if len(got) != maxEvidence || !slices.IsSorted(got) {
+		t.Fatalf("%d ids, sorted %v; want %d", len(got), slices.IsSorted(got), maxEvidence)
+	}
+	for _, n := range c.Group {
+		if !slices.Contains(got, fmt.Sprintf("L-%d", n)) {
+			t.Fatalf("L-%d of the group was cut: %v", n, got)
+		}
 	}
 }

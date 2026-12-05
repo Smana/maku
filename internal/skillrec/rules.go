@@ -67,8 +67,9 @@ func RemovalCards(ss []SkillState, now time.Time) []Card {
 			continue
 		}
 		l, n := s.Outcome.Loaded, s.Outcome.NotLoaded
+		// n.Clean/n.Tasks - l.Clean/l.Tasks >= WorseGapPoints/100, cross-multiplied: no float rounding.
 		if l.Tasks >= MinWorseTasks && n.Tasks >= MinWorseTasks &&
-			float64(n.Clean)/float64(n.Tasks)-float64(l.Clean)/float64(l.Tasks) >= WorseGap {
+			100*(n.Clean*l.Tasks-l.Clean*n.Tasks) >= WorseGapPoints*n.Tasks*l.Tasks {
 			o := s.Outcome
 			out = append(out, Card{Key: "remove_worse:" + s.Name, Rule: RuleRemoveWorse, Skill: s.Name, Outcome: &o,
 				Suggestion: "Remove a skill whose runs merge without a revision less often than runs without it"})

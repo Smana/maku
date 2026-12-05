@@ -36,7 +36,10 @@ const evidenceBudget = sanitize.MaxDraftText - 3<<10
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Issue is a drafted issue: what the hand-off files.
-type Issue struct{ Title, Body string }
+type Issue struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
 
 // quote is s on one line, defused, cut to n bytes at a rune boundary, made sanitize.Inert (no mention, reference, autolink, link, tag or escape): data that
 // can neither close its quote nor open a heading, a fence or a link.

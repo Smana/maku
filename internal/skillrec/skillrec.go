@@ -44,7 +44,7 @@ const (
 	RemovalWindow      = 60 * 24 * time.Hour
 	MinUnloadedOffers  = 20
 	MinWorseTasks      = 5
-	WorseGap           = 0.25
+	WorseGapPoints     = 25 // percentage points; compared in integers, so 25 exactly is worse
 	MaxRuleCards       = 10
 	MaxEvidenceLessons = 8
 	MaxEvidenceRooms   = 10
@@ -69,6 +69,9 @@ type Outcome struct{ Loaded, NotLoaded Group }
 
 // maxGroupEvidence bounds a group card's dismissal evidence, under the schema's 64 ids.
 const maxGroupEvidence = 60
+
+// maxEvidence is a dismissal's bound on its evidence ids (skill_rec_dismissals).
+const maxEvidence = 64
 
 // safeClass is the shape of a class a suggestion may name; any other is "one class".
 var safeClass = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -103,24 +106,31 @@ type Card struct {
 // Removal reports whether c proposes removing a skill.
 func (c Card) Removal() bool { return c.Rule == RuleRemoveUnloaded || c.Rule == RuleRemoveWorse }
 
-// Evidence is c's evidence ids, sorted: what a dismissal records and compares.
+// Evidence is c's evidence ids, sorted: what a dismissal records and compares. At most
+// maxEvidence: the pass and the skill, then a group card's whole group, then the shown lessons and
+// the rooms, as many as fit.
 func (c Card) Evidence() []string {
 	var out []string
-	for _, l := range c.Lessons {
-		out = append(out, fmt.Sprintf("L-%d", l.Number))
-	}
-	for _, n := range c.Group {
-		out = append(out, fmt.Sprintf("L-%d", n))
-	}
-	for _, r := range c.Rooms {
-		out = append(out, "room:"+r)
-	}
-	if c.Skill != "" {
-		out = append(out, "skill:"+c.Skill)
+	add := func(id string) {
+		if len(out) < maxEvidence && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
 	}
 	if c.Rule == RuleModel {
-		out = append(out, fmt.Sprintf("pass:%d:%d", c.Pass, c.Ordinal))
+		add(fmt.Sprintf("pass:%d:%d", c.Pass, c.Ordinal))
+	}
+	if c.Skill != "" {
+		add("skill:" + c.Skill)
+	}
+	for _, n := range c.Group {
+		add(fmt.Sprintf("L-%d", n))
+	}
+	for _, l := range c.Lessons {
+		add(fmt.Sprintf("L-%d", l.Number))
+	}
+	for _, r := range c.Rooms {
+		add("room:" + r)
 	}
 	slices.Sort(out)
-	return slices.Compact(out)
+	return out
 }

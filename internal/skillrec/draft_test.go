@@ -3,6 +3,7 @@
 package skillrec
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -155,5 +156,12 @@ func TestDraftOfARemoveWorseCardNamesItsWindow(t *testing.T) {
 	}
 	if !strings.Contains(is.Body, "- 60 days: loaded in 5 tasks") || strings.Contains(is.Body, "30 days") {
 		t.Fatalf("want the 60-day line:\n%s", is.Body)
+	}
+}
+
+func TestIssueIsLowerCamelOnTheWire(t *testing.T) {
+	b, err := json.Marshal(Issue{Title: "t", Body: "b"})
+	if err != nil || string(b) != `{"title":"t","body":"b"}` {
+		t.Fatalf("issue %s, %v", b, err)
 	}
 }

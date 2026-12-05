@@ -16,6 +16,7 @@ const (
 	maxInputLessons = 100
 	maxInputVerdict = 50
 	maxVerdictText  = 280
+	maxLessonText   = 500 // lessons.MaxTextBytes: a stored lesson is never longer
 	maxInputChecks  = 50
 	maxInputPaths   = 100
 )
@@ -32,7 +33,10 @@ type ModelCount struct {
 }
 
 // ModelSkill is an existing skill's name and description, so no pass suggests it twice.
-type ModelSkill struct{ Name, Description string }
+type ModelSkill struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
 
 // ModelInput is every summary a pass may read; BuildInput bounds it.
 type ModelInput struct {
@@ -86,7 +90,7 @@ func BuildInput(in ModelInput) ([]byte, map[string]bool) {
 	})
 	var b inBody
 	for _, l := range ls[:min(len(ls), maxInputLessons)] {
-		b.Lessons = append(b.Lessons, inLesson{ID: fmt.Sprintf("L-%d", l.Number), Class: l.Class, Paths: l.Paths, Text: l.Text})
+		b.Lessons = append(b.Lessons, inLesson{ID: fmt.Sprintf("L-%d", l.Number), Class: l.Class, Paths: l.Paths, Text: cut(l.Text, maxLessonText)})
 	}
 	for _, v := range in.Verdicts[:min(len(in.Verdicts), maxInputVerdict)] {
 		if !roomIDRE.MatchString(v.Room) {

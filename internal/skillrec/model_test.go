@@ -5,11 +5,13 @@ package skillrec
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,5 +97,60 @@ func TestSuggest(t *testing.T) {
 				t.Fatalf("request %v", req)
 			}
 		})
+	}
+}
+
+// A card keeps at most 32 cited ids, the store's bound on a card (skill_rec_cards).
+func TestSuggestCapsACardsEvidence(t *testing.T) {
+	ids := map[string]bool{}
+	var cited []string
+	for n := 1; n <= 40; n++ {
+		id := fmt.Sprintf("L-%d", n)
+		ids[id] = true
+		cited = append(cited, id)
+	}
+	ev, _ := json.Marshal(cited)
+	m, _ := gateway(t, completion(`{"recommendations":[{"suggestion":"A skill","why":"many","evidence":`+string(ev)+`}]}`), 200, 0)
+	cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 || len(cards[0].ModelIDs) != maxModelEvidence || len(cards[0].Lessons) != maxModelEvidence {
+		t.Fatalf("cards %#v, want one with %d ids", cards, maxModelEvidence)
+	}
+}
+
+func TestSuggestRefusesWhatIsNotStrictlyTheReply(t *testing.T) {
+	ids := map[string]bool{"L-3": true}
+	one := `{"recommendations":[{"suggestion":"A skill","why":"y","evidence":["L-3"]}]}`
+	for _, c := range []struct {
+		name, reply string
+		wantErr     error
+	}{
+		{name: "trailing data after the object", reply: completion(one + ` {"recommendations":[]}`), wantErr: ErrModelInvalid},
+		{name: "negative usage", reply: `{"choices":[{"message":{"content":` + strconv.Quote(one) + `}}],"usage":{"prompt_tokens":-1,"completion_tokens":5}}`,
+			wantErr: ErrModelInvalid},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, _ := gateway(t, c.reply, 200, 0)
+			if _, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, func(s string) string { return s }); !errors.Is(err, c.wantErr) {
+				t.Fatalf("err %v, want %v", err, c.wantErr)
+			}
+		})
+	}
+}
+
+// An empty key file is no key: the call is not made, never with a bare "Bearer ".
+func TestSuggestWithAnEmptyKeyIsUnavailable(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	t.Cleanup(srv.Close)
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := Model{URL: srv.URL + "/v1", Alias: "tier-standard", KeyFile: key, HC: srv.Client()}
+	if _, _, err := m.Suggest(t.Context(), []byte(`{}`), map[string]bool{}, func(s string) string { return s }); !errors.Is(err, ErrModelUnavailable) || called {
+		t.Fatalf("err %v, called %v: want unavailable and no call", err, called)
 	}
 }

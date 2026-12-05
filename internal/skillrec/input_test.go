@@ -75,3 +75,21 @@ func TestBuildInputSendsOnlyRoomIdsOfTheirShape(t *testing.T) {
 		t.Fatalf("ids %v", ids)
 	}
 }
+
+func TestBuildInputCutsALessonsText(t *testing.T) {
+	body, _ := BuildInput(ModelInput{Lessons: []Lesson{{Number: 3, Text: strings.Repeat("é", 2000)}}})
+	var got struct {
+		Lessons []struct{ Text string } `json:"lessons"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil || len(got.Lessons) != 1 || len(got.Lessons[0].Text) > maxLessonText {
+		t.Fatalf("lessons %#v, %v: want one text of at most %d bytes", got.Lessons, err, maxLessonText)
+	}
+}
+
+// The wire is lowerCamel: the model reads existingSkills' name and description.
+func TestBuildInputNamesSkillFieldsInLowerCamel(t *testing.T) {
+	body, _ := BuildInput(ModelInput{Skills: []ModelSkill{{Name: "chart-check", Description: "Checks charts."}}})
+	if !strings.Contains(string(body), `"existingSkills":[{"name":"chart-check","description":"Checks charts."}]`) {
+		t.Fatalf("body %s", body)
+	}
+}

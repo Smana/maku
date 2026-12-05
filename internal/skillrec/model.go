@@ -25,12 +25,14 @@ import (
 
 // The call's fixed shape (D40).
 const (
-	MaxCompletion   = 1200
-	MaxModelReply   = 32 << 10
-	MaxModelCards   = 5
-	MaxSuggestion   = 200
-	MaxWhy          = 300
-	defaultDeadline = 30 * time.Second
+	MaxCompletion = 1200
+	MaxModelReply = 32 << 10
+	MaxModelCards = 5
+	MaxSuggestion = 200
+	MaxWhy        = 300
+	// maxModelEvidence is a card's bound on its cited ids, the store's (skill_rec_cards).
+	maxModelEvidence = 32
+	defaultDeadline  = 30 * time.Second
 )
 
 // The sentinels the route maps to its outcomes; none carries the reply.
@@ -74,7 +76,7 @@ func schema() map[string]any {
 			"properties": map[string]any{"recommendations": map[string]any{"type": "array", "maxItems": MaxModelCards,
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"suggestion", "why", "evidence"},
 					"properties": map[string]any{"suggestion": str(MaxSuggestion), "why": str(MaxWhy),
-						"evidence": map[string]any{"type": "array", "maxItems": 32, "items": str(16)}}}}}}}}
+						"evidence": map[string]any{"type": "array", "maxItems": maxModelEvidence, "items": str(16)}}}}}}}}
 }
 
 // Suggest makes the one call with body as the user message and returns its cards: each id checked
@@ -90,23 +92,27 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 	}
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	key, err := os.ReadFile(filepath.Clean(m.KeyFile))
+	raw, err := os.ReadFile(filepath.Clean(m.KeyFile))
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("%w: the key file is unreadable", ErrModelUnavailable)
 	}
+	key := strings.TrimSpace(string(raw))
+	if key == "" {
+		return nil, Usage{}, fmt.Errorf("%w: the key file is empty", ErrModelUnavailable)
+	}
 	req := map[string]any{"model": m.Alias, "temperature": 0, "max_tokens": MaxCompletion, "response_format": schema(),
 		"messages": []any{map[string]any{"role": "system", "content": systemPrompt}, map[string]any{"role": "user", "content": string(body)}}}
-	raw, _ := json.Marshal(req)
+	reqBody, _ := json.Marshal(req)
 	u, err := url.JoinPath(m.URL, "chat/completions")
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("%w: bad route", ErrModelUnavailable)
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(reqBody))
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("%w: build request", ErrModelUnavailable)
 	}
 	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
+	hr.Header.Set("Authorization", "Bearer "+key)
 	resp, err := m.HC.Do(hr)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -139,7 +145,7 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 			Completion int `json:"completion_tokens"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(reply, &out) != nil || len(out.Choices) != 1 || out.Usage == nil {
+	if json.Unmarshal(reply, &out) != nil || len(out.Choices) != 1 || out.Usage == nil || out.Usage.Prompt < 0 || out.Usage.Completion < 0 {
 		return nil, Usage{}, fmt.Errorf("%w: not a completion with usage", ErrModelInvalid)
 	}
 	use := Usage{PromptTokens: out.Usage.Prompt, CompletionTokens: out.Usage.Completion}
@@ -152,14 +158,14 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 	}
 	dec := json.NewDecoder(strings.NewReader(out.Choices[0].Message.Content))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&recs) != nil || recs.Recommendations == nil || len(recs.Recommendations) > MaxModelCards {
+	if dec.Decode(&recs) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) || recs.Recommendations == nil || len(recs.Recommendations) > MaxModelCards {
 		return nil, use, fmt.Errorf("%w: not the recommendations schema", ErrModelInvalid)
 	}
 	var cards []Card
 	for _, r := range recs.Recommendations {
 		var keep []string
 		for _, id := range r.Evidence {
-			if ids[id] && modelIDRE.MatchString(id) && !slices.Contains(keep, id) {
+			if len(keep) < maxModelEvidence && ids[id] && modelIDRE.MatchString(id) && !slices.Contains(keep, id) {
 				keep = append(keep, id)
 			}
 		}
