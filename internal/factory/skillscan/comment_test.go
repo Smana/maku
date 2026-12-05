@@ -99,3 +99,12 @@ func TestCommentWithNoAnswerIsFailed(t *testing.T) {
 		})
 	}
 }
+
+func TestCellMakesNoBareLink(t *testing.T) {
+	for _, in := range []string{"https://evil.example", "see www.evil.example", "HTTP://X", "WwW.evil.example"} {
+		got := strings.ToLower(cell(in))
+		if strings.Contains(got, "://") || strings.Contains(got, "www.") {
+			t.Fatalf("cell(%q) = %q still links", in, got)
+		}
+	}
+}
