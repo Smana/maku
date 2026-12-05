@@ -78,7 +78,7 @@ const skillOutcomesSQL = `
 			WHERE p.repository = $1 AND p.at >= $2 AND e.offered
 			GROUP BY p.room_id, e.name),
 		forks AS (
-			SELECT r.room_id, (`+forkPointSQL+`) AS after
+			SELECT r.room_id, (` + forkPointSQL + `) AS after
 			FROM (SELECT DISTINCT room_id FROM offers) r),
 		facts AS (
 			SELECT f.room_id, t.payload,
