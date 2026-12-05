@@ -110,14 +110,18 @@ demo_provider() {
   printf '%s\n%s\n%s\n%s\n' "${hostport%%:*}" "$port" "$path" "$([[ $scheme == https ]] && echo true || echo false)"
 }
 
-# demo_render_values OUT: the demo's values file, mode 0600. From the environment: DEMO_SLUG, DEMO_REPO,
+# demo_render_values OUT [CHECK [APP_ID]]: the demo's values file, mode 0600. CHECK (default ci) is the
+# required CI check's name, quoted into the three merge keys; APP_ID (default 15368) is validated here.
+# The rest comes from the environment: From the environment: DEMO_SLUG, DEMO_REPO,
 # DEMO_LOGIN, DEMO_ISSUER (the cluster's ServiceAccount issuer, for the model gateway), MODEL_BASE_URL,
 # MODEL_NAME, MODEL_API_KEY, GITHUB_APP_ID, GITHUB_APP_KEY_FILE, and
 # optionally DEMO_SHADOW (true, the default, or false: live merging for docs-links), and the five image
 # tags DEMO_TAG_BROKER, DEMO_TAG_RUN_CONTROLLER, DEMO_TAG_HARNESS, DEMO_TAG_BRIDGE, DEMO_TAG_FACTORY
 # (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). Helm replaces a list whole, so the whole repositories[0] entry is here.
 demo_render_values() {
-  local out=$1 q bot shadow=${DEMO_SHADOW:-true} prov=() _line
+  local out=$1 check=${2:-ci} app_id=${3:-15368} q bot shadow=${DEMO_SHADOW:-true} prov=() _line
+  demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
+  [[ -n $check ]] || { echo "DEMO_CI_CHECK must not be empty" >&2; return 1; }
   [[ $shadow == true || $shadow == false ]] || { echo "DEMO_SHADOW is true or false" >&2; return 1; }
   [[ -r ${GITHUB_APP_KEY_FILE:-} ]] || { echo "the App key file is not readable" >&2; return 1; }
   [[ -n ${DEMO_ISSUER:-} ]] || { echo "DEMO_ISSUER (the cluster's ServiceAccount issuer) is required" >&2; return 1; }
@@ -169,9 +173,9 @@ demo_render_values() {
       echo "          docs-links: {shadow: $shadow, allowedFiles: ['^.+\\.(md|mdx|adoc|rst)\$']}"
       echo "          revert: {shadow: true, allowedFiles: ['^.+\$']}"
       echo "        merge:"
-      echo "          requiredChecks: [ci]"
-      echo "          verifyChecks: [ci]"
-      echo "          leakScanCheck: ci"
+      echo "          requiredChecks: [$($q "$check")]"
+      echo "          verifyChecks: [$($q "$check")]"
+      echo "          leakScanCheck: $($q "$check")"
       echo "          gateStatus: true"
       echo "          policyBot: false"
       echo "          approveToMerge: true"
@@ -205,17 +209,22 @@ demo_issue_field() {
     }' "$1"
 }
 
-# demo_ruleset_json: the ruleset the demo adds (owner decision D2): pull requests, and the template's
-# GitHub Actions check `ci` (integration 15368) on the default branch. Never maku/merge-gate.
+# demo_ci_app_id_valid ID: digits only (a GitHub App's integration id).
+demo_ci_app_id_valid() { [[ $1 =~ ^[0-9]+$ ]]; }
+
+# demo_ruleset_json CHECK APP_ID: the ruleset the demo adds (owner decision D2): pull requests, and the
+# repository's CI check CHECK from GitHub App APP_ID (the template's GitHub Actions `ci`, 15368) on the
+# default branch. Never maku/merge-gate.
 demo_ruleset_json() {
-  cat <<'JSON'
-{"name":"maku-demo","target":"branch","enforcement":"active",
- "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
- "rules":[
-  {"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},
-  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"ci","integration_id":15368}]}}
- ]}
-JSON
+  local check=${1:-ci} app_id=${2:-15368}
+  demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
+  jq -n --arg ctx "$check" --argjson id "$app_id" '{
+    name: "maku-demo", target: "branch", enforcement: "active",
+    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+    rules: [
+      {type: "pull_request", parameters: {required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false}},
+      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: [{context: $ctx, integration_id: $id}]}}
+    ]}'
 }
 
 # demo_pid_is_forward PID: is PID alive and a kubectl port-forward (guards against pid reuse)?

@@ -98,6 +98,12 @@ yq -e -p json '[.rules[].type] | contains(["pull_request", "required_status_chec
 yq -e -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks | (length == 1 and .[0].context == "ci" and .[0].integration_id == 15368)' - <<<"$rs" >/dev/null 2>&1 || { echo "FAIL: ruleset requires ci from integration 15368" >&2; fail=1; }
 [[ $rs != *merge-gate* ]] || { echo "FAIL: the ruleset names maku/merge-gate" >&2; fail=1; }
 
+# a trial repository's own check name (spaces, emoji) and app id
+rs2="$(demo_ruleset_json 'Terraform CI 🛃' 15368)"
+eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].context' - <<<"$rs2")" 'Terraform CI 🛃' "ruleset context"
+eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].integration_id' - <<<"$rs2")" 15368 "ruleset app id"
+no demo_ruleset_json ci 'x1'
+
 # pid guard
 no demo_pid_is_forward 'abc'
 no demo_pid_is_forward $$
@@ -193,6 +199,12 @@ yq -e '.maku-factory.config.repositories[0].classes.docs-links.shadow == true' "
 yq -e '.maku-factory.config.repositories[0].merge.approveToMerge == true' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: approve-to-merge on" >&2; fail=1; }
 DEMO_SHADOW=false demo_render_values "$tmp/live.yaml"
 yq -e '.maku-factory.config.repositories[0].classes.docs-links.shadow == false and .maku-factory.config.repositories[0].classes.revert.shadow == true' "$tmp/live.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SHADOW=false" >&2; fail=1; }
+demo_render_values "$tmp/ci.yaml" 'Terraform CI 🛃' 15368
+eq "$(yq '.maku-factory.config.repositories[0].merge.requiredChecks[0]' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: requiredChecks names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.verifyChecks[0]' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: verifyChecks names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.leakScanCheck' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: leakScanCheck names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.requiredChecks[0]' "$tmp/values.yaml")" ci "values: default check is ci"
+no demo_render_values "$tmp/bad.yaml" ci 'abc'
 # the renderer's repositories[0] entry is the example's, key for key (apart from what the reader sets)
 norm() { yq -o=json -I0 'del(.name, .maintainers, .merge.mergerLogin) | sort_keys(..)' - ; }
 [[ "$(yq '.maku-factory.config.repositories[0]' "$tmp/values.yaml" | norm)" == "$(yq '.maku-factory.config.repositories[0]' charts/agent-factory/values-mine.example.yaml | norm)" ]] || { echo "FAIL: the rendered repositories[0] drifted from values-mine.example.yaml" >&2; fail=1; }

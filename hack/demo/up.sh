@@ -15,6 +15,9 @@
 #                                             (pulling matching OCI charts when local charts changed since that release).
 #                                             Set to a PR pre-release tag (vX.Y.Z-prN.<sha8>) to test local chart edits.
 #   DEMO_LIVE=1                               turn the docs-links class live (Q13); kept for the next run, DEMO_LIVE=0 undoes it
+#   DEMO_CI_CHECK=ci DEMO_CI_APP_ID=15368     the CI check the merge gate requires, and the id of the GitHub App that
+#                                             reports it (defaults: the template's GitHub Actions `ci`); set both for a
+#                                             repository whose workflow reports another name
 #   DEMO_NO_GH=1                              never use gh, never write to GitHub
 #   DEMO_LOGIN                                the GitHub login allowed to file work
 # .demo/answers.env (0600) keeps your answers, the model key included, so a re-run does not ask again;
@@ -28,7 +31,10 @@ ROOT="$PWD"
 . hack/demo/lib.sh
 demo_env_load "$ROOT/.env" MODEL_BASE_URL MODEL_NAME MODEL_API_KEY DEMO_REPO DEMO_LOGIN DEMO_SLUG \
   GITHUB_APP_ID GITHUB_APP_KEY_FILE CLUSTER MAKU_VERSION DEMO_LIVE DEMO_NO_GH DEMO_CONFIRM_CONTEXT \
-  K3S_IMAGE KIND_NODE_IMAGE
+  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID
+DEMO_CI_CHECK="${DEMO_CI_CHECK:-ci}"
+DEMO_CI_APP_ID="${DEMO_CI_APP_ID:-15368}"
+demo_ci_app_id_valid "$DEMO_CI_APP_ID" || { echo "DEMO_CI_APP_ID must be digits only (a GitHub App id), not '$DEMO_CI_APP_ID'" >&2; exit 1; }
 
 DEMO_DIR="$ROOT/.demo"
 NS=maku
@@ -215,10 +221,10 @@ seed_github() {
   if gh api "repos/$DEMO_REPO/rulesets" --jq '.[].name' 2>/dev/null | grep -qxF maku-demo; then
     echo "    the ruleset maku-demo exists"
   else
-    if demo_ruleset_json | gh api -X POST "repos/$DEMO_REPO/rulesets" --input - >/dev/null 2>&1; then
-      echo "    added the ruleset maku-demo: pull requests and the check ci (GitHub Actions)"
+    if demo_ruleset_json "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID" | gh api -X POST "repos/$DEMO_REPO/rulesets" --input - >/dev/null 2>&1; then
+      echo "    added the ruleset maku-demo: pull requests and the check $DEMO_CI_CHECK (app $DEMO_CI_APP_ID)"
     else
-      warn "could not add the ruleset (admin rights needed): require pull requests and the check 'ci' from GitHub Actions on the default branch by hand"
+      warn "could not add the ruleset (admin rights needed): require pull requests and the check '$DEMO_CI_CHECK' (GitHub App $DEMO_CI_APP_ID; set DEMO_CI_CHECK and DEMO_CI_APP_ID to change them) on the default branch by hand"
     fi
   fi
 }
@@ -261,8 +267,8 @@ repository() {
       - add .github/agent-factory.yaml containing exactly  factory: demo  (the factory only works on a
         repository that names it; the template already has it)
       - open the issues of examples/demo-repo/ISSUES.md if the repository has none
-      - add a ruleset on the default branch: require pull requests and the status check "ci"
-        from GitHub Actions (never maku/merge-gate)
+      - add a ruleset on the default branch: require pull requests and the status check "$DEMO_CI_CHECK"
+        from GitHub App $DEMO_CI_APP_ID, set with DEMO_CI_CHECK and DEMO_CI_APP_ID (never maku/merge-gate)
 MSG
   fi
   if [[ $APP_FROM_FLOW == 1 ]]; then
@@ -374,7 +380,7 @@ install_chart() {
   kc wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/agentgatewaybackends.agentgateway.dev --timeout=120s >/dev/null
   DEMO_ISSUER=$(kc get --raw /.well-known/openid-configuration | jq -r .issuer) || die "the cluster's ServiceAccount issuer could not be read"
   export DEMO_SHADOW DEMO_REPO DEMO_LOGIN MODEL_BASE_URL MODEL_NAME DEMO_ISSUER
-  demo_render_values "$DEMO_DIR/values.yaml"
+  demo_render_values "$DEMO_DIR/values.yaml" "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID"
   local crds_chart="charts/agent-factory-crds" af_chart="charts/agent-factory" demo_vals="charts/agent-factory/values-demo.yaml"
   if [[ ${CHART_SOURCE:-local} == oci ]]; then
     local oci_dir="$DEMO_DIR/charts/$v" cv="${v#v}"
