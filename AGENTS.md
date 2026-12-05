@@ -214,7 +214,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Intake | `internal/factory/fence` | the single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | what both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
 | Intake | `internal/factory/skillrequest` | a skill request's grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |
-, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
+| Intake | `internal/factory/catalogue`, `internal/factory/catalogue/offer` | what a repository offers at intake, built from the config snapshot; `offer` is its Kubernetes-free shape (types, `Outcome`), re-exported by `catalogue` |
 | Tasks | `api/factory/v1alpha1` | `Task` types and deepcopy; CRD generated into `config/crd/` |
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | the `AgentRun` claim; the stop object |
@@ -224,7 +224,7 @@ The factory (SP3), by the same stages. Its wiring is `internal/app/factory.go`; 
 | Gate | `internal/factory/skillref` | the paths and `task`/`make` targets a skill cites, found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillpin` | the run skills a role is offered on the default branch: head commit, each skill validated once per git tree, at most 20 by name |
 | Gate | `internal/skills` | the Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, the limits, the pin; Kubernetes-free |
- | the per-decision record: the values each declared row read, so the tally can replay a cap |
+| Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/narrate/notify` | a narration event's notification class (needs_you, changed, done), Kubernetes-free; `narrate` re-exports it |
