@@ -136,6 +136,7 @@ func (s *Store) BeginRecPass(ctx context.Context, repository, actor string, dail
 		return fail(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// One key for every repository on purpose: passes are human-paced, and the daily cap is global.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('skill_rec_passes'))`); err != nil {
 		return fail(err)
 	}

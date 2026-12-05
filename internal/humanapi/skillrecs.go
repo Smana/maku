@@ -437,6 +437,8 @@ var _ RecPasses = (*store.Store)(nil)
 const (
 	// findMoreDeadline bounds the whole request: the model's 30 s and the reads around it.
 	findMoreDeadline = 30*time.Second + routeTimeout
+	// findMoreFinishTimeout bounds recording a pass's result once the request's context is gone.
+	findMoreFinishTimeout = 5 * time.Second
 	// findMoreWindow is how far back a pass reads.
 	findMoreWindow = 90 * 24 * time.Hour
 	// Find more's read bounds: verdicts, failing checks, changed directories.
@@ -551,7 +553,10 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cards {
 		stored = append(stored, store.RecCard{Pass: passID, Ordinal: c.Ordinal, Suggestion: c.Suggestion, Why: c.Why, Evidence: c.ModelIDs, At: at})
 	}
-	if ferr := s.RecPasses.FinishRecPass(context.WithoutCancel(ctx), passID, outcome, use.PromptTokens, use.CompletionTokens, stored); ferr != nil {
+	// The pass's record outlives a caller who left, within its own bound.
+	fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), findMoreFinishTimeout)
+	defer fcancel()
+	if ferr := s.RecPasses.FinishRecPass(fctx, passID, outcome, use.PromptTokens, use.CompletionTokens, stored); ferr != nil {
 		s.log().Warn("find more: finish failed", "repository", in.Repo, "pass", passID, "err", ferr)
 	}
 	s.countPass(ctx, outcome)

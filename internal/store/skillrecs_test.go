@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -261,5 +262,35 @@ func TestRecentVerdictsReadsReviewersInTheRepositorysRoomsOnly(t *testing.T) {
 	}
 	if got, err := s.RecentVerdicts(ctx, "smana/maku", time.Now().Add(time.Hour), 50); err != nil || len(got) != 0 {
 		t.Fatalf("verdicts after the window %#v %v", got, err)
+	}
+}
+
+func TestBeginRecPassUnderContentionMakesOnePass(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	now := time.Now().UTC()
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, errs[i] = s.BeginRecPass(ctx, "smana/maku", "smana", 20, now)
+		}()
+	}
+	wg.Wait()
+	ok, refused := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, ErrRecPassRate):
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if ok != 1 || refused != 1 {
+		t.Fatalf("%d passes and %d refusals, want one of each", ok, refused)
 	}
 }
