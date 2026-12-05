@@ -4,6 +4,7 @@ package reconciler
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/Smana/maku/api/factory/v1alpha1"
@@ -27,7 +28,16 @@ type SkillPinStore interface {
 	PinSkills(ctx context.Context, in rooms.SkillPinRequest) (rooms.SkillPinResult, error)
 }
 
-var _ SkillPinStore = (*rooms.Client)(nil)
+// SkillStopReader reads the names of a repository's stopped skills on the broker (D34);
+// *rooms.Client implements it.
+type SkillStopReader interface {
+	StoppedSkills(ctx context.Context, repository string) ([]string, error)
+}
+
+var (
+	_ SkillPinStore   = (*rooms.Client)(nil)
+	_ SkillStopReader = (*rooms.Client)(nil)
+)
 
 // pinSkills reads s's skills on the default branch and stores the pin on the broker before the claim
 // exists (skills for task runs, D8). The run is offered skills only when the broker answers with at
@@ -57,8 +67,10 @@ func (r *Reconciler) pinSkills(ctx context.Context, t *v1alpha1.Task, s *runs.Sp
 }
 
 // implementerSkills are the skills an implementer of t would be offered now, for the scoper's brief
-// to name (trial 1, finding 1). It reads, never pins: the scoper itself is offered nothing. Any
-// failure is logged and the brief lists none.
+// to name (trial 1, finding 1): those the default branch offers the role, less those stopped in the
+// repository, the set the implementer's pin keeps (D34). It reads, never pins: the scoper itself is
+// offered nothing. A failed skills read lists none; a failed stops read, or no stop reader, also
+// lists none (fail closed: the plan never names a skill that may be stopped). Either is logged once.
 func (r *Reconciler) implementerSkills(ctx context.Context, t *v1alpha1.Task) []skills.Entry {
 	if r.Skills == nil {
 		return nil
@@ -70,5 +82,18 @@ func (r *Reconciler) implementerSkills(ctx context.Context, t *v1alpha1.Task) []
 		r.log().Warn("the implementer's skills not read; the scoper's brief lists none", "task.id", t.Name, "err", err)
 		return nil
 	}
-	return pin.Offered()
+	offered := pin.Offered()
+	if len(offered) == 0 {
+		return nil
+	}
+	if r.SkillStops == nil {
+		r.log().Warn("stopped skills not read; the scoper's brief lists none", "task.id", t.Name, "reason", "no_reader")
+		return nil
+	}
+	stopped, err := r.SkillStops.StoppedSkills(pctx, t.Spec.Repository)
+	if err != nil {
+		r.log().Warn("stopped skills not read; the scoper's brief lists none", "task.id", t.Name, "err", err)
+		return nil
+	}
+	return slices.DeleteFunc(offered, func(e skills.Entry) bool { return slices.Contains(stopped, e.Name) })
 }

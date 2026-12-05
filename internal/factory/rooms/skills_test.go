@@ -4,9 +4,11 @@ package rooms
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/skills"
@@ -57,4 +59,55 @@ func TestPinSkills(t *testing.T) {
 			t.Fatal("want an error")
 		}
 	})
+}
+
+// D34: the stopped skill names of one repository, read for the scoper's brief.
+func TestStoppedSkills(t *testing.T) {
+	var many []string
+	for i := range skills.MaxStopped + 1 {
+		many = append(many, fmt.Sprintf("skill-%03d", i))
+	}
+	tooMany, _ := json.Marshal(map[string][]string{"stopped": many})
+	for name, c := range map[string]struct {
+		repo    string
+		status  int
+		body    string
+		want    []string
+		wantErr bool
+	}{
+		"names read":                                  {repo: "Smana/maku", status: 200, body: `{"stopped":["alpha","beta"]}`, want: []string{"alpha", "beta"}},
+		"none stopped":                                {repo: "Smana/maku", status: 200, body: `{"stopped":[]}`, want: []string{}},
+		"a 503 is an error":                           {repo: "Smana/maku", status: 503, body: `{"reason":"log_unavailable"}`, wantErr: true},
+		"a name that is not a skill's":                {repo: "Smana/maku", status: 200, body: `{"stopped":["alpha","Bad Name"]}`, wantErr: true},
+		"no list is an error":                         {repo: "Smana/maku", status: 200, body: `{}`, wantErr: true},
+		"more than the bound is an error":             {repo: "Smana/maku", status: 200, body: string(tooMany), wantErr: true},
+		"a bad repository is refused before the call": {repo: "not a repo", status: 200, body: `{"stopped":[]}`, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /v1/skills/stopped", func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.URL.Query().Get("repository") != c.repo {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			})
+			got, err := newLessonTestClient(t, mux).StoppedSkills(t.Context(), c.repo)
+			if c.wantErr {
+				if err == nil {
+					t.Fatalf("want an error, got %v", got)
+				}
+				if strings.Contains(c.repo, " ") && calls != 0 {
+					t.Fatal("a bad repository reached the broker")
+				}
+				return
+			}
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Fatalf("got %v, %v", got, err)
+			}
+		})
+	}
 }

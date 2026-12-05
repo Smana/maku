@@ -31,6 +31,9 @@ const (
 	MaxSkillBytes  = 1 << 20
 	MaxOffered     = 20
 	MaxDescription = 512
+	// MaxStopped bounds a repository's stopped skill names the broker serves the factory (D34): past
+	// it the broker answers an error, never a cut list, so the scoper's brief names no skill.
+	MaxStopped = 256
 )
 
 // The refusal codes a pin entry carries; the Skills tab shows them (spec, Validation).
