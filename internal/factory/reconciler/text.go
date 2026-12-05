@@ -93,19 +93,19 @@ func FirstBrief(t *v1alpha1.Task, nonce string) string { return firstBrief(t, no
 // FirstBriefWithRoutine builds the first implementer brief with an optional scope and hydrated
 // repo-owned routine prompt / Agent Skill.
 func FirstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, nil, nil)
+	return firstBriefWithRoutine(t, nonce, sc, rp, nil, nil, nil)
 }
 
 // FirstBriefWithRoutineHistory builds the first implementer brief with an optional scope, hydrated
 // routine prompt / Agent Skill, and bounded cross-run rejection history.
 func FirstBriefWithRoutineHistory(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, history, nil)
+	return firstBriefWithRoutine(t, nonce, sc, rp, history, nil, nil)
 }
 
 // FirstBriefWithRoutineHistoryLessons builds the first implementer brief with an optional scope,
 // hydrated routine prompt / Agent Skill, bounded cross-run rejection history, and recalled lessons.
 func FirstBriefWithRoutineHistoryLessons(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, ls []rooms.Lesson) string {
-	return firstBriefWithRoutine(t, nonce, sc, rp, history, ls)
+	return firstBriefWithRoutine(t, nonce, sc, rp, history, ls, nil)
 }
 
 // ReviseBrief is reviseBrief with no scope and no evidence.
@@ -119,13 +119,13 @@ func ReviseBriefWithLessons(t *v1alpha1.Task, evs []envelope.Event, queued []roo
 }
 
 func firstBrief(t *v1alpha1.Task, nonce string, sc *Scoped) string {
-	return firstBriefWithRoutine(t, nonce, sc, RoutinePrompt{}, nil, nil)
+	return firstBriefWithRoutine(t, nonce, sc, RoutinePrompt{}, nil, nil, nil)
 }
 
 // firstBriefWithRoutine is the first implementer run's task.text (sc, when set, is the scope: SC9):
 // the factory's trusted preamble, then optional steering/lessons/scope/routine-prompt/history/contract blocks,
 // then the snapshot fenced as data with its provenance.
-func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, ls []rooms.Lesson) string {
+func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp RoutinePrompt, history []upkeep.HistoryItem, ls []rooms.Lesson, sr *SkillRequestContext) string {
 	fence := "TASK-DATA-" + nonce
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are the implementer for agent factory task %s in %s.\n", t.Name, t.Spec.Repository)
@@ -150,13 +150,13 @@ func firstBriefWithRoutine(t *v1alpha1.Task, nonce string, sc *Scoped, rp Routin
 		fmt.Fprintf(&b, "Source: %s %s.\n", t.Spec.Source.Kind, t.Spec.Source.Ref)
 	}
 	fmt.Fprintf(&b, "%s\n", brief.ProgressInstruction)
-	b.WriteString(prBodyInstruction)
-	otherExtra := steeringBlock(t, nonce) + lessonsBlock(ls, nonce) + scopeBlock(sc, nonce)
+	b.WriteString(prBodyFor(t))
+	otherExtra := steeringBlock(t, nonce) + lessonsBlock(ls, nonce) + skillRequestBlock(sr, nonce) + scopeBlock(sc, nonce)
 	if sc == nil {
 		otherExtra += issueScopeBlock(t, nonce)
 	}
 	if t.Spec.Parent != nil { // a part's scope first: the judge reads the part's checks before the whole issue's (loop_policy.acceptance)
-		otherExtra = scopeBlock(sc, nonce) + steeringBlock(t, nonce) + lessonsBlock(ls, nonce)
+		otherExtra = scopeBlock(sc, nonce) + steeringBlock(t, nonce) + lessonsBlock(ls, nonce) + skillRequestBlock(sr, nonce)
 	}
 	otherExtra += contractBlock(t.Status.Contract, nonce) + overlapEvidenceBlock(t.Status.Overlap)
 	avail := firstCap - b.Len() - len(otherExtra) - len(snapshotPointer(t))
@@ -230,6 +230,7 @@ const lessonsIntro = "Repository lessons, taught by this repository's maintainer
 var briefFencePrefixes = []string{
 	"STEERING-",
 	"LESSONS-",
+	"SKILL-REQUEST-",
 	"SCOPE-DATA-",
 	"ISSUE-SCOPE-DATA-",
 	"ACCEPTANCE-DATA-",

@@ -241,6 +241,9 @@ type Reconciler struct {
 	Kind    runwatch.Kind
 	Rooms   RoomLog
 	Lessons LessonClient
+	// SkillRequests reads the lessons a skill request codifies and marks them on its pull request
+	// (skills design D11); nil reads none.
+	SkillRequests SkillRequestClient
 	// Skills reads a run's skills on the default branch and SkillPins keeps the pin on the broker
 	// (skills for task runs); either nil offers no run a skill.
 	Skills    SkillReader
