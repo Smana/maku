@@ -528,7 +528,7 @@ Objects are named `skill-scan-<8 hex of sha256(repo, number, head)>` and labelle
 
 `skill_security` is a gate reason beside `skill_path`. On a factory pull request the gate checks it before `skill_path`, so the hand-off names the real cause; it also reads `skill_security` when a `maku/skill-scan` status from anyone but the merger App is present.
 
-**What holds the merge (S3, provisional default SQ2).** A factory pull request that touches `.agents/skills/` is already merged by a human (`skill_path`), so the gate reason names the cause but cannot stop a maintainer pressing Merge. For every skill pull request, factory-made or hand-written, D45's "held until a maintainer overrides" is the required status: a branch ruleset requiring `maku/skill-scan` from the merger App. The setup docs make that rule a prerequisite. When the factory can read the base branch's rules and the check is not required from the merger App, the scan comment says the hold is advisory; when it cannot read them, the comment states the requirement. Trial 4 checks that a held pull request cannot be merged before its override. The owner confirms this reading of D45 with SQ1.
+**What holds the merge (S3, SQ2, decided 2026-12-05).** A factory pull request that touches `.agents/skills/` is already merged by a human (`skill_path`), so the gate reason names the cause but cannot stop a maintainer pressing Merge. For every skill pull request, factory-made or hand-written, D45's "held until a maintainer overrides" is the required status: a branch ruleset requiring `maku/skill-scan` from the merger App. The setup docs make that rule a prerequisite. When the factory can read the base branch's rules and the check is not required from the merger App, the scan comment says the hold is advisory; when it cannot read them, the comment states the requirement. Trial 4 checks that a held pull request cannot be merged before its override. The owner confirms this reading of D45 with SQ1.
 
 ### The comment
 
@@ -556,7 +556,7 @@ The lint lives in `internal/factory/skilllint`. It is pure and Kubernetes-free, 
 
 ### The model stage
 
-Not built in plan 4 (SQ1). `skillScan.model` is refused by the config loader. Two findings of the plan review keep it out until the owner decides: the one egress exception it needs (a gateway credential from a Secret and a route to the gateway) cannot sit beside the chart's blanket `egressDeny`, so it needs an allow-list design of its own; and a model stage fed the skill's text could be steered to lower a verdict, so when it comes, the hold reads the higher of the static and the model severity.
+Not built (SQ1: the owner chose the static scan only, 2026-12-05). `skillScan.model` is refused by the config loader. Two findings of the plan review keep it out until the owner decides: the one egress exception it needs (a gateway credential from a Secret and a route to the gateway) cannot sit beside the chart's blanket `egressDeny`, so it needs an allow-list design of its own; and a model stage fed the skill's text could be steered to lower a verdict, so when it comes, the hold reads the higher of the static and the model severity.
 
 ### Metrics
 
@@ -934,19 +934,19 @@ outside this repository.
 
 ### Derived choices, to confirm at plan 4's preflight
 
-RC1 is a design consequence. **RC2–RC7 are provisional defaults**: plan 4 is written to them, and
+RC1 is a design consequence. **RC2–RC7 were provisional defaults, accepted by the owner on 2026-12-05**: plan 4 is written to them, and
 the owner confirms or changes each at its preflight (Task 0) before any code. The last table records
 the controller's rulings on the plan review, which are settled.
 
 | # | Status | Choice | Why |
 |---|---|---|---|
 | RC1 | settled | Rules run in the broker, on read; only dismissals and model passes are stored | the sources are there; no job to schedule or keep fresh |
-| RC2 | **provisional default** | "Runs" in the CI rule and in the outcome line count tasks (rooms) | merge and revision are per task; one stubborn task is not a pattern |
-| RC3 | **provisional default** | Changed directories are recorded for merged pull requests only, two segments deep | one read per merge, and the directories of work that landed are what a skill would cover |
-| RC4 | **provisional default** | Find more runs in the broker through the gateway's own `recommender` client route, not in the factory; the in-repo charts carry it, ai-native-ref's overlays follow | the factory has no model client today; the planner and the classifier already call the gateway from the broker with the same bounds |
-| RC5 | **provisional default** | Removal thresholds: 20 offers in 60 days for `remove_unloaded` (D13's floor), 5 and 5 tasks and 25 points for `remove_worse` | enough runs that one bad week does not propose a removal |
-| RC6 | **provisional default** | Import's pipeline is not in plan 4; `skill: import` keeps its `skill_request_unsupported` answer until a later plan builds it from the first plan 4's Tasks 1–5 | plan 4 stays reviewable; nothing in recommendations needs import |
-| RC7 | **provisional default** | The outcome line names the first review's verdict ("first review approve in 4 of 5"); the Skills tab's test that forbade the word "verdict" is relaxed and still forbids success, cost, percentages and scores | D41 asks for the review verdict; counts are not a score |
+| RC2 | decided by the owner, 2026-12-05 | "Runs" in the CI rule and in the outcome line count tasks (rooms) | merge and revision are per task; one stubborn task is not a pattern |
+| RC3 | decided by the owner, 2026-12-05 | Changed directories are recorded for merged pull requests only, two segments deep | one read per merge, and the directories of work that landed are what a skill would cover |
+| RC4 | decided by the owner, 2026-12-05 | Find more runs in the broker through the gateway's own `recommender` client route, not in the factory; the in-repo charts carry it, ai-native-ref's overlays follow | the factory has no model client today; the planner and the classifier already call the gateway from the broker with the same bounds |
+| RC5 | decided by the owner, 2026-12-05 | Removal thresholds: 20 offers in 60 days for `remove_unloaded` (D13's floor), 5 and 5 tasks and 25 points for `remove_worse` | enough runs that one bad week does not propose a removal |
+| RC6 | decided by the owner, 2026-12-05 | Import's pipeline is not in plan 4; `skill: import` keeps its `skill_request_unsupported` answer until a later plan builds it from the first plan 4's Tasks 1–5 | plan 4 stays reviewable; nothing in recommendations needs import |
+| RC7 | decided by the owner, 2026-12-05 | The outcome line names the first review's verdict ("first review approve in 4 of 5"); the Skills tab's test that forbade the word "verdict" is relaxed and still forbids success, cost, percentages and scores | D41 asks for the review verdict; counts are not a score |
 
 | Ruling (plan review, 2026-12-05) | Settled |
 |---|---|
@@ -965,8 +965,8 @@ the controller's rulings on the plan review, which are settled.
 | C2 (review 2) | settled | a `maku/skill-scan` status counts only when the merger App created it, in the watcher and the gate; the docs pin the required check to that App |
 | I1 (review 2) | settled | an override is an unedited maintainer comment newer than this head's scan, naming at least 12 hex of the head |
 | I3 (review 2) | settled | a repository without a merger that can post statuses is skipped and reported once; a bounded per-head backoff in memory |
-| SQ1 | **owner question** | the model stage is not built in plan 4. To add it: accept a gateway credential and an allow-listed route to the gateway as D46's one exception, with the hold reading the higher of the static and the model severity; or leave it out |
-| SQ2 | **provisional default, owner to confirm** | D45's hold binds a merge through a branch ruleset requiring `maku/skill-scan` from the merger App, for factory and hand-written pull requests alike; the scan comment says when it is advisory |
+| SQ1 | decided by the owner, 2026-12-05: left out (static scan only) | the model stage is not built in plan 4. To add it: accept a gateway credential and an allow-listed route to the gateway as D46's one exception, with the hold reading the higher of the static and the model severity; or leave it out |
+| SQ2 | decided by the owner, 2026-12-05 | D45's hold binds a merge through a branch ruleset requiring `maku/skill-scan` from the merger App, for factory and hand-written pull requests alike; the scan comment says when it is advisory |
 
 
 ## Trust rules
