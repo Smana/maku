@@ -162,3 +162,73 @@ func TestSkillTokenIsTheBrokersOnlyForTheLocalHuman(t *testing.T) {
 		})
 	}
 }
+
+// D33, owner's ruling: under human.mode local the local operator may stop and resume skills with no
+// GitHub account link; OIDC humans still need GitHub write, and a sponsored look-alike gets nothing.
+func TestSkillsLocalOperatorMayStopAndResume(t *testing.T) {
+	path := "/api/skills/Smana/maku/chart-check/actions"
+	for name, tc := range map[string]struct {
+		local    bool
+		who      http.Header
+		canStop  bool
+		stopCode int
+	}{
+		"the local operator":                {true, as("local", false), true, http.StatusOK},
+		"the local ID without local mode":   {false, as("local", true), false, http.StatusForbidden},
+		"a reader in local mode, no write":  {true, as("alice", false), false, http.StatusForbidden},
+		"an OIDC writer keeps GitHub write": {false, as("bob", false), true, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := &memSkillStore{}
+			e := skillsSetup(t, st)
+			if tc.local {
+				e.srv.LocalSkills = &LocalSkillReads{TokenFile: tokenFile(t, "sys-token\n")}
+			}
+			code, body := get(t, e, "/api/skills?repo=Smana/maku", tc.who)
+			var list struct {
+				Viewer skillViewer `json:"viewer"`
+			}
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+				t.Fatalf("list = %d %s", code, body)
+			}
+			if list.Viewer.CanStop != tc.canStop || list.Viewer.CanResume != tc.canStop {
+				t.Fatalf("viewer = %+v, want canStop/canResume %v", list.Viewer, tc.canStop)
+			}
+			if code, body := sendJSON(t, e, http.MethodPost, path, tc.who, map[string]any{"action": "stop", "reason": "Runs the wrong target."}); code != tc.stopCode {
+				t.Fatalf("stop = %d %s, want %d", code, body, tc.stopCode)
+			}
+			if tc.stopCode != http.StatusOK {
+				return
+			}
+			if code, body := sendJSON(t, e, http.MethodPost, path, tc.who, map[string]any{"action": "resume"}); code != http.StatusOK {
+				t.Fatalf("resume = %d %s", code, body)
+			}
+			if len(st.history) != 2 {
+				t.Fatalf("history = %+v, want the stop and the resume", st.history)
+			}
+		})
+	}
+}
+
+// Only the unsponsored local human is the local operator; repoStanding itself is unchanged.
+func TestSkillRepoStandingWidensOnlyForTheLocalOperator(t *testing.T) {
+	s := &Server{LocalSkills: &LocalSkillReads{}}
+	for name, tc := range map[string]struct {
+		p     authn.Principal
+		write bool
+	}{
+		"the local human":        {authn.Principal{Kind: envelope.ActorHuman, ID: authn.LocalPrincipal}, true},
+		"a sponsored look-alike": {authn.Principal{Kind: envelope.ActorHuman, ID: authn.LocalPrincipal, Sponsored: true}, false},
+		"a system look-alike":    {authn.Principal{Kind: envelope.ActorSystem, ID: authn.LocalPrincipal}, false},
+		"another human":          {authn.Principal{Kind: envelope.ActorHuman, ID: "human:bob", Sub: "bob"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, write, _, err := s.skillRepoStanding(t.Context(), tc.p, "Smana/maku"); err != nil || write != tc.write {
+				t.Fatalf("skillRepoStanding write = %v, %v; want %v", write, err, tc.write)
+			}
+			if _, write, _, _ := s.repoStanding(t.Context(), tc.p, "Smana/maku"); write {
+				t.Fatal("repoStanding widened: only the skills path may")
+			}
+		})
+	}
+}

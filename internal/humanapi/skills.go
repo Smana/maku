@@ -152,26 +152,69 @@ const localSkillsMessage = "Skills under human.mode local need the broker's fact
 	"broker.hardening.forgeRead.audience to agent-factory, and the factory's `api.systemIssuerMode: tokenreview` " +
 	"(or `api.systemIssuer` and `api.systemJWKS`) with the broker's ServiceAccount mapped to system:broker in api.systemPrincipals."
 
-// LocalSkillReads is how a local-mode broker reads the skills catalogue (D33): with its own system
+// LocalSkillReads is how a local-mode broker reads the skills catalogue and the served repository
+// list (D33): with its own system
 // token for the factory's audience, the file forge_read posts with (roomTools.forgeReadTokenFile),
 // re-read at each call so the kubelet's rotation reaches it. An empty TokenFile is none configured.
 type LocalSkillReads struct {
 	TokenFile string
 }
 
+// errLocalTokenUnconfigured is a local-mode broker with no factory token configured (D33).
+var errLocalTokenUnconfigured = errors.New("no broker factory token configured")
+
+// localOperator reports p is the one unsponsored local human under human.mode local (D33): local
+// sign-in refuses remote browsers, so it is the cluster's operator.
+func (s *Server) localOperator(p authn.Principal) bool {
+	return s.LocalSkills != nil && p.ID == authn.LocalPrincipal && p.Kind == envelope.ActorHuman && !p.Sponsored
+}
+
+// localSystemRead reports whether p's factory reads use the broker's system token (D33): the local
+// operator, carrying no token of its own.
+func (s *Server) localSystemRead(p authn.Principal) bool {
+	return s.localOperator(p) && p.AccessToken == ""
+}
+
+// skillRepoStanding is repoStanding for the Skills tab: the local operator under human.mode local
+// reads, stops and resumes every repository's skills without a GitHub account link (D33); every
+// other caller is held to GitHub, as everywhere else. Only the skills routes widen it.
+func (s *Server) skillRepoStanding(ctx context.Context, p authn.Principal, repository string) (read, write bool, login string, err error) {
+	if s.localOperator(p) {
+		return true, true, "", nil
+	}
+	return s.repoStanding(ctx, p, repository)
+}
+
+// localSystemToken is the broker's factory token, re-read from LocalSkills.TokenFile at each call:
+// errLocalTokenUnconfigured when none is configured, another error when it cannot be read.
+func (s *Server) localSystemToken() (string, error) {
+	if s.LocalSkills.TokenFile == "" {
+		return "", errLocalTokenUnconfigured
+	}
+	b, err := os.ReadFile(filepath.Clean(s.LocalSkills.TokenFile))
+	if err != nil {
+		return "", fmt.Errorf("read the broker's factory token: %w", err)
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
+		return "", errors.New("the broker's factory token is empty")
+	}
+	return tok, nil
+}
+
 // skillToken is the token the factory's skills routes are read with: the caller's own, or, for the
 // local human under human.mode local, the broker's system token. system reports the latter. It
 // writes the refusal and returns ok=false when there is no token to read with.
 func (s *Server) skillToken(w http.ResponseWriter, p authn.Principal) (tok string, system, ok bool) {
-	if s.LocalSkills == nil || p.AccessToken != "" || p.ID != authn.LocalPrincipal || p.Kind != envelope.ActorHuman || p.Sponsored {
+	if !s.localSystemRead(p) {
 		return p.AccessToken, false, true
 	}
-	if s.LocalSkills.TokenFile == "" {
+	tok, err := s.localSystemToken()
+	switch {
+	case errors.Is(err, errLocalTokenUnconfigured):
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unconfigured", localSkillsMessage)
 		return "", true, false
-	}
-	b, err := os.ReadFile(filepath.Clean(s.LocalSkills.TokenFile))
-	if tok = strings.TrimSpace(string(b)); err != nil || tok == "" {
+	case err != nil:
 		s.log().Warn("skills: the broker's factory token is unreadable", "err", err)
 		writeLessonError(w, http.StatusServiceUnavailable, "skills_unavailable", "The broker's factory token could not be read right now; retry in a moment.")
 		return "", true, false
@@ -203,7 +246,7 @@ func (s *Server) skillStanding(w http.ResponseWriter, r *http.Request, p authn.P
 		writeLessonError(w, http.StatusBadRequest, "bad_repository", "Specify the repository as owner/name.")
 		return skillViewer{}, false
 	}
-	read, write, _, err := s.repoStanding(r.Context(), p, repo)
+	read, write, _, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
 		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")
@@ -402,7 +445,7 @@ func (s *Server) actOnSkill(w http.ResponseWriter, r *http.Request) {
 	if !decodeLessonJSON(w, r, &in) {
 		return
 	}
-	_, write, login, err := s.repoStanding(r.Context(), p, repo)
+	_, write, login, err := s.skillRepoStanding(r.Context(), p, repo)
 	switch {
 	case err != nil:
 		writeLessonError(w, http.StatusServiceUnavailable, reasonAccessUnverified, "GitHub access could not be verified right now; retry in a moment.")

@@ -214,17 +214,29 @@ export async function fetchRoomLessons(roomID: string, get: typeof fetch = fetch
   return (await r.json()) as RoomLessonsResponse;
 }
 
+// fetchLessonRepositories is the Lessons and Skills tabs' repository picker: the repositories the
+// planner serves (GET /api/handoffs/repositories), or, when that list is empty (a factory that did
+// not answer), the distinct repositories of the viewer's rooms, from the Rooms page's GET /api/rooms.
 export async function fetchLessonRepositories(get: typeof fetch = fetch): Promise<string[]> {
+  const served = await repositoryList("/api/handoffs/repositories", get, (body) =>
+    Array.isArray((body as { repositories?: unknown } | null)?.repositories) ? (body as { repositories: unknown[] }).repositories : []);
+  if (served.length > 0) return served;
+  return repositoryList("/api/rooms", get, (body) =>
+    Array.isArray(body) ? body.map((row) => (row as { repository?: unknown } | null)?.repository) : []);
+}
+
+// repositoryList reads path and keeps the owner/name strings pick finds in its body, each once
+// (case-insensitively, first spelling wins); any failure is an empty list.
+async function repositoryList(path: string, get: typeof fetch, pick: (body: unknown) => unknown[]): Promise<string[]> {
   try {
-    const r = await api("/api/handoffs/repositories", {}, get);
-    if (r.ok) {
-      const body = (await r.json()) as { repositories?: unknown };
-      if (Array.isArray(body.repositories)) {
-        return body.repositories.filter((x): x is string => typeof x === "string" && x.includes("/"));
-      }
+    const r = await api(path, {}, get);
+    if (!r.ok) return [];
+    const seen = new Map<string, string>();
+    for (const x of pick(await r.json())) {
+      if (typeof x === "string" && x.includes("/") && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x);
     }
+    return [...seen.values()];
   } catch {
-    // Fall back to empty list.
+    return [];
   }
-  return [];
 }

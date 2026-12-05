@@ -1461,6 +1461,7 @@ func (s *Server) viewerGitHubLogin(ctx context.Context, p authn.Principal, repos
 // handoffRepositoriesRoute is GET /api/handoffs/repositories: the repositories the planner serves for
 // the caller (planRepositories), for the New task picker (developer review gap 9). A factory that
 // does not answer leaves the list empty: the picker then offers the rooms' repositories, as before.
+// The local human under human.mode local is answered from the broker's own factory token (D33).
 func (s *Server) handoffRepositoriesRoute(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
 	if !ok {
@@ -1469,7 +1470,12 @@ func (s *Server) handoffRepositoriesRoute(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
 	repos, err := s.planRepositories(ctx, p)
-	if err != nil {
+	switch {
+	case errors.Is(err, errCatalogueUnconfigured): // D33: say what to configure, once per load
+		s.log().Warn("served repositories unreadable under human.mode local: the picker offers the rooms' repositories",
+			"err", err, "fix", localSkillsMessage)
+		repos = nil
+	case err != nil:
 		s.log().Warn("served repositories unreadable: the picker offers the rooms' repositories", "err", err)
 		repos = nil
 	}

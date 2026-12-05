@@ -28,9 +28,10 @@ type SkillLister interface {
 
 var _ SkillLister = (*skillpin.Reader)(nil)
 
-// skillReadByBroker reports the broker's own system token (D33): the one system caller the skills
-// routes admit, for a local-mode human, whose standing the broker has already checked.
-func skillReadByBroker(p authn.Principal) bool {
+// brokerRead reports the broker's own system token (D33): the one system caller the skills routes
+// and the served repository list admit, for a local-mode human, whose standing the broker has
+// already checked.
+func brokerRead(p authn.Principal) bool {
 	return p.Kind == envelope.ActorSystem && p.ID == BrokerPrincipal && !p.Sponsored && !p.Internal
 }
 
@@ -53,7 +54,7 @@ func (s *Server) skillRepository(w http.ResponseWriter, r *http.Request) string 
 	case err != nil:
 		refuse(w, http.StatusUnauthorized, "unauthenticated")
 		return ""
-	case skillReadByBroker(p):
+	case brokerRead(p):
 		if repo = s.configured(cfg, asked); repo == "" {
 			refuse(w, http.StatusNotFound, "not_found")
 			return ""

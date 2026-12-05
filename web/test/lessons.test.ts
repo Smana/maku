@@ -643,3 +643,42 @@ describe("mountLessonsPage", () => {
     expect(app.querySelector('a[href="/learning?repo=Smana%2Fmaku&tab=skills"]')).not.toBeNull();
   });
 });
+
+// Trial 2: a factory that lists no served repository leaves the picker the rooms' repositories,
+// as GET /api/handoffs/repositories promises, on both the Lessons and the Skills tabs.
+describe("repository picker fallback", () => {
+  for (const tab of ["lessons", "skills"]) {
+    it(`offers the rooms' repositories on the ${tab} tab when the served list is empty`, async () => {
+      const get = vi.fn(async (url: string) => {
+        if (url === "/api/handoffs/repositories") return jsonResp({ repositories: [] });
+        if (url === "/api/rooms") {
+          return jsonResp([
+            { id: "aaaaaaaa", repository: "Smana/maku" },
+            { id: "bbbbbbbb", repository: "smana/MAKU" },
+            { id: "cccccccc", repository: "Acme/site" },
+            { id: "dddddddd" },
+          ]);
+        }
+        if (url.startsWith("/api/skills")) return jsonResp({ enabled: true, repository: "Acme/site", viewer: {}, skills: [] });
+        if (url.startsWith("/api/lessons")) return jsonResp({ enabled: true, repository: "Acme/site", viewer: {}, lessons: [], omittedLastRun: 0 });
+        return jsonResp({}, 404);
+      });
+      const app = document.createElement("div");
+      await mountLessonsPage(app, get as unknown as typeof fetch, tab === "skills" ? "?tab=skills" : "");
+      const select = app.querySelector<HTMLSelectElement>('select[name="repository"]')!;
+      await vi.waitFor(() => expect([...select.options].map((o) => o.value).filter(Boolean)).toEqual(["Acme/site", "Smana/maku"]));
+      expect(get).toHaveBeenCalledWith("/api/rooms", expect.anything());
+    });
+  }
+
+  it("does not read the rooms when the served list has repositories", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
+      if (url.startsWith("/api/lessons")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: {}, lessons: [], omittedLastRun: 0 });
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "");
+    expect(get.mock.calls.map((c) => c[0])).not.toContain("/api/rooms");
+  });
+});

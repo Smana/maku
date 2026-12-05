@@ -162,7 +162,7 @@ func TestCatalogueRepositoriesRoute(t *testing.T) {
 		"internal principal":                {"internal", http.StatusForbidden, "human_only", nil},
 		"sponsored principal not in config": {"noapp", http.StatusForbidden, "human_only", nil},
 		"machine without a sub":             {"machine", http.StatusForbidden, "human_only", nil},
-		"system principal with sub":         {"system-with-sub", http.StatusForbidden, "human_only", nil},
+		"system:broker, no fence":           {"system-with-sub", http.StatusOK, "", []string{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := getAs(s.Handler(), tc.token, "/v1/catalogue")
@@ -219,5 +219,43 @@ func TestTheCatalogueSaysWhoStarts(t *testing.T) {
 	s.Cfg.Current().Budgets = config.Budgets{EnforcePrincipal: true, PerPerson: config.PerPerson{Enabled: true, DailyUSD: 20}}
 	if !starter(s, "nonmaint") {
 		t.Fatal("a writer where write is in effect")
+	}
+}
+
+// D33, extended: the broker lists the served repositories with its own system token for a
+// local-mode human. It sees every repository this factory serves and owns, without the per-human
+// GitHub read check (the broker has none to make for a local human), and never an unacknowledged
+// private one. Only system:broker is admitted, and only on this route and the skills routes.
+func TestCatalogueRepositoriesAdmitTheBroker(t *testing.T) {
+	s := catalogueServer(true) // promotion on: the unrelated policy route is mounted
+	s.PrivateRefused = func(repo string) bool { return strings.EqualFold(repo, "Smana/unacked") }
+	cfg := s.Cfg.(*config.Config)
+	cfg.Repositories = append(cfg.Repositories, config.Repository{Name: "Smana/unacked"}, config.Repository{Name: "Smana/fenced"})
+	auth := s.Auth.(byToken)
+	auth["sponsored-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Sponsored: true}
+	auth["internal-broker"] = authn.Principal{Kind: envelope.ActorSystem, ID: BrokerPrincipal, Sub: "x", Internal: true}
+
+	for name, tc := range map[string]struct {
+		token, path string
+		owned       func(string) bool
+		code        int
+		want        string
+	}{
+		"the broker lists every owned served repository": {"system-with-sub", "/v1/catalogue", func(r string) bool { return r != "Smana/fenced" }, http.StatusOK,
+			`{"repositories":["` + coordOther + `","` + coordPrimary + `"]}`},
+		"no fence, the broker lists none":                {"system-with-sub", "/v1/catalogue", nil, http.StatusOK, `{"repositories":[]}`},
+		"another system principal":                       {"machine", "/v1/catalogue", nil, http.StatusForbidden, `"human_only"`},
+		"a sponsored system:broker":                      {"sponsored-broker", "/v1/catalogue", nil, http.StatusForbidden, `"human_only"`},
+		"an internal system:broker":                      {"internal-broker", "/v1/catalogue", nil, http.StatusForbidden, `"human_only"`},
+		"the broker on one repository's catalogue":       {"system-with-sub", "/v1/catalogue/" + coordPrimary, func(string) bool { return true }, http.StatusForbidden, `"human_only"`},
+		"the broker on an unrelated route stays refused": {"system-with-sub", "/v1/policy/repositories", func(string) bool { return true }, http.StatusForbidden, `"human_only"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s.Owned = tc.owned
+			w := getAs(s.Handler(), tc.token, tc.path)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("%d %s, want %d with %s", w.Code, w.Body, tc.code, tc.want)
+			}
+		})
 	}
 }
