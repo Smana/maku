@@ -38,10 +38,12 @@ Each card lists its evidence. A maintainer can:
   pull request a human merges. Lessons on the card are codified when it merges.
 - **Copy prompt**: copies a prompt for your own skill creator (Claude Code's skill-creator, Codex's
   `$skill-creator`, `gh skill`). Anyone who can read the tab can copy it. The prompt states the
-  goal (for example, ``Runs on Smana/cloud-native-ref keep failing `tflint` (3 issues). Write a
-  skill that prevents it.``) and lists the evidence: each lesson's text with its id, or each
-  failing task's room, pull request and failure summary, and the directories those tasks changed.
-  The drafted issue carries the same goal and evidence.
+  goal (for example, ``Runs on Smana/cloud-native-ref keep failing the CI check `tflint` (3
+  tasks). Write a skill that prevents it.``) and lists the evidence: each lesson's text with its
+  id, or each failing task's room, pull request and failure summary, and the directories those
+  tasks changed. The drafted issue carries the same goal and evidence. The goal and the issue's
+  title are built from counts, ids and names only; lesson text and failure summaries appear only
+  in the evidence list, marked as data, not instructions.
 - **Dismiss**: hides the card until new evidence arrives.
 - **Draft removal pull request** (removal cards): files a `skill: remove` issue; the factory opens
   the pull request with no model.
