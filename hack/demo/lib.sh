@@ -144,9 +144,14 @@ demo_render_values() {
       echo "    privateKey: |"
       sed 's/^/      /' "$GITHUB_APP_KEY_FILE"
       echo
+      echo "maku:"
+      echo "  broker:"
+      [[ -z ${DEMO_TAG_BROKER:-} ]] || echo "    image: {tag: $($q "$DEMO_TAG_BROKER")}"
+      # Find more (trial 4 T4-5): the recommender through the model gateway; the chart then mounts
+      # the factory App, through which the broker reads each repository's visibility.
+      echo "    modelGateway: {service: model-gateway}"
+      echo "    human: {skillRecommendations: {}}"
       if [[ -n ${DEMO_TAG_BROKER:-} ]]; then
-        echo "maku:"
-        echo "  broker: {image: {tag: $($q "$DEMO_TAG_BROKER")}}"
         echo "  runController:"
         echo "    image: {tag: $($q "$DEMO_TAG_RUN_CONTROLLER")}"
         echo "    images:"
@@ -163,6 +168,8 @@ demo_render_values() {
       echo "    public:"
       echo "      agent-default: {provider: demo, model: $($q "$MODEL_NAME")}"
       echo "      tier-light: {provider: demo, model: $($q "$MODEL_NAME")}"
+      echo "  clients:"
+      echo "    recommender: {enabled: true, provider: demo, model: $($q "$MODEL_NAME")}"
       echo "maku-factory:"
       [[ -z ${DEMO_TAG_FACTORY:-} ]] || echo "  image: {tag: $($q "$DEMO_TAG_FACTORY")}"
       echo "  config:"
@@ -245,6 +252,33 @@ demo_values_files() {
   [[ -z ${3:-} || ( -f $3 && -r $3 ) ]] || { echo "DEMO_VALUES_EXTRA '$3' is not a readable file" >&2; return 1; }
   printf -- '-f\n%s\n-f\n%s\n' "$1" "$2"
   [[ -z ${3:-} ]] || printf -- '-f\n%s\n' "$3"
+}
+
+# demo_csa_patch: reads an object's JSON (with its managedFields) on stdin and prints a JSON patch that
+# takes every kubectl-client-side-apply field manager off it, each op guarded by a test of its manager;
+# nothing when there is none. Trial 4: a ConfigMap once applied with kubectl makes helm's server-side
+# apply conflict on .data.config.yaml. Beside helm's Apply entry they are removed, the higher index
+# first. Without one, the first becomes helm's Apply entry and the others are removed: removing the
+# last entry makes the apiserver attribute every field to before-first-apply, which conflicts the same
+# way. Field paths and manager names only, never a value.
+demo_csa_patch() {
+  jq -c '(.metadata.managedFields // []) as $mf
+    | ([$mf | to_entries[] | select(.value.manager == "kubectl-client-side-apply") | .key] | sort) as $csa
+    | ([$mf[] | select(.manager == "helm" and .operation == "Apply")] | length > 0) as $helm
+    | def t(i): {op: "test", path: "/metadata/managedFields/\(i)/manager", value: "kubectl-client-side-apply"};
+      (if $helm then $csa else $csa[1:] end | reverse | map([t(.), {op: "remove", path: "/metadata/managedFields/\(.)"}]) | add // [])
+      + (if $helm or ($csa | length) == 0 then [] else
+          [t($csa[0]), {op: "replace", path: "/metadata/managedFields/\($csa[0])/manager", value: "helm"},
+           {op: "replace", path: "/metadata/managedFields/\($csa[0])/operation", value: "Apply"}] end)
+    | if length == 0 then empty else . end'
+}
+
+# demo_restart_needed DATA_BEFORE DATA_AFTER GEN_BEFORE GEN_AFTER: a ConfigMap's data hash and its
+# Deployment's generation, before and after the upgrade. True when the upgrade changed the data but
+# did not roll the Deployment: a run that failed halfway already rolled it with the old ConfigMap,
+# and the pods read their config once, at start. Empty values (a first install) are false.
+demo_restart_needed() {
+  [[ -n $1 && -n $2 && -n $3 && -n $4 && $1 != "$2" && $3 == "$4" ]]
 }
 
 # demo_pid_is_forward PID: is PID alive and a kubectl port-forward (guards against pid reuse)?

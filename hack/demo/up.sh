@@ -25,6 +25,10 @@
 #                                             absolute or relative to this checkout; DEMO_VALUES_EXTRA=none drops it
 #   DEMO_NO_GH=1                              never use gh, never write to GitHub
 #   DEMO_LOGIN                                the GitHub login allowed to file work
+# Find more (the Skills tab's model pass) is on: the recommender through the model gateway, the factory
+# App mounted in the broker. A re-run takes a stale kubectl-client-side-apply field manager off the
+# factory's ConfigMap, and restarts the factory or the broker when the upgrade changed its config but
+# did not roll it.
 # .demo/answers.env (0600) keeps your answers, the model key included, and the four DEMO_CI_CHECK,
 # DEMO_CI_APP_ID, DEMO_SKILL_SCAN and DEMO_VALUES_EXTRA settings, so a re-run does not ask again;
 # task demo:down removes it. .demo/values.yaml (0600) holds the model key and the App key too.
@@ -369,6 +373,43 @@ rollout() {
   die "$1 did not roll out (kubectl -n $NS get pods; with a MAKU_VERSION older than this chart, the images refuse its values)"
 }
 
+# drop_csa_manager KIND/NAME: drop a stale kubectl-client-side-apply field manager from the object, if
+# any (trial 4: helm's server-side apply then conflicts on .data.config.yaml). Idempotent; the patch,
+# field paths only, goes through a file, never argv.
+drop_csa_manager() {
+  local obj patch f="$DEMO_DIR/csa-patch.json"
+  obj=$(kc -n "$NS" get "$1" -o json --show-managed-fields 2>/dev/null) || return 0
+  patch=$(demo_csa_patch <<<"$obj") || die "could not read the field managers of $1"
+  [[ -n $patch ]] || return 0
+  printf '%s' "$patch" >"$f"
+  kc -n "$NS" patch "$1" --type=json --patch-file "$f" >/dev/null || die "could not drop the kubectl-client-side-apply field manager from $1"
+  rm -f "$f"
+  echo "    dropped a stale kubectl-client-side-apply field manager from $1"
+}
+
+# config_state CONFIGMAP DEPLOYMENT: the ConfigMap's data checksum and the Deployment's generation, one
+# per line; empty lines for what does not exist yet.
+config_state() {
+  local cm data='' gen
+  if cm=$(kc -n "$NS" get configmap "$1" -o json 2>/dev/null); then data=$(jq -cS .data <<<"$cm" | cksum); fi
+  gen=$(kc -n "$NS" get deploy "$2" -o jsonpath='{.metadata.generation}' 2>/dev/null) || gen=''
+  printf '%s\n%s\n' "$data" "$gen"
+}
+
+# restart_if_stale CONFIGMAP DEPLOYMENT BEFORE: restart the Deployment when the upgrade changed its
+# ConfigMap but did not roll it (a run that failed halfway rolled it with the old one, and the pods
+# read their config once, at start); the wait below then sees the new pods.
+restart_if_stale() {
+  local after b_data b_gen a_data a_gen
+  after=$(config_state "$1" "$2")
+  { IFS= read -r b_data; IFS= read -r b_gen; } <<<"$3"
+  { IFS= read -r a_data; IFS= read -r a_gen; } <<<"$after"
+  demo_restart_needed "$b_data" "$a_data" "$b_gen" "$a_gen" || return 0
+  echo "    $1 changed under a running $2: restarting it"
+  kc -n "$NS" rollout restart "deploy/$2" >/dev/null
+  kc -n "$NS" rollout status "deploy/$2" --timeout=240s >/dev/null 2>&1 || warn "deploy/$2 did not finish restarting"
+}
+
 install_chart() {
   step "install"
   local v=$MAKU_VERSION
@@ -451,7 +492,13 @@ install_chart() {
   while IFS= read -r _f; do vf+=("$_f"); done < <(demo_values_files "$demo_vals" "$DEMO_DIR/values.yaml" "$extra")
   [[ ${#vf[@]} -ge 4 ]] || die "DEMO_VALUES_EXTRA '$extra' is not a readable file"
   [[ -z $extra ]] || echo "    applying $extra last (DEMO_VALUES_EXTRA)"
+  drop_csa_manager configmap/agent-factory-config
+  local before_f before_b
+  before_f=$(config_state agent-factory-config agent-factory)
+  before_b=$(config_state room-broker-config room-broker)
   hl upgrade --install af "$af_chart" -n "$NS" --create-namespace "${vf[@]}" --timeout 5m >/dev/null
+  restart_if_stale agent-factory-config agent-factory "$before_f"
+  restart_if_stale room-broker-config room-broker "$before_b"
   echo "    waiting for the workloads"
   rollout sts/rooms-db
   rollout deploy/room-broker

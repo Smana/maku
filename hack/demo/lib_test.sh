@@ -113,6 +113,35 @@ printf 'x: 1\n' >"$tmp/extra.yaml"
 eq "$(demo_values_files a.yaml b.yaml "$tmp/extra.yaml" | paste -sd' ')" "-f a.yaml -f b.yaml -f $tmp/extra.yaml" "values files: the extra comes last"
 no demo_values_files a.yaml b.yaml "$tmp/missing.yaml"
 
+# demo_csa_patch: a JSON patch taking the kubectl-client-side-apply field managers off a ConfigMap (trial
+# 4: helm's server-side apply conflicts with them on .data.config.yaml), each op guarded by a test. With
+# helm's Apply entry there, they are removed, the higher index first; without it, the first becomes
+# helm's Apply entry (removing the last entry makes the apiserver attribute every field to
+# before-first-apply, which conflicts the same way) and the others are removed.
+mf() { jq -cn --argjson m "$1" '{metadata: {name: "agent-factory-config", managedFields: ($m | map({manager: ., operation: (if . == "helm" then "Apply" else "Update" end)}))}}'; }
+eq "$(mf '["helm","kubectl-client-side-apply"]' | demo_csa_patch)" \
+  '[{"op":"test","path":"/metadata/managedFields/1/manager","value":"kubectl-client-side-apply"},{"op":"remove","path":"/metadata/managedFields/1"}]' \
+  "csa patch: beside helm's entry, removed"
+eq "$(mf '["kubectl-client-side-apply","helm","kubectl-client-side-apply"]' | demo_csa_patch | jq -c '[.[] | select(.op == "remove") | .path]')" \
+  '["/metadata/managedFields/2","/metadata/managedFields/0"]' "csa patch: two beside helm's entry, the higher index first"
+eq "$(mf '["kubectl-client-side-apply"]' | demo_csa_patch)" \
+  '[{"op":"test","path":"/metadata/managedFields/0/manager","value":"kubectl-client-side-apply"},{"op":"replace","path":"/metadata/managedFields/0/manager","value":"helm"},{"op":"replace","path":"/metadata/managedFields/0/operation","value":"Apply"}]' \
+  "csa patch: alone, it becomes helm's Apply entry"
+eq "$(mf '["kubectl-client-side-apply","kubectl-edit","kubectl-client-side-apply"]' | demo_csa_patch | jq -c 'map(.op + " " + .path)')" \
+  '["test /metadata/managedFields/2/manager","remove /metadata/managedFields/2","test /metadata/managedFields/0/manager","replace /metadata/managedFields/0/manager","replace /metadata/managedFields/0/operation"]' \
+  "csa patch: without helm's entry, the others removed before the first is rewritten"
+eq "$(mf '["helm","kubectl-edit"]' | demo_csa_patch)" '' "csa patch: none to drop, no patch"
+ok demo_csa_patch <<<"$(mf '["helm"]')"
+eq "$(jq -cn '{metadata: {name: "x"}}' | demo_csa_patch)" '' "csa patch: no managedFields, no patch"
+no demo_csa_patch <<<'not json'
+
+# demo_restart_needed: a ConfigMap whose data this upgrade changed, under a Deployment it did not roll
+ok demo_restart_needed 111 222 4 4
+no demo_restart_needed 111 222 4 5
+no demo_restart_needed 111 111 4 4
+no demo_restart_needed '' 222 4 4
+no demo_restart_needed 111 222 '' 1
+
 # pid guard
 no demo_pid_is_forward 'abc'
 no demo_pid_is_forward $$
@@ -223,6 +252,8 @@ ss="v0.0.0@sha256:$(printf '%064d' 0)"
 DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR=$ss demo_render_values "$tmp/scan.yaml"
 yq -e '.maku-factory.config.skillScan.enabled == true and .maku-factory.config.skillScan.image == "ghcr.io/smana/maku-skillspector:'"$ss"'" and .maku-factory.config.skillScan.isolation == "networkpolicy"' "$tmp/scan.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SKILL_SCAN=1 renders the scan" >&2; fail=1; }
 yq -e '.maku-factory.config | has("skillScan") | not' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: no scan by default" >&2; fail=1; }
+# Find more by default (trial 4 T4-5): the broker's recommender block, its gateway route, the gateway's client
+yq -e '.maku.broker.modelGateway.service == "model-gateway" and (.maku.broker.human.skillRecommendations | (tag == "!!map" and length == 0)) and .maku-gateway.clients.recommender.enabled == true and .maku-gateway.clients.recommender.provider == "demo" and .maku-gateway.clients.recommender.model == "m'"'"'1"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: Find more on by default" >&2; fail=1; }
 helm dependency build charts/agent-factory >/dev/null
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/scan.yaml")"; then
   yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out" | grep -qx maku-skill-scan-deny || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
@@ -234,6 +265,8 @@ fi
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/values.yaml")"; then
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/factory-config.yaml"
   eq "$(yq '.repositories[0].name' "$tmp/factory-config.yaml")" octocat/it "rendered chart config names the repository"
+  yq ea -e 'select(.kind == "Deployment" and .metadata.name == "room-broker") | .spec.template.spec | ((.volumes[] | select(.name == "factory-app") | .secret.secretName == "agent-factory-github") and (.containers[0].env[] | select(.name == "ROOMS_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app"))' - <<<"$out" >/dev/null 2>&1 || { echo "FAIL: the demo's broker does not mount the factory App for Find more" >&2; fail=1; }
+  yq ea 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" | yq -e '.human.mode == "local" and (.human.skillRecommendations.url | test("/clients/recommender/v1$"))' - >/dev/null 2>&1 || { echo "FAIL: the demo's broker config has no Find more" >&2; fail=1; }
   CHART_DEMO_FACTORY_CONFIG="$tmp/factory-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse.log" 2>&1 || { echo "FAIL: the rendered config does not parse:" >&2; cat "$tmp/parse.log" >&2; fail=1; }
 else
   echo "FAIL: the values file does not render with the chart" >&2; fail=1
