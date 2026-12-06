@@ -6,7 +6,7 @@ description: "Install the agent factory on a Kubernetes cluster your platform te
 diataxis: how-to
 ---
 
-Install the agent factory on a Kubernetes cluster your platform team runs, with your own identity provider, Secrets tooling and GitOps controller. To try the loop on a laptop in 15 minutes, run the [quickstart]({{< relref "/docs/get-started/quickstart.md" >}}). To start a Week-1 pilot on private repositories without provisioning an external database first, start with [Tier-1 Pilot]({{< relref "/docs/get-started/pilot.md" >}}) (`charts/agent-factory/values-pilot.example.yaml`).
+Install the agent factory on a Kubernetes cluster your platform team runs, with your own identity provider, Secrets tooling and GitOps controller. To try the loop on a laptop in 15 minutes, run the [quickstart]({{< relref "/docs/get-started/quickstart.md" >}}). To start a Week-1 pilot on private repositories without an external database, start with [Tier-1 Pilot]({{< relref "/docs/get-started/pilot.md" >}}) (`charts/agent-factory/values-pilot.example.yaml`).
 
 An install is one factory (one namespace, two GitHub Apps, one database and the repositories it serves) running the factory, the broker and the run-controller beside the model gateway. `maku install --print` writes plain manifests for review; apply them with Helm, Flux or Argo CD.
 
@@ -20,28 +20,27 @@ flowchart LR
 
 ## What you bring
 
-Each seam is something your cluster or your organization provides. The chart's defaults are
-production: every render checks the seams of every component you turn on, and its render fails naming each one you have not set, with its
-key and its doc ([from the demo to production]({{< relref "/docs/operate/upgrading.md#from-the-demo-to-production" >}})).
+Each seam is something your cluster or organization provides. The chart's defaults are
+production: every render validates enabled seams and fails naming any missing key and its doc ([from the demo to production]({{< relref "/docs/operate/upgrading.md#from-the-demo-to-production" >}})).
 
 | Seam | Required | You bring | The chart's default | Without it |
 |---|---|---|---|---|
 | Kubernetes 1.30 or later, with a CNI that enforces NetworkPolicy | yes | the cluster | `maku.networkPolicies.mode: kubernetes`; `cilium` on Cilium | the run-controller's preflight refuses runs |
 | A sandbox RuntimeClass | yes | gVisor or Kata on the nodes ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | `gvisor` | the preflight refuses runs |
-| Postgres 16 or later | yes | Tier-1 Pilot: hardened bundled Postgres (`database.mode: bundled` or `values-pilot.example.yaml`, [pilot]({{< relref "/docs/get-started/pilot.md" >}})); Tier-2: your own Postgres (`maku db bootstrap` or `database.mode: cnpg`, [the database]({{< relref "/docs/install/database.md" >}})) | `postgres.enabled: false` (Tier-2 external) | the render fails |
+| Postgres 16 or later | yes | bundled Postgres ([pilot]({{< relref "/docs/get-started/pilot.md" >}})) or external Postgres (`maku db bootstrap` / `cnpg`, [the database]({{< relref "/docs/install/database.md" >}})) | `postgres.enabled: false` (Tier-2 external) | the render fails |
 | An OIDC issuer | yes | the issuer, a web client, a CLI client and a groups claim ([identity]({{< relref "/docs/install/identity.md" >}})) | `preset: generic`, `tokenUse: id` from `maku install --print`; unset, `zitadel` | nobody can sign in |
+| GitHub account link | yes, for members | a GitHub OAuth client Secret and oauth2-proxy callback skip ([GitHub account link]({{< relref "/docs/install/github-link.md" >}})) | off | members see no rooms and cannot start tasks |
 | Two GitHub Apps | yes | created by `maku install --print` ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})) | the merger folded into the factory App | no work starts |
 | Model provider keys | yes | one Secret per provider, read only by the model gateway ([model gateway]({{< relref "/docs/install/gateway.md" >}})) | `model.mode: gateway` | runs fail at the gateway |
 | Exposure of the web | yes, for people | a Gateway or an IngressClass, and its TLS ([exposure]({{< relref "/docs/install/exposure.md" >}})) | `expose.mode: none` | the web is reachable by port-forward only |
 | A public path for Slack | with Slack | `POST /slack/events` on a public host | off | no Slack App |
-| The Slack App | no | a Slack App and its three Secrets ([Slack App]({{< relref "/docs/use/slack.md#install" >}})) | `slack.enabled: false` | MCP, the CLI and the web only |
+| The Slack App | no | a Slack App and its three Secrets ([Slack App]({{< relref "/docs/reference/slack.md#install" >}})) | `slack.enabled: false` | MCP, the CLI and the web only |
 | RunLore's knowledge MCP | no | its endpoint ([integration]({{< relref "/docs/install/integration.md" >}})) | unset | no knowledge-base lookups for triagers |
 | External Secrets Operator | no | a ClusterSecretStore ([install Secrets]({{< relref "/docs/install/install-secrets.md#externalsecrets" >}})) | off | create the Secrets another way |
 | The prometheus-operator CRDs, Grafana's dashboard sidecar | no | the CRDs, the sidecar ([observability]({{< relref "/docs/install/observability.md" >}})) | off | metrics only: no scrape objects, alerts or dashboards |
 | A meter | yes, outside the demo | a Prometheus-compatible URL holding agentgateway's metrics | none | the factory refuses to start |
 
-GitHub needs no public path: the factory polls for labels, and no webhook reaches it. Only the
-Slack App's events path must be public, and only when it is installed.
+GitHub needs no public path (the factory polls). Only Slack's events path must be public, when enabled.
 
 ## Write the install: `maku install --print`
 
@@ -49,13 +48,11 @@ Slack App's events path must be public, and only when it is installed.
 maku install --print --out ./maku-install
 ```
 
-It asks one question per seam (or reads `--answers FILE` in CI), validates answers against the chart schemas, optionally creates both GitHub Apps (`apps.create`), and writes `values.yaml`, `crds/values.yaml`, `factory/`, `github/`, `secrets/` (mode `0700`, never overwritten), `gitops/` and `README.md` ([generated install directory]({{< relref "/docs/reference/support.md#generated-install-directory" >}})). Add repositories later with `maku repo add owner/name` ([Onboard a repository]({{< relref "/docs/use/onboard-a-repository.md" >}}), [CLI]({{< relref "/docs/use/cli.md" >}})).
+It asks one question per seam (or reads `--answers FILE` in CI), validates answers against the chart schemas, optionally creates both GitHub Apps (`apps.create`), and writes `values.yaml`, `crds/values.yaml`, `factory/`, `github/`, `secrets/` (mode `0700`, never overwritten), `gitops/` and `README.md` ([generated install directory]({{< relref "/docs/reference/support.md#generated-install-directory" >}})). Add repositories later with `maku repo add owner/name` ([Onboard a repository]({{< relref "/docs/use/repositories/onboard-a-repository.md" >}}), [CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
 
 ## Apply it
 
-The order matters, whatever applies it: the CRD chart, then agentgateway's CRDs outside any Helm
-release (they are too large for one), then the Secrets, then the umbrella with its own CRDs skipped,
-then the factory objects and the ruleset.
+Apply in order: the CRD chart, agentgateway's CRDs outside Helm (too large for a release), Secrets, the umbrella (CRDs skipped), then factory objects and the ruleset.
 
 ### Plain Helm
 

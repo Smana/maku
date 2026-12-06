@@ -82,7 +82,7 @@ Off by default (`budgets.perPerson.enabled: false`): every run is admitted exact
 |---|---|
 | A labelled task's first run and its automatic follow-ups | The labeller, `github:<login>` |
 | A task's runs after a `/factory retry` | The maintainer who typed it (`status.retriedBy`) |
-| `POST /v1/runs` by a human | Their GitHub login through their [GitHub account link]({{< relref "/docs/use/github-link.md" >}}); with no link, their own `human:<sub>` |
+| `POST /v1/runs` by a human | Their GitHub login through their [GitHub account link]({{< relref "/docs/install/github-link.md" >}}); with no link, their own `human:<sub>` |
 | A linked human's chat task (with `budgets.perPerson.enabled`) | Atomically under three keys in one ledger write: fleet (`system:factory`), the human (`github:<lowercase-login>` under `budgets.perPerson.dailyUSD`), and the chat principal's outer daily breaker (`system:<principal>` under `dailyUSD`, always enforced regardless of `budgets.enforcePrincipal`) |
 | A machine-only sponsored task (no linked human) or a linked chat task with `budgets.perPerson.enabled: false` | Fleet (`system:factory`) and `system:<principal>` (`Person = system:<principal>`, no third `Sponsor` key) |
 | A schedule's or RunLore's task, a system caller's API run | The fleet alone, as before |

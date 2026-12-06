@@ -541,7 +541,7 @@ agentRunPolicies:
 e2e:
   unpinnedImages: false
 
-# Repository lessons on the broker (docs/use/learning.md): off by default. Set true to serve
+# Repository lessons on the broker (https://maku.build/docs/use/learning/lessons/): off by default. Set true to serve
 # lesson storage, /api/lessons, and recall for the factory; nothing else to provision.
 learning:
   enabled: false

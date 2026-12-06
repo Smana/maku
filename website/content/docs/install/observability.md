@@ -83,7 +83,7 @@ For the per-repository, per-class breakdown of recent ended tasks (including `ty
 
 ### Harness trials and rescue accounting
 
-`maku_factory_task_outcomes_total`, `maku_factory_task_usd_total`, and `maku_factory_run_cost_usd` carry a bounded `harness` label (`openhands` or `opencode`). Trial comparisons filter `cohort=~"control|treatment"` and group `by (cohort, harness)` so explicit OpenHands rescues (`cohort="rescue"`) never inflate treatment acceptance or mix rescue spend into trial arms. See [Opt-in OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}}).
+`maku_factory_task_outcomes_total`, `maku_factory_task_usd_total`, and `maku_factory_run_cost_usd` carry a bounded `harness` label (`openhands` or `opencode`). Trial comparisons filter `cohort=~"control|treatment"` and group `by (cohort, harness)` so explicit OpenHands rescues (`cohort="rescue"`) never inflate treatment acceptance or mix rescue spend into trial arms. See [Opt-in OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}}).
 
 ## Alerts
 

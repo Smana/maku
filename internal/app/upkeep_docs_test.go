@@ -14,7 +14,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 )
 
-const upkeepGuide = "../../website/content/docs/use/upkeep-routines.md"
+const upkeepGuide = "../../website/content/docs/use/automation/upkeep-routines.md"
 
 // mergePolicyBlock is the YAML block the upkeep guide marks with <!-- check: mergepolicy -->.
 var mergePolicyBlock = regexp.MustCompile("(?s)<!-- check: mergepolicy -->\n```yaml\n(.*?)```")

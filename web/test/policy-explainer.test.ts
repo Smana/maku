@@ -8,7 +8,7 @@ import { DOCS_SECTION, explainerSource, policyExplainer } from "../src/policy-ex
 
 describe("How merge policies decide (correctness signals W9)", () => {
   it("is the docs section, not a second copy", () => {
-    const doc = readFileSync(join(__dirname, "..", "..", "website", "content", "docs", "use", "merge-policies.md"), "utf8");
+    const doc = readFileSync(join(__dirname, "..", "..", "website", "content", "docs", "use", "automation", "merge-policies.md"), "utf8");
     const heading = "## Holds, agreed, signal-checked\n";
     const rest = doc.slice(doc.indexOf(heading) + heading.length);
     const end = rest.indexOf("\n## ");
@@ -30,7 +30,7 @@ describe("How merge policies decide (correctness signals W9)", () => {
   });
   it("points the docs' relative links at the docs", () => {
     expect(explainerSource("see [the stage](concepts/factory.md#the-tester-stage) and [here](#x)"))
-      .toBe("see [the stage](https://maku.build/docs/concepts/factory/#the-tester-stage) and [here](https://maku.build/docs/use/merge-policies/#x)");
+      .toBe("see [the stage](https://maku.build/docs/concepts/factory/#the-tester-stage) and [here](https://maku.build/docs/use/automation/merge-policies/#x)");
   });
   it("promotes ### headings to h2 to avoid skipped heading levels and strips emoji", () => {
     const box = policyExplainer();

@@ -40,7 +40,7 @@ Turn a plain-language request into a structured issue draft with a confirmation 
 
 {{< status-row title="Default Spec and multi-PR draft submission" state="live" tag="v0.59.0" >}}
 Coding agents compile a local spec or conversation into the elastic Default Spec and submit `1..5` `dependsOn`-linked slices through `handoff({issues})`, with zero broker LLM calls (`wholePlans` on by default). Proven live: a two-slice handoff filed both issues, the first opened its PR, and the dependent slice waited with zero runs.
-{{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/cli.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[CLI & MCP]({{< relref "/docs/use/interfaces/cli.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Local coding agents and Slack (`maku` MCP + `/maku`)" state="live" >}}
@@ -50,12 +50,12 @@ Start, follow, and inspect tasks from local coding agents (Claude Code, OpenCode
 
 {{< status-row title="Developer ergonomics" state="live" >}}
 Auto-rebase on PR conflicts (a fix run rebased a conflicting agent PR, which was re-reviewed and merged on the maintainer's approval of the new head), `maku why` and `maku help`, the Web UI **New task** repository picker, and a per-repository `runtime.size` (`medium` gave the run pod 4 CPU and 8 Gi).
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
 The `maven` profile's Java install, refused live by the tool-install allow-list: fixed in v0.59.1 ([maku#884](https://github.com/Smana/maku/pull/884)), awaiting live proof; per-repository runtime images; and `access.start: write`.
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/guide/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -84,12 +84,12 @@ Structured roles bound scope, verify repository checks, write failing test contr
 
 {{< status-row title="OpenCode harness and stage-list workflows" state="live" >}}
 OpenCode runs unlabelled tasks where the `Factory` sets `defaults.harness: opencode`, as the reference cluster does; the built-in default is OpenHands (`harness:openhands`, and automatically for Vertex tasks until [maku#798](https://github.com/Smana/maku/issues/798)). Workflows run as stage lists with step-up retries; the `report`, `plan-first` (`/factory plan approve`) and `factory/review` acts are proven live.
-{{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}) · [Factory]({{< relref "/docs/concepts/factory.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Browser visual verification and loopback service sidecars" state="live" >}}
 Opt-in `maku-browser` Playwright sidecar with vision aliases and the room's screenshot strip, plus loopback PostgreSQL and Redis sidecars in sandboxed run pods. Proven live: an inline screenshot reached the strip with its `filename` stripped by the gate.
-{{< status-refs >}}[Browser verification]({{< relref "/docs/use/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/make-a-repository-ready.md#services" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/repositories/make-a-repository-ready.md#services" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (H0 contracts, H1 audit)" state="live" tag="opt-in" >}}
@@ -108,32 +108,32 @@ Built and documented: H2 safe-output enforcement (`enforceOutputs`), H3 enforced
 
 {{< status-row title="Attended rooms, live steering, and private-repo visibility" state="live" >}}
 People follow, steer, and approve in attended rooms; private-repository visibility enforces GitHub permissions and the user's account link. A `forge.push` approval decided on the room page released the run's push.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}) · [Private repos](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/11-v1-validation.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Private repos](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/11-v1-validation.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Slack v5 over the Events API" state="live" tag="transport: events" >}}
 Proven on the reference cluster: App Home, DM `status` limited to public repositories, thread re-plans, the **Quick** pin, signed `confirm:task` filing, `@factory status` in a filed thread, signed `confirm:stop`, and `room.ended` webhook narration. Socket Mode, the default transport, awaits its [cutover](#in-progress).
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval" state="live" tag="v0.59.0" >}}
 A maintainer approves a factory run's `forge.push` from the signed Slack card ("Allow the push", `decide:approve`). Proven on v0.59.0: the task room listed the repository maintainer as an approver ([maku#881](https://github.com/Smana/maku/pull/881)), the click was recorded as a signed decision (`result=approved`), and the run pushed and opened its pull request.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}) · [Task](https://github.com/Smana/ai-native-ref/issues/718) · [Pull request](https://github.com/Smana/ai-native-ref/pull/719){{< /status-refs >}}
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}) · [Task](https://github.com/Smana/ai-native-ref/issues/718) · [Pull request](https://github.com/Smana/ai-native-ref/pull/719){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="First-class chat and Slack v5" state="live" tag="v0.59.0" >}}
 All four phases shipped in v0.59.0 ([#831](https://github.com/Smana/maku/pull/831), [#841](https://github.com/Smana/maku/pull/841), [#846](https://github.com/Smana/maku/pull/846), [#848](https://github.com/Smana/maku/pull/848)). The Events API acceptance proofs and Slack push approval are proven live, the latter after [#881](https://github.com/Smana/maku/pull/881) and [#889](https://github.com/Smana/maku/pull/889).
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Needs list and return brief" state="live" >}}
 One needs list through `GET /api/needs`, the MCP `inbox` tool, and the Web UI; the return brief (`brief/v1`, with `since`) says what was asked, what blocks, and what changed.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/guide/following-and-steering.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Web UI navigation and performance" state="live" tag="v0.59.0" >}}
 Top-level **Rooms**, **Routines**, **Policies**, **Learning**, and **System**, with all 16 routes served under CSP. Static assets are cached and gzipped (`app.js` 535 → 179 KB) and a cold `/api/rooms` dropped from 921 to 45 ms.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Multi-repository coordination (`plan` mode)" state="live" tag="plan mode" >}}
@@ -143,7 +143,7 @@ Cross-repository planning in `plan` mode, proven across two repositories with ze
 
 {{< status-row title="Animated room rail" state="shipped" >}}
 The animated room rail awaits live proof.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -152,7 +152,7 @@ The animated room rail awaits live proof.
 
 {{< status-row title="Repository lessons, taught first" state="live" tag="opt-in" >}}
 Maintainers teach lessons with `/factory remember`, the room's **Remember this**, `/learning`, or `maku learning`; implementer and reviewer briefs recall up to eight. Lessons carry versioned edits, three-vote suspension, 90-day dormancy, `Agent-Lessons` PR provenance, and **Codify** into a steering-note PR. Proven live: recall with and without lessons, recall on a resumed run, duplicate **Not relevant here** votes counted once, and a codify PR; `task chart:lessons:k3d` proves the loop on k3d ([workflow](https://github.com/Smana/maku/blob/main/.github/workflows/demo-e2e.yaml)). Off unless `learning.enabled`.
-{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Use learning]({{< relref "/docs/use/learning/lessons.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="RunLore alert-to-fix handoff and verdicts" state="live" >}}
@@ -162,7 +162,7 @@ RunLore investigates alerts, hands off fix proposals via signed webhooks, and re
 
 {{< status-row title="Self-improving SRE loop with RunLore" state="shipped" tag="partial" >}}
 Gap leg: RunLore filed a knowledge gap, an agent drafted the entry, a maintainer reviewed and merged it, and the next incident's instant recall matched it (0.90), but verification rejected the recall ([runlore#643](https://github.com/Smana/runlore/issues/643)). Remediation leg: fixed and recovered, but RunLore's verification is not wired ([maku#886](https://github.com/Smana/maku/issues/886)), so no entry followed. The loop is not closed; drafted knowledge, `factory/publish` and merges stay human.
-{{< status-refs >}}[Use case]({{< relref "/docs/use-cases/self-improving-sre-loop.md" >}}) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md) · [Remediation leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-remediation.md){{< /status-refs >}}
+{{< status-refs >}}[Use case]({{< relref "/docs/concepts/self-improving-sre-loop.md" >}}) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md) · [Remediation leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-remediation.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -176,17 +176,17 @@ Link fixes and their reverts merge without a person under a live `MergePolicy`, 
 
 {{< status-row title="Repository-declared merge policies (`MergePolicy`)" state="live" tag="stage: manage" >}}
 With `policyManagement.stage: manage`: dual evaluation records each repository's divergence, the Policies page previews and backtests a bindings change ([a known backtest defect](https://github.com/Smana/maku/issues/876)), `factory/hold` holds a merge, and `maku policy simulate` replays the conformance fixtures. Repository cutover (`classAuthority: repository`) and remembered approvals stay opt-in.
-{{< status-refs >}}[Merge policies]({{< relref "/docs/use/merge-policies.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md) · [`factory/hold`](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-11-16.md) · [Simulation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-merge-policy-stages-1-2-2026-11-08.md){{< /status-refs >}}
+{{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md) · [`factory/hold`](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-11-16.md) · [Simulation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-merge-policy-stages-1-2-2026-11-08.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Upkeep routines: catalog, `/routines`, and budgets" state="live" tag="v0.58.0" >}}
 The starter `Routine` catalog, the `/routines` overview, catalog and configurator, preview and ceiling validation, and the isolated `upkeepDailyUSD` budget work live; a routine run stopped cleanly at its USD ceiling. Rolling merge yield and a live yield-breaker trip are next.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="`kb-gaps` routine (`issues` probe)" state="shipped" tag="v0.59.0" >}}
 Turns RunLore's `knowledge-gap` issues into one untrusted task per run, skipping gaps by resource. Its first live run filed an untrusted task with its input trust recorded and opened a drafted entry, then escalated when its run budget ran out; no drafted entry from it has been merged yet.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#the-kb-gaps-routines-first-live-run){{< /status-refs >}}
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#the-kb-gaps-routines-first-live-run){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -205,7 +205,7 @@ Model calls are authenticated per run, routed by data class, and metered in USD 
 
 {{< status-row title="`/settings` environment, versions, and skew posture" state="live" tag="v0.58.0" >}}
 Broker and factory versions, with a skew indicator, and bounded cluster posture through `GET /api/install`; zero skew verified across the reference cluster's four releases.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md#settings-and-environment" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md#settings-and-environment" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Workflow and model trials" state="shipped" >}}
@@ -235,22 +235,22 @@ Teach-first lessons in the rooms database behind `learning.enabled`; the withdra
 
 {{< status-row title="Slack v5 on the chat core, hardened on the Events API" tag="#841–#848 · #867 · #868" >}}
 Socket Mode by default, DMs and App Home, a broker-verified Events API, then the `confirm:task` text hash, broker timeout and thread-routing fixes the live proofs found.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Web UI navigation and performance" tag="#865 · #869" >}}
 The Option A navigation, gzipped and cached static assets, and no request waterfalls.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/web-ui.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="`kb-gaps` routine and the `issues` probe" tag="#883" >}}
 A seventh starter routine, inert until bound, and a probe that files one untrusted task per matching issue.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval on factory rooms" tag="#881" >}}
 Task rooms list the repository's maintainers as `github:<login>` approvers, so a Slack card's decision is accepted.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -259,7 +259,7 @@ Task rooms list the repository's maintainers as `github:<login>` approvers, so a
 
 <span id="v3x"></span>
 
-Two items are in progress: merge policies, and the Skills tab for run skills. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
+Two items are in progress: merge policies, and run skills. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
 
 {{< status-ledger variant="active" >}}
 
@@ -268,9 +268,9 @@ Dual evaluation runs live. The cutover to `classAuthority: repository` is blocke
 {{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Skills tab and skill stop for run skills" state="active" tag="Skills" >}}
-Built on the run-skills branch, not released: the Skills tab on `/learning`, the room's Skills section, a maintainer's stop and resume, and `maku learning skills` and `maku learning skill`. No release is cut before the plan's trial passes.
-{{< status-refs >}}[Run skills]({{< relref "/docs/use/skills.md#see-and-stop-run-skills" >}}){{< /status-refs >}}
+{{< status-row title="Run skills for implementer, tester and reviewer runs" state="active" tag="Skills" >}}
+Opt-in Agent Skills under `.agents/skills/` pinned from the default branch at run start and loaded on demand via `skill_load`; visibility, 30-day task outcome counts, and instant maintainer stop/resume in the `/learning` **Skills** tab, room **Skills** fold, and `maku learning skills`; maintainer-triggered `skill: generate` drafting with lesson codification and trusted-source adaptation plus `skill: remove` pull requests; deterministic and **Find more** skill recommendations; and isolated SkillSpector security scans (`maku/skill-scan`) with `/factory skill-override`.
+{{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) · [Operate]({{< relref "/docs/operate/skills.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -295,17 +295,17 @@ One GitHub and Kubernetes team runs a Tier-1 Pilot (one GitHub App, shadow merge
 
 {{< status-row title="Slack security model in the field" tag="Slack" >}}
 Hybrid personal-bound principals over one workspace bot (no personal Slack user tokens), DM intake with per-user repository access and USD budgets, author-only thread isolation, and Socket Mode as the zero-public-ingress default. The adapter and its chart ship these; what remains is the field proof with an outside team.
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-first-class-chat-and-slack-v5-design.md) · [Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Pluggable three-tier harnesses" tag="Harnesses" >}}
 OpenCode on Gemini/Vertex once agentgateway translates exclusive schema bounds ([maku#798](https://github.com/Smana/maku/issues/798)), weekly cost and merge-rate tracking against OpenHands, and best-effort bring-your-own Claude Code.
-{{< status-refs >}}[OpenCode]({{< relref "/docs/concepts/opencode-harness.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[OpenCode]({{< relref "/docs/use/repositories/opencode-harness.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Upkeep routines in production" tag="Upkeep" >}}
 Bind starter and custom routines across `propose` → `draft` → `pr`, track rolling merge yield and `$/merged` through the weekly Slack digest, and prove the yield breaker live.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/upkeep-routines.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Outcome analytics and live merge proof" tag="Analytics" >}}
@@ -315,7 +315,7 @@ Join merge rate, revert rate, human wait time, and USD cost per merged pull requ
 
 {{< status-row title="Local pre-push policy check (`maku policy check` + MCP)" tag="DevEx" >}}
 Evaluate a repository's resolved `MergePolicy` rules and guardrails against the local `git diff`, with added-line `gitleaks` scanning, entirely locally in `maku policy check` and the `policy_check` MCP tool before pushing.
-{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-local-policy-check-design.md) · [Merge policies]({{< relref "/docs/use/merge-policies.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Design](https://github.com/Smana/maku/blob/main/docs/superpowers/specs/2026-11-29-local-policy-check-design.md) · [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Zero-config file-hotspot and past-incident hints" tag="Review" >}}
@@ -335,7 +335,7 @@ Enable `enforceOutputs` on one repository and prove enforced outputs and pushes 
 
 {{< status-row title="Socket Mode on the reference cluster" tag="Slack" >}}
 An operator choice, held deliberately: the reference cluster stays on the Events API until it is made.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/slack.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Run a workflow trial on the reference cluster" tag="Trials" >}}

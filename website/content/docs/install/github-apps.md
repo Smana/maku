@@ -100,9 +100,11 @@ monitored class, and `merge.gateStatus` all on:
 | `statuses` | write |
 <!-- apps:factory-folded:end -->
 
-`actions: write` serves `merge.checkReruns` alone, `statuses: write` serves `merge.gateStatus`
-alone, and `issues: write` is the factory's own. Leave out what your config does not use: the
-merger asks only for what is on.
+`actions: write` serves `merge.checkReruns` alone, `statuses: write` serves both `merge.gateStatus`
+(`maku/merge-gate`) and `skillScan.enabled` (`maku/skill-scan`), and `issues: write` is the factory's
+own. Leave out what your config does not use: the merger asks only for what is on. Note that enabling
+`skillScan.enabled: true` makes every merger call request `statuses: write`, so an App not granted
+`statuses: write` fails every merger call ([The skill security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})).
 
 With a separate merger App, the factory App needs only its own set:
 
@@ -119,6 +121,13 @@ When the merger signs with the factory App's key (`github.mergerAppIDFile` equal
 `github.appIDFile`), every repository's `merge.mergerLogin` must be `factoryLogin`. The gate tells
 the factory's own merges from a human's by that login, so any other value would read the factory's
 merges as human merges. The config refuses it.
+
+**Read-only visibility mount on `maku-broker`:** when `human.skillRecommendations` is configured,
+the `maku` chart mounts `broker.factoryApp.existingSecret` (`agent-factory-github` by default) on
+`maku-broker` via `ROOMS_VISIBILITY_GITHUB_APP_DIR`. That mount arms read-only repository visibility
+checks for **Find more** (and planner file-existence checks when `human.intake.plan` is on) without
+enabling issue filing, room-access reads or verdict posting unless `ROOMS_GITHUB_APP_DIR` is also
+set ([Skill recommendations, the scan and trusted sources]({{< relref "/docs/operate/skills.md" >}})).
 
 **Webhook events:** none. The factory polls issues and pull requests (`poll.issues`, `poll.tasks`;
 [Triggers]({{< relref "/docs/concepts/factory.md#triggers" >}})), so neither App needs a webhook URL or subscribes to events.

@@ -50,28 +50,25 @@ menu:
     - name: Get started
       pageRef: /docs/get-started
       weight: 1
-    - name: User guide
-      pageRef: /docs/guide
-      weight: 2
     - name: Docs
       pageRef: /docs
-      weight: 3
+      weight: 2
     - name: Demo
       url: "/demo/"
-      weight: 4
+      weight: 3
     - name: Status
       pageRef: /docs/status
-      weight: 5
+      weight: 4
     - name: Search
-      weight: 6
+      weight: 5
       params:
         type: search
     - name: Theme
-      weight: 7
+      weight: 6
       params:
         type: theme-toggle
     - name: GitHub
-      weight: 8
+      weight: 7
       url: "https://github.com/Smana/maku"
       params:
         icon: github

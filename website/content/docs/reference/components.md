@@ -39,8 +39,9 @@ Binaries, container images, listening ports, release tags, Kubernetes resources 
 | `maku-harness` | Main container of every `AgentRun` pod: OpenHands agent-server plus `agent-run`, the git credential helper, `gh` with the PR footer and the trailer hook ([`images/maku-harness`](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md)) | `ghcr.io/smana/maku-harness` |
 | `maku-run-controller` | A Deployment, on clusters without cloud-native-ref's Crossplane runtime; reconciles `maku.ogenki.io` AgentRuns into gVisor pods | `ghcr.io/smana/maku-run-controller` |
 | `egress-proxy` | The run-controller binary run as `maku-run-controller egress-proxy` (`cmd/maku-run-controller`): a Deployment (two replicas by default, `egressProxy.replicas`) in the release namespace, from `charts/maku`. A run pod's harness reaches the web only through it, and only the `host:port` pairs of its own `maku.ogenki.io/egress` annotation; tunnels are capped by `egressProxy.maxTunnels` and `maxTunnelsPerClient` | `ghcr.io/smana/maku-run-controller` |
-| `maku-browser-gate` | A loopback sidecar next to Playwright MCP in the browser container of a run that has a repository with `spec.screenshots` (`cmd/maku-browser-gate`, `internal/browsergate`): the tool allow-list, the loopback-only URL check, the screenshot count and image caps (`MAX_SCREENSHOTS`, `VISION`) and the read-only screenshot keep; see [browser verification]({{< relref "/docs/use/browser-verification.md" >}}) | `ghcr.io/smana/maku-browser` (`images/maku-browser`), set by `runController.images.browser` |
-| `maku-slack` | The factory's Slack App, a Deployment beside the factory; its config is `--config` or `SLACK_APP_CONFIG` ([Slack App]({{< relref "/docs/use/slack.md" >}})) | `ghcr.io/smana/maku-slack` |
+| `maku-browser-gate` | A loopback sidecar next to Playwright MCP in the browser container of a run that has a repository with `spec.screenshots` (`cmd/maku-browser-gate`, `internal/browsergate`): the tool allow-list, the loopback-only URL check, the screenshot count and image caps (`MAX_SCREENSHOTS`, `VISION`) and the read-only screenshot keep; see [browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}}) | `ghcr.io/smana/maku-browser` (`images/maku-browser`), set by `runController.images.browser` |
+| `maku-slack` | The factory's Slack App, a Deployment beside the factory; its config is `--config` or `SLACK_APP_CONFIG` ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})) | `ghcr.io/smana/maku-slack` |
+| `maku-skillspector` | One-shot Kubernetes Job (`skill-scan-<32-hex>`) created by `maku-factory` when `skillScan.enabled: true` to scan `.agents/skills/` pull request heads offline with NVIDIA SkillSpector (`--no-llm`), preceded by an `egress-probe` init container using the same image (`python3 -I`); runs as UID `65532` with no pip, no setuid binary, read-only rootfs and no network ([`images/maku-skillspector`](https://github.com/Smana/maku/blob/main/images/maku-skillspector/README.md)) | `ghcr.io/smana/maku-skillspector` |
 | `maku` | A developer's CLI: list, follow, post, queue and fork rooms; `maku setup` writes the maku-handoff Agent Skill for local coding agents; `maku token` for scripts. Never steers or approves: those stay in the web UI | Release assets `maku-{linux,darwin}-{amd64,arm64}` + `maku.sha256`; before a release, `go build ./cmd/maku` |
 
 Every image is multi-arch (`linux/amd64`, `linux/arm64`). The Go ones are static binaries on distroless `nonroot`; the harness is OpenHands' Python image, run as uid 10001.
@@ -83,6 +84,7 @@ unreviewed branch code): see [verifying an image]({{< relref "/docs/reference/se
 | Resource | Namespace | Defined in | Built from |
 |---|---|---|---|
 | `agent-factory` Deployment, Service, PDB, RBAC and config | `agent-system` | `charts/maku-factory` here | Image `ghcr.io/smana/maku-factory`, this repo |
+| Skill security scan (`ServiceAccount maku-skill-scan`, `Role`/`RoleBinding agent-factory-skill-scan`, `CiliumNetworkPolicy` or `NetworkPolicy` `maku-skill-scan-deny`, and runtime `Job skill-scan-<32-hex>` + input ConfigMaps) | `skillScan.namespace` (default `agent-system`) | `charts/maku-factory` (`templates/skill-scan-serviceaccount.yaml`, `templates/skill-scan-networkpolicy.yaml`, `templates/rbac.yaml`); Jobs created at runtime by `internal/factory/skillscan` | Image `ghcr.io/smana/maku-skillspector`, this repo |
 | `Task` CRD | cluster; CRs in `agent-system` | `charts/maku-factory`, a copy of `config/crd/` | `api/factory/v1alpha1` here |
 | `maku` chart | broker, run controller, `Room` and `AgentRun` CRDs, runs namespace | `charts/maku` here | The umbrella for a cluster without cloud-native-ref; the laptop profile is the [one-run quickstart]({{< relref "/docs/contributing/one-run-quickstart.md" >}}). The broker runs `human.mode: local` and `runIssuers[].mode: tokenreview` there ([broker fields]({{< relref "/docs/reference/config.md#broker-fields" >}})); `room-broker migrate` is its schema init container |
 | Factory secrets: `agent-factory-github`, `agent-factory-merger`, `openbao-ca`, `agent-factory-oidc`, `agent-factory-intake` | `agent-system` | Mounted per the [chart README](https://github.com/Smana/maku/blob/main/charts/maku-factory/README.md), which names each secret's source | The platform's secret store |
@@ -135,7 +137,7 @@ Broker, bridge and CLI, by pipeline stage:
 | `cmd/maku-bridge` | The sidecar binary |
 | `cmd/maku-run-controller` | The AgentRun controller binary |
 | `cmd/maku`, `internal/maku` | The human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
-| `cmd/maku-slack`, `internal/chat/slack` | The factory's Slack App: intake from a thread, webhooks to the thread ([Slack App]({{< relref "/docs/use/slack.md" >}})) |
+| `cmd/maku-slack`, `internal/chat/slack` | The factory's Slack App: intake from a thread, webhooks to the thread ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})) |
 | `internal/maku/skill` | The embedded maku-handoff Agent Skill (MCP first, shell fallback), released with maku; `maku setup` and `skill install` write it, `skill.Version` reads its stamp for the doctor's `skill` drift check |
 | `internal/app` | Wiring per binary, the only importer of every adapter |
 | `internal/config` | The broker's config file: strict decode, defaults, validation |
@@ -165,6 +167,8 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/fanout` | LISTEN/NOTIFY hub: coalesced per-room reads, a 1 s poll while the listener is down |
 | `internal/policy` | The permission matrix |
 | `internal/summary` | The pure fold of a room's log into `summary/v1`, the one object the room page and `maku status` render |
+| `internal/skills` | The Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, limits, refusal codes and pin validation; Kubernetes-free |
+| `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
 | `internal/ghidentity`, `internal/repoaccess` | A member's GitHub login from their IdP link; whether it may read a room's repository, cached, failing closed |
 | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, actions, embedded UI; `POST /mcp`, the humans' MCP server |
@@ -181,16 +185,22 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | Untrusted text defused to a fixpoint; task names and ids |
 | Intake | `internal/factory/fence` | The single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | What both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
+| Intake | `internal/factory/skillsource` | Trusted public skill sources a `skill: generate` drafting run may adapt: each pinned to a commit, names and descriptions only, bounded |
+| Intake | `internal/factory/skillrequest` | Skill request grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |
 | Tasks | `api/factory/v1alpha1` | The `Task` types and deepcopy; CRD generated into `config/crd/` |
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | Template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | The `AgentRun` claim; the stop object |
 | Tasks | `internal/factory/steering` | A task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | The budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | A class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
+| Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |
+| Gate | `internal/factory/skillref` | Paths and `task`/`make` targets a skill cites, checked as found or missing at a pull request's head; informs, never blocks |
+| Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | Security scan of pull requests changing `.agents/skills/`: SkillSpector Job with no token, credential or egress, bounded report, `maku/skill-scan` status (`skill_security` hold), head-bound `/factory skill-override`; plus pure best-practice lint posted beside it |
 | Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
 | Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/minter` | Per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |
 | Out | `internal/factory/rooms` | The broker's system API over TLS |
+| Out | `internal/factory/skillremove` | `skill: remove` pull request builder: one commit deleting `.agents/skills/<name>/` on `maku/skill-remove-<name>`, no model and no run; reuses open PR, refuses leftover branch, held for a human |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | The run meter; the metrics; one root span per task |
 | API | `internal/factory/api` | `POST /v1/runs` |

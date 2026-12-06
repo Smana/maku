@@ -17,29 +17,167 @@
 <link rel="preload" href="{{ "fonts/Inter-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="{{ "fonts/JetBrainsMono-Variable.woff2" | relURL }}" as="font" type="font/woff2" crossorigin />
 <script>
-// Mermaid click-to-zoom dialog (matching airef.ogenki.io).
-document.addEventListener('click', function (e) {
-  var pre = e.target.closest && e.target.closest('pre.mermaid');
-  if (!pre || document.querySelector('.maku-diagram-zoom')) { return; }
-  var svg = pre.querySelector('svg');
-  if (!svg) { return; }
-  var box = document.createElement('div');
-  box.className = 'maku-diagram-zoom';
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
-  box.setAttribute('aria-label', 'Diagram, full screen. Scroll to zoom, drag to pan, Escape to close.');
-  var clone = svg.cloneNode(true);
-  clone.removeAttribute('width'); clone.removeAttribute('height'); clone.style.maxWidth = 'none';
-  box.appendChild(clone);
-  document.body.appendChild(box);
-  var s = 1, x = 0, y = 0, drag = null;
-  function apply() { clone.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')'; }
-  function close() { box.remove(); document.removeEventListener('keydown', onKey); }
-  function onKey(k) { if (k.key === 'Escape') { close(); } }
-  box.addEventListener('wheel', function (w) { w.preventDefault(); s = Math.min(8, Math.max(0.5, s * (w.deltaY < 0 ? 1.15 : 0.87))); apply(); }, { passive: false });
-  box.addEventListener('pointerdown', function (p) { drag = { px: p.clientX - x, py: p.clientY - y, moved: false }; });
-  box.addEventListener('pointermove', function (p) { if (drag) { drag.moved = true; x = p.clientX - drag.px; y = p.clientY - drag.py; apply(); } });
-  box.addEventListener('pointerup', function (p) { var was = drag; drag = null; if (was && !was.moved && p.target === box) { close(); } });
-  document.addEventListener('keydown', onKey);
-});
+// Mermaid click-to-zoom dialog using native <dialog>, keyboard Expand button, and captured pointer drag.
+(function () {
+  function openZoom(container, opener) {
+    if (document.querySelector('dialog.maku-diagram-zoom')) { return; }
+    var svg = container.querySelector('svg');
+    if (!svg) { return; }
+
+    var dialog = document.createElement('dialog');
+    dialog.className = 'maku-diagram-zoom';
+    dialog.setAttribute('aria-label', 'Expanded diagram');
+
+    var shell = document.createElement('div');
+    shell.className = 'maku-diagram-shell';
+
+    var bar = document.createElement('div');
+    bar.className = 'maku-diagram-bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Diagram zoom controls');
+
+    function makeBtn(cls, label, text) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'maku-diagram-btn' + (cls ? ' ' + cls : '');
+      b.setAttribute('aria-label', label);
+      b.textContent = text;
+      return b;
+    }
+
+    var outBtn = makeBtn('', 'Zoom out', '\u2212');
+    var resetBtn = makeBtn('maku-diagram-reset', 'Reset zoom to 100%', '100%');
+    var inBtn = makeBtn('', 'Zoom in', '+');
+    var closeBtn = makeBtn('maku-diagram-close', 'Close diagram', '\u00d7');
+
+    bar.appendChild(outBtn);
+    bar.appendChild(resetBtn);
+    bar.appendChild(inBtn);
+    bar.appendChild(closeBtn);
+
+    var stage = document.createElement('div');
+    stage.className = 'maku-diagram-stage';
+
+    var clone = svg.cloneNode(true);
+    clone.removeAttribute('width');
+    clone.removeAttribute('height');
+    clone.style.maxWidth = 'none';
+    stage.appendChild(clone);
+
+    shell.appendChild(bar);
+    shell.appendChild(stage);
+    dialog.appendChild(shell);
+    document.body.appendChild(dialog);
+
+    var s = 1, x = 0, y = 0, drag = null;
+    function apply() {
+      clone.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+      resetBtn.textContent = Math.round(s * 100) + '%';
+    }
+    function zoomBy(factor) {
+      s = Math.min(8, Math.max(0.5, s * factor));
+      apply();
+    }
+    function clearDrag(ev) {
+      if (drag && ev && typeof stage.releasePointerCapture === 'function') {
+        try {
+          if (stage.hasPointerCapture && stage.hasPointerCapture(drag.id)) {
+            stage.releasePointerCapture(drag.id);
+          }
+        } catch (_) {}
+      }
+      drag = null;
+      stage.classList.remove('is-dragging');
+    }
+    function onBlur() { clearDrag(); }
+
+    outBtn.addEventListener('click', function () { zoomBy(0.8); });
+    inBtn.addEventListener('click', function () { zoomBy(1.25); });
+    resetBtn.addEventListener('click', function () { s = 1; x = 0; y = 0; apply(); });
+    closeBtn.addEventListener('click', function () { dialog.close(); });
+
+    dialog.addEventListener('click', function (ev) {
+      if (ev.target === dialog) { dialog.close(); }
+    });
+    dialog.addEventListener('keydown', function (ev) {
+      if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); zoomBy(1.25); }
+      else if (ev.key === '-') { ev.preventDefault(); zoomBy(0.8); }
+      else if (ev.key === '0') { ev.preventDefault(); s = 1; x = 0; y = 0; apply(); }
+    });
+
+    stage.addEventListener('wheel', function (w) {
+      w.preventDefault();
+      zoomBy(w.deltaY < 0 ? 1.15 : 0.87);
+    }, { passive: false });
+
+    stage.addEventListener('pointerdown', function (p) {
+      if (p.pointerType === 'mouse' && p.button !== 0) { return; }
+      drag = { id: p.pointerId, px: p.clientX - x, py: p.clientY - y };
+      stage.classList.add('is-dragging');
+      if (typeof stage.setPointerCapture === 'function') {
+        try { stage.setPointerCapture(p.pointerId); } catch (_) {}
+      }
+    });
+    stage.addEventListener('pointermove', function (p) {
+      if (!drag || p.pointerId !== drag.id) { return; }
+      x = p.clientX - drag.px;
+      y = p.clientY - drag.py;
+      apply();
+    });
+    stage.addEventListener('pointerup', clearDrag);
+    stage.addEventListener('pointercancel', clearDrag);
+    stage.addEventListener('lostpointercapture', clearDrag);
+    window.addEventListener('blur', onBlur);
+
+    dialog.addEventListener('close', function () {
+      clearDrag();
+      window.removeEventListener('blur', onBlur);
+      dialog.remove();
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) {
+        opener.focus();
+      }
+    });
+
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+    closeBtn.focus();
+  }
+
+  function enhanceMermaid() {
+    document.querySelectorAll('.mermaid').forEach(function (el) {
+      if (el.closest('.maku-diagram-frame')) { return; }
+      var parent = el.parentNode;
+      if (!parent) { return; }
+      var frame = document.createElement('div');
+      frame.className = 'maku-diagram-frame';
+      parent.insertBefore(frame, el);
+      frame.appendChild(el);
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'maku-diagram-expand';
+      btn.setAttribute('aria-label', 'Expand diagram');
+      btn.textContent = 'Expand';
+      btn.addEventListener('click', function () { openZoom(el, btn); });
+      frame.appendChild(btn);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', enhanceMermaid);
+  } else {
+    enhanceMermaid();
+  }
+
+  document.addEventListener('click', function (e) {
+    var target = e.target && e.target.closest && e.target.closest('.mermaid');
+    if (!target || e.target.closest('.maku-diagram-expand')) { return; }
+    var frame = target.closest('.maku-diagram-frame');
+    var opener = frame ? frame.querySelector('.maku-diagram-expand') : document.activeElement;
+    openZoom(target, opener);
+  });
+})();
 </script>

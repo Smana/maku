@@ -1,17 +1,18 @@
 ---
 title: "Web UI reference and settings"
 weight: 140
-description: "Standing permissions, Policies (/policies) and System (/system) routes, theme modes, room forks, UI component specifications and refusal codes for the Web UI."
+description: "Standing permissions, Policies (/policies), System (/system), Routines (/routines), and Learning (/learning) routes, theme modes, room forks, UI component specifications and refusal codes for the Web UI."
 diataxis: reference
 ---
 
-Standing permissions, **Policies** (`/policies`), **System** (`/system`), and **Routines** (`/routines`) routes, theme modes, room forks, UI component specifications and refusal codes for the [Web UI]({{< relref "/docs/use/web-ui.md" >}}).
+Standing permissions, **Policies** (`/policies`), **System** (`/system`), **Routines** (`/routines`), and **Learning** (`/learning`) routes, theme modes, room forks, UI component specifications and refusal codes for the [Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}).
 
 ## Contents
 
 - [What each standing may do](#what-each-standing-may-do)
 - [Policies and System](#settings)
 - [Routines](#routines)
+- [Learning](#learning)
 - [Theme](#theme)
 - [Forks](#forks)
 - [Install banner unsafe codes](#install-banner-unsafe-codes)
@@ -105,7 +106,7 @@ object names, or a policy's name and mode, shows "3 of 9 repositories", and name
 
 A policy's page opens with the sentence the factory builds about it: what it merges without you,
 what checks the meaning of a change, and what is left open (see
-[holds, agreed, signal-checked]({{< relref "/docs/use/merge-policies.md#holds-agreed-signal-checked" >}})). The page prints
+[holds, agreed, signal-checked]({{< relref "/docs/use/automation/merge-policies.md#holds-agreed-signal-checked" >}})). The page prints
 that sentence and never builds one: a factory that sends none gets "This factory does not say what
 checks this policy's meaning". Then one line, **Meaning checked by**, with the way to add a signal
 when nothing checks it; the fields the form does not edit (`requires`, `evidence` where no shape or
@@ -183,6 +184,28 @@ The `/routines` surface manages upkeep routines ([Upkeep routines]({{< relref "/
 | Maintainer with `write` on GitHub | Trigger **Run now**, **Pause**, **Resume**, validate/export YAML via **Check & Generate YAML**, and (when `routines.uiWrite: true` and not GitOps-defined) **Save to cluster** |
 
 Example captures: overview ([light](/images/web-ui/routines-overview-1280-light.png), [dark](/images/web-ui/routines-overview-1280-dark.png)), catalog ([light](/images/web-ui/routines-catalog-1280-light.png), [dark](/images/web-ui/routines-catalog-1280-dark.png)), and configurator ([light](/images/web-ui/routines-configurator-1280-light.png), [dark](/images/web-ui/routines-configurator-1280-dark.png)).
+
+## Learning
+
+The `/learning` page serves two tabs — **Lessons** (`?tab=lessons`) and **Skills** (`?tab=skills`) — for repositories the signed-in caller can read on GitHub (or any served repository for the local operator under `human.mode: local`). Visibility in the primary navigation is driven by `GET /api/install`'s `capabilities.learning` (set by `learning.enabled`) and `capabilities.skills` (`true` whenever the broker has a skill store and `factoryURL`, independent of `learning.enabled`). When `capabilities.learning` is `false` and `capabilities.skills` is `true`, opening `/learning` with no `?tab=` parameter opens directly on the **Skills** tab.
+
+| Tab / route | Shows |
+|---|---|
+| **Lessons** (`/learning?repo=<owner>/<name>&tab=lessons`) | Repository selector (plus manual `owner/name` entry) and state filter (`all`, `active`, `stopped`, `suspended`, `dormant`, `codified`, `dismissed`). Lists lessons with `suspended` and `proposed` sorted first, showing text, scope (`class`, `paths`), source link, recall counts, last recalled time, and codify PR link. Maintainers with repository write access get inline **Teach**, **Edit**, **Stop**, **Resume**, and (when ready) **Codify** controls |
+| **Skills** (`/learning?repo=<owner>/<name>&tab=skills`) | Loads **Recommended** cards asynchronously above the default-branch skills list (`<repo> · <short sha>`). Each skill row displays its state pill (`Offered`, `Not offered` with refusal reason, or `Stopped` with actor/time/reason), offered/loaded/last-load counts, file count and `SKILL.md` size, `Never loaded` badge, optional 30-day outcome line (counts only, no score or cost), optional `Imported from <repo> at <sha>` provenance, and maintainer **Stop** (inline form requiring a reason up to 500 bytes, redacted) / **Resume** buttons. Stopped names removed from the default branch stay listed so maintainers can resume them |
+| **Skill detail** (`/learning?repo=<owner>/<name>&tab=skills&skill=<name>`) | Breadcrumb back to **All skills**, status card (state, offered/loaded/last-load counts, 30-day outcome line, **Stop** or **Resume**, and **Edit on GitHub** / **History on GitHub** links), rendered `SKILL.md` instructions (front matter split into a fact panel; HTML disabled, safe web links only), supporting files with byte sizes, **Runs that loaded it** (up to 50 room links), and **Stops and resumes** audit history |
+
+### Recommended cards on the Skills tab
+
+Above the skills list, the **Recommended** section shows cards computed by deterministic rules (`Lessons on one class`, `Lessons on the same paths`, `An often recalled lesson`, `A recurring CI failure`, `Not loaded in 60 days`, `Runs with it do worse`) plus any cards stored by a **Find more** pass in the last 30 days. Every card links its underlying evidence (`L-<n>`, `Task <room>`, check name, skill detail link, or 60-day outcome line).
+
+| Control | Who sees it | Behaviour |
+|---|---|---|
+| **Find more** | Maintainers, when `human.skillRecommendations` is configured | Calls `POST /api/skills/recommendations/find-more` for one bounded model pass over the repository's last 90 days of public summaries; disabled with the next eligible time during the 1-hour per-repository cooldown |
+| **Draft it** / **Draft removal pull request** | Maintainers, when the card carries a draft | Files the drafted issue via `/api/handoffs` so a task (or `skill: remove` handler) opens the pull request; under local sign-in or non-maintainer writer standing, opens a pre-filled GitHub new-issue form instead |
+| **Copy prompt** | Any reader | Copies a prompt for authoring the skill locally; falls back to a selected read-only textarea if clipboard access is unavailable |
+| **Dismiss** | Maintainers | Calls `POST /api/skills/recommendations/dismiss`; hides the card until new evidence arrives |
+
 ## Theme
 
 Every page has a theme button, in the room page's dock and in the header elsewhere. Each press
@@ -270,6 +293,7 @@ From the top:
 | Workflow | An open card in a room whose task carries `status.profile` showing `Workflow`, `Will run`, `Cost`, a **Routine** link (`/routines/<owner>/<name>/<routine>` or `/routines?repo=…`) when triggered by a routine or schedule, and a collapsed `How it was chosen` fold with source, cohort, and scoper recommendation. Older rooms and classes without workflows show no block |
 | Merge policy | A fold, closed by default, in a factory room once the factory posts its policy: `Merge policy · <class> · <mode>` (`live`, `shadow` or `unarmed`; `gate off` when no class is live or in shadow). Inside: the class's conditions (diff shape, caps, allowed and protected files, holdout checks, adopted logins, `approve to merge` under `merge.approveToMerge`), what it takes to merge (the class's conditions, a maintainer's approval of the current commit that the merger App merges, or a maintainer's merge; a pull request touching a gate path always needs a human merge), the gate's decision when there is one (`it would auto-merge, and the merge gate is in shadow` is the shadow decision, or how the merger merged it), deep links to the class card (`/policies/<owner>/<name>#class-<class>`), PR decision timeline (`/policies/<owner>/<name>/decisions/<pr>`), and prefilled **Create approval rule** form (`/policies/approval-memory?repository=…&class=…&pr=…`), and the repository's classes. Read-only: the policy is the factory's config, changed by a pull request to it |
 | Repository lessons | Shown when repository learning is enabled and runs have lesson records: header with **Manage lessons** linking to `/learning?repo=<owner>/<name>`, recalled lessons with **Not relevant here** (any reader) and **Stop** (maintainers), and omitted-count badge linked to `/learning?repo=<owner>/<name>` |
+| Run skills | Shown when skills are enabled (`factoryURL` set) and at least one run in the room has a skill pin (`GET /api/rooms/{id}/skills`): header with **Manage skills** linking to `/learning?repo=<owner>/<name>&tab=skills`, per-run commit, loaded skills, offered-not-loaded skills (marking any stopped skill), refused skills with plain-word reasons, an amber **Stopped after load** warning when a loaded skill was stopped afterwards (advising cancellation if the run must not continue), and inline **Stop `<name>`** buttons for writers |
 | Rail | The task's path, right of the conversation between the strip and the dock (360 px wide): one node per run with its persona, its state or verdict, its age, cost and model, the plan's next steps dashed after it, the tool calls and the rest on hover or focus. A node also counts the humans' messages while it ran: `↪ steered ×N` (hover or focus lists who and when, "earlier" for those the page has not loaded) and its chat as an icon and a count; notes queued for the next run show as `N queued → next run` on the next planned step, or after the running node. Below 1100 px it folds into a labelled strip, each run's persona and its state ("scoper ✓ · tester ✓ · implementer ● · reviewer ○"), that opens it as a drawer (`Close` or `Esc` shuts it). The rail has no replay: a finished task's path is read where it stands. As you scroll, the node whose events are on screen is marked. Clicking a node shows that run's events in a view of their own, Raw events included, with `All runs` to return; the page's address gets `#run=<id>`, so a link reopens it. The view loads at most 2,000 events of a run; a live run's keep arriving. A run whose events are not in this room's log says so. Motion: a new node fades in, its edge draws, a judge verdict ticks, a milestone fills and a new mark or queued chip fades in, all off under reduced motion. Split: a scoper that split the task shows one chip per part (done, dropped, reverted, running or queued) linking to its room, and each part's rail opens with a "part k of N of #parent" node that links back |
 | Conversation | Messages as bubbles, each actor named by room role and short id (`you` for you); a tool call and its result as one collapsed row; the policy's decisions as badges on that row, only when not a plain allow or when a person decided. Runs of plumbing (state changes, turns, membership lines) fold into one `· turn <id> · N changes` line, open on click; a harness error, a seal and a driver change to or from you stay out of the fold. A message longer than about twelve lines shows its start under a fade with `Show more`, and stays open once you open it, whatever arrives after. Each message and handoff can open a fork |
 | Raw events | A fold, closed by default, with every event as the broker wrote it. It is always as current as the conversation |

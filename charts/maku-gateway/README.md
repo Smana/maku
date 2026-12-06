@@ -1,7 +1,7 @@
 # maku-gateway
 
 The agent factory's model gateway, as objects for an [agentgateway](https://agentgateway.dev)
-controller (v1.6): runs, the planner and the classifier call it with their own projected
+controller (v1.6): runs, the planner, the classifier and the skill recommender call it with their own projected
 ServiceAccount token, and only the gateway holds a provider key. The seam, the values and the
 presets are in [`docs/gateway.md`](https://maku.build/docs/install/gateway/).
 
@@ -28,8 +28,8 @@ Off by default (`enabled: false`): an install that does not turn it on renders n
 | Gateway | `<name>` | listeners `public` (8080), `internal` (8081), `clients` (8082), routes from the release namespace only |
 | AgentgatewayParameters | `<name>` | the proxy's image by digest, replicas, hardening, the catalog |
 | AgentgatewayPolicy | `<name>-strip-identity-headers`, `<name>-listener-{public,internal,clients}`, `<name>-frontend` | each caller's token verified, the identity headers set from it |
-| AgentgatewayBackend | `<provider>-<alias>`, `<provider>-planner`, `<provider>-classifier` | one per alias and client, the model forced, the key by Secret name (or, for `vertex`, the proxy's Google identity) |
-| HTTPRoute + AgentgatewayPolicy | `maku-models-<class>-<alias>`, `maku-clients-<client>` | one route per alias, the alias's audience required |
+| AgentgatewayBackend | `<provider>-<alias>`, `<provider>-<client>` (`planner`, `planner-internal`, `classifier`, `classifier-internal`, `recommender`, `recommender-internal`) | one per alias and enabled client (`clients.planner`, `clients.plannerInternal`, `clients.classifier`, `clients.classifierInternal`, `clients.recommender`, `clients.recommenderInternal`), the model forced, the key by Secret name (or, for `vertex`, the proxy's Google identity) |
+| HTTPRoute + AgentgatewayPolicy | `maku-models-<class>-<alias>`, `maku-clients-<client>` | one route per alias or enabled client, each requiring its own audience (`<prefix>.client.<client>` on the `clients` listener) |
 | ConfigMap | `<name>-model-catalog` | the prices the access log's `cost` uses |
 | NetworkPolicy | `<name>` | default deny for the proxy pods |
 

@@ -49,7 +49,8 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Needs you** | Items waiting on a viewer: a pending approval, a driver hold, an escalated question, or a human merge |
 | **Summary** | Deterministic fold (`summary/v1`) of a room's log rendered by the web UI and `maku status` |
 | **Progress note** | A run's one-line status update (`room_progress`, [API]({{< relref "/docs/reference/api.md" >}}), ≤ 280 characters, at most once a minute) |
-| **Lesson** | A repository rule a maintainer taught once (`L-<n>`, `/factory remember`), recalled into the next implementer and reviewer runs' briefs ([Repository lessons]({{< relref "/docs/use/learning.md" >}})) |
+| **Lesson** | A repository rule a maintainer taught once (`L-<n>`, `/factory remember`), recalled into the next implementer and reviewer runs' briefs ([Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})) |
+| **Run skill** | An Agent Skill under `.agents/skills/<name>/SKILL.md` pinned from the default branch at run creation, opted in via `metadata.maku-roles`, loaded on demand through `skill_load`, and stoppable immediately by a maintainer ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
 
 ### Rooms and runs
 
@@ -59,7 +60,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Run** | One sandboxed `AgentRun` pod on one role and branch, with a fixed deadline and budget; one run is `Running` per room at a time |
 | **Sandbox** | Isolated gVisor pod behind default-deny network policy and an explicit egress allow-list |
 | **Run role** | A run's role is one of four: `implementer`, `reviewer`, `tester`, `triager`. The scoper is a `triager` run; the judge is a model call inside the implementer's run, not a run |
-| **Harness** | The agent loop inside the run container on `127.0.0.1:8000`: OpenHands agent-server by default, OpenCode when opted in ([OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}})) |
+| **Harness** | The agent loop inside the run container on `127.0.0.1:8000`: OpenHands agent-server by default, OpenCode when opted in ([OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})) |
 | **Bridge** | `maku-bridge` (sidecar `room-bridge`): pushes harness events to the broker and delivers steering, interrupts and decisions back |
 | **Broker** | `maku-broker` (`room-broker`, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)): authenticates writers, redacts, sequences and stores events, and serves the UI and APIs |
 | **Model gateway** | Proxy outside the sandbox that holds provider keys, pins aliases, enforces budgets and meters calls ([Model gateway]({{< relref "/docs/install/gateway.md" >}})) |
@@ -115,7 +116,7 @@ stateDiagram-v2
 | Actor | Creates | Reads | Writes into the log |
 |---|---|---|---|
 | The factory | `Room` CRs and every `AgentRun` | `GET /v1/rooms/{id}/events`, `GET /v1/rooms/{id}/queue` | Task snapshot (`task_state`), task facts (`POST /v1/rooms/{id}/task`), queued PR reviews (`POST /v1/rooms/{id}/queue`) |
-| A run | nothing | `room_read` | Harness events via the bridge; `room_post`, `room_handoff`, `room_verdict` |
+| A run | nothing | `room_read`, `skill_load` | Harness events via the bridge; `room_post`, `room_handoff`, `room_verdict` |
 | A human | rooms from the UI, forks | the web UI, `maku` | Messages, driver actions, approval decisions |
 | The broker | human-requested and forked `Room`s; **never** an `AgentRun` | everything | Lifecycle events, seals, limits, verdict outcomes |
 

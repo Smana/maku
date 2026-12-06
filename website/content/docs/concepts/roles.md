@@ -8,7 +8,7 @@ diataxis: explanation
 
 A task is a series of agent runs on one `agent/<task>` branch. Each run has one **role**, and the role fixes what the run may write and which models and tools it may call. Only two roles write: the tester and the implementer. Every other role reads and reports.
 
-The factory's [merge gate]({{< relref "/docs/use/merge-policies.md" >}}) posts the **`maku/merge-gate`** status on every agent pull request, and one GitHub App stands beside the agents: the **merger App**, which runs no model and merges what the gate decided or a maintainer approved.
+The factory's [merge gate]({{< relref "/docs/use/automation/merge-policies.md" >}}) posts the **`maku/merge-gate`** status on every agent pull request, and one GitHub App stands beside the agents: the **merger App**, which runs no model and merges what the gate decided or a maintainer approved.
 
 ## The roles {#roles}
 
@@ -50,7 +50,7 @@ A repository switches the **tester** on, for `careful` tasks, with `Repository.s
 
 | Role | What it does | Writes? |
 |---|---|---|
-| <span id="scoper"></span>**Scoper** | Reads the issue and turns it into a bounded task with acceptance checks. If one thing is unclear, it asks the author one question instead ([what you do then]({{< relref "/docs/guide/when-the-factory-needs-you.md#scoper-question" >}})); if the issue is too large for one pull request, it proposes splitting it into parts that run one at a time after a maintainer's `/factory split` | No |
+| <span id="scoper"></span>**Scoper** | Reads the issue and turns it into a bounded task with acceptance checks. If one thing is unclear, it asks the author one question instead ([what you do then]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#scoper-question" >}})); if the issue is too large for one pull request, it proposes splitting it into parts that run one at a time after a maintainer's `/factory split` | No |
 | <span id="tester"></span>**Tester** | Writes tests that fail on the current code. They become the contract the implementer works to, and the implementer may not change them | Tests only |
 | **Implementer** | Writes the change on the task's branch, runs the repository's own checks (and, in `careful`, a read-only repository search tool), and opens the pull request. It runs again for a review's changes or a red CI | Code |
 | <span id="judge"></span>**Completion judge** | A single model call with a fresh context: is the change done against its acceptance checks? `not_yet` sends the implementer back; `impossible` escalates to you | No |
@@ -68,6 +68,7 @@ For platform owners. A run calls one model and, with a room, the room's tools:
 | One model: the alias its token names | The [model gateway]({{< relref "/docs/install/gateway.md" >}}) serves the run that alias only, on its data class's listener, and forces the model; a judge gets a token of its own for its alias |
 | No public-only alias on internal work | The `AgentRun` refuses an `internal` run that names a public-only [provider]({{< relref "/docs/concepts/providers.md" >}}) alias |
 | The `room_*` tools, for a run with a room | The broker checks the run's token and each tool's role permissions; the reviewer cannot read the implementer's transcript |
+| `skill_load`, for run skills | Available only to `implementer`, `tester` and `reviewer` runs (never `triager`, `scoper`, `judge` or `publisher`). The broker serves only default-branch skills pinned for that run's role and not stopped; the scoper sees only pinned skill names and descriptions in its brief, as data, and never loads `SKILL.md` ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
 
 ## A task's life {#lifecycle}
 

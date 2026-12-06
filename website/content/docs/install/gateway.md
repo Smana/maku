@@ -1,7 +1,7 @@
 ---
 title: "The model gateway"
 weight: 50
-description: "Agent Factory reaches every model through one gateway: agentgateway v1.6, configured by the maku-gateway chart. Runs, the planner and the Slack intent classifier each call it."
+description: "Agent Factory reaches every model through one gateway: agentgateway, configured by the maku-gateway chart. Runs, the planner, the Slack intent classifier and the skill recommender each call it."
 diataxis: reference
 aliases:
   - /docs/gateway/
@@ -9,15 +9,15 @@ aliases:
 
 Agent Factory reaches every model through one gateway: [agentgateway](https://agentgateway.dev) v1.6
 ([ADR-0053]({{< relref "/docs/decisions/0053-agent-router-on-agentgateway.md" >}})),
-configured by the `maku-gateway` chart. Runs, the planner and the Slack intent classifier each call it
-with their own projected ServiceAccount token. The gateway checks the token, then calls the provider
+configured by the `maku-gateway` chart. Runs, the planner, the Slack intent classifier and the Find more
+skill recommender each call it with their own projected ServiceAccount token. The gateway checks the token, then calls the provider
 with a key that only the gateway holds. This page covers the seam, the values, the provider presets and
 the identity model. The chart's own [README](https://github.com/Smana/maku/blob/main/charts/maku-gateway/README.md) lists what it renders.
 
 ```mermaid
 flowchart LR
   R["run pod<br/>token aud maku-gateway.public.tier-light"] -->|"/m/tier-light/v1 :8080"| GW
-  B["broker<br/>tokens aud maku-gateway.client.planner, .classifier"] -->|"/clients/planner/v1 :8082"| GW
+  B["broker<br/>tokens aud maku-gateway.client.planner, .classifier, .recommender"] -->|"/clients/planner/v1 :8082"| GW
   subgraph GW["Gateway model-gateway"]
     L["listener: verify the token (issuer, exp, sub, class)"] --> RT["route: require the alias's audience"]
     RT --> BE["backend: model forced to the alias, preset fields, key from a Secret"]
@@ -34,7 +34,7 @@ flowchart LR
 - [Identity](#identity)
 - [Runs through the gateway](#runs-through-the-gateway)
 - [Metering the runs](#metering-the-runs)
-- [The planner and the classifier](#the-planner-and-the-classifier)
+- [The planner, the classifier and the recommender](#the-planner-and-the-classifier)
 - [Network](#network)
 - [Traces](#traces)
 - [Proving it](#proving-it)
@@ -139,9 +139,9 @@ disagree about [the clients](#the-planner-and-the-classifier).
 | `broker` | `room-broker` in the release namespace | The clients listener's only caller |
 | `providers.<name>` | none | `preset`, `existingSecret` (required, and refused for `vertex`), `key` (`apiKey`), `dataClasses` (`[public]`), `transformations`, `egress`; `host`, `port`, `path`, `tls` for `custom` only; `projectId` (or a `${variable}` that Flux substitutes after the render) and `region` (`global`, `us`, `eu` or a region, never a variable: the host is derived from it) for `vertex` only, and required there |
 | `aliases.public`, `aliases.internal` | none | `<alias>: {provider, model}`, with aliases from the AgentRun's model names; `internal` takes the four tiers only |
-| `clients.planner`, `clients.classifier` | off | `{enabled, provider, model}`: the planner's `tier-frontier`, the classifier's `tier-light` |
+| `clients.planner`, `clients.plannerInternal`, `clients.classifier`, `clients.classifierInternal`, `clients.recommender`, `clients.recommenderInternal` | off | `{enabled, provider, model}`: the planner (`tier-frontier`), the Slack intent classifier (`tier-light`), and the Find more skill recommender (`tier-standard`), each with an optional `*Internal` twin for private repositories (`providers.<name>.dataClasses` must include `internal`) |
 | `modelCatalog.prices` | none; in the umbrella, `maku-factory.config.meter.prices` | The factory's `meter.prices` rows; each model must be served by an alias or a client. In the umbrella (`modelCatalog.umbrellaPrices: true`), an empty `prices` takes the factory's rows, those of a model an alias or a client serves, so a price has one source; `prices` set here wins |
-| `timeouts` | `runs: 600s`, `clients: 60s` | A long completion must not be cut; the clients' own deadlines are 20 s and 5 s |
+| `timeouts` | `runs: 600s`, `clients: 60s` | A long completion must not be cut; the clients' own deadlines are 20 s (planner), 5 s (classifier) and 30 s (recommender) |
 | `networkPolicy.mode` | `""` (kubernetes) | `kubernetes`, `cilium` or `none`; see [Network](#network) |
 | `metrics.allowFrom` | none | NetworkPolicy peers allowed to scrape the proxy's `:15020` |
 | `tracing` | off | `backendRef` names an OTLP/gRPC collector, `serviceName` overrides the span service, and `collector.podLabels` confines egress; every request is traced |
@@ -256,7 +256,7 @@ that drops `extra_content` gets a 400 on its second tool turn (P7).
 
 - **The token.** Each caller holds a projected ServiceAccount token per audience:
   - a run: `<prefix>.<dataClass>.<alias>`, for its model and its judge;
-  - the broker: `<prefix>.client.planner` and `<prefix>.client.classifier`.
+  - the broker: `<prefix>.client.planner`, `<prefix>.client.classifier`, `<prefix>.client.recommender`, and their `-internal` twins (`planner-internal`, `classifier-internal`, `recommender-internal`).
 - **The listener** verifies the token offline against `identity.issuer`, and requires `exp` and `sub`.
   - `public` and `internal` require a sub matching `^system:serviceaccount:<runs namespace>:<namePrefix>[a-z2-7]{8}$`
     and an audience starting `<prefix>.<listener>.`.
@@ -412,20 +412,26 @@ sets on a local rate limit (ai-native-ref's budget runbook records it). maku-gat
 limit of its own, so on it the query names no run: a provider's 429 reaches the harness as the
 provider's answer, and the meter never revokes the run for it.
 
-## The planner and the classifier
+## The planner, the classifier and the recommender {#the-planner-and-the-classifier}
 
-The broker makes two kinds of model call: the planner (`handoff`, alias `tier-frontier`) and the
-Slack intent classifier (`intent_classify`, alias `tier-light`). Both go to the `clients` listener
-(8082), which admits one subject only, `system:serviceaccount:<release namespace>:room-broker`. Each
-client has its own route and its own audience:
+The broker makes three kinds of model call: the planner (`handoff`, alias `tier-frontier`), the
+Slack intent classifier (`intent_classify`, alias `tier-light`), and the Find more skill recommender
+(`human.skillRecommendations`, default alias `tier-standard`; see
+[Skill recommendations, the scan and trusted sources]({{< relref "/docs/operate/skills.md" >}})). All
+three go to the `clients` listener (8082), which admits one subject only,
+`system:serviceaccount:<release namespace>:room-broker`. Each client has its own route and its own
+audience:
 
 | Client | Route | Token audience | Gateway values |
 |---|---|---|---|
 | planner | `/clients/planner/v1` | `<audiencePrefix>.client.planner` | `clients.planner: {enabled, provider, model}` |
 | plannerInternal | `/clients/planner-internal/v1` | `<audiencePrefix>.client.planner-internal` | `clients.plannerInternal: {enabled, provider, model}` (`providers.<name>.dataClasses` must include `internal`) |
 | classifier | `/clients/classifier/v1` | `<audiencePrefix>.client.classifier` | `clients.classifier: {enabled, provider, model}` |
+| classifierInternal | `/clients/classifier-internal/v1` | `<audiencePrefix>.client.classifier-internal` | `clients.classifierInternal: {enabled, provider, model}` (`providers.<name>.dataClasses` must include `internal`) |
+| recommender | `/clients/recommender/v1` | `<audiencePrefix>.client.recommender` | `clients.recommender: {enabled, provider, model}` |
+| recommenderInternal | `/clients/recommender-internal/v1` | `<audiencePrefix>.client.recommender-internal` | `clients.recommenderInternal: {enabled, provider, model}` (`providers.<name>.dataClasses` must include `internal`) |
 
-A token for one client gets 403 on the other client's route. The gateway forces the model to the
+A token for one client gets 403 on another client's route. The gateway forces the model to the
 client's alias and maps it to `clients.<client>.model`, so the broker's pinned aliases stay as they are.
 
 **The broker's side** is `maku.broker.modelGateway`:
@@ -440,13 +446,15 @@ maku:
       audiencePrefix: maku-gateway
 ```
 
-With `service` set, the broker's pod mounts one projected token per client at
-`/var/run/secrets/maku/model-gateway/{planner,classifier}`. Each token lasts 3600 s, and the broker
+With `service` set, the broker's pod mounts one projected token per enabled client at
+`/var/run/secrets/maku/model-gateway/{planner,classifier,recommender}` (and `*-internal` when the
+corresponding internal client is enabled). Each token lasts 3600 s, and the broker
 reads it at each call, so the kubelet's rotation needs no restart. The broker's network policy may
-reach the gateway's pods on `port`. The chart then fills two blocks of the broker's config:
+reach the gateway's pods on `port`. The chart then fills three blocks of the broker's config:
 
 - `human.intake.plan`, when it is enabled: `url` becomes `http://<service>.<namespace>.svc.<clusterDomain>:<port>/clients/planner/v1`, and `apiKeyFile` becomes the planner's token; when `human.intake.plan.internal.enabled` is true, its `url` and `apiKeyFile` likewise fill `/clients/planner-internal/v1` and `/var/run/secrets/maku/model-gateway/planner-internal` so plans touching private or internal repositories (whose `Repository` sets `spec.privateCode.acknowledged: true`) route exclusively over an `internal`-class provider and read repository paths with a short-lived `contents: read` GitHub App token;
-- `human.slackIntents`, only when the block exists: the classifier's route and token.
+- `human.slackIntents` (and `human.chat.intents`), when the block exists: the classifier's route and token (plus `/clients/classifier-internal/v1` when `internal.enabled` is true);
+- `human.skillRecommendations`, when the block is set (including an empty map `{}`): `url` becomes `http://<service>.<namespace>.svc.<clusterDomain>:<port>/clients/recommender/v1` and `apiKeyFile` becomes `/var/run/secrets/maku/model-gateway/recommender`; when `human.skillRecommendations.internal.enabled` is true, its `internal` block likewise fills `/clients/recommender-internal/v1` and `/var/run/secrets/maku/model-gateway/recommender-internal` for private repositories ([Skill recommendations, the scan and trusted sources]({{< relref "/docs/operate/skills.md" >}})).
 
 The two keys are filled together, and only when the block sets neither. A block that sets both keeps
 them, so a broker that reaches another gateway with a static key keeps working until you remove the
