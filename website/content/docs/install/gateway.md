@@ -20,9 +20,9 @@ flowchart LR
   B["broker<br/>tokens aud maku-gateway.client.planner, .classifier, .recommender"] -->|"/clients/planner/v1 :8082"| GW
   subgraph GW["Gateway model-gateway"]
     L["listener: verify the token (issuer, exp, sub, class)"] --> RT["route: require the alias's audience"]
-    RT --> BE["backend: model forced to the alias, preset fields, key from a Secret"]
+    RT --> BE["backend: model forced to the alias, preset fields, key from a Secret or Workload Identity"]
   end
-  BE --> P["provider (Z.ai, Anthropic, Kimi, Mistral, OpenAI, custom)"]
+  BE --> P["provider (Z.ai, Anthropic, Gemini, Vertex AI, Kimi, Mistral, OpenAI, custom)"]
   C["agentgateway controller"] -.->|"xDS, the JWKS"| GW
 ```
 
