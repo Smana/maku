@@ -96,7 +96,7 @@ func Reason(source, by, recommended, trigger string, paths []string) string {
 func stepTriggerWords(trigger string) string {
 	switch trigger {
 	case "stalled":
-		return "a run that committed nothing"
+		return "a run that made no new commit"
 	case "budget-run", "budget-task", "outOfBudget":
 		return "spending its budget"
 	case "not_met", "notConverged":

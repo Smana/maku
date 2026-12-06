@@ -34,6 +34,7 @@ from harness_driver import HarnessDriver
 from harness_types import ConversationRequest, EventPage
 import loop_policy
 import openhands_driver
+import skills_boot
 
 AGENT_SERVER = "http://127.0.0.1:8000"
 # Loopback only (plan P13): the API is unauthenticated, and agent-server
@@ -301,6 +302,26 @@ def search_on(env: dict) -> bool:
 
 def search_rules(on: bool) -> str:
     return "\nSearch:\n- %s\n" % SEARCH_RULE if on else ""
+
+
+def run_skills(env: dict) -> str:
+    """The run's pinned skills (skills for task runs): extracted beside the clone, listed in the rules.
+    Only a run the factory pinned skills for lists skill_list; any other gets ""."""
+    if not env.get("MCP_URL"):
+        return ""
+    client = ProgressNotes(env["MCP_URL"], env.get("ROLE") or "agent", token_file=env.get("MCP_TOKEN_FILE"))
+    try:
+        return skills_boot.prepare(lambda: _answer(client.harness_call("skill_list", {})), REPO_DIR,
+                                   keep_checkout=skills_boot.keeps_checkout(env))
+    finally:
+        client.close()
+
+
+def _answer(result: dict | None) -> dict:
+    """A harness tool's JSON answer: its structuredContent, else its text content parsed."""
+    if isinstance((result or {}).get("structuredContent"), dict):
+        return result["structuredContent"]
+    return json.loads(_text(result))
 
 
 def search_rows(path: str = SEARCH_LEDGER) -> list[dict]:
@@ -1798,6 +1819,14 @@ class QuietWindow:
             print("agent-run: progress note not posted: %s" % exc, file=sys.stderr, flush=True)
 
 
+def settled(offered) -> bool:
+    """The head leaves the agent nothing to act on: pushed, with check runs none failing or pending, no named path
+    missing or unmakeable. A head with no check run (CI not registered or not triggered) and evidence the harness
+    could not read are never settled."""
+    return (isinstance(offered, loop_policy.Offered) and not offered.unpushed and bool(offered.runs)
+            and not (offered.failing or offered.pending or offered.missing or offered.unmakeable))
+
+
 def pending_only(v, guarded, offered) -> bool:
     """The judge said met and the guard's only objection is a pending check."""
     return (v.kind == "met" and guarded.kind == "not_yet" and isinstance(offered, loop_policy.Offered) and bool(offered.pending)
@@ -2179,7 +2208,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 notes.judge(v.kind, v.reason, v.evidence)
             print("agent-run judge %d: %s by %s, evidence %s: %s" % (rounds, v.kind, answer[1] or "?", ",".join(v.evidence) or "-",
                                                                    _short(v.reason, 300)), flush=True)
-            d = loop_policy.decide(policy, state, v, new_commit)
+            d = loop_policy.decide(policy, state, v, new_commit, settled(offered))
             log_tail = log_note = None
             seconds = box_for(deadline, clock)
             if isinstance(d, loop_policy.Continue) and failing and seconds is not None:
@@ -2530,7 +2559,9 @@ def main() -> int:
         # either: it waits on a call's approval, a new message would reject that call, and a bare
         # run would execute it unconfirmed. The bridge answers it from the room's decision.
         resumed = driver.persisted() or clone(env, start_span=child_spans(provider, span))
+        skills_boot.leave_out(REPO_DIR, env)  # a resumed pod's clone too: it is idempotent
         disable_push(env)
+        skills_rules = run_skills(env)
         decl = declared(env)
         base = ""
         if decl:
@@ -2565,7 +2596,7 @@ def main() -> int:
             conv_req = ConversationRequest(
                 env=env,
                 task=search_task(task, search),
-                rules=(r.read() + checks_rules(env, decl) + contract_rules(env, contract, tests) + search_rules(search)
+                rules=(r.read() + skills_rules + checks_rules(env, decl) + contract_rules(env, contract, tests) + search_rules(search)
                        + browser_tools.browser_rules(env)),
                 span=span,
                 search=search,

@@ -152,6 +152,55 @@ BHOST="$bhost" ykind Certificate '.spec.dnsNames | contains([strenv(BHOST)])' "a
 fwd="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.publicURL=http://localhost:18080)"
 out="$fwd"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .publicURL == "http://localhost:18080"' 'local publicURL takes broker.publicURL'
+# Find more in mode local (the demo, trial 4 row 5): the broker accepts human.skillRecommendations
+# there, so the local branch keeps it, with the recommender route and token; nothing else of human.
+localrec="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
+  --set-json broker.human.skillRecommendations='{}')"
+out="$localrec"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (.mode == "local" and (.skillRecommendations.url | test("/clients/recommender/v1$")) and (.skillRecommendations.apiKeyFile | test("/recommender$")) and (keys | sort | join(",")) == "mode,skillRecommendations")' 'local mode keeps skillRecommendations, with the recommender route and token'
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'local mode projects the recommender token'
+# Find more reads a repository's visibility through the factory App (trial 4 T4-5): with
+# skillRecommendations, the chart mounts broker.factoryApp.existingSecret (optional) and names it in
+# ROOMS_VISIBILITY_GITHUB_APP_DIR, the visibility-only switch (never ROOMS_GITHUB_APP_DIR, which arms
+# the App's writers), local mode included; in mode cilium the broker's egress reaches api.github.com.
+appdir='select(.metadata.name=="room-broker") | .spec.template.spec | ((.containers[0].env[] | select(.name == "ROOMS_VISIBILITY_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app") and (.containers[0].env | map(select(.name == "ROOMS_GITHUB_APP_DIR")) | length == 0) and (.volumes[] | select(.name == "factory-app") | (.secret.secretName == "agent-factory-github" and .secret.defaultMode == "0440" and .secret.optional == true)) and (.containers[0].volumeMounts[] | select(.name == "factory-app") | (.mountPath == "/etc/room-broker/factory-app" and .readOnly)))'
+ykind Deployment "$appdir" 'local mode with skillRecommendations mounts the factory App for the visibility read alone'
+ghfqdns() { yq ea 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "room-broker")' - <<<"$out" | yq '[.spec.egress[] | select(.toFQDNs != null) | .toFQDNs[].matchName] | join(",")' -; }
+[[ "$(ghfqdns)" == "api.github.com" ]] || { echo "FAIL: mode cilium: Find more's visibility read reaches api.github.com, and only it, got '$(ghfqdns)'" >&2; fail=1; }
+ykind CiliumNetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.toFQDNs != null) | .toPorts[0].ports[0].port == "443"' 'mode cilium: api.github.com on 443 only'
+# noapp MESSAGE: no visibility env, no factory-app volume or mount, no GitHub FQDN in $out
+noapp() {
+  ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name=="factory-app")' "$1: no factory-app volume"
+  ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.containers[0].volumeMounts[] | select(.name=="factory-app")' "$1: no factory-app mount"
+  ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.containers[0].env[] | select(.name=="ROOMS_VISIBILITY_GITHUB_APP_DIR")' "$1: no ROOMS_VISIBILITY_GITHUB_APP_DIR"
+  [[ -z "$(ghfqdns)" ]] || { echo "FAIL: $1: no GitHub egress, got '$(ghfqdns)'" >&2; fail=1; }
+}
+out="$q"
+noapp 'no skillRecommendations'
+ynone 'select(.kind=="Deployment" and .metadata.name=="room-broker") | .spec.template.spec.containers[0].env[] | select(.name=="ROOMS_GITHUB_APP_DIR")' 'no skillRecommendations: no ROOMS_GITHUB_APP_DIR'
+# a values file that already mounts the App (the install wizard's extraEnv) keeps its own, alone
+for v in ROOMS_GITHUB_APP_DIR ROOMS_VISIBILITY_GITHUB_APP_DIR; do
+  out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set-json broker.human.skillRecommendations='{}' \
+    --set-json "broker.extraEnv=[{\"name\":\"$v\",\"value\":\"/etc/maku/github-app\"}]")"
+  V=$v ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec | ((.containers[0].env | map(select(.name == strenv(V))) | (length == 1 and .[0].value == "/etc/maku/github-app")) and (.volumes | map(select(.name == "factory-app")) | length == 0))' "extraEnv naming $v: the chart adds no second one"
+  [[ -z "$(ghfqdns)" ]] || { echo "FAIL: extraEnv naming $v: the chart opens no egress of its own, got '$(ghfqdns)'" >&2; fail=1; }
+done
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set-json broker.human.skillRecommendations='{}' --set broker.factoryApp.existingSecret=)"
+noapp 'broker.factoryApp.existingSecret empty'
+# mode kubernetes names no host: Find more opens no public 443 unless broker.factoryApp.publicEgress opts in
+pub443() { yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "room-broker")' - <<<"$out" | yq '[.spec.egress[] | select(.ports[0].port == 443 and .to[0].ipBlock.cidr == "0.0.0.0/0")] | length' -; }
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set networkPolicies.mode=kubernetes --set-json broker.human.skillRecommendations='{}')"
+ykind Deployment "$appdir" 'mode kubernetes: the mount does not depend on the egress'
+[[ "$(pub443)" == 0 ]] || { echo "FAIL: mode kubernetes: Find more alone opens no public 443, got $(pub443) rules" >&2; fail=1; }
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set networkPolicies.mode=kubernetes --set-json broker.human.skillRecommendations='{}' --set broker.factoryApp.publicEgress=true)"
+[[ "$(pub443)" == 1 ]] || { echo "FAIL: mode kubernetes: publicEgress opens public 443 once, got $(pub443) rules" >&2; fail=1; }
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set networkPolicies.mode=kubernetes --set broker.factoryApp.publicEgress=true)"
+[[ "$(pub443)" == 0 ]] || { echo "FAIL: mode kubernetes: publicEgress without skillRecommendations opens nothing, got $(pub443) rules" >&2; fail=1; }
+# local mode renders only skillRecommendations of human: a half-set pair in another block is not read (M4)
+out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.modelGateway.service=model-gateway \
+  --set-json broker.human.skillRecommendations='{}' --set broker.human.intake.plan.enabled=true \
+  --set broker.human.intake.plan.url=https://planner.example/v1)" || { echo "FAIL: local mode fails on a half-set pair in a block it does not render" >&2; fail=1; }
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | (keys | sort | join(",")) == "mode,skillRecommendations"' 'local mode with an unrelated block: still mode and skillRecommendations only'
 # ALLOW_UNSANDBOXED=1's overrides never reach the broker pod
 out="$(helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set sandbox.unsafeAllowRunc=true \
   --set sandbox.runtimeClassName= --set runController.createRuntimeClass=false)"
@@ -405,6 +454,20 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience + "@" + (.expirationSeconds | tostring)) | join(",")) == "planner=maku-gateway.client.planner@3600,planner-internal=maku-gateway.client.planner-internal@3600,classifier=maku-gateway.client.classifier@3600"' 'modelGateway: internal planner mounts its own projected token only when enabled'
 mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
   --set broker.human.slackIntents.url=https://api.openai.com/v1
+# human.skillRecommendations (Find more, D40): an empty block takes the recommender route and token;
+# a url alone fails the render; the internal twin's token is projected only when it is enabled.
+mgbad 'broker.human.skillRecommendations.url and broker.human.skillRecommendations.apiKeyFile: set both or neither' \
+  --set broker.human.skillRecommendations.url=https://api.openai.com/v1
+mgrec="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false "${mgplan[@]}" \
+  --set broker.modelGateway.service=model-gateway --set-json broker.human.skillRecommendations='{}')"
+out="$mgrec"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | ((.human.skillRecommendations.url | test("/clients/recommender/v1$")) and (.human.skillRecommendations.apiKeyFile | test("/recommender$")))' 'modelGateway: an empty skillRecommendations gets the recommender route and its projected token'
+ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.spec.volumes[] | select(.name == "model-gateway") | (.projected.sources | map(.serviceAccountToken | .path + "=" + .audience) | join(",")) == "planner=maku-gateway.client.planner,classifier=maku-gateway.client.classifier,recommender=maku-gateway.client.recommender"' 'modelGateway: skillRecommendations projects the recommender token, and the internal one only when enabled'
+ykind Deployment "$appdir" 'oidc mode with skillRecommendations mounts the factory App for the visibility read alone'
+brokercfg "$mgrec" >"$mgtmp/recommender-gateway.yaml"
+go run ./tests/loadconfig broker "$mgtmp/recommender-gateway.yaml" || fail=1
+brokercfg "$localrec" >"$mgtmp/recommender-local.yaml"
+go run ./tests/loadconfig broker "$mgtmp/recommender-local.yaml" || fail=1
 mgbad 'broker.human.slackIntents.url and broker.human.slackIntents.apiKeyFile: set both or neither' "${mgsi[@]}" \
   --set broker.human.slackIntents.apiKeyFile=/etc/classifier/key
 

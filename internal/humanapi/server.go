@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/time/rate"
@@ -279,6 +280,21 @@ type Server struct {
 	Codify          LessonCodifier
 	LearningEnabled bool
 	LessonRedactor  *redact.Redactor
+	// Skills is the run skills' stop and bookkeeping (run skills plan 2); nil turns the Skills tab off.
+	Skills SkillStore
+	// SkillCatalogue reads the default branch's run skills through the factory with the caller's
+	// token, or LocalSkills' (D33); nil (no factoryURL) turns the Skills tab off.
+	SkillCatalogue SkillCatalogue
+	// LocalSkills is set under human.mode local (D33): the local human carries no token to forward,
+	// so the catalogue is read with the broker's own system token. Nil, every read is the human's.
+	LocalSkills *LocalSkillReads
+	// Recommendations is what the Skills tab's Recommended section and each skill's outcome line
+	// read, and where a maintainer's dismissal is kept (run skills plan 4); nil hides both.
+	Recommendations RecommendationStore
+	// FindMore is Find more's model routes and daily cap (human.skillRecommendations, D40); nil
+	// turns the button off. RecPasses is its store; both are needed, with Recommendations.
+	FindMore  *FindMore
+	RecPasses RecPasses
 
 	// Connection bounds; zero takes the default.
 	HelloWait time.Duration // the first frame must arrive within it (10 s)
@@ -390,6 +406,13 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/lessons/{owner}/{name}/{number}", s.editLesson)
 	mux.HandleFunc("POST /api/lessons/{owner}/{name}/{number}/actions", s.actOnLesson)
 	mux.HandleFunc("GET /api/rooms/{id}/lessons", s.roomLessons)
+	mux.HandleFunc("GET /api/skills", s.listSkills)
+	mux.HandleFunc("GET /api/skills/recommendations", s.recommendations)
+	mux.HandleFunc("POST /api/skills/recommendations/dismiss", s.dismissRecommendation)
+	mux.HandleFunc("POST /api/skills/recommendations/find-more", s.findMore)
+	mux.HandleFunc("GET /api/skills/{owner}/{name}/{skill}", s.skillDetail)
+	mux.HandleFunc("POST /api/skills/{owner}/{name}/{skill}/actions", s.actOnSkill)
+	mux.HandleFunc("GET /api/rooms/{id}/skills", s.roomSkills)
 	if s.Screenshots != nil {
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots", s.screenshotList)
 		mux.HandleFunc("GET /api/rooms/{id}/screenshots/{digest}", s.screenshotImage)
@@ -809,6 +832,21 @@ func (s *Server) room(ctx context.Context, id string) (room *v1alpha1.Room, foun
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// logReplacer strips line breaks from request-derived values before they reach slog.
+var logReplacer = strings.NewReplacer("\r", "", "\n", "")
+
+func logSafe(s string) string { return logReplacer.Replace(s) }
+
+// errAttr names a failure for the log. A database error's text can quote the
+// value it refused, a payload, so only its SQLSTATE is logged.
+func errAttr(err error) slog.Attr {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return slog.String("sqlstate", pg.Code)
+	}
+	return slog.String("err", logSafe(err.Error()))
 }
 
 // The metrics' kind and reasons: bounded label values.

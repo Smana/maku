@@ -178,6 +178,13 @@ for f in "${files[@]}"; do
   while IFS=$'\t' read -r n link; do
     target=${link%%#*}; frag=""
     case "$link" in *#*) frag=${link#*#};; esac
+    # Hugo website pages have no .md link render hook: a raw relative .md target emits a literal 404.
+    case "$f" in
+      *website/content/docs/*)
+        case "$target" in
+          *.md) echo "$f:$n: raw .md link in Hugo docs (use relref): $link"; rc=1; continue;;
+        esac;;
+    esac
     path="$f"; [ -n "$target" ] && path="$dir/$target"
     if [ ! -e "$path" ]; then echo "$f:$n: dead link: $link"; rc=1; continue; fi
     if [ -n "$frag" ] && [ -f "$path" ]; then

@@ -205,7 +205,7 @@ oauth2-proxy sets the same:
 | `cookie-refresh` | below the ID token's lifetime (`webProxy.cookieRefresh`, `1h`) |
 | `reverse-proxy` | `false`: oauth2-proxy then never reads a client's `X-Forwarded-Uri`, which would otherwise select a skip-auth route. The redirect URL is fixed, so nothing needs it |
 | `skip-provider-button` | `true` |
-| `skip-auth-route` | `GET=^/\.well-known/maku$`, plus `GET=^/link/github/callback$` with the [GitHub account link]({{< relref "/docs/use/github-link.md" >}}) |
+| `skip-auth-route` | `GET=^/\.well-known/maku$`, plus `GET=^/link/github/callback$` with the [GitHub account link]({{< relref "/docs/install/github-link.md" >}}) |
 
 ## The IdPs
 
@@ -253,6 +253,6 @@ already hold.
 6. **Sign everyone in again.** Each person runs `maku configure --from <rooms URL>`, then
    `maku login`: the old tokens are the old issuer's.
 7. **Link GitHub accounts in the broker.** Each person's GitHub login comes from the broker's
-   [GitHub account link]({{< relref "/docs/use/github-link.md" >}}), whatever the issuer: `human.access` needs
+   [GitHub account link]({{< relref "/docs/install/github-link.md" >}}), whatever the issuer: `human.access` needs
    `broker.githubLink`, and each person opens `/link/github` once on the new issuer: a link is keyed
    by the issuer's `sub`.

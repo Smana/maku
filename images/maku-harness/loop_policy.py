@@ -53,8 +53,8 @@ def parse(raw: str) -> Policy:
 
 
 ACCEPTANCE_MAX = 4 << 10
-HEADING = re.compile(r"^#{1,6}[ \t]*acceptance\b[^\n]*$", re.I | re.M)
-SECTION_END = re.compile(r"^(?:#{1,6}[ \t]|TASK-DATA-)", re.M)
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]*acceptance\b[^\n]*$", re.I | re.M)
+SECTION_END = re.compile(r"^(?: {0,3}#{1,6}[ \t]|TASK-DATA-)", re.M)
 FENCE = re.compile(r"^TASK-DATA-\S+$", re.M)
 # HR3: a paragraph whose first line starts `Acceptance:` (any case, optionally bold: `**Acceptance**:`,
 # `**Acceptance:**`), up to the next blank line or fence line. It may start on the label's line or on the
@@ -310,6 +310,7 @@ class State:
     invalid: int = 0  # verdicts discarded
     failed: int = 0  # consecutive continuations that ended with no new commit
     mark: str = ""  # the head when the last continuation was sent
+    said: str = ""  # the last verdict's not_yet reason, normalized; empty after any other verdict
 
     @classmethod
     def load(cls, path: str, head: str, resumed: bool = False) -> "State":
@@ -319,7 +320,8 @@ class State:
         try:
             with open(path) as f:
                 state = cls(**json.load(f))
-            ok = (isinstance(state.start, str) and isinstance(state.mark, str) and type(state.committed) is bool
+            ok = (isinstance(state.start, str) and isinstance(state.mark, str) and isinstance(state.said, str)
+                  and type(state.committed) is bool
                   and all(type(n) is int and n >= 0 for n in (state.sent, state.invalid, state.failed)))
             if ok:
                 return state
@@ -350,16 +352,42 @@ INVALID = ("the completion judge could not confirm the acceptance checks from th
            "push your branch and let its checks complete")
 
 
-def decide(policy: Policy, state: State, v: Verdict, new_commit: bool) -> End | Continue:
+# The same not_yet after two continuations in a row that added no commit, on a head with nothing left to act on:
+# the judge asks for what its evidence cannot show (room 26jhssij: the factory's own checks). A reason that
+# changes, or one commitless round, is a fixable not_yet: it keeps stalled (a step up) and not_met. The note
+# leads with the judge's reason, cut so the whole note stays within REASON_MAX: the room's end note is cut at
+# 280 characters, and the reason is what a reader needs from it.
+UNSHOWABLE = ("the evidence cannot show what the judge asks for: %s (the same reason after two continuations in a row "
+              "that added no commit, on a pushed head with check runs none failing or pending and no named path "
+              "missing)")
+
+
+def unshowable(reason: str) -> str:
+    """UNSHOWABLE with reason, the reason cut so the note is at most REASON_MAX characters."""
+    room = REASON_MAX - len(UNSHOWABLE % "")
+    return UNSHOWABLE % (reason if len(reason) <= room else reason[:room - 1] + "…")
+
+
+def said(reason: str) -> str:
+    """A not_yet reason as the repeat rule compares it: case, spacing and trailing punctuation ignored."""
+    return " ".join(reason.split()).lower().rstrip(".!;: ")
+
+
+def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: bool = False) -> End | Continue:
     """What follows a finished conversation and its judge's verdict (L2, L3). Updates state.
-    met and impossible win; a discarded verdict counts not_yet once, then impossible; two
+    met and impossible win; a discarded verdict counts not_yet once, then impossible; the same
+    not_yet after two continuations in a row with no new commit, on a settled head (pushed, check
+    runs none failing or pending, no named path missing), is impossible too; otherwise two
     continuations in a row with no new commit end the run stalled; then continuations run out."""
     if state.sent:
         state.failed = 0 if new_commit else state.failed + 1
+    before, state.said = state.said, said(v.reason) if v.kind == "not_yet" else ""
     if v.kind == "met":
         return End(None)
     if v.kind == "impossible":
         return End("judge_impossible", v.reason)
+    if v.kind == "not_yet" and settled and state.failed >= 2 and state.said and state.said == before:
+        return End("judge_impossible", unshowable(v.reason))
     reason = v.reason
     if v.kind == "invalid":
         state.invalid += 1

@@ -699,6 +699,49 @@ spec:
           expression: '"tier-frontier"'
 
 ---
+# Source: maku-gateway/templates/backends.yaml
+# tier-standard on zai (zai): the model is forced to the alias whatever the
+# body says, then mapped to glm-5.3-flashx (GW5): a caller holds no other alias's audience, so it
+# cannot reach another model. The key is read from Secret agents-zai-api-key by reference (D14).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: zai-recommender
+  labels:
+    app.kubernetes.io/name: maku-gateway
+    app.kubernetes.io/instance: mgw
+    app.kubernetes.io/part-of: maku
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.0.0"
+spec:
+  ai:
+    provider:
+      custom:
+        # The catalog key (the model catalog) and the series' provider label.
+        providerOverride: zai
+        formats:
+          - type: Completions
+            path: /api/paas/v4/chat/completions
+      host: api.z.ai
+      port: 443
+  policies:
+    auth:
+      secretRef:
+        name: agents-zai-api-key
+        key: apiKey
+    tls:
+      sni: api.z.ai
+    ai:
+      # Typed routes: the harness, the planner and the classifier speak Chat Completions.
+      routes:
+        /v1/chat/completions: Completions
+      modelAliases:
+        tier-standard: "glm-5.3-flashx"
+      transformations:
+        - field: model
+          expression: '"tier-standard"'
+
+---
 # Source: maku-gateway/templates/parameters.yaml
 # The generated proxy has no pod seccomp profile, no liveness probe, no limits and a LoadBalancer
 # Service by default; these fields are strategic-merge overlays on what the controller renders (its
@@ -1391,6 +1434,34 @@ spec:
 
 ---
 # Source: maku-gateway/templates/routes.yaml
+# The pin (GW5): the listener admits any audience of its class; this route admits only its own.
+# A caller that rewrites its path to another alias holds no token for it: 403. The listener's
+# subject check is repeated here, so it holds whatever agentgateway's policy merge does (probe P2).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: maku-clients-recommender
+  labels:
+    app.kubernetes.io/name: maku-gateway
+    app.kubernetes.io/instance: mgw
+    app.kubernetes.io/part-of: maku
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.0.0"
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: maku-clients-recommender
+  traffic:
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - '"maku-gateway.client.recommender" in jwt.aud'
+          - 'jwt.sub == "system:serviceaccount:maku:room-broker"'
+
+---
+# Source: maku-gateway/templates/routes.yaml
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -1974,6 +2045,43 @@ spec:
         - group: agentgateway.dev
           kind: AgentgatewayBackend
           name: zai-planner
+
+---
+# Source: maku-gateway/templates/routes.yaml
+# /clients/recommender on clients: a caller's base URL is
+# http://model-gateway.<namespace>.svc:<port>/clients/recommender/v1; each path is matched exactly and
+# rewritten to the backend's typed route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: maku-clients-recommender
+  labels:
+    app.kubernetes.io/name: maku-gateway
+    app.kubernetes.io/instance: mgw
+    app.kubernetes.io/part-of: maku
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: "0.0.0"
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: model-gateway
+      sectionName: clients
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /clients/recommender/v1/chat/completions
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /v1/chat/completions
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: zai-recommender
 
 ---
 # Source: maku-gateway/templates/routes.yaml

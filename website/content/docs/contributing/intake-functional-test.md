@@ -1,7 +1,7 @@
 ---
 title: "Stubbed spec-intake functional test"
 weight: 30
-description: "task chart:intake:k3d exercises planner revisions, the scoper question handoff, answer and status-comment generations without a real GitHub repository, model account or."
+description: "Run task chart:intake:k3d to exercise planner revisions, scoper question handoffs, answers, and status comments locally on a throwaway k3d cluster."
 diataxis: reference
 ---
 

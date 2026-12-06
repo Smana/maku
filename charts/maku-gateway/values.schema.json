@@ -117,7 +117,9 @@
         "planner": {"$ref": "#/definitions/client"},
         "plannerInternal": {"$ref": "#/definitions/client"},
         "classifier": {"$ref": "#/definitions/client"},
-        "classifierInternal": {"$ref": "#/definitions/client"}
+        "classifierInternal": {"$ref": "#/definitions/client"},
+        "recommender": {"$ref": "#/definitions/client"},
+        "recommenderInternal": {"$ref": "#/definitions/client"}
       }
     },
     "modelCatalog": {

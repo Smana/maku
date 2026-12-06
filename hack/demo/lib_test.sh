@@ -98,6 +98,88 @@ yq -e -p json '[.rules[].type] | contains(["pull_request", "required_status_chec
 yq -e -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks | (length == 1 and .[0].context == "ci" and .[0].integration_id == 15368)' - <<<"$rs" >/dev/null 2>&1 || { echo "FAIL: ruleset requires ci from integration 15368" >&2; fail=1; }
 [[ $rs != *merge-gate* ]] || { echo "FAIL: the ruleset names maku/merge-gate" >&2; fail=1; }
 
+# a trial repository's own check name (spaces, emoji) and app id
+rs2="$(demo_ruleset_json 'Terraform CI 🛃' 15368)"
+eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].context' - <<<"$rs2")" 'Terraform CI 🛃' "ruleset context"
+eq "$(yq -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[0].integration_id' - <<<"$rs2")" 15368 "ruleset app id"
+no demo_ruleset_json ci 'x1'
+# DEMO_SKILL_SCAN=1: the ruleset also requires maku/skill-scan from the merger App (D45's hold)
+rs3="$(demo_ruleset_json ci 15368 4242)"
+yq -e -p json '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks | (length == 2 and .[0].context == "ci" and .[1].context == "maku/skill-scan" and .[1].integration_id == 4242)' - <<<"$rs3" >/dev/null 2>&1 || { echo "FAIL: ruleset requires maku/skill-scan from the merger App" >&2; fail=1; }
+no demo_ruleset_json ci 15368 'x1'
+# helm's -f list: the chart's demo values, the rendered ones, then DEMO_VALUES_EXTRA last
+eq "$(demo_values_files a.yaml b.yaml | paste -sd' ')" "-f a.yaml -f b.yaml" "values files without an extra"
+printf 'x: 1\n' >"$tmp/extra.yaml"
+eq "$(demo_values_files a.yaml b.yaml "$tmp/extra.yaml" | paste -sd' ')" "-f a.yaml -f b.yaml -f $tmp/extra.yaml" "values files: the extra comes last"
+no demo_values_files a.yaml b.yaml "$tmp/missing.yaml"
+
+# demo_csa_patch: a JSON patch taking the kubectl-client-side-apply field managers off a ConfigMap (trial
+# 4: helm's server-side apply conflicts with them on .data.config.yaml), each op guarded by a test. With
+# helm's Apply entry there, they are removed, the higher index first; without it, the first becomes
+# helm's Apply entry (removing the last entry makes the apiserver attribute every field to
+# before-first-apply, which conflicts the same way) and the others are removed.
+mf() { jq -cn --argjson m "$1" '{metadata: {name: "agent-factory-config", managedFields: ($m | map({manager: ., operation: (if . == "helm" then "Apply" else "Update" end)}))}}'; }
+eq "$(mf '["helm","kubectl-client-side-apply"]' | demo_csa_patch)" \
+  '[{"op":"test","path":"/metadata/managedFields/1/manager","value":"kubectl-client-side-apply"},{"op":"remove","path":"/metadata/managedFields/1"}]' \
+  "csa patch: beside helm's entry, removed"
+eq "$(mf '["kubectl-client-side-apply","helm","kubectl-client-side-apply"]' | demo_csa_patch | jq -c '[.[] | select(.op == "remove") | .path]')" \
+  '["/metadata/managedFields/2","/metadata/managedFields/0"]' "csa patch: two beside helm's entry, the higher index first"
+eq "$(mf '["kubectl-client-side-apply"]' | demo_csa_patch)" \
+  '[{"op":"test","path":"/metadata/managedFields/0/manager","value":"kubectl-client-side-apply"},{"op":"replace","path":"/metadata/managedFields/0/manager","value":"helm"},{"op":"replace","path":"/metadata/managedFields/0/operation","value":"Apply"}]' \
+  "csa patch: alone, it becomes helm's Apply entry"
+eq "$(mf '["kubectl-client-side-apply","kubectl-edit","kubectl-client-side-apply"]' | demo_csa_patch | jq -c 'map(.op + " " + .path)')" \
+  '["test /metadata/managedFields/2/manager","remove /metadata/managedFields/2","test /metadata/managedFields/0/manager","replace /metadata/managedFields/0/manager","replace /metadata/managedFields/0/operation"]' \
+  "csa patch: without helm's entry, the others removed before the first is rewritten"
+eq "$(mf '["helm","kubectl-edit"]' | demo_csa_patch)" '' "csa patch: none to drop, no patch"
+ok demo_csa_patch <<<"$(mf '["helm"]')"
+eq "$(jq -cn '{metadata: {name: "x"}}' | demo_csa_patch)" '' "csa patch: no managedFields, no patch"
+no demo_csa_patch <<<'not json'
+
+# demo_config_state CM_JSON DEPLOY_JSON: one line, "<data checksum>;<pod template checksum>", each part
+# empty for an object that does not exist yet (a fresh cluster)
+cmj='{"data":{"config.yaml":"a"}}'; cmj2='{"data":{"config.yaml":"b"}}'
+dj='{"metadata":{"generation":4},"spec":{"replicas":1,"template":{"metadata":{"annotations":{"checksum/config":"x"}}}}}'
+dj_scaled='{"metadata":{"generation":5},"spec":{"replicas":2,"template":{"metadata":{"annotations":{"checksum/config":"x"}}}}}'
+dj_rolled='{"metadata":{"generation":5},"spec":{"replicas":1,"template":{"metadata":{"annotations":{"checksum/config":"y"}}}}}'
+eq "$(demo_config_state '' '')" ';' "config state: a fresh cluster is one line of two empty parts"
+eq "$(demo_config_state "$cmj" '' | grep -c '^[0-9][0-9 ]*;$')" 1 "config state: the ConfigMap alone"
+eq "$(demo_config_state '' "$dj" | grep -c '^;[0-9][0-9 ]*$')" 1 "config state: the Deployment alone"
+eq "$(demo_config_state "$cmj" "$dj" | wc -l | tr -d ' ')" 1 "config state: one line"
+[[ "$(demo_config_state "$cmj" "$dj")" == "$(demo_config_state "$cmj" "$dj_scaled")" ]] || { echo "FAIL: config state: a scale is not a roll" >&2; fail=1; }
+no demo_config_state 'not json' "$dj"
+
+# demo_restart_needed BEFORE AFTER: the ConfigMap's data changed across the upgrade and the pod template did not
+b="$(demo_config_state "$cmj" "$dj")"
+ok demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj")"
+ok demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj_scaled")"
+no demo_restart_needed "$b" "$(demo_config_state "$cmj2" "$dj_rolled")"
+no demo_restart_needed "$b" "$b"
+no demo_restart_needed "$(demo_config_state '' '')" "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed "$(demo_config_state "$cmj" '')" "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed '' "$(demo_config_state "$cmj2" "$dj")"
+no demo_restart_needed '' ''
+# the fresh-cluster path under set -e (trial 4 C1): up.sh's own config_state and restart_if_stale, with
+# a kc that finds nothing before the upgrade and both objects after it, return and restart nothing
+# shellcheck disable=SC2034,SC2329 # NS, warn and kc serve the functions eval'd from up.sh
+fresh_restart() {
+  set -euo pipefail
+  eval "$(sed -n '/^config_state()/,/^}/p;/^restart_if_stale()/,/^}/p' "${1:-hack/demo/up.sh}")"
+  NS=maku
+  warn() { :; }
+  kc() {
+    [[ ${*: -1} == json ]] || { echo restarted; return 0; }
+    [[ -n ${AFTER:-} ]] || return 1
+    if [[ $* == *configmap* ]]; then echo "$cmj"; else echo "$dj"; fi
+  }
+  local before
+  before=$(config_state agent-factory-config agent-factory)
+  AFTER=1 restart_if_stale agent-factory-config agent-factory "$before"
+  echo reached
+}
+fresh_out=$( (fresh_restart) 2>&1) || true
+grep -qx reached <<<"$fresh_out" || { echo "FAIL: the fresh-cluster restart check exits under set -e: $fresh_out" >&2; fail=1; }
+! grep -q restarted <<<"$fresh_out" || { echo "FAIL: a fresh cluster restarts a Deployment" >&2; fail=1; }
+
 # pid guard
 no demo_pid_is_forward 'abc'
 no demo_pid_is_forward $$
@@ -175,9 +257,10 @@ export DEMO_ISSUER=https://kubernetes.default.svc.cluster.local
 export DEMO_SLUG=maku-demo-it DEMO_REPO=octocat/it DEMO_LOGIN=octocat MODEL_BASE_URL=http://model.example.test/v1 \
   MODEL_NAME="m'1" MODEL_API_KEY=sk-test GITHUB_APP_ID=123 GITHUB_APP_KEY_FILE="$tmp/app.pem"
 d='v0.0.0@sha256:0000'
-export DEMO_TAG_BROKER=$d DEMO_TAG_RUN_CONTROLLER=$d DEMO_TAG_HARNESS=$d DEMO_TAG_BRIDGE=$d DEMO_TAG_FACTORY=$d
+export DEMO_TAG_BROKER=$d DEMO_TAG_RUN_CONTROLLER=$d DEMO_TAG_HARNESS=$d DEMO_TAG_BRIDGE=$d DEMO_TAG_FACTORY=$d DEMO_TAG_OPENCODE=$d
 no env GITHUB_APP_KEY_FILE=/nonexistent bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
 demo_render_values "$tmp/values.yaml"
+yq -e '.maku.runController.images.opencode.tag == "v0.0.0@sha256:0000"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: the OpenCode image" >&2; fail=1; }
 eq "$(stat -c %a "$tmp/values.yaml" 2>/dev/null || stat -f %Lp "$tmp/values.yaml")" 600 "values file mode"
 yq -e '.maku-factory.config.factoryLogin == "maku-demo-it[bot]" and .maku-factory.config.repositories[0].merge.mergerLogin == "maku-demo-it[bot]"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: the bot logins" >&2; fail=1; }
 yq -e '.maku-factory.config.repositories[0].name == "octocat/it" and .maku-factory.config.repositories[0].maintainers[0] == "octocat"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: repository and maintainer" >&2; fail=1; }
@@ -192,13 +275,36 @@ yq -e '.maku-factory.config.repositories[0].classes.docs-links.shadow == true' "
 yq -e '.maku-factory.config.repositories[0].merge.approveToMerge == true' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: approve-to-merge on" >&2; fail=1; }
 DEMO_SHADOW=false demo_render_values "$tmp/live.yaml"
 yq -e '.maku-factory.config.repositories[0].classes.docs-links.shadow == false and .maku-factory.config.repositories[0].classes.revert.shadow == true' "$tmp/live.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SHADOW=false" >&2; fail=1; }
+demo_render_values "$tmp/ci.yaml" 'Terraform CI 🛃' 15368
+eq "$(yq '.maku-factory.config.repositories[0].merge.requiredChecks[0]' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: requiredChecks names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.verifyChecks[0]' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: verifyChecks names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.leakScanCheck' "$tmp/ci.yaml")" 'Terraform CI 🛃' "values: leakScanCheck names the configured check"
+eq "$(yq '.maku-factory.config.repositories[0].merge.requiredChecks[0]' "$tmp/values.yaml")" ci "values: default check is ci"
+no demo_render_values "$tmp/bad.yaml" ci 'abc'
 # the renderer's repositories[0] entry is the example's, key for key (apart from what the reader sets)
 norm() { yq -o=json -I0 'del(.name, .maintainers, .merge.mergerLogin) | sort_keys(..)' - ; }
 [[ "$(yq '.maku-factory.config.repositories[0]' "$tmp/values.yaml" | norm)" == "$(yq '.maku-factory.config.repositories[0]' charts/agent-factory/values-mine.example.yaml | norm)" ]] || { echo "FAIL: the rendered repositories[0] drifted from values-mine.example.yaml" >&2; fail=1; }
+# DEMO_SKILL_SCAN=1: the factory's config carries the scan, pinned like the other images, on NetworkPolicy
+no env DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR= bash -c '. hack/demo/lib.sh; demo_render_values /dev/null'
+ss="v0.0.0@sha256:$(printf '%064d' 0)"
+DEMO_SKILL_SCAN=1 DEMO_TAG_SKILLSPECTOR=$ss demo_render_values "$tmp/scan.yaml"
+yq -e '.maku-factory.config.skillScan.enabled == true and .maku-factory.config.skillScan.image == "ghcr.io/smana/maku-skillspector:'"$ss"'" and .maku-factory.config.skillScan.isolation == "networkpolicy"' "$tmp/scan.yaml" >/dev/null 2>&1 || { echo "FAIL: values: DEMO_SKILL_SCAN=1 renders the scan" >&2; fail=1; }
+yq -e '.maku-factory.config | has("skillScan") | not' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: no scan by default" >&2; fail=1; }
+# Find more by default (trial 4 T4-5): the broker's recommender block, its gateway route, the gateway's client
+yq -e '.maku.broker.modelGateway.service == "model-gateway" and .maku.broker.factoryApp.publicEgress == true and (.maku.broker.human.skillRecommendations | (tag == "!!map" and length == 0)) and .maku-gateway.clients.recommender.enabled == true and .maku-gateway.clients.recommender.provider == "demo" and .maku-gateway.clients.recommender.model == "m'"'"'1"' "$tmp/values.yaml" >/dev/null 2>&1 || { echo "FAIL: values: Find more on by default" >&2; fail=1; }
 helm dependency build charts/agent-factory >/dev/null
+if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/scan.yaml")"; then
+  yq ea 'select(.kind == "NetworkPolicy" and .metadata.name == "maku-skill-scan-deny") | .metadata.name' - <<<"$out" | grep -qx maku-skill-scan-deny || { echo "FAIL: the scan's NetworkPolicy is not rendered" >&2; fail=1; }
+  yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/scan-config.yaml"
+  CHART_DEMO_FACTORY_CONFIG="$tmp/scan-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/scan-parse.log" 2>&1 || { echo "FAIL: the scan config does not parse:" >&2; cat "$tmp/scan-parse.log" >&2; fail=1; }
+else
+  echo "FAIL: the scan values do not render with the chart" >&2; fail=1
+fi
 if out="$(helm template af charts/agent-factory -n maku -f charts/agent-factory/values-demo.yaml -f "$tmp/values.yaml")"; then
   yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/factory-config.yaml"
   eq "$(yq '.repositories[0].name' "$tmp/factory-config.yaml")" octocat/it "rendered chart config names the repository"
+  yq ea -e 'select(.kind == "Deployment" and .metadata.name == "room-broker") | .spec.template.spec | ((.volumes[] | select(.name == "factory-app") | .secret.secretName == "agent-factory-github") and (.containers[0].env[] | select(.name == "ROOMS_VISIBILITY_GITHUB_APP_DIR") | .value == "/etc/room-broker/factory-app") and (.containers[0].env | map(select(.name == "ROOMS_GITHUB_APP_DIR")) | length == 0))' - <<<"$out" >/dev/null 2>&1 || { echo "FAIL: the demo's broker does not mount the factory App for Find more" >&2; fail=1; }
+  yq ea 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml"' - <<<"$out" | yq -e '.human.mode == "local" and (.human.skillRecommendations.url | test("/clients/recommender/v1$"))' - >/dev/null 2>&1 || { echo "FAIL: the demo's broker config has no Find more" >&2; fail=1; }
   CHART_DEMO_FACTORY_CONFIG="$tmp/factory-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse.log" 2>&1 || { echo "FAIL: the rendered config does not parse:" >&2; cat "$tmp/parse.log" >&2; fail=1; }
 else
   echo "FAIL: the values file does not render with the chart" >&2; fail=1

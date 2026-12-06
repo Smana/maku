@@ -67,7 +67,7 @@ Most edits need no engine knowledge:
 
 | Clip | Scene | Length | Made for |
 |---|---|---|---|
-| `agent-factory` | Maku overview, one task end to end, with a title card | 32 s | LinkedIn and [Meet the factory](../content/docs/guide/meet-the-factory.md) |
+| `agent-factory` | Maku overview, one task end to end, with a title card | 32 s | LinkedIn and [Meet the factory](../content/docs/use/workflow/meet-the-factory.md) |
 | `agent-factory-v3` | workflows (quick, standard, careful), the roles each runs and the merge gate; no title card, 1080×1280, loops from an empty cluster | 34 s | [Roles](../content/docs/concepts/roles.md) |
 
 The `agent-factory-v3` clip shows Agent Factory v4. Every role is on screen from the start, ghosted;

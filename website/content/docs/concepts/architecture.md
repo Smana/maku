@@ -1,13 +1,13 @@
 ---
 title: "Architecture"
 weight: 20
-description: "Five services, one CLI and one run image: what each does, the trust boundaries between them, one task's life, and where each runs."
+description: "Five services, one CLI, two run images, an opt-in browser sidecar and a skill-scan Job image: what each does, the trust boundaries between them, one task's life, and where each runs."
 diataxis: explanation
 aliases:
   - /docs/architecture/
 ---
 
-Five services, one CLI and one run image. **`maku-factory`** turns a labelled GitHub issue into a
+Five services, one CLI, two run images and two auxiliary images. **`maku-factory`** turns a labelled GitHub issue into a
 narrated run and merges the result through its gate. **`maku-broker`** is the log of record: it owns
 the `Room` CRD, authenticates every writer, redacts and sequences events, and stores each room's log
 in Postgres. **`maku-bridge`** is a native sidecar in every `AgentRun` pod that names a room: it polls
@@ -15,9 +15,12 @@ the harness on loopback and pushes its events to the broker over TLS on `:8443`.
 **`maku-run-controller`**, on a cluster without cloud-native-ref's Crossplane runtime, turns each
 `maku.ogenki.io` `AgentRun` into a gVisor pod. **`maku-slack`** is the factory's Slack App: a thread
 becomes a task, and the broker's webhooks post the room's progress back to it. **`maku`** is the
-terminal client for people. **`maku-harness`** is the image the run executes in (OpenHands
-agent-server, `gh`, the pull-request footer). Nothing dials into a sandbox: every connection from
-the `agents` namespace is one the pod opens.
+terminal client for people. **`maku-harness`** (OpenHands agent-server) and **`maku-opencode`**
+(OpenCode) are the two run images, sharing one bootstrap, `gh` wrapper and pull-request footer.
+**`maku-browser`** is the opt-in browser verification sidecar (Playwright MCP behind
+`maku-browser-gate`), and **`maku-skillspector`** runs ephemeral zero-network scan Jobs for pull
+requests touching `.agents/skills/`. Nothing dials into a sandbox: every connection from the `agents`
+namespace is one the pod opens.
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
@@ -32,7 +35,8 @@ For listening ports, container images, release signing, Kubernetes resources and
 | `maku-bridge` | Native sidecar `room-bridge` (`restartPolicy: Always`) after `identity-proxy`, in every run pod with `spec.roomRef` | Mirrors the harness into the room; carries steering, interrupts and decisions back over one SSE stream |
 | `maku-harness` | The run container of the `AgentRun` pod | The agent itself; it opens the pull request with `gh pr create` and the provenance footer (`images/maku-harness/pr_footer.py`). In the test-first flow it also runs the tester's red check and signed contract push, and holds an implementer to the contract with the `pre-commit` hook and `test-contract hold` ([README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#the-test-first-tester)) |
 | `maku-run-controller` | Deployment `run-controller`, chart `charts/maku`, on clusters without cloud-native-ref's Crossplane runtime | Reconciles `maku.ogenki.io` `AgentRun`s into a run's pod, ServiceAccount, ConfigMaps and CiliumNetworkPolicy |
-| `maku-slack` | A Deployment beside the factory ([Slack App]({{< relref "/docs/use/slack.md" >}})) | Slack events on `:8080` start factory tasks from a thread; the broker's webhooks on `:8081` post each room's progress back to it |
+| `maku-slack` | A Deployment beside the factory ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})) | Slack events on `:8080` start factory tasks from a thread; the broker's webhooks on `:8081` post each room's progress back to it |
+| `maku-skillspector` | Ephemeral Kubernetes Job (`skill-scan-<hash>`) created by the factory leader in `skillScan.namespace` | Runs static [SkillSpector]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) scans on pull requests touching `.agents/skills/` with no credentials, no ServiceAccount token and deny-all network policy; returns a bounded JSON report over pod logs |
 | Room controller | Inside the broker, reconciling `Room` CRs | Creates the room's log row and its first event, projects `status`, runs the finalizer that seals the log |
 | `AgentRun` watch | Inside the broker, on every replica | Admits bridges of live runs only, drops a run's connections when it ends, records joins, phases and end reasons |
 | Log store | CNPG `SQLInstance xplane-rooms`, database `rooms` | Append-only events, one gapless `seq` per room |
@@ -84,10 +88,16 @@ flowchart LR
 | Agent tools → broker | Model gateway → `:8090` | The gateway authenticates the run and injects a key; the broker derives the run from `x-ar-agent` and its role from the `AgentRun`, never from a header |
 | System callers → broker | `:8443` system API | Audience `rooms-system`, and `sub` in an explicit allowlist |
 | Factory → GitHub | Two Apps, each a key in a Secret: the factory App, with the merger App beside it or folded into it, and the agents App, whose key mints the runs' tokens | The factory merges only as the merger App, squash, at the head it decided on. Under policy-bot, the repository's ruleset blocks a plain merge, and the merger App and a repository admin bypass it. Without it, the ruleset requires `maku/merge-gate` from the App that posts it, `success` only when the factory merges ([branch protection]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})). The minter's role table never grants a run or the publisher `statuses`, `workflows` or `administration` |
+| Factory → `maku-skillspector` | Ephemeral scan Job in `skillScan.namespace` | Reads touched skill directories from read-only projected ConfigMaps; `automountServiceAccountToken: false`, no credentials, deny-all `maku-skill-scan-deny` policy verified by an init deny probe before scanning, and a 256 KiB pod-log cap |
+| Broker → GitHub | Read-only factory App mount (`ROOMS_VISIBILITY_GITHUB_APP_DIR`) | Reads repository visibility for **Find more** skill recommendations (and planner file-existence checks when `human.intake.plan` is on) without arming issue filing, room-access reads or verdict posting unless `ROOMS_GITHUB_APP_DIR` is also set |
 | Broker → database | Postgres `:5432` | The `rooms_broker` role: append and read events; no update or delete |
 | Broker → Kubernetes | The API server | Read and delete `AgentRun`s, never create; CRUD on `Room`s; no cluster-admin |
 
-One boundary crosses out to a model: the broker's planner (`handoff`, off unless configured) makes at most one `chat/completions` call per attempt, in-cluster to the model gateway's clients listener ([`maku-gateway`]({{< relref "/docs/install/gateway.md#the-planner-and-the-classifier" >}})) on `tier-frontier` with a 20 s deadline and a 64 KiB reply cap. It sends public text only for public repositories (private repositories are refused before the call), derives roles and budgets from configuration rather than the model, and audits calls by plan hash, model, token counts and outcome. It files nothing: the plan is shown and held on the broker for 24 hours under the id `handoff` returns, and `start` (or the Slack confirm) has the broker re-validate it before anything is filed (`acceptRest` applies recommendations deterministically without a model call; `maxRounds` turns remaining gaps into assumptions).
+Three broker model calls cross out through the model gateway's `clients` listener ([`maku-gateway`]({{< relref "/docs/install/gateway.md#the-planner-and-the-classifier" >}})), each off unless configured and carrying its own projected ServiceAccount token and audience:
+
+- **The planner** (`handoff`, `tier-frontier`, 20 s deadline, 64 KiB reply cap; optional `plannerInternal` route for private repositories) turns plain-language requests into structured drafts, derives roles and budgets from configuration rather than the model, and audits calls by plan hash, model, token counts and outcome. It files nothing: the plan is held on the broker for 24 hours under the id `handoff` returns, and `start` (or Slack Confirm) re-validates it before filing (`acceptRest` applies recommendations deterministically; `maxRounds` turns remaining gaps into assumptions).
+- **The Slack intent classifier** (`intent_classify`, `tier-light`; optional `classifierInternal` for private repositories) maps thread replies that deterministic Tier 0 phrases do not match to a closed intent set, shown only the reply and the task's current phase.
+- **The Find more skill recommender** (`POST /api/skills/recommendations/find-more`, default `tier-standard`, 30 s deadline; optional `recommenderInternal` for private repositories) runs on a maintainer's click over redacted 90-day summaries (public lessons, reviewer verdicts, failing check names, changed directories — never transcripts or internal lessons), capped at one pass per repository per hour and a daily cap ([Skill recommendations]({{< relref "/docs/operate/skills.md" >}})).
 
 After the model answers, a deterministic gap floor checks the issue body without a model call and appends ranked gaps when observable behaviour, an acceptance check, or a concrete file/component in the request is missing (model citations are marked `kind: model_claim` and never count; `planner.servedModel` records the answering model outside the material hash). The final re-validation (`start`), `run_create`, task creation, hardening issue output and proposal publishing all fail closed on unresolved markers or malformed Decisions sections.
 
@@ -272,7 +282,7 @@ the same configuration. Only leader-only work stays leader-only.
 
 | Live: applies on the next decision | Startup: needs a rollout |
 |---|---|
-| The catalogue: `control`, `defaults`, `tiers`, `templates`, `caps`, `budgets`, `facts`, `brief`, `resume`, `scoper`, `loops`, `workflows`, `mergeGuardrails`, `meter.prices`, `triage.controlPercent` | `policyManagement`, `coordination`, `hardening`, `api`, `runs`, `sandbox`, `demo`, `broker`, `github`, `factory` |
+| The catalogue: `control`, `defaults`, `tiers`, `templates`, `caps`, `budgets`, `facts`, `brief`, `resume`, `scoper`, `loops`, `workflows`, `mergeGuardrails`, `meter.prices`, `triage.controlPercent` | `policyManagement`, `coordination`, `hardening`, `api` (including `api.systemIssuerMode`), `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`, `github`, `factory` |
 | `repositories`: adding or removing one, and each one's settings, classes and merge rules | `intake`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`, `runs`, `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`, `triage.classifierURL` |
 
 ### What happens when a change is refused, and at startup

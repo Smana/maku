@@ -1,7 +1,7 @@
 ---
 title: "Install Secrets"
 weight: 70
-description: "Every credential and id an install reads is a Kubernetes Secret, named by a value and holding documented keys. This page lists them all. The same list is data in."
+description: "Complete reference of every Kubernetes Secret, Helm value key, and expected Secret data key read by a Maku install."
 diataxis: reference
 aliases:
   - /docs/install-secrets/

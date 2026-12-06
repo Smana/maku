@@ -74,13 +74,13 @@ func TestValidateSkill(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"empty":           "",
-		"whitespace only": "  \n\t \n",
-		"invalid UTF-8":   "\xff",
-		"over 8192 bytes": strings.Repeat("k", MaxSkillBytes+1),
-		"CR rejected":     "hello\r\n",
-		"ESC rejected":    "hello\x1b[31m",
-		"Unicode Cf":      "hello\u200bworld",
+		"empty":            "",
+		"whitespace only":  "  \n\t \n",
+		"invalid UTF-8":    "\xff",
+		"over 8192 bytes":  strings.Repeat("k", MaxSkillBytes+1),
+		"bare CR rejected": "hello\rworld",
+		"ESC rejected":     "hello\x1b[31m",
+		"Unicode Cf":       "hello\u200bworld",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ValidateSkill(text); !errors.Is(err, ErrSkillInvalid) {
@@ -249,7 +249,7 @@ func TestLoadPrompt(t *testing.T) {
 		}
 
 		// Invalid skill -> ErrSkillInvalid.
-		for _, bad := range []string{strings.Repeat("s", MaxSkillBytes+1), "bad\r\n", "bad\u200b", forgetest.NotAFile} {
+		for _, bad := range []string{strings.Repeat("s", MaxSkillBytes+1), "bad\rworld", "bad\u200b", forgetest.NotAFile} {
 			fBad := forgetest.NewFake()
 			fBad.SetFile(".agents/skills/docs-audit/SKILL.md", bad)
 			if _, err := LoadPrompt(ctx, fBad, "acme/app", rSkill); !errors.Is(err, ErrSkillInvalid) {

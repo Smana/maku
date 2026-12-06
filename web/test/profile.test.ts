@@ -60,6 +60,17 @@ test("Will run marks the stages that ran, as roomview.PathLine does", async () =
   }
 });
 
+test("a step-up after a stalled run says it made no new commit", () => {
+  for (const [reason, want] of [
+    ["stalled", "careful · stepped up after a run that made no new commit"],
+    ["budget-run", "careful · stepped up after spending its budget"],
+    ["unknown", "careful · stepped up after a failed run"],
+  ]) {
+    const card = workflowCard({ name: "careful", source: "escalation", cohort: "labeled", reason }, { nodes: [] });
+    expect(card.querySelector(":scope > .workflow-head")!.textContent, reason).toContain(want);
+  }
+});
+
 test("after a step-up the card shows the scoper done, not dropped or run again", () => {
   const node = (persona: string, outcome?: string) =>
     ({ run: persona, persona, role: persona, round: 1, fromSeq: 0, toSeq: 0, outcome, tools: { ok: 0, failed: 0 } });

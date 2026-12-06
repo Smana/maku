@@ -771,7 +771,7 @@ func TestProfileChosen(t *testing.T) {
 
 func TestProfileEscalated(t *testing.T) {
 	ev := ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2)
-	for _, want := range []string{"from `standard` to `careful`", "a run that committed nothing", "New ceiling: $13.60", "`factory/stop`"} {
+	for _, want := range []string{"from `standard` to `careful`", "a run that made no new commit", "New ceiling: $13.60", "`factory/stop`"} {
 		if !strings.Contains(ev.Body, want) {
 			t.Errorf("missing %q in:\n%s", want, ev.Body)
 		}
@@ -896,6 +896,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"NotActedOn":             {NotActedOn(tk, 99, "`/factory retry`"), ClassChanged},
 		"CommentReviewIgnored":   {CommentReviewIgnored(tk), ClassChanged},
 		"ImagesRemoved":          {ImagesRemoved(7, 2), ClassChanged},
+		"SkillReferences":        {SkillReferences(strings.Repeat("c", 40), "body"), ClassChanged},
 		"Resuming":               {Resuming(tk, "r1", "implementer", 1, 2), ClassChanged},
 		"SandboxRetry":           {SandboxRetry(tk, "r1"), ClassChanged},
 		"ModelHeld":              {ModelHeld(tk, "r1", "model_unavailable_quota", 5*time.Minute, 1, 6), ClassChanged},
@@ -1116,5 +1117,14 @@ func TestImagesRemovedAsksForWords(t *testing.T) {
 	}
 	if e := ImagesRemoved(7, 1); !strings.Contains(e.Body, "1 image ") {
 		t.Errorf("one: %s", e.Body)
+	}
+}
+
+func TestSkillReferencesIsKeyedByTheHead(t *testing.T) {
+	if e := SkillReferences(strings.Repeat("c", 40), "b"); e.Key != "skill-references-cccccccccccc" || e.Body != "b" {
+		t.Fatalf("%+v", e)
+	}
+	if e := SkillReferences("abc", ""); e.Key != "skill-references-abc" {
+		t.Fatalf("%+v", e)
 	}
 }

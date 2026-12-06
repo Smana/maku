@@ -3,18 +3,23 @@
 package forge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
+
+	"github.com/Smana/maku/internal/skills"
 
 	"github.com/google/go-github/v92/github"
 	"github.com/shurcooL/githubv4"
@@ -754,17 +759,23 @@ func restPR(p *github.PullRequest) PR {
 // PullRequestForBranch is the newest pull request from branch targeting main in the repository, 0
 // when none.
 func (g *GitHub) PullRequestForBranch(ctx context.Context, branch string) (int, error) {
-	if branch == "" {
+	return g.PullRequestForBranchInto(ctx, branch, "main")
+}
+
+// PullRequestForBranchInto is the newest pull request from branch targeting base, 0 when none: a
+// caller that opens its pull request into the repository's default branch looks it up there.
+func (g *GitHub) PullRequestForBranchInto(ctx context.Context, branch, base string) (int, error) {
+	if branch == "" || base == "" {
 		return 0, errors.New("forge: no branch") // an empty head filter would match every pull request
 	}
 	prs, _, err := g.rest.PullRequests.List(ctx, g.owner, g.name, &github.PullRequestListOptions{
-		State: "all", Base: "main", Head: g.owner + ":" + branch, ListOptions: github.ListOptions{PerPage: 10}})
+		State: "all", Base: base, Head: g.owner + ":" + branch, ListOptions: github.ListOptions{PerPage: 10}})
 	g.mark(err)
 	if err != nil {
 		return 0, wrap("list pull requests", err)
 	}
 	for _, pr := range prs {
-		if pr.GetBase().GetRef() == "main" {
+		if pr.GetBase().GetRef() == base {
 			return pr.GetNumber(), nil // newest first
 		}
 	}
@@ -934,7 +945,7 @@ const (
 )
 
 // PullFiles lists the files a pull request changed, with their patches. GitHub lists 3,000 at
-// most, so a list that reaches it may be missing files and is an error.
+// most, so a list that reaches it may be missing files and is ErrDiffTooLarge.
 func (g *GitHub) PullFiles(ctx context.Context, number int) ([]FilePatch, error) {
 	var out []FilePatch
 	opt := &github.ListOptions{PerPage: 100}
@@ -956,7 +967,7 @@ func (g *GitHub) PullFiles(ctx context.Context, number int) ([]FilePatch, error)
 		}
 		opt.Page = resp.NextPage
 	}
-	return nil, fmt.Errorf("forge: pull request #%d lists %d files, GitHub's cap: files past it are unread", number, filesCap)
+	return nil, fmt.Errorf("%w: pull request #%d lists %d files, GitHub's cap: files past it are unread", ErrDiffTooLarge, number, filesCap)
 }
 
 // patchMissing: GitHub gave no patch for a file whose lines may have changed. A rename, a copy or
@@ -1304,6 +1315,36 @@ func (g *GitHub) CheckAnnotations(ctx context.Context, id int64) ([]Annotation, 
 	return out, nil
 }
 
+// CheckRunSummary reads one check run by id: its output title, else its summary's first line.
+func (g *GitHub) CheckRunSummary(ctx context.Context, id int64) (string, error) {
+	cr, _, err := g.rest.Checks.GetCheckRun(ctx, g.owner, g.name, id)
+	g.mark(err)
+	if err != nil {
+		return "", wrap("read a check run", err)
+	}
+	return checkSummary(cr.GetOutput().GetTitle(), cr.GetOutput().GetSummary()), nil
+}
+
+// checkSummary is title, else summary's first non-empty line, its whitespace collapsed and cut to
+// MaxCheckSummary bytes at a rune boundary.
+func checkSummary(title, summary string) string {
+	line := strings.Join(strings.Fields(title), " ")
+	for l := range strings.SplitSeq(summary, "\n") {
+		if line != "" {
+			break
+		}
+		line = strings.Join(strings.Fields(l), " ")
+	}
+	if len(line) <= MaxCheckSummary {
+		return line
+	}
+	cut := MaxCheckSummary
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut]
+}
+
 // annotationMessage is a check's message, cut to maxAnnotationMessage runes with the cut marked.
 func annotationMessage(s string) string {
 	r := []rune(s)
@@ -1332,6 +1373,7 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 											Name       string
 											Status     string
 											Conclusion string
+											Title      string
 											CheckSuite struct {
 												App *struct{ DatabaseID int64 }
 											}
@@ -1372,7 +1414,8 @@ func (g *GitHub) PullRequestChecks(ctx context.Context, number int) (Checks, err
 	for _, n := range rollup.Contexts.Nodes {
 		switch n.Typename {
 		case "CheckRun":
-			c := Check{ID: n.CheckRun.DatabaseID, Name: n.CheckRun.Name, State: checkState(n.CheckRun.Status, n.CheckRun.Conclusion), Conclusion: n.CheckRun.Conclusion}
+			c := Check{ID: n.CheckRun.DatabaseID, Name: n.CheckRun.Name, State: checkState(n.CheckRun.Status, n.CheckRun.Conclusion), Conclusion: n.CheckRun.Conclusion,
+				Summary: checkSummary(n.CheckRun.Title, "")}
 			if a := n.CheckRun.CheckSuite.App; a != nil {
 				c.App = a.DatabaseID
 			}
@@ -1536,7 +1579,7 @@ func (g *GitHub) DisableAutoMerge(ctx context.Context, nodeID string) error {
 // created by the merger App, which is why only that App bypasses agent-merge (R16). A revert already
 // open on such a branch by of.By is the one a previous call opened and lost the answer of (F-11):
 // it is returned, never doubled, since a second revert would count twice against the breaker. The
-// list is one page of 100 open pull requests, newest first, where a revert just opened is.
+// list is OpenPullRequests', newest first, where a revert just opened is.
 func (g *GitHub) RevertPR(ctx context.Context, of RevertOf) (Revert, error) {
 	open, err := g.OpenPullRequests(ctx)
 	if err != nil {
@@ -1678,13 +1721,30 @@ func (g *GitHub) BranchActivity(ctx context.Context, branch string) ([]Push, err
 	return out, ErrActivityTruncated
 }
 
-// OpenPullRequests are the repository's open pull requests, one page of 100: the factory App's
-// read of the queue (the merger reads PR state through Merger, not here).
+// maxOpenPRPages bounds OpenPullRequests' read.
+const maxOpenPRPages = 10
+
+// MaxOpenPullRequests is the most pull requests OpenPullRequests returns: a list that long may
+// have more behind it, and a caller that must see every one says so.
+const MaxOpenPullRequests = maxOpenPRPages * 100
+
+// OpenPullRequests are the repository's open pull requests, newest first, at most
+// MaxOpenPullRequests of them (ten pages of 100): the factory App's read of the queue (the merger
+// reads PR state through Merger, not here).
 func (g *GitHub) OpenPullRequests(ctx context.Context) ([]PRSummary, error) {
-	prs, _, err := g.rest.PullRequests.List(ctx, g.owner, g.name, &github.PullRequestListOptions{State: "open", ListOptions: github.ListOptions{PerPage: 100}})
-	g.mark(err)
-	if err != nil {
-		return nil, wrap("list open pull requests", err)
+	var prs []*github.PullRequest
+	opt := &github.PullRequestListOptions{State: "open", ListOptions: github.ListOptions{PerPage: 100}}
+	for range maxOpenPRPages {
+		page, resp, err := g.rest.PullRequests.List(ctx, g.owner, g.name, opt)
+		g.mark(err)
+		if err != nil {
+			return nil, wrap("list open pull requests", err)
+		}
+		prs = append(prs, page...)
+		if resp.NextPage == 0 {
+			break
+		}
+		opt.Page = resp.NextPage
 	}
 	out := make([]PRSummary, 0, len(prs))
 	for _, p := range prs {
@@ -1827,6 +1887,66 @@ func (g *GitHub) DefaultBranchHead(ctx context.Context) (string, error) {
 	return sha, nil
 }
 
+// ResolveRef is ref's commit as a bare sha, one commits read; an empty ref is the default branch's
+// head. Anything but a full lowercase sha is an error, as DefaultBranchHead's.
+func (g *GitHub) ResolveRef(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	if !skills.ValidRef(ref) {
+		return "", fmt.Errorf("forge: %q is not a ref name", ref)
+	}
+	sha, _, err := g.rest.Repositories.GetCommitSHA1(ctx, g.owner, g.name, ref, "")
+	g.mark(err)
+	if err != nil {
+		return "", wrap("resolve "+ref, err)
+	}
+	if !commitSHA.MatchString(sha) {
+		return "", errors.New("forge: the ref did not resolve to a commit sha")
+	}
+	return sha, nil
+}
+
+// readOnly refuses every request that is not a GET or HEAD before it leaves the process, so no
+// write method of a client built over it can reach GitHub (REST writes and GraphQL are POST, PUT,
+// PATCH or DELETE).
+type readOnly struct{ base http.RoundTripper }
+
+// errReadOnly is what a write through Other's client answers.
+var errReadOnly = errors.New("forge: this client reads another repository and never writes")
+
+func (r readOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return nil, errReadOnly
+	}
+	return r.base.RoundTrip(req)
+}
+
+// Other is the same authenticated REST client pointed at another owner/name, for reads of a
+// repository the factory does not own: a trusted skill source (skills design D48). It carries the
+// receiver's installation token, which GitHub honours on any public repository; plan 4 reads no
+// private source, and the caller checks visibility first. No write method may be called on it, and
+// none can succeed: its transport refuses every method but GET and HEAD. repo must be owner/name.
+func (g *GitHub) Other(repo string) (*GitHub, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	if !repoRE.MatchString(repo) || name == "." || name == ".." {
+		return nil, fmt.Errorf("forge: repository %q is not owner/name", repo)
+	}
+	o := &GitHub{api: g.api, plain: g.plain, agent: g.agent, owner: owner, name: name, now: g.now, tokens: g.tokens}
+	hc := o.authed(g.plain)
+	hc.Transport = readOnly{base: hc.Transport}
+	base := o.api.String()
+	var err error
+	if o.rest, err = github.NewClient(github.WithHTTPClient(hc), github.WithURLs(&base, &base),
+		github.WithUserAgent(o.agent)); err != nil {
+		return nil, fmt.Errorf("forge: %w", err)
+	}
+	v4hc := *hc
+	v4hc.Transport = statusRT{base: hc.Transport}
+	o.v4 = githubv4.NewEnterpriseClient(o.api.JoinPath("graphql").String(), &v4hc)
+	return o, nil
+}
+
 // commitSHA is a full lowercase commit id: the one ref FileAtCommit reads at.
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
@@ -1838,6 +1958,82 @@ func (g *GitHub) FileAtCommit(ctx context.Context, sha, path string) (FileConten
 		return FileContent{}, false, fmt.Errorf("forge: read %s: %q is not a 40-hex commit", path, sha)
 	}
 	return g.file(ctx, path, &github.RepositoryContentGetOptions{Ref: sha})
+}
+
+// SubtreeSHA is the tree sha of dir at commit (a 40-hex commit only), from one contents read of its
+// parent; found is false when dir is absent or not a directory there.
+func (g *GitHub) SubtreeSHA(ctx context.Context, commit, dir string) (string, bool, error) {
+	if !commitSHA.MatchString(commit) {
+		return "", false, fmt.Errorf("forge: read %s: %q is not a 40-hex commit", dir, commit)
+	}
+	parent, base := path.Split(strings.Trim(dir, "/"))
+	_, dc, resp, err := g.rest.Repositories.GetContents(ctx, g.owner, g.name, strings.TrimSuffix(parent, "/"),
+		&github.RepositoryContentGetOptions{Ref: commit})
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		g.mark(nil)
+		return "", false, nil
+	}
+	g.mark(err)
+	if err != nil {
+		return "", false, wrap("list "+parent, err)
+	}
+	for _, c := range dc {
+		if c.GetName() == base && c.GetType() == "dir" {
+			return c.GetSHA(), true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// Tree is the git tree sha's entries, recursive or one level; truncated is GitHub's flag that the
+// answer stopped short (100,000 entries or 7 MB).
+func (g *GitHub) Tree(ctx context.Context, sha string, recursive bool) ([]TreeEntry, bool, error) {
+	t, _, err := g.rest.Git.GetTree(ctx, g.owner, g.name, sha, recursive)
+	g.mark(err)
+	if err != nil {
+		return nil, false, wrap("read tree "+sha, err)
+	}
+	out := make([]TreeEntry, 0, len(t.Entries))
+	for _, e := range t.Entries {
+		out = append(out, TreeEntry{Path: e.GetPath(), Mode: e.GetMode(), Type: e.GetType(), SHA: e.GetSHA(), Size: int64(e.GetSize())})
+	}
+	return out, t.GetTruncated(), nil
+}
+
+// maxBlobBytes caps one blob read: 1 MiB is the whole-skill cap, so a larger blob is never a skill file.
+const maxBlobBytes = 1 << 20
+
+// errBlobTooLarge is a blob past maxBlobBytes.
+var errBlobTooLarge = errors.New("blob exceeds the size cap")
+
+// capWriter buffers at most max bytes and fails the write that would pass it.
+type capWriter struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	if c.buf.Len()+len(p) > c.max {
+		return 0, errBlobTooLarge
+	}
+	return c.buf.Write(p)
+}
+
+// Blob is the git blob sha's raw bytes, at most maxBlobBytes; a larger blob is an error and is not
+// buffered past the cap.
+func (g *GitHub) Blob(ctx context.Context, sha string) ([]byte, error) {
+	req, err := g.rest.NewRequest(ctx, http.MethodGet, fmt.Sprintf("repos/%s/%s/git/blobs/%s", g.owner, g.name, sha), nil)
+	if err != nil {
+		return nil, wrap("read blob "+sha, err)
+	}
+	req.Header.Set("Accept", "application/vnd.github.v3.raw")
+	w := &capWriter{max: maxBlobBytes}
+	_, err = g.rest.Do(req, w)
+	g.mark(err)
+	if err != nil {
+		return nil, wrap("read blob "+sha, err)
+	}
+	return w.buf.Bytes(), nil
 }
 
 // file is path at opts' ref (the default branch when nil). The sha is set on ErrNotAFile when

@@ -109,10 +109,11 @@ func emptyDir(name, size string, mem bool) corev1.Volume {
 const mcpPlatformServer = "platform"
 
 // roomToolsReadOnly is the bridge's MCP_READ_ONLY_TOOLS for a run given the room tools: they only
-// append to the room, or read the knowledge base the broker forwards to (EX11). The knowledge tools
-// are always listed: the broker alone decides whether it serves them, and an absent tool is harmless.
+// append to the room, or read the knowledge base the broker forwards to (EX11), or read a skill the
+// run was pinned (skill_load). The knowledge and skill tools are always listed: the broker alone
+// decides whether it serves them, and an absent tool is harmless.
 const roomToolsReadOnly = "platform__room_read,platform__room_post,platform__room_progress," +
-	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get"
+	"platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load"
 
 // mcpBridgePolicy returns MCP_BARE_SERVER and MCP_READ_ONLY_TOOLS for room-bridge. Both harnesses
 // register room-broker under "platform", maku-browser-gate under "browser" and the cluster tools
@@ -228,6 +229,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	ls := r.Annotations[runs.AnnLessons]
 	if runs.ValidLessons(ls) {
 		env = append(env, corev1.EnvVar{Name: "AGENT_LESSONS", Value: ls})
+	}
+	if r.Annotations[runs.AnnSkillsCheckout] == "1" { // D35: a skill request's checkout keeps .agents/skills/
+		env = append(env, corev1.EnvVar{Name: "AGENT_SKILLS_CHECKOUT", Value: "1"})
 	}
 	if forgeAPIDenied(r) { // HR37: the gh wrapper refuses forge reads; the run uses forge_read
 		env = append(env, corev1.EnvVar{Name: "FORGE_READ", Value: "1"})

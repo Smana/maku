@@ -427,6 +427,10 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	// Search rides every implementer claim of a task triaged with it (v3 feature 5, ST9), the loop's
 	// keys only when its loop is on.
 	s.Search = t.Spec.Search && s.Role == "implementer"
+	// A skill request's implementer writes .agents/skills/, so its checkout keeps it (D35), as does a
+	// custom write verifier's, which runs as an implementer with write access already; every other
+	// claim leaves it out (D29).
+	s.SkillsCheckout = t.Spec.SkillRequest != nil && s.Role == "implementer"
 	source := r.pinModel(cfg, t, &s)
 	wf := r.workflow(cfg, t)
 	if eff := cfg.EffortFor(wf, cmp.Or(s.Persona, s.Role)); eff != "" {
@@ -449,6 +453,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	r.plantCanary(cfg, t, &s)         // hardening audit or enforce only (HR7)
 	r.markSafeOutputs(cfg, t, &s)     // the repository's enforceOutputs only (HR14)
 	r.markForgeAPI(cfg, t, &s)        // mode enforce only (HR36)
+	r.pinSkills(ctx, t, &s)           // skills for task runs: read on the default branch, stored on the broker
 	err = r.Runs.Create(ctx, s)
 	unbriefed := false
 	if refusedSchema(err) && s.Role == "reviewer" && s.TaskText != "" && s.TaskURL != "" {
@@ -1377,6 +1382,7 @@ func (r *Reconciler) afterWriter(ctx context.Context, cfg *config.Config, t *v1a
 }
 
 func (r *Reconciler) detectPR(ctx context.Context, t *v1alpha1.Task, run runs.Run) error {
+	first := t.Status.PullRequest == nil
 	n, err := r.gh(ctx).PullRequestForBranch(ctx, "agent/"+t.Name)
 	if err != nil || n == 0 {
 		return err
@@ -1399,6 +1405,7 @@ func (r *Reconciler) detectPR(ctx context.Context, t *v1alpha1.Task, run runs.Ru
 	if err := r.gh(ctx).AddLabels(ctx, pr.Number, labels...); err != nil {
 		return err
 	}
+	r.onSkillRequestPR(ctx, t, first) // after the writes that can fail: a retry counts nothing twice (R8)
 	d, source, tier, tmpl := r.Now().Sub(t.CreationTimestamp.Time), t.Spec.Source.Kind, t.Spec.Budget.Tier, t.Spec.Template
 	record(ctx, func(ctx context.Context) {
 		r.Metrics.TimeToPR(ctx, d, source, tier, tmpl)

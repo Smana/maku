@@ -55,12 +55,12 @@ prompted.
 
 ### Collaborative rooms, complementary to local agents
 
-- **Hand off where you work.** Run `maku setup` once to register the [MCP server](https://maku.build/docs/use/cli/#the-mcp-server)
+- **Hand off where you work.** Run `maku setup` once to register the [MCP server](https://maku.build/docs/use/interfaces/cli/#the-mcp-server)
   and handoff skill for Claude Code, OpenCode, Cursor, Codex, Copilot, and Gemini;
-  [Slack](https://maku.build/docs/use/slack/) and GitHub labels (`factory/ready`) feed the same workflow.
-- **Watch, steer, and approve.** Follow live tool calls in the [Web UI](https://maku.build/docs/use/web-ui/) or
-  [`maku` CLI](https://maku.build/docs/use/cli/), redirect an agent mid-run, approve sensitive actions from raw diffs,
-  or [fork a room](https://maku.build/docs/use/web-ui/#the-room-page) from any event.
+  [Slack](https://maku.build/docs/use/interfaces/slack/) and GitHub labels (`factory/ready`) feed the same workflow.
+- **Watch, steer, and approve.** Follow live tool calls in the [Web UI](https://maku.build/docs/use/interfaces/web-ui/) or
+  [`maku` CLI](https://maku.build/docs/use/interfaces/cli/), redirect an agent mid-run, approve sensitive actions from raw diffs,
+  or [fork a room](https://maku.build/docs/use/interfaces/web-ui/#the-room-page) from any event.
 - **Agents that check each other.** Pair an implementer with a reviewer (optionally on a second
   model family), add a test-first tester, or split large tasks automatically.
 
@@ -70,19 +70,29 @@ prompted.
   and logs its verdict while humans merge.
 - **Promote by policy.** Only classes you explicitly mark `live` in GitOps merge automatically, and
   only when diff shape, paths, size, reviewer verdict, and required CI checks all hold
-  ([merge policies](https://maku.build/docs/use/merge-policies/)).
+  ([merge policies](https://maku.build/docs/use/automation/merge-policies/)).
 - **Revert breaker.** After a merge, Maku watches the default branch; a red build opens a revert PR
   and trips a breaker that pauses the class.
-- **Scheduled upkeep routines.** Opt-in [upkeep routines](https://maku.build/docs/use/upkeep-routines/) run recurring
+- **Scheduled upkeep routines.** Opt-in [upkeep routines](https://maku.build/docs/use/automation/upkeep-routines/) run recurring
   hygiene (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`,
   or custom `Routine` CRDs) inside an isolated daily upkeep budget, open-PR cap, and yield breaker.
 
-### Repository lessons (in development)
+### Repository lessons
 
 - **Teach once, where the correction happens.** `/factory remember <rule>` on a pull request, or
-  **Remember this** in a room, and the next run on that repository is told. Every use is listed in the
-  room, and a lesson stops in one step. Being built in slices; not in a release yet
-  ([design](docs/superpowers/specs/2026-12-01-learning-teach-first-design.md)).
+  **Remember this** in a room, and the next run on that repository is told. Every recall is listed in
+  the room, lessons stop in one step, and maintainers can codify proven rules into steering notes or
+  skills ([repository lessons](https://maku.build/docs/use/learning/lessons/)).
+
+### Run skills
+
+- **Versioned in Git, pinned from the default branch.** Opt in any `.agents/skills/<name>/SKILL.md`
+  with `metadata.maku-roles` (`implementer`, `tester`, `reviewer`); runs load skills on demand
+  through `skill_load`, execute companion scripts read-only from the pinned commit, and honour an
+  immediate maintainer stop ([skills for task runs](https://maku.build/docs/use/learning/skills/)).
+- **Scanned and human-merged.** Every pull request touching `.agents/skills/` is held for a human
+  and statically scanned by SkillSpector in a zero-network Job (`maku/skill-scan`), while the
+  **Skills** tab surfaces history-backed recommendations ([skill security scan](https://maku.build/docs/use/learning/skill-security-scan/)).
 
 ## How it works
 
@@ -105,6 +115,7 @@ flowchart LR
 | `maku-harness` | The run container image executing the agent harness (OpenCode / OpenHands) and `gh` |
 | `maku-run-controller` | Turns an `AgentRun` into a sandboxed pod with per-run network policies on any Kubernetes cluster |
 | `maku-slack` | Optional Slack App for thread intake, proposals, and approval notifications |
+| `maku-skillspector` | Ephemeral zero-network Kubernetes Job image running static SkillSpector scans on skill pull requests |
 | `maku` | Terminal CLI for developers and operators, plus the stdio MCP relay for local coding agents |
 
 Details, ports, and trust boundaries are in [Architecture](https://maku.build/docs/concepts/architecture/).
@@ -167,7 +178,7 @@ Looking for a full GitOps reference deployment alongside optional self-hosted GP
 |---|---|
 | Evaluating Maku | [Quickstart](https://maku.build/docs/get-started/quickstart/) · [Interactive Room Replay](https://maku.build/demo/) · [Tier-1 Pilot](https://maku.build/docs/get-started/pilot/) · [Alternatives](https://maku.build/docs/concepts/alternatives/) |
 | Installing on Kubernetes | [Install on your cluster](https://maku.build/docs/install/) · [The database](https://maku.build/docs/install/database/) · [Model gateway](https://maku.build/docs/install/gateway/) |
-| Using Maku day to day | [User guide](https://maku.build/docs/guide/) · [Web UI](https://maku.build/docs/use/web-ui/) · [`maku` CLI](https://maku.build/docs/use/cli/) · [Merge policies](https://maku.build/docs/use/merge-policies/) · [Upkeep routines](https://maku.build/docs/use/upkeep-routines/) |
+| Using Maku day to day | [Workflow guide](https://maku.build/docs/use/workflow/) · [Web UI](https://maku.build/docs/use/interfaces/web-ui/) · [`maku` CLI](https://maku.build/docs/use/interfaces/cli/) · [Lessons & skills](https://maku.build/docs/use/learning/) · [Merge policies](https://maku.build/docs/use/automation/merge-policies/) · [Upkeep routines](https://maku.build/docs/use/automation/upkeep-routines/) |
 | Reviewing architecture & security | [Architecture](https://maku.build/docs/concepts/architecture/) · [Security](https://maku.build/docs/concepts/security/) · [Room log](https://maku.build/docs/reference/room-log/) · [Architecture decisions](https://maku.build/docs/decisions/) |
 | Operating in production | [Operations](https://maku.build/docs/operate/) · [Observability](https://maku.build/docs/install/observability/) · [Integration](https://maku.build/docs/install/integration/) |
 | Contributing | [AGENTS.md](AGENTS.md) · [Development](https://maku.build/docs/contributing/development/) |

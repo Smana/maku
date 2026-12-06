@@ -90,7 +90,8 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		}
 		nonce := r.Nonce()
 		ls := r.recallFor(ctx, t, "implementer")
-		text := resumed(t, trigger) + FirstBriefWithRoutineHistoryLessons(t, nonce, sc, rp, history, ls)
+		sr := r.hydrateSkillRequest(ctx, cfg, t)
+		text := resumed(t, trigger) + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		s := r.implementerSpec(cfg, t, text)
 		s.Lessons = lessonIDs(ls)

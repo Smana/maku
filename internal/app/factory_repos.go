@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
+	"github.com/Smana/maku/internal/factory/skillremove"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/httpx"
@@ -42,8 +43,12 @@ type mergerScope struct{ needs, rerun, label, status bool }
 
 func mergerScopeFor(cfg *config.Config, repository string) mergerScope {
 	return mergerScope{needs: cfg.RepositoryFor(repository).NeedsMerger(), rerun: cfg.AnyCheckReruns(),
-		label: cfg.AnyLive() || cfg.AnyMonitored(), status: cfg.AnyGateStatus()}
+		label: cfg.AnyLive() || cfg.AnyMonitored(), status: mergerPostsStatus(cfg)}
 }
+
+// mergerPostsStatus is whether the merger App posts a commit status, so its token asks
+// statuses: write: maku/merge-gate under merge.gateStatus, or maku/skill-scan under skillScan.
+func mergerPostsStatus(cfg *config.Config) bool { return cfg.AnyGateStatus() || cfg.SkillScan.Enabled }
 
 // repoConns holds a connection pair per served repository, keyed by GitHub's case-insensitive
 // name. Every lookup that misses answers "no connection", so nothing acts on an unlisted one. The
@@ -239,6 +244,32 @@ func (c *repoConns) writeGit(name string) (promote.Git, bool) {
 		return nil, false
 	}
 	return rc.gh, true
+}
+
+// skillRemoveGit is name's connection for a removal pull request: writeGit's (the merger when
+// connected, else the factory App), which must also read trees and write commits.
+func (c *repoConns) skillRemoveGit(name string) (skillremove.Git, bool) {
+	g, ok := c.writeGit(name)
+	if !ok {
+		return nil, false
+	}
+	sg, ok := g.(skillremove.Git)
+	return sg, ok
+}
+
+// skillRemover is reconciler.SkillRemover over the repositories' write connections (D44).
+type skillRemover struct{ conns *repoConns }
+
+var _ reconciler.SkillRemover = skillRemover{}
+
+// RemoveSkill opens, or finds open, repository's pull request removing name; skillremove.ErrOff
+// when the repository has no write connection.
+func (s skillRemover) RemoveSkill(ctx context.Context, repository, name string, issue int, evidence string) (skillremove.Result, error) {
+	g, ok := s.conns.skillRemoveGit(repository)
+	if !ok {
+		return skillremove.Result{}, skillremove.ErrOff
+	}
+	return skillremove.Open(ctx, g, name, issue, evidence)
 }
 
 // fenceFile reads repository's fence file through its factory App (contents: read).

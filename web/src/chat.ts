@@ -16,6 +16,7 @@ import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./rend
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
+import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
 function el(tag: string, cls: string, text?: string): HTMLElement {
@@ -449,6 +450,34 @@ function sysline(ev: RoomEvent): HTMLElement {
   return row;
 }
 
+const short = (c: unknown) => (typeof c === "string" && c ? ` (${c.slice(0, 7)})` : "");
+
+// skillLine is the one line a skills_pinned or skill_loaded message reads as, from its structured
+// `skill` field; the broker's own text when the field is missing or has no known shape.
+export function skillLine(p: any): string {
+  const s = p?.skill;
+  if (p?.kind === "skill_loaded" && typeof s?.name === "string") return `Skill loaded: ${s.name}${short(s.commit)}`;
+  if (p?.kind === "skills_pinned" && s && typeof s === "object") {
+    const role = typeof s.role === "string" && s.role ? s.role : "the run";
+    const offered = Array.isArray(s.offered) ? s.offered.filter((n: unknown) => typeof n === "string") : [];
+    const refused = Array.isArray(s.refused) ? s.refused.filter((r: any) => typeof r?.name === "string") : [];
+    const parts: string[] = [];
+    if (offered.length) parts.push(`Skills offered to ${role}: ${offered.join(", ")}${short(s.commit)}`);
+    if (refused.length) parts.push(`refused: ${refused.map((r: any) => `${r.name}${typeof r.code === "string" && r.code ? ` (${REFUSALS[r.code] ?? r.code})` : ""}`).join(", ")}`);
+    if (parts.length) return parts.join(" · ");
+    return s.outcome === "unavailable" ? `Skills for ${role}: unavailable` : `Skills for ${role}: none`;
+  }
+  return String(p?.text ?? "");
+}
+
+// skillNote renders a broker message about skills as a slim system line (textContent only).
+function skillNote(ev: RoomEvent): HTMLElement {
+  const row = el("div", `sys sys-skill mk-${cls(ev.payload?.kind)}`, skillLine(ev.payload));
+  row.dataset.seq = String(ev.seq);
+  row.append(time(ev.ts));
+  return row;
+}
+
 // handoff renders work passing between roles: its line, then the agent's summary
 // as markdown (untrusted, T10).
 function handoff(ev: RoomEvent): HTMLElement {
@@ -602,6 +631,10 @@ export class ChatView {
     };
     switch (ev.type) {
       case "message":
+        if (!ev.actor.role && ev.actor.kind !== "human" && (p.kind === "skills_pinned" || p.kind === "skill_loaded")) {
+          this.put(ev.seq, skillNote(ev), "member");
+          break;
+        }
         // An agent's message opens a step; anyone else's closes the one open.
         this.put(ev.seq, this.tools(bubble(ev, this.clips, you), ev.seq), ev.actor.kind === "agent" ? "owner" : "break");
         break;

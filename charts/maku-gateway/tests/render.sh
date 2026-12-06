@@ -166,7 +166,7 @@ yeq "$(be mistral-mistral-light) | [.spec.policies.ai.transformations[] | .field
 yeq "$(be anthropic-tier-light) | (.spec.ai.provider | keys | join(\",\")) + \" \" + .spec.policies.ai.modelAliases.\"tier-light\"" \
   'anthropic claude-haiku-5-5' 'the native anthropic provider'
 yeq "[select(.kind == \"AgentgatewayBackend\") | .metadata.name] | sort | join(\",\")" \
-  'anthropic-agent-default,anthropic-tier-frontier,anthropic-tier-light,anthropic-tier-standard,mistral-mistral-light,mistral-mistral-standard,moonshot-kimi-frontier,zai-agent-default,zai-planner,zai-tier-frontier,zai-tier-light,zai-tier-standard' \
+  'anthropic-agent-default,anthropic-tier-frontier,anthropic-tier-light,anthropic-tier-standard,mistral-mistral-light,mistral-mistral-standard,moonshot-kimi-frontier,zai-agent-default,zai-planner,zai-recommender,zai-tier-frontier,zai-tier-light,zai-tier-standard' \
   'one backend per alias row and per client'
 r='maku-models-public-kimi-frontier'
 # Exact paths only: with the gateway's key, a caller reaches the provider's chat endpoint and nothing else.
@@ -180,9 +180,9 @@ yeq "$(rpol $r) | .spec.traffic.authorization.action + \" \" + (.spec.traffic.au
   'Require "maku-gateway.public.kimi-frontier" in jwt.aud,jwt.sub.matches("^system:serviceaccount:agents:run-[a-z2-7]{8}$")' \
   "the route requires the alias's audience and, again, a run's subject"
 yeq "[select(.kind == \"HTTPRoute\") | .metadata.name] | sort | join(\",\")" \
-  'maku-clients-planner,maku-models-internal-agent-default,maku-models-internal-list,maku-models-internal-tier-frontier,maku-models-internal-tier-light,maku-models-internal-tier-standard,maku-models-public-agent-default,maku-models-public-kimi-frontier,maku-models-public-list,maku-models-public-mistral-light,maku-models-public-mistral-standard,maku-models-public-tier-frontier,maku-models-public-tier-light,maku-models-public-tier-standard' \
+  'maku-clients-planner,maku-clients-recommender,maku-models-internal-agent-default,maku-models-internal-list,maku-models-internal-tier-frontier,maku-models-internal-tier-light,maku-models-internal-tier-standard,maku-models-public-agent-default,maku-models-public-kimi-frontier,maku-models-public-list,maku-models-public-mistral-light,maku-models-public-mistral-standard,maku-models-public-tier-frontier,maku-models-public-tier-light,maku-models-public-tier-standard' \
   "a route per listener's alias rows, none for an alias the listener does not serve"
-yeq "[select(.kind == \"AgentgatewayPolicy\" and .spec.targetRefs[0].kind == \"HTTPRoute\" and .spec.traffic.authorization != null)] | length" 12 'every alias and client route requires its audience'
+yeq "[select(.kind == \"AgentgatewayPolicy\" and .spec.targetRefs[0].kind == \"HTTPRoute\" and .spec.traffic.authorization != null)] | length" 13 'every alias and client route requires its audience'
 yeq "$(route maku-models-public-list) | [.spec.rules[0].matches[] | .path.type + \" \" + .path.value] | join(\",\")" \
   'Exact /m/agent-default/v1/models,Exact /m/kimi-frontier/v1/models,Exact /m/mistral-light/v1/models,Exact /m/mistral-standard/v1/models,Exact /m/tier-frontier/v1/models,Exact /m/tier-light/v1/models,Exact /m/tier-standard/v1/models' \
   "a model listing is matched exactly, per alias"
@@ -192,6 +192,10 @@ yeq "$(route maku-clients-planner) | .spec.parentRefs[0].sectionName + \" \" + .
   'clients /clients/planner/v1/chat/completions zai-planner' "the planner's route on the clients listener"
 yeq "$(be zai-planner) | ([.spec.policies.ai.transformations[] | .field + \"=\" + .expression] | join(\",\")) + \" \" + .spec.policies.ai.modelAliases.\"tier-frontier\"" \
   'model="tier-frontier" glm-5.3' 'the planner forced to tier-frontier, mapped to glm-5.3'
+yeq "$(route maku-clients-recommender) | .spec.parentRefs[0].sectionName + \" \" + (.spec.rules[0].matches | map(.path.value) | join(\",\"))" \
+  'clients /clients/recommender/v1/chat/completions' "the recommender's route on the clients listener matches chat/completions only"
+yeq "$(rpol maku-clients-recommender) | .spec.traffic.authorization.policy.matchExpressions | join(\",\")" \
+  '"maku-gateway.client.recommender" in jwt.aud,jwt.sub == "system:serviceaccount:maku:room-broker"' "the recommender's route requires its audience and the broker's subject"
 yeq "$(rpol maku-clients-planner) | .spec.traffic.authorization.policy.matchExpressions | join(\",\")" \
   '"maku-gateway.client.planner" in jwt.aud,jwt.sub == "system:serviceaccount:maku:room-broker"' "the planner's route requires its audience and the broker's subject"
 cat="$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-model-catalog") | .data."catalog.json"' - <<<"$out")"

@@ -48,6 +48,8 @@ type Fake struct {
 	commitChecks    map[string][]forge.Check
 	annotations     map[int64][]forge.Annotation
 	annotationErr   map[int64]error
+	runSummaries    map[int64]string
+	runSummaryReads []int64
 	ancestors       map[string][]string
 	commits         map[int][]forge.Commit
 	commitsCut      map[int]bool
@@ -84,6 +86,7 @@ type Fake struct {
 	calls        []string
 	merged       []forge.MergedPull
 	pullFiles    map[int][]forge.FilePatch
+	compareFiles map[string][]forge.FilePatch // CompareFiles' answer, keyed "<base>...<head>"
 	blame        map[string][]forge.BlameRange
 	blameCalls   int
 	mergedErr    error
@@ -459,6 +462,12 @@ func (f *Fake) PullRequestForBranch(_ context.Context, branch string) (int, erro
 	return f.branches[branch], nil
 }
 
+// PullRequestForBranchInto implements the forge's PullRequestForBranchInto: the fake keeps one pull
+// request per branch, whatever its base.
+func (f *Fake) PullRequestForBranchInto(ctx context.Context, branch, _ string) (int, error) {
+	return f.PullRequestForBranch(ctx, branch)
+}
+
 // ClosePR implements the forge's ClosePR. The stored pull request, if any, reads CLOSED after it.
 func (f *Fake) ClosePR(_ context.Context, n int) error {
 	f.mu.Lock()
@@ -714,6 +723,34 @@ func (f *Fake) DeleteBranch(_ context.Context, branch string) error {
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "delete-branch "+branch)
 	delete(f.branches, branch)
+	return nil
+}
+
+// DeleteFiles implements the forge's DeleteFiles, recorded in Calls as "delete-files <base> <paths,>
+// <message>"; it answers the fixed sha DeletedCommit.
+func (f *Fake) DeleteFiles(_ context.Context, base string, paths []string, message string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "delete-files "+base+" "+strings.Join(paths, ",")+" "+message)
+	return DeletedCommit, nil
+}
+
+// DeletedCommit is the commit sha the fake's DeleteFiles answers.
+const DeletedCommit = "4444444444444444444444444444444444444444"
+
+// CreateBranchAt implements the forge's CreateBranchAt, recorded in Calls as "create-branch-at
+// <branch> <sha>"; a branch that already exists answers forge.ErrBranchExists.
+func (f *Fake) CreateBranchAt(_ context.Context, branch, sha string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "create-branch-at "+branch+" "+sha)
+	if _, ok := f.branches[branch]; ok {
+		return forge.ErrBranchExists
+	}
+	if f.branches == nil {
+		f.branches = map[string]int{}
+	}
+	f.branches[branch] = 0
 	return nil
 }
 
@@ -1176,6 +1213,35 @@ func (f *Fake) CheckAnnotations(_ context.Context, id int64) ([]forge.Annotation
 	return slices.Clone(f.annotations[id]), f.annotationErr[id]
 }
 
+// CheckRunSummary implements the Merger's CheckRunSummary: SetCheckRunSummary's text, else an error.
+func (f *Fake) CheckRunSummary(_ context.Context, id int64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runSummaryReads = append(f.runSummaryReads, id)
+	s, ok := f.runSummaries[id]
+	if !ok {
+		return "", fmt.Errorf("forgetest: no check run %d", id)
+	}
+	return s, nil
+}
+
+// SetCheckRunSummary sets what CheckRunSummary answers for the check run id.
+func (f *Fake) SetCheckRunSummary(id int64, summary string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runSummaries == nil {
+		f.runSummaries = map[int64]string{}
+	}
+	f.runSummaries[id] = summary
+}
+
+// CheckRunSummaryReads is the check run ids CheckRunSummary was asked for, in order.
+func (f *Fake) CheckRunSummaryReads() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.runSummaryReads)
+}
+
 // SetAncestors sets the commits each sha descends from (or is), as IsAncestor answers.
 func (f *Fake) SetAncestors(sha string, ancestors ...string) {
 	f.mu.Lock()
@@ -1496,6 +1562,41 @@ func (f *Fake) PullFiles(_ context.Context, n int) ([]forge.FilePatch, error) {
 		return nil, fmt.Errorf("pull request %d files not set", n)
 	}
 	return slices.Clone(fs), nil
+}
+
+// SetCompareFiles sets what CompareFiles answers for base...head.
+func (f *Fake) SetCompareFiles(base, head string, fs ...forge.FilePatch) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.compareFiles == nil {
+		f.compareFiles = map[string][]forge.FilePatch{}
+	}
+	f.compareFiles[base+"..."+head] = fs
+}
+
+// CompareFiles implements GitHub's CompareFiles; a pair never set is an error.
+func (f *Fake) CompareFiles(_ context.Context, base, head string) ([]forge.FilePatch, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fs, ok := f.compareFiles[base+"..."+head]
+	if !ok {
+		return nil, fmt.Errorf("compare %s...%s not set", base, head)
+	}
+	return slices.Clone(fs), nil
+}
+
+// CommitStatus implements GitHub's CommitStatus: the newest status of statusContext SetStatus
+// recorded on sha.
+func (f *Fake) CommitStatus(_ context.Context, sha, statusContext string) (forge.Status, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ss := f.statuses[sha]
+	for i := len(ss) - 1; i >= 0; i-- {
+		if ss[i].Context == statusContext {
+			return ss[i], true, nil
+		}
+	}
+	return forge.Status{}, false, nil
 }
 
 // SetBlame sets the blame ranges of path at the parent of mergeSHA.

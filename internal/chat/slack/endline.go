@@ -238,7 +238,7 @@ func stepUpLine(e webhook.Event) string {
 func stepUpReasonWords(reason string) string {
 	switch reason {
 	case "stalled":
-		return "a run that committed nothing"
+		return "a run that made no new commit"
 	case "budget-run":
 		return "the run's budget was spent"
 	case "budget-task":

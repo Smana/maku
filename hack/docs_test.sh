@@ -95,4 +95,9 @@ if grep -q 'r.md\|m-ok.md\|b.md' <<<"$(findings)"; then echo "unexpected match: 
 awk 'BEGIN{printf "---\ntitle: \"Y\"\ndiataxis: how-to\n---\n\n"; for(i=0;i<1600;i++) printf "word "; printf "\n"}' > "$tmp/docs/y.md"
 out=$(hack/docs.sh "$tmp/docs/y.md" 2>&1 || true)
 grep -q 'y.md: over ceiling: 1600 words, how-to allows 1500' <<<"$out"
+# Raw relative .md links inside website/content/docs/ must fail (Hugo emits literal .md 404s).
+printf '# Ref\n\nSee [other](other.md).\n' > "$tmp/website/content/docs/concepts/rawlink.md"
+printf '# Other\n' > "$tmp/website/content/docs/concepts/other.md"
+out=$(hack/docs.sh "$tmp/website/content/docs/concepts/rawlink.md" 2>&1 || true)
+grep -q 'concepts/rawlink.md:3: raw .md link in Hugo docs (use relref): other.md' <<<"$out" || { echo "missed raw .md link: $out"; exit 1; }
 echo ok

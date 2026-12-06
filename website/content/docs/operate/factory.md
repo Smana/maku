@@ -222,8 +222,8 @@ output types, on the run-controller.
    open. With no repository at `mode: enforce` nothing changes.
 2. **The broker's token.** The `maku` chart's `broker.hardening.forgeRead.audience: agent-factory`
    (it needs `broker.factoryURL`), and a NetworkPolicy from the broker to the factory API.
-3. **The factory's principal.** `api.systemIssuer`, `api.systemJWKS`, and `api.systemPrincipals`
-   mapping the broker's ServiceAccount to `system:broker`.
+3. **The factory's principal.** `api.systemIssuer` and `api.systemJWKS`, or
+   `api.systemIssuerMode: tokenreview`; `api.systemPrincipals` maps the broker's ServiceAccount to `system:broker`.
 4. **The role permissions.** `forge_read` in every role's.
 5. **The mode.** `hardening.repositories.<repo>.mode: enforce`, and restart the factory.
 
@@ -403,7 +403,7 @@ Delivery and disabled-subscriber series (`maku_rooms_webhook_deliveries_total`, 
 
 ## Intents in shadow
 
-Stage 1 of [natural-language intents]({{< relref "/docs/use/slack.md#understanding-a-reply" >}}): the classifier runs on one channel, the thread keeps today's unknown line, and a person labels what it saw before anything acts on a label. The switch is off everywhere until each step below is done.
+Stage 1 of [natural-language intents]({{< relref "/docs/reference/slack.md#understanding-a-reply" >}}): the classifier runs on one channel, the thread keeps today's unknown line, and a person labels what it saw before anything acts on a label. The switch is off everywhere until each step below is done.
 
 1. **Host.** The gateway's `classifier` client and its key (alias `tier-light`), mounted where `human.chat.intents.apiKeyFile` names it. Set `human.chat.intents` on the broker with `mode: shadow` ([broker fields]({{< relref "/docs/reference/config.md#broker-fields" >}})). Check that the broker lists `intent_classify` for the App and for nobody else.
 2. **Turn on.** In the App's config, one channel: `intents: shadow`, and `collectReplies: true` only with that channel's agreement.
@@ -413,7 +413,7 @@ Stage 1 of [natural-language intents]({{< relref "/docs/use/slack.md#understandi
 6. **Tune.** `minConfidence` (0.7), `confirmTTL` (10 minutes) and `maxInputChars` (2,000) are config, not code: set them from the unknown share and, once confirms exist, the cancelled-plus-expired share.
 7. **Go live, or off.** Stage 2 is the broker's `mode: on` with `intents: on` on the channel: a label answers a read or draws a write's confirmation, never the act. `intents: off` stops tier 1 on the next config load; unsetting `human.chat.intents` removes the tool. A DM follows the broker's mode. Stored samples stay until their retention.
 
-**Pre-flight after a move.** Any Slack session after the App moved (a cloud move, a new domain) starts by pressing one proposal's Confirm: `maku_slack_app_requests_total{route="interactions"}` must rise. The Interactivity request URL is a [setting of its own]({{< relref "/docs/use/slack.md#manifest" >}}); stale, a press gets Slack's `could not handle this payload` while events still arrive.
+**Pre-flight after a move.** Any Slack session after the App moved (a cloud move, a new domain) starts by pressing one proposal's Confirm: `maku_slack_app_requests_total{route="interactions"}` must rise. The Interactivity request URL is a [setting of its own]({{< relref "/docs/reference/slack.md#manifest" >}}); stale, a press gets Slack's `could not handle this payload` while events still arrive.
 
 ## Finished rooms close
 

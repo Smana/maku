@@ -629,3 +629,37 @@ describe("ChatView task amendments", () => {
     expect(el.querySelector(".chip-amended")).toBeNull();
   });
 });
+
+describe("ChatView skill lines", () => {
+  const broker = { kind: "system", id: "system:broker" };
+  const sha = "ebf5fd1" + "0".repeat(33);
+  it("shows a pin as one inert line naming the offered skills", () => {
+    const { el } = view([ev(1, "message", { kind: "skills_pinned", text: "<img src=x onerror=1>", skill: { role: "implementer", commit: sha, offered: ["module-interface", "b"] }, delivery: "none" }, broker)]);
+    const row = el.querySelector<HTMLElement>(".sys-skill")!;
+    expect(row.textContent).toContain("Skills offered to implementer: module-interface, b (ebf5fd1)");
+    expect(el.querySelector(".bubble")).toBeNull();
+    inert(el);
+  });
+  it("says none for an empty pin and lists refusals", () => {
+    const { el } = view([
+      ev(1, "message", { kind: "skills_pinned", text: "t", skill: { role: "reviewer", commit: sha, outcome: "empty" } }, broker),
+      ev(2, "message", { kind: "skills_pinned", text: "t", skill: { role: "reviewer", commit: sha, offered: ["a"], refused: [{ name: "big", code: "skill_md_too_large" }, { name: "x", code: "too_big" }] } }, broker),
+    ]);
+    const rows = [...el.querySelectorAll(".sys-skill")].map((r) => r.textContent);
+    expect(rows[0]).toContain("Skills for reviewer: none");
+    expect(rows[1]).toContain("refused: big (SKILL.md is over 32 KiB), x (too_big)");
+  });
+  it("shows a load, and falls back to the text without the skill field", () => {
+    const { el } = view([
+      ev(1, "message", { kind: "skill_loaded", text: "t", skill: { name: "module-interface", commit: sha } }, broker),
+      ev(2, "message", { kind: "skill_loaded", text: "Loaded skill z." }, broker),
+    ]);
+    const rows = [...el.querySelectorAll(".sys-skill")].map((r) => r.textContent);
+    expect(rows[0]).toContain("Skill loaded: module-interface (ebf5fd1)");
+    expect(rows[1]).toContain("Loaded skill z.");
+  });
+  it("leaves a human's message of that kind a bubble", () => {
+    const { el } = view([ev(1, "message", { kind: "skill_loaded", text: "hi" }, { kind: "human", id: "human:me" })]);
+    expect(el.querySelector(".sys-skill")).toBeNull();
+  });
+});

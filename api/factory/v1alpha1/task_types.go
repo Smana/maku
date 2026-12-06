@@ -204,6 +204,10 @@ type TaskSpec struct {
 	// Learning carries per-task learning controls fixed at creation (Q31).
 	// +optional
 	Learning *TaskLearning `json:"learning,omitempty"`
+	// SkillRequest is a maintainer's request for a repository skill, read at intake from the
+	// issue's first lines (skills design D15). Set, the task is of the built-in class skill.
+	// +optional
+	SkillRequest *TaskSkillRequest `json:"skillRequest,omitempty"`
 }
 
 // TaskLearning records per-task learning controls fixed at creation (Q31).
@@ -212,6 +216,33 @@ type TaskLearning struct {
 	// repository's currently promoted factory variant; it is not the pre-learning baseline.
 	// +optional
 	WithoutRecall bool `json:"withoutRecall,omitempty"`
+}
+
+// SkillRequestGenerate is TaskSkillRequest.Kind for a generated skill (skills design D14).
+const SkillRequestGenerate = "generate"
+
+// SkillRequestRemove is TaskSkillRequest.Kind for a removal (run skills plan 4, D44).
+const SkillRequestRemove = "remove"
+
+// TaskSkillRequest is a skill request as intake parsed it (internal/factory/skillrequest).
+type TaskSkillRequest struct {
+	// Kind is generate, import or remove.
+	// +kubebuilder:validation:Enum=generate;import;remove
+	Kind string `json:"kind"`
+	// The maintainer's sentence, for generate.
+	// +kubebuilder:validation:MaxLength=1024
+	// +optional
+	Sentence string `json:"sentence,omitempty"`
+	// Lesson numbers to codify into the skill, for generate.
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:Minimum=1
+	// +optional
+	Lessons []int `json:"lessons,omitempty"`
+	// Name is the skill to remove, for remove.
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`
+	// +optional
+	Name string `json:"name,omitempty"`
 }
 
 // SourceKindRoutine is Source.Kind for a scheduled or manual upkeep routine task.

@@ -1,4 +1,4 @@
-# Slack v5 alongside the broker and the factory (docs/use/slack.md#install), layered over your
+# Slack v5 alongside the broker and the factory (https://maku.build/docs/use/interfaces/slack/), layered over your
 # production or Tier-1 Pilot values file.
 #
 # One toggle (`global.slack`) wires both maku (broker `human.chat.providers.slack`) and maku-slack

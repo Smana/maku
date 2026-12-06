@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -63,6 +64,7 @@ import (
 	"github.com/Smana/maku/internal/factory/reconciler"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/factory/skillpin"
 	"github.com/Smana/maku/internal/factory/stages"
 	"github.com/Smana/maku/internal/factory/statuswriter"
 	"github.com/Smana/maku/internal/factory/taskid"
@@ -564,11 +566,28 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		rc.Created = perRun.Ensure // the first token, right after the claim exists (plan PR5)
 	}
 	perms := conns.permissions(cfg.API.Access)
+	skillReader := &skillpin.Reader{Now: time.Now, Sources: func(repo string) (skillpin.Source, bool) {
+		c, ok := conns.get(repo)
+		if !ok || c.gh == nil {
+			return nil, false // never a typed-nil *forge.GitHub (C24)
+		}
+		return c.gh, true
+	}}
 	rec := &reconciler.Reconciler{Kind: cfg.Runs.Kind, Client: mgr.GetClient(), Ledger: ledgers, Namespace: ns, Cfg: live, Clients: conns.task, Owned: fenced.Owned,
-		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Lessons: broker,
+		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Evidence: broker, Lessons: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
-		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor}
+		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
+		SkillPins: broker, SkillStops: broker, Skills: skillReader, SkillRequests: broker, SkillMetrics: m}
+	// D48: a skill draft is offered the trusted sources' skills, read through its repository's
+	// connection, read-only. The reconciler reads skills.trustedSources live: an empty list reads nothing.
+	sources := &skillSourceResolvers{conn: func(repo string) (*forge.GitHub, bool) {
+		c, ok := conns.get(repo)
+		return c.gh, ok && c.gh != nil
+	}}
+	rec.SkillSources = sources.For
+	// D44: a skill: remove request's pull request, the factory's own commit over writeGit.
+	rec.SkillRemover = skillRemover{conns: conns}
 	if cfg.PolicyManagement.Manages() { // stage 5: grants read from the broker, never cached
 		rec.Grants = broker
 	}
@@ -625,11 +644,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if err != nil {
 		return err
 	}
-	var systemsV *authn.Verifier
-	if cfg.API.SystemIssuer != "" {
-		if systemsV, err = authn.NewVerifier(ctx, cfg.API.SystemIssuer, cfg.API.SystemJWKS); err != nil {
-			return err
-		}
+	systemsV, err := factorySystems(ctx, cfg.API, clusterTokenReviews)
+	if err != nil {
+		return err
 	}
 	clientIDs := func() []string { // re-read: the ExternalSecret may rotate a rebuilt client
 		out := make([]string, 0, len(cfg.API.ClientIDFiles))
@@ -645,7 +662,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	people, _ := access.(api.PersonResolver) // D1: the login the write check reads is the person charged
 	auth := &api.Authenticator{Humans: humansV, Groups: groups, ClientIDs: clientIDs,
 		Systems: systemsV, SystemAllow: cfg.API.SystemPrincipals,
-		TokenUse: cfg.API.EffectiveTokenUse(), RolesClaim: cfg.API.RolesClaim, RolesRefused: m.HumanRolesClaimRefused}
+		TokenUse: cfg.API.EffectiveTokenUse(), RolesClaim: cfg.API.RolesClaim, RolesRefused: m.HumanRolesClaimRefused, Log: log}
 	if cfg.API.EffectivePreset() == config.PresetGeneric {
 		auth.Generic = true
 		auth.Audience = apiAudience(cfg.API) // the zitadel preset's human path pins the client alone, as before
@@ -711,6 +728,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if hardened != nil {
 		apiSrv.Trust = hardened.Policies
 	}
+	apiSrv.Skills = skillReader     // the Skills tab's reads, same reader and cache as the pins (run skills plan 2)
 	apiSrv.Writers = perms.CanWrite // a factory/vouch from a writer who is not a maintainer (v2 D5)
 	// Hardening H5 (HR41): readiness, computed afresh on every read, from the live settings, the
 	// minter's role table and the broker's drills. The API and the Evidence page show it, the leader
@@ -840,7 +858,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			return nil, false
 		}
 		return &intake.IssuePoller{Forge: c.gh, Client: mgr.GetClient(), Namespace: ns, Cfg: live,
-			Repository: name, Demo: cfg.Demo, Errors: m, Log: log.With("repository", name), Stopped: stopped, Owned: fenced.Owned, Ledger: ledgers,
+			Repository: name, Demo: cfg.Demo, Errors: m, Skills: m, Log: log.With("repository", name), Stopped: stopped, Owned: fenced.Owned, Ledger: ledgers,
 			CanWrite:      func(ctx context.Context, login string) (bool, error) { return perms.CanWrite(ctx, name, login) },
 			HandoffStarts: handoffStarts(broker), Logins: logins,
 			Proposal: proposal, Redact: redactor, Breaker: breaker}, true
@@ -902,6 +920,15 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	}
 	apiSrv.Tasks = mgr.GetClient()
 	wired := &wiring{log: log, conns: conns, pollers: pollers, m: m, routineState: routineState, kick: fenced.Kick}
+	// Plan 4: the skill scan, off unless skillScan.enabled; leader-only, through the uncached client
+	// (the Role grants Jobs and the deny policy by name, never a list or watch).
+	if cfg.SkillScan.Enabled {
+		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+		if err != nil {
+			return fmt.Errorf("skill scan client: %w", err)
+		}
+		runnables = append(runnables, skillScanWatcher(cfg, live.Current, ns, ledgers, cs, skillScanClients(conns.get), m, log))
+	}
 	for _, r := range append(runnables,
 		sched,
 		// MC10: off unless a class adopts; leader-only, through the Scheduler's connections.
@@ -1272,7 +1299,7 @@ func connectMerger(ctx context.Context, log *slog.Logger, cfg *config.Config, re
 	}
 	return forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.MergerAppIDFile,
 		PrivateKeyFile: cfg.GitHub.MergerKeyFile, APIURL: githubAPIURL(), UserAgent: "agent-factory-merger/" + version.Version,
-		HTTP: httpx.New(githubTimeout, nil), Now: time.Now, Permissions: forge.MergerPermissions(cfg.AnyCheckReruns(), cfg.AnyLive() || cfg.AnyMonitored(), cfg.AnyGateStatus())})
+		HTTP: httpx.New(githubTimeout, nil), Now: time.Now, Permissions: forge.MergerPermissions(cfg.AnyCheckReruns(), cfg.AnyLive() || cfg.AnyMonitored(), mergerPostsStatus(cfg))})
 }
 
 // taskSink exports task spans (R46) when tracing.otlpEndpoint is set, and is a nil interface
@@ -1623,4 +1650,25 @@ func syncRoutinePaused(ctx context.Context, cfg *config.Config, state *upkeep.St
 			m.RoutinePaused(ctx, rc.Name, b.Name, b.Paused || rs.Paused || rs.BreakerState == upkeep.BreakerPaused)
 		}
 	}
+}
+
+// factorySystems is the API's system-token verifier: the apiserver's TokenReview under
+// api.systemIssuerMode tokenreview (D33: kind and k3d, whose issuer is unreachable), the issuer's
+// JWKS when api.systemIssuer is set, else nil, and no system caller is admitted.
+func factorySystems(ctx context.Context, a config.API, reviews tokenReviewClient) (authn.RunVerifier, error) {
+	switch {
+	case a.SystemIssuerMode == config.SystemIssuerTokenReview:
+		c, err := reviews()
+		if err != nil {
+			return nil, fmt.Errorf("api.systemIssuerMode tokenreview: %w", err)
+		}
+		return authn.NewTokenReview(c, nil), nil
+	case a.SystemIssuer != "":
+		v, err := authn.NewVerifier(ctx, a.SystemIssuer, a.SystemJWKS)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, nil
 }

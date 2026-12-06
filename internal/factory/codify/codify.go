@@ -79,7 +79,10 @@ func (s *Service) Open(ctx context.Context, repository, class, lessonID, text st
 		return Result{}, ErrNoConnection
 	}
 
-	const base = "main"
+	base, err := defaultBranch(ctx, git)
+	if err != nil {
+		return Result{}, err
+	}
 	raw, blob, found, err := git.BranchFile(ctx, notePath, base)
 	if err != nil {
 		return Result{}, fmt.Errorf("codify: read steering note %s: %w", notePath, err)
@@ -93,7 +96,7 @@ func (s *Service) Open(ctx context.Context, repository, class, lessonID, text st
 	}
 
 	branch := branchName(class, lessonID)
-	if n, err := git.PullRequestForBranch(ctx, branch); err != nil {
+	if n, err := prForBranch(ctx, git, branch, base); err != nil {
 		return Result{}, fmt.Errorf("codify: check existing pull request: %w", err)
 	} else if n > 0 {
 		pr, err := git.PullRequest(ctx, n)
@@ -134,6 +137,45 @@ func (s *Service) Open(ctx context.Context, repository, class, lessonID, text st
 		return Result{}, fmt.Errorf("codify: open pull request: %w", err)
 	}
 	return Result{Number: pr.Number, URL: pr.URL, Created: true}, nil
+}
+
+// defaultBrancher is the repository read *forge.GitHub offers beside promote.Git: the default
+// branch codify's pull request targets.
+type defaultBrancher interface {
+	RepositoryInfo(ctx context.Context) (forge.RepositoryInfo, error)
+}
+
+// basedPRFinder is the pull request lookup *forge.GitHub offers beside promote.Git, for a base other
+// than main.
+type basedPRFinder interface {
+	PullRequestForBranchInto(ctx context.Context, branch, base string) (int, error)
+}
+
+// defaultBranch is the repository's default branch when git can read it, else main.
+func defaultBranch(ctx context.Context, git promote.Git) (string, error) {
+	d, ok := git.(defaultBrancher)
+	if !ok {
+		return "main", nil
+	}
+	info, err := d.RepositoryInfo(ctx)
+	if err != nil {
+		return "", fmt.Errorf("codify: read the default branch: %w", err)
+	}
+	if info.DefaultBranch == "" {
+		return "", errors.New("codify: the repository names no default branch")
+	}
+	return info.DefaultBranch, nil
+}
+
+// prForBranch is branch's newest pull request into base.
+func prForBranch(ctx context.Context, git promote.Git, branch, base string) (int, error) {
+	if f, ok := git.(basedPRFinder); ok {
+		return f.PullRequestForBranchInto(ctx, branch, base)
+	}
+	if base != "main" {
+		return 0, fmt.Errorf("codify: no pull request lookup into %s", base)
+	}
+	return git.PullRequestForBranch(ctx, branch)
 }
 
 func appendLesson(note, class, lessonID, text string) (string, error) {

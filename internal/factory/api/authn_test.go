@@ -3,10 +3,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -329,5 +331,91 @@ func TestAuthenticateTokenUseIDRefusals(t *testing.T) {
 	}
 	if err := call("", jwt.MapClaims{"groups": 7}); !errors.Is(err, authn.ErrForbidden) || !slices.Equal(refused, []string{"type"}) {
 		t.Fatalf("a malformed roles claim: %v, counted %v", err, refused)
+	}
+}
+
+// reviewedSystems is a TokenReview stand-in: the apiserver answers one token for one audience.
+type reviewedSystems map[string]string // token -> subject
+
+func (r reviewedSystems) Verify(_ context.Context, raw, audience string) (*authn.Claims, error) {
+	sub, ok := r[raw]
+	if !ok || audience != AudienceSystem {
+		return nil, authn.ErrWrongIssuer
+	}
+	return &authn.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: sub, ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}}, nil
+}
+
+// D33: under api.systemIssuerMode tokenreview the apiserver vouches for a system caller, which the
+// allowlist still maps; an unlisted ServiceAccount stays forbidden.
+func TestAuthenticateReviewedSystemCaller(t *testing.T) {
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: reviewedSystems{"b": "system:serviceaccount:maku:room-broker", "x": "system:serviceaccount:maku:other"},
+		SystemAllow: map[string]string{"system:serviceaccount:maku:room-broker": BrokerPrincipal}}
+	req := func(tok string) *http.Request {
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/skills/a/b", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		return r
+	}
+	if p, err := a.Authenticate(req("b")); err != nil || p.ID != BrokerPrincipal {
+		t.Fatalf("the broker = %+v, %v", p, err)
+	}
+	if _, err := a.Authenticate(req("x")); !errors.Is(err, authn.ErrForbidden) {
+		t.Fatalf("an unlisted ServiceAccount = %v, want forbidden", err)
+	}
+	if _, err := a.Authenticate(req("nope")); !errors.Is(err, authn.ErrUnauthenticated) {
+		t.Fatalf("an unknown token = %v, want unauthenticated", err)
+	}
+}
+
+type unavailableSystems struct{}
+
+func (unavailableSystems) Verify(context.Context, string, string) (*authn.Claims, error) {
+	return nil, authn.ErrReviewUnavailable
+}
+
+// D33: a TokenReview outage is logged apart from a bad credential, and never with the token.
+func TestAuthenticateLogsAnUnavailableTokenReview(t *testing.T) {
+	var buf bytes.Buffer
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: unavailableSystems{}, Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/skills/a/b", nil)
+	r.Header.Set("Authorization", "Bearer s3cret-token")
+	if _, err := a.Authenticate(r); !errors.Is(err, authn.ErrUnauthenticated) {
+		t.Fatalf("an unavailable review = %v, want unauthenticated", err)
+	}
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "review_unavailable") || strings.Contains(out, "s3cret-token") {
+		t.Fatalf("log = %q, want a WARN naming the class and no token", out)
+	}
+}
+
+// The warning is rate-limited to one a minute, and a cancelled request (a client that left) logs none.
+func TestAuthenticateRateLimitsTheUnavailableReviewWarning(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	var buf bytes.Buffer
+	a := &Authenticator{ClientIDs: func() []string { return nil }, Systems: unavailableSystems{},
+		Log: slog.New(slog.NewTextHandler(&buf, nil)), Now: func() time.Time { return now }}
+	call := func(ctx context.Context) {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/skills/a/b", nil)
+		r.Header.Set("Authorization", "Bearer s3cret-token")
+		if _, err := a.Authenticate(r); !errors.Is(err, authn.ErrUnauthenticated) {
+			t.Fatalf("an unavailable review = %v, want unauthenticated", err)
+		}
+	}
+	lines := func() int { return strings.Count(buf.String(), "review_unavailable") }
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	call(cancelled)
+	if n := lines(); n != 0 {
+		t.Fatalf("a cancelled request logged %d lines, want 0", n)
+	}
+	call(t.Context())
+	now = now.Add(30 * time.Second)
+	call(t.Context())
+	if n := lines(); n != 1 {
+		t.Fatalf("two failures within a minute logged %d lines, want 1", n)
+	}
+	now = now.Add(31 * time.Second)
+	call(t.Context())
+	if n := lines(); n != 2 {
+		t.Fatalf("a failure after the minute logged %d lines in all, want 2", n)
 	}
 }

@@ -12,6 +12,7 @@ const paths = {
   ban: ["M8 1.75a6.25 6.25 0 1 0 0 12.5a6.25 6.25 0 1 0 0-12.5z", "M3.6 3.6l8.8 8.8"],
   spinner: ["M8 1.75a6.25 6.25 0 1 0 6.25 6.25"],
   chevron: ["M6 3.5l4.5 4.5-4.5 4.5"],
+  back: ["M10 3.5L5.5 8l4.5 4.5"],
   send: ["M2.5 8h10", "M8.5 4l4 4-4 4"],
   // The run status's kinds (statusIcon). dot is filled by CSS (.icon-dot): a live run.
   clock: ["M8 1.75a6.25 6.25 0 1 0 0 12.5a6.25 6.25 0 1 0 0-12.5z", "M8 4.75V8l2.25 1.5"],

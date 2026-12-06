@@ -39,6 +39,7 @@ import (
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/factory/skillsource"
 	"github.com/Smana/maku/internal/factory/tracing"
 	"github.com/Smana/maku/internal/factory/triage"
 	"github.com/Smana/maku/internal/factory/upkeep"
@@ -150,6 +151,7 @@ type metrics interface {
 	ContractEnd(ctx context.Context, class, end string)
 	RoomClosedAtCap(ctx context.Context, reason string)
 	SteeringRead(ctx context.Context, class, read string)
+	SkillRead(ctx context.Context, outcome string)
 	ScoperRun(ctx context.Context, class, outcome string)
 	ProfileRecommendation(ctx context.Context, class, cohort, recommended string, applied bool)
 	// ProfilePin counts a pin seen at triage, honoured or refused with its code (P6).
@@ -237,11 +239,33 @@ type Reconciler struct {
 	// Overlap retrieves outcome-overlap candidates; nil reads the factory's own sources.
 	Overlap overlapEvaluator
 	// Kind is the runs kind, required: SetupWithManager watches its AgentRuns.
-	Kind    runwatch.Kind
-	Rooms   RoomLog
-	Lessons LessonClient
-	Triage  triage.Triager
-	Metrics metrics
+	Kind  runwatch.Kind
+	Rooms RoomLog
+	// Evidence takes task evidence for skill recommendations; nil posts none.
+	Evidence EvidenceSink
+	Lessons  LessonClient
+	// SkillRequests reads the lessons a skill request codifies and marks them on its pull request
+	// (skills design D11); nil reads none.
+	SkillRequests SkillRequestClient
+	// SkillMetrics counts a skill request's pull request opening; nil counts nothing.
+	SkillMetrics skillRequestCounter
+	// SkillRemover opens a `skill: remove` request's pull request (D44); nil refuses the request
+	// with skill_removal_off.
+	SkillRemover SkillRemover
+	// Skills reads a run's skills on the default branch and SkillPins keeps the pin on the broker
+	// (skills for task runs); either nil offers no run a skill.
+	Skills    SkillReader
+	SkillPins SkillPinStore
+	// SkillStops reads a repository's stopped skills for the scoper's brief (D34); nil lists none.
+	SkillStops SkillStopReader
+	// SkillSources is a repository's trusted skill source resolver (D48), one per repository
+	// connection so its listings outlive a draft; nil, or a nil resolver, offers a draft no source.
+	SkillSources func(ctx context.Context, repository string) *skillsource.Resolver
+	// SourcesWait waits between two reads of the trusted sources until d passes or ctx ends;
+	// nil is a timer. Tests inject it.
+	SourcesWait func(ctx context.Context, d time.Duration) error
+	Triage      triage.Triager
+	Metrics     metrics
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
 	// fmetrics.Set implements it in Task 9; falls back to type-asserting Metrics).
 	RoutineMetrics interface {
@@ -971,6 +995,9 @@ func (r *Reconciler) ended(ctx context.Context, cfg *config.Config, t *v1alpha1.
 // finish is the ending every task shares: its unheld reservations released, the move, a terminal
 // approved parent's parts counted (SL14), the narration and the outcome.
 func (r *Reconciler) finish(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason string, e narrate.Event) {
+	if phase == v1alpha1.PhaseDone && reason == "merged" {
+		r.noteMerged(ctx, t)
+	}
 	r.closeRuns(ctx, t, goneRunPhase(phase), reason)
 	r.releaseUnheld(ctx, t)
 	r.to(t, phase, reason)
@@ -1210,6 +1237,11 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		// it comes before the splitter's Parent: the two lineages never mix.
 		return r.receivedCoordinationChild(ctx, cfg, t)
 	}
+	if sr := t.Spec.SkillRequest; sr != nil && sr.Kind == v1alpha1.SkillRequestRemove {
+		// D44: the factory's own commit, no model: no daily task budget, and never overlap's
+		// scoper run.
+		return r.receivedSkillRemoval(ctx, cfg, t)
+	}
 	reason, err := r.admit(ctx, cfg, t)
 	if err != nil {
 		return err
@@ -1272,6 +1304,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	if err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
 		return err
 	}
+	skillRequestShape(t) // D15: one implementer and the request block, never a scoper
 	if t.Spec.Outcome == config.OutcomePlanFirst && !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		t.Spec.ScopeMode = string(config.ScopeScoper)
 	}
@@ -1321,7 +1354,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 // profileSpec writes what workflow p, called name, changes on t's spec: its template when set, the
 // loop, search and scope of its row (RowFor: its loop, else its own name's, else default's), and its
 // tier only when above t's, through the same ceiling as triage so a sponsored task's cap holds. An
-// empty name is default's row.
+// empty name is default's row. A skill request keeps its own shape (skillRequestShape).
 func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name string, p config.HarnessProfile) {
 	if !cfg.Investigates(t.Spec.Template) && !cfg.ReviewsOnly(t.Spec.Template) {
 		if tmpl := cfg.TemplateForProfile(name, p); tmpl != "" {
@@ -1345,6 +1378,7 @@ func (r *Reconciler) profileSpec(cfg *config.Config, t *v1alpha1.Task, name stri
 		t.Spec.Search = false
 	}
 	t.Spec.ScopeMode = string(mode)
+	skillRequestShape(t)
 	rc := r.repo(cfg, t)
 	tier := p.EffectiveTier()
 	if rc != nil && rc.Workflow.Budget != "" {

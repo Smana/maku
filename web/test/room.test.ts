@@ -282,7 +282,7 @@ describe("the room page", () => {
   // /api/install: the scripts here answer them so a fake counts only the calls its test is about.
   const noNeeds = () => Promise.resolve(new Response(JSON.stringify({ apiVersion: "needs/v1", items: [] }), { status: 200 }));
   const isNeeds = (url: string) => String(url).startsWith("/api/needs");
-  const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/lessons$/.test(String(url));
+  const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(String(url)) || /^\/api\/rooms\/[^/]+\/(lessons|skills)$/.test(String(url));
   const noNav = () => Promise.resolve(new Response("", { status: 404 }));
   const lists = (...script: string[][]) => {
     const calls: number[] = [];

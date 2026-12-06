@@ -57,7 +57,7 @@ explicit `factory.insecure: true` accepts plaintext, which the install banner th
 ### Onboard another repository
 
 `maku repo add owner/name` writes the next repository's `Repository`, fence and ruleset
-([maku]({{< relref "/docs/use/cli.md" >}})). The `Factory` above already carries the settings every repository shares:
+([maku]({{< relref "/docs/use/interfaces/cli.md" >}})). The `Factory` above already carries the settings every repository shares:
 
 ```yaml
 spec:
@@ -69,7 +69,7 @@ spec:
 ```
 
 So the `Repository` it writes is 12 lines: the repository, its maintainers, its trigger label and its
-checks. A key the `Repository` sets wins whole ([merge policies]({{< relref "/docs/use/merge-policies.md#factory-resources" >}})).
+checks. A key the `Repository` sets wins whole ([merge policies]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}})).
 For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the four keys into the
 `Repository` instead: the factory refuses a `Repository` that lacks them and has no default to fill.
 
@@ -80,12 +80,12 @@ of the web and Slack routes resolves, the web host is oauth2-proxy's and serves 
 through it, and the Slack host answers `POST /slack/events` only. `--no-outside` skips them. It exits 1
 on a fail, and 2 when the release renders no preflight or the Job leaves no report. Your kubeconfig
 needs, in the namespace, `get` and `list` on CronJobs, `create`, `get` and `delete` on Jobs, `list` on
-Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relref "/docs/use/cli.md" >}})).
+Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
 
 For one repository, `maku repo check owner/name` asks the factory for its `apps`, `merge-gate` and
 `private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence
 and its `Repository`'s conditions; `maku repo add` writes the files those rows check
-([CLI]({{< relref "/docs/use/cli.md" >}})).
+([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
 
 ## Private code surfaces
 

@@ -15,9 +15,22 @@
 #                                             (pulling matching OCI charts when local charts changed since that release).
 #                                             Set to a PR pre-release tag (vX.Y.Z-prN.<sha8>) to test local chart edits.
 #   DEMO_LIVE=1                               turn the docs-links class live (Q13); kept for the next run, DEMO_LIVE=0 undoes it
+#   DEMO_CI_CHECK=ci DEMO_CI_APP_ID=15368     the CI check the merge gate requires, and the id of the GitHub App that
+#                                             reports it (defaults: the template's GitHub Actions `ci`); set both for a
+#                                             repository whose workflow reports another name
+#   DEMO_SKILL_SCAN=1                         the skill scan (trial 4): the maku-skillspector image pinned like the
+#                                             others, NetworkPolicy isolation, and maku/skill-scan from the demo's App
+#                                             required by the ruleset; DEMO_SKILL_SCAN=0 undoes it
+#   DEMO_VALUES_EXTRA=FILE                    a values file applied last (trial settings such as trustedSources);
+#                                             absolute or relative to this checkout; DEMO_VALUES_EXTRA=none drops it
 #   DEMO_NO_GH=1                              never use gh, never write to GitHub
 #   DEMO_LOGIN                                the GitHub login allowed to file work
-# .demo/answers.env (0600) keeps your answers, the model key included, so a re-run does not ask again;
+# Find more (the Skills tab's model pass) is on: the recommender through the model gateway, the factory
+# App mounted in the broker. A re-run takes a stale kubectl-client-side-apply field manager off the
+# factory's ConfigMap, and restarts the factory or the broker when the upgrade changed its config but
+# did not roll it.
+# .demo/answers.env (0600) keeps your answers, the model key included, and the four DEMO_CI_CHECK,
+# DEMO_CI_APP_ID, DEMO_SKILL_SCAN and DEMO_VALUES_EXTRA settings, so a re-run does not ask again;
 # task demo:down removes it. .demo/values.yaml (0600) holds the model key and the App key too.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -28,9 +41,19 @@ ROOT="$PWD"
 . hack/demo/lib.sh
 demo_env_load "$ROOT/.env" MODEL_BASE_URL MODEL_NAME MODEL_API_KEY DEMO_REPO DEMO_LOGIN DEMO_SLUG \
   GITHUB_APP_ID GITHUB_APP_KEY_FILE CLUSTER MAKU_VERSION DEMO_LIVE DEMO_NO_GH DEMO_CONFIRM_CONTEXT \
-  K3S_IMAGE KIND_NODE_IMAGE
+  K3S_IMAGE KIND_NODE_IMAGE DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA
 
 DEMO_DIR="$ROOT/.demo"
+# The settings an earlier run kept: the environment and .env still win.
+demo_env_load "$DEMO_DIR/answers.env" DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA
+DEMO_CI_CHECK="${DEMO_CI_CHECK:-ci}"
+DEMO_CI_APP_ID="${DEMO_CI_APP_ID:-15368}"
+DEMO_SKILL_SCAN="${DEMO_SKILL_SCAN:-0}"
+DEMO_VALUES_EXTRA="${DEMO_VALUES_EXTRA:-none}"
+demo_ci_app_id_valid "$DEMO_CI_APP_ID" || { echo "DEMO_CI_APP_ID must be digits only (a GitHub App id), not '$DEMO_CI_APP_ID'" >&2; exit 1; }
+[[ $DEMO_SKILL_SCAN == 0 || $DEMO_SKILL_SCAN == 1 ]] || { echo "DEMO_SKILL_SCAN is 0 or 1, not '$DEMO_SKILL_SCAN'" >&2; exit 1; }
+[[ $DEMO_VALUES_EXTRA == none || -r $DEMO_VALUES_EXTRA ]] || { echo "DEMO_VALUES_EXTRA '$DEMO_VALUES_EXTRA' is not readable (none drops it)" >&2; exit 1; }
+export DEMO_SKILL_SCAN
 NS=maku
 NAME=maku-demo
 K3S_IMAGE="${K3S_IMAGE:-rancher/k3s:v1.35.0-k3s1}"
@@ -69,6 +92,7 @@ resolve() {
   printf -v "$var" %s "$v"
   save_answer "$var"
 }
+for _s in DEMO_CI_CHECK DEMO_CI_APP_ID DEMO_SKILL_SCAN DEMO_VALUES_EXTRA; do save_answer "$_s"; done
 
 # ---------------------------------------------------------------------------------------------
 preflight() {
@@ -212,14 +236,21 @@ seed_github() {
   else
     echo "    the repository has open issues: none seeded"
   fi
-  if gh api "repos/$DEMO_REPO/rulesets" --jq '.[].name' 2>/dev/null | grep -qxF maku-demo; then
-    echo "    the ruleset maku-demo exists"
-  else
-    if demo_ruleset_json | gh api -X POST "repos/$DEMO_REPO/rulesets" --input - >/dev/null 2>&1; then
-      echo "    added the ruleset maku-demo: pull requests and the check ci (GitHub Actions)"
+  local rs rs_id scan_id='' checks="the check $DEMO_CI_CHECK (app $DEMO_CI_APP_ID)"
+  if demo_skill_scan_on; then scan_id=$GITHUB_APP_ID; checks+=" and maku/skill-scan (app $scan_id)"; fi
+  rs=$(demo_ruleset_json "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID" "$scan_id") || die "could not render the ruleset"
+  rs_id=$(gh api "repos/$DEMO_REPO/rulesets" --jq '.[] | select(.name == "maku-demo") | .id' 2>/dev/null | head -1 || true)
+  if [[ $rs_id =~ ^[0-9]+$ ]]; then
+    # The demo made it: keep it to what this run renders (a changed check, the scan turned on or off).
+    if gh api -X PUT "repos/$DEMO_REPO/rulesets/$rs_id" --input - <<<"$rs" >/dev/null 2>&1; then
+      echo "    updated the ruleset maku-demo: pull requests and $checks"
     else
-      warn "could not add the ruleset (admin rights needed): require pull requests and the check 'ci' from GitHub Actions on the default branch by hand"
+      warn "could not update the ruleset maku-demo (admin rights needed): make it require pull requests and $checks by hand"
     fi
+  elif gh api -X POST "repos/$DEMO_REPO/rulesets" --input - <<<"$rs" >/dev/null 2>&1; then
+    echo "    added the ruleset maku-demo: pull requests and $checks"
+  else
+    warn "could not add the ruleset (admin rights needed): require pull requests and $checks (set DEMO_CI_CHECK and DEMO_CI_APP_ID to change the CI check) on the default branch by hand"
   fi
 }
 
@@ -261,8 +292,9 @@ repository() {
       - add .github/agent-factory.yaml containing exactly  factory: demo  (the factory only works on a
         repository that names it; the template already has it)
       - open the issues of examples/demo-repo/ISSUES.md if the repository has none
-      - add a ruleset on the default branch: require pull requests and the status check "ci"
-        from GitHub Actions (never maku/merge-gate)
+      - add a ruleset on the default branch: require pull requests and the status check "$DEMO_CI_CHECK"
+        from GitHub App $DEMO_CI_APP_ID, set with DEMO_CI_CHECK and DEMO_CI_APP_ID (never maku/merge-gate)$(
+  ! demo_skill_scan_on || printf '\n        and, with DEMO_SKILL_SCAN=1, the status check "maku/skill-scan" from GitHub App %s' "$GITHUB_APP_ID")
 MSG
   fi
   if [[ $APP_FROM_FLOW == 1 ]]; then
@@ -341,6 +373,41 @@ rollout() {
   die "$1 did not roll out (kubectl -n $NS get pods; with a MAKU_VERSION older than this chart, the images refuse its values)"
 }
 
+# drop_csa_manager KIND/NAME: drop a stale kubectl-client-side-apply field manager from the object, if
+# any (trial 4: helm's server-side apply then conflicts on .data.config.yaml). Idempotent; the patch,
+# field paths only, goes through a file, never argv.
+drop_csa_manager() {
+  local obj patch f="$DEMO_DIR/csa-patch.json"
+  obj=$(kc -n "$NS" get "$1" -o json --show-managed-fields 2>/dev/null) || return 0
+  patch=$(demo_csa_patch <<<"$obj") || die "could not read the field managers of $1"
+  [[ -n $patch ]] || return 0
+  printf '%s' "$patch" >"$f"
+  # Each op tests its entry first, and the patch is atomic: a changed managedFields fails it whole,
+  # nothing half-applied, and a re-run reads the new state.
+  kc -n "$NS" patch "$1" --type=json --patch-file "$f" >/dev/null || die "could not drop the kubectl-client-side-apply field manager from $1 (it changed meanwhile: run task demo again)"
+  rm -f "$f"
+  echo "    dropped a stale kubectl-client-side-apply field manager from $1"
+}
+
+# config_state CONFIGMAP DEPLOYMENT: demo_config_state of the two objects, as the cluster holds them now.
+config_state() {
+  local cm dep
+  cm=$(kc -n "$NS" get configmap "$1" -o json 2>/dev/null) || cm=''
+  dep=$(kc -n "$NS" get deploy "$2" -o json 2>/dev/null) || dep=''
+  demo_config_state "$cm" "$dep"
+}
+
+# restart_if_stale CONFIGMAP DEPLOYMENT BEFORE: restart the Deployment when the upgrade changed its
+# ConfigMap but not its pod template (demo_restart_needed); the wait below then sees the new pods.
+restart_if_stale() {
+  local after
+  after=$(config_state "$1" "$2")
+  demo_restart_needed "$3" "$after" || return 0
+  echo "    $1 changed under a running $2: restarting it"
+  kc -n "$NS" rollout restart "deploy/$2" >/dev/null
+  kc -n "$NS" rollout status "deploy/$2" --timeout=240s >/dev/null 2>&1 || warn "deploy/$2 did not finish restarting"
+}
+
 install_chart() {
   step "install"
   local v=$MAKU_VERSION
@@ -355,7 +422,17 @@ install_chart() {
   DEMO_TAG_HARNESS=$(pin maku-harness)
   DEMO_TAG_BRIDGE=$(pin maku-bridge)
   DEMO_TAG_FACTORY=$(pin maku-factory)
-  export DEMO_TAG_BROKER DEMO_TAG_RUN_CONTROLLER DEMO_TAG_HARNESS DEMO_TAG_BRIDGE DEMO_TAG_FACTORY
+  # OpenCode runs (a harness:opencode label) need their image; a release without it pins none.
+  DEMO_TAG_OPENCODE=""
+  if docker buildx imagetools inspect "ghcr.io/smana/maku-opencode:$v" >/dev/null 2>&1; then
+    DEMO_TAG_OPENCODE=$(pin maku-opencode)
+  else
+    warn "ghcr.io/smana/maku-opencode:$v could not be read (not released, or the registry did not answer): the OpenCode harness will be unavailable; the demo goes on without it"
+  fi
+  # The skill scan (DEMO_SKILL_SCAN=1) runs the scanner at the same version, pinned the same way.
+  DEMO_TAG_SKILLSPECTOR=""
+  if demo_skill_scan_on; then DEMO_TAG_SKILLSPECTOR=$(pin maku-skillspector); fi
+  export DEMO_TAG_BROKER DEMO_TAG_RUN_CONTROLLER DEMO_TAG_HARNESS DEMO_TAG_BRIDGE DEMO_TAG_FACTORY DEMO_TAG_OPENCODE DEMO_TAG_SKILLSPECTOR
   DEMO_LIVE=${DEMO_LIVE:-$(demo_env_get DEMO_LIVE "$DEMO_DIR/answers.env")}
   save_answer DEMO_LIVE
   DEMO_SHADOW=true
@@ -367,7 +444,7 @@ install_chart() {
   kc wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/agentgatewaybackends.agentgateway.dev --timeout=120s >/dev/null
   DEMO_ISSUER=$(kc get --raw /.well-known/openid-configuration | jq -r .issuer) || die "the cluster's ServiceAccount issuer could not be read"
   export DEMO_SHADOW DEMO_REPO DEMO_LOGIN MODEL_BASE_URL MODEL_NAME DEMO_ISSUER
-  demo_render_values "$DEMO_DIR/values.yaml"
+  demo_render_values "$DEMO_DIR/values.yaml" "$DEMO_CI_CHECK" "$DEMO_CI_APP_ID"
   local crds_chart="charts/agent-factory-crds" af_chart="charts/agent-factory" demo_vals="charts/agent-factory/values-demo.yaml"
   if [[ ${CHART_SOURCE:-local} == oci ]]; then
     local oci_dir="$DEMO_DIR/charts/$v" cv="${v#v}"
@@ -408,7 +485,18 @@ install_chart() {
   fi
   hl upgrade --install af-crds "$crds_chart" -n "$NS" --create-namespace --timeout 2m >/dev/null
   kc wait --for=condition=Established crd -l app.kubernetes.io/part-of=agent-factory --timeout=120s >/dev/null
-  hl upgrade --install af "$af_chart" -n "$NS" --create-namespace -f "$demo_vals" -f "$DEMO_DIR/values.yaml" --timeout 5m >/dev/null
+  local vf=() _f extra=$DEMO_VALUES_EXTRA
+  [[ $extra != none ]] || extra=''
+  while IFS= read -r _f; do vf+=("$_f"); done < <(demo_values_files "$demo_vals" "$DEMO_DIR/values.yaml" "$extra")
+  [[ ${#vf[@]} -ge 4 ]] || die "DEMO_VALUES_EXTRA '$extra' is not a readable file"
+  [[ -z $extra ]] || echo "    applying $extra last (DEMO_VALUES_EXTRA)"
+  drop_csa_manager configmap/agent-factory-config
+  local before_f before_b
+  before_f=$(config_state agent-factory-config agent-factory)
+  before_b=$(config_state room-broker-config room-broker)
+  hl upgrade --install af "$af_chart" -n "$NS" --create-namespace "${vf[@]}" --timeout 5m >/dev/null
+  restart_if_stale agent-factory-config agent-factory "$before_f"
+  restart_if_stale room-broker-config room-broker "$before_b"
   echo "    waiting for the workloads"
   rollout sts/rooms-db
   rollout deploy/room-broker

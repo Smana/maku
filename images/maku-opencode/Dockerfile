@@ -72,6 +72,7 @@ COPY --chmod=0755 \
     images/maku-harness/pr_footer.py \
     images/maku-harness/coordination_integration.py \
     images/maku-harness/browser_tools.py \
+    images/maku-harness/skills_boot.py \
     /opt/agent/
 COPY --chmod=0755 \
     images/maku-opencode/config.py \

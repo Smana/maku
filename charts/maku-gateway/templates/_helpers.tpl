@@ -87,7 +87,9 @@ for the planner and tier-light for the classifier).
   (dict "key" "planner" "slug" "planner" "alias" "tier-frontier")
   (dict "key" "plannerInternal" "slug" "planner-internal" "alias" "tier-frontier")
   (dict "key" "classifier" "slug" "classifier" "alias" "tier-light")
-  (dict "key" "classifierInternal" "slug" "classifier-internal" "alias" "tier-light") -}}
+  (dict "key" "classifierInternal" "slug" "classifier-internal" "alias" "tier-light")
+  (dict "key" "recommender" "slug" "recommender" "alias" "tier-standard")
+  (dict "key" "recommenderInternal" "slug" "recommender-internal" "alias" "tier-standard") -}}
 {{- $cfg := index $.Values.clients $c.key | default dict -}}
 {{- if $cfg.enabled -}}
 {{- $out = append $out (dict "name" (printf "%s-%s" $cfg.provider $c.slug) "provider" $cfg.provider "alias" $c.alias "model" $cfg.model) -}}
@@ -220,7 +222,7 @@ data:
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- range $client := list "planner" "plannerInternal" "classifier" "classifierInternal" -}}
+{{- range $client := list "planner" "plannerInternal" "classifier" "classifierInternal" "recommender" "recommenderInternal" -}}
 {{- $c := index $v.clients $client | default dict -}}
 {{- if $c.enabled -}}
 {{- if not (and $c.provider $c.model) -}}
@@ -229,7 +231,7 @@ data:
 {{- if not (hasKey $v.providers $c.provider) -}}
 {{- fail (printf "clients.%s names provider %s, which providers does not define" $client $c.provider) -}}
 {{- end -}}
-{{- if has $client (list "plannerInternal" "classifierInternal") -}}
+{{- if has $client (list "plannerInternal" "classifierInternal" "recommenderInternal") -}}
 {{- $classes := include "mgw.dataClasses" (dict "root" $ "name" $c.provider) | fromJsonArray -}}
 {{- if not (has "internal" $classes) -}}
 {{- fail (printf "clients.%s names provider %s, whose dataClasses ([%s]) exclude internal: add internal to providers.%s.dataClasses, or map clients.%s to another provider" $client $c.provider (join ", " $classes) $c.provider $client) -}}

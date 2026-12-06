@@ -64,7 +64,7 @@ func TestScoperBriefNeverReadsSuggestion(t *testing.T) {
 	for name, brief := range map[string]string{
 		"first":    FirstBrief(tk, "n0nce"),
 		"triager":  TriagerBrief(tk, "n0nce"),
-		"scoper":   ScoperBrief(tk, "n0nce", config.Scoper{}.WithDefaults(), choices),
+		"scoper":   ScoperBrief(tk, "n0nce", config.Scoper{}.WithDefaults(), choices, nil),
 		"tester":   TesterBrief(tk, "n0nce", sc),
 		"reviewer": ReviewerBrief(tk, "n0nce", sc, testHead),
 		"revise":   revise,

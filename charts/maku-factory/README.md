@@ -93,6 +93,21 @@ kinds) into `admin`. Their names are fixed, and one set serves every install in 
 umbrella sets it false, and `agent-factory-crds` renders them once per cluster. `tests/render.sh`
 asserts each role's rules.
 
+Two optional blocks under `config` render extra RBAC and isolation objects:
+
+- `config.skillScan.enabled: true` renders ServiceAccount `maku-skill-scan` (or
+  `config.skillScan.serviceAccount`, `automountServiceAccountToken: false`), Role and RoleBinding
+  `agent-factory-skill-scan` in `config.skillScan.namespace` (default: release namespace; `jobs`
+  `create`/`get`/`delete`, `pods` `list`, `pods/log` `get`, deny policy `get` by name, plus
+  `configmaps` `create`/`delete` when `namespace` differs from the release namespace), the
+  deny-all policy `maku-skill-scan-deny` (`CiliumNetworkPolicy` for `isolation: cilium`, default, or
+  `NetworkPolicy` for `isolation: networkpolicy`), and the admission policy and binding
+  `maku-<namespace>-skill-scan-jobs` bounding the factory's `batch/jobs` writes to the scan shape.
+- `config.api.systemIssuerMode: tokenreview` renders ClusterRoleBinding
+  `agent-factory-<namespace>-token-review` to `system:auth-delegator` so the API server reviews
+  system caller tokens (for example `system:broker` on clusters whose ServiceAccount issuer is
+  unreachable).
+
 ## Config
 
 `config` is rendered as-is into `/etc/agent-factory/config/config.yaml` (a ConfigMap; a change
@@ -100,11 +115,11 @@ rolls the pods through its `checksum/config` annotation). The factory also reads
 `Repository`, `MergePolicy` and `Routine` resources live: a change to one of them applies the
 catalogue and `repositories` without a rollout. A repository a change adds that fails to wire (its GitHub App
 installation, a merger key) is retried every minute, as is a served one whose merger reconnect
-failed. The startup keys (`policyManagement`, `coordination`, `hardening`, `intake`, `api`, `runs`,
-`sandbox`, `demo`, `broker`, `github`, `meter.url`, `meter.query`, `meter.logsURL`,
-`meter.throttleQuery`, `meter.throttle`, `poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`,
-`runlore.listen`, `triage.classifierURL`, `factory`) are read once, at the start the rollout
-gives. With no CRDs installed the factory runs from the file alone ([the full table](https://maku.build/docs/concepts/architecture/#live-fields-and-fields-that-need-a-rollout)). Its keys, defaults and validation are in
+failed. The startup keys (`policyManagement`, `coordination`, `hardening`, `intake`, `api` including
+`api.systemIssuerMode`, `skillScan`, `skills.trustedSources`, `runs`, `sandbox`, `demo`, `broker`,
+`github`, `meter.url`, `meter.query`, `meter.logsURL`, `meter.throttleQuery`, `meter.throttle`,
+`poll`, `tracing`, `factoryLogin`, `agentsLogin`, `roomsURL`, `runlore.listen`,
+`triage.classifierURL`, `factory`) are read once, at the start the rollout gives. With no CRDs installed the factory runs from the file alone ([the full table](https://maku.build/docs/concepts/architecture/#live-fields-and-fields-that-need-a-rollout)). Its keys, defaults and validation are in
 [docs/factory.md](https://maku.build/docs/reference/config/#the-config-file). Keys added since a file was written
 default to the platform's values, so an older file loads unchanged: `api.groups` (`agents-admin`,
 `agents-member`) and a schedule's `probeAuthor` (`renovate[bot]`). The daily budgets are in USD:
@@ -142,3 +157,24 @@ See [outcome-overlap detection](https://maku.build/docs/concepts/factory/#outcom
 fingerprint, 20-candidate bound, classifications, pending/replay and budget semantics, and
 [Operations](https://maku.build/docs/operate/factory/#outcome-overlap-rollout-and-shadow-evidence) for the required
 shadow evidence and staged rollout. Fixtures alone do not establish production precision.
+
+### Run skills (`skillScan`, `skills.trustedSources`) and `api.systemIssuerMode`
+
+Configured through the `config` passthrough (no parallel top-level values; rolled via
+`checksum/config`):
+
+- **`config.skillScan`** (off by default): scans pull requests touching `.agents/skills/` using a
+  digest-pinned `ghcr.io/smana/maku-skillspector@sha256:<digest>` image in ephemeral Jobs with
+  ServiceAccount `maku-skill-scan`, Role/RoleBinding `agent-factory-skill-scan`, and deny-all
+  `CiliumNetworkPolicy`/`NetworkPolicy` `maku-skill-scan-deny`. Use a dedicated `namespace` (not
+  created by this chart) so pod log reads do not span the factory namespace. Enabling `skillScan`
+  makes every merger call request `statuses: write`.
+- **`config.skills.trustedSources`** (empty by default): up to 8 public repositories (`repo`,
+  optional `ref`, optional `path`) whose skills a `skill: generate` drafting run may adapt, pinned
+  per draft.
+- **`config.api.systemIssuerMode: tokenreview`**: verifies system caller tokens via Kubernetes
+  `TokenReview` (binding `system:auth-delegator`), useful on clusters whose issuer is unreachable
+  such as kind or k3d.
+
+See [Skill recommendations, the scan and trusted sources](https://maku.build/docs/operate/skills/)
+for keys, defaults and limits.

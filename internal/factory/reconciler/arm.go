@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,8 +19,10 @@ import (
 	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/grant"
+	"github.com/Smana/maku/internal/factory/skillscan"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
+	"github.com/Smana/maku/internal/skills"
 )
 
 // ArmInputs is everything §5.1's rule decides on. ReportedHead, Verifiers and Files serve the
@@ -235,6 +238,11 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	human := func(reason, matched string) ArmDecision {
 		return withIntegrationHold(in.Integration, ArmDecision{Verdict: "human", Reason: reason, Matched: matched, Rows: rows})
 	}
+	// No agent pull request changes a run skill (D22), whatever its class's policy: a skill
+	// request's always reads skill_path (R4). A routine-bound skill reads upkeep_path below.
+	if in.DiffRead && touchesSkills(in.Stats) && !touchesUpkeepPath(rc, in.Stats) {
+		return human(skillHold(in, rc), class)
+	}
 	if !cl.Live && !cl.Shadow {
 		// The class is one the factory never merges: a maintainer merges it. Not a mismatch: no
 		// policy was matched, so none is counted.
@@ -347,6 +355,9 @@ func judge(in ArmInputs, rc *config.Repository, name string, cl config.Class, ro
 func withGatePath(d ArmDecision, in ArmInputs, rc *config.Repository, extra []string) ArmDecision {
 	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && in.DiffRead && touchesUpkeepPath(rc, in.Stats) {
 		return ArmDecision{Verdict: "human", Reason: "upkeep_path", Matched: "gate", Rows: d.Rows}
+	}
+	if d.Verdict == "arm" && d.Reason == "maintainer_approved" && in.DiffRead && touchesSkills(in.Stats) {
+		return ArmDecision{Verdict: "human", Reason: skillHold(in, rc), Matched: "gate", Rows: d.Rows}
 	}
 	if d.Verdict != "arm" || d.Reason != "maintainer_approved" || rc.Merge.UsesPolicyBot() || !in.DiffRead {
 		return d
@@ -824,6 +835,33 @@ func touchesSteering(stats []forge.FileStat) bool {
 	return slices.ContainsFunc(stats, func(f forge.FileStat) bool {
 		return strings.HasPrefix(f.Path, steering.Dir) || strings.HasPrefix(f.Previous, steering.Dir)
 	})
+}
+
+// skillHold is the reason a head that changes a run skill is handed off with (D22, D45):
+// skill_security when its maku/skill-scan failed (a high finding, or a scan that could not answer:
+// S1), or when that status is present from anyone but the merger App, whose status alone counts
+// (C2); skill_path otherwise, the merger's pending and no status included. The state is compared
+// in any casing: Checks carries GraphQL's (FAILURE, ERROR), REST writes failure, and an error
+// holds as a failure does.
+func skillHold(in ArmInputs, rc *config.Repository) string {
+	state, creator := in.Checks.StatusOf(skillscan.StatusContext)
+	switch {
+	case strings.EqualFold(state, "failure") || strings.EqualFold(state, "error"):
+		return skillscan.HoldReason
+	case state != "" && (rc == nil || !forge.SameLogin(creator, rc.Merge.MergerLogin)):
+		return skillscan.HoldReason
+	}
+	return "skill_path"
+}
+
+// touchesSkills is true when a changed file, or the path it was renamed from, lies under
+// .agents/skills/, or is .agents or .agents/skills itself (matching skillscan's skillDirs so a
+// symlink replacing .agents cannot bypass the hold): only a maintainer on the default branch
+// changes what runs are offered (D22).
+func touchesSkills(stats []forge.FileStat) bool {
+	parent := path.Dir(skills.Dir)
+	under := func(p string) bool { return p == parent || p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") }
+	return slices.ContainsFunc(stats, func(f forge.FileStat) bool { return under(f.Path) || under(f.Previous) })
 }
 
 func boundUpkeepSkills(rc *config.Repository) []string {

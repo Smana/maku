@@ -53,6 +53,7 @@ import (
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
+	"github.com/Smana/maku/internal/skillrec"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/suspend"
 	"github.com/Smana/maku/internal/tlsreload"
@@ -84,7 +85,7 @@ const (
 
 // RunBroker runs room-broker's subcommand args[0]: serve (the default),
 // retention or migrate. getenv reads ROOMS_CONFIG, ROOMS_DATABASE_URL, POD_NAMESPACE,
-// ROOMS_MCP_KEY, ROOMS_GITHUB_APP_DIR and, for migrate alone, ROOMS_MIGRATION_DATABASE_URL.
+// ROOMS_MCP_KEY, ROOMS_GITHUB_APP_DIR, ROOMS_VISIBILITY_GITHUB_APP_DIR and, for migrate alone, ROOMS_MIGRATION_DATABASE_URL.
 func RunBroker(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) error {
 	cmd := "serve"
 	if len(args) > 0 {
@@ -176,6 +177,11 @@ func runRetention(ctx context.Context, log *slog.Logger, getenv func(string) str
 	}
 	purgedLessons, err := st.PurgeLessons(ctx, now)
 	log.Info("purged expired lessons", "lessons", purgedLessons)
+	if err != nil {
+		return fmt.Errorf("room-broker retention: %w", err)
+	}
+	purgedPasses, err := st.PurgeRecPasses(ctx, now)
+	log.Info("purged expired recommendation passes", "passes", purgedPasses)
 	if err != nil {
 		return fmt.Errorf("room-broker retention: %w", err)
 	}
@@ -356,6 +362,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	api.Drills = st          // drill reports, written and read by the factory alone (HR38)
 	api.Screenshots = st     // the images a run's bridge relays from its browser gate (screenshots phase B)
 	api.Metrics = m
+	skillStores(api, st, mgr.GetClient(), ns)
 	if cfg.Learning.Enabled {
 		api.Lessons = st
 		if err := m.WatchLessons(lessonCounts(st, configuredRepositories(cfg))); err != nil {
@@ -369,8 +376,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		return fmt.Errorf("room-broker: %w", err)
 	}
 	api.Hub, api.LastAck = hub, st.LastAck // the stream's deliveries (phase 4)
-	humans, err := humanSide(cfg, a.humans, mgr.GetClient(), ns, logStore, red, hub, rw.watch, accessApp(getenv("ROOMS_GITHUB_APP_DIR")),
-		visibilityApp(getenv("ROOMS_GITHUB_APP_DIR")), mgr.Add, m, log)
+	apps := brokerAppDirs(getenv)
+	humans, err := humanSide(cfg, a.humans, mgr.GetClient(), ns, logStore, red, hub, rw.watch, accessApp(apps.full),
+		visibilityApp(apps.visibility), mgr.Add, m, log)
 	if err != nil {
 		return fmt.Errorf("room-broker: %w", err)
 	}
@@ -394,6 +402,14 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 			humans.Codify = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
 		}
 	}
+	humans.Skills = st          // run skill stops and bookkeeping (run skills plan 2)
+	humans.Recommendations = st // the Recommended section and the outcome lines (run skills plan 4)
+	humans.RecPasses = st
+	humans.FindMore = findMore(cfg)
+	if cfg.FactoryURL != "" { // the default branch's skills, read with each human's own token
+		humans.SkillCatalogue = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+		humans.LocalSkills = localSkillReads(cfg)
+	}
 	if cfg.Human.ApprovalMemory { // merge policy stage 5: the grants' human door, and the factory's routes
 		humans.Grants = st
 		api.Grants, api.GrantClient = st, fconfig.PrincipalFactory
@@ -408,7 +424,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	}
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
-	humans.IssueStarter = issueStarterApp(getenv("ROOMS_GITHUB_APP_DIR"))
+	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st
 	if humans.IssueStarter != nil { // broker-confirmed handoff: the factory reads the record of a web start
 		api.HandoffStarts, api.LinkReader = st, fconfig.PrincipalFactory
@@ -434,7 +450,7 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	} else {
 		log.Info(":8090 not started: roomTools.enabled is false")
 	}
-	if err := addVerdictPoster(getenv("ROOMS_GITHUB_APP_DIR"), mgr.Add, logStore, mgr.GetClient(), ns, cfg.PublicURL, m, log); err != nil {
+	if err := addVerdictPoster(apps.full, mgr.Add, logStore, mgr.GetClient(), ns, cfg.PublicURL, m, log); err != nil {
 		return fmt.Errorf("room-broker: verdict poster: %w", err)
 	}
 	if len(cfg.Webhooks) > 0 { // R30: no subscriber, no emitter
@@ -834,7 +850,7 @@ func intakeServer(cfg config.Config, vis gitHubVisibilities, actor *humanapi.Act
 		return nil, nil
 	}
 	if vis == nil {
-		return nil, errors.New("human.intake.plan needs the factory App: ROOMS_GITHUB_APP_DIR is not set, so no repository's visibility can be read")
+		return nil, errors.New("human.intake.plan needs the factory App: neither ROOMS_GITHUB_APP_DIR nor ROOMS_VISIBILITY_GITHUB_APP_DIR is set, so no repository's visibility can be read")
 	}
 	if actor == nil || actor.Redactor == nil {
 		return nil, errors.New("human.intake.plan needs Actor.Redactor: a plan's text is scanned as issue_draft's is")
@@ -1100,4 +1116,39 @@ func lessonCounts(l lessonLister, repos []string) func(context.Context) ([]metri
 		}
 		return out, nil
 	}
+}
+
+// findMore is Find more's model routes (run skills plan 4, D40): nil without
+// human.skillRecommendations. Both routes share one audited client, bounded above the model's
+// 30 s deadline; each key is read from its file at use.
+func findMore(cfg config.Config) *humanapi.FindMore {
+	rc, ok := cfg.SkillRecommendations()
+	if !ok {
+		return nil
+	}
+	hc := httpx.New(35*time.Second, nil)
+	fm := &humanapi.FindMore{Model: &skillrec.Model{URL: rc.URL, Alias: rc.Model, KeyFile: rc.APIKeyFile, HC: hc}, Daily: rc.DailyPasses}
+	if rc.Internal != nil && rc.Internal.Enabled {
+		fm.Internal = &skillrec.Model{URL: rc.Internal.URL, Alias: rc.Model, KeyFile: rc.Internal.APIKeyFile, HC: hc}
+	}
+	return fm
+}
+
+// localSkillReads is D33: under human.mode local the one local human has no token to forward, so
+// the Skills tab reads the catalogue with the broker's factory token, forge_read's file (empty
+// when none is configured, which the tab names). Nil under OIDC: every read is the human's own.
+func localSkillReads(cfg config.Config) *humanapi.LocalSkillReads {
+	if cfg.Human.EffectiveMode() != config.HumanModeLocal {
+		return nil
+	}
+	return &humanapi.LocalSkillReads{TokenFile: cfg.ForgeReadTokenFile()}
+}
+
+// skillStores gives the factory's skill routes their stores: run skill pins and the task evidence
+// (failing check names, merged directories) that recommendations read, filed under the Room's own
+// repository; all from the factory alone.
+func skillStores(api *bridgeapi.Server, st *store.Store, rooms client.Reader, ns string) {
+	api.SkillPins = st
+	api.TaskEvidence = st
+	api.RoomRepository = roomRepository(rooms, ns)
 }

@@ -64,12 +64,13 @@ The design's threats, the controls against each, and the package or mechanism th
 | T9 | Cross-site WebSocket hijacking | `Origin` check; oauth2-proxy cookie `SameSite=Strict` | `internal/humanapi`; oauth2-proxy | — |
 | T10 | XSS from LLM output | Markdown rendered with HTML disabled; strict CSP; HttpOnly cookie | `web/`; `internal/humanapi`'s headers; oauth2-proxy | XSS could still act *as* the user through the page |
 | T11 | Denial of service | Size and rate limits; byte budgets per connection; authentication before subscription; gateway budgets bound agent loops | Payload and batch limits (`internal/envelope`, `internal/bridgeapi`); connection and rate limits (`internal/humanapi`) | A tailnet member can load the broker |
-| T12 | Broker or chat adapter compromise | No harness keys (events are pushed); append-only log; broker-only `signing-secret` + Postgres `chat_replay_fence` + `textHash`/`maku_text` binding under Events API; `forge.push` fail-closed under Socket Mode; zero-K8s adapter (`automountServiceAccountToken: false`, no RBAC/apiserver egress, threads in Postgres `chat_threads`) | Database grants/triggers ([room log]({{< relref "/docs/reference/room-log.md#the-guarantees" >}})); broker RBAC; `ProofVerifier` ([the Slack App]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})) | A compromised broker reads every room, requests runs as a connected human, and can decide pending approvals. Under Events API, a compromised `maku-slack` cannot forge clicks, replay one, or change bound text (only surrounding card dressing). Under Socket Mode (unsigned default), it can make lifecycle writes as any linked user (`proof: unsigned`) within their standing and budgets, but cannot approve `forge.push` unless `allowUnsignedDecisions: true` (raising `chat_unsigned_deputy`). |
+| T12 | Broker or chat adapter compromise | No harness keys (events are pushed); append-only log; broker-only `signing-secret` + Postgres `chat_replay_fence` + `textHash`/`maku_text` binding under Events API; `forge.push` fail-closed under Socket Mode; zero-K8s adapter (`automountServiceAccountToken: false`, no RBAC/apiserver egress, threads in Postgres) | Database grants/triggers ([room log]({{< relref "/docs/reference/room-log.md#the-guarantees" >}})); broker RBAC; `ProofVerifier` ([the Slack App]({{< relref "/docs/reference/security-controls.md#the-slack-app" >}})) | A compromised broker reads every room, requests runs as a connected human, and decides pending approvals. Under Events API, `maku-slack` cannot forge or replay clicks or alter bound text; under Socket Mode it acts as linked users (`proof: unsigned`) within their standing and budgets, but cannot approve `forge.push` unless `allowUnsignedDecisions: true` (`chat_unsigned_deputy`) |
 | T13 | Untrusted issue text reaching a prompt | Every text written outside the platform is defused before an agent reads it: invisible and control characters removed, images and raw HTML defused, fence look-alikes replaced, repeated until nothing changes | `internal/factory/sanitize`: a text whose markup does not settle is replaced whole by `Withheld`, failing closed | It is a filter, not a boundary: egress policy and the merge gate's paths are the controls |
 | T14 | A forged `Agent-Run` trailer | Trailers are provenance hints, never authorisation; the merge gate binds commits to the agents App by push identity: every push to the branch must be the agents App's in GitHub's repository activity | The merge gate; [`images/maku-harness/README.md`](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md) | The binding is to the App, not the task: any implementer run can push as the bot. Commits are not signed |
 | T15 | Theft or misuse of the merger key, or of the factory pod's other GitHub keys | One workload mounts it; under policy-bot the repository's ruleset lets only that App, and a repository admin, bypass a plain merge; without it, the ruleset requires `maku/merge-gate` from that App ([the merge gate's Apps](#the-merge-gates-apps)) | The chart's `apps.merger.existingSecret` (`charts/maku-factory/values.yaml`); the ruleset | Whoever holds the key can merge. The factory pod holds the factory App's key and, with `runTokens`, the agents App's: whoever takes the pod can mint any role's token on every repository either App is installed on |
 | T16 | Work started on a repository by someone who may not change it, or through another repository's room or branch | A room's runs act on its `spec.repository`, a resumed branch on its last run's; every human run needs `write` on the repository on GitHub, admins included, failing closed; a label counts only from that repository's maintainers with `write`; each repository has its own GitHub connections | `internal/factory/api` (`admitRoom`, `admitResume`, `mayWrite`), `internal/repoaccess`, `internal/factory/intake`; [factory]({{< relref "/docs/reference/config.md#who-may-start-work-on-a-repository" >}}) | A permission revoked inside the 5-minute cache |
 | T17 | Two factories (a rebuilt cluster on a stale pin, a second cloud) acting on one repository | The repository's default branch names its one factory in `.github/agent-factory.yaml`, a gate path; a factory it does not name takes no intake, schedules or API runs and merges nothing; an unread fence ages out to not owned | `internal/factory/fence`; [factory]({{< relref "/docs/reference/config.md#the-ownership-fence" >}}) | Up to 15 minutes of a stale answer while GitHub is unreachable |
+| T18 | Malicious or branch-injected skills (GitInject / prompt smuggling in `.agents/skills/`) | Default-branch pinning at run creation; `.agents/skills/` excluded via sparse checkout on normal runs; native harness skill loaders disabled; broker-served `skill_load` with immediate deny-only stop; `allowed-tools` ignored; `skill_path` and `skill_security` human-only holds; static SkillSpector scan in a zero-token, zero-egress Job | `internal/skills`, `internal/bridgeapi`, `internal/factory/skillscan`, [Run skills](#run-skills) | A merged malicious skill runs under the role's existing permissions until a maintainer stops or removes it |
 
 ## Identities
 
@@ -98,110 +99,36 @@ reads the two names from its config's `human.groups`, the factory's run API from
 at oauth2-proxy and again by the broker. Revoking a group takes effect within the hour, when
 connections re-authenticate.
 
-**Room access.** A room is never more visible than its repository. For a member, the broker
-reads the GitHub account the person linked (`human.githubLink`, [GitHub account link]({{< relref "/docs/use/github-link.md" >}})),
-never a token claim and never another source. The broker keeps each human's numeric GitHub id, proved
-by an OAuth authorization the person made at GitHub, and never a token: the user token is revoked as
-soon as `GET /user` answers. It resolves that id to the current login, then asks GitHub whether that
-login can read the room's `repository`, both through the factory App's metadata reads. Answers are
-cached for at most 5 minutes, so an unlinked account or a revoked collaborator loses the room within
-that; past the cache, a check the link store or GitHub cannot answer fails closed. A member with no
-link sees no room (`X-Rooms-Access: unlinked`). `agents-admin` bypasses it. The link flow is bound to
-the browser that started it (a cookie nonce, a PKCE verifier derived from it) and to the `sub` whose
-web session confirms it, so neither a link CSRF nor a stolen callback URL links one account to
-another's GitHub id. One GitHub id belongs to one account. "Active" is the link's own
-`last_seen_at`, refreshed by the human's requests: a link unseen past `activeWindow` is refused
-(`user_inactive`) on every human path. The residual is a deactivated person's Slack link acting until
-`activeWindow` after their last sign-in, ended at once by an admin unlink.
+**Room access.** A room is never more visible than its repository. For a member, the broker checks repository read permission against the numeric GitHub id proved by OAuth ([GitHub account link]({{< relref "/docs/install/github-link.md" >}})); the user token is revoked immediately after `GET /user`, and never stored. Lookups resolve through the factory App and cache for at most 5 minutes, failing closed on error (`X-Rooms-Access: unlinked` with no link; `agents-admin` bypasses). Cookie-nonce PKCE and session-`sub` confirmation prevent link CSRF, and one GitHub id maps to one account. Links stay active while seen within `activeWindow` (`user_inactive` afterwards; residual: a deactivated user's Slack link acts until `activeWindow` or an admin unlink).
 
-When the broker asks the factory for a run on a human's behalf, it forwards that human's access
-token, never an asserted `sub`, so the factory proves the principal itself.
+When requesting a run on a human's behalf, the broker forwards that human's access token, never an asserted `sub`, so the factory verifies the principal itself.
 
-**P18 under `tokenUse: id`.** A web session may steer and decide, and maku may not. Under the generic
-preset's `tokenUse: id`, the broker tells the two apart by `X-Forwarded-Access-Token` alone:
-
-- a web session's ID token arrives beside a distinct access token;
-- maku's bearer, let through by `skip-jwt-bearer-tokens`, arrives with both headers equal, or
-  without the access token.
-
-This holds only while oauth2-proxy writes that header on every request, overwriting the
-client's, and while nothing reaches `:8080` around oauth2-proxy. A client that could set the header
-could pass the web client's ID token as a web session. The broker forwards the ID token to the
-factory, whose run API checks that its `aud` holds a rooms client.
+**Web sessions vs. `maku` under `tokenUse: id`.** Only web sessions may steer or decide. Under the generic preset's `tokenUse: id`, a web session arrives with an ID token beside a distinct `X-Forwarded-Access-Token`, whereas `maku`'s bearer arrives with equal or absent access-token headers. This relies on oauth2-proxy overwriting `X-Forwarded-Access-Token` on every request and nothing reaching `:8080` around oauth2-proxy.
 
 ## The merge gate's Apps
 
-Two GitHub Apps back the factory. The **factory App** reads and narrates, and the merger is
-beside it or folded into it. The **agents App** is the identity runs push and open pull requests as
-(`agentsLogin`). `maku/merge-gate` is posted by the merger's connection, and the documented
-ruleset requires it from that App's `integration_id`
-([branch protection]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})) on agent pull requests: the
-human roles and the merger App bypass that ruleset on their merges, and the agents App never
-does. It is `success` only for the factory's own merges: an `arm`, posted after every check that can
-still hold the arm and immediately before the merge call, or the merger's revert and adopted
-merges, just before them. A post that fails stops the merge, and a merge call that fails puts back
-`pending` or `failure`, so no `success` is left standing on a head the factory did not merge. A
-shadow decision stays `pending`, so a status no agent token can post is what opens the branch.
-The demo is the exception: its one App backs every run, so there the status stays advisory and no
-ruleset requires it ([quickstart]({{< relref "/docs/get-started/quickstart.md" >}})).
+Two GitHub Apps back the factory: the **factory App** reads and narrates (with the merger beside it or folded in), and the **agents App** (`agentsLogin`) is the identity runs push and open pull requests as. The merger posts `maku/merge-gate`, pinned by `integration_id` in the branch ruleset ([branch protection]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})): human roles and the merger App bypass it, never the agents App. It turns `success` only immediately before the factory merges (rolling back to `pending` or `failure` if the merge fails); shadow decisions stay `pending`. The demo's single App keeps the gate advisory ([quickstart]({{< relref "/docs/get-started/quickstart.md" >}})).
 
-**The gate holds only while runs carry App tokens.** Its ruleset's bypass is by repository role.
-Give runs a personal access token of a user with the write, maintain or admin role instead of the
-agents App's tokens, and every run inherits that user's bypass: an agent can then merge an agent
-pull request the gate never armed. Runs get App installation tokens (the minter's), never a
-person's token; a laptop's one PAT (`runController.gitSecret`) is demo-only.
+**Runs must carry App tokens, never a user PAT.** Because ruleset bypasses are granted by repository role, giving runs a human write/maintain/admin PAT lets agents merge past `maku/merge-gate`; `runController.gitSecret` is demo-only. Every run and publisher scope comes from `minter.Roles` ([role-table invariants]({{< relref "/docs/reference/security-controls.md#role-table-invariants" >}})).
 
-Every permission minted for a run or the publisher comes from one table, `minter.Roles`, pinned by unit tests ([role-table invariants]({{< relref "/docs/reference/security-controls.md#role-table-invariants" >}})).
-
-**Residual: an agent's merge.** Until H3, the implementer's and the tester's tokens keep
-`contents: write`, which can merge a pull request whose required checks are green. Between the
-gate's `success` and the factory's own merge, in the same pass, that window lasts seconds. A
-pull request found merged by `agentsLogin`, at the gate, in `AutoMerging` or handed to a human, is
-counted as `agent_merged` (`maku_factory_pr_outcomes_total`, alert `FactoryAgentMerged`), logged at
-error level, and otherwise ends as a human merge does: it is not reverted. H3 closes it, where
-those tokens lose `contents: write`.
+**Residual: an agent's merge.** Before H3 removes `contents: write` from writer tokens, an implementer or tester could merge during the brief window while `maku/merge-gate` is `success`. Any PR merged by `agentsLogin` is counted as `agent_merged` (`maku_factory_pr_outcomes_total`, alert `FactoryAgentMerged`) and logged at error level.
 
 ## Policy-change pull requests
 
-The factory App has one additional write: with `Factory.spec.gitops`, it creates the branch
-`factory/promote-<repository>-<policy>`, updates only the configured manifest's `mode: shadow` line
-to `mode: live`, and opens a pull request with the supporting decisions. The optimistic blob SHA
-prevents an unrelated concurrent edit from being overwritten. A drill opens a revert labelled
-`factory/drill`. These are the only policy-change repository writes; previews, backtests and the
-editors write nothing.
-
-The broker and factory both re-check the human's maintainer access before either write. The
-`promote` package contains no merge call, auto-merge is not enabled, and a maintainer still reviews
-and merges. An audit record closes `merged` only when the served binding is live, or `abandoned`
-when the pull request closes unmerged; it is never closed by a button. Without `gitops`, the API
-returns a command instead and the maintainer opens the PR. The branch prefix and the no-merge rule
-are also tested offline; no live GitHub write is claimed by those tests.
+With `Factory.spec.gitops`, the factory App may open `factory/promote-<repository>-<policy>` PRs (flipping only `mode: shadow` to `mode: live` with an optimistic blob SHA) and `factory/drill` revert PRs. Both broker and factory re-verify maintainer access before writing; `promote` never enables auto-merge or merges, and audit records close only when the binding goes live or the PR closes unmerged.
 
 ## Authorization
 
 Room roles (`watcher`, `collaborator`, `owner`) are cumulative, the `approver` flag is independent, and the `driver` is one token; the broker enforces the full [authorization matrix]({{< relref "/docs/reference/security-controls.md#authorization-matrix" >}}) (`internal/policy`) on every request:
 
-- **Never an agent approves**: one injected transcript would otherwise approve another's
-  action.
-- **Never from `maku`**: a token issued to the CLI's ZITADEL client (formerly `roomctl`) cannot decide, steer,
-  interrupt or move the driver token, because a local agent could run it. `POST /mcp` takes only
-  that client's tokens, so the same holds there, and the text of both is stored as machine-sent.
-- **Four-eyes and async-only chat** (four-eyes off by default, per room): humans in the turn's `causedBy` chain — including chat steerers (`queue`) and task amenders (`task_amended`) — cannot decide its approvals. No chat message injects into a live agent turn; every chat write requires an explicit author-only Confirm within `confirmTTL`.
-- **An invite is two writes**: the Room CR, then the `participant` event. If the append fails after
-  the update, the membership briefly has no record; retrying the act with the same `clientSeq`
-  heals it (the update is then a no-op, and the append writes or replays the record). The CR
-  change is also in the Kubernetes audit log. A sealed room refuses the invite before the update.
-- **The broker never creates `AgentRun`s**: its RBAC is `get`, `list`, `watch`, `delete` and `patch`
-  on `agentruns` in `agents`; CRUD on `rooms` in `agent-system`; leases; no cluster-admin. The `patch`
-  is the suspend trigger's, and RBAC cannot bound it to fields: the maku chart's
-  `ValidatingAdmissionPolicy` `room-broker-<namespace>-agentruns` refuses any update by the broker's
-  ServiceAccount that changes more than the three suspend annotations
-  (`agents.ogenki.io/operating-mode`, `agents.ogenki.io/remaining-seconds`,
-  `agents.ogenki.io/resumed-at`): no spec, label, finalizer, owner or other annotation, the meter's
-  included. An install without the chart needs the same policy for the same bound.
-- **Per-run git Secrets without readback**: under `runTokens.perRun`, the factory holds `create`, `patch` and `delete` (never `get`, `list` or `watch`) bounded by a `ValidatingAdmissionPolicy` to `<namePrefix><8 chars>-git` ([run-token Secret admission]({{< relref "/docs/reference/security-controls.md#the-factory-writes-run-token-secrets-it-cannot-read" >}})).
-- **Broker-confirmed handoffs**: a web **New task** start files its issue through the factory App, which applies `factory/ready`. The factory accepts that label only when `factoryLogin` applies it first and the broker holds a matching append-only start record (readable by `system:factory` alone) written within ten minutes for a linked human who maintains and writes the repository. Unchecked starts fail closed (`handoff_unconfirmed`); issue text, labels and markers never substitute for it, and the broker stores no user token ([New task]({{< relref "/docs/use/web-ui.md#new-task-and-investigate-with-an-agent" >}})).
-- **Sponsored principals**: machine clients bound to a maintainer are capped server-side by sponsor write access, `dailyUSD`, `maxCostUSD`, `maxOpenTasks` and repository allowlists, and can never steer, approve or call `/v1/runs` ([sponsored principal bounds]({{< relref "/docs/reference/security-controls.md#a-sponsored-principals-bounds" >}})).
+- **Never an agent approves**: one injected transcript would otherwise approve another's action.
+- **Never from `maku`**: tokens issued to the CLI client (and `POST /mcp`) cannot decide, steer, interrupt, or move the driver token, because a local agent could invoke them; their text is stored as machine-sent.
+- **Four-eyes and async-only chat** (four-eyes off by default, per room): humans in the turn's `causedBy` chain — including chat steerers (`queue`) and task amenders (`task_amended`) — cannot decide its approvals. No chat message injects into a live turn; every chat write needs an author-only Confirm within `confirmTTL`.
+- **An invite is two writes**: Room CR update, then `participant` append; retrying with the same `clientSeq` heals a partial failure, and sealed rooms refuse before the update.
+- **The broker never creates `AgentRun`s**: its RBAC allows `get`, `list`, `watch`, `delete`, and `patch` on `agentruns` in `agents`, CRUD on `rooms`, leases, and no cluster-admin. The chart's `ValidatingAdmissionPolicy` `room-broker-<namespace>-agentruns` restricts `patch` to the three suspend annotations (`agents.ogenki.io/operating-mode`, `remaining-seconds`, `resumed-at`) — never spec, labels, finalizers, owners, or meter annotations.
+- **Per-run git Secrets without readback**: under `runTokens.perRun`, the factory holds `create`, `patch`, and `delete` (never `get`, `list`, or `watch`), bounded by a `ValidatingAdmissionPolicy` to `<namePrefix><8 chars>-git` ([run-token Secret admission]({{< relref "/docs/reference/security-controls.md#the-factory-writes-run-token-secrets-it-cannot-read" >}})).
+- **Broker-confirmed handoffs**: web **New task** starts require `factoryLogin` to apply `factory/ready` first and match a broker append-only start record (readable only by `system:factory`, written within 10 minutes for a linked maintainer with write); unchecked starts fail closed (`handoff_unconfirmed`), and no user token is stored ([New task]({{< relref "/docs/use/interfaces/web-ui.md#new-task-and-investigate-with-an-agent" >}})).
+- **Sponsored principals**: machine clients bound to a maintainer are capped server-side by sponsor write access, `dailyUSD`, `maxCostUSD`, `maxOpenTasks`, and repository allowlists, and never steer, approve, or call `/v1/runs` ([sponsored principal bounds]({{< relref "/docs/reference/security-controls.md#a-sponsored-principals-bounds" >}})).
 
 ### Coordination parents
 
@@ -228,12 +155,7 @@ Run confinement is controlled by `maku.networkPolicies.mode` ([network policies 
 - **`kubernetes`** pairs default-deny `networking.k8s.io/v1` `NetworkPolicy` rules with a `CONNECT`-only forward `egress-proxy` rooted in the immutable `maku.ogenki.io/egress` pod annotation; before starting any run, the run-controller's preflight proves that the CNI denies unallowed egress. DNS to cluster DNS remains open in `kubernetes` mode, leaving DNS tunnelling as its documented residual.
 - **`none`** applies no network confinement and surfaces `network_policy_none` on the install banner.
 
-GitHub's release and raw hosts are on no run's allow-list. A check-enabled run reaches them only
-while it installs its pinned tools and hook environments; the harness then closes them at the egress
-proxy, checks the close, and starts the agent. A failed close ends the run `egress_install_open`. An agent that later tries a release download is refused, logged `install_closed` and
-alerted (`MakuEgressInstallClosedRefusal`). What stays open: `git clone` of any public repository on
-`github.com`, the `pypi`, `npm` and `crates` profiles a run requests, and, in `cilium` mode, the
-install hosts for the whole run ([the run path's network modes]({{< relref "/docs/reference/security-controls.md#the-run-paths-network-modes" >}})).
+GitHub's release and raw hosts are off every run allow-list: check-enabled runs open them only while installing pinned tools, then close them at the egress proxy before starting the agent (`egress_install_open` on failure; later attempts log `install_closed` and alert `MakuEgressInstallClosedRefusal`). Residuals: `git clone` of public `github.com` repos, requested package allow-lists, and install hosts staying open for the full run in `cilium` mode ([network modes]({{< relref "/docs/reference/security-controls.md#the-run-paths-network-modes" >}})).
 
 In `gateway` model mode (the production default), no provider API key enters the runs namespace: each run receives a projected ServiceAccount token scoped to `<prefix>.<dataClass>.<alias>` for the run's deadline plus 10 minutes, verified offline by `agentgateway` ([the run's model credential]({{< relref "/docs/reference/security-controls.md#the-runs-model-credential" >}})). Run pods themselves are gated by an in-tree `ValidatingAdmissionPolicy`, `restricted` Pod Security, digest-pinned image repositories and a `runs` `ResourceQuota` ([the run pod's admission]({{< relref "/docs/reference/security-controls.md#the-run-pods-admission" >}})).
 
@@ -241,7 +163,13 @@ With [cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}) on, a matc
 
 ## The opt-in browser
 
-A Repository with `spec.screenshots` gives its implementer and tester runs a `browser` sidecar. The run-pod admission policy admits a container named `browser` only on implementer and tester pods, mounting only its own `/tmp` and cache, with no env read from a Secret or ConfigMap. Its gate refuses every URL but loopback, and Chromium resolves no other host. Network policy is per pod, so a Chromium exploit can reach what the harness reaches; the sidecar holds no credential. Screenshots reach the broker only through the room-bridge, whose token never enters the harness container, and the broker re-encodes each one. They are shown to room readers only and never posted to GitHub ([Browser verification]({{< relref "/docs/use/browser-verification.md#boundaries" >}})).
+A Repository with `spec.screenshots` gives its implementer and tester runs a `browser` sidecar. The run-pod admission policy admits a container named `browser` only on implementer and tester pods, mounting only its own `/tmp` and cache, with no env read from a Secret or ConfigMap. Its gate refuses every URL but loopback, and Chromium resolves no other host. Network policy is per pod, so a Chromium exploit can reach what the harness reaches; the sidecar holds no credential. Screenshots reach the broker only through the room-bridge, whose token never enters the harness container, and the broker re-encodes each one. They are shown to room readers only and never posted to GitHub ([Browser verification]({{< relref "/docs/use/repositories/browser-verification.md#boundaries" >}})).
+
+## Run skills
+
+Run skills opt in through `metadata.maku-roles` (`implementer`, `tester`, `reviewer`) on the repository's default branch. The factory pins each eligible skill at run creation, and normal runs exclude `.agents/skills/` from their checkout via `git sparse-checkout` (only `skill`-class drafting runs opt out via `AGENT_SKILLS_CHECKOUT=1`), so branch-injected files cannot steer a run. The shared bootstrap extracts companion files from the pinned commit into read-only `/workspace/skills/<name>/`, verified against broker-supplied SHA-256 digests, while `SKILL.md` text is delivered exclusively through `skill_load` (subject to an immediate deny-only maintainer stop). Both OpenCode and OpenHands disable their native skill loaders, and `allowed-tools` is ignored — skills grant no tool, token scope, or egress ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})).
+
+Any agent pull request touching `.agents/skills/` is held for a human merge (`skill_path`). With `skillScan.enabled`, every pull request head touching `.agents/skills/` is scanned statically by [SkillSpector]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) in a digest-pinned Job with `automountServiceAccountToken: false`, no credentials, and a deny-all policy (`maku-skill-scan-deny`) proved active by an init deny probe before scanning starts; `HIGH`/`CRITICAL` findings or scan failures hold with `skill_security` (`maku/skill-scan` required from the merger App) until a maintainer's head-bound `/factory skill-override`. `skills.trustedSources` admits public repositories only, pinned per draft; private sources are never read, and adapted skills go through the same scan and human merge.
 
 ## Untrusted-input hardening
 

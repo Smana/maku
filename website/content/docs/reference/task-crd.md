@@ -34,6 +34,8 @@ creating it twice is the dedup. Source: `api/factory/v1alpha1/task_types.go`.
 | `spec.scopeMode` | `off`, `steering` or `scoper`: the class's `loops` row, fixed at triage. Empty: triaged before the field existed, read as `off`. An `investigate` task is always `off` |
 | `spec.search` | `true` when the class's `loops` row sets `search`, fixed at triage; every implementer run of the task gets `spec.loop.search`. Omitted: off |
 | `spec.steering` | `path`, `sha` (the git blob), `text`: the class's steering note on the default branch, read at triage; unset for none |
+| `spec.learning` | `withoutRecall` (`bool`), fixed at creation: skips direct prior-lesson recall for this task while keeping the repository's currently promoted factory variant |
+| `spec.skillRequest` | `kind` (`generate`, `import` or `remove`), `sentence` (≤ 1024 bytes, for `generate`), `lessons` (up to 8 positive lesson numbers, for `generate`), `name` (1–64 lowercase DNS-like skill directory name, for `remove`): set at intake when a maintainer's issue starts with `skill:`, assigning the built-in class `skill`. `skill: remove` tasks are excluded from `caps.tasksPerDay` (`SpendsDailyCap`, alongside `adopt` tasks and `coordination` parents) because they open their removal pull request with no room, no run and no model |
 | `status.phase`, `status.reason`, `status.phaseSince` | The phase above, why, and since when |
 | `status.classification` | The classifier's `tier`, `confidence`, `classifier`, `fallback` (`none`, `default`, `static`), `shadow` verdicts, `control` (forced to `frontier`) and `fit` (scored at the end) |
 | `spec.split` | `maxChildren` (2–5), `familyMicroUSD`, `childTier`: set at triage on a task C7 rated `frontier` (any task, with `split.anyTier`) whose class has a `split` row. The family's cap lives here; the parent's `spec.budget` stays its tier's |
@@ -68,6 +70,7 @@ creating it twice is the dedup. Source: `api/factory/v1alpha1/task_types.go`.
 |---|---|
 | Annotation `agents.ogenki.io/stop` | Stop this task: `true` by hand, `label` from `factory/stop`, `superseded` by a new `factory/ready`, `family_dropped` on a part whose family ended `Closed` |
 | Annotation `agents.ogenki.io/revert` | A maintainer's `factory/revert` |
+| Annotation `maku.ogenki.io/skill-sources-unavailable` | Set on a `skill: generate` task when its latest brief could list no trusted skill sources after its retries: holds the closed failure codes (`<repo>: <why>`, `sources_timeout`, or `sources_not_recorded`); cleared once a brief pins its sources |
 | Label `agents.ogenki.io/issue` | The issue number |
 | Label `agents.ogenki.io/parent` | A part's parent task: how the factory lists a family and sums its spend. Only `spec.parent` counts as membership |
 | Label `agents.ogenki.io/source-key` | Groups a RunLore finding's tasks |

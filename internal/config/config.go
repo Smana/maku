@@ -137,6 +137,9 @@ type HumanConfig struct {
 	// SlackIntents serves intent_classify, the Slack App's read-only classification of a thread reply
 	// (natural-language intents, SI3). Off unless set: the tool is then on no list.
 	SlackIntents *SlackIntentsConfig `json:"slackIntents,omitempty"`
+	// SkillRecommendations is Find more's route to the model gateway, its model and its daily cap
+	// (run skills plan 4, D40). Off unless set: rule cards still show, there is no Find more.
+	SkillRecommendations *SkillRecommendationsConfig `json:"skillRecommendations,omitempty"`
 	// Chat consolidates the six human.slack* blocks above (v5 first-class chat): one provider
 	// block plus the shared intent classifier. Declaring it together with any legacy block is
 	// refused; a file with only the legacy blocks gets a provider synthesized, with a warning.
@@ -263,6 +266,75 @@ type PlanInternalConfig struct {
 	Enabled    bool   `json:"enabled,omitempty"`
 	URL        string `json:"url,omitempty"`
 	APIKeyFile string `json:"apiKeyFile,omitempty"`
+}
+
+// The Find more pass's fixed values (run skills plan 4, D40).
+const (
+	// DefaultRecModel is the logical model Find more names when the file names none.
+	DefaultRecModel = "tier-standard"
+	// DefaultRecDailyPasses caps Find more over every repository in a UTC day.
+	DefaultRecDailyPasses = 20
+)
+
+// RecModels are the C5 logical names Find more may name.
+var RecModels = []string{"tier-light", "tier-standard", "tier-frontier"}
+
+// SkillRecommendationsConfig is human.skillRecommendations: Find more's route to the model gateway
+// (its own `recommender` client), the logical model it names, and its daily cap. Absent, there is
+// no Find more; rule cards still show.
+type SkillRecommendationsConfig struct {
+	// URL is the gateway's chat/completions base route; APIKeyFile its client's bearer, read at use.
+	URL        string `json:"url"`
+	APIKeyFile string `json:"apiKeyFile"`
+	// Model is a C5 logical name (RecModels); empty takes DefaultRecModel.
+	Model string `json:"model,omitempty"`
+	// DailyPasses caps passes over all repositories per UTC day; empty takes DefaultRecDailyPasses.
+	DailyPasses int `json:"dailyPasses,omitempty"`
+	// Internal is the governed route for a non-public repository; nil refuses one before any call.
+	Internal *PlanInternalConfig `json:"internal,omitempty"`
+}
+
+// SkillRecommendations is human.skillRecommendations with its defaults, and whether it is set.
+func (c Config) SkillRecommendations() (SkillRecommendationsConfig, bool) {
+	r := c.Human.SkillRecommendations
+	if r == nil {
+		return SkillRecommendationsConfig{}, false
+	}
+	out := *r
+	if out.Model == "" {
+		out.Model = DefaultRecModel
+	}
+	if out.DailyPasses == 0 {
+		out.DailyPasses = DefaultRecDailyPasses
+	}
+	return out, true
+}
+
+func (r SkillRecommendationsConfig) validate() []error {
+	var errs []error
+	if u, err := url.Parse(r.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		errs = append(errs, fmt.Errorf("human.skillRecommendations.url %q: an http(s) route to the model gateway is required", r.URL))
+	}
+	if r.APIKeyFile == "" {
+		errs = append(errs, errors.New("human.skillRecommendations.apiKeyFile: is required with url: a pass with no key would 401"))
+	}
+	if r.Model != "" && !slices.Contains(RecModels, r.Model) {
+		errs = append(errs, fmt.Errorf("human.skillRecommendations.model %q: one of %s", r.Model, strings.Join(RecModels, ", ")))
+	}
+	if r.DailyPasses < 0 {
+		errs = append(errs, errors.New("human.skillRecommendations.dailyPasses: zero or more"))
+	}
+	if r.Internal != nil {
+		if r.Internal.Enabled && (r.Internal.URL == "" || r.Internal.APIKeyFile == "") {
+			errs = append(errs, errors.New("human.skillRecommendations.internal: url and apiKeyFile are required when enabled"))
+		}
+		if r.Internal.URL != "" {
+			if u, err := url.Parse(r.Internal.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				errs = append(errs, fmt.Errorf("human.skillRecommendations.internal.url %q: an http(s) route to the model gateway is required", r.Internal.URL))
+			}
+		}
+	}
+	return errs
 }
 
 // IntakePlan is the planner's config with its defaults applied: `tier-frontier`, 20 s, 50 plans a day,
@@ -1552,6 +1624,9 @@ func (h HumanConfig) validate(system []string) []error {
 	}
 	if i := h.SlackIntents; i != nil {
 		errs = append(errs, i.validate(h.MCP.Sponsored)...)
+	}
+	if r := h.SkillRecommendations; r != nil {
+		errs = append(errs, r.validate()...)
 	}
 	if a := h.Access; a != nil {
 		// The login comes from the GitHub account link alone (v4 D8).

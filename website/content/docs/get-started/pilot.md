@@ -69,7 +69,7 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
    banner surfaces `db_single_replica` (and `db_backups_off` while scheduled S3/GCS backups are off)
    as operational notices.
 
-3. **Onboard your first private repository** ([onboard a repository]({{< relref "/docs/use/onboard-a-repository.md" >}})):
+3. **Onboard your first private repository** ([onboard a repository]({{< relref "/docs/use/repositories/onboard-a-repository.md" >}})):
 
    ```bash
    maku repo add <owner>/<repo> --out ./repo-onboarding \

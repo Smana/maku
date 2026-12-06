@@ -30,7 +30,7 @@ func maxScope(t *testing.T) envelope.Scope {
 
 // Settled Decision and Assumption records constrain scoping instead of becoming new questions.
 func TestScoperBriefKeepsDecisionsSettled(t *testing.T) {
-	b := ScoperBrief(issueTask("3buqdlot", 7, "# Fix the link"), "n0nce234", config.Scoper{}, nil)
+	b := ScoperBrief(issueTask("3buqdlot", 7, "# Fix the link"), "n0nce234", config.Scoper{}, nil, nil)
 	for _, want := range []string{
 		"Every `D<n>:` or `A<n>:` Decision or Assumption line, with or without a `[g<n>]` gap reference, is settled by the author and MUST NOT be reopened.",
 		"Ask questions only about requirements that no settled Decision or Assumption covers.",
@@ -45,7 +45,7 @@ func TestScoperBriefKeepsDecisionsSettled(t *testing.T) {
 func TestScoperBriefWithoutProfileChoicesOmitsProfileSelection(t *testing.T) {
 	for name, choices := range map[string][]ProfileChoice{"nil": nil, "empty": {}} {
 		t.Run(name, func(t *testing.T) {
-			b := ScoperBrief(issueTask("3buqdlot", 7, "# Fix the link"), "n0nce234", config.Scoper{}, choices)
+			b := ScoperBrief(issueTask("3buqdlot", 7, "# Fix the link"), "n0nce234", config.Scoper{}, choices, nil)
 			for _, unwanted := range []string{"## Profiles", ", profile, profileWhy"} {
 				if strings.Contains(b, unwanted) {
 					t.Errorf("the brief contains profile selection %q", unwanted)

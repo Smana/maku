@@ -14,7 +14,7 @@ import (
 	"github.com/Smana/maku/internal/factory/reasons"
 )
 
-const doc = "website/content/docs/use/merge-policies.md"
+const doc = "website/content/docs/reference/merge-policies.md"
 
 func main() {
 	raw, err := os.ReadFile(doc)
@@ -32,7 +32,7 @@ func main() {
 		"file_protected", "file_added_or_deleted", "patch_too_large", "class_mismatch", "holdout_red",
 		"holdout_pending", "release_age_red", "release_age_pending", "label_missing", "label_not_adopted",
 		"approval_stale", "head_unreported", "changes_requested", "policy_pending", "policy_absent",
-		"gate_path", "class_paused", "auto_merge_cap",
+		"gate_path", "class_paused", "auto_merge_cap", "skill_path", "skill_security",
 	)
 	out := append(append(append([]byte{}, raw[:start+len(startMarker)]...), []byte("\n"+table)...), raw[end:]...)
 	if err := os.WriteFile(doc, out, 0o644); err != nil { //nolint:gosec // a docs file

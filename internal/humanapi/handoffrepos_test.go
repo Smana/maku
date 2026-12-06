@@ -62,3 +62,35 @@ func TestHandoffRepositoriesWithTheFactoryDown(t *testing.T) {
 		t.Fatalf("%d %q", rec.Code, rec.Body.String())
 	}
 }
+
+// Trial 2 (D33, extended): under human.mode local the picker's list is read with the broker's own
+// factory token, so the local human sees the served repositories rather than an empty list.
+func TestHandoffRepositoriesLocalModeUsesTheBrokerToken(t *testing.T) {
+	src := factoryServing("acme/b", "acme/a")
+	e := setup(t, mcpOn, withIntake(t, "session"), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Catalogue = NewCatalogueCache(src, nil, nil)
+		s.Intake.Allow = nil
+		s.LocalSkills = &LocalSkillReads{TokenFile: tokenFile(t, "sys-token\n")}
+	})
+	if code, body := get(t, e, "/api/handoffs/repositories", as("local", true)); code != http.StatusOK || body != "{\"repositories\":[\"acme/a\",\"acme/b\"]}\n" {
+		t.Fatalf("%d %q", code, body)
+	}
+	if !slices.Equal(src.calls, []string{"sys-token|*repos*"}) {
+		t.Fatalf("factory reads = %q, want the broker's token", src.calls)
+	}
+}
+
+// The picker shows a repository as the deployment spells it; matching stays case-insensitive.
+func TestHandoffRepositoriesKeepTheConfiguredSpelling(t *testing.T) {
+	e := setup(t, mcpOn, withIntake(t, "session"), func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Catalogue = NewCatalogueCache(factoryServing("Acme/B", "acme/a"), nil, nil)
+		s.Intake.Allow = nil
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/handoffs/repositories", nil)
+	req.Header = header("dev").Clone()
+	rec := httptest.NewRecorder()
+	e.srv.Routes().ServeHTTP(rec, req)
+	if want := "{\"repositories\":[\"acme/a\",\"Acme/B\"]}\n"; rec.Body.String() != want {
+		t.Fatalf("got %s, want %s", rec.Body.String(), want)
+	}
+}

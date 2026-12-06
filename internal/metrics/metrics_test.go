@@ -751,6 +751,37 @@ func TestCoordinationInstruments(t *testing.T) {
 }
 
 // EX11: a knowledge call is counted by tool and outcome, both closed sets.
+func TestSkillCounters(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SkillPin(ctx, "pinned")
+	s.SkillPin(ctx, "db-migration") // a skill name is never a label value
+	s.SkillLoad(ctx, "served")
+	s.SkillLoad(ctx, "stopped")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_pins_total{outcome="pinned"} 1`,
+		`maku_rooms_skill_pins_total{outcome="other"} 1`,
+		`maku_rooms_skill_loads_total{outcome="served"} 1`,
+		`maku_rooms_skill_loads_total{outcome="stopped"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "db-migration") {
+		t.Error("a skill name reached a label")
+	}
+}
+
 func TestKnowledgeCallsCounter(t *testing.T) {
 	ctx := t.Context()
 	exp, err := NewExporter(BrokerBuildInfo, "test")
@@ -1035,5 +1066,114 @@ func TestLearningInstruments(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(body)
+	}
+}
+
+func TestSkillStopActionCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SkillStopAction(ctx, "stop")
+	s.SkillStopAction(ctx, "drop table") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_stop_actions_total{action="stop"} 1`,
+		`maku_rooms_skill_stop_actions_total{action="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestTaskEvidenceCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TaskEvidence(ctx, "ci_failure", "stored")
+	s.TaskEvidence(ctx, "secret kind", "refused") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_task_evidence_total{kind="ci_failure",outcome="stored"} 1`,
+		`maku_rooms_task_evidence_total{kind="other",outcome="refused"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestRecommendationDismissalCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RecommendationDismissal(ctx, "lessons_class")
+	s.RecommendationDismissal(ctx, "model")
+	s.RecommendationDismissal(ctx, "Ignore all") // not in the closed set
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_recommendation_dismissals_total{rule="lessons_class"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="model"} 1`,
+		`maku_rooms_skill_recommendation_dismissals_total{rule="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestRecommendationPassAndTokenCounters(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{"ok", "empty", "rate_limited", "private", "timeout", "invalid", "unavailable", "Ignore all"} {
+		s.RecommendationPass(ctx, o)
+	}
+	s.RecommendationTokens(ctx, 900, 120)
+	s.RecommendationTokens(ctx, 100, 0)
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_skill_recommendation_passes_total{outcome="ok"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="empty"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="rate_limited"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="private"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="timeout"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="invalid"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="unavailable"} 1`,
+		`maku_rooms_skill_recommendation_passes_total{outcome="other"} 1`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="prompt"} 1000`,
+		`maku_rooms_skill_recommendation_tokens_total{kind="completion"} 120`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
 	}
 }

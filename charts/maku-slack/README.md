@@ -1,6 +1,6 @@
 # maku-slack
 
-The factory's Slack App ([docs/slack.md](https://maku.build/docs/use/slack/)) as a chart. Install it through the
+The factory's Slack App ([Slack App](https://maku.build/docs/use/interfaces/slack/)) as a chart. Install it through the
 umbrella chart as `slack` (`slack.enabled: true`, [values-slack.example.yaml](../agent-factory/values-slack.example.yaml)),
 or alone beside a broker and a factory that name it:
 

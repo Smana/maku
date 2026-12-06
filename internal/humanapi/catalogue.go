@@ -33,6 +33,11 @@ const (
 // (not_found, human_only, not_linked) is not this error: it is a runrequest.ErrRefused.
 var errCatalogueUnavailable = errors.New("catalogue unavailable")
 
+// errCatalogueUnconfigured is a local-mode broker's served-list read (D33) that configuration, not
+// time, will fix: no factory token is configured, or the factory does not admit system:broker. It
+// is an errCatalogueUnavailable too.
+var errCatalogueUnconfigured = fmt.Errorf("%w: the broker's factory token is not set up for the catalogue", errCatalogueUnavailable)
+
 // CatalogueSource is the factory's catalogue route as the broker reads it, with the caller's own
 // token; runrequest.Factory implements it.
 type CatalogueSource interface {

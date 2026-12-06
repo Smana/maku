@@ -32,11 +32,11 @@ func TestGateRequired(t *testing.T) {
 		"policy-bot alone":     {[]forge.RequiredStatus{{Context: "policy-bot: main", IntegrationID: app}}, false},
 		"another context, App": {[]forge.RequiredStatus{{Context: "maku/merge-gate-x", IntegrationID: app}}, false},
 	} {
-		if got := GateRequired(c.rules, app); got != c.want {
+		if got := GateRequired(c.rules, reconciler.GateStatusContext, app); got != c.want {
 			t.Errorf("%s: got %t, want %t", name, got, c.want)
 		}
 	}
-	if GateRequired([]forge.RequiredStatus{{Context: reconciler.GateStatusContext}}, 0) {
+	if GateRequired([]forge.RequiredStatus{{Context: reconciler.GateStatusContext}}, reconciler.GateStatusContext, 0) {
 		t.Error("an unknown App id requires nothing")
 	}
 }

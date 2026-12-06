@@ -108,7 +108,7 @@ const appID = "123456"
 const rollupJSON = `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
    {"__typename":"CheckRun","name":"Pre-commit checks","status":"COMPLETED","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"CheckRun","name":"Kubernetes validation","status":"IN_PROGRESS","conclusion":null},
-   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE"},
+   {"__typename":"CheckRun","name":"Security scanning","status":"COMPLETED","conclusion":"FAILURE","title":"  2 high findings in   go.sum "},
    {"__typename":"CheckRun","name":"External links","status":"COMPLETED","conclusion":"SKIPPED","checkSuite":{"app":{"databaseId":15368}}},
    {"__typename":"StatusContext","context":"policy-bot: main","state":"PENDING","creator":{"__typename":"Bot","login":"ogenki-merge-gate"}}
  ]}}}}]}}}}}`
@@ -133,6 +133,8 @@ type fakeGitHub struct {
 	// mergeReply: every mergePullRequest answers 200 with it (F-1).
 	mergeReply string
 	open       []string                         // the open pull requests GET /pulls lists (state=open, no head filter)
+	openPages  int                              // above 0: GET /pulls answers full pages, with a next link through page openPages
+	openListed int                              // GET /pulls (state=open) calls
 	revertN    int                              // revertPullRequest calls
 	loseRevert bool                             // the next revertPullRequest opens the revert, then answers 502
 	revertHead string                           // the branch revertPullRequest opens; "" opens none in the list
@@ -586,8 +588,21 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 	}))
 	mux.HandleFunc("GET /repos/Smana/demo/pulls", g.authed(func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("head") == "" && q.Get("state") == "open" {
+			page, _ := strconv.Atoi(q.Get("page"))
+			page = max(page, 1)
 			g.mu.Lock()
-			body := "[" + strings.Join(g.open, ",") + "]"
+			open := g.open
+			if g.openPages > 0 { // every page full, openPages of them and one more behind the last
+				open = nil
+				for i := range 100 {
+					open = append(open, openPull(page*1000+i, "PR_x", "Smana", "b"))
+				}
+				if page <= g.openPages {
+					w.Header().Set("Link", fmt.Sprintf(`<%s/repos/Smana/demo/pulls?state=open&per_page=100&page=%d>; rel="next"`, g.srv.URL, page+1))
+				}
+			}
+			g.openListed++
+			body := "[" + strings.Join(open, ",") + "]"
 			g.mu.Unlock()
 			_, _ = io.WriteString(w, body)
 			return
@@ -937,6 +952,8 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			_, _ = io.WriteString(w, `{"status":"weird","files":[]}`)
 		case "anc...empty":
 			_, _ = io.WriteString(w, `{"files":[]}`)
+		case "main...1a2b3c4d5e6f00000000000000000000000000aa": // CompareFiles: a diverged pull request head
+			_, _ = io.WriteString(w, `{"status":"diverged","total_commits":2,"files":[{"filename":".agents/skills/a/SKILL.md","status":"added"},{"filename":"b.md","previous_filename":"a.md","status":"renamed"}]}`)
 		case "main...nobase": // a compare without a merge base cannot say which side is the PR's.
 			_, _ = io.WriteString(w, `{"files":[{"filename":"docs/b.md","status":"modified"}]}`)
 		default: // mid...new: GitHub's cap of 300 files, so more changed files are unread.
@@ -1425,6 +1442,12 @@ func TestIssueAndLabels(t *testing.T) {
 	if _, err := r.g.PullRequestForBranch(ctx, ""); err == nil {
 		t.Fatal("an empty head filter would match every pull request")
 	}
+	if n, err := r.g.PullRequestForBranchInto(ctx, "agent/release-only", "release-1"); err != nil || n != 99 {
+		t.Fatalf("a PR into the named base: %d %v", n, err)
+	}
+	if _, err := r.g.PullRequestForBranchInto(ctx, "agent/release-only", ""); err == nil {
+		t.Fatal("an empty base reads every base")
+	}
 	for _, n := range []int{0, -1, 1 << 31} {
 		if _, err := r.g.Issue(ctx, n); err == nil {
 			t.Fatalf("issue %d", n)
@@ -1469,9 +1492,13 @@ func TestChecksAndMutations(t *testing.T) {
 	}
 	// Conclusion is the raw word: a skipped job reads State SUCCESS but is not a pass (holdoutChecks).
 	want := []Check{{Name: "Pre-commit checks", State: "SUCCESS", App: ActionsApp, Conclusion: "SUCCESS"}, {Name: "Kubernetes validation", State: "PENDING"},
-		{Name: "Security scanning", State: "FAILURE", Conclusion: "FAILURE"}, {Name: "External links", State: "SUCCESS", App: ActionsApp, Conclusion: "SKIPPED"}}
+		{Name: "Security scanning", State: "FAILURE", Conclusion: "FAILURE", Summary: "2 high findings in go.sum"}, {Name: "External links", State: "SUCCESS", App: ActionsApp, Conclusion: "SKIPPED"}}
 	if len(c.Runs) != 4 || c.Runs[0] != want[0] || c.Runs[1] != want[1] || c.Runs[2] != want[2] || c.Runs[3] != want[3] {
 		t.Fatalf("%+v", c.Runs)
+	}
+	// I3: the hot rollup reads a run's title at most, never its summary, which may be 64 KiB.
+	if q := r.gh.graphqlBodies()[0]; !strings.Contains(q, "title") || strings.Contains(q, "summary") {
+		t.Fatalf("rollup query: %s", q)
 	}
 	if st, by := c.StatusOf("policy-bot: main"); st != "PENDING" || by != "ogenki-merge-gate[bot]" {
 		t.Fatalf("%s %s", st, by)
@@ -1995,6 +2022,23 @@ func TestCheckAnnotationsBoundsItsEvidence(t *testing.T) {
 	if got, err := short.g.CheckAnnotations(t.Context(), 9003); err != nil || len(got) != 1 || got[0].Message != "ok" ||
 		got[0].Level != "warning" || got[0].StartLine != 3 {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// I3: a failing run's summary is read on its own, by id: the output title, else the summary's first line.
+func TestCheckRunSummary(t *testing.T) {
+	srv := ghFake(t, map[string]string{
+		"/repos/Smana/demo/check-runs/9101": `{"id":9101,"output":{"title":"","summary":"\n\n  3 issues:   unused\n` + strings.Repeat("x", 70000) + `"}}`,
+		"/repos/Smana/demo/check-runs/9102": `{"id":9102,"output":{"title":"tflint failed","summary":"ignored"}}`,
+	})
+	if got, err := srv.g.CheckRunSummary(t.Context(), 9101); err != nil || got != "3 issues: unused" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := srv.g.CheckRunSummary(t.Context(), 9102); err != nil || got != "tflint failed" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := srv.g.CheckRunSummary(t.Context(), 9103); err == nil {
+		t.Fatal("an unknown run read")
 	}
 }
 
@@ -2528,6 +2572,28 @@ func TestOpenPullRequestsCarryTheirLabels(t *testing.T) {
 	}
 }
 
+// The list is read past its first page, to a bound: ten pages, however many more GitHub has.
+func TestOpenPullRequestsReadsEveryPageToItsBound(t *testing.T) {
+	for name, c := range map[string]struct{ pages, want, calls int }{
+		"three pages":         {pages: 2, want: 300, calls: 3},
+		"more than the bound": {pages: 50, want: MaxOpenPullRequests, calls: 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.gh.mu.Lock()
+			r.gh.openPages = c.pages
+			r.gh.mu.Unlock()
+			prs, err := r.g.OpenPullRequests(t.Context())
+			r.gh.mu.Lock()
+			calls := r.gh.openListed
+			r.gh.mu.Unlock()
+			if err != nil || len(prs) != c.want || calls != c.calls {
+				t.Fatalf("%d pull requests in %d calls (%v), want %d in %d", len(prs), calls, err, c.want, c.calls)
+			}
+		})
+	}
+}
+
 func (g *fakeGitHub) setRepoReply(r string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -3058,5 +3124,81 @@ func TestPullRequestReadsDraftAndCreatePRSetsDraft(t *testing.T) {
 	created, err := g.CreatePR(t.Context(), "main", "agent/abc", "title", "body", true)
 	if err != nil || !created.Draft {
 		t.Fatalf("CreatePR draft=true: %+v err=%v", created, err)
+	}
+}
+
+// D48: Other reads another repository with the same client, never writes, and refuses a name that
+// is not owner/name.
+func TestOtherReadsAnotherRepositoryAndNeverWrites(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	r := ghFake(t, map[string]string{"/repos/Acme/skills/commits/main": sha})
+	o, err := r.g.Other("Acme/skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := o.ResolveRef(t.Context(), "main"); err != nil || got != sha {
+		t.Fatalf("ResolveRef = %q, %v", got, err)
+	}
+	r.gh.mu.Lock()
+	r.gh.calls = nil
+	r.gh.mu.Unlock()
+	writes := map[string]error{
+		"AddLabels":  o.AddLabels(t.Context(), 1, "x"),
+		"Comment":    o.Comment(t.Context(), 1, "x"),
+		"CloseIssue": o.CloseIssue(t.Context(), 1),
+		"ClosePR":    o.ClosePR(t.Context(), 1),
+	}
+	for name, err := range writes {
+		if !errors.Is(err, errReadOnly) {
+			t.Errorf("%s through Other: %v, want the read-only refusal", name, err)
+		}
+	}
+	r.gh.mu.Lock()
+	defer r.gh.mu.Unlock()
+	for _, c := range r.gh.calls {
+		if !strings.HasPrefix(c, "GET ") {
+			t.Errorf("a non-read reached GitHub: %s", c)
+		}
+	}
+}
+
+func TestOtherRefusesWhatIsNotOwnerName(t *testing.T) {
+	r := newRig(t)
+	for _, repo := range []string{"", "skills", "a/b/c", "../x", "Acme/..", "Acme/.", "a b/c", "Acme/sk ills", "/skills"} {
+		if _, err := r.g.Other(repo); err == nil {
+			t.Errorf("Other(%q) accepted", repo)
+		}
+	}
+}
+
+func TestResolveRefRefusesAStrayRef(t *testing.T) {
+	r := newRig(t)
+	for _, ref := range []string{"a/../b", "a//b", "/a", "a/", "..", "a..b", "-x", "a b", strings.Repeat("a", 200)} {
+		if _, err := r.g.ResolveRef(t.Context(), ref); err == nil {
+			t.Errorf("ResolveRef(%q) accepted", ref)
+		}
+	}
+}
+
+func TestResolveRefAcceptsASlashedRef(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	r := ghFake(t, map[string]string{"/repos/Smana/demo/commits/release/v1": sha})
+	if got, err := r.g.ResolveRef(t.Context(), "release/v1"); err != nil || got != sha {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestCheckSummary(t *testing.T) {
+	for name, c := range map[string]struct{ title, summary, want string }{
+		"the title wins":                {"3 issues", "ignored", "3 issues"},
+		"else the first non-empty line": {"", "\n\n  first   line \nsecond", "first line"},
+		"neither":                       {"", "", ""},
+		"cut at a rune boundary":        {strings.Repeat("é", 150), "", strings.Repeat("é", 100)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := checkSummary(c.title, c.summary); got != c.want {
+				t.Fatalf("checkSummary = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

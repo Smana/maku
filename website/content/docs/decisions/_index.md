@@ -2,10 +2,10 @@
 title: Architecture decisions
 linkTitle: Decisions
 weight: 70
-description: "Maku's architecture decision records (0041–0063) — what was chosen, what was rejected, and what would reopen each decision."
+description: "Maku's architecture decision records (0041–0064) — what was chosen, what was rejected, and what would reopen each decision."
 ---
 
-These architecture decision records originated in [cloud-native-ref](https://cnref.ogenki.io/docs/decisions/) and [ai-native-ref](https://airef.ogenki.io/docs/decisions/) and moved here keeping their original numbers. Next Maku ADR: **0064**.
+These architecture decision records originated in [cloud-native-ref](https://cnref.ogenki.io/docs/decisions/) and [ai-native-ref](https://airef.ogenki.io/docs/decisions/) and moved here keeping their original numbers. Next Maku ADR: **0065**.
 
 Model-serving and host-deployment ADRs (`0003`, `0004`, `0021`, `0046`, `0050`, `0054`, `0057`) stay on [airef.ogenki.io](https://airef.ogenki.io/docs/decisions/). Host infrastructure decisions (Flux, Cilium, OpenBao, cloud IAM) stay on [cnref.ogenki.io](https://cnref.ogenki.io/docs/decisions/).
 
@@ -31,3 +31,4 @@ Because ADRs are immutable historical records, the entries below preserve their 
 | [0061]({{< relref "/docs/decisions/0061-agents-write-through-safe-outputs.md" >}}) | Agent runs hold a read-only GitHub token and write only through outputs the factory validates and applies | Proposed | 2026-11-07 |
 | [0062]({{< relref "/docs/decisions/0062-agent-runtime-remains-agent-sandbox.md" >}}) | Keep agent-sandbox and OpenHands; defer both kagent and Agent Substrate | Partly superseded: runs are `maku-run-controller` pods; kagent and Substrate stay deferred | 2026-11-11 |
 | [0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) | Lessons are taught first; evaluation-gated self-evolution is withdrawn | Accepted | 2026-12-01 |
+| [0064]({{< relref "/docs/decisions/0064-skills-for-task-runs.md" >}}) | Run skills are pinned from the default branch, loaded through the broker, and changed only by human pull requests | Accepted | 2026-12-06 |

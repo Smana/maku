@@ -59,3 +59,11 @@ func TestTheCommonReasonsNameANextStep(t *testing.T) {
 		t.Errorf("%d reasons", len(DeveloperReasons))
 	}
 }
+
+func TestSkillSecurityIncludesOverrideReason(t *testing.T) {
+	w := For("skill_security")
+	const want = "/factory skill-override <head> <reason>"
+	if !strings.Contains(w.Long, want) || !strings.Contains(w.Next, want) {
+		t.Fatalf("skill_security = %+v, want %q in Long and Next", w, want)
+	}
+}

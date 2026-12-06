@@ -532,7 +532,49 @@ go to another endpoint, or another key to the gateway.
 {{- include "ap.gatewayPair" (dict "block" . "key" "broker.human.slackIntents" "url" (printf "%s/clients/classifier/v1" $g.base) "token" (printf "%s/classifier" $g.tokens)) -}}
 {{- end -}}
 {{- end -}}
+{{- $sr := include "ap.skillRecommendations" . | fromJson -}}
+{{- if hasKey $sr "block" }}{{ $_ := set $h "skillRecommendations" $sr.block }}{{ end -}}
 {{- toYaml $h -}}
+{{- end -}}
+
+{{/* human.skillRecommendations (Find more, D40) as the broker reads it, as JSON: {"block": ...}
+when the values set it (a map), with the model gateway's recommender routes filled in as ap.human
+fills the others, else {}. Its own helper so mode local, which renders this block alone of human,
+evaluates nothing else of it. */}}
+{{- define "ap.skillRecommendations" -}}
+{{- $sr := (.Values.broker.human | default dict).skillRecommendations -}}
+{{- if kindIs "map" $sr -}}
+{{- $sr = deepCopy $sr -}}
+{{- $g := include "ap.modelGateway" . | fromJson -}}
+{{- if $g.service -}}
+{{- include "ap.gatewayPair" (dict "block" $sr "key" "broker.human.skillRecommendations" "url" (printf "%s/clients/recommender/v1" $g.base) "token" (printf "%s/recommender" $g.tokens)) -}}
+{{- $ri := $sr.internal | default dict -}}
+{{- if $ri.enabled -}}
+{{- include "ap.gatewayPair" (dict "block" $ri "key" "broker.human.skillRecommendations.internal" "url" (printf "%s/clients/recommender-internal/v1" $g.base) "token" (printf "%s/recommender-internal" $g.tokens)) -}}
+{{- end -}}
+{{- end -}}
+{{- dict "block" $sr | toJson -}}
+{{- else -}}
+{}
+{{- end -}}
+{{- end -}}
+
+{{/* The factory App's visibility-only mount for Find more (trial 4 T4-5), as JSON: {secret, dir}
+when human.skillRecommendations is set, broker.factoryApp.existingSecret names a Secret and
+broker.extraEnv sets neither ROOMS_GITHUB_APP_DIR (the full App, which reads visibility too: the
+install wizard mounts it) nor ROOMS_VISIBILITY_GITHUB_APP_DIR, else {}. The broker reads it as
+ROOMS_VISIBILITY_GITHUB_APP_DIR: repository visibility only, never the access reads, the web
+start's issue filing or the verdict poster. Read it with `include "ap.factoryApp" . | fromJson`. */}}
+{{- define "ap.factoryApp" -}}
+{{- $b := .Values.broker -}}
+{{- $secret := dig "factoryApp" "existingSecret" "" $b -}}
+{{- $own := false -}}
+{{- range $b.extraEnv | default list }}{{ if has (.name | default "") (list "ROOMS_GITHUB_APP_DIR" "ROOMS_VISIBILITY_GITHUB_APP_DIR") }}{{ $own = true }}{{ end }}{{ end -}}
+{{- if and (kindIs "map" ($b.human | default dict).skillRecommendations) $secret (not $own) -}}
+{{- dict "secret" $secret "dir" "/etc/room-broker/factory-app" | toJson -}}
+{{- else -}}
+{}
+{{- end -}}
 {{- end -}}
 
 {{/* One client's url and apiKeyFile: both filled from the gateway when both are unset, kept when both

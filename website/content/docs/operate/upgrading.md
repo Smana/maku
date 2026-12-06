@@ -1,7 +1,7 @@
 ---
 title: "Upgrading"
 weight: 50
-description: "What changes in the install steps, release by release. A release that is not listed here upgrades with the same helm upgrade as before. Until v4.0.0 the chart values may still."
+description: "What changes in the install steps, release by release. A release that is not listed here upgrades with the same helm upgrade as before. Until v4.0.0 the chart values may still change in a 0.x minor."
 diataxis: reference
 aliases:
   - /docs/upgrading/
@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [v0.60.0](#v0600)
 - [v0.59.0](#v0590)
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
@@ -66,6 +67,46 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+<span id="run-skills"></span>
+
+## v0.60.0
+
+Upgrade the broker (`charts/maku`) before the factory (`charts/maku-factory`). The factory now pins
+default-branch skills to the broker when a run starts and posts per-task evidence (including each
+failing check's one-line summary and the task's pull request number). An older broker refuses those
+posts: the task continues, the factory logs `task evidence: not posted`, and that task's evidence is
+lost.
+
+- **Migrations.** The broker's `migrate` init container applies six additive migrations:
+  - `run_skills` (`20261212120000_run_skills.sql`): stores pinned skill metadata and text per run.
+  - `skill_stops` (`20261215120000_skill_stops.sql`): stores maintainer skill stops and the immutable stop/resume log.
+  - `task_evidence` (`20261220120000_task_evidence.sql`): stores failing check names and merged changed directories per task.
+  - `skill_recommendations` (`20261220130000_skill_recommendations.sql`): stores dismissed recommendation cards and **Find more** passes and cards.
+  - `forked_from_index` (`20261220140000_forked_from_index.sql`): builds `events_forked_from` with `CREATE INDEX CONCURRENTLY` outside a transaction for 30-day skill outcome queries.
+  - `task_evidence_detail` (`20261221120000_task_evidence_detail.sql`): adds nullable `detail` and `pr` columns to `task_evidence`.
+- **Skill security scan (`skillScan.enabled: true`).** Optional and off by default. Turning it on
+  runs the new `ghcr.io/smana/maku-skillspector` image (pinned by digest) in isolated scan Jobs
+  ([Operating run skills]({{< relref "/docs/operate/skills.md#skill-security-scan" >}})). With
+  `skillScan.enabled: true`, the factory requests `statuses: write` when minting **merger App**
+  tokens: grant `statuses: write` on the merger App **before** enabling `skillScan`, or every merger
+  call fails. Add a branch ruleset requiring `maku/skill-scan` from the merger App on each
+  repository.
+- **Find more egress and gateway route.** Optional and off by default (`human.skillRecommendations`).
+  **Find more** reads each repository's visibility from `api.github.com:443` through the factory App.
+  In `networkPolicies.mode: cilium`, the chart opens that host automatically; in
+  `networkPolicies.mode: kubernetes`, set `broker.factoryApp.publicEgress: true` (or add GitHub's
+  ranges to `broker.networkPolicy.extraEgress`). In `charts/maku-gateway`, enable
+  `clients.recommender` (and `clients.recommenderInternal` for non-public repositories) to expose
+  `/clients/recommender/v1` (and `/clients/recommender-internal/v1`).
+- **Custom `AgentRun` runtimes.** Installs using `maku-run-controller` get these changes
+  automatically. Clusters running a custom `AgentRun` runtime (such as a Crossplane composition)
+  must:
+  - Add `platform__skill_load` to `MCP_READ_ONLY_TOOLS` so runs can load pinned skills without an
+    approval prompt.
+  - Map the claim annotation `agents.ogenki.io/skills-checkout: "1"` (set on skill-drafting runs at
+    creation) to `AGENT_SKILLS_CHECKOUT=1` in the harness container so drafting runs keep
+    `.agents/skills/` in their checkout while normal runs omit it.
+
 ## v0.59.0
 
 From v0.58.1. Upgrade `agent-factory-crds` first, then the factory, then the broker and the Slack
@@ -95,7 +136,7 @@ App. The chat changes have their own sections, which also belong to this release
   `spec.routines[]`. An existing, unlabelled `Routine` named `kb-gaps` fails the install until it is
   listed in `routines.catalog.exclude`. A routine with `probe.kind: issues` needs `probeAuthor` or
   `probeTitlePrefix`, and `probe.maxFindings` of 1 at most
-  ([Upkeep routines]({{< relref "/docs/use/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}})).
+  ([Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}})).
 - **The November learning service is removed** ([#852](https://github.com/Smana/maku/pull/852)). It
   was never in a tagged release, so an install upgrading from v0.58.1 has nothing to remove. An
   install that ran a `main` build carrying it:
@@ -105,12 +146,12 @@ App. The chat changes have their own sections, which also belong to this release
   - A `Factory` or `Repository` with `spec.learning` is refused with
     `spec.learning was removed (ADR-0063): delete it from Factory/<name>` (or `Repository/<name>`).
   - The `learning` schema, its six roles and their DSN Secrets are left in place. Drop them as
-    [Leftovers from a `main` install]({{< relref "/docs/use/learning.md#leftovers-from-a-main-install" >}})
+    [Leftovers from a `main` install]({{< relref "/docs/use/learning/lessons.md#leftovers-from-a-main-install" >}})
     shows, or ignore them: nothing reads them.
 - **Repository lessons are opt-in.** `learning.enabled` in `charts/maku` (`maku.learning.enabled` in
   the umbrella) defaults to `false`. The broker's migrations create the lesson tables either way.
   Turning it on needs no new role, Secret or workload
-  ([Repository lessons]({{< relref "/docs/use/learning.md#enable-repository-lessons" >}})).
+  ([Repository lessons]({{< relref "/docs/use/learning/lessons.md#enable-repository-lessons" >}})).
   **Codify** opens its `maku/codify-<class>-L-<n>` branch with the merger App when one is connected
   ([#862](https://github.com/Smana/maku/pull/862)): if a ruleset restricts branch creation, allow it
   there.
@@ -205,7 +246,7 @@ to the App's principal under `human.chat`.
   someone else's proposal from Slack.
 - **The manifest.** Add the `message.im` and `app_home_opened` bot events and the `im:history`,
   `im:read`, `im:write` and `pins:write` scopes, enable the App Home tab, and drop `reaction_added` and
-  `reactions:read` ([the manifest]({{< relref "/docs/use/slack.md#manifest" >}})). Reinstall the App.
+  `reactions:read` ([the manifest]({{< relref "/docs/reference/slack.md#manifest" >}})). Reinstall the App.
 - **Umbrella installs under Socket Mode** need no public `expose.slack` route: the umbrella chart omits `expose.slack` automatically when `global.slack.transport` (or `slack.transport`) is `socket` (the default), and the App serves no public listener ([`values-slack.example.yaml`](https://github.com/Smana/maku/blob/main/charts/agent-factory/values-slack.example.yaml)).
 - **`slackSecret` needs `app-token` under Socket Mode.** The chart projects the Secret key by key, so
   without the key the pod stays in `ContainerCreating` (the mount fails before the App can name
@@ -300,7 +341,7 @@ Upgrade the CRD chart (`agent-factory-crds`) before upgrading `maku-factory` and
 - **Catalog routines:** `charts/agent-factory` installs six inert starter `Routine` objects (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`) labelled `maku.ogenki.io/catalog: "true"`. None runs until bound by a `Repository`.
 - **Upkeep budgets and WIP caps:** `budgets.upkeepDailyUSD` (`system:upkeep`, defaulting to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend) and `caps.upkeepAwaitingHumanWIP` (defaulting to `max(1, awaitingHumanWIP / 2)`) isolate scheduled upkeep from interactive tasks.
 - **Optional UI writes (`routines.uiWrite`):** defaults to `false` (YAML export only). Setting `routines.uiWrite: true` persists `/routines` configurator saves in ConfigMap `agent-factory-routine-bindings` while keeping `Repository` and `Routine` CR RBAC read-only; `maku preflight` warns `ui_write_gitops_managed` if Flux or Argo annotations exist. Export UI bindings back to GitOps with `maku config export --routines`.
-- **Slack upkeep routing & `routine.paused` webhook:** `maku-slack` adds per-channel `channels.<id>.upkeep` (`repositories`, `routines`, `notify`, `digest.cron` reading `<brokerURL>/api/routines/digest`). Add `routine.paused` to the broker's `webhooks[].events` entry for `slack-app` to deliver yield-breaker alerts. See [Upkeep routines]({{< relref "/docs/concepts/factory.md#upkeep-routines" >}}) and [The Slack App]({{< relref "/docs/use/slack.md#config" >}}).
+- **Slack upkeep routing & `routine.paused` webhook:** `maku-slack` adds per-channel `channels.<id>.upkeep` (`repositories`, `routines`, `notify`, `digest.cron` reading `<brokerURL>/api/routines/digest`). Add `routine.paused` to the broker's `webhooks[].events` entry for `slack-app` to deliver yield-breaker alerts. See [Upkeep routines]({{< relref "/docs/concepts/factory.md#upkeep-routines" >}}) and [The Slack App]({{< relref "/docs/reference/slack.md#config" >}}).
 
 ## The `golang` profile reaches the Go vulnerability database
 
@@ -370,7 +411,7 @@ The image now meets the same userland contract as the OpenHands image: `bash`, G
 grep, sed and diffutils, `make`, `xz`, `curl`, `jq`, PyYAML for the system `python3`, and `gcompat` with
 `libstdc++` for glibc-linked tools such as `hugo` extended. Pin the new image's digest in
 `runController.images.opencode.tag`. See
-[What the runner image carries]({{< relref "/docs/concepts/opencode-harness.md#what-the-runner-image-carries" >}}).
+[What the runner image carries]({{< relref "/docs/use/repositories/opencode-harness.md#what-the-runner-image-carries" >}}).
 
 ## Early commands are held, refused input is answered
 
@@ -407,7 +448,7 @@ In both cases the reply says how to confirm the higher cost: start the task agai
 
 ## Opt-in OpenCode harness
 
-`AgentRun.spec.harness` now accepts `opencode` beside `openhands` (the default remains `openhands`). Upgrades require no values change unless you opt in: set `runController.images.opencode.tag` by digest in `charts/maku` to enable the OpenCode runner image and add `ghcr.io/smana/maku-opencode` to the run-pod admission policy. `maku_factory_task_outcomes_total`, `maku_factory_task_usd_total`, and `maku_factory_run_cost_usd` gain a bounded `harness` label (`openhands` or `opencode`, default `openhands`), and `cohort` adds `rescue` for explicit `/factory retry harness=openhands` rescues. See [Opt-in OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}}).
+`AgentRun.spec.harness` now accepts `opencode` beside `openhands` (the default remains `openhands`). Upgrades require no values change unless you opt in: set `runController.images.opencode.tag` by digest in `charts/maku` to enable the OpenCode runner image and add `ghcr.io/smana/maku-opencode` to the run-pod admission policy. `maku_factory_task_outcomes_total`, `maku_factory_task_usd_total`, and `maku_factory_run_cost_usd` gain a bounded `harness` label (`openhands` or `opencode`, default `openhands`), and `cohort` adds `rescue` for explicit `/factory retry harness=openhands` rescues. See [Opt-in OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}}).
 
 ## Workflows as stage lists and custom roles
 
@@ -436,10 +477,10 @@ and the command), and remove the two settings named under **What to change befor
 
 | Change | Detail |
 |---|---|
-| The six tools | `handoff` (broker) plans the work, holds the plan on the broker for 24 hours under an id and asks at most one question at a time; `start` (local) re-validates the stored plan and shows the form that files the issue and starts the work; `inbox` and `task` (broker) read what waits and where one task stands; `wait` and `answer` (local) follow a task and answer its question or leave a note. They are always listed, whatever the broker's switches say; with planning off, `handoff` answers `Planning is not available here; file on GitHub.` The client never sees or edits a plan envelope. [The MCP server]({{< relref "/docs/use/cli.md#the-mcp-server" >}}), [API]({{< relref "/docs/reference/api.md#post-mcp" >}}) |
+| The six tools | `handoff` (broker) plans the work, holds the plan on the broker for 24 hours under an id and asks at most one question at a time; `start` (local) re-validates the stored plan and shows the form that files the issue and starts the work; `inbox` and `task` (broker) read what waits and where one task stands; `wait` and `answer` (local) follow a task and answer its question or leave a note. They are always listed, whatever the broker's switches say; with planning off, `handoff` answers `Planning is not available here; file on GitHub.` The client never sees or edits a plan envelope. [The MCP server]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}), [API]({{< relref "/docs/reference/api.md#post-mcp" >}}) |
 | `human.mcp.start` | `{default, except[]}` says where `start`'s form offers "Start now": every repository the planner serves except those in `except`, and on by default when `human.intake.plan.enabled` is. It replaces `human.mcp.sessionStart`, which was an allow list and is not inverted. A release before this one honoured `sessionStart` with a warning; this one refuses it (below) |
 | `--advanced` | `maku setup <client> --advanced` registers `maku mcp --advanced`, which also lists `room_tail`, `room_fork`, `room_checkout`, `coordination_checkout`, `coordination_open` and `coordination_plan`, and nothing else |
-| The Slack `notify` default | A channel with no `notify` list posts four transitions: `room.task_triaged`, `room.waiting_for_human`, `room.pr_opened` and `room.ended`. `room.run_started`, `room.verdict_posted`, `room.budget_reached` and `room.approval_closed` post nothing by default, and `room.merged` and `room.reverted` edit the thread's end line in place. A channel that lists its own keys keeps them. To keep the old lines, list them: `notify: [room.task_triaged, room.run_started, room.waiting_for_human, room.pr_opened, room.verdict_posted, room.merged, room.reverted, room.budget_reached, room.ended]` ([Slack]({{< relref "/docs/use/slack.md#config" >}})) |
+| The Slack `notify` default | A channel with no `notify` list posts four transitions: `room.task_triaged`, `room.waiting_for_human`, `room.pr_opened` and `room.ended`. `room.run_started`, `room.verdict_posted`, `room.budget_reached` and `room.approval_closed` post nothing by default, and `room.merged` and `room.reverted` edit the thread's end line in place. A channel that lists its own keys keeps them. To keep the old lines, list them: `notify: [room.task_triaged, room.run_started, room.waiting_for_human, room.pr_opened, room.verdict_posted, room.merged, room.reverted, room.budget_reached, room.ended]` ([Slack]({{< relref "/docs/reference/slack.md#config" >}})) |
 | The MCP server's name | `maku`. `maku setup <client>` rewrites an existing `factory` entry in the client's config to `maku` and says so |
 | The setup route | `maku configure` reads `/.well-known/maku`; the web host's skip-auth route is `^/\.well-known/maku$` (the chart sets it) |
 | Stored plans | The broker keeps each plan `handoff` shows in a new `handoffs` table, bound to the caller, for 24 hours; the retention job deletes expired rows without reading them. The broker's `migrate` creates it at start ([database]({{< relref "/docs/install/database.md" >}})) |
@@ -582,8 +623,8 @@ repository after 24 hours.
 
 This release removes every field and mode v0.50.0 deprecated. Unknown
 fields on a `MergePolicy`, `Repository` or `Factory` are rejected by the CRD schema, and the config
-file refuses removed keys with a message pointing here. See [merge policies]({{< relref "/docs/use/merge-policies.md#start-here" >}})
-for the zero-binding catalog setup and [worked examples]({{< relref "/docs/use/merge-policies.md#worked-examples" >}}):
+file refuses removed keys with a message pointing here. See [merge policies]({{< relref "/docs/reference/merge-policies.md#start-here" >}})
+for the zero-binding catalog setup and [worked examples]({{< relref "/docs/reference/merge-policies.md#worked-examples" >}}):
 
 | Removed field or value | Replacement |
 |---|---|
@@ -610,7 +651,7 @@ diff-chosen decisions for the same policy name.
 
 Breaking: the merge gate no longer decides on the task's class. It judges the pull request's diff
 against every policy the repository evaluates, its catalog policies included, and merges under the
-strictest `live` one that holds ([selection]({{< relref "/docs/use/merge-policies.md#selection-from-the-diff" >}})).
+strictest `live` one that holds ([selection]({{< relref "/docs/reference/merge-policies.md#selection-from-the-diff" >}})).
 
 | Change | Before | Now | What to do |
 |---|---|---|---|
@@ -713,7 +754,7 @@ unchanged, and one above them is a `changed:` line.
 
 The `agent-factory` chart now renders four `MergePolicy` objects with the factory, labelled
 `maku.ogenki.io/catalog: "true"`: `docs-links`, `revert`, `deps-patch` and `docs`
-([the catalog]({{< relref "/docs/use/merge-policies.md#the-catalog" >}})). Every `Repository` evaluates each one it does not bind,
+([the catalog]({{< relref "/docs/reference/merge-policies.md#the-catalog" >}})). Every `Repository` evaluates each one it does not bind,
 in `shadow`: it records would-merge decisions and merges nothing. A repository the config file serves
 is unchanged.
 
@@ -780,7 +821,7 @@ and the gateway's proxy each request 128 MiB (limits 512 MiB and 1 GiB) on the l
 `maku.runController.model.mode: secret` with `maku-gateway.enabled: false`, `agentgateway.enabled: false`
 and `maku-factory.config.runs.gatewayIdentity: false`: still demo-only (`maku.demoValues`).
 
-`maku install --print` writes a production install's files ([maku]({{< relref "/docs/use/cli.md" >}})): values, Secrets, the
+`maku install --print` writes a production install's files ([maku]({{< relref "/docs/use/interfaces/cli.md" >}})): values, Secrets, the
 factory objects, the merge gate's ruleset and the GitOps files, and it applies nothing.
 
 ## From the demo to production
@@ -847,7 +888,7 @@ New keys, all off by default, so a release that sets none of them renders as bef
 
 | New key | Default | What it does |
 |---|---|---|
-| `slack` (the `maku-slack` subchart) | `enabled: false` | the Slack App ([Slack App, Install]({{< relref "/docs/use/slack.md#install" >}})). Its values must agree with `maku.broker.webhooks` and both `sponsored` lists (`values-slack.example.yaml`) |
+| `slack` (the `maku-slack` subchart) | `enabled: false` | the Slack App ([Slack App, Install]({{< relref "/docs/reference/slack.md#install" >}})). Its values must agree with `maku.broker.webhooks` and both `sponsored` lists (`values-slack.example.yaml`) |
 | `maku.broker.webhooks`, `suspend`, `policyManagement`, `coordination` | unset | the broker's own blocks, verbatim. A webhook may name its key's Secret (`existingSecret`, `key`) and its peers (`networkPolicy.to`) |
 | `networkPolicies.factory` | `enabled: false` | the factory's default-deny, in maku's mode |
 
@@ -1078,7 +1119,7 @@ while its human signed in within `human.githubLink.activeWindow` (default `168h`
 
 Before you upgrade, move every active human onto the link
 ([the GitHub account link](#the-github-account-link-v0470) and
-[its page]({{< relref "/docs/use/github-link.md" >}})), then remove both `readerFile`s, `zitadelReaderSecret` and the reader's
+[its page]({{< relref "/docs/install/github-link.md" >}})), then remove both `readerFile`s, `zitadelReaderSecret` and the reader's
 Secret. Delete the reader's machine user in ZITADEL afterwards: nothing reads its PAT.
 
 ### The chart contract
@@ -1247,7 +1288,7 @@ maintainers can apply it from the pull request page.
 
 A `MergePolicy` becomes one reusable class definition, named by its object, and a `Repository`
 binds the ones it uses under `spec.mergePolicies`, with its own `spec.merge`
-([factory resources]({{< relref "/docs/use/merge-policies.md#factory-resources" >}})). This release reads both shapes; the next
+([factory resources]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}})). This release reads both shapes; the next
 minor, now shipped, [removes the per-repository one](#the-per-repository-merge-policy-removed-v0480).
 Nothing changes until a manifest does: a repository served from
 a per-repository `MergePolicy` is decided exactly as before, with one warning per such object at
@@ -1371,7 +1412,7 @@ New keys, all off by default, so a release that sets none of them renders and ru
 
 | New key | Default | What it does |
 |---|---|---|
-| `maku.broker.githubLink.existingSecret` | `""` | The [GitHub account link]({{< relref "/docs/use/github-link.md" >}})'s OAuth client (`client_id`, `client_secret`), mounted for `human.githubLink`; the broker's egress then reaches GitHub on 443 |
+| `maku.broker.githubLink.existingSecret` | `""` | The [GitHub account link]({{< relref "/docs/install/github-link.md" >}})'s OAuth client (`client_id`, `client_secret`), mounted for `human.githubLink`; the broker's egress then reaches GitHub on 443 |
 | `maku.broker.githubLink.webURL`, `activeWindow` | `https://github.com`, `168h` | GitHub's site (a GHES), and how long a link stays active without its human signing in |
 | `maku-factory.config.api.access.links` | `""` | `broker`: the factory reads each human's GitHub link from the broker (`GET /v1/links/github`) |
 

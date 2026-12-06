@@ -124,3 +124,69 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: agent-fa
 subjects:
   - {kind: ServiceAccount, name: agent-factory, namespace: {{ .Release.Namespace }}}
 {{- end }}
+{{- if eq (dig "api" "systemIssuerMode" "" (.Values.config | default dict)) "tokenreview" }}
+---
+# config.api.systemIssuerMode tokenreview (D33): the apiserver vouches for a system caller's token,
+# the broker's on a cluster whose issuer is unreachable (kind, k3d: the demo).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-factory-{{ .Release.Namespace }}-token-review
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects:
+  - {kind: ServiceAccount, name: agent-factory, namespace: {{ .Release.Namespace }}}
+{{- end }}
+{{- $scan := dig "skillScan" dict (.Values.config | default dict) }}
+{{- if dig "enabled" false $scan }}
+{{- $scanNamespace := $scan.namespace | default .Release.Namespace }}
+---
+# The skill scan (plan 4): one Job per scanned head, created, read by name and deleted; its pod
+# found by the Job's label and its log read, the report. The Role's namespace bounds them, and the
+# admission policy rendered beside this Role (skill-scan-policy.yaml) bounds batch/jobs to hardened
+# scan Jobs. The deny policy is read by name only: the runner starts no Job unless it exists. No
+# list or watch on Jobs: the factory reads them through an uncached client.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-factory-skill-scan
+  namespace: {{ $scanNamespace }}
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  {{- if eq ($scan.isolation | default "cilium") "networkpolicy" }}
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    resourceNames: [maku-skill-scan-deny]
+    verbs: [get]
+  {{- else }}
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
+    resourceNames: [maku-skill-scan-deny]
+    verbs: [get]
+  {{- end }}
+  {{- if ne $scanNamespace .Release.Namespace }}
+  # The scan's input ConfigMaps, in a namespace the factory's own Role does not cover.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, delete]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-factory-skill-scan
+  namespace: {{ $scanNamespace }}
+  labels: {{- include "agent-factory.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-factory-skill-scan}
+subjects:
+  - {kind: ServiceAccount, name: agent-factory, namespace: {{ .Release.Namespace }}}
+{{- end }}

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Maku website design system (maku.ogenki.io)
+/* Maku website design system (maku.build)
  *
  * Mirrors web/src/app.css verbatim: Ogenki Day (:root) and Night (.dark) palettes,
  * self-hosted Space Grotesk / Inter / JetBrains Mono variable fonts, and WCAG AA
@@ -59,6 +59,7 @@
 
   /* Atmospheric hero canvas & surface elevation (Day). */
   --maku-deep: #eceef8;
+  --maku-input: #7a82a8;
   --maku-line-subtle: rgb(18 22 58 / 0.09);
   --maku-img-outline: oklch(0 0 0 / 0.1);
   --maku-shadow-card:
@@ -100,6 +101,7 @@
   --aurora-bar: linear-gradient(90deg, #ff6fb5 0%, #a78bfa 100%);
 
   --maku-deep: #070b22;
+  --maku-input: #6f79b0;
   --maku-line-subtle: rgb(238 240 250 / 0.10);
   --maku-img-outline: oklch(1 0 0 / 0.1);
   --maku-shadow-card:
@@ -157,6 +159,12 @@ pre, code, kbd, samp {
 
 a {
   text-underline-offset: 0.18em;
+}
+
+button,
+a,
+summary {
+  touch-action: manipulation;
 }
 
 /* ── Brand lockup in navbar (exact web/src/brand.ts geometry) ────────────── */
@@ -509,7 +517,7 @@ html:not(.dark) .chroma .sr {
 .hextra-search-input {
   background-color: var(--surface-200) !important;
   color: var(--foreground) !important;
-  border: 1px solid var(--maku-line-subtle);
+  border: 1px solid var(--maku-input) !important;
 }
 .hextra-search-wrapper kbd,
 input[type="search"] + kbd {
@@ -576,26 +584,143 @@ img[src*="images/diagrams/"] {
   color: var(--muted-foreground);
 }
 
-/* Mermaid zoom overlay */
-pre.mermaid { cursor: zoom-in; }
-.maku-diagram-zoom {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
+/* Mermaid zoom frame & native <dialog> overlay */
+pre.mermaid {
+  cursor: zoom-in;
+}
+.maku-diagram-frame {
+  position: relative;
+  margin: 1.5rem 0;
+  padding: 3.5rem 1rem 1rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--maku-line-subtle);
+  background: var(--surface-100);
+}
+.maku-diagram-frame pre.mermaid {
+  margin: 0;
+}
+.maku-diagram-expand {
+  position: absolute;
+  top: 0.5rem;
+  inset-inline-end: 0.5rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--surface-100);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.maku-diagram-expand:hover {
+  background: var(--surface-200);
+  border-color: var(--blue);
+}
+.maku-diagram-expand:active {
+  transform: scale(0.96);
+}
+dialog.maku-diagram-zoom {
+  width: min(94vw, 1480px);
+  height: 90vh;
+  height: 90dvh;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-stage);
+  background: var(--maku-diagram-bg);
+  color: var(--foreground);
+  box-shadow: var(--maku-shadow-stage);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.maku-diagram-zoom::backdrop {
+  background: rgb(7 11 34 / 0.84);
+}
+.maku-diagram-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overscroll-behavior: contain;
+}
+.maku-diagram-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface-200);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.dark .maku-diagram-bar {
+  background: var(--surface-000);
+}
+.maku-diagram-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--surface-100);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition-property: background-color, border-color, transform;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.maku-diagram-btn:hover {
+  background: var(--surface-200);
+  border-color: var(--blue);
+}
+.maku-diagram-btn:active {
+  transform: scale(0.96);
+}
+.maku-diagram-reset {
+  min-width: 4.5rem;
+  font-size: 0.8125rem;
+}
+.maku-diagram-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(7 11 34 / 0.88);
-  cursor: grab;
   overflow: hidden;
+  overscroll-behavior: contain;
+  cursor: grab;
   touch-action: none;
-}
-.maku-diagram-zoom svg {
-  width: 90vw;
-  height: 90vh;
+  user-select: none;
   background: var(--maku-diagram-bg);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--line);
+}
+.maku-diagram-stage.is-dragging {
+  cursor: grabbing;
+}
+.maku-diagram-stage svg {
+  width: 90%;
+  height: 90%;
   transform-origin: center;
 }
 
@@ -620,9 +745,11 @@ pre.mermaid { cursor: zoom-in; }
   list-style: none;
 }
 .maku-footer-nav li + li {
-  margin-top: 0.45rem;
+  margin-top: 0.1rem;
 }
 .maku-footer-nav a {
+  display: inline-block;
+  padding-block: 6px;
   color: var(--muted-foreground);
   text-decoration: none;
   transition-property: color;
@@ -879,19 +1006,15 @@ pre.mermaid { cursor: zoom-in; }
 .dark .maku-chrome {
   background: var(--surface-100);
 }
-.maku-dots {
-  display: inline-flex;
-  gap: 6px;
+.maku-chrome-glyph {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted-foreground);
+  flex: none;
+  user-select: none;
 }
-.maku-dots i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: block;
-}
-.maku-dots i:nth-child(1) { background: var(--pink); }
-.maku-dots i:nth-child(2) { background: var(--amber); }
-.maku-dots i:nth-child(3) { background: var(--green); }
 .maku-chrome-title {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
@@ -932,10 +1055,14 @@ pre.mermaid { cursor: zoom-in; }
   box-shadow: var(--maku-shadow-card);
   overflow-x: auto;
 }
+.maku-arch-figure:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
 .maku-arch-figure svg {
   display: block;
   width: 100%;
-  min-width: 720px;
+  min-width: 920px;
   height: auto;
 }
 .maku-arch-figure .a-box {
@@ -968,13 +1095,13 @@ pre.mermaid { cursor: zoom-in; }
 .maku-arch-figure .a-sub {
   fill: var(--muted-foreground);
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 .maku-arch-figure .a-tag {
   fill: var(--violet);
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.06em;
 }
 .maku-arch-figure .a-edge {
@@ -1059,7 +1186,8 @@ pre.mermaid { cursor: zoom-in; }
 }
 .maku-ledger-item a {
   display: inline-block;
-  margin-top: 0.55rem;
+  margin-top: 0.35rem;
+  padding-block: 6px;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--blue);
@@ -1104,6 +1232,15 @@ pre.mermaid { cursor: zoom-in; }
   color: var(--foreground);
   box-shadow: 0 1px 3px rgb(18 22 58 / 0.12);
 }
+.dark .maku-tabs,
+.dark .maku-status-segmented {
+  background: var(--surface-000);
+}
+.dark .maku-tab[aria-selected="true"],
+.dark .maku-status-seg[aria-pressed="true"] {
+  background: var(--surface-200);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.38);
+}
 .maku-panel {
   border-radius: var(--radius-stage);
   padding: 0.5rem;
@@ -1116,6 +1253,10 @@ pre.mermaid { cursor: zoom-in; }
 }
 .maku-panel .maku-shot {
   margin: 0;
+  max-height: 760px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
 }
 .maku-panel .maku-shot img {
   border-radius: 8px;
@@ -1131,6 +1272,8 @@ pre.mermaid { cursor: zoom-in; }
   color: var(--muted-foreground);
 }
 .maku-panel-bar a {
+  display: inline-block;
+  padding-block: 6px;
   font-weight: 600;
   color: var(--blue);
   text-decoration: none;
@@ -1152,18 +1295,31 @@ pre.mermaid { cursor: zoom-in; }
   border: 1px solid #3a4478;
   color: #eef0fa;
   margin-bottom: 2rem;
-  overflow-x: auto;
+}
+.maku-cmd-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
 }
 .maku-cmd-box code {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
   font-family: var(--font-mono);
   font-size: 0.9375rem;
   color: #eef0fa;
   white-space: nowrap;
 }
 .maku-cmd-prompt {
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
   color: #3ddc97;
   user-select: none;
   margin-right: 0.5rem;
+  flex: none;
 }
 .maku-copy-btn {
   display: inline-flex;
@@ -1283,6 +1439,9 @@ pre.mermaid { cursor: zoom-in; }
   margin: 1.5rem auto;
   width: min(100%, 30rem);
 }
+.maku-clip-stage {
+  position: relative;
+}
 .maku-clip-video,
 .maku-clip-poster {
   display: block;
@@ -1290,11 +1449,58 @@ pre.mermaid { cursor: zoom-in; }
   height: auto;
   border-radius: var(--radius-card);
   border: 1px solid var(--line);
-  background: #0a0f15;
+  background: var(--maku-deep);
   box-shadow: var(--maku-shadow-card);
 }
 .maku-clip-poster {
   display: none;
+}
+.maku-clip-toggle {
+  position: absolute;
+  inset-block-end: 0.625rem;
+  inset-inline-end: 0.625rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(238 240 250 / 0.28);
+  background: rgb(13 19 48 / 0.86);
+  color: #eef0fa;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.32);
+  transition-property: background-color, border-color, transform;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.maku-clip-toggle:hover {
+  background: #0d1330;
+  border-color: #5aa9f0;
+}
+.maku-clip-toggle:active {
+  transform: scale(0.96);
+}
+.maku-clip-toggle svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.maku-clip-toggle .maku-clip-ico-play {
+  display: none;
+}
+.maku-clip-toggle[aria-pressed="true"] .maku-clip-ico-pause {
+  display: none;
+}
+.maku-clip-toggle[aria-pressed="true"] .maku-clip-ico-play {
+  display: block;
 }
 .maku-clip-media figcaption {
   margin-top: 0.75rem;
@@ -1316,6 +1522,7 @@ pre.mermaid { cursor: zoom-in; }
 /* 404: the hero band's surface, one centered column */
 .maku-404 {
   min-height: calc(100vh - 4rem);
+  min-height: calc(100dvh - 4rem);
   display: grid;
   align-items: center;
 }
@@ -1444,9 +1651,6 @@ pre.mermaid { cursor: zoom-in; }
   background: var(--surface-100);
   color: var(--foreground);
   box-shadow: 0 1px 3px rgb(18 22 58 / 0.12);
-}
-.dark .maku-status-seg[aria-pressed="true"] {
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.38);
 }
 .maku-status-count {
   font-family: var(--font-mono);
@@ -1674,12 +1878,12 @@ pre.mermaid { cursor: zoom-in; }
   .maku-ledger {
     grid-template-columns: 1fr;
   }
-}
-
-@media (max-width: 760px) {
   .maku-arch-scroll-hint {
     display: block;
   }
+}
+
+@media (max-width: 760px) {
   .maku-status-row,
   .maku-status-variant-releases .maku-status-list {
     grid-template-columns: minmax(0, 1fr);
@@ -1716,9 +1920,14 @@ pre.mermaid { cursor: zoom-in; }
 @media (max-width: 640px) {
   .maku-tabs {
     display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
   }
   .maku-tab {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     text-align: center;
   }
   .content .hextra-tabs-toggle,
@@ -1727,8 +1936,22 @@ pre.mermaid { cursor: zoom-in; }
   .maku-copy-btn {
     min-height: 44px;
   }
+  .maku-footer-nav a,
+  .maku-ledger-item a,
+  .maku-panel-bar a {
+    padding-block: 10px;
+  }
+  .maku-chrome {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  .maku-chrome-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   .maku-chrome-meta {
-    display: none;
+    margin-left: 0;
+    flex-basis: 100%;
   }
   .maku-pilot {
     grid-template-columns: 1fr;
@@ -1749,20 +1972,32 @@ pre.mermaid { cursor: zoom-in; }
   .maku-clip-poster {
     display: block;
   }
+  .maku-clip-stage.is-playing .maku-clip-video {
+    display: block;
+  }
+  .maku-clip-stage.is-playing .maku-clip-poster {
+    display: none;
+  }
   .hextra-card,
   .hextra-feature-card,
   .content .hextra-tabs-toggle,
   .maku-btn,
   .maku-tab,
   .maku-copy-btn,
-  .maku-status-seg {
+  .maku-status-seg,
+  .maku-diagram-expand,
+  .maku-diagram-btn,
+  .maku-clip-toggle {
     transition: none;
   }
   .hextra-card:hover,
   .hextra-feature-card:hover,
   .maku-btn:active,
   .maku-copy-btn:active,
-  .maku-status-seg:active {
+  .maku-status-seg:active,
+  .maku-diagram-expand:active,
+  .maku-diagram-btn:active,
+  .maku-clip-toggle:active {
     transform: none;
   }
 }

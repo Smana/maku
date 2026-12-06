@@ -23,6 +23,26 @@
           "type": "object",
           "additionalProperties": true,
           "properties": {
+            "skillRecommendations": {
+              "description": "Find more's route to the model gateway (run skills plan 4, D40): url and apiKeyFile are filled from broker.modelGateway when both are unset.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": {"type": "string"},
+                "apiKeyFile": {"type": "string"},
+                "model": {"enum": ["tier-light", "tier-standard", "tier-frontier"]},
+                "dailyPasses": {"type": "integer", "minimum": 0},
+                "internal": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {"type": "boolean"},
+                    "url": {"type": "string"},
+                    "apiKeyFile": {"type": "string"}
+                  }
+                }
+              }
+            },
             "mcp": {
               "type": "object",
               "additionalProperties": true,

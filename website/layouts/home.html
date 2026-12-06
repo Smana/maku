@@ -24,11 +24,11 @@
         <div class="maku-hero-media">
           <div class="maku-window">
             <div class="maku-chrome" aria-hidden="true">
-              <span class="maku-dots"><i></i><i></i><i></i></span>
+              <span class="maku-chrome-glyph">&gt;_</span>
               <span class="maku-chrome-title">issue #479 → PR #480 · Smana/ai-native-ref</span>
               <span class="maku-chrome-meta">2:06 · $0.14 · 15×</span>
             </div>
-            <video controls muted playsinline preload="metadata" poster="{{ "media/maku-run.jpg" | relURL }}" width="1600" height="996">
+            <video controls muted playsinline preload="metadata" poster="{{ "media/maku-run.jpg" | relURL }}" width="1600" height="996" aria-label="Screencast: Maku turning issue #479 into PR #480 on Smana/ai-native-ref (2 min 06 s, $0.14, 15x speed)">
               <source src="{{ "media/maku-run.mp4" | relURL }}" type="video/mp4" />
               <track kind="captions" src="{{ "media/maku-run.en.vtt" | relURL }}" srclang="en" label="English" default />
               <a href="{{ "media/maku-run.mp4" | relURL }}">Download the screencast (MP4, 2 min)</a>
@@ -57,56 +57,56 @@
           <a class="maku-btn maku-btn-secondary" href="{{ "docs/concepts/architecture/" | relURL }}">Read architecture &amp; security →</a>
         </div>
 
-        <figure class="maku-arch-figure">
-          <svg viewBox="0 0 1040 250" role="img" aria-label="Maku trust boundary diagram: an issue, MCP handoff, or Slack mention triggers maku-factory, which mints a scoped per-run token and launches an untrusted agent inside a gVisor pod with default-deny egress. Every model request crosses agentgateway under hard USD caps and data-class routing; every step streams via maku-bridge into maku-broker's immutable PostgreSQL room log where humans watch, steer, and approve; pull requests pass through the GitOps MergePolicy gate with shadow replay and a post-merge revert breaker.">
+        <figure class="maku-arch-figure" tabindex="0" role="region" aria-label="Architecture trust-boundary diagram">
+          <svg viewBox="0 0 1140 256" role="img" aria-label="Maku trust boundary diagram: an issue, MCP handoff, or Slack mention triggers maku-factory, which mints a scoped per-run token and launches an untrusted agent inside a gVisor pod with default-deny egress. Every model request crosses agentgateway under hard USD caps and data-class routing; every step streams via maku-bridge into maku-broker's immutable PostgreSQL room log where humans watch, steer, and approve; pull requests pass through the GitOps MergePolicy gate with shadow replay and a post-merge revert breaker.">
             {{- /* Intake */ -}}
-            <rect class="a-box" x="14" y="54" width="166" height="84" rx="12" />
-            <text class="a-title" x="97" y="88" text-anchor="middle">Intake</text>
-            <text class="a-sub" x="97" y="108" text-anchor="middle">MCP · Slack · GitHub</text>
-            <text class="a-sub" x="97" y="124" text-anchor="middle">factory/ready</text>
-            <line class="a-edge" x1="180" y1="96" x2="218" y2="96" />
-            <polygon class="a-arrow" points="222,96 213,91 213,101" />
+            <rect class="a-box" x="12" y="54" width="166" height="84" rx="12" />
+            <text class="a-title" x="95" y="88" text-anchor="middle">Intake</text>
+            <text class="a-sub" x="95" y="108" text-anchor="middle">MCP · Slack · GitHub</text>
+            <text class="a-sub" x="95" y="125" text-anchor="middle">factory/ready</text>
+            <line class="a-edge" x1="178" y1="96" x2="210" y2="96" />
+            <polygon class="a-arrow" points="214,96 205,91 205,101" />
 
             {{- /* Factory */ -}}
-            <rect class="a-box" x="224" y="54" width="166" height="84" rx="12" />
-            <text class="a-title" x="307" y="88" text-anchor="middle">maku-factory</text>
-            <text class="a-sub" x="307" y="108" text-anchor="middle">triage · role tokens</text>
-            <text class="a-sub" x="307" y="124" text-anchor="middle">kill switch · budgets</text>
-            <line class="a-edge" x1="390" y1="96" x2="430" y2="96" />
-            <polygon class="a-arrow" points="434,96 425,91 425,101" />
+            <rect class="a-box" x="216" y="54" width="168" height="84" rx="12" />
+            <text class="a-title" x="300" y="88" text-anchor="middle">maku-factory</text>
+            <text class="a-sub" x="300" y="108" text-anchor="middle">triage · role tokens</text>
+            <text class="a-sub" x="300" y="125" text-anchor="middle">kill switch · budgets</text>
+            <line class="a-edge" x1="384" y1="96" x2="416" y2="96" />
+            <polygon class="a-arrow" points="420,96 411,91 411,101" />
 
             {{- /* Untrusted gVisor sandbox */ -}}
-            <rect class="a-sandbox" x="436" y="18" width="248" height="146" rx="14" />
-            <text class="a-tag" x="454" y="40">UNTRUSTED · GVISOR SANDBOX</text>
-            <rect class="a-box" x="452" y="54" width="216" height="44" rx="8" />
-            <text class="a-title" x="560" y="74" text-anchor="middle">Agent harness</text>
-            <text class="a-sub" x="560" y="90" text-anchor="middle">default-deny egress · agent/** branch</text>
-            <rect class="a-box" x="452" y="108" width="216" height="42" rx="8" />
-            <text class="a-title" x="560" y="128" text-anchor="middle">maku-bridge sidecar</text>
-            <text class="a-sub" x="560" y="143" text-anchor="middle">redacted event stream · steering</text>
+            <rect class="a-sandbox" x="422" y="16" width="280" height="150" rx="14" />
+            <text class="a-tag" x="440" y="39">UNTRUSTED · GVISOR SANDBOX</text>
+            <rect class="a-box" x="438" y="53" width="248" height="46" rx="8" />
+            <text class="a-title" x="562" y="73" text-anchor="middle">Agent harness</text>
+            <text class="a-sub" x="562" y="90" text-anchor="middle">default-deny egress · agent/** branch</text>
+            <rect class="a-box" x="438" y="109" width="248" height="44" rx="8" />
+            <text class="a-title" x="562" y="129" text-anchor="middle">maku-bridge sidecar</text>
+            <text class="a-sub" x="562" y="145" text-anchor="middle">redacted event stream · steering</text>
 
             {{- /* Model gateway below sandbox */ -}}
-            <line class="a-edge" x1="488" y1="164" x2="488" y2="188" />
-            <polygon class="a-arrow" points="488,192 483,183 493,183" />
-            <rect class="a-gw" x="368" y="194" width="240" height="46" rx="10" />
-            <text class="a-title" x="488" y="214" text-anchor="middle">agentgateway</text>
-            <text class="a-sub" x="488" y="230" text-anchor="middle">per-run JWT · data classes · USD caps</text>
+            <line class="a-edge" x1="490" y1="166" x2="490" y2="192" />
+            <polygon class="a-arrow" points="490,196 485,187 495,187" />
+            <rect class="a-gw" x="350" y="198" width="276" height="48" rx="10" />
+            <text class="a-title" x="488" y="219" text-anchor="middle">agentgateway</text>
+            <text class="a-sub" x="488" y="236" text-anchor="middle">per-run JWT · data classes · USD caps</text>
 
             {{- /* Room broker & Postgres below-right */ -}}
-            <line class="a-edge" x1="658" y1="164" x2="658" y2="188" />
-            <polygon class="a-arrow" points="658,192 653,183 663,183" />
-            <rect class="a-box" x="632" y="194" width="276" height="46" rx="10" />
-            <text class="a-title" x="770" y="214" text-anchor="middle">maku-broker · PostgreSQL RLS</text>
-            <text class="a-sub" x="770" y="230" text-anchor="middle">immutable room log · watch · steer · approve</text>
+            <line class="a-edge" x1="670" y1="166" x2="670" y2="192" />
+            <polygon class="a-arrow" points="670,196 665,187 675,187" />
+            <rect class="a-box" x="646" y="198" width="320" height="48" rx="10" />
+            <text class="a-title" x="806" y="219" text-anchor="middle">maku-broker · PostgreSQL RLS</text>
+            <text class="a-sub" x="806" y="236" text-anchor="middle">immutable room log · watch · steer · approve</text>
 
             {{- /* Merge gate */ -}}
-            <line class="a-edge" x1="684" y1="96" x2="736" y2="96" />
-            <polygon class="a-arrow" points="740,96 731,91 731,101" />
-            <rect class="a-gate" x="742" y="44" width="284" height="104" rx="12" />
-            <text class="a-title" x="884" y="76" text-anchor="middle">MergePolicy gate &amp; Merger App</text>
-            <text class="a-sub" x="884" y="97" text-anchor="middle">shadow by default · diff shape · reviewer verdict</text>
-            <text class="a-sub" x="884" y="114" text-anchor="middle">required CI · daily cap · post-merge revert breaker</text>
-            <text class="a-sub" x="884" y="132" text-anchor="middle">human approval for every other PR</text>
+            <line class="a-edge" x1="702" y1="96" x2="744" y2="96" />
+            <polygon class="a-arrow" points="748,96 739,91 739,101" />
+            <rect class="a-gate" x="750" y="42" width="378" height="108" rx="12" />
+            <text class="a-title" x="939" y="73" text-anchor="middle">MergePolicy gate &amp; Merger App</text>
+            <text class="a-sub" x="939" y="95" text-anchor="middle">shadow by default · diff shape · reviewer verdict</text>
+            <text class="a-sub" x="939" y="114" text-anchor="middle">required CI · daily cap · post-merge revert breaker</text>
+            <text class="a-sub" x="939" y="133" text-anchor="middle">human approval for every other PR</text>
           </svg>
         </figure>
         <p class="maku-arch-scroll-hint" aria-hidden="true">Scroll horizontally to inspect all trust boundaries →</p>
@@ -149,7 +149,7 @@
             <div>
               <h3>Collaborative rooms, complementary to local agents</h3>
               <p>Run <code>maku setup</code> once to register the MCP server and handoff skill for Claude Code, OpenCode, Cursor, Codex, Copilot, and Gemini—or file from Slack and GitHub. Follow live tool calls in the Web UI or CLI, steer a run mid-flight, approve sensitive actions from raw diffs, or fork a room from any event.</p>
-              <a href="{{ "docs/use/cli/" | relURL }}">CLI &amp; MCP handoff →</a>
+              <a href="{{ "docs/use/interfaces/cli/" | relURL }}">CLI &amp; MCP handoff →</a>
             </div>
           </div>
 
@@ -158,7 +158,7 @@
             <div>
               <h3>Earned auto-merge with GitOps revert breakers</h3>
               <p>Every merge policy begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven policies to <code>live</code> in GitOps with daily blast-radius caps, reviewer verdicts, and an automatic post-merge revert breaker if the default branch goes red.</p>
-              <a href="{{ "docs/use/merge-policies/" | relURL }}">Merge policies →</a>
+              <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
             </div>
           </div>
 
@@ -166,8 +166,8 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <div>
               <h3>Scheduled upkeep routines on an isolated budget</h3>
-              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
-              <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Upkeep routines →</a>
+              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>, <code>kb-gaps</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
+              <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
 
@@ -176,7 +176,25 @@
             <div>
               <h3>Repository lessons, taught once</h3>
               <p>Tell Maku a repository rule where the correction happens—<code>/factory remember</code> on the issue or PR, <strong>Remember this</strong> in a room, or <code>maku learning</code>—and the next implementer and reviewer runs recall it in their brief. Rooms show which lessons were used, three <strong>Not relevant here</strong> votes suspend one, and a proven lesson is codified into the repository's steering note by pull request.</p>
-              <a href="{{ "docs/use/learning/" | relURL }}">Repository lessons →</a>
+              <a href="{{ "docs/use/learning/lessons/" | relURL }}">Repository lessons →</a>
+            </div>
+          </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
+            <div>
+              <h3>Run skills, pinned and broker-mediated</h3>
+              <p>Offer repository Agent Skills under <code>.agents/skills/</code> pinned from the default branch—runs load them on demand through broker-mediated <code>skill_load</code> instead of trusting branch edits. Stop a skill mid-run with instant revocation, review skill recommendations from past runs, and guard skill changes with a pre-merge SkillSpector scan.</p>
+              <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
+            </div>
+          </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+            <div>
+              <h3>Built-in observability &amp; cluster tools</h3>
+              <p>The chart ships converged Grafana dashboards, Prometheus alert rules, and 100% OpenTelemetry task and MCP tracing out of the box—plus an opt-in read-only cluster MCP gateway so triager runs can inspect metrics, logs, and cluster state without direct apiserver access.</p>
+              <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; cluster tools →</a>
             </div>
           </div>
         </div>
@@ -202,7 +220,8 @@
           <button type="button" class="maku-tab" role="tab" id="tab-policies" aria-controls="panel-policies" aria-selected="false" tabindex="-1">Merge policies</button>
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
           <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Learning</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Lessons</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">Run skills</button>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
@@ -212,7 +231,7 @@
           </figure>
           <div class="maku-panel-bar">
             <span>Triage active tasks across repositories with tasks waiting for you pinned first, and launch new tasks or interactive rooms.</span>
-            <a href="{{ "docs/use/web-ui/#the-room-list" | relURL }}">The room list →</a>
+            <a href="{{ "docs/use/interfaces/web-ui/#the-room-list" | relURL }}">The room list →</a>
           </div>
         </div>
 
@@ -223,7 +242,7 @@
           </figure>
           <div class="maku-panel-bar">
             <span>Watch folded tool calls, read reviewer verdicts, approve gated commands, or steer the running agent live.</span>
-            <a href="{{ "docs/use/web-ui/" | relURL }}">Web UI guide →</a>
+            <a href="{{ "docs/use/interfaces/web-ui/" | relURL }}">Web UI guide →</a>
           </div>
         </div>
 
@@ -234,7 +253,7 @@
           </figure>
           <div class="maku-panel-bar">
             <span>Inspect every shadow decision against real pull requests, verify daily blast-radius caps, and promote by pull request.</span>
-            <a href="{{ "docs/use/merge-policies/" | relURL }}">Merge policies →</a>
+            <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
           </div>
         </div>
 
@@ -245,7 +264,7 @@
           </figure>
           <div class="maku-panel-bar">
             <span>Bind starter or custom <code>Routine</code> CRDs across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>
-            <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Upkeep routines →</a>
+            <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
           </div>
         </div>
 
@@ -256,18 +275,29 @@
           </figure>
           <div class="maku-panel-bar">
             <span>Browse shipped catalog and custom <code>Routine</code> definitions, inspect ceilings, and bind them to any repository.</span>
-            <a href="{{ "docs/use/upkeep-routines/" | relURL }}">Routine catalog →</a>
+            <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Routine catalog →</a>
           </div>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-learning" aria-labelledby="tab-learning" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/learning-1280-light.png" | relURL }}" alt="Maku Learning page in Day theme listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions." width="1280" height="1756" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/learning-1280-dark.png" | relURL }}" alt="Maku Learning page in Night theme listing a repository's lessons with scope, author, source, times used, last used, and not-relevant votes, plus edit, stop, and codify actions." width="1280" height="1756" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/learning-1280-light.png" | relURL }}" alt="Maku Learning page (Lessons tab) in Day theme listing a repository's lessons with ready-to-codify badge, scope, author, source, recalls, and edit, stop, and codify actions." width="1280" height="1916" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/learning-1280-dark.png" | relURL }}" alt="Maku Learning page (Lessons tab) in Night theme listing a repository's lessons with ready-to-codify badge, scope, author, source, recalls, and edit, stop, and codify actions." width="1280" height="1916" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
-            <span>Teach, edit, stop, or codify repository lessons, and see how often each one was recalled into a run.</span>
-            <a href="{{ "docs/use/learning/" | relURL }}">Repository lessons →</a>
+            <span>Teach, edit, stop, or codify repository lessons from one Learning view with recall tracking and ready-to-codify badges.</span>
+            <a href="{{ "docs/use/learning/lessons/" | relURL }}">Repository lessons →</a>
+          </div>
+        </div>
+
+        <div class="maku-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills" hidden>
+          <figure class="maku-shot">
+            <img class="maku-shot-light" src="{{ "images/web-ui/skills-1280-light.png" | relURL }}" alt="Maku Learning page (Skills tab) in Day theme showing Recommended skill cards with Draft it, Copy prompt, Dismiss, and Find more above the repository's offered, stopped, and never-loaded run skills." width="1280" height="1880" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/skills-1280-dark.png" | relURL }}" alt="Maku Learning page (Skills tab) in Night theme showing Recommended skill cards with Draft it, Copy prompt, Dismiss, and Find more above the repository's offered, stopped, and never-loaded run skills." width="1280" height="1880" loading="lazy" decoding="async" />
+          </figure>
+          <div class="maku-panel-bar">
+            <span>Review rule and model skill recommendations, track default-branch run skills and 30-day counts, and stop a skill immediately.</span>
+            <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
           </div>
         </div>
       </div>
@@ -286,7 +316,10 @@
         </div>
 
         <div class="maku-cmd-box">
-          <code id="maku-quickstart-cmd"><span class="maku-cmd-prompt">$</span>git clone https://github.com/Smana/maku &amp;&amp; cd maku &amp;&amp; task demo</code>
+          <div class="maku-cmd-line">
+            <span class="maku-cmd-prompt" aria-hidden="true">$</span>
+            <code id="maku-quickstart-cmd">git clone https://github.com/Smana/maku &amp;&amp; cd maku &amp;&amp; task demo</code>
+          </div>
           <button type="button" class="maku-copy-btn" id="maku-copy-cmd" aria-label="Copy quickstart command">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             <span>Copy</span>

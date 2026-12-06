@@ -40,7 +40,7 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 | Comment `/factory split` alone on a line on a `split_proposed` issue | Approves the proposed [split](#splits) and charges every part to the commenter (read before `/factory retry`) | Maintainer with `write` |
 | Comment `/factory retry` alone on a line on an escalated issue or PR | Queues a fresh run ([Escalation](#escalation-reminders-and-stale-tasks)) | Maintainer with `write` |
 | Comment `/factory retry deeper` alone on a line on an escalated or no-op issue or PR, or run `maku retry <task> --deeper` | Steps the task up once to the next workflow on its ladder on the same room, branch and pull request. A deeper workflow costs its own `budget:` tier's ceiling; when that is more than the cost confirmed for the task, the retry is refused with `deeper_over_cap`. To confirm the higher cost, start the task again with that workflow (New task, or `maku start --workflow <name>`) | Maintainer with `write` |
-| Comment `/factory retry harness=openhands` alone on a line on an escalated OpenCode issue or PR | Counts the failed OpenCode attempt under its original cohort, then queues an OpenHands rescue run in cohort `rescue` on the same workflow, branch, and room ([Opt-in OpenCode harness]({{< relref "/docs/concepts/opencode-harness.md" >}})) | Maintainer with `write` |
+| Comment `/factory retry harness=openhands` alone on a line on an escalated OpenCode issue or PR | Counts the failed OpenCode attempt under its original cohort, then queues an OpenHands rescue run in cohort `rescue` on the same workflow, branch, and room ([Opt-in OpenCode harness]({{< relref "/docs/use/repositories/opencode-harness.md" >}})) | Maintainer with `write` |
 | **Request changes** review on the task's PR | Queues a revision run on the same branch with the review in its brief, then hands back to the maintainer | Maintainer |
 | **Comment** review or inline thread on the task's PR | Starts nothing. The factory answers once per task that **Request changes** starts a revision and **Approve** merges (`comment-review`) | Maintainer |
 | `factory/stop` on `control.issue`, or `agent-factory-stop` ConfigMap | Stops every task and pauses intake ([The kill switch](#the-kill-switch)) | Maintainer or operator |
@@ -240,7 +240,7 @@ Once a task is ready, the gate reads the pull request in `AwaitingCI` and checks
 every "no" goes to a human. Row 12 is read last, only when the others would merge or post a
 shadow decision. With no class `live` or `shadow` it reads nothing and hands off as
 `merge_gate_off`. A repository may bind its classes in its own `.github/agent-factory.yaml`:
-[merge policies]({{< relref "/docs/use/merge-policies.md" >}}) covers that file, its switches and its reasons.
+[merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) covers that file, its switches and its reasons.
 
 | # | Check | If it fails |
 |---|---|---|
@@ -252,7 +252,7 @@ shadow decision. With no class `live` or `shadow` it reads nothing and hands off
 | 3 | `policy-bot: main` is green, posted by `merge.policyBotLogin` | `policy_absent`, `policy_pending`, `gate_path` |
 | 3a | The pull request does not carry `factory/hold`, and (for `draft` routines) is marked ready for review | `held`, `draft_pr` (or `draft_mode_mismatch` if opened non-draft) |
 | 4 | The author is `agentsLogin`, and no maintainer approved it | `not_agent_authored`, `maintainer_approved` |
-| 5 | A policy holds on the diff: rows 6 to 11 run for every candidate policy and the strictest `live` one that holds decides ([selection]({{< relref "/docs/use/merge-policies.md#selection-from-the-diff" >}})); a task with findings or an adopted pull request has its one class | `no_policy_matched`, each policy's refusal in `considered=` |
+| 5 | A policy holds on the diff: rows 6 to 11 run for every candidate policy and the strictest `live` one that holds decides ([selection]({{< relref "/docs/reference/merge-policies.md#selection-from-the-diff" >}})); a task with findings or an adopted pull request has its one class | `no_policy_matched`, each policy's refusal in `considered=` |
 | 6 | The template's reviewer approved, the room reported the head, and every approval is of that head (a policy with no `diffShape` and no `oracle` also requires a reviewer's approve, refusing `reviewer_verdict_missing` otherwise) | `no_approving_verdict`, `head_unreported`, `verdict_stale`, `reviewer_verdict_missing` |
 | 7 | The head's `Agent-Run` trailer names one of the task's runs | `foreign_trailer` |
 | 8 | The class's declared conditions, in this order: `allowedFiles`, `protectedFiles`, `modifyOnly`, `maxPatchFiles`, `maxModifiedLines` (GitHub's counts), `diffShape` (`links-only`: link targets only, each staying relative, on its https host, or moving to web.archive.org; built into `docs-links`), or `semver-patch`, `semver-minor` and `added-entry` for an [adopted class](#adopted-classes) (computed from the diff; `companionFiles` extends the files an `added-entry` may touch), `holdoutChecks` (SUCCESS from GitHub Actions), `oracle` (the task's `spec.findings` no longer link targets in the head, and every finding was a link target on the base and none is on the head, and no target moved but to the exact snapshot its finding gave) | `file_not_allowed`, `file_protected`, `file_added_or_deleted`, `patch_too_large`, `class_mismatch`, `holdout_red`, `oracle_finding_open`, `oracle_unrequested`; a pending holdout waits as `holdout_pending` |
@@ -301,7 +301,7 @@ after a restart for one known only from GitHub's labels, which are read once per
 
 **Drills.** Two paths open a drill revert. For any merged pull request, whoever merged it, run
 `maku policy drill owner/name#PR`: the merger App opens a revert labelled `factory/drill` for a
-maintainer to merge ([promotion]({{< relref "/docs/use/merge-policies.md#promotion-shadow-to-live" >}})). For a pull request
+maintainer to merge ([promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}})). For a pull request
 the factory merged, a maintainer who reverts on purpose (a runbook drill) labels the pull request
 `factory/drill` before `factory/revert`; the labels never revert a human's merge, and the factory
 answers them on one with a comment naming `maku policy drill`. The merger copies the label to the revert pull request and
@@ -384,7 +384,7 @@ or `ci_cancelled` starts a fix run or a re-run instead, and posts no record:
 | `paused=`, `capped=` | What the breaker and the day's count said, whether or not they stopped the decision. `-` when the decision stopped at a row before the gate read them |
 | `policy=`, `dual=` | Only with `policyManagement.stage` at `simulate` or `manage`: the first 12 hex digits of the repository policy's hash (`-` when none was read) and how its decision compared, as `maku_factory_policy_dual_decisions_total` counts it. For a cut-over repository, `policy=` alone: the hash of the policy that decided |
 | `grant=` | Only on a decision a saved approval grant let arm (`policyManagement.stage: manage`): `<id>:<version>`, the grant and the version it was read at |
-| `policygen=`, `repogen=` | For a [bound class]({{< relref "/docs/use/merge-policies.md#factory-resources" >}}): the generation of its own `MergePolicy`, and of the `Repository` holding the binding. `Task.status.configGenerations.mergePolicy` records the same policy generation: the class is fixed at triage |
+| `policygen=`, `repogen=` | For a [bound class]({{< relref "/docs/reference/merge-policies.md#factory-resources" >}}): the generation of its own `MergePolicy`, and of the `Repository` holding the binding. `Task.status.configGenerations.mergePolicy` records the same policy generation: the class is fixed at triage |
 | `resolved=` | For a declared class: the first 12 hex digits of the resolved class's hash (the definition the gate decided on, mode excluded), which an approval grant binds to. A class that changes suspends its grants; another class's edit does not |
 | `reviewer=` | The reviewer run's served models joined with `+`; `none` when the class has no reviewer run |
 
@@ -554,7 +554,7 @@ What the observer does not see:
 2. Watch `maku/merge-gate` beside `policy-bot: main` for a week
    (`maku_factory_merge_decisions_total` per verdict).
 3. Move the `.policy.yml` gate list into each class's `deny.protectedFiles`
-   ([merge policies]({{< relref "/docs/use/merge-policies.md" >}})): with policy-bot gone, nothing else keeps a gate path
+   ([merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}})): with policy-bot gone, nothing else keeps a gate path
    from merging.
 4. Create the gate's ruleset above.
 5. Remove `policy-bot: main` from the normal ruleset.
@@ -757,7 +757,7 @@ Without it every read is refused and the signal ends `inconclusive`. `merge.brea
 
 A merge whose window ended with no revert, no regression and no follow-up is **quiet**: the wire
 value is `healthy`. Quiet does not mean the change was right, only that nothing loud followed
-([the vocabulary]({{< relref "/docs/use/merge-policies.md#holds-agreed-signal-checked" >}})).
+([the vocabulary]({{< relref "/docs/use/automation/merge-policies.md#holds-agreed-signal-checked" >}})).
 
 | Signal | Reads | Regression | Quiet (wire value `healthy`) |
 |---|---|---|---|
@@ -844,7 +844,7 @@ drop an entry when the pull request it describes leaves the longest window.
 
 ### Promotion
 
-The workflow end to end, with approval memory, is in [merge policies]({{< relref "/docs/use/merge-policies.md#workflows" >}}).
+The workflow end to end, with approval memory, is in [merge policies]({{< relref "/docs/reference/merge-policies.md#workflows" >}}).
 With `policyManagement.stage: manage` (the default; merge policy stage 6), the **Policies** pages show each
 class's evidence and let a maintainer ask to promote a shadow class to live. The evidence is the
 [tally](#calibration)'s, computed in Go from the same records (`internal/factory/evidence`, tested
@@ -905,7 +905,7 @@ the policy's meaning shown read-only. **Check** is the factory's: each binding r
 resolves it, or refused with its reason, and the `Repository` manifest to commit. A policy is edited
 on its own page, checked against every consumer the maintainer reads, and answers the
 `mergepolicy-<name>.yaml` to commit. Under repository authority the bindings are the file's, edited
-by pull request. Editors write nothing; a configured promotion opens a pull request through the factory App, a rollback drill opens its revert through the merger App, and neither merges it ([the Policies pages]({{< relref "/docs/use/merge-policies.md#the-settings-pages" >}})).
+by pull request. Editors write nothing; a configured promotion opens a pull request through the factory App, a rollback drill opens its revert through the merger App, and neither merges it ([the Policies pages]({{< relref "/docs/reference/merge-policies.md#the-settings-pages" >}})).
 
 **The decision timeline.** For a pull request, each decision record the factory wrote renders in
 the gate's order: fixed base, author mode, class, the recorded conditions, deny, approval subset,
@@ -1017,7 +1017,9 @@ By default (`repoPrompt: true`), the scheduler reads `.github/agent-factory/upke
 - **Strict validation:** valid UTF-8, at most `4096` bytes, no C0/C1/DEL control or Unicode invisible (`Cf`) characters, an optional `# ` title on line 1, at most `5` `## ` sections, and a mandatory `## Verify` section containing at least one `- ` or `* ` check item.
 - **Fail-closed fallback:** the factory falls back to `Routine.spec.defaultPrompt` **only** when `.github/agent-factory/upkeep/<name>.md` does not exist. A file present on the default branch that fails validation refuses the tick (`ErrPromptInvalid`, recorded under `maku_factory_routine_prompt_reads_total{outcome="invalid"}`) rather than silently falling back.
 - **Optional Agent Skill:** setting `skill: <name>` attaches `.agents/skills/<skill>/SKILL.md` from the default branch (non-empty UTF-8, at most `8192` bytes, no control or `Cf` characters; missing or invalid skills fail closed). The combined fingerprint `EffectiveSHA = sha256(promptSHA + ":" + skillSHA)` is stamped onto `Task.spec.routine.promptSHA`.
-- **Brief fences & `upkeep_path` guard:** agent briefs carry the prompt, skill, history, and findings inside distinct nonce fences (`ROUTINE-PROMPT-<nonce>`, `ROUTINE-SKILL-<nonce>`, `UPKEEP-HISTORY-<nonce>`, `FINDINGS-DATA-<nonce>`). Even when `merge.approveToMerge` is enabled, the merge gate inspects the pull request diff and hands off any pull request adding, modifying, or renaming a path under `.github/agent-factory/upkeep/` or a bound `.agents/skills/<skill>/` as `upkeep_path` (`AwaitingHuman`).
+- **Brief fences & `upkeep_path` guard:** agent briefs carry the prompt, skill, history, and findings inside distinct nonce fences (`ROUTINE-PROMPT-<nonce>`, `ROUTINE-SKILL-<nonce>`, `UPKEEP-HISTORY-<nonce>`, `FINDINGS-DATA-<nonce>`). Even when `merge.approveToMerge` is enabled, the merge gate inspects the pull request diff and hands off any pull request adding, modifying, or renaming a path under `.github/agent-factory/upkeep/` or a bound `.agents/skills/<skill>/` as `upkeep_path` (`AwaitingHuman`). A pull request that changes any other path under `.agents/skills/` (a [run skill]({{< relref "/docs/use/learning/skills.md" >}})) is handed off the same way, with reason `skill_path`.
+
+Run skills are a separate mechanism: a routine's bound skill is injected whole into its brief, while a skill marked with `maku-roles` is only listed in an implementer, tester or reviewer run's rules and loaded on demand through `skill_load`. The two share the text check (UTF-8, no control or invisible characters). See [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}}).
 
 ### Delivery modes
 
@@ -1045,6 +1047,8 @@ Routines with `probe.kind: issues` (such as `kb-gaps`) list the repository's ope
 ### Budgets, caps, and metrics
 
 Cron runs reserve from `budgets.upkeepDailyUSD` (`system:upkeep`, defaulting to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend), while manual runs charge `github:<login>` when `budgets.perPerson.enabled` is on. `caps.upkeepAwaitingHumanWIP` (defaults to `max(1, awaitingHumanWIP / 2)`) caps routine PRs in `AwaitingHuman` without starving non-routine queued tasks. Observability exposes `maku_factory_routine_runs_total`, `maku_factory_routine_skips_total`, `maku_factory_routine_prompt_reads_total`, `maku_factory_routine_config_writes_total`, `maku_factory_routine_usd_total`, `maku_factory_routine_paused`, and `maku_factory_routine_merge_rate`.
+
+Skill requests are counted as `maku_factory_skill_requests_total{kind, outcome}`: `kind` is `generate`, `import` or `remove`, `outcome` is `opened` or `refused`. The counter carries no repository or skill name.
 
 ## Escalation, reminders and stale tasks
 

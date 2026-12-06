@@ -263,6 +263,13 @@ type Set struct {
 	learningActions       metric.Int64Counter
 	learningRecalls       metric.Int64Counter
 	learningRecallOmitted metric.Int64Counter
+	skillPins             metric.Int64Counter
+	skillLoads            metric.Int64Counter
+	skillStopActions      metric.Int64Counter
+	taskEvidence          metric.Int64Counter
+	recDismissals         metric.Int64Counter
+	recPasses             metric.Int64Counter
+	recTokens             metric.Int64Counter
 
 	// slack is the Slack App's two proposal families (CD7, CD25). The broker's Set carries them so their
 	// names, descriptions and label vocabularies have one spelling; only the App records on them, and
@@ -436,6 +443,27 @@ func New(meter metric.Meter) (*Set, error) {
 	s.learningRecallOmitted, err = meter.Int64Counter("learning_recall_omitted_total",
 		metric.WithDescription("Active repository lessons omitted by the recall cap, by repository."))
 	check(err)
+	s.skillPins, err = meter.Int64Counter("rooms_skill_pins_total",
+		metric.WithDescription("Run skill pins stored, by outcome: pinned, empty or unavailable (skills for task runs)."))
+	check(err)
+	s.skillLoads, err = meter.Int64Counter("rooms_skill_loads_total",
+		metric.WithDescription("skill_load calls, by outcome: served, stopped, unknown or error (skills for task runs)."))
+	check(err)
+	s.skillStopActions, err = meter.Int64Counter("rooms_skill_stop_actions_total",
+		metric.WithDescription("Run skill stops and resumes, by action: stop or resume (skills for task runs)."))
+	check(err)
+	s.taskEvidence, err = meter.Int64Counter("rooms_task_evidence_total",
+		metric.WithDescription("Task evidence posts from the factory, by kind and outcome. No repository or item label."))
+	check(err)
+	s.recDismissals, err = meter.Int64Counter("rooms_skill_recommendation_dismissals_total",
+		metric.WithDescription("Skill recommendation dismissals, by rule. No repository, key or evidence label."))
+	check(err)
+	s.recPasses, err = meter.Int64Counter("rooms_skill_recommendation_passes_total",
+		metric.WithDescription("Find more passes, by outcome. No repository or model text label."))
+	check(err)
+	s.recTokens, err = meter.Int64Counter("rooms_skill_recommendation_tokens_total",
+		metric.WithDescription("Find more's model tokens, by kind: prompt or completion."))
+	check(err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -557,6 +585,19 @@ var (
 	lessonActions = map[string]bool{"teach": true, "accept": true, "edit": true, "stop": true, "resume": true,
 		"not_relevant": true, "dismiss": true, "codify": true, "suspend": true, "dormant": true}
 	lessonRecallOutcomes = map[string]bool{"served": true, "empty": true, "skipped": true, "unavailable": true}
+	skillPinOutcomes     = map[string]bool{"pinned": true, "empty": true, "unavailable": true}
+	skillLoadOutcomes    = map[string]bool{"served": true, "stopped": true, "unknown": true, "error": true}
+	skillStopActions     = map[string]bool{"stop": true, "resume": true}
+
+	taskEvidenceKinds    = map[string]bool{"ci_failure": true, "changed_path": true}
+	taskEvidenceOutcomes = map[string]bool{"stored": true, "refused": true}
+
+	// recPassOutcomes are Find more's request outcomes.
+	recPassOutcomes = map[string]bool{"ok": true, "empty": true, "rate_limited": true, "private": true,
+		"timeout": true, "invalid": true, "unavailable": true}
+	// recRules are skillrec's seven rule names, a model card's included.
+	recRules = map[string]bool{"lessons_class": true, "lessons_paths": true, "lesson_recalled": true,
+		"ci_check": true, "remove_unloaded": true, "remove_worse": true, "model": true}
 )
 
 // KnowledgeCall counts one knowledge tool call: kb_search or kb_get, and ok, clipped, refused,
@@ -1017,6 +1058,21 @@ func (s *Set) LearningAction(ctx context.Context, repository, action string) {
 	))
 }
 
+// SkillPin counts one run's pin as the broker stored it. No skill or repository label.
+func (s *Set) SkillPin(ctx context.Context, outcome string) {
+	s.skillPins.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillPinOutcomes, outcome))))
+}
+
+// SkillLoad counts one skill_load call. No skill or repository label.
+func (s *Set) SkillLoad(ctx context.Context, outcome string) {
+	s.skillLoads.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(skillLoadOutcomes, outcome))))
+}
+
+// SkillStopAction counts one stop or resume of a run skill. No skill or repository label.
+func (s *Set) SkillStopAction(ctx context.Context, action string) {
+	s.skillStopActions.Add(ctx, 1, metric.WithAttributes(attribute.String("action", closed(skillStopActions, action))))
+}
+
 // LearningRecall counts one recall outcome (served, empty, skipped, or unavailable) and any
 // active lessons omitted by the recall cap for repository.
 func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, omitted int) {
@@ -1030,4 +1086,32 @@ func (s *Set) LearningRecall(ctx context.Context, repository, outcome string, om
 			attribute.String("repository", repo),
 		))
 	}
+}
+
+// RecommendationDismissal counts one maintainer's dismissal of a skill recommendation, by its rule.
+// No repository, key or evidence label.
+func (s *Set) RecommendationDismissal(ctx context.Context, rule string) {
+	s.recDismissals.Add(ctx, 1, metric.WithAttributes(attribute.String("rule", closed(recRules, rule))))
+}
+
+// RecommendationPass counts one Find more request by its outcome, the closed set recPassOutcomes.
+// No repository label.
+func (s *Set) RecommendationPass(ctx context.Context, outcome string) {
+	s.recPasses.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(recPassOutcomes, outcome))))
+}
+
+// RecommendationTokens adds one Find more call's prompt and completion tokens.
+func (s *Set) RecommendationTokens(ctx context.Context, prompt, completion int) {
+	if prompt > 0 {
+		s.recTokens.Add(ctx, int64(prompt), metric.WithAttributes(attribute.String("kind", "prompt")))
+	}
+	if completion > 0 {
+		s.recTokens.Add(ctx, int64(completion), metric.WithAttributes(attribute.String("kind", "completion")))
+	}
+}
+
+// TaskEvidence counts one task evidence post by kind and outcome. No repository or item label.
+func (s *Set) TaskEvidence(ctx context.Context, kind, outcome string) {
+	s.taskEvidence.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", closed(taskEvidenceKinds, kind)),
+		attribute.String("outcome", closed(taskEvidenceOutcomes, outcome))))
 }

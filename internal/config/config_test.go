@@ -1577,3 +1577,45 @@ func TestTracing(t *testing.T) {
 		t.Fatal("an unknown tracing key must fail the strict decode")
 	}
 }
+
+func TestSkillRecommendationsConfig(t *testing.T) {
+	base := func(block string) string {
+		return strings.Replace(valid, "human:\n", "human:\n  skillRecommendations:\n"+block, 1)
+	}
+	for name, c := range map[string]struct {
+		yaml    string
+		wantErr string
+		want    SkillRecommendationsConfig
+	}{
+		"defaults": {yaml: base("    url: http://gw/clients/recommender/v1\n    apiKeyFile: /k\n"),
+			want: SkillRecommendationsConfig{URL: "http://gw/clients/recommender/v1", APIKeyFile: "/k", Model: "tier-standard", DailyPasses: 20}},
+		"a key file is required with a url":        {yaml: base("    url: http://gw/v1\n"), wantErr: "skillRecommendations.apiKeyFile"},
+		"a model outside C5's names":               {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    model: gpt-9\n"), wantErr: "skillRecommendations.model"},
+		"a url with no scheme":                     {yaml: base("    url: gw/v1\n    apiKeyFile: /k\n"), wantErr: "skillRecommendations.url"},
+		"a negative daily cap":                     {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    dailyPasses: -1\n"), wantErr: "skillRecommendations.dailyPasses"},
+		"an unknown field fails startup":           {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    bogus: x\n"), wantErr: "bogus"},
+		"an enabled internal route needs its pair": {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true}\n"), wantErr: "skillRecommendations.internal"},
+		"an internal url with a bad scheme":        {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: file:///etc/passwd, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"an internal url with no scheme":           {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: gw/v1, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"an internal url with no host":             {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: http:///v1, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"a valid internal route": {yaml: base("    url: http://gw/clients/recommender/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: https://gw/clients/recommender-internal/v1, apiKeyFile: /ik}\n"),
+			want: SkillRecommendationsConfig{URL: "http://gw/clients/recommender/v1", APIKeyFile: "/k", Model: "tier-standard", DailyPasses: 20}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Load(write(t, c.yaml))
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("err %v, want %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := cfg.SkillRecommendations()
+			if !ok || got.URL != c.want.URL || got.Model != c.want.Model || got.DailyPasses != c.want.DailyPasses {
+				t.Fatalf("got %#v", got)
+			}
+		})
+	}
+}

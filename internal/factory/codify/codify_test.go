@@ -310,3 +310,29 @@ func TestFactoryNeverMerges(t *testing.T) {
 		})
 	}
 }
+
+// tracked is fakeGit with the repository reads *forge.GitHub has: a default branch other than main.
+type tracked struct {
+	*fakeGit
+	lookedUp string
+}
+
+func (t *tracked) RepositoryInfo(context.Context) (forge.RepositoryInfo, error) {
+	return forge.RepositoryInfo{FullName: "Smana/maku", DefaultBranch: "trunk", Visibility: "public"}, nil
+}
+
+func (t *tracked) PullRequestForBranchInto(_ context.Context, _, base string) (int, error) {
+	t.lookedUp = base
+	return t.openPR, nil
+}
+
+func TestCodifyTargetsTheDefaultBranch(t *testing.T) {
+	git := &tracked{fakeGit: &fakeGit{}}
+	svc := &Service{Git: func(string) (promote.Git, bool) { return git, true }}
+	if _, err := svc.Open(t.Context(), "Smana/maku", "docs", "L-12", "Run `task docs` before merge."); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if git.createdBase != "trunk" || git.prBase != "trunk" || git.lookedUp != "trunk" {
+		t.Fatalf("branch base %q, pull request base %q, lookup %q; want trunk", git.createdBase, git.prBase, git.lookedUp)
+	}
+}

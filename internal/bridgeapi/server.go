@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -118,6 +119,12 @@ type Server struct {
 	// deliveries resume (phase 4). The stream refuses to start without them.
 	Hub     Hub
 	LastAck func(ctx context.Context, room, run string) (int64, error)
+	// TaskEvidence keeps the factory's failing check names and merged directories (run skills
+	// plan 4); nil answers 403 on POST /v1/skills/evidence.
+	TaskEvidence TaskEvidenceStore
+	// RoomRepository is a room's repository as its Room names it: "" for no Room or one naming none.
+	// The evidence route stores under it, never under the post's; nil refuses the route.
+	RoomRepository func(ctx context.Context, roomID string) (string, error)
 	// Limits bound each principal on the events endpoint and the system API.
 	Limits Limits
 	// Queue serves the system queue routes (SP3 R9); nil answers them 501.
@@ -160,6 +167,8 @@ type Server struct {
 	// Lessons serves the factory's repository-lesson routes when learning.enabled is true; nil
 	// answers every lesson route with 404 learning_disabled.
 	Lessons LessonStore
+	// SkillPins stores a run's skill pin, from the factory alone (skills for task runs); nil serves 404.
+	SkillPins SkillPins
 	// Metrics records learning action and recall counters when wired.
 	Metrics *metrics.Set
 	// Now is the limits' clock; nil means time.Now. Deadlines handed to the
@@ -208,10 +217,15 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/grants/{id}/disable", s.bounded(maxGrantBody, s.grantDisable))
 	mux.HandleFunc("POST /v1/events/routine-paused", s.bounded(maxRoutinePausedBody, s.routinePaused))
 	mux.HandleFunc("POST /v1/lessons", s.bounded(maxLessonBody, s.teachLesson))
+	mux.HandleFunc("POST /v1/skills/pin", s.bounded(maxSkillPinBody, s.pinSkills))
+	mux.HandleFunc("POST /v1/skills/evidence", s.bounded(maxEvidenceBody, s.taskEvidence))
+	mux.HandleFunc("GET /v1/skills/stopped", s.bounded(0, s.stoppedSkills))
 	mux.HandleFunc("POST /v1/lessons/recall", s.bounded(maxLessonBody, s.recallLessons))
 	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/actions", s.bounded(maxLessonBody, s.actOnLesson))
 	mux.HandleFunc("GET /v1/lessons/codifying", s.bounded(0, s.codifyingLessons))
 	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/codified", s.bounded(maxLessonBody, s.finishCodify))
+	mux.HandleFunc("GET /v1/lessons/{owner}/{name}/{number}", s.bounded(0, s.getLesson))
+	mux.HandleFunc("POST /v1/lessons/{owner}/{name}/{number}/codifying", s.bounded(maxLessonBody, s.markCodifying))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every response, the mux's own 404 and 405 included, has a write deadline;
 		// the stream replaces it with one per write.
@@ -293,6 +307,11 @@ func (s *Server) logFailure(w http.ResponseWriter, err error, msg string, attrs 
 	}
 }
 
+// logReplacer strips line breaks from request-derived values before they reach slog.
+var logReplacer = strings.NewReplacer("\r", "", "\n", "")
+
+func logSafe(s string) string { return logReplacer.Replace(s) }
+
 // errAttr names a failure for the log. A database error's text can quote the
 // value it refused, a payload, so only its SQLSTATE is logged.
 func errAttr(err error) slog.Attr {
@@ -300,7 +319,7 @@ func errAttr(err error) slog.Attr {
 	if errors.As(err, &pg) {
 		return slog.String("sqlstate", pg.Code)
 	}
-	return slog.String("err", err.Error())
+	return slog.String("err", logSafe(err.Error()))
 }
 
 // authWhy classifies a refused credential for the log; a token and its claims never reach it.

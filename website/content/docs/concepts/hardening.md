@@ -113,11 +113,11 @@ For each push request in order:
 
 ### The tokens
 
-Enforcing `push` moves `contents: write` from implementer and tester to the publisher in [the role table]({{< relref "/docs/reference/config.md#run-tokens-the-role-table" >}}). Workflow-file pushes (`.github/workflows/**`) still fail with `output_unavailable` unless the publisher row grants `workflows: write`. Rollout and rollback are in [Operations]({{< relref "/docs/operate/factory.md#hardening-push-enforced" >}}).
+Enforcing `push` moves `contents: write` from implementer and tester to the publisher in [the role table]({{< relref "/docs/reference/config.md#run-tokens-the-role-table" >}}). Workflow-file pushes (`.github/workflows/**`) still fail with `output_unavailable` unless the publisher row grants `workflows: write`. Alongside H3 `protectedPaths` (which can block or require digest approval on pushes to `.agents/skills/**`), the merge gate always holds any agent pull request touching `.agents/skills/` for a human merge (`skill_path`, or `skill_security` when the skill security scan fails or reports a high finding). Rollout and rollback are in [Operations]({{< relref "/docs/operate/factory.md#hardening-push-enforced" >}}).
 
 ## Hardening, reads filtered
 
-Stage H4 switches a repository to `mode: enforce` once all five output types are enforced, `api.systemPrincipals` maps the broker ServiceAccount to `system:broker`, and the broker sets `broker.hardening.forgeRead.audience: agent-factory`. Runs lose `api.github.com` egress (`git` keeps `github.com`) and read their task's issue, pull request and checks exclusively through `forge_read`, where the factory withholds content from authors below `minAuthorTrust` before any model sees it.
+Stage H4 switches a repository to `mode: enforce` once all five output types are enforced, `api.systemIssuer` and `api.systemJWKS` (or `api.systemIssuerMode: tokenreview` on clusters whose issuer is unreachable) with `api.systemPrincipals` map the broker ServiceAccount to `system:broker`, and the broker sets `broker.hardening.forgeRead.audience: agent-factory`. Runs lose `api.github.com` egress (`git` keeps `github.com`) and read their task's issue, pull request and checks exclusively through `forge_read`, where the factory withholds content from authors below `minAuthorTrust` before any model sees it.
 
 ```mermaid
 flowchart LR
@@ -133,6 +133,7 @@ flowchart LR
 - **`forge_read`.** Serves `target` in `{issue, pr, checks}` for the caller's own verified task (cached 15 s per run and target to bound App rate use): `issue` returns the issue and comments, `pr` returns description, reviews and comments, and `checks` returns head check runs plus the last 16 KiB (`[truncated]`) of failed GitHub Actions job logs. Factory and agent comments are omitted; delivered items carry author trust levels and withheld items appear only as counts (`[2 items withheld: author trust]`).
 - **Vouching.** `factory/ready` vouches for the issue title and body matching the task's snapshot hash; any later edit voids the vouch and falls back to author association. `factory/vouch` from a maintainer or repository writer vouches for an unedited issue or PR description. Comments and reviews are never vouched.
 - **Egress and `gh`.** Every run on the repository (reviewer and triager included) carries `agents.ogenki.io/forge-api: deny`: the run-controller strips `api.github.com` from network policy and egress allow-lists and sets `FORGE_READ=1`. Read-side `gh issue`, `gh pr`, `gh run` and `gh api` commands exit 3 naming `forge_read`, diffs come from `git diff origin/<base>...HEAD`, and token revocation happens outside the sandbox via the `runTokens.perRun` ticker when the run finishes.
+- **Run skills under H4.** `skill_load` works unchanged when `api.github.com` is stripped: the factory pins default-branch skills at run creation, the broker serves `SKILL.md` over loopback/TLS (`:8090`), and bootstrap extracts companion files from the run's `git` clone into `/workspace/skills/<name>/` with zero `api.github.com` egress from run pods.
 
 ### What the factory records
 

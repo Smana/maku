@@ -298,18 +298,37 @@ func sectionAt(body string, at int) string {
 	return section
 }
 
-// insertMarker adds the marker for gap id in its section: scope before the first heading, the other
-// two at the end of their own section, above the next heading (Decisions included).
+// insertMarker adds the marker for gap id in its section: scope immediately above the first heading,
+// the other two at the end of their own section, above the next heading (Decisions included). Lines
+// above the first heading stay first: a skill request's grammar lines (skills design D15) must open
+// the filed body, and an accepted answer replaces the marker where it stands.
 func insertMarker(body, section, id, question string) string {
 	marker := "[NEEDS CLARIFICATION: " + id + " " + question + "]"
 	if section == "scope" {
-		return marker + "\n\n" + body
+		return insertAboveFirstHeading(body, marker)
 	}
 	heading := shouldHeading(body)
 	if section == "acceptance-check" {
 		heading = "## Acceptance check"
 	}
 	return insertLine(body, heading, marker)
+}
+
+// insertAboveFirstHeading puts marker and a blank line above body's first "## " heading, or at the
+// top when nothing but blank lines precedes it or there is none.
+func insertAboveFirstHeading(body, marker string) string {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(strings.TrimSpace(line), "## ") {
+			continue
+		}
+		if strings.TrimSpace(strings.Join(lines[:i], "\n")) == "" {
+			break
+		}
+		out := append(slices.Clone(lines[:i]), marker, "")
+		return strings.Join(append(out, lines[i:]...), "\n")
+	}
+	return marker + "\n\n" + body
 }
 
 // insertLine adds line at the end of heading's section, above the next heading.

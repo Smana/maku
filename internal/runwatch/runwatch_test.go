@@ -679,6 +679,21 @@ func TestFromUnstructuredHeadAndChecks(t *testing.T) {
 	}
 }
 
+// TestFromUnstructuredSkills: :8090 offers skill_list and skill_load only to a run whose claim the
+// factory annotated with the full commit its skills were pinned at.
+func TestFromUnstructuredSkills(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for v, want := range map[string]string{"": "", sha: sha, "main": "", "abc": "", strings.ToUpper(sha): "", sha + "0": ""} {
+		u := claim("run-7f3cq2xz", "3kq7x2ma", "Running", "")
+		if v != "" {
+			u.SetAnnotations(map[string]string{SkillsAnnotation: v})
+		}
+		if r, ok := DefaultKind.FromUnstructured(u); !ok || r.SkillsCommit != want {
+			t.Errorf("%q: ok %v, SkillsCommit %q, want %q", v, ok, r.SkillsCommit, want)
+		}
+	}
+}
+
 // TestFromUnstructuredScreenshots: the broker takes a run's screenshots only when the run-controller
 // marked it with its cap, a number from 1 to MaxScreenshots.
 func TestFromUnstructuredScreenshots(t *testing.T) {

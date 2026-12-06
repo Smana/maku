@@ -162,6 +162,52 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(out[-1], lp.End(None))
         self.assertEqual(state.failed, 2)
 
+    # Room 26jhssij: the acceptance named the factory's own checks, which the evidence never shows. The judge said
+    # not_yet three times on a pushed, green head, the agent rightly changed nothing, and the run ended stalled, so
+    # the task stepped up and looped again. Only the same not_yet after two commitless continuations on a settled
+    # head ends judge_impossible; a fixable not_yet keeps stalled (a step up) and not_met.
+    def test_the_judge_impossible_rule_needs_two_commitless_rounds_the_same_reason_and_a_settled_head(self):
+        other = lp.Verdict("not_yet", "no test covers foo.go", ("diff",))
+        same = lp.Verdict("not_yet", "  Lint   FAILS. ", ("diff",))  # the same reason, spaced and cased otherwise
+        stalled = lp.End("stalled", "two continuations in a row ended with no new commit")
+        cases = [
+            ("a fixable not_yet with a changing reason ends stalled",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True), (other, False, True)], stalled),
+            ("the same reason after two commitless rounds on a settled head ends judge_impossible",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True), (same, False, True)], "judge_impossible"),
+            ("a head with no check runs is not settled, so the same reason ends stalled",
+             5, [(NOT_YET, True, False), (NOT_YET, False, False), (NOT_YET, False, False)], stalled),
+            ("one commitless round on a settled head continues",
+             5, [(NOT_YET, True, True), (NOT_YET, False, True)], lp.Continue("lint fails")),
+            ("a settled head does not end a continuation that committed",
+             5, [(NOT_YET, True, True), (NOT_YET, True, True)], lp.Continue("lint fails")),
+            ("with one continuation, its commitless end on a settled head is not_met",
+             1, [(NOT_YET, True, True), (NOT_YET, False, True)], lp.End("not_met", "lint fails")),
+        ]
+        for name, continuations, rounds, want in cases:
+            with self.subTest(name):
+                state, policy = lp.State(start="s"), lp.Policy(80, continuations, "tier-light")
+                out = [lp.decide(policy, state, v, new, settled=settled) for v, new, settled in rounds][-1]
+                if want == "judge_impossible":
+                    self.assertIsInstance(out, lp.End)
+                    self.assertEqual(out.reason, "judge_impossible")
+                    self.assertIn("Lint   FAILS", out.note)
+                else:
+                    self.assertEqual(out, want)
+
+    # The unshowable end's note keeps the judge's reason bound (REASON_MAX) and leads with the reason, so the
+    # room's end note, cut at 280 characters, still shows what the judge asked for.
+    def test_the_unshowable_note_is_bounded_and_leads_with_the_reason(self):
+        for name, reason in (("a short reason", "run the validator"), ("a reason at the bound", "x" * lp.REASON_MAX)):
+            with self.subTest(name):
+                state, policy = lp.State(start="s"), lp.Policy(80, 5, "tier-light")
+                v = lp.Verdict("not_yet", reason, ("diff",))
+                out = [lp.decide(policy, state, v, False, settled=True) for _ in range(3)][-1]
+                self.assertEqual(out.reason, "judge_impossible")
+                self.assertLessEqual(len(out.note), lp.REASON_MAX)
+                room = ("Harness (implementer): the run ended judge_impossible: %s" % out.note)[:280]
+                self.assertIn(reason[:100], room)
+
     def test_the_first_finish_is_no_iteration(self):
         _, state = self.run_rounds([(NOT_YET, False)])
         self.assertEqual(state.failed, 0)
@@ -170,7 +216,8 @@ class DecideTest(unittest.TestCase):
 class StateTest(unittest.TestCase):
     def test_wrong_types_in_the_file_start_fresh(self):
         bad = ['{"start": 1}', '{"start": "a", "sent": "2"}', '{"start": "a", "sent": true}',
-               '{"start": "a", "committed": 1}', '{"start": "a", "mark": null}', '[1]', '"x"']
+               '{"start": "a", "committed": 1}', '{"start": "a", "mark": null}', '{"start": "a", "said": 1}',
+               '[1]', '"x"']
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "loop.json")
             for raw in bad:

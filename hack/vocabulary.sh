@@ -12,7 +12,7 @@ skip='^(docs/(api|upgrading|event-envelope|room-log)\.md|website/content/docs/(r
 hits=""
 out=""
 files=()
-while IFS= read -r f; do files+=("$f"); done < <(find docs website/content/docs -maxdepth 3 -name '*.md' -not -path 'docs/superpowers/*' -not -path 'docs/assets/*' 2>/dev/null | sort)
+while IFS= read -r f; do files+=("$f"); done < <(find docs website/content/docs -name '*.md' -not -path 'docs/superpowers/*' -not -path 'docs/assets/*' 2>/dev/null | sort)
 for f in "${files[@]}"; do
   [[ "$f" =~ $skip ]] && continue
   out=$(awk -v f="$f" '{
@@ -34,7 +34,8 @@ echo "==> vocabulary: the reader pages say workflow"
 # in prose fail; the wire values (`clean`, `healthy`, the Healthy condition) stay in code spans.
 hits=""
 for f in docs/merge-policies.md docs/factory.md docs/reference/web-ui-settings.md \
-         website/content/docs/use/merge-policies.md website/content/docs/concepts/factory.md website/content/docs/reference/web-ui-settings.md; do
+         website/content/docs/use/automation/merge-policies.md website/content/docs/reference/merge-policies.md \
+         website/content/docs/concepts/factory.md website/content/docs/reference/web-ui-settings.md; do
   [ -f "$f" ] || continue
   out=$(awk -v f="$f" '
     /^ ? ? ?(```|~~~)/ { fence = !fence; next }

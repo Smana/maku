@@ -283,3 +283,28 @@ func TestCoordinationPhaseSets(t *testing.T) {
 		t.Errorf("label %q", LabelCoordinationParent)
 	}
 }
+
+// D44: a skill removal opens its pull request with no model, so it spends no daily task slot, Done
+// or not; a generated skill runs, so it does.
+func TestSkillRemovalSpendsNoDailySlot(t *testing.T) {
+	day := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		phase string
+		want  bool
+	}{
+		{"a done removal", SkillRequestRemove, PhaseDone, false},
+		{"a removal in flight", SkillRequestRemove, PhaseImplementing, false},
+		{"a done generation", SkillRequestGenerate, PhaseDone, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := &Task{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(day)},
+				Spec:   TaskSpec{SkillRequest: &TaskSkillRequest{Kind: tc.kind}},
+				Status: TaskStatus{Phase: tc.phase}}
+			if got := SpendsDailyCap(task, day); got != tc.want {
+				t.Errorf("SpendsDailyCap = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

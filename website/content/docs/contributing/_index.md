@@ -4,6 +4,8 @@ linkTitle: "Contributing"
 weight: 80
 description: "Contributor-only procedures and test harnesses, beside CONTRIBUTING.md and AGENTS.md."
 diataxis: how-to
+sidebar:
+  exclude: true
 ---
 
 **[CONTRIBUTING.md](https://github.com/Smana/maku/blob/main/CONTRIBUTING.md)** covers workflow, checks, commits, migrations and releases; **[AGENTS.md](https://github.com/Smana/maku/blob/main/AGENTS.md)** covers package boundaries, conventions, tests and security rules. The pages here hold contributor-only procedures and harnesses:

@@ -110,14 +110,21 @@ demo_provider() {
   printf '%s\n%s\n%s\n%s\n' "${hostport%%:*}" "$port" "$path" "$([[ $scheme == https ]] && echo true || echo false)"
 }
 
-# demo_render_values OUT: the demo's values file, mode 0600. From the environment: DEMO_SLUG, DEMO_REPO,
+# demo_render_values OUT [CHECK [APP_ID]]: the demo's values file, mode 0600. CHECK (default ci) is the
+# required CI check's name, quoted into the three merge keys; APP_ID (default 15368) is validated here.
+# The rest comes from the environment: DEMO_SLUG, DEMO_REPO,
 # DEMO_LOGIN, DEMO_ISSUER (the cluster's ServiceAccount issuer, for the model gateway), MODEL_BASE_URL,
 # MODEL_NAME, MODEL_API_KEY, GITHUB_APP_ID, GITHUB_APP_KEY_FILE, and
 # optionally DEMO_SHADOW (true, the default, or false: live merging for docs-links), and the five image
 # tags DEMO_TAG_BROKER, DEMO_TAG_RUN_CONTROLLER, DEMO_TAG_HARNESS, DEMO_TAG_BRIDGE, DEMO_TAG_FACTORY
-# (`<version>@sha256:<digest>`). Helm replaces a list whole, so the whole repositories[0] entry is here.
+# (`<version>@sha256:<digest>`), and optionally DEMO_TAG_OPENCODE (the same shape). DEMO_SKILL_SCAN=1
+# turns the skill scan on, with DEMO_TAG_SKILLSPECTOR (the same shape) and the NetworkPolicy isolation
+# k3s and kind enforce. Helm replaces a list whole, so the whole repositories[0] entry is here.
 demo_render_values() {
-  local out=$1 q bot shadow=${DEMO_SHADOW:-true} prov=() _line
+  local out=$1 check=${2:-ci} app_id=${3:-15368} q bot shadow=${DEMO_SHADOW:-true} prov=() _line
+  demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
+  demo_skill_scan_on && { [[ ${DEMO_TAG_SKILLSPECTOR:-} == *@sha256:* ]] || { echo "DEMO_SKILL_SCAN=1 needs DEMO_TAG_SKILLSPECTOR (<version>@sha256:<digest>)" >&2; return 1; }; }
+  [[ -n $check ]] || { echo "DEMO_CI_CHECK must not be empty" >&2; return 1; }
   [[ $shadow == true || $shadow == false ]] || { echo "DEMO_SHADOW is true or false" >&2; return 1; }
   [[ -r ${GITHUB_APP_KEY_FILE:-} ]] || { echo "the App key file is not readable" >&2; return 1; }
   [[ -n ${DEMO_ISSUER:-} ]] || { echo "DEMO_ISSUER (the cluster's ServiceAccount issuer) is required" >&2; return 1; }
@@ -137,14 +144,23 @@ demo_render_values() {
       echo "    privateKey: |"
       sed 's/^/      /' "$GITHUB_APP_KEY_FILE"
       echo
+      echo "maku:"
+      echo "  broker:"
+      [[ -z ${DEMO_TAG_BROKER:-} ]] || echo "    image: {tag: $($q "$DEMO_TAG_BROKER")}"
+      # Find more (trial 4 T4-5): the recommender through the model gateway; the chart then mounts
+      # the factory App, through which the broker reads each repository's visibility.
+      echo "    modelGateway: {service: model-gateway}"
+      # The visibility read's egress under --set maku.networkPolicies.mode=kubernetes, which names no
+      # host (public 443); mode none and cilium need nothing more.
+      echo "    factoryApp: {publicEgress: true}"
+      echo "    human: {skillRecommendations: {}}"
       if [[ -n ${DEMO_TAG_BROKER:-} ]]; then
-        echo "maku:"
-        echo "  broker: {image: {tag: $($q "$DEMO_TAG_BROKER")}}"
         echo "  runController:"
         echo "    image: {tag: $($q "$DEMO_TAG_RUN_CONTROLLER")}"
         echo "    images:"
         echo "      harness: {tag: $($q "$DEMO_TAG_HARNESS")}"
         echo "      bridge: {tag: $($q "$DEMO_TAG_BRIDGE")}"
+        [[ -z ${DEMO_TAG_OPENCODE:-} ]] || echo "      opencode: {tag: $($q "$DEMO_TAG_OPENCODE")}"
       fi
       # The model gateway (step 7 R4): the runs reach MODEL_BASE_URL through it, and only it holds the key.
       echo "maku-gateway:"
@@ -155,11 +171,16 @@ demo_render_values() {
       echo "    public:"
       echo "      agent-default: {provider: demo, model: $($q "$MODEL_NAME")}"
       echo "      tier-light: {provider: demo, model: $($q "$MODEL_NAME")}"
+      echo "  clients:"
+      echo "    recommender: {enabled: true, provider: demo, model: $($q "$MODEL_NAME")}"
       echo "maku-factory:"
       [[ -z ${DEMO_TAG_FACTORY:-} ]] || echo "  image: {tag: $($q "$DEMO_TAG_FACTORY")}"
       echo "  config:"
       echo "    factoryLogin: $($q "$bot")"
       echo "    agentsLogin: $($q "$bot")"
+      if demo_skill_scan_on; then
+        echo "    skillScan: {enabled: true, image: $($q "ghcr.io/smana/maku-skillspector:$DEMO_TAG_SKILLSPECTOR"), isolation: networkpolicy}"
+      fi
       echo "    repositories:"
       echo "      - name: $($q "$DEMO_REPO")"
       echo "        maintainers: [$($q "$DEMO_LOGIN")]"
@@ -168,9 +189,9 @@ demo_render_values() {
       echo "          docs-links: {shadow: $shadow, allowedFiles: ['^.+\\.(md|mdx|adoc|rst)\$']}"
       echo "          revert: {shadow: true, allowedFiles: ['^.+\$']}"
       echo "        merge:"
-      echo "          requiredChecks: [ci]"
-      echo "          verifyChecks: [ci]"
-      echo "          leakScanCheck: ci"
+      echo "          requiredChecks: [$($q "$check")]"
+      echo "          verifyChecks: [$($q "$check")]"
+      echo "          leakScanCheck: $($q "$check")"
       echo "          gateStatus: true"
       echo "          policyBot: false"
       echo "          approveToMerge: true"
@@ -204,17 +225,76 @@ demo_issue_field() {
     }' "$1"
 }
 
-# demo_ruleset_json: the ruleset the demo adds (owner decision D2): pull requests, and the template's
-# GitHub Actions check `ci` (integration 15368) on the default branch. Never maku/merge-gate.
+# demo_ci_app_id_valid ID: digits only (a GitHub App's integration id).
+demo_ci_app_id_valid() { [[ $1 =~ ^[0-9]+$ ]]; }
+
+# demo_skill_scan_on: DEMO_SKILL_SCAN=1 (trial 4: the skill scan and its required status).
+demo_skill_scan_on() { [[ ${DEMO_SKILL_SCAN:-} == 1 ]]; }
+
+# demo_ruleset_json CHECK APP_ID [SCAN_APP_ID]: the ruleset the demo adds (owner decision D2): pull
+# requests, and the repository's CI check CHECK from GitHub App APP_ID (the template's GitHub Actions
+# `ci`, 15368) on the default branch. With SCAN_APP_ID (the merger App, DEMO_SKILL_SCAN=1), also
+# maku/skill-scan from that App: D45's hold. Never maku/merge-gate.
 demo_ruleset_json() {
-  cat <<'JSON'
-{"name":"maku-demo","target":"branch","enforcement":"active",
- "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
- "rules":[
-  {"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}},
-  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"ci","integration_id":15368}]}}
- ]}
-JSON
+  local check=${1:-ci} app_id=${2:-15368} scan_id=${3:-}
+  demo_ci_app_id_valid "$app_id" || { echo "DEMO_CI_APP_ID must be digits only, not '$app_id'" >&2; return 1; }
+  [[ -z $scan_id ]] || demo_ci_app_id_valid "$scan_id" || { echo "the merger App id must be digits only, not '$scan_id'" >&2; return 1; }
+  jq -n --arg ctx "$check" --argjson id "$app_id" --arg scan "$scan_id" '{
+    name: "maku-demo", target: "branch", enforcement: "active",
+    conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+    rules: [
+      {type: "pull_request", parameters: {required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false}},
+      {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false, required_status_checks: ([{context: $ctx, integration_id: $id}] + (if $scan == "" then [] else [{context: "maku/skill-scan", integration_id: ($scan | tonumber)}] end))}}
+    ]}'
+}
+
+# demo_values_files DEMO_VALUES VALUES [EXTRA]: helm's -f arguments, one per line, in order: the chart's
+# demo values, the rendered values, then EXTRA (DEMO_VALUES_EXTRA: trial settings such as trustedSources
+# that survive a re-run) last, so it wins. An EXTRA that is not a readable file fails.
+demo_values_files() {
+  [[ -z ${3:-} || ( -f $3 && -r $3 ) ]] || { echo "DEMO_VALUES_EXTRA '$3' is not a readable file" >&2; return 1; }
+  printf -- '-f\n%s\n-f\n%s\n' "$1" "$2"
+  [[ -z ${3:-} ]] || printf -- '-f\n%s\n' "$3"
+}
+
+# demo_csa_patch: reads an object's JSON (with its managedFields) on stdin and prints a JSON patch that
+# takes every kubectl-client-side-apply field manager off it, each op guarded by a test of its manager;
+# nothing when there is none. Trial 4: a ConfigMap once applied with kubectl makes helm's server-side
+# apply conflict on .data.config.yaml. Beside helm's Apply entry they are removed, the higher index
+# first. Without one, the first becomes helm's Apply entry and the others are removed: removing the
+# last entry makes the apiserver attribute every field to before-first-apply, which conflicts the same
+# way. Assumes helm v4, whose upgrade is a server-side apply as the field manager helm: under helm v3
+# (client-side, no helm Apply entry) the rewrite makes a helm Apply owner helm itself never wrote.
+# Field paths and manager names only, never a value.
+demo_csa_patch() {
+  jq -c '(.metadata.managedFields // []) as $mf
+    | ([$mf | to_entries[] | select(.value.manager == "kubectl-client-side-apply") | .key] | sort) as $csa
+    | ([$mf[] | select(.manager == "helm" and .operation == "Apply")] | length > 0) as $helm
+    | def t(i): {op: "test", path: "/metadata/managedFields/\(i)/manager", value: "kubectl-client-side-apply"};
+      (if $helm then $csa else $csa[1:] end | reverse | map([t(.), {op: "remove", path: "/metadata/managedFields/\(.)"}]) | add // [])
+      + (if $helm or ($csa | length) == 0 then [] else
+          [t($csa[0]), {op: "replace", path: "/metadata/managedFields/\($csa[0])/manager", value: "helm"},
+           {op: "replace", path: "/metadata/managedFields/\($csa[0])/operation", value: "Apply"}] end)
+    | if length == 0 then empty else . end'
+}
+
+# demo_config_state CM_JSON DEPLOY_JSON: one line, "<data checksum>;<pod template checksum>", of a
+# ConfigMap and the Deployment that reads it, each part empty for an object that does not exist yet
+# (empty JSON). The template, not the generation: a scale bumps the generation without a roll.
+demo_config_state() {
+  local data='' tmpl=''
+  if [[ -n $1 ]]; then data=$(jq -cS .data <<<"$1" | cksum) || return 1; fi
+  if [[ -n $2 ]]; then tmpl=$(jq -cS .spec.template <<<"$2" | cksum) || return 1; fi
+  printf '%s;%s\n' "$data" "$tmpl"
+}
+
+# demo_restart_needed BEFORE AFTER: demo_config_state's lines from before and after the upgrade. True
+# when the upgrade changed the ConfigMap's data but not the pod template: a run that failed halfway
+# already rolled the pods with the old ConfigMap, and they read their config once, at start. A part
+# empty on either side (a first install, a missing object) is false.
+demo_restart_needed() {
+  local bd=${1%%;*} bt=${1#*;} ad=${2%%;*} at=${2#*;}
+  [[ $1 == *';'* && $2 == *';'* && -n $bd && -n $bt && -n $ad && -n $at && $bd != "$ad" && $bt == "$at" ]]
 }
 
 # demo_pid_is_forward PID: is PID alive and a kubectl port-forward (guards against pid reuse)?

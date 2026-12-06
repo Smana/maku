@@ -630,3 +630,22 @@ func TestSplitThreadSummaryLine(t *testing.T) {
 		t.Fatalf("endLine = %q, want %q", gotEnd, "Ended: done · 3 parts: 3 merged")
 	}
 }
+
+// The step-up line words the reason as narrate and the room page do: a stalled run made no new
+// commit, which also covers a run that committed earlier and then stalled.
+func TestStepUpLineWordsTheReason(t *testing.T) {
+	for _, c := range []struct {
+		name, reason, want string
+	}{
+		{name: "stalled says no new commit", reason: "stalled", want: "Stepped up from quick to careful (a run that made no new commit)."},
+		{name: "a spent run budget", reason: "budget-run", want: "Stepped up from quick to careful (the run's budget was spent)."},
+		{name: "other carries no reason", reason: "other", want: "Stepped up from quick to careful."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := stepUpLine(webhook.Event{Type: "room.stepped_up", Room: "aaaaaaaa", From: "quick", To: "careful", Reason: c.reason})
+			if got != c.want {
+				t.Fatalf("stepUpLine = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

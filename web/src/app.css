@@ -1687,9 +1687,9 @@ a.mode-badge:hover { text-decoration: underline; }
 .routine-notice:empty { display: none; }
 .routine-notice[data-tone="bad"] { color: var(--destructive-text); }
 .routine-notice[data-tone="ok"] { color: var(--success-text); }
-.routine-fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.routine-fetch-error .notice { margin: 0; }
-.routine-fetch-error button { min-height: var(--hit); }
+.fetch-error { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.fetch-error .notice { margin: 0; color: var(--destructive-text); }
+.fetch-error button { min-height: var(--hit); }
 .routine-back { display: inline-flex; align-items: center; min-height: var(--hit); margin-bottom: 8px; color: var(--link); text-decoration: none; }
 .routine-back:hover { text-decoration: underline; }
 .settings .routine-detail-title { margin: 0; font-size: var(--text-heading); line-height: var(--leading-heading); }
@@ -1865,10 +1865,15 @@ a.mode-badge:hover { text-decoration: underline; }
 /* Learning (/learning), room recalled lessons, and inline "Remember this" editor. */
 .lessons-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 12px 0; }
 .lessons-controls select, .lessons-controls input, .lessons-controls button { min-height: var(--hit); box-sizing: border-box; }
+.lessons-controls :is(select, input) { max-width: 100%; min-width: 0; }
 .lessons-repo-manual { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.lessons-notice, .room-lessons-notice { margin: 8px 0; font-size: var(--text-small); color: var(--destructive-text); }
-.lessons-notice[data-tone="ok"] { color: var(--success-text); }
-.lessons-notice:empty, .room-lessons-notice:empty { display: none; }
+/* The picker's labels sit beside their fields in muted small ink, as .controls' do. */
+.lessons-controls label.field { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.lessons-controls label.field > span { color: var(--muted-foreground); font-size: var(--text-small); }
+.lessons-notice, .room-lessons-notice, .room-skills-notice { margin: 8px 0; font-size: var(--text-small); color: var(--muted-foreground); }
+.lessons-notice[data-tone="bad"], .room-skills-notice[data-tone="bad"], .room-lessons-notice { color: var(--destructive-text); }
+.lessons-notice[data-tone="ok"], .room-skills-notice[data-tone="ok"] { color: var(--success-text); }
+.lessons-notice:empty, .room-lessons-notice:empty, .room-skills-notice:empty { display: none; }
 .lessons-off, .lessons-empty, .lesson-card, .lessons-teach-form {
   display: grid; gap: 10px; padding: var(--space-4); border: 1px solid var(--border);
   border-radius: var(--radius-md); background: var(--card); margin-bottom: 12px;
@@ -1906,8 +1911,12 @@ a.mode-badge:hover { text-decoration: underline; }
   text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
 }
 .lesson-meta-item dd { margin: 0; font-size: var(--text-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.lesson-actions, .room-lesson-actions, .remember-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button { min-height: var(--hit); }
+.lesson-actions, .room-lesson-actions, .remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button,
+.skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
+/* A card's own gap sets its rhythm: no inherited heading or paragraph margins inside it (scoped
+   under .settings so it outweighs .settings h2's 28 px). */
+.settings :is(.lessons-off, .lessons-empty, .skill-row) > * { margin: 0; }
 .lessons-teach-grid { display: grid; gap: 10px; }
 .lesson-example { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-raised); }
 .lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
@@ -1925,3 +1934,118 @@ a.mode-badge:hover { text-decoration: underline; }
 .remember-error { margin: 0; font-size: var(--text-small); color: var(--destructive-text); }
 .remember-error:empty { display: none; }
 .remember-ack { margin: 6px 0 0; font-size: var(--text-small); color: var(--success-text); }
+.skills-heading code { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
+.skills-list { display: grid; gap: 12px; }
+.skill-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.skill-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.skill-head > h2, .skill-head > h3 { margin: 0; }
+.skill-row h3 a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.skill-state { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); }
+/* The Recommended section above the list: the lessons cards' surface, one card per suggestion. */
+.skills-recommended { display: grid; gap: 12px; margin: 0 0 32px; }
+.skills-recommended:empty { display: none; }
+.settings .skills-recommended > h2 { margin: 0; }
+.rec-list { display: grid; gap: 12px; }
+.rec-card {
+  display: grid; gap: 8px; padding: var(--space-4); border: 1px solid var(--border);
+  border-radius: var(--radius-md); background: var(--card);
+}
+.rec-card > * { margin: 0; }
+.rec-suggestion { overflow-wrap: anywhere; font-weight: 500; }
+.rec-rule {
+  justify-self: start; font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+.rec-detail, .rec-model, .rec-why, .rec-next { margin: 0; font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.rec-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 16px; font-size: var(--text-small); overflow-wrap: anywhere; }
+.rec-evidence a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.rec-evidence li:not(:has(a)) { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--muted-foreground); }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rec-actions button { min-height: var(--hit); }
+.rec-github { display: inline-flex; align-items: center; min-height: var(--hit); font-size: var(--text-small); color: var(--link); }
+.rec-prompt {
+  width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--text-small);
+  padding: 8px 10px; border: 1px solid var(--input); border-radius: var(--radius-control); background: var(--surface-raised); color: inherit;
+}
+.skill-counts, .skill-source, .skill-outcome {
+  margin: 0; font-size: var(--text-small); line-height: var(--leading-small);
+  color: var(--muted-foreground); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.skill-flag { justify-self: start; display: inline-block; font-size: var(--text-small); padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; }
+.settings .skills-intro { margin: -4px 0 16px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); }
+.skills-intro code, .skill-files code { font-family: var(--font-mono); font-size: var(--text-small); }
+/* A skill's page: the state card, the instructions, then files and runs. From 900 px the
+   instructions take the left column at a reading measure and both cards stack on the right. */
+.skill-detail-head { display: grid; gap: 8px; margin: 0 0 24px; }
+.settings .skill-detail-head h2 { margin: 0; }
+.skill-lead { margin: 0; max-width: 72ch; }
+.skill-detail { display: grid; gap: 24px; grid-template-areas: "summary" "doc" "more"; margin-bottom: 48px; }
+.skill-summary { grid-area: summary; }
+.skill-doc { grid-area: doc; min-width: 0; }
+.skill-more { grid-area: more; }
+@media (min-width: 900px) {
+  .skill-detail {
+    grid-template-columns: minmax(0, 72ch) minmax(280px, 340px); grid-template-rows: auto 1fr;
+    grid-template-areas: "doc summary" "doc more"; column-gap: 48px; align-items: start; justify-content: start;
+  }
+}
+.skill-card { display: grid; gap: 16px; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+.skill-card > * { margin: 0; }
+.settings .skill-side-heading {
+  margin: 0 0 -8px; font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono);
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-foreground);
+}
+.skill-stats, .skill-meta { margin: 0; display: grid; gap: 12px 16px; }
+.skill-stats { grid-template-columns: repeat(auto-fit, minmax(6.5rem, auto)); justify-content: start; gap: 12px 16px; }
+.skill-meta {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); padding: 12px 16px; margin-bottom: 24px;
+  border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--surface-raised);
+}
+.skill-stats > div, .skill-meta > div { display: grid; gap: 4px; align-content: start; }
+.skill-stats dt, .skill-meta dt {
+  font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+.skill-stats dd, .skill-meta dd {
+  margin: 0; font-family: var(--font-mono); font-size: var(--text-small); line-height: var(--leading-small);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.skill-stats dd { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.skill-stats dd time { font-size: var(--text-small); font-weight: 400; }
+.skill-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+.skill-links { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: var(--text-small); }
+.skill-links a { display: inline-flex; align-items: center; min-height: var(--hit); }
+.skill-files, .skill-runs, .skill-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: var(--text-small); }
+.skill-files li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.skill-files code { overflow-wrap: anywhere; min-width: 0; }
+.skill-size, .skill-run-meta { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.skill-runs li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.skill-runs a { display: inline-flex; align-items: center; min-height: var(--hit); font-family: var(--font-mono); }
+.skill-history li { color: var(--muted-foreground); }
+.breadcrumb a .icon-back { margin-right: 4px; }
+/* The instructions read as a document: the body's size and leading, at a reading measure. */
+.skill-doc .md { max-width: 72ch; font-size: var(--text-body); line-height: var(--leading-body); overflow-x: auto; }
+.skill-doc .md > :first-child { margin-top: 0; }
+.skill-doc .md :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 16px; }
+.skill-doc .md :is(ul, ol) { padding-left: 1.5em; }
+.skill-doc .md li + li { margin-top: 4px; }
+.skill-doc .md li > p { margin: 0; }
+.skill-doc .md h3 { font-size: var(--text-heading); line-height: var(--leading-heading); margin: 32px 0 12px; }
+.skill-doc .md :is(h4, h5, h6) { font-size: var(--text-body); line-height: var(--leading-body); margin: 24px 0 8px; }
+.skill-doc .md pre { max-height: none; font-size: var(--text-small); line-height: var(--leading-small); padding: 12px 16px; border-radius: var(--radius-row); tab-size: 4; }
+.skill-doc .md blockquote { padding-left: 12px; color: var(--muted-foreground); }
+.skill-doc .md table { width: 100%; border-collapse: collapse; font-size: var(--text-small); line-height: var(--leading-small); font-variant-numeric: tabular-nums; }
+.skill-doc .md th, .skill-doc .md td { text-align: left; padding: 8px 12px; border: 1px solid var(--border); vertical-align: top; }
+.skill-doc .md th { background: var(--surface-raised); font-weight: 700; color: var(--foreground); }
+.skill-stop-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.skill-stop-form label.field { display: grid; gap: 4px; flex: 1 1 100%; }
+.skill-stop-form label.field > span { font-size: var(--text-small); color: var(--muted-foreground); }
+.skill-stop-form textarea { display: block; width: 100%; max-width: 40rem; box-sizing: border-box; }
+/* The room page's run skills: the recalled lessons' header row and run boxes. */
+.room-skills { margin-top: 8px; display: grid; gap: 8px; }
+.room-skills p { margin: 0; font-size: var(--text-small); }
+.room-skills-run { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--card); }
+.room-skills-flag {
+  padding: 6px 10px; border: 1px solid var(--warning-border); border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 12%, var(--card)); color: var(--warning-foreground);
+}

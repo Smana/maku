@@ -1,27 +1,110 @@
 {{- /* An animated explainer clip under static/media/ (<clip>.mp4 and <clip>-poster.jpg).
      Params: clip (default "agent-factory"), width and height of the encode (default 720x900),
      alt (caption text below the clip, bound via aria-describedby).
-     Under prefers-reduced-motion, CSS swaps the video for the static poster and the script
-     drops autoplay before playback starts. */ -}}
+     Includes an accessible Play/Pause toggle (WCAG 2.2.2) and responds live to
+     prefers-reduced-motion changes. */ -}}
 {{- $clip := .Get "clip" | default "agent-factory" -}}
 {{- $w := .Get "width" | default 720 -}}
 {{- $h := .Get "height" | default 900 -}}
 {{- $class := .Get "class" | default "" -}}
-{{- $id := printf "maku-clip-alt-%s" $clip -}}
+{{- $baseId := printf "maku-clip-%d-%s" .Ordinal $clip -}}
+{{- $altId := printf "%s-alt" $baseId -}}
 <div class="maku-clip{{ with $class }} {{ . }}{{ end }}">
   <figure class="maku-clip-media">
-    <video class="maku-clip-video" autoplay muted loop playsinline preload="metadata"
-           width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}"
-           poster="{{ printf "media/%s-poster.jpg" $clip | relURL }}" aria-describedby="{{ $id }}">
-      <source src="{{ printf "media/%s.mp4" $clip | relURL }}" type="video/mp4">
-    </video>
-    <img class="maku-clip-poster" src="{{ printf "media/%s-poster.jpg" $clip | relURL }}"
-         width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}" alt="" loading="lazy" decoding="async">
-    <figcaption id="{{ $id }}">{{ .Get "alt" | default "" }}</figcaption>
+    <div class="maku-clip-stage">
+      <video id="{{ $baseId }}" class="maku-clip-video" autoplay muted loop playsinline preload="metadata"
+             width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}"
+             poster="{{ printf "media/%s-poster.jpg" $clip | relURL }}" aria-describedby="{{ $altId }}">
+        <source src="{{ printf "media/%s.mp4" $clip | relURL }}" type="video/mp4">
+      </video>
+      <img class="maku-clip-poster" src="{{ printf "media/%s-poster.jpg" $clip | relURL }}"
+           width="{{ $w }}" height="{{ $h }}" style="aspect-ratio: {{ $w }} / {{ $h }}" alt="" loading="lazy" decoding="async">
+      <button type="button" class="maku-clip-toggle" aria-controls="{{ $baseId }}" aria-pressed="false" aria-label="Pause animation">
+        <svg class="maku-clip-ico-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2.5" width="3.5" height="11" rx="1"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1"/></svg>
+        <svg class="maku-clip-ico-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.25 5.25a.75.75 0 0 1 0 1.28l-8.25 5.25A.75.75 0 0 1 4 13.25V2.75z"/></svg>
+        <span class="maku-clip-toggle-label">Pause</span>
+      </button>
+    </div>
+    <figcaption id="{{ $altId }}">{{ .Get "alt" | default "" }}</figcaption>
   </figure>
 </div>
 <script>
-if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  document.querySelectorAll('.maku-clip-video').forEach(function (v) { v.removeAttribute('autoplay'); v.preload = 'none'; v.pause(); });
-}
+(function () {
+  var mql = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  function syncButton(btn, paused) {
+    btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    btn.setAttribute('aria-label', paused ? 'Play animation' : 'Pause animation');
+    var label = btn.querySelector('.maku-clip-toggle-label');
+    if (label) { label.textContent = paused ? 'Play' : 'Pause'; }
+  }
+
+  function bindClip(stage) {
+    if (stage.dataset.makuClipBound) { return; }
+    var video = stage.querySelector('.maku-clip-video');
+    var btn = stage.querySelector('.maku-clip-toggle');
+    if (!video || !btn) { return; }
+    stage.dataset.makuClipBound = '1';
+
+    function applyReducedMotion(reduced) {
+      if (reduced) {
+        video.removeAttribute('autoplay');
+        video.preload = 'none';
+        stage.classList.remove('is-playing');
+        video.pause();
+        syncButton(btn, true);
+      } else if (stage.dataset.userPaused !== '1') {
+        if (video.preload === 'none') { video.preload = 'metadata'; }
+        var p = video.play();
+        if (p && typeof p.catch === 'function') { p.catch(function () {}); }
+        syncButton(btn, false);
+      }
+    }
+
+    stage._makuApplyMotion = applyReducedMotion;
+
+    if (mql && mql.matches) {
+      applyReducedMotion(true);
+    }
+
+    btn.addEventListener('click', function () {
+      var shouldPlay = video.paused && btn.getAttribute('aria-pressed') === 'true';
+      if (shouldPlay) {
+        stage.dataset.userPaused = '0';
+        stage.classList.add('is-playing');
+        if (video.preload === 'none') { video.preload = 'metadata'; }
+        var p = video.play();
+        if (p && typeof p.catch === 'function') { p.catch(function () {}); }
+        syncButton(btn, false);
+      } else {
+        stage.dataset.userPaused = '1';
+        stage.classList.remove('is-playing');
+        video.removeAttribute('autoplay');
+        video.pause();
+        syncButton(btn, true);
+      }
+    });
+
+    video.addEventListener('play', function () { syncButton(btn, false); });
+    video.addEventListener('pause', function () { syncButton(btn, true); });
+  }
+
+  document.querySelectorAll('.maku-clip-stage').forEach(bindClip);
+
+  if (mql && !window.__makuClipMotionBound) {
+    window.__makuClipMotionBound = true;
+    var onMotionChange = function (e) {
+      document.querySelectorAll('.maku-clip-stage').forEach(function (stage) {
+        if (typeof stage._makuApplyMotion === 'function') {
+          stage._makuApplyMotion(e.matches);
+        }
+      });
+    };
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onMotionChange);
+    } else if (typeof mql.addListener === 'function') {
+      mql.addListener(onMotionChange);
+    }
+  }
+})();
 </script>

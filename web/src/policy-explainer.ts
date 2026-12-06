@@ -7,7 +7,7 @@
 import { HOW_POLICIES_DECIDE } from "./generated/how-policies-decide";
 import { markdown } from "./render";
 
-export const DOCS_PAGE = "https://maku.build/docs/use/merge-policies/";
+export const DOCS_PAGE = "https://maku.build/docs/use/automation/merge-policies/";
 export const DOCS_SECTION = `${DOCS_PAGE}#holds-agreed-signal-checked`;
 
 // explainerSource is the section ready for the page: the diagram, which the page does not draw,

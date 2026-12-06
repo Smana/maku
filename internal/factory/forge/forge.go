@@ -87,6 +87,14 @@ type DirEntry struct {
 	Type string
 }
 
+// TreeEntry is one entry of a git tree as GitHub's trees API gives it: its path relative to the tree
+// read, its git mode (100644, 100755, 120000 for a symlink, 040000, 160000 for a submodule), its
+// type (blob, tree, commit), its object sha, and a blob's size.
+type TreeEntry struct {
+	Path, Mode, Type, SHA string
+	Size                  int64
+}
+
 // ErrMergedTruncated is MergedSince filling its window of 100: pull requests past it are unread,
 // so the caller narrows since and reads again.
 var ErrMergedTruncated = errors.New("forge: a window of 100 merged pull requests, the rest unread")
@@ -324,7 +332,14 @@ type Check struct {
 	// it runs. State folds NEUTRAL and SKIPPED into SUCCESS, as classic protection does; a gate
 	// that needs the job to have run reads this.
 	Conclusion string
+	// Summary is the check run's output title, on one line and cut to MaxCheckSummary bytes; ""
+	// when it gave none (or CommitChecks). The rollup never reads a run's summary: CheckRunSummary
+	// does, for a failing run. The check's own text: untrusted, evidence only.
+	Summary string
 }
+
+// MaxCheckSummary bounds Check.Summary, in bytes.
+const MaxCheckSummary = 200
 
 // ActionsApp is GitHub Actions' App id on github.com, the one classic protection pins required
 // checks to (15368).
@@ -592,6 +607,10 @@ type Merger interface {
 	// bounded — one page of annotations, and each message cut — and a caller that cannot read it
 	// says so rather than failing the pass.
 	CheckAnnotations(ctx context.Context, id int64) ([]Annotation, error)
+	// CheckRunSummary is one check run's output title, else its summary's first non-empty line,
+	// collapsed and cut to MaxCheckSummary bytes: a failing check's evidence (T4-6), read by id so
+	// the hot rollup never carries a summary.
+	CheckRunSummary(ctx context.Context, id int64) (string, error)
 	Diff(ctx context.Context, base, head string) (Diff, error)
 	// ChangedFiles is the path of every file changed between base and head, without contents
 	// (a rename lists both names). A head not ahead of base is ErrNotDescendant; a full page of

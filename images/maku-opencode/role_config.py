@@ -22,6 +22,19 @@ BASE_DENY_RULES = (
     {"action": "external_directory", "resource": "*", "effect": "deny"},
 )
 
+# Skills for task runs: the bootstrap writes an offered skill's files, read-only, under
+# /workspace/skills/ (outside the clone, so outside OpenCode's project). The roles a skill may name
+# read them; the skill feature itself stays denied.
+SKILL_FILES_RULE = {"action": "external_directory", "resource": "/workspace/skills/**", "effect": "allow"}
+# The extracted skill files are read-only: the allow above lets a run read them, and these denies come
+# after every edit, write and patch allow a role holds (last matching rule wins), so no run writes them.
+SKILL_FILES_RULES = (
+    SKILL_FILES_RULE,
+    {"action": "edit", "resource": "/workspace/skills/**", "effect": "deny"},
+    {"action": "write", "resource": "/workspace/skills/**", "effect": "deny"},
+    {"action": "patch", "resource": "/workspace/skills/**", "effect": "deny"},
+)
+
 
 def _model_entry(alias: str) -> dict:
     return {
@@ -49,7 +62,7 @@ def _role_permissions(role: str, *, test_paths: list[str] | None = None, always_
             {"action": "shell", "resource": "git push*", "effect": "ask"},
             {"action": "shell", "resource": "gh pr*", "effect": "ask"},
         ]
-        return rules + list(BASE_DENY_RULES)
+        return rules + list(BASE_DENY_RULES) + list(SKILL_FILES_RULES)
 
     if role in ("reviewer", "triager"):
         rules = [
@@ -67,6 +80,8 @@ def _role_permissions(role: str, *, test_paths: list[str] | None = None, always_
             {"action": "shell", "resource": "git status*", "effect": "allow"},
             {"action": "shell", "resource": "git show*", "effect": "allow"},
         ]
+        if role == "reviewer":
+            return rules + list(BASE_DENY_RULES) + list(SKILL_FILES_RULES)
         return rules + list(BASE_DENY_RULES)
 
     if role == "tester":
@@ -87,7 +102,7 @@ def _role_permissions(role: str, *, test_paths: list[str] | None = None, always_
                 rules.append({"action": "edit", "resource": clean, "effect": "allow"})
                 rules.append({"action": "write", "resource": clean, "effect": "allow"})
                 rules.append({"action": "patch", "resource": clean, "effect": "allow"})
-        return rules + list(BASE_DENY_RULES)
+        return rules + list(BASE_DENY_RULES) + list(SKILL_FILES_RULES)
 
     if role == "search":
         return [

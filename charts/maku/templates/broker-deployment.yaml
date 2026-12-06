@@ -3,6 +3,7 @@
 {{- $img := include "ap.image" (dict "root" . "image" $b.image) -}}
 {{- $mg := include "ap.modelGateway" . | fromJson -}}
 {{- $chat := include "ap.chat" . | fromJson -}}
+{{- $fapp := include "ap.factoryApp" . | fromJson -}}
 {{- $dbKey := $b.database.secretKey | default "uri" -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -80,6 +81,11 @@ spec:
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef: {fieldPath: metadata.namespace}
+            {{- with $fapp.dir }}
+            # Find more reads a repository's visibility through the factory App (broker.factoryApp), and
+            # nothing else: not ROOMS_GITHUB_APP_DIR, which also arms the App's writers.
+            - {name: ROOMS_VISIBILITY_GITHUB_APP_DIR, value: {{ . }}}
+            {{- end }}
             {{- with $b.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -127,6 +133,9 @@ spec:
             {{- end }}
             {{- range (include "ap.webhooks" . | fromJson).mounts }}
             - {name: {{ .volume }}, mountPath: /etc/room-broker/webhooks/{{ .name }}, readOnly: true}
+            {{- end }}
+            {{- with $fapp.dir }}
+            - {name: factory-app, mountPath: {{ . }}, readOnly: true}
             {{- end }}
             {{- with $b.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
@@ -182,6 +191,12 @@ spec:
               {{- if $chat.classifierInternal }}
               - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.classifier-internal, expirationSeconds: 3600, path: classifier-internal}
               {{- end }}
+              {{- if kindIs "map" $b.human.skillRecommendations }}
+              - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.recommender, expirationSeconds: 3600, path: recommender}
+              {{- if dig "internal" "enabled" false $b.human.skillRecommendations }}
+              - serviceAccountToken: {audience: {{ $mg.audiencePrefix }}.client.recommender-internal, expirationSeconds: 3600, path: recommender-internal}
+              {{- end }}
+              {{- end }}
         {{- end }}
         {{- with dig "hardening" "forgeRead" "audience" "" $b }}
         # forge_read (hardening H4, HR35): the broker's token for the factory's system audience,
@@ -195,6 +210,12 @@ spec:
         # broker.webhooks[{{ .name }}]'s signing key (EX9), read at each delivery.
         - name: {{ .volume }}
           secret: {secretName: {{ .secret }}, defaultMode: 0440}
+        {{- end }}
+        {{- with $fapp.secret }}
+        # The factory App (app_id, private_key), read at use: Find more's visibility read (broker.factoryApp).
+        # optional: a missing Secret leaves the broker up, and Find more fails closed (private or retry).
+        - name: factory-app
+          secret: {secretName: {{ . }}, defaultMode: 0440, optional: true}
         {{- end }}
         {{- with $b.extraVolumes }}
         {{- toYaml . | nindent 8 }}

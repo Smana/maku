@@ -314,5 +314,45 @@ out=$(helm template agent-factory . --namespace agent-system --set image.tag="$d
 ykind ConfigMap 'select(.metadata.name == "agent-factory-role-briefs") | .data."security-reviewer.md" == "Check auth boundaries.\n"' "roleBriefs renders agent-factory-role-briefs ConfigMap"
 ykind Deployment "$(vol config).projected.sources[1].configMap.name == \"agent-factory-role-briefs\"" "roleBriefs projects into the config volume"
 ykind Deployment "$(vol config).projected.sources[1].configMap.items[0].path == \"roles/security-reviewer.md\"" "roleBriefs projects under roles/"
+# D33: the apiserver reviews system tokens only under config.api.systemIssuerMode tokenreview.
+out="$base"
+ynone 'select(.kind == "ClusterRoleBinding" and .roleRef.name == "system:auth-delegator")' "no token review grant by default"
+out=$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref \
+  --set config.api.systemIssuerMode=tokenreview \
+  --set-json 'config.api.systemPrincipals={"system:serviceaccount:maku:room-broker":"system:broker"}')
+ykind ClusterRoleBinding 'select(.roleRef.name == "system:auth-delegator") | ((.subjects[0].name == "agent-factory") and (.subjects[0].namespace == "agent-system"))' "systemIssuerMode tokenreview binds system:auth-delegator to the factory"
+# Plan 4's skill scan: off by default, nothing of it renders.
+out="$base"
+ynone 'select(.metadata.name == "maku-skill-scan-deny" or .metadata.name == "agent-factory-skill-scan" or .metadata.name == "maku-skill-scan" or .metadata.name == "maku-agent-system-skill-scan-jobs")' "skillScan off: no deny policy, scan Role, scan ServiceAccount or admission policy"
+scan_image="ghcr.io/smana/maku-skillspector@sha256:$(printf '0%.0s' {1..64})"
+scan_role() {
+  ykind Role "select(.metadata.name == \"agent-factory-skill-scan\") | (.metadata.namespace == \"$1\" and (.rules | map((.apiGroups | join(\",\")) + \"/\" + (.resources | join(\",\")) + \"=\" + (.verbs | join(\",\")) + \"@\" + ((.resourceNames // []) | join(\",\"))) | join(\" \")) == \"$2\")" "$3"
+}
+out=$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.skillScan.enabled=true \
+  --set config.skillScan.image="$scan_image")
+ykind CiliumNetworkPolicy 'select(.metadata.name == "maku-skill-scan-deny") | (.metadata.namespace == "agent-system" and (.spec.endpointSelector.matchExpressions | length == 1) and .spec.endpointSelector.matchExpressions[0].key == "maku.ogenki.io/skill-scan" and .spec.endpointSelector.matchExpressions[0].operator == "Exists" and (.spec | keys | join(",")) == "endpointSelector,ingressDeny,egressDeny" and (.spec.ingressDeny | to_json(0)) == "[{\"fromEntities\":[\"all\"]}]" and (.spec.egressDeny | to_json(0)) == "[{\"toEntities\":[\"all\"]}]")' "skillScan: the deny policy selects every scan pod and denies all ingress and egress, with no allow section"
+ynone 'select(.kind == "NetworkPolicy")' "skillScan cilium: no Kubernetes NetworkPolicy"
+scan_role agent-system "batch/jobs=create,get,delete@ /pods=list@ /pods/log=get@ cilium.io/ciliumnetworkpolicies=get@maku-skill-scan-deny" "skillScan: the scan Role grants Jobs, the pod's log and the deny policy by name, nothing more"
+ykind RoleBinding 'select(.metadata.name == "agent-factory-skill-scan") | (.roleRef.name == "agent-factory-skill-scan" and (.subjects | to_json(0)) == "[{\"kind\":\"ServiceAccount\",\"name\":\"agent-factory\",\"namespace\":\"agent-system\"}]")' "skillScan: the scan Role is the factory's"
+ykind ServiceAccount 'select(.metadata.name == "maku-skill-scan") | (.automountServiceAccountToken == false and .metadata.namespace == "agent-system")' "skillScan: the scan ServiceAccount mounts no token"
+ynone 'select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding") | .subjects[] | select(.name == "maku-skill-scan")' "skillScan: nothing binds the scan ServiceAccount"
+ykind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-agent-system-skill-scan-jobs") | ((.spec.matchConditions[0].expression | contains("system:serviceaccount:agent-system:agent-factory")) and (.spec.validations | map(.expression) | join(" ") | (contains("^skill-scan-[0-9a-f]{32}$") and contains("maku.ogenki.io/skill-scan") and contains("maku-skill-scan") and contains("automountServiceAccountToken == false") and contains("@sha256:[0-9a-f]{64}") and contains("runAsNonRoot") and contains("allowPrivilegeEscalation") and contains("readOnlyRootFilesystem") and contains("v.emptyDir") and contains("v.configMap"))))' "skillScan: the admission policy bounds scan Jobs to skillscan.Build's hardened shape"
+ykind ValidatingAdmissionPolicyBinding 'select(.metadata.name == "maku-agent-system-skill-scan-jobs") | ((.spec.policyName == "maku-agent-system-skill-scan-jobs") and ((.spec.validationActions | join(",")) == "Deny") and ((.spec.matchResources.namespaceSelector.matchExpressions[0].values | join(",")) == "agent-system"))' "skillScan: the admission binding denies in the scan namespace"
+ykind ConfigMap "select(.metadata.name == \"agent-factory-config\") | .data.\"config.yaml\" | from_yaml | .skillScan.image == \"$scan_image\"" "skillScan: the config carries the digest"
+out=$(helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.skillScan.enabled=true \
+  --set config.skillScan.image="$scan_image" --set config.skillScan.isolation=networkpolicy --set config.skillScan.namespace=scans \
+  --set config.skillScan.serviceAccount=scanner)
+ykind NetworkPolicy 'select(.metadata.name == "maku-skill-scan-deny") | (.metadata.namespace == "scans" and (.spec.podSelector.matchExpressions | to_json(0)) == "[{\"key\":\"maku.ogenki.io/skill-scan\",\"operator\":\"Exists\"}]" and (.spec.policyTypes | join(",")) == "Ingress,Egress" and (.spec | has("ingress") | not) and (.spec | has("egress") | not))' "skillScan networkpolicy: a deny-all NetworkPolicy on every scan pod"
+ynone 'select(.kind == "CiliumNetworkPolicy")' "skillScan networkpolicy: no CiliumNetworkPolicy"
+scan_role scans "batch/jobs=create,get,delete@ /pods=list@ /pods/log=get@ networking.k8s.io/networkpolicies=get@maku-skill-scan-deny /configmaps=create,delete@" "skillScan in another namespace: the scan Role reads the NetworkPolicy and writes the input ConfigMaps"
+ykind ServiceAccount 'select(.metadata.name == "scanner") | (.automountServiceAccountToken == false and .metadata.namespace == "scans")' "skillScan: the configured ServiceAccount, in the scan namespace"
+ykind ValidatingAdmissionPolicy 'select(.metadata.name == "maku-agent-system-skill-scan-jobs") | (.spec.validations | map(.expression) | join(" ") | contains("serviceAccountName == '"'"'scanner'"'"'"))' "skillScan: the admission policy pins the configured ServiceAccount"
+ykind ValidatingAdmissionPolicyBinding 'select(.metadata.name == "maku-agent-system-skill-scan-jobs") | ((.spec.matchResources.namespaceSelector.matchExpressions[0].values | join(",")) == "scans")' "skillScan: the admission binding follows config.skillScan.namespace"
+for bad in "ghcr.io/smana/maku-skillspector:latest" "ghcr.io/smana/maku-skillspector@sha256:abc"; do
+  if helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.skillScan.enabled=true \
+    --set config.skillScan.image="$bad" >/dev/null 2>&1; then
+    echo "FAIL: config.skillScan.image '$bad' must not render: only name@sha256:<64 hex>" >&2; fail=1
+  fi
+done
 [ "$fail" -eq 0 ] && echo PASS
 exit "$fail"
