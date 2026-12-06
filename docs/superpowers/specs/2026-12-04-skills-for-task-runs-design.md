@@ -1185,6 +1185,18 @@ Run on the local demo (`v0.59.2-pr900.0f93d3d6`, then `4c28169a`), on the owner'
 
 Owner findings: the card titles named ids, not knowledge (D50), and the Copy prompt was too thin to act on (D51). Both were fixed before the go, at the owner's request.
 
+Overnight recheck on `v0.59.2-pr900.3b6894f4` (2026-12-06), after D50–D55:
+
+| Check | Seen |
+|---|---|
+| Cards | The lesson card is titled by its text; the CI card reads "tflint failed in 3 tasks" (failures recorded before D51 carry no summary); four Find more cards, each with its evidence |
+| Copy prompt | Goal from closed values, `Smana/…` spelling, a room link per failing task, the changed directories |
+| Find more | A full pass: HTTP 200, four cards; the next click is refused until the hour is up |
+| Scan isolation (D52) | A push to #89 started a Job whose probe saw egress blocked in two consecutive rounds after 3 s; the scan then posted "no finding" |
+| Lint (D53) | #89's description no longer flagged; an empty lint says "No lint notes." |
+| Repository picker | Shows the configured spelling |
+
+
 ## Possible later directions
 
 Only if use asks for them: binding a skill to a task class so it is always injected, should trial 1
