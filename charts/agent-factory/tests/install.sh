@@ -1198,7 +1198,7 @@ EOF
 apiVersion: maku.ogenki.io/v1alpha1
 kind: Room
 metadata: {name: clustab2, namespace: $NS}
-spec: {owner: "human:local", driver: "human:local", dataClass: internal, repository: ${GATEWAY_RUN_REPO:-Smana/maku-demo}}
+spec: {owner: "human:local", driver: "human:local", dataClass: internal, repository: ${GATEWAY_RUN_REPO:-Smana/maku-demo}, approvals: {profile: unattended}}
 EOF
     cluster_run() {
       local run="$1" role="$2" task="$3" uid
