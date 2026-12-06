@@ -558,11 +558,13 @@ describe("mountLessonsPage", () => {
 
     const cards = app.querySelectorAll(".lesson-card");
     expect(cards).toHaveLength(2);
+    expect(cards[0].id).toBe("L-2");
     expect(cards[0].querySelector(".lesson-id")?.textContent).toBe("L-2");
     expect(cards[0].textContent).toContain("Suspended: 3 people marked it not relevant");
     expect(cards[0].querySelector(".lesson-votes")?.textContent).toContain("alice (r1)");
     expect(cards[0].querySelector('button[data-act="resume-lesson"]')).not.toBeNull();
 
+    expect(cards[1].id).toBe("L-1");
     expect(cards[1].querySelector(".lesson-id")?.textContent).toBe("L-1");
     expect(cards[1].querySelector(".lesson-ready")?.textContent).toBe("ready to codify");
 

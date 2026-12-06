@@ -217,3 +217,17 @@ func TestTaskEvidenceBoundsDetailsAndPullRequests(t *testing.T) {
 		t.Fatalf("a pull request past int32: code %d", rec.Code)
 	}
 }
+
+func TestTaskEvidenceFailsClosedWithoutRedactor(t *testing.T) {
+	s, _, _ := newServer(t)
+	s.OutputClient = factory
+	f := &fakeEvidence{}
+	s.TaskEvidence = f
+	s.RoomRepository = roomRepos(map[string]string{room: "Smana/maku"})
+	s.Redactor = nil
+	body := map[string]any{"roomID": room, "repository": "Smana/maku", "kind": "ci_failure", "items": []string{"lint"}}
+	rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/evidence", "sys:"+factory, body)
+	if rec.Code != http.StatusServiceUnavailable || reason(t, rec) != wire.ReasonLogUnavailable || len(f.got) != 0 {
+		t.Fatalf("code %d %s, stored %#v", rec.Code, rec.Body, f.got)
+	}
+}

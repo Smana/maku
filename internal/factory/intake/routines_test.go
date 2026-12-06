@@ -897,7 +897,7 @@ func TestRoutinePromptAndSkillIntake(t *testing.T) {
 			"invalid skill": {
 				setup: func(f *forgetest.Fake) {
 					f.SetFile(".github/agent-factory/upkeep/dead-code.md", "## Verify\n- ok\n")
-					f.SetFile(".agents/skills/docs-audit/SKILL.md", "bad\r\nskill")
+					f.SetFile(".agents/skills/docs-audit/SKILL.md", "bad\rskill")
 				},
 				wantSkip:    SkipSkillInvalid,
 				wantOutcome: "skill_invalid",

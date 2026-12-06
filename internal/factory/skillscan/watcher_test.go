@@ -563,14 +563,15 @@ func TestWatcherOverride(t *testing.T) {
 		want   string
 	}{
 		"a maintainer's override":          {author: wMaintainer, body: "/factory skill-override " + headA + " the curl call is the installer", want: "success"},
-		"a maintainer, another casing":     {author: "smana", body: "/factory skill-override " + headA, want: "success"},
-		"an edited override (I1)":          {author: wMaintainer, body: "/factory skill-override " + headA, edited: true, want: "failure"},
-		"an override before the scan (I1)": {author: wMaintainer, body: "/factory skill-override " + headA, before: true, want: "failure"},
-		"a non-maintainer's":               {author: "mallory", body: "/factory skill-override " + headA, want: "failure"},
-		"another head, the same prefix":    {author: wMaintainer, body: "/factory skill-override " + headB, want: "failure"},
-		"twelve hex of the head":           {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f", want: "failure"},
-		"all but one hex of the head":      {author: wMaintainer, body: "/factory skill-override " + headA[:39], want: "failure"},
-		"the head in upper case":           {author: wMaintainer, body: "/factory skill-override " + strings.ToUpper(headA), want: "failure"},
+		"a maintainer, another casing":     {author: "smana", body: "/factory skill-override " + headA + " reviewed and safe", want: "success"},
+		"no reason (L3)":                   {author: wMaintainer, body: "/factory skill-override " + headA, want: "failure"},
+		"an edited override (I1)":          {author: wMaintainer, body: "/factory skill-override " + headA + " reviewed", edited: true, want: "failure"},
+		"an override before the scan (I1)": {author: wMaintainer, body: "/factory skill-override " + headA + " reviewed", before: true, want: "failure"},
+		"a non-maintainer's":               {author: "mallory", body: "/factory skill-override " + headA + " reviewed", want: "failure"},
+		"another head, the same prefix":    {author: wMaintainer, body: "/factory skill-override " + headB + " reviewed", want: "failure"},
+		"twelve hex of the head":           {author: wMaintainer, body: "/factory skill-override 1a2b3c4d5e6f reviewed", want: "failure"},
+		"all but one hex of the head":      {author: wMaintainer, body: "/factory skill-override " + headA[:39] + " reviewed", want: "failure"},
+		"the head in upper case":           {author: wMaintainer, body: "/factory skill-override " + strings.ToUpper(headA) + " reviewed", want: "failure"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newWatcherRig(t)
@@ -621,7 +622,7 @@ func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	r.skill(headB, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
 	r.pass(t)
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA})
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA + " reviewed"})
 	r.pass(t)
 	if r.last(t).state != "success" || r.last(t).sha != headA {
 		t.Fatalf("A not overridden: %v", r.m.set)
@@ -632,7 +633,7 @@ func TestWatcherAnOverrideDoesNotCarryToALaterHead(t *testing.T) {
 	if got := r.last(t); got.sha != headB || got.state != "failure" {
 		t.Fatalf("B: %+v, want failure", got)
 	}
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA}) // after B's scan
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA + " reviewed"}) // after B's scan
 	r.pass(t)
 	if got := r.last(t); got.sha != headB || got.state != "failure" {
 		t.Fatalf("B after A's override again: %+v, want failure", got)
@@ -1037,17 +1038,18 @@ func TestWatcherAnEditedMarkerIsNoRecord(t *testing.T) {
 	}
 }
 
-// An edited scan comment still dates the scan: a maintainer's override after it lifts the failure.
-func TestWatcherAnOverrideAfterAnEditedMarker(t *testing.T) {
+// An edited scan comment cannot backdate or spoof the scan record (L3): an override referencing
+// only an edited scan comment does not lift the failure.
+func TestWatcherAnOverrideAfterAnEditedMarkerIsIgnored(t *testing.T) {
 	r := newWatcherRig(t)
 	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": skillMD})
 	r.s.rep = Report{Version: "2.13.9", Complete: true, Max: "HIGH"}
 	r.pass(t)
 	r.f.comments[7][0].Edited = true
-	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA})
+	r.f.add(7, forge.Comment{Author: wMaintainer, Body: "/factory skill-override " + headA + " reviewed"})
 	r.pass(t)
-	if got := r.last(t); got.state != "success" || got.description != "overridden by "+wMaintainer {
-		t.Fatalf("status %+v, want the override's success", got)
+	if got := r.last(t); got.state != "failure" {
+		t.Fatalf("status %+v, want failure: an edited scan comment is no record for an override", got)
 	}
 }
 

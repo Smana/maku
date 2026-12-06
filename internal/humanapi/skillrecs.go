@@ -119,7 +119,7 @@ func (s *Server) findMoreState(ctx context.Context, repo string) map[string]any 
 	}
 	at, ok, err := s.RecPasses.LastRecPass(ctx, repo)
 	if err != nil {
-		s.log().Warn("recommendations: last pass unread", "repository", repo, "err", err)
+		s.log().Warn("recommendations: last pass unread", "repository", logSafe(repo), errAttr(err))
 		return out
 	}
 	if next := at.Add(time.Hour); ok && next.After(s.now()) {
@@ -132,7 +132,7 @@ func (s *Server) findMoreState(ctx context.Context, repo string) map[string]any 
 func (s *Server) cardsFor(ctx context.Context, w http.ResponseWriter, p authn.Principal, repo string) ([]skillrec.Card, bool) {
 	now := s.now()
 	fail := func(what string, err error) ([]skillrec.Card, bool) {
-		s.log().Warn("recommendations: read failed", "repository", repo, "what", what, "err", err)
+		s.log().Warn("recommendations: read failed", "repository", logSafe(repo), "what", what, errAttr(err))
 		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The recommendations could not be read right now; retry in a moment.")
 		return nil, false
 	}
@@ -183,7 +183,7 @@ func (s *Server) ciRuns(ctx context.Context, repo string, ci []store.EvidenceCou
 	}
 	rows, err := s.Recommendations.TaskEvidenceRooms(ctx, repo, store.EvidenceCIFailure, items, now.Add(-skillrec.CIWindow), skillrec.MaxEvidenceRooms)
 	if err != nil {
-		s.log().Warn("recommendations: the failures' rooms are unread; cards keep their counts", "repository", repo, "err", err)
+		s.log().Warn("recommendations: the failures' rooms are unread; cards keep their counts", "repository", logSafe(repo), errAttr(err))
 		return nil
 	}
 	// The route dropped a flagged summary or path; a detector updated since may flag one it
@@ -330,12 +330,12 @@ func (s *Server) skillStates(ctx context.Context, p authn.Principal, repo string
 	}
 	tok, _, err := s.skillTokenFor(p)
 	if err != nil {
-		s.log().Warn("recommendations: no token to read the skills; no removal card", "repository", repo)
+		s.log().Warn("recommendations: no token to read the skills; no removal card", "repository", logSafe(repo))
 		return nil, nil
 	}
 	list, err := s.SkillCatalogue.Skills(ctx, tok, repo)
 	if err != nil {
-		s.log().Warn("recommendations: the skills listing is unread; no removal card", "repository", repo, "err", err)
+		s.log().Warn("recommendations: the skills listing is unread; no removal card", "repository", logSafe(repo), errAttr(err))
 		return nil, nil
 	}
 	var out []skillrec.SkillState
@@ -390,7 +390,7 @@ func (s *Server) cardViewOf(c skillrec.Card, repo, shown string, maintainer bool
 			v.Draft = &is
 		} else {
 			// The rule only: a draft's refusal can echo the card's untrusted text.
-			s.log().Warn("recommendations: draft refused", "repository", repo, "rule", string(c.Rule))
+			s.log().Warn("recommendations: draft refused", "repository", logSafe(repo), "rule", string(c.Rule))
 		}
 	}
 	return v
@@ -443,7 +443,7 @@ func (s *Server) dismissRecommendation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Recommendations.DismissRecommendation(ctx, store.RecDismissal{Repository: in.Repo, Key: in.Key, Actor: actor, Evidence: in.Evidence}); err != nil {
-		s.log().Warn("recommendations: dismissal failed", "repository", in.Repo)
+		s.log().Warn("recommendations: dismissal failed", "repository", logSafe(in.Repo), errAttr(err))
 		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "The dismissal could not be saved right now; retry in a moment.")
 		return
 	}
@@ -525,7 +525,8 @@ func writeStatusJSON(w http.ResponseWriter, status int, v any) {
 
 // findMore: POST /api/skills/recommendations/find-more {"repo":"owner/name"}. A maintainer (Stop's
 // standing, as Dismiss) runs one bounded model pass over the repository's recent work, at most one
-// per repository per hour whatever its outcome and FindMore.Daily over every repository a UTC day.
+// per repository per hour and FindMore.Daily over every repository a UTC day; a repository with no
+// recent evidence answers empty without consuming the global daily quota or calling the model.
 // The model's text is stored and answered as data only: never logged, counted or put in an error.
 func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
@@ -585,6 +586,22 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	red := s.redactString
+	// Read evidence before reserving a pass so an empty or unserved repository cannot exhaust the
+	// deployment-wide daily pass quota for other repositories.
+	mi, empty, err := s.findMoreEvidence(ctx, in.Repo, red)
+	switch {
+	case err != nil:
+		s.log().Warn("find more: read failed", "repository", logSafe(in.Repo), errAttr(err))
+		s.countPass(ctx, "unavailable")
+		writeStatusJSON(w, http.StatusServiceUnavailable, map[string]any{"outcome": "unavailable", "cards": []cardView{}})
+		return
+	case empty:
+		s.countPass(ctx, "empty")
+		s.log().Info("find more", "repository", logSafe(in.Repo), "outcome", "empty")
+		writeStatusJSON(w, http.StatusOK, map[string]any{"outcome": "empty", "cards": []cardView{}})
+		return
+	}
 	passID, next, err := s.RecPasses.BeginRecPass(ctx, in.Repo, actor, s.FindMore.Daily, s.now())
 	switch {
 	case errors.Is(err, store.ErrRecPassRate):
@@ -594,21 +611,14 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 				next.UTC().Format("15:04") + " UTC."})
 		return
 	case err != nil:
-		s.log().Warn("find more: begin failed", "repository", in.Repo, "err", err)
+		s.log().Warn("find more: begin failed", "repository", logSafe(in.Repo), errAttr(err))
 		writeLessonError(w, http.StatusServiceUnavailable, "recommendations_unavailable", "Find more could not start right now; retry in a moment.")
 		return
 	}
-	red := s.redactString
-	outcome, cards, use := "empty", []skillrec.Card(nil), skillrec.Usage{}
-	body, ids, sent, empty, err := s.findMoreInput(ctx, p, in.Repo, red)
-	switch {
-	case err != nil:
-		s.log().Warn("find more: read failed", "repository", in.Repo, "pass", passID, "err", err)
-		outcome = "unavailable"
-	case !empty:
-		cards, use, err = model.Suggest(ctx, body, ids, red)
-		outcome = passOutcome(err, len(cards))
-	}
+	mi.Skills = s.findMoreSkills(ctx, p, in.Repo, red)
+	body, ids := skillrec.BuildInput(mi)
+	cards, use, err := model.Suggest(ctx, body, ids, red)
+	outcome := passOutcome(err, len(cards))
 	stored := make([]store.RecCard, 0, len(cards))
 	at := s.now()
 	for _, c := range cards {
@@ -618,18 +628,18 @@ func (s *Server) findMore(w http.ResponseWriter, r *http.Request) {
 	fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), findMoreFinishTimeout)
 	defer fcancel()
 	if ferr := s.RecPasses.FinishRecPass(fctx, passID, outcome, use.PromptTokens, use.CompletionTokens, stored); ferr != nil {
-		s.log().Warn("find more: finish failed", "repository", in.Repo, "pass", passID, "err", ferr)
+		s.log().Warn("find more: finish failed", "repository", logSafe(in.Repo), "pass", passID, errAttr(ferr))
 	}
 	s.countPass(ctx, outcome)
 	if s.Metrics != nil {
 		s.Metrics.RecommendationTokens(ctx, use.PromptTokens, use.CompletionTokens)
 	}
-	s.log().Info("find more", "repository", in.Repo, "pass", passID, "outcome", outcome,
+	s.log().Info("find more", "repository", logSafe(in.Repo), "pass", passID, "outcome", outcome,
 		"prompt_tokens", use.PromptTokens, "completion_tokens", use.CompletionTokens)
 	status := map[string]int{"ok": http.StatusOK, "empty": http.StatusOK, "timeout": http.StatusGatewayTimeout,
 		"invalid": http.StatusBadGateway, "unavailable": http.StatusServiceUnavailable}[outcome]
 	views := []cardView{}
-	for _, c := range modelCards(stored, sent) { // the same evidence, with lesson texts, the next GET shows
+	for _, c := range modelCards(stored, mi.Lessons) { // the same evidence, with lesson texts, the next GET shows
 		views = append(views, s.cardViewOf(c, in.Repo, s.repoSpelling(ctx, p, in.Repo), true))
 	}
 	writeStatusJSON(w, status, map[string]any{"outcome": outcome, "cards": views})
@@ -662,19 +672,17 @@ func passOutcome(err error, n int) string {
 	return "ok"
 }
 
-// findMoreInput reads repo's last 90 days for a pass: the active, uncodified, public lessons (an
-// internal one is never sent, on either route: C1), the reviewers' verdicts, the failing checks,
-// the changed directories and the default branch's skills (none when unreadable). Every string
-// goes through red before skillrec.BuildInput. sent is the lessons it read, for the answer's
-// evidence; empty is no lesson, verdict, check or directory to read.
-func (s *Server) findMoreInput(ctx context.Context, p authn.Principal, repo string, red func(string) string) (
-	body []byte, ids map[string]bool, sent []skillrec.Lesson, empty bool, err error) {
+// findMoreEvidence reads repo's last 90 days for a pass: the active, uncodified, public lessons
+// (an internal one is never sent, on either route: C1), the reviewers' verdicts, the failing
+// checks and the changed directories. Every string goes through red; empty is no lesson, verdict,
+// check or directory to read.
+func (s *Server) findMoreEvidence(ctx context.Context, repo string, red func(string) string) (
+	in skillrec.ModelInput, empty bool, err error) {
 	since := s.now().Add(-findMoreWindow)
 	ls, err := s.Recommendations.ListLessons(ctx, repo, []lessons.State{lessons.Active})
 	if err != nil {
-		return nil, nil, nil, false, fmt.Errorf("lessons: %w", err)
+		return skillrec.ModelInput{}, false, fmt.Errorf("lessons: %w", err)
 	}
-	var in skillrec.ModelInput
 	for _, l := range ls {
 		if l.State != lessons.Active || l.CodifyPR != nil || l.DataClass == "internal" {
 			continue
@@ -691,7 +699,7 @@ func (s *Server) findMoreInput(ctx context.Context, p authn.Principal, repo stri
 	}
 	vs, err := s.RecPasses.RecentVerdicts(ctx, repo, since, maxFindMoreVerdicts)
 	if err != nil {
-		return nil, nil, nil, false, fmt.Errorf("verdicts: %w", err)
+		return skillrec.ModelInput{}, false, fmt.Errorf("verdicts: %w", err)
 	}
 	for _, v := range vs {
 		in.Verdicts = append(in.Verdicts, skillrec.ModelVerdict{Room: v.Room, Verdict: red(v.Verdict), Text: red(v.Text)})
@@ -708,17 +716,15 @@ func (s *Server) findMoreInput(ctx context.Context, p authn.Principal, repo stri
 		return out, nil
 	}
 	if in.Checks, err = counts(store.EvidenceCIFailure, maxFindMoreChecks); err != nil {
-		return nil, nil, nil, false, err
+		return skillrec.ModelInput{}, false, err
 	}
 	if in.Paths, err = counts(store.EvidenceChangedPath, maxFindMorePaths); err != nil {
-		return nil, nil, nil, false, err
+		return skillrec.ModelInput{}, false, err
 	}
 	if len(in.Lessons) == 0 && len(in.Verdicts) == 0 && len(in.Checks) == 0 && len(in.Paths) == 0 {
-		return nil, nil, nil, true, nil
+		return skillrec.ModelInput{}, true, nil
 	}
-	in.Skills = s.findMoreSkills(ctx, p, repo, red)
-	body, ids = skillrec.BuildInput(in)
-	return body, ids, in.Lessons, false, nil
+	return in, false, nil
 }
 
 // findMoreSkills is the default branch's skills, names and descriptions, so a pass suggests none
@@ -726,12 +732,12 @@ func (s *Server) findMoreInput(ctx context.Context, p authn.Principal, repo stri
 func (s *Server) findMoreSkills(ctx context.Context, p authn.Principal, repo string, red func(string) string) []skillrec.ModelSkill {
 	tok, _, err := s.skillTokenFor(p)
 	if err != nil {
-		s.log().Warn("find more: no token to read the skills; none sent", "repository", repo)
+		s.log().Warn("find more: no token to read the skills; none sent", "repository", logSafe(repo))
 		return nil
 	}
 	list, err := s.SkillCatalogue.Skills(ctx, tok, repo)
 	if err != nil {
-		s.log().Warn("find more: the skills listing is unread; none sent", "repository", repo, "err", err)
+		s.log().Warn("find more: the skills listing is unread; none sent", "repository", logSafe(repo), errAttr(err))
 		return nil
 	}
 	var out []skillrec.ModelSkill

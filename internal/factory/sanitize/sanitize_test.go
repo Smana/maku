@@ -95,6 +95,12 @@ func TestFoldAndFenceLookalikes(t *testing.T) {
 		"the queue fence":             {"QUEUED-DATA-n0nce23x", fence + "-n0nce23x", Report{Fences: 1}},
 		"a spaced room fence":         {"ROOM DATA", fence, Report{Fences: 1}},
 		"a homoglyph queue fence":     {"QUЕUЕD-DАТА", fence, Report{Fences: 1}},
+		"a skill request fence":       {"SKILL-REQUEST-deadbeef", fence + "-deadbeef", Report{Fences: 1}},
+		"a skills data fence":         {"SKILLS-DATA-deadbeef", fence + "-deadbeef", Report{Fences: 1}},
+		"a fullwidth skill fence":     {"ＳＫＩＬＬ－ＲＥＱＵＥＳＴ-x", fence + "-x", Report{Fences: 1}},
+		"a homoglyph skills fence":    {"ЅΚΙLLЅ-DАТА-x", fence + "-x", Report{Fences: 1}},
+		"a homoglyph skill-req fence": {"ЅΚΙLL-RЕQUЕЅТ-x", fence + "-x", Report{Fences: 1}},
+		"a split skill fence":         {"SKILL\u200b-REQUEST-x", fence + "-x", Report{Invisible: 1, Fences: 1}},
 		"a word-like tag stays apart": {"TASK<i>DATA", "TASK&lt;i>DATA", Report{Markup: 1}},
 		"four separators stay":        {"task -- data", "task -- data", Report{}},
 		"a word between stays":        {"the task's data", "the task's data", Report{}},
@@ -149,7 +155,7 @@ func TestTextIsAFixpointWithNoMarkupLeft(t *testing.T) {
 	image := regexp.MustCompile(`!\[`)
 	tag := regexp.MustCompile(`<[A-Za-z/!?]`)
 	def := regexp.MustCompile(`\]:`)
-	fence := regexp.MustCompile(`(?i)task.{0,3}data`)
+	fence := regexp.MustCompile(`(?i)(?:(?:task|room|queued|skills).{0,3}data|skill.{0,3}request)`)
 	for _, in := range []string{
 		"!![x](y)(" + canary + ")",
 		"!<img src=a>(" + canary + ")",
@@ -164,6 +170,7 @@ func TestTextIsAFixpointWithNoMarkupLeft(t *testing.T) {
 		strings.Repeat("![", 50) + strings.Repeat("](x)", 50),
 		"\uff34\uff21\uff33\uff2b\uff0d\uff24\uff21\uff34\uff21-x \uff01\uff3ba\uff3d\uff08" + canary + "\uff09",
 		"TASK]:DATA TASK&lt;DATA TASK\u27e6DATA",
+		"SKILL-REQUEST-deadbeef SKILLS-DATA-deadbeef",
 		"e\u200b\u0301 \ufb01 \u2460", // stripping between a letter and its accent, then folding
 	} {
 		out, _ := Text(in)

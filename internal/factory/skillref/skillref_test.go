@@ -77,6 +77,33 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestCheckResolvesSkillLocalPaths(t *testing.T) {
+	src := mapSource{
+		".agents/skills/chart-bump/scripts/check.sh":     "#!/bin/sh\n",
+		".agents/skills/chart-bump/references/values.md": "# Values\n",
+		".agents/skills/chart-bump/assets/template.yaml": "kind: ConfigMap\n",
+		".agents/skills/chart-bump/docs/other.md":        "not a skill-local subdir\n",
+	}
+	cites := []Cite{
+		{KindPath, "scripts/check.sh"},
+		{KindPath, "references/values.md"},
+		{KindPath, "assets/template.yaml"},
+		{KindPath, "scripts/missing.sh"},
+		{KindPath, "docs/other.md"},
+	}
+	got := Check(t.Context(), src, cites, ".agents/skills/chart-bump")
+	want := []Result{
+		{Cite: Cite{KindPath, "scripts/check.sh"}, Found: true},
+		{Cite: Cite{KindPath, "references/values.md"}, Found: true},
+		{Cite: Cite{KindPath, "assets/template.yaml"}, Found: true},
+		{Cite: Cite{KindPath, "scripts/missing.sh"}},
+		{Cite: Cite{KindPath, "docs/other.md"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Check = %+v\nwant %+v", got, want)
+	}
+}
+
 func TestRender(t *testing.T) {
 	out := Render(strings.Repeat("ab", 20), []Result{
 		{Cite: Cite{KindPath, "docs/release.md"}, Found: true}, {Cite: Cite{KindTask, "deploy"}},

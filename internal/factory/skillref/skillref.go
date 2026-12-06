@@ -127,8 +127,16 @@ func repoPath(span string) (string, bool) {
 	return clean, true
 }
 
-// Check resolves each citation through src, in order.
-func Check(ctx context.Context, src Source, cites []Cite) []Result {
+// isSkillLocal reports whether p is under one of the Agent Skills standard subdirectories
+// (scripts/, references/, assets/) that authors cite relative to their skill directory.
+func isSkillLocal(p string) bool {
+	return strings.HasPrefix(p, "scripts/") || strings.HasPrefix(p, "references/") || strings.HasPrefix(p, "assets/")
+}
+
+// Check resolves each citation through src, in order. When a skill-local path citation
+// (scripts/..., references/..., assets/...) is absent at the repository root, each prefix in
+// skillDirs (such as ".agents/skills/<name>") is checked before reporting it missing.
+func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) []Result {
 	var tasks, includes map[string]bool
 	tasksRead := false
 	var makefile string
@@ -139,7 +147,30 @@ func Check(ctx context.Context, src Source, cites []Cite) []Result {
 		switch c.Kind {
 		case KindPath:
 			ok, err := src.Exists(ctx, c.Value)
-			r.Found, r.Unchecked = ok, err != nil
+			if err != nil {
+				r.Unchecked = true
+				break
+			}
+			if ok {
+				r.Found = true
+				break
+			}
+			if isSkillLocal(c.Value) {
+				for _, dir := range skillDirs {
+					if dir == "" {
+						continue
+					}
+					lok, lerr := src.Exists(ctx, path.Join(dir, c.Value))
+					if lerr != nil {
+						r.Unchecked = true
+						continue
+					}
+					if lok {
+						r.Found, r.Unchecked = true, false
+						break
+					}
+				}
+			}
 		case KindTask:
 			if !tasksRead {
 				tasks, includes = readTaskfile(ctx, src)

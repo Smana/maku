@@ -59,7 +59,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 	// The repository is the room's: a factory bug or a forged post cannot file evidence under another.
 	repo, err := s.RoomRepository(r.Context(), in.RoomID)
 	if err != nil {
-		s.logFailure(w, err, "task evidence room", "room", in.RoomID, "kind", in.Kind)
+		s.logFailure(w, err, "task evidence room", "room", logSafe(in.RoomID), "kind", logSafe(in.Kind))
 		return
 	}
 	if repo == "" || !strings.EqualFold(repo, in.Repository) {
@@ -69,7 +69,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	items, err := s.unflagged(r.Context(), in.Items)
 	if err != nil {
-		s.logFailure(w, err, "task evidence redact", "room", in.RoomID, "kind", in.Kind)
+		s.logFailure(w, err, "task evidence redact", "room", logSafe(in.RoomID), "kind", logSafe(in.Kind))
 		return
 	}
 	if len(items) < len(in.Items) {
@@ -77,7 +77,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	details, err := s.unflaggedDetails(r.Context(), items, in.Details)
 	if err != nil {
-		s.logFailure(w, err, "task evidence redact", "room", in.RoomID, "kind", in.Kind)
+		s.logFailure(w, err, "task evidence redact", "room", logSafe(in.RoomID), "kind", logSafe(in.Kind))
 		return
 	}
 	n, err := s.TaskEvidence.RecordTaskEvidence(r.Context(), store.TaskEvidenceInput{RoomID: in.RoomID,
@@ -90,7 +90,7 @@ func (s *Server) taskEvidence(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, wire.ReasonBadMessage)
 			return
 		}
-		s.logFailure(w, err, "task evidence", "room", in.RoomID, "kind", in.Kind)
+		s.logFailure(w, err, "task evidence", "room", logSafe(in.RoomID), "kind", logSafe(in.Kind))
 		return
 	}
 	s.evidenceMetric(r.Context(), in.Kind, "stored")
@@ -127,10 +127,11 @@ func (s *Server) unflaggedDetails(ctx context.Context, items []string, details m
 }
 
 // unflagged keeps the items the redactor does not flag, one Payload call per item. A flagged item
-// is dropped, never stored redacted: a check name with a token in it is not evidence.
+// is dropped, never stored redacted: a check name with a token in it is not evidence. Fails closed
+// when no redactor is configured.
 func (s *Server) unflagged(ctx context.Context, items []string) ([]string, error) {
 	if s.Redactor == nil {
-		return items, nil
+		return nil, errors.New("task evidence: redactor is not configured")
 	}
 	kept := make([]string, 0, len(items))
 	for _, it := range items {

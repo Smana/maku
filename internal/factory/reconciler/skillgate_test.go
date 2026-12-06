@@ -187,6 +187,8 @@ func TestAnApprovedHeadWithAnUnreadableFileIsReadOnItsFileList(t *testing.T) {
 		"no skill":              {files: []forge.FilePatch{{Path: "docs/assets/run.webp", Status: "modified"}}, armed: true},
 		"a skill on the list":   {files: []forge.FilePatch{{Path: "docs/assets/run.webp", Status: "modified"}, {Path: ".agents/skills/a/SKILL.md", Status: "added"}}, reason: "skill_path"},
 		"a rename from a skill": {files: []forge.FilePatch{{Path: "docs/x.md", Previous: ".agents/skills/a/SKILL.md", Status: "renamed"}}, reason: "skill_path"},
+		".agents symlink":       {files: []forge.FilePatch{{Path: ".agents", Status: "added"}}, reason: "skill_path"},
+		"rename from .agents":   {files: []forge.FilePatch{{Path: "docs/x.md", Previous: ".agents", Status: "renamed"}}, reason: "skill_path"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
@@ -252,5 +254,30 @@ func TestAFailedSkillScanHoldsAsSkillSecurity(t *testing.T) {
 				t.Fatalf("got %+v, want human/%s matched gate", d, c.want)
 			}
 		})
+	}
+}
+
+// Security M1: touching .agents itself (e.g. a symlink .agents -> alt) is held as a skill path,
+// matching skillscan/watcher.go, while an ordinary file under .agents/ outside .agents/skills/ is not.
+func TestTouchesSkillsMatchesAgentsParent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stats []forge.FileStat
+		want  bool
+	}{
+		".agents itself":            {[]forge.FileStat{{Path: ".agents"}}, true},
+		"renamed from .agents":      {[]forge.FileStat{{Path: "alt", Previous: ".agents"}}, true},
+		".agents/skills itself":     {[]forge.FileStat{{Path: ".agents/skills"}}, true},
+		"file under .agents/skills": {[]forge.FileStat{{Path: ".agents/skills/a/SKILL.md"}}, true},
+		"sibling under .agents":     {[]forge.FileStat{{Path: ".agents/README.md"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := touchesSkills(tc.stats); got != tc.want {
+				t.Fatalf("touchesSkills(%+v) = %v, want %v", tc.stats, got, tc.want)
+			}
+		})
+	}
+	in := upkeepPathInputs(t, []forge.FileStat{{Path: ".agents"}}, false, "")
+	if d := DecideArm(in); d.Verdict != "human" || d.Reason != "skill_path" {
+		t.Fatalf("DecideArm(.agents) = %+v, want human/skill_path", d)
 	}
 }

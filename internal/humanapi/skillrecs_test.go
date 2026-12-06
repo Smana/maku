@@ -566,6 +566,34 @@ func TestFindMoreOff(t *testing.T) {
 	}
 }
 
+// M3: an empty or unserved repository answers empty before BeginRecPass so it cannot exhaust the
+// deployment-wide daily pass quota for other repositories.
+func TestFindMoreEmptyDoesNotConsumeQuota(t *testing.T) {
+	e := setupRecs(t, &fakeRecs{}, false)
+	red, err := redact.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.LessonRedactor = red
+	passes := &fakePasses{}
+	e.srv.RecPasses = passes
+	var sent []string
+	m := fakeRecGateway(t, `{"recommendations":[]}`, &sent)
+	e.srv.FindMore = &FindMore{Model: &m, Daily: 1}
+	h := reader(true)
+	h.Set("Content-Type", "application/json")
+	code, body := sendJSON(t, e, http.MethodPost, "/api/skills/recommendations/find-more", h, `{"repo":"Smana/maku"}`)
+	if code != http.StatusOK || !strings.Contains(body, `"outcome":"empty"`) || !strings.Contains(body, `"cards":[]`) {
+		t.Fatalf("empty find more = %d %s", code, body)
+	}
+	if len(passes.begun) != 0 || passes.finished != 0 || len(sent) != 0 {
+		t.Fatalf("empty repo consumed quota or called model: begun=%v finished=%d sent=%d", passes.begun, passes.finished, len(sent))
+	}
+	if metrics := scrape(t, e); !strings.Contains(metrics, `maku_rooms_skill_recommendation_passes_total{outcome="empty"} 1`) {
+		t.Fatalf("empty pass not counted in metrics")
+	}
+}
+
 // A remove_worse card reads its outcome over the removal window, and its evidence line says so.
 func TestRemoveWorseCardNamesSixtyDays(t *testing.T) {
 	f := &fakeRecs{outcomes: map[string]store.SkillOutcome{"chart-check": {

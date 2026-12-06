@@ -425,6 +425,7 @@ export async function mountLessonsPage(
     canCodify: boolean,
   ): HTMLElement => {
     const card = el("article", { className: "lesson-card" });
+    if (lesson.id) card.id = lesson.id;
     if (lesson.state === "suspended" || lesson.state === "proposed") {
       card.dataset.attention = lesson.state;
     }

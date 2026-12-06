@@ -98,21 +98,22 @@ const wrapper = `mkdir /tmp/in && cp -rL /skills/* /tmp/in/ || exit 3; ` +
 const ProbeContainer = "egress-probe"
 
 // probeSeconds bounds the probe's wait for the deny policy to be enforced: no round starts past it,
-// so it ends within about 33 s. probeResolv names the nameserver it must not reach (TCP 53), and
-// probePublic the public address, beside the API server.
+// so it ends within about 33 s. probeResolv names the nameservers it must not reach (UDP and TCP 53),
+// probePublic the public address, and probeMetadata the cloud metadata endpoint, beside the API server.
 const (
-	probeSeconds = "30"
-	probeResolv  = "/etc/resolv.conf:53"
-	probePublic  = "1.1.1.1:443"
+	probeSeconds  = "30"
+	probeResolv   = "/etc/resolv.conf:53"
+	probePublic   = "1.1.1.1:443"
+	probeMetadata = "169.254.169.254:80"
 )
 
 // egressProbe is the init container's program, run by the image's python3 in isolated mode with
 // the stdlib only: a CNI that enforces the deny policy only seconds after the pod starts (k3s's
 // NetworkPolicy, about 5 s) would give the scanner those seconds of egress. It exits 0 after two
-// consecutive rounds, at least 2 s apart, in which the API server, the pod's nameserver and
-// probePublic were all refused, unreachable or timed out (3 s each), and non-zero otherwise, so the
-// Job fails and the scan posts job_failed: no scan runs before the deny policy is seen enforced. It
-// proves those three blocked, not every address (egressprobe.py).
+// consecutive rounds, at least 2 s apart, in which the API server, every nameserver in resolv.conf
+// (UDP DNS and TCP), probePublic and probeMetadata were all refused, unreachable or timed out (3 s
+// each), and non-zero otherwise, so the Job fails and the scan posts job_failed: no scan runs before
+// the deny policy is seen enforced. It proves those targets blocked, not every address (egressprobe.py).
 //
 //go:embed egressprobe.py
 var egressProbe string
@@ -212,7 +213,7 @@ func Build(in Input, spec JobSpec) (Objects, error) {
 			Name:            ProbeContainer,
 			Image:           spec.Image,
 			Command:         []string{"python3", "-I", "-c", egressProbe},
-			Args:            []string{probeSeconds, probeResolv, probePublic},
+			Args:            []string{probeSeconds, probeResolv, probePublic, probeMetadata},
 			SecurityContext: hardened(),
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m"), corev1.ResourceMemory: resource.MustParse("32Mi")},

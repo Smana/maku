@@ -223,6 +223,90 @@ describe("fix round 1", () => {
     const host = renderRecommended("Smana/maku", data, get as unknown as typeof fetch, () => {}, () => {});
     expect(host.textContent).toContain("could not be read right now");
   });
+
+  it("tailors the notice for a removal draft and only includes safe https URLs", async () => {
+    const removalFetch = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true });
+      if (url === "/api/handoffs/h1/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ issue: 77, url: "https://github.com/Smana/maku/issues/77" });
+    });
+    const removalNotes: string[] = [];
+    const host1 = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card({ key: "remove_unloaded:idle", rule: "remove_unloaded", removal: true, skill: "idle", prompt: undefined })] },
+      removalFetch as unknown as typeof fetch, (m) => removalNotes.push(m), () => {});
+    host1.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    await vi.waitFor(() => expect(removalNotes.length).toBeGreaterThan(0));
+    expect(removalNotes.at(-1)).toContain("Filed removal issue #77");
+    expect(removalNotes.at(-1)).toContain("https://github.com/Smana/maku/issues/77");
+
+    const unsafeFetch = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs") return jsonResp({ id: "h2", ready: true });
+      if (url === "/api/handoffs/h2/check") return jsonResp({ canStart: true, hash: "abc" });
+      return jsonResp({ issue: 42, url: "javascript:alert(1)" });
+    });
+    const unsafeNotes: string[] = [];
+    const host2 = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: false },
+      cards: [card()] }, unsafeFetch as unknown as typeof fetch, (m) => unsafeNotes.push(m), () => {});
+    host2.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    await vi.waitFor(() => expect(unsafeNotes.length).toBeGreaterThan(0));
+    expect(unsafeNotes.at(-1)).toBe("Filed issue #42; a run will open the pull request.");
+  });
+
+  it("flips Copy prompt to Copied briefly on clipboard success while keeping the notice", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn(async () => {});
+    const orig = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const notes: string[] = [];
+      const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: false }, findMore: { configured: false },
+        cards: [card()] }, vi.fn() as unknown as typeof fetch, (m) => notes.push(m), () => {});
+      const btn = host.querySelector<HTMLButtonElement>('button[data-act="rec-copy"]')!;
+      btn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(btn.textContent).toBe("Copied");
+      expect(notes.at(-1)).toBe("Prompt copied.");
+      vi.advanceTimersByTime(1800);
+      expect(btn.textContent).toBe("Copy prompt");
+    } finally {
+      if (orig) Object.defineProperty(navigator, "clipboard", orig);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores stale Find more, Draft it, and Dismiss completions once isCurrent turns false", async () => {
+    let resolveFind!: (r: Response) => void;
+    let resolveDismiss!: (r: Response) => void;
+    let resolveDraft!: (r: Response) => void;
+    const get = vi.fn((url: string) => {
+      if (url.endsWith("/find-more")) return new Promise<Response>((r) => { resolveFind = r; });
+      if (url.endsWith("/dismiss")) return new Promise<Response>((r) => { resolveDismiss = r; });
+      if (url === "/api/handoffs") return new Promise<Response>((r) => { resolveDraft = r; });
+      return Promise.resolve(jsonResp({}, 404));
+    });
+    let current = true;
+    const notes: string[] = [];
+    const reload = vi.fn();
+    const host = renderRecommended("Smana/maku", { enabled: true, viewer: { maintainer: true }, findMore: { configured: true },
+      cards: [card()] }, get as unknown as typeof fetch, (m) => notes.push(m), reload, () => current);
+
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-find-more"]')!.click();
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-dismiss"]')!.click();
+    host.querySelector<HTMLButtonElement>('button[data-act="rec-draft"]')!.click();
+    const beforeCount = notes.length; // only the synchronous "Asking a model…" notice
+
+    current = false;
+    resolveFind(jsonResp({ outcome: "empty", cards: [] }));
+    resolveDismiss(jsonResp({ dismissed: true }));
+    resolveDraft(jsonResp({ error: "boom", message: "stale error" }, 500));
+    await flush();
+    await flush();
+
+    expect(notes.length).toBe(beforeCount);
+    expect(reload).not.toHaveBeenCalled();
+  });
 });
 
 describe("the GitHub form for a long draft", () => {

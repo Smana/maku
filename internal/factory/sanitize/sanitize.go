@@ -26,7 +26,7 @@ type Report struct {
 	Control   int  // C0 and C1 controls other than \n and \t; U+2028 and U+2029, made \n
 	Images    int  // markdown and HTML images, reduced to their alt text or defused
 	Markup    int  // other raw HTML tags, reference definitions and the input's ⟦ ⟧, defused
-	Fences    int  // look-alikes of the briefs' TASK-, ROOM- and QUEUED-DATA fences, replaced (Batch A I1)
+	Fences    int  // look-alikes of the briefs' TASK-, ROOM-, QUEUED-, SKILLS-DATA and SKILL-REQUEST fences, replaced (Batch A I1)
 	Withheld  bool // the markup step did not settle: the whole text was replaced by Withheld
 }
 
@@ -69,14 +69,16 @@ var (
 	// CommonMark raw HTML opens with "<" and a letter, "/", "!" or "?": tags, comments,
 	// declarations and processing instructions. "<" before a space or a digit stays.
 	htmlOpen = regexp.MustCompile(`<[A-Za-z/!?]`)
-	// TASK, ROOM or QUEUED, then DATA, in any case, with up to three separators that are neither
-	// letters, digits nor a line break between them: the briefs' fences are TASK-DATA-<nonce>
-	// (FirstBrief, the snapshot), ROOM-DATA-<nonce> (SP2's brief) and QUEUED-DATA-<nonce> (the
-	// revise brief), and a model does not compare nonces character by character. Each letter also
-	// admits its common Cyrillic and Greek homoglyphs, which NFKC does not fold (a full UTS #39
-	// skeleton would; this covers the fences).
-	fenceLike = regexp.MustCompile(`(?i)(?:[tтτ][aаα][sѕ][kкκ]|[rг][oоο][oоο][mмμ]|[qԛ][uυ][eеε][uυ][eеε][dԁ])` +
-		`[^\p{L}\p{N}\n]{0,3}[dԁ][aаα][tтτ][aаα]`)
+	// TASK, ROOM, QUEUED or SKILLS, then DATA, or SKILL then REQUEST, in any case, with up to three
+	// separators that are neither letters, digits nor a line break between them: the briefs' fences
+	// are TASK-DATA-<nonce> (FirstBrief, the snapshot), ROOM-DATA-<nonce> (SP2's brief),
+	// QUEUED-DATA-<nonce> (the revise brief), SKILLS-DATA-<nonce> (the scoper's skills) and
+	// SKILL-REQUEST-<nonce> (the skill request brief), and a model does not compare nonces character
+	// by character. Each letter also admits its common Cyrillic and Greek homoglyphs, which NFKC
+	// does not fold (a full UTS #39 skeleton would; this covers the fences).
+	fenceLike = regexp.MustCompile(`(?i)(?:(?:[tтτ][aаα][sѕ][kкκ]|[rг][oоο][oоο][mмμ]|[qԛ][uυ][eеε][uυ][eеε][dԁ]|[sѕ][kкκ][iıιіӏ][lӏ][lӏ][sѕ])` +
+		`[^\p{L}\p{N}\n]{0,3}[dԁ][aаα][tтτ][aаα]|` +
+		`[sѕ][kкκ][iıιіӏ][lӏ][lӏ][^\p{L}\p{N}\n]{0,3}[rг][eеε][qԛ][uυ][eеε][sѕ][tтτ])`)
 )
 
 // invisible is a character that renders as nothing yet reaches the model: every default-ignorable

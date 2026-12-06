@@ -324,8 +324,15 @@ func (r SkillRecommendationsConfig) validate() []error {
 	if r.DailyPasses < 0 {
 		errs = append(errs, errors.New("human.skillRecommendations.dailyPasses: zero or more"))
 	}
-	if r.Internal != nil && r.Internal.Enabled && (r.Internal.URL == "" || r.Internal.APIKeyFile == "") {
-		errs = append(errs, errors.New("human.skillRecommendations.internal: url and apiKeyFile are required when enabled"))
+	if r.Internal != nil {
+		if r.Internal.Enabled && (r.Internal.URL == "" || r.Internal.APIKeyFile == "") {
+			errs = append(errs, errors.New("human.skillRecommendations.internal: url and apiKeyFile are required when enabled"))
+		}
+		if r.Internal.URL != "" {
+			if u, err := url.Parse(r.Internal.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				errs = append(errs, fmt.Errorf("human.skillRecommendations.internal.url %q: an http(s) route to the model gateway is required", r.Internal.URL))
+			}
+		}
 	}
 	return errs
 }

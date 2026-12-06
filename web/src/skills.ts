@@ -33,6 +33,9 @@ export const REFUSALS: Record<string, string> = {
   stopped: "a maintainer stopped it",
 };
 
+// History actions as human-readable past-tense verbs.
+const HISTORY_ACTIONS: Record<string, string> = { stop: "Stopped", resume: "Resumed" };
+
 const fmtTime = (iso: string) => new Date(iso).toLocaleString();
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -178,7 +181,9 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   if (s.onDefaultBranch && s.skillMDSize > 0) meta.push(["Size", `${bytes(s.skillMDSize)} · ${s.fileCount} ${s.fileCount === 1 ? "file" : "files"}`]);
   doc.append(facts("skill-meta", meta));
   if (d.text) doc.append(skillBody(splitFrontMatter(d.text).body));
-  else doc.append(el("p", { className: "skill-state", textContent: "SKILL.md is not on the default branch any more." }));
+  else if (!s.onDefaultBranch) doc.append(el("p", { className: "skill-state", textContent: "SKILL.md is not on the default branch any more." }));
+  else if (s.state === "refused") doc.append(el("p", { className: "skill-state", textContent: REFUSALS[s.refusal ?? ""] ?? "This skill was refused and its SKILL.md was not served." }));
+  else doc.append(el("p", { className: "skill-state", textContent: "SKILL.md was not served." }));
 
   // Files, the runs that loaded it, and its stops and resumes.
   const more = el("section", { className: "skill-card skill-more" });
@@ -204,7 +209,10 @@ function skillDetail(repo: string, d: SkillDetailResponse, get: typeof fetch, se
   more.append(sideHeading("Runs that loaded it"), runs);
   if (d.history.length) {
     const history = el("ul", { className: "skill-history" });
-    for (const h of d.history) history.append(el("li", { textContent: `${h.action} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
+    for (const h of d.history) {
+      const verb = HISTORY_ACTIONS[h.action] ?? h.action;
+      history.append(el("li", { textContent: `${verb} by ${h.actor} on ${fmtTime(h.at)}${h.reason ? `: ${h.reason}` : ""}` }));
+    }
     more.append(sideHeading("Stops and resumes"), history);
   }
 
@@ -222,19 +230,35 @@ export function stopSkillForm(repo: string, name: string, get: typeof fetch, set
   // Stop is reversible but not an approval: the ghost destructive button, never the blue primary.
   const go = el("button", { type: "submit", className: "deny", textContent: "Stop now" });
   form.append(labelled("Reason, shown to everyone", reason), go);
+  let cancel: HTMLButtonElement | undefined;
   if (onCancel) {
-    const cancel = el("button", { type: "button", textContent: "Cancel" });
+    cancel = el("button", { type: "button", textContent: "Cancel" });
     cancel.dataset.act = "cancel-stop-skill";
     cancel.onclick = onCancel;
     form.append(cancel);
+    form.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !go.disabled) {
+        ev.preventDefault();
+        onCancel();
+      }
+    });
   }
+  const setBusy = (busy: boolean) => {
+    reason.disabled = busy;
+    go.disabled = busy;
+    if (cancel) cancel.disabled = busy;
+    go.textContent = busy ? "Stopping…" : "Stop now";
+    if (busy) go.setAttribute("aria-busy", "true");
+    else go.removeAttribute("aria-busy");
+  };
   form.onsubmit = (ev) => {
     ev.preventDefault();
+    if (go.disabled) return;
     if (!reason.value.trim()) { setNotice("Give a reason for stopping the skill.", "bad"); return; }
-    go.disabled = true;
+    setBusy(true);
     actOnSkill(repo, name, "stop", reason.value.trim(), get)
       .then(() => { setNotice(`${name} stopped: no run can load it from now.`, "ok"); done(); })
-      .catch((err: unknown) => { go.disabled = false; if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad"); });
+      .catch((err: unknown) => { setBusy(false); if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad"); });
   };
   queueMicrotask(() => reason.focus());
   return form;
@@ -245,6 +269,7 @@ function stopControls(repo: string, s: SkillView, viewer: SkillViewer, get: type
   if (s.state === "stopped" && viewer.canResume) {
     const b = el("button", { type: "button", textContent: "Resume" });
     b.dataset.act = "resume-skill";
+    b.setAttribute("aria-label", `Resume ${s.name}`);
     b.onclick = () => {
       b.disabled = true;
       actOnSkill(repo, s.name, "resume", "", get)
@@ -255,7 +280,8 @@ function stopControls(repo: string, s: SkillView, viewer: SkillViewer, get: type
   } else if (s.state !== "stopped" && viewer.canStop) {
     const b = el("button", { type: "button", textContent: "Stop" });
     b.dataset.act = "stop-skill";
-    const restore = () => box.replaceChildren(b);
+    b.setAttribute("aria-label", `Stop ${s.name}`);
+    const restore = () => { box.replaceChildren(b); b.focus(); };
     b.onclick = () => box.replaceChildren(stopSkillForm(repo, s.name, get, setNotice, reload, restore));
     box.append(b);
   }
@@ -276,11 +302,11 @@ const draws = new WeakMap<HTMLElement, number>();
 // which also settles the repository select.
 export async function renderSkillsTab(host: HTMLElement, repo: string, get: typeof fetch, setNotice: Notify, skill?: string,
   isCurrent: () => boolean = () => true, onRetry?: () => void): Promise<boolean> {
-  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, isCurrent, onRetry);
+  const caller = isCurrent;
+  const reload = () => void renderSkillsTab(host, repo, get, setNotice, skill, caller, onRetry);
   // Each draw of host takes the next number: a reload that answers after a newer one draws nothing.
   const mine = (draws.get(host) ?? 0) + 1;
   draws.set(host, mine);
-  const caller = isCurrent;
   isCurrent = () => caller() && draws.get(host) === mine;
   try {
     if (skill) {
@@ -297,7 +323,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     const fillRecs = async (): Promise<boolean> => {
       const recs = await recsP;
       if (!isCurrent()) return false;
-      slot.replaceWith(renderRecommended(repo, recs, get, setNotice, reload));
+      slot.replaceWith(renderRecommended(repo, recs, get, setNotice, reload, isCurrent));
       return true;
     };
     if (!data.enabled) {
@@ -321,7 +347,7 @@ export async function renderSkillsTab(host: HTMLElement, repo: string, get: type
     if (data.commit) heading.append(" · ", el("code", { textContent: data.commit.slice(0, 7) }));
     const intro = el("p", { className: "skills-intro" });
     intro.append("Skills are written in the repository's ", el("code", { textContent: ".agents/skills/" }),
-      " folder. Runs read them. Maku does not edit skills: write them here. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
+      " folder. Runs read them. Maku does not edit skills: write them there. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
     const rows = el("div", { className: "skills-list" });
     for (const s of list) {
       const row = el("section", { className: "skill-row" });

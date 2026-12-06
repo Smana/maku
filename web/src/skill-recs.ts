@@ -105,6 +105,15 @@ async function copyText(text: string, host: HTMLElement, label: string): Promise
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+function safeHTTPS(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
 function actButton(text: string, act: string, describedBy: string): HTMLButtonElement {
   const b = el("button", { type: "button", textContent: text });
   b.dataset.act = act;
@@ -113,7 +122,7 @@ function actButton(text: string, act: string, describedBy: string): HTMLButtonEl
   return b;
 }
 
-function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, setNotice: Notify, reload: () => void): HTMLElement {
+function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, setNotice: Notify, reload: () => void, isCurrent: () => boolean): HTMLElement {
   const box = el("div", { className: "rec-actions rec-find" });
   const btn = actButton("Find more", "rec-find-more", "");
   const next = data.findMore?.nextAt;
@@ -130,10 +139,12 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
     setNotice("Asking a model for more suggestions from the repository's summaries…");
     try {
       const out = await findMore(repo, get);
+      if (!isCurrent()) return;
       setNotice(out.cards.length ? `Find more added ${out.cards.length} ${out.cards.length === 1 ? "suggestion" : "suggestions"}.`
         : FIND_MORE_OUTCOMES[out.outcome] ?? FIND_MORE_OUTCOMES.empty, "ok");
       reload();
     } catch (err) {
+      if (!isCurrent()) return;
       btn.removeAttribute("aria-busy");
       if (err instanceof SignInRequired) return;
       setNotice(errText(err), "bad");
@@ -144,7 +155,7 @@ function findMoreControl(repo: string, data: RecsResponse, get: typeof fetch, se
   return box;
 }
 
-function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: typeof fetch, setNotice: Notify, reload: () => void): HTMLElement {
+function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: typeof fetch, setNotice: Notify, reload: () => void, isCurrent: () => boolean): HTMLElement {
   const row = el("article", { className: "rec-card" });
   const sid = `rec-${i}-suggestion`;
   row.dataset.key = c.key;
@@ -173,10 +184,16 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       b.setAttribute("aria-busy", "true");
       try {
         const out = await fileDraft(repo, draft, get);
+        if (!isCurrent()) return;
         b.removeAttribute("aria-busy");
-        setNotice(`Filed issue #${out.issue}; a run will open the pull request.`, "ok");
+        const url = safeHTTPS(out.url);
+        const ref = `#${out.issue}${url ? ` (${url})` : ""}`;
+        setNotice(c.removal
+          ? `Filed removal issue ${ref}; the factory will open the pull request.`
+          : `Filed issue ${ref}; a run will open the pull request.`, "ok");
         reload();
       } catch (err) {
+        if (!isCurrent()) return;
         b.disabled = false;
         b.removeAttribute("aria-busy");
         if (err instanceof DraftOnGitHub) {
@@ -195,8 +212,16 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
   if (c.prompt) {
     const prompt = c.prompt;
     const b = actButton("Copy prompt", "rec-copy", sid);
+    let copyTimer: ReturnType<typeof setTimeout> | undefined;
     b.addEventListener("click", async () => {
-      setNotice(await copyText(prompt, row, `Prompt for: ${c.suggestion}`) ? "Prompt copied." : "Copy the prompt from the box below the card.", "ok");
+      const copied = await copyText(prompt, row, `Prompt for: ${c.suggestion}`);
+      if (!isCurrent()) return;
+      if (copied) {
+        clearTimeout(copyTimer);
+        b.textContent = "Copied";
+        copyTimer = setTimeout(() => { b.textContent = "Copy prompt"; }, 1800);
+      }
+      setNotice(copied ? "Prompt copied." : "Copy the prompt from the box below the card.", "ok");
     });
     acts.append(b);
   }
@@ -206,9 +231,11 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
       b.disabled = true;
       try {
         await dismissRecommendation(repo, c, get);
+        if (!isCurrent()) return;
         setNotice("Dismissed: it comes back only with new evidence.", "ok");
         reload();
       } catch (err) {
+        if (!isCurrent()) return;
         b.disabled = false;
         if (!(err instanceof SignInRequired)) setNotice(errText(err), "bad");
       }
@@ -220,7 +247,8 @@ function cardView(repo: string, c: RecCard, i: number, maint: boolean, get: type
 }
 
 /** renderRecommended is the section for data; empty when there is no card and Find more is off. */
-export function renderRecommended(repo: string, data: RecsResponse, get: typeof fetch, setNotice: Notify, reload: () => void): HTMLElement {
+export function renderRecommended(repo: string, data: RecsResponse, get: typeof fetch, setNotice: Notify, reload: () => void,
+  isCurrent: () => boolean = () => true): HTMLElement {
   const section = el("section", { className: "skills-recommended" });
   const cards = data.cards ?? [];
   const maint = data.viewer?.maintainer ?? false;
@@ -233,9 +261,9 @@ export function renderRecommended(repo: string, data: RecsResponse, get: typeof 
   if (!data.enabled || (cards.length === 0 && !canFind)) return section;
   section.setAttribute("aria-labelledby", "skills-recommended-heading");
   section.append(el("h2", { id: "skills-recommended-heading", textContent: "Recommended" }));
-  if (canFind) section.append(findMoreControl(repo, data, get, setNotice, reload));
+  if (canFind) section.append(findMoreControl(repo, data, get, setNotice, reload, isCurrent));
   const list = el("div", { className: "rec-list" });
-  cards.forEach((c, i) => list.append(cardView(repo, c, i, maint, get, setNotice, reload)));
+  cards.forEach((c, i) => list.append(cardView(repo, c, i, maint, get, setNotice, reload, isCurrent)));
   if (cards.length) section.append(list);
   return section;
 }

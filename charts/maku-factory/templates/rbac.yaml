@@ -142,9 +142,10 @@ subjects:
 {{- $scanNamespace := $scan.namespace | default .Release.Namespace }}
 ---
 # The skill scan (plan 4): one Job per scanned head, created, read by name and deleted; its pod
-# found by the Job's label and its log read, the report. The Role's namespace bounds them, as
-# for ConfigMaps above. The deny policy is read by name only: the runner starts no Job unless it
-# exists. No list or watch on Jobs: the factory reads them through an uncached client.
+# found by the Job's label and its log read, the report. The Role's namespace bounds them, and the
+# admission policy rendered beside this Role (skill-scan-policy.yaml) bounds batch/jobs to hardened
+# scan Jobs. The deny policy is read by name only: the runner starts no Job unless it exists. No
+# list or watch on Jobs: the factory reads them through an uncached client.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

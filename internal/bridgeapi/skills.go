@@ -5,6 +5,7 @@ package bridgeapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -64,24 +65,24 @@ func (s *Server) pinSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	pin, err := s.withoutSecrets(r.Context(), in.Pin)
 	if err != nil {
-		s.log().Error("pin skills: redact", "room", in.RoomID, "run", in.RunID, errAttr(err))
+		s.log().Error("pin skills: redact", "room", logSafe(in.RoomID), "run", logSafe(in.RunID), errAttr(err))
 		fail(w, http.StatusServiceUnavailable, wire.ReasonLogUnavailable)
 		return
 	}
 	if pin, err = s.withoutStopped(r.Context(), in.Repository, pin); err != nil {
-		s.log().Error("pin skills: stops", "room", in.RoomID, "run", in.RunID, errAttr(err))
+		s.log().Error("pin skills: stops", "room", logSafe(in.RoomID), "run", logSafe(in.RunID), errAttr(err))
 		fail(w, http.StatusServiceUnavailable, wire.ReasonLogUnavailable)
 		return
 	}
 	stored, inserted, err := s.SkillPins.PinSkills(r.Context(), store.SkillPinInput{RunID: in.RunID, RoomID: in.RoomID,
 		Repository: in.Repository, Role: in.Role, Pin: pin})
 	if err != nil {
-		s.logFailure(w, err, "pin skills", "room", in.RoomID, "run", in.RunID)
+		s.logFailure(w, err, "pin skills", "room", logSafe(in.RoomID), "run", logSafe(in.RunID))
 		return
 	}
 	// Always append: the origin key dedupes, so a retry after a failed append fills the gap.
 	if err := s.appendPinned(r.Context(), in.RoomID, in.RunID, in.Role, stored); err != nil {
-		s.logFailure(w, err, "pin skills: room message", "room", in.RoomID, "run", in.RunID)
+		s.logFailure(w, err, "pin skills: room message", "room", logSafe(in.RoomID), "run", logSafe(in.RunID))
 		return
 	}
 	if inserted && s.Metrics != nil {
@@ -134,10 +135,10 @@ func (s *Server) stoppedSkills(w http.ResponseWriter, r *http.Request) {
 
 // withoutSecrets refuses, as secret_found, every skill whose description or SKILL.md the redactor
 // flags, offered or not, and clears both from the entry: nothing unredacted is stored. A pin left
-// with nothing offered becomes empty.
+// with nothing offered becomes empty. Fails closed when no redactor is configured.
 func (s *Server) withoutSecrets(ctx context.Context, p skills.Pin) (skills.Pin, error) {
 	if s.Redactor == nil {
-		return p, nil
+		return skills.Pin{}, errors.New("pin skills: redactor is not configured")
 	}
 	flagged := func(text string) (bool, error) {
 		if text == "" {

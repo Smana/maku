@@ -193,3 +193,26 @@ func TestSuggestWithAnEmptyKeyIsUnavailable(t *testing.T) {
 		t.Fatalf("err %v, called %v: want unavailable and no call", err, called)
 	}
 }
+
+// Normalisation and invisible-character stripping run before redaction, so a secret split by
+// invisible Unicode or compatibility forms cannot reassemble after redaction.
+func TestSuggestNormalisesBeforeRedacting(t *testing.T) {
+	const secret = "ghp_SecretToken1234567890"
+	ids := map[string]bool{"L-3": true}
+	reply := `{"recommendations":[{"suggestion":"Check ghp_\u200bSecretToken1234567890 in CI","why":"Leaked \uff47\uff48\uff50_\u200bSecretToken1234567890 once","evidence":["L-3"]}]}`
+	m, _ := gateway(t, completion(reply), 200, 0)
+	red := func(s string) string { return strings.ReplaceAll(s, secret, "[REDACTED]") }
+	cards, _, err := m.Suggest(t.Context(), []byte(`{}`), ids, red)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 {
+		t.Fatalf("cards %#v, want 1", cards)
+	}
+	if cards[0].Suggestion != "Check [REDACTED] in CI" || cards[0].Why != "Leaked [REDACTED] once" {
+		t.Fatalf("got suggestion=%q why=%q", cards[0].Suggestion, cards[0].Why)
+	}
+	if strings.Contains(cards[0].Suggestion+cards[0].Why, secret) || strings.Contains(cards[0].Suggestion+cards[0].Why, "\u200b") {
+		t.Fatalf("secret or zero-width survived: %+v", cards[0])
+	}
+}

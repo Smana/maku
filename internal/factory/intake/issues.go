@@ -426,15 +426,15 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if iss.LastEditedAt.After(last.At) || iss.TitleEditedAt.After(last.At) {
 		return p.refuse(ctx, cfg, n, last, "edited_after_label") // R5: the body and the title are the snapshot
 	}
-	// Skills design D15: a request is read from the issue as labelled, by a maintainer only.
-	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), requester, iss.Body)
-	if skillRefusal != "" {
-		p.countSkillRequest(ctx, skillKind, "refused")
-		return p.refuse(ctx, cfg, n, last, skillRefusal)
-	}
 	clean := p.Sanitize
 	if clean == nil {
 		clean = sanitize.Text
+	}
+	// Skills design D15: a request is read from the issue as labelled, by a maintainer only.
+	skillReq, skillKind, skillRefusal := skillRequestOf(p.repo(cfg), requester, iss.Body, clean)
+	if skillRefusal != "" {
+		p.countSkillRequest(ctx, skillKind, "refused")
+		return p.refuse(ctx, cfg, n, last, skillRefusal)
 	}
 	text, sum, rep := snapshot(iss, clean)
 	if rep.Withheld {

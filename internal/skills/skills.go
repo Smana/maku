@@ -76,13 +76,13 @@ func ForRun(role, persona string) bool {
 }
 
 var (
-	nameRE   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$`)
+	nameRE   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// ValidName is the Agent Skills name rule: lowercase letters, digits and hyphens, 1 to 64.
-func ValidName(name string) bool { return nameRE.MatchString(name) }
+// ValidName is the Agent Skills name rule: lowercase letters, digits and single hyphens, 1 to 64.
+func ValidName(name string) bool { return len(name) <= 64 && nameRE.MatchString(name) }
 
 var refRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 
@@ -125,12 +125,12 @@ func RefusedName(path string) bool {
 }
 
 // CheckText is "" for bytes a run may read as text, else the refusal: not UTF-8, or a control or
-// invisible character (Unicode Cf) other than tab and newline.
+// invisible character (Unicode Cf) other than tab, newline and CRLF (bare CR is refused).
 func CheckText(b []byte) string {
 	if !utf8.Valid(b) {
 		return RefusedNotText
 	}
-	for _, c := range string(b) {
+	for _, c := range strings.ReplaceAll(string(b), "\r\n", "\n") {
 		if hiddenRune(c) {
 			return RefusedInvisible
 		}
@@ -180,10 +180,11 @@ var (
 )
 
 // Parse reads SKILL.md's frontmatter. Keys it does not use (license, allowed-tools, compatibility)
-// are allowed and ignored; metadata must map strings to strings, as the standard says. Errors never
-// quote the text.
+// are allowed and ignored; metadata must map strings to strings, as the standard says. Standard
+// CRLF line endings are accepted while bare CR is refused. Errors never quote the text.
 func Parse(text string) (Frontmatter, error) {
-	rest, ok := strings.CutPrefix(text, "---\n")
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	rest, ok := strings.CutPrefix(norm, "---\n")
 	if !ok {
 		return Frontmatter{}, fmt.Errorf("%w: no opening ---", ErrFrontmatter)
 	}
@@ -193,6 +194,9 @@ func Parse(text string) (Frontmatter, error) {
 			return Frontmatter{}, fmt.Errorf("%w: no closing ---", ErrFrontmatter)
 		}
 	}
+	if strings.ContainsRune(head, '\r') {
+		return Frontmatter{}, fmt.Errorf("%w: unreadable or invisible characters", ErrFrontmatter)
+	}
 	var raw struct {
 		Name        string            `yaml:"name"`
 		Description string            `yaml:"description"`
@@ -201,10 +205,10 @@ func Parse(text string) (Frontmatter, error) {
 	if err := yaml.Unmarshal([]byte(head), &raw); err != nil {
 		return Frontmatter{}, fmt.Errorf("%w: the YAML does not decode", ErrFrontmatter)
 	}
-	desc := strings.Join(strings.Fields(raw.Description), " ")
-	if CheckText([]byte(raw.Name+desc+raw.Metadata[RolesKey])) != "" {
+	if CheckText([]byte(raw.Name+"\n"+raw.Description+"\n"+raw.Metadata[RolesKey])) != "" {
 		return Frontmatter{}, fmt.Errorf("%w: unreadable or invisible characters", ErrFrontmatter)
 	}
+	desc := strings.Join(strings.Fields(raw.Description), " ")
 	switch {
 	case !ValidName(raw.Name):
 		return Frontmatter{}, fmt.Errorf("%w: name", ErrFrontmatter)
@@ -232,9 +236,23 @@ func Parse(text string) (Frontmatter, error) {
 	return Frontmatter{Name: raw.Name, Description: desc, Roles: roles, Source: source}, nil
 }
 
-// Marked reports whether text names the marker key at all. A skill meant for runs whose frontmatter
-// does not parse is then shown refused rather than ignored.
-func Marked(text string) bool { return strings.Contains(text, RolesKey+":") }
+// Marked reports whether text's YAML frontmatter block names the marker key. A skill meant for
+// runs whose frontmatter does not parse is then shown refused rather than ignored, while an
+// unmarked skill mentioning maku-roles: in its Markdown body is left alone.
+func Marked(text string) bool {
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	rest, ok := strings.CutPrefix(norm, "---\n")
+	if !ok || rest == "---" || strings.HasPrefix(rest, "---\n") {
+		return false
+	}
+	if head, _, closed := strings.Cut(rest, "\n---\n"); closed {
+		return strings.Contains(head, RolesKey+":")
+	}
+	if head, closed := strings.CutSuffix(rest, "\n---"); closed {
+		return strings.Contains(head, RolesKey+":")
+	}
+	return strings.Contains(rest, RolesKey+":")
+}
 
 // File is one file of an offered skill other than SKILL.md, as the bootstrap checks it.
 type File struct {

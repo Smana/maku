@@ -251,17 +251,66 @@ func TestSkillLoadAnswersAnUnknownSkillInPlainWords(t *testing.T) {
 	}
 }
 
-func TestSkillLoadedTwiceIsServedAndCountedTwice(t *testing.T) {
+func TestSkillLoadedTwiceIsServedTwiceWithoutDuplicateRoomEvent(t *testing.T) {
 	st, log := loadStore(), &memLog{}
 	var counted []string
 	load := tool(SkillTools(st, log, time.Now, func(_ context.Context, o string) { counted = append(counted, o) }, nil), "skill_load")
 	for range 2 {
-		if _, err := load.Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`)); err != nil {
+		out, err := load.Call(t.Context(), skillsCaller(), json.RawMessage(`{"name":"a"}`))
+		if err != nil {
 			t.Fatal(err)
 		}
+		got, _ := json.Marshal(out)
+		if !strings.Contains(string(got), `"name":"a"`) || !strings.Contains(string(got), "Run scripts/check.sh.") {
+			t.Fatalf("repeat call did not return SKILL.md: %s", got)
+		}
 	}
-	if strings.Join(st.loads, ",") != "a served,a served" || strings.Join(counted, ",") != "served,served" || len(log.drafts) != 2 {
-		t.Fatalf("loads %v counted %v events %d", st.loads, counted, len(log.drafts))
+	if strings.Join(st.loads, ",") != "a served,a served" || strings.Join(counted, ",") != "served,served" || len(log.drafts) != 1 {
+		t.Fatalf("loads %v counted %v events %d (want 1 room event)", st.loads, counted, len(log.drafts))
+	}
+	if d := log.drafts[0]; d.OriginClient != "broker:skill-load:"+skillsCaller().Run.ID+":a" || d.OriginSeq != 1 {
+		t.Fatalf("idempotency key = %s/%d, want broker:skill-load:%s:a/1", d.OriginClient, d.OriginSeq, skillsCaller().Run.ID)
+	}
+}
+
+func TestSkillLoadCapsRecordWritesPerRun(t *testing.T) {
+	st, log := loadStore(), &memLog{}
+	var counted int
+	load := tool(SkillTools(st, log, time.Now, func(_ context.Context, _ string) { counted++ }, nil), "skill_load")
+	run1 := skillsCaller()
+	for i := range maxSkillLoadRecords + 10 {
+		args := `{"name":"a"}`
+		if i%2 == 1 {
+			args = `{"name":"unknown"}`
+		}
+		out, err := load.Call(t.Context(), run1, json.RawMessage(args))
+		if err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+		if i%2 == 0 {
+			got, _ := json.Marshal(out)
+			if !strings.Contains(string(got), "Run scripts/check.sh.") {
+				t.Fatalf("call %d did not return SKILL.md: %s", i, got)
+			}
+		}
+	}
+	if len(st.loads) != maxSkillLoadRecords {
+		t.Fatalf("recorded loads = %d, want cap %d", len(st.loads), maxSkillLoadRecords)
+	}
+	if len(log.drafts) != 1 {
+		t.Fatalf("room events = %d, want 1", len(log.drafts))
+	}
+	if counted != maxSkillLoadRecords+10 {
+		t.Fatalf("metrics counted = %d, want %d", counted, maxSkillLoadRecords+10)
+	}
+	// A different run has its own independent cap and room event.
+	run2 := skillsCaller()
+	run2.Run.ID = "other999"
+	if _, err := load.Call(t.Context(), run2, json.RawMessage(`{"name":"a"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.loads) != maxSkillLoadRecords+1 || len(log.drafts) != 2 {
+		t.Fatalf("second run loads = %d, events = %d; want %d, 2", len(st.loads), len(log.drafts), maxSkillLoadRecords+1)
 	}
 }
 

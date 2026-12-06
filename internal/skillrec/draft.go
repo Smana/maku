@@ -236,7 +236,7 @@ func Draft(c Card, repository, publicURL string) (Issue, error) {
 		scope = "`.agents/skills/" + c.Skill + "/`"
 		fmt.Fprintf(&b, "- Delete %s in one commit; change nothing else.\n", scope)
 	} else {
-		b.WriteString("- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `maku-roles`.\n" +
+		b.WriteString("- Add one directory, `.agents/skills/<name>/`, whose `SKILL.md` frontmatter sets `name`, `description` and `metadata.maku-roles`.\n" +
 			"- The pull request body has four sections: Request, Lessons used, Already documented, Should load / should not load.\n")
 		if len(lessons) > 0 {
 			fmt.Fprintf(&b, "- Codify the lessons %s.\n", strings.Join(lessons, ", "))

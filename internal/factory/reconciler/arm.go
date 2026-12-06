@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -854,9 +855,12 @@ func skillHold(in ArmInputs, rc *config.Repository) string {
 }
 
 // touchesSkills is true when a changed file, or the path it was renamed from, lies under
-// .agents/skills/: only a maintainer on the default branch changes what runs are offered (D22).
+// .agents/skills/, or is .agents or .agents/skills itself (matching skillscan's skillDirs so a
+// symlink replacing .agents cannot bypass the hold): only a maintainer on the default branch
+// changes what runs are offered (D22).
 func touchesSkills(stats []forge.FileStat) bool {
-	under := func(p string) bool { return p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") }
+	parent := path.Dir(skills.Dir)
+	under := func(p string) bool { return p == parent || p == skills.Dir || strings.HasPrefix(p, skills.Dir+"/") }
 	return slices.ContainsFunc(stats, func(f forge.FileStat) bool { return under(f.Path) || under(f.Previous) })
 }
 

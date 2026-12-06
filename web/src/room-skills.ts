@@ -10,6 +10,7 @@ import { fetchRoomSkills, type RoomSkillsResponse } from "./skills-api";
 
 export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof fetch = fetch): { refresh(): Promise<void> } {
   let seq = 0;
+  let lastKey = "";
   // The notice outlives a refresh, so "x stopped" stays readable after the panel redraws.
   const notice = el("p", { className: "room-skills-notice" });
   notice.setAttribute("role", "status");
@@ -18,6 +19,9 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
   const render = (data: RoomSkillsResponse, refresh: () => Promise<void>) => {
     // A redraw would wipe a stop form and the reason typed into it: keep the panel while one is open; Cancel replays the skipped refresh.
     if (host.querySelector("form.skill-stop-form")) return;
+    const key = JSON.stringify(data);
+    if (key === lastKey) return;
+    lastKey = key;
     const runs = data.runs ?? [];
     const stopped = new Set(data.stopped ?? []);
     if (!data.enabled || runs.length === 0) { host.replaceChildren(); return; }
@@ -59,7 +63,14 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       for (const n of stoppable) {
         const b = el("button", { type: "button", textContent: `Stop ${n}` });
         b.dataset.act = "stop-skill";
-        b.onclick = () => actions.replaceChildren(stopSkillForm(repo, n, get, setNotice, () => { actions.replaceChildren(); void refresh(); }, () => { actions.replaceChildren(...buttons); void refresh(); }));
+        b.onclick = () => actions.replaceChildren(stopSkillForm(
+          repo,
+          n,
+          get,
+          setNotice,
+          () => { lastKey = ""; actions.replaceChildren(); void refresh(); },
+          () => { actions.replaceChildren(...buttons); b.focus(); void refresh(); },
+        ));
         buttons.push(b);
       }
       actions.append(...buttons);
@@ -74,7 +85,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       const data = await fetchRoomSkills(roomID, get);
       if (n === seq) render(data, refresh);
     } catch {
-      if (n === seq) host.replaceChildren(); // the panel is optional: a failure hides it
+      if (n === seq) { lastKey = ""; host.replaceChildren(); } // the panel is optional: a failure hides it
     }
   };
   return { refresh };

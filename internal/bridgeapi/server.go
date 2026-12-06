@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -306,6 +307,11 @@ func (s *Server) logFailure(w http.ResponseWriter, err error, msg string, attrs 
 	}
 }
 
+// logReplacer strips line breaks from request-derived values before they reach slog.
+var logReplacer = strings.NewReplacer("\r", "", "\n", "")
+
+func logSafe(s string) string { return logReplacer.Replace(s) }
+
 // errAttr names a failure for the log. A database error's text can quote the
 // value it refused, a payload, so only its SQLSTATE is logged.
 func errAttr(err error) slog.Attr {
@@ -313,7 +319,7 @@ func errAttr(err error) slog.Attr {
 	if errors.As(err, &pg) {
 		return slog.String("sqlstate", pg.Code)
 	}
-	return slog.String("err", err.Error())
+	return slog.String("err", logSafe(err.Error()))
 }
 
 // authWhy classifies a refused credential for the log; a token and its claims never reach it.

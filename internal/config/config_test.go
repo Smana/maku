@@ -1595,6 +1595,11 @@ func TestSkillRecommendationsConfig(t *testing.T) {
 		"a negative daily cap":                     {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    dailyPasses: -1\n"), wantErr: "skillRecommendations.dailyPasses"},
 		"an unknown field fails startup":           {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    bogus: x\n"), wantErr: "bogus"},
 		"an enabled internal route needs its pair": {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true}\n"), wantErr: "skillRecommendations.internal"},
+		"an internal url with a bad scheme":        {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: file:///etc/passwd, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"an internal url with no scheme":           {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: gw/v1, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"an internal url with no host":             {yaml: base("    url: http://gw/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: http:///v1, apiKeyFile: /k}\n"), wantErr: "skillRecommendations.internal.url"},
+		"a valid internal route": {yaml: base("    url: http://gw/clients/recommender/v1\n    apiKeyFile: /k\n    internal: {enabled: true, url: https://gw/clients/recommender-internal/v1, apiKeyFile: /ik}\n"),
+			want: SkillRecommendationsConfig{URL: "http://gw/clients/recommender/v1", APIKeyFile: "/k", Model: "tier-standard", DailyPasses: 20}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := Load(write(t, c.yaml))

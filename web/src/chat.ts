@@ -16,6 +16,7 @@ import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./rend
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
+import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
 
 function el(tag: string, cls: string, text?: string): HTMLElement {
@@ -462,7 +463,7 @@ export function skillLine(p: any): string {
     const refused = Array.isArray(s.refused) ? s.refused.filter((r: any) => typeof r?.name === "string") : [];
     const parts: string[] = [];
     if (offered.length) parts.push(`Skills offered to ${role}: ${offered.join(", ")}${short(s.commit)}`);
-    if (refused.length) parts.push(`refused: ${refused.map((r: any) => `${r.name}${typeof r.code === "string" && r.code ? " [" + r.code + "]" : ""}`).join(", ")}`);
+    if (refused.length) parts.push(`refused: ${refused.map((r: any) => `${r.name}${typeof r.code === "string" && r.code ? ` (${REFUSALS[r.code] ?? r.code})` : ""}`).join(", ")}`);
     if (parts.length) return parts.join(" · ");
     return s.outcome === "unavailable" ? `Skills for ${role}: unavailable` : `Skills for ${role}: none`;
   }

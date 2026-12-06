@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Smana/maku/internal/envelope"
@@ -28,6 +29,83 @@ const NoSuchSkill = "No such skill for this run."
 // SkillStoppedText is skill_load's answer for a skill a maintainer stopped (D19, outcome stopped):
 // a plain answer, not an error, so the run continues without it.
 const SkillStoppedText = "This skill was stopped by a maintainer. Continue without it."
+
+const (
+	// maxSkillLoadRecords caps RecordSkillLoad writes per run so repeated calls cannot grow
+	// skill_loads unboundedly while still returning SKILL.md.
+	maxSkillLoadRecords = 64
+	// maxSkillLoadRuns bounds the in-memory per-run tracker.
+	maxSkillLoadRuns = 4096
+	// skillLoadStale drops idle runs once the tracker reaches maxSkillLoadRuns.
+	skillLoadStale = 2 * time.Hour
+)
+
+type runSkillLoads struct {
+	loaded  map[string]bool
+	records int
+	last    time.Time
+}
+
+// skillLoadLedger deduplicates KindSkillLoaded room events per (run, skill) and caps
+// RecordSkillLoad writes per run.
+type skillLoadLedger struct {
+	mu   sync.Mutex
+	runs map[string]*runSkillLoads
+}
+
+func (l *skillLoadLedger) entry(runID string, now time.Time) *runSkillLoads {
+	if l.runs == nil {
+		l.runs = map[string]*runSkillLoads{}
+	}
+	if e, ok := l.runs[runID]; ok {
+		e.last = now
+		return e
+	}
+	if len(l.runs) >= maxSkillLoadRuns {
+		for k, v := range l.runs {
+			if now.Sub(v.last) >= skillLoadStale {
+				delete(l.runs, k)
+			}
+		}
+		if len(l.runs) >= maxSkillLoadRuns {
+			var oldestKey string
+			var oldestAt time.Time
+			for k, v := range l.runs {
+				if oldestKey == "" || v.last.Before(oldestAt) {
+					oldestKey, oldestAt = k, v.last
+				}
+			}
+			delete(l.runs, oldestKey)
+		}
+	}
+	e := &runSkillLoads{loaded: map[string]bool{}, last: now}
+	l.runs[runID] = e
+	return e
+}
+
+func (l *skillLoadLedger) alreadyLoaded(runID, name string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.runs[runID]
+	return ok && e.loaded[name]
+}
+
+func (l *skillLoadLedger) markLoaded(runID, name string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entry(runID, now).loaded[name] = true
+}
+
+func (l *skillLoadLedger) claimRecord(runID string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.entry(runID, now)
+	if e.records >= maxSkillLoadRecords {
+		return false
+	}
+	e.records++
+	return true
+}
 
 // SkillStore is the run's pin and its loads; *store.Store implements it.
 type SkillStore interface {
@@ -62,12 +140,16 @@ type skillFile struct {
 // once the run had it served (read before the agent starts and again for the PR footer), and skill_load, the model's: the reviewed SKILL.md of the run's pinned commit, counted and
 // recorded in the room. count and lg may be nil.
 func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context.Context, string), lg *slog.Logger) []Tool {
+	if now == nil {
+		now = time.Now
+	}
 	if count == nil {
 		count = func(context.Context, string) {}
 	}
 	if lg == nil {
 		lg = slog.New(slog.DiscardHandler)
 	}
+	ledger := &skillLoadLedger{}
 	return []Tool{
 		{Name: "skill_list", Roles: skillRoles, Action: policy.Read, HarnessOnly: true, Gate: pinned,
 			Description: "The run's offered skills: names, descriptions and file hashes at the pinned commit, and whether the run loaded each.",
@@ -124,10 +206,12 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 				if mcpwire.DecodeArgs(args, &a) != nil || !skills.ValidName(a.Name) {
 					return nil, argError("name is one of the skills listed in your rules")
 				}
-				out, outcome, err := loadSkill(ctx, st, log, now, c, a.Name)
-				// The outcome is final only once the room has the load: record and count it then.
-				if rerr := st.RecordSkillLoad(ctx, c.Run.ID, a.Name, outcome); rerr != nil && err == nil {
-					outcome, err = "error", rerr
+				out, outcome, err := loadSkill(ctx, st, log, now, ledger, c, a.Name)
+				// The outcome is final only once the room has the load: record (up to the per-run cap) and count it then.
+				if ledger.claimRecord(c.Run.ID, now()) {
+					if rerr := st.RecordSkillLoad(ctx, c.Run.ID, a.Name, outcome); rerr != nil && err == nil {
+						outcome, err = "error", rerr
+					}
 				}
 				count(ctx, outcome)
 				if err != nil {
@@ -139,8 +223,8 @@ func SkillTools(st SkillStore, log Log, now func() time.Time, count func(context
 }
 
 // loadSkill is one skill_load call before it is recorded and counted: its answer, outcome and error.
-// A served load appends skill_loaded, the name and the commit only.
-func loadSkill(ctx context.Context, st SkillStore, log Log, now func() time.Time, c Caller, name string) (any, string, error) {
+// The first served load of a skill in a run appends skill_loaded, the name and the commit only.
+func loadSkill(ctx context.Context, st SkillStore, log Log, now func() time.Time, ledger *skillLoadLedger, c Caller, name string) (any, string, error) {
 	stopped, err := st.SkillStopped(ctx, c.Run.ID, name)
 	switch {
 	case err != nil:
@@ -165,14 +249,17 @@ func loadSkill(ctx context.Context, st SkillStore, log Log, now func() time.Time
 	if !ok {
 		return nil, "error", errSkillNotPinned
 	}
-	rec := envelope.SkillRecord{Commit: c.Run.SkillsCommit, Name: name}
-	if _, _, err := log.Append(ctx, envelope.Draft{RoomID: c.Run.Room, RunID: c.Run.ID,
-		Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: envelope.BrokerActor},
-		Type:  envelope.Message, Origin: envelope.OriginBroker,
-		OriginClient: "broker:skill-load:" + c.Run.ID, OriginSeq: now().UnixNano(),
-		Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindSkillLoaded, Delivery: envelope.DeliveryNone,
-			Text: fmt.Sprintf("Loaded skill %s (%s).", name, c.Run.SkillsCommit[:7]), Skill: &rec})}); err != nil {
-		return nil, "error", err
+	if !ledger.alreadyLoaded(c.Run.ID, name) {
+		rec := envelope.SkillRecord{Commit: c.Run.SkillsCommit, Name: name}
+		if _, _, err := log.Append(ctx, envelope.Draft{RoomID: c.Run.Room, RunID: c.Run.ID,
+			Actor: envelope.Actor{Kind: envelope.ActorSystem, ID: envelope.BrokerActor},
+			Type:  envelope.Message, Origin: envelope.OriginBroker,
+			OriginClient: "broker:skill-load:" + c.Run.ID + ":" + name, OriginSeq: 1,
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindSkillLoaded, Delivery: envelope.DeliveryNone,
+				Text: fmt.Sprintf("Loaded skill %s (%s).", name, c.Run.SkillsCommit[:7]), Skill: &rec})}); err != nil {
+			return nil, "error", err
+		}
+		ledger.markLoaded(c.Run.ID, name, now())
 	}
 	return struct {
 		Name      string      `json:"name"`

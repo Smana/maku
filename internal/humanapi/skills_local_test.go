@@ -232,3 +232,35 @@ func TestSkillRepoStandingWidensOnlyForTheLocalOperator(t *testing.T) {
 		})
 	}
 }
+
+// The room Skills panel shares the Skills tab's local-operator standing: under human.mode local,
+// the local operator sees canStop/canResume true on GET /api/rooms/{id}/skills.
+func TestRoomSkillsLocalOperatorCanStop(t *testing.T) {
+	for name, tc := range map[string]struct {
+		local   bool
+		who     http.Header
+		canStop bool
+	}{
+		"the local operator":                {true, as("local", true), true},
+		"the local ID without local mode":   {false, as("local", true), false},
+		"a reader in local mode, no write":  {true, as("alice", false), false},
+		"an OIDC writer keeps GitHub write": {false, as("bob", false), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := skillsSetup(t, &memSkillStore{})
+			if tc.local {
+				e.srv.LocalSkills = &LocalSkillReads{TokenFile: tokenFile(t, "sys-token\n")}
+			}
+			code, body := get(t, e, "/api/rooms/"+roomID+"/skills", tc.who)
+			var got struct {
+				Viewer skillViewer `json:"viewer"`
+			}
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil {
+				t.Fatalf("room skills = %d %s", code, body)
+			}
+			if got.Viewer.CanStop != tc.canStop || got.Viewer.CanResume != tc.canStop {
+				t.Fatalf("viewer = %+v, want canStop/canResume %v", got.Viewer, tc.canStop)
+			}
+		})
+	}
+}

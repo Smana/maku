@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -14,6 +15,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Smana/maku/internal/factory/config"
@@ -65,7 +68,7 @@ func (r *Runner) Scan(ctx context.Context, in Input) (Report, *Failure) {
 	case <-ctx.Done():
 		return Report{}, r.notRun(in, name, "slot_wait_cancelled")
 	}
-	if !r.isolated(ctx) { // no pod starts unless the deny policy already selects it
+	if !r.isolated(ctx, objs.Job.Spec.Template.Labels) { // no pod starts unless the deny policy selects it and denies egress
 		return Report{}, r.notRun(in, name, "deny_policy_absent")
 	}
 
@@ -114,20 +117,89 @@ func (r *Runner) fail(in Input, job, code string) *Failure {
 	return &Failure{Code: code}
 }
 
-// isolated is whether the configured deny policy exists in the scan namespace. Any error, a
-// missing CRD included, reads as absent.
-func (r *Runner) isolated(ctx context.Context) bool {
+// isolated is whether the configured deny policy exists in the scan namespace, selects the scan
+// pod via LabelKey, and denies all egress. Any error, missing CRD, or misconfigured spec reads as
+// not isolated (fail closed).
+func (r *Runner) isolated(ctx context.Context, podLabels map[string]string) bool {
 	key := client.ObjectKey{Namespace: r.Spec.Namespace, Name: DenyPolicyName}
 	switch r.Spec.Isolation {
 	case "", config.SkillScanIsolationCilium:
 		u := &unstructured.Unstructured{}
 		u.SetAPIVersion("cilium.io/v2")
 		u.SetKind("CiliumNetworkPolicy")
-		return r.Client.Get(ctx, key, u) == nil
+		if r.Client.Get(ctx, key, u) != nil {
+			return false
+		}
+		return ciliumIsolated(u, podLabels)
 	case config.SkillScanIsolationNetworkPolicy:
-		return r.Client.Get(ctx, key, &networkingv1.NetworkPolicy{}) == nil
+		np := &networkingv1.NetworkPolicy{}
+		if r.Client.Get(ctx, key, np) != nil {
+			return false
+		}
+		return netpolIsolated(np, podLabels)
 	}
 	return false
+}
+
+// selectsScanLabel verifies that sel explicitly selects LabelKey and matches podLabels.
+func selectsScanLabel(sel metav1.LabelSelector, podLabels map[string]string) bool {
+	hasKey := sel.MatchLabels[LabelKey] != "" || slices.ContainsFunc(sel.MatchExpressions, func(expr metav1.LabelSelectorRequirement) bool {
+		return expr.Key == LabelKey && expr.Operator == metav1.LabelSelectorOpExists
+	})
+	if !hasKey {
+		return false
+	}
+	parsed, err := metav1.LabelSelectorAsSelector(&sel)
+	return err == nil && parsed.Matches(labels.Set(podLabels))
+}
+
+func ciliumIsolated(u *unstructured.Unstructured, podLabels map[string]string) bool {
+	spec, ok, err := unstructured.NestedMap(u.Object, "spec")
+	if err != nil || !ok {
+		return false
+	}
+	epSel, ok, err := unstructured.NestedMap(spec, "endpointSelector")
+	if err != nil || !ok {
+		return false
+	}
+	var sel metav1.LabelSelector
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(epSel, &sel); err != nil {
+		return false
+	}
+	if !selectsScanLabel(sel, podLabels) {
+		return false
+	}
+	return ciliumDeniesEgress(spec)
+}
+
+func ciliumDeniesEgress(spec map[string]any) bool {
+	rules, ok, err := unstructured.NestedSlice(spec, "egressDeny")
+	if err != nil || !ok {
+		return false
+	}
+	for _, raw := range rules {
+		rule, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ports, found, _ := unstructured.NestedSlice(rule, "toPorts"); found && len(ports) > 0 {
+			continue
+		}
+		if icmps, found, _ := unstructured.NestedSlice(rule, "icmps"); found && len(icmps) > 0 {
+			continue
+		}
+		entities, ok, err := unstructured.NestedStringSlice(rule, "toEntities")
+		if err == nil && ok && slices.Contains(entities, "all") {
+			return true
+		}
+	}
+	return false
+}
+
+func netpolIsolated(np *networkingv1.NetworkPolicy, podLabels map[string]string) bool {
+	return selectsScanLabel(np.Spec.PodSelector, podLabels) &&
+		slices.Contains(np.Spec.PolicyTypes, networkingv1.PolicyTypeEgress) &&
+		len(np.Spec.Egress) == 0
 }
 
 // start returns the scan's Job, created or found, with its ConfigMaps created and owned by it, or a

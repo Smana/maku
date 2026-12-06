@@ -68,7 +68,7 @@ func Status(o Outcome, code, login string) (state, description string) {
 }
 
 // ParseOverride reads a /factory skill-override command on body's first line: the head it names,
-// in full (40 lowercase hex; a shorter form is no override), and an optional reason.
+// in full (40 lowercase hex; a shorter form is no override), and a non-empty reason.
 func ParseOverride(body string) (prefix, reason string, ok bool) {
 	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
 	rest, found := strings.CutPrefix(line, overrideCmd)
@@ -76,7 +76,7 @@ func ParseOverride(body string) (prefix, reason string, ok bool) {
 		return "", "", false
 	}
 	f := strings.Fields(rest)
-	if len(f) == 0 || !hexRE.MatchString(f[0]) {
+	if len(f) < 2 || !hexRE.MatchString(f[0]) {
 		return "", "", false
 	}
 	return f[0], strings.Join(f[1:], " "), true

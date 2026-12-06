@@ -177,7 +177,7 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 				keep = append(keep, id)
 			}
 		}
-		sug, why := line(redact(r.Suggestion), MaxSuggestion), line(redact(r.Why), MaxWhy)
+		sug, why := line(r.Suggestion, MaxSuggestion, redact), line(r.Why, MaxWhy, redact)
 		if len(keep) == 0 || sug == "" {
 			continue
 		}
@@ -198,11 +198,17 @@ func (m Model) Suggest(ctx context.Context, body []byte, ids map[string]bool, re
 	return cards, use, nil
 }
 
-// line is s folded to one line, defused, with no backtick, cut to n bytes; "" when invalid UTF-8.
-func line(s string, n int) string {
+// line is s folded to one line, defused, passed through redact, with no backtick, cut to n bytes;
+// "" when invalid UTF-8. Normalisation runs before redact so a secret split by invisible characters
+// or compatibility forms cannot reassemble after redaction.
+func line(s string, n int, redact func(string) string) string {
 	if !utf8.ValidString(s) {
 		return ""
 	}
-	s, _ = sanitize.Text(strings.Join(strings.Fields(s), " "))
+	s, _ = sanitize.Text(s)
+	s = strings.Join(strings.Fields(s), " ")
+	if redact != nil {
+		s = redact(s)
+	}
 	return cut(strings.ReplaceAll(s, "`", "'"), n)
 }

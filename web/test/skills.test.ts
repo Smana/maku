@@ -121,6 +121,105 @@ describe("Skills tab", () => {
     await vi.waitFor(() => expect(get.mock.calls.filter(([u]) => String(u).startsWith("/api/skills?")).length).toBe(2));
   });
 
+  it("re-renders the list with Stopped and Resume after stopping, and back to Offered and Stop after resuming", async () => {
+    let cur = skill();
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { action: string; reason: string };
+        if (body.action === "stop") {
+          cur = skill({ state: "stopped", stoppedBy: "bob", stopReason: body.reason });
+        } else if (body.action === "resume") {
+          cur = skill({ state: "offered" });
+        }
+        return jsonResp({ skill: cur });
+      }
+      if (url.startsWith("/api/skills/recommendations?")) return jsonResp({ enabled: false });
+      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills: [cur] });
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+
+    expect(app.querySelector(".skill-row .state-pill")?.textContent).toBe("Offered");
+    const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
+    expect(stopBtn.textContent).toBe("Stop");
+    expect(stopBtn.getAttribute("aria-label")).toBe("Stop chart-check");
+    stopBtn.click();
+
+    const form = app.querySelector<HTMLFormElement>('form[data-act="stop-skill-reason"]')!;
+    form.querySelector<HTMLTextAreaElement>("textarea")!.value = "Wrong target.";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+
+    await vi.waitFor(() => expect(app.querySelector('button[data-act="resume-skill"]')).not.toBeNull());
+    expect(app.querySelector(".skill-row .state-pill")?.textContent).toBe("Stopped");
+    expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
+    expect(app.querySelector('form[data-act="stop-skill-reason"]')).toBeNull();
+
+    const resumeBtn = app.querySelector<HTMLButtonElement>('button[data-act="resume-skill"]')!;
+    expect(resumeBtn.textContent).toBe("Resume");
+    expect(resumeBtn.getAttribute("aria-label")).toBe("Resume chart-check");
+    resumeBtn.click();
+
+    await vi.waitFor(() => expect(app.querySelector('button[data-act="stop-skill"]')).not.toBeNull());
+    expect(app.querySelector(".skill-row .state-pill")?.textContent).toBe("Offered");
+    expect(app.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!.disabled).toBe(false);
+  });
+
+  it("restores focus on Cancel and Escape, disables stop form controls while in flight, and restores them on error", async () => {
+    let answerStop!: (r: Response) => void;
+    const get = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Promise<Response>((r) => { answerStop = r; });
+      if (url.startsWith("/api/skills/recommendations?")) return jsonResp({ enabled: false });
+      if (url.startsWith("/api/skills?")) return jsonResp({ enabled: true, repository: "Smana/maku", viewer: { canStop: true, canResume: true }, skills: [skill()] });
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    document.body.append(app);
+    try {
+      await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
+      const stopBtn = app.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
+      stopBtn.click();
+      app.querySelector<HTMLButtonElement>('button[data-act="cancel-stop-skill"]')!.click();
+      expect(document.activeElement).toBe(stopBtn);
+
+      stopBtn.click();
+      const form = app.querySelector<HTMLFormElement>('form[data-act="stop-skill-reason"]')!;
+      const reason = form.querySelector<HTMLTextAreaElement>("textarea")!;
+      reason.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(app.querySelector('form[data-act="stop-skill-reason"]')).toBeNull();
+      expect(document.activeElement).toBe(stopBtn);
+
+      stopBtn.click();
+      const form2 = app.querySelector<HTMLFormElement>('form[data-act="stop-skill-reason"]')!;
+      const reason2 = form2.querySelector<HTMLTextAreaElement>("textarea")!;
+      const go = form2.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      const cancel = form2.querySelector<HTMLButtonElement>('button[data-act="cancel-stop-skill"]')!;
+      reason2.value = "Bad step";
+      form2.dispatchEvent(new Event("submit", { cancelable: true }));
+
+      expect(reason2.disabled).toBe(true);
+      expect(cancel.disabled).toBe(true);
+      expect(go.disabled).toBe(true);
+      expect(go.textContent).toBe("Stopping…");
+      expect(go.getAttribute("aria-busy")).toBe("true");
+      // Escape while submitting does not dismiss the form.
+      reason2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(app.querySelector('form[data-act="stop-skill-reason"]')).toBe(form2);
+
+      answerStop(jsonResp({ code: "boom", message: "Stop failed." }, 500));
+      await vi.waitFor(() => expect(go.disabled).toBe(false));
+      expect(reason2.disabled).toBe(false);
+      expect(cancel.disabled).toBe(false);
+      expect(go.textContent).toBe("Stop now");
+      expect(go.hasAttribute("aria-busy")).toBe(false);
+      expect(app.querySelector(".lessons-notice")?.textContent).toBe("Stop failed.");
+    } finally {
+      app.remove();
+    }
+  });
+
   it("shows Skills need the factory when disabled", async () => {
     const get = fetcher({ enabled: false });
     const app = document.createElement("div");
@@ -133,7 +232,7 @@ describe("Skills tab", () => {
     const app = document.createElement("div");
     await mountLessonsPage(app, get as unknown as typeof fetch, "?repo=Smana/maku&tab=skills");
     const intro = app.querySelector(".skills-heading + p.skills-intro");
-    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them here. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
+    expect(intro?.textContent).toBe("Skills are written in the repository's .agents/skills/ folder. Runs read them. Maku does not edit skills: write them there. Maku recommends where a skill would help; drafting one files an issue a run turns into a pull request.");
     expect(intro?.querySelector("code")?.textContent).toBe(".agents/skills/");
   });
 
@@ -143,13 +242,13 @@ describe("Skills tab", () => {
     "```go", "func New() *T", "```", "", "<script>alert(1)</script><img src=x onerror=alert(1)> stays text.",
   ].join("\n");
 
-  function detailFetcher(over: Record<string, unknown> = {}, text = SKILL_MD) {
+  function detailFetcher(over: Record<string, unknown> = {}, text = SKILL_MD, history: unknown[] = []) {
     return vi.fn(async (url: string) => {
       if (url.startsWith("/api/skills/Smana/maku/module-interface")) {
         return jsonResp({ enabled: true, repository: "Smana/maku", commit: "0123456789abcdef", viewer: { canStop: true, canResume: true },
           skill: skill({ name: "module-interface", roles: ["implementer", "tester"], ...over }), text,
           runs: [{ runID: "aaaaaaaa", roomID: "4qfrg7kc", role: "implementer", commit: "0123456", at: "2026-12-20T10:00:00Z" }],
-          history: [], links: { file: "https://github.com/Smana/maku/blob/0123456/.agents/skills/module-interface/SKILL.md", history: "https://github.com/Smana/maku/commits/HEAD/.agents/skills/module-interface" } });
+          history, links: { file: "https://github.com/Smana/maku/blob/0123456/.agents/skills/module-interface/SKILL.md", history: "https://github.com/Smana/maku/commits/HEAD/.agents/skills/module-interface" } });
       }
       if (url === "/api/handoffs/repositories") return jsonResp({ repositories: ["Smana/maku"] });
       return jsonResp({}, 404);
@@ -225,6 +324,29 @@ describe("Skills tab", () => {
     const app = await openDetail(detailFetcher({ state: "stopped", stoppedBy: "bob" }));
     expect(app.querySelector('button[data-act="resume-skill"]')).not.toBeNull();
     expect(app.querySelector('button[data-act="stop-skill"]')).toBeNull();
+  });
+
+  it("explains why SKILL.md was not served when a refused skill is still on the default branch", async () => {
+    const app = await openDetail(detailFetcher({ state: "refused", refusal: "secret_found", onDefaultBranch: true }, ""));
+    const msg = app.querySelector("article.skill-doc .skill-state")?.textContent ?? "";
+    expect(msg).toBe("its SKILL.md or description looks like it holds a secret");
+    expect(msg).not.toContain("not on the default branch");
+
+    const fallback = await openDetail(detailFetcher({ state: "refused", refusal: "unknown_code", onDefaultBranch: true }, ""));
+    expect(fallback.querySelector("article.skill-doc .skill-state")?.textContent).toBe("This skill was refused and its SKILL.md was not served.");
+
+    const gone = await openDetail(detailFetcher({ state: "stopped", onDefaultBranch: false }, ""));
+    expect(gone.querySelector("article.skill-doc .skill-state")?.textContent).toBe("SKILL.md is not on the default branch any more.");
+  });
+
+  it("renders stop and resume history entries with capitalised past-tense verbs", async () => {
+    const app = await openDetail(detailFetcher({}, SKILL_MD, [
+      { action: "stop", actor: "bob", reason: "wrong target", at: "2026-12-21T09:00:00Z" },
+      { action: "resume", actor: "alice", reason: "", at: "2026-12-22T09:00:00Z" },
+    ]));
+    const items = [...app.querySelectorAll(".skill-history li")].map((li) => li.textContent);
+    expect(items[0]).toMatch(/^Stopped by bob on .*: wrong target$/);
+    expect(items[1]).toMatch(/^Resumed by alice on /);
   });
 });
 

@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/time/rate"
@@ -831,6 +832,21 @@ func (s *Server) room(ctx context.Context, id string) (room *v1alpha1.Room, foun
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// logReplacer strips line breaks from request-derived values before they reach slog.
+var logReplacer = strings.NewReplacer("\r", "", "\n", "")
+
+func logSafe(s string) string { return logReplacer.Replace(s) }
+
+// errAttr names a failure for the log. A database error's text can quote the
+// value it refused, a payload, so only its SQLSTATE is logged.
+func errAttr(err error) slog.Attr {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return slog.String("sqlstate", pg.Code)
+	}
+	return slog.String("err", logSafe(err.Error()))
 }
 
 // The metrics' kind and reasons: bounded label values.

@@ -72,16 +72,43 @@ func scanInput() Input {
 }
 
 func ciliumDeny(ns string) *unstructured.Unstructured {
+	return ciliumPolicy(ns, map[string]any{
+		"endpointSelector": map[string]any{
+			"matchExpressions": []any{
+				map[string]any{"key": LabelKey, "operator": "Exists"},
+			},
+		},
+		"ingressDeny": []any{
+			map[string]any{"fromEntities": []any{"all"}},
+		},
+		"egressDeny": []any{
+			map[string]any{"toEntities": []any{"all"}},
+		},
+	})
+}
+
+func ciliumPolicy(ns string, spec map[string]any) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetAPIVersion("cilium.io/v2")
 	u.SetKind("CiliumNetworkPolicy")
 	u.SetName(DenyPolicyName)
 	u.SetNamespace(ns)
+	if spec != nil {
+		u.Object["spec"] = spec
+	}
 	return u
 }
 
 func netpolDeny(ns string) *networkingv1.NetworkPolicy {
-	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns}}
+	return &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{
+				MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelKey, Operator: metav1.LabelSelectorOpExists}},
+			},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+		},
+	}
 }
 
 func scheme(t *testing.T) *runtime.Scheme {
@@ -458,5 +485,137 @@ func TestRunnerAnAPIErrorWhileWaitingIsNotRun(t *testing.T) {
 	r.Now = stepClock(time.Minute)
 	if _, f := r.Scan(context.Background(), scanInput()); f == nil || f.Code != FailNotRun {
 		t.Fatalf("failure = %+v, want %q", f, FailNotRun)
+	}
+}
+
+// Security M2: isolated() verifies not only that maku-skill-scan-deny exists, but that its
+// selector selects the scan pod via LabelKey and that it denies all egress.
+func TestRunnerIsolatedRejectsMisconfiguredPolicies(t *testing.T) {
+	ns := spec().Namespace
+	npSpec := spec()
+	npSpec.Isolation = config.SkillScanIsolationNetworkPolicy
+	validSel := map[string]any{"matchExpressions": []any{map[string]any{"key": LabelKey, "operator": "Exists"}}}
+	validEgressDeny := []any{map[string]any{"toEntities": []any{"all"}}}
+	validNPSel := metav1.LabelSelector{
+		MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelKey, Operator: metav1.LabelSelectorOpExists}},
+	}
+
+	for name, tc := range map[string]struct {
+		spec   JobSpec
+		policy client.Object
+	}{
+		"cilium empty spec": {
+			policy: ciliumPolicy(ns, nil),
+		},
+		"cilium empty endpointSelector": {
+			policy: ciliumPolicy(ns, map[string]any{"endpointSelector": map[string]any{}, "egressDeny": validEgressDeny}),
+		},
+		"cilium wrong endpointSelector": {
+			policy: ciliumPolicy(ns, map[string]any{
+				"endpointSelector": map[string]any{"matchLabels": map[string]any{"app": "other"}},
+				"egressDeny":       validEgressDeny,
+			}),
+		},
+		"cilium DoesNotExist endpointSelector": {
+			policy: ciliumPolicy(ns, map[string]any{
+				"endpointSelector": map[string]any{"matchExpressions": []any{map[string]any{"key": LabelKey, "operator": "DoesNotExist"}}},
+				"egressDeny":       validEgressDeny,
+			}),
+		},
+		"cilium extra unmatched label in selector": {
+			policy: ciliumPolicy(ns, map[string]any{
+				"endpointSelector": map[string]any{
+					"matchExpressions": []any{map[string]any{"key": LabelKey, "operator": "Exists"}},
+					"matchLabels":      map[string]any{"extra": "missing"},
+				},
+				"egressDeny": validEgressDeny,
+			}),
+		},
+		"cilium missing egressDeny": {
+			policy: ciliumPolicy(ns, map[string]any{"endpointSelector": validSel}),
+		},
+		"cilium egressDeny without all": {
+			policy: ciliumPolicy(ns, map[string]any{
+				"endpointSelector": validSel,
+				"egressDeny":       []any{map[string]any{"toEntities": []any{"world"}}},
+			}),
+		},
+		"cilium egressDeny narrowed by toPorts": {
+			policy: ciliumPolicy(ns, map[string]any{
+				"endpointSelector": validSel,
+				"egressDeny": []any{map[string]any{
+					"toEntities": []any{"all"},
+					"toPorts":    []any{map[string]any{"ports": []any{map[string]any{"port": "80", "protocol": "TCP"}}}},
+				}},
+			}),
+		},
+		"netpol empty spec": {
+			spec:   npSpec,
+			policy: &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns}},
+		},
+		"netpol empty podSelector": {
+			spec: npSpec,
+			policy: &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+				Spec:       networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}},
+			},
+		},
+		"netpol wrong podSelector": {
+			spec: npSpec,
+			policy: &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "other"}},
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+				},
+			},
+		},
+		"netpol DoesNotExist podSelector": {
+			spec: npSpec,
+			policy: &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelKey, Operator: metav1.LabelSelectorOpDoesNotExist}}},
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+				},
+			},
+		},
+		"netpol missing Egress policyType": {
+			spec: npSpec,
+			policy: &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: validNPSel,
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+				},
+			},
+		},
+		"netpol non-empty egress allows traffic": {
+			spec: npSpec,
+			policy: &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: DenyPolicyName, Namespace: ns},
+				Spec: networkingv1.NetworkPolicySpec{
+					PodSelector: validNPSel,
+					PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+					Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
+				},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sp := tc.spec
+			if sp.Namespace == "" {
+				sp = spec()
+			}
+			rec := &record{}
+			c := newClient(t, rec, batchv1.JobComplete, "", tc.policy)
+			r := newRunner(c, &fakeLogs{b: fixture(t, "clean.json")}, sp, 1)
+			if _, f := r.Scan(context.Background(), scanInput()); f == nil || f.Code != FailNotRun {
+				t.Fatalf("failure = %+v, want %q", f, FailNotRun)
+			}
+			if len(rec.kinds()) != 0 {
+				t.Fatalf("created %v on a misconfigured deny policy, want nothing", rec.kinds())
+			}
+		})
 	}
 }

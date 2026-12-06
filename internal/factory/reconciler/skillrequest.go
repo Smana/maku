@@ -166,7 +166,7 @@ func (r *Reconciler) existingSkills(ctx context.Context, t *v1alpha1.Task) []Exi
 const skillShapeRules = "- Its YAML frontmatter has name (equal to <name>), description (one line, at most 512 bytes, saying what the skill does and when to use it) " +
 	"and metadata with maku-roles: \"implementer\". Add tester or reviewer to that string only when the request is about testing or reviewing.\n" +
 	"- SKILL.md is at most 32 KiB. Other files are optional: text only, at most 64 files, 256 KiB each and 1 MiB in all; " +
-	"no binaries, archives or symlinks. A script is run through its interpreter (bash scripts/check.sh), never by its executable bit.\n" +
+	"no binaries, archives or symlinks. Invoke a skill script through its interpreter at /workspace/skills/<name>/scripts/... (never by its executable bit), and resolve sibling files with $(dirname \"$0\").\n" +
 	"- Cite repository paths and task or make targets in backticks: the factory checks each one exists.\n"
 
 // skillRequestRules are the factory's own instructions for a generate request: trusted text, outside
@@ -269,6 +269,7 @@ func skillRequestBlock(sr *SkillRequestContext, nonce string, avail int) string 
 	}
 	fence := "SKILL-REQUEST-" + nonce
 	defang := func(s string) string {
+		s, _ = sanitize.Text(s)
 		s = strings.ReplaceAll(s, fence, sanitize.FenceLookalike)
 		if nonce != "" {
 			s = strings.ReplaceAll(s, nonce, "⟦nonce⟧")
@@ -439,7 +440,13 @@ func (r *Reconciler) skillReferences(ctx context.Context, t *v1alpha1.Task, numb
 			texts = append(texts, text)
 		}
 	}
-	body := skillref.Render(head, skillref.Check(ctx, src, skillref.Cites(texts...)), outside)
+	var skillDirs []string
+	for _, name := range names[:min(len(names), maxCheckedSkills)] {
+		if skills.ValidName(name) {
+			skillDirs = append(skillDirs, skills.Dir+"/"+name)
+		}
+	}
+	body := skillref.Render(head, skillref.Check(ctx, src, skillref.Cites(texts...), skillDirs...), outside)
 	if unread > 0 {
 		body += fmt.Sprintf("\n%d more Markdown files under `.agents/skills/` were not read for references.\n", unread)
 	}
@@ -934,9 +941,8 @@ func sourcesSection(sr *SkillRequestContext, defang func(string) string, budget 
 			if left < 0 {
 				continue
 			}
-			desc, _ := sanitize.Text(e.Description)
 			ref := defang(e.Repo + "@" + e.SHA + "/" + e.Path)
-			if write(fmt.Sprintf("- %s: %s\n  Fetch: https://github.com/%s/tree/%s/%s\n", ref, defang(desc),
+			if write(fmt.Sprintf("- %s: %s\n  Fetch: https://github.com/%s/tree/%s/%s\n", ref, defang(e.Description),
 				defang(e.Repo), defang(e.SHA), defang(e.Path))) {
 				listed++
 			}

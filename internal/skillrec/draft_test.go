@@ -61,6 +61,9 @@ func TestDraftIsASkillRequestTheFactoryReads(t *testing.T) {
 			if strings.Contains(is.Body, "SECRET-INTERNAL") {
 				t.Fatalf("an internal lesson's text was quoted:\n%s", is.Body)
 			}
+			if !c.card.Removal() && !strings.Contains(is.Body, "`metadata.maku-roles`") {
+				t.Fatalf("draft lacks metadata.maku-roles:\n%s", is.Body)
+			}
 		})
 	}
 }

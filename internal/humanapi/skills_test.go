@@ -3,15 +3,19 @@
 package humanapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/runrequest"
@@ -388,5 +392,43 @@ func TestSkillActorBounds(t *testing.T) {
 		if got := validSkillActor(tc.actor); got != tc.want {
 			t.Errorf("validSkillActor(%d runes) = %v, want %v", len([]rune(tc.actor)), got, tc.want)
 		}
+	}
+}
+
+func TestRoomSkillsRejectsInvalidRoomIDBeforeReadOrLog(t *testing.T) {
+	var logs bytes.Buffer
+	e := skillsSetupWith(t, &memSkillStore{err: errors.New("should not run")}, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	for _, bad := range []string{"NOT-AN-ID", "bad%0Aid", "bad%0Did", "short"} {
+		t.Run(bad, func(t *testing.T) {
+			logs.Reset()
+			code, body := get(t, e, "/api/rooms/"+bad+"/skills", as("alice", false))
+			var out lessonError
+			if code != http.StatusNotFound || json.Unmarshal([]byte(body), &out) != nil || out.Code != "no_room" || !strings.HasSuffix(out.Message, ".") {
+				t.Fatalf("invalid room %q = %d %s, want 404 no_room", bad, code, body)
+			}
+			if logs.Len() != 0 {
+				t.Fatalf("invalid room %q logged %q, want nothing logged", bad, logs.String())
+			}
+		})
+	}
+}
+
+func TestSkillLogRedactsPgErrorAndStripsLineBreaks(t *testing.T) {
+	var logs bytes.Buffer
+	st := &memSkillStore{err: &pgconn.PgError{Code: "23514", Message: "secret payload detail"}}
+	e := skillsSetupWith(t, st, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	code, _ := get(t, e, "/api/skills?repo=Smana/maku", as("bob", false))
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("code = %d, want 503", code)
+	}
+	if !strings.Contains(logs.String(), "sqlstate=23514") || strings.Contains(logs.String(), "secret payload") {
+		t.Fatalf("log = %q, want sqlstate only and no PgError detail", logs.String())
+	}
+	if got := logSafe("a\r\nb\nc\rd"); got != "abcd" {
+		t.Fatalf("logSafe = %q, want abcd", got)
 	}
 }

@@ -268,6 +268,18 @@ func TestPinSkillsRoute(t *testing.T) {
 			t.Fatalf("code %d: %s", rec.Code, rec.Body)
 		}
 	})
+
+	t.Run("a nil redactor fails closed", func(t *testing.T) {
+		s, log, _ := newServer(t)
+		s.OutputClient = factory
+		s.Redactor = nil
+		f := &fakeSkillPins{}
+		s.SkillPins = f
+		rec := call(t, s.Routes(), http.MethodPost, "/v1/skills/pin", "sys:"+factory, pinBody(pin))
+		if rec.Code != http.StatusServiceUnavailable || reason(t, rec) != wire.ReasonLogUnavailable || len(f.got) != 0 || len(log.stored()) != 0 {
+			t.Fatalf("code %d %s, stored %d, events %d", rec.Code, rec.Body, len(f.got), len(log.stored()))
+		}
+	})
 }
 
 func TestPinSkillsRefusesStoppedSkills(t *testing.T) {

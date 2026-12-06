@@ -314,8 +314,8 @@ func (h *head) marker(cs []forge.Comment) (forge.Comment, bool) {
 	return h.scanComment(cs, false)
 }
 
-// scanComment is marker, with edited comments read too when edited is set: an edit changes what a
-// comment says, never when the scan it dates was posted, which is all an override reads of it.
+// scanComment finds the factory App's newest scan comment for this head; edited comments are
+// ignored unless edited is true.
 func (h *head) scanComment(cs []forge.Comment, edited bool) (forge.Comment, bool) {
 	login := ""
 	if h.w.FactoryLogin != nil {
@@ -398,9 +398,9 @@ func (h *head) override(ctx context.Context) {
 		h.log().Warn("skill scan: comments unreadable", "err", err)
 		return
 	}
-	mk, ok := h.scanComment(cs, true)
+	mk, ok := h.scanComment(cs, false)
 	if !ok {
-		return // no scan comment to be newer than
+		return // no unedited scan comment to be newer than
 	}
 	by, ok := h.overrider(cs, mk)
 	if !ok {

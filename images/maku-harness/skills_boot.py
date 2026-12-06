@@ -15,7 +15,7 @@ SKILLS_DIR = "/workspace/skills"
 FOOTER_FILE = "/workspace/.agent-skills"
 SKILL_ROOT = ".agents/skills"
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?\Z")
+NAME = re.compile(r"(?=.{1,64}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MAX_DESCRIPTION = 512  # bytes of UTF-8 (D9)
 FETCH_TIMEOUT_S = 60

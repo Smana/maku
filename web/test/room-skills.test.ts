@@ -106,4 +106,53 @@ describe("mountRoomSkills", () => {
       expect(host.childElementCount).toBe(0);
     }
   });
+
+  it("skips redrawing when a repeat refresh returns identical data, keeping button identity and focus", async () => {
+    let body: unknown = room;
+    const get = vi.fn(async () => resp(body));
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const panel = mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch);
+      await panel.refresh();
+      const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
+      const manageLink = host.querySelector<HTMLAnchorElement>("a.room-lessons-manage")!;
+      stopBtn.focus();
+      expect(document.activeElement).toBe(stopBtn);
+
+      await panel.refresh();
+      expect(host.querySelector('button[data-act="stop-skill"]')).toBe(stopBtn);
+      expect(host.querySelector("a.room-lessons-manage")).toBe(manageLink);
+      expect(document.activeElement).toBe(stopBtn);
+
+      body = { ...room, runs: [{ ...room.runs[1], runID: "eeeeeeee" }] };
+      await panel.refresh();
+      expect(host.textContent).toContain("Run eeeeeeee");
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("restores focus to the Stop button when closing an inline stop form with Cancel or Escape", async () => {
+    const get = vi.fn(async () => resp(room));
+    const host = document.createElement("div");
+    document.body.append(host);
+    try {
+      const panel = mountRoomSkills(host, "bbbbbbbb", get as unknown as typeof fetch);
+      await panel.refresh();
+      const stopBtn = host.querySelector<HTMLButtonElement>('button[data-act="stop-skill"]')!;
+      stopBtn.click();
+      host.querySelector<HTMLButtonElement>('button[data-act="cancel-stop-skill"]')!.click();
+      expect(document.activeElement).toBe(stopBtn);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(document.activeElement).toBe(stopBtn);
+
+      stopBtn.click();
+      host.querySelector<HTMLTextAreaElement>("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      expect(host.querySelector("form")).toBeNull();
+      expect(document.activeElement).toBe(stopBtn);
+    } finally {
+      host.remove();
+    }
+  });
 });

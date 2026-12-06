@@ -149,6 +149,20 @@ describe("Learning and the room's run skills", () => {
   });
   it("brings the skills' buttons to --hit", () => {
     const sels = rules.filter((r) => /min-height:\s*var\(--hit\)/.test(r.body)).map((r) => r.sel).join(",");
-    for (const s of [".skill-actions button", ".room-skills-actions button", ".skill-stop-form button"]) expect(sels).toContain(s);
+    for (const s of [".skill-actions button", ".room-skills-actions button", ".skill-stop-form button", ".skill-row h3 a"]) expect(sels).toContain(s);
+  });
+  it("keeps neutral notices muted and only tones bad notices or room-lessons-notice destructive", () => {
+    expect(rule(".lessons-notice, .room-lessons-notice, .room-skills-notice")).toMatch(/color:\s*var\(--muted-foreground\)/);
+    expect(rule('.lessons-notice[data-tone="bad"], .room-skills-notice[data-tone="bad"], .room-lessons-notice')).toMatch(/color:\s*var\(--destructive-text\)/);
+  });
+  it("gives the recommendation prompt box a 3:1 input border", () => {
+    expect(rule(".rec-prompt")).toMatch(/border:\s*1px solid var\(--input\)/);
+  });
+  it("keeps SKILL.md tables scrollable with tabular numerals and stats responsive", () => {
+    expect(rule(".skill-doc .md")).toMatch(/overflow-x:\s*auto/);
+    expect(rule(".skill-doc .md table")).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(rule(".skill-stats")).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(6\.5rem,\s*auto\)\)/);
+    expect(rule(".lessons-controls :is(select, input)")).toMatch(/max-width:\s*100%/);
+    expect(rule(".skill-counts, .skill-source, .skill-outcome")).toMatch(/font-size:\s*var\(--text-small\)/);
   });
 });

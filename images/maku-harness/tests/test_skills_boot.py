@@ -108,6 +108,26 @@ class SkillsBootTest(unittest.TestCase):
         self.assertEqual(skills_boot.prepare(lambda: bad, self.repo, self.root, self.footer), "")
         self.assertFalse(os.path.exists(os.path.join(self.root, "db")))
 
+    def test_skill_name_rule_forbids_consecutive_hyphens_and_overlong_names(self):
+        for name, want in (
+            ("a", True),
+            ("db-migration", True),
+            ("a" * 64, True),
+            ("", False),
+            ("-a", False),
+            ("a-", False),
+            ("a--b", False),
+            ("a---b", False),
+            ("A_B", False),
+            ("a" * 65, False),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(bool(skills_boot.NAME.match(name)), want)
+        bad = self.answer()()
+        bad["skills"][0]["name"] = "db--bad"
+        self.assertEqual(skills_boot.prepare(lambda: bad, self.repo, self.root, self.footer), "")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "db--bad")))
+
     def test_no_tool_or_no_skill_is_no_block(self):
         def missing():
             raise RuntimeError("skill_list is not exposed to this run")

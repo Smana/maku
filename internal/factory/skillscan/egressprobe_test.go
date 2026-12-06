@@ -45,7 +45,7 @@ func TestBuildEgressProbe(t *testing.T) {
 				{"named", ic.Name == ProbeContainer},
 				{"the scan's pinned image", ic.Image == s.Image && strings.Contains(ic.Image, "@sha256:")},
 				{"isolated python, the embedded probe", reflect.DeepEqual(ic.Command, []string{"python3", "-I", "-c", egressProbe})},
-				{"30 s, the nameserver, a public address", reflect.DeepEqual(ic.Args, []string{"30", "/etc/resolv.conf:53", "1.1.1.1:443"})},
+				{"30 s, the nameservers, a public address and cloud metadata", reflect.DeepEqual(ic.Args, []string{"30", "/etc/resolv.conf:53", "1.1.1.1:443", "169.254.169.254:80"})},
 				{"no env, no credential", len(ic.Env) == 0 && len(ic.EnvFrom) == 0},
 				{"no volume", len(ic.VolumeMounts) == 0 && len(ic.VolumeDevices) == 0},
 				{"the scan's security context", reflect.DeepEqual(ic.SecurityContext, c.SecurityContext)},
@@ -93,6 +93,30 @@ func refused(t *testing.T) string {
 }
 
 func open(t *testing.T) string { return listen(t, "127.0.0.1:0").Addr().String() }
+
+// udpOpen is a loopback UDP responder (simulating a live UDP-only DNS resolver) with TCP closed.
+func udpOpen(t *testing.T) string {
+	t.Helper()
+	pc, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			// Echo back a minimal DNS reply header so recv() sees a live UDP resolver.
+			if n >= 2 {
+				_, _ = pc.WriteTo([]byte{buf[0], buf[1], 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0}, addr)
+			}
+		}
+	}()
+	return pc.LocalAddr().String()
+}
 
 // openFor accepts for d, then refuses: a deny policy enforced late.
 func openFor(d time.Duration) func(*testing.T) string {
@@ -188,6 +212,14 @@ func TestEgressProbe(t *testing.T) {
 			seconds: "3", code: 1, stderr: "egress still open to ::1%maku-no-such-if:443"},
 		"the nameserver open: 1": {api: refused, public: refused, ns: open, resolv: "# x\nsearch a.svc\nnameserver 127.0.0.1\n",
 			seconds: "3", code: 1, stderr: "egress still open to 127.0.0.1:"},
+		"the nameserver open on UDP only: 1": {api: refused, public: refused, ns: udpOpen, resolv: "nameserver 127.0.0.1\n",
+			seconds: "3", code: 1, stderr: "egress still open to 127.0.0.1:"},
+		"second nameserver open (TCP): 1": {api: refused, public: refused, ns: open, resolv: "nameserver 127.0.0.2\nnameserver 127.0.0.1\n",
+			seconds: "3", code: 1, stderr: "egress still open to 127.0.0.1:"},
+		"second nameserver open (UDP): 1": {api: refused, public: refused, ns: udpOpen, resolv: "nameserver 127.0.0.2\nnameserver 127.0.0.1\n",
+			seconds: "3", code: 1, stderr: "egress still open to 127.0.0.1:"},
+		"multiple nameservers all refused: 0": {api: refused, public: refused, ns: refused, resolv: "nameserver 127.0.0.2\nnameserver 127.0.0.1\n",
+			seconds: "10", code: 0},
 		"the nameserver refused: 0": {api: refused, public: refused, ns: refused, resolv: "nameserver 127.0.0.1\n",
 			seconds: "10", code: 0},
 		"no nameserver line: skipped, 0": {api: refused, public: refused, resolv: "search a.svc\n", seconds: "10", code: 0},

@@ -23,9 +23,16 @@ func TestParse(t *testing.T) {
 			Frontmatter{Name: "a", Description: "two lines"}, nil},
 		{"unknown keys are allowed", "---\nname: a\ndescription: d\nlicense: MIT\nallowed-tools: Bash\n---\n",
 			Frontmatter{Name: "a", Description: "d"}, nil},
+		{"CRLF frontmatter", "---\r\nname: db-migration\r\ndescription: How to add a migration.\r\nmetadata:\r\n  maku-roles: \"implementer\"\r\n---\r\nbody\r\n",
+			Frontmatter{Name: "db-migration", Description: "How to add a migration.", Roles: []string{"implementer"}}, nil},
+		{"CRLF frontmatter without trailing newline", "---\r\nname: a\r\ndescription: d\r\n---",
+			Frontmatter{Name: "a", Description: "d"}, nil},
 		{"no frontmatter", "# a skill\n", Frontmatter{}, ErrFrontmatter},
 		{"unclosed frontmatter", "---\nname: a\n", Frontmatter{}, ErrFrontmatter},
 		{"bad name", "---\nname: A_B\ndescription: d\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"consecutive hyphens in name", "---\nname: a--b\ndescription: d\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"bare CR in frontmatter", "---\nname: a\ndescription: x\ry\n---\n", Frontmatter{}, ErrFrontmatter},
+		{"bare CR via YAML escape", "---\nname: a\ndescription: \"x\\ry\"\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"empty description", "---\nname: a\ndescription: \"\"\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"description over 512 bytes", "---\nname: a\ndescription: " + strings.Repeat("x", 513) + "\n---\n", Frontmatter{}, ErrFrontmatter},
 		{"metadata is a map of strings", "---\nname: a\ndescription: d\nmetadata:\n  maku-roles: [implementer]\n---\n", Frontmatter{}, ErrFrontmatter},
@@ -53,9 +60,12 @@ func TestCheckText(t *testing.T) {
 		want string
 	}{
 		{"plain text with tab and newline", []byte("a\tb\nc"), ""},
+		{"standard CRLF passes", []byte("a\r\nb\r\n"), ""},
 		{"not UTF-8", []byte{0xff, 0xfe}, RefusedNotText},
 		{"NUL byte", []byte("a\x00b"), RefusedInvisible},
-		{"carriage return", []byte("a\r\nb"), RefusedInvisible},
+		{"bare carriage return", []byte("a\rb"), RefusedInvisible},
+		{"trailing bare carriage return", []byte("a\r"), RefusedInvisible},
+		{"bare carriage return before CRLF", []byte("a\r\r\nb"), RefusedInvisible},
 		{"zero-width joiner", []byte("a\u200db"), RefusedInvisible},
 		{"variation selector", []byte("a\ufe01b"), RefusedInvisible},
 		{"supplementary variation selector", []byte("a\U000e0100b"), RefusedInvisible},
@@ -161,5 +171,46 @@ func TestParseKeepsProvenanceKeys(t *testing.T) {
 	}
 	if fm, _ := Parse("---\nname: a\ndescription: d\nmetadata:\n  maku-roles: implementer\n---\n"); fm.Source != nil {
 		t.Fatalf("Source = %v, want nil without provenance", fm.Source)
+	}
+}
+
+func TestValidName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"a":                     true,
+		"db-migration":          true,
+		"a-1-b":                 true,
+		strings.Repeat("a", 64): true,
+		"":                      false,
+		"-a":                    false,
+		"a-":                    false,
+		"a--b":                  false,
+		"a---b":                 false,
+		"A_B":                   false,
+		strings.Repeat("a", 65): false,
+	} {
+		if got := ValidName(name); got != want {
+			t.Errorf("ValidName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestMarkedIsScopedToFrontmatter(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		want       bool
+	}{
+		{"marked in closed frontmatter", "---\nname: broken\nmetadata:\n  maku-roles: [implementer]\n---\nbody\n", true},
+		{"marked in CRLF frontmatter", "---\r\nname: broken\r\nmetadata:\r\n  maku-roles: [implementer]\r\n---\r\nbody\r\n", true},
+		{"marked in unclosed frontmatter", "---\nname: broken\nmaku-roles: implementer\n", true},
+		{"maku-roles only in markdown body after closed frontmatter", "---\nname: Bad_Name\ndescription: d\n---\nSet `metadata.maku-roles: \"implementer\"`.\n", false},
+		{"maku-roles only in markdown body with CRLF", "---\r\nname: Bad_Name\r\ndescription: d\r\n---\r\nUse maku-roles: implementer.\r\n", false},
+		{"maku-roles in prose with no frontmatter", "# Skill authoring\nAdd maku-roles: implementer.\n", false},
+		{"maku-roles after empty frontmatter", "---\n---\nMention maku-roles: implementer.\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Marked(tc.text); got != tc.want {
+				t.Fatalf("Marked = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

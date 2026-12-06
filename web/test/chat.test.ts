@@ -643,11 +643,11 @@ describe("ChatView skill lines", () => {
   it("says none for an empty pin and lists refusals", () => {
     const { el } = view([
       ev(1, "message", { kind: "skills_pinned", text: "t", skill: { role: "reviewer", commit: sha, outcome: "empty" } }, broker),
-      ev(2, "message", { kind: "skills_pinned", text: "t", skill: { role: "reviewer", commit: sha, offered: ["a"], refused: [{ name: "x", code: "too_big" }] } }, broker),
+      ev(2, "message", { kind: "skills_pinned", text: "t", skill: { role: "reviewer", commit: sha, offered: ["a"], refused: [{ name: "big", code: "skill_md_too_large" }, { name: "x", code: "too_big" }] } }, broker),
     ]);
     const rows = [...el.querySelectorAll(".sys-skill")].map((r) => r.textContent);
     expect(rows[0]).toContain("Skills for reviewer: none");
-    expect(rows[1]).toContain("refused: x [too_big]");
+    expect(rows[1]).toContain("refused: big (SKILL.md is over 32 KiB), x (too_big)");
   });
   it("shows a load, and falls back to the text without the skill field", () => {
     const { el } = view([

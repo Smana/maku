@@ -646,6 +646,7 @@ func scoperSkillsBlock(offered []skills.Entry, nonce string, budget int) string 
 	}
 	fence := "SKILLS-DATA-" + nonce
 	defang := func(s string) string {
+		s, _ = sanitize.Text(s)
 		s = strings.ReplaceAll(s, fence, sanitize.FenceLookalike)
 		if nonce != "" {
 			s = strings.ReplaceAll(s, nonce, "⟦nonce⟧")
