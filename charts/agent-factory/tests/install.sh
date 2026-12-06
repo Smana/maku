@@ -232,7 +232,7 @@ helm dependency build charts/agent-factory >/dev/null
 values=(-f charts/agent-factory/values-demo.yaml
   --set demo.githubApp.id=123456 --set-file demo.githubApp.privateKey="$work/app.pem"
   --set maku.e2e.unpinnedImages=true --set maku-factory.e2e.unpinnedImages=true
-  --set maku.broker.image.tag=$TAG --set maku.runController.image.tag=$TAG --set maku-factory.image.tag=$TAG
+  --set maku.broker.image.tag="$TAG" --set maku.runController.image.tag="$TAG" --set maku-factory.image.tag="$TAG"
   --set maku.runController.images.harness.tag="$harness" --set maku.runController.images.bridge.tag="$bridge"
   --set maku-factory.replicas=1
   # the NetworkPolicy probe below runs PROBE_IMAGE in agents: the run-pod policy must allow it
@@ -281,6 +281,10 @@ maku:
 maku-gateway:
   providers:
     stub:
+      preset: custom
+      existingSecret: demo-model
+      key: apiKey
+      dataClasses: [internal]
       host: e2e-stub.e2e.svc.cluster.local
       port: 8080
       path: /v1/chat/completions
@@ -1117,7 +1121,7 @@ EOF
   # A run created as the factory creates it (the dummy App starts none, and only the factory may create
   # AgentRuns). Its token Secret is written as the minter writes it, with a dummy token: the harness
   # clones a public repository anonymously, then calls its model, agent-default, through the gateway.
-  run=run-gwrunab2
+  run="run-gwrunab2"
   # The traceparent the factory stamps at CREATE (runs.AnnTraceparent): TRACING=1 finds the run's span under it.
   trace_id=4bf92f3577b34da6a3ce929d0e0e4736
   kubectl apply --as="$sa:agent-factory" -f - >/dev/null <<EOF

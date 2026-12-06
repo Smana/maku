@@ -464,6 +464,12 @@ ykind ConfigMap 'select(.metadata.name=="agent-factory-config") | .data."config.
 yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$out" >"$tmp/gw-factory-config.yaml"
 (cd ../.. && CHART_DEMO_FACTORY_CONFIG="$tmp/gw-factory-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse-gw.log" 2>&1) ||
   { echo "FAIL: the gateway demo's factory config does not parse:" >&2; cat "$tmp/parse-gw.log" >&2; fail=1; }
+# The cluster-tools leg's generated provider values must satisfy the gateway schema.
+awk '/^  cat >"\$work\/cluster-tools-gateway.yaml" <<EOF$/ {copy=1; next} copy && /^EOF$/ {exit} copy' tests/install.sh >"$tmp/cluster-tools-gateway.yaml"
+yq -e '."maku-gateway".providers.stub.preset == "custom"' "$tmp/cluster-tools-gateway.yaml" >/dev/null 2>&1 ||
+  { echo "FAIL: the cluster-tools stub provider does not use preset custom" >&2; fail=1; }
+helm template af . -n maku "${gwd[@]}" -f "$tmp/cluster-tools-gateway.yaml" >/dev/null ||
+  { echo "FAIL: the cluster-tools leg's generated gateway values do not render" >&2; fail=1; }
 # Task 17: the metering leg's values (install.sh METERING=1): a meter with a PromQL throttle and a split
 # on the portable kind, which the factory accepts with runs.gatewayIdentity.
 mout="$(helm template af . -n maku "${gwd[@]}" -f tests/metering-values.yaml \
