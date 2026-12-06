@@ -1196,6 +1196,8 @@ Overnight recheck on `v0.59.2-pr900.3b6894f4` (2026-12-06), after D50–D55:
 | Lint (D53) | #89's description no longer flagged; an empty lint says "No lint notes." |
 | Repository picker | Shows the configured spelling |
 
+Verdict: **go** (owner, 2026-12-06).
+
 
 ## Possible later directions
 
