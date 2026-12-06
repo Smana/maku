@@ -80,8 +80,46 @@ Skills tab file this request for you.
 
 ## Recommended skills
 
-The **Skills** tab opens with **Recommended**: places where a skill would help or where an existing
-skill should be removed, computed from repository history.
+The **Skills** tab opens with **Recommended**: places where a new skill would prevent repeated
+friction, or where an existing skill should be removed. Recommendations never run as a background
+AI job and never edit a repository on their own — a card suggests, and a human chooses whether to
+draft, copy, or dismiss it.
+
+### How recommendations work
+
+```mermaid
+flowchart LR
+  runs["Normal task runs"] -->|"CI failures, changed dirs, lessons, loads & outcomes"| db[("Broker PostgreSQL")]
+  db -->|"Live on tab open (0 LLM cost)"| rules["6 deterministic rules (up to 10 cards)"]
+  db -->|"On-demand Find more (redacted 90d summary, no code)"| model["Optional model pass (up to 5 cards, cached 30d)"]
+  rules --> cards["Recommended cards on Learning → Skills"]
+  model --> cards
+  cards --> act["Draft it (issue → PR) · Copy prompt · Dismiss"]
+```
+
+1. **Passive evidence collection (automatic, zero model cost):** As normal tasks run, the factory
+   reports small redacted facts to the broker's PostgreSQL database — failing CI check names (with
+   their one-line failure summary) and merged pull request directories — alongside the active
+   repository lessons, `skills_pinned` / `skill_loaded` events, and task merge outcomes the broker
+   already records. No source code or chat transcript text is collected here.
+2. **Deterministic rule cards (live on page load, zero model cost):** Whenever you open
+   **Learning → Skills**, the broker evaluates six fixed rules live against PostgreSQL — no cron
+   job, no model key, and no extra configuration required. Up to 10 rule cards display at once,
+   ordered by rule and evidence count. Lessons already being codified by an open pull request are
+   skipped; internal lessons are counted on non-public repositories without quoting their text.
+3. **Optional `Find more` model pass (maintainer-triggered):** When an operator configures
+   `human.skillRecommendations`, maintainers see a **Find more** button that sends a redacted 90-day
+   summary (active lessons, review verdicts, failing check names, and changed directories — never
+   source code or message text) to the configured model route. The broker checks repository
+   visibility via the factory App so non-public repositories use only the governed internal route.
+   Each pass stores up to 5 extra cards for 30 days, capped at one pass per repository per hour
+   (failed passes count) and a global UTC daily cap (`dailyPasses`, default 20); see
+   [Operating run skills]({{< relref "/docs/operate/skills.md#recommendations-find-more" >}}).
+4. **Dismissals and refresh:** Dismissing a card records its key and the exact evidence IDs shown in
+   PostgreSQL. The card stays hidden unless *new* evidence arrives (for example, another task hits
+   the same CI failure or another lesson joins the group).
+
+### Rule cards
 
 | Card | Shown when | Title example & counts |
 |---|---|---|
@@ -96,10 +134,13 @@ A CI failure card quotes the failing check run's one-line summary when present, 
 alone. Lesson text, check names and summaries render as truncated plain text; an internal lesson's
 text is never shown.
 
+### Acting on a card
+
 Each card lists its evidence and offers:
 
-- **Draft it** (maintainers): files a `skill: generate` issue with the goal and evidence; merging
-  the resulting pull request codifies any lessons named on the card.
+- **Draft it** (maintainers): files a `skill: generate` issue with the goal and evidence; the
+  factory drafts the skill in a pull request, and merging that pull request codifies any lessons
+  named on the card.
 - **Copy prompt** (anyone who can read the tab): copies a ready-to-use prompt for your own skill
   creator (Claude Code's skill-creator, Codex's `$skill-creator`, `gh skill`). The prompt states the
   goal (for example, ``Runs on owner/repo keep failing the CI check `tflint` (3 tasks). Write a skill
@@ -107,15 +148,11 @@ Each card lists its evidence and offers:
   room, pull request, failure summary and changed directories. Goals and titles use counts, ids and
   names only; lesson text and failure summaries stay in the evidence block, marked as data rather
   than instructions.
-- **Dismiss**: hides the card until new evidence arrives.
+- **Dismiss** (maintainers): hides the card until new evidence arrives.
 - **Draft removal pull request** (removal cards, maintainers): files a `skill: remove` issue; the
   factory opens the removal pull request with no model.
-- **Find more** (maintainers): asks a model for up to 5 additional cards from redacted 90-day
-  summaries (lessons, review verdicts, failing check names, changed directories — no code or message
-  text). Rate-limited to once per repository per hour (failed passes count) plus a global UTC daily
-  cap (`dailyPasses`, default 20). Requires `human.skillRecommendations` and the factory App on the
-  broker for visibility checks; see
-  [Operating run skills]({{< relref "/docs/operate/skills.md#recommendations-find-more" >}}).
+- **Find more** (maintainers, when `human.skillRecommendations` is configured): runs the on-demand
+  90-day model pass described above.
 
 ## The outcome line
 
