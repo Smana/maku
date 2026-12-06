@@ -33,8 +33,8 @@ immutable room logs.
   `gvisor` `RuntimeClass` ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
 - Gateway API CRDs (v1.2+) or an `IngressClass`, plus an OIDC issuer (Okta, Entra ID, Keycloak or
   ZITADEL) for signing humans in ([identity]({{< relref "/docs/install/identity.md" >}})).
-- A GitHub organization or account (GitHub Cloud or GHES 3.14+) and a model provider API key
-  (Anthropic, OpenAI, Mistral, Z.ai, Moonshot or any OpenAI-compatible self-hosted endpoint).
+- A GitHub organization or account (GitHub Cloud or GHES 3.14+) and a model provider API key or Workload Identity binding
+  (Anthropic, OpenAI, Gemini / Vertex AI, Mistral, Z.ai, Moonshot or any OpenAI-compatible self-hosted endpoint).
 - A Prometheus-compatible metrics endpoint scraping `maku-gateway` (the factory's USD meter).
 
 You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.

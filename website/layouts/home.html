@@ -130,7 +130,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
             <div>
               <h3>Open cloud-native stack, zero vendor lock-in</h3>
-              <p>Bring your own Kubernetes cluster, OIDC identity provider (Okta, Entra ID, Keycloak, ZITADEL), OpenAI- or Anthropic-compatible model providers (SaaS or self-hosted), and GitOps controller. Data-class routing keeps private repositories strictly on authorized providers, backed by PostgreSQL 16+ RLS and immutable audit triggers.</p>
+              <p>Bring your own Kubernetes cluster, OIDC identity provider (Okta, Entra ID, Keycloak, ZITADEL), OpenAI-, Anthropic-, or Gemini / Vertex AI model providers (SaaS or self-hosted), and GitOps controller. Data-class routing keeps private repositories strictly on authorized providers, backed by PostgreSQL 16+ RLS and immutable audit triggers.</p>
               <a href="{{ "docs/concepts/security/" | relURL }}">Threat model &amp; guarantees →</a>
             </div>
           </div>
@@ -183,8 +183,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
             <div>
-              <h3>Run skills, pinned and broker-mediated</h3>
-              <p>Offer repository Agent Skills under <code>.agents/skills/</code> pinned from the default branch—runs load them on demand through broker-mediated <code>skill_load</code> instead of trusting branch edits. Stop a skill mid-run with instant revocation, review skill recommendations from past runs, and guard skill changes with a pre-merge SkillSpector scan.</p>
+              <h3>Reusable Agent Skills, governed in Git</h3>
+              <p>Share repeatable procedures and verification scripts under <code>.agents/skills/</code> using the open Agent Skills format—written once for both local and factory agents. Maku recommends new skills from recurring CI failures and past runs, drafts them by pull request, scans changes before merge, and pins runs to the default branch with instant stop and 30-day impact tracking.</p>
               <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
             </div>
           </div>
@@ -221,7 +221,7 @@
           <button type="button" class="maku-tab" role="tab" id="tab-routines" aria-controls="panel-routines" aria-selected="false" tabindex="-1">Upkeep routines</button>
           <button type="button" class="maku-tab" role="tab" id="tab-catalog" aria-controls="panel-catalog" aria-selected="false" tabindex="-1">Routine catalog</button>
           <button type="button" class="maku-tab" role="tab" id="tab-learning" aria-controls="panel-learning" aria-selected="false" tabindex="-1">Lessons</button>
-          <button type="button" class="maku-tab" role="tab" id="tab-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">Run skills</button>
+          <button type="button" class="maku-tab" role="tab" id="tab-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">Skills</button>
         </div>
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
@@ -296,7 +296,7 @@
             <img class="maku-shot-dark" src="{{ "images/web-ui/skills-1280-dark.png" | relURL }}" alt="Maku Learning page (Skills tab) in Night theme showing Recommended skill cards with Draft it, Copy prompt, Dismiss, and Find more above the repository's offered, stopped, and never-loaded run skills." width="1280" height="1880" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
-            <span>Review rule and model skill recommendations, track default-branch run skills and 30-day counts, and stop a skill immediately.</span>
+            <span>Turn recurring failures into draft skill PRs, see which <code>.agents/skills/</code> playbooks runs load and merge cleanly, and stop any skill immediately.</span>
             <a href="{{ "docs/use/learning/skills/" | relURL }}">Run skills →</a>
           </div>
         </div>

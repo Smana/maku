@@ -35,8 +35,8 @@ flowchart TB
   subgraph model["3 · Data class and alias"]
     direction LR
     Name["logical alias<br/>agent-default · tier-* · role override"] --> DC(["spec.dataClass"])
-    DC -->|"public :8080"| Pub["public listener<br/>e.g. Z.ai · Kimi · Mistral"]
-    DC -->|"internal :8081"| Int["internal listener<br/>e.g. Anthropic · self-hosted"]
+    DC -->|"public :8080"| Pub["public listener<br/>e.g. Z.ai · Kimi · Mistral · Gemini"]
+    DC -->|"internal :8081"| Int["internal listener<br/>e.g. Anthropic · Vertex AI · self-hosted"]
   end
   tier --> wf --> model
 ```
