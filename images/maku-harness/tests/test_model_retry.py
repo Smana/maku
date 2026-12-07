@@ -25,6 +25,7 @@ import agent_run  # noqa: E402
 
 SITE = os.path.join(HERE, "site", "sitecustomize.py")
 ENVOY = b"upstream connect error or disconnect/reset before headers. reset reason: remote connection failure"
+RUN_TP = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 USAGE = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
 OK = json.dumps({"id": "x", "object": "chat.completion", "created": 0, "model": "m", "usage": USAGE,
                  "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}).encode()
@@ -36,9 +37,11 @@ FINISH = json.dumps({"id": "x", "object": "chat.completion", "created": 0, "mode
 class Gateway(http.server.BaseHTTPRequestHandler):
     """Answers each request with the next entry of `script`: a status, or "reset" to drop the connection."""
     script, hits, ok, delay = [], 0, OK, 0
+    traceparents = []
 
     def do_POST(self):
         self.rfile.read(int(self.headers["content-length"]))
+        Gateway.traceparents.append(self.headers.get("traceparent"))
         Gateway.hits += 1
         time.sleep(Gateway.delay)
         step = Gateway.script.pop(0) if Gateway.script else 200
@@ -212,7 +215,8 @@ class AgentServerTest(unittest.TestCase):
         cls.retry_log = os.path.join(tempfile.mkdtemp(), "retries")
         cls.patcher = mock.patch.object(agent_run, "RETRY_LOG", cls.retry_log)
         cls.patcher.start()
-        env = agent_run.server_env({k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
+        env = agent_run.server_env({**{k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+                                    "AGENT_RUN_TRACEPARENT": RUN_TP})
         cls.stderr = tempfile.TemporaryFile("w+")
         cls.server = subprocess.Popen(agent_run.SERVER_CMD, cwd=tempfile.mkdtemp(), env=env,
                                       stdout=subprocess.DEVNULL, stderr=cls.stderr)
@@ -236,6 +240,7 @@ class AgentServerTest(unittest.TestCase):
     def run_with(self, *script):
         open(self.retry_log, "w").close()
         Gateway.script, Gateway.hits, Gateway.ok = list(script), 0, FINISH
+        Gateway.traceparents = []
         env = {"MODEL": "agent-default", "LLM_BASE_URL": "http://127.0.0.1:%d/v1" % self.gateway.server_port,
                "MCP_URL": "http://127.0.0.1:1/mcp"}
         request = agent_run.build_request(env, "say done", "rules")
@@ -253,6 +258,11 @@ class AgentServerTest(unittest.TestCase):
         code, out = self.run_with(503)
         self.assertEqual((code, Gateway.hits), (0, 2), out)
         self.assertIn("agent-run summary: 1 steps, 1 model retries", out)
+
+    def test_model_calls_join_the_run_trace_without_agent_server_tracing(self):
+        code, out = self.run_with()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(Gateway.traceparents, [RUN_TP])
 
     def test_three_503s_end_the_run_with_the_same_error(self):
         code, out = self.run_with(503, 503, 503)

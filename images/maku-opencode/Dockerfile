@@ -78,6 +78,7 @@ COPY --chmod=0755 \
     images/maku-opencode/config.py \
     images/maku-opencode/role_config.py \
     images/maku-opencode/mcp_proxy.py \
+    images/maku-opencode/llm_proxy.py \
     images/maku-opencode/search.py \
     images/maku-opencode/opencode_driver.py \
     /opt/agent/

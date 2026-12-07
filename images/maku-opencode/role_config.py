@@ -130,6 +130,8 @@ def role_config(
     rules: str = "",
     mcp_proxy_url: str | None = None,
     cluster_proxy_url: str | None = None,
+    model_proxy_url: str | None = None,
+    light_proxy_url: str | None = None,
     test_paths: list[str] | None = None,
 ) -> dict:
     """Build a fresh OpenCode 2.3.0 V2 opencode.jsonc dictionary.
@@ -143,7 +145,7 @@ def role_config(
     effort = (env.get("LLM_REASONING_EFFORT") or "high").strip().lower()
     if effort not in EFFORT_VARIANTS:
         effort = "high"
-    base_url = (env.get("LLM_BASE_URL") or "http://127.0.0.1:4000/v1").strip()
+    base_url = (model_proxy_url or env.get("LLM_BASE_URL") or "http://127.0.0.1:4000/v1").strip()
     data_class = (env.get("DATA_CLASS") or "public").strip().lower()
     always_ask = env.get("OPENCODE_ALWAYS_ASK") == "1"
 
@@ -167,7 +169,7 @@ def role_config(
 
     providers = {"maku": provider}
 
-    light_base = (env.get("LIGHT_BASE_URL") or "").strip()
+    light_base = (light_proxy_url or env.get("LIGHT_BASE_URL") or "").strip()
     light_model = (env.get("LIGHT_MODEL") or "").strip()
     if light_base and light_model:
         light_provider: dict = {

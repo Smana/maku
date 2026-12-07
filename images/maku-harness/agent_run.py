@@ -240,7 +240,8 @@ def start_run_span(env: dict, exporter=None):
     sc = span.get_span_context()
     # lmnr's LaminarSpanContext: UUID-shaped ids; agent-server's spans parent on it.
     ctx = {"trace_id": str(uuid.UUID(int=sc.trace_id)), "span_id": str(uuid.UUID(int=sc.span_id)), "is_remote": True}
-    return span, provider, {"LMNR_SPAN_CONTEXT": json.dumps(ctx), "OTEL_BSP_SCHEDULE_DELAY": BSP_DELAY_MS}
+    return span, provider, {"LMNR_SPAN_CONTEXT": json.dumps(ctx), "OTEL_BSP_SCHEDULE_DELAY": BSP_DELAY_MS,
+                            "AGENT_RUN_TRACEPARENT": "00-%032x-%016x-01" % (sc.trace_id, sc.span_id)}
 
 
 def close_conversation(cid: str) -> None:

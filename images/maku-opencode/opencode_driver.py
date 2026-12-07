@@ -60,6 +60,8 @@ class OpenCodeDriver(HarnessDriver):
         terminal_file: str | None = None,
         mcp_proxy=None,
         cluster_proxy=None,
+        llm_proxy=None,
+        light_llm_proxy=None,
     ):
         self.env = dict(env)
         self.trace_env = dict(trace_env or {})
@@ -76,6 +78,8 @@ class OpenCodeDriver(HarnessDriver):
         self.paths: dict[str, str] = {}
         self.mcp_proxy = mcp_proxy
         self.cluster_proxy = cluster_proxy
+        self.llm_proxy = llm_proxy
+        self.light_llm_proxy = light_llm_proxy
         self._loop_events: list[dict] = []
         self._seen_event_ids: set[str] = set()
         self._stuck_pattern: str | None = None
@@ -87,10 +91,13 @@ class OpenCodeDriver(HarnessDriver):
         token = base64.b64encode(f"opencode:{self.password}".encode("utf-8")).decode("ascii")
         return "Basic " + token
 
+    def _traceparent(self) -> str | None:
+        return self.trace_env.get("AGENT_RUN_TRACEPARENT") or self.env.get("TRACEPARENT") or self.trace_env.get("TRACEPARENT")
+
     def _request(self, method: str, path: str, body: dict | None = None, timeout: float = 30) -> dict:
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Authorization": self._auth_header()}
-        tp = self.env.get("TRACEPARENT") or self.trace_env.get("TRACEPARENT")
+        tp = self._traceparent()
         if tp:
             headers["traceparent"] = tp
         ts = self.env.get("TRACESTATE") or self.trace_env.get("TRACESTATE")
@@ -132,7 +139,10 @@ class OpenCodeDriver(HarnessDriver):
                 import role_config
                 proxy_url = self.mcp_proxy.url if self.mcp_proxy is not None else None
                 cluster_url = self.cluster_proxy.url if self.cluster_proxy is not None else None
-                cfg = role_config.role_config(self.env, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url)
+                model_url = self.llm_proxy.url if self.llm_proxy is not None else None
+                light_url = self.light_llm_proxy.url if self.light_llm_proxy is not None else None
+                cfg = role_config.role_config(self.env, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url,
+                                              model_proxy_url=model_url, light_proxy_url=light_url)
             except ImportError:
                 cfg = {"update": "disable", "share": "disabled"}
         oc_config.write_config(self.paths["config"], cfg)
@@ -140,13 +150,14 @@ class OpenCodeDriver(HarnessDriver):
     def start(self) -> None:
         self.paths = oc_config.workspace_paths(self.root)
         self.password = oc_config.ensure_server_password(self.password_file)
+        traceparent = self._traceparent()
         if self.mcp_proxy is None and self.env.get("MCP_URL"):
             try:
                 import mcp_proxy as mp
                 self.mcp_proxy = mp.MCPCredentialProxy(
                     upstream_url=self.env["MCP_URL"],
                     token_file=self.env.get("MCP_TOKEN_FILE"),
-                    traceparent=self.env.get("TRACEPARENT"),
+                    traceparent=traceparent,
                     vision=self.env.get("SCREENSHOTS_VISION") == "1",
                 )
                 self.mcp_proxy.start()
@@ -159,9 +170,24 @@ class OpenCodeDriver(HarnessDriver):
                 self.cluster_proxy = mp.MCPCredentialProxy(
                     upstream_url=ct[0],
                     token_file=ct[1],
-                    traceparent=self.env.get("TRACEPARENT"),
+                    traceparent=traceparent,
                 )
                 self.cluster_proxy.start()
+            except ImportError:
+                pass
+        if self.llm_proxy is None and traceparent and self.env.get("LLM_BASE_URL"):
+            try:
+                import llm_proxy as lp
+                self.llm_proxy = lp.LLMTraceparentProxy(self.env["LLM_BASE_URL"], traceparent)
+                self.llm_proxy.start()
+            except ImportError:
+                pass
+        if (self.light_llm_proxy is None and traceparent
+                and self.env.get("LIGHT_BASE_URL") and self.env.get("LIGHT_MODEL")):
+            try:
+                import llm_proxy as lp
+                self.light_llm_proxy = lp.LLMTraceparentProxy(self.env["LIGHT_BASE_URL"], traceparent)
+                self.light_llm_proxy.start()
             except ImportError:
                 pass
         self._write_initial_config()
@@ -220,7 +246,10 @@ class OpenCodeDriver(HarnessDriver):
             import role_config
             proxy_url = self.mcp_proxy.url if self.mcp_proxy is not None else None
             cluster_url = self.cluster_proxy.url if self.cluster_proxy is not None else None
-            cfg = role_config.role_config(request.env, rules=request.rules, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url)
+            model_url = self.llm_proxy.url if self.llm_proxy is not None else None
+            light_url = self.light_llm_proxy.url if self.light_llm_proxy is not None else None
+            cfg = role_config.role_config(request.env, rules=request.rules, mcp_proxy_url=proxy_url, cluster_proxy_url=cluster_url,
+                                          model_proxy_url=model_url, light_proxy_url=light_url)
             self._write_initial_config(cfg)
             try:
                 self._request("POST", "/api/location/reload", timeout=5)
@@ -508,7 +537,7 @@ class OpenCodeDriver(HarnessDriver):
             self._event_tracer.flush()
 
     def stop(self, timeout: float = 10) -> str:
-        for proxy in (self.mcp_proxy, self.cluster_proxy):
+        for proxy in (self.mcp_proxy, self.cluster_proxy, self.llm_proxy, self.light_llm_proxy):
             if proxy is not None:
                 try:
                     proxy.stop()
