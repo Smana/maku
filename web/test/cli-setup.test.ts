@@ -91,6 +91,19 @@ describe("the CLI setup fold", () => {
     expect(d.querySelector(".cli-card")?.textContent).toBe("maku is not set up on this broker: it has no maku client.");
     expect(d.querySelector("button")).toBeNull();
   });
+  it("shows one command per coding agent when the broker serves the direct connection", async () => {
+    const { titles, code } = await open({ ...oidc, mcpURL: "https://rooms.priv.example/mcp", mcpClientID: "7788@agents" });
+    expect(titles.slice(0, 2)).toEqual(["Claude Code, no install", "OpenCode, no install"]);
+    expect(code[0]).toBe("claude mcp add --transport http --client-id 7788@agents --callback-port 8976 maku https://rooms.priv.example/mcp \\\n  && claude mcp login maku");
+    expect(code[1]).toContain(`"client_id": "7788@agents"`);
+    expect(code[1]).toContain(`"url": "https://rooms.priv.example/mcp"`);
+    expect(titles.slice(2)).toEqual(["Install", "Point it at this broker", "Sign in"]);
+  });
+
+  it("shows no direct command when the broker does not serve it", async () => {
+    const { titles } = await open(oidc);
+    expect(titles).toEqual(["Install", "Point it at this broker", "Sign in"]);
+  });
 });
 
 describe("a step's Copy button", () => {

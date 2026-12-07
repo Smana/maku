@@ -772,9 +772,24 @@ function continued(cmd: string, flags: [string, string][]): string {
 // text and inline code, never markup.
 interface SetupStep { title: string; code: string; before?: (string | { code: string })[]; after?: (string | { code: string })[] }
 
+// agentSteps is one step per coding agent that connects without a maku binary.
+function agentSteps(c: { mcpURL?: string; mcpClientID?: string }): SetupStep[] {
+  if (!c.mcpURL || !c.mcpClientID) return [];
+  const opencode = JSON.stringify({ mcp: { servers: { maku: { type: "remote", url: c.mcpURL,
+    oauth: { client_id: c.mcpClientID, callback_port: 8976, redirect_uri: "http://127.0.0.1:8976/callback" } } } } }, null, 2);
+  return [
+    { title: "Claude Code, no install",
+      code: `claude mcp add --transport http --client-id ${c.mcpClientID} --callback-port 8976 maku ${c.mcpURL} \\\n  && claude mcp login maku`,
+      after: ["Your browser opens to sign in. Approvals stay on this page."] },
+    { title: "OpenCode, no install", code: opencode,
+      before: ["Merge into opencode.jsonc, then run ", { code: "opencode mcp auth maku" }] },
+  ];
+}
+
 // setupSteps is what the fold shows for GET /api/roomctl's answer: a local broker's own
 // steps, an OIDC broker's three, or, with no maku client, nothing.
-function setupSteps(c: { url?: string; issuer?: string; clientID?: string; projectID?: string; version?: string; humanMode?: string }): SetupStep[] | undefined {
+function setupSteps(c: { url?: string; issuer?: string; clientID?: string; projectID?: string; version?: string; humanMode?: string; mcpURL?: string; mcpClientID?: string }): SetupStep[] | undefined {
+  const direct = agentSteps(c);
   const installStep: SetupStep = {
     title: "Install", code: installMaku(c.version),
     before: ["linux and macOS · amd64 and arm64 · checked against the release's sha256"],
@@ -784,8 +799,8 @@ function setupSteps(c: { url?: string; issuer?: string; clientID?: string; proje
       { title: "Point it at this broker", code: continued("maku configure", [["--url", `${c.url}`]]) },
       { title: "Start a run", code: continued("maku run", [["--repo", "<owner/name>"], ["--task", "'<what the run should do>'"]]) }];
   }
-  if (!c.clientID) return;
-  return [installStep,
+  if (!c.clientID) return direct.length > 0 ? direct : undefined;
+  return [...direct, installStep,
     { title: "Point it at this broker", code: continued("maku configure",
       [["--url", `${c.url}`], ["--issuer", `${c.issuer}`], ["--client-id", c.clientID], ["--project-id", `${c.projectID}`]]) },
     { title: "Sign in", code: "maku login",

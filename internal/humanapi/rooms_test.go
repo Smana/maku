@@ -321,3 +321,17 @@ func TestRoomRowsSkipsCoordinationViewForNonParents(t *testing.T) {
 		t.Fatalf("CoordinationViews.View called %d times for 1 parent + 3 non-parents, want 1", f.reads)
 	}
 }
+
+func TestSetupNamesTheDirectConnection(t *testing.T) {
+	on := setup(t, mcpDirectOn)
+	for _, path := range []string{"/api/roomctl", "/.well-known/maku"} {
+		_, _, body := getPath(t, on, path, header("dev"))
+		var got struct{ MCPURL, MCPClientID string }
+		if json.Unmarshal([]byte(body), &got) != nil || got.MCPURL != publicMCP+"/mcp" || got.MCPClientID != "maku-mcp" {
+			t.Fatalf("%s: %s", path, body)
+		}
+	}
+	if _, _, body := getPath(t, setup(t, mcpOn), "/api/roomctl", header("dev")); strings.Contains(body, "mcpURL") || strings.Contains(body, "mcpClientID") {
+		t.Fatalf("off: %s", body)
+	}
+}
