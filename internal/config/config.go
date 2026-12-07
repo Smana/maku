@@ -712,6 +712,15 @@ type MCPConfig struct {
 	SessionStart []string `json:"sessionStart,omitempty"`
 	// Start configures where the broker offers to start factory work from a coding session (UX3).
 	Start MCPStart `json:"start,omitzero"`
+	// Direct is the direct connection (no maku binary), off by default.
+	Direct MCPDirect `json:"direct,omitzero"`
+}
+
+// MCPDirect configures the public client whose access tokens may call /mcp directly.
+type MCPDirect struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// ClientIDFile holds the public client id and is read at use.
+	ClientIDFile string `json:"clientIDFile,omitempty"`
 }
 
 // MCPStart configures where the broker offers to start factory work from a coding session (UX3).
@@ -1489,6 +1498,9 @@ func (h HumanConfig) validate(system []string) []error {
 		if h.MCP.Enabled {
 			errs = append(errs, errors.New("human.mcp.enabled: mode local serves no /mcp: the loopback user has no token to present"))
 		}
+		if h.MCP.Direct.Enabled || h.MCP.Direct.ClientIDFile != "" {
+			errs = append(errs, errors.New("human.mcp.direct: mode local takes no direct connection: there is no IdP to sign in to"))
+		}
 		if len(h.MCP.Sponsored) > 0 {
 			errs = append(errs, errors.New("human.mcp.sponsored: mode local takes no sponsored principal"))
 		}
@@ -1527,6 +1539,19 @@ func (h HumanConfig) validate(system []string) []error {
 	}
 	if h.MCP.Enabled && h.RoomctlClientIDFile == "" {
 		errs = append(errs, errors.New("human.mcp.enabled: needs human.roomctlClientIDFile, since /mcp takes maku's tokens only"))
+	}
+	switch d := h.MCP.Direct; {
+	case !d.Enabled && d.ClientIDFile != "":
+		errs = append(errs, errors.New("human.mcp.direct.clientIDFile needs human.mcp.direct.enabled"))
+	case !d.Enabled:
+	case !h.MCP.Enabled:
+		errs = append(errs, errors.New("human.mcp.direct.enabled needs human.mcp.enabled: it is a second way in to /mcp"))
+	case d.ClientIDFile == "":
+		errs = append(errs, errors.New("human.mcp.direct.clientIDFile is required: /mcp accepts that client's tokens beside maku's"))
+	case d.ClientIDFile == h.RoomctlClientIDFile || d.ClientIDFile == h.ClientIDFile:
+		errs = append(errs, errors.New("human.mcp.direct.clientIDFile must differ from human.roomctlClientIDFile and human.clientIDFile: the client is its own"))
+	case h.EffectiveTokenUse() != TokenUseAccess:
+		errs = append(errs, errors.New("human.mcp.direct.enabled needs tokenUse access: an MCP client presents its access token, never an ID token"))
 	}
 	// The planner's two tools exist on /mcp alone, and its candidate set is the write check
 	// human.access carries: enabled without either is a switch that reads as on and answers every
