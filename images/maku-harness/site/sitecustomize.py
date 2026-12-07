@@ -106,6 +106,39 @@ def patch_traceparent(session_module, transport, trace) -> bool:
     return True
 
 
+def patch_model_traceparent(llm, trace) -> bool:
+    """Sends each model request with its current span's traceparent, else the run span's.
+
+    Agent-server tracing is off by default, so AGENT_RUN_TRACEPARENT keeps model calls under the
+    run without enabling content capture. With tracing on, the current span gives each call its
+    own parent. Headers are copied per call: no span or traceparent leaks into a later call."""
+    sync_call = getattr(llm, "_transport_call", None)
+    async_call = getattr(llm, "_atransport_call", None)
+    if sync_call is None or async_call is None:
+        print("agent-harness: model traceparent NOT applied: %s has no _transport_call or _atransport_call "
+              "(an SDK upgrade?); model-gateway spans stay separate roots" % llm.__name__,
+              file=sys.stderr, flush=True)
+        return False
+
+    def traced(kwargs):
+        tp = current_traceparent(trace) or os.environ.get("AGENT_RUN_TRACEPARENT")
+        if not tp:
+            return kwargs
+        out = dict(kwargs)
+        out["extra_headers"] = {**(kwargs.get("extra_headers") or {}), "traceparent": tp}
+        return out
+
+    def _transport_call(self, **kwargs):
+        return sync_call(self, **traced(kwargs))
+
+    async def _atransport_call(self, **kwargs):
+        return await async_call(self, **traced(kwargs))
+
+    llm._transport_call = _transport_call
+    llm._atransport_call = _atransport_call
+    return True
+
+
 BEARER_VARS = (("MCP_URL", "MCP_TOKEN_FILE"), ("CLUSTER_MCP_URL", "CLUSTER_MCP_TOKEN_FILE"))
 
 
@@ -424,12 +457,14 @@ def _install() -> None:
         patch_bearer(StreamableHTTPTransport)
     try:
         import openai
+        from opentelemetry import trace
         from openhands.sdk.llm.exceptions import LLMTimeoutError
         from openhands.sdk.llm.llm import LLM
     except ImportError as exc:
         print("agent-harness: #99 retry and prompt cache NOT applied: %s" % exc, file=sys.stderr, flush=True)
     else:
         patch_cache_breakpoints(LLM)
+        patch_model_traceparent(LLM, trace)
         patch_model_retry(LLM, openai)
         patch_timeout_retry(LLM, LLMTimeoutError)
     # Fail closed: unlike the patches above, which keep the run available, this one is a security

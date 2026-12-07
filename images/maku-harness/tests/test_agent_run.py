@@ -1121,6 +1121,7 @@ class TraceTest(unittest.TestCase):
         # agent-server's own root span becomes this span's child (Task 0.5)
         self.assertEqual(uuid.UUID(ctx["trace_id"]).int, got.context.trace_id)
         self.assertEqual(uuid.UUID(ctx["span_id"]).int, got.context.span_id)
+        self.assertEqual(extra["AGENT_RUN_TRACEPARENT"], "00-%032x-%016x-01" % (got.context.trace_id, got.context.span_id))
         self.assertEqual(extra["OTEL_BSP_SCHEDULE_DELAY"], agent_run.BSP_DELAY_MS)
 
     def test_no_or_a_bad_traceparent_starts_a_fresh_trace(self):
@@ -1138,12 +1139,13 @@ class TraceTest(unittest.TestCase):
         env = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://c:4318/v1/traces",
                "OTEL_ENDPOINT": "http://c:4318", "LMNR_PROJECT_API_KEY": "k", "LMNR_SPAN_CONTEXT": "{}",
                "OPENHANDS_OBSERVABILITY_PARENT_SPAN_CONTEXT": "{}", "OTEL_BSP_SCHEDULE_DELAY": "1000",
-               "TRACEPARENT": self.TP, "OH_SECRET_KEY": "k"}
+               "TRACEPARENT": self.TP, "AGENT_RUN_TRACEPARENT": self.TP, "OH_SECRET_KEY": "k"}
         for off in ({}, {"AGENT_TRACE_CONTENT": "0"}, {"AGENT_TRACE_CONTENT": "true"}):
             out = agent_run.server_env({**env, **off})
             for k in agent_run.AGENT_SERVER_TRACE_KEYS:
                 self.assertNotIn(k, out, (k, off))
             self.assertEqual(out["TRACEPARENT"], self.TP)  # the harness's MCP calls still carry it
+            self.assertEqual(out["AGENT_RUN_TRACEPARENT"], self.TP)  # model calls still join the run
         out = agent_run.server_env({**env, "AGENT_TRACE_CONTENT": "1"})
         for k in agent_run.AGENT_SERVER_TRACE_KEYS:
             self.assertEqual(out[k], env[k], k)

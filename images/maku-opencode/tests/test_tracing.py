@@ -157,9 +157,9 @@ class RealServerTracingTest(unittest.TestCase):
             self.assertEqual(step_spans[-1].attributes.get("gen_ai.usage.input_tokens"), 30)
             self.assertEqual(tool_spans[0].attributes.get("gen_ai.tool.name"), "shell")
 
-            # Model server received a W3C traceparent header.
+            # Model server received the run's W3C traceparent, not a valid header for another root.
             llm_tp = llm.headers[0].get("traceparent") or llm.headers[0].get("Traceparent") or ""
-            self.assertRegex(llm_tp, r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$")
+            self.assertEqual(llm_tp, traceparent)
         finally:
             d.stop(timeout=5)
 
