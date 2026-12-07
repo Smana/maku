@@ -95,7 +95,7 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+chatTasksPath, s.chatTasks)
 	}
 	if s.ChatDecide != nil {
-		mux.HandleFunc("POST "+chatDecidePath, s.chatActRoute(ChatDecide))
+		mux.HandleFunc("POST "+chatDecidePath, s.noMCPApproval(s.chatActRoute(ChatDecide)))
 	}
 	if s.ChatAct == nil {
 		return

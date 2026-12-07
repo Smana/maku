@@ -191,14 +191,20 @@ func (s *Server) sponsoredPrincipal(r *http.Request) (authn.Principal, bool) {
 // mcp is POST /mcp: one JSON-RPC message. Refusals before the message is read are HTTP statuses,
 // as on every route here; after it, JSON-RPC errors and tool errors.
 func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
+	if s.MCPDirect {
+		stripForwarded(r)
+	}
 	p, ok := s.sponsoredPrincipal(r)
 	if !ok {
-		if p, ok = s.principal(w, r); !ok {
+		auth := w
+		if s.MCPDirect {
+			auth = &challenged{ResponseWriter: w, challenge: s.mcpChallenge()}
+		}
+		if p, ok = s.principal(auth, r); !ok {
 			return
 		}
-		// Only maku's token drives the MCP server for a human: a web session never does, so
-		// nothing here carries the web UI's standing (P18), and no page reaches it with the cookie.
-		if cli := s.roomctlClient(); cli == "" || (s.WebClient != nil && cli == s.WebClient()) || p.ClientID != cli {
+		// Only maku's token, or the direct connection's, drives MCP for a human.
+		if !s.mcpAdmits(p) {
 			s.rejected(r.Context(), reasonMCPClient)
 			http.Error(w, reasonMCPClient, http.StatusForbidden)
 			return

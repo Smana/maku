@@ -185,6 +185,9 @@ type Server struct {
 	Dashboards []Dashboard
 	// MCP serves POST /mcp, the MCP server maku mcp relays (human.mcp.enabled). Off, /mcp is a 404.
 	MCP bool
+	// MCPDirect enables direct browser sign-in and its public bearer client.
+	MCPDirect bool
+	MCPClient func() string
 	// MCPObserver gives each /mcp request its span and each tool call its count on the mcp_*
 	// series; nil observes nothing. The older rooms_human_mcp_calls_total is counted either way.
 	MCPObserver *mcpobs.Observer
@@ -396,7 +399,7 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /api/coordinations/{task}/checkout", s.coordinationCheckoutRoute)
 		if s.CoordinationWrites != nil { // the factory's coordination routes, forwarded (v4 MR4, MR5)
 			mux.HandleFunc("PUT /api/coordinations/{task}/draft", s.coordinationDraftRoute)
-			mux.HandleFunc("POST /api/coordinations/{task}/confirmations", s.coordinationConfirmRoute)
+			mux.HandleFunc("POST /api/coordinations/{task}/confirmations", s.noMCPApproval(s.coordinationConfirmRoute))
 			mux.HandleFunc("POST /api/coordinations/{task}/recovery", s.coordinationRecoverRoute)
 		}
 	}
@@ -438,7 +441,7 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.SlackDecide != nil {
 		// POST only, one path, no cookie: the route has no CSRF surface because it has none.
-		mux.HandleFunc("POST "+slackDecidePath, s.slackDecide)
+		mux.HandleFunc("POST "+slackDecidePath, s.noMCPApproval(s.slackDecide))
 	}
 	if s.SlackStop != nil {
 		mux.HandleFunc("POST "+slackStopPath, s.slackStop)
@@ -463,6 +466,10 @@ func (s *Server) Routes() http.Handler {
 			w.Header().Set("Allow", http.MethodPost)
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		})
+		if s.MCPDirect {
+			mux.HandleFunc("GET "+mcpMetadataPath, s.mcpMetadata)
+			mux.HandleFunc("GET "+mcpMetadataPath+mcpResourceSuffix, s.mcpMetadata)
+		}
 	}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every response has a write deadline; a hijacked WebSocket's is cleared
