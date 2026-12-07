@@ -381,10 +381,40 @@ def cache_breakpoints(messages: list) -> None:
                     break
 
 
+def patch_native_anthropic_reasoning() -> None:
+    """Keeps OpenHands' OpenAI-style extra_body out of native Anthropic JSON while preserving effort."""
+    from litellm.llms.anthropic.chat.transformation import AnthropicConfig
+
+    if hasattr(AnthropicConfig, "_agent_run_transform_request"):
+        return
+    original = AnthropicConfig.transform_request
+
+    def transform_request(self, *args, **kwargs):
+        data = original(self, *args, **kwargs)
+        extra = data.pop("extra_body", None)
+        if not isinstance(extra, dict):
+            return data
+        effort = extra.pop("reasoning_effort", None)
+        data.update(extra)
+        if effort == "none":
+            data["thinking"] = {"type": "disabled"}
+            data.pop("output_config", None)
+        elif effort:
+            data["thinking"] = {"type": "adaptive"}
+            data["output_config"] = {**data.get("output_config", {}),
+                                     "effort": {"minimal": "low", "xhigh": "max"}.get(effort, effort)}
+        return data
+
+    AnthropicConfig._agent_run_transform_request = original
+    AnthropicConfig.transform_request = transform_request
+
+
 def patch_cache_breakpoints(llm) -> bool:
     """Wraps both model calls so the SDK's cache markers reach the gateway in its field. Native
     Anthropic calls keep their markers: LiteLLM places a tool message's directly on tool_result.
-    Only an internal run has markers (agent_run's supports_prompt_cache), so a public call is untouched."""
+    Their OpenAI-style extra_body becomes native thinking/output_config fields, not an invalid JSON
+    field. Only an internal run has markers (agent_run's supports_prompt_cache), so a public call
+    is untouched."""
     sync_call = getattr(llm, "_transport_call", None)
     async_call = getattr(llm, "_atransport_call", None)
     if sync_call is None or async_call is None:
@@ -392,6 +422,8 @@ def patch_cache_breakpoints(llm) -> bool:
               "SDK upgrade?); internal runs pay full input price every turn" % llm.__name__,
               file=sys.stderr, flush=True)
         return False
+
+    patch_native_anthropic_reasoning()
 
     def _transport_call(self, *, messages, **kwargs):
         if not self.model.startswith("anthropic/"):
