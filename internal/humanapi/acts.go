@@ -346,6 +346,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.retry(ctx, p, room, act)
 	case "answer":
 		ack.Result, why = a.answer(ctx, p, room, act)
+		if why == "" {
+			ev = a.recordAnswer(ctx, d, answerSource(via))
+		}
 	case "split":
 		ack.Result, why = a.split(ctx, p, room, act)
 	case "plan":
@@ -452,6 +455,21 @@ func (a *Actor) answer(ctx context.Context, p authn.Principal, room *v1alpha1.Ro
 		return envelope.Must(map[string]any{"result": res}), ""
 	}
 	return nil, res
+}
+
+func (a *Actor) recordAnswer(ctx context.Context, d envelope.Draft, source string) envelope.Event {
+	d.Type, d.Payload = envelope.StateChanged, envelope.StatePayload(stateAnswer, map[string]any{"source": source})
+	d, err := a.redacted(ctx, d)
+	if err == nil {
+		var ev envelope.Event
+		if ev, _, err = a.Log.Append(ctx, d); err == nil {
+			return ev
+		}
+	}
+	if a.Logger != nil {
+		a.Logger.WarnContext(ctx, "answer accepted, its room event not recorded", "room", d.RoomID, "source", source, "err", err)
+	}
+	return envelope.Event{}
 }
 
 // split forwards a room member's split decision (accept or decline) to POST /v1/tasks/{task}/splits

@@ -344,6 +344,10 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 	switch {
 	case i >= 0:
 		t = tools[i]
+	case c.Name == mcpwire.Cancel && !p.Sponsored:
+		t = s.cancelToolEntry()
+	case c.Name == mcpwire.Answer && !p.Sponsored:
+		t = s.answerToolEntry()
 	case c.Name == "handoff_check":
 		t = mcpTool{name: "handoff_check", call: s.handoffCheckTool}
 	case c.Name == "task_note" && !p.Sponsored:
@@ -359,6 +363,7 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 	obs.Room(roomArg(c.Arguments))
 	ctx, cancel := mcpContext(r)
 	defer cancel()
+	ctx = withMCPClient(ctx, readMCPClient(req.Params))
 	if msg := s.mcpChatScoped(p, c.Arguments); msg != "" {
 		// Before any tool runs, as a task or not: nothing is read for another provider's user.
 		s.writeTool(ctx, w, req.ID, t.name, nil, toolError(msg))
@@ -385,6 +390,20 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 // quoted; any other failure as "unavailable", since its text could echo a value.
 func (s *Server) writeTool(ctx context.Context, w http.ResponseWriter, id json.RawMessage, tool string, out any, err error) {
 	if err == nil {
+		if ir, ok := out.(inputRequired); ok {
+			res := map[string]any{"resultType": "input_required", "inputRequests": ir.requests}
+			if ir.state != "" {
+				res["requestState"] = ir.state
+			}
+			s.mcpCounted(ctx, tool, "ok")
+			mcpwire.Write(w, id, res, nil)
+			return
+		}
+		if th, ok := out.(taskHandle); ok {
+			s.mcpCounted(ctx, tool, "ok")
+			mcpwire.Write(w, id, map[string]any(th), nil)
+			return
+		}
 		var res map[string]any
 		if v, ok := out.(viewResult); ok {
 			res, err = mcpwire.ToolResultText(v.text, v.data)
