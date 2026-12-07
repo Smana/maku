@@ -667,6 +667,18 @@ func (c Config) RunID(r *v1alpha1.AgentRun) string {
 	return id
 }
 
+// harnessOf is r's effective harness: explicit spec.harness when set, else opencode when
+// images.opencode is configured (unless spec.image overrides the OpenHands image), else openhands.
+func (c Config) harnessOf(r *v1alpha1.AgentRun) string {
+	if r.Spec.Harness != "" {
+		return r.Spec.Harness
+	}
+	if c.Images.Opencode != "" && r.Spec.Image == "" {
+		return "opencode"
+	}
+	return "openhands"
+}
+
 // Invalid says why the controller refuses r, or "" when it accepts it (3a R6, R7).
 func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 	switch {

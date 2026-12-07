@@ -209,11 +209,12 @@ export async function mountLessonsPage(
     populateRepos([...listed, repo]);
   };
 
-  const pickRepoCard = (): HTMLElement => {
+  const pickRepoCard = (tab: "lessons" | "skills"): HTMLElement => {
     const card = el("section", { className: "lessons-empty" });
+    const what = tab === "skills" ? "run skills" : "lessons";
     card.append(
       el("h2", { textContent: "Pick a repository" }),
-      el("p", { textContent: "Choose one above, or type owner/name under Other repository to see its run skills." }),
+      el("p", { textContent: `Choose one above, or type owner/name under Other repository to see its ${what}.` }),
     );
     return card;
   };
@@ -700,7 +701,7 @@ export async function mountLessonsPage(
     if (!preserveNotice) setNotice("");
     if (currentTab === "skills") {
       if (!currentRepo) {
-        content.replaceChildren(pickRepoCard());
+        content.replaceChildren(pickRepoCard("skills"));
         return;
       }
       content.replaceChildren(renderLessonsSkeleton(3));
@@ -709,6 +710,10 @@ export async function mountLessonsPage(
       if (seq !== loadSeq) return;
       if (ok) keepRepoOption(currentRepo);
       else unselectUnlisted();
+      return;
+    }
+    if (!currentRepo) {
+      content.replaceChildren(pickRepoCard("lessons"));
       return;
     }
     // Clear previous repository state immediately on reload/switch so stale data or actions never linger.

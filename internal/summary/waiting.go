@@ -263,8 +263,15 @@ func Reasons() []string {
 
 const escalatedNext = "a maintainer comments `/factory retry` on the issue to run it again, or pushes to the branch"
 
+// escalatedNoIssueNext is an Escalated task's next step when it has no GitHub issue (e.g. a routine
+// or API task): commenting on an issue does not apply.
+const escalatedNoIssueNext = "a maintainer runs `maku retry` (or retries from the room) to run it again, or discards it"
+
 // capHeldNext is an Escalated task's next step when its task cap holds (TaskFacts.RetryHeld).
 const capHeldNext = "a maintainer comments `/factory retry deeper` when a deeper workflow is offered, or opens a new task with a higher cap: a plain retry would stop at the same cap"
+
+// capHeldNoIssueNext is capHeldNext when the task has no GitHub issue.
+const capHeldNoIssueNext = "a maintainer runs `maku retry --deeper` when a deeper workflow is offered, or discards it: a plain retry would stop at the same cap"
 
 // approveNext is an AwaitingHuman pull request's next step when a maintainer's approval returns it.
 const approveNext = "a maintainer reviews, then approves the current commit or closes the pull request on GitHub; the merger App merges that commit"
@@ -437,9 +444,16 @@ func waiting(f *envelope.TaskFacts, policyBot bool) (reason, next string) {
 			why = "the factory could not finish the task"
 		}
 		if next == "" {
-			next = escalatedNext
-			if f.RetryHeld { // F-4: a plain retry would stop at the same cap
+			hasIssue := f.Issue != nil && f.Issue.Number > 0
+			switch {
+			case f.RetryHeld && hasIssue: // F-4: a plain retry would stop at the same cap
 				next = capHeldNext
+			case f.RetryHeld:
+				next = capHeldNoIssueNext
+			case hasIssue:
+				next = escalatedNext
+			default:
+				next = escalatedNoIssueNext
 			}
 		}
 	default:

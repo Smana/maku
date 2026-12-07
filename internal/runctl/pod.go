@@ -173,7 +173,7 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if s.RoomRef != "" {
 		grace = roomGraceSeconds
 	}
-	isOpenCode := s.Harness == "opencode"
+	isOpenCode := c.harnessOf(r) == "opencode"
 	homeDir := "/home/openhands"
 	if isOpenCode {
 		homeDir = "/workspace/.opencode/home"

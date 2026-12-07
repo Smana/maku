@@ -87,14 +87,27 @@ func TestOpenCodeRunUsesItsOwnImageAndDriver(t *testing.T) {
 	if !mountedWorkspace {
 		t.Fatal("opencode room-bridge must mount workspace read-only at /workspace")
 	}
-	// Default (empty) and explicit openhands runs keep the OpenHands image and omit AGENT_HARNESS.
-	for _, h := range []string{"", "openhands"} {
-		def := Pod(run("run-abcdefgh", func(r *v1alpha1.AgentRun) { r.Spec.Harness = h }), c, testModel, "abcdefgh")
-		if def.Spec.Containers[0].Image != c.Images.Harness {
-			t.Fatalf("harness %q image = %q, want %q", h, def.Spec.Containers[0].Image, c.Images.Harness)
+	// When images.opencode is configured, an unset harness defaults to opencode.
+	def := Pod(run("run-abcdefgh"), c, testModel, "abcdefgh")
+	if def.Spec.Containers[0].Image != c.Images.Opencode {
+		t.Fatalf("default harness with opencode configured: image = %q, want %q", def.Spec.Containers[0].Image, c.Images.Opencode)
+	}
+	if got := harnessEnv(def)["AGENT_HARNESS"]; got != "opencode" {
+		t.Fatalf("default harness AGENT_HARNESS = %q, want opencode", got)
+	}
+	// Explicit openhands (and unset when images.opencode is empty) keeps the OpenHands image and omits AGENT_HARNESS.
+	noOC := c
+	noOC.Images.Opencode = ""
+	for _, tc := range []struct {
+		cfg Config
+		h   string
+	}{{c, "openhands"}, {noOC, ""}} {
+		oh := Pod(run("run-abcdefgh", func(r *v1alpha1.AgentRun) { r.Spec.Harness = tc.h }), tc.cfg, testModel, "abcdefgh")
+		if oh.Spec.Containers[0].Image != tc.cfg.Images.Harness {
+			t.Fatalf("harness %q image = %q, want %q", tc.h, oh.Spec.Containers[0].Image, tc.cfg.Images.Harness)
 		}
-		if _, ok := harnessEnv(def)["AGENT_HARNESS"]; ok {
-			t.Fatalf("harness %q should not set AGENT_HARNESS", h)
+		if _, ok := harnessEnv(oh)["AGENT_HARNESS"]; ok {
+			t.Fatalf("harness %q should not set AGENT_HARNESS", tc.h)
 		}
 	}
 }
