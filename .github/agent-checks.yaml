@@ -1,0 +1,13 @@
+# The CI's fast subset. The declaration comes from the default branch; the branch's mise.toml pins the tools.
+version: 1
+timeoutMinutes: 15
+tools: [go, "aqua:golangci/golangci-lint", "aqua:go-task/task"]
+definedBy: [mise.toml, go.mod, go.sum, .golangci.yaml, taskfile.yaml, .github/workflows/ci.yaml]
+steps:
+  - {name: build, run: go build ./..., ci: check, stopOnFailure: true}
+  - {name: lint, run: task lint, ci: check, stopOnFailure: true}
+  - {name: docs, run: task docs, ci: check}
+ciOnly:
+  - {check: check, part: "race tests, remaining static gates and MCP conformance", why: "CI runs the complete matrix; the sandbox has no Docker for the store tests"}
+  - {check: analyze, part: all, why: "CodeQL runs in GitHub Actions"}
+  - {check: harness-test, part: all, why: "the harness image test targets need Docker"}
