@@ -196,12 +196,19 @@ func (s *Server) writeSetup(w http.ResponseWriter, dashboards []Dashboard, roomA
 		RoomActs []string `json:"roomActs,omitempty"`
 		// Preset and TokenUse say how maku signs in (v4 D8): additive, so an older maku reads the
 		// zitadel answer it always did. Scopes and Audience are left out when empty.
-		Preset   string   `json:"preset"`
-		TokenUse string   `json:"tokenUse"`
-		Scopes   []string `json:"scopes,omitempty"`
-		Audience string   `json:"audience,omitempty"`
+		Preset      string   `json:"preset"`
+		TokenUse    string   `json:"tokenUse"`
+		Scopes      []string `json:"scopes,omitempty"`
+		Audience    string   `json:"audience,omitempty"`
+		MCPURL      string   `json:"mcpURL,omitempty"`
+		MCPClientID string   `json:"mcpClientID,omitempty"`
 	}{s.PublicURL, s.Issuer, read(s.RoomctlClient), read(s.ProjectID), version.Version, cmp.Or(s.HumanMode, config.HumanModeOIDC), dashboards, roomActs,
-		cmp.Or(s.Preset, config.PresetZITADEL), cmp.Or(s.TokenUse, config.TokenUseAccess), s.Scopes, read(s.Audience)})
+		cmp.Or(s.Preset, config.PresetZITADEL), cmp.Or(s.TokenUse, config.TokenUseAccess), s.Scopes, read(s.Audience), func() string {
+			if s.mcpClient() != "" {
+				return s.mcpResource()
+			}
+			return ""
+		}(), s.mcpClient()})
 }
 
 // roomRow is one row of GET /api/rooms.

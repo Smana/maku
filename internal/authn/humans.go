@@ -42,8 +42,8 @@ type HumanOptions struct {
 	// RolesClaim names the claim holding the groups, or an RFC 6901 pointer to it; "" is the
 	// zitadel preset's GroupNames.
 	RolesClaim string
-	// Web and CLI are the rooms clients: oauth2-proxy's, and maku's ("" until it has one).
-	Web, CLI func() string
+	// Web and CLI are the rooms clients. MCP is the direct connection's public bearer client.
+	Web, CLI, MCP func() string
 	// Origin is the only Origin a browser request may carry (T9).
 	Origin string
 	// RolesRefused counts a roles claim that gave no group, by a RolesClaim* reason. Optional.
@@ -63,6 +63,7 @@ type Humans struct {
 	audience func() string
 	web      func() string
 	maku     func() string // "" until phase 6
+	mcp      func() string // "" while human.mcp.direct is off
 	roles    string
 	origin   string
 	refused  func(ctx context.Context, reason string)
@@ -71,12 +72,12 @@ type Humans struct {
 // NewHumansWith authenticates the humans of one OIDC issuer, by o's token use and rules.
 func NewHumansWith(v *Verifier, o HumanOptions) *Humans {
 	none := func() string { return "" }
-	h := &Humans{v: v, use: o.TokenUse, zitadel: o.ZITADEL, audience: o.Audience, web: o.Web, maku: o.CLI,
+	h := &Humans{v: v, use: o.TokenUse, zitadel: o.ZITADEL, audience: o.Audience, web: o.Web, maku: o.CLI, mcp: o.MCP,
 		roles: o.RolesClaim, origin: o.Origin, refused: o.RolesRefused}
 	if h.use == "" {
 		h.use = TokenUseAccess
 	}
-	for _, f := range []*func() string{&h.audience, &h.web, &h.maku} {
+	for _, f := range []*func() string{&h.audience, &h.web, &h.maku, &h.mcp} {
 		if *f == nil {
 			*f = none
 		}
@@ -86,7 +87,13 @@ func NewHumansWith(v *Verifier, o HumanOptions) *Humans {
 
 // clients is the rooms clients' ids that are set.
 func (h *Humans) clients() []string {
-	return slices.DeleteFunc([]string{h.web(), h.maku()}, func(s string) bool { return s == "" })
+	return slices.DeleteFunc([]string{h.web(), h.maku(), h.mcp()}, func(s string) bool { return s == "" })
+}
+
+// bearerClients are access-token credentials: maku's and the direct connection's, never the web's.
+func (h *Humans) bearerClients() []string {
+	web := h.web()
+	return slices.DeleteFunc([]string{h.maku(), h.mcp()}, func(s string) bool { return s == "" || s == web })
 }
 
 // VerifyHuman checks an ID token. Under the zitadel preset (Ruling AS) its aud holds the project id
@@ -242,11 +249,12 @@ func (h *Humans) Authenticate(r *http.Request) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	// maku sends its own access token as the bearer (phase 6). An id equal to
-	// the web UI's would make that bearer a web session (review M5).
-	if cli := h.maku(); cli != "" && cli != h.web() {
-		if client, err := h.checkAccessClaims(c); err == nil && client == cli {
-			return h.principal(r.Context(), c, cli, c.ExpiresAt.Time, raw), nil
+	// maku and the direct connection's client send their own access token as the bearer.
+	if bearers := h.bearerClients(); len(bearers) > 0 {
+		if client, err := h.checkAccessClaims(c); err == nil && slices.Contains(bearers, client) {
+			if client != h.mcp() || c.AuthorizedParty == "" {
+				return h.principal(r.Context(), c, client, c.ExpiresAt.Time, raw), nil
+			}
 		}
 	}
 	idClient, err := h.checkIDClaims(c)
@@ -289,6 +297,9 @@ func (h *Humans) authenticateID(r *http.Request, raw string) (Principal, error) 
 	}
 	if cli := h.maku(); cli != "" && cli != h.web() && client == cli {
 		return h.principal(r.Context(), id, cli, id.ExpiresAt.Time, raw), nil
+	}
+	if mcp := h.mcp(); mcp != "" && client == mcp {
+		return Principal{}, fmt.Errorf("%w: the direct connection presents an access token", ErrUnauthenticated)
 	}
 	if access := r.Header.Get(ForwardedAccessHeader); access == "" || access == raw {
 		return Principal{}, fmt.Errorf("%w: a web session needs a distinct access token", ErrUnauthenticated)

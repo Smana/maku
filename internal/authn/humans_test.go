@@ -543,3 +543,69 @@ func TestHumansAuthenticateSingleVerificationPerToken(t *testing.T) {
 		t.Fatalf("maku bearer verified JWT %d times, want 1", keyLookups)
 	}
 }
+
+const mcpClient = "maku-mcp-client"
+
+func (s signer) humansWithMCP() *Humans {
+	return NewHumansWith(s.verifier(), HumanOptions{TokenUse: TokenUseAccess, ZITADEL: true, Audience: func() string { return project },
+		Web: func() string { return webClient }, CLI: func() string { return cliClient }, MCP: func() string { return mcpClient }, Origin: uiOrigin})
+}
+
+func TestHumansMCPClient(t *testing.T) {
+	s := newSigner(t)
+	h := s.humansWithMCP()
+	aud := []string{mcpClient, project}
+	for name, tc := range map[string]struct {
+		humans  *Humans
+		token   string
+		wantErr error
+		client  string
+	}{
+		"its access token":                {h, s.accessToken(t, "2918", aud, mcpClient, []string{"agents-member"}, time.Hour), nil, mcpClient},
+		"maku's access token, as before":  {h, s.accessToken(t, "2918", []string{cliClient, project}, cliClient, nil, time.Hour), nil, cliClient},
+		"a token for another resource":    {h, s.accessToken(t, "2918", []string{mcpClient, "another-project"}, mcpClient, nil, time.Hour), ErrUnauthenticated, ""},
+		"another app of the project":      {h, s.accessToken(t, "2918", []string{"other-app", project}, "other-app", nil, time.Hour), ErrUnauthenticated, ""},
+		"its token before it is declared": {s.humans(project, cliClient), s.accessToken(t, "2918", aud, mcpClient, nil, time.Hour), ErrUnauthenticated, ""},
+		"its ID token is no credential":   {h, s.humanToken(t, "2918", aud, mcpClient, nil, time.Hour), ErrUnauthenticated, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := tc.humans.Authenticate(request(t, tc.token))
+			if tc.wantErr == nil {
+				if err != nil || p.ClientID != tc.client || p.ID != "human:2918" {
+					t.Fatalf("principal %+v, err %v", p, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("admitted as %+v", p)
+			}
+		})
+	}
+	same := NewHumansWith(s.verifier(), HumanOptions{TokenUse: TokenUseAccess, ZITADEL: true, Audience: func() string { return project },
+		Web: func() string { return webClient }, MCP: func() string { return webClient }, Origin: uiOrigin})
+	if p, err := same.Authenticate(request(t, s.accessToken(t, "2918", []string{webClient, project}, webClient, nil, time.Hour))); err == nil {
+		t.Fatalf("an MCP client id equal to the web client's made a bearer a principal: %+v", p)
+	}
+}
+
+func TestHumansMCPClientIgnoresForwardedHeaders(t *testing.T) {
+	s := newSigner(t)
+	h := s.humansWithMCP()
+	token := s.accessToken(t, "2918", []string{mcpClient, project}, mcpClient, []string{"agents-member"}, time.Hour)
+	want, err := h.Authenticate(request(t, token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"X-Forwarded-Access-Token", "X-Forwarded-User", "X-Forwarded-Email", "X-Forwarded-Groups",
+		"X-Forwarded-Preferred-Username", "X-Auth-Request-User", "X-Auth-Request-Email", "X-Auth-Request-Groups",
+		"X-Auth-Request-Preferred-Username", "X-Auth-Request-Access-Token"} {
+		t.Run(name, func(t *testing.T) {
+			r := request(t, token)
+			r.Header.Set(name, "agents-admin")
+			got, err := h.Authenticate(r)
+			if err != nil || got.ID != want.ID || got.ClientID != want.ClientID || !slices.Equal(got.Groups, want.Groups) {
+				t.Fatalf("with %s: %+v, %v; want %+v", name, got, err, want)
+			}
+		})
+	}
+}

@@ -605,7 +605,7 @@ func humanServer(cfg config.Config, humans humanapi.Authenticator, rooms client.
 		ProjectID: projectID, Audience: audience, Preset: h.EffectivePreset(), TokenUse: h.EffectiveTokenUse(), Scopes: h.Scopes,
 		FactoryPrincipal: fconfig.PrincipalFactory,
 		Rooms:            rooms, Namespace: ns, Log: roomLog, Hub: hub, Runs: runs, Actor: actor, Metrics: m, UI: ui.FS, Logger: log,
-		MCP: h.MCP.Enabled, Needs: h.NeedsEnabled(), StartDefault: startDefault, StartExcept: startExcept,
+		MCP: h.MCP.Enabled, MCPDirect: h.MCP.Direct.Enabled, MCPClient: mcpClientFile(h), Needs: h.NeedsEnabled(), StartDefault: startDefault, StartExcept: startExcept,
 		Dashboards: dashboards, RoomActs: h.EffectiveRoomActs(), Unsafe: cfg.EffectiveUnsafe(),
 		FactoryInstall: factoryInstall(cfg)}, nil
 }

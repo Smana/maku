@@ -75,7 +75,7 @@ broker:
   human:
     mode: oidc
     # issuer, jwksURL, clientIDFile, projectIDFile, origin, groups, access ... (internal/config)
-    # mcp: {enabled, start: {default: true, except: []}, sponsored: [...]} serves /mcp (docs/cli.md).
+    # mcp: {enabled, direct: {enabled}, start: {default: true, except: []}, sponsored: [...]} serves /mcp.
     # Deprecated (use broker.chat below; removed in the next minor):
     # slackLink / slackDecide / slackStop / slackRetry / slackAnswer / slackIntents.
   # Consolidated chat providers and shared Tier-1 intent classifier (v5 §7.1, human.chat).
@@ -217,6 +217,7 @@ broker:
       web: web-client-id
       cli: cli-client-id
       project: project-id
+      mcp: mcp-client-id
   # The Secret (key ca.crt) of the CA that signs the factory's api certificate, mounted at
   # /etc/room-broker/factory-ca and read on every run request. Empty: the system roots.
   factoryCA:

@@ -88,13 +88,15 @@ down does not stop the broker: until it answers, humans are refused.
 broker:
   oidc:
     existingSecret: room-broker-oidc
-    keys: {web: web-client-id, cli: cli-client-id, project: project-id}
+    keys: {web: web-client-id, cli: cli-client-id, mcp: mcp-client-id, project: project-id}
 ```
 
 The chart mounts the Secret at `/etc/room-broker/oidc`. It fills `human.clientIDFile`,
 `human.roomctlClientIDFile` and, under `zitadel`, `human.projectIDFile` with their paths, wherever
 the human block leaves them unset. A path the block sets wins. The ids are read at use, so a
 rotated Secret needs no restart.
+
+The direct MCP connection uses a fourth, distinct public client in the same project. Create a Native application with authorization code and PKCE, authentication method None, JWT access tokens, and both `http://localhost:8976/callback` and `http://127.0.0.1:8976/callback`. Store its id as `mcp-client-id`, enable `human.mcp.direct`, and use token use `access`. Its tokens never approve a merge, push, or spend.
 
 ### The factory: `config.api`
 

@@ -727,6 +727,10 @@ ogen="$(helm template ap . -n agent-system "${imgs[@]}" "${oidcv[@]}" --set brok
   --set broker.human.preset=generic --set broker.human.rolesClaim=groups --set broker.human.clientIDFile=/c --set broker.oidc.keys.cli=maku)"
 out="$ogen"
 ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.clientIDFile == "/c" and .human.roomctlClientIDFile == "/etc/room-broker/oidc/maku" and (.human | has("projectIDFile") | not))' 'a set clientIDFile wins; generic takes no projectIDFile; a renamed key is followed'
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${oidcv[@]}" --set broker.oidc.existingSecret=room-broker-oidc --set broker.human.mcp.enabled=true --set broker.human.mcp.direct.enabled=true)"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.mcp.direct.enabled and .human.mcp.direct.clientIDFile == "/etc/room-broker/oidc/mcp-client-id")' 'broker.oidc.keys.mcp fills the direct connection client id'
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${oidcv[@]}" --set broker.oidc.existingSecret=room-broker-oidc --set broker.human.mcp.enabled=true)"
+ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | (.human.mcp | has("direct") | not)' 'direct off renders no direct block'
 out="$(helm template ap . -n agent-system "${imgs[@]}" "${oidcv[@]}" --set broker.human.clientIDFile=/c --set broker.human.projectIDFile=/p)"
 ynone 'select(.kind=="Deployment") | .spec.template.spec.volumes[] | select(.name == "oidc")' 'no broker.oidc, no oidc volume'
 if helm template ap . -n x -f values-quickstart.yaml "${imgs[@]}" --set broker.oidc.existingSecret=x >/dev/null 2>&1; then

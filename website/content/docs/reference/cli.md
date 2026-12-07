@@ -205,7 +205,15 @@ directly; no token is pasted):
 claude mcp add --scope user maku -- maku mcp    # Claude Code; any agent that runs a stdio MCP server works
 ```
 
-- The broker's operator turns `/mcp` on (`human.mcp.enabled`). Off, every call answers `mcp_off`. `/mcp` accepts `maku`'s own token only (`mcp_needs_maku`; an older broker's `mcp_needs_roomctl` is translated).
+When the broker enables the direct connection, Claude Code and OpenCode can instead use its `/mcp` URL and public client ID without installing `maku`:
+
+```bash
+claude mcp add --transport http --client-id <client-id> --callback-port 8976 maku https://rooms.example/mcp
+claude mcp login maku
+```
+
+For OpenCode, add a remote `mcp.servers.maku` entry with that URL and `oauth: {client_id, callback_port: 8976, redirect_uri: "http://127.0.0.1:8976/callback"}`, then run `opencode mcp auth maku`. The room list's setup fold shows both configurations filled in for your broker.
+- The broker's operator turns `/mcp` on (`human.mcp.enabled`). Off, every call answers `mcp_off`. `/mcp` accepts `maku`'s own token and, when the direct connection is on, its dedicated public client's token; a web session is refused (`mcp_needs_maku`; an older broker's `mcp_needs_roomctl` is translated).
 - **Six tools by default**, always listed in this order regardless of broker switches:
 
 | Tool | Where | Input | What it does |

@@ -4,6 +4,9 @@ web front door (rooms-web-proxy), never to the broker; the Slack surface is POST
 nothing else. TLS is the gateway's or the Ingress's: no Certificate is rendered here. */ -}}
 {{- $x := .Values.expose -}}
 {{- $on := include "afumbrella.exposed" . | fromJson -}}
+{{- $mcpH := dig "broker" "human" "mcp" dict .Values.maku -}}
+{{- $direct := and $on.web (dig "direct" "enabled" false $mcpH) -}}
+{{- $directPaths := list "/mcp" "/.well-known/oauth-protected-resource" "/.well-known/oauth-protected-resource/mcp" -}}
 {{- $surfaces := list -}}
 {{- if $on.web -}}
 {{- $surfaces = append $surfaces (dict "key" "web" "name" "rooms-web" "service" "rooms-web-proxy" "port" 80 "path" "/" "exact" false) -}}
@@ -25,6 +28,21 @@ spec:
   parentRefs: {{- toYaml ($s.parentRefs | default $x.httproute.parentRefs) | nindent 4 }}
   hostnames: {{- toYaml $s.hostnames | nindent 4 }}
   rules:
+    {{- if and $direct (eq .key "web") }}
+    # Direct MCP calls trust the bearer alone; all other paths keep the web front door.
+    - matches:
+        {{- range $directPaths }}
+        - path: {type: Exact, value: {{ . }}}
+        {{- end }}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: {{- include "afumbrella.identityHeaders" $ | nindent 14 }}
+      backendRefs:
+        - name: room-broker
+          port: 8080
+      timeouts: {request: 60s}
+    {{- end }}
     {{- if .exact }}
     # Exactly POST /slack/events: every other path and method on this host is the gateway's 404.
     - matches:
@@ -69,6 +87,17 @@ spec:
     - host: {{ . }}
       http:
         paths:
+          {{- if and $direct (eq $svc.key "web") }}
+          # Ingress cannot strip forwarded headers here; the broker strips them on /mcp.
+          {{- range $directPaths }}
+          - path: {{ . }}
+            pathType: Exact
+            backend:
+              service:
+                name: room-broker
+                port: {number: 8080}
+          {{- end }}
+          {{- end }}
           {{- if $svc.exact }}
           # Ingress has no method match: the Slack App answers anything but POST with 405.
           {{- end }}

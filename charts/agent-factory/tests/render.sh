@@ -902,6 +902,12 @@ jkind HTTPRoute 'select(.metadata.name == "rooms-web") | .spec.parentRefs == [{"
 jkind HTTPRoute 'select(.metadata.name == "factory-slack-events") | (.spec.parentRefs == [{"name": "public", "namespace": "infra", "sectionName": "factory-slack"}] and .spec.hostnames == ["factory-slack.example.test"] and .spec.rules == [{"matches": [{"path": {"type": "Exact", "value": "/slack/events"}, "method": "POST"}], "backendRefs": [{"name": "factory-slack-app", "port": 8080}]}])' 'the Slack route: its own parentRefs, Exact POST /slack/events, factory-slack-app:8080, nothing else'
 out="$(helm template af . -n maku "${exw[@]}" --set-json 'expose.httproute.timeouts={"request":"0s"}')"
 jkind HTTPRoute 'select(.metadata.name == "rooms-web") | .spec.rules[0].timeouts == {"request": "0s"}' 'expose.httproute.timeouts reaches the web route'
+dx=("${exw[@]}" --set maku.broker.human.mcp.enabled=true --set maku.broker.human.mcp.direct.enabled=true)
+out="$(helm template af . -n maku "${dx[@]}")"
+jkind HTTPRoute 'select(.metadata.name == "rooms-web") | ((.spec.rules | length) == 2 and .spec.rules[0].backendRefs == [{"name":"room-broker","port":8080}] and (.spec.rules[0].matches | length) == 3 and .spec.rules[0].timeouts == {"request":"60s"} and .spec.rules[1].backendRefs == [{"name":"rooms-web-proxy","port":80}])' 'direct: /mcp and its metadata bypass the web proxy'
+jkind HTTPRoute 'select(.metadata.name == "rooms-web") | (.spec.rules[0].filters[0].requestHeaderModifier.remove | length) == 13' 'direct: the gateway strips identity headers too'
+out="$(helm template af . -n maku "${dx[@]}" --set expose.mode=ingress --set expose.web.className=nginx)"
+jkind Ingress 'select(.metadata.name == "rooms-web") | ((.spec.rules[0].http.paths | length) == 4 and .spec.rules[0].http.paths[0].backend.service.name == "room-broker" and .spec.rules[0].http.paths[3].backend.service.name == "rooms-web-proxy")' 'direct: the Ingress has the same three bypass paths'
 ynone 'select(.kind == "HTTPRoute" and .metadata.name == "factory-slack-events") | .kind' 'the Slack surface renders without slack.enabled'
 exi=("${exs[@]}" --set expose.mode=ingress --set expose.ingress.className=nginx --set expose.slack.className=public
      --set-json 'expose.ingress.annotations={"cert-manager.io/cluster-issuer":"letsencrypt","a":"common"}'

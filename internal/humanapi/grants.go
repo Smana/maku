@@ -107,8 +107,8 @@ func (s *Server) grantRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.HandleFunc("GET /api/approval-memory/grants/{id}", s.grantDetail)
 	mux.HandleFunc("GET /api/approval-memory/export", s.exportGrants)
 	mux.HandleFunc("POST /api/approval-memory/preview", s.previewGrant)
-	mux.HandleFunc("POST /api/approval-memory/grants", s.createGrant)
-	mux.HandleFunc("POST /api/approval-memory/grants/{id}/{action}", s.moveGrant)
+	mux.HandleFunc("POST /api/approval-memory/grants", s.noMCPApproval(s.createGrant))
+	mux.HandleFunc("POST /api/approval-memory/grants/{id}/{action}", s.noMCPApproval(s.moveGrant))
 }
 
 // repoStanding is what p may do on repository: read it, write it (a maintainer), or neither. An

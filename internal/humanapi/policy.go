@@ -108,10 +108,10 @@ func (s *Server) policyRoutes(mux *http.ServeMux, index http.Handler) {
 	mux.HandleFunc("GET /api/policy/policies", s.policyList)
 	mux.HandleFunc("GET /api/policy/policies/{name}", s.policyGet)
 	mux.HandleFunc("POST /api/policy/policies/{name}/preview", s.policyPolicyPreview)
-	mux.HandleFunc("POST /api/policy/promotions", s.requestPromotion)
-	mux.HandleFunc("POST /api/policy/promotions/{id}", s.movePromotion)
-	mux.HandleFunc("POST /api/policy/exceptions", s.requestException)
-	mux.HandleFunc("POST /api/policy/exceptions/{id}", s.decideException)
+	mux.HandleFunc("POST /api/policy/promotions", s.noMCPApproval(s.requestPromotion))
+	mux.HandleFunc("POST /api/policy/promotions/{id}", s.noMCPApproval(s.movePromotion))
+	mux.HandleFunc("POST /api/policy/exceptions", s.noMCPApproval(s.requestException))
+	mux.HandleFunc("POST /api/policy/exceptions/{id}", s.noMCPApproval(s.decideException))
 }
 
 // policyCaller is a human with a token: a machine reads and records nothing here.

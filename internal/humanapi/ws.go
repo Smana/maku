@@ -411,6 +411,13 @@ func (v *viewer) act(f wire.ClientFrame) wire.ServerFrame {
 		logAct(v.life, v.s.log(), v.p, v.id, act, f.ClientSeq, ack)
 		return ack
 	}
+	if v.s.isMCPClient(v.p) {
+		var a Action
+		if json.Unmarshal(f.Action, &a) == nil && a.Kind == "decide" {
+			v.s.rejected(v.life, reasonMCPNoApproval)
+			return refuse(reasonMCPNoApproval)
+		}
+	}
 	if v.s.Actor == nil {
 		return refuse(wire.ReasonNotPermitted)
 	}
