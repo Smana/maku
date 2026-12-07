@@ -457,7 +457,15 @@ func (a *Actor) answer(ctx context.Context, p authn.Principal, room *v1alpha1.Ro
 	return nil, res
 }
 
+// RecordAnswer appends the source marker for an answer accepted outside room acts.
+func (a *Actor) RecordAnswer(ctx context.Context, room, actor, session, source string) envelope.Event {
+	return a.recordAnswer(ctx, envelope.Draft{RoomID: room, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: actor}, Origin: envelope.OriginClient, OriginClient: actor + ":" + session, OriginSeq: 1}, source)
+}
+
 func (a *Actor) recordAnswer(ctx context.Context, d envelope.Draft, source string) envelope.Event {
+	if a.Log == nil {
+		return envelope.Event{}
+	}
 	d.Type, d.Payload = envelope.StateChanged, envelope.StatePayload(stateAnswer, map[string]any{"source": source})
 	d, err := a.redacted(ctx, d)
 	if err == nil {

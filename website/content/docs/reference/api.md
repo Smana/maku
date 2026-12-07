@@ -897,6 +897,10 @@ With `human.mcp.direct.enabled`, `/mcp` also accepts access tokens issued to `hu
 
 A direct-connection token approves nothing. Every merge, push, or spend approval route—including approval-memory grants, policy promotions and exceptions, coordination confirmations, chat and Slack decisions, and the room WebSocket decide act—answers `403 mcp_no_approval`, counted in `maku_rooms_rejected_actions_total{reason="mcp_no_approval"}`.
 
+The broker lists `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, and `handoff` first. `start` takes `{id, repository, workflow?}` and files through the same core as the web start after developer confirmation. `answer` and `cancel` similarly require the developer's answer. On 2026-07-28, an interim answer is `resultType: "input_required"` with `inputRequests`; the retry carries `inputResponses`.
+
+`wait` returns a 2026-07-28 task handle when the client declares `io.modelcontextprotocol/tasks`, the 2025-11-25 `{task}` shape when passed a task parameter, or a bounded result within 50 seconds. Modern clients poll `tasks/get`; `tasks/cancel` stops following without cancelling the Maku task. A question answered through a form is recorded in the room with source `form`; text relayed by an agent is `relayed`.
+
 It keeps no session: each `POST` holds one JSON-RPC message and gets its answer as JSON, so either
 replica answers any request. No `GET` stream and no `DELETE` (`405`), no batch, a body of at most
 128 KiB (`413`). A notification is `202`. Each person makes 10 requests a second, burst 20, per

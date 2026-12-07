@@ -366,6 +366,9 @@ function toolRow(c: Call): HTMLElement {
   return d;
 }
 
+// ANSWER_SOURCES are the closed source labels rendered in the room timeline.
+const ANSWER_SOURCES: Record<string,string> = { form:"in a form, from a coding agent", relayed:"relayed by a coding agent", web:"on this page", slack:"in Slack" };
+
 // marker renders a state_changed or turn as one slim timeline line.
 function marker(ev: RoomEvent): HTMLElement {
   const p = ev.payload ?? {};
@@ -387,6 +390,11 @@ function marker(ev: RoomEvent): HTMLElement {
     case "room_phase":
       text = `room ${String(p.phase ?? "?").toLowerCase()}${p.reason ? ": " + p.reason : ""}`;
       break;
+    case "answer": {
+      const how=ANSWER_SOURCES[String(p.source ?? "")];
+      text=how ? `question answered · ${how}` : "question answered";
+      break;
+    }
     case "run_requested":
       text = `run requested: ${p.role ?? "?"}${p.via ? " via " + p.via : ""}${usedNotes(p.consumed, "")}`;
       break;
