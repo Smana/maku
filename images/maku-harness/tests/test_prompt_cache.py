@@ -98,6 +98,26 @@ class BreakpointsTest(unittest.TestCase):
         self.site.cache_breakpoints(messages)
         self.assertEqual(messages, before)
 
+    def test_empty_text_part_is_never_marked(self):
+        messages = [{"role": "tool", "tool_call_id": "c", "cache_control": {"type": "ephemeral"},
+                     "content": [{"type": "text", "text": "a"}, {"type": "text", "text": ""}]}]
+        self.site.cache_breakpoints(messages)
+        self.assertEqual(messages[0]["content"], [
+            {"type": "text", "text": "a", "prompt_cache_breakpoint": BREAKPOINT},
+            {"type": "text", "text": ""},
+        ])
+
+    def test_empty_part_marker_is_dropped(self):
+        messages = [{"role": "tool", "tool_call_id": "c",
+                     "content": [{"type": "text", "text": "", "cache_control": {"type": "ephemeral"}}]}]
+        self.site.cache_breakpoints(messages)
+        self.assertEqual(messages[0]["content"], [{"type": "text", "text": ""}])
+
+    def test_empty_string_content_marker_is_dropped(self):
+        messages = [{"role": "tool", "tool_call_id": "c", "cache_control": {"type": "ephemeral"}, "content": ""}]
+        self.site.cache_breakpoints(messages)
+        self.assertEqual(messages[0], {"role": "tool", "tool_call_id": "c", "content": ""})
+
 
 class WireTest(unittest.TestCase):
     """What leaves the harness, through litellm, for the gateway to convert."""

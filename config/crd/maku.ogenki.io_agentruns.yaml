@@ -133,7 +133,7 @@ spec:
                 - message: egress is immutable
                   rule: self == oldSelf
               harness:
-                default: openhands
+                default: opencode
                 enum:
                 - openhands
                 - opencode

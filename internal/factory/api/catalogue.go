@@ -65,8 +65,11 @@ func (s *Server) catalogueRepositories(w http.ResponseWriter, r *http.Request) {
 		if s.PrivateRefused != nil && s.PrivateRefused(name) && !cfg.RepositoryFor(name).PrivateCodeAcknowledged() {
 			continue
 		}
-		if broker { // v2 D7: another factory's repositories are not this one's to list
-			keep[i] = s.Owned != nil && s.Owned(name)
+		if s.Owned != nil && !s.Owned(name) { // v2 D7: another factory's repositories are not this one's to list
+			continue
+		}
+		if broker {
+			keep[i] = s.Owned != nil
 			continue
 		}
 		if sp != nil {

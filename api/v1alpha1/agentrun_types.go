@@ -86,7 +86,7 @@ type AgentRunSpec struct {
 	// +optional
 	Budget AgentRunBudget `json:"budget,omitzero"`
 	// +kubebuilder:validation:Enum=openhands;opencode
-	// +kubebuilder:default=openhands
+	// +kubebuilder:default=opencode
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="harness is immutable"
 	Harness string `json:"harness,omitempty"`

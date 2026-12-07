@@ -316,23 +316,36 @@ def patch_timeout_retry(llm, timeout_error) -> bool:
 BREAKPOINT = {"mode": "explicit"}
 
 
+def _cacheable_part(part) -> bool:
+    """Anthropic rejects cache_control on empty text blocks (HTTP 400)."""
+    if not isinstance(part, dict):
+        return False
+    return part.get("type") != "text" or bool(part.get("text"))
+
+
 def cache_breakpoints(messages: list) -> None:
     """Rewrites the SDK's Anthropic `cache_control` markers, in place, as the OpenAI text-part field
     `prompt_cache_breakpoint`: the only marker agentgateway 1.6 carries from Chat Completions to
     Anthropic Messages; it drops `cache_control`. The SDK puts a tool message's marker on the
-    message (litellm#6422), and 1.6 reads it only on a part, so it moves to the last one."""
+    message (litellm#6422), and 1.6 reads it only on a part, so it moves to the last cacheable one."""
     for message in messages:
         marked = message.pop("cache_control", None) is not None
         content = message.get("content")
         if marked and isinstance(content, str):
+            if not content:
+                continue
             content = message["content"] = [{"type": "text", "text": content}]
         if not isinstance(content, list):
             continue
         for part in content:
             if isinstance(part, dict) and part.pop("cache_control", None) is not None:
-                part["prompt_cache_breakpoint"] = BREAKPOINT
-        if marked and content and isinstance(content[-1], dict):
-            content[-1]["prompt_cache_breakpoint"] = BREAKPOINT
+                if _cacheable_part(part):
+                    part["prompt_cache_breakpoint"] = BREAKPOINT
+        if marked:
+            for part in reversed(content):
+                if _cacheable_part(part):
+                    part["prompt_cache_breakpoint"] = BREAKPOINT
+                    break
 
 
 def patch_cache_breakpoints(llm) -> bool:

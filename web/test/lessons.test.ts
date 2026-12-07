@@ -683,4 +683,17 @@ describe("repository picker fallback", () => {
     await mountLessonsPage(app, get as unknown as typeof fetch, "");
     expect(get.mock.calls.map((c) => c[0])).not.toContain("/api/rooms");
   });
+
+  it("shows Pick a repository on the lessons tab instead of fetching with an empty repo", async () => {
+    const get = vi.fn(async (url: string) => {
+      if (url === "/api/handoffs/repositories") return jsonResp({ repositories: [] });
+      if (url === "/api/rooms") return jsonResp([]);
+      return jsonResp({}, 404);
+    });
+    const app = document.createElement("div");
+    await mountLessonsPage(app, get as unknown as typeof fetch, "");
+    expect(get.mock.calls.map((c) => c[0]).filter((u) => u.startsWith("/api/lessons"))).toEqual([]);
+    expect(app.textContent).toContain("Pick a repository");
+    expect(app.textContent).not.toContain("Couldn't load lessons");
+  });
 });

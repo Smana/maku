@@ -243,6 +243,10 @@ func TestCatalogueRepositoriesAdmitTheBroker(t *testing.T) {
 	}{
 		"the broker lists every owned served repository": {"system-with-sub", "/v1/catalogue", func(r string) bool { return r != "Smana/fenced" }, http.StatusOK,
 			`{"repositories":["` + coordOther + `","` + coordPrimary + `"]}`},
+		"a human caller keeps owned readable repositories": {"human", "/v1/catalogue", func(r string) bool { return r != "Smana/fenced" }, http.StatusOK,
+			`{"repositories":["` + coordPrimary + `"]}`},
+		"a human caller omits fenced readable repositories": {"human", "/v1/catalogue", func(r string) bool { return r != coordPrimary }, http.StatusOK,
+			`{"repositories":[]}`},
 		"no fence, the broker lists none":                {"system-with-sub", "/v1/catalogue", nil, http.StatusOK, `{"repositories":[]}`},
 		"another system principal":                       {"machine", "/v1/catalogue", nil, http.StatusForbidden, `"human_only"`},
 		"a sponsored system:broker":                      {"sponsored-broker", "/v1/catalogue", nil, http.StatusForbidden, `"human_only"`},
