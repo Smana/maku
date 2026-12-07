@@ -136,7 +136,7 @@ class WireTest(unittest.TestCase):
         self.base_url = "http://127.0.0.1:%d/v1" % server.server_port
         Gateway.bodies = []
 
-    def send(self, data_class, run=lambda llm, m: llm.completion(messages=m)):
+    def send(self, data_class, run=lambda llm, m: llm.completion(messages=m), tool_output="output"):
         from openhands.sdk import LLM, Message, TextContent
         from openhands.sdk.llm import MessageToolCall
 
@@ -147,7 +147,7 @@ class WireTest(unittest.TestCase):
             Message(role="system", content=[TextContent(text="system prompt")]),
             Message(role="user", content=[TextContent(text="task")]),
             Message(role="assistant", content=[], tool_calls=[call]),
-            Message(role="tool", tool_call_id="c1", name="terminal", content=[TextContent(text="output")]),
+            Message(role="tool", tool_call_id="c1", name="terminal", content=[TextContent(text=tool_output)]),
         ])
         self.assertEqual(len(Gateway.bodies), 1)
         return Gateway.bodies[0]["messages"]
@@ -161,6 +161,14 @@ class WireTest(unittest.TestCase):
 
     def test_an_internal_call_carries_the_breakpoints(self):
         self.assert_breakpoints(self.send("internal"))
+
+    def test_an_empty_tool_result_carries_no_breakpoint(self):
+        messages = self.send("internal", tool_output="")
+        self.assertEqual(messages[-1]["content"], [{"type": "text", "text": ""}])
+        marked = [(m["role"], p["text"]) for m in messages if isinstance(m.get("content"), list)
+                  for p in m["content"] if p.get("prompt_cache_breakpoint") == BREAKPOINT]
+        self.assertEqual(marked, [("system", "system prompt")])
+        self.assertNotIn("cache_control", json.dumps(messages))
 
     def test_agent_servers_async_path_carries_them(self):
         self.assert_breakpoints(self.send("internal", run=lambda llm, m: asyncio.run(llm.agenerate(messages=m))))
