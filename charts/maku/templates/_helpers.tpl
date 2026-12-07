@@ -504,6 +504,9 @@ go to another endpoint, or another key to the gateway.
 {{- if not $h.clientIDFile }}{{ $_ := set $h "clientIDFile" (printf "/etc/room-broker/oidc/%s" .keys.web) }}{{ end -}}
 {{- if not $h.roomctlClientIDFile }}{{ $_ := set $h "roomctlClientIDFile" (printf "/etc/room-broker/oidc/%s" .keys.cli) }}{{ end -}}
 {{- if and (has ($h.preset | default "zitadel") (list "zitadel")) (not $h.projectIDFile) }}{{ $_ := set $h "projectIDFile" (printf "/etc/room-broker/oidc/%s" .keys.project) }}{{ end -}}
+{{- $mcp := $h.mcp | default dict -}}
+{{- $direct := $mcp.direct | default dict -}}
+{{- if and $direct.enabled (not $direct.clientIDFile) }}{{ $_ := set $direct "clientIDFile" (printf "/etc/room-broker/oidc/%s" (.keys.mcp | default "mcp-client-id")) }}{{ $_ := set $mcp "direct" $direct }}{{ $_ := set $h "mcp" $mcp }}{{ end -}}
 {{- end -}}
 {{- end -}}
 {{- $chat := include "ap.chat" . | fromJson -}}

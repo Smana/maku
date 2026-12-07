@@ -1,0 +1,39 @@
+{{- include "afumbrella.gate" . -}}
+{{- $on := include "afumbrella.exposed" . | fromJson -}}
+{{- $mcpH := dig "broker" "human" "mcp" dict .Values.maku -}}
+{{- $direct := and $on.web (dig "direct" "enabled" false $mcpH) -}}
+{{- if $direct -}}
+{{- $mode := include "afumbrella.makuNetMode" . -}}
+{{- $x := .Values.expose -}}
+{{- if eq $mode "kubernetes" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: room-broker-from-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: room-broker}
+  policyTypes: [Ingress]
+  ingress:
+    {{- with $x.networkPolicy.from }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports: [{port: 8080, protocol: TCP}]
+    {{- end }}
+{{- else if eq $mode "cilium" }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: room-broker-from-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "afumbrella.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: room-broker}
+  ingress:
+    - fromEntities: {{- toYaml $x.networkPolicy.cilium.fromEntities | nindent 8 }}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+{{- end }}
+{{- end }}

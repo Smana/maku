@@ -59,6 +59,12 @@
                       "items": {"type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}
                     }
                   }
+                },
+                "direct": {
+                  "description": "The direct MCP connection: /mcp also accepts this client's access tokens.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {"enabled": {"type": "boolean"}, "clientIDFile": {"type": "string"}}
                 }
               }
             },
@@ -184,7 +190,8 @@
               "properties": {
                 "web": {"type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$"},
                 "cli": {"type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$"},
-                "project": {"type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$"}
+                "project": {"type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$"},
+                "mcp": {"type": "string", "minLength": 1, "pattern": "^[-._a-zA-Z0-9]+$"}
               }
             }
           }
