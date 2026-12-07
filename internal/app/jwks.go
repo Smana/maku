@@ -179,7 +179,7 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 		}
 		humans = authn.NewHumansWith(hv, authn.HumanOptions{TokenUse: h.EffectiveTokenUse(),
 			ZITADEL: h.EffectivePreset() == config.PresetZITADEL, Audience: humanAudience(h), RolesClaim: h.RolesClaim,
-			Web: idFile(h.ClientIDFile), CLI: idFile(h.RoomctlClientIDFile), Origin: h.Origin, RolesRefused: refused})
+			Web: idFile(h.ClientIDFile), CLI: idFile(h.RoomctlClientIDFile), MCP: mcpClientFile(h), Origin: h.Origin, RolesRefused: refused})
 	}
 	var sponsored *authn.Sponsored
 	if len(h.MCP.Sponsored) > 0 {
@@ -187,8 +187,8 @@ func authenticators(ctx context.Context, cfg config.Config, m *metrics.Set, buil
 		for _, sp := range h.MCP.Sponsored {
 			clients = append(clients, authn.SponsoredClient{Name: sp.Name, ClientID: idFile(sp.ClientIDFile)})
 		}
-		web, maku := idFile(h.ClientIDFile), idFile(h.RoomctlClientIDFile)
-		sponsored = &authn.Sponsored{V: hv, Clients: clients, Exclude: func() []string { return []string{web(), maku()} },
+		web, maku, mcp := idFile(h.ClientIDFile), idFile(h.RoomctlClientIDFile), mcpClientFile(h)
+		sponsored = &authn.Sponsored{V: hv, Clients: clients, Exclude: func() []string { return []string{web(), maku(), mcp()} },
 			Audience: humanAudience(h), ClientClaim: h.MCP.SponsoredClientClaim, Generic: h.EffectivePreset() == config.PresetGeneric}
 	}
 	return auth{runs: runs, systems: authn.NewSystems(sys, cfg.SystemPrincipals), humans: humans, verifiers: all,
@@ -206,6 +206,14 @@ func humanAudience(h config.HumanConfig) func() string {
 	}
 	aud := h.Audience
 	return func() string { return aud }
+}
+
+// mcpClientFile reads the direct connection's client id, or returns empty while it is off.
+func mcpClientFile(h config.HumanConfig) func() string {
+	if !h.MCP.Direct.Enabled {
+		return func() string { return "" }
+	}
+	return idFile(h.MCP.Direct.ClientIDFile)
 }
 
 // idFile reads an id from a mounted file on every call, so an id the IdP mints
