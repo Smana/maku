@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -346,5 +345,3 @@ func task28(view taskView, resultType string, result map[string]any) map[string]
 	}
 	return out
 }
-
-var errNotAWait = errors.New("humanapi: not a wait task")
