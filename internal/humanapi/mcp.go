@@ -406,11 +406,12 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 			mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: t.name + " does not run as a task"})
 			return
 		}
-		if t.name == mcpwire.Wait {
+		switch t.name {
+		case mcpwire.Wait:
 			s.startWait(ctx, w, req.ID, p, c.Arguments, c.Task)
-		} else if t.name == "run_create" {
+		case "run_create":
 			s.startRun(ctx, w, req.ID, p, c.Arguments, c.Task)
-		} else {
+		default:
 			s.startTail(ctx, w, req.ID, p, c.Arguments, c.Task)
 		}
 		return

@@ -89,10 +89,6 @@ func formRequest(message string, required []string, props map[string]any) map[st
 		"requestedSchema": map[string]any{"type": "object", "required": required, "properties": props}}}
 }
 
-func urlRequest(message, link string) map[string]any {
-	return map[string]any{"method": "elicitation/create", "params": map[string]any{"mode": "url", "message": message, "url": link}}
-}
-
 type formAnswer struct {
 	Action  string                     `json:"action"`
 	Content map[string]json.RawMessage `json:"content"`

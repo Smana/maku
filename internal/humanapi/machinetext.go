@@ -19,6 +19,7 @@ const (
 	ViaMCPForm = "mcp_form"
 )
 
+// Answer sources are the closed labels recorded on accepted answers.
 const (
 	SourceForm    = "form"
 	SourceRelayed = "relayed"

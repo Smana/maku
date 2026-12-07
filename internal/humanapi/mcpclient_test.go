@@ -15,7 +15,6 @@ import (
 var (
 	formCaps = map[string]any{"elicitation": map[string]any{"form": map[string]any{}, "url": map[string]any{}}}
 	taskCaps = map[string]any{"elicitation": map[string]any{"form": map[string]any{}, "url": map[string]any{}}, "extensions": map[string]any{extTasks: map[string]any{}}}
-	noCaps   = map[string]any{}
 )
 
 func rpc28(t *testing.T, e env, h http.Header, method string, params map[string]any, caps map[string]any) (int, map[string]any) {
