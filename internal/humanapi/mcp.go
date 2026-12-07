@@ -46,7 +46,7 @@ var mcpModern = []string{"2026-07-28"}
 // removed or moved out of the core, which a per-request request finds unknown.
 const mcpDiscoverMethod = "server/discover"
 
-var mcpLegacyOnly = []string{"initialize", "ping", "tasks/get", "tasks/result"}
+var mcpLegacyOnly = []string{"initialize", "ping", "tasks/result"}
 
 // reasonMCPClient refuses /mcp to any token but maku's.
 const reasonMCPClient = "mcp_needs_maku"
@@ -69,6 +69,25 @@ func mcpInstructionsFor(p authn.Principal) string {
 // mcpTimeout bounds a /mcp call, strictly under oauth2-proxy's 30 s: a call that outlives the proxy
 // has acted, yet the client sees a 502 and retries it.
 const mcpTimeout = 25 * time.Second
+
+const (
+	mcpDirectWait    = 50 * time.Second
+	mcpDirectTimeout = 55 * time.Second
+	mcpProxiedWait   = 20 * time.Second
+)
+
+func (s *Server) mcpTimeoutFor(tool string) time.Duration {
+	if s.MCPDirect && tool == mcpwire.Wait {
+		return mcpDirectTimeout
+	}
+	return mcpTimeout
+}
+func (s *Server) waitBound() time.Duration {
+	if s.MCPDirect {
+		return mcpDirectWait
+	}
+	return mcpProxiedWait
+}
 
 // mcpContext is a /mcp call's context, within mcpTimeout.
 func mcpContext(r *http.Request) (context.Context, context.CancelFunc) {
@@ -102,9 +121,8 @@ func (e toolError) Error() string { return string(e) }
 // declared; a sponsored principal's as sponsoredTools gives it.
 func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 	all := []mcpTool{
-		s.handoffToolEntry(),
-		s.inboxToolEntry(),
-		s.taskToolEntry(),
+		s.startToolEntry(), s.waitToolEntry(), s.answerToolEntry(), s.cancelToolEntry(),
+		s.taskToolEntry(), s.inboxToolEntry(), s.handoffToolEntry(),
 		{name: "rooms_list", call: s.roomsList,
 			description: "The factory rooms you can read, as a table to show as it is (text), and one row each as structuredContent: its state (queued, running, waiting_for_human, done, failed, stopped), " +
 				"phase, the task's issue, title, phase, reason and PR, what waits for you (needsYou) and its url. access says why the list may be short. " +
@@ -274,6 +292,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.tasksResult(ctx, w, req, p)
 		}
+	case "tasks/cancel", "tasks/update":
+		if _, ok := taskParams(w, req, p, s.now()); ok {
+			mcpwire.Write(w, req.ID, map[string]any{"resultType": "complete"}, nil)
+		}
 	default:
 		mcpNoMethod(w, req, modern)
 	}
@@ -309,6 +331,7 @@ func (s *Server) mcpDiscover(w http.ResponseWriter, req mcpwire.Request, p authn
 	caps := map[string]any{"tools": map[string]bool{"listChanged": false}}
 	if !p.Sponsored {
 		caps["prompts"] = map[string]bool{"listChanged": false}
+		caps["extensions"] = map[string]any{extTasks: map[string]any{}}
 	}
 	mcpwire.WriteList(w, req.ID, map[string]any{
 		"supportedVersions": mcpwire.Supported(mcpProtocols, mcpModern),
@@ -348,6 +371,10 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 		t = s.cancelToolEntry()
 	case c.Name == mcpwire.Answer && !p.Sponsored:
 		t = s.answerToolEntry()
+	case c.Name == mcpwire.Wait && !p.Sponsored:
+		t = s.waitToolEntry()
+	case c.Name == mcpwire.Start && !p.Sponsored:
+		t = s.startToolEntry()
 	case c.Name == "handoff_check":
 		t = mcpTool{name: "handoff_check", call: s.handoffCheckTool}
 	case c.Name == "task_note" && !p.Sponsored:
@@ -361,7 +388,11 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 	obs := mcpobs.From(r.Context())
 	obs.Tool(t.name)
 	obs.Room(roomArg(c.Arguments))
-	ctx, cancel := mcpContext(r)
+	bound := s.mcpTimeoutFor(t.name)
+	ctx, cancel := context.WithTimeout(r.Context(), bound)
+	if bound > mcpTimeout {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(bound + 5*time.Second))
+	}
 	defer cancel()
 	ctx = withMCPClient(ctx, readMCPClient(req.Params))
 	if msg := s.mcpChatScoped(p, c.Arguments); msg != "" {
@@ -375,7 +406,9 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 			mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.MethodNotFound, Message: t.name + " does not run as a task"})
 			return
 		}
-		if t.name == "run_create" {
+		if t.name == mcpwire.Wait {
+			s.startWait(ctx, w, req.ID, p, c.Arguments, c.Task)
+		} else if t.name == "run_create" {
 			s.startRun(ctx, w, req.ID, p, c.Arguments, c.Task)
 		} else {
 			s.startTail(ctx, w, req.ID, p, c.Arguments, c.Task)
