@@ -78,6 +78,15 @@ Three facts could not be confirmed from documentation. Slice 3 starts with a spi
 
 If (1) is "no" for a client, that client stays on the relay and the spec is unchanged. If (3) is "yes", slice 3 strips or refuses those headers on `/mcp` before anything else ships.
 
+#### Spike results (2026-12-07)
+
+| # | Question | Answer |
+|---|---|---|
+| 1a | Claude Code, pre-registered client | **Yes.** `claude mcp add --transport http --client-id 402896515170829688 --callback-port 8976 maku-spike http://127.0.0.1:8765/mcp`, then `claude mcp login maku-spike`; `claude mcp list` reported connected. The callback port was fixed at 8976 and both loopback forms were registered; the issuer-observed form was not logged. The JWT's `iss` was the configured issuer, `client_id` was the spike client, and `aud` contained both that client and the project; the token had no `scope` claim. Version 2.1.337. |
+| 1b | OpenCode, pre-registered client | **Yes.** The `mcp.servers.maku-spike` remote entry used `oauth: {client_id: "402896515170829688", scope: "openid profile email offline_access urn:zitadel:iam:org:project:id:388252679236747629:aud", callback_port: 8976, redirect_uri: "http://127.0.0.1:8976/callback"}`; `opencode mcp auth maku-spike` then `opencode mcp list` reported connected. Its JWT had the same issuer, `client_id` and audience properties, and no `scope` claim. Version 2.3.2. |
+| 2 | Tasks shape Claude Code speaks to a server offering both | **Connection shape measured; tool-call shape not measured.** Claude Code sent 2026-07-28 `server/discover` and `tools/list`, declaring form and URL elicitation but no tasks extension. OpenCode sent 2025-11-25 `initialize` and `tools/list`, declaring form and URL elicitation and roots, but no tasks. Neither model-backed `tools/call` probe ran: Claude's isolated configuration had no model login, and OpenCode's model provider refused the request for insufficient credits. No task parameter or tasks extension is inferred from these results. |
+| 3 | Forwarded identity header reaching a trusting handler | The code audit found only `ForwardedAccessHeader` (`X-Forwarded-Access-Token`), read by `internal/authn/humans.go`; no production handler reads the other forwarded identity headers. The authenticated live-header matrix was not run. Slice 3 strips all ten headers on `/mcp` either way. |
+
 ## Architecture and contracts
 
 ### Protocol generations (D10)
