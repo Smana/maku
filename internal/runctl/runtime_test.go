@@ -30,7 +30,7 @@ func TestARunTakesItsRuntimeImageWhenAllowed(t *testing.T) {
 	if p := Pod(run("run-aaaaaaaa", withImage), c, testModel, "aaaaaaaa"); p.Spec.Containers[0].Image != jvmImage {
 		t.Errorf("harness image %q", p.Spec.Containers[0].Image)
 	}
-	if p := Pod(run("run-aaaaaaaa"), c, testModel, "aaaaaaaa"); p.Spec.Containers[0].Image != c.Images.Harness {
-		t.Errorf("default image %q", p.Spec.Containers[0].Image)
+	if p := Pod(run("run-aaaaaaaa"), c, testModel, "aaaaaaaa"); p.Spec.Containers[0].Image != c.Images.Opencode {
+		t.Errorf("default image %q, want %q", p.Spec.Containers[0].Image, c.Images.Opencode)
 	}
 }

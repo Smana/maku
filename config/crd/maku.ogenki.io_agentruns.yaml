@@ -133,7 +133,8 @@ spec:
                 - message: egress is immutable
                   rule: self == oldSelf
               harness:
-                default: opencode
+                description: Harness selects the run's harness; unset uses opencode
+                  when images.opencode is configured, else openhands.
                 enum:
                 - openhands
                 - opencode
