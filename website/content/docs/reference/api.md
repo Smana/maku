@@ -893,6 +893,10 @@ above applies first. Then it takes tokens from the CLI's client (`human.roomctlC
 web UI's standing: any other token is `403 mcp_needs_maku`, counted in
 `maku_rooms_rejected_actions_total`.
 
+With `human.mcp.direct.enabled`, `/mcp` also accepts access tokens issued to `human.mcp.direct.clientIDFile`. Anonymous or invalid calls answer `401` with `WWW-Authenticate: Bearer resource_metadata="<public URL>/.well-known/oauth-protected-resource/mcp", scope="…"`. The two metadata routes answer `{resource, authorization_servers, scopes_supported, bearer_methods_supported: ["header"]}` without authentication. The direct path drops every forwarded identity header and trusts the bearer alone.
+
+A direct-connection token approves nothing. Every merge, push, or spend approval route—including approval-memory grants, policy promotions and exceptions, coordination confirmations, chat and Slack decisions, and the room WebSocket decide act—answers `403 mcp_no_approval`, counted in `maku_rooms_rejected_actions_total{reason="mcp_no_approval"}`.
+
 It keeps no session: each `POST` holds one JSON-RPC message and gets its answer as JSON, so either
 replica answers any request. No `GET` stream and no `DELETE` (`405`), no batch, a body of at most
 128 KiB (`413`). A notification is `202`. Each person makes 10 requests a second, burst 20, per

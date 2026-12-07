@@ -33,8 +33,7 @@ flowchart LR
 
 Each hop inside the cluster is plain HTTP, inside the default-deny policies.
 
-No route ever targets `room-broker` itself, on any port: `:8080` would skip the front door, and
-`:8443` and the ops port `:9090` (`/metrics`, `/preflight`) are in-cluster only. With
+Except for the direct MCP paths below, no route targets `room-broker` itself: the web UI and its API stay behind the front door. `:8443` and the ops port `:9090` (`/metrics`, `/preflight`) are in-cluster only. With
 `maku.preflight.enabled` and `maku-factory.preflight.enabled`, the preflight's `exposure` check reads
 the HTTPRoutes, GRPCRoutes, TLSRoutes (at each version the cluster serves) and Ingresses, and fails,
 `broker_exposed_around_proxy`, on any that does. It also catches a request mirror or a backendRef
@@ -102,6 +101,8 @@ for a team that routes it itself.
 |---|---|---|
 | web | `rooms-web`: `PathPrefix /` to `rooms-web-proxy:80`, removing the thirteen headers below; `timeouts` when set | `rooms-web`: `Prefix /` to `rooms-web-proxy:80` |
 | slack | `factory-slack-events`: `Exact /slack/events` with `method: POST` to `factory-slack-app:8080`. Every other path and method is the gateway's 404 | `factory-slack-events`: `pathType: Exact` `/slack/events`. Ingress has no method match: the Slack App answers anything but `POST` with 405 |
+
+With `maku.broker.human.mcp.direct.enabled`, three `Exact` paths precede the web rule: `/mcp`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. They go directly to `room-broker:8080`, with a 60-second HTTPRoute timeout. The direct network policy admits the gateway on that port; everything else still uses the web front door.
 
 The web route removes these request headers by exact name, because Gateway API's `remove` takes no
 wildcards:
