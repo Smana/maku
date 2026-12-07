@@ -158,10 +158,14 @@ def build_request(
 
     effort = env.get("LLM_REASONING_EFFORT", "high")
     api_key = _api_key(env) if env.get("LLM_API_KEY_FILE") else placeholder_key
+    internal = env.get("DATA_CLASS") == "internal"
+    provider = "anthropic/" if internal else "openai/"
+    base_url = env["LLM_BASE_URL"].removesuffix("/v1") if internal else env["LLM_BASE_URL"]
     llm = LLM(
-        model="openai/" + env["MODEL"],
-        base_url=env["LLM_BASE_URL"],
+        model=provider + env["MODEL"],
+        base_url=base_url,
         api_key=api_key,
+        **({"extra_headers": {"Authorization": "Bearer " + api_key}} if internal else {}),
         usage_id="agent",
         num_retries=0,
         input_cost_per_token=float(env.get("LLM_INPUT_USD_PER_MTOK", default_input_usd)) / 1e6,

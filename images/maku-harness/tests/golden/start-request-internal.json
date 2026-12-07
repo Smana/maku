@@ -50,7 +50,7 @@
    "api_key": "injected-by-identity-proxy",
    "api_mode": "auto",
    "auth_type": "api_key",
-   "base_url": "http://127.0.0.1:4000/v1",
+   "base_url": "http://127.0.0.1:4000",
    "caching_prompt": true,
    "capability_overrides": {
     "supports_prompt_cache": true
@@ -59,6 +59,9 @@
    "drop_params": true,
    "enable_encrypted_reasoning": true,
    "extended_thinking_budget": 200000,
+   "extra_headers": {
+    "Authorization": "Bearer injected-by-identity-proxy"
+   },
    "input_cost_per_token": 1.4e-06,
    "is_subscription": false,
    "litellm_extra_body": {
@@ -67,7 +70,7 @@
    "log_completions": false,
    "log_completions_folder": "logs/completions",
    "max_message_chars": 30000,
-   "model": "openai/agent-default",
+   "model": "anthropic/agent-default",
    "native_tool_calling": true,
    "num_retries": 0,
    "openrouter_app_name": "OpenHands",

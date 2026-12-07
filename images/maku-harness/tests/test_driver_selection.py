@@ -49,6 +49,8 @@ class DriverSelectionTest(unittest.TestCase):
         self.assertFalse(pub["autotitle"])
 
         internal = agent_run.build_request(INTERNAL_ENV, "triage incident", "internal rules")
+        self.assertEqual(internal["agent"]["llm"]["model"], "anthropic/agent-default")
+        self.assertEqual(internal["agent"]["llm"]["base_url"], "http://127.0.0.1:4000")
         self.assertEqual(internal["agent"]["llm"]["capability_overrides"], {"supports_prompt_cache": True})
         self.assertEqual(internal["agent"]["condenser"]["max_size"], openhands_driver.CONDENSER_MAX_SIZE)
         self.assertEqual(internal["agent"]["condenser"]["keep_first"], openhands_driver.CONDENSER_KEEP_FIRST)
