@@ -169,6 +169,8 @@ class WireTest(unittest.TestCase):
         return Gateway.bodies[0]
 
     def assert_breakpoints(self, body):
+        self.assertNotIn("extra_body", body)
+        self.assertEqual(body.get("output_config", {}).get("effort"), "high")
         self.assertNotIn("prompt_cache_breakpoint", json.dumps(body))
         self.assertEqual(body["system"][0].get("cache_control"), CACHE_CONTROL)
         result = body["messages"][-1]["content"][0]
@@ -182,6 +184,7 @@ class WireTest(unittest.TestCase):
 
     def test_an_empty_tool_result_keeps_its_breakpoint_on_the_tool_result(self):
         body = self.send("internal", tool_output="")
+        self.assertNotIn("extra_body", body)
         self.assertEqual(body["system"][0].get("cache_control"), CACHE_CONTROL)
         result = body["messages"][-1]["content"][0]
         self.assertEqual(result["type"], "tool_result")
