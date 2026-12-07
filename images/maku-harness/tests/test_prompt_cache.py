@@ -1,10 +1,11 @@
 """Anthropic prompt caching on internal runs.
 
-The SDK marks its breakpoints with Anthropic's `cache_control`, but agentgateway 1.6 converts a Chat
-Completions request to Messages from the OpenAI field only: a text part's
-`prompt_cache_breakpoint: {"mode": "explicit"}` becomes `cache_control: {"type": "ephemeral"}`
-(golden test prompt-cache-breakpoint.anthropic.snap), and `cache_control` is dropped. Drives the
-SDK's real LLM, as agent-run configures it, against a stand-in gateway that records each body.
+The SDK marks its breakpoints with Anthropic's `cache_control`. Internal calls use LiteLLM's native
+Anthropic Messages transport, which places a tool message's marker directly on `tool_result`, not
+inside its content, including when the content is empty. The OpenAI transport adapter rewrites a
+text part's marker as `prompt_cache_breakpoint: {"mode": "explicit"}` for agentgateway's Completions
+conversion. Drives the SDK's real LLM, as agent-run configures it, against a stand-in gateway that
+records each body.
 """
 import asyncio
 import http.server
@@ -25,21 +26,30 @@ import agent_run  # noqa: E402
 
 SITE = os.path.join(HERE, "site", "sitecustomize.py")
 BREAKPOINT = {"mode": "explicit"}
+CACHE_CONTROL = {"type": "ephemeral"}
 USAGE = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
 OK = json.dumps({"id": "x", "object": "chat.completion", "created": 0, "model": "m", "usage": USAGE,
                  "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}).encode()
+ANTHROPIC_OK = json.dumps({"id": "msg_x", "type": "message", "role": "assistant", "model": "m",
+                           "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+                           "usage": {"input_tokens": 1, "output_tokens": 1}}).encode()
 
 
 class Gateway(http.server.BaseHTTPRequestHandler):
     bodies = []
+    paths = []
+    authorization = []
 
     def do_POST(self):
         Gateway.bodies.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        Gateway.paths.append(self.path)
+        Gateway.authorization.append(self.headers.get("Authorization"))
+        reply = ANTHROPIC_OK if self.path.endswith("/messages") else OK
         self.send_response(200)
         self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(OK)))
+        self.send_header("content-length", str(len(reply)))
         self.end_headers()
-        self.wfile.write(OK)
+        self.wfile.write(reply)
 
     def log_message(self, *args):
         pass
@@ -135,6 +145,8 @@ class WireTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.base_url = "http://127.0.0.1:%d/v1" % server.server_port
         Gateway.bodies = []
+        Gateway.paths = []
+        Gateway.authorization = []
 
     def send(self, data_class, run=lambda llm, m: llm.completion(messages=m), tool_output="output"):
         from openhands.sdk import LLM, Message, TextContent
@@ -150,25 +162,32 @@ class WireTest(unittest.TestCase):
             Message(role="tool", tool_call_id="c1", name="terminal", content=[TextContent(text=tool_output)]),
         ])
         self.assertEqual(len(Gateway.bodies), 1)
-        return Gateway.bodies[0]["messages"]
+        expected = "/v1/messages" if data_class == "internal" else "/v1/chat/completions"
+        self.assertEqual(Gateway.paths, [expected])
+        if data_class == "internal":
+            self.assertEqual(Gateway.authorization, ["Bearer injected-by-identity-proxy"])
+        return Gateway.bodies[0]
 
-    def assert_breakpoints(self, messages):
-        self.assertNotIn("cache_control", json.dumps(messages), "1.6 drops it: no cache would be written")
-        marked = [(m["role"], p["text"]) for m in messages if isinstance(m.get("content"), list)
-                  for p in m["content"] if p.get("prompt_cache_breakpoint") == BREAKPOINT]
-        # The SDK's two: the system prompt, and the conversation's newest turn.
-        self.assertEqual(marked, [("system", "system prompt"), ("tool", "output")])
+    def assert_breakpoints(self, body):
+        self.assertNotIn("prompt_cache_breakpoint", json.dumps(body))
+        self.assertEqual(body["system"][0].get("cache_control"), CACHE_CONTROL)
+        result = body["messages"][-1]["content"][0]
+        self.assertEqual(result["type"], "tool_result")
+        self.assertEqual(result["content"], [{"type": "text", "text": "output"}])
+        self.assertEqual(result.get("cache_control"), CACHE_CONTROL)
+        self.assertNotIn("cache_control", json.dumps(result["content"]))
 
-    def test_an_internal_call_carries_the_breakpoints(self):
+    def test_an_internal_call_uses_native_messages_with_the_breakpoints(self):
         self.assert_breakpoints(self.send("internal"))
 
-    def test_an_empty_tool_result_carries_no_breakpoint(self):
-        messages = self.send("internal", tool_output="")
-        self.assertEqual(messages[-1]["content"], [{"type": "text", "text": ""}])
-        marked = [(m["role"], p["text"]) for m in messages if isinstance(m.get("content"), list)
-                  for p in m["content"] if p.get("prompt_cache_breakpoint") == BREAKPOINT]
-        self.assertEqual(marked, [("system", "system prompt")])
-        self.assertNotIn("cache_control", json.dumps(messages))
+    def test_an_empty_tool_result_keeps_its_breakpoint_on_the_tool_result(self):
+        body = self.send("internal", tool_output="")
+        self.assertEqual(body["system"][0].get("cache_control"), CACHE_CONTROL)
+        result = body["messages"][-1]["content"][0]
+        self.assertEqual(result["type"], "tool_result")
+        self.assertEqual(result["content"], [{"type": "text", "text": ""}])
+        self.assertEqual(result.get("cache_control"), CACHE_CONTROL)
+        self.assertNotIn("cache_control", json.dumps(result["content"]))
 
     def test_agent_servers_async_path_carries_them(self):
         self.assert_breakpoints(self.send("internal", run=lambda llm, m: asyncio.run(llm.agenerate(messages=m))))
@@ -348,7 +367,7 @@ class InternalCondenserTest(unittest.TestCase):
     def test_an_internal_run_without_a_light_alias_keeps_the_summary_on_its_own_model(self):
         c = build(INTERNAL_ENV)["agent"]["condenser"]
         self.assertEqual((c["max_size"], c["keep_first"]), (240, 8))
-        self.assertEqual(c["llm"]["model"], "openai/" + INTERNAL_ENV["MODEL"])
+        self.assertEqual(c["llm"]["model"], "anthropic/" + INTERNAL_ENV["MODEL"])
 
     def test_the_internal_request_is_its_golden(self):
         self.assertEqual(rendered(INTERNAL_ENV | LIGHT_ENV), golden("start-request-internal.json"))

@@ -382,8 +382,9 @@ def cache_breakpoints(messages: list) -> None:
 
 
 def patch_cache_breakpoints(llm) -> bool:
-    """Wraps both model calls so the SDK's cache markers reach the gateway in its field. Only an
-    internal run has markers (agent_run's supports_prompt_cache), so a public call is untouched."""
+    """Wraps both model calls so the SDK's cache markers reach the gateway in its field. Native
+    Anthropic calls keep their markers: LiteLLM places a tool message's directly on tool_result.
+    Only an internal run has markers (agent_run's supports_prompt_cache), so a public call is untouched."""
     sync_call = getattr(llm, "_transport_call", None)
     async_call = getattr(llm, "_atransport_call", None)
     if sync_call is None or async_call is None:
@@ -393,11 +394,13 @@ def patch_cache_breakpoints(llm) -> bool:
         return False
 
     def _transport_call(self, *, messages, **kwargs):
-        cache_breakpoints(messages)
+        if not self.model.startswith("anthropic/"):
+            cache_breakpoints(messages)
         return sync_call(self, messages=messages, **kwargs)
 
     async def _atransport_call(self, *, messages, **kwargs):
-        cache_breakpoints(messages)
+        if not self.model.startswith("anthropic/"):
+            cache_breakpoints(messages)
         return await async_call(self, messages=messages, **kwargs)
 
     llm._transport_call = _transport_call
