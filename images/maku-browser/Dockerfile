@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X github.com/Smana/maku/internal/version.Version=${VERSION}" \
       -o /out/maku-browser-gate ./cmd/maku-browser-gate
 
-FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 # Playwright never downloads at runtime; the one browser it may launch is baked in below.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browser/ms-playwright PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     HOME=/home/browser XDG_CONFIG_HOME=/tmp/xdg XDG_CACHE_HOME=/home/browser/.cache NODE_ENV=production

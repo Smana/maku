@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X github.com/Smana/maku/internal/version.Version=${VERSION}" \
       -o /out/maku-factory ./cmd/maku-factory
 
-FROM cgr.dev/chainguard/git:latest@sha256:cd09d0ecbd04f8ebf5720feb9f7a74ee77f82cbb0e6e9f39cb39094aba116eae
+FROM cgr.dev/chainguard/git:latest@sha256:5d650c4ebaff86ed28b37eed02cd1696f8a59494d987fa2387df604c99ace7a5
 COPY --from=build /out/maku-factory /maku-factory
 USER 65532:65532
 ENTRYPOINT ["/maku-factory"]
