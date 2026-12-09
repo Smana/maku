@@ -308,6 +308,7 @@ type Set struct {
 	routineRuns        metric.Int64Counter
 	routineSkips       metric.Int64Counter
 	routinePromptReads metric.Int64Counter
+	unservedReplies    metric.Int64Counter
 	routineConfigWrite metric.Int64Counter
 	routineUSD         metric.Float64Counter
 	coord              coordination
@@ -759,6 +760,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.routineUSD, err = meter.Float64Counter("agent_factory_routine_usd_total",
 		metric.WithDescription("USD spent by ended upkeep routine tasks, by repository, routine and outcome."))
 	check(err)
+	s.unservedReplies, err = meter.Int64Counter("agent_factory_unserved_replies_total",
+		metric.WithDescription("Unserved-label replies posted by intake.Unserved, by outcome: replied, fence_missing, capped or error (#784)."))
+	check(err)
 	check(s.registerRoutines(meter))
 	sponsorInfo, err := meter.Int64ObservableGauge("agent_factory_principal_sponsor_info",
 		metric.WithDescription("1 for each sponsored principal, labelled with the maintainer accountable for it (SI9)."))
@@ -886,6 +890,20 @@ func (s *Set) RepositoryOwned(_ context.Context, repository string, owned bool) 
 		v = 1
 	}
 	s.owned.set(repository, v)
+}
+
+// UnservedReply counts one outcome of intake.Unserved (#784, D11): replied, fence_missing, capped
+// or error. Unknown outcomes are ignored to keep the label bounded.
+func (s *Set) UnservedReply(ctx context.Context, outcome string) {
+	if s == nil {
+		return
+	}
+	switch outcome {
+	case "replied", "fence_missing", "capped", "error":
+	default:
+		return
+	}
+	s.unservedReplies.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 func policyLoadReasons() []string {

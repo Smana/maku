@@ -430,11 +430,6 @@ A completion judge can quote a CI log only when the sandbox's egress allow-list 
 {{< status-refs >}}[maku#804](https://github.com/Smana/maku/issues/804){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Unserved repository labels" state="limit" tag="#784" >}}
-Adding `factory/ready` on a repository the factory does not serve produces no response.
-{{< status-refs >}}[maku#784](https://github.com/Smana/maku/issues/784){{< /status-refs >}}
-{{< /status-row >}}
-
 {{< status-row title="Late cost settlement and approval-binding edges" state="limit" tag="#279 · #280 · #304" >}}
 Some final costs settle after task status is written, and a few approval-binding edge cases remain.
 {{< status-refs >}}[maku#279](https://github.com/Smana/maku/issues/279) · [maku#280](https://github.com/Smana/maku/issues/280) · [maku#304](https://github.com/Smana/maku/issues/304){{< /status-refs >}}

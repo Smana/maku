@@ -351,3 +351,98 @@ func TestAppClientRefusesAPlainAPI(t *testing.T) {
 		}
 	}
 }
+
+// #784 (D11): InstallationRepositories paginates both /app/installations and
+// /installation/repositories, revokes each temporary token, and stops at limit+1 without fetching
+// further pages or installations.
+func TestAppClientInstallationRepositoriesPaginationAndCap(t *testing.T) {
+	r := newAppRig(t)
+	var mu sync.Mutex
+	var calls []string
+	var revoked []string
+	r.mux.HandleFunc("GET /app/installations", func(w http.ResponseWriter, req *http.Request) {
+		page := req.URL.Query().Get("page")
+		mu.Lock()
+		calls = append(calls, "installations:"+page)
+		mu.Unlock()
+		if page == "1" {
+			w.Header().Set("Link", `<https://api.github.com/app/installations?page=2>; rel="next"`)
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 10}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 20}})
+	})
+	r.mux.HandleFunc("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, req *http.Request) {
+		id := req.PathValue("id")
+		mu.Lock()
+		calls = append(calls, "mint:"+id)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok-" + id})
+	})
+	r.mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		revoked = append(revoked, strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	r.mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, req *http.Request) {
+		tok := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		page := req.URL.Query().Get("page")
+		mu.Lock()
+		calls = append(calls, "repos:"+tok+":"+page)
+		mu.Unlock()
+		switch {
+		case tok == "tok-10" && page == "1":
+			w.Header().Set("Link", `<https://api.github.com/installation/repositories?page=2>; rel="next"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{
+				{"full_name": "org/a"}, {"full_name": "org/b"},
+			}})
+		case tok == "tok-10" && page == "2":
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{
+				{"full_name": "org/c"},
+			}})
+		case tok == "tok-20" && page == "1":
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{
+				{"full_name": "org/d"}, {"full_name": "ORG/A"}, // duplicate case-insensitively
+			}})
+		default:
+			t.Errorf("unexpected repos request: tok=%s page=%s", tok, page)
+		}
+	})
+
+	// Uncapped (limit=10): reads both installations and all pages, deduplicating ORG/A.
+	got, err := r.client("/").InstallationRepositories(t.Context(), 10)
+	if err != nil {
+		t.Fatalf("InstallationRepositories(10): %v", err)
+	}
+	want := []string{"org/a", "org/b", "org/c", "org/d"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	mu.Lock()
+	gotRevoked := slices.Clone(revoked)
+	calls = nil
+	revoked = nil
+	mu.Unlock()
+	if !slices.Equal(gotRevoked, []string{"tok-10", "tok-20"}) {
+		t.Fatalf("revoked %v, want [tok-10 tok-20]", gotRevoked)
+	}
+
+	// Capped at limit=1: stops on page 1 of installation 10 at limit+1=2 repos, never fetching
+	// page 2 or minting a token for installation 20, while still revoking tok-10.
+	got, err = r.client("/").InstallationRepositories(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("InstallationRepositories(1): %v", err)
+	}
+	if len(got) != 2 || got[0] != "org/a" || got[1] != "org/b" {
+		t.Fatalf("capped got %v, want [org/a org/b]", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if slices.Contains(calls, "repos:tok-10:2") || slices.Contains(calls, "mint:20") {
+		t.Fatalf("did not stop at limit+1: calls=%v", calls)
+	}
+	if !slices.Equal(revoked, []string{"tok-10"}) {
+		t.Fatalf("revoked after cap %v, want [tok-10]", revoked)
+	}
+}

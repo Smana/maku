@@ -107,8 +107,9 @@ func (f *Fence) Kick() {
 }
 
 type entry struct {
-	owned bool
-	at    time.Time
+	owned  bool
+	absent bool
+	at     time.Time
 }
 
 // Owned reports whether repository's fence file names this factory, as last read within Stale.
@@ -118,6 +119,16 @@ func (f *Fence) Owned(repository string) bool {
 	e, ok := f.state[strings.ToLower(repository)]
 	f.mu.RUnlock()
 	return ok && e.owned && f.Now().Sub(e.at) < f.Stale
+}
+
+// FenceMissing reports whether repository's last fresh fence read found no .github/agent-factory.yaml
+// file at all (#784, D11). A repository never read, or one whose fence names another factory,
+// returns false.
+func (f *Fence) FenceMissing(repository string) bool {
+	f.mu.RLock()
+	e, ok := f.state[strings.ToLower(repository)]
+	f.mu.RUnlock()
+	return ok && e.absent && f.Now().Sub(e.at) < f.Stale
 }
 
 // Refresh reads every listed repository's fence file once. A read that fails leaves that
@@ -146,7 +157,7 @@ func (f *Fence) Refresh(ctx context.Context) error {
 			if f.state == nil {
 				f.state = map[string]entry{}
 			}
-			f.state[strings.ToLower(repo)] = entry{owned: owner == f.Name, at: f.Now()}
+			f.state[strings.ToLower(repo)] = entry{owned: owner == f.Name, absent: !found, at: f.Now()}
 			f.mu.Unlock()
 			if f.OnFile != nil && owner == f.Name {
 				f.OnFile(ctx, repo, body)
