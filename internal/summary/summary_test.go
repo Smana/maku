@@ -715,3 +715,19 @@ func TestSummaryListsTaskAmendments(t *testing.T) {
 		t.Errorf("an empty amendments block is serialised: %s", raw)
 	}
 }
+
+func TestSummaryFoldsChecksResultIntoNotes(t *testing.T) {
+	ev := envelope.Event{
+		V: 1, Seq: 1, RoomID: "r", RunID: "cf4ato2x", Type: envelope.Message, TS: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		Actor: envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:cf4ato2x", Role: "implementer"},
+		Payload: envelope.Must(envelope.MessagePayload{
+			Kind:     envelope.KindChecksResult,
+			Text:     "Harness (implementer): checks on aaaaaaaaaaaa: 2 pass, 1 skip.",
+			Delivery: envelope.DeliveryNone,
+		}),
+	}
+	st := summary.Fold([]envelope.Event{ev})
+	if len(st.Notes) != 1 || st.Notes[0].Text != "Harness (implementer): checks on aaaaaaaaaaaa: 2 pass, 1 skip." {
+		t.Fatalf("notes = %+v, want 1 checks_result note", st.Notes)
+	}
+}

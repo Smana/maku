@@ -367,7 +367,7 @@ func (st *State) Add(evs []envelope.Event) {
 				break
 			}
 			switch m.Kind {
-			case envelope.KindProgress:
+			case envelope.KindProgress, envelope.KindChecksResult:
 				st.Notes = append(st.Notes, Note{Seq: ev.Seq, At: ev.TS, Run: ev.RunID, Text: m.Text})
 				if len(st.Notes) > maxNotes {
 					st.Notes = st.Notes[len(st.Notes)-maxNotes:]

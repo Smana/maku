@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
 - [v0.60.0](#v0600)
 - [v0.59.0](#v0590)
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
@@ -66,6 +67,14 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Sandbox checks run once per implementer head
+
+This behaviour replaces the previous per-push and reviewer check runs outright, with no mode switch and no chart value changes.
+
+- **Implementer runs.** The harness runs the selected steps of `.github/agent-checks.yaml` once when an implementer finishes, hands any failure back to the model once in the same pod, re-runs once if `HEAD` moves, and publishes the structured result to the room through the harness-only `room_checks` tool. Existing `.github/agent-checks.yaml` files without `paths` continue to work unchanged (every step runs).
+- **Reviewer runs.** Reviewer runs no longer install the check toolchain or receive check egress. Instead, the factory quotes the implementer's head-matching sandbox check result as fenced data in the reviewer's brief and directs the reviewer to read that result and CI rather than re-running the suite.
+- **Rolling upgrades.** Upgrade the broker before the harness image so `room_checks` is exposed; if a newer harness runs against an older broker, it logs the refusal and falls back to posting the one-line progress note without failing the run. If a newer factory runs with an older harness image that publishes no structured check result, the reviewer's brief states that no sandbox result was recorded and points at CI.
 
 <span id="run-skills"></span>
 

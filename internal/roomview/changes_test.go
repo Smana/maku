@@ -433,3 +433,15 @@ func TestMilestonesIncludeTaskAmendments(t *testing.T) {
 	}
 	assertInert(t, md, rooms, []string{"evil.example", "# also"})
 }
+
+func TestMilestonesIncludeChecksResultAsNote(t *testing.T) {
+	chk := ev(2, at(1, 0), "cf4ato2x", envelope.Message, envelope.MessagePayload{
+		Kind:     envelope.KindChecksResult,
+		Text:     "Harness (implementer): checks on aaaaaaaaaaaa: 2 pass, 1 skip.",
+		Delivery: envelope.DeliveryNone,
+	})
+	c := milestones(nil, chk)
+	if got := strings.Join(kindsAndText(c), " | "); got != "note: Harness (implementer): checks on aaaaaaaaaaaa: 2 pass, 1 skip." {
+		t.Fatalf("milestones = %s", got)
+	}
+}

@@ -1105,7 +1105,7 @@ func TestARefusedReviewerBriefFallsBackToThePullRequest(t *testing.T) {
 	g, creates := reviewerRefusingRig(t, false)
 	tk := g.reconcile(t, "3buqdlot", 1)
 	s, ok := g.runs.specs[rid(1)]
-	if tk.Status.Phase != v1alpha1.PhaseReviewing || !ok || s.TaskText != "" || s.TaskURL != "https://github.com/Smana/cloud-native-ref/pull/12" || !s.Checks {
+	if tk.Status.Phase != v1alpha1.PhaseReviewing || !ok || s.TaskText != "" || s.TaskURL != "https://github.com/Smana/cloud-native-ref/pull/12" || s.Checks {
 		t.Fatalf("%s %s %+v", tk.Status.Phase, tk.Status.Reason, s)
 	}
 	if *creates != 2 {

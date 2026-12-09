@@ -121,7 +121,7 @@ Once the `Repository` resource has reconciled and the factory has run a fence pa
 maku repo check acme/my-service --namespace maku
 ```
 
-`maku repo check` reads `.github/agent-factory.yaml` and the readiness files ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks:
+`maku repo check` reads `.github/agent-factory.yaml` and the readiness files ([Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}})) on the default branch via `gh`, checks the `Repository`'s `Accepted` and `BindingsValid` conditions in the cluster, and queries the factory pod's `/preflight?repository=acme/my-service` endpoint for the repository's `apps`, `merge-gate`, and `private-code` checks. In `.github/agent-checks.yaml`, individual steps may declare optional `paths` regular expressions so only diff-relevant steps run, and step scripts may exit `77` to report `skip` with their last non-empty output line as the reason:
 
 ```text
 PASS  fence          .github/agent-factory.yaml names agent-factory

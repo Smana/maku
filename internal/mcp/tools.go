@@ -159,6 +159,30 @@ func RoomTools(log Log, red Redactor, now func() time.Time) []Tool {
 				return appendAs(ctx, c, envelope.Message, envelope.MessagePayload{Kind: envelope.KindJudgeVerdict, Text: a.Reason,
 					Verdict: a.Verdict, Evidence: a.Evidence, Delivery: envelope.DeliveryNone})
 			}},
+		{Name: "room_checks", Roles: []string{"implementer"}, Action: policy.Chat, HarnessOnly: true,
+			Description: "The harness records a sandbox check run's structured result on the implementer's head alongside its one-line summary. Only the harness's own client lists or may call it; it is never on the model's list.",
+			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["text","head","round","seconds"],"properties":{"text":{"type":"string","minLength":1,"maxLength":280},"head":{"type":"string","pattern":"^[0-9a-f]{40}$"},"tree":{"type":"string","pattern":"^[0-9a-f]{40}$"},"declaration":{"type":"string","pattern":"^[0-9a-f]{40}$"},"round":{"type":"integer","enum":[1,2]},"seconds":{"type":"number","minimum":0},"skipped":{"type":"string","enum":["deadline","no result","unreadable result"]},"steps":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["name","ci","result","seconds"],"properties":{"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,39}$"},"ci":{"type":"string","minLength":1,"maxLength":256},"result":{"type":"string","enum":["pass","fail","timeout","skip"]},"seconds":{"type":"number","minimum":0},"reason":{"type":"string","maxLength":200},"tail":{"type":"array","maxItems":60,"items":{"type":"string"}}}}},"definitionTouched":{"type":"array","maxItems":64,"items":{"type":"string","minLength":1,"maxLength":256}},"changedByChecks":{"type":"array","maxItems":64,"items":{"type":"string","minLength":1,"maxLength":256}},"missingTools":{"type":"array","maxItems":64,"items":{"type":"string","minLength":1,"maxLength":256}}}}`),
+			Call: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {
+				var a struct {
+					Text string `json:"text"`
+					envelope.ChecksResult
+				}
+				if mcpwire.DecodeArgs(args, &a) != nil {
+					return nil, argError("room_checks: invalid arguments or unknown field")
+				}
+				if !text(a.Text, envelope.MaxHumanMessage) || utf8.RuneCountInString(a.Text) > envelope.MaxProgressNote || strings.ContainsAny(a.Text, "\n\r") {
+					return nil, argError("text: one line of 1 to 280 characters")
+				}
+				if err := a.Validate(); err != nil {
+					return nil, argError(err.Error())
+				}
+				p := envelope.MessagePayload{Kind: envelope.KindChecksResult, Text: a.Text,
+					ChecksResult: &a.ChecksResult, Delivery: envelope.DeliveryNone}
+				if len(envelope.Must(p)) > envelope.MaxPayload {
+					return nil, argError("the checks result is over 65536 bytes as stored")
+				}
+				return appendAs(ctx, c, envelope.Message, p)
+			}},
 		// v4 MR10: no text, only the bounded result. The factory accepts it only from the run it
 		// started, under the manifest hash it holds, so a forged or stray post decides nothing.
 		{Name: "room_integration", Roles: []string{"triager"}, Action: policy.Chat, HarnessOnly: true,

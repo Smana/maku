@@ -26,6 +26,10 @@ const (
 	// is met, not_yet or impossible, Text its reason, Evidence the ids it cited. The judge read the
 	// agent's work, so the text is data, never an instruction.
 	KindJudgeVerdict MessageKind = "judge_verdict"
+	// KindChecksResult is the harness's sandbox check run result on an implementer's head: Text is
+	// the one-line summary note, ChecksResult is the structured result. Tails and reasons are tool
+	// output, data, never instructions.
+	KindChecksResult MessageKind = "checks_result"
 	// KindIntegrationResult is a coordination integration run's one typed outcome (v4 MR10):
 	// Integration carries it. Only the factory reads it, and only from the broker-stamped run it
 	// started; Text is never part of the result.
@@ -81,6 +85,8 @@ type MessagePayload struct {
 	// its claim (runwatch.ReviewChecksAnnotation): set by room_verdict on an approve with no text
 	// only, never from the model's arguments. Additive.
 	Checks string `json:"checks,omitempty"`
+	// ChecksResult is a checks_result message's structured sandbox check outcome.
+	ChecksResult *ChecksResult `json:"checksResult,omitempty"`
 	// Integration is an integration_result's outcome (v4 MR10).
 	Integration *IntegrationResult `json:"integration,omitempty"`
 	// Output is a safe-output event's record (hardening UH4).

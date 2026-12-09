@@ -208,7 +208,8 @@ func (r *Reconciler) startVerifier(ctx context.Context, cfg *config.Config, t *v
 			return err
 		}
 		ls := r.recallFor(ctx, t, "reviewer")
-		s.TaskText = ReviewerBriefWithLessons(t, r.Nonce(), sc, pr.HeadSHA, ls)
+		checks := r.sandboxChecksFor(ctx, cfg, t, pr.HeadSHA)
+		s.TaskText = ReviewerBriefWithChecks(t, r.Nonce(), sc, pr.HeadSHA, ls, checks)
 		s.ReviewChecks = reviewChecks(t, sc)
 		s.Lessons = lessonIDs(ls)
 	}

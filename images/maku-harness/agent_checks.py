@@ -46,6 +46,9 @@ DEFAULT_MINUTES, MAX_MINUTES = 8, 15
 HEARTBEAT_S = 15
 SUMMARY_CAP = 8000
 TAIL_LINES = 60
+MAX_STEPS = 32
+SKIP_EXIT = 77
+REASON_CAP = 200
 KILL_GRACE_S = 5
 STEP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # RC5: what a step never inherits. CI=true turns a missing-Docker skip into a failure.
@@ -120,11 +123,11 @@ def validate(doc) -> dict:
         value = doc.get(key, [])
         need(isinstance(value, list) and all(isinstance(t, str) and t for t in value), "%s must be a list of strings" % key)
     steps = doc.get("steps")
-    need(isinstance(steps, list) and steps, "steps must be a non-empty list")
+    need(isinstance(steps, list) and 1 <= len(steps) <= MAX_STEPS, "steps must be a list of 1 to %d items" % MAX_STEPS)
     names = set()
     for s in steps:
-        need(isinstance(s, dict) and not set(s) - {"name", "run", "ci", "timeoutMinutes", "stopOnFailure"},
-             "a step takes name, run, ci, timeoutMinutes and stopOnFailure")
+        need(isinstance(s, dict) and not set(s) - {"name", "run", "ci", "timeoutMinutes", "stopOnFailure", "paths"},
+             "a step takes name, run, ci, timeoutMinutes, stopOnFailure and paths")
         need(isinstance(s.get("name"), str) and STEP_NAME.match(s["name"]) and s["name"] not in names,
              "step names are unique and match %s" % STEP_NAME.pattern)
         names.add(s["name"])
@@ -133,6 +136,15 @@ def validate(doc) -> dict:
         t = s.get("timeoutMinutes", minutes)
         need(isinstance(t, int) and not isinstance(t, bool) and 1 <= t <= minutes, "step %s: timeoutMinutes must be 1 to %d" % (s["name"], minutes))
         need(isinstance(s.get("stopOnFailure", False), bool), "step %s: stopOnFailure is a boolean" % s["name"])
+        if "paths" in s:
+            paths = s["paths"]
+            need(isinstance(paths, list) and all(isinstance(x, str) and x for x in paths),
+                 "step %s: paths must be a list of non-empty regexes" % s["name"])
+            for pat in paths:
+                try:
+                    re.compile(pat)
+                except re.error as exc:
+                    raise Undeclared("%s: step %s: invalid paths regex %r: %s" % (DECLARATION, s["name"], pat, exc)) from exc
     ci_only = doc.get("ciOnly", [])
     need(isinstance(ci_only, list) and all(isinstance(c, dict) and set(c) == {"check", "part", "why"} for c in ci_only),
          "every ciOnly entry has exactly check, part and why")
@@ -352,10 +364,22 @@ def run_step(step: dict, env: dict, limit: float, log, say) -> dict:
     if not reader.is_alive():
         proc.stdout.close()
     seconds = round(time.monotonic() - start, 1)
-    result = "timeout" if ended == "timeout" else ("pass" if proc.returncode == 0 else "fail")
+    if ended == "timeout":
+        result = "timeout"
+    elif proc.returncode == 0:
+        result = "pass"
+    elif proc.returncode == SKIP_EXIT:
+        result = "skip"
+    else:
+        result = "fail"
     say("%s: %s in %ss" % (step["name"], result, seconds))
-    return {"name": step["name"], "ci": step["ci"], "result": result, "seconds": seconds,
-            "exit": proc.returncode, "tail": list(tail) if result != "pass" else []}
+    rec = {"name": step["name"], "ci": step["ci"], "result": result, "seconds": seconds,
+           "exit": proc.returncode, "tail": list(tail) if result in ("fail", "timeout") else []}
+    if result == "skip":
+        reason = next((line.strip() for line in reversed(tail) if line.strip()), "")[:REASON_CAP]
+        if reason:
+            rec["reason"] = reason
+    return rec
 
 
 def changed() -> set[str]:
@@ -363,11 +387,51 @@ def changed() -> set[str]:
     return set(git("diff", "--no-ext-diff", "--no-textconv", "--name-only", "HEAD").stdout.split())
 
 
+def changed_paths(base: str) -> set[str]:
+    """Paths changed since merge-base(base, HEAD), plus uncommitted tracked changes."""
+    fork = git("merge-base", base, "HEAD").stdout.strip() or base
+    return set(git("diff", "--no-ext-diff", "--no-textconv", "--name-only", fork, "HEAD").stdout.split()) | changed()
+
+
 def touched(base: str, defined_by: list[str]) -> list[str]:
     """The definedBy paths the branch changes against the default branch, committed or not."""
-    fork = git("merge-base", base, "HEAD").stdout.strip() or base
-    names = set(git("diff", "--no-ext-diff", "--no-textconv", "--name-only", fork, "HEAD").stdout.split()) | changed()
+    names = changed_paths(base)
     return sorted(n for n in names if any(n == p or (p.endswith("/") and n.startswith(p)) for p in defined_by))
+
+
+def step_selected(step: dict, paths: set[str], run_all: bool, def_touched: bool) -> bool:
+    """Whether step should run for the current diff."""
+    if run_all or def_touched or not step.get("paths"):
+        return True
+    return any(re.search(pat, p) for pat in step["paths"] for p in paths)
+
+
+def _cap_tails(results: list[dict]) -> list[dict]:
+    """Copy step records for --json: omit tail on pass/skip, cap failed tails to TAIL_LINES and SUMMARY_CAP total."""
+    failed_idx = [i for i, r in enumerate(results) if r["result"] in ("fail", "timeout") and r.get("tail")]
+    room = SUMMARY_CAP
+    capped: dict[int, list[str]] = {}
+    for pos, idx in enumerate(failed_idx):
+        keep = room // (len(failed_idx) - pos)
+        lines = list(results[idx]["tail"][-TAIL_LINES:])
+        if keep <= 0:
+            capped[idx] = []
+            continue
+        body = "\n".join(lines)
+        if len(body) > keep:
+            body = body[len(body) - keep:]
+            if "\n" in body:
+                body = body.split("\n", 1)[1]
+        out_lines = body.splitlines() if body else []
+        capped[idx] = out_lines
+        room -= sum(len(line) for line in out_lines) + max(0, len(out_lines) - 1)
+    out = []
+    for i, r in enumerate(results):
+        rec = {k: v for k, v in r.items() if k != "tail"}
+        if i in capped and capped[i]:
+            rec["tail"] = capped[i]
+        out.append(rec)
+    return out
 
 
 def summary(res: dict) -> str:
@@ -409,12 +473,15 @@ def summary(res: dict) -> str:
     return "\n".join(head + tails + foot)[:SUMMARY_CAP]
 
 
-def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool = False) -> int:
+def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool = False, run_all: bool = False) -> int:
     tools = pins(decl["tools"])
     missing = install(tools, say)
     steps = [s for s in decl["steps"] if only in (None, s["name"])]
     head = git("rev-parse", "HEAD").stdout.strip()
+    tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
     before = changed()
+    paths = changed_paths(base)
+    def_touched = touched(base, decl["definedBy"])
     env = step_env(tools, missing)
     stem = head if only is None else "%s.step-%s" % (head, only)
     path = os.path.join(STATE, stem + ".log")
@@ -422,26 +489,30 @@ def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool =
     results, stopped = [], False
     with open(path, "a") as log:
         for s in steps:
+            if only is None and not step_selected(s, paths, run_all, bool(def_touched)):
+                results.append({"name": s["name"], "ci": s["ci"], "result": "skip", "seconds": 0, "exit": None, "tail": [],
+                                "reason": "not selected"})
+                continue
             left = budget - (time.monotonic() - start)
             if stopped or left <= 0:
                 results.append({"name": s["name"], "ci": s["ci"], "result": "skip", "seconds": 0, "exit": None, "tail": [],
                                 "reason": "an earlier step stopped the run" if stopped else "the budget is spent"})
                 continue
             r = run_step(s, env, min(s.get("timeoutMinutes", decl["minutes"]) * MINUTE, left), log, say)
-            if r["result"] != "pass" and missing:
+            if r["result"] in ("fail", "timeout") and missing:
                 r["reason"] = "toolchain incomplete"
             results.append(r)
-            stopped = s.get("stopOnFailure", False) and r["result"] != "pass"
-    res = {"version": 1, "head": head, "dirty": bool(before), "base": base, "declaration": blob, "tools": tools,
+            stopped = s.get("stopOnFailure", False) and r["result"] in ("fail", "timeout")
+    res = {"version": 1, "head": head, "tree": tree, "dirty": bool(before), "base": base, "declaration": blob, "tools": tools,
            "missingTools": missing, "steps": results, "partial": only is not None, "ciOnly": decl["ciOnly"],
-           "changedByChecks": sorted(changed() - before), "definitionTouched": touched(base, decl["definedBy"]),
+           "changedByChecks": sorted(changed() - before), "definitionTouched": def_touched,
            "seconds": round(time.monotonic() - start, 1), "log": path}
     text = summary(res)
     record = {**res, "steps": [{k: v for k, v in r.items() if k != "tail"} for r in results]}
     if emit:
         # The harness's run (agent-run): the result goes to the pipe only agent-run holds, never to a
         # path the agent can write.
-        print(json.dumps(record), flush=True)
+        print(json.dumps({**res, "steps": _cap_tails(results)}), flush=True)
         return 1 if any(r["result"] in ("fail", "timeout") for r in results) else 0
     with open(os.path.join(STATE, stem + ".json"), "w") as f:
         json.dump(record, f, indent=1)
@@ -457,6 +528,7 @@ def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool =
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="agent-checks", description="The CI's fast subset, in the sandbox.")
     ap.add_argument("--step", help="run this step only")
+    ap.add_argument("--all", action="store_true", help="run every step, ignoring paths")
     ap.add_argument("--json", action="store_true", help="agent-run's run: say goes to stderr, the result to stdout, no files")
     ap.add_argument("--install", action="store_true", help="install the toolchain only")
     args = ap.parse_args(argv)
@@ -502,7 +574,7 @@ def main(argv: list[str]) -> int:
             say("toolchain ready" if not missing else "toolchain incomplete: %s" % ", ".join(missing))
             return 1 if missing else 0
         try:
-            return checks(decl, base, blob, args.step, say, args.json)
+            return checks(decl, base, blob, args.step, say, args.json, args.all)
         except ToolchainError as exc:
             say(str(exc))
             return 1
