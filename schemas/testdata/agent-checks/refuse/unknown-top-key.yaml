@@ -1,0 +1,6 @@
+version: 1
+extra: true
+steps:
+  - name: build
+    run: go build ./...
+    ci: check

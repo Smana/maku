@@ -1,0 +1,6 @@
+version: 1
+timeoutMinutes: 20
+steps:
+  - name: build
+    run: go build ./...
+    ci: check

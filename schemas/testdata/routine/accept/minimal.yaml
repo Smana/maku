@@ -1,0 +1,8 @@
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: doc-drift
+  namespace: maku
+spec:
+  description: Refresh stale documentation.
+  defaultPrompt: Check docs against code and update drift.

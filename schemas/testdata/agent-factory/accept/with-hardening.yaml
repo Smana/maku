@@ -1,0 +1,7 @@
+factory: prod-0
+hardening:
+  minAuthorTrust: approved
+  protectedPaths:
+    - path: deploy/**
+      "on": blocked
+    - path: scripts/release/**

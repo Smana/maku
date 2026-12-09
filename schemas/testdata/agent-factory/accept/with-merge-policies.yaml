@@ -1,0 +1,13 @@
+factory: prod-0
+mergePolicies:
+  - name: docs
+    mode: shadow
+    allowedFiles:
+      - "^docs/.*$"
+    maxPatchFiles: 5
+    maxModifiedLines: 200
+    requiresApproval:
+      - changedFiles:
+          - "^docs/security/.*$"
+  - name: deps
+    mode: disabled

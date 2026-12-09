@@ -1,0 +1,6 @@
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Routine
+metadata:
+  name: doc-drift
+spec:
+  description: Missing defaultPrompt.

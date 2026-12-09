@@ -127,12 +127,14 @@ tasks:
       # templates (every tool upgrades them); files/ is what they render.
       - mkdir -p charts/agent-factory-crds/files
       - cp config/crd/maku.ogenki.io_*.yaml charts/agent-factory-crds/files/
+      - go run ./hack/gen-schemas.go
 
   crd:check:
-    desc: The committed CRD is exactly what the types generate.
+    desc: The committed CRD and extracted JSON Schemas are exactly what the types generate.
     cmds:
       - task: crd:gen
-      - git diff --exit-code -- config/crd api charts
+      - git diff --exit-code -- config/crd api charts schemas website/static/schemas
+      - test -z "$(git ls-files --others --exclude-standard -- schemas website/static/schemas)"
 
   chart:deps:
     desc: Check the vendored agentgateway CRDs and controller chart against hack/agentgateway.sha256 (offline)

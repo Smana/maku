@@ -1,0 +1,8 @@
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Repository
+metadata:
+  name: maku
+spec:
+  factoryRef: agent-factory
+  repository: Smana/maku
+  bogusField: true

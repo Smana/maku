@@ -1,0 +1,1031 @@
+{
+  "$id": "https://maku.build/schemas/v1alpha1/repository.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Repository is one repository a Factory serves (D3). See https://maku.build/docs/reference/config/#keys.",
+  "properties": {
+    "apiVersion": {
+      "const": "maku.ogenki.io/v1alpha1",
+      "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Repository",
+      "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "additionalProperties": false,
+      "description": "RepositorySpec is one repository served (D3): today's repositories[] entry, with its merge\nsettings and the MergePolicies it binds (reusable merge policies B2, B3).",
+      "properties": {
+        "access": {
+          "additionalProperties": false,
+          "description": "Access is who may start a task: maintainers (the default), or write, which lets anyone with\nwrite access start one where the factory enforces per-person daily caps.",
+          "properties": {
+            "start": {
+              "description": "Start is maintainers (the default) or write. Write takes effect only where per-person daily\ncaps are enforced (budgets.perPerson.enabled and budgets.enforcePrincipal): every start is then\ncharged to the developer who made it, within their own day (owner decision D1).",
+              "enum": [
+                "maintainers",
+                "write"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "checks": {
+          "additionalProperties": false,
+          "description": "Checks is what a check-enabled run of the repository requests beyond github (v3 feature 3,\nRC7): the platform names the egress, never the repository's own file.",
+          "properties": {
+            "egress": {
+              "items": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "classAuthority": {
+          "enum": [
+            "central",
+            "repository"
+          ],
+          "type": "string"
+        },
+        "factoryRef": {
+          "maxLength": 63,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maintainers": {
+          "items": {
+            "maxLength": 39,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "merge": {
+          "additionalProperties": false,
+          "description": "Merge is the repository's merge settings (B2): config.Merge, plus fluxSource.",
+          "properties": {
+            "approveToMerge": {
+              "description": "ApproveToMerge: a maintainer's APPROVED review of the current head arms the merger on an\nagents pull request (human path AM1). Off, the approval hands off to a human merge.",
+              "type": "boolean"
+            },
+            "autoRevert": {
+              "description": "AutoRevert merges the factory's own revert pull request at the original head GitHub created.\nIt replaces the deprecated live `revert` policy binding; unset is false.",
+              "type": "boolean"
+            },
+            "awaitingCIFor": {
+              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted, Parse sets 24h (D2); 0s is no bound.\nRead it through AwaitingCIBound.",
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            },
+            "breaker": {
+              "additionalProperties": false,
+              "description": "Breaker is the circuit breaker's outcome window (R41, review G5): a class whose last Window\nmerges hold MaxReverts reverts is demoted to human review, whatever the config.",
+              "properties": {
+                "maxFollowUps": {
+                  "description": "MaxFollowUps: follow-up fixes and monitor regressions in the last Window merges that demote\na class (MC8); 0 counts none.",
+                  "type": "integer"
+                },
+                "maxReverts": {
+                  "type": "integer"
+                },
+                "recoverAfter": {
+                  "description": "RecoverAfter: a tripped class resumes once this many of its newest merges, all newer than the\nnewest bad one, are clean and mature (human path AM7); 0 keeps the window rule alone.",
+                  "type": "integer"
+                },
+                "window": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "checkReruns": {
+              "description": "CheckReruns caps the re-runs of a cancelled required check per task; 0 hands it to a human\ninstead. Above 0 the merger App must hold actions: write.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "contractCheck": {
+              "description": "ContractCheck is the check run that proves a task's test contract (R21, TF7): required on\na task with a contract (row 2b), only reported on one without.",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "fixRuns": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "fluxSource": {
+              "description": "FluxSource is the GitRepository that delivers the repository to the factory's cluster,\nnamespace/name: the source every monitor.flux of a bound MergePolicy watches (B2, Q14).",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "gateStatus": {
+              "description": "GateStatus makes the factory post the gate's verdict as a commit status on the pull request,\nmaku/merge-gate; nil means true (v4 step 8). Read it through PostsGateStatus.",
+              "type": "boolean"
+            },
+            "leakScanCheck": {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxPerDay": {
+              "description": "MaxPerDay caps the repository's auto-merges a day, every live policy together (MR9): the\nname a policy's own cap has. Read it through PerDay.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "mergerLogin": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "paused": {
+              "additionalProperties": false,
+              "description": "Paused stops every automatic policy decision with a human-readable reason. A maintainer's\napprove-to-merge review still arms; resume by removing this block.",
+              "properties": {
+                "reason": {
+                  "description": "Reason is the operator's short explanation of the pause.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "policyBot": {
+              "description": "PolicyBot true routes the gate through policy-bot, an opt-in (D11); nil means false (v4 step\n8). Without it maku/merge-gate is the status branch protection requires, which needs\ngateStatus. Read it through UsesPolicyBot.",
+              "type": "boolean"
+            },
+            "policyBotLogin": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "requiredChecks": {
+              "description": "The 8 contexts classic protection requires, by name (GitHub Actions, app 15368).",
+              "items": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "revertWindow": {
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            },
+            "verifyChecks": {
+              "description": "The checks main's CI runs on push, watched on the merge commit. Not RequiredChecks: a\npath-filtered push workflow never reports there, and absent must not mean pending (§6.4).",
+              "items": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "verifyFor": {
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "mergePolicies": {
+          "description": "MergePolicies binds the class-shape MergePolicies this repository uses (B3), one per class:\nthe policy's name, the mode, and this repository's parameters.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Binding is one repository's use of a MergePolicy: the policy's name, mode, and parameters. A binding tightens or fills; it never widens what the policy says.",
+            "properties": {
+              "allowedFiles": {
+                "description": "CompanionFiles, RequiredLabel and OracleWorkflow are fill-once: set here or on the policy,\nnever both. AllowedFiles fills the policy's when it has none, and narrows it when it has (MR3).",
+                "items": {
+                  "maxLength": 512,
+                  "pattern": "^\\^.*\\$$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "companionFiles": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "holdoutChecks": {
+                "description": "HoldoutChecks, ProtectedFiles and RequiresApproval are added to the policy's.",
+                "items": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "maxModifiedLines": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxPatchFiles": {
+                "description": "MaxPatchFiles, MaxModifiedLines and MaxPerDay lower the policy's caps, never raise them.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxPerDay": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mode": {
+                "enum": [
+                  "live",
+                  "shadow",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "description": "Name is the MergePolicy's, so the class's (B1).",
+                "maxLength": 40,
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$",
+                "type": "string"
+              },
+              "oracleWorkflow": {
+                "description": "OracleWorkflow is the workflow on main whose runs report the policy's oracle findings.",
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "protectedFiles": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "requiredLabel": {
+                "maxLength": 253,
+                "type": "string"
+              },
+              "requiresApproval": {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "ApprovalLeaf asks a human about a pull request touching one of its paths, even in a live class.",
+                  "properties": {
+                    "changedFiles": {
+                      "items": {
+                        "maxLength": 512,
+                        "type": "string"
+                      },
+                      "maxItems": 64,
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "name"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "privateCode": {
+          "additionalProperties": false,
+          "description": "PrivateCode states that a private or internal repository's code is sent to the configured\nmodels, which are usually SaaS (v4 D3). A private repository without it is warned in this\nrelease (the PrivateCode condition) and refused from the next.",
+          "properties": {
+            "acknowledged": {
+              "description": "Acknowledged states that this repository's code is sent to the configured models, which are\nusually SaaS.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "acknowledged"
+          ],
+          "type": "object"
+        },
+        "repository": {
+          "description": "Repository is owner/name on GitHub.",
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+          "type": "string"
+        },
+        "routines": {
+          "description": "Routines binds reusable Routine objects this repository runs on a schedule. See https://maku.build/docs/reference/config/#the-routine-crd.",
+          "items": {
+            "additionalProperties": false,
+            "description": "RoutineBinding is one Repository's binding of a Routine (UP2). A binding fills parameters and\ntightens bounds; it never widens what the Routine says.",
+            "properties": {
+              "breaker": {
+                "additionalProperties": false,
+                "description": "BreakerSpec configures a routine's rolling yield circuit breaker.",
+                "properties": {
+                  "maxConsecutiveClosed": {
+                    "maximum": 50,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "maxConsecutiveFailures": {
+                    "maximum": 50,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "minMergeRate": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "minSamples": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "window": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              },
+              "cooldown": {
+                "maxLength": 32,
+                "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                "type": "string"
+              },
+              "cron": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "dataClass": {
+                "enum": [
+                  "public",
+                  "internal"
+                ],
+                "maxLength": 16,
+                "type": "string"
+              },
+              "egress": {
+                "items": {
+                  "enum": [
+                    "pypi",
+                    "npm",
+                    "golang",
+                    "crates"
+                  ],
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "maxCostUSD": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxFindings": {
+                "maximum": 16,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxOpenPRs": {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "mode": {
+                "enum": [
+                  "propose",
+                  "draft",
+                  "pr",
+                  "disabled"
+                ],
+                "maxLength": 16,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 40,
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$",
+                "type": "string"
+              },
+              "oracleClass": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "paused": {
+                "type": "boolean"
+              },
+              "probeArtifact": {
+                "maxLength": 128,
+                "type": "string"
+              },
+              "probeAuthor": {
+                "maxLength": 253,
+                "type": "string"
+              },
+              "probeFile": {
+                "maxLength": 253,
+                "type": "string"
+              },
+              "probeWorkflow": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "protectedPaths": {
+                "items": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "repoPrompt": {
+                "type": "boolean"
+              },
+              "skill": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]([-a-z0-9]{0,62}[a-z0-9])?$",
+                "type": "string"
+              },
+              "workflow": {
+                "maxLength": 253,
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "name"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "runtime": {
+          "additionalProperties": false,
+          "description": "Runtime is the image and size of the repository's implementer, tester and reviewer runs. The\nimage is built from the harness image, pinned by digest, and allowed by the run-controller's\nruntime.allowedImages; the network stays the named profiles of checks.egress.",
+          "properties": {
+            "image": {
+              "description": "Image replaces the harness image, pinned by digest: registry/name@sha256:\u003c64 hex\u003e.",
+              "maxLength": 512,
+              "pattern": "^[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "services": {
+              "description": "Services are loopback-only sidecars the runs' tests reach on 127.0.0.1: postgres on 5432,\nredis on 6379. Each is empty at every run's start; it holds no secret and reaches nothing.",
+              "items": {
+                "description": "Service names a loopback service sidecar a repository's runs may take (developer review gap 3,\nowner decision D3).",
+                "enum": [
+                  "postgres",
+                  "redis"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "type": "array"
+            },
+            "size": {
+              "description": "Size is small (the default), medium or large.",
+              "enum": [
+                "small",
+                "medium",
+                "large"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "schedules": {
+          "items": {
+            "additionalProperties": false,
+            "description": "Schedule starts a task from config (§1). The config is a gate path, so its text is trusted.",
+            "properties": {
+              "class": {
+                "description": "Class names the oracle policy that judges a probe schedule's tasks; unset otherwise (WF6).",
+                "maxLength": 253,
+                "type": "string"
+              },
+              "cron": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "dataClass": {
+                "maxLength": 253,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 253,
+                "type": "string"
+              },
+              "probe": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "probeAuthor": {
+                "description": "ProbeAuthor is the login whose open PRs the probe looks at; omitted: renovate[bot].",
+                "maxLength": 253,
+                "type": "string"
+              },
+              "text": {
+                "maxLength": 14336,
+                "type": "string"
+              },
+              "workflow": {
+                "description": "Workflow is the workflow the schedule's tasks run; unset is quick (WF3).",
+                "maxLength": 253,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "screenshots": {
+          "additionalProperties": false,
+          "description": "Screenshots gives the repository's implementer and tester runs a loopback-only browser (v5\nQ16); off by default. Only a maintainer sets it, here: never an issue, a label or a run request.",
+          "properties": {
+            "enabled": {
+              "description": "Enabled gives the repository's implementer and tester runs a loopback-only browser.",
+              "type": "boolean"
+            },
+            "maxScreenshots": {
+              "description": "MaxScreenshots caps a run's screenshots; empty: 10.",
+              "format": "int32",
+              "maximum": 25,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "roles": {
+              "description": "Roles narrows the roles that get the browser; empty: implementer and tester.",
+              "items": {
+                "enum": [
+                  "implementer",
+                  "tester"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "triggerLabel": {
+          "maxLength": 50,
+          "type": "string"
+        },
+        "workflow": {
+          "additionalProperties": false,
+          "description": "Workflow is the workflow a task of the repository runs when no label and no source names one,\nstandard by default, and whether its careful tasks start with the tester (WF3, WF7). See https://maku.build/docs/reference/config/#loops.",
+          "properties": {
+            "addStages": {
+              "description": "AddStages enables optional stages marked allowed on the repository's default workflow (WR12).\nRemoving, reordering, or naming a stage not marked allowed is refused at admission.",
+              "items": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            "budget": {
+              "description": "Budget narrows the repository's default workflow budget to a tier at or below the workflow's\nown budget (WR12): light, standard or frontier. Raising it is refused at admission.",
+              "enum": [
+                "light",
+                "standard",
+                "frontier"
+              ],
+              "maxLength": 8,
+              "type": "string"
+            },
+            "default": {
+              "description": "Default is the workflow a task runs when nothing else names one; unset is standard.",
+              "maxLength": 253,
+              "type": "string"
+            },
+            "planGate": {
+              "description": "PlanGate controls whether plan-first tasks wait for approval after scoping: ask (default)\nor auto (approves at once and says so in the room).",
+              "enum": [
+                "ask",
+                "auto"
+              ],
+              "type": "string"
+            },
+            "planGateHours": {
+              "description": "PlanGateHours is how long an unanswered plan waits before its status comment says it is\nparked (default 72, 1 to 720). It never expires into a run or a stop on its own.",
+              "maximum": 720,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "stepUp": {
+              "description": "StepUp is whether a task of the repository steps up without asking: auto (the default), ask\n(the task waits with a \"run again deeper\" offer) or off.",
+              "enum": [
+                "auto",
+                "ask",
+                "off"
+              ],
+              "type": "string"
+            },
+            "testFirst": {
+              "description": "TestFirst starts every public task whose workflow's row sets tests with a tester run that\nwrites the failing tests first (v3 feature 4, TF1); needs merge.contractCheck.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "factoryRef",
+        "repository"
+      ],
+      "type": "object"
+    },
+    "status": {
+      "description": "RepositoryStatus is what the factory made of its Repository (D11, narrowed for v1).",
+      "properties": {
+        "authority": {
+          "description": "Authority is who declares the classes: central, or the repository's file (MP15).",
+          "enum": [
+            "central",
+            "repository"
+          ],
+          "type": "string"
+        },
+        "classCount": {
+          "description": "ClassCount and LiveCount are always serialized, zero included: the printer columns read them.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "classes": {
+          "description": "Classes is one entry per binding (B10).",
+          "items": {
+            "additionalProperties": false,
+            "description": "BindingStatus is one binding: its written mode, the mode actually served, the policy generation,\nand whether its current generation resolves.",
+            "properties": {
+              "accepted": {
+                "description": "Accepted is always serialized, false included.",
+                "type": "boolean"
+              },
+              "lastDecision": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "lastDecisionAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "live",
+                  "shadow",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "policyGeneration": {
+                "description": "PolicyGeneration is the generation of the MergePolicy the class serves.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "reason": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "servedMode": {
+                "description": "ServedMode is the resolved class's actual mode: live, shadow, or disabled when nothing serves.",
+                "enum": [
+                  "live",
+                  "shadow",
+                  "disabled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "conditions": {
+          "items": {
+            "additionalProperties": false,
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "liveCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "merge": {
+          "additionalProperties": false,
+          "description": "Merge is the repository's merge settings as resolved, the Factory's defaults applied (Q8).",
+          "properties": {
+            "approveToMerge": {
+              "description": "ApproveToMerge: a maintainer's APPROVED review of the current head arms the merger on an\nagents pull request (human path AM1). Off, the approval hands off to a human merge.",
+              "type": "boolean"
+            },
+            "autoRevert": {
+              "description": "AutoRevert merges the factory's own revert pull request at the original head GitHub created.\nIt replaces the deprecated live `revert` policy binding; unset is false.",
+              "type": "boolean"
+            },
+            "awaitingCIFor": {
+              "description": "AwaitingCIFor bounds a pull request's stay in AwaitingCI on a wait verdict (#182): past it,\na human is told which checks never reported. Omitted, Parse sets 24h (D2); 0s is no bound.\nRead it through AwaitingCIBound.",
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            },
+            "breaker": {
+              "additionalProperties": false,
+              "description": "Breaker is the circuit breaker's outcome window (R41, review G5): a class whose last Window\nmerges hold MaxReverts reverts is demoted to human review, whatever the config.",
+              "properties": {
+                "maxFollowUps": {
+                  "description": "MaxFollowUps: follow-up fixes and monitor regressions in the last Window merges that demote\na class (MC8); 0 counts none.",
+                  "type": "integer"
+                },
+                "maxReverts": {
+                  "type": "integer"
+                },
+                "recoverAfter": {
+                  "description": "RecoverAfter: a tripped class resumes once this many of its newest merges, all newer than the\nnewest bad one, are clean and mature (human path AM7); 0 keeps the window rule alone.",
+                  "type": "integer"
+                },
+                "window": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "checkReruns": {
+              "description": "CheckReruns caps the re-runs of a cancelled required check per task; 0 hands it to a human\ninstead. Above 0 the merger App must hold actions: write.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "contractCheck": {
+              "description": "ContractCheck is the check run that proves a task's test contract (R21, TF7): required on\na task with a contract (row 2b), only reported on one without.",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "fixRuns": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "fluxSource": {
+              "description": "FluxSource is the GitRepository that delivers the repository to the factory's cluster,\nnamespace/name: the source every monitor.flux of a bound MergePolicy watches (B2, Q14).",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "gateStatus": {
+              "description": "GateStatus makes the factory post the gate's verdict as a commit status on the pull request,\nmaku/merge-gate; nil means true (v4 step 8). Read it through PostsGateStatus.",
+              "type": "boolean"
+            },
+            "leakScanCheck": {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxPerDay": {
+              "description": "MaxPerDay caps the repository's auto-merges a day, every live policy together (MR9): the\nname a policy's own cap has. Read it through PerDay.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "mergerLogin": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "paused": {
+              "additionalProperties": false,
+              "description": "Paused stops every automatic policy decision with a human-readable reason. A maintainer's\napprove-to-merge review still arms; resume by removing this block.",
+              "properties": {
+                "reason": {
+                  "description": "Reason is the operator's short explanation of the pause.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "policyBot": {
+              "description": "PolicyBot true routes the gate through policy-bot, an opt-in (D11); nil means false (v4 step\n8). Without it maku/merge-gate is the status branch protection requires, which needs\ngateStatus. Read it through UsesPolicyBot.",
+              "type": "boolean"
+            },
+            "policyBotLogin": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "requiredChecks": {
+              "description": "The 8 contexts classic protection requires, by name (GitHub Actions, app 15368).",
+              "items": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "revertWindow": {
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            },
+            "verifyChecks": {
+              "description": "The checks main's CI runs on push, watched on the merge commit. Not RequiredChecks: a\npath-filtered push workflow never reports there, and absent must not mean pending (§6.4).",
+              "items": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "verifyFor": {
+              "maxLength": 32,
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "mergeDefaulted": {
+          "description": "MergeDefaulted names the merge keys taken from the Factory's mergeDefaults.",
+          "items": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "observedGeneration": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "routines": {
+          "description": "Routines is one entry per routine binding.",
+          "items": {
+            "additionalProperties": false,
+            "description": "RoutineBindingStatus is one Routine binding on a Repository, with its resolution and yield state.",
+            "properties": {
+              "accepted": {
+                "description": "Accepted is always serialized, false included.",
+                "type": "boolean"
+              },
+              "breakerReason": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "breakerState": {
+                "enum": [
+                  "ok",
+                  "half_open",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              "lastOutcome": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "lastRunAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "propose",
+                  "draft",
+                  "pr",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "openCount": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "promptSHA": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "rollingClosed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rollingMerged": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rollingNoOp": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "routineGeneration": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Repository",
+  "type": "object"
+}
