@@ -397,7 +397,7 @@ data:
         judge: tier-light
         scope: scoper
     poll:
-      issues: 60s
+      issues: 15s
       meter: 30s
       tasks: 30s
     repositories:
@@ -1519,7 +1519,7 @@ spec:
         app.kubernetes.io/name: agent-factory
         app.kubernetes.io/version: "0.0.0"
       annotations:
-        checksum/config: 50cab3b40ac4ce9c4874991ab990359c1d245c9c736bf4748976c83ae2c91b14
+        checksum/config: b8dbe4079a49c75e1e8299639203e2ea1acce2766a02e84a0586944e771260d4
     spec:
       serviceAccountName: agent-factory
       automountServiceAccountToken: true  # a controller: it watches Tasks and AgentRuns

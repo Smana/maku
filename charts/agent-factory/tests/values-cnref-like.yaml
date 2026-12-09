@@ -109,7 +109,7 @@ maku-factory:
       privateKeyFile: /etc/agent-factory-github/private_key
       mergerAppIDFile: /etc/agent-factory-merger/app_id
       mergerKeyFile: /etc/agent-factory-merger/private_key
-    poll: {issues: 60s, tasks: 30s, meter: 30s}
+    poll: {issues: 15s, tasks: 30s, meter: 30s}
     broker:
       url: https://room-broker.agent-system.svc.cluster.local:8443
       caFile: /etc/agent-factory/openbao-ca/ca.crt

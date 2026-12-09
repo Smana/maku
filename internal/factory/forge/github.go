@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -46,6 +47,17 @@ type Options struct {
 	Permissions map[string]string
 }
 
+// labelKey identifies one conditional Labeled list query (D2).
+type labelKey struct {
+	label string
+	state string
+}
+
+type labelCacheEntry struct {
+	etag  string
+	items []Item
+}
+
 // GitHub is the forge on one repository, as one App installation.
 type GitHub struct {
 	rest        *github.Client
@@ -58,6 +70,8 @@ type GitHub struct {
 	now         func() time.Time
 	last        atomic.Int64 // unix nanoseconds of the last successful call; 0 before any
 	called      atomic.Bool  // a call was made, whatever it answered
+	labeledMu   sync.Mutex
+	labeled     map[labelKey]labelCacheEntry
 }
 
 // Connect authenticates as the App, finds its installation on the repository and mints the first
@@ -167,22 +181,66 @@ func (g *GitHub) Ping(ctx context.Context) error {
 }
 
 // Labeled lists the issues and pull requests carrying label: one page of 100, since the
-// factory removes the trigger label on every decision (R4).
+// factory removes the trigger label on every decision (R4). It caches the last ETag per
+// (label, state) and sends If-None-Match so unchanged polls answer 304 without spending
+// primary rate-limit quota.
 func (g *GitHub) Labeled(ctx context.Context, label string) ([]Item, error) {
 	state := "open"
 	if label == "factory/revert" { // merged PRs are closed: the revert label lands on them (§6.4)
 		state = "all"
 	}
-	iss, _, err := g.rest.Issues.ListByRepo(ctx, g.owner, g.name, &github.IssueListByRepoOptions{
-		State: state, Labels: []string{label}, ListOptions: github.ListOptions{PerPage: 100}})
+	key := labelKey{label: label, state: state}
+	g.labeledMu.Lock()
+	cached, hasCache := g.labeled[key]
+	g.labeledMu.Unlock()
+
+	q := url.Values{
+		"state":    {state},
+		"labels":   {label},
+		"per_page": {"100"},
+	}
+	u := fmt.Sprintf("repos/%s/%s/issues?%s", g.owner, g.name, q.Encode())
+	req, err := g.rest.NewRequest(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, wrap("list labelled issues", err)
+	}
+	if hasCache && cached.etag != "" {
+		req.Header.Set("If-None-Match", cached.etag)
+	}
+
+	var iss []*github.Issue
+	resp, err := g.rest.Do(req, &iss)
+	if resp != nil && resp.StatusCode == http.StatusNotModified && hasCache {
+		g.mark(nil)
+		out := make([]Item, len(cached.items))
+		copy(out, cached.items)
+		return out, nil
+	}
 	g.mark(err)
 	if err != nil {
+		g.labeledMu.Lock()
+		delete(g.labeled, key)
+		g.labeledMu.Unlock()
 		return nil, wrap("list labelled issues", err)
 	}
 	out := make([]Item, 0, len(iss))
 	for _, i := range iss {
 		out = append(out, Item{Number: i.GetNumber(), PullRequest: i.IsPullRequest()})
 	}
+	var etag string
+	if resp != nil {
+		etag = resp.Header.Get("ETag")
+	}
+	g.labeledMu.Lock()
+	if etag != "" {
+		if g.labeled == nil {
+			g.labeled = make(map[labelKey]labelCacheEntry)
+		}
+		g.labeled[key] = labelCacheEntry{etag: etag, items: slices.Clone(out)}
+	} else {
+		delete(g.labeled, key)
+	}
+	g.labeledMu.Unlock()
 	return out, nil
 }
 

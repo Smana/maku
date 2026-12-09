@@ -75,7 +75,7 @@ maku-factory:
       rolesClaim: groups
       groups: {admin: agents-admin, member: agents-member}
       clientIDFiles: [/etc/agent-factory-oidc/web-client-id, /etc/agent-factory-oidc/cli-client-id]
-    poll: {issues: 60s, tasks: 30s, meter: 30s}
+    poll: {issues: 15s, tasks: 30s, meter: 30s}
     # Outside the demo the factory prices runs from a meter: one that answers nothing here (no run starts).
     meter:
       url: http://vm.monitoring.svc.cluster.local:8428

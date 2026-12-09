@@ -275,7 +275,7 @@ data:
       mergerKeyFile: /etc/agent-factory-merger/private_key
       privateKeyFile: /etc/agent-factory-github/private_key
     poll:
-      issues: 60s
+      issues: 15s
       meter: 30s
       tasks: 30s
     roomsURL: https://rooms.priv.example.test
@@ -1202,7 +1202,7 @@ spec:
         app.kubernetes.io/name: agent-factory
         app.kubernetes.io/version: "0.0.0"
       annotations:
-        checksum/config: 118aa289b7f86e266e56e09794a88890d061f37aa50b44d13291175f70b3db00
+        checksum/config: 5da30c61ec38a565f4ff7e805b2150776de99c9660ff8b76bcfc613896885100
     spec:
       serviceAccountName: agent-factory
       automountServiceAccountToken: true # a controller: it watches Tasks and AgentRuns
