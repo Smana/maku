@@ -353,6 +353,66 @@ func TestChatSteer_AppendsQueuedMessageAndTriggersFourEyes(t *testing.T) {
 	}
 }
 
+// D8: queued notes stay editable and withdrawable from Slack, with ref bound in the signed button value.
+func TestChatSteer_EditAndWithdraw(t *testing.T) {
+	e := newLoop(t, config.ChatTransportEvents, "Implementing", "")
+	// Queue a note first.
+	orig := "typo note"
+	req := signedClick(t, "U02", "confirm:steer", loopValue(t, orig), roomID, orig)
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, req); got != http.StatusOK || res != chatQueued {
+		t.Fatalf("steer: %d %s", got, res)
+	}
+	e.acts.mu.Lock()
+	ref := e.acts.queue[0].Ref
+	e.acts.mu.Unlock()
+
+	// Wrong ref in request vs signed button value is target_mismatch.
+	edited := "fixed note"
+	editVal := mustJSON(t, map[string]any{"room": roomID, "by": "U02", "ref": ref, "th": TextHash(edited), "n": "e1"})
+	badEdit := signedClick(t, "U02", "confirm:steer_edit", editVal, roomID, edited)
+	badEdit.Ref = ref + 99
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, badEdit); got != http.StatusForbidden || res != chatTargetMismatch {
+		t.Fatalf("mismatched ref on edit: %d %s", got, res)
+	}
+
+	// Author edits with matching ref.
+	editVal2 := mustJSON(t, map[string]any{"room": roomID, "by": "U02", "ref": ref, "th": TextHash(edited), "n": "e2"})
+	goodEdit := signedClick(t, "U02", "confirm:steer_edit", editVal2, roomID, edited)
+	goodEdit.Ref = ref
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, goodEdit); got != http.StatusOK || res != chatEdited {
+		t.Fatalf("edit: %d %s", got, res)
+	}
+	q, _ := e.acts.Queue(t.Context(), roomID)
+	if len(q) != 1 || q[0].Text != edited {
+		t.Fatalf("queue after edit = %+v", q)
+	}
+	newRef := q[0].Ref
+
+	// Mismatched ref on withdraw is target_mismatch.
+	wdVal := mustJSON(t, map[string]any{"room": roomID, "by": "U02", "ref": newRef, "n": "w1"})
+	badWd := signedClick(t, "U02", "confirm:steer_withdraw", wdVal, roomID, "")
+	badWd.Ref = newRef + 1
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, badWd); got != http.StatusForbidden || res != chatTargetMismatch {
+		t.Fatalf("mismatched ref on withdraw: %d %s", got, res)
+	}
+
+	// Withdraw with matching ref succeeds.
+	wdVal2 := mustJSON(t, map[string]any{"room": roomID, "by": "U02", "ref": newRef, "n": "w2"})
+	goodWd := signedClick(t, "U02", "confirm:steer_withdraw", wdVal2, roomID, "")
+	goodWd.Ref = newRef
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, goodWd); got != http.StatusOK || res != chatWithdrawn {
+		t.Fatalf("withdraw: %d %s", got, res)
+	}
+
+	// Withdrawing again answers not_queued.
+	wdVal3 := mustJSON(t, map[string]any{"room": roomID, "by": "U02", "ref": newRef, "n": "w3"})
+	againWd := signedClick(t, "U02", "confirm:steer_withdraw", wdVal3, roomID, "")
+	againWd.Ref = newRef
+	if got, res, _ := loopPost(t, e.env, chatSteerPath, againWd); got != http.StatusOK || res != chatNotQueued {
+		t.Fatalf("withdraw twice: %d %s", got, res)
+	}
+}
+
 // SI9 and R5: an amendment is authorised by the factory, appended as the person's task_amended
 // message (the commit point), then mirrored onto the issue with the event's seq. A mirror that
 // does not post leaves the amendment standing and answers amended with what became of it.

@@ -18,7 +18,7 @@ func brokerTools() []any {
 		"task": map[string]any{"type": "string", "pattern": "^[a-z2-7]{8}$"}}}
 	var tools []any
 	for _, n := range []string{"handoff", "inbox", "task", "rooms_list", "room_summary", "room_brief", "room_changes",
-		"room_queue", "room_tail", "room_fork", "needs_list", "intake_plan", "plan_check", "issue_draft", "classes_list",
+		"room_queue", "room_tail", "room_fork", "notes", "needs_list", "intake_plan", "plan_check", "issue_draft", "classes_list",
 		"coordination_plan"} {
 		s := schema
 		if n == "task" {
@@ -53,7 +53,7 @@ func TestAdvancedListAddsRareTools(t *testing.T) {
 	s := relayTo(t, b, tok, func(r *Relay) { r.Advanced = true })
 	got := strings.Join(listNames(t, s), ",")
 	want := "handoff,start,inbox,task,wait,answer,cancel," +
-		"room_tail,room_fork,room_checkout,coordination_checkout,coordination_open,coordination_plan"
+		"room_tail,room_fork,notes,room_checkout,coordination_checkout,coordination_open,coordination_plan"
 	if got != want {
 		t.Fatalf("advanced list:\n got %s\nwant %s", got, want)
 	}

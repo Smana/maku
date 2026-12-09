@@ -28,7 +28,7 @@ const refHint = "the room's id, #<issue>, PR #<n>, a bare number (asked about wh
 // roomRefTools are the broker tools whose room argument the relay resolves, by the argument's name:
 // `room` for the room_* tools, `task` for task. wait, answer and room_checkout resolve their own,
 // as local tools.
-var roomRefTools = map[string]string{"room_tail": "room", "room_fork": "room", mcpwire.Task: "task"}
+var roomRefTools = map[string]string{"room_tail": "room", "room_fork": "room", mcpwire.Notes: "room", mcpwire.Task: "task"}
 
 // minFragment is the shortest title fragment that names a room.
 const minFragment = 3

@@ -26,24 +26,27 @@ const (
 // closed set per route. Adapter-local controls (cancel, workflow pin, plan-first, the buttons that
 // open a Confirm) keep their own provider ids and are never forwarded.
 const (
-	ActionConfirmStop        = "confirm:stop"
-	ActionConfirmAnswer      = "confirm:answer"
-	ActionConfirmSteer       = "confirm:steer"
-	ActionConfirmAmend       = "confirm:amend"
-	ActionConfirmRetry       = "confirm:retry"
-	ActionConfirmRetryDeeper = "confirm:retry_deeper"
-	ActionDecideApprove      = "decide:approve"
-	ActionDecideDeny         = "decide:deny"
-	ActionPlanApprove        = "plan:approve"
-	ActionPlanRevise         = "plan:revise"
-	ActionPlanSplit          = "plan:split"
-	ActionSplitAccept        = "split:accept"
-	ActionSplitDecline       = "split:decline"
-	ActionConfirmTask        = "confirm:task"
+	ActionConfirmStop          = "confirm:stop"
+	ActionConfirmAnswer        = "confirm:answer"
+	ActionConfirmSteer         = "confirm:steer"
+	ActionConfirmSteerEdit     = "confirm:steer_edit"
+	ActionConfirmSteerWithdraw = "confirm:steer_withdraw"
+	ActionConfirmAmend         = "confirm:amend"
+	ActionConfirmRetry         = "confirm:retry"
+	ActionConfirmRetryDeeper   = "confirm:retry_deeper"
+	ActionDecideApprove        = "decide:approve"
+	ActionDecideDeny           = "decide:deny"
+	ActionPlanApprove          = "plan:approve"
+	ActionPlanRevise           = "plan:revise"
+	ActionPlanSplit            = "plan:split"
+	ActionSplitAccept          = "split:accept"
+	ActionSplitDecline         = "split:decline"
+	ActionConfirmTask          = "confirm:task"
 )
 
 // WriteActions is the whole grammar, in the order above.
-var WriteActions = []string{ActionConfirmStop, ActionConfirmAnswer, ActionConfirmSteer, ActionConfirmAmend,
+var WriteActions = []string{ActionConfirmStop, ActionConfirmAnswer, ActionConfirmSteer, ActionConfirmSteerEdit,
+	ActionConfirmSteerWithdraw, ActionConfirmAmend,
 	ActionConfirmRetry, ActionConfirmRetryDeeper, ActionDecideApprove, ActionDecideDeny, ActionPlanApprove,
 	ActionPlanRevise, ActionPlanSplit, ActionSplitAccept, ActionSplitDecline, ActionConfirmTask}
 
@@ -168,6 +171,7 @@ type ConfirmPayload struct {
 	Branch   string `json:"branch,omitempty"`
 	Handoff  string `json:"handoff,omitempty"`
 	PlanHash string `json:"planHash,omitempty"`
+	Ref      int64  `json:"ref,omitempty"`
 	TH       string `json:"th,omitempty"`
 	By       string `json:"by,omitempty"`
 	Nonce    string `json:"n,omitempty"`

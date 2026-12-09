@@ -402,3 +402,113 @@ func (s *Store) remove(ctx context.Context, roomID string, ref int64, d envelope
 	}
 	return ev, tx.Commit(ctx)
 }
+
+// ReplaceQueued withdraws ref and enqueues d's text by the same author in one
+// transaction: the new queued message (CausedBy: ref) is appended first so the
+// accompanying state_changed{queued_removed, ref, replacedBy: <new seq>} can name
+// its seq. ErrNotQueued when ref left queued; ErrNotAuthor for anyone but its
+// author (the driver may remove, never rewrite, someone else's note). A replayed
+// key returns the stored replacement event; a key stored for anything else is
+// ErrKeyConflict.
+func (s *Store) ReplaceQueued(ctx context.Context, roomID string, ref int64, d envelope.Draft) (envelope.Event, error) {
+	ev, err := s.replaceQueued(ctx, roomID, ref, d)
+	if err != nil {
+		return envelope.Event{}, fmt.Errorf("store: replace queued %d of room %s: %w", ref, roomID, err)
+	}
+	return ev, nil
+}
+
+func (s *Store) replaceQueued(ctx context.Context, roomID string, ref int64, d envelope.Draft) (envelope.Event, error) {
+	d.RoomID, d.CausedBy = roomID, &ref
+	if err := d.Validate(); err != nil {
+		return envelope.Event{}, err
+	}
+	var p envelope.MessagePayload
+	if d.Type != envelope.Message || json.Unmarshal(d.Payload, &p) != nil || p.Delivery != envelope.DeliveryQueued ||
+		p.Text == "" || d.Actor.ID == "" {
+		return envelope.Event{}, ErrNotAQueuedMessage
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return envelope.Event{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	sealed, _, err := lockRoom(ctx, tx, roomID)
+	if err != nil {
+		return envelope.Event{}, err
+	}
+	if existing, dup, err := replay(ctx, tx, d, ref, envelope.Message); err != nil {
+		return envelope.Event{}, err
+	} else if dup {
+		var ep envelope.MessagePayload
+		if json.Unmarshal(existing.Payload, &ep) != nil || ep.Delivery != envelope.DeliveryQueued {
+			return envelope.Event{}, ErrKeyConflict
+		}
+		var queued bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM queue WHERE room_id = $1 AND ref = $2)`,
+			roomID, existing.Seq).Scan(&queued); err != nil {
+			return envelope.Event{}, err
+		}
+		if queued {
+			return existing, nil
+		}
+		if sealed {
+			return envelope.Event{}, ErrSealed
+		}
+		return envelope.Event{}, ErrKeyConflict
+	}
+	if sealed {
+		return envelope.Event{}, ErrSealed
+	}
+	var author string
+	err = tx.QueryRow(ctx, `SELECT author FROM queue WHERE room_id = $1 AND ref = $2 AND state = 'queued' FOR UPDATE`,
+		roomID, ref).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return envelope.Event{}, ErrNotQueued
+	}
+	if err != nil {
+		return envelope.Event{}, err
+	}
+	if author != d.Actor.ID {
+		return envelope.Event{}, ErrNotAuthor
+	}
+	// Append the replacement message first so the queued_removed event can carry replacedBy: ev.Seq.
+	ev, _, err := s.appendTx(ctx, tx, d, fence{}, true)
+	if err != nil {
+		return envelope.Event{}, err
+	}
+	var nowSealed bool
+	if err := tx.QueryRow(ctx, `SELECT sealed FROM rooms WHERE room_id = $1`, roomID).Scan(&nowSealed); err != nil {
+		return envelope.Event{}, err
+	}
+	if nowSealed {
+		// Reached the room's event/byte limit on the first append: keep the seal as Enqueue does.
+		if err := tx.Commit(ctx); err != nil {
+			return envelope.Event{}, err
+		}
+		return envelope.Event{}, ErrSealed
+	}
+	if _, err := tx.Exec(ctx, `UPDATE queue SET state = 'removed' WHERE room_id = $1 AND ref = $2`, roomID, ref); err != nil {
+		return envelope.Event{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO queue (room_id, ref, author, text, state) VALUES ($1, $2, $3, $4, 'queued')`,
+		roomID, ev.Seq, d.Actor.ID, p.Text); err != nil {
+		return envelope.Event{}, err
+	}
+	rm := envelope.Draft{
+		RoomID:       roomID,
+		Actor:        d.Actor,
+		Type:         envelope.StateChanged,
+		Origin:       envelope.OriginBroker,
+		OriginClient: d.OriginClient + ":replace",
+		OriginSeq:    d.OriginSeq,
+		Payload:      envelope.StatePayload("queued_removed", map[string]any{"ref": ref, "replacedBy": ev.Seq}),
+	}
+	if err := rm.Validate(); err != nil {
+		return envelope.Event{}, err
+	}
+	if _, _, err := s.appendTx(ctx, tx, rm, fence{}, false); err != nil {
+		return envelope.Event{}, err
+	}
+	return ev, tx.Commit(ctx)
+}

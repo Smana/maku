@@ -348,7 +348,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -450,6 +450,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return c.Watch(ctx, pos[0], *tail, r.Out)
 	case "post":
 		return r.post(ctx, c, args)
+	case "queue":
+		return r.queue(ctx, c, args)
 	case "cancel":
 		return r.cancel(ctx, c, args)
 	case "start":
@@ -1061,6 +1063,94 @@ func (r Maku) post(ctx context.Context, c maku.Client, args []string) error {
 	}
 	_, err = fmt.Fprintln(r.Out, "seq", f.Seq)
 	return err
+}
+
+// queue lists, edits, or withdraws queued notes waiting for a room's next run (D8).
+func (r Maku) queue(ctx context.Context, c maku.Client, args []string) error {
+	const usage = "queue ls <room> | queue edit <room> <ref> <text> | queue rm <room> <ref>"
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "ls":
+		fs := flag.NewFlagSet("queue ls", flag.ContinueOnError)
+		asJSON := fs.Bool("json", false, "print queued notes as JSON")
+		pos, err := flags(fs, rest)
+		if err != nil || len(pos) != 1 {
+			return fmt.Errorf("queue ls <room> [--json]: %w", errors.Join(err, errors.New("one room")))
+		}
+		raw, err := c.Summary(ctx, pos[0], 0)
+		if err != nil {
+			return err
+		}
+		var s summary.Summary
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return fmt.Errorf("queue ls: %w", err)
+		}
+		if *asJSON {
+			items := s.Queued.Items
+			if items == nil {
+				items = []summary.QueuedNote{}
+			}
+			enc := json.NewEncoder(r.Out)
+			return enc.Encode(map[string]any{"room": pos[0], "untrusted": true, "items": items})
+		}
+		if len(s.Queued.Items) == 0 {
+			_, err := fmt.Fprintln(r.Out, "no queued notes")
+			return err
+		}
+		for _, q := range s.Queued.Items {
+			if _, err := fmt.Fprintf(r.Out, "#%d\t%s\t%s\n", q.Ref, maku.SafeText(q.Author), maku.SafeText(q.Text)); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "edit":
+		fs := flag.NewFlagSet("queue edit", flag.ContinueOnError)
+		pos, err := flags(fs, rest)
+		if err != nil || len(pos) < 3 {
+			return fmt.Errorf("queue edit <room> <ref> <text>: %w", errors.Join(err, errors.New("a room, ref and text")))
+		}
+		ref, err := strconv.ParseInt(pos[1], 10, 64)
+		if err != nil || ref < 1 {
+			return fmt.Errorf("queue edit: invalid ref %q", pos[1])
+		}
+		actx, cancel := context.WithTimeout(ctx, actTimeout)
+		defer cancel()
+		f, err := c.Act(actx, pos[0], map[string]any{"kind": "replace_queued", "ref": ref, "text": strings.Join(pos[2:], " ")})
+		if err != nil {
+			return err
+		}
+		if f.Rejected != "" {
+			return fmt.Errorf("rejected: %s", maku.Explain(f.Rejected))
+		}
+		_, err = fmt.Fprintln(r.Out, "seq", f.Seq)
+		return err
+	case "rm":
+		fs := flag.NewFlagSet("queue rm", flag.ContinueOnError)
+		pos, err := flags(fs, rest)
+		if err != nil || len(pos) != 2 {
+			return fmt.Errorf("queue rm <room> <ref>: %w", errors.Join(err, errors.New("a room and ref")))
+		}
+		ref, err := strconv.ParseInt(pos[1], 10, 64)
+		if err != nil || ref < 1 {
+			return fmt.Errorf("queue rm: invalid ref %q", pos[1])
+		}
+		actx, cancel := context.WithTimeout(ctx, actTimeout)
+		defer cancel()
+		f, err := c.Act(actx, pos[0], map[string]any{"kind": "remove_queued", "ref": ref})
+		if err != nil {
+			return err
+		}
+		if f.Rejected != "" {
+			return fmt.Errorf("rejected: %s", maku.Explain(f.Rejected))
+		}
+		_, err = fmt.Fprintln(r.Out, "removed", ref)
+		return err
+	default:
+		return fmt.Errorf("unknown queue subcommand %q (%s)", sub, usage)
+	}
 }
 
 // cancel stops the task the room is (#644), or with --discard discards it: the room page's Cancel and

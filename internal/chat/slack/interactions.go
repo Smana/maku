@@ -233,7 +233,7 @@ func (a *App) dispatch(ctx context.Context, in interaction) string {
 		actionActCancel, actionActStop, actionActRetry, actionActRetryDeeper,
 		// The loop's Confirms (Phase 3) and the pause card's openers: the same family.
 		chat.ActionPlanApprove, chat.ActionPlanRevise, chat.ActionPlanSplit, chat.ActionSplitAccept, chat.ActionSplitDecline,
-		chat.ActionConfirmSteer, chat.ActionConfirmAmend,
+		chat.ActionConfirmSteer, chat.ActionConfirmSteerEdit, chat.ActionConfirmSteerWithdraw, chat.ActionConfirmAmend,
 		actionPlanApprove, actionPlanSplit, actionSplitAccept, actionSplitDecline:
 		return a.actAction(ctx, in)
 	}

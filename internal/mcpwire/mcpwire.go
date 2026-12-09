@@ -31,6 +31,8 @@ const (
 	Answer  = "answer"
 	// Cancel is maku mcp's cancel or discard of a task, after its form (#644), listed after the six.
 	Cancel = "cancel"
+	// Notes lists, edits, or withdraws queued notes for a room's next run (Steer D8).
+	Notes = "notes"
 
 	RoomCheckout = "room_checkout"
 	// CoordinationCheckout is maku mcp's parent checkout (v4 MR14): every child of a family at its

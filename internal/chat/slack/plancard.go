@@ -31,13 +31,15 @@ import (
 
 // The loop's acts, as a Confirm's metadata names them (ActPayload.Action) and actGrammar maps them.
 const (
-	actPlanApprove  = "plan_approve"
-	actPlanRevise   = "plan_revise"
-	actPlanSplit    = "plan_split"
-	actSplitAccept  = "split_accept"
-	actSplitDecline = "split_decline"
-	actSteer        = "steer"
-	actAmend        = "amend"
+	actPlanApprove   = "plan_approve"
+	actPlanRevise    = "plan_revise"
+	actPlanSplit     = "plan_split"
+	actSplitAccept   = "split_accept"
+	actSplitDecline  = "split_decline"
+	actSteer         = "steer"
+	actSteerEdit     = "steer_edit"
+	actSteerWithdraw = "steer_withdraw"
+	actAmend         = "amend"
 )
 
 // The intentActions words that turn the pause openers on (R4).
@@ -99,6 +101,7 @@ var loopConfirms = map[string]loopConfirmText{
 	actSplitDecline: {"<@%s>: keep %s as one task? It runs whole, without the split.", "Keep as one", chat.StylePrimary},
 	actPlanRevise:   {"<@%s>: send this revision of the plan for %s? The scoper plans again with it.", "Send revision", chat.StylePrimary},
 	actSteer:        {"<@%s>: queue this note for the next run of %s? A running agent does not see it.", "Queue note", chat.StylePrimary},
+	actSteerEdit:    {"<@%s>: replace queued note #%d on %s?\nWas: %s", "Replace note", chat.StylePrimary},
 	actAmend:        {"<@%s>: amend %s with this? It is added to the task and posted on the issue.", "Amend task", chat.StylePrimary},
 }
 
@@ -115,7 +118,7 @@ func fixedLine(act string) bool {
 // textAct reports whether act's route carries the Confirm's bound text.
 func textAct(act string) bool {
 	switch act {
-	case actAnswer, actPlanRevise, actSteer, actAmend:
+	case actAnswer, actPlanRevise, actSteer, actSteerEdit, actAmend:
 		return true
 	}
 	return false
@@ -489,4 +492,48 @@ func (a *App) loopConfirmFrom(ctx context.Context, th Thread, act, room, user, t
 	}
 	head := fmt.Sprintf(l.prompt, user, taskTarget(issue, "task "))
 	return a.postActConfirmFrom(ctx, th, act, room, user, head, words, l.label, l.style, card)
+}
+
+// steerEditConfirm posts the Confirm card to replace user's newest queued note in room with text,
+// showing both the previous and new text (D8).
+func (a *App) steerEditConfirm(ctx context.Context, th Thread, room, user, text string, msgs []Message) string {
+	if !roomRE.MatchString(room) || !userRE.MatchString(user) ||
+		strings.TrimSpace(text) == "" || len(text) > intent.MaxSteerText {
+		return "ignored"
+	}
+	if !a.channelActsOn(th.Channel, actSteer) {
+		return "not_enabled"
+	}
+	tv, read := a.taskView(ctx, room)
+	if !read {
+		return "unavailable"
+	}
+	sum := tv.Summary()
+	items := sum.Queued.Items
+	if len(items) == 0 {
+		return a.threadLine(ctx, th, actNoQueuedNoteLine)
+	}
+	target := latestQueuedFor(items, msgs, room, user)
+	issue := issueOf(sum)
+	l := loopConfirms[actSteerEdit]
+	head := fmt.Sprintf(l.prompt, user, target.Ref, taskTarget(issue, "task "), answerText(target.Text))
+	return a.postActConfirmRef(ctx, th, actSteerEdit, room, user, head, text, l.label, l.style, "", target.Ref)
+}
+
+// latestQueuedFor picks the newest queued note in items that user queued in this thread (from its
+// ack metadata), falling back to the newest queued note overall when none came from Slack.
+func latestQueuedFor(items []summary.QueuedNote, msgs []Message, room, user string) summary.QueuedNote {
+	byRef := make(map[int64]summary.QueuedNote, len(items))
+	for _, it := range items {
+		byRef[it.Ref] = it
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		p, ok := msgs[i].Metadata.actPayload()
+		if ok && p.Action == actSteerWithdraw && p.Room == room && p.Presser == user && p.Ref > 0 {
+			if it, live := byRef[p.Ref]; live {
+				return it
+			}
+		}
+	}
+	return items[len(items)-1]
 }

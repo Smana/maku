@@ -79,6 +79,11 @@ const (
 	actSteerNotPermittedLine   = "Only a member of this room who may write to the repository can queue a note."
 	actAmendNotAllowedLine     = "Only a maintainer of this repository or the task's requester can amend it."
 	actQueuedLine              = "Queued for the task's next run."
+	actEditedLine              = "Queued note updated for the task's next run."
+	actWithdrawnLine           = "Queued note withdrawn."
+	actNotQueuedLine           = "That queued note was already used or withdrawn."
+	actNoQueuedNoteLine        = "No queued note to edit."
+	actWithdrawLabel           = "Withdraw"
 	actAmendedLine             = "Amended, and posted on the issue."
 	actAmendedPendingLine      = "Amended. The issue comment was not posted; the room has the amendment."
 	actAmendedNoIssueLine      = "Amended."
@@ -228,17 +233,19 @@ func (a *App) actConfirm(ctx context.Context, th Thread, action, room, user stri
 
 // actGrammar is the Confirm's grammar id for each act (R3: one id per kind, never factory_act_confirm).
 var actGrammar = map[string]string{
-	actStop:         chat.ActionConfirmStop,
-	actRetry:        chat.ActionConfirmRetry,
-	actRetryDeeper:  chat.ActionConfirmRetryDeeper,
-	actAnswer:       chat.ActionConfirmAnswer,
-	actPlanApprove:  chat.ActionPlanApprove,
-	actPlanRevise:   chat.ActionPlanRevise,
-	actPlanSplit:    chat.ActionPlanSplit,
-	actSplitAccept:  chat.ActionSplitAccept,
-	actSplitDecline: chat.ActionSplitDecline,
-	actSteer:        chat.ActionConfirmSteer,
-	actAmend:        chat.ActionConfirmAmend,
+	actStop:          chat.ActionConfirmStop,
+	actRetry:         chat.ActionConfirmRetry,
+	actRetryDeeper:   chat.ActionConfirmRetryDeeper,
+	actAnswer:        chat.ActionConfirmAnswer,
+	actPlanApprove:   chat.ActionPlanApprove,
+	actPlanRevise:    chat.ActionPlanRevise,
+	actPlanSplit:     chat.ActionPlanSplit,
+	actSplitAccept:   chat.ActionSplitAccept,
+	actSplitDecline:  chat.ActionSplitDecline,
+	actSteer:         chat.ActionConfirmSteer,
+	actSteerEdit:     chat.ActionConfirmSteerEdit,
+	actSteerWithdraw: chat.ActionConfirmSteerWithdraw,
+	actAmend:         chat.ActionConfirmAmend,
 }
 
 // actGate is the intentActions word that turns act on.
@@ -250,6 +257,8 @@ func actGate(act string) string {
 		return gatePlan
 	case actSplitAccept, actSplitDecline:
 		return gateSplit
+	case actSteerEdit, actSteerWithdraw:
+		return actSteer
 	}
 	return act
 }
@@ -267,11 +276,15 @@ func (a *App) postActConfirm(ctx context.Context, th Thread, action, room, user,
 // postActConfirmFrom is postActConfirm for a Confirm opened from the pause card at card (its ts),
 // which the Confirm's metadata carries so a decision can close it.
 func (a *App) postActConfirmFrom(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style, pauseTS string) string {
+	return a.postActConfirmRef(ctx, th, action, room, user, head, words, confirmLabel, style, pauseTS, 0)
+}
+
+func (a *App) postActConfirmRef(ctx context.Context, th Thread, action, room, user, head, words, confirmLabel, style, pauseTS string, ref int64) string {
 	bind := words
 	if fixedLine(action) {
 		bind = ""
 	}
-	card, err := chat.ConfirmCard(actGrammar[action], chat.ConfirmPayload{Room: room, Nonce: confirmNonce()}, bind, user)
+	card, err := chat.ConfirmCard(actGrammar[action], chat.ConfirmPayload{Room: room, Ref: ref, Nonce: confirmNonce()}, bind, user)
 	if err != nil {
 		a.log().Error("act confirm value failed", "action", action, "err", err)
 		return "error"
@@ -291,6 +304,7 @@ func (a *App) postActConfirmFrom(ctx context.Context, th Thread, action, room, u
 		Room:    room,
 		Presser: user,
 		Text:    words,
+		Ref:     ref,
 		Expires: expires,
 		Card:    pauseTS,
 	})
@@ -375,7 +389,7 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 
 	case chat.ActionConfirmStop, chat.ActionConfirmRetry, chat.ActionConfirmRetryDeeper, chat.ActionConfirmAnswer,
 		chat.ActionPlanApprove, chat.ActionPlanRevise, chat.ActionPlanSplit, chat.ActionSplitAccept, chat.ActionSplitDecline,
-		chat.ActionConfirmSteer, chat.ActionConfirmAmend:
+		chat.ActionConfirmSteer, chat.ActionConfirmSteerEdit, chat.ActionConfirmSteerWithdraw, chat.ActionConfirmAmend:
 		return a.actConfirmed(ctx, in, msg, thread)
 	}
 	return "ignored"
@@ -401,7 +415,7 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 			a.log().Warn("act expiry update failed", "channel", in.Channel, "ts", in.MessageTS, "err", err)
 		}
 		return a.pressAnswer(ctx, in, thread, actExpiredLine, "refused")
-	case err != nil || v.Room != p.Room:
+	case err != nil || v.Room != p.Room || (p.Ref > 0 && v.Ref != p.Ref):
 		return a.pressAnswer(ctx, in, thread, actGoneLine, "refused")
 	}
 	if !a.channelActsOn(in.Channel, actGate(p.Action)) {
@@ -410,7 +424,8 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 
 	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
 	req.Room = v.Room
-	code, mirror, err := a.runAct(ctx, p.Action, req, in.BoundText)
+	req.Ref = v.Ref
+	code, mirror, seq, err := a.runAct(ctx, p.Action, req, in.BoundText)
 	if err != nil {
 		a.log().Warn("slack act failed", "action", p.Action, "err", err)
 		return a.pressAnswer(ctx, in, thread, actUnavailableLine, "error")
@@ -419,7 +434,11 @@ func (a *App) actConfirmed(ctx context.Context, in interaction, msg Message, thr
 	if keep {
 		return a.pressAnswer(ctx, in, thread, line, outcome)
 	}
-	err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	if (p.Action == actSteer || p.Action == actSteerEdit) && (code == "queued" || code == "edited") && seq > 0 {
+		err = a.updateQueuedAck(ctx, in.Channel, in.MessageTS, p.Room, p.Presser, seq, line)
+	} else {
+		err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	}
 	a.closePause(ctx, in.Channel, p, code, line)
 	if err != nil {
 		a.log().Warn("act confirm update failed", "action", p.Action, "channel", in.Channel, "ts", in.MessageTS, "err", err)
@@ -446,7 +465,7 @@ func (a *App) channelActsOn(channel, act string) bool {
 // runAct is a confirmed act's one broker call: its route, with the Confirm's bound text as the
 // request's text for a text act (the words th binds, which the broker compares with the signed
 // block). It answers the closed code and, for an amendment, its mirror.
-func (a *App) runAct(ctx context.Context, act string, req chat.ActionRequest, bound string) (code, mirror string, err error) {
+func (a *App) runAct(ctx context.Context, act string, req chat.ActionRequest, bound string) (code, mirror string, seq int64, err error) {
 	if textAct(act) {
 		req.Text = bound
 	}
@@ -462,15 +481,45 @@ func (a *App) runAct(ctx context.Context, act string, req chat.ActionRequest, bo
 		res, err = a.Broker.Plan(ctx, req)
 	case actSplitAccept, actSplitDecline:
 		res, err = a.Broker.Split(ctx, req)
-	case actSteer:
+	case actSteer, actSteerEdit, actSteerWithdraw:
 		res, err = a.Broker.Steer(ctx, req)
 	case actAmend:
 		ar, aerr := a.Broker.Amend(ctx, req)
-		return ar.Result, ar.Mirror, aerr
+		return ar.Result, ar.Mirror, 0, aerr
 	default:
-		return "", "", fmt.Errorf("slack: no route for act %q", act)
+		return "", "", 0, fmt.Errorf("slack: no route for act %q", act)
 	}
-	return res.Result, "", err
+	return res.Result, "", res.Seq, err
+}
+
+// updateQueuedAck replaces the confirmed steer card with the queued ack line and a Withdraw button
+// bound to seq for presser (D8).
+func (a *App) updateQueuedAck(ctx context.Context, channel, ts, room, presser string, seq int64, line string) error {
+	card, err := chat.ConfirmCard(chat.ActionConfirmSteerWithdraw, chat.ConfirmPayload{Room: room, Ref: seq, Nonce: confirmNonce()}, "", presser)
+	if err != nil {
+		return err
+	}
+	card.Text = line
+	card.Buttons[0].Label, card.Buttons[0].Style = actWithdrawLabel, ""
+	blocks, err := cardBlocks(line, card)
+	if err != nil {
+		return err
+	}
+	expires := a.now().UTC().Add(a.confirmTTL()).Format(time.RFC3339Nano)
+	payload, err := metaPayload(ActPayload{
+		Action:  actSteerWithdraw,
+		Room:    room,
+		Presser: presser,
+		Ref:     seq,
+		Expires: expires,
+	})
+	if err != nil {
+		return err
+	}
+	return a.Slack.UpdateProposal(ctx, channel, ts, line, blocks, &Metadata{
+		EventType:    actEventType,
+		EventPayload: payload,
+	})
 }
 
 func (a *App) closeActMessage(ctx context.Context, channel, ts, line string) error {
@@ -516,6 +565,12 @@ func loopResultLine(action, code, mirror, user, by string) (outcome, line string
 		return "decided", actSplitDeclinedLine, false
 	case code == "queued":
 		return "decided", actQueuedLine, false
+	case code == "edited":
+		return "decided", actEditedLine, false
+	case code == "withdrawn":
+		return "decided", actWithdrawnLine, false
+	case code == "not_queued":
+		return "refused", actNotQueuedLine, false
 	case code == "amended":
 		switch mirror {
 		case chat.MirrorPosted, chat.MirrorDuplicate:
@@ -545,7 +600,7 @@ func loopResultLine(action, code, mirror, user, by string) (outcome, line string
 		return "refused", actSplitNotMaintainerLine, false
 	case action == actAmend && standingCode(code):
 		return "refused", actAmendNotAllowedLine, false
-	case action == actSteer && standingCode(code):
+	case actGate(action) == actSteer && standingCode(code):
 		return "refused", actSteerNotPermittedLine, false
 	}
 	return actResultLine(action, code, user, by)
@@ -669,7 +724,8 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 	thread := cmp.Or(in.ThreadTS, in.MessageTS)
 	req := a.actionRequest(in.Team, in.User, in.Channel, thread, in.ActionID, in.Value, in.Proof)
 	req.Room = v.Room
-	code, mirror, err := a.runAct(ctx, act, req, in.BoundText)
+	req.Ref = v.Ref
+	code, mirror, seq, err := a.runAct(ctx, act, req, in.BoundText)
 	if err != nil {
 		a.log().Warn("slack signed act not answered", "action", act, "err", err)
 		return "error"
@@ -693,7 +749,11 @@ func (a *App) actSigned(ctx context.Context, in interaction) string {
 			}
 		}
 	}
-	err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	if (act == actSteer || act == actSteerEdit) && (code == "queued" || code == "edited") && seq > 0 {
+		err = a.updateQueuedAck(ctx, in.Channel, in.MessageTS, v.Room, v.By, seq, line)
+	} else {
+		err = a.closeActMessage(ctx, in.Channel, in.MessageTS, line)
+	}
 	a.closePause(ctx, in.Channel, opened, code, line)
 	if err != nil {
 		a.log().Warn("act confirm update failed", "action", act, "channel", in.Channel, "ts", in.MessageTS, "err", err)

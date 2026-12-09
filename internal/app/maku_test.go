@@ -300,6 +300,51 @@ func TestMakuPostAndFork(t *testing.T) {
 	}
 }
 
+func TestMakuQueue(t *testing.T) {
+	b := newMakuBroker(t)
+	b.summary = `{"apiVersion":"summary/v1","room":"3kq7x2ma","queued":{"untrusted":true,"items":[{"ref":7,"author":"human:dev","text":"fix typo\u001b[2J"}]}}`
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"queue", "ls", "3kq7x2ma"}); err != nil {
+		t.Fatalf("queue ls: %v", err)
+	}
+	if !strings.Contains(out.String(), "#7\thuman:dev\tfix typo") || strings.Contains(out.String(), "\x1b") {
+		t.Fatalf("queue ls output = %q", out.String())
+	}
+	out.Reset()
+	if err := r.Run(t.Context(), []string{"queue", "edit", "3kq7x2ma", "7", "fixed", "text"}); err != nil {
+		t.Fatalf("queue edit: %v", err)
+	}
+	if !strings.Contains(out.String(), "seq 43") {
+		t.Fatalf("queue edit output = %q", out.String())
+	}
+	out.Reset()
+	if err := r.Run(t.Context(), []string{"queue", "rm", "3kq7x2ma", "7"}); err != nil {
+		t.Fatalf("queue rm: %v", err)
+	}
+	if !strings.Contains(out.String(), "removed 7") {
+		t.Fatalf("queue rm output = %q", out.String())
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	want := []string{
+		`{"kind":"replace_queued","ref":7,"text":"fixed text"}`,
+		`{"kind":"remove_queued","ref":7}`,
+	}
+	if len(b.acts) != len(want) {
+		t.Fatalf("acts = %v", b.acts)
+	}
+	for i, w := range want {
+		if got, _ := json.Marshal(b.acts[i]); string(got) != w {
+			t.Errorf("act %d = %s, want %s", i, got, w)
+		}
+	}
+	for _, bad := range [][]string{{"queue"}, {"queue", "ls"}, {"queue", "edit", "3kq7x2ma", "0", "x"}, {"queue", "rm", "3kq7x2ma", "abc"}} {
+		if err := r.Run(t.Context(), bad); err == nil {
+			t.Errorf("%v: accepted", bad)
+		}
+	}
+}
+
 // #644: maku cancel sends the room page's cancel act, with --discard its discard.
 func TestMakuCancel(t *testing.T) {
 	b := newMakuBroker(t)

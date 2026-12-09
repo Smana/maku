@@ -11,6 +11,7 @@ import (
 
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/intent"
+	"github.com/Smana/maku/internal/summary"
 )
 
 // Home is the stub broker's /api/chat/home: an unlinked user. cmdBroker answers what a test sets.
@@ -278,6 +279,34 @@ func TestRouter_ConfirmClickExecutesActionWithTextHash(t *testing.T) {
 		}
 		if e := rig.slack.proposalEdits(); len(e) != 1 || e[0].text != actQueuedLine {
 			t.Fatalf("edits = %+v", e)
+		}
+	})
+	t.Run("edit queued note and withdraw", func(t *testing.T) {
+		rig, ab := routerRig(t, IntentsOff, "", "steer")
+		ab.sum.Queued.Items = []summary.QueuedNote{{Ref: 11, Author: "human:u2", Text: "old typo"}}
+		rig.broker.steerSeq = 15
+		rig.replySaid("U02DEF", "1729.9001", "edit: fixed note")
+		c := confirms(rig)
+		if len(c) != 1 {
+			t.Fatalf("Confirms = %d", len(c))
+		}
+		if !strings.Contains(c[0].text, "old typo") {
+			t.Fatalf("Confirm does not show old text: %q", c[0].text)
+		}
+		id, v := confirmOf(t, c[0])
+		val := loopValue(t, v)
+		if id != chat.ActionConfirmSteerEdit || val.Ref != 11 || val.TH != intent.ConfirmHash("fixed note") {
+			t.Fatalf("Confirm %s %+v", id, val)
+		}
+		pressConfirm(t, rig, "U02DEF", c[0], "1729.0601")
+		calls := rig.broker.loopCalls(&rig.broker.steers)
+		if len(calls) != 1 || calls[0].Action != chat.ActionConfirmSteerEdit || calls[0].Ref != 11 || calls[0].Text != "fixed note" {
+			t.Fatalf("steers = %+v", calls)
+		}
+		// Ack edit attaches a Withdraw button bound to seq 15.
+		edits := rig.slack.proposalEdits()
+		if len(edits) != 1 || edits[0].text != actEditedLine || !strings.Contains(string(edits[0].blocks), chat.ActionConfirmSteerWithdraw) {
+			t.Fatalf("edits = %+v", edits)
 		}
 	})
 	t.Run("amend cancelled", func(t *testing.T) {

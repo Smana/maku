@@ -161,14 +161,23 @@ describe("mountControls", () => {
     expect(c.root.querySelector("img")).toBeNull();
     expect(items[0].textContent).toContain(hostile);
     expect(items[0].querySelector('[data-act="remove_queued"]')).not.toBeNull();
+    expect(items[0].querySelector('[data-act="edit_queued"]')).not.toBeNull();
     expect(items[1].querySelector('[data-act="remove_queued"]')).toBeNull();
+    expect(items[1].querySelector('[data-act="edit_queued"]')).toBeNull();
     expect(c.root.querySelector('[data-act="promote_queued"]')).toBeNull();
+    items[0].querySelector<HTMLButtonElement>('[data-act="edit_queued"]')!.click();
+    const form = items[0].querySelector<HTMLFormElement>("form.queue-edit")!;
+    const area = form.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(area.value).toBe(hostile);
+    area.value = "fixed note";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
     items[0].querySelector<HTMLButtonElement>('[data-act="remove_queued"]')!.click();
-    expect(c.acts()).toEqual([{ kind: "remove_queued", ref: 7 }]);
+    expect(c.acts()).toEqual([{ kind: "replace_queued", ref: 7, text: "fixed note" }, { kind: "remove_queued", ref: 7 }]);
 
     const d = setup(you("human:a", "owner"));
     d.state.apply(queued(8, "human:c", "promote me"));
     d.controls.refresh();
+    expect(d.btn("edit_queued")).toBeNull(); // the driver may remove, never edit, another's note
     d.btn("promote_queued")!.click(); // steer now asks first: it prompts the running agent
     expect(d.sent).toHaveLength(0);
     d.btn("promote_queued")!.click();

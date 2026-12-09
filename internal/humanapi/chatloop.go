@@ -44,6 +44,12 @@ const (
 const (
 	// chatQueued is a steer enqueued for the next run.
 	chatQueued = "queued"
+	// chatEdited is a queued note replaced in place by its author (D8).
+	chatEdited = "edited"
+	// chatWithdrawn is a queued note withdrawn before delivery (D8).
+	chatWithdrawn = "withdrawn"
+	// chatNotQueued is an edit or withdraw of a note that already left queued.
+	chatNotQueued = "not_queued"
 	// chatAmended is an amendment appended to the room's log; the answer's mirror says what became
 	// of its issue comment.
 	chatAmended = "amended"
@@ -122,7 +128,7 @@ func (s *Server) chatLoop(ctx context.Context, p authn.Principal, a chatLoopAct)
 	case ChatPlan, ChatSplit:
 		return code(s.chatDecidePause(ctx, p.AccessToken, a, room, st))
 	case ChatSteer:
-		return code(s.chatSteer(ctx, a, room, st))
+		return s.chatSteer(ctx, a, room, st)
 	}
 	return s.chatAmend(ctx, p.AccessToken, a)
 }
@@ -211,34 +217,73 @@ func (s *Server) chatDecidePause(ctx context.Context, token string, a chatLoopAc
 // counts them among its prompters and four-eyes keeps them from deciding its approvals (SI17).
 // Standing is the room page's for that person (R8): may queue in the room, a linked active GitHub
 // account, and write on the room's repository.
-func (s *Server) chatSteer(ctx context.Context, a chatLoopAct, room *v1alpha1.Room, st store.RoomState) string {
+func (s *Server) chatSteer(ctx context.Context, a chatLoopAct, room *v1alpha1.Room, st store.RoomState) chatActAnswer {
+	code := func(c string) chatActAnswer { return chatActAnswer{Result: c} }
 	if s.Actor == nil || s.Actor.Log == nil || s.Actor.Redactor == nil {
-		return slackUnavailable
+		return code(slackUnavailable)
 	}
 	if c := s.chatLoopStanding(ctx, a.human, room, st); c != "" {
-		return c
+		return code(c)
+	}
+	switch a.va.ActionID {
+	case "confirm:steer_withdraw":
+		d := s.chatLoopDraft(ctx, a, envelope.MessagePayload{})
+		_, err := s.Actor.Log.RemoveQueued(ctx, room.Name, a.req.Ref, d)
+		switch {
+		case errors.Is(err, store.ErrSealed):
+			return code(slackSealed)
+		case errors.Is(err, store.ErrNotQueued):
+			return code(chatNotQueued)
+		case errors.Is(err, store.ErrNotAuthor):
+			return code(slackNotPermitted)
+		case err != nil:
+			s.log().WarnContext(ctx, "chat action unreadable", "read", "remove_queued", "err", err)
+			return code(slackUnavailable)
+		}
+		return code(chatWithdrawn)
+	case "confirm:steer_edit":
+		d := s.chatLoopDraft(ctx, a, envelope.MessagePayload{Kind: envelope.KindChat, Text: a.req.Text,
+			Delivery: envelope.DeliveryQueued, Proof: chatProofWord(a.va)})
+		d, err := s.Actor.redacted(ctx, d)
+		if err != nil {
+			s.log().WarnContext(ctx, "chat action unreadable", "read", "redaction", "err", err)
+			return code(slackUnavailable)
+		}
+		ev, err := s.Actor.Log.ReplaceQueued(ctx, room.Name, a.req.Ref, d)
+		switch {
+		case errors.Is(err, store.ErrSealed):
+			return code(slackSealed)
+		case errors.Is(err, store.ErrNotQueued):
+			return code(chatNotQueued)
+		case errors.Is(err, store.ErrNotAuthor):
+			return code(slackNotPermitted)
+		case err != nil:
+			s.log().WarnContext(ctx, "chat action unreadable", "read", "replace_queued", "err", err)
+			return code(slackUnavailable)
+		}
+		return chatActAnswer{Result: chatEdited, Seq: ev.Seq}
 	}
 	d := s.chatLoopDraft(ctx, a, envelope.MessagePayload{Kind: envelope.KindChat, Text: a.req.Text,
 		Delivery: envelope.DeliveryQueued, Proof: chatProofWord(a.va)})
 	d, err := s.Actor.redacted(ctx, d)
 	if err != nil {
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "redaction", "err", err)
-		return slackUnavailable
+		return code(slackUnavailable)
 	}
 	var stored envelope.MessagePayload
 	if err := json.Unmarshal(d.Payload, &stored); err != nil {
-		return slackUnavailable
+		return code(slackUnavailable)
 	}
 	// The row keeps the redacted text: the next run's brief quotes it.
-	_, err = s.Actor.Log.Enqueue(ctx, d, d.Actor.ID, stored.Text)
+	ev, err := s.Actor.Log.Enqueue(ctx, d, d.Actor.ID, stored.Text)
 	switch {
 	case errors.Is(err, store.ErrSealed):
-		return slackSealed
+		return code(slackSealed)
 	case err != nil:
 		s.log().WarnContext(ctx, "chat action unreadable", "read", "enqueue", "err", err)
-		return slackUnavailable
+		return code(slackUnavailable)
 	}
-	return chatQueued
+	return chatActAnswer{Result: chatQueued, Seq: ev.Seq}
 }
 
 // chatLoopStanding is the steer's standing (R8), as decideAs reads a decider's: the room's policy
