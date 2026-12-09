@@ -210,98 +210,99 @@ var (
 
 // Set is the factory's instruments. Record through its methods, which fix each label set.
 type Set struct {
-	hardeningShadow      metric.Int64Counter
-	hardeningOutput      metric.Float64Histogram
-	hardeningApproval    metric.Float64Histogram
-	hardeningUntraced    metric.Int64Counter
-	hardeningDrillLast   metric.Int64Gauge
-	hardeningReady       metric.Int64Gauge
-	hardeningMissing     metric.Int64Gauge
-	hardeningT5          metric.Int64Counter
-	sandboxPermission    metric.Int64Gauge
-	mergeGateRequired    metric.Int64Gauge
-	privateCode          repoGauge
-	appPermissionMissing metric.Int64Gauge
-	mergeGateUnread      metric.Int64Counter
-	timeToPR             metric.Float64Histogram
-	prOutcomes           metric.Int64Counter
-	monitorVerdicts      metric.Int64Counter
-	monitorVerifications metric.Int64Counter
-	taskTokens           metric.Int64Histogram
-	budgetCap            metric.Float64Gauge
-	budgetRemaining      metric.Float64Gauge
-	budgetSpent          metric.Float64Gauge
-	interventions        metric.Int64Counter
-	classMismatch        metric.Int64Counter
-	mergeDecisions       metric.Int64Counter
-	policyConsidered     metric.Int64Counter
-	tierFit              metric.Int64Counter
-	intakeErrors         metric.Int64Counter
-	configWireErrors     metric.Int64Counter
-	eventsTruncated      metric.Int64Counter
-	revocations          metric.Int64Counter
-	githubRemaining      metric.Int64Gauge
-	githubUp             metric.Int64Gauge
-	traceAbandoned       metric.Int64Counter
-	resumes              metric.Int64Counter
-	modelRefused         metric.Int64Counter
-	runTokenMints        metric.Int64Counter
-	runTokenRevokes      metric.Int64Counter
-	runTokenRefusals     metric.Int64Counter
-	steeringReads        metric.Int64Counter
-	skillRequests        metric.Int64Counter
-	skillReads           metric.Int64Counter
-	skillScans           metric.Int64Counter
-	skillScanDuration    metric.Float64Histogram
-	scoperRuns           metric.Int64Counter
-	overlapEvaluations   metric.Int64Counter
-	overlapScoperRuns    metric.Int64Counter
-	overlapEvaluation    metric.Float64Histogram
-	profileRecs          metric.Int64Counter
-	profilePins          metric.Int64Counter
-	profileAgreement     metric.Int64Counter
-	taskOutcomes         metric.Int64Counter
-	taskUSD              metric.Float64Counter
-	stageCost            metric.Float64Histogram
-	stageEffects         metric.Int64Counter
-	workflowChoices      metric.Int64Counter
-	ceilingUseRatio      metric.Float64Histogram
-	stepUps              metric.Int64Counter
-	splits               metric.Int64Counter
-	splitChildren        metric.Int64Counter
-	revisionDeferred     metric.Int64Counter
-	scopeBounces         metric.Int64Counter
-	loopRuns             metric.Int64Counter
-	contracts            metric.Int64Counter
-	noHoldout            metric.Int64Gauge
-	classPaused          metric.Int64Gauge
-	roomsCapped          metric.Int64Counter
-	taskSpendFinal       metric.Float64Histogram
-	usageErrors          metric.Int64Counter
-	meterSuccess         metric.Int64Gauge
-	overshoot            metric.Int64Counter
-	runCost              metric.Float64Histogram
-	runBudgetUSD         metric.Float64Gauge
-	budgetFallbacks      metric.Int64Counter
-	owned                repoGauge
-	policyLoadErrors     metric.Int64Counter
-	policyDivergence     metric.Int64Gauge
-	policyDual           metric.Int64Counter
-	grantsActive         metric.Int64Gauge
-	evidenceAge          metric.Float64Gauge
-	grantEvents          metric.Int64Counter
-	policyChanges        metric.Int64Counter
-	refusals             metric.Int64Counter
-	unpricedModels       metric.Int64Counter
-	excludesCache        metric.Int64Counter
-	modelCost            metric.Float64Counter
-	charged              metric.Float64Counter
-	prsOpened            metric.Int64Counter
-	humanWait            metric.Float64Counter
-	runWait              metric.Float64Histogram
-	handoffToMerge       metric.Float64Histogram
-	maxCost              metric.Float64Counter
-	apiIntake            metric.Int64Counter
+	hardeningShadow        metric.Int64Counter
+	hardeningOutput        metric.Float64Histogram
+	hardeningApproval      metric.Float64Histogram
+	hardeningUntraced      metric.Int64Counter
+	hardeningDrillLast     metric.Int64Gauge
+	hardeningReady         metric.Int64Gauge
+	hardeningMissing       metric.Int64Gauge
+	hardeningT5            metric.Int64Counter
+	sandboxPermission      metric.Int64Gauge
+	mergeGateRequired      metric.Int64Gauge
+	privateCode            repoGauge
+	appPermissionMissing   metric.Int64Gauge
+	mergeGateUnread        metric.Int64Counter
+	timeToPR               metric.Float64Histogram
+	prOutcomes             metric.Int64Counter
+	monitorVerdicts        metric.Int64Counter
+	monitorVerifications   metric.Int64Counter
+	taskTokens             metric.Int64Histogram
+	budgetCap              metric.Float64Gauge
+	budgetRemaining        metric.Float64Gauge
+	budgetSpent            metric.Float64Gauge
+	interventions          metric.Int64Counter
+	classMismatch          metric.Int64Counter
+	mergeDecisions         metric.Int64Counter
+	policyConsidered       metric.Int64Counter
+	tierFit                metric.Int64Counter
+	intakeErrors           metric.Int64Counter
+	configWireErrors       metric.Int64Counter
+	eventsTruncated        metric.Int64Counter
+	revocations            metric.Int64Counter
+	githubRemaining        metric.Int64Gauge
+	githubUp               metric.Int64Gauge
+	traceAbandoned         metric.Int64Counter
+	resumes                metric.Int64Counter
+	modelRefused           metric.Int64Counter
+	runTokenMints          metric.Int64Counter
+	runTokenRevokes        metric.Int64Counter
+	runTokenRefusals       metric.Int64Counter
+	steeringReads          metric.Int64Counter
+	skillRequests          metric.Int64Counter
+	skillReads             metric.Int64Counter
+	skillScans             metric.Int64Counter
+	skillScanDuration      metric.Float64Histogram
+	scoperRuns             metric.Int64Counter
+	overlapEvaluations     metric.Int64Counter
+	overlapScoperRuns      metric.Int64Counter
+	overlapEvaluation      metric.Float64Histogram
+	profileRecs            metric.Int64Counter
+	profilePins            metric.Int64Counter
+	profileAgreement       metric.Int64Counter
+	classRequiresAgreement metric.Int64Counter
+	taskOutcomes           metric.Int64Counter
+	taskUSD                metric.Float64Counter
+	stageCost              metric.Float64Histogram
+	stageEffects           metric.Int64Counter
+	workflowChoices        metric.Int64Counter
+	ceilingUseRatio        metric.Float64Histogram
+	stepUps                metric.Int64Counter
+	splits                 metric.Int64Counter
+	splitChildren          metric.Int64Counter
+	revisionDeferred       metric.Int64Counter
+	scopeBounces           metric.Int64Counter
+	loopRuns               metric.Int64Counter
+	contracts              metric.Int64Counter
+	noHoldout              metric.Int64Gauge
+	classPaused            metric.Int64Gauge
+	roomsCapped            metric.Int64Counter
+	taskSpendFinal         metric.Float64Histogram
+	usageErrors            metric.Int64Counter
+	meterSuccess           metric.Int64Gauge
+	overshoot              metric.Int64Counter
+	runCost                metric.Float64Histogram
+	runBudgetUSD           metric.Float64Gauge
+	budgetFallbacks        metric.Int64Counter
+	owned                  repoGauge
+	policyLoadErrors       metric.Int64Counter
+	policyDivergence       metric.Int64Gauge
+	policyDual             metric.Int64Counter
+	grantsActive           metric.Int64Gauge
+	evidenceAge            metric.Float64Gauge
+	grantEvents            metric.Int64Counter
+	policyChanges          metric.Int64Counter
+	refusals               metric.Int64Counter
+	unpricedModels         metric.Int64Counter
+	excludesCache          metric.Int64Counter
+	modelCost              metric.Float64Counter
+	charged                metric.Float64Counter
+	prsOpened              metric.Int64Counter
+	humanWait              metric.Float64Counter
+	runWait                metric.Float64Histogram
+	handoffToMerge         metric.Float64Histogram
+	maxCost                metric.Float64Counter
+	apiIntake              metric.Int64Counter
 	// agent_factory_human_roles_claim_refused_total{reason}: the broker's twin (v4 D8).
 	rolesClaimRefused  metric.Int64Counter
 	routineRuns        metric.Int64Counter
@@ -584,6 +585,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.profileAgreement, err = meter.Int64Counter("agent_factory_profile_agreement_total",
 		metric.WithDescription("Resolved tasks of a class that offers a choice, by whether the planner's suggestion and the scoper's recommendation agree (P13)."))
+	check(err)
+	s.classRequiresAgreement, err = meter.Int64Counter("agent_factory_class_requires_agreement_total",
+		metric.WithDescription("Tasks at their first diff in a repository with class requires, by how triage's required stages compare with the diff's: agree, diff_only or text_only."))
 	check(err)
 	s.taskOutcomes, err = meter.Int64Counter("agent_factory_task_outcomes_total",
 		metric.WithDescription("Ended tasks, by class, cohort, profile, source, the profile the scoper recommended and outcome: accepted, merged_human, no_op, closed, stopped, rejected, reverted or failed. A task without a profile reads none on the profile labels; its cohort is none."))
@@ -1701,6 +1705,14 @@ func (s *Set) ProfilePin(ctx context.Context, class, profile, outcome, reason st
 func (s *Set) ProfileAgreement(ctx context.Context, class, outcome string) {
 	s.profileAgreement.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
 		attribute.String("outcome", oneOf(outcome, []string{"agree", "differ", "no_suggestion", "no_recommendation"}))))
+}
+
+// ClassRequiresAgreement counts once per task at its first diff how triage's required stages
+// compare with the diff's: agree, diff_only or text_only.
+func (s *Set) ClassRequiresAgreement(ctx context.Context, result string) {
+	s.classRequiresAgreement.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("result", oneOf(result, []string{"agree", "diff_only", "text_only"})),
+	))
 }
 
 // Split counts a split handoff's outcome once.

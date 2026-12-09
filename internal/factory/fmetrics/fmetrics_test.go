@@ -726,3 +726,26 @@ func TestUpkeepRevocationLabelsStayBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestClassRequiresAgreementMetric(t *testing.T) {
+	ctx := t.Context()
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	s.ClassRequiresAgreement(ctx, "agree")
+	s.ClassRequiresAgreement(ctx, "diff_only")
+	s.ClassRequiresAgreement(ctx, "text_only")
+	s.ClassRequiresAgreement(ctx, "invented")
+	body := scrape()
+	for _, want := range []string{
+		`maku_factory_class_requires_agreement_total{result="agree"} 1`,
+		`maku_factory_class_requires_agreement_total{result="diff_only"} 1`,
+		`maku_factory_class_requires_agreement_total{result="text_only"} 1`,
+		`maku_factory_class_requires_agreement_total{result="other"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "agent_factory_class_requires_agreement_total") {
+		t.Errorf("unrenamed agent_factory_ series exposed:\n%s", body)
+	}
+}

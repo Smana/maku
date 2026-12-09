@@ -158,6 +158,8 @@ type metrics interface {
 	ProfilePin(ctx context.Context, class, profile, outcome, reason string)
 	// ProfileAgreement counts the planner's suggestion against the scoper's recommendation (P13).
 	ProfileAgreement(ctx context.Context, class, outcome string)
+	// ClassRequiresAgreement counts triage's required stages against the first diff's: agree, diff_only or text_only.
+	ClassRequiresAgreement(ctx context.Context, result string)
 	ScopeBounce(ctx context.Context, class, exit string)
 	Split(ctx context.Context, class, outcome string)
 	SplitChild(ctx context.Context, class, outcome string)
@@ -1301,7 +1303,10 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 		w, _ = cfg.Workflow(name)
 	}
 	r.profileSpec(cfg, t, name, w)
-	if err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
+	if _, err := r.applyClassRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
+		return err
+	}
+	if err := r.applyFilesRequires(ctx, cfg, t, profile, d.PredictedClass); err != nil {
 		return err
 	}
 	skillRequestShape(t) // D15: one implementer and the request block, never a scoper

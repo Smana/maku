@@ -136,11 +136,16 @@ and every merge of it is unchecked.
 A `MergePolicy` may declare `requires: [plan, tests, judge, review]` (at most 4 items) to require
 stages for tasks touching its paths. Class requirements add stages to whatever workflow a task runs
 and never remove one (`quick` under a class requiring `review` runs the reviewer). Requirements are
-applied at triage for the predicted class and evaluated late against the scoper's `touches` list and
-against the first pull request diff so label-path tasks touching regulated paths run each newly
-required stage once. `tests` is added only when the repository configures both `tests.paths` and
-`merge.contractCheck`; otherwise the factory narrates the unmet requirement and the merge gate hands
-the pull request to a maintainer with `required_stage_missing`.
+applied at triage for both the predicted class and every class matched by the paths listed in the
+issue's `## Files` section, so a required `plan` runs before implementation and waits at the plan
+gate for `/factory plan approve` unless `workflow.planGate` is `auto`. Late evaluation still runs
+against the scoper's `touches` list before implementation, and against the first pull request diff:
+stages that follow implementation (`review` and `judge`) are added in place, while stages that
+precede it (`plan` and `tests`) are never run retroactively — they are recorded unmet, narrated to
+the issue and room, and the merge gate hands the pull request to a maintainer with
+`required_stage_missing`. `tests` is added at triage or from the scoper's plan only when the
+repository configures both `tests.paths` and `merge.contractCheck`; otherwise it is recorded unmet
+and handed off with `required_stage_missing`.
 
 Two-human sign-off on a pull request is enforced by a GitHub branch ruleset requiring two approvals,
 without the merger App on that ruleset's bypass list: `merge.approveToMerge` merges via an ordinary
