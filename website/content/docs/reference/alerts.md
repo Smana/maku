@@ -58,6 +58,7 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 | `AgentModelRefusalsHigh` | At least three model-provider refusals in 1 h for one cause and role; a counter's first refusal counts | — | Read the fleet page by cause: `quota` is the provider's limit, `content_filter` is the task or prompt; affected runs end without a result |
 | `FactoryRoutinePaused` | `max by (repository, routine) (maku_factory_routine_paused) == 1` (info) | 5 min | Inspect state with `maku routine status <repo> <routine>` and resume with `maku routine resume <repo> <routine>` when ready |
 | `FactoryUpkeepBudgetExhausted` | `system:upkeep` spent reached `budgets.upkeepDailyUSD` (> 0) or cron upkeep skipped with `reason="upkeep_budget"` | 5 min | Human-triggered tasks and manual runs continue unaffected; inspects today's ledger or wait for 00:00 UTC reset ([Budget signals]({{< relref "/docs/operate/failures.md#budget-signals" >}})) |
+| `MakuFactorySmallChangeSlow` | Over a rolling 7 days with at least 10 `standard` tasks of at most 50 changed lines, fewer than 50% reached ready within 10 minutes or fewer than 90% within 20 minutes | 1 h | Open the **Where a run's time goes** panel on the factory dashboard to separate model latency (`conversation` s/step by model alias), repository `install` and `checks`, and cluster `boot` |
 
 No series, no alert: on a release without a gauge the expression is empty, so a rule is safe to ship ahead of it.
 

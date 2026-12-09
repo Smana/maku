@@ -170,3 +170,24 @@ func LastVerdict(evs []envelope.Event, runID string) (Verdict, bool) {
 	}
 	return Verdict{}, false
 }
+
+// LastRunTimings returns the newest valid harness-reported RunTimings message for runID,
+// ignoring other runs, malformed payloads, and invalid timings.
+func LastRunTimings(evs []envelope.Event, runID string) (envelope.RunTimings, bool) {
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		if e.Type != envelope.Message || e.RunID != runID || e.Origin != envelope.OriginClient ||
+			e.Actor.Kind != envelope.ActorAgent || e.Actor.ID != "agent:"+runID {
+			continue
+		}
+		var p envelope.MessagePayload
+		if json.Unmarshal(e.Payload, &p) != nil || p.Kind != envelope.KindRunTimings || p.Timings == nil {
+			continue
+		}
+		if p.Timings.Validate() != nil {
+			continue
+		}
+		return *p.Timings, true
+	}
+	return envelope.RunTimings{}, false
+}

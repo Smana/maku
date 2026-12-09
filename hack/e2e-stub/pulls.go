@@ -668,7 +668,7 @@ func (s *Stub) listPullRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 const pullRequestSelection = "repository(owner:$owner,name:$name){pullRequest(number:$number){" +
-	"id,number,url,title,body,lastEditedAt,state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository," +
+	"id,number,url,title,body,lastEditedAt,state,isDraft,additions,deletions,baseRefName,headRefName,headRefOid,isCrossRepository," +
 	"author{__typename,login},mergedBy{__typename,login},mergedAt,closedAt,mergeCommit{oid}," +
 	"autoMergeRequest{enabledAt}," +
 	"labels(first:30){pageInfo{hasNextPage},nodes{name}}," +
@@ -709,6 +709,8 @@ func (s *Stub) graphQLPullRequest(w http.ResponseWriter, owner, name string, num
 		"lastEditedAt":      nil,
 		"state":             pr.State,
 		"isDraft":           pr.Draft,
+		"additions":         0,
+		"deletions":         0,
 		"baseRefName":       pr.BaseRef,
 		"headRefName":       pr.HeadRef,
 		"headRefOid":        pr.HeadSHA,

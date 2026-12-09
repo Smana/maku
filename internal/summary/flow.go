@@ -426,7 +426,13 @@ func flowView(st State) *Flow {
 // Strip renders a flow as a one-line path strip: done (✓), running (●), failed/stopped (✗), and
 // planned (○), by persona. Multiple review rounds fold to the latest round. A split parent's strip
 // appends a summary of its parts. Empty when there is neither a node, a plan, nor a split.
-func Strip(f *Flow) string {
+func Strip(f *Flow) string { return strip(f, false) }
+
+// StripWithDurations renders the same path strip as Strip, appending each finished node's rounded
+// minutes (or "<1m" for 1..59s) when both StartedAt and EndedAt are set.
+func StripWithDurations(f *Flow) string { return strip(f, true) }
+
+func strip(f *Flow, withDurations bool) string {
 	if f == nil || (len(f.Nodes) == 0 && len(f.Ghosts) == 0 && len(f.Plan) == 0 && f.Split == nil) {
 		return ""
 	}
@@ -458,7 +464,15 @@ func Strip(f *Flow) string {
 		case n.Outcome == envelope.OutcomeSucceeded:
 			mark = "✓"
 		}
-		return name + " " + mark
+		tok := name + " " + mark
+		if withDurations && !n.StartedAt.IsZero() && !n.EndedAt.IsZero() {
+			if d := n.EndedAt.Sub(n.StartedAt); d >= time.Minute {
+				tok += fmt.Sprintf(" %dm", int(d.Round(time.Minute)/time.Minute))
+			} else if d > 0 {
+				tok += " <1m"
+			}
+		}
+		return tok
 	}
 	var parts []string
 	if maxRound > 1 {

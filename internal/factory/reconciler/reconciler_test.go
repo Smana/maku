@@ -359,6 +359,24 @@ func (m *fakeMetrics) HumanWait(ctx context.Context, phase, reason, class string
 func (m *fakeMetrics) HandoffToMerge(_ context.Context, class, reason, how string, d time.Duration) {
 	m.add(fmt.Sprintf("handoff_to_merge %s %s %s %.0f", class, reason, how, d.Seconds()))
 }
+func (m *fakeMetrics) RunDuration(_ context.Context, role, trigger string, d time.Duration) {
+	m.add(fmt.Sprintf("run_duration %s %s %.0f", role, trigger, d.Seconds()))
+}
+func (m *fakeMetrics) RunPhase(_ context.Context, role, phase string, d time.Duration) {
+	m.add(fmt.Sprintf("run_phase %s %s %.0f", role, phase, d.Seconds()))
+}
+func (m *fakeMetrics) RunStep(_ context.Context, role, model string, seconds float64) {
+	m.add(fmt.Sprintf("run_step %s %s %.2f", role, model, seconds))
+}
+func (m *fakeMetrics) CheckRuns(_ context.Context, role string, n int) {
+	m.add(fmt.Sprintf("check_runs %s %d", role, n))
+}
+func (m *fakeMetrics) TimeToReady(_ context.Context, workflow, size string, d time.Duration) {
+	m.add(fmt.Sprintf("time_to_ready %s %s %.0f", workflow, size, d.Seconds()))
+}
+func (m *fakeMetrics) TimeToMerge(_ context.Context, workflow, size, how string, d time.Duration) {
+	m.add(fmt.Sprintf("time_to_merge %s %s %s %.0f", workflow, size, how, d.Seconds()))
+}
 func (m *fakeMetrics) TaskTokens(_ context.Context, tokens int64, tier, template, class string) {
 	m.add("task_tokens " + strconv.FormatInt(tokens, 10) + " " + tier + " " + template + " " + class)
 }
@@ -635,7 +653,8 @@ func TestLabelToNarratedRun(t *testing.T) {
 	if tk = g.reconcile(t, "3buqdlot", 1); !tk.Status.UsageSettled || !strings.Contains(eventCommentBodies(g.f, 7)[2], "Merged by @Smana") {
 		t.Fatalf("settled: %+v %q", tk.Status, eventCommentBodies(g.f, 7))
 	}
-	want := []string{"time_to_pr issue standard solo", "pr review human_merged", "tier_fit static standard over false",
+	want := []string{"time_to_pr issue standard solo", "run_duration implementer initial 0", "pr review human_merged",
+		"time_to_merge standard le50 human 60", "tier_fit static standard over false",
 		"task_tokens 0 standard solo review", "task_outcome review none none floor none accepted 0"} // no profile: counted on the none labels (CP3); the merge's provenance is not read (R39)
 	if strings.Join(g.metrics.recorded, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", g.metrics.recorded)

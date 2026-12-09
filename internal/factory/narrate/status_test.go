@@ -77,6 +77,14 @@ func TestTheStatusCommentCarriesTheWorkflowAndThePath(t *testing.T) {
 	if strings.Contains(body, "spent") {
 		t.Fatal("the status comment carries live spend")
 	}
+
+	withMins := Status(statusTask(), "https://rooms.example", StatusFacts{
+		Workflow: "standard", Reason: "this repository's default",
+		Strip: "implementer ✓ 28m · scoper ✓ 3m", CeilingMicroUSD: 5_100_000,
+	})
+	if !strings.Contains(withMins, "Path: implementer ✓ 28m · scoper ✓ 3m") {
+		t.Errorf("missing duration path line in:\n%s", withMins)
+	}
 }
 
 func TestStatusWaitingGuidance(t *testing.T) {

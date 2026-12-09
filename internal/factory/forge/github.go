@@ -1130,6 +1130,8 @@ func (g *GitHub) PullRequest(ctx context.Context, number int) (PR, error) {
 				LastEditedAt     *githubv4.DateTime
 				State            string
 				IsDraft          bool `graphql:"isDraft"`
+				Additions        int
+				Deletions        int
 				BaseRefName      string
 				HeadRefName      string
 				HeadRefOid       string
@@ -1197,7 +1199,8 @@ func (g *GitHub) PullRequest(ctx context.Context, number int) (PR, error) {
 	out := PR{Number: p.Number, NodeID: p.ID, URL: p.URL, Title: p.Title, Body: p.Body, State: p.State, Draft: p.IsDraft, Author: p.Author.login(),
 		BaseRef: p.BaseRefName, HeadRef: p.HeadRefName, HeadSHA: p.HeadRefOid, CrossRepository: p.IsCrossRepo,
 		ReviewsTruncated: p.Reviews.PageInfo.HasPreviousPage, LabelsTruncated: p.Labels.PageInfo.HasNextPage,
-		MergedBy: p.MergedBy.login(), AutoMerge: p.AutoMergeRequest != nil}
+		MergedBy: p.MergedBy.login(), AutoMerge: p.AutoMergeRequest != nil,
+		Additions: p.Additions, Deletions: p.Deletions}
 	if p.MergeCommit != nil {
 		out.MergeCommitSHA = p.MergeCommit.Oid
 	}

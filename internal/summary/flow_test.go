@@ -508,3 +508,34 @@ func TestAParentsStripSummarisesItsParts(t *testing.T) {
 		t.Fatalf("unscrubbed part = %+v", got)
 	}
 }
+
+func TestStripWithDurations(t *testing.T) {
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	fl := &Flow{
+		Nodes: []FlowNode{
+			{Role: "implementer", Outcome: envelope.OutcomeSucceeded, StartedAt: t0, EndedAt: t0.Add(28 * time.Minute)},
+			{Role: "triager", Persona: "scoper", Outcome: envelope.OutcomeSucceeded, StartedAt: t0.Add(28 * time.Minute), EndedAt: t0.Add(31 * time.Minute)},
+			{Role: "implementer", Outcome: envelope.OutcomeSucceeded, StartedAt: t0.Add(31 * time.Minute), EndedAt: t0.Add(47 * time.Minute)},
+			{Role: "reviewer", Outcome: envelope.OutcomeSucceeded, StartedAt: t0.Add(47 * time.Minute), EndedAt: t0.Add(69 * time.Minute)},
+		},
+	}
+	if got, want := StripWithDurations(fl), "implementer ✓ 28m · scoper ✓ 3m · implementer ✓ 16m · reviewer ✓ 22m"; got != want {
+		t.Fatalf("StripWithDurations = %q, want %q", got, want)
+	}
+	if got, want := Strip(fl), "implementer ✓ · scoper ✓ · implementer ✓ · reviewer ✓"; got != want {
+		t.Fatalf("Strip must remain unchanged: %q, want %q", got, want)
+	}
+
+	// Sub-minute, running, untimed legacy node, and planned ghosts.
+	mixed := &Flow{
+		Nodes: []FlowNode{
+			{Persona: "scoper", Outcome: envelope.OutcomeSucceeded, StartedAt: t0, EndedAt: t0.Add(25 * time.Second)},
+			{Role: "implementer", Outcome: envelope.OutcomeSucceeded},
+			{Role: "implementer", StartedAt: t0.Add(time.Minute)},
+		},
+		Ghosts: []string{"reviewer"},
+	}
+	if got, want := StripWithDurations(mixed), "scoper ✓ <1m · implementer ✓ · implementer ● · reviewer ○"; got != want {
+		t.Fatalf("mixed StripWithDurations = %q, want %q", got, want)
+	}
+}

@@ -1,0 +1,61 @@
+# Small-change standard-workflow latency objective (7d rolling window).
+rule_files: [rules.yaml]
+evaluation_interval: 15m
+tests:
+  # Case 1: 12 tasks in window, 5 within 600s (0.417 < 0.5) and 11 within 1200s (0.917) -> fires after 1h.
+  - interval: 15m
+    input_series:
+      - series: 'maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}'
+        values: '0 12x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="600"}'
+        values: '0 5x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="1200"}'
+        values: '0 11x12'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MakuFactorySmallChangeSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+
+  # Case 2: 12 tasks in window, 8 within 600s (0.667) and 10 within 1200s (0.833 < 0.9) -> fires after 1h.
+  - interval: 15m
+    input_series:
+      - series: 'maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}'
+        values: '0 12x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="600"}'
+        values: '0 8x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="1200"}'
+        values: '0 10x12'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MakuFactorySmallChangeSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+
+  # Case 3: 9 tasks in window (< 10), 0 within 600s -> stays silent.
+  - interval: 15m
+    input_series:
+      - series: 'maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}'
+        values: '0 9x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="600"}'
+        values: '0 0x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="1200"}'
+        values: '0 0x12'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MakuFactorySmallChangeSlow
+        exp_alerts: []
+
+  # Case 4: 12 tasks in window, 8 within 600s (0.667) and 11 within 1200s (0.917) -> stays silent.
+  - interval: 15m
+    input_series:
+      - series: 'maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}'
+        values: '0 12x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="600"}'
+        values: '0 8x12'
+      - series: 'maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="1200"}'
+        values: '0 11x12'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MakuFactorySmallChangeSlow
+        exp_alerts: []

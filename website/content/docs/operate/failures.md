@@ -15,6 +15,7 @@ Start from the symptom or the firing alert below to jump to the matching check, 
 | Runs stay `Pending` (`PreflightPending`) or fail `PreflightFailed`, run-controller or egress proxy down | `RunControllerPreflightFailing`, `RunControllerDown`, `EgressProxyDown`, `MakuEgressInstallClosedRefusal`, `AgentSandboxPodPending` | [The run controller's preflight](#the-run-controllers-preflight), [Run path alerts](#run-path-alerts) |
 | Intake stops, GitHub unreachable, missing merger or intake Secret, refused `BindingsValid` | `AgentFactoryIntakeErrors`, `FactoryGitHubUnreachable`, `AgentFactoryRepositoryNotOwned` | [Factory alerts](#factory-alerts), [Factory failures](#factory-failures) |
 | Merged PR reverted, regression detected, agent bypassed gate, ruleset missing `maku/merge-gate` | `AgentFactoryAutoMergeReverted`, `AgentFactoryMergeRegression`, `FactoryAgentMerged`, `FactoryMergeGateNotRequired` | [Factory alerts](#factory-alerts), [Escalated tasks and the kill switch](#escalated-tasks-and-the-kill-switch) |
+| Small-change standard tasks miss 7-day latency objective | `MakuFactorySmallChangeSlow` | [Factory alerts](#factory-alerts) |
 | Daily cap high, meter blind, unpriced model, ledger/gateway cost mismatch | `AgentFactoryDailyBudgetHigh`, `AgentFactoryMeterBlind`, `AgentModelUnpriced`, `AgentCostCrossCheckMismatch` | [Budget signals](#budget-signals), [Gateway alerts](#gateway-alerts) |
 | Burst of Slack `forge.push` decisions, failing card updates, or a dead Socket Mode connection | `SlackDecisionsSpike`, `SlackCardUpdatesFailing`, `SlackSocketDown` | [Slack alerts](#slack-alerts) |
 
@@ -77,6 +78,8 @@ Group `maku-factory` of the chart's [`PrometheusRule`](#alerts), with `maku-fact
 
 
 Every alert in `maku-factory` and its first step are listed in [Factory alerts]({{< relref "/docs/reference/alerts.md#factory-alerts" >}}). No series, no alert: on a release without a gauge the expression is empty, so a rule is safe to ship ahead of it.
+
+When `MakuFactorySmallChangeSlow` fires, open **Where a run's time goes** on the factory dashboard to separate model (`maku_factory_run_step_seconds`), repo (`install`, `checks`), and cluster (`boot`) time.
 
 ### Run path alerts
 

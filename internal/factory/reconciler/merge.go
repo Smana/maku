@@ -64,6 +64,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			class, outcome := classOf(t), r.mergedOutcome(cfg, t, pr)
 			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
 			r.handedOffMerged(ctx, t, "human")
+			r.recordMerged(ctx, t, pr, "human")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 		}
 		// …or our own merge landed but its write was lost: it verifies like the auto-merge it is.
@@ -1330,6 +1331,7 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 			r.label(ctx, pr, ApprovedMergeLabel)
 			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "approved_merged") })
 			r.handedOffMerged(ctx, t, "approved")
+			r.recordMerged(ctx, t, pr, "approved")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 		}
 		if merger {
@@ -1344,9 +1346,11 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 			outcome := r.mergedOutcome(cfg, t, pr)
 			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
 			r.handedOffMerged(ctx, t, "human")
+			r.recordMerged(ctx, t, pr, "human")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 		}
 		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "auto_merged") })
+		r.recordMerged(ctx, t, pr, "auto")
 		r.noteMerged(ctx, t)
 		r.to(t, v1alpha1.PhaseVerifying, "")
 	case pr.State == "CLOSED":

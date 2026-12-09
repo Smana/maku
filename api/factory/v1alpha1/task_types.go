@@ -865,6 +865,10 @@ type StageRecord struct {
 	Runs int32 `json:"runs"`
 	// +kubebuilder:validation:Minimum=0
 	MicroUSD int64 `json:"microUSD"`
+	// Seconds is the sum of the stage's finished runs (finish minus start), in whole seconds.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Seconds int64 `json:"seconds,omitempty"`
 	// Effect is what the stage changed, a word of the stage's closed list.
 	// +kubebuilder:validation:MaxLength=32
 	// +optional
@@ -1092,6 +1096,49 @@ type RunRecord struct {
 	// +kubebuilder:validation:Maximum=16
 	// +optional
 	ShadowAttempts int32 `json:"shadowAttempts,omitempty"`
+	// Timings is the harness's numeric-only phase breakdown, check run count, and step count.
+	// +optional
+	Timings *RunTimings `json:"timings,omitempty"`
+}
+
+// RunTimings is a run's phase durations in whole seconds, harness check run count, and step count.
+type RunTimings struct {
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Boot *int32 `json:"boot,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Clone *int32 `json:"clone,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Install *int32 `json:"install,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Conversation *int32 `json:"conversation,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Checks *int32 `json:"checks,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Fix *int32 `json:"fix,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=86400
+	// +optional
+	Other *int32 `json:"other,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=8
+	// +optional
+	CheckRuns *int32 `json:"checkRuns,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=10000
+	// +optional
+	Steps *int32 `json:"steps,omitempty"`
 }
 
 // InputTrust is status.inputTrust (hardening UH7, HR8): the lowest author trust a task's runs read,
@@ -1319,6 +1366,10 @@ type PullRequestRef struct {
 	// histogram. Set once, by the first entry to AwaitingHuman with a pull request.
 	// +optional
 	HandedOffAt *metav1.Time `json:"handedOffAt,omitempty"`
+	// ReadyAt is the first instant the pull request was ready for its human: the earlier of a valid
+	// reviewer approve or the first hand-off to a maintainer. Set once; latches time_to_ready_seconds.
+	// +optional
+	ReadyAt *metav1.Time `json:"readyAt,omitempty"`
 	// HandedOffReason is the reason of the first hand-off to a human (AM9), the histogram's label.
 	// +kubebuilder:validation:MaxLength=64
 	// +optional

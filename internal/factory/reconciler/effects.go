@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 
@@ -73,14 +74,15 @@ func (r *Reconciler) noteStage(t *v1alpha1.Task, stage, effect string) {
 	t.Status.Stages = append(t.Status.Stages, v1alpha1.StageRecord{Stage: stage, Effect: effect})
 }
 
-// syncStageCosts updates runs and microUSD on t.Status.Stages from t.Status.Runs.
+// syncStageCosts updates runs, microUSD, and seconds on t.Status.Stages from t.Status.Runs.
 func syncStageCosts(t *v1alpha1.Task) {
 	if len(t.Status.Runs) == 0 {
 		return
 	}
 	type agg struct {
-		runs  int32
-		micro int64
+		runs    int32
+		micro   int64
+		seconds int64
 	}
 	var order []string
 	by := map[string]*agg{}
@@ -97,6 +99,9 @@ func syncStageCosts(t *v1alpha1.Task) {
 		}
 		a.runs++
 		a.micro += rec.CostMicroUSD
+		if rec.Started != nil && rec.Finished != nil {
+			a.seconds += max(0, int64(rec.Finished.Sub(rec.Started.Time).Round(time.Second)/time.Second))
+		}
 	}
 	for _, s := range order {
 		a := by[s]
@@ -104,12 +109,13 @@ func syncStageCosts(t *v1alpha1.Task) {
 		if idx >= 0 {
 			t.Status.Stages[idx].Runs = a.runs
 			t.Status.Stages[idx].MicroUSD = a.micro
+			t.Status.Stages[idx].Seconds = a.seconds
 			continue
 		}
 		if len(t.Status.Stages) >= maxStages {
 			continue
 		}
-		t.Status.Stages = append(t.Status.Stages, v1alpha1.StageRecord{Stage: s, Runs: a.runs, MicroUSD: a.micro})
+		t.Status.Stages = append(t.Status.Stages, v1alpha1.StageRecord{Stage: s, Runs: a.runs, MicroUSD: a.micro, Seconds: a.seconds})
 	}
 }
 

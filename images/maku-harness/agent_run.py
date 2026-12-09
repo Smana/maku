@@ -8,6 +8,7 @@ the log to its end, each step boxed inside 15 s (disruption design §2). Nothing
 here is a control (design section 4): every rule it passes to the agent is
 enforced outside the sandbox.
 """
+import contextlib
 import functools
 from http.client import HTTPException
 import json
@@ -780,6 +781,54 @@ class ProgressNotes:
         run then exits non-zero, which the factory escalates."""
         self.harness_call("room_integration", {"state": state, "reason": reason, "manifestHash": manifest_hash})
 
+    def timings(self, payload: dict) -> None:
+        """Posts the run's numeric-only timings summary through room_timings. Best effort: an older
+        broker that does not expose the tool, or a transient failure, is logged and ignored."""
+        try:
+            self.harness_call("room_timings", payload)
+        except Exception as exc:  # noqa: BLE001 -- timings must never fail a run
+            print("agent-run: timings not posted: %s" % exc, file=sys.stderr, flush=True)
+
+
+TIMING_PHASES = ("boot", "clone", "install", "conversation", "checks", "fix")
+MAX_PHASE_S = 86400
+MAX_CHECK_RUNS = 8
+MAX_TIMING_STEPS = 10000
+
+
+class PhaseTimer:
+    """Tracks wall-clock seconds spent in each closed harness phase."""
+
+    def __init__(self, clock=time.monotonic, started: float | None = None):
+        self.clock = clock
+        self.started = clock() if started is None else started
+        self._phases: dict[str, float] = {}
+
+    def record(self, name: str, elapsed: float) -> None:
+        if name not in TIMING_PHASES:
+            raise ValueError("unknown timing phase: %s" % name)
+        self._phases[name] = self._phases.get(name, 0.0) + max(0.0, elapsed)
+
+    @contextlib.contextmanager
+    def phase(self, name: str):
+        t0 = self.clock()
+        try:
+            yield
+        finally:
+            self.record(name, self.clock() - t0)
+
+    def summary(self, check_runs: int = 0, steps: int = 0) -> dict:
+        phases = {k: max(0, min(MAX_PHASE_S, int(round(v)))) for k, v in self._phases.items()}
+        total = max(0.0, self.clock() - self.started)
+        other = max(0, min(MAX_PHASE_S, int(round(total)) - sum(phases.values())))
+        if other > 0 or not phases:
+            phases["other"] = other
+        return {
+            "phases": phases,
+            "checkRuns": max(0, min(MAX_CHECK_RUNS, int(check_runs))),
+            "steps": max(0, min(MAX_TIMING_STEPS, int(steps))),
+        }
+
 
 # v3 feature 3: the repository's checks in the sandbox, on a check-enabled run only (AGENT_CHECKS=1,
 # set by the composition from the claim's spec.loop.checks). agent-checks sits beside this file.
@@ -1296,7 +1345,7 @@ def _checks_payload(res: dict, text: str, round_num: int) -> dict:
     return payload
 
 
-def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, clock=time.monotonic) -> dict:
+def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, clock=time.monotonic, on_run=None) -> dict:
     """Runs agent-checks --json on the current HEAD (never trusting any file the agent wrote), writes
     CHECKS_DIR/<head>.json, emits CHECKS_SPAN, and returns the cleaned result."""
     head_sha = _git_out("rev-parse", "HEAD")
@@ -1320,6 +1369,8 @@ def _execute_checks(env: dict, decl, start_span=None, started: float = 0.0, cloc
                     os.replace(path, os.path.join(CHECKS_DIR, head_sha + ".agent.json"))
                 except OSError:
                     pass
+            if on_run:
+                on_run()
             res = _run_tool(decl, head_sha, timeout) or {"version": 1, "head": head_sha, "skipped": "unreadable result"}
             if not res.get("skipped"):
                 _publish(path, res)
@@ -1345,7 +1396,7 @@ def _publish_checks(env: dict, res: dict, round_num: int, notes=None) -> None:
 
 def final_checks(env: dict, decl, notes=None, start_span=None, started: float = 0.0, clock=time.monotonic,
                  cid: str | None = None, steps=None, deadline: float | None = None,
-                 already_checked_head: str | None = None, sleep=time.sleep):
+                 already_checked_head: str | None = None, sleep=time.sleep, on_run=None):
     """When an implementer's conversation ends finished, runs the repository's checks once on HEAD,
     hands a failure back to the model once if a time box remains, re-runs once if HEAD moved, and
     publishes the structured result through room_checks (falling back to room_progress)."""
@@ -1354,7 +1405,7 @@ def final_checks(env: dict, decl, notes=None, start_span=None, started: float = 
     cur = _git_out("rev-parse", "HEAD")
     if already_checked_head and already_checked_head == cur:
         return None
-    res = _execute_checks(env, decl, start_span, started, clock)
+    res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run)
     round_num = 1
     if _checks_failed(res) and cid:
         seconds = box_for(deadline, clock)
@@ -1378,7 +1429,7 @@ def final_checks(env: dict, decl, notes=None, start_span=None, started: float = 
                 interrupt(cid)
                 settle(cid, clock, sleep)
             if _git_out("rev-parse", "HEAD") != fix_before:
-                res = _execute_checks(env, decl, start_span, started, clock)
+                res = _execute_checks(env, decl, start_span, started, clock, on_run=on_run)
                 round_num = 2
     _publish_checks(env, res, round_num, notes)
     return res
@@ -2670,10 +2721,42 @@ def main() -> int:
     driver = driver_for(env, trace_env=trace_env)
     driver.start()
     _ACTIVE_DRIVER = driver
-    cid, steps, code, end, signalled, read = None, None, None, None, False, False
+    cid, steps, notes, code, end, signalled, read = None, None, None, None, None, False, False
+    timer = PhaseTimer(started=started)
+    check_runs = [0]
+    timings_posted = [False]
+
+    def _post_timings(timeout_s: float | None = None) -> None:
+        if timings_posted[0]:
+            return
+        timings_posted[0] = True
+        payload = timer.summary(check_runs=check_runs[0], steps=steps.steps if steps else 0)
+        print("agent-run timings: %s" % json.dumps(payload, sort_keys=True, separators=(",", ":")), flush=True)
+        if not env.get("MCP_URL"):
+            return
+
+        def _send() -> None:
+            target = notes
+            owned = False
+            if target is None:
+                target = ProgressNotes(env["MCP_URL"], env.get("ROLE") or "agent",
+                                       token_file=env.get("MCP_TOKEN_FILE"))
+                owned = True
+            try:
+                target.timings(payload)
+            finally:
+                if owned:
+                    target.close()
+
+        if timeout_s is not None:
+            timed("timings", timeout_s, _send)
+        else:
+            _send()
+
     try:
         # harness server still runs: the pod's probes are its. Exit 0 latches Succeeded at once.
-        boot(child_spans(provider, span), wait=driver.wait_ready)
+        with timer.phase("boot"):
+            boot(child_spans(provider, span), wait=driver.wait_ready)
         if coordination_integration.requested(env):
             code = integration(env)
             return code
@@ -2681,7 +2764,10 @@ def main() -> int:
         # request reattaches the stored conversation and starts nothing. agent-run sends it nothing
         # either: it waits on a call's approval, a new message would reject that call, and a bare
         # run would execute it unconfirmed. The bridge answers it from the room's decision.
-        resumed = driver.persisted() or clone(env, start_span=child_spans(provider, span))
+        resumed = driver.persisted()
+        if not resumed:
+            with timer.phase("clone"):
+                resumed = clone(env, start_span=child_spans(provider, span))
         skills_boot.leave_out(REPO_DIR, env)  # a resumed pod's clone too: it is idempotent
         disable_push(env)
         skills_rules = run_skills(env)
@@ -2694,10 +2780,11 @@ def main() -> int:
                 print("agent-run: contract base not read: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         # The install phase, before the agent: the toolchain, then the install hosts closed for good.
         if decl:
-            try:
-                install_toolchain(child_spans(provider, span))
-            except Exception as exc:  # noqa: BLE001 -- the run goes on without the toolchain
-                print("agent-run: toolchain install not started: %s" % exc, file=sys.stderr, flush=True)
+            with timer.phase("install"):
+                try:
+                    install_toolchain(child_spans(provider, span))
+                except Exception as exc:  # noqa: BLE001 -- the run goes on without the toolchain
+                    print("agent-run: toolchain install not started: %s" % exc, file=sys.stderr, flush=True)
         try:
             close_install(env)
         except EgressInstallOpen as exc:
@@ -2743,15 +2830,16 @@ def main() -> int:
         limit = env.get("AGENT_RUN_SECONDS", "")
         deadline = started + int(limit) if limit.isdigit() else None
         checked: dict = {}
-        if policy:
-            code, end, note = drive(env, cid, steps, policy, state, task, notes=notes, hold=hold,
-                                    deadline=deadline, decl=decl,
-                                    start_span=child_spans(provider, span) if decl else None,
-                                    started=started, checked=checked)
-        elif hold:
-            code = contract_loop(env, cid, steps, hold, notes)
-        else:
-            code, end, note = scoper_poll(cid, steps)
+        with timer.phase("conversation"):
+            if policy:
+                code, end, note = drive(env, cid, steps, policy, state, task, notes=notes, hold=hold,
+                                        deadline=deadline, decl=decl,
+                                        start_span=child_spans(provider, span) if decl else None,
+                                        started=started, checked=checked)
+            elif hold:
+                code = contract_loop(env, cid, steps, hold, notes)
+            else:
+                code, end, note = scoper_poll(cid, steps)
         steps.scoper = None  # the run's end is read: the last read of the log counts nothing
         steps()
         steps.summary()
@@ -2766,11 +2854,21 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001 -- every tester end exits 0 (F1-R7): the forge is what the factory reads
                 print("agent-run: contract check failed: %s" % _short(exc, 200), file=sys.stderr, flush=True)
         if code == 0:
-            try:
-                final_checks(env, decl, notes, child_spans(provider, span) if decl else None, started,
-                             cid=cid, steps=steps, deadline=deadline, already_checked_head=checked.get("head"))
-            except Exception as exc:  # noqa: BLE001 -- the checks never fail a finished run
-                print("agent-run: final checks failed: %s" % exc, file=sys.stderr, flush=True)
+            if decl and env.get("ROLE") == "implementer":
+                with timer.phase("checks"):
+                    try:
+                        final_checks(env, decl, notes, child_spans(provider, span) if decl else None, started,
+                                     cid=cid, steps=steps, deadline=deadline, already_checked_head=checked.get("head"),
+                                     on_run=lambda: check_runs.__setitem__(0, check_runs[0] + 1))
+                    except Exception as exc:  # noqa: BLE001 -- the checks never fail a finished run
+                        print("agent-run: final checks failed: %s" % exc, file=sys.stderr, flush=True)
+            else:
+                try:
+                    final_checks(env, decl, notes, child_spans(provider, span) if decl else None, started,
+                                 cid=cid, steps=steps, deadline=deadline, already_checked_head=checked.get("head"),
+                                 on_run=lambda: check_runs.__setitem__(0, check_runs[0] + 1))
+                except Exception as exc:  # noqa: BLE001 -- the checks never fail a finished run
+                    print("agent-run: final checks failed: %s" % exc, file=sys.stderr, flush=True)
             report_head(env, steps, notes, state.start if state else None)  # None: the clone's first head
         if decl and (ledger := checks_ledger()):
             print(ledger, flush=True)
@@ -2779,7 +2877,10 @@ def main() -> int:
         if notes:
             if end:
                 notes.final("the run ended %s: %s" % (end, note))
+            _post_timings()
             notes.close()
+        else:
+            _post_timings()
         if env.get("BRIDGE_URL"):
             read = timed("final-read", FINAL_READ_S, lambda: final_read(env, end=end))
         # Never on SIGTERM: the close can outlast the grace period and the revoke must not wait.
@@ -2796,6 +2897,8 @@ def main() -> int:
     finally:
         # A second SIGTERM during cleanup must not abort the revoke.
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if not timings_posted[0]:
+            _post_timings(timeout_s=3)
         if signalled and cid and code is None:
             disrupted(env, cid, steps)
         elif signalled and code is not None and env.get("BRIDGE_URL") and not read:

@@ -300,3 +300,13 @@ rules:
       description: "Runs of that role end without a result. The fleet page's provider refusals split by cause; a quota cause is the provider's limit, a content cause is the task or the prompt."
       runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
       dashboard: "/d/agent-gateway?viewPanel=31"
+  - alert: MakuFactorySmallChangeSlow
+    expr: (maku:small_change_ready_7d_count >= 10) and ((maku:small_change_ready_within_600s_7d_ratio < 0.5) or (maku:small_change_ready_within_1200s_7d_ratio < 0.9))
+    for: 1h
+    labels:
+      severity: warning
+    annotations:
+      summary: "Small-change standard tasks missed the 7-day latency objective"
+      description: "Over the last 7 days, fewer than 50% of <=50-line standard tasks reached ready within 10 minutes or fewer than 90% within 20 minutes. Open the per-phase panel to separate model time (conversation s/step), repository checks/install, and cluster boot."
+      runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
+      dashboard: "/d/agent-factory?viewPanel=76"

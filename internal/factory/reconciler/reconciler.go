@@ -160,6 +160,12 @@ type metrics interface {
 	ProfileAgreement(ctx context.Context, class, outcome string)
 	// ClassRequiresAgreement counts triage's required stages against the first diff's: agree, diff_only or text_only.
 	ClassRequiresAgreement(ctx context.Context, result string)
+	RunDuration(ctx context.Context, role, trigger string, d time.Duration)
+	RunPhase(ctx context.Context, role, phase string, d time.Duration)
+	RunStep(ctx context.Context, role, model string, seconds float64)
+	CheckRuns(ctx context.Context, role string, n int)
+	TimeToReady(ctx context.Context, workflow, size string, d time.Duration)
+	TimeToMerge(ctx context.Context, workflow, size, how string, d time.Duration)
 	ScopeBounce(ctx context.Context, class, exit string)
 	Split(ctx context.Context, class, outcome string)
 	SplitChild(ctx context.Context, class, outcome string)
@@ -412,6 +418,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	finalSpend := r.spendFinalDue(cfg, &t)
 	if finalSpend {
 		r.price(ctx, &t)
+	}
+	if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.PullRequest != nil && t.Status.PullRequest.ReadyAt == nil {
+		r.recordReady(stepCtx, &t, nil)
 	}
 	if !equality.Semantic.DeepEqual(*before, t.Status) {
 		r.capOutbox(&t)

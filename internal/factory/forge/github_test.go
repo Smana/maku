@@ -34,7 +34,7 @@ import (
 )
 
 const prJSON = `{"data":{"repository":{"pullRequest":{
- "id":"PR_kwDO1","number":12,"url":"https://github.com/Smana/demo/pull/12","title":"docs: fix a link","state":"OPEN","isDraft":false,
+ "id":"PR_kwDO1","number":12,"url":"https://github.com/Smana/demo/pull/12","title":"docs: fix a link","state":"OPEN","isDraft":false,"additions":18,"deletions":7,
  "baseRefName":"main","headRefName":"agent/3buqdlot","headRefOid":"abc123","isCrossRepository":false,
  "author":{"__typename":"Bot","login":"ogenki-agents"},
  "mergedBy":null,"mergeCommit":null,"autoMergeRequest":null,
@@ -1214,6 +1214,9 @@ func TestPullRequestSnapshot(t *testing.T) {
 	}
 	if len(pr.Comments) != 2 || pr.Comments[0].ID != 55 || pr.Comments[0].Author != "Smana" || pr.Comments[0].Edited || !pr.Comments[1].Edited {
 		t.Fatalf("comments, and which were edited: %+v", pr.Comments)
+	}
+	if pr.Additions != 18 || pr.Deletions != 7 || pr.ChangedLines() != 25 {
+		t.Fatalf("diff size: +%d -%d (changed %d)", pr.Additions, pr.Deletions, pr.ChangedLines())
 	}
 }
 
