@@ -201,6 +201,7 @@ describe("changesSummary", () => {
     ["participant", {}, true],
     ["message", { kind: "chat" }, false],
     ["message", { kind: "task_amended" }, true],
+    ["message", { kind: "checks_result" }, true],
     ["tool_call", {}, false],
     ["tool_result", {}, false],
     ["turn", {}, false],

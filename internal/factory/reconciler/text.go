@@ -1359,13 +1359,19 @@ func ReviewerBrief(t *v1alpha1.Task, nonce string, sc *Scoped, sha string) strin
 // ReviewerBriefWithLessons is ReviewerBrief with recalled repository lessons placed right after
 // the steering note.
 func ReviewerBriefWithLessons(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, ls []rooms.Lesson) string {
+	return ReviewerBriefWithChecks(t, nonce, sc, sha, ls, SandboxChecks{})
+}
+
+// ReviewerBriefWithChecks is ReviewerBriefWithLessons with the implementer's sandbox check result
+// (or the reason none matches sha) quoted as fenced data.
+func ReviewerBriefWithChecks(t *v1alpha1.Task, nonce string, sc *Scoped, sha string, ls []rooms.Lesson, checks SandboxChecks) string {
 	pr := ""
 	if t.Status.PullRequest != nil {
 		pr = t.Status.PullRequest.URL
 	}
 	head := fmt.Sprintf("You are the reviewer for agent factory task %s in %s: a read-only run on the pull request %s, "+
 		"on branch agent/%s, at head %s.\n", t.Name, t.Spec.Repository, pr, t.Name, sha) + reviewerRules
-	return fit(head, reviewerChecks(t, nonce, sc)+steeringBlock(t, nonce)+lessonsBlock(ls, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
+	return fit(head, reviewerChecks(t, nonce, sc)+sandboxChecksBlock(checks, sha, nonce)+steeringBlock(t, nonce)+lessonsBlock(ls, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
 }
 
 // ForeignReviewerBrief is the reviewer's task text for a standalone review outcome (phase F4) on
@@ -1378,7 +1384,8 @@ func ForeignReviewerBrief(t *v1alpha1.Task, pr forge.PR, nonce string) string {
 	head := fmt.Sprintf("You are the reviewer for agent factory task %s in %s: a read-only review on pull request %s "+
 		"(branch %s, head %s), which the factory did not write. Change nothing, push nothing, and merge nothing.\n",
 		t.Name, t.Spec.Repository, pr.URL, branch, pr.HeadSHA) + reviewerRules
-	return fit(head, reviewerChecks(t, nonce, nil)+steeringBlock(t, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
+	foreignChecks := sandboxChecksBlock(SandboxChecks{Cause: "the factory did not write this pull request"}, pr.HeadSHA, nonce)
+	return fit(head, reviewerChecks(t, nonce, nil)+foreignChecks+steeringBlock(t, nonce), snapshotBlock(t, "TASK-DATA-"+nonce), t)
 }
 
 // reviewerRules is the reviewer's charge (HR4, WR6). An approve needs no comment, but one to three
@@ -1387,7 +1394,8 @@ func ForeignReviewerBrief(t *v1alpha1.Task, pr forge.PR, nonce string) string {
 const reviewerRules = "Review the diff of the pull request against the acceptance checks. Report only defects that affect " +
 	"correctness: a check that would fail, broken behaviour, or a file outside the scope's touches or inside its leave-alone paths. Style, naming, and scope " +
 	"the task did not ask for are not findings. When you find no defect, approve: an approval with no comment is a complete " +
-	"answer. For every finding, cite the command you ran and its output, or the check run you read. Do not read or quote the " +
+	"answer. The sandbox result below and the pull request's CI runs are your check evidence; do not re-run the repository's check suite. " +
+	"For every finding, cite the command you ran and its output, or the check run you read. Do not read or quote the " +
 	"implementer's handoff: judge the diff, not the story.\nEnd with one room_verdict call: verdict approve or changes, and a " +
 	"summary. On approve, write one to three lines naming the acceptance checks you verified and the tests you ran or read; " +
 	"on changes, list the defects and the checks you read. Leave commit out: the platform records the head above as the " +

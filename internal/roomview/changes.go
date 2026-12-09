@@ -164,7 +164,7 @@ func Milestones(in MilestoneInput) ChangeSet {
 				continue
 			}
 			switch p.Kind {
-			case envelope.KindProgress:
+			case envelope.KindProgress, envelope.KindChecksResult:
 				ms = append(ms, Milestone{Seq: e.Seq, At: e.TS, Kind: kindNote, Run: e.RunID, Role: clean(e.Actor.Role), Text: clean(p.Text)})
 			case envelope.KindTaskAmended:
 				if e.Actor.Kind == envelope.ActorHuman { // only the broker's amend route writes one, as the human

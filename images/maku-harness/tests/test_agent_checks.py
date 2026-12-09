@@ -317,6 +317,27 @@ class DeclarationTest(Rig):
         self.assertEqual(code, 2)
         self.assertIn("declared: first, second", self.text(lines))
 
+    def test_validate_paths_and_step_cap(self):
+        yaml_mod = __import__("yaml")
+        ok = yaml_mod.safe_load(DECLARED.replace("ci: lint}", 'ci: lint, paths: ["^observability/.+\\\\.ya?ml$"]}'))
+        validated = agent_checks.validate(ok)
+        self.assertEqual(validated["steps"][1]["paths"], [r"^observability/.+\.ya?ml$"])
+        for bad_paths, why in (
+            ("not-a-list", "paths"),
+            ([""], "paths"),
+            ([123], "paths"),
+            (["["], "paths"),
+        ):
+            with self.subTest(bad_paths=bad_paths):
+                doc = yaml_mod.safe_load(DECLARED)
+                doc["steps"][1]["paths"] = bad_paths
+                with self.assertRaisesRegex(agent_checks.Undeclared, why):
+                    agent_checks.validate(doc)
+        too_many = yaml_mod.safe_load(DECLARED)
+        too_many["steps"] = [{"name": "step-%d" % i, "run": "true", "ci": "c"} for i in range(33)]
+        with self.assertRaisesRegex(agent_checks.Undeclared, "steps"):
+            agent_checks.validate(too_many)
+
 
 class ToolchainTest(Rig):
     def test_the_branchs_pins_are_installed_with_the_token_and_found_first_on_path(self):
@@ -518,6 +539,133 @@ class SummaryTest(Rig):
         with open(os.path.join(agent_checks.STATE, agent_checks.LEDGER)) as f:
             rows = [json.loads(line) for line in f]
         self.assertEqual([(r["partial"], r["counts"]) for r in rows], [(False, {"pass": 2}), (True, {"pass": 1})])
+
+
+class SelectionAndSkipTest(Rig):
+    PATH_DECL = """version: 1
+timeoutMinutes: 2
+tools: [task, go]
+definedBy: [taskfile.yaml, scripts/ci/, mise.toml]
+steps:
+  - {name: always, run: "touch always.ran", ci: validate}
+  - {name: obs, run: "touch obs.ran", ci: obs-check, paths: ['^observability/.+\\.ya?ml$']}
+  - {name: docs, run: "touch docs.ran", ci: docs-check, paths: ['\\.md$']}
+"""
+
+    def run_json(self, *argv):
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = agent_checks.main(["--json", *argv])
+        return code, json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def test_paths_selects_matching_step_and_skips_non_matching(self):
+        self.base_declares(self.PATH_DECL)
+        os.makedirs(os.path.join(self.repo, "observability"), exist_ok=True)
+        self.write(self.repo, "observability/alerts.yaml", "groups: []\n")
+        sh(self.repo, *self.git, "add", "observability/alerts.yaml")
+        sh(self.repo, *self.git, "commit", "-qm", "obs change")
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        by_name = {s["name"]: s for s in res["steps"]}
+        self.assertEqual(by_name["always"]["result"], "pass")
+        self.assertEqual(by_name["obs"]["result"], "pass")
+        self.assertEqual((by_name["docs"]["result"], by_name["docs"].get("reason"), by_name["docs"]["seconds"]),
+                         ("skip", "not selected", 0))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "always.ran")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "obs.ran")))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "docs.ran")))
+
+    def test_uncommitted_tracked_change_selects_step(self):
+        self.write(self.repo, "README.md", "hi\n")
+        sh(self.repo, *self.git, "add", "README.md")
+        sh(self.repo, *self.git, "commit", "-qm", "readme")
+        self.base_declares(self.PATH_DECL)
+        self.write(self.repo, "README.md", "hi updated\n")
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        by_name = {s["name"]: s for s in res["steps"]}
+        self.assertEqual(by_name["docs"]["result"], "pass")
+        self.assertEqual(by_name["obs"]["result"], "skip")
+
+    def test_all_flag_runs_every_step_ignoring_paths(self):
+        self.base_declares(self.PATH_DECL)
+        code, res = self.run_json("--all")
+        self.assertEqual(code, 0)
+        self.assertEqual([s["result"] for s in res["steps"]], ["pass", "pass", "pass"])
+
+    def test_defined_by_touched_runs_every_step(self):
+        self.base_declares(self.PATH_DECL)
+        self.commit("taskfile.yaml", "version: '3'\n# changed\n")
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        self.assertEqual([s["result"] for s in res["steps"]], ["pass", "pass", "pass"])
+
+    def test_all_steps_skipped_exits_0(self):
+        only_paths = """version: 1
+timeoutMinutes: 2
+tools: []
+steps:
+  - {name: obs, run: "exit 1", ci: obs-check, paths: ['^observability/']}
+  - {name: docs, run: "exit 1", ci: docs-check, paths: ['\\.md$']}
+"""
+        self.base_declares(only_paths)
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        self.assertEqual([(s["result"], s.get("reason")) for s in res["steps"]],
+                         [("skip", "not selected"), ("skip", "not selected")])
+
+    def test_exit_77_is_skip_with_last_non_empty_line_and_does_not_stop_or_overwrite(self):
+        long_reason = "r" * 250
+        decl = """version: 1
+timeoutMinutes: 2
+tools: [task, go]
+steps:
+  - {name: skip-with-msg, run: "echo first line; echo '%s'; echo '   '; exit 77", ci: c1, stopOnFailure: true}
+  - {name: skip-empty, run: "exit 77", ci: c2}
+  - {name: after, run: "echo ok", ci: c3}
+""" % long_reason
+        self.base_declares(decl)
+        # Make a tool missing to verify missingTools does NOT overwrite skip's reason.
+        self.write(self.tmp, "fake-mise.json", '{"fail": "go"}')
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        self.assertEqual(res["missingTools"], ["go"])
+        s0, s1, s2 = res["steps"]
+        self.assertEqual(s0["result"], "skip")
+        self.assertEqual(s0.get("reason"), "r" * 200)
+        self.assertNotIn("tail", s0)
+        self.assertEqual(s1["result"], "skip")
+        self.assertEqual(s1.get("reason", ""), "")
+        self.assertNotIn("tail", s1)
+        self.assertEqual(s2["result"], "pass")
+
+    def test_json_includes_tree_and_capped_tails_only_for_failed_steps(self):
+        noisy = "for i in $(seq 1 100); do printf 'fail-line-%d %0200d\\n' $i 0; done; exit 1"
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+steps:
+  - {name: ok-step, run: "echo all good", ci: c1}
+  - {name: skip-step, run: "echo needs docker; exit 77", ci: c2}
+  - {name: bad-one, run: "%s", ci: c3}
+  - {name: bad-two, run: "%s", ci: c4}
+""" % (noisy, noisy)
+        self.base_declares(decl)
+        code, res = self.run_json()
+        self.assertEqual(code, 1)
+        want_tree = sh(self.repo, "git", "rev-parse", "HEAD^{tree}")
+        self.assertEqual(res["tree"], want_tree)
+        by_name = {s["name"]: s for s in res["steps"]}
+        self.assertNotIn("tail", by_name["ok-step"])
+        self.assertNotIn("tail", by_name["skip-step"])
+        for name in ("bad-one", "bad-two"):
+            tail = by_name[name].get("tail")
+            self.assertIsInstance(tail, list)
+            self.assertTrue(tail)
+            self.assertLessEqual(len(tail), agent_checks.TAIL_LINES)
+            self.assertIn("fail-line-100 ", tail[-1])
+        total_chars = sum(len(line) for name in ("bad-one", "bad-two") for line in by_name[name]["tail"])
+        self.assertLessEqual(total_chars, agent_checks.SUMMARY_CAP)
 
 
 if __name__ == "__main__":

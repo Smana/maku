@@ -47,10 +47,11 @@ go = "1.27.4"
 golangci-lint = "2.14.0"
 ```
 
-### `.github/agent-checks.yaml`: what an agent runs before it pushes
+### `.github/agent-checks.yaml`: what the sandbox runs when an implementer finishes
 
 The fast subset of your CI. The sandbox reads it from the default branch only, so a branch cannot change
-what it is held to.
+what it is held to. The harness runs the selected steps once when an implementer finishes, hands a failure
+back once in the same pod, publishes the result to the room, and quotes it in the reviewer's brief.
 
 ```yaml
 version: 1
@@ -61,17 +62,23 @@ steps:
   - {name: build, run: go build ./..., ci: test, stopOnFailure: true}
   - {name: unit, run: go test -short ./..., ci: test}
   - {name: lint, run: golangci-lint run, ci: lint}
+  - {name: docs, run: ./scripts/check-docs.sh, ci: docs, paths: ['\.md$']}
 ciOnly:
   - {check: test, part: "container image build", why: "it needs Docker"}
 ```
 
 | Key | Means |
 |---|---|
-| `steps` | Each runs with `bash -c` in the repository's root. `ci` names the CI check the step stands for. `stopOnFailure` skips the later steps when this one fails |
+| `steps` | Up to 32 steps, each run with `bash -c` in the repository's root. `ci` names the CI check the step stands for. `stopOnFailure` skips the later steps when this one fails. Optional `paths` is a list of RE2 regular expressions matched against paths changed since the merge-base (plus uncommitted tracked changes): when set, the step runs only if at least one pattern matches; when omitted, the step always runs. Pass `agent-checks --all` to run every step regardless of `paths` |
 | `tools` | The `mise.toml` tools the steps need |
-| `definedBy` | Files that change how the checks behave. A branch that touches one is told its result is unverified until CI runs |
+| `definedBy` | Files that change how the checks behave. Touching one disables `paths` selection so every step runs, and marks the result unverified until CI runs |
 | `ciOnly` | What the sandbox cannot run, and why. Each entry has exactly `check`, `part` and `why` |
 | `tests` | Where a tester may write tests first (`paths`, `runner`); optional |
+
+**Skipping a step at run time:** a step script that exits `77` is reported as `skip` rather than `fail`, with
+its last non-empty output line (up to 200 characters) recorded as the reason. A `skip` does not fail the run,
+does not trigger `stopOnFailure`, and never starts a fix round. For example:
+`command -v docker >/dev/null || { echo 'needs Docker'; exit 77; }`.
 
 **What belongs in `ciOnly`:** anything that needs Docker, a service your runs do not get, a secret, a host
 outside the registries above, or a long time. List it rather than leave it out: the first comment of every

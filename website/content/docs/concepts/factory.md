@@ -157,6 +157,12 @@ flowchart LR
 
 The factory trusts GitHub's branch history rather than room notes: it adopts the contract only if the agents App created the branch once from an ancestor on the default branch and every touched file is an addition/edit inside `.github/agent-checks.yaml`'s `tests.paths` outside `tests.runner` (≤ 50 files/IDs and ≤ 512 bytes, else `contract_invalid` or `contract_too_large`). If no push appears (after waiting up to 5 minutes on `contract_ready`), the implementer runs without a contract. When a contract exists, every implementer brief fences its commit, files and test IDs (`CONTRACT-<nonce>`): modifying contract tests hands off as `contract_modified`, and handing off back to `tester` escalates immediately as `contract_disputed`. Required check `merge.contractCheck` proves base-red / head-green at merge.
 
+### Sandbox checks
+
+On a check-enabled public task, the harness owns the repository's sandbox check suite (`.github/agent-checks.yaml` read from the default branch). When an implementer finishes, the harness runs only the steps selected by the diff (or every step if a `definedBy` file changed) on the resulting `HEAD`, never trusting a result file written by the agent. If any step fails or times out and a continuation box remains, the harness hands the failed steps' output back to the implementer once in the same pod and re-runs once if `HEAD` moves. It then publishes the structured result to the room through a harness-only MCP tool so the room shows one summary event.
+
+Before a reviewer run starts, the factory reads the newest check result from the latest implementer chain whose `head` matches the pull request's head and quotes it as fenced data (`CHECKS-DATA-<nonce>`) in the reviewer's brief. If no result matches (the head moved, checks are off, or the pull request was not written by the factory), the brief names the cause and points at CI. Reviewer runs install no check toolchain and receive no check egress; CI remains the only judge of a merge.
+
 ### When the factory waits for you
 
 When a task pauses in `Queued`, `Implementing`, `AwaitingCI`, `AwaitingHuman` or `Escalated`, the room page, `maku status`, and issue comments report the same reason code and next step:

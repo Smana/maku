@@ -449,11 +449,12 @@ func TestRolesMatchTheSpecTable(t *testing.T) {
 		"room_handoff":     {[]string{"implementer", "tester", "triager"}, policy.Chat},
 		"room_verdict":     {[]string{"reviewer"}, policy.Chat},
 		"room_judge":       {[]string{"implementer"}, policy.Chat},
+		"room_checks":      {[]string{"implementer"}, policy.Chat},
 		"room_integration": {[]string{"triager"}, policy.Chat},
 	}
 	got := tools(&memLog{})
 	for _, t2 := range got {
-		if (t2.Name == "room_judge" || t2.Name == "room_integration") != t2.HarnessOnly {
+		if (t2.Name == "room_judge" || t2.Name == "room_checks" || t2.Name == "room_integration") != t2.HarnessOnly {
 			t.Errorf("%s: HarnessOnly = %v", t2.Name, t2.HarnessOnly)
 		}
 	}

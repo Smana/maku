@@ -266,12 +266,12 @@ func (r *Reconciler) withRuntime(cfg *config.Config, s *runs.Spec, t *v1alpha1.T
 	}
 }
 
-// withChecks switches the repository's checks on for a public implementer, tester or reviewer run of a
+// withChecks switches the repository's checks on for a public implementer or tester run of a
 // workflow that has them (v3 feature 3, RC8, WF7): spec.loop.checks and the repository's
-// checks.egress. Any other run, an internal one included, is today's.
+// checks.egress. Reviewer runs and any other run, an internal one included, carry neither.
 func (r *Reconciler) withChecks(cfg *config.Config, s *runs.Spec, t *v1alpha1.Task) {
 	r.withRuntime(cfg, s, t)
-	if !r.checksOn(cfg, t) || t.Spec.DataClass != "public" || (s.Role != "implementer" && s.Role != "reviewer" && s.Role != "tester") {
+	if !r.checksOn(cfg, t) || t.Spec.DataClass != "public" || (s.Role != "implementer" && s.Role != "tester") {
 		s.Checks, s.EgressProfiles = false, nil
 		return
 	}
@@ -472,7 +472,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 			// maintainer instead of backing off forever. Only a refusal of spec.loop (checks and
 			// search included: Strict validation, the host's XRD lacks it) is loop_unsupported; any
 			// other refused field is run_refused, and the log names it.
-			if (s.Loop != nil || s.Checks || s.Search || s.Screenshots > 0 || s.PRDraft) && refusedSchema(err) {
+			if (s.Loop != nil || s.Checks || s.Search || s.Screenshots > 0 || s.PRDraft || unbriefed) && refusedSchema(err) {
 				fields := refusedFields(err)
 				if refusedLoop(err, fields) {
 					r.log().Warn("loop, repository checks or search claim refused by the cluster", "task.id", t.Name, "err", err)
