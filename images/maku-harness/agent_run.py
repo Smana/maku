@@ -2727,10 +2727,13 @@ def main() -> int:
     timings_posted = [False]
 
     def _post_timings(timeout_s: float | None = None) -> None:
-        if timings_posted[0] or not env.get("MCP_URL"):
+        if timings_posted[0]:
             return
         timings_posted[0] = True
         payload = timer.summary(check_runs=check_runs[0], steps=steps.steps if steps else 0)
+        print("agent-run timings: %s" % json.dumps(payload, sort_keys=True, separators=(",", ":")), flush=True)
+        if not env.get("MCP_URL"):
+            return
 
         def _send() -> None:
             target = notes

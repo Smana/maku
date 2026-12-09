@@ -1746,12 +1746,11 @@ class RunTimingsTest(unittest.TestCase):
             agent_run.final_checks(env, decl, on_run=lambda: ran.__setitem__(0, ran[0] + 1))
         self.assertEqual(ran[0], 1)
 
-        # When the agent's clean result is reused, check_runs stays 0.
+        # When HEAD was already checked in drive(), final_checks skips and check_runs stays 0.
         ran2 = [0]
-        with mock.patch.object(agent_run, "_git_out", side_effect=[head, ""]), \
-             mock.patch.object(agent_run, "_load", return_value=clean_res), \
+        with mock.patch.object(agent_run, "_git_out", return_value=head), \
              mock.patch.object(agent_run, "_run_tool") as run_tool:
-            agent_run.final_checks(env, decl, on_run=lambda: ran2.__setitem__(0, ran2[0] + 1))
+            agent_run.final_checks(env, decl, already_checked_head=head, on_run=lambda: ran2.__setitem__(0, ran2[0] + 1))
         run_tool.assert_not_called()
         self.assertEqual(ran2[0], 0)
 

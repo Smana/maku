@@ -121,7 +121,14 @@ n=$(kubectl -n maku exec rooms-1 -c postgres -- psql -d rooms -tAc \
 HARNESS_OVERHEAD_BUDGET_S=${HARNESS_OVERHEAD_BUDGET_S:-120}
 timings_json=$(kubectl -n maku exec rooms-1 -c postgres -- psql -d rooms -tAc \
   "select payload->'timings'->'phases' from events where room_id='$room' and type='message' and payload->>'kind'='run_timings' order by seq desc limit 1")
-[[ -n $timings_json ]] || { echo "room $room has no run_timings event" >&2; exit 1; }
+if [[ -z $timings_json ]]; then
+  # Quickstart disables broker.roomTools (no MCP_URL in the sandbox), so fall back to the harness log line.
+  timings_line=$(kubectl -n agents logs "$claim" -c harness | sed -n 's/^agent-run timings: //p' | tail -n 1)
+  if [[ -n $timings_line ]]; then
+    timings_json=$(yq -p=json -o=json '.phases // {}' <<<"$timings_line")
+  fi
+fi
+[[ -n $timings_json ]] || { echo "room $room has no run_timings event or harness timings line" >&2; exit 1; }
 overhead=$(yq -p=json '(.boot // 0) + (.clone // 0) + (.conversation // 0) + (.other // 0)' <<<"$timings_json")
 echo "harness timings ($room): $timings_json (overhead=${overhead}s, budget=${HARNESS_OVERHEAD_BUDGET_S}s)"
 ((overhead <= HARNESS_OVERHEAD_BUDGET_S)) || {
