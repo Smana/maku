@@ -10,14 +10,17 @@ import (
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/narrate"
 )
 
-// The stop reasons of #644: a cancel or a discard from the task's room, the CLI or the MCP tool,
-// and an issue deleted on GitHub under a task still running.
+// The stop reasons of #644 and #811: a cancel or a discard from the task's room, the CLI or the
+// MCP tool, an issue deleted on GitHub under a task still running, and an issue closed before the
+// task opened a pull request.
 const (
 	StopCancelled    = "cancelled"
 	StopDiscarded    = "discarded"
 	StopIssueDeleted = "issue_deleted"
+	StopIssueClosed  = "issue_closed"
 )
 
 // issueCloser and branchDeleter are what a discard writes beyond TaskForge: *forge.GitHub has both.
@@ -32,9 +35,9 @@ type (
 	}
 )
 
-// issueProber reads whether a task's issue is gone on GitHub (404 or 410); *forge.GitHub has it.
+// issueProber reads whether a task's issue is gone (404/410) or closed on GitHub; *forge.GitHub has it.
 type issueProber interface {
-	IssueGone(ctx context.Context, number int) (bool, error)
+	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
 }
 
 // issueProbeEvery bounds the deleted-issue probe to one REST read per task per period: a deleted
@@ -69,22 +72,47 @@ func (c *probeClock) forget(task string) {
 	delete(c.last, task)
 }
 
-// issueDeleted reports whether t's issue is gone on GitHub: the task then ends (#644) instead of
-// running on with nowhere to narrate. A failed read is no answer: the next probe asks again.
-func (r *Reconciler) issueDeleted(ctx context.Context, t *v1alpha1.Task) bool {
+// issueClosedPRNote is posted once in the task's room when its source issue closes after the pull
+// request already exists (#811): the task continues and the pull request stays for a maintainer.
+const issueClosedPRNote = "issue closed; the pull request stays for a maintainer"
+
+// probeIssue checks whether t's issue is gone or closed on GitHub (#644, #811). When force is
+// false, the read is bounded by the 5-minute probe clock; queued() passes force=true right after
+// slotFree admits a run. A gone issue stops the task (StopIssueDeleted). A closed issue stops a
+// task that has no pull request yet (StopIssueClosed); if a pull request already exists, the task
+// is not stopped and its room receives one note. A failed read is no answer: the next probe asks again.
+func (r *Reconciler) probeIssue(ctx context.Context, t *v1alpha1.Task, force bool) string {
 	if t.Spec.Issue <= 0 {
-		return false
+		return ""
 	}
 	p, ok := r.gh(ctx).(issueProber)
-	if !ok || !r.probes.due(t.Name, r.Now()) {
-		return false
+	if !ok {
+		return ""
 	}
-	gone, err := p.IssueGone(ctx, t.Spec.Issue)
+	if !force && !r.probes.due(t.Name, r.Now()) {
+		return ""
+	}
+	st, err := p.IssueState(ctx, t.Spec.Issue)
 	if err != nil {
 		r.log().Warn("issue probe failed", "task.id", t.Name, "issue", t.Spec.Issue, "err", err)
-		return false
+		return ""
 	}
-	return gone
+	if st.Gone {
+		return StopIssueDeleted
+	}
+	if !st.Closed {
+		return ""
+	}
+	if t.Status.PullRequest == nil {
+		return StopIssueClosed
+	}
+	if t.Status.RoomRef != "" && r.Rooms != nil {
+		if err := narrate.Room(ctx, r.Rooms, t, "issue-closed-pr-stays", issueClosedPRNote,
+			func(ctx context.Context) error { return r.Client.Status().Update(ctx, t) }); err != nil {
+			r.log().Warn("issue-closed room note not posted", "task.id", t.Name, "err", err)
+		}
+	}
+	return ""
 }
 
 // discard is a discard's clean-up, after its runs are stopped (#644): the pull request closed with

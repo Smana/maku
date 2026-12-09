@@ -430,11 +430,6 @@ A completion judge can quote a CI log only when the sandbox's egress allow-list 
 {{< status-refs >}}[maku#804](https://github.com/Smana/maku/issues/804){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Queued tasks whose issue closed" state="limit" tag="#811" >}}
-A queued task whose GitHub issue was closed before dispatch still starts.
-{{< status-refs >}}[maku#811](https://github.com/Smana/maku/issues/811){{< /status-refs >}}
-{{< /status-row >}}
-
 {{< status-row title="Unserved repository labels" state="limit" tag="#784" >}}
 Adding `factory/ready` on a repository the factory does not serve produces no response.
 {{< status-refs >}}[maku#784](https://github.com/Smana/maku/issues/784){{< /status-refs >}}

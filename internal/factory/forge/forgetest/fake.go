@@ -692,11 +692,18 @@ func (f *Fake) DeleteIssue(n int) {
 	delete(f.issues, n)
 }
 
-// IssueGone implements the forge's IssueGone: true for an issue DeleteIssue removed.
-func (f *Fake) IssueGone(_ context.Context, n int) (bool, error) {
+// IssueState implements the forge's IssueState: Gone for an issue DeleteIssue removed, Closed for
+// an issue whose State is CLOSED.
+func (f *Fake) IssueState(_ context.Context, n int) (forge.IssueStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.deleted[n], nil
+	if f.deleted[n] {
+		return forge.IssueStatus{Gone: true}, nil
+	}
+	if i, ok := f.issues[n]; ok && strings.EqualFold(i.State, "closed") {
+		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason)}, nil
+	}
+	return forge.IssueStatus{}, nil
 }
 
 // CloseIssueNotPlanned implements the forge's CloseIssueNotPlanned, recorded in Calls as

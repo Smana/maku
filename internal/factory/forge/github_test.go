@@ -454,6 +454,8 @@ func newFakeGitHub(t *testing.T, pub *rsa.PublicKey, now func() time.Time) *fake
 			http.Error(w, `{"message":"This issue was deleted"}`, http.StatusGone)
 		case "43":
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		case "45":
+			_, _ = io.WriteString(w, `{"number":45,"state":"closed","state_reason":"not_planned"}`)
 		default:
 			http.Error(w, `{"message":"Server Error"}`, http.StatusInternalServerError)
 		}
@@ -2843,12 +2845,17 @@ func TestIssuesByAuthorSince(t *testing.T) {
 func TestDiscardCalls(t *testing.T) {
 	r := newRig(t)
 	ctx := t.Context()
-	for n, want := range map[int]bool{41: false, 42: true, 43: true} {
-		if gone, err := r.g.IssueGone(ctx, n); gone != want || err != nil {
-			t.Errorf("issue %d: gone %v %v", n, gone, err)
+	for n, want := range map[int]IssueStatus{
+		41: {},
+		42: {Gone: true},
+		43: {Gone: true},
+		45: {Closed: true, Reason: "not_planned"},
+	} {
+		if got, err := r.g.IssueState(ctx, n); got != want || err != nil {
+			t.Errorf("issue %d: got %+v err %v, want %+v", n, got, err, want)
 		}
 	}
-	if _, err := r.g.IssueGone(ctx, 44); err == nil {
+	if _, err := r.g.IssueState(ctx, 44); err == nil {
 		t.Error("a 500 is no answer")
 	}
 	for _, b := range []string{"agent/live", "agent/gone"} {
