@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package reconciler
+
+import (
+	"testing"
+
+	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/forge"
+)
+
+func TestDecideRecordedPolicy(t *testing.T) {
+	docDiff := forge.Diff{
+		Base:  map[string]string{"docs/a.md": "[x](https://example.com/old)"},
+		Head:  map[string]string{"docs/a.md": "[x](https://example.com/new)"},
+		Files: []forge.FileStat{{Path: "docs/a.md", Status: "modified", Additions: 1, Deletions: 1}},
+	}
+	for name, tc := range map[string]struct {
+		rows        decision.Rows
+		diff        forge.Diff
+		checks      forge.Checks
+		class       string
+		cl          *config.Class
+		wantVerdict string
+		wantReason  string
+	}{
+		"nil class is unarmed": {
+			diff: docDiff, class: "docs", cl: nil,
+			wantVerdict: "human", wantReason: "no_policy_matched",
+		},
+		"disabled class is unarmed": {
+			diff: docDiff, class: "docs", cl: &config.Class{},
+			wantVerdict: "human", wantReason: "no_policy_matched",
+		},
+		"shadow class would arm": {
+			diff: docDiff, class: "docs", cl: &config.Class{Shadow: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "shadow", wantReason: "shadow_would_arm",
+		},
+		"live class arms": {
+			diff: docDiff, class: "docs", cl: &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "arm", wantReason: "",
+		},
+		"recorded paused holds live class": {
+			rows: decision.Rows{Paused: true, Gated: true},
+			diff: docDiff, class: "docs", cl: &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "human", wantReason: "class_paused",
+		},
+		"recorded capped holds live class": {
+			rows: decision.Rows{Capped: true, Gated: true},
+			diff: docDiff, class: "docs", cl: &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "human", wantReason: "auto_merge_cap",
+		},
+		"protectedFiles refuses": {
+			diff: docDiff, class: "docs",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}, ProtectedFiles: []string{"^docs/a\\.md$"}},
+			wantVerdict: "human", wantReason: "file_protected",
+		},
+		"requiresApproval in live class asks human": {
+			diff: docDiff, class: "docs",
+			cl: &config.Class{
+				Live:             true,
+				AllowedFiles:     []string{"^docs/.*$"},
+				RequiresApproval: []config.ApprovalLeaf{{ChangedFiles: []string{"^docs/a\\.md$"}}},
+			},
+			wantVerdict: "human", wantReason: "approval_required",
+		},
+		"requiresApproval in shadow class records shadow_would_require_approval": {
+			diff: docDiff, class: "docs",
+			cl: &config.Class{
+				Shadow:           true,
+				AllowedFiles:     []string{"^docs/.*$"},
+				RequiresApproval: []config.ApprovalLeaf{{ChangedFiles: []string{"^docs/a\\.md$"}}},
+			},
+			wantVerdict: "shadow", wantReason: "shadow_would_require_approval",
+		},
+		"built-in shape applied for docs-links": {
+			diff: docDiff, class: "docs-links",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}},
+			wantVerdict: "arm", wantReason: "",
+		},
+		"holdout check red refuses": {
+			diff:        docDiff,
+			checks:      forge.Checks{Runs: []forge.Check{{Name: "verify", State: "FAILURE", Conclusion: "FAILURE", App: forge.ActionsApp}}},
+			class:       "docs",
+			cl:          &config.Class{Live: true, AllowedFiles: []string{"^docs/.*$"}, HoldoutChecks: []string{"verify"}},
+			wantVerdict: "human", wantReason: "holdout_red",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := DecideRecordedPolicy(tc.rows, tc.diff, tc.checks, tc.class, tc.cl)
+			if got.Verdict != tc.wantVerdict || got.Reason != tc.wantReason {
+				t.Fatalf("DecideRecordedPolicy = (%q, %q), want (%q, %q)", got.Verdict, got.Reason, tc.wantVerdict, tc.wantReason)
+			}
+		})
+	}
+}

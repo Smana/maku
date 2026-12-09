@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
@@ -91,14 +91,19 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 		latest[key] = true
 		records = append(records, replayRecord{pr: prs[d.PullRequest], decision: d})
 	}
-	cache := prefetch(ctx, records, cfg, rc, source)
+	cache := prefetch(ctx, records, classes, source)
 	for _, rec := range records {
 		d := rec.decision
 		out.Counts.Considered++
 		row := BacktestRow{PullRequest: d.PullRequest, URL: d.CommentURL, Policy: d.Policy,
 			Before: reconciler.Outcome{Verdict: d.Outcome, Reason: recordedReason(d.Reason)}, Change: "unknown"}
-		input, err := replayInputFor(ctx, rec, cfg, rc, source, cache)
-		if err == nil && classes[d.Policy] != nil && classes[d.Policy].Oracle != nil {
+		if !reachedJudge(d) {
+			out.Counts.Unchanged++
+			continue
+		}
+		cl := classes[d.Policy]
+		input, err := replayInputFor(ctx, rec, cl, source, cache)
+		if err == nil && cl != nil && cl.Oracle != nil {
 			err = errors.New("oracle findings were not recorded")
 		}
 		if err != nil {
@@ -107,10 +112,9 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 			out.Rows = append(out.Rows, row)
 			continue
 		}
-		input.Task.Spec.PredictedClass = d.Policy
-		decision := reconciler.DecideRecorded(input, classes[d.Policy], d.Rows.Reviewer)
-		row.After = reconciler.Outcome{Verdict: decision.Verdict, Reason: decision.Reason}
-		if decision.Matched == d.Policy && (decision.Verdict == "arm" || decision.Verdict == "shadow") {
+		dec := reconciler.DecideRecordedPolicy(toDecisionRows(d.Rows), input.diff, input.checks, d.Policy, cl)
+		row.After = reconciler.Outcome{Verdict: dec.Verdict, Reason: dec.Reason}
+		if dec.Matched == d.Policy && (dec.Verdict == "arm" || dec.Verdict == "shadow") {
 			out.Counts.Matched++
 		}
 		if row.Before == row.After {
@@ -122,6 +126,50 @@ func Replay(ctx context.Context, cfg *config.Config, rc *config.Repository, rep 
 		out.Rows = append(out.Rows, row)
 	}
 	return out
+}
+
+// reachedJudge reports whether d got past front checks and evidence to the policy's own rows.
+// Decisions that stopped earlier (author, approval, trailer, pause, evidence, steering/upkeep) are
+// unaffected by policy edits and keep their recorded outcome.
+func reachedJudge(d RecentDecision) bool {
+	if d.Rows.Evidence != "" && d.Rows.Evidence != "-" && d.Rows.Evidence != "ok" {
+		return false
+	}
+	if d.Reason == "steering_path" || d.Reason == "upkeep_path" {
+		return false
+	}
+	if d.Rows.Evidence == "ok" || d.Rows.Gated {
+		return true
+	}
+	for _, v := range []string{d.Rows.Shape, d.Rows.Holdout, d.Rows.Oracle, d.Rows.Age} {
+		if v != "" && v != "-" {
+			return true
+		}
+	}
+	return false
+}
+
+func toDecisionRows(r DecisionRows) decision.Rows {
+	return decision.Rows{
+		Files:    r.Files,
+		MaxFiles: r.MaxFiles,
+		Lines:    r.Lines,
+		MaxLines: r.MaxLines,
+		Counted:  r.Counted,
+		Shape:    r.Shape,
+		Holdout:  r.Holdout,
+		Oracle:   r.Oracle,
+		Age:      r.Age,
+		Evidence: r.Evidence,
+		Paused:   r.Paused,
+		Capped:   r.Capped,
+		Gated:    r.Gated,
+		Reviewer: r.Reviewer,
+	}
+}
+
+func needsChecks(cl *config.Class) bool {
+	return cl != nil && (cl.ReleaseAgeCheck != "" || len(cl.HoldoutChecks) > 0)
 }
 
 func recordedReason(reason string) string {
@@ -137,28 +185,44 @@ func recordedReason(reason string) string {
 // call to the factory.
 const replayParallel = 6
 
-// prefetch reads each record's pull request inputs, replayParallel at once; the first record of a
-// pull request, its newest decision, is the one read, as replayInputFor would.
-func prefetch(ctx context.Context, records []replayRecord, cfg *config.Config, rc *config.Repository, source BacktestSource) map[int]replayInput {
-	cache := map[int]replayInput{}
+type replayKey struct {
+	pr   int
+	head string
+}
+
+// prefetch reads each judged record's diff (and checks when needed), replayParallel at once.
+func prefetch(ctx context.Context, records []replayRecord, classes map[string]*config.Class, source BacktestSource) map[replayKey]replayInput {
+	cache := map[replayKey]replayInput{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, replayParallel)
-	seen := map[int]bool{}
+	wantChecks := map[replayKey]bool{}
+	var order []replayRecord
+	seen := map[replayKey]bool{}
 	for _, rec := range records {
-		n := rec.decision.PullRequest
-		if seen[n] {
+		if !reachedJudge(rec.decision) {
 			continue
 		}
-		seen[n] = true
+		k := replayKey{pr: rec.decision.PullRequest, head: rec.decision.Head}
+		if needsChecks(classes[rec.decision.Policy]) {
+			wantChecks[k] = true
+		}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		order = append(order, rec)
+	}
+	for _, rec := range order {
+		k := replayKey{pr: rec.decision.PullRequest, head: rec.decision.Head}
+		readChecks := wantChecks[k]
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			var got replayInput
-			got.err = buildReplayInput(ctx, rec, cfg, rc, source, &got.input)
+			got := buildReplayInput(ctx, rec, readChecks, source)
 			mu.Lock()
-			cache[n] = got
+			cache[k] = got
 			mu.Unlock()
 		}()
 	}
@@ -167,26 +231,29 @@ func prefetch(ctx context.Context, records []replayRecord, cfg *config.Config, r
 }
 
 type replayInput struct {
-	input reconciler.ArmInputs
-	err   error
+	diff   forge.Diff
+	checks forge.Checks
+	err    error
 }
 
-func replayInputFor(ctx context.Context, rec replayRecord, cfg *config.Config, rc *config.Repository, source BacktestSource, cache map[int]replayInput) (reconciler.ArmInputs, error) {
-	got, ok := cache[rec.decision.PullRequest]
+func replayInputFor(ctx context.Context, rec replayRecord, cl *config.Class, source BacktestSource, cache map[replayKey]replayInput) (replayInput, error) {
+	k := replayKey{pr: rec.decision.PullRequest, head: rec.decision.Head}
+	got, ok := cache[k]
 	if !ok {
-		got.err = buildReplayInput(ctx, rec, cfg, rc, source, &got.input)
-		cache[rec.decision.PullRequest] = got
+		got = buildReplayInput(ctx, rec, needsChecks(cl), source)
+		cache[k] = got
 	}
-	in := got.input
-	if in.Task == nil {
-		return in, got.err
+	if got.err != nil {
+		return replayInput{}, got.err
 	}
-	in.Files.Base = copyStrings(in.Files.Base)
-	in.Files.Head = copyStrings(in.Files.Head)
-	in.Stats = append([]forge.FileStat(nil), in.Stats...)
-	task := *in.Task
-	in.Task = &task
-	return in, got.err
+	return replayInput{
+		diff: forge.Diff{
+			Base:  copyStrings(got.diff.Base),
+			Head:  copyStrings(got.diff.Head),
+			Files: append([]forge.FileStat(nil), got.diff.Files...),
+		},
+		checks: got.checks,
+	}, nil
 }
 
 func copyStrings(in map[string]string) map[string]string {
@@ -197,29 +264,25 @@ func copyStrings(in map[string]string) map[string]string {
 	return out
 }
 
-func buildReplayInput(ctx context.Context, rec replayRecord, cfg *config.Config, rc *config.Repository, source BacktestSource, in *reconciler.ArmInputs) error {
-	if source == nil || rec.pr.MergeCommitOid == "" || rec.decision.Head == "" || rec.decision.Head != rec.pr.HeadRefOid {
-		return errors.New("the recorded diff references are unavailable")
-	}
-	pr, err := source.PullRequest(ctx, rec.pr.Number)
-	if err != nil || pr.HeadSHA != rec.decision.Head {
-		return errors.New("the recorded pull request is unavailable")
-	}
-	if pr.BaseRef == "" {
-		pr.BaseRef = rec.pr.BaseRefName
-	}
-	checks, err := source.PullRequestChecks(ctx, pr.Number)
-	if err != nil {
-		return errors.New("the recorded checks are unavailable")
+func buildReplayInput(ctx context.Context, rec replayRecord, readChecks bool, source BacktestSource) replayInput {
+	if source == nil || rec.pr.MergeCommitOid == "" || rec.decision.Head == "" {
+		return replayInput{err: errors.New("the recorded diff references are unavailable")}
 	}
 	diff, err := source.Diff(ctx, rec.pr.MergeCommitOid+"^1", rec.decision.Head)
 	if err != nil {
-		return errors.New("the recorded diff is unavailable")
+		return replayInput{err: errors.New("the recorded diff is unavailable")}
 	}
-	*in = reconciler.ArmInputs{PR: pr, Checks: checks, Cfg: cfg, DiffRead: true,
-		Task: &v1alpha1.Task{Spec: v1alpha1.TaskSpec{Repository: rc.Name, PredictedClass: rec.decision.Policy}}}
-	in.Files.Base, in.Files.Head, in.Stats = diff.Base, diff.Head, diff.Files
-	return nil
+	var checks forge.Checks
+	if readChecks {
+		if rec.decision.Head != rec.pr.HeadRefOid {
+			return replayInput{err: errors.New("the recorded checks are unavailable")}
+		}
+		checks, err = source.PullRequestChecks(ctx, rec.pr.Number)
+		if err != nil {
+			return replayInput{err: errors.New("the recorded checks are unavailable")}
+		}
+	}
+	return replayInput{diff: diff, checks: checks}
 }
 
 func replayClasses(cfg *config.Config, rc *config.Repository, rep evidence.Report, req BacktestRequest) (map[string]*config.Class, []string) {

@@ -175,7 +175,7 @@ Link fixes and their reverts merge without a person under a live `MergePolicy`, 
 {{< /status-row >}}
 
 {{< status-row title="Repository-declared merge policies (`MergePolicy`)" state="live" tag="stage: manage" >}}
-With `policyManagement.stage: manage`: dual evaluation records each repository's divergence, the Policies page previews and backtests a bindings change ([a known backtest defect](https://github.com/Smana/maku/issues/876)), `factory/hold` holds a merge, and `maku policy simulate` replays the conformance fixtures. Repository cutover (`classAuthority: repository`) and remembered approvals stay opt-in.
+With `policyManagement.stage: manage`: dual evaluation records each repository's divergence, the Policies page previews and backtests a bindings change, `factory/hold` holds a merge, and `maku policy simulate` replays the conformance fixtures. Repository cutover (`classAuthority: repository`) and remembered approvals stay opt-in.
 {{< status-refs >}}[Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md) · [`factory/hold`](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-11-16.md) · [Simulation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-merge-policy-stages-1-2-2026-11-08.md){{< /status-refs >}}
 {{< /status-row >}}
 

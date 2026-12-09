@@ -24,6 +24,10 @@ type DecisionRows struct {
 	Holdout  string `json:"holdout,omitempty"`
 	Oracle   string `json:"oracle,omitempty"`
 	Age      string `json:"age,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Paused   bool   `json:"paused,omitempty"`
+	Capped   bool   `json:"capped,omitempty"`
+	Gated    bool   `json:"gated,omitempty"`
 	Reviewer string `json:"reviewer,omitempty"`
 }
 
@@ -92,7 +96,22 @@ func sameFactory(author, factory string) bool {
 }
 
 func recentRows(fields map[string]string) DecisionRows {
-	r := DecisionRows{Shape: fields["shape"], Holdout: fields["holdout"], Oracle: fields["oracle"], Age: fields["age"], Reviewer: fields["reviewer"]}
+	r := DecisionRows{
+		Shape:    fields["shape"],
+		Holdout:  fields["holdout"],
+		Oracle:   fields["oracle"],
+		Age:      fields["age"],
+		Evidence: fields["evidence"],
+		Reviewer: fields["reviewer"],
+	}
+	if p := fields["paused"]; p != "" && p != "-" {
+		r.Gated = true
+		r.Paused = p == "true"
+	}
+	if c := fields["capped"]; c != "" && c != "-" {
+		r.Gated = true
+		r.Capped = c == "true"
+	}
 	files, maxFiles := recentPair(fields["files"])
 	lines, maxLines := recentPair(fields["lines"])
 	r.Files, r.MaxFiles, r.Lines, r.MaxLines = recentCount(files), recentCount(maxFiles), recentCount(lines), recentCount(maxLines)
