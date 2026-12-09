@@ -3,8 +3,9 @@
 **Status:** design, decided by the owner in a grilling session (2026-12-09, Q8–Q11, recorded as
 D1–D4 below). The session stopped at the owner's request before every branch was visited: the
 points under "Assumed, not put to the owner" are the author's recommendations and are open in
-review. **Scope:** `internal/factory/reconciler` (`requires.go`, `reconciler.go`),
-`internal/factory/fmetrics` (one counter), the reader page on merge policies. **Not here:** a model
+review. **Scope:** `internal/factory/reconciler` (`requires.go`, `reconciler.go`, `implement.go`),
+`internal/factory/fmetrics` (one counter), and the reader pages on merge policies, factory stages,
+upgrading, and metrics (`website/content/docs/reference/metrics.md`). **Not here:** a model
 that predicts which paths a free-text issue will touch, any change to how a workflow is chosen,
 the sandbox checks (`2026-12-09-sandbox-checks-once-design.md`), timings
 (`2026-12-09-run-timings-and-latency-objective-design.md`).
@@ -86,9 +87,14 @@ armed, and the factory's merger merged the pull request.
 ### Triage (`reconciler.go:1272`, `requires.go`)
 
 After `applyClassRequires` for the predicted class, the same function runs for each class in
-`matchingRequireClasses(rc, intake.ProposalPaths(t.Spec.Text))`. It never removes a stage the
-workflow already enables. No status field is added: for the comparison of D4 the first diff
-recomputes the same set from the task's text, which does not change.
+`matchingRequireClasses(rc, intake.ProposalPaths(t.Spec.Text))` (skipping `d.PredictedClass` if it
+also matches so it is not applied or narrated twice). `applyClassRequires` keeps the first non-empty
+`Requires.By` (`if req.By == ""`, fixing the unconditional overwrite at `requires.go:107`) so A1
+holds, and guards `cfg.ReviewsOnly(t.Spec.Template)` (alongside `applyLatePlanRequires` and
+`applyLateDiffRequires`) so a review-only task whose issue includes a `## Files` section never has
+its `ScopeMode` or `Outcome` mutated. It never removes a stage the workflow already enables. No
+status field is added: for the comparison of D4 the first diff recomputes the triage stage set as
+`stages(PredictedClass) ∪ stages(## Files)` from the task's spec, which does not change.
 
 When this adds a stage, the task's first narration says which class asked for it and for which
 path, for example: class `alert-rules` requires a plan for `observability/…/rules.yaml`, named in
@@ -103,10 +109,13 @@ the issue's Files section; the plan runs first.
 | `review` | the template gains a reviewer | unchanged |
 | `judge` | the loop gains the default judge | unchanged |
 
-The function no longer returns "requeued": nothing in it moves the task backwards. The narration
-uses the existing key and class (`required-stage-unmet-<class>-<stage>`, `ClassChanged`) and says
-that the class requires the stage for files changed in the diff, that the stage precedes the code,
-and that the merge gate will hand off to a maintainer.
+The function no longer returns "requeued": nothing in it moves the task backwards. It records the
+D4 agreement counter before returning early on `len(classes) == 0`, so pure `text_only` tasks
+(where triage required a stage and the diff matched no `requires` class) are still counted. For an
+unmet `plan` or `tests`, it queues the issue narration with the existing key and class
+(`required-stage-unmet-<class>-<stage>`, `ClassChanged`) and posts a matching room note
+(`narrate.Room`), saying that the class requires the stage for files changed in the diff, that the
+stage precedes the code, and that the merge gate will hand off to a maintainer (D2).
 
 ### Merge gate
 
@@ -118,13 +127,17 @@ written later cannot mask an unmet plan.
 
 `agent_factory_class_requires_agreement_total{result}`, served as
 `maku_factory_class_requires_agreement_total`, counted once per task at its first diff, in a
-repository with at least one `requires` class, when triage or the diff required a stage.
+repository with at least one `requires` class, when triage or the diff required a stage. The triage
+stage set is `stages(PredictedClass) ∪ stages(## Files)` so a task whose `PredictedClass` already
+required a stage without a `## Files` section is not miscounted as `diff_only`. When neither set is
+a subset of the other (for example triage `{plan}` and diff `{tests}`), `diff_only` takes precedence
+over `text_only`, because any stage missed at triage is what `diff_only` exists to measure.
 
 | `result` | Meaning |
 |---|---|
 | `agree` | the two stage sets are equal |
-| `diff_only` | the diff requires a stage `## Files` did not: the case this spec cannot prevent, and the number that says whether predicting paths for free-text issues is worth building |
-| `text_only` | `## Files` required a stage the diff did not need: an unneeded planner or tester run |
+| `diff_only` | the diff requires a stage triage did not: the case this spec cannot prevent, and the number that says whether predicting paths for free-text issues is worth building |
+| `text_only` | triage required a stage the diff did not need (and the diff added none): an unneeded planner or tester run |
 
 ## Expected effect
 
@@ -142,19 +155,23 @@ does not want a plan for small alert-rule changes removes `plan` from the class.
 Table-driven, in `requires_test.go`:
 
 - triage: `## Files` matches a class other than the predicted one and its `plan` is applied with
-  `plan-first`; two classes match and their stages are joined; no section, an unreadable section,
-  or an adopted or oracle class adds nothing; a protected or un-narrowed path does not match.
+  `plan-first`; two classes match and their stages are joined with `Requires.By` keeping the first;
+  no section, an unreadable section, a `ReviewsOnly` task, or an adopted or oracle class adds
+  nothing; a protected or un-narrowed path does not match.
 - first diff: a `plan` requirement with no scope leaves the phase alone, records the stage unmet
-  and queues one narration; the same for `tests`; `review` and `judge` are added as before; a
-  second reconcile adds nothing.
+  and posts both the issue narration and a room note; the same for `tests`; `review` and `judge`
+  are added as before; a second reconcile adds nothing.
 - gate: an unmet `plan` answers `required_stage_missing` even when a scope exists.
-- counter: `agree`, `diff_only`, `text_only`, and no count when neither side required a stage.
+- counter: `agree`, `diff_only` (including non-subset overlap such as `{plan}` vs `{tests}`),
+  `text_only` (including when the diff matches zero `requires` classes), and no count when neither
+  side required a stage.
 
 ## Reader pages
 
 `website/content/docs/use/merge-policies.md` (when `requires` is read, and what an unmet stage
 does), `concepts/factory.md` (how a task gets its stages), `operate/upgrading.md` (a late plan or
-tester no longer runs; the pull request goes to a maintainer).
+tester no longer runs; the pull request goes to a maintainer), `reference/metrics.md`
+(`maku_factory_class_requires_agreement_total`).
 
 ## Not in this spec
 
