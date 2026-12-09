@@ -4,8 +4,9 @@
 D1–D7 below). The session stopped at the owner's request before every branch was visited: the
 points under "Assumed, not put to the owner" are the author's recommendations and are open in
 review. **Scope:** `images/maku-harness` (`agent_run.py`, `agent_checks.py`), `internal/mcp` (one
-harness-only tool), `internal/envelope` (one message kind), `internal/factory/reconciler`
-(`text.go`, `implement.go`), the reader pages on checks. **Not here:** when a task's stages are
+harness-only tool), `internal/envelope` (one message kind), `internal/summary`, `internal/roomview`,
+`web/` (`summary.ts` and `internal/humanapi/ui/dist/`), `internal/factory/reconciler` (`text.go`,
+`implement.go`, `team.go`), the reader pages on checks. **Not here:** when a task's stages are
 decided (`2026-12-09-required-stages-at-triage-design.md`), timings and the latency objective
 (`2026-12-09-run-timings-and-latency-objective-design.md`), a warm toolchain, the completion judge.
 
@@ -83,7 +84,7 @@ cloud-native-ref#3032 fixed the scripts later that day.
 | A3 | The fix round is the box `box_for` already computes: at most `CONTINUATION_S` (15 minutes), less near the pod's deadline. With no box left the red result is published and the run ends. If the round ends with `HEAD` unchanged there is no re-run. A `skip` never starts a round | One mechanism, the one the test-contract hold uses (`contract_loop`, `hold_round`) |
 | A4 | When the branch changes a `definedBy` path, every step runs: selection is off | The diff changed what defines the checks |
 | A5 | A tester run keeps its toolchain and today's behaviour | It writes and runs tests |
-| A6 | On a judged run the result exists before the judge reads its evidence, as today, and the fix round does not spend a judge continuation | See "Open points" |
+| A6 | On a judged run, checks and the single fix round run inside `drive()` after `hold_round` and before `evidence()` / `ask_judge()`, without spending a judge continuation (`state.sent`) | Today `final_checks` runs in `main()` after `drive()` (`agent_run.py:2612`) and `evidence()` reads GitHub CI check runs (`wait_checks`). Running checks + the fix round before the judge ensures a fixed head is re-checked by `hold_round` and judged, and `main()` skips `final_checks` when `HEAD` was already checked |
 | A7 | A `paths` entry is compiled when the declaration is validated; one that does not compile makes the declaration undeclared, like any schema error. Patterns stay in the RE2 subset `allowedFiles` uses | One syntax a maintainer already writes; Python's `re` accepts it |
 | A8 | When no step is selected the result is still published, every step `skip`; the brief then says no sandbox step covers the diff | The reviewer must be told which of "ran and passed" and "did not run" it is reading |
 
@@ -118,10 +119,12 @@ steps:
 | `definedBy` touched | every step is selected (A4) |
 | `agent-checks --all` | every step, for a human or a model that wants the whole suite |
 | Exit code 77 | result `skip`, reason the step's last non-empty output line, cut at 200 characters (D6). Example: `command -v docker >/dev/null \|\| { echo 'needs Docker'; exit 77; }` |
+| Record shape & caps | `validate` caps `steps` at 32 (matching `room_checks`). `checks()` emits `tree` (`git rev-parse HEAD^{tree}`), keeps capped `tail` on `fail`/`timeout` steps only under `--json`, and keeps no `tail` on `pass`/`skip` |
 
 `skip` is already one of the four results (`pass`, `fail`, `timeout`, `skip`); the closed set does
-not grow. A `skip` is neither a pass nor a failure: it never starts a fix round and never turns the
-tool's exit code.
+not grow. A `skip` is neither a pass nor a failure: it never starts a fix round, never turns the
+tool's exit code, never triggers `stopOnFailure`, and never has its reason overwritten by
+`missingTools` (`toolchain incomplete`).
 
 ### Harness (`agent_run.py`)
 
@@ -130,34 +133,43 @@ tool's exit code.
 | `CHECKS_RULES["implementer"]` | No longer "before every push, run `agent-checks`". It says: when you finish, the harness runs the repository's checks on your head and hands you a failure once; do not run the whole suite yourself; `agent-checks --step NAME` runs one step |
 | `CHECKS_RULES["reviewer"]` | Removed: a reviewer run is not check-enabled (D4) |
 | `final_checks` | Always the harness's own run, through the pipe only `agent-run` holds (`agent-checks --json`). The branch that lets an agent-written result stand is removed (A1) |
-| Fix round | After a result with a `fail` or a `timeout`, and a box from `box_for`: one continuation carrying the failed steps' names and tails between two nonce-fenced lines, then `poll` to the conversation's end, then one more run if `HEAD` moved. At most one round per run |
+| Fix round | After a result with a `fail` or a `timeout`, and a box from `box_for`: one continuation carrying the failed steps' names and tails between two nonce-fenced lines, then `poll` to the conversation's end, then one more run if `HEAD` moved. At most one round per run. On a judged run (`drive()`), checks and the fix round run after `hold_round` and before `evidence()` / `ask_judge()` (without spending `state.sent`), and `main()` skips `final_checks` when `HEAD` was already checked (A6) |
 | Publication | Each harness run's result goes to the room through `room_checks` (below). The 280-character note becomes that message's text, so the room shows one event, not two |
 | Skipped runs | Unchanged reasons (`deadline`, `no result`, `unreadable result`), published the same way |
 
-### Room (`internal/mcp`, `internal/envelope`)
+### Room (`internal/mcp`, `internal/envelope`, `internal/summary`, `internal/roomview`, `web/`)
 
 One harness-only tool, `room_checks`, beside `room_judge` (`internal/mcp/tools.go:142`):
 `Roles: implementer`, `HarnessOnly: true`, never on the model's list. It appends one `message`
-whose `MessagePayload.Kind` is `checks_result`, as a judge's verdict is `KindJudgeVerdict`.
+whose `MessagePayload.Kind` is `checks_result` (`KindChecksResult`), as a judge's verdict is
+`KindJudgeVerdict`. Because `MessagePayload.Checks` (`string`, `payloads.go:83`) is already used by
+`review_verdict`, the structured payload sits in `MessagePayload.ChecksResult *ChecksResult`
+(`json:"checksResult,omitempty"`).
 
 | Field | Shape |
 |---|---|
-| `head`, `tree`, `declaration` | 40 hex characters each: the commit, its tree, the declaration's blob |
-| `round` | 1, or 2 for the run after a fix round |
+| `text` | required: one line of 1 to 280 runes (the `checks_note` summary), stored in `MessagePayload.Text` |
+| `head`, `tree`, `declaration` | 40 hex characters each: the commit, its tree, the declaration's blob. `head` is always required; `tree` and `declaration` are required on non-skipped runs and optional on `skipped` runs |
+| `round` | required: 1, or 2 for the run after a fix round |
 | `seconds` | the run's wall-clock |
-| `skipped` | absent, or one of `deadline`, `no result`, `unreadable result` |
+| `skipped` | absent, or one of `deadline`, `no result`, `unreadable result` (with `steps` empty) |
 | `steps` | at most 32: `name` (the declaration's pattern), `ci`, `result` (the closed four), `seconds`, `reason` (at most 200 characters), and for `fail` and `timeout` only, `tail`: at most 60 lines a step (`TAIL_LINES`), 8000 characters over the whole result (`SUMMARY_CAP`). The record `agent-checks --json` emits has no tails today; it gains them for failed steps |
 | `definitionTouched`, `changedByChecks`, `missingTools` | the lists the tool already reports, capped |
 
 The schema is closed (`additionalProperties: false`). Tails are a step's output and therefore
 untrusted text: `redact` runs on the payload before it is appended, as on every payload.
 
+To keep the room showing one event without losing the summary note, `internal/summary/summary.go`
+(`st.Notes`), `internal/roomview/changes.go` (`kindNote` milestone), and `web/src/summary.ts`
+(timeline message filter, with `internal/humanapi/ui/dist/` rebuilt) handle `KindChecksResult`
+alongside `KindProgress`.
+
 ### Factory (`internal/factory/reconciler`)
 
 | Part | Change |
 |---|---|
 | `withChecks` (`implement.go:272`) | A reviewer run is no longer check-enabled: `Checks` false, no check egress, so no install phase (D4). Implementer and tester runs are unchanged |
-| Reviewer's brief (`text.go`) | Before a reviewer run starts, the factory reads the newest `checks_result` of the task's newest implementer chain (the filter `lastJudgeMessage` uses: the run's own agent actor, origin client) whose `head` equals the pull request's head, and renders it between two `CHECKS-DATA-<nonce>` lines |
+| Reviewer's brief (`team.go`, `text.go`) | Before a reviewer run starts in `startVerifier` (`team.go:193`), the factory reads the newest `checks_result` of the task's newest implementer chain (the filter `lastJudgeMessage` uses: the run's own agent actor, origin client) whose `head` equals the pull request's head, and renders it between two `CHECKS-DATA-<nonce>` lines. `ForeignReviewerBrief` (`text.go:1321`, called from `startReviewOnly`, `team.go:156`) always renders the no-sandbox-checks note pointing at CI (D4) |
 | No matching result | The brief says so, with the cause it can tell (the head moved after the run, the run ended before its checks, checks are off for the task), and that CI's runs on the head are the check evidence |
 | `reviewerRules` (`text.go:1335`) | Adds: the sandbox result below and the pull request's CI runs are your check evidence; do not re-run the repository's suite. The rest stands, "cite the command you ran and its output, or the check run you read" included |
 
@@ -204,15 +216,20 @@ measurable from outside the cluster and is not in the estimate.
 
 ## Tests
 
-- `agent_checks`: `validate` accepts and refuses `paths`; selection by merge-base diff and by
-  uncommitted names; `definedBy` turns selection off; exit 77 with and without output; `--all`.
+- `agent_checks`: `validate` accepts and refuses `paths` and caps `steps` at 32; selection by
+  merge-base diff and by uncommitted names; `definedBy` turns selection off; exit 77 with and
+  without output (does not trigger `stopOnFailure`, not overwritten by `missingTools`, no `tail`);
+  `--all`; `tree` SHA and capped `tail` under `--json`.
 - `agent_run`: one harness run per implementer end; the agent's file never stands; the fix round
-  runs once, not without a box, not on `skip`, not re-run on an unchanged `HEAD`; an unexposed
+  runs once, not without a box, not on `skip`, not re-run on an unchanged `HEAD`; judged-run order
+  (`hold_round` -> checks + fix round -> `ask_judge`, without spending `state.sent`); an unexposed
   `room_checks` degrades to the note.
-- `internal/mcp`: `room_checks` is listed to the harness's client only, refuses an unknown field,
-  an oversize tail, a result outside the closed four.
-- `internal/factory/reconciler`: the brief quotes a matching result, names a stale or missing one,
-  defuses a tail that imitates the fence; `withChecks` by role.
+- `internal/mcp`, `internal/summary`, `internal/roomview`, `web/`: `room_checks` is listed to the
+  harness's client only, refuses an unknown field, an oversize tail, a result outside the closed
+  four, and accepts skipped runs without `tree`/`declaration`; `KindChecksResult` appears in
+  summary notes, roomview milestones, and the web timeline.
+- `internal/factory/reconciler`: the brief quotes a matching result, names a stale, missing, or
+  foreign-PR one, defuses a tail that imitates the fence; `withChecks` by role.
 
 ## Reader pages
 
@@ -222,10 +239,11 @@ declaration: `paths`, exit 77), `concepts/factory.md` (who runs the checks), `op
 
 ## Open points for the plan
 
-- **Judged runs (A6).** `final_checks` runs "when an implementer's conversation ends finished" and
-  its result is "the evidence the judge and the reviewer read". The plan must read how
-  `hold_round` and the judge order themselves around it before placing the fix round, and state
-  the order in the harness's tests.
+- **Judged runs (A6).** Today `final_checks` runs in `main()` after `drive()` (`agent_run.py:2612`)
+  and `evidence()` reads GitHub CI check runs (`wait_checks`), not `agent-checks`. Placing checks
+  and the single fix round inside `drive()` after `hold_round` and before `evidence()` /
+  `ask_judge()` (without spending `state.sent`) ensures a fixed head is re-checked and judged; the
+  plan pins this order in `agent_run`'s tests.
 - **`tree`.** It is recorded so that a later change can reuse a result across two heads with one
   tree. Nothing matches on it here: a rebase onto a moved default branch changes the tree.
 
