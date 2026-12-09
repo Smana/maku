@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Required stages settled at triage](#required-stages-settled-at-triage)
 - [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
 - [v0.60.0](#v0600)
 - [v0.59.0](#v0590)
@@ -77,6 +78,18 @@ This behaviour replaces the previous per-push and reviewer check runs outright, 
 - **Rolling upgrades.** Upgrade the broker before the harness image so `room_checks` is exposed; if a newer harness runs against an older broker, it logs the refusal and falls back to posting the one-line progress note without failing the run. If a newer factory runs with an older harness image that publishes no structured check result, the reviewer's brief states that no sandbox result was recorded and points at CI.
 
 <span id="run-skills"></span>
+
+## Required stages settled at triage
+
+A `MergePolicy` class's `requires` is now evaluated at triage against both the predicted class and
+every path listed in the issue's `## Files` section. Issues naming regulated paths in `## Files`
+run the scoper before implementation (and wait at the plan gate for `/factory plan approve` unless
+`workflow.planGate` is `auto`).
+
+When a `plan` or `tests` requirement is first seen on the pull request diff, the factory no longer
+requeues the task backwards to run the scoper or tester retroactively: it records the stage as
+unmet, narrates it in the issue and room, and the merge gate hands the pull request to a maintainer
+with `required_stage_missing`. Late `review` and `judge` requirements continue to be added in place.
 
 ## v0.60.0
 

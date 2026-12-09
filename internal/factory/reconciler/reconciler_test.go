@@ -416,6 +416,9 @@ func (m *fakeMetrics) TraceExportAbandoned(context.Context) { m.add("trace_expor
 func (m *fakeMetrics) ClassMismatch(_ context.Context, predicted, matched string) {
 	m.add("class_mismatch " + predicted + " " + matched)
 }
+func (m *fakeMetrics) ClassRequiresAgreement(_ context.Context, result string) {
+	m.add("requires_agreement " + result)
+}
 func (m *fakeMetrics) MergeDecision(_ context.Context, class, verdict, reason string) {
 	m.add("merge_decision " + class + " " + verdict + " " + reason)
 }
