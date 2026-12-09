@@ -61,9 +61,9 @@ func urlOfIssue(i *envelope.IssueFact) string {
 // fast-follow 1). The bypass sentence is the by-hand hand-offs' alone — human_commit_in_pr above all,
 // where the push check reads the same head the same way after any approval, so only an admin's merge
 // takes it — and nextStep says that reason in so many words.
-func MergeHow(repo string, n int, byApproval bool) string {
+func MergeHow(repo string, n int, byApproval bool, head ...string) string {
 	if byApproval {
-		return ApproveHow(repo, n)
+		return ApproveHow(repo, n, head...)
 	}
 	if repo == "" {
 		return fmt.Sprintf("a maintainer with admin on the repository merges PR #%d: the ruleset blocks a plain merge, so tick \"bypass rules\" on the PR page", n)
@@ -75,12 +75,16 @@ func MergeHow(repo string, n int, byApproval bool) string {
 // ApproveHow is how pull request n is merged when a maintainer's approval returns it to the gate
 // (human path AM3): approve the head read, by its commit, since an approval sent without one binds
 // to whatever the head is when it arrives (#301). The merger merges that head.
-func ApproveHow(repo string, n int) string {
+func ApproveHow(repo string, n int, head ...string) string {
 	if repo == "" {
 		return fmt.Sprintf("a maintainer approves PR #%d: approve the head you read on the PR page; the merger merges that head", n)
 	}
-	return fmt.Sprintf("a maintainer approves PR #%d: approve the head you read on the PR page, or run `gh api repos/%s/pulls/%d/reviews -f commit_id=<sha> -f event=APPROVE`; the merger merges that head",
-		n, repo, n)
+	sha := "<sha>"
+	if len(head) > 0 && head[0] != "" && envelope.ValidCommit(head[0]) {
+		sha = head[0]
+	}
+	return fmt.Sprintf("a maintainer approves PR #%d: approve the head you read on the PR page, or run `gh api repos/%s/pulls/%d/reviews -f commit_id=%s -f event=APPROVE`; the merger merges that head",
+		n, repo, n, sha)
 }
 
 // MergeNeed is the merge need's prose alone: the standing is the derivation's (CD26), the sentence is the
@@ -91,7 +95,8 @@ func MergeNeed(f *envelope.TaskFacts) (Need, bool) {
 		return Need{}, false
 	}
 	n := Need{Kind: NeedMerge, Type: TypeReview, ID: fmt.Sprint(f.PR.Number), URL: f.PR.URL,
-		What: MergeHow(repoOf(f), f.PR.Number, f.MergeByApproval)}
+		Head: f.PR.Head,
+		What: MergeHow(repoOf(f), f.PR.Number, f.MergeByApproval, f.PR.Head)}
 	if f.MergeByApproval {
 		n.Approve = true
 	}

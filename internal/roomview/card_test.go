@@ -730,6 +730,19 @@ func TestNoRendererSaysAdminMergeForApproveToMerge(t *testing.T) {
 	if got := summary.MergeHow("Smana/ai-native-ref", 42, false); !strings.Contains(got, "--admin") {
 		t.Fatalf("the bypass sentence is %q", got)
 	}
+
+	head := "3f9c1e2a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e"
+	sum.NeedsYou[0].Head = head
+	for _, f := range []Format{Markdown, Text} {
+		got := card1(t, sum, Options{Format: f, Now: now, Rooms: rooms})
+		if !strings.Contains(got, "commit_id="+head) || strings.Contains(got, "<sha>") {
+			t.Errorf("format %d: expected real head %q in\n%s", f, head, got)
+		}
+	}
+	sum.NeedsYou[0].Head = "`evil`"
+	if got := card1(t, sum, Options{Format: Markdown, Now: now, Rooms: rooms}); !strings.Contains(got, "commit_id=<sha>") {
+		t.Errorf("hostile head must fall back to <sha>:\n%s", got)
+	}
 }
 
 // CD23: a finished task says its dollars are still settling, in the card and in the brief, and names no figure

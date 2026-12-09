@@ -1270,9 +1270,12 @@ func (g *GitHub) RerunCheck(ctx context.Context, id int64) error {
 }
 
 // SetStatus posts a commit status on sha. It needs statuses: write.
-func (g *GitHub) SetStatus(ctx context.Context, sha, state, statusContext, description string) error {
-	_, _, err := g.rest.Repositories.CreateStatus(ctx, g.owner, g.name, sha,
-		github.RepoStatus{State: &state, Context: &statusContext, Description: &description})
+func (g *GitHub) SetStatus(ctx context.Context, sha, state, statusContext, description, targetURL string) error {
+	status := github.RepoStatus{State: &state, Context: &statusContext, Description: &description}
+	if targetURL != "" {
+		status.TargetURL = &targetURL
+	}
+	_, _, err := g.rest.Repositories.CreateStatus(ctx, g.owner, g.name, sha, status)
 	g.mark(err)
 	if err != nil {
 		return wrap("post a commit status", err)

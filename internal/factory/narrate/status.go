@@ -65,6 +65,9 @@ func Status(t *v1alpha1.Task, roomsURL string, wf StatusFacts, mergeByApproval .
 		MergeByApproval: len(mergeByApproval) > 0 && mergeByApproval[0]}
 	if pr := t.Status.PullRequest; pr != nil {
 		facts.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL}
+		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
+			facts.PR.Head = pr.HeadSHA
+		}
 	}
 	reason, next := summ.Waiting(facts)
 	if wf.PlanParkedHours > 0 {

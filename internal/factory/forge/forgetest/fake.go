@@ -1171,7 +1171,7 @@ func (f *Fake) PullRequestChecks(_ context.Context, n int) (forge.Checks, error)
 
 // SetStatus implements the Merger's SetStatus: it records the status on sha, and
 // PullRequestChecks reads it back on that head; SetStatusError makes it fail.
-func (f *Fake) SetStatus(_ context.Context, sha, state, statusContext, description string) error {
+func (f *Fake) SetStatus(_ context.Context, sha, state, statusContext, description, targetURL string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.statusErr != nil {
@@ -1180,7 +1180,7 @@ func (f *Fake) SetStatus(_ context.Context, sha, state, statusContext, descripti
 	if f.statuses == nil {
 		f.statuses = map[string][]forge.Status{}
 	}
-	f.statuses[sha] = append(f.statuses[sha], forge.Status{Context: statusContext, State: state, Description: description})
+	f.statuses[sha] = append(f.statuses[sha], forge.Status{Context: statusContext, State: state, Description: description, TargetURL: targetURL})
 	f.gateSeq = append(f.gateSeq, "status "+sha+" "+state)
 	return nil
 }

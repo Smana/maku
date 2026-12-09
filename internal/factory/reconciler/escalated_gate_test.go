@@ -22,7 +22,7 @@ func (g *rig) escalated(t *testing.T, reason string) {
 		since := metav1.NewTime(now.Add(-time.Hour))
 		tk.Status.Phase, tk.Status.Reason, tk.Status.PhaseSince = v1alpha1.PhaseEscalated, reason, &since
 	})
-	if err := g.f.SetStatus(context.Background(), "abc", "failure", GateStatusContext, "docs-links: ci_red"); err != nil {
+	if err := g.f.SetStatus(context.Background(), "abc", "failure", GateStatusContext, "docs-links: CI is red", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -118,7 +118,7 @@ func TestGreenChecksRefreshAStaleCIRedOnAnEscalatedTask(t *testing.T) {
 	if got.Status.Phase != v1alpha1.PhaseEscalated || got.Status.Reason != "budget-task" {
 		t.Fatalf("%s %s", got.Status.Phase, got.Status.Reason)
 	}
-	if s := lastGateStatus(g, "abc"); s.State != "pending" || s.Description != "docs-links: a human decides, budget-task" {
+	if s := lastGateStatus(g, "abc"); s.State != "pending" || s.Description != "docs-links: a human decides: too little task budget left for a run" {
 		t.Fatalf("%+v", g.f.Statuses("abc"))
 	}
 	g.reconcile(t, "3buqdlot", 1)

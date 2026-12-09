@@ -957,3 +957,44 @@ func TestFactsCarrySourceAndRoutine(t *testing.T) {
 		t.Fatalf("issue facts invalid: %v", err)
 	}
 }
+
+func TestFactsPRHeadAndApprovable(t *testing.T) {
+	const head = "3f9c1e2a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e"
+	finished := metav1.NewTime(now.Add(-time.Minute))
+
+	tk := awaiting()
+	tk.Status.PullRequest.HeadSHA = head
+	tk.Status.Runs[0].Finished = &finished
+	f := factsOf(tk)
+	if f.PR == nil || f.PR.Head != head || !f.PR.Approvable {
+		t.Fatalf("AwaitingHuman with finished run: PR = %+v", f.PR)
+	}
+	if err := f.Validate(); err != nil {
+		t.Fatalf("valid facts refused: %v", err)
+	}
+
+	// Active run (no Finished) is not approvable.
+	tk.Status.Runs[0].Finished = nil
+	if f = factsOf(tk); f.PR.Approvable {
+		t.Fatalf("active run must not be approvable: %+v", f.PR)
+	}
+
+	// Implementing phase is not approvable even if previous run finished.
+	tk.Status.Runs[0].Finished = &finished
+	tk.Status.Phase = v1alpha1.PhaseImplementing
+	if f = factsOf(tk); f.PR.Approvable {
+		t.Fatalf("Implementing must not be approvable: %+v", f.PR)
+	}
+
+	// AwaitingCI with finished run is approvable.
+	tk.Status.Phase = v1alpha1.PhaseAwaitingCI
+	if f = factsOf(tk); !f.PR.Approvable {
+		t.Fatalf("AwaitingCI with finished run should be approvable: %+v", f.PR)
+	}
+
+	// Non-hex head is omitted and not approvable.
+	tk.Status.PullRequest.HeadSHA = "not-hex!"
+	if f = factsOf(tk); f.PR.Head != "" || f.PR.Approvable {
+		t.Fatalf("invalid head must be omitted: %+v", f.PR)
+	}
+}

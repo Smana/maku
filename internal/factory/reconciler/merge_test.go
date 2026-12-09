@@ -1379,7 +1379,7 @@ func TestTheGatePostsItsVerdictOncePerHead(t *testing.T) {
 	g.reconcile(t, "3buqdlot", 1)
 	g.reconcile(t, "3buqdlot", 1)
 	got := g.f.Statuses("abc")
-	if len(got) != 1 || got[0].Context != GateStatusContext || got[0].State != "pending" || got[0].Description != "docs-links: waiting, ci_pending" {
+	if len(got) != 1 || got[0].Context != GateStatusContext || got[0].State != "pending" || got[0].Description != "docs-links: waiting: CI is running" {
 		t.Fatalf("one status per head and verdict, got %+v", got)
 	}
 }
@@ -1387,11 +1387,11 @@ func TestTheGatePostsItsVerdictOncePerHead(t *testing.T) {
 func TestTheGatePostsAChangedVerdictOnTheSameHead(t *testing.T) {
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	g.r.Cfg.Current().Repositories[0].Merge.GateStatus = new(true)
-	_ = g.f.SetStatus(t.Context(), "abc", "success", GateStatusContext, "docs-links: merging") // an earlier pass
-	g.f.SetChecks(12, forge.Checks{Runs: green("SUCCESS").Runs[:1]})                           // a required check unreported
+	_ = g.f.SetStatus(t.Context(), "abc", "success", GateStatusContext, "docs-links: merging", "") // an earlier pass
+	g.f.SetChecks(12, forge.Checks{Runs: green("SUCCESS").Runs[:1]})                               // a required check unreported
 	g.reconcile(t, "3buqdlot", 1)
 	got := g.f.Statuses("abc")
-	if len(got) != 2 || got[1].State != "pending" || got[1].Description != "docs-links: waiting, ci_pending" {
+	if len(got) != 2 || got[1].State != "pending" || got[1].Description != "docs-links: waiting: CI is running" {
 		t.Fatalf("a changed verdict is posted, got %+v", got)
 	}
 }
@@ -1403,9 +1403,9 @@ func TestTheGatePostsEachDecisionPath(t *testing.T) {
 		checks      forge.Checks
 		state, desc string
 	}{
-		"human": {green("PENDING"), "pending", "review: a human decides, policy_pending"},
-		"wait":  {forge.Checks{Runs: green("SUCCESS").Runs[:1]}, "pending", "docs-links: waiting, ci_pending"},
-		"red":   {red, "failure", "docs-links: ci_red"},
+		"human": {green("PENDING"), "pending", "review: a human decides: the merge policy is not ready"},
+		"wait":  {forge.Checks{Runs: green("SUCCESS").Runs[:1]}, "pending", "docs-links: waiting: CI is running"},
+		"red":   {red, "failure", "docs-links: CI is red"},
 		"arm":   {green("SUCCESS"), "success", "docs-links: merging"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1684,12 +1684,12 @@ func (m *cancelOnMergeMerger) Merge(ctx context.Context, _, _ string) error {
 	return ctx.Err()
 }
 
-func (m *cancelOnMergeMerger) SetStatus(ctx context.Context, sha, state, statusCtx, desc string) error {
+func (m *cancelOnMergeMerger) SetStatus(ctx context.Context, sha, state, statusCtx, desc, targetURL string) error {
 	m.statuses = append(m.statuses, struct {
 		sha, state, desc string
 		ctxErr           error
 	}{sha: sha, state: state, desc: desc, ctxErr: ctx.Err()})
-	return m.Merger.SetStatus(ctx, sha, state, statusCtx, desc)
+	return m.Merger.SetStatus(ctx, sha, state, statusCtx, desc, targetURL)
 }
 
 // SEC-M1: when ctx is cancelled during Merge, withdrawGateStatus (and mergeGreenRevert's rollback)

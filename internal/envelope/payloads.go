@@ -590,10 +590,12 @@ type IssueFact struct {
 
 // PRFact is a GitHub pull request linked to a task.
 type PRFact struct {
-	Number    int      `json:"number"`
-	URL       string   `json:"url"`
-	Author    string   `json:"author,omitempty"`
-	Reviewers []string `json:"reviewers,omitempty"`
+	Number     int      `json:"number"`
+	URL        string   `json:"url"`
+	Head       string   `json:"head,omitempty"`
+	Approvable bool     `json:"approvable,omitempty"`
+	Author     string   `json:"author,omitempty"`
+	Reviewers  []string `json:"reviewers,omitempty"`
 	// ApprovedBy, ApprovedCommit and ApprovalStale are a maintainer's approval of an AwaitingHuman
 	// pull request the factory shows with merge.approveToMerge off, beside the hand-off's reason,
 	// which stands: who, a GitHub login; the commit approved; and why it is stale, empty while it is
@@ -687,6 +689,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: the issue URL is a github.com issue")
 	case f.PR != nil && !githubURL.MatchString(f.PR.URL):
 		return errors.New("task facts: the PR URL is a github.com pull request")
+	case f.PR != nil && !ValidCommit(f.PR.Head):
+		return errors.New("task facts: the PR's head is a commit id")
 	case f.PR != nil && (f.PR.ApprovedBy != "" || f.PR.ApprovedCommit != "" || f.PR.ApprovalStale != "") && !ValidLogin(f.PR.ApprovedBy):
 		return errors.New("task facts: the PR's approvedBy is a GitHub login")
 	case f.PR != nil && !ValidCommit(f.PR.ApprovedCommit):

@@ -45,6 +45,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		"no phase":                 {TaskFacts{}, ""},
 		"negative usage":           {TaskFacts{Phase: "Implementing", Budget: &BudgetFact{UsedTokens: -1}}, ""},
 		"non-github pr":            {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: "https://evil.example/pull/1"}}, ""},
+		"pr head not hex":          {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, Head: "`bad`"}}, "head"},
 		"approver not a login":     {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedBy: "a b"}}, "approvedBy"},
 		"approved commit not hex":  {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedBy: "smana", ApprovedCommit: "`x`"}}, "approvedCommit"},
 		"commit without approver":  {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedCommit: "abc"}}, "approvedBy"},
@@ -119,7 +120,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		t.Fatalf("minimal facts refused: %v", err)
 	}
 	for _, c := range []string{"", "abc", strings.Repeat("f", 64)} { // an approval with no commit is an older commit's
-		if err := (TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedBy: "smana", ApprovedCommit: c}}).Validate(); err != nil {
+		if err := (TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, Head: c, Approvable: true, ApprovedBy: "smana", ApprovedCommit: c}}).Validate(); err != nil {
 			t.Fatalf("approval of %q refused: %v", c, err)
 		}
 	}

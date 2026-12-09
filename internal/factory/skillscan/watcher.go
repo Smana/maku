@@ -60,7 +60,7 @@ type Forge interface {
 // maku/skill-scan counts (C2).
 type Merger interface {
 	CommitStatus(ctx context.Context, sha, statusContext string) (forge.Status, bool, error)
-	SetStatus(ctx context.Context, sha, state, statusContext, description string) error
+	SetStatus(ctx context.Context, sha, state, statusContext, description, targetURL string) error
 }
 
 // Scanner scans one head's skill files; *Runner implements it.
@@ -420,7 +420,7 @@ func (h *head) override(ctx context.Context) {
 // post sets the merger's status on the head; a refusal backs the head off and reports the
 // repository unwired once (I3, R14: the merger App may lack statuses: write).
 func (h *head) post(ctx context.Context, state, desc string) bool {
-	if err := h.m.SetStatus(ctx, h.pr.HeadSHA, state, StatusContext, desc); err != nil {
+	if err := h.m.SetStatus(ctx, h.pr.HeadSHA, state, StatusContext, desc, ""); err != nil {
 		h.log().Warn("skill scan: status not posted; backing off", "state", state, "err", err)
 		h.w.backOff(h.key)
 		h.w.unwire(ctx, h.rc.Name, "the merger App cannot post statuses: it needs statuses: write")

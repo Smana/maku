@@ -185,6 +185,8 @@ type Need struct {
 	// Issue and PR are the GitHub numbers the item acts on, 0 when it acts on neither.
 	Issue int `json:"issue,omitempty"`
 	PR    int `json:"pr,omitempty"`
+	// Head is the pull request's current head commit SHA when known, empty otherwise.
+	Head string `json:"head,omitempty"`
 	// Why is the factory's reason in prose (reasons()), the cause, while What is the move: a view may show
 	// both, and Why is never a repeat of What.
 	Why string `json:"why,omitempty"`
