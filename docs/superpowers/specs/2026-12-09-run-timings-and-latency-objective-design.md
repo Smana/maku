@@ -3,11 +3,11 @@
 **Status:** design, decided by the owner in a grilling session (2026-12-09, Q12–Q15, recorded as
 D1–D4 below). The session stopped at the owner's request before every branch was visited: the
 points under "Assumed, not put to the owner" are the author's recommendations and are open in
-review. **Scope:** `api/factory/v1alpha1` (two fields), `internal/factory/fmetrics`,
-`internal/factory/reconciler`, `internal/factory/narrate` (the status comment's path line),
-`internal/mcp` and `internal/envelope` (one harness-only tool and its event),
-`images/maku-harness/agent_run.py`, `charts/agent-factory/files/rules` and `files/dashboards`,
-`hack/quickstart/e2e.sh`. **Not here:** making anything faster
+review. **Scope:** `api/factory/v1alpha1` (three fields), `internal/factory/forge` (`Additions`,
+`Deletions` on `PR`), `internal/factory/fmetrics`, `internal/factory/reconciler`,
+`internal/summary` (status comment path strip with durations), `internal/mcp` and
+`internal/envelope` (one harness-only tool and its event), `images/maku-harness/agent_run.py`,
+`charts/agent-factory/files/rules` and `files/dashboards`, `hack/quickstart/e2e.sh`. **Not here:** making anything faster
 (`2026-12-09-sandbox-checks-once-design.md`, `2026-12-09-required-stages-at-triage-design.md`),
 the room page and `maku status`, CI time, which belongs to each repository.
 
@@ -76,10 +76,10 @@ What exists today:
 
 | # | Assumption | Why |
 |---|---|---|
-| A1 | "Ready for its human" is the first reviewer `approve`, or the first hand-off to a maintainer, whichever comes first. Q14 said "the reviewer's verdict"; a `changes` verdict is not the end of the wait | The objective should measure the wait a person feels |
+| A1 | "Ready for its human" is the first reviewer `approve`, or the first PR-bearing hand-off to a maintainer (`Status.PullRequest != nil`), whichever comes first. Q14 said "the reviewer's verdict"; a `changes` verdict is not the end of the wait, and pre-PR `AwaitingHuman` waits (plan review, scoper questions) have no pull request or diff size | The objective should measure the wait a person feels |
 | A2 | The phases are a closed list: `boot`, `clone`, `install`, `conversation`, `checks`, `fix`, `other` | Bounded labels; the first four and `checks` are the spans the harness already times |
 | A3 | The summary also carries the conversation's step count, and one histogram records conversation seconds per step by model alias | The one number that separates a slow model from slow tooling; aliases are bounded by config |
-| A4 | The status comment's path line shows minutes per stage | It is where the owner looked for #3030's time, and the data is then on the Task |
+| A4 | The status comment's path line shows minutes per run | It is where the owner looked for #3030's time, and the data is already on the Task |
 | A5 | The alert needs at least 10 tasks in its window and holds for an hour before firing | Low volume must not flap it |
 | A6 | The CI budget covers the harness's own phases, read from the timings summary, not image pulls or pod scheduling | Those vary on a shared runner and are not maku's code |
 | A7 | A run that dies before it can publish (out of memory, deadline) has a duration and no phases | Best effort; the factory never waits for the summary |
@@ -110,8 +110,13 @@ numbers only:
 | `steps` | the conversation's step count (A3) |
 
 No text field exists, so nothing a model or a tool wrote can ride on it. The tool is listed to
-every role's harness client and to no model, as `room_judge` is (`internal/mcp/tools.go:142`). A
-broker that does not expose it is logged and ignored.
+every role's harness client and to no model, as `room_judge` and `room_integration` are
+(`internal/mcp/tools.go:142,164`), and appends an `envelope.Message` with `KindRunTimings`
+(`"run_timings"`), `DeliveryNone`, and `Timings *RunTimings`. `fix` is reserved in the closed list
+and omitted by `agent_run.py` until `sandbox-checks-once` adds a fix loop. Because `notes` is
+created after `boot`, `clone` and `install`, the `finally` path lazily initializes `ProgressNotes`
+when `MCP_URL` is set so early failures and `SIGTERM` still attempt one best-effort publish. A
+broker that does not expose the tool is logged and ignored.
 
 ### Task (`api/factory/v1alpha1`)
 
@@ -119,8 +124,11 @@ broker that does not expose it is logged and ignored.
 |---|---|
 | `RunRecord.timings` | the summary: seven optional integers for the phases, `checkRuns`, `steps` |
 | `StageRecord.seconds` | the sum of the stage's runs, finish minus start |
+| `PullRequestRef.readyAt` | the first A1 instant (reviewer `approve` or PR-bearing hand-off); durable once-per-task latch for `time_to_ready_seconds` |
 
-Both are optional and additive; `task crd:gen` regenerates the CRD and the chart's copy.
+All three are optional and additive; `task crd:gen` regenerates the CRD and the chart's copy.
+`RunRecord.started` is recorded at claim creation (`implement.go:200,495`), so `finished - started`
+already includes pod scheduling and image pull; no separate pod-start field is needed.
 
 ### Metrics (`internal/factory/fmetrics`)
 
@@ -131,21 +139,30 @@ instrument.
 |---|---|---|---|
 | `run_duration_seconds` | histogram | `role`, `trigger` | at a run's end |
 | `run_phase_seconds` | histogram | `role`, `phase` | at a run's end, from its summary |
-| `run_step_seconds` | histogram | `role`, `model` | conversation seconds over steps (A3) |
+| `run_step_seconds` | histogram | `role`, `model` | conversation seconds over steps, only when `steps > 0 && conversation > 0` (A3) |
 | `check_runs_total` | counter | `role` | from `checkRuns` |
-| `time_to_ready_seconds` | histogram | `workflow`, `size` | once per task, at the instant of A1 |
+| `time_to_ready_seconds` | histogram | `workflow`, `size` | once per task, at the instant of A1 (latched by `PullRequestRef.readyAt`) |
 | `time_to_merge_seconds` | histogram | `workflow`, `size`, `how` | once per task, at its merge |
 
-`size` is `le50`, `le200` or `gt200`: the pull request's changed lines at that instant, from the
-diff the factory already reads. `workflow` and `model` are bounded by the config. The two
-`time_to_*` families put bucket bounds on the objective's thresholds (600 s and 1200 s among 120,
-300, 600, 900, 1200, 1800, 3600, 7200), so the alert reads exact shares, not an interpolation.
+`size` is `le50`, `le200` or `gt200` (else `other`): the pull request's changed lines at that
+instant (`Additions + Deletions`), added to `forge.PR` and to the existing GraphQL `PullRequest`
+query (`internal/factory/forge/github.go:1110`, zero extra API calls), since `merger.Diff` is not
+called at reviewer `approve` or general `AwaitingHuman`. Every label is bounded to a closed set or
+strict regex (anything else maps to `other`): `role` is `implementer`, `reviewer`, `tester`,
+`triager` or `scoper`; `trigger` is `RunRecord.Trigger`'s enum (`initial`, `review`, `human`, `ci`,
+`retry`, `resume`, `escalation`, `plan_revise`); `how` is `auto`, `approved` or `human`; `model` is
+the claim's `run.Model` alias validated by `modelRE`; `workflow` is bounded by config (`workflowRE`).
+The two `time_to_*` families put bucket bounds on the objective's thresholds (600 s and 1200 s
+among 120, 300, 600, 900, 1200, 1800, 3600, 7200), so the alert reads exact shares, not an
+interpolation.
 
-### Status comment (`internal/factory/narrate/status.go:60`)
+### Status comment (`internal/factory/reconciler/status_comment.go:33`)
 
 `Path: implementer ✓ · scoper ✓ · implementer ✓ · reviewer ✓` becomes
-`Path: implementer ✓ 28m · scoper ✓ 3m · implementer ✓ 16m · reviewer ✓ 22m`, from
-`StageRecord.seconds` and the runs' own times (A4).
+`Path: implementer ✓ 28m · scoper ✓ 3m · implementer ✓ 16m · reviewer ✓ 22m`, rendered by a
+dedicated `summary.StripWithDurations(fl)` called only from `reconciler/status_comment.go` using
+each node's `StartedAt` and `EndedAt` (A4). `summary.Strip` stays unchanged so `maku status`,
+Slack and the web UI are unaffected.
 
 ### Chart (`charts/agent-factory/files`)
 
@@ -163,8 +180,9 @@ The quickstart end-to-end job already runs one task against a stub model
 run's timings summary from the room and fails when the harness's own phases (`boot`, `clone`,
 `conversation`, `other`) exceed a budget (A6).
 
-The budget is a constant in the script with the date and the measurement beside it. The plan's
-first task measures it: ten runs of the job on CI, budget set at the 95th percentile plus 30%.
+The budget is a constant in the script with the date and the measurement beside it. Because the
+measurement reads `run_timings` from the room, the baseline runs after `room_timings` and harness
+emission land: ten runs of the job on CI, budget set at the 95th percentile plus 30%.
 A change that needs more raises the constant in the same pull request, where a reviewer sees it.
 
 This covers the run controller, the bridge and the harness. It does not cover the factory's own
@@ -188,21 +206,23 @@ decision, not a code change.
   a run without a summary records its duration only; the A1 instant is counted once per task
   across reconciles.
 - `fmetrics`: every label value comes from a closed set.
-- `narrate`: the path line with and without seconds.
+- `summary` and `narrate`: `StripWithDurations` with and without timestamps, and `Strip` unchanged.
 - Chart: the alert's rule test; `helm lint --strict`; the dashboard checks in `tests/monitoring`.
 
 ## Reader pages
 
 `website/content/docs/operate/` (the alert and its runbook entry, the dashboard panel),
-`reference/narration.md` (the path line), `operate/upgrading.md` (two new status fields).
+`reference/narration.md` (the path line), `operate/upgrading.md` (three new status fields).
 
-## Open points for the plan
+## Settled against the codebase
 
-- **The event's carrier.** A judge's verdict is a `message` kind; a run's end reason is a
-  `state_changed` kind (`harness_end`, `internal/envelope/loopend.go`). The plan settles which of
-  the two a timings summary is, against `internal/envelope` and the bridge's final read.
-- **Pod start.** Whether the Task's `started` is the claim's creation or the pod's first running
-  second decides whether scheduling and image pull need a segment of their own.
+- **The event's carrier.** `room_timings` is an `:8090` MCP tool (not a bridge `:8443` event), so
+  it uses `envelope.Message` with `KindRunTimings` (`"run_timings"`), `DeliveryNone` and
+  `Timings *RunTimings`, matching `room_judge` and `room_integration`. `summary.go` ignores unknown
+  message kinds, and `metrics/mcp.go` accepts `room_timings` via `mcpToolRE`.
+- **Pod start.** `RunRecord.started` is set at claim creation (`implement.go:200,495`), so
+  `finished - started` already includes pod scheduling and image pull; the gap against the harness
+  phases is pod startup and teardown overhead, without adding a separate CRD field.
 
 ## Not in this spec
 
