@@ -30,7 +30,7 @@ func (r *Reconciler) statusFactsCtx(ctx context.Context, cfg *config.Config, t *
 	if v1alpha1.TerminalPhase(f.Phase) || f.Phase == v1alpha1.PhaseEscalated || f.Phase == v1alpha1.PhaseVerifying || f.Split != nil {
 		fl.Ghosts = []string{}
 	}
-	sf.Strip = summary.Strip(fl)
+	sf.Strip = summary.StripWithDurations(fl)
 	sf.Split = f.Split
 	if t.Status.Phase == v1alpha1.PhaseAwaitingHuman && t.Status.Reason == ReasonPlanReview &&
 		t.Status.Plan != nil && t.Status.Plan.Parked {

@@ -101,6 +101,8 @@ type MessagePayload struct {
 	// chat amendment's task_amended. Additive; only the broker's chat routes set it, and every other
 	// writer (a bridge, a room act) is refused one.
 	Proof string `json:"proof,omitempty"`
+	// Timings is a run_timings message's numeric-only phase breakdown, check run count, and step count.
+	Timings *RunTimings `json:"timings,omitempty"`
 }
 
 // The integration states, as the Task CRD's status.result enumerates them. A run reports only a

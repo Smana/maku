@@ -957,6 +957,7 @@ func (r *Reconciler) finished(ctx context.Context, t *v1alpha1.Task, run runs.Ru
 		cur.Finished = &now
 		// What the run could read up to its end (UH7): comments posted while it ran count too.
 		r.recordInputTrust(ctx, r.Cfg.Current(), t, cur.Trigger)
+		r.recordRunTimings(ctx, t, cur, run)
 	}
 	if reason, ok := r.roomReason(ctx, t); ok {
 		return reason
@@ -1508,6 +1509,7 @@ func (r *Reconciler) prEnded(ctx context.Context, cfg *config.Config, t *v1alpha
 		outcome := r.mergedOutcome(cfg, t, pr) // an agents token's merge is agent_merged here too (PR12)
 		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
 		r.handedOffMerged(ctx, t, "human")
+		r.recordMerged(ctx, t, pr, "human")
 		return true, r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 	case "CLOSED":
 		reason := "pr_closed"

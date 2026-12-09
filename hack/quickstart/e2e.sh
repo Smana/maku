@@ -116,6 +116,19 @@ n=$(kubectl -n maku exec rooms-1 -c postgres -- psql -d rooms -tAc \
   "select count(*) from events where room_id='$room' and origin='harness'")
 ((${n:-0} > 0)) || { echo "room $room has no harness-origin event" >&2; exit 1; }
 
+# Harness overhead budget (boot + clone + conversation + other, excluding image pull/scheduling).
+# Provisional default until calibrated over 10 CI runs (ceil(p95 * 1.3)); overridable via env.
+HARNESS_OVERHEAD_BUDGET_S=${HARNESS_OVERHEAD_BUDGET_S:-120}
+timings_json=$(kubectl -n maku exec rooms-1 -c postgres -- psql -d rooms -tAc \
+  "select payload->'timings'->'phases' from events where room_id='$room' and type='message' and payload->>'kind'='run_timings' order by seq desc limit 1")
+[[ -n $timings_json ]] || { echo "room $room has no run_timings event" >&2; exit 1; }
+overhead=$(yq -p=json '(.boot // 0) + (.clone // 0) + (.conversation // 0) + (.other // 0)' <<<"$timings_json")
+echo "harness timings ($room): $timings_json (overhead=${overhead}s, budget=${HARNESS_OVERHEAD_BUDGET_S}s)"
+((overhead <= HARNESS_OVERHEAD_BUDGET_S)) || {
+  echo "harness overhead ${overhead}s exceeded CI budget ${HARNESS_OVERHEAD_BUDGET_S}s: $timings_json" >&2
+  exit 1
+}
+
 if [[ $E2E_NETPOL == kubernetes ]]; then
   step "networkPolicies.mode kubernetes: the run went through the egress proxy, under its own NetworkPolicy"
   id=${claim#run-}

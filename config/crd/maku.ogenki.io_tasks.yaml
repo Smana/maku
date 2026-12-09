@@ -2789,6 +2789,12 @@ spec:
                       before a decision named one, and then the task's predictedClass stands for it.
                     maxLength: 64
                     type: string
+                  readyAt:
+                    description: |-
+                      ReadyAt is the first instant the pull request was ready for its human: the earlier of a valid
+                      reviewer approve or the first hand-off to a maintainer. Set once; latches time_to_ready_seconds.
+                    format: date-time
+                    type: string
                   revertHeadSHA:
                     description: |-
                       RevertHeadSHA is the head GitHub created with the revert pull request. Only this exact head
@@ -3032,6 +3038,56 @@ spec:
                     started:
                       format: date-time
                       type: string
+                    timings:
+                      description: Timings is the harness's numeric-only phase breakdown,
+                        check run count, and step count.
+                      properties:
+                        boot:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        checkRuns:
+                          format: int32
+                          maximum: 8
+                          minimum: 0
+                          type: integer
+                        checks:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        clone:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        conversation:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        fix:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        install:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        other:
+                          format: int32
+                          maximum: 86400
+                          minimum: 0
+                          type: integer
+                        steps:
+                          format: int32
+                          maximum: 10000
+                          minimum: 0
+                          type: integer
+                      type: object
                     tokens:
                       format: int64
                       type: integer
@@ -3176,6 +3232,12 @@ spec:
                       type: integer
                     runs:
                       format: int32
+                      minimum: 0
+                      type: integer
+                    seconds:
+                      description: Seconds is the sum of the stage's finished runs
+                        (finish minus start), in whole seconds.
+                      format: int64
                       minimum: 0
                       type: integer
                     stage:

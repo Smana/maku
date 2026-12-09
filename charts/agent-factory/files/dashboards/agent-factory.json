@@ -2071,6 +2071,120 @@
           ]
         }
       ]
+    },
+    {
+      "id": 75,
+      "type": "row",
+      "title": "Run timings & latency objective",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 153,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 76,
+      "type": "timeseries",
+      "title": "Where a run's time goes",
+      "description": "Mean harness phase duration per finished run, stacked by phase and role.",
+      "gridPos": {
+        "x": 0,
+        "y": 154,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{role}} / {{phase}}",
+          "expr": "sum by (role, phase) (increase(maku_factory_run_phase_seconds_sum[$__rate_interval])) / clamp_min(sum by (role, phase) (increase(maku_factory_run_phase_seconds_count[$__rate_interval])), 1)"
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "type": "timeseries",
+      "title": "Conversation seconds per step by model",
+      "description": "Median conversation seconds per step, by role and model alias.",
+      "gridPos": {
+        "x": 8,
+        "y": 154,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{role}} / {{model}}",
+          "expr": "histogram_quantile(0.5, sum by (le, role, model) (rate(maku_factory_run_step_seconds_bucket[$__rate_interval])))"
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "type": "timeseries",
+      "title": "Small-change latency objective (7d)",
+      "description": "Rolling 7-day share of <=50-line standard tasks ready within 10m (target 0.5) and 20m (target 0.9).",
+      "gridPos": {
+        "x": 16,
+        "y": 154,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "within 10m (target 50%)",
+          "expr": "maku:small_change_ready_within_600s_7d_ratio"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "within 20m (target 90%)",
+          "expr": "maku:small_change_ready_within_1200s_7d_ratio"
+        }
+      ]
     }
   ]
 }

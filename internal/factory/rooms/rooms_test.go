@@ -247,3 +247,37 @@ func TestAMalformedNewestVerdictIsNoVerdict(t *testing.T) {
 		t.Fatal("a full sha is a commit")
 	}
 }
+
+func TestLastRunTimings(t *testing.T) {
+	mk := func(seq int64, runID string, rt *envelope.RunTimings) envelope.Event {
+		return envelope.Event{
+			Seq:     seq,
+			Type:    envelope.Message,
+			RunID:   runID,
+			Origin:  envelope.OriginClient,
+			Actor:   envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:" + runID, Role: "implementer"},
+			Payload: envelope.Must(envelope.MessagePayload{Kind: envelope.KindRunTimings, Timings: rt, Delivery: envelope.DeliveryNone}),
+		}
+	}
+	first := mk(2, "rrrrrrrr", &envelope.RunTimings{Phases: map[string]int{"boot": 3}, Steps: 2})
+	second := mk(5, "rrrrrrrr", &envelope.RunTimings{Phases: map[string]int{"boot": 4, "conversation": 60}, CheckRuns: 1, Steps: 8})
+	otherRun := mk(6, "oooooooo", &envelope.RunTimings{Phases: map[string]int{"boot": 99}})
+	malformed := envelope.Event{
+		Seq: 7, Type: envelope.Message, RunID: "rrrrrrrr", Origin: envelope.OriginClient,
+		Actor:   envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:rrrrrrrr", Role: "implementer"},
+		Payload: json.RawMessage(`"not-an-object"`),
+	}
+	invalid := mk(8, "rrrrrrrr", &envelope.RunTimings{Phases: map[string]int{"bogus": 5}})
+
+	got, ok := LastRunTimings([]envelope.Event{first, second, otherRun, malformed, invalid}, "rrrrrrrr")
+	if !ok {
+		t.Fatal("want valid timings from seq 5")
+	}
+	if got.Phases["boot"] != 4 || got.Phases["conversation"] != 60 || got.CheckRuns != 1 || got.Steps != 8 {
+		t.Fatalf("got = %+v", got)
+	}
+
+	if _, ok := LastRunTimings([]envelope.Event{otherRun, malformed, invalid}, "rrrrrrrr"); ok {
+		t.Fatal("want no timings when none valid for runID")
+	}
+}

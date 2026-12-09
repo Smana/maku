@@ -234,10 +234,16 @@ type PR struct {
 	ClosedAt        time.Time // zero while open or unknown
 	MergeCommitSHA  string
 	AutoMerge       bool
-	Labels          []string
-	Reviews         []Review
-	Comments        []Comment
+	// Additions and Deletions are the pull request's line counts from GraphQL.
+	Additions int
+	Deletions int
+	Labels    []string
+	Reviews   []Review
+	Comments  []Comment
 }
+
+// ChangedLines is the pull request's total changed lines (additions plus deletions).
+func (p PR) ChangedLines() int { return p.Additions + p.Deletions }
 
 // Trailer is what the head commit claims for a git trailer, "" when the exact key is absent; the
 // last occurrence wins. Only the message's last paragraph holds trailers, as git reads them, and

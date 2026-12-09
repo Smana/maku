@@ -392,6 +392,7 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 		if !isCustom {
 			t.Status.Verdict = v.Verdict
 			r.noteReviewStage(t, false)
+			r.recordReady(ctx, t, &pr)
 		} else {
 			r.noteStage(t, stageRole, "approve")
 		}

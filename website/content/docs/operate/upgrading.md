@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Run timings and latency objective](#run-timings-and-latency-objective)
 - [Required stages settled at triage](#required-stages-settled-at-triage)
 - [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
 - [v0.60.0](#v0600)
@@ -79,6 +80,11 @@ This behaviour replaces the previous per-push and reviewer check runs outright, 
 
 <span id="run-skills"></span>
 
+## Run timings and latency objective
+
+- **Additive `Task` CRD status fields.** `agent-factory-crds` adds three optional status fields to `tasks.maku.ogenki.io/v1alpha1`: `status.runs[].timings`, `status.stages[].seconds`, and `status.pullRequest.readyAt`. Upgrade `agent-factory-crds` before `maku-factory`; existing `Task` objects require no migration.
+- **Upgrade order.** The harness posts its timings summary through the harness-only `room_timings` MCP tool on `:8090` as a run ends. An older broker that does not expose `room_timings` is logged and ignored by the harness without failing the run.
+
 ## Required stages settled at triage
 
 A `MergePolicy` class's `requires` is now evaluated at triage against both the predicted class and
@@ -90,7 +96,6 @@ When a `plan` or `tests` requirement is first seen on the pull request diff, the
 requeues the task backwards to run the scoper or tester retroactively: it records the stage as
 unmet, narrates it in the issue and room, and the merge gate hands the pull request to a maintainer
 with `required_stage_missing`. Late `review` and `judge` requirements continue to be added in place.
-
 ## v0.60.0
 
 Upgrade the broker (`charts/maku`) before the factory (`charts/maku-factory`). The factory now pins

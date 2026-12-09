@@ -213,6 +213,10 @@ The factory writes its four kinds through
 positive integer. A retry of an answer therefore returns the stored event and never writes a
 second one.
 
+## Run timings events
+
+As a run ends, the harness calls [`room_timings`]({{< relref "/docs/reference/api.md#8090--room-tools" >}}) to append one numeric-only `message{kind: run_timings, delivery: none, timings}` event (`origin: client`, `actor: agent:<runId>`). The `timings` object carries `phases` (closed set `boot`, `clone`, `install`, `conversation`, `checks`, `fix`, `other`, each in `0–86400` seconds), `checkRuns` (`0–8`), and `steps` (`0–10000`), with no free-text field. Only the factory reads it when the run finishes.
+
 ## Sealing and closing
 
 | Trigger | Final event | Effect |

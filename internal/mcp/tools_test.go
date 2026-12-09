@@ -451,10 +451,11 @@ func TestRolesMatchTheSpecTable(t *testing.T) {
 		"room_judge":       {[]string{"implementer"}, policy.Chat},
 		"room_checks":      {[]string{"implementer"}, policy.Chat},
 		"room_integration": {[]string{"triager"}, policy.Chat},
+		"room_timings":     {[]string{"implementer", "reviewer", "tester", "triager"}, policy.Chat},
 	}
 	got := tools(&memLog{})
 	for _, t2 := range got {
-		if (t2.Name == "room_judge" || t2.Name == "room_checks" || t2.Name == "room_integration") != t2.HarnessOnly {
+		if (t2.Name == "room_judge" || t2.Name == "room_checks" || t2.Name == "room_integration" || t2.Name == "room_timings") != t2.HarnessOnly {
 			t.Errorf("%s: HarnessOnly = %v", t2.Name, t2.HarnessOnly)
 		}
 	}
@@ -695,5 +696,64 @@ func TestIntegrationResultIsATypedMessage(t *testing.T) {
 	}
 	if len(log.drafts) != 1 {
 		t.Fatalf("%d drafts", len(log.drafts))
+	}
+}
+
+func TestRoomTimings(t *testing.T) {
+	log := &memLog{}
+	out, err := tool(tools(log), "room_timings").Call(t.Context(), impl,
+		json.RawMessage(`{"phases":{"boot":12,"clone":8,"conversation":180,"other":2},"checkRuns":1,"steps":14}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(out); string(b) != `{"seq":1}` {
+		t.Fatalf("result = %s", b)
+	}
+	d := log.drafts[0]
+	if err := d.Validate(); err != nil {
+		t.Fatalf("the store would refuse the draft: %v", err)
+	}
+	var p envelope.MessagePayload
+	if err := json.Unmarshal(d.Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Kind != envelope.KindRunTimings || p.Delivery != envelope.DeliveryNone || p.Text != "" ||
+		p.Timings == nil || p.Timings.Phases["boot"] != 12 || p.Timings.Phases["conversation"] != 180 ||
+		p.Timings.CheckRuns != 1 || p.Timings.Steps != 14 {
+		t.Fatalf("payload = %+v", p)
+	}
+	for _, bad := range []string{
+		`{"phases":{}}`,
+		`{"phases":{"idle":1}}`,
+		`{"phases":{"boot":-1}}`,
+		`{"phases":{"boot":90000}}`,
+		`{"phases":{"boot":"10"}}`,
+		`{"phases":{"boot":1},"note":"hi"}`,
+		`{"phases":{"boot":1},"checkRuns":9}`,
+		`{"phases":{"boot":1},"steps":-1}`,
+	} {
+		if _, err := tool(tools(log), "room_timings").Call(t.Context(), impl, json.RawMessage(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if len(log.drafts) != 1 {
+		t.Fatalf("%d drafts", len(log.drafts))
+	}
+
+	// HarnessOnly gate: listed and callable for every role when harness == true, hidden/refused otherwise.
+	rt := tool(tools(log), "room_timings")
+	for _, role := range []string{"implementer", "reviewer", "tester", "triager"} {
+		run := runwatch.Run{ID: "7f3cq2xz", Room: "3kq7x2ma", Role: role}
+		if !rt.servedTo(run, true) {
+			t.Errorf("role %s: want served to harness", role)
+		}
+		if rt.servedTo(run, false) {
+			t.Errorf("role %s: must not be served to model", role)
+		}
+		s, _ := testServer(watcher(t, role), newClock())
+		s.Tools = tools(&memLog{})
+		if res, _ := callWith(t, s, "room_timings", map[string]any{"phases": map[string]int{"boot": 1}}); res["isError"] != true {
+			t.Errorf("role %s: model call succeeded: %v", role, res)
+		}
 	}
 }

@@ -9,3 +9,10 @@ rules:
   # Each run at its latest phase, once. A replaced kube-state-metrics pod can leave a stale phase at 1.
   - record: maku:run_phase
     expr: max by (run_id, phase) (agentrun_status_phase{namespace="__RUNS_NAMESPACE__"} == 1) and on (run_id, phase) topk by (run_id) (1, timestamp(agentrun_status_phase{namespace="__RUNS_NAMESPACE__"} == 1))
+  # Small-change (<=50 lines) standard-workflow latency objective over a rolling 7 days.
+  - record: maku:small_change_ready_7d_count
+    expr: sum(increase(maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}[7d]))
+  - record: maku:small_change_ready_within_600s_7d_ratio
+    expr: sum(increase(maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="600"}[7d])) / clamp_min(sum(increase(maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}[7d])), 1)
+  - record: maku:small_change_ready_within_1200s_7d_ratio
+    expr: sum(increase(maku_factory_time_to_ready_seconds_bucket{workflow="standard", size="le50", le="1200"}[7d])) / clamp_min(sum(increase(maku_factory_time_to_ready_seconds_count{workflow="standard", size="le50"}[7d])), 1)

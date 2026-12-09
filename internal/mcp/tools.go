@@ -196,6 +196,20 @@ func RoomTools(log Log, red Redactor, now func() time.Time) []Tool {
 				return appendAs(ctx, c, envelope.Message, envelope.MessagePayload{Kind: envelope.KindIntegrationResult,
 					Integration: &a, Delivery: envelope.DeliveryNone})
 			}},
+		{Name: "room_timings", Roles: allRoles, Action: policy.Chat, HarnessOnly: true,
+			Description: "The harness records numeric-only phase durations, check run count, and conversation step count as the run ends. Only the harness's own client lists or may call it; it is never on the model's list.",
+			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["phases"],"properties":{"phases":{"type":"object","additionalProperties":false,"properties":{"boot":{"type":"integer","minimum":0,"maximum":86400},"clone":{"type":"integer","minimum":0,"maximum":86400},"install":{"type":"integer","minimum":0,"maximum":86400},"conversation":{"type":"integer","minimum":0,"maximum":86400},"checks":{"type":"integer","minimum":0,"maximum":86400},"fix":{"type":"integer","minimum":0,"maximum":86400},"other":{"type":"integer","minimum":0,"maximum":86400}}},"checkRuns":{"type":"integer","minimum":0,"maximum":8},"steps":{"type":"integer","minimum":0,"maximum":10000}}}`),
+			Call: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {
+				var a envelope.RunTimings
+				if mcpwire.DecodeArgs(args, &a) != nil || a.Validate() != nil {
+					return nil, argError("phases is a map of known phase names to whole seconds [0,86400]; checkRuns [0,8]; steps [0,10000]")
+				}
+				return appendAs(ctx, c, envelope.Message, envelope.MessagePayload{
+					Kind:     envelope.KindRunTimings,
+					Timings:  &a,
+					Delivery: envelope.DeliveryNone,
+				})
+			}},
 		{Name: "room_handoff", Roles: []string{"implementer", "tester", "triager"}, Action: policy.Chat,
 			Description: "Hand the work to the next role, with the commit you pushed as its full 40-hex sha (git rev-parse HEAD, never an abbreviation). Call it once, then finish.",
 			InputSchema: json.RawMessage(handoffSchema("")),

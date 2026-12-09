@@ -472,6 +472,7 @@ class FakeMCP(http.server.BaseHTTPRequestHandler):
     calls = []
     tool = "room_progress"
     judge_tool = "room_judge"
+    timings_tool = "room_timings"
     limited = 0
     sse = False
     fail = 0
@@ -502,8 +503,11 @@ class FakeMCP(http.server.BaseHTTPRequestHandler):
             return
         result = {}
         if body["method"] == "tools/list":
-            result = {"tools": [{"name": type(self).tool}, {"name": "room_read"}, {"name": type(self).judge_tool},
-                                {"name": "room-broker__room_integration"}]}
+            tools = [{"name": type(self).tool}, {"name": "room_read"}, {"name": type(self).judge_tool},
+                     {"name": "room-broker__room_integration"}]
+            if type(self).timings_tool:
+                tools.append({"name": type(self).timings_tool})
+            result = {"tools": tools}
         if body["method"] == "tools/call":
             if type(self).limited:
                 type(self).limited -= 1
@@ -529,6 +533,7 @@ class ProgressNotesTest(unittest.TestCase):
     def setUp(self):
         FakeMCP.calls, FakeMCP.tool, FakeMCP.limited, FakeMCP.sse = [], "room_progress", 0, False
         FakeMCP.judge_tool = "room_judge"
+        FakeMCP.timings_tool = "room_timings"
         FakeMCP.fail, FakeMCP.deleted, FakeMCP.traceparents, FakeMCP.harness = 0, [], [], []
         self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeMCP)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -1668,3 +1673,161 @@ class BloblessCloneTest(unittest.TestCase):
         with fake_git() as git:
             agent_run.clone(CLONE_ENV)
         self.assertFalse(any("--depth" in " ".join(c) for c in git.calls))
+
+
+class RunTimingsTest(unittest.TestCase):
+    def setUp(self):
+        FakeMCP.calls, FakeMCP.tool, FakeMCP.limited, FakeMCP.sse = [], "room_progress", 0, False
+        FakeMCP.judge_tool = "room_judge"
+        FakeMCP.timings_tool = "room_timings"
+        FakeMCP.fail, FakeMCP.deleted, FakeMCP.traceparents, FakeMCP.harness = 0, [], [], []
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeMCP)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.mcp_url = "http://127.0.0.1:%d/mcp" % self.server.server_port
+
+    def test_phase_timer_sums_to_wall_clock_within_one_second(self):
+        now = [100.0]
+        timer = agent_run.PhaseTimer(clock=lambda: now[0], started=100.0)
+        with timer.phase("boot"):
+            now[0] += 4.3
+        now[0] += 0.4  # unmeasured gap
+        with timer.phase("clone"):
+            now[0] += 7.6
+        with timer.phase("install"):
+            now[0] += 12.2
+        with timer.phase("conversation"):
+            now[0] += 61.4
+        with timer.phase("checks"):
+            now[0] += 19.7
+        now[0] += 1.5  # trailing gap -> other
+        total = now[0] - 100.0
+        payload = timer.summary(check_runs=2, steps=15)
+        phases = payload["phases"]
+        self.assertNotIn("fix", phases)
+        self.assertLessEqual(abs(sum(phases.values()) - total), 1.0)
+        for k, v in phases.items():
+            self.assertIsInstance(v, int, k)
+            self.assertGreaterEqual(v, 0)
+            self.assertLessEqual(v, 86400)
+        self.assertEqual(payload["checkRuns"], 2)
+        self.assertEqual(payload["steps"], 15)
+
+    def test_timings_posted_through_room_timings_and_unexposed_ignored(self):
+        notes = agent_run.ProgressNotes(self.mcp_url, "implementer")
+        payload = {"phases": {"boot": 3, "conversation": 20, "other": 1}, "checkRuns": 1, "steps": 5}
+        notes.timings(payload)
+        calls = [c for c in FakeMCP.calls if c.get("method") == "tools/call"]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["params"]["name"], "room_timings")
+        self.assertEqual(calls[0]["params"]["arguments"], payload)
+        self.assertIn("1", FakeMCP.harness)
+
+        # Unexposed tool must be logged and ignored, never raise.
+        FakeMCP.timings_tool = ""
+        notes2 = agent_run.ProgressNotes(self.mcp_url, "implementer")
+        notes2.timings(payload)
+        notes.close()
+        notes2.close()
+
+    def test_final_checks_counts_harness_check_runs(self):
+        decl = {"minutes": 5, "steps": [{"name": "lint", "command": "true"}]}
+        head = "a" * 40
+        env = {"ROLE": "implementer", "AGENT_CHECKS": "1"}
+        clean_res = {"version": 1, "head": head, "steps": [{"name": "lint", "result": "pass", "seconds": 1}]}
+
+        # When the harness invokes _run_tool, check_runs increments.
+        ran = [0]
+        with mock.patch.object(agent_run, "_git_out", side_effect=[head, ""]), \
+             mock.patch.object(agent_run, "_load", return_value=None), \
+             mock.patch.object(agent_run, "_run_tool", return_value=clean_res), \
+             mock.patch.object(agent_run, "_publish"):
+            agent_run.final_checks(env, decl, on_run=lambda: ran.__setitem__(0, ran[0] + 1))
+        self.assertEqual(ran[0], 1)
+
+        # When the agent's clean result is reused, check_runs stays 0.
+        ran2 = [0]
+        with mock.patch.object(agent_run, "_git_out", side_effect=[head, ""]), \
+             mock.patch.object(agent_run, "_load", return_value=clean_res), \
+             mock.patch.object(agent_run, "_run_tool") as run_tool:
+            agent_run.final_checks(env, decl, on_run=lambda: ran2.__setitem__(0, ran2[0] + 1))
+        run_tool.assert_not_called()
+        self.assertEqual(ran2[0], 0)
+
+    def test_signalled_run_still_tries_timings_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task_f = os.path.join(tmp, "task.txt")
+            rules_f = os.path.join(tmp, "rules.txt")
+            with open(task_f, "w") as f:
+                f.write("do thing")
+            with open(rules_f, "w") as f:
+                f.write("rules")
+            env = {
+                "MCP_URL": self.mcp_url,
+                "ROLE": "implementer",
+                "TASK_FILE": task_f,
+                "RULES_FILE": rules_f,
+            }
+            fake_driver = mock.MagicMock()
+            fake_driver.persisted.return_value = True
+            fake_driver.search_available.return_value = False
+            fake_driver.create_conversation.return_value = "cid-1"
+            fake_driver.stop.return_value = "ok"
+            fake_driver.events.return_value = agent_run.EventPage(items=[], next_cursor="")
+            order = []
+
+            def fake_revoke():
+                order.append("revoke")
+
+            orig_timings = agent_run.ProgressNotes.timings
+
+            def spy_timings(self_notes, payload):
+                order.append("timings")
+                return orig_timings(self_notes, payload)
+
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(agent_run, "start_run_span", return_value=(None, None, {})), \
+                 mock.patch.object(agent_run, "driver_for", return_value=fake_driver), \
+                 mock.patch.object(agent_run, "boot"), \
+                 mock.patch.object(agent_run.skills_boot, "leave_out"), \
+                 mock.patch.object(agent_run, "disable_push"), \
+                 mock.patch.object(agent_run, "run_skills", return_value=""), \
+                 mock.patch.object(agent_run, "declared", return_value=None), \
+                 mock.patch.object(agent_run, "close_install"), \
+                 mock.patch.object(agent_run, "load_contract", return_value=None), \
+                 mock.patch.object(agent_run, "loop_for", return_value=None), \
+                 mock.patch.object(agent_run, "scoper_poll", side_effect=SystemExit(143)), \
+                 mock.patch.object(agent_run, "disrupted"), \
+                 mock.patch.object(agent_run, "revoke", side_effect=fake_revoke), \
+                 mock.patch.object(agent_run.ProgressNotes, "timings", spy_timings):
+                with self.assertRaises(SystemExit):
+                    agent_run.main()
+
+            self.assertEqual(order, ["timings", "revoke"])
+            timings_calls = [c for c in FakeMCP.calls if c.get("method") == "tools/call" and c["params"]["name"] == "room_timings"]
+            self.assertEqual(len(timings_calls), 1)
+
+            # Normal exit posts room_timings once, never twice.
+            FakeMCP.calls.clear()
+            order.clear()
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(agent_run, "start_run_span", return_value=(None, None, {})), \
+                 mock.patch.object(agent_run, "driver_for", return_value=fake_driver), \
+                 mock.patch.object(agent_run, "boot"), \
+                 mock.patch.object(agent_run.skills_boot, "leave_out"), \
+                 mock.patch.object(agent_run, "disable_push"), \
+                 mock.patch.object(agent_run, "run_skills", return_value=""), \
+                 mock.patch.object(agent_run, "declared", return_value=None), \
+                 mock.patch.object(agent_run, "close_install"), \
+                 mock.patch.object(agent_run, "load_contract", return_value=None), \
+                 mock.patch.object(agent_run, "loop_for", return_value=None), \
+                 mock.patch.object(agent_run, "scoper_poll", return_value=(0, None, None)), \
+                 mock.patch.object(agent_run, "report_head"), \
+                 mock.patch.object(agent_run, "revoke", side_effect=fake_revoke), \
+                 mock.patch.object(agent_run.ProgressNotes, "timings", spy_timings):
+                rc = agent_run.main()
+            self.assertEqual(rc, 0)
+            self.assertEqual(order, ["timings", "revoke"])
+            timings_calls = [c for c in FakeMCP.calls if c.get("method") == "tools/call" and c["params"]["name"] == "room_timings"]
+            self.assertEqual(len(timings_calls), 1)
