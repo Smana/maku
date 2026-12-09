@@ -189,6 +189,11 @@ Turns RunLore's `knowledge-gap` issues into one untrusted task per run, skipping
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#the-kb-gaps-routines-first-live-run){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Approval after a requested revision" state="shipped" >}}
+A revision a maintainer asked for updates the recorded head and runs back through the reviewer, CI, and the merge gate so an approval of the revised head returns it like any other (`scope_changed` still holds with a maintainer). Fixed in [maku#887](https://github.com/Smana/maku/issues/887), awaiting live proof.
+{{< status-refs >}}[maku#887](https://github.com/Smana/maku/issues/887) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< /status-ledger >}}
 
 {{< status-ledger title="Models, budgets, and operations" variant="capabilities" >}}
@@ -418,11 +423,6 @@ Sharp edges to know before adopting Maku today.
 
 {{< status-row title="Private-repository conversational planning" state="limit" >}}
 Natural-language planning (`handoff({text})`) on a private repository requires `Repository.spec.privateCode.acknowledged: true` and an `internal`-class planner route (`human.intake.plan.internal`); from Slack, it also requires `global.slack.allowPrivateRepos: true` (off by default, so private rooms appear only as restricted stubs in Slack). Without an internal planner route, submit a compiled Default Spec via `handoff({issues})` (zero broker LLM calls, private-repo safe) or file the issue directly on GitHub.
-{{< /status-row >}}
-
-{{< status-row title="Approval after a requested revision" state="limit" tag="#887" >}}
-When a maintainer requests changes and then approves the revised head, the factory runs no reviewer and makes no merge decision; the merge has to be done by hand.
-{{< status-refs >}}[maku#887](https://github.com/Smana/maku/issues/887) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="GitHub Actions logs in the completion judge" state="limit" tag="#804" >}}

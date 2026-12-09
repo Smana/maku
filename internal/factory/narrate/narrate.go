@@ -548,8 +548,8 @@ func Revised(t *v1alpha1.Task, rv Revision, roomsURL string) Event {
 			codeList(rv.Dropped))
 		return Event{Key: key, Class: ClassNeedsYou, Body: b.String()}
 	}
-	b.WriteString(" The pull request is ready for the maintainer's re-review.")
-	return Event{Key: key, Class: ClassNeedsYou, Body: b.String()}
+	b.WriteString(" The reviewer is checking it, then the gate decides.")
+	return Event{Key: key, Class: ClassChanged, Body: b.String()}
 }
 
 // codeList renders paths as code spans, comma-separated. A path is a filename an agent chose: a
