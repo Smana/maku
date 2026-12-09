@@ -119,7 +119,11 @@ func (a *App) upkeepRootMessage(e webhook.Event, ch Channel, sum summary.Summary
 				prPart = link
 			}
 		}
-		return fmt.Sprintf("[%s] %s — Pull request %s opened · Room: %s", e.Routine, repo, prPart, roomURL), nil
+		checks := ""
+		if line := sum.Status.Evidence.ChecksLine(); line != "" {
+			checks = " · " + line
+		}
+		return fmt.Sprintf("[%s] %s — Pull request %s opened%s · Room: %s", e.Routine, repo, prPart, checks, roomURL), nil
 	case "room.waiting_for_human":
 		reason := webhook.Clip("reason", e.Reason)
 		text := fmt.Sprintf("[%s] %s — Needs you (%s) · Room: %s", e.Routine, repo, reason, roomURL)

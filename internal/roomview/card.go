@@ -294,6 +294,9 @@ func (c *card) facts(s summary.Summary) {
 	if v := c.prFact(s); v != "" {
 		rows = append(rows, [2]string{"PR", v})
 	}
+	if v := c.evidenceFact(s); v != "" {
+		rows = append(rows, [2]string{"Evidence", v})
+	}
 	if j := s.Status.LastJudge; j != nil {
 		rows = append(rows, [2]string{"Judge", c.words(j.Verdict, judgeWords(j.Verdict), c.md()) + " " + c.quoted(j.Reason, c.md()) +
 			" (reported by the run: the completion judge's reading, at " + stamp(j.At, c.o.Now) + ")"})
@@ -602,6 +605,34 @@ func (c *card) prFact(s summary.Summary) string {
 	}
 	if v := s.Status.LastVerdict; v != nil {
 		parts = append(parts, c.text(v.By, c.md())+" "+c.words(v.Verdict, verdictWords(v.Verdict), c.md())+" at "+stamp(v.At, c.o.Now))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (c *card) evidenceFact(s summary.Summary) string {
+	ev := s.Status.Evidence
+	if ev == nil {
+		return ""
+	}
+	var parts []string
+	if line := ev.ChecksLine(); line != "" {
+		parts = append(parts, c.text(line, c.md()))
+	}
+	if len(ev.Shots) > 0 {
+		total := 0
+		for _, sh := range ev.Shots {
+			total += sh.Count
+		}
+		if total > 0 {
+			word := "screenshots"
+			if total == 1 {
+				word = "screenshot"
+			}
+			parts = append(parts, fmt.Sprintf("%d %s", total, word))
+		}
+	}
+	if ev.Comment != "" && allowed(ev.Comment, c.o) {
+		parts = append(parts, c.url("PR comment", ev.Comment))
 	}
 	return strings.Join(parts, " · ")
 }

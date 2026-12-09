@@ -22,10 +22,23 @@ export function nodeAt(nodes: FlowNode[], seq: number): string | undefined {
 }
 
 // leave returns to All runs, if a run is open: synchronously, so a caller can then land on a row.
-export interface RunView { set(nodes: FlowNode[]): void; select(run: string | undefined): Promise<void>; apply(e: RoomEvent): void; leave(): void }
+export interface RunView { set(nodes: FlowNode[]): void; select(run: string | undefined, revealShots?: boolean): Promise<void>; apply(e: RoomEvent): void; leave(): void }
 
-// The link GitHub gets (#screenshots): the latest run that took any opens on its gallery.
+// The links GitHub and the Evidence card get: #screenshots opens the latest run that took any
+// screenshots; #screenshots-<run> opens that specific run on its gallery.
 const shotsHash = "#screenshots";
+
+export function parseShotsHash(hash: string): { reveal: boolean; run?: string } {
+  if (hash === shotsHash) return { reveal: true };
+  const m = /^#screenshots-(.+)$/.exec(hash);
+  if (!m) return { reveal: false };
+  try {
+    const run = decodeURIComponent(m[1]);
+    return run ? { reveal: true, run } : { reveal: false };
+  } catch {
+    return { reveal: false };
+  }
+}
 
 function hashRun(): string | undefined {
   const m = /^#run=(.+)$/.exec(location.hash);
@@ -51,8 +64,9 @@ export function mountRunView(roomMain: HTMLElement, o: {
   shots?: { room: string; load: (run: string) => Promise<Shot[]> };
 }): RunView {
   let nodes: FlowNode[] = [];
-  let restore = hashRun();
-  let revealShots = location.hash === shotsHash;
+  const shotsInit = parseShotsHash(location.hash);
+  let restore = hashRun() ?? shotsInit.run;
+  let revealShots = shotsInit.reveal;
   let first = true;
   let chosen: string | undefined;
   let view: { el: HTMLElement; views: Views; note: HTMLElement; gallery?: ReturnType<typeof mountGallery>; shotsEl?: HTMLElement } | undefined;
@@ -141,19 +155,20 @@ export function mountRunView(roomMain: HTMLElement, o: {
         first = false;
         const r = restore;
         restore = undefined;
-        if (r && nodes.some((n) => n.run === r)) { void api.select(r); return; }
+        if (r && nodes.some((n) => n.run === r)) { void api.select(r, revealShots); return; }
         if (revealShots) {
           const latest = nodes.filter((n) => (n.screenshots ?? 0) > 0 && n.fromSeq > 0).sort((a, b) => b.fromSeq - a.fromSeq)[0];
-          if (latest) { void api.select(latest.run); return; }
+          if (latest) { void api.select(latest.run, true); return; }
           revealShots = false;
         }
       }
       if (chosen && !nodes.some((n) => n.run === chosen)) void api.select(undefined);
     },
-    async select(run) {
+    async select(run, showShots = false) {
       const g = ++gen;
       const n = run === undefined ? undefined : nodes.find((x) => x.run === run);
       chosen = n?.run;
+      if (showShots) revealShots = true;
       setHash(chosen);
       o.chosen(chosen);
       loading = false;

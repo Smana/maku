@@ -77,6 +77,7 @@ type State struct {
 	// it. The model is the broker's run_phase{Running, model}, the effort the run's harness_status.
 	LLM, PrevLLM *RunModel
 	flow         flowState
+	evidence     evidenceState
 }
 
 // Clone is a copy of st that folds on apart from it. Add writes Pending, Agents, Notes, the run
@@ -100,6 +101,7 @@ func (st State) Clone() State {
 	c.flow.phases = slices.Clone(st.flow.phases)
 	c.flow.requested = slices.Clone(st.flow.requested)
 	c.flow.human = slices.Clone(st.flow.human)
+	c.evidence = st.evidence.clone()
 	return c
 }
 
@@ -278,6 +280,9 @@ type Summary struct {
 		LastRunModel *RunModel `json:"lastRunModel,omitempty"`
 		// Policy is the merge policy that governs the task, absent until the factory posts one.
 		Policy *PolicyView `json:"policy,omitempty"`
+		// Evidence is the folded sandbox checks and per-run screenshots for the pull request's head,
+		// absent until the room records checks, screenshots or a factory Evidence comment.
+		Evidence *Evidence `json:"evidence,omitempty"`
 		// Question is the scoper's open question when the task is Escalated with needs_author.
 		Question string `json:"question,omitempty"`
 		// ProposedPlan is the scoper's plan while a plan-first task waits in plan review, so the
@@ -388,6 +393,7 @@ func (st *State) Add(evs []envelope.Event) {
 			}
 		}
 		foldFlow(st, ev) // after the switch: a forked_from has reset st, and st.Facts is the new task facts
+		foldEvidence(st, ev)
 	}
 }
 
@@ -586,6 +592,7 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	s.Status.LastJudge = st.Judge
 	s.Status.ReasonCode = ReasonCode(st.Facts)
 	s.Status.RunModel, s.Status.LastRunModel = runModels(st)
+	s.Status.Evidence = evidenceView(st)
 	s.Flow = flowView(st)
 	s.NeedsYou, s.Actions = []Need{}, []Action{}
 	s.Notes.Untrusted, s.Notes.Items = true, []Note{}
