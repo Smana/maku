@@ -321,6 +321,7 @@ type fakeMetrics struct {
 	recorded []string
 	bound    []string // the series that name a payer: "<series> <the payer ctx binds>" (spend per identity SI4)
 	stages   []string // stage_cost and stage_effect series (WR5)
+	sizeLane []string // size_lane_decisions_total and size_lane_outcomes_total (D4, D6)
 	outcomes []fakeOutcome
 }
 
@@ -436,6 +437,16 @@ func (m *fakeMetrics) ClassMismatch(_ context.Context, predicted, matched string
 }
 func (m *fakeMetrics) ClassRequiresAgreement(_ context.Context, result string) {
 	m.add("requires_agreement " + result)
+}
+func (m *fakeMetrics) SizeLaneDecision(_ context.Context, mode, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sizeLane = append(m.sizeLane, "size_decision "+mode+" "+reason)
+}
+func (m *fakeMetrics) SizeLaneOutcome(_ context.Context, mode, check, result string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sizeLane = append(m.sizeLane, "size_outcome "+mode+" "+check+" "+result)
 }
 func (m *fakeMetrics) MergeDecision(_ context.Context, class, verdict, reason string) {
 	m.add("merge_decision " + class + " " + verdict + " " + reason)

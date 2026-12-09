@@ -939,6 +939,48 @@ spec:
                       type: object
                     maxItems: 16
                     type: array
+                  size:
+                    description: Deterministic size-rule verdict at triage (D4, D6);
+                      nil when workflow.small.mode is off.
+                    properties:
+                      budgetOutcome:
+                        description: 'BudgetOutcome is the end-of-task light-cap check
+                          result once counted: fits or exceeds.'
+                        enum:
+                        - fits
+                        - exceeds
+                        maxLength: 16
+                        type: string
+                      diffOutcome:
+                        description: 'DiffOutcome is the first-diff check result once
+                          counted: held or outgrew.'
+                        enum:
+                        - held
+                        - outgrew
+                        maxLength: 16
+                        type: string
+                      mode:
+                        description: 'Mode is the repository''s workflow.small.mode
+                          at triage: shadow or live.'
+                        enum:
+                        - shadow
+                        - live
+                        maxLength: 6
+                        type: string
+                      reason:
+                        description: |-
+                          Reason is the closed-set reason for the verdict (small, pinned, source, no_files,
+                          too_many_files, no_acceptance, requires, protected, reviewer_earned).
+                        maxLength: 32
+                        type: string
+                      small:
+                        description: Small is whether the size rule held at triage.
+                        type: boolean
+                    required:
+                    - mode
+                    - reason
+                    - small
+                    type: object
                   tier:
                     enum:
                     - light

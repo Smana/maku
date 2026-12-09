@@ -17,6 +17,22 @@ const (
 	DefaultPlanGateHours = 72
 	minPlanGateHours     = 1
 	maxPlanGateHours     = 720
+
+	// SmallModeOff, SmallModeShadow and SmallModeLive are the valid values for workflow.small.mode (D6).
+	SmallModeOff    = "off"
+	SmallModeShadow = "shadow"
+	SmallModeLive   = "live"
+
+	// DefaultSmallMaxFiles, DefaultSmallMaxLines and DefaultSmallBudget are the defaults for workflow.small (D4, A1).
+	DefaultSmallMaxFiles = 3
+	minSmallMaxFiles     = 1
+	maxSmallMaxFiles     = 10
+
+	DefaultSmallMaxLines = 50
+	minSmallMaxLines     = 1
+	maxSmallMaxLines     = 500
+
+	DefaultSmallBudget = "light"
 )
 
 // The shipped workflows' names (workflows WF2): a Factory that names none of them still offers all
@@ -187,6 +203,96 @@ type RepositoryWorkflow struct {
 	// +kubebuilder:validation:MaxItems=8
 	// +kubebuilder:validation:items:MaxLength=63
 	AddStages []string `json:"addStages,omitempty"`
+	// Small configures the size-aware small lane (D4, D5, D6): mode (off, shadow, live; default shadow),
+	// maxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).
+	// +optional
+	Small *RepositoryWorkflowSmall `json:"small,omitempty"`
+}
+
+// RepositoryWorkflowSmall configures the size-aware small lane for a repository (D4, D5, D6).
+// +kubebuilder:object:generate=true
+type RepositoryWorkflowSmall struct {
+	// Mode controls whether the size rule is off, shadow (default) or live.
+	// +kubebuilder:validation:Enum=off;shadow;live
+	// +kubebuilder:validation:MaxLength=6
+	Mode string `json:"mode,omitempty"`
+	// MaxFiles is the maximum number of paths in ## Files for the size rule to hold (default 3, 1..10).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10
+	MaxFiles int `json:"maxFiles,omitempty"`
+	// MaxLines is the maximum changed lines at the first diff before adding a reviewer (default 50, 1..500).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=500
+	MaxLines int `json:"maxLines,omitempty"`
+	// Budget narrows quick's tier for small-lane tasks: light (default) or standard.
+	// +kubebuilder:validation:Enum=light;standard
+	// +kubebuilder:validation:MaxLength=8
+	Budget string `json:"budget,omitempty"`
+}
+
+// UnmarshalJSON decodes RepositoryWorkflowSmall strictly, reading YAML 1.1's unquoted mode: off
+// (boolean false) as "off".
+func (s *RepositoryWorkflowSmall) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Mode     json.RawMessage `json:"mode,omitempty"`
+		MaxFiles int             `json:"maxFiles,omitempty"`
+		MaxLines int             `json:"maxLines,omitempty"`
+		Budget   string          `json:"budget,omitempty"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	*s = RepositoryWorkflowSmall{
+		MaxFiles: raw.MaxFiles,
+		MaxLines: raw.MaxLines,
+		Budget:   raw.Budget,
+	}
+	switch m := string(raw.Mode); m {
+	case "", "null":
+	case "false":
+		s.Mode = SmallModeOff
+	default:
+		var v string
+		if err := json.Unmarshal(raw.Mode, &v); err != nil {
+			return fmt.Errorf("workflow.small.mode is off, shadow or live: %s", m)
+		}
+		s.Mode = v
+	}
+	return nil
+}
+
+// SmallMode is the repository's small-lane mode: off, shadow (default) or live.
+func (r *Repository) SmallMode() string {
+	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.Mode != "" {
+		return r.Workflow.Small.Mode
+	}
+	return SmallModeShadow
+}
+
+// SmallMaxFiles returns the small-lane maxFiles threshold, defaulting to DefaultSmallMaxFiles.
+func (r *Repository) SmallMaxFiles() int {
+	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.MaxFiles > 0 {
+		return r.Workflow.Small.MaxFiles
+	}
+	return DefaultSmallMaxFiles
+}
+
+// SmallMaxLines returns the small-lane maxLines threshold, defaulting to DefaultSmallMaxLines.
+func (r *Repository) SmallMaxLines() int {
+	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.MaxLines > 0 {
+		return r.Workflow.Small.MaxLines
+	}
+	return DefaultSmallMaxLines
+}
+
+// SmallBudget returns the small-lane budget tier, defaulting to DefaultSmallBudget.
+func (r *Repository) SmallBudget() string {
+	if r != nil && r.Workflow.Small != nil && r.Workflow.Small.Budget != "" {
+		return r.Workflow.Small.Budget
+	}
+	return DefaultSmallBudget
 }
 
 // StepUpMode is the repository's step-up policy: auto (default), ask, or off.
@@ -230,13 +336,14 @@ func (w *RepositoryWorkflow) UnmarshalJSON(b []byte) error {
 		}
 	}
 	var raw struct {
-		Default       string          `json:"default,omitempty"`
-		TestFirst     bool            `json:"testFirst,omitempty"`
-		StepUp        json.RawMessage `json:"stepUp,omitempty"`
-		PlanGate      string          `json:"planGate,omitempty"`
-		PlanGateHours int             `json:"planGateHours,omitempty"`
-		Budget        string          `json:"budget,omitempty"`
-		AddStages     []string        `json:"addStages,omitempty"`
+		Default       string                   `json:"default,omitempty"`
+		TestFirst     bool                     `json:"testFirst,omitempty"`
+		StepUp        json.RawMessage          `json:"stepUp,omitempty"`
+		PlanGate      string                   `json:"planGate,omitempty"`
+		PlanGateHours int                      `json:"planGateHours,omitempty"`
+		Budget        string                   `json:"budget,omitempty"`
+		AddStages     []string                 `json:"addStages,omitempty"`
+		Small         *RepositoryWorkflowSmall `json:"small,omitempty"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -250,6 +357,7 @@ func (w *RepositoryWorkflow) UnmarshalJSON(b []byte) error {
 		PlanGateHours: raw.PlanGateHours,
 		Budget:        raw.Budget,
 		AddStages:     raw.AddStages,
+		Small:         raw.Small,
 	}
 	switch s := string(raw.StepUp); s {
 	case "", "null":
@@ -395,6 +503,20 @@ func (c *Config) validateWorkflow(r *Repository, bad func(string, ...any)) {
 	}
 	if h := r.Workflow.PlanGateHours; h != 0 && (h < minPlanGateHours || h > maxPlanGateHours) {
 		bad("workflow.planGateHours %d must be %d..%d", h, minPlanGateHours, maxPlanGateHours)
+	}
+	if sm := r.Workflow.Small; sm != nil {
+		if sm.Mode != "" && sm.Mode != SmallModeOff && sm.Mode != SmallModeShadow && sm.Mode != SmallModeLive {
+			bad("workflow.small.mode %q is not one of off, shadow, live", sm.Mode)
+		}
+		if sm.MaxFiles != 0 && (sm.MaxFiles < minSmallMaxFiles || sm.MaxFiles > maxSmallMaxFiles) {
+			bad("workflow.small.maxFiles %d must be %d..%d", sm.MaxFiles, minSmallMaxFiles, maxSmallMaxFiles)
+		}
+		if sm.MaxLines != 0 && (sm.MaxLines < minSmallMaxLines || sm.MaxLines > maxSmallMaxLines) {
+			bad("workflow.small.maxLines %d must be %d..%d", sm.MaxLines, minSmallMaxLines, maxSmallMaxLines)
+		}
+		if sm.Budget != "" && sm.Budget != "light" && sm.Budget != "standard" {
+			bad("workflow.small.budget %q is not one of light, standard", sm.Budget)
+		}
 	}
 	wfName := r.DefaultWorkflow()
 	if wf, ok := c.Workflow(wfName); ok {

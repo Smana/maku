@@ -1012,6 +1012,34 @@ type Classification struct {
 	// +kubebuilder:validation:MaxLength=16
 	// +optional
 	Fit string `json:"fit,omitempty"`
+	// Deterministic size-rule verdict at triage (D4, D6); nil when workflow.small.mode is off.
+	// +optional
+	Size *SizeVerdict `json:"size,omitempty"`
+}
+
+// SizeVerdict is the deterministic size-rule evaluation recorded at triage (D4, D6), together with
+// the one-shot diff and budget outcome latches counted in shadow and live modes.
+type SizeVerdict struct {
+	// Mode is the repository's workflow.small.mode at triage: shadow or live.
+	// +kubebuilder:validation:Enum=shadow;live
+	// +kubebuilder:validation:MaxLength=6
+	Mode string `json:"mode"`
+	// Small is whether the size rule held at triage.
+	Small bool `json:"small"`
+	// Reason is the closed-set reason for the verdict (small, pinned, source, no_files,
+	// too_many_files, no_acceptance, requires, protected, reviewer_earned).
+	// +kubebuilder:validation:MaxLength=32
+	Reason string `json:"reason"`
+	// DiffOutcome is the first-diff check result once counted: held or outgrew.
+	// +kubebuilder:validation:Enum=held;outgrew
+	// +kubebuilder:validation:MaxLength=16
+	// +optional
+	DiffOutcome string `json:"diffOutcome,omitempty"`
+	// BudgetOutcome is the end-of-task light-cap check result once counted: fits or exceeds.
+	// +kubebuilder:validation:Enum=fits;exceeds
+	// +kubebuilder:validation:MaxLength=16
+	// +optional
+	BudgetOutcome string `json:"budgetOutcome,omitempty"`
 }
 
 // ShadowVerdict is a classifier consulted in shadow: recorded, never acted on.

@@ -1375,6 +1375,9 @@ func (r *Reconciler) afterWriter(ctx context.Context, cfg *config.Config, t *v1a
 	if err := r.applyLateDiffRequires(ctx, cfg, t); err != nil {
 		return err
 	}
+	if err := r.checkSizeDiff(ctx, cfg, t); err != nil {
+		return err
+	}
 	if next := r.nextVerifier(cfg, t, "implementer"); next != "" {
 		r.requestVerifier(t, next)
 		return nil

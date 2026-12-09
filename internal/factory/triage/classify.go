@@ -119,23 +119,49 @@ func (c Classify) Triage(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 	// Declared is no pin (P8): only an honoured workflow, harness or model pin is labeled, so a
 	// pinned model never joins an evaluation cohort.
 	cohort := CohortOf(t.Name, pin.Honoured() || harnessPin.Honoured() || modelPin.Honoured(), cfg.Evaluation.ControlPercent)
+	sizeVerdict := func(cl *v1alpha1.Classification) {
+		rc := cfg.RepositoryFor(t.Spec.Repository)
+		mode := rc.SmallMode()
+		if mode == config.SmallModeOff {
+			return
+		}
+		probe := *t
+		if probe.Spec.PredictedClass == "" {
+			probe.Spec.PredictedClass = class
+		}
+		if probe.Spec.Outcome == "" {
+			probe.Spec.Outcome = outcome
+		}
+		v := SizeRule(cfg, rc, &probe, pin)
+		cl.Size = &v1alpha1.SizeVerdict{
+			Mode:   mode,
+			Small:  v.Small,
+			Reason: v.Reason,
+		}
+	}
 	if t.Spec.SkillRequest != nil { // D15: one implementer writes one skill; no classifier call
+		cl := v1alpha1.Classification{Tier: "standard", Classifier: "static", Fallback: "none"}
+		sizeVerdict(&cl)
 		return Decision{Template: "solo", PredictedClass: SkillClass, DataClass: dataClass, Outcome: config.OutcomeChange,
 			Budget:         BudgetFor(cfg, "standard"),
-			Classification: v1alpha1.Classification{Tier: "standard", Classifier: "static", Fallback: "none"}, Declared: true,
+			Classification: cl, Declared: true,
 			HarnessPin: harnessPin, ModelPin: modelPin, Cohort: cohort, Notes: notes}, nil
 	}
 	if outcome == config.OutcomeReview {
+		cl := v1alpha1.Classification{Tier: "standard", Classifier: "static", Fallback: "none"}
+		sizeVerdict(&cl)
 		return Decision{Template: "review", PredictedClass: "review", DataClass: dataClass, Outcome: config.OutcomeReview,
 			Budget:         BudgetFor(cfg, "standard"),
-			Classification: v1alpha1.Classification{Tier: "standard", Classifier: "static", Fallback: "none"},
+			Classification: cl,
 			HarnessPin:     harnessPin, ModelPin: modelPin, Cohort: cohort, Notes: notes}, nil
 	}
 	if !internalInvestigate && outcome != config.OutcomeReport && oracle(cfg, t, class) {
 		// MC6: the findings are the task and the oracle its verifier: one implementer at tier light,
 		// no classifier call, so no control group either (OD-14 measures the classifier).
+		cl := v1alpha1.Classification{Tier: "light", Classifier: "static", Fallback: "none"}
+		sizeVerdict(&cl)
 		return Decision{Template: "solo", PredictedClass: class, DataClass: dataClass, Outcome: outcome, Budget: BudgetFor(cfg, "light"),
-			Classification: v1alpha1.Classification{Tier: "light", Classifier: "static", Fallback: "none"}, Declared: declared,
+			Classification: cl, Declared: declared,
 			Pinned: pin.Honoured(), Pin: pin, HarnessPin: harnessPin, ModelPin: modelPin, Cohort: cohort, Notes: notes}, nil
 	}
 	res, err := C7Response{}, errors.New("no classifier") // no C7 service, no call (WF9)
@@ -156,6 +182,7 @@ func (c Classify) Triage(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 	if Control(t.Name, cfg.Triage.ControlPercent) {
 		cl.Control, tier = true, "frontier"
 	}
+	sizeVerdict(&cl)
 	source := t.Spec.Source.Kind
 	if internalInvestigate || outcome == config.OutcomeReport {
 		source = "runlore" // Matrix keys on the source kind: investigate template ([triager])

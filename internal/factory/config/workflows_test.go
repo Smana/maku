@@ -405,3 +405,39 @@ workflows:
 		t.Fatalf("adding non-allowed stage: got %v, want not marked allowed naming allowed stages", err)
 	}
 }
+
+func TestRepositoryWorkflowSmall(t *testing.T) {
+	// Defaults when unset.
+	var nilRepo *Repository
+	if nilRepo.SmallMode() != SmallModeShadow || nilRepo.SmallMaxFiles() != DefaultSmallMaxFiles ||
+		nilRepo.SmallMaxLines() != DefaultSmallMaxLines || nilRepo.SmallBudget() != DefaultSmallBudget {
+		t.Fatalf("unexpected defaults on nil repo: mode=%q files=%d lines=%d budget=%q",
+			nilRepo.SmallMode(), nilRepo.SmallMaxFiles(), nilRepo.SmallMaxLines(), nilRepo.SmallBudget())
+	}
+
+	// Valid modes including YAML 1.1 unquoted off.
+	for _, mode := range []string{"off", "shadow", "live"} {
+		c := mustParse(t, repoWith("workflow: {small: {mode: "+mode+", maxFiles: 5, maxLines: 100, budget: standard}}"))
+		r := c.Repos()[0]
+		if r.SmallMode() != mode || r.SmallMaxFiles() != 5 || r.SmallMaxLines() != 100 || r.SmallBudget() != "standard" {
+			t.Fatalf("mode %q: got mode=%q files=%d lines=%d budget=%q",
+				mode, r.SmallMode(), r.SmallMaxFiles(), r.SmallMaxLines(), r.SmallBudget())
+		}
+	}
+
+	for name, tc := range map[string]struct{ block, want string }{
+		"bad mode":      {"workflow: {small: {mode: maybe}}", `workflow.small.mode "maybe"`},
+		"files too low": {"workflow: {small: {maxFiles: -1}}", "workflow.small.maxFiles -1 must be 1..10"},
+		"files too big": {"workflow: {small: {maxFiles: 11}}", "workflow.small.maxFiles 11 must be 1..10"},
+		"lines too low": {"workflow: {small: {maxLines: -1}}", "workflow.small.maxLines -1 must be 1..500"},
+		"lines too big": {"workflow: {small: {maxLines: 501}}", "workflow.small.maxLines 501 must be 1..500"},
+		"bad budget":    {"workflow: {small: {budget: frontier}}", `workflow.small.budget "frontier"`},
+		"unknown field": {"workflow: {small: {nope: 1}}", `unknown field "nope"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(repoWith(tc.block))); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
