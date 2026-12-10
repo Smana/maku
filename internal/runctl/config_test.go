@@ -82,7 +82,7 @@ func TestTheMavenAndNodeProfiles(t *testing.T) {
 	c := testConfig(t)
 	for p, want := range map[string][]string{
 		"maven": {"repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org"},
-		"node":  {"nodejs.org"},
+		"node":  {"nodejs.org", "unofficial-builds.nodejs.org"},
 	} {
 		if got := c.EgressProfiles[p].Hosts; !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", p, got, want)

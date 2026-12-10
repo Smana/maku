@@ -299,6 +299,11 @@ class DeclarationTest(Rig):
         with self.assertRaisesRegex(agent_checks.Undeclared, "timeoutMinutes"):
             agent_checks.validate(__import__("yaml").safe_load(DECLARED.replace("timeoutMinutes: 2", "timeoutMinutes: true")))
 
+    def test_mise_env_disables_alpine_source_compile(self):
+        env = agent_checks.mise_env()
+        self.assertEqual(env.get("MISE_ALL_COMPILE"), "0")
+        self.assertEqual(env.get("MISE_USE_VERSIONS_HOST"), "0")
+
     def test_mise_env_printing_something_unusable_exits_1(self):
         for raw, why in (("not json", "no JSON object"), ("[1]", "not a string"), ('{"PATH": 1}', "not a string"),
                          ('{"A": null}', "not a string")):

@@ -213,7 +213,7 @@ def mise_env(token: str = "") -> dict:
            "MISE_DATA_DIR": os.path.join(TOOLCHAIN, "mise"), "MISE_CACHE_DIR": os.path.join(TOOLCHAIN, "mise-cache"),
            "MISE_STATE_DIR": os.path.join(TOOLCHAIN, "mise-state"), "MISE_CONFIG_DIR": os.path.join(TOOLCHAIN, "mise-config"),
            "MISE_GLOBAL_CONFIG_FILE": os.path.join(TOOLCHAIN, "mise-config", "none.toml"),
-           "MISE_USE_VERSIONS_HOST": "0", "MISE_YES": "1"}
+           "MISE_USE_VERSIONS_HOST": "0", "MISE_ALL_COMPILE": "0", "MISE_YES": "1"}
     for k in ("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "MISE_LOG_LEVEL"):
         if k in os.environ:
             env[k] = os.environ[k]
