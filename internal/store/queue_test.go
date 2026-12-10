@@ -259,9 +259,17 @@ func TestReplaceQueued(t *testing.T) {
 	}
 	// state_changed{queued_removed, ref, replacedBy} follows the replacement message.
 	evs, err := s.Range(ctx, room, ev.Seq, 10)
-	if err != nil || len(evs) != 1 || evs[0].Type != envelope.StateChanged ||
-		string(evs[0].Payload) != `{"kind":"queued_removed","ref":`+itoa(a.Seq)+`,"replacedBy":`+itoa(ev.Seq)+`}` {
+	if err != nil || len(evs) != 1 || evs[0].Type != envelope.StateChanged {
 		t.Fatalf("queued_removed event = %+v, %v", evs, err)
+	}
+	var removed struct {
+		Kind       string `json:"kind"`
+		Ref        int64  `json:"ref"`
+		ReplacedBy int64  `json:"replacedBy"`
+	}
+	if err := json.Unmarshal(evs[0].Payload, &removed); err != nil ||
+		removed.Kind != "queued_removed" || removed.Ref != a.Seq || removed.ReplacedBy != ev.Seq {
+		t.Fatalf("queued_removed payload = %s, err = %v", evs[0].Payload, err)
 	}
 	// Consuming the replacement attributes the run's prompter to its author.
 	if _, err := s.ConsumeQueued(ctx, driverDraft(3), "7f3cq2xz", []int64{ev.Seq}); err != nil {
