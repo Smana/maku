@@ -88,12 +88,15 @@ The composer at the foot of the page has a **Deliver to** choice. Pick by how ur
 | **Queue** | The next run, in its instructions | When the next run starts | "Also update the README", a detail the reviewer should check |
 | **Steer** | The running agent | At once: it reads it on its next step | "Stop, you are editing the wrong file" |
 
-Most of the time a queued note, or a **Request changes** review on the pull request, is enough. A queued note never interrupts the run in progress, and you can remove it from **Queued for the next run** until it is delivered.
+Most of the time a queued note, or a **Request changes** review on the pull request, is enough. A queued note never interrupts the run in progress, and you can edit or withdraw it from **Queued for the next run** (or `maku queue ls|edit|rm`) until it is delivered.
 
-From your coding agent (`answer` when no question is open) or a terminal you can queue a note too, but never steer:
+From your coding agent (`answer` when no question is open) or a terminal you can queue, edit, or withdraw a note too, but never steer:
 
 ```bash
 maku post <task> --queue "the acceptance check also covers docs/README.md"
+maku queue ls <task>
+maku queue edit <task> <ref> "also cover docs/README.md and run npm test"
+maku queue rm <task> <ref>
 ```
 
 ## Steer the running agent {#steer}
