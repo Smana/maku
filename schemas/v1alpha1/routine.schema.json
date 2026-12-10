@@ -1,0 +1,326 @@
+{
+  "$id": "https://maku.build/schemas/v1alpha1/routine.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Routine is one reusable upkeep routine definition, bound by Repositories. See https://maku.build/docs/reference/config/#the-routine-crd.",
+  "properties": {
+    "apiVersion": {
+      "const": "maku.ogenki.io/v1alpha1",
+      "description": "APIVersion defines the versioned schema of this representation of an object.\nServers should convert recognized schemas to the latest internal value, and\nmay reject unrecognized values.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+      "type": "string"
+    },
+    "kind": {
+      "const": "Routine",
+      "description": "Kind is a string value representing the REST resource this object represents.\nServers may infer this from the endpoint the client submits requests to.\nCannot be updated.\nIn CamelCase.\nMore info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "spec": {
+      "additionalProperties": false,
+      "description": "RoutineSpec is a Routine's reusable upkeep definition: config.RoutineSpec.",
+      "properties": {
+        "breaker": {
+          "additionalProperties": false,
+          "description": "BreakerSpec configures a routine's rolling yield circuit breaker.",
+          "properties": {
+            "maxConsecutiveClosed": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxConsecutiveFailures": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "minMergeRate": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "minSamples": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "window": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "cooldown": {
+          "maxLength": 32,
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "type": "string"
+        },
+        "dataClass": {
+          "enum": [
+            "public",
+            "internal"
+          ],
+          "maxLength": 16,
+          "type": "string"
+        },
+        "defaultPrompt": {
+          "maxLength": 14336,
+          "minLength": 1,
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 280,
+          "type": "string"
+        },
+        "egress": {
+          "items": {
+            "enum": [
+              "pypi",
+              "npm",
+              "golang",
+              "crates"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "maxCostUSD": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "maxOpenPRs": {
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "oracleClass": {
+          "maxLength": 63,
+          "type": "string"
+        },
+        "probe": {
+          "additionalProperties": false,
+          "description": "ProbeSpec configures a routine's pre-run CI or repository probe.",
+          "properties": {
+            "kind": {
+              "description": "Kind is none, actions-findings, dead-links, renovate-red, or issues.",
+              "enum": [
+                "none",
+                "actions-findings",
+                "dead-links",
+                "renovate-red",
+                "issues"
+              ],
+              "maxLength": 32,
+              "type": "string"
+            },
+            "maxFindings": {
+              "description": "MaxFindings is the maximum findings batched into one task (1..16; default 1).",
+              "maximum": 16,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "requireConsecutive": {
+              "description": "RequireConsecutive is how many newest qualifying workflow runs must report a finding before it triggers.",
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "probeArtifact": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "probeAuthor": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "probeFile": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "probeTitlePrefix": {
+          "description": "ProbeTitlePrefix is what an issue's title starts with for the issues probe to work it; the\ntext after it is the resource the issue names. Read by the issues probe only.",
+          "maxLength": 128,
+          "type": "string"
+        },
+        "probeWorkflow": {
+          "maxLength": 1024,
+          "type": "string"
+        },
+        "protectedPaths": {
+          "items": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "requires": {
+          "items": {
+            "enum": [
+              "probeWorkflow",
+              "probeArtifact",
+              "probeFile",
+              "probeAuthor",
+              "oracleClass"
+            ],
+            "maxLength": 32,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "workflow": {
+          "maxLength": 253,
+          "type": "string"
+        }
+      },
+      "required": [
+        "defaultPrompt"
+      ],
+      "type": "object"
+    },
+    "status": {
+      "description": "RoutineStatus is what the factory made of its Routine: Accepted, counts, and consumers.",
+      "properties": {
+        "activeCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conditions": {
+          "items": {
+            "additionalProperties": false,
+            "description": "Condition contains details for one aspect of the current state of this API Resource.",
+            "properties": {
+              "lastTransitionTime": {
+                "description": "lastTransitionTime is the last time the condition transitioned from one status to another.\nThis should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "message is a human readable message indicating details about the transition.\nThis may be an empty string.",
+                "maxLength": 32768,
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "observedGeneration represents the .metadata.generation that the condition was set based upon.\nFor instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date\nwith respect to the current state of the instance.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "description": "reason contains a programmatic identifier indicating the reason for the condition's last transition.\nProducers of specific condition types may define expected values and meanings for this field,\nand whether the values are considered a guaranteed API.\nThe value should be a CamelCase string.\nThis field may not be empty.",
+                "maxLength": 1024,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$",
+                "type": "string"
+              },
+              "status": {
+                "description": "status of the condition, one of True, False, Unknown.",
+                "enum": [
+                  "True",
+                  "False",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "type of condition in CamelCase or in foo.example.com/CamelCase.",
+                "maxLength": 316,
+                "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "lastTransitionTime",
+              "message",
+              "reason",
+              "status",
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "consumerCount": {
+          "description": "ConsumerCount, ActiveCount, and PausedCount are always serialized, zero included: the\nprinter columns read them.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "consumers": {
+          "description": "Consumers are the Repositories that bind this Routine.",
+          "items": {
+            "additionalProperties": false,
+            "description": "RoutineConsumerStatus is one Repository's binding of a Routine.",
+            "properties": {
+              "accepted": {
+                "description": "Accepted is always serialized, false included.",
+                "type": "boolean"
+              },
+              "mode": {
+                "enum": [
+                  "propose",
+                  "draft",
+                  "pr",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              "paused": {
+                "description": "Paused records whether this consumer is currently paused operationally or by breaker.",
+                "type": "boolean"
+              },
+              "reason": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "repository": {
+                "description": "Repository is the Repository object's name.",
+                "maxLength": 253,
+                "type": "string"
+              },
+              "servedGeneration": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "repository"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "observedGeneration": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "pausedCount": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "title": "Routine",
+  "type": "object"
+}

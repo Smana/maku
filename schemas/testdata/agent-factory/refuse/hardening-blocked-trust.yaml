@@ -1,0 +1,3 @@
+factory: prod-0
+hardening:
+  minAuthorTrust: blocked

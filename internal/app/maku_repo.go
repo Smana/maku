@@ -28,18 +28,20 @@ type stringsFlag []string
 func (s *stringsFlag) String() string     { return strings.Join(*s, ",") }
 func (s *stringsFlag) Set(v string) error { *s = append(*s, v); return nil }
 
-// repo runs `maku repo add` and `maku repo check` (workflows review WF11).
+// repo runs `maku repo add`, `maku repo check`, and `maku repo lint`.
 func (r Maku) repo(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("repo: add or check\n%s", makuUsage)
+		return fmt.Errorf("repo: add, check or lint\n%s", makuUsage)
 	}
 	switch args[0] {
 	case "add":
 		return r.repoAdd(ctx, args[1:])
 	case "check":
 		return r.repoCheck(ctx, args[1:])
+	case "lint":
+		return r.repoLint(ctx, args[1:])
 	}
-	return fmt.Errorf("repo: unknown subcommand %q: add or check\n%s", args[0], makuUsage)
+	return fmt.Errorf("repo: unknown subcommand %q: add, check or lint\n%s", args[0], makuUsage)
 }
 
 // ghHTTPStatus is gh api's "(HTTP 404)" on stderr for an answer that is not a 2xx.

@@ -668,5 +668,38 @@ steps:
         self.assertLessEqual(total_chars, agent_checks.SUMMARY_CAP)
 
 
+class SharedCorpusTest(unittest.TestCase):
+    """Run schemas/testdata/agent-checks/{accept,refuse} through agent_checks.validate and test_contract.validate."""
+
+    def test_shared_agent_checks_corpus(self):
+        corpus = os.path.abspath(os.path.join(HERE, "..", "..", "schemas", "testdata", "agent-checks"))
+        if not os.path.isdir(corpus):
+            self.skipTest("schemas corpus not present in this build context")
+        import yaml
+        import test_contract
+
+        for verdict in ("accept", "refuse"):
+            folder = os.path.join(corpus, verdict)
+            files = sorted(f for f in os.listdir(folder) if f.endswith(".yaml"))
+            self.assertTrue(files, f"no fixtures in {folder}")
+            for fname in files:
+                with self.subTest(verdict=verdict, file=fname):
+                    with open(os.path.join(folder, fname), "r", encoding="utf-8") as fh:
+                        doc = yaml.safe_load(fh)
+                    if verdict == "accept":
+                        agent_checks.validate(doc)
+                        if isinstance(doc, dict) and "tests" in doc:
+                            test_contract.validate(doc)
+                    else:
+                        failed = False
+                        try:
+                            agent_checks.validate(doc)
+                            if isinstance(doc, dict) and "tests" in doc:
+                                test_contract.validate(doc)
+                        except (agent_checks.Undeclared, test_contract.Undeclared):
+                            failed = True
+                        self.assertTrue(failed, f"expected {fname} to be refused")
+
+
 if __name__ == "__main__":
     unittest.main()

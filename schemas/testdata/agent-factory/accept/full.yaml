@@ -1,0 +1,11 @@
+factory: prod-0
+mergePolicies:
+  - name: docs
+    mode: live
+    allowedFiles:
+      - "^docs/.*$"
+hardening:
+  minAuthorTrust: merged
+  protectedPaths:
+    - path: infra/**
+      "on": approval

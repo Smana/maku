@@ -1,0 +1,175 @@
+{
+  "$id": "https://maku.build/schemas/v1alpha1/agent-checks.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fast repository checks and optional test-first contract run inside the sandbox (.github/agent-checks.yaml). See https://maku.build/docs/use/repositories/make-a-repository-ready/ and https://maku.build/docs/reference/config/#tests.",
+  "properties": {
+    "ciOnly": {
+      "description": "Checks that run only in CI and are not replicated inside the sandbox.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "description": "Name of the CI check.",
+            "type": "string"
+          },
+          "part": {
+            "description": "Subset of the check that remains CI-only.",
+            "type": "string"
+          },
+          "why": {
+            "description": "Reason this check runs only in CI.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "part",
+          "why"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "definedBy": {
+      "description": "Repository paths whose changes invalidate the declared checks or toolchain.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "steps": {
+      "description": "Ordered check commands run inside the sandbox (1 to 32 steps).",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "ci": {
+            "description": "Name of the corresponding CI check.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique step name (lowercase alphanumeric and hyphens, 1-40 chars).",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Optional list of non-empty regular expressions scoping when the step runs.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "run": {
+            "description": "Shell command executed by bash -c in the repository root.",
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "stopOnFailure": {
+            "default": false,
+            "description": "Stop remaining check steps if this step fails.",
+            "type": "boolean"
+          },
+          "timeoutMinutes": {
+            "description": "Per-step timeout in minutes (1 to the file's timeoutMinutes).",
+            "maximum": 15,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "run",
+          "ci"
+        ],
+        "type": "object"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "tests": {
+      "additionalProperties": false,
+      "description": "Test-first contract declaration read by test-contract. See https://maku.build/docs/reference/config/#tests.",
+      "properties": {
+        "paths": {
+          "description": "Relative prefixes or paths the tester is permitted to write.",
+          "items": {
+            "minLength": 1,
+            "pattern": "^[^/]",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "run": {
+          "description": "Shell command run with selected test files as arguments; writes JUnit XML to $AGENT_TEST_REPORT.",
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "runner": {
+          "description": "Relative paths of the test runner itself (never a contract, red if changed).",
+          "items": {
+            "minLength": 1,
+            "pattern": "^[^/]",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "select": {
+          "description": "Relative globs matching changed test files to run.",
+          "items": {
+            "minLength": 1,
+            "pattern": "^[^/]",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "timeoutMinutes": {
+          "default": 5,
+          "description": "Timeout in minutes for the test contract runner (1 to 15).",
+          "maximum": 15,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paths",
+        "select",
+        "runner",
+        "run"
+      ],
+      "type": "object"
+    },
+    "timeoutMinutes": {
+      "default": 8,
+      "description": "Maximum duration in minutes for the full check run (1 to 15).",
+      "maximum": 15,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "tools": {
+      "description": "Tools installed by mise from the repository's mise.toml during the install phase.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "Declaration format version (must be 1).",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "steps"
+  ],
+  "title": "Maku sandbox checks (.github/agent-checks.yaml)",
+  "type": "object"
+}

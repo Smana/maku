@@ -154,6 +154,11 @@ const makuUsage = `usage: maku <command>
                                   (.github/agent-checks.yaml, mise.toml, AGENTS.md), its Repository's conditions,
                                   and the factory's apps, merge-gate and private-code checks for it; one line
                                   each, a fix under each failure; exit 1 on a fail or a warning
+  repo lint [--base REF] [--json] [DIR]
+                                  lint every factory file under DIR (default the current checkout) offline:
+                                  .github/agent-factory.yaml, .github/agent-checks.yaml, steering notes and
+                                  upkeep prompts; with --base, also report what the change does; exit 0 clean,
+                                  1 findings, 2 usage
   demo app --dir DIR [--owner ORG] [--name NAME]
                                   create the laptop demo's GitHub App through GitHub's manifest flow and write its
                                   app_id, private_key and slug into DIR

@@ -1,0 +1,4 @@
+factory: prod-0
+classes:
+  docs:
+    live: true

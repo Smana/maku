@@ -1,0 +1,130 @@
+{
+  "$id": "https://maku.build/schemas/v1alpha1/agent-factory.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Single-owner fence, merge policy bindings, and hardening overrides for a repository (.github/agent-factory.yaml). See https://maku.build/docs/reference/config/#the-ownership-fence, https://maku.build/docs/reference/config/#loops, and https://maku.build/docs/reference/config/#steering.",
+  "properties": {
+    "classes": {
+      "description": "the classes shape was removed in this release: write mergePolicies with maku policy export; under repository authority, where export has no bindings to write, rewrite each class by hand as a mergePolicies binding of a MergePolicy",
+      "not": {}
+    },
+    "factory": {
+      "description": "Name of the single Factory allowed to act on this repository (DNS label). See https://maku.build/docs/reference/config/#the-ownership-fence.",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "type": "string"
+    },
+    "hardening": {
+      "additionalProperties": false,
+      "description": "Repository hardening overrides (protectedPaths extends the platform floor; minAuthorTrust raises the central trust floor).",
+      "properties": {
+        "minAuthorTrust": {
+          "description": "Minimum author trust level for this repository (may only raise the central floor).",
+          "enum": [
+            "none",
+            "unapproved",
+            "approved",
+            "merged"
+          ],
+          "type": "string"
+        },
+        "protectedPaths": {
+          "description": "Additional protected path rules extending the platform floor.",
+          "items": {
+            "additionalProperties": false,
+            "not": {
+              "required": [
+                "on",
+                "true"
+              ]
+            },
+            "properties": {
+              "on": {
+                "description": "Action when a push touches this path: approval (default) or blocked.",
+                "enum": [
+                  "approval",
+                  "blocked"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "description": "Repository-relative glob pattern (at most 256 bytes, no leading slash or ..).",
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "^[^/]",
+                "type": "string"
+              },
+              "true": {
+                "description": "YAML 1.1 unquoted 'on' key alias.",
+                "enum": [
+                  "approval",
+                  "blocked"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "mergePolicies": {
+      "description": "MergePolicy bindings for this repository (same shape as Repository.spec.mergePolicies). See https://maku.build/docs/reference/merge-policies/.",
+      "items": {
+        "$ref": "repository.schema.json#/properties/spec/properties/mergePolicies/items",
+        "properties": {
+          "allowedFiles": {
+            "items": {
+              "minLength": 1
+            }
+          },
+          "companionFiles": {
+            "items": {
+              "minLength": 1
+            }
+          },
+          "name": {
+            "not": {
+              "const": "review"
+            }
+          },
+          "protectedFiles": {
+            "items": {
+              "minLength": 1
+            }
+          },
+          "requiresApproval": {
+            "items": {
+              "properties": {
+                "changedFiles": {
+                  "items": {
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "changedFiles"
+              ]
+            }
+          }
+        }
+      },
+      "maxItems": 32,
+      "type": "array"
+    }
+  },
+  "required": [
+    "factory"
+  ],
+  "title": "Maku repository fence (.github/agent-factory.yaml)",
+  "type": "object"
+}

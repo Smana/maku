@@ -1,0 +1,32 @@
+version: 1
+timeoutMinutes: 15
+tools:
+  - go
+  - aqua:golangci/golangci-lint
+definedBy:
+  - mise.toml
+  - go.mod
+steps:
+  - name: build
+    run: go build ./...
+    ci: check
+    stopOnFailure: true
+    timeoutMinutes: 5
+  - name: docs
+    run: task docs
+    ci: check
+    paths:
+      - "^website/"
+ciOnly:
+  - check: analyze
+    part: all
+    why: CodeQL runs in GitHub Actions
+tests:
+  paths:
+    - tests/
+  select:
+    - tests/test-*.sh
+  runner:
+    - tests/run.sh
+  run: tests/run.sh "$@"
+  timeoutMinutes: 5
