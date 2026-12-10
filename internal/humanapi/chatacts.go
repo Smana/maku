@@ -60,7 +60,7 @@ var chatDecisions = map[string]string{"approve": store.ApprovalApproved, "deny":
 // chatOK are the results an action route counts as ok; unavailable is an error, the rest refused.
 var chatOK = []string{store.ApprovalApproved, store.ApprovalDenied, "stopped", "retried", "stepped_up",
 	"answered", "answered_restarted", chatFiled,
-	"plan_approved", "plan_revised", "plan_split", "split_accepted", "split_declined", chatQueued, chatAmended}
+	"plan_approved", "plan_revised", "plan_split", "split_accepted", "split_declined", chatQueued, chatEdited, chatWithdrawn, chatAmended}
 
 // ChatLinkFinder resolves a chat user to the account linked to it; *store.Store has it.
 type ChatLinkFinder interface {
@@ -77,6 +77,7 @@ type chatTarget struct {
 	Branch   string `json:"branch"`
 	Handoff  string `json:"handoff"`
 	PlanHash string `json:"planHash"`
+	Ref      int64  `json:"ref"`
 	By       string `json:"by"`
 }
 
@@ -111,11 +112,12 @@ func (s *Server) chatRoutes(mux *http.ServeMux) {
 	}
 }
 
-// chatActAnswer is an action route's whole answer: the closed code, and for an amendment what
-// became of its issue comment.
+// chatActAnswer is an action route's whole answer: the closed code, for an amendment what
+// became of its issue comment, and for a queued/edited steer the new event's seq.
 type chatActAnswer struct {
 	Result string `json:"result"`
 	Mirror string `json:"mirror,omitempty"`
+	Seq    int64  `json:"seq,omitempty"`
 }
 
 // chatActRoute serves one of the action routes for kind.
@@ -130,7 +132,7 @@ func (s *Server) chatActRoute(kind ChatActionKind) http.HandlerFunc {
 		result := ans.Result
 		s.ChatProof.settle(r.Context(), p.ID, kind, result)
 		if m := s.ChatProof.Metrics; m != nil {
-			m.ChatAction(r.Context(), va.Provider, string(kind), chatProofWord(va), chatActionOutcome(result))
+			m.ChatAction(r.Context(), va.Provider, chatActionLabel(kind, va.ActionID), chatProofWord(va), chatActionOutcome(result))
 		}
 		s.chatLogged(r.Context(), kind, va, req.Room, result)
 		w.Header().Set("Content-Type", "application/json")
@@ -300,7 +302,33 @@ func chatBound(kind ChatActionKind, req ChatActionRequest, va VerifiedAction) st
 		(v.Branch != "" && !sameID(v.Branch, req.Branch))) {
 		return chatTargetMismatch
 	}
+	if kind == ChatSteer {
+		switch va.ActionID {
+		case "confirm:steer_edit", "confirm:steer_withdraw":
+			if v.Ref < 1 || v.Ref != req.Ref {
+				return chatTargetMismatch
+			}
+		default:
+			if v.Ref != 0 || req.Ref != 0 {
+				return chatTargetMismatch
+			}
+		}
+	}
 	return ""
+}
+
+// chatActionLabel is the action label for maku_rooms_chat_actions_total: the route's kind, or the
+// steer sub-action for edit and withdraw.
+func chatActionLabel(kind ChatActionKind, actionID string) string {
+	if kind == ChatSteer {
+		switch actionID {
+		case "confirm:steer_edit":
+			return "steer_edit"
+		case "confirm:steer_withdraw":
+			return "steer_withdraw"
+		}
+	}
+	return string(kind)
 }
 
 // sameID is a non-empty id equal to another, in constant time.
@@ -322,6 +350,9 @@ func chatActShaped(kind ChatActionKind, req ChatActionRequest, va VerifiedAction
 	if req.Approval != "" || req.Branch != "" {
 		return false
 	}
+	if kind != ChatSteer && req.Ref != 0 {
+		return false
+	}
 	switch kind {
 	case ChatAnswer:
 		return chatTextShaped(req.Text, slackAnswerMaxText)
@@ -331,7 +362,14 @@ func chatActShaped(kind ChatActionKind, req ChatActionRequest, va VerifiedAction
 		}
 		return req.Text == ""
 	case ChatSteer:
-		return chatTextShaped(req.Text, intent.MaxSteerText)
+		switch va.ActionID {
+		case "confirm:steer_edit":
+			return req.Ref > 0 && chatTextShaped(req.Text, intent.MaxSteerText)
+		case "confirm:steer_withdraw":
+			return req.Ref > 0 && req.Text == ""
+		default:
+			return req.Ref == 0 && chatTextShaped(req.Text, intent.MaxSteerText)
+		}
 	case ChatAmend:
 		return chatTextShaped(req.Text, envelope.MaxAmendText)
 	default:

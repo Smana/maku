@@ -55,6 +55,7 @@ type taskEnvelope struct {
 	Status       any                  `json:"status"`
 	Runs         []envelope.RunFact   `json:"runs,omitempty"`
 	NeedsYou     []summary.Need       `json:"needsYou,omitempty"`
+	Queued       []summary.QueuedNote `json:"queued,omitempty"`
 	Coordination json.RawMessage      `json:"coordination,omitempty"`
 	Question     *briefQuestion       `json:"question,omitempty"`
 	Items        []roomview.Milestone `json:"items,omitempty"`
@@ -173,6 +174,7 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		Status:       sum.Status,
 		Runs:         sum.Runs,
 		NeedsYou:     sum.NeedsYou,
+		Queued:       sum.Queued.Items,
 		Coordination: sum.Coordination,
 		Question:     question,
 		Items:        changed.Items,

@@ -72,7 +72,7 @@ var localEntries = []any{
 var sixTools = []string{mcpwire.Handoff, mcpwire.Start, mcpwire.Inbox, mcpwire.Task, mcpwire.Wait, mcpwire.Answer, mcpwire.Cancel}
 
 // advancedTools are the rare tools maku mcp --advanced lists after the six.
-var advancedTools = []string{"room_tail", "room_fork", toolRoomCheckout, toolCoordinationCheckout, toolCoordinationOpen,
+var advancedTools = []string{"room_tail", "room_fork", mcpwire.Notes, toolRoomCheckout, toolCoordinationCheckout, toolCoordinationOpen,
 	mcpwire.CoordinationPlan}
 
 // withLocalTools merges the local tools into the broker's tools/list result: the six, in order, and

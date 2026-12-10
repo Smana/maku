@@ -30,6 +30,7 @@ const (
 	Changes      Intent = "changes"
 	PR           Intent = "pr"
 	Steer        Intent = "steer"
+	SteerEdit    Intent = "steer_edit"
 	Amend        Intent = "amend"
 	Stop         Intent = "stop"
 	Retry        Intent = "retry"
@@ -62,7 +63,7 @@ func (i Intent) Valid() bool {
 // answer and the plan and split decisions. The rest are reads or nothing.
 func (i Intent) Write() bool {
 	switch i {
-	case Steer, Amend, Stop, Retry, RetryDeeper, Answer, PlanApprove, PlanRevise, PlanSplit, SplitAccept, SplitDecline:
+	case Steer, SteerEdit, Amend, Stop, Retry, RetryDeeper, Answer, PlanApprove, PlanRevise, PlanSplit, SplitAccept, SplitDecline:
 		return true
 	}
 	return false

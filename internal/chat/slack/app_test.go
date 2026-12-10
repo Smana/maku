@@ -304,6 +304,7 @@ type stubBroker struct {
 	// plans, splits, steers and amends are the loop's acts (Phase 3), oldest first; amendMirror is
 	// the mirror an amendment answers beside actAnswer.
 	plans, splits, steers, amends []chat.ActionRequest
+	steerSeq                      int64
 	amendMirror                   string
 	actAnswer                     string
 	actErr                        error
@@ -363,7 +364,18 @@ func (b *stubBroker) Split(_ context.Context, r chat.ActionRequest) (chat.Action
 }
 
 func (b *stubBroker) Steer(_ context.Context, r chat.ActionRequest) (chat.ActionResult, error) {
-	return b.act(&b.steers, r, "queued")
+	def := "queued"
+	switch r.Action {
+	case chat.ActionConfirmSteerEdit:
+		def = "edited"
+	case chat.ActionConfirmSteerWithdraw:
+		def = "withdrawn"
+	}
+	res, err := b.act(&b.steers, r, def)
+	b.mu.Lock()
+	res.Seq = b.steerSeq
+	b.mu.Unlock()
+	return res, err
 }
 
 func (b *stubBroker) Amend(_ context.Context, r chat.ActionRequest) (chat.AmendResult, error) {

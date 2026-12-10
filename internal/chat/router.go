@@ -110,7 +110,7 @@ var tier0 = map[string]intent.Intent{
 var textPrefixes = []struct {
 	prefix string
 	intent intent.Intent
-}{{"steer:", intent.Steer}, {"next run:", intent.Steer}, {"amend:", intent.Amend}, {"answer:", intent.Answer}}
+}{{"steer:", intent.Steer}, {"next run:", intent.Steer}, {"edit:", intent.SteerEdit}, {"amend:", intent.Amend}, {"answer:", intent.Answer}}
 
 // ReadPhrase reads text, already decoded from its transport, against tier 0.
 func ReadPhrase(text string) Phrase {
@@ -263,7 +263,7 @@ func write(i intent.Intent, text string, f ThreadFacts, tier1 bool) Decision {
 }
 
 func textIntent(i intent.Intent) bool {
-	return i == intent.Steer || i == intent.Amend || i == intent.Answer || i == intent.PlanRevise
+	return i == intent.Steer || i == intent.SteerEdit || i == intent.Amend || i == intent.Answer || i == intent.PlanRevise
 }
 
 // Bound is text as i's Confirm binds it and its route is sent it (R15): no control or format
@@ -278,7 +278,7 @@ func Bound(i intent.Intent, text string) string {
 		limit, oneLine = intent.MaxPlanNote, true
 	case intent.Answer:
 		limit, oneLine = MaxAnswerText, true
-	case intent.Steer:
+	case intent.Steer, intent.SteerEdit:
 		limit = intent.MaxSteerText
 	case intent.Amend:
 		limit = envelope.MaxAmendText

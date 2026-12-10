@@ -48,6 +48,7 @@ func TestReadPhrase_Tier0Vocabulary(t *testing.T) {
 		"accept split":           {Intent: intent.SplitAccept},
 		"decline split":          {Intent: intent.SplitDecline},
 		"steer: prefer the CLI":  {Intent: intent.Steer, Text: "prefer the CLI"},
+		"edit: fix typo":         {Intent: intent.SteerEdit, Text: "fix typo"},
 		"Amend:  also\nthe docs": {Intent: intent.Amend, Text: "also\nthe docs"},
 		"steer:":                 {Intent: intent.Unknown, Text: "steer:"},
 		"please stop it now":     {Intent: intent.Unknown, Text: "please stop it now"},

@@ -133,7 +133,7 @@ func TestActions_GrammarIsClosed(t *testing.T) {
 			t.Errorf("%q is in the grammar", id)
 		}
 	}
-	if len(WriteActions) != 14 {
-		t.Fatalf("%d write actions, want 14", len(WriteActions))
+	if len(WriteActions) != 16 {
+		t.Fatalf("%d write actions, want 16", len(WriteActions))
 	}
 }

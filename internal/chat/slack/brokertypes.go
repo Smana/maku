@@ -78,6 +78,7 @@ type TaskResult struct {
 	Runs         []envelope.RunFact   `json:"runs"`
 	NeedsYou     []summary.Need       `json:"needsYou"`
 	Question     *TaskQuestion        `json:"question,omitempty"`
+	Queued       []summary.QueuedNote `json:"queued,omitempty"`
 	Coordination json.RawMessage      `json:"coordination"`
 	Items        []roomview.Milestone `json:"items"`
 	More         int                  `json:"more"`
@@ -92,6 +93,10 @@ type TaskResult struct {
 func (t TaskResult) Summary() summary.Summary {
 	var s summary.Summary
 	s.Room, s.URL, s.Runs, s.NeedsYou, s.Coordination = t.Room, t.URL, t.Runs, t.NeedsYou, t.Coordination
+	if len(t.Queued) > 0 {
+		s.Queued.Untrusted = true
+		s.Queued.Items = t.Queued
+	}
 	if len(t.Status) > 0 {
 		_ = json.Unmarshal(t.Status, &s.Status)
 	}

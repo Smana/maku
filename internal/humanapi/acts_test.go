@@ -186,6 +186,37 @@ func (l *actLog) RemoveQueued(_ context.Context, _ string, ref int64, d envelope
 	return l.appendLocked(d), nil
 }
 
+func (l *actLog) ReplaceQueued(_ context.Context, _ string, ref int64, d envelope.Draft) (envelope.Event, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.st.Sealed {
+		return envelope.Event{}, store.ErrSealed
+	}
+	q := l.item(ref)
+	if q == nil {
+		return envelope.Event{}, store.ErrNotQueued
+	}
+	if q.Author != d.Actor.ID {
+		return envelope.Event{}, store.ErrNotAuthor
+	}
+	var p envelope.MessagePayload
+	if json.Unmarshal(d.Payload, &p) != nil || p.Delivery != envelope.DeliveryQueued {
+		return envelope.Event{}, store.ErrNotAQueuedMessage
+	}
+	d.CausedBy = &ref
+	ev := l.appendLocked(d)
+	q.State = "removed"
+	l.queue = append(l.queue, store.Queued{Ref: ev.Seq, Author: d.Actor.ID, Text: p.Text, State: "queued"})
+	rm := d
+	rm.CausedBy = nil
+	rm.Origin = envelope.OriginBroker
+	rm.OriginClient = d.OriginClient + ":replace"
+	rm.Type = envelope.StateChanged
+	rm.Payload = envelope.StatePayload("queued_removed", map[string]any{"ref": ref, "replacedBy": ev.Seq})
+	l.appendLocked(rm)
+	return ev, nil
+}
+
 func (l *actLog) ChangeDriver(_ context.Context, _ string, expect int64, to, reason string, d envelope.Draft) (envelope.Event, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -601,6 +632,39 @@ func TestRemoveQueued(t *testing.T) {
 	}
 	if f := act(a, room, "human:own", 1, nil, Action{Kind: "remove_queued", Ref: 1}); f.Rejected != "not_queued" {
 		t.Fatalf("already removed: %+v", f)
+	}
+}
+
+func TestReplaceQueued(t *testing.T) {
+	a, log, room := fixture("human:own")
+	log.queue = []store.Queued{{Ref: 9, Author: "human:col", Text: "typo", State: "queued"}}
+	// Another collaborator or even the driver cannot rewrite someone else's note (D8).
+	if f := act(a, room, "human:two", 1, nil, Action{Kind: "replace_queued", Ref: 9, Text: "nope"}); f.Rejected != "not_permitted" {
+		t.Fatalf("another collaborator: %+v", f)
+	}
+	if f := act(a, room, "human:own", 1, nil, Action{Kind: "replace_queued", Ref: 9, Text: "nope"}); f.Rejected != "not_permitted" {
+		t.Fatalf("driver editing another's note: %+v", f)
+	}
+	// Blank text or invalid ref is bad_action.
+	if f := act(a, room, "human:col", 1, nil, Action{Kind: "replace_queued", Ref: 9, Text: "  "}); f.Rejected != "bad_action" {
+		t.Fatalf("blank text: %+v", f)
+	}
+	if f := act(a, room, "human:col", 2, nil, Action{Kind: "replace_queued", Ref: 0, Text: "fixed"}); f.Rejected != "bad_action" {
+		t.Fatalf("zero ref: %+v", f)
+	}
+	// Author edits in place.
+	f := act(a, room, "human:col", 3, nil, Action{Kind: "replace_queued", Ref: 9, Text: "fixed"})
+	if f.Rejected != "" || f.Seq < 1 {
+		t.Fatalf("author replace: %+v", f)
+	}
+	// Old ref is no longer queued.
+	if f := act(a, room, "human:col", 4, nil, Action{Kind: "replace_queued", Ref: 9, Text: "again"}); f.Rejected != "not_queued" {
+		t.Fatalf("already replaced: %+v", f)
+	}
+	// Queue holds only the new note.
+	q, _ := log.Queue(t.Context(), room.Name)
+	if len(q) != 1 || q[0].Ref != f.Seq || q[0].Text != "fixed" {
+		t.Fatalf("queue = %+v", q)
 	}
 }
 

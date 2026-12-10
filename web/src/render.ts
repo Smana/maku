@@ -132,6 +132,9 @@ export function handoffHead(p: any): string {
 // stateHead names a state change and, for one about a message (delivered,
 // undeliverable, interrupted, queued_removed), the message by its seq.
 export function stateHead(p: any): string {
+  if (p.kind === "queued_removed" && typeof p.replacedBy === "number" && p.replacedBy > 0) {
+    return typeof p.ref === "number" && p.ref > 0 ? `queued_edited #${p.ref} → #${p.replacedBy}` : "queued_edited";
+  }
   return typeof p.ref === "number" && p.ref > 0 ? `${p.kind} #${p.ref}` : String(p.kind ?? "");
 }
 

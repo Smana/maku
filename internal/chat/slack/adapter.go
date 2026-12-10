@@ -66,6 +66,7 @@ type ActPayload struct {
 	Room    string `json:"room"`
 	Presser string `json:"presser"`
 	Text    string `json:"text,omitempty"`
+	Ref     int64  `json:"ref,omitempty"`
 	Expires string `json:"expires"`
 	// Card is the pause card a loop Confirm was opened from (its ts), "" for any other Confirm: a
 	// decision closes it, so its openers do not stay live.

@@ -214,6 +214,85 @@ func TestRemoveQueued(t *testing.T) {
 	}
 }
 
+func TestReplaceQueued(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, _ := open(t)
+	a, err := s.Enqueue(ctx, queuedDraft(1, "typo"), "human:alice", "typo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ChangeDriver(ctx, room, 0, "human:own", "given", driverDraft(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The driver may remove, never rewrite, someone else's note (D8).
+	driverEdit := driverDraft(2)
+	driverEdit.Type = envelope.Message
+	driverEdit.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: "rewritten", Delivery: envelope.DeliveryQueued})
+	if _, err := s.ReplaceQueued(ctx, room, a.Seq, driverEdit); !errors.Is(err, ErrNotAuthor) {
+		t.Fatalf("driver editing another's note: %v", err)
+	}
+	// Author edits in place.
+	edit := queuedDraft(2, "fixed")
+	ev, err := s.ReplaceQueued(ctx, room, a.Seq, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Type != envelope.Message || ev.CausedBy == nil || *ev.CausedBy != a.Seq {
+		t.Fatalf("replacement event = %+v", ev)
+	}
+	// Replayed key returns the stored replacement event.
+	if again, err := s.ReplaceQueued(ctx, room, a.Seq, edit); err != nil || again.Seq != ev.Seq {
+		t.Fatalf("replay = %+v, %v", again, err)
+	}
+	// Replaying the key for another ref is ErrKeyConflict.
+	if _, err := s.ReplaceQueued(ctx, room, ev.Seq, edit); !errors.Is(err, ErrKeyConflict) {
+		t.Fatalf("key for another ref: %v", err)
+	}
+	// Editing the already-replaced ref is ErrNotQueued.
+	if _, err := s.ReplaceQueued(ctx, room, a.Seq, queuedDraft(3, "again")); !errors.Is(err, ErrNotQueued) {
+		t.Fatalf("replacing old ref: %v", err)
+	}
+	// Queue holds only the replacement.
+	got, err := s.Queue(ctx, room)
+	if err != nil || len(got) != 1 || got[0].Ref != ev.Seq || got[0].Text != "fixed" || got[0].Author != "human:alice" {
+		t.Fatalf("queue = %+v, %v", got, err)
+	}
+	// state_changed{queued_removed, ref, replacedBy} follows the replacement message.
+	evs, err := s.Range(ctx, room, ev.Seq, 10)
+	if err != nil || len(evs) != 1 || evs[0].Type != envelope.StateChanged {
+		t.Fatalf("queued_removed event = %+v, %v", evs, err)
+	}
+	var removed struct {
+		Kind       string `json:"kind"`
+		Ref        int64  `json:"ref"`
+		ReplacedBy int64  `json:"replacedBy"`
+	}
+	if err := json.Unmarshal(evs[0].Payload, &removed); err != nil ||
+		removed.Kind != "queued_removed" || removed.Ref != a.Seq || removed.ReplacedBy != ev.Seq {
+		t.Fatalf("queued_removed payload = %s, err = %v", evs[0].Payload, err)
+	}
+	// Consuming the replacement attributes the run's prompter to its author.
+	if _, err := s.ConsumeQueued(ctx, driverDraft(3), "7f3cq2xz", []int64{ev.Seq}); err != nil {
+		t.Fatal(err)
+	}
+	prompters, err := s.Prompters(ctx, room, "7f3cq2xz")
+	if err != nil || len(prompters) != 1 || prompters[0] != "human:alice" {
+		t.Fatalf("prompters = %v, %v", prompters, err)
+	}
+	// After consumption, replacing is ErrNotQueued.
+	if _, err := s.ReplaceQueued(ctx, room, ev.Seq, queuedDraft(4, "late")); !errors.Is(err, ErrNotQueued) {
+		t.Fatalf("after consumption: %v", err)
+	}
+	// On a sealed room, replacing is ErrSealed.
+	b, _ := s.Enqueue(ctx, queuedDraft(5, "before close"), "human:alice", "before close")
+	if err := s.CloseRoom(ctx, room, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReplaceQueued(ctx, room, b.Seq, queuedDraft(6, "after close")); !errors.Is(err, ErrSealed) {
+		t.Fatalf("sealed room: %v", err)
+	}
+}
+
 func itoa(n int64) string { return string(envelope.Must(n)) }
 
 // Review 4.2 M1: the enqueue that reaches the room's limit seals it, and the seal

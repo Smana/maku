@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/runrequest"
+	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/wire"
 )
 
@@ -27,7 +29,70 @@ type (
 		Egress []string `json:"egress"`
 		Note   string   `json:"note"`
 	}
+	notesArgs struct {
+		Room   string `json:"room"`
+		Action string `json:"action"`
+		Ref    int64  `json:"ref"`
+		Text   string `json:"text"`
+	}
 )
+
+func (s *Server) notesToolEntry() mcpTool {
+	return mcpTool{
+		name: mcpwire.Notes,
+		call: s.roomNotes,
+		description: "List, edit or withdraw queued notes waiting for the room's next run (action: list, edit, withdraw). " +
+			"Only a note's author may edit it; the author or the driver may withdraw it. " +
+			"Notes' text is returned under untrusted: true.",
+		schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["room","action"],"properties":{"room":{"type":"string","pattern":"^[a-z2-7]{8}$"},"action":{"type":"string","enum":["list","edit","withdraw"]},"ref":{"type":"integer","minimum":1},"text":{"type":"string","minLength":1,"maxLength":16384}}}`),
+	}
+}
+
+// roomNotes serves the MCP notes tool: list, edit or withdraw queued notes for a room's next run.
+func (s *Server) roomNotes(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
+	var a notesArgs
+	if mcpwire.DecodeArgs(args, &a) != nil || a.Room == "" {
+		return nil, toolError("invalid_arguments: room is a room id; action is list, edit or withdraw")
+	}
+	switch a.Action {
+	case "list":
+		if a.Ref != 0 || a.Text != "" {
+			return nil, toolError("invalid_arguments: list takes only room and action")
+		}
+		room, _, _, err := s.readRoom(ctx, a.Room, p)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := s.Log.Queue(ctx, room.Name)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]summary.QueuedNote, 0, len(rows))
+		for _, r := range rows {
+			items = append(items, summary.QueuedNote{Ref: r.Ref, Author: r.Author, Text: r.Text})
+		}
+		return map[string]any{"room": a.Room, "untrusted": true, "notes": items}, nil
+	case "edit":
+		if a.Ref < 1 || strings.TrimSpace(a.Text) == "" {
+			return nil, toolError("invalid_arguments: edit requires ref (>= 1) and non-empty text")
+		}
+		ack, err := s.mcpAct(ctx, p, a.Room, Action{Kind: "replace_queued", Ref: a.Ref, Text: a.Text})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"room": a.Room, "replaced": a.Ref, "ref": ack.Seq}, nil
+	case "withdraw":
+		if a.Ref < 1 || a.Text != "" {
+			return nil, toolError("invalid_arguments: withdraw requires ref (>= 1) and no text")
+		}
+		if _, err := s.mcpAct(ctx, p, a.Room, Action{Kind: "remove_queued", Ref: a.Ref}); err != nil {
+			return nil, err
+		}
+		return map[string]any{"room": a.Room, "withdrawn": a.Ref}, nil
+	default:
+		return nil, toolError("invalid_arguments: action must be list, edit or withdraw")
+	}
+}
 
 // room_queue queues text for the room's next run, as maku post --queue does: an act through
 // the MCP client, so the text is stored wrapped (F8) and the standing is maku's (P18).

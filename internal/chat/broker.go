@@ -690,6 +690,7 @@ type ActionRequest struct {
 	Branch    string    `json:"branch,omitempty"`
 	Handoff   string    `json:"handoff,omitempty"`
 	PlanHash  string    `json:"planHash,omitempty"`
+	Ref       int64     `json:"ref,omitempty"`
 	Action    string    `json:"action,omitempty"`
 	Text      string    `json:"text,omitempty"`
 	Workspace string    `json:"workspace,omitempty"`
@@ -706,6 +707,7 @@ type ActionRequest struct {
 type ActionResult struct {
 	Result    string `json:"result"`
 	Status    int    `json:"-"`
+	Seq       int64  `json:"seq,omitempty"`
 	Task      string `json:"task,omitempty"`
 	Room      string `json:"room,omitempty"`
 	Issue     int    `json:"issue,omitempty"`

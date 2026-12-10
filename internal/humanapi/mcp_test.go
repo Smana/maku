@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/store"
 )
 
 // mcpOn serves /mcp, maku's client id being "maku".
@@ -249,5 +250,64 @@ func TestInstructionsNameNoReplacedTool(t *testing.T) {
 	}
 	if !strings.Contains(sponsoredInstructions, "handoff") {
 		t.Errorf("sponsoredInstructions does not name handoff: %s", sponsoredInstructions)
+	}
+}
+
+func TestMCPNotesTool(t *testing.T) {
+	actlog := &actLog{}
+	actlog.st.LastSeq = 5
+	actlog.queue = []store.Queued{{Ref: 5, Author: "human:own", Text: "initial note", State: "queued"}}
+	e := setup(t, mcpOn, func(s *Server, _ *fanout.Hub, _ *hubView) {
+		s.Actor = &Actor{Log: actlog, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}}
+	})
+	e.log.queue = actlog.queue
+
+	// list returns queued notes under untrusted: true.
+	code, out := rpc(t, e, viaRoomctl("own"), "tools/call", map[string]any{
+		"name":      "notes",
+		"arguments": map[string]any{"room": roomID, "action": "list"},
+	})
+	if code != http.StatusOK || rpcCode(out) != 0 {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	res := out["result"].(map[string]any)
+	sc := res["structuredContent"].(map[string]any)
+	if sc["untrusted"] != true {
+		t.Fatalf("list not untrusted: %v", sc)
+	}
+	notes := sc["notes"].([]any)
+	if len(notes) != 1 || notes[0].(map[string]any)["text"] != "initial note" {
+		t.Fatalf("list notes = %v", notes)
+	}
+
+	// edit replaces the note in place.
+	code, out = rpc(t, e, viaRoomctl("own"), "tools/call", map[string]any{
+		"name":      "notes",
+		"arguments": map[string]any{"room": roomID, "action": "edit", "ref": 5, "text": "updated note"},
+	})
+	if code != http.StatusOK || rpcCode(out) != 0 {
+		t.Fatalf("edit: %d %v", code, out)
+	}
+	res = out["result"].(map[string]any)
+	if res["isError"] == true {
+		t.Fatalf("edit error: %v", res)
+	}
+	sc = res["structuredContent"].(map[string]any)
+	newRef := int64(sc["ref"].(float64))
+	if newRef < 1 || int64(sc["replaced"].(float64)) != 5 {
+		t.Fatalf("edit result = %v", sc)
+	}
+
+	// withdraw removes the replacement.
+	code, out = rpc(t, e, viaRoomctl("own"), "tools/call", map[string]any{
+		"name":      "notes",
+		"arguments": map[string]any{"room": roomID, "action": "withdraw", "ref": newRef},
+	})
+	if code != http.StatusOK || rpcCode(out) != 0 {
+		t.Fatalf("withdraw: %d %v", code, out)
+	}
+	res = out["result"].(map[string]any)
+	if res["isError"] == true {
+		t.Fatalf("withdraw error: %v", res)
 	}
 }

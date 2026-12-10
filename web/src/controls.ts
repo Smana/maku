@@ -405,11 +405,39 @@ export function mountControls(root: HTMLElement, conn: Sender, state: RoomState,
   queueBox.append(el("p", { className: "group-label", textContent: "Queued for the next run" }), queue);
   const queueRows = keyed(queue);
   const renderQueue = () => queueRows(state.queue().map((q) => {
+    const edit = !state.sealed && q.author === you.principal; // author only (D8)
     const remove = !state.sealed && (q.author === you.principal || isDriver()); // sealed: every action answers sealed
     const promote = !state.sealed && isDriver();
-    return { key: String(q.ref), sig: `${remove} ${promote}`, build: () => {
+    return { key: String(q.ref), sig: `${edit} ${remove} ${promote}`, build: () => {
       const li = el("li");
       li.append(`#${q.ref} `, principalSpan(q.author), el("span", { textContent: `: ${q.text}` }));
+      if (edit) {
+        const editBtn = button("Edit", "edit_queued", () => {
+          if (li.querySelector("form.queue-edit")) return;
+          const form = el("form", { className: "queue-edit" });
+          const input = el("textarea", { name: "text", rows: 2 });
+          input.value = q.text;
+          const save = button("Save", "replace_queued", () => {});
+          save.type = "submit";
+          const cancel = button("Cancel", "cancel_edit_queued", () => {
+            form.remove();
+            editBtn.hidden = false;
+          });
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            const text = input.value.trim();
+            if (!text) return;
+            send({ kind: "replace_queued", ref: q.ref, text });
+            form.remove();
+            editBtn.hidden = false;
+          };
+          form.append(input, save, cancel);
+          editBtn.hidden = true;
+          li.append(form);
+          input.focus();
+        });
+        li.append(editBtn);
+      }
       if (remove) li.append(button("Remove", "remove_queued", () => send({ kind: "remove_queued", ref: q.ref })));
       if (promote) li.append(confirmButton("steer now", "promote_queued", () => send({ kind: "promote_queued", ref: q.ref })));
       return li;

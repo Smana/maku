@@ -38,6 +38,7 @@ type ActLog interface {
 	Enqueue(ctx context.Context, d envelope.Draft, author, text string) (envelope.Event, error)
 	PromoteQueued(ctx context.Context, roomID string, ref int64, driver string, epoch int64, runID string, d envelope.Draft) (envelope.Event, error)
 	RemoveQueued(ctx context.Context, roomID string, ref int64, d envelope.Draft) (envelope.Event, error)
+	ReplaceQueued(ctx context.Context, roomID string, ref int64, d envelope.Draft) (envelope.Event, error)
 	ChangeDriver(ctx context.Context, roomID string, expect int64, to, reason string, d envelope.Draft) (envelope.Event, bool, error)
 	DriverSeen(ctx context.Context, roomID, principal string, acted bool) error
 	CloseRoom(ctx context.Context, roomID, reason string) error
@@ -218,7 +219,7 @@ func (a *Actor) allow(limiters *map[string]*rate.Limiter, principal string, r ra
 	return takeBounded(limiters, principal, r, burst, a.now())
 }
 
-var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "promote_queued": policy.PromoteQueued,
+var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "replace_queued": policy.RemoveQueued, "promote_queued": policy.PromoteQueued,
 	"interrupt": policy.Interrupt, "driver_request": policy.DriverRequest, "driver_give": policy.DriverGive,
 	"driver_take": policy.DriverTake, "start_run": policy.StartRun, "invite": policy.Invite, "close": policy.Close,
 	"decide": policy.Decide, "fork": policy.Fork,
@@ -630,6 +631,8 @@ func (a *Actor) dispatch(ctx context.Context, p authn.Principal, room *v1alpha1.
 		return a.message(ctx, room, st, act, via, d)
 	case "remove_queued":
 		return done(a.Log.RemoveQueued(ctx, room.Name, act.Ref, d)) // the author or the driver (§2)
+	case "replace_queued":
+		return a.replaceQueued(ctx, room, act, via, d) // the author only (D8)
 	case "promote_queued":
 		run, ok := a.running(room.Name)
 		if !ok {
@@ -714,6 +717,30 @@ func (a *Actor) message(ctx context.Context, room *v1alpha1.Room, st store.RoomS
 		return done3(a.Log.AppendAsDriver(ctx, d.Actor.ID, st.DriverEpoch, d))
 	}
 	return done3(a.Log.Append(ctx, d))
+}
+
+// replaceQueued replaces a queued message in place for its author (D8): the old row is withdrawn
+// and the redacted replacement text is enqueued in one transaction.
+func (a *Actor) replaceQueued(ctx context.Context, room *v1alpha1.Room, act Action, via string, d envelope.Draft) (envelope.Event, string) {
+	if act.Ref < 1 || strings.TrimSpace(act.Text) == "" || len(act.Text) > envelope.MaxHumanMessage {
+		return envelope.Event{}, rejectBadAction
+	}
+	text := act.Text
+	if via != ViaWeb {
+		if text = machineText(via, text); text == "" {
+			return envelope.Event{}, rejectBadAction
+		}
+		if len(text) > envelope.MaxHumanMessage {
+			return envelope.Event{}, rejectTooLarge
+		}
+	}
+	d.Type = envelope.Message
+	d.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: text, Delivery: envelope.DeliveryQueued})
+	d, err := a.redacted(ctx, d)
+	if err != nil {
+		return envelope.Event{}, rejectLogUnavailable
+	}
+	return done(a.Log.ReplaceQueued(ctx, room.Name, act.Ref, d))
 }
 
 // decide records an approver's decision on one of the room's approvals (§6).

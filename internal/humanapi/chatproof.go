@@ -169,6 +169,7 @@ type ChatActionRequest struct {
 	// card showed (POST /api/chat/tasks).
 	Handoff   string             `json:"handoff,omitempty"`
 	PlanHash  string             `json:"planHash,omitempty"`
+	Ref       int64              `json:"ref,omitempty"`
 	Action    string             `json:"action,omitempty"`
 	Text      string             `json:"text,omitempty"`
 	Workspace string             `json:"workspace,omitempty"`
@@ -447,7 +448,7 @@ var chatActions = map[ChatActionKind][]string{
 	ChatAnswer: {"confirm:answer"},
 	ChatStop:   {"confirm:stop"},
 	ChatRetry:  {"confirm:retry", chatRetryDeeper},
-	ChatSteer:  {"confirm:steer"},
+	ChatSteer:  {"confirm:steer", "confirm:steer_edit", "confirm:steer_withdraw"},
 	ChatAmend:  {"confirm:amend"},
 	ChatTask:   {"confirm:task"},
 }
@@ -470,7 +471,7 @@ func checkTextHash(kind ChatActionKind, va VerifiedAction, text string) error {
 		TH *string `json:"th"`
 	}
 	signed := json.Unmarshal(va.Value, &v) == nil && v.TH != nil
-	bound := chatTextKinds[kind] || text != ""
+	bound := (chatTextKinds[kind] && va.ActionID != "confirm:steer_withdraw") || text != ""
 	if !signed {
 		if bound {
 			return errChatTextHash

@@ -63,16 +63,16 @@ func (a *App) filedReply(ctx context.Context, ev slackEvent, ch Channel, dm bool
 	if d.Route == chat.RouteRequesterOnly {
 		return a.tellSpeaker(ctx, ev, st.refusal(d.Intent))
 	}
-	return a.routed(ctx, ev, th, room, d)
+	return a.routed(ctx, ev, th, room, d, msgs)
 }
 
 // routed does what d names for ev in th, room being the thread's latest.
-func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string, d chat.Decision) string {
+func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string, d chat.Decision, msgs []Message) string {
 	switch d.Route {
 	case chat.RouteAnswer:
 		return a.threadLine(ctx, th, a.answer(ctx, ev, room, Question(d.Intent)))
 	case chat.RouteConfirm:
-		return a.confirmIntent(ctx, th, room, ev.User, d)
+		return a.confirmIntent(ctx, th, room, ev.User, d, msgs)
 	case chat.RouteManyRooms:
 		return a.tellSpeaker(ctx, ev, manyRoomsLine+a.roomLink(room))
 	case chat.RouteNotEnabled:
@@ -86,14 +86,19 @@ func (a *App) routed(ctx context.Context, ev slackEvent, th Thread, room string,
 
 // confirmIntent draws d's Confirm for user: stop and retry through actConfirm, an answer through
 // answerConfirm, every loop act through loopConfirm, whose refusals the thread is told.
-func (a *App) confirmIntent(ctx context.Context, th Thread, room, user string, d chat.Decision) string {
+func (a *App) confirmIntent(ctx context.Context, th Thread, room, user string, d chat.Decision, msgs []Message) string {
 	switch d.Intent {
 	case intent.Stop, intent.Retry, intent.RetryDeeper:
 		return a.actConfirm(ctx, th, string(d.Intent), room, user)
 	case intent.Answer:
 		return a.answerConfirm(ctx, th, room, user, d.Text)
 	}
-	out := a.loopConfirm(ctx, th, string(d.Intent), room, user, d.Text)
+	var out string
+	if d.Intent == intent.SteerEdit {
+		out = a.steerEditConfirm(ctx, th, room, user, d.Text, msgs)
+	} else {
+		out = a.loopConfirm(ctx, th, string(d.Intent), room, user, d.Text)
+	}
 	switch out {
 	case "not_enabled":
 		return a.threadLine(ctx, th, actDisabledLine(string(d.Intent)))
@@ -187,6 +192,8 @@ func replyMaintainerHint(i intent.Intent) string {
 		return "edit the issue's `## Decisions` section on GitHub"
 	case intent.Steer:
 		return "queue a note on the room page"
+	case intent.SteerEdit:
+		return "edit a queued note on the room page"
 	case intent.Amend:
 		return "edit the issue on GitHub"
 	}
