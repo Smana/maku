@@ -31,6 +31,8 @@ func TestRunTimingsMetrics(t *testing.T) {
 	s.RunPhase(ctx, "implementer", "conversation", 90*time.Second)
 	s.RunStep(ctx, "implementer", "claude-sonnet-4-6", 7.5)
 	s.CheckRuns(ctx, "implementer", 2)
+	s.ChecksSkipped(ctx, "undeclared", "change", 1)
+	s.ChecksSkipped(ctx, "changed_by_branch", "change", 2)
 	s.TimeToReady(ctx, "standard", "le50", 480*time.Second)
 	s.TimeToMerge(ctx, "standard", "le50", "auto", 720*time.Second)
 
@@ -39,6 +41,7 @@ func TestRunTimingsMetrics(t *testing.T) {
 	s.RunPhase(ctx, "evil-role", "waiting", 5*time.Second)
 	s.RunStep(ctx, "evil-role", "BAD MODEL!", 3.0)
 	s.CheckRuns(ctx, "evil-role", 1)
+	s.ChecksSkipped(ctx, "bogus-reason", "bogus-outcome", 1)
 	s.TimeToReady(ctx, "BAD WORKFLOW!", "huge", 60*time.Second)
 	s.TimeToMerge(ctx, "BAD WORKFLOW!", "huge", "magic", 60*time.Second)
 
@@ -49,6 +52,7 @@ func TestRunTimingsMetrics(t *testing.T) {
 	s.RunStep(ctx, "reviewer", "glm-5", -2.5)
 	s.CheckRuns(ctx, "reviewer", 0)
 	s.CheckRuns(ctx, "reviewer", -3)
+	s.ChecksSkipped(ctx, "ci_only", "change", 0)
 	s.TimeToReady(ctx, "careful", "le200", -10*time.Second)
 	s.TimeToMerge(ctx, "careful", "le200", "human", -10*time.Second)
 
@@ -66,6 +70,9 @@ func TestRunTimingsMetrics(t *testing.T) {
 		`maku_factory_run_step_seconds_count{model="other",role="other"} 1`,
 		`maku_factory_check_runs_total{role="implementer"} 2`,
 		`maku_factory_check_runs_total{role="other"} 1`,
+		`maku_factory_checks_skipped_total{outcome="change",reason="undeclared"} 1`,
+		`maku_factory_checks_skipped_total{outcome="change",reason="changed_by_branch"} 2`,
+		`maku_factory_checks_skipped_total{outcome="other",reason="other"} 1`,
 		`maku_factory_time_to_ready_seconds_bucket{size="le50",workflow="standard",le="600"} 1`,
 		`maku_factory_time_to_ready_seconds_bucket{size="le50",workflow="standard",le="1200"} 1`,
 		`maku_factory_time_to_ready_seconds_count{size="other",workflow="other"} 1`,

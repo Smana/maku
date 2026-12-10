@@ -372,6 +372,9 @@ func (m *fakeMetrics) RunStep(_ context.Context, role, model string, seconds flo
 func (m *fakeMetrics) CheckRuns(_ context.Context, role string, n int) {
 	m.add(fmt.Sprintf("check_runs %s %d", role, n))
 }
+func (m *fakeMetrics) ChecksSkipped(_ context.Context, reason, outcome string, n int) {
+	m.add(fmt.Sprintf("checks_skipped %s %s %d", reason, outcome, n))
+}
 func (m *fakeMetrics) TimeToReady(_ context.Context, workflow, size string, d time.Duration) {
 	m.add(fmt.Sprintf("time_to_ready %s %s %.0f", workflow, size, d.Seconds()))
 }

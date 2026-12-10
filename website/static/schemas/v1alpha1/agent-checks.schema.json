@@ -39,6 +39,15 @@
       },
       "type": "array"
     },
+    "prefetch": {
+      "description": "Commands run from a detached default-branch worktree during the install phase before install hosts close (at most 16).",
+      "items": {
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "steps": {
       "description": "Ordered check commands run inside the sandbox (1 to 32 steps).",
       "items": {

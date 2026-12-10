@@ -108,6 +108,11 @@ type FactorySpec struct {
 	GitOps *GitOps `json:"gitops,omitempty"`
 	// +kubebuilder:validation:MaxProperties=32
 	Prices map[string]config.Price `json:"prices,omitempty"`
+	// EgressProfiles declares extra platform egress profiles (name -> "run" or "install") beyond
+	// the built-in run and install sets (toolchain egress design D1).
+	// +kubebuilder:validation:MaxProperties=32
+	// +optional
+	EgressProfiles map[string]string `json:"egressProfiles,omitempty"`
 }
 
 // FactoryStatus is what the factory made of its Factory (D11, narrowed for v1).

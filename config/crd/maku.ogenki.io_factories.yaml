@@ -196,6 +196,14 @@ spec:
                     maxLength: 253
                     type: string
                 type: object
+              egressProfiles:
+                additionalProperties:
+                  type: string
+                description: |-
+                  EgressProfiles declares extra platform egress profiles (name -> "run" or "install") beyond
+                  the built-in run and install sets (toolchain egress design D1).
+                maxProperties: 32
+                type: object
               evaluation:
                 description: Evaluation is the team evaluation's cohort share and
                   mode, read per decision.

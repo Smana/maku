@@ -143,6 +143,9 @@ type Config struct {
 	API       API                 `json:"api"`
 	RunLore   RunLore             `json:"runlore"`
 	Sandbox   Sandbox             `json:"sandbox,omitzero"`
+	// EgressProfiles are extra platform-defined egress profiles beyond the built-in run and install
+	// profiles (toolchain egress design D1), mapping profile name -> "run" or "install".
+	EgressProfiles map[string]string `json:"egressProfiles,omitempty"`
 	// Coordination is the multi-repository coordination switch (v4 MR16): off unless set.
 	Coordination Coordination `json:"coordination,omitzero"`
 	// Hardening is the untrusted-input hardening track (hardening design): off unless set.
@@ -468,9 +471,39 @@ func (r *Repository) Class(name string) (Class, bool) {
 	return cl, ok
 }
 
-// EgressProfiles are the registry profiles a run may request on top of github: the AgentRun
-// XRD's enum, which the composition turns into FQDNs.
+// EgressProfiles are the built-in run-kind registry profiles a run may request on top of github.
 var EgressProfiles = []string{"pypi", "npm", "golang", "crates", "maven", "node"}
+
+// InstallEgressProfiles are the built-in install-only profiles (toolchain egress design D2):
+// reachable only during the install window in kubernetes mode, never by the agent.
+var InstallEgressProfiles = []string{"terraform", "opentofu", "jsdelivr"}
+
+// Egress profile kinds and caps (toolchain egress design D1).
+const (
+	EgressProfileRun       = "run"
+	EgressProfileInstall   = "install"
+	MaxRunEgressProfiles   = 4
+	MaxTotalEgressProfiles = 8
+)
+
+var egressProfileNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// EgressProfileKind returns the kind ("run" or "install") of a named egress profile and whether
+// the platform defines it. A nil Config checks only the built-in run and install profiles.
+func (c *Config) EgressProfileKind(name string) (string, bool) {
+	if c != nil {
+		if k, ok := c.EgressProfiles[name]; ok {
+			return k, true
+		}
+	}
+	if slices.Contains(EgressProfiles, name) {
+		return EgressProfileRun, true
+	}
+	if slices.Contains(InstallEgressProfiles, name) {
+		return EgressProfileInstall, true
+	}
+	return "", false
+}
 
 // Checks is what a check-enabled run of the repository requests beyond github (v3 feature 3,
 // RC7): the platform names the egress, never the repository's own file.
@@ -2295,6 +2328,15 @@ func (c *Config) Validate() error {
 	if len(c.Tiers) != len(tiers()) {
 		bad("tiers are exactly light, standard and frontier")
 	}
+	for _, name := range slices.Sorted(maps.Keys(c.EgressProfiles)) {
+		kind := c.EgressProfiles[name]
+		if !egressProfileNameRE.MatchString(name) || name == "github" {
+			bad("egressProfiles.%s: name must match %s and not be github", name, egressProfileNameRE.String())
+		}
+		if kind != EgressProfileRun && kind != EgressProfileInstall {
+			bad("egressProfiles.%s: kind %q must be %q or %q", name, kind, EgressProfileRun, EgressProfileInstall)
+		}
+	}
 	seenOutcome := map[string]bool{}
 	for _, o := range c.Outcomes {
 		if !ValidOutcome(o) {
@@ -2546,13 +2588,22 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	for _, name := range slices.Sorted(maps.Keys(r.Classes)) {
 		validateClass(name, r.Classes[name], bad)
 	}
-	if len(r.Checks.Egress) > 4 {
-		bad("checks.egress: at most 4 profiles, as the claim takes")
+	if len(r.Checks.Egress) > MaxTotalEgressProfiles {
+		bad("checks.egress: at most %d profiles, as the claim takes", MaxTotalEgressProfiles)
 	}
+	runProfiles := 0
 	for i, p := range r.Checks.Egress {
-		if !slices.Contains(EgressProfiles, p) || slices.Index(r.Checks.Egress, p) != i {
-			bad("checks.egress: %q is not one of %v, or is listed twice", p, EgressProfiles)
+		kind, ok := c.EgressProfileKind(p)
+		if !ok || slices.Index(r.Checks.Egress, p) != i {
+			bad("checks.egress: %q is not a configured egress profile, or is listed twice", p)
+			continue
 		}
+		if kind == EgressProfileRun {
+			runProfiles++
+		}
+	}
+	if runProfiles > MaxRunEgressProfiles {
+		bad("checks.egress: at most %d run profiles, as the claim takes", MaxRunEgressProfiles)
 	}
 	c.validateWorkflow(r, bad)
 	if m := r.Merge; m.ContractCheck != "" && slices.Contains(m.RequiredChecks, m.ContractCheck) {
@@ -2617,8 +2668,8 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 			bad("routine %s: workflow %q is not a workflow", b.Name, b.Workflow)
 		}
 		for i, p := range b.Egress {
-			if !slices.Contains(EgressProfiles, p) || slices.Index(b.Egress, p) != i {
-				bad("routine %s: egress %q is not one of %v, or is listed twice", b.Name, p, EgressProfiles)
+			if _, ok := c.EgressProfileKind(p); !ok || slices.Index(b.Egress, p) != i {
+				bad("routine %s: egress %q is not a configured egress profile, or is listed twice", b.Name, p)
 			} else if !slices.Contains(r.Checks.Egress, p) {
 				bad("routine %s: egress %q is not in repository checks.egress", b.Name, p)
 			}

@@ -22,9 +22,11 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -47,10 +49,24 @@ HEARTBEAT_S = 15
 SUMMARY_CAP = 8000
 TAIL_LINES = 60
 MAX_STEPS = 32
+MAX_PREFETCH = 16
 SKIP_EXIT = 77
 REASON_CAP = 200
 KILL_GRACE_S = 5
 STEP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+# D8: closed skipped-check reasons recorded in skippedChecks for factory measurement.
+SKIP_REASONS = ("tool_missing", "host_unreachable", "changed_by_branch", "undeclared", "ci_only")
+_HOST_UNREACHABLE_RE = re.compile(
+    r"install_closed|not_allowed|artefact not prefetched|no such host|could not resolve host|"
+    r"connection refused|network is unreachable|failed to download|status code 403|403 forbidden|"
+    r"proxyconnect|tunnel connection failed",
+    re.IGNORECASE,
+)
+_ARTEFACT_MANIFEST_RE = re.compile(
+    r"(^|/)\.terraform\.lock\.hcl$|\.tf$|(^|/)go\.(mod|sum)$|(^|/)Chart\.(yaml|lock)$|"
+    r"helmrelease[^/]*\.ya?ml$|(^|/)hugo\.(ya?ml|toml)$",
+    re.IGNORECASE,
+)
 # RC5: what a step never inherits. CI=true turns a missing-Docker skip into a failure.
 SCRUBBED = {"CI", "GITHUB_ACTIONS", "GH_TOKEN", "GITHUB_TOKEN", "GIT_TOKEN_FILE", "GIT_TOKEN_LOCK",
             "LLM_API_KEY_FILE", "LLM_API_KEY", "OH_SECRET_KEY", "SESSION_API_KEY"}
@@ -61,7 +77,7 @@ RESULTS = ("pass", "fail", "timeout", "skip")
 LEDGER = "runs.jsonl"
 # The install phase's record: the pins it installed, and agent-run's mark that the phase is closed.
 INSTALLED, CLOSED = "install.json", "install-closed"
-HOOKS = "pre-commit hooks"
+HOOKS, PREFETCH = "pre-commit hooks", "prefetch"
 
 
 class ToolchainError(Exception):
@@ -114,7 +130,7 @@ def validate(doc) -> dict:
             raise Undeclared("%s: %s" % (DECLARATION, why))
     need(isinstance(doc, dict), "not a mapping")
     # tests is test-contract's section (v3 feature 4), checked by test_contract.validate where it is used.
-    extra = set(doc) - {"version", "timeoutMinutes", "tools", "definedBy", "steps", "ciOnly", "tests"}
+    extra = set(doc) - {"version", "timeoutMinutes", "tools", "definedBy", "prefetch", "steps", "ciOnly", "tests"}
     need(not extra, "unknown keys %s" % sorted(extra))
     need(doc.get("version") == 1, "version must be 1")
     minutes = doc.get("timeoutMinutes", DEFAULT_MINUTES)
@@ -122,6 +138,9 @@ def validate(doc) -> dict:
     for key in ("tools", "definedBy"):
         value = doc.get(key, [])
         need(isinstance(value, list) and all(isinstance(t, str) and t for t in value), "%s must be a list of strings" % key)
+    prefetch = doc.get("prefetch", [])
+    need(isinstance(prefetch, list) and len(prefetch) <= MAX_PREFETCH and all(isinstance(c, str) and c.strip() for c in prefetch),
+         "prefetch must be a list of at most %d non-empty commands" % MAX_PREFETCH)
     steps = doc.get("steps")
     need(isinstance(steps, list) and 1 <= len(steps) <= MAX_STEPS, "steps must be a list of 1 to %d items" % MAX_STEPS)
     names = set()
@@ -149,7 +168,7 @@ def validate(doc) -> dict:
     need(isinstance(ci_only, list) and all(isinstance(c, dict) and set(c) == {"check", "part", "why"} for c in ci_only),
          "every ciOnly entry has exactly check, part and why")
     return {"minutes": minutes, "tools": doc.get("tools", []), "definedBy": doc.get("definedBy", []),
-            "steps": steps, "ciOnly": ci_only}
+            "prefetch": prefetch, "steps": steps, "ciOnly": ci_only}
 
 
 def declaration() -> tuple[str, str, dict]:
@@ -308,6 +327,51 @@ def install_hooks(tools: dict[str, str | None], missing: list[str], say) -> bool
     return proc.returncode == 0
 
 
+def run_prefetch(base: str, cmds: list[str], tools: dict[str, str | None], missing: list[str], say) -> bool:
+    """Runs declared prefetch commands from a detached worktree of the default branch (D3), within
+    INSTALL_S total, sharing TOOLCHAIN caches with later steps. In cilium mode (D6), when install
+    profiles were omitted, reports why and skips."""
+    if not cmds:
+        return True
+    omitted = os.environ.get("EGRESS_INSTALL_OMITTED", "").strip()
+    if omitted:
+        say("prefetch skipped: install hosts not available in cilium mode (%s)" % omitted)
+        return True
+    os.makedirs(TOOLCHAIN, exist_ok=True)
+    parent = tempfile.mkdtemp(prefix="prefetch-", dir=TOOLCHAIN)
+    wt = os.path.join(parent, "tree")
+    try:
+        added = git("worktree", "add", "--detach", wt, base)
+        if added.returncode != 0:
+            say("prefetch failed: could not create default-branch worktree")
+            return False
+        env = step_env(tools, missing)
+        for key in ("XDG_CACHE_HOME", "GOPATH", "TF_PLUGIN_CACHE_DIR", "HELM_CACHE_HOME", "HELM_CONFIG_HOME", "HUGO_CACHEDIR"):
+            os.makedirs(env[key], exist_ok=True)
+        start = time.monotonic()
+        with open(os.path.join(STATE, "install.log"), "a") as log:
+            for cmd in cmds:
+                left = INSTALL_S - (time.monotonic() - start)
+                if left <= 0:
+                    say("prefetch stopped after %ds" % INSTALL_S)
+                    return False
+                say("prefetch: %s" % cmd)
+                log.write("\n=== prefetch: %s\n" % cmd)
+                log.flush()
+                proc = subprocess.Popen(["bash", "-c", cmd], cwd=wt, env=env, stdin=subprocess.DEVNULL,
+                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                if wait(proc, left, lambda s: say("prefetch running, %ds" % s)) == "timeout":
+                    say("prefetch stopped after %ds" % INSTALL_S)
+                    return False
+                if proc.returncode != 0:
+                    say("prefetch failed (exit %d): %s" % (proc.returncode, cmd))
+                    return False
+        return True
+    finally:
+        git("worktree", "remove", "--force", wt)
+        shutil.rmtree(parent, ignore_errors=True)
+
+
 def step_env(tools: dict[str, str | None], missing: list[str]) -> dict:
     """The agent's environment, scrubbed (RC5: the environment only; a step runs as the agent's own
     user and no isolation is claimed), with the installed tools first on PATH as `mise env`
@@ -329,6 +393,10 @@ def step_env(tools: dict[str, str | None], missing: list[str]) -> dict:
             env.update(exported)
     env["XDG_CACHE_HOME"] = os.path.join(TOOLCHAIN, "cache")
     env["GOPATH"] = os.path.join(TOOLCHAIN, "go")
+    env["TF_PLUGIN_CACHE_DIR"] = os.path.join(TOOLCHAIN, "tf-plugin-cache")
+    env["HELM_CACHE_HOME"] = os.path.join(TOOLCHAIN, "helm-cache")
+    env["HELM_CONFIG_HOME"] = os.path.join(TOOLCHAIN, "helm-config")
+    env["HUGO_CACHEDIR"] = os.path.join(TOOLCHAIN, "hugo-cache")
     return env
 
 
@@ -487,6 +555,10 @@ def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool =
     path = os.path.join(STATE, stem + ".log")
     start, budget = time.monotonic(), decl["minutes"] * MINUTE
     results, stopped = [], False
+    skipped_checks = [{"part": "%s: %s" % (c["check"], c["part"]), "reason": "ci_only"} for c in decl["ciOnly"]]
+    before_pins = installed_pins() if closed() else {}
+    pin_changed = any(t in before_pins and before_pins[t] != tools[t] for t in missing)
+    changed_artefact = next((p for p in sorted(paths) if _ARTEFACT_MANIFEST_RE.search(p)), "") if decl["prefetch"] else ""
     with open(path, "a") as log:
         for s in steps:
             if only is None and not step_selected(s, paths, run_all, bool(def_touched)):
@@ -501,12 +573,28 @@ def checks(decl: dict, base: str, blob: str, only: str | None, say, emit: bool =
             r = run_step(s, env, min(s.get("timeoutMinutes", decl["minutes"]) * MINUTE, left), log, say)
             if r["result"] in ("fail", "timeout") and missing:
                 r["reason"] = "toolchain incomplete"
+                code = "changed_by_branch" if pin_changed else "tool_missing"
+                r["reasonCode"] = code
+                skipped_checks.append({"part": s["name"], "reason": code})
+            elif r["result"] in ("fail", "timeout", "skip"):
+                out_text = "\n".join(r.get("tail", [])) + "\n" + r.get("reason", "")
+                if _HOST_UNREACHABLE_RE.search(out_text):
+                    if changed_artefact or "artefact not prefetched" in out_text.lower():
+                        name = changed_artefact or s["name"]
+                        msg = "artefact not prefetched: %s (changed by this branch; CI checks it)" % name
+                        r["reason"] = msg
+                        r["reasonCode"] = "changed_by_branch"
+                        say(msg)
+                        skipped_checks.append({"part": s["name"], "reason": "changed_by_branch"})
+                    else:
+                        r["reasonCode"] = "host_unreachable"
+                        skipped_checks.append({"part": s["name"], "reason": "host_unreachable"})
             results.append(r)
             stopped = s.get("stopOnFailure", False) and r["result"] in ("fail", "timeout")
     res = {"version": 1, "head": head, "tree": tree, "dirty": bool(before), "base": base, "declaration": blob, "tools": tools,
            "missingTools": missing, "steps": results, "partial": only is not None, "ciOnly": decl["ciOnly"],
-           "changedByChecks": sorted(changed() - before), "definitionTouched": def_touched,
-           "seconds": round(time.monotonic() - start, 1), "log": path}
+           "skippedChecks": skipped_checks, "changedByChecks": sorted(changed() - before),
+           "definitionTouched": def_touched, "seconds": round(time.monotonic() - start, 1), "log": path}
     text = summary(res)
     record = {**res, "steps": [{k: v for k, v in r.items() if k != "tail"} for r in results]}
     if emit:
@@ -568,9 +656,11 @@ def main(argv: list[str]) -> int:
             tools = pins(decl["tools"])
             missing = install(tools, say)
             with open(os.path.join(STATE, INSTALLED), "w") as f:
-                json.dump({"pins": tools}, f)
+                json.dump({"pins": tools, "prefetch": decl["prefetch"]}, f)
             if not install_hooks(tools, missing, say):
                 missing.append(HOOKS)
+            if not run_prefetch(base, decl["prefetch"], tools, missing, say):
+                missing.append(PREFETCH)
             say("toolchain ready" if not missing else "toolchain incomplete: %s" % ", ".join(missing))
             return 1 if missing else 0
         try:

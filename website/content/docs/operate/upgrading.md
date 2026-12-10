@@ -13,6 +13,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
+- [Toolchain egress for checks and `AgentRun` allow-list pattern](#toolchain-egress-for-checks-and-agentrun-allow-list-pattern)
 - [Run timings and latency objective](#run-timings-and-latency-objective)
 - [Required stages settled at triage](#required-stages-settled-at-triage)
 - [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
@@ -69,6 +70,12 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## Toolchain egress for checks and `AgentRun` allow-list pattern
+
+- **CRD schema change (`agent-factory-crds`).** `AgentRun.spec.egress.profiles[]` replaces the closed 6-value enum with a DNS-label pattern (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) and raises `maxItems` from 4 to 8, while `runctl` and `maku-factory` still cap `run`-kind entries at 4 and refuse any name not defined in config. `Factory.spec.egressProfiles` adds an optional map of extra platform-defined names to `run` or `install`. Upgrade `agent-factory-crds` before `maku` and `maku-factory`.
+- **Install-only allow-lists.** `runController.egressProfiles` entries now accept either the existing host list (`kind: run`) or `{kind: install, hosts: [...]}`. Built-in install-only sets (`terraform`, `opentofu`, `jsdelivr`) are shipped by default. Install-only hosts are written only to `maku.ogenki.io/egress-install` (never `maku.ogenki.io/egress`) in `kubernetes` mode, and omitted in `cilium` mode with an `InstallProfilesOmitted` condition on the `AgentRun`.
+- **Prefetch and skipped-check metrics.** `.github/agent-checks.yaml` accepts an optional `prefetch` list run from a detached default-branch worktree during the install phase before the install window closes. `maku-factory` exposes `maku_factory_checks_skipped_total{reason,outcome}` for closed skip reasons (`tool_missing`, `host_unreachable`, `changed_by_branch`, `undeclared`, `ci_only`).
 
 ## Sandbox checks run once per implementer head
 

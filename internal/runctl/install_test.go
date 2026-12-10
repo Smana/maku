@@ -24,7 +24,7 @@ func checksRun(mut ...func(*v1alpha1.AgentRun)) *v1alpha1.AgentRun {
 // raw and tarball hosts are in no set.
 func TestDefaultGithubProfileIsGitAndTheAPI(t *testing.T) {
 	c := testConfig(t)
-	if got := c.EgressProfiles["github"]; !slices.Equal(got, []string{"github.com", "api.github.com"}) {
+	if got := c.EgressProfiles["github"].Hosts; !slices.Equal(got, []string{"github.com", "api.github.com"}) {
 		t.Fatalf("github profile %v", got)
 	}
 	if !slices.Equal(c.InstallEgress.Hosts, releaseHosts) {
@@ -264,5 +264,73 @@ func TestInstallSetCarriesMiseJavaHostOnlyForMaven(t *testing.T) {
 	}
 	if !slices.Contains(c.InstallFQDNs(checksRun(prof("maven"))), host) {
 		t.Errorf("an hosts override drops %s", host)
+	}
+}
+
+// D1, D2: an install-kind profile's hosts go to egress-install in kubernetes mode and never to
+// egress. D6: in cilium mode, install-kind profiles are left out of the CNP and noted on the pod
+// and status condition.
+func TestInstallProfileSplitAndCiliumExclusion(t *testing.T) {
+	tfRun := checksRun(func(r *v1alpha1.AgentRun) {
+		r.Spec.Egress.Profiles = []v1alpha1.AgentRunEgressProfile{"golang", "terraform", "opentofu", "jsdelivr"}
+	})
+
+	kc := kubeConfig(t)
+	if fqdns := kc.FQDNs(tfRun); slices.Contains(fqdns, "releases.hashicorp.com") || slices.Contains(fqdns, "registry.terraform.io") || slices.Contains(fqdns, "cdn.jsdelivr.net") {
+		t.Fatalf("install profile host leaked into FQDNs: %v", fqdns)
+	}
+	if !slices.Contains(kc.FQDNs(tfRun), "proxy.golang.org") {
+		t.Fatalf("run profile golang missing from FQDNs")
+	}
+	kInstall := kc.InstallFQDNs(tfRun)
+	for _, h := range []string{"releases.hashicorp.com", "registry.terraform.io", "registry.opentofu.org", "cdn.jsdelivr.net"} {
+		if !slices.Contains(kInstall, h) {
+			t.Errorf("kubernetes mode: InstallFQDNs missing %s: %v", h, kInstall)
+		}
+	}
+	kp := Pod(tfRun, kc, testModel, "abcdefgh")
+	if strings.Contains(kp.Annotations[EgressAnnotation], "releases.hashicorp.com") {
+		t.Fatalf("egress annotation must not include install profile: %q", kp.Annotations[EgressAnnotation])
+	}
+	if !strings.Contains(kp.Annotations[EgressInstallAnnotation], "releases.hashicorp.com:443") {
+		t.Fatalf("egress-install annotation missing terraform host: %q", kp.Annotations[EgressInstallAnnotation])
+	}
+	if _, ok := ctrEnv(kp.Spec.Containers[0])["EGRESS_INSTALL_OMITTED"]; ok {
+		t.Fatal("kubernetes mode must not set EGRESS_INSTALL_OMITTED")
+	}
+
+	// Cilium mode (D6): install profiles left out of InstallFQDNs and CNP, noted via env and condition.
+	cc := testConfig(t) // defaults to cilium
+	cInstall := cc.InstallFQDNs(tfRun)
+	for _, h := range []string{"releases.hashicorp.com", "registry.terraform.io", "registry.opentofu.org", "cdn.jsdelivr.net"} {
+		if slices.Contains(cInstall, h) {
+			t.Errorf("cilium mode: InstallFQDNs must omit %s: %v", h, cInstall)
+		}
+	}
+	cnp := NetworkPolicy(tfRun, cc, testModel, "abcdefgh")
+	egressRules, _, _ := unstructured.NestedSlice(cnp.Object, "spec", "egress")
+	for _, rule := range egressRules {
+		names, _ := rule.(map[string]any)["toFQDNs"].([]any)
+		for _, n := range names {
+			mn, _ := n.(map[string]any)["matchName"].(string)
+			if mn == "releases.hashicorp.com" || mn == "registry.terraform.io" || mn == "registry.opentofu.org" || mn == "cdn.jsdelivr.net" {
+				t.Errorf("cilium mode CNP must not allow install profile host %s", mn)
+			}
+		}
+	}
+	cp := Pod(tfRun, cc, testModel, "abcdefgh")
+	if got := ctrEnv(cp.Spec.Containers[0])["EGRESS_INSTALL_OMITTED"].Value; got != "terraform,opentofu,jsdelivr" {
+		t.Fatalf("cilium mode EGRESS_INSTALL_OMITTED = %q, want terraform,opentofu,jsdelivr", got)
+	}
+	var st v1alpha1.AgentRunStatus
+	markCreated(&st, false, cc.OmittedInstallProfiles(tfRun))
+	var found bool
+	for _, cond := range st.Conditions {
+		if cond.Type == "InstallProfilesOmitted" && cond.Reason == "CiliumMode" && strings.Contains(cond.Message, "install hosts not available in cilium mode") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("cilium mode missing InstallProfilesOmitted condition: %+v", st.Conditions)
 	}
 }

@@ -415,7 +415,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_json")
 		return
 	}
-	if reason := validate(in); reason != "" {
+	if reason := validateWith(in, cfg); reason != "" {
 		refuse(w, http.StatusBadRequest, reason)
 		return
 	}
@@ -600,7 +600,9 @@ func requestHash(in RunRequest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func validate(in RunRequest) string {
+func validate(in RunRequest) string { return validateWith(in, nil) }
+
+func validateWith(in RunRequest, cfg *config.Config) string {
 	switch {
 	case !slices.Contains(roles, in.Role):
 		return "bad_role"
@@ -628,17 +630,25 @@ func validate(in RunRequest) string {
 		return "provider_alias_is_public_only"
 	case in.MaxTokens < 0 || in.MaxTokens > config.RunTokenCeiling:
 		return "max_tokens_out_of_range"
-	case len(in.EgressProfiles) > 4:
+	case len(in.EgressProfiles) > config.MaxTotalEgressProfiles:
 		return "too_many_egress_profiles"
 	// T4/T5 (identity design §2, §7): no direct GitHub or profile egress for internal data. The
 	// AgentRun XRD refuses the claim too; this names the reason before anything is reserved.
 	case in.DataClass == "internal" && len(in.EgressProfiles) > 0:
 		return "internal_runs_take_no_egress_profiles"
 	}
+	runProfiles := 0
 	for _, e := range in.EgressProfiles {
-		if !slices.Contains(config.EgressProfiles, e) {
+		kind, ok := cfg.EgressProfileKind(e)
+		if !ok {
 			return "bad_egress_profile"
 		}
+		if kind == config.EgressProfileRun {
+			runProfiles++
+		}
+	}
+	if runProfiles > config.MaxRunEgressProfiles {
+		return "too_many_egress_profiles"
 	}
 	return ""
 }

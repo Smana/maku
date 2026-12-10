@@ -160,23 +160,28 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			}
 			return ctrl.Result{}, err
 		}
-		markCreated(st, r.Cfg.RuntimeClassName == "")
+		markCreated(st, r.Cfg.RuntimeClassName == "", r.Cfg.OmittedInstallProfiles(run))
 	} else if pod != nil {
 		// Re-derive creation conditions if the status write right after pod creation conflicted (409):
 		// without this, Ready=Created and Unsandboxed=True are silently dropped on the next reconcile.
-		markCreated(st, pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName == "")
+		markCreated(st, pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName == "", r.Cfg.OmittedInstallProfiles(run))
 	}
 	return ctrl.Result{}, r.writeStatus(ctx, run, merge(*st, Observe(run.Status, revoked, pod, gone, now)))
 }
 
-// markCreated records Ready=Created (when Ready is not yet True) and Unsandboxed=True (when
-// unsandboxed and not yet True) without overwriting an already-set Ready=True condition.
-func markCreated(st *v1alpha1.AgentRunStatus, unsandboxed bool) {
+// markCreated records Ready=Created (when Ready is not yet True), Unsandboxed=True (when
+// unsandboxed and not yet True), and InstallProfilesOmitted=True (when cilium mode left install
+// profiles out, D6) without overwriting an already-set Ready=True condition.
+func markCreated(st *v1alpha1.AgentRunStatus, unsandboxed bool, omittedInstall []string) {
 	if !apimeta.IsStatusConditionTrue(st.Conditions, "Ready") {
 		setCond(st, "Ready", metav1.ConditionTrue, "Created", "")
 	}
 	if unsandboxed && !apimeta.IsStatusConditionTrue(st.Conditions, "Unsandboxed") {
 		setCond(st, "Unsandboxed", metav1.ConditionTrue, "AllowUnsandboxed", "the pod runs without a RuntimeClass: allowUnsandboxed is set")
+	}
+	if len(omittedInstall) > 0 && !apimeta.IsStatusConditionTrue(st.Conditions, "InstallProfilesOmitted") {
+		setCond(st, "InstallProfilesOmitted", metav1.ConditionTrue, "CiliumMode",
+			fmt.Sprintf("install profiles %s left out: install hosts not available in cilium mode", strings.Join(omittedInstall, ", ")))
 	}
 }
 

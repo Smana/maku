@@ -33,6 +33,12 @@ func runTriggers() []string {
 func sizeBuckets() []string { return []string{"le50", "le200", "gt200"} }
 func mergeHows() []string   { return []string{"auto", "approved", "human"} }
 
+// D8: closed skipped-check reasons and task outcomes.
+func skipReasons() []string {
+	return []string{"tool_missing", "host_unreachable", "changed_by_branch", "undeclared", "ci_only"}
+}
+func checkSkipOutcomes() []string { return []string{"change", "plan-first", "review", "report"} }
+
 func boundWorkflow(w string) string {
 	if !workflowRE.MatchString(w) {
 		return other
@@ -41,12 +47,13 @@ func boundWorkflow(w string) string {
 }
 
 type timingsInstruments struct {
-	runDuration metric.Float64Histogram
-	runPhase    metric.Float64Histogram
-	runStep     metric.Float64Histogram
-	checkRuns   metric.Int64Counter
-	timeToReady metric.Float64Histogram
-	timeToMerge metric.Float64Histogram
+	runDuration   metric.Float64Histogram
+	runPhase      metric.Float64Histogram
+	runStep       metric.Float64Histogram
+	checkRuns     metric.Int64Counter
+	checksSkipped metric.Int64Counter
+	timeToReady   metric.Float64Histogram
+	timeToMerge   metric.Float64Histogram
 }
 
 func (s *Set) registerTimings(meter metric.Meter) error {
@@ -74,6 +81,9 @@ func (s *Set) registerTimings(meter metric.Meter) error {
 	check(err)
 	s.timings.checkRuns, err = meter.Int64Counter("agent_factory_check_runs_total",
 		metric.WithDescription("Harness-executed agent-checks runs reported at a run's end, by role."))
+	check(err)
+	s.timings.checksSkipped, err = meter.Int64Counter("agent_factory_checks_skipped_total",
+		metric.WithDescription("Skipped sandbox checks by closed reason and task outcome (toolchain egress design D8)."))
 	check(err)
 	s.timings.timeToReady, err = meter.Float64Histogram("agent_factory_time_to_ready_seconds",
 		metric.WithUnit("s"),
@@ -128,6 +138,17 @@ func (s *Set) CheckRuns(ctx context.Context, role string, n int) {
 	}
 	s.timings.checkRuns.Add(ctx, int64(n), metric.WithAttributes(
 		attribute.String("role", oneOf(role, costRoles())),
+	))
+}
+
+// ChecksSkipped counts skipped sandbox checks by closed reason and task outcome (D8).
+func (s *Set) ChecksSkipped(ctx context.Context, reason, outcome string, n int) {
+	if s == nil || n <= 0 {
+		return
+	}
+	s.timings.checksSkipped.Add(ctx, int64(n), metric.WithAttributes(
+		attribute.String("reason", oneOf(reason, skipReasons())),
+		attribute.String("outcome", oneOf(outcome, checkSkipOutcomes())),
 	))
 }
 
