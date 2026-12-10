@@ -1,6 +1,8 @@
 # Small-change standard-workflow latency objective (7d rolling window).
 rule_files: [rules.yaml]
-evaluation_interval: 15m
+# Keep evaluation_interval < Prometheus's 5m lookback delta so cross-group
+# evaluation order (maku-factory vs maku-recording) never misses the recorded sample.
+evaluation_interval: 4m
 tests:
   # Case 1: 12 tasks in window, 5 within 600s (0.417 < 0.5) and 11 within 1200s (0.917) -> fires after 1h.
   - interval: 15m
