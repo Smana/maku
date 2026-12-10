@@ -13,10 +13,11 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 
 ## Contents
 
-- [Toolchain egress for checks and `AgentRun` allow-list pattern](#toolchain-egress-for-checks-and-agentrun-allow-list-pattern)
-- [Run timings and latency objective](#run-timings-and-latency-objective)
-- [Required stages settled at triage](#required-stages-settled-at-triage)
-- [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
+- [v0.61.0](#v0610)
+  - [Toolchain egress for checks and `AgentRun` allow-list pattern](#toolchain-egress-for-checks-and-agentrun-allow-list-pattern)
+  - [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
+  - [Run timings and latency objective](#run-timings-and-latency-objective)
+  - [Required stages settled at triage](#required-stages-settled-at-triage)
 - [v0.60.0](#v0600)
 - [v0.59.0](#v0590)
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
@@ -71,13 +72,17 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## Toolchain egress for checks and `AgentRun` allow-list pattern
+## v0.61.0
+
+Upgrade `agent-factory-crds` first, then the broker (`charts/maku`), then the factory (`charts/maku-factory`) and harness images. No database migrations are added in `v0.61.0`.
+
+### Toolchain egress for checks and `AgentRun` allow-list pattern
 
 - **CRD schema change (`agent-factory-crds`).** `AgentRun.spec.egress.profiles[]` replaces the closed 6-value enum with a DNS-label pattern (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) and raises `maxItems` from 4 to 8, while `runctl` and `maku-factory` still cap `run`-kind entries at 4 and refuse any name not defined in config. `Factory.spec.egressProfiles` adds an optional map of extra platform-defined names to `run` or `install`. Upgrade `agent-factory-crds` before `maku` and `maku-factory`.
 - **Install-only allow-lists.** `runController.egressProfiles` entries now accept either the existing host list (`kind: run`) or `{kind: install, hosts: [...]}`. Built-in install-only sets (`terraform`, `opentofu`, `jsdelivr`) are shipped by default. Install-only hosts are written only to `maku.ogenki.io/egress-install` (never `maku.ogenki.io/egress`) in `kubernetes` mode, and omitted in `cilium` mode with an `InstallProfilesOmitted` condition on the `AgentRun`.
 - **Prefetch and skipped-check metrics.** `.github/agent-checks.yaml` accepts an optional `prefetch` list run from a detached default-branch worktree during the install phase before the install window closes. `maku-factory` exposes `maku_factory_checks_skipped_total{reason,outcome}` for closed skip reasons (`tool_missing`, `host_unreachable`, `changed_by_branch`, `undeclared`, `ci_only`).
 
-## Sandbox checks run once per implementer head
+### Sandbox checks run once per implementer head
 
 This behaviour replaces the previous per-push and reviewer check runs outright, with no mode switch and no chart value changes.
 
@@ -87,12 +92,12 @@ This behaviour replaces the previous per-push and reviewer check runs outright, 
 
 <span id="run-skills"></span>
 
-## Run timings and latency objective
+### Run timings and latency objective
 
 - **Additive `Task` CRD status fields.** `agent-factory-crds` adds three optional status fields to `tasks.maku.ogenki.io/v1alpha1`: `status.runs[].timings`, `status.stages[].seconds`, and `status.pullRequest.readyAt`. Upgrade `agent-factory-crds` before `maku-factory`; existing `Task` objects require no migration.
 - **Upgrade order.** The harness posts its timings summary through the harness-only `room_timings` MCP tool on `:8090` as a run ends. An older broker that does not expose `room_timings` is logged and ignored by the harness without failing the run.
 
-## Required stages settled at triage
+### Required stages settled at triage
 
 A `MergePolicy` class's `requires` is now evaluated at triage against both the predicted class and
 every path listed in the issue's `## Files` section. Issues naming regulated paths in `## Files`

@@ -5,13 +5,13 @@ weight: 85
 diataxis: explanation
 aliases:
   - /docs/roadmap/
-description: "What Maku does today (proven live vs. awaiting live proof), what v0.59.0 added, active work, the v5 roadmap, and known limitations."
+description: "What Maku does today (proven live vs. awaiting live proof), what v0.61.0 added, active work, the v5 roadmap, and known limitations."
 ---
 
 Use this page to see what works in Maku today, what the latest release added, what is landing next, and where the v5 roadmap goes. **Proven live** means demonstrated end to end on a real Kubernetes cluster and recorded in a runbook; **Awaiting live proof** means built and shipped in a Maku release, awaiting field evidence or switched off by default. Release-by-release detail lives in the [release notes](https://github.com/Smana/maku/releases) and the [ai-native-ref runbooks](https://github.com/Smana/ai-native-ref/tree/main/docs/runbooks/agent-factory).
 
 {{< status-strip >}}
-<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.59.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.59.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md#v0590" >}}">Upgrading</a></span></li>
+<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.61.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.61.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md#v0610" >}}">Upgrading</a></span></li>
 <li><strong>v1alpha1</strong><span>CRD APIs</span></li>
 <li><strong>shadow</strong><span>default merge gate</span></li>
 <li><span>Reference cluster:</span><a href="https://airef.ogenki.io/docs/status/">airef.ogenki.io › Status</a></li>
@@ -49,13 +49,13 @@ Start, follow, and inspect tasks from local coding agents (Claude Code, OpenCode
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics" state="live" >}}
-Auto-rebase on PR conflicts (a fix run rebased a conflicting agent PR, which was re-reviewed and merged on the maintainer's approval of the new head), `maku why` and `maku help`, the Web UI **New task** repository picker, and a per-repository `runtime.size` (`medium` gave the run pod 4 CPU and 8 Gi).
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
+Auto-rebase on PR conflicts, `maku why` and `maku help`, the Web UI **New task** repository picker, per-repository `runtime.size`, the `maven` profile's Java install (`mise-java.jdx.dev` + Temurin 21, proven live on `gcp-0`), and `maku repo lint` with published JSON Schemas.
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
-The `maven` profile's Java install, refused live by the tool-install allow-list: fixed in v0.59.1 ([maku#884](https://github.com/Smana/maku/pull/884)), awaiting live proof; per-repository runtime images; and `access.start: write`.
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md) · [Runtime drill](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md#side-drill-runtimesize-and-the-mavennode-profiles){{< /status-refs >}}
+Per-repository runtime images, `access.start: write`, and direct MCP sign-in without a local `maku` binary ([maku#912](https://github.com/Smana/maku/pull/912)).
+{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -90,6 +90,16 @@ OpenCode runs unlabelled tasks where the `Factory` sets `defaults.harness: openc
 {{< status-row title="Browser visual verification and loopback service sidecars" state="live" >}}
 Opt-in `maku-browser` Playwright sidecar with vision aliases and the room's screenshot strip, plus loopback PostgreSQL and Redis sidecars in sandboxed run pods. Proven live: an inline screenshot reached the strip with its `filename` stripped by the gate.
 {{< status-refs >}}[Browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}}) · [Services]({{< relref "/docs/use/repositories/make-a-repository-ready.md#services" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Sandbox checks once per head and toolchain egress" state="live" tag="v0.61.0" >}}
+Implementers run diff-selected `.github/agent-checks.yaml` steps once per pushed head and publish results through `room_checks`; reviewers read that result. Install-only egress allow-lists and default-branch `prefetch` close before the agent starts (proven live on `gcp-0`).
+{{< status-refs >}}[Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Read-only cluster MCP tools for runs" state="shipped" tag="v0.60.0" >}}
+Triager runs call allow-listed read-only cluster MCP servers (Flux, VictoriaLogs, VictoriaMetrics) via the broker proxy ([maku#897](https://github.com/Smana/maku/pull/897)).
+{{< status-refs >}}[Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (H0 contracts, H1 audit)" state="live" tag="opt-in" >}}
@@ -141,6 +151,11 @@ Cross-repository planning in `plan` mode, proven across two repositories with ze
 {{< status-refs >}}[Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Editable queued notes and folded PR evidence" state="shipped" tag="v0.61.0" >}}
+Queued notes can be edited or withdrawn across Web UI, `maku queue`, MCP, and Slack ([#930](https://github.com/Smana/maku/pull/930)); PR evidence folds into `summary/v1` ([#931](https://github.com/Smana/maku/pull/931)).
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Animated room rail" state="shipped" >}}
 The animated room rail awaits live proof.
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
@@ -153,6 +168,11 @@ The animated room rail awaits live proof.
 {{< status-row title="Repository lessons, taught first" state="live" tag="opt-in" >}}
 Maintainers teach lessons with `/factory remember`, the room's **Remember this**, `/learning`, or `maku learning`; implementer and reviewer briefs recall up to eight. Lessons carry versioned edits, three-vote suspension, 90-day dormancy, `Agent-Lessons` PR provenance, and **Codify** into a steering-note PR. Proven live: recall with and without lessons, recall on a resumed run, duplicate **Not relevant here** votes counted once, and a codify PR; `task chart:lessons:k3d` proves the loop on k3d ([workflow](https://github.com/Smana/maku/blob/main/.github/workflows/demo-e2e.yaml)). Off unless `learning.enabled`.
 {{< status-refs >}}[Use learning]({{< relref "/docs/use/learning/lessons.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Run skills for implementer, tester, and reviewer runs" state="shipped" tag="v0.60.0" >}}
+Opt-in Agent Skills under `.agents/skills/` pinned at run start and loaded via `skill_load`; `/learning` **Skills** tab, 30-day outcomes, instant stop/resume, `skill: generate`/`remove`, recommendations, and SkillSpector scans (`maku/skill-scan`, [#900](https://github.com/Smana/maku/pull/900)).
+{{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) · [Operate]({{< relref "/docs/operate/skills.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="RunLore alert-to-fix handoff and verdicts" state="live" >}}
@@ -213,6 +233,11 @@ Broker and factory versions, with a skew indicator, and bounded cluster posture 
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md#settings-and-environment" >}}) · [v0.58.0](https://github.com/Smana/maku/releases/tag/v0.58.0) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Run timings, latency objective, and conditional polling" state="live" tag="v0.61.0" >}}
+Per-phase run timings, `maku_factory_run_phase_seconds` / `maku_factory_time_to_ready_seconds`, `MakuFactorySmallChangeSlow`, ETag issue polling, and shadow small-change size lane (proven live on `gcp-0`).
+{{< status-refs >}}[Metrics]({{< relref "/docs/reference/metrics.md" >}}) · [Alerts]({{< relref "/docs/reference/alerts.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< status-row title="Workflow and model trials" state="shipped" >}}
 The mechanism: `evaluation.treatmentModel` ([#773](https://github.com/Smana/maku/pull/773)) pairs a treatment model with the control, and `maku stages --by model` ([#775](https://github.com/Smana/maku/pull/775)) compares stages by model. No trial is configured on the reference cluster yet.
 {{< status-refs >}}[Design](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-workflows-review-design.md){{< /status-refs >}}
@@ -227,35 +252,35 @@ Runs end to end on kind or k3d; outside-user onboarding checks on fresh laptops 
 
 </div>
 
-## New in v0.59.0 {#recently-shipped}
+## New in v0.61.0 {#recently-shipped}
 
-What the latest release added; each capability's maturity and evidence is in [What works today](#landed), and the full list is in the [v0.59.0 release notes](https://github.com/Smana/maku/releases/tag/v0.59.0).
+What the latest release added; each capability's maturity and evidence is in [What works today](#landed), and the full list is in the [v0.61.0 release notes](https://github.com/Smana/maku/releases/tag/v0.61.0) (and [v0.60.0](https://github.com/Smana/maku/releases/tag/v0.60.0) for Run Skills, cluster MCP tools, direct MCP sign-in, and converged observability).
 
 {{< status-ledger variant="releases" >}}
 
-{{< status-row title="Repository lessons replace the November learning service" tag="#851–#857" >}}
-Teach-first lessons in the rooms database behind `learning.enabled`; the withdrawn `maku-learning` service, its schema and its roles are gone.
-{{< status-refs >}}[Upgrading]({{< relref "/docs/operate/upgrading.md#v0590" >}}){{< /status-refs >}}
+{{< status-row title="Sandbox checks once per head and toolchain egress" tag="#923 · #935" >}}
+Diff-selected `.github/agent-checks.yaml` steps run once per pushed implementer head, reviewers read the structured `room_checks` result, and install-only egress allow-lists plus default-branch `prefetch` close before the agent starts.
+{{< status-refs >}}[Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Slack v5 on the chat core, hardened on the Events API" tag="#841–#848 · #867 · #868" >}}
-Socket Mode by default, DMs and App Home, a broker-verified Events API, then the `confirm:task` text hash, broker timeout and thread-routing fixes the live proofs found.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
+{{< status-row title="Run timings and the 7-day latency objective" tag="#925" >}}
+Per-phase run timings on `Task.status`, `maku_factory_run_phase_seconds` and `maku_factory_time_to_ready_seconds` histograms, Grafana latency panels, and the `MakuFactorySmallChangeSlow` alert.
+{{< status-refs >}}[Metrics]({{< relref "/docs/reference/metrics.md" >}}) · [Alerts]({{< relref "/docs/reference/alerts.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Web UI navigation and performance" tag="#865 · #869" >}}
-The Option A navigation, gzipped and cached static assets, and no request waterfalls.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
+{{< status-row title="Required stages at triage, revised-head gate, and closed-issue stop" tag="#924 · #927 · #928" >}}
+Regulated `## Files` settle `plan`/`tests` requirements at triage, revised-head approvals re-enter the gate with legible `maku/merge-gate` status text, PR-less tasks stop when their issue closes, and unserved labels are answered once.
+{{< status-refs >}}[Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="`kb-gaps` routine and the `issues` probe" tag="#883" >}}
-A seventh starter routine, inert until bound, and a probe that files one untrusted task per matching issue.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}){{< /status-refs >}}
+{{< status-row title="JSON Schemas, `maku repo lint`, conditional polling, and shadow size lane" tag="#929 · #932" >}}
+Published JSON Schemas for repository config files, offline `maku repo lint`, conditional ETag issue polling, and a shadow small-change size classifier on `Task.status`.
+{{< status-refs >}}[CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Slack push approval on factory rooms" tag="#881" >}}
-Task rooms list the repository's maintainers as `github:<login>` approvers, so a Slack card's decision is accepted.
-{{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
+{{< status-row title="Editable queued notes and folded PR evidence across surfaces" tag="#930 · #931" >}}
+Edit or withdraw queued notes before delivery (`maku queue`, Web UI, MCP, Slack) and read folded PR evidence in the room UI, `maku status`, and Slack.
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -264,18 +289,13 @@ Task rooms list the repository's maintainers as `github:<login>` approvers, so a
 
 <span id="v3x"></span>
 
-Two items are in progress: merge policies, and run skills. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
+One item is in progress: merge policies cutover to repository authority. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
 
 {{< status-ledger variant="active" >}}
 
 {{< status-row title="Merge policies: shadow to repository authority" state="active" >}}
 Dual evaluation runs live. The cutover to `classAuthority: repository` is blocked on resolving cloud-native-ref's divergence on 6 classes, an owner decision. Not started: `maku policy init` and generated policy-bot rules, which do not exist in the code yet.
 {{< status-refs >}}[UX review](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-08-merge-policy-ux-review.md#the-proposal-ranked) · [Dual evaluation](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-01.md){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Run skills for implementer, tester and reviewer runs" state="active" tag="Skills" >}}
-Opt-in Agent Skills under `.agents/skills/` pinned from the default branch at run start and loaded on demand via `skill_load`; visibility, 30-day task outcome counts, and instant maintainer stop/resume in the `/learning` **Skills** tab, room **Skills** fold, and `maku learning skills`; maintainer-triggered `skill: generate` drafting with lesson codification and trusted-source adaptation plus `skill: remove` pull requests; deterministic and **Find more** skill recommendations; and isolated SkillSpector security scans (`maku/skill-scan`) with `/factory skill-override`.
-{{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) · [Operate]({{< relref "/docs/operate/skills.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
