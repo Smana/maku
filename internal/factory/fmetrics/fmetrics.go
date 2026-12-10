@@ -313,6 +313,7 @@ type Set struct {
 	routineUSD         metric.Float64Counter
 	coord              coordination
 	timings            timingsInstruments
+	sizeLane           sizeLaneInstruments
 
 	spendMu sync.Mutex
 	spend   map[string]map[string]float64 // the meter's last live spend, run then model
@@ -780,6 +781,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.coord, err = newCoordination(meter)
 	check(err)
 	check(s.registerTimings(meter))
+	check(s.registerSizeLane(meter))
 	check(s.registerSpend(meter))
 	check(s.registerSettled(meter))
 	check(s.registerCharges(meter))

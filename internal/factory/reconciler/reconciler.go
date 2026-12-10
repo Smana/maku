@@ -160,6 +160,8 @@ type metrics interface {
 	ProfileAgreement(ctx context.Context, class, outcome string)
 	// ClassRequiresAgreement counts triage's required stages against the first diff's: agree, diff_only or text_only.
 	ClassRequiresAgreement(ctx context.Context, result string)
+	SizeLaneDecision(ctx context.Context, mode, reason string)
+	SizeLaneOutcome(ctx context.Context, mode, check, result string)
 	RunDuration(ctx context.Context, role, trigger string, d time.Duration)
 	RunPhase(ctx context.Context, role, phase string, d time.Duration)
 	RunStep(ctx context.Context, role, model string, seconds float64)
@@ -1332,6 +1334,7 @@ func (r *Reconciler) received(ctx context.Context, cfg *config.Config, t *v1alph
 	}
 	t.Status = status
 	t.Status.Classification = &d.Classification
+	r.recordSizeDecision(ctx, cfg, t, d.Pin)
 	t.Status.Profile = profile
 	r.notePin(ctx, cfg, t, d)
 	for i, n := range d.Notes {

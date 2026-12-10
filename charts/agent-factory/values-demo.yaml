@@ -145,7 +145,7 @@ maku-factory:
     github:
       appIDFile: /etc/agent-factory-github/app_id
       privateKeyFile: /etc/agent-factory-github/private_key
-    poll: {issues: 60s, tasks: 30s, meter: 30s}
+    poll: {issues: 15s, tasks: 30s, meter: 30s}
     defaults: {dataClass: public, predictedClass: review}
     # The loop is scoper, implementer, completion judge, reviewer, gate, on standard, the workflow a
     # task runs by default. A row is a workflow's (WF10); quick, which a revert runs, gets none.

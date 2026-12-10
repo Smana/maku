@@ -223,6 +223,13 @@ func TestNoHarnessIsToday(t *testing.T) {
 					delete(st, "statusComment")
 				}
 			}
+			// workflow.small.mode defaults to shadow (D6), so triage records classification.size even
+			// without harnessProfiles; strip it from the pre-size-lane golden comparison.
+			if st, ok := got.(map[string]any)["status"].(map[string]any); ok {
+				if cl, ok := st["classification"].(map[string]any); ok {
+					delete(cl, "size")
+				}
+			}
 			if !reflect.DeepEqual(want, got) {
 				w, _ := json.MarshalIndent(want, "", "  ")
 				g, _ := json.MarshalIndent(got, "", "  ")
