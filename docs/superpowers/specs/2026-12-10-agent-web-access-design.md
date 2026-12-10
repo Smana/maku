@@ -278,9 +278,10 @@ existing mechanisms, all of them static and decided at create. None needs a medi
 **Success measure:** fewer than 5% of factory PRs list a check as not run for a missing tool or
 host, `ciOnly` entries aside. Today the figure is 20%.
 
-**The open question for that spec:** whether a repository's declared tool hosts belong in its
-default-branch config, like D15's curated list, or in the platform's install profiles. Either way an
-agent PR cannot change them, because the fence reads the default branch.
+**Spec:** [toolchain egress for checks](2026-12-10-toolchain-egress-for-checks-design.md). It puts
+the hosts in operator-defined, install-only profiles, because RC7 says the platform names a run's
+egress, never the repository's own file. It adds `prefetch` commands that run from the default
+branch inside the install window.
 
 ### The feature: mediated web research (this spec)
 
