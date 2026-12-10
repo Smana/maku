@@ -883,7 +883,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"PlanParked":             {PlanParked(tk, 72, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"PlanRevisionLimit":      {PlanRevisionLimit(tk, "alice", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
 		"Revising":               {Revising(tk, "smana"), ClassChanged},
-		"Revised":                {Revised(tk, Revision{PR: 12, Repository: "Smana/x", From: "aaa", Head: "bbb", Files: []string{"a.go"}, FilesRead: true}, "https://rooms.example"), ClassNeedsYou},
+		"Revised":                {Revised(tk, Revision{PR: 12, Repository: "Smana/x", From: "aaa", Head: "bbb", Files: []string{"a.go"}, FilesRead: true}, "https://rooms.example"), ClassChanged},
 		"Reminder":               {Reminder(tk, []string{"smana"}, now, false), ClassNeedsYou},
 		"Retrying":               {Retrying(tk, "smana", ""), ClassChanged},
 		"TaskCapHolds":           {TaskCapHolds(tk, 99), ClassNeedsYou},

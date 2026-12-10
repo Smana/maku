@@ -548,8 +548,8 @@ func Revised(t *v1alpha1.Task, rv Revision, roomsURL string) Event {
 			codeList(rv.Dropped))
 		return Event{Key: key, Class: ClassNeedsYou, Body: b.String()}
 	}
-	b.WriteString(" The pull request is ready for the maintainer's re-review.")
-	return Event{Key: key, Class: ClassNeedsYou, Body: b.String()}
+	b.WriteString(" The reviewer is checking it, then the gate decides.")
+	return Event{Key: key, Class: ClassChanged, Body: b.String()}
 }
 
 // codeList renders paths as code spans, comma-separated. A path is a filename an agent chose: a
@@ -820,6 +820,9 @@ func ApprovalShown(t *v1alpha1.Task, review int64, login, commit, stale string) 
 	if pr := t.Status.PullRequest; pr != nil {
 		n = pr.Number
 		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, ApprovedBy: login, ApprovedCommit: commit, ApprovalStale: stale}
+		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
+			f.PR.Head = pr.HeadSHA
+		}
 	}
 	why, next := summ.Waiting(&f)
 	body := fmt.Sprintf("Agent factory task `%s`: %s. It waits for a maintainer: %s.", t.Name, next, why)

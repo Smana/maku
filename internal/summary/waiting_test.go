@@ -165,6 +165,17 @@ func TestAMergeNeedAnApprovalReturnsSaysApprove(t *testing.T) {
 	if strings.Contains(w, "bypass") || strings.Contains(w, "--admin") {
 		t.Fatalf("the bypass text on an approve-to-merge PR: %q", w)
 	}
+
+	head := "3f9c1e2a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e"
+	f.PR.Head = head
+	got = taskView(f, owner()).NeedsYou
+	if len(got) != 1 || got[0].Head != head || !strings.Contains(got[0].What, "commit_id="+head) || strings.Contains(got[0].What, "<sha>") {
+		t.Fatalf("want real head %q in need, got %+v", head, got)
+	}
+
+	if bad := summary.ApproveHow("Smana/cloud-native-ref", 2267, "`evil`"); !strings.Contains(bad, "commit_id=<sha>") {
+		t.Fatalf("invalid head must fall back to <sha>: %q", bad)
+	}
 }
 
 // Under approveToMerge the NEXT box says what the "Needs you" line says: review, then approve the

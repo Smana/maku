@@ -655,9 +655,11 @@ func (r *Reconciler) escalatedReturn(ctx context.Context, cfg *config.Config, t 
 		r.backToGate(cfg, t, why, "reentered_ci_green", pr.HeadSHA)
 		return true, nil
 	}
-	if st, _ := c.StatusOf(GateStatusContext); rc.Merge.PostsGateStatus() && strings.EqualFold(st, "failure") &&
-		strings.HasSuffix(c.DescriptionOf(GateStatusContext), ": ci_red") {
-		_ = r.postGateStatus(ctx, t, pr.HeadSHA, c, ArmDecision{Verdict: "human", Reason: why})
+	if st, _ := c.StatusOf(GateStatusContext); rc.Merge.PostsGateStatus() && strings.EqualFold(st, "failure") {
+		desc := c.DescriptionOf(GateStatusContext)
+		if strings.HasSuffix(desc, ": "+reasonWords("ci_red")) || strings.HasSuffix(desc, ": ci_red") {
+			_ = r.postGateStatus(ctx, t, pr.HeadSHA, c, ArmDecision{Verdict: "human", Reason: why})
+		}
 	}
 	return false, nil
 }

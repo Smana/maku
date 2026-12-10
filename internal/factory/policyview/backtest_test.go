@@ -120,9 +120,9 @@ func (s *slowBacktestSource) wait() {
 	s.inFlight.Add(-1)
 }
 
-func (s *slowBacktestSource) PullRequest(ctx context.Context, n int) (forge.PR, error) {
+func (s *slowBacktestSource) Diff(ctx context.Context, base, head string) (forge.Diff, error) {
 	s.wait()
-	return s.fakeBacktestSource.PullRequest(ctx, n)
+	return s.fakeBacktestSource.Diff(ctx, base, head)
 }
 
 // A backtest reads its pull requests replayParallel at once, never one after another: read in
@@ -139,4 +139,109 @@ func TestBacktestReadsPullRequestsInParallel(t *testing.T) {
 	if p := source.peak.Load(); p < 2 || p > replayParallel {
 		t.Fatalf("%d reads at once, want 2..%d", p, replayParallel)
 	}
+}
+
+// #876 (D9): replaying unchanged bindings produces 0 changed; front-row decisions (approval,
+// author, trailer) and evidence refusals keep their recorded outcome even when the PR's head moved
+// and gained a later approval; editing maxModifiedLines changes only rows that reached judge.
+func TestBacktestKeepsFrontAndEvidenceRowsUnchanged(t *testing.T) {
+	cfg := boundRig(t)
+	cfg.FactoryLogin = "ogenki-agent-factory[bot]"
+	cfg.AgentsLogin = "ogenki-agents[bot]"
+	ts := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	head1 := fmt.Sprintf("%040x", 1)
+	head2 := fmt.Sprintf("%040x", 2)
+	head3 := fmt.Sprintf("%040x", 3)
+	head4Old := fmt.Sprintf("%040x", 4)
+	head4New := fmt.Sprintf("%040x", 44)
+	head5 := fmt.Sprintf("%040x", 5)
+
+	prs := []evidence.PR{
+		// PR 1: reached judge, shadow_would_arm, 12 lines.
+		{
+			Number: 1, HeadRefOid: head1, MergeCommitOid: fmt.Sprintf("%040x", 101), BaseRefName: "main",
+			Comments: []evidence.Comment{{
+				Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts,
+				Body: decision.Marker(head1, "docs", "shadow", "shadow_would_arm", decision.Rows{
+					Counted: true, Files: 1, MaxFiles: 5, Lines: 12, MaxLines: 20,
+					Shape: "ok", Holdout: "n/a", Oracle: "n/a", Age: "n/a", Evidence: "ok", Gated: true, Reviewer: "glm-5.3",
+				}),
+			}},
+		},
+		// PR 2: stopped in front() on maintainer_approved (class=review, evidence=-).
+		{
+			Number: 2, HeadRefOid: head2, MergeCommitOid: fmt.Sprintf("%040x", 102), BaseRefName: "main",
+			Comments: []evidence.Comment{{
+				Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts,
+				Body: decision.Marker(head2, "review", "arm", "maintainer_approved", decision.Rows{
+					Counted: true, Files: 1, MaxFiles: 5, Lines: 15, MaxLines: 20, Reviewer: "glm-5.3",
+				}),
+			}},
+		},
+		// PR 3: stopped at evidence row (verdict_stale).
+		{
+			Number: 3, HeadRefOid: head3, MergeCommitOid: fmt.Sprintf("%040x", 103), BaseRefName: "main",
+			Comments: []evidence.Comment{{
+				Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts,
+				Body: decision.Marker(head3, "docs", "human", "verdict_stale", decision.Rows{
+					Counted: true, Files: 1, MaxFiles: 5, Lines: 15, MaxLines: 20, Evidence: "verdict_stale", Reviewer: "glm-5.3",
+				}),
+			}},
+		},
+		// PR 4: head moved after a shadow decision and gained a later maintainer approval.
+		{
+			Number: 4, HeadRefOid: head4New, MergeCommitOid: fmt.Sprintf("%040x", 104), BaseRefName: "main",
+			Comments: []evidence.Comment{
+				{
+					Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts,
+					Body: decision.Marker(head4Old, "docs", "shadow", "shadow_would_arm", decision.Rows{
+						Counted: true, Files: 1, MaxFiles: 5, Lines: 4, MaxLines: 20,
+						Shape: "ok", Holdout: "n/a", Oracle: "n/a", Age: "n/a", Evidence: "ok", Gated: true, Reviewer: "glm-5.3",
+					}),
+				},
+				{
+					Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts.Add(time.Minute),
+					Body: decision.Marker(head4New, "review", "arm", "maintainer_approved", decision.Rows{
+						Counted: true, Files: 1, MaxFiles: 5, Lines: 4, MaxLines: 20, Reviewer: "glm-5.3",
+					}),
+				},
+			},
+		},
+		// PR 5: stopped in front() on approval_stale.
+		{
+			Number: 5, HeadRefOid: head5, MergeCommitOid: fmt.Sprintf("%040x", 105), BaseRefName: "main",
+			Comments: []evidence.Comment{{
+				Author: evidence.Actor{Login: cfg.FactoryLogin}, CreatedAt: ts,
+				Body: decision.Marker(head5, "review", "human", "approval_stale", decision.Rows{
+					Counted: true, Files: 1, MaxFiles: 5, Lines: 8, MaxLines: 20, Reviewer: "glm-5.3",
+				}),
+			}},
+		},
+	}
+
+	recent := ReadRecent("Smana/cloud-native-ref", "2026-11-01", cfg.FactoryLogin, prs)
+	source := fakeBacktestSource{lines: map[int]int{1: 12, 2: 15, 3: 15, 4: 4, 5: 8}}
+	rep := evidence.Report{RepositoryObject: "cloud-native-ref", RepositoryManifest: "apiVersion: maku.ogenki.io/v1alpha1\nkind: Repository\nspec: {}\n"}
+
+	t.Run("unchanged bindings report 0 changed", func(t *testing.T) {
+		got := Replay(t.Context(), cfg, &cfg.Repositories[0], rep,
+			BacktestRequest{Kind: "binding", Bindings: cfg.Repositories[0].Bindings}, recent, source)
+		if !got.Valid || got.Counts.Changed != 0 || got.Counts.Unknown != 0 || got.Counts.Unchanged != 6 {
+			t.Fatalf("unchanged replay should have 0 changed and 0 unknown, got %+v rows=%+v", got.Counts, got.Rows)
+		}
+	})
+
+	t.Run("tightening maxModifiedLines changes only judged rows", func(t *testing.T) {
+		spec := cfg.Policies["docs"].Spec
+		spec.MaxModifiedLines = 10
+		got := Replay(t.Context(), cfg, &cfg.Repositories[0], rep,
+			BacktestRequest{Kind: "policy", Policy: "docs", Spec: &spec}, recent, source)
+		if !got.Valid || got.Counts.Changed != 1 || got.Counts.Unknown != 0 || got.Counts.Unchanged != 5 {
+			t.Fatalf("expected only PR 1 changed, got %+v rows=%+v", got.Counts, got.Rows)
+		}
+		if len(got.Rows) != 1 || got.Rows[0].PullRequest != 1 || got.Rows[0].After.Reason != "patch_too_large" {
+			t.Fatalf("unexpected changed row: %+v", got.Rows)
+		}
+	})
 }

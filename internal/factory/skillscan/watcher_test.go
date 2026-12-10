@@ -154,7 +154,7 @@ func (m *fakeMerger) CommitStatus(_ context.Context, sha, statusContext string) 
 	return forge.Status{}, false, nil
 }
 
-func (m *fakeMerger) SetStatus(_ context.Context, sha, state, statusContext, description string) error {
+func (m *fakeMerger) SetStatus(_ context.Context, sha, state, statusContext, description, _ string) error {
 	if statusContext != StatusContext {
 		return fmt.Errorf("context %q", statusContext)
 	}

@@ -292,7 +292,7 @@ func mergeNeed(in NeedsIn, f *envelope.TaskFacts) (Need, bool) {
 	// A room row projects the pull request's number, not its URL: the sentence and the link are then
 	// built from the room's repository, never left as "the repository".
 	if repoOf(f) == "" && in.Repository != "" {
-		n.What = MergeHow(in.Repository, f.PR.Number, f.MergeByApproval)
+		n.What = MergeHow(in.Repository, f.PR.Number, f.MergeByApproval, f.PR.Head)
 	}
 	n.PR = f.PR.Number
 	n.URL = firstURL(urlOf(f.PR), pullURL(in, f))

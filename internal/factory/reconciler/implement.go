@@ -1341,10 +1341,12 @@ func cause(t *v1alpha1.Task) string {
 	return "initial"
 }
 
-// afterWriter: a revision a maintainer asked for goes straight back to the maintainer; otherwise
-// the template's first verifier after the implementer runs, or the task is ready (solo). A CI fix
-// is verified like any revision: it moved the head, and the gate only arms on a verdict of the
-// head it decides (R03), so skipping the review would hand it off as verdict_stale (N1).
+// afterWriter: a revision a maintainer asked for records its new head and goes back through
+// review, CI, and the merge gate unless it pushed no new commit or dropped a task-named path
+// (scope_changed), both of which stay with the maintainer. Otherwise the template's first verifier
+// after the implementer runs, or the task is ready (solo). A CI fix is verified like any revision:
+// it moved the head, and the gate only arms on a verdict of the head it decides (R03), so skipping
+// the review would hand it off as verdict_stale (N1).
 func (r *Reconciler) afterWriter(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) error {
 	if escalated, err := r.checkDeclaredFiles(ctx, cfg, t); err != nil || escalated {
 		return err
@@ -1355,13 +1357,23 @@ func (r *Reconciler) afterWriter(ctx context.Context, cfg *config.Config, t *v1a
 			return err
 		}
 		rv := r.revision(ctx, t, pr)
-		reason := ""
-		if len(rv.Dropped) > 0 { // never "ready" silently: the maintainer confirms the scope change
-			reason = "scope_changed"
+		if rv.Head == "" || rv.Head == rv.From {
+			r.to(t, v1alpha1.PhaseAwaitingHuman, "")
+			narrateOn(t, reviewTarget(t), narrate.Revised(t, rv, cfg.RoomsURL))
+			return nil
 		}
-		r.to(t, v1alpha1.PhaseAwaitingHuman, reason)
+		if t.Status.PullRequest != nil {
+			t.Status.PullRequest.HeadSHA = pr.HeadSHA
+		}
+		if len(rv.Dropped) > 0 { // never "ready" silently: the maintainer confirms the scope change
+			r.to(t, v1alpha1.PhaseAwaitingHuman, "scope_changed")
+			narrateOn(t, reviewTarget(t), narrate.Revised(t, rv, cfg.RoomsURL))
+			return nil
+		}
+		if handed, err := r.humanCommit(ctx, cfg, t, pr.HeadSHA); err != nil || handed {
+			return err
+		}
 		narrateOn(t, reviewTarget(t), narrate.Revised(t, rv, cfg.RoomsURL))
-		return nil
 	}
 	if cause(t) == "ci" { // a push after the fix's own is a human's: never reviewed into a merge
 		pr, err := r.readPR(ctx, t)

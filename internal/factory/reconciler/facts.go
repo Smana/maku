@@ -108,6 +108,12 @@ func factsOf(t *v1alpha1.Task) envelope.TaskFacts {
 	}
 	if pr := t.Status.PullRequest; pr != nil && pr.Number > 0 {
 		f.PR = &envelope.PRFact{Number: pr.Number, URL: pr.URL, Author: pr.Author, Reviewers: pr.Reviewers}
+		if pr.HeadSHA != "" && envelope.ValidCommit(pr.HeadSHA) {
+			f.PR.Head = pr.HeadSHA
+		}
+		runActive := f.Run != nil && f.Run.Outcome == ""
+		f.PR.Approvable = f.PR.Head != "" && !runActive &&
+			(t.Status.Phase == v1alpha1.PhaseAwaitingHuman || t.Status.Phase == v1alpha1.PhaseAwaitingCI)
 		// The facts' validation would refuse a login outside GitHub's shape, or a commit not hex, for
 		// good: such an approval is left out, and the reason's own words stand.
 		if a := pr.Approval; a != nil && envelope.ValidLogin(a.By) && envelope.ValidCommit(a.Commit) {
