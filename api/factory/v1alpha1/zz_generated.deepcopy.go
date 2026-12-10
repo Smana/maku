@@ -650,7 +650,7 @@ func (in *FactorySpec) DeepCopyInto(out *FactorySpec) {
 	}
 	if in.EgressProfiles != nil {
 		in, out := &in.EgressProfiles, &out.EgressProfiles
-		*out = make(map[string]string, len(*in))
+		*out = make(map[string]EgressProfileKind, len(*in))
 		for key, val := range *in {
 			(*out)[key] = val
 		}

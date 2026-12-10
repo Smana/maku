@@ -198,6 +198,12 @@ spec:
                 type: object
               egressProfiles:
                 additionalProperties:
+                  description: 'EgressProfileKind is when an operator-defined egress
+                    profile is reachable: "run" or "install".'
+                  enum:
+                  - run
+                  - install
+                  maxLength: 16
                   type: string
                 description: |-
                   EgressProfiles declares extra platform egress profiles (name -> "run" or "install") beyond

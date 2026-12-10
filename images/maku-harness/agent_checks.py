@@ -655,8 +655,11 @@ def main(argv: list[str]) -> int:
         if args.install:
             tools = pins(decl["tools"])
             missing = install(tools, say)
+            installed_rec: dict = {"pins": tools}
+            if decl["prefetch"]:
+                installed_rec["prefetch"] = decl["prefetch"]
             with open(os.path.join(STATE, INSTALLED), "w") as f:
-                json.dump({"pins": tools, "prefetch": decl["prefetch"]}, f)
+                json.dump(installed_rec, f)
             if not install_hooks(tools, missing, say):
                 missing.append(HOOKS)
             if not run_prefetch(base, decl["prefetch"], tools, missing, say):

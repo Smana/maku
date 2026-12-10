@@ -112,8 +112,13 @@ type FactorySpec struct {
 	// the built-in run and install sets (toolchain egress design D1).
 	// +kubebuilder:validation:MaxProperties=32
 	// +optional
-	EgressProfiles map[string]string `json:"egressProfiles,omitempty"`
+	EgressProfiles map[string]EgressProfileKind `json:"egressProfiles,omitempty"`
 }
+
+// EgressProfileKind is when an operator-defined egress profile is reachable: "run" or "install".
+// +kubebuilder:validation:Enum=run;install
+// +kubebuilder:validation:MaxLength=16
+type EgressProfileKind string
 
 // FactoryStatus is what the factory made of its Factory (D11, narrowed for v1).
 type FactoryStatus struct {

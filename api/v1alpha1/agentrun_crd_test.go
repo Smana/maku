@@ -93,8 +93,8 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 		t.Errorf("screenshots.maxScreenshots bounds %v..%v, want 1..25", shots.Minimum, shots.Maximum)
 	}
 	immutable("budget.maxMinutes", spec.Properties["budget"].Properties["maxMinutes"])
-	if m := spec.Properties["egress"].Properties["profiles"].MaxItems; m == nil || *m != 4 {
-		t.Errorf("egress.profiles maxItems %v, want 4", m)
+	if m := spec.Properties["egress"].Properties["profiles"].MaxItems; m == nil || *m != 8 {
+		t.Errorf("egress.profiles maxItems %v, want 8", m)
 	}
 	if p := spec.Properties["roomRef"].Pattern; p != "^[a-z2-7]{8}$" {
 		t.Errorf("roomRef pattern %q", p)
@@ -115,8 +115,8 @@ func TestAgentRunCRDKeepsTheXRDContract(t *testing.T) {
 	if got := enum(spec.Properties["effort"]); !slices.Equal(got, []string{`"low"`, `"medium"`, `"high"`}) {
 		t.Errorf("effort enum %v, want low, medium, high", got)
 	}
-	if got := enum(*spec.Properties["egress"].Properties["profiles"].Items.Schema); !slices.Equal(got, []string{`"pypi"`, `"npm"`, `"golang"`, `"crates"`, `"maven"`, `"node"`}) {
-		t.Errorf("egress.profiles enum %v", got)
+	if p := spec.Properties["egress"].Properties["profiles"].Items.Schema.Pattern; p != `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$` {
+		t.Errorf("egress.profiles pattern %q", p)
 	}
 	if got := enum(v.Schema.OpenAPIV3Schema.Properties["status"].Properties["phase"]); len(got) != 7 {
 		t.Errorf("status.phase enum %v", got)
