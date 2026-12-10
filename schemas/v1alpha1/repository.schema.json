@@ -632,6 +632,44 @@
               "minimum": 1,
               "type": "integer"
             },
+            "small": {
+              "additionalProperties": false,
+              "description": "Small configures the size-aware small lane (D4, D5, D6): mode (off, shadow, live; default shadow),\nmaxFiles (1..10; default 3), maxLines (1..500; default 50) and budget (light, standard; default light).",
+              "properties": {
+                "budget": {
+                  "description": "Budget narrows quick's tier for small-lane tasks: light (default) or standard.",
+                  "enum": [
+                    "light",
+                    "standard"
+                  ],
+                  "maxLength": 8,
+                  "type": "string"
+                },
+                "maxFiles": {
+                  "description": "MaxFiles is the maximum number of paths in ## Files for the size rule to hold (default 3, 1..10).",
+                  "maximum": 10,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxLines": {
+                  "description": "MaxLines is the maximum changed lines at the first diff before adding a reviewer (default 50, 1..500).",
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "mode": {
+                  "description": "Mode controls whether the size rule is off, shadow (default) or live.",
+                  "enum": [
+                    "off",
+                    "shadow",
+                    "live"
+                  ],
+                  "maxLength": 6,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
             "stepUp": {
               "description": "StepUp is whether a task of the repository steps up without asking: auto (the default), ask\n(the task waits with a \"run again deeper\" offer) or off.",
               "enum": [
