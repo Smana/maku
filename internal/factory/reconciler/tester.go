@@ -264,9 +264,20 @@ func (r *Reconciler) sandboxNote(ctx context.Context, t *v1alpha1.Task, s runs.S
 			return ""
 		}
 		var d checksDecl
-		l.Declared = raw != ""
-		if l.Declared && yaml.Unmarshal([]byte(raw), &d) == nil {
+		l.Declared = raw != "" && yaml.Unmarshal([]byte(raw), &d) == nil
+		if l.Declared {
 			l.CIOnly = d.CIOnly
+		}
+		outcome := t.Spec.Outcome
+		if outcome == "" {
+			outcome = "change"
+		}
+		if r.Metrics != nil {
+			if !l.Declared {
+				r.Metrics.ChecksSkipped(ctx, "undeclared", outcome, 1)
+			} else if len(l.CIOnly) > 0 {
+				r.Metrics.ChecksSkipped(ctx, "ci_only", outcome, len(l.CIOnly))
+			}
 		}
 	}
 	if l.Silent() {

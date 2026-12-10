@@ -6,7 +6,9 @@
 package runctl
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -61,10 +63,10 @@ type Config struct {
 	// GitSecret is a laptop's one PAT, which every role mounts (the chart admits it only with
 	// demoValues, v4 step 8 Q14). Empty, the product path: each run mounts its own Secret,
 	// <run name>-git, which the factory mints for its repository and role (D10).
-	GitSecret      string              `json:"gitSecret,omitempty"`
-	Broker         Broker              `json:"broker"`
-	Images         Images              `json:"images"`
-	EgressProfiles map[string][]string `json:"egressProfiles,omitempty"`
+	GitSecret      string                   `json:"gitSecret,omitempty"`
+	Broker         Broker                   `json:"broker"`
+	Images         Images                   `json:"images"`
+	EgressProfiles map[string]EgressProfile `json:"egressProfiles,omitempty"`
 	// InstallEgress is a check-enabled run's install set: hosts it reaches only while its toolchain
 	// installs, before the agent starts (GitHub egress tightening, 2026-11-26).
 	InstallEgress InstallEgress `json:"installEgress,omitzero"`
@@ -436,28 +438,98 @@ var installProfileHosts = map[string][]string{"maven": {"mise-java.jdx.dev"}}
 // installSpec names the design a warning points at.
 const installSpec = "docs/superpowers/specs/2026-11-26-github-egress-tightening-design.md"
 
+// EgressProfileKind values: when a profile's hosts are reachable (toolchain egress design D1).
+const (
+	// EgressProfileRun is open for the whole run (in EgressAnnotation / CNP).
+	EgressProfileRun = "run"
+	// EgressProfileInstall is open only during the install window (in EgressInstallAnnotation,
+	// never in EgressAnnotation; omitted in cilium mode, D6).
+	EgressProfileInstall = "install"
+)
+
+// MaxRunEgressProfiles is the most run-kind profiles one AgentRun may request (D1).
+const MaxRunEgressProfiles = 4
+
+// EgressProfile is one named egress profile in runctl's config (D1). It decodes either as a bare
+// list of hosts (kind "run", the legacy shape) or as an object {kind, hosts}.
+type EgressProfile struct {
+	Kind  string   `json:"kind,omitempty"`
+	Hosts []string `json:"hosts"`
+}
+
+// EffectiveKind is the profile's kind, defaulting empty to EgressProfileRun.
+func (p EgressProfile) EffectiveKind() string {
+	return cmp.Or(p.Kind, EgressProfileRun)
+}
+
+// UnmarshalJSON accepts either a JSON array of host strings (kind "run") or an object {kind, hosts}.
+func (p *EgressProfile) UnmarshalJSON(b []byte) error {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var hosts []string
+		if err := json.Unmarshal(trimmed, &hosts); err != nil {
+			return err
+		}
+		*p = EgressProfile{Kind: EgressProfileRun, Hosts: hosts}
+		return nil
+	}
+	type rawProfile struct {
+		Kind  string   `json:"kind,omitempty"`
+		Hosts []string `json:"hosts"`
+	}
+	var raw rawProfile
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	*p = EgressProfile{Kind: cmp.Or(raw.Kind, EgressProfileRun), Hosts: raw.Hosts}
+	return nil
+}
+
+// MarshalJSON writes a bare host list for run-kind profiles and an object for install-kind profiles.
+func (p EgressProfile) MarshalJSON() ([]byte, error) {
+	if p.EffectiveKind() == EgressProfileRun {
+		return json.Marshal(p.Hosts)
+	}
+	type rawProfile struct {
+		Kind  string   `json:"kind,omitempty"`
+		Hosts []string `json:"hosts"`
+	}
+	return json.Marshal(rawProfile(p))
+}
+
+// profileNameRE is the name pattern for egress profiles, matching AgentRunEgressProfile.
+var profileNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 // hostRE is a DNS name: what an install host must be (no port, no scheme).
 var hostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 
 // defaultProfiles are the composition's _EGRESS_PROFILES (crossplane-configuration v0.9.17) plus
-// RC7's Go archive host, minus GitHub's release and raw hosts, which only the install reaches.
-var defaultProfiles = map[string][]string{
+// RC7's Go archive host, minus GitHub's release and raw hosts (which only the install reaches), plus
+// the built-in install-only profiles (toolchain egress design D2).
+var defaultProfiles = map[string]EgressProfile{
 	// git and the forge API for the whole run; GitHub's release and raw hosts are defaultInstallHosts.
-	"github": {"github.com", "api.github.com"},
-	"pypi":   {"pypi.org", "files.pythonhosted.org"},
-	"npm":    {"registry.npmjs.org"},
+	"github": {Kind: EgressProfileRun, Hosts: []string{"github.com", "api.github.com"}},
+	"pypi":   {Kind: EgressProfileRun, Hosts: []string{"pypi.org", "files.pythonhosted.org"}},
+	"npm":    {Kind: EgressProfileRun, Hosts: []string{"registry.npmjs.org"}},
 	// vuln.go.dev is govulncheck's database. storage.googleapis.com is where proxy.golang.org redirects
 	// a large module's zip and a toolchain module (golang.org/toolchain, the go command's toolchain
 	// switch), both verified against sum.golang.org. The proxy matches a host, never a path, so the
 	// whole of it is open to a run with this profile, not only /proxy-golang-org-prod/: any public
 	// object on Google Cloud Storage, the same class of reach as pypi's files host.
-	"golang": {"proxy.golang.org", "sum.golang.org", "dl.google.com", "vuln.go.dev", "storage.googleapis.com"},
-	"crates": {"index.crates.io", "static.crates.io"},
+	"golang": {Kind: EgressProfileRun, Hosts: []string{"proxy.golang.org", "sum.golang.org", "dl.google.com", "vuln.go.dev", "storage.googleapis.com"}},
+	"crates": {Kind: EgressProfileRun, Hosts: []string{"index.crates.io", "static.crates.io"}},
 	// Developer review gap 2 (owner decision D2): Maven Central, and Gradle's plugin portal and
 	// distributions, which the Maven and Gradle wrappers download; Node's release host, where mise
 	// installs Node from. Reviewed by the platform; none is a GitHub host (Maku #742).
-	"maven": {"repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org"},
-	"node":  {"nodejs.org"},
+	"maven": {Kind: EgressProfileRun, Hosts: []string{"repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org"}},
+	"node":  {Kind: EgressProfileRun, Hosts: []string{"nodejs.org"}},
+	// Built-in install-only profiles (toolchain egress design D2): reachable only during the install
+	// window in kubernetes mode, never by the agent, and omitted in cilium mode (D6).
+	"terraform": {Kind: EgressProfileInstall, Hosts: []string{"releases.hashicorp.com", "registry.terraform.io"}},
+	"opentofu":  {Kind: EgressProfileInstall, Hosts: []string{"registry.opentofu.org"}},
+	"jsdelivr":  {Kind: EgressProfileInstall, Hosts: []string{"cdn.jsdelivr.net"}},
 }
 
 // The broker host must be the fully qualified service name: the pod's ndots:1 resolver
@@ -556,8 +628,25 @@ func (c Config) validate() error {
 	if len(c.Broker.Labels) == 0 {
 		errs = append(errs, errors.New("broker.labels: the CNP needs at least one to select the broker"))
 	}
-	if len(c.EgressProfiles["github"]) == 0 {
+	if len(c.EgressProfiles["github"].Hosts) == 0 {
 		errs = append(errs, errors.New("egressProfiles.github is required: every run clones from GitHub"))
+	} else if c.EgressProfiles["github"].EffectiveKind() != EgressProfileRun {
+		errs = append(errs, errors.New("egressProfiles.github must have kind \"run\""))
+	}
+	for name, ep := range c.EgressProfiles {
+		if !profileNameRE.MatchString(name) {
+			errs = append(errs, fmt.Errorf("egressProfiles.%s: name must match %s", name, profileNameRE.String()))
+		}
+		switch ep.EffectiveKind() {
+		case EgressProfileRun, EgressProfileInstall:
+		default:
+			errs = append(errs, fmt.Errorf("egressProfiles.%s: kind %q must be %q or %q", name, ep.Kind, EgressProfileRun, EgressProfileInstall))
+		}
+		for _, h := range ep.Hosts {
+			if !hostRE.MatchString(h) {
+				errs = append(errs, fmt.Errorf("egressProfiles.%s: %q is not a host name", name, h))
+			}
+		}
 	}
 	errs = append(errs, c.installEgress()...)
 	return errors.Join(errs...)
@@ -588,7 +677,7 @@ func (c Config) installEgress() []error {
 func (c Config) Warnings() []string {
 	var open []string
 	for _, h := range c.InstallEgress.Hosts {
-		if slices.Contains(c.EgressProfiles["github"], h) {
+		if slices.Contains(c.EgressProfiles["github"].Hosts, h) {
 			open = append(open, h)
 		}
 	}
@@ -725,10 +814,18 @@ func (c Config) Invalid(r *v1alpha1.AgentRun) string {
 	if why := invalidManifest(r); why != "" {
 		return why
 	}
+	runProfiles := 0
 	for _, p := range r.Spec.Egress.Profiles {
-		if _, ok := c.EgressProfiles[string(p)]; !ok {
+		ep, ok := c.EgressProfiles[string(p)]
+		if !ok {
 			return fmt.Sprintf("spec.egress.profiles: profile %q is not configured", p)
 		}
+		if ep.EffectiveKind() == EgressProfileRun {
+			runProfiles++
+		}
+	}
+	if runProfiles > MaxRunEgressProfiles {
+		return fmt.Sprintf("spec.egress.profiles: at most %d run profiles (got %d)", MaxRunEgressProfiles, runProfiles)
 	}
 	return ""
 }
@@ -782,13 +879,17 @@ func forgeAPIDenied(r *v1alpha1.AgentRun) bool {
 	return r.Annotations[runwatch.ForgeAPIAnnotation] == runwatch.ForgeAPIDeny
 }
 
-// FQDNs are the hosts the run may reach on 443: github, then its profiles, deduplicated, without
-// ForgeAPIHost for a run annotated forge-api: deny. Both the CNP and the egress proxy's
-// allow-list derive from it.
+// FQDNs are the hosts the run may reach on 443: github, then its run-kind profiles, deduplicated,
+// without ForgeAPIHost for a run annotated forge-api: deny. Install-kind profiles never enter FQDNs
+// (D1). Both the CNP and the egress proxy's allow-list derive from it.
 func (c Config) FQDNs(r *v1alpha1.AgentRun) []string {
-	out := slices.Clone(c.EgressProfiles["github"])
+	out := slices.Clone(c.EgressProfiles["github"].Hosts)
 	for _, p := range r.Spec.Egress.Profiles {
-		for _, h := range c.EgressProfiles[string(p)] {
+		ep := c.EgressProfiles[string(p)]
+		if ep.EffectiveKind() != EgressProfileRun {
+			continue
+		}
+		for _, h := range ep.Hosts {
 			out = addUnique(out, h)
 		}
 	}
@@ -799,8 +900,9 @@ func (c Config) FQDNs(r *v1alpha1.AgentRun) []string {
 }
 
 // InstallFQDNs are the hosts a check-enabled run reaches while its toolchain installs: the install
-// hosts, its hook profiles' hosts and the install-only hosts of the profiles it requests, less any the
-// run reaches for its whole run. A run without checks installs nothing and has none.
+// hosts, its hook profiles' hosts, the install-only hosts of requested run profiles, and (outside
+// cilium mode, D6) the hosts of requested install-kind profiles (D1), less any the run reaches for
+// its whole run. A run without checks installs nothing and has none.
 func (c Config) InstallFQDNs(r *v1alpha1.AgentRun) []string {
 	if !r.Spec.Loop.Checks {
 		return nil
@@ -816,13 +918,36 @@ func (c Config) InstallFQDNs(r *v1alpha1.AgentRun) []string {
 		add(h)
 	}
 	for _, p := range c.InstallEgress.HookProfiles {
-		for _, h := range c.EgressProfiles[p] {
+		for _, h := range c.EgressProfiles[p].Hosts {
 			add(h)
 		}
 	}
 	for _, p := range r.Spec.Egress.Profiles {
 		for _, h := range installProfileHosts[string(p)] {
 			add(h)
+		}
+		if c.NetworkPolicy != NetworkPolicyCilium {
+			if ep, ok := c.EgressProfiles[string(p)]; ok && ep.EffectiveKind() == EgressProfileInstall {
+				for _, h := range ep.Hosts {
+					add(h)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// OmittedInstallProfiles returns the install-kind profiles r requested that cilium mode leaves out
+// (D6): a CNP cannot narrow itself when the install window closes, so install profiles are not opened
+// in cilium mode.
+func (c Config) OmittedInstallProfiles(r *v1alpha1.AgentRun) []string {
+	if c.NetworkPolicy != NetworkPolicyCilium {
+		return nil
+	}
+	var out []string
+	for _, p := range r.Spec.Egress.Profiles {
+		if ep, ok := c.EgressProfiles[string(p)]; ok && ep.EffectiveKind() == EgressProfileInstall {
+			out = append(out, string(p))
 		}
 	}
 	return out

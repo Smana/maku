@@ -435,6 +435,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 			om.Annotations[EgressInstallAnnotation] = hostPorts443(install)
 			harness.Env = append(harness.Env, installEnv(c)...)
 		}
+	} else if omitted := c.OmittedInstallProfiles(r); len(omitted) > 0 {
+		// D6: cilium mode leaves install-kind profiles out; tell the harness so prefetch reports why.
+		harness.Env = append(harness.Env, corev1.EnvVar{Name: "EGRESS_INSTALL_OMITTED", Value: strings.Join(omitted, ",")})
 	}
 	var rc *string
 	if c.RuntimeClassName != "" {

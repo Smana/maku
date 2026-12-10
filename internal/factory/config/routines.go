@@ -457,8 +457,8 @@ func routineShapeProblems(name string, rt RoutineSpec, c *Config) []string {
 		}
 	}
 	for i, p := range rt.Egress {
-		if !slices.Contains(EgressProfiles, p) || slices.Index(rt.Egress, p) != i {
-			bad("egress %q is not one of %v, or is listed twice", p, EgressProfiles)
+		if _, ok := c.EgressProfileKind(p); !ok || slices.Index(rt.Egress, p) != i {
+			bad("egress %q is not a configured egress profile, or is listed twice", p)
 		}
 	}
 	return out
@@ -580,8 +580,8 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		}
 	}
 	for i, p := range b.Egress {
-		if !slices.Contains(EgressProfiles, p) || slices.Index(b.Egress, p) != i {
-			return refuse(ReasonInvalid, "routine %s: egress %q is not one of %v, or is listed twice", name, p, EgressProfiles)
+		if _, ok := c.EgressProfileKind(p); !ok || slices.Index(b.Egress, p) != i {
+			return refuse(ReasonInvalid, "routine %s: egress %q is not a configured egress profile, or is listed twice", name, p)
 		}
 	}
 
@@ -754,8 +754,8 @@ func ValidateDisabledRoutineBinding(b RoutineBinding, checks Checks, cfgCtx *Con
 		}
 	}
 	for i, p := range b.Egress {
-		if !slices.Contains(EgressProfiles, p) || slices.Index(b.Egress, p) != i {
-			return fmt.Sprintf("routine %s: egress %q is not one of %v, or is listed twice", b.Name, p, EgressProfiles)
+		if _, ok := cfgCtx.EgressProfileKind(p); !ok || slices.Index(b.Egress, p) != i {
+			return fmt.Sprintf("routine %s: egress %q is not a configured egress profile, or is listed twice", b.Name, p)
 		}
 		if !slices.Contains(checks.Egress, p) {
 			return fmt.Sprintf("routine %s: egress %q is not in repository checks.egress", b.Name, p)

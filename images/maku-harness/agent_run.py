@@ -846,10 +846,10 @@ NOTE_MAX = 280
 CHECKS_SKIPS = {"deadline", "no result", "unreadable result"}
 CHECKS_RESULTS = {"pass", "fail", "timeout", "skip"}
 CHECKS_SPAN, INSTALL_SPAN = "agent-run.checks", "agent-run.checks.install"
-# The install phase: agent-checks --install's two bounds (tools, then hook environments) and a margin;
+# The install phase: agent-checks --install's three bounds (tools, hook environments, prefetch) and a margin;
 # then the close's check: the egress proxy's check host, never dialled, answers for the pod's own
 # install set (409 open, 403 closed), so the check never reads as a download the alert is for.
-INSTALL_PHASE_S = 660
+INSTALL_PHASE_S = 960
 SELF_CHECK_HOST, SELF_CHECK_S = "install-check.maku.invalid:443", 10
 BOOT_SPAN, CLONE_SPAN = "agent-run.boot", "agent-run.clone"
 

@@ -25,8 +25,12 @@ possible. Without them, a run still opens a pull request, but nothing in the san
 
 The platform team grants the registries on the repository's `Repository` object
 ([`checks`]({{< relref "/docs/reference/config.md" >}})); your files never name a host. GitHub's
-release downloads are open only while the sandbox installs your pinned tools, before the agent
-starts (with `maven`, so is `mise-java.jdx.dev`, where mise looks up Java versions): a tool the agent tries to download later is refused, so pin it in `mise.toml`.
+release downloads and any install-only allow-lists (`terraform`, `opentofu`, `jsdelivr`, or
+operator-defined chart host sets) are open only while the sandbox installs your pinned tools and runs
+`prefetch`, before the agent starts (with `maven`, so is `mise-java.jdx.dev`, where mise looks up
+Java versions): a tool or artefact the agent tries to download later is refused, so pin tools in
+`mise.toml` and warm caches in `prefetch`. Install-only allow-lists require `kubernetes` network
+mode; in `cilium` mode they are omitted and `prefetch` notes that install hosts are unavailable.
 
 ### Services your tests need {#services}
 
@@ -71,6 +75,7 @@ ciOnly:
 |---|---|
 | `steps` | Up to 32 steps, each run with `bash -c` in the repository's root. `ci` names the CI check the step stands for. `stopOnFailure` skips the later steps when this one fails. Optional `paths` is a list of RE2 regular expressions matched against paths changed since the merge-base (plus uncommitted tracked changes): when set, the step runs only if at least one pattern matches; when omitted, the step always runs. Pass `agent-checks --all` to run every step regardless of `paths` |
 | `tools` | The `mise.toml` tools the steps need |
+| `prefetch` | Optional list of up to 16 commands run during the install phase after `mise install`, from a detached worktree of the default branch, while install-only hosts are open (for example `terraform init -backend=false` or `go mod download`). Shared caches (`TF_PLUGIN_CACHE_DIR`, `HELM_CACHE_HOME`, `HUGO_CACHEDIR`, `GOPATH`, `XDG_CACHE_HOME`) live under `/workspace/.toolchain`. An artefact changed by the branch is reported as `changed_by_branch` and verified by CI |
 | `definedBy` | Files that change how the checks behave. Touching one disables `paths` selection so every step runs, and marks the result unverified until CI runs |
 | `ciOnly` | What the sandbox cannot run, and why. Each entry has exactly `check`, `part` and `why` |
 | `tests` | Where a tester may write tests first (`paths`, `runner`); optional |

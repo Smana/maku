@@ -701,5 +701,104 @@ class SharedCorpusTest(unittest.TestCase):
                         self.assertTrue(failed, f"expected {fname} to be refused")
 
 
+class PrefetchAndReasonsTest(Rig):
+    def run_json(self, *argv):
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = agent_checks.main(["--json", *argv])
+        return code, json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def test_prefetch_runs_from_default_branch_worktree_and_shares_cache(self):
+        # Plant a file on the default branch, then modify it on the agent's branch.
+        self.write(self.repo, "marker.txt", "from-default-branch\n")
+        sh(self.repo, *self.git, "add", "marker.txt")
+        sh(self.repo, *self.git, "commit", "-qm", "base marker")
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+prefetch:
+  - 'cat marker.txt > "$TF_PLUGIN_CACHE_DIR/cached.txt"'
+steps:
+  - {name: check, run: 'grep -qx from-default-branch "$TF_PLUGIN_CACHE_DIR/cached.txt"', ci: validate}
+"""
+        self.base_declares(decl)
+        # Agent modifies marker.txt in its work tree; prefetch must NOT see this change.
+        self.commit("marker.txt", "planted-by-agent\n")
+        code, lines = self.run_checks("--install")
+        self.assertEqual(code, 0, self.text(lines))
+        self.assertIn("agent-checks: toolchain ready", self.text(lines))
+        code, res = self.run_json()
+        self.assertEqual(code, 0)
+        self.assertEqual(res["steps"][0]["result"], "pass")
+
+    def test_prefetch_is_bounded_and_failure_marks_install_incomplete(self):
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+prefetch:
+  - 'sleep 30'
+steps:
+  - {name: check, run: "echo ok", ci: validate}
+"""
+        self.base_declares(decl)
+        with mock.patch.object(agent_checks, "INSTALL_S", 0.3), mock.patch.object(agent_checks, "HEARTBEAT_S", 0.1):
+            code, lines = self.run_checks("--install")
+        self.assertEqual(code, 1)
+        self.assertIn("prefetch stopped", self.text(lines))
+        self.assertIn("toolchain incomplete: prefetch", self.text(lines))
+
+    def test_prefetch_reports_cilium_mode_when_install_profiles_omitted(self):
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+prefetch:
+  - 'exit 99'
+steps:
+  - {name: check, run: "echo ok", ci: validate}
+"""
+        self.base_declares(decl)
+        self.env["EGRESS_INSTALL_OMITTED"] = "terraform"
+        code, lines = self.run_checks("--install")
+        self.assertEqual(code, 0)
+        self.assertIn("install hosts not available in cilium mode", self.text(lines))
+
+    def test_changed_by_branch_and_closed_skipped_check_reasons(self):
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+prefetch:
+  - 'true'
+steps:
+  - {name: tf-validate, run: "echo 'Error: 403 install_closed'; exit 1", ci: validate}
+ciOnly:
+  - {check: integration, part: docker suite, why: no docker under gVisor}
+"""
+        self.base_declares(decl)
+        self.write(self.repo, ".terraform.lock.hcl", "# bumped\n")
+        sh(self.repo, *self.git, "add", ".terraform.lock.hcl")
+        sh(self.repo, *self.git, "commit", "-qm", "bump provider")
+        code, res = self.run_json()
+        self.assertEqual(code, 1)
+        step = res["steps"][0]
+        self.assertEqual(step.get("reasonCode"), "changed_by_branch")
+        self.assertIn("artefact not prefetched: .terraform.lock.hcl (changed by this branch; CI checks it)", step.get("reason", ""))
+        reasons = {(r["part"], r["reason"]) for r in res["skippedChecks"]}
+        self.assertIn(("tf-validate", "changed_by_branch"), reasons)
+        self.assertIn(("integration: docker suite", "ci_only"), reasons)
+
+    def test_host_unreachable_reason_without_manifest_change(self):
+        decl = """version: 1
+timeoutMinutes: 2
+tools: []
+steps:
+  - {name: helm, run: "echo 'Error: proxyconnect 403 not_allowed'; exit 1", ci: validate}
+"""
+        self.base_declares(decl)
+        code, res = self.run_json()
+        self.assertEqual(code, 1)
+        self.assertEqual(res["steps"][0].get("reasonCode"), "host_unreachable")
+        self.assertIn({"part": "helm", "reason": "host_unreachable"}, res["skippedChecks"])
+
+
 if __name__ == "__main__":
     unittest.main()

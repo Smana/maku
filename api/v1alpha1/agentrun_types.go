@@ -218,17 +218,19 @@ type AgentRunBudget struct {
 	MaxMinutes int64 `json:"maxMinutes,omitempty"`
 }
 
-// AgentRunEgress adds package registries to the always-on github profile.
+// AgentRunEgress adds package registries or install-only host sets to the always-on github profile.
 type AgentRunEgress struct {
 	// +kubebuilder:default={}
-	// +kubebuilder:validation:MaxItems=4
+	// +kubebuilder:validation:MaxItems=8
 	// +listType=set
 	// +optional
 	Profiles []AgentRunEgressProfile `json:"profiles,omitempty"`
 }
 
-// AgentRunEgressProfile is one registry profile; github is not one, it is always on.
-// +kubebuilder:validation:Enum=pypi;npm;golang;crates;maven;node
+// AgentRunEgressProfile is one egress profile name defined by runctl; github is not one, it is always on.
+// +kubebuilder:validation:MinLength=1
+// +kubebuilder:validation:MaxLength=63
+// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`
 type AgentRunEgressProfile string
 
 // AgentRunStatus is what runwatch and the factory read (C3), as the composition writes it.

@@ -166,6 +166,7 @@ type metrics interface {
 	RunPhase(ctx context.Context, role, phase string, d time.Duration)
 	RunStep(ctx context.Context, role, model string, seconds float64)
 	CheckRuns(ctx context.Context, role string, n int)
+	ChecksSkipped(ctx context.Context, reason, outcome string, n int)
 	TimeToReady(ctx context.Context, workflow, size string, d time.Duration)
 	TimeToMerge(ctx context.Context, workflow, size, how string, d time.Duration)
 	ScopeBounce(ctx context.Context, class, exit string)

@@ -232,8 +232,12 @@ namespace). Its guarantees:
   opens in `cilium` mode. The run-pod policy refuses any change to it after create. The proxy allows
   a `host:port` only on an exact match.
 - **The install set closes before the agent starts.** A check-enabled run's pod also carries
-  `maku.ogenki.io/egress-install` (GitHub's release hosts) and a deadline,
-  `maku.ogenki.io/egress-install-until`. The proxy allows those hosts until the deadline, or until
+  `maku.ogenki.io/egress-install` (GitHub's release hosts, hook registries, and any requested
+  install-only allow-lists) and a deadline, `maku.ogenki.io/egress-install-until`. Operator-defined
+  and built-in install-only allow-lists (`kind: install` in `runController.egressProfiles`; built-in:
+  `terraform`, `opentofu`, `jsdelivr`) appear only in `maku.ogenki.io/egress-install`, never in
+  `maku.ogenki.io/egress`, and are omitted in `cilium` mode (where a CNP cannot narrow on close).
+  The proxy allows those hosts until the deadline, or until
   the pod's own harness sends `POST /v1/close-install` with its pod UID, whichever comes first. The
   proxy records the close on the pod as `maku.ogenki.io/egress-install-closed: "true"`, so every
   replica keeps it, across restarts. A pod can close only its own set, and nothing reopens one: the

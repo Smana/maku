@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,20 @@ func TestAReadyRepositoryNeedsNoNote(t *testing.T) {
 	start(t, g)
 	if c := startComments(g); len(c) != 1 || strings.Contains(c[0], "CI is the judge") {
 		t.Fatalf("%q", c)
+	}
+}
+
+// D7, D8: an undeclared repository (agent-checks exit 2) gets the onboarding note and is counted.
+func TestAnUndeclaredRepositoryGetsTheOnboardingNote(t *testing.T) {
+	g := checkedRig(t)
+	start(t, g)
+	c := startComments(g)
+	if len(c) != 1 || !strings.Contains(c[0], "declares no agent checks") ||
+		!strings.Contains(c[0], "make-a-repository-ready") || !strings.Contains(c[0], "CI is the judge") {
+		t.Fatalf("%q", c)
+	}
+	if !slices.Contains(g.metrics.recorded, "checks_skipped undeclared change 1") {
+		t.Fatalf("expected checks_skipped undeclared change 1 in metrics, got %v", g.metrics.recorded)
 	}
 }
 

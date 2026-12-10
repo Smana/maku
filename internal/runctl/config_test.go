@@ -61,12 +61,17 @@ func run(name string, mut ...func(*v1alpha1.AgentRun)) *v1alpha1.AgentRun {
 
 func TestLoadConfigDefaultsTheEgressProfiles(t *testing.T) {
 	c := testConfig(t)
-	if got := c.EgressProfiles["github"]; len(got) != 2 || got[0] != "github.com" {
+	if got := c.EgressProfiles["github"].Hosts; len(got) != 2 || got[0] != "github.com" {
 		t.Fatalf("github profile %v", got)
 	}
 	for _, p := range []string{"pypi", "npm", "golang", "crates", "maven", "node"} {
-		if len(c.EgressProfiles[p]) == 0 {
-			t.Errorf("profile %s missing", p)
+		if ep := c.EgressProfiles[p]; len(ep.Hosts) == 0 || ep.EffectiveKind() != EgressProfileRun {
+			t.Errorf("run profile %s: %+v", p, ep)
+		}
+	}
+	for _, p := range []string{"terraform", "opentofu", "jsdelivr"} {
+		if ep := c.EgressProfiles[p]; len(ep.Hosts) == 0 || ep.EffectiveKind() != EgressProfileInstall {
+			t.Errorf("install profile %s: %+v", p, ep)
 		}
 	}
 }
@@ -79,12 +84,12 @@ func TestTheMavenAndNodeProfiles(t *testing.T) {
 		"maven": {"repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org"},
 		"node":  {"nodejs.org"},
 	} {
-		if got := c.EgressProfiles[p]; !slices.Equal(got, want) {
+		if got := c.EgressProfiles[p].Hosts; !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", p, got, want)
 		}
 	}
-	for p, hosts := range c.EgressProfiles {
-		for _, h := range hosts {
+	for p, ep := range c.EgressProfiles {
+		for _, h := range ep.Hosts {
 			if p != "github" && (strings.Contains(h, "github") || strings.Contains(h, "githubusercontent")) {
 				t.Errorf("profile %s names the GitHub host %s", p, h)
 			}
@@ -271,10 +276,69 @@ func TestLoadConfigDefaultsTheLightAlias(t *testing.T) {
 // The golang profile reaches govulncheck's database and the storage proxy.golang.org redirects large
 // module zips and toolchain modules to (gcp-0, 2026-11-27: govulncheck and a toolchain switch refused).
 func TestGolangProfileReachesTheVulnDBAndTheModuleStorage(t *testing.T) {
-	got := testConfig(t).EgressProfiles["golang"]
+	got := testConfig(t).EgressProfiles["golang"].Hosts
 	for _, h := range []string{"proxy.golang.org", "sum.golang.org", "dl.google.com", "vuln.go.dev", "storage.googleapis.com"} {
 		if !slices.Contains(got, h) {
 			t.Errorf("golang profile lacks %s: %v", h, got)
+		}
+	}
+}
+
+func TestInstallProfileConfigAndRunCap(t *testing.T) {
+	c, err := cfgFrom(t, goodConfig+`egressProfiles:
+  github: [github.com, api.github.com]
+  pypi: [pypi.org]
+  npm: [registry.npmjs.org]
+  golang: [proxy.golang.org]
+  crates: [index.crates.io]
+  node: [nodejs.org]
+  anr-charts:
+    kind: install
+    hosts: [charts.example.com, helm.example.org]
+  terraform:
+    kind: install
+    hosts: [releases.hashicorp.com, registry.terraform.io]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ep := c.EgressProfiles["anr-charts"]; ep.EffectiveKind() != EgressProfileInstall || !slices.Equal(ep.Hosts, []string{"charts.example.com", "helm.example.org"}) {
+		t.Fatalf("anr-charts: %+v", ep)
+	}
+	// 4 run profiles + 2 install profiles is admitted (D1: cap counts run profiles only).
+	okRun := checksRun(func(r *v1alpha1.AgentRun) {
+		r.Spec.Egress.Profiles = []v1alpha1.AgentRunEgressProfile{"pypi", "npm", "golang", "crates", "anr-charts", "terraform"}
+	})
+	if why := c.Invalid(okRun); why != "" {
+		t.Fatalf("4 run + 2 install refused: %s", why)
+	}
+	// 5 run profiles is refused.
+	tooManyRun := checksRun(func(r *v1alpha1.AgentRun) {
+		r.Spec.Egress.Profiles = []v1alpha1.AgentRunEgressProfile{"pypi", "npm", "golang", "crates", "node"}
+	})
+	if why := c.Invalid(tooManyRun); !strings.Contains(why, "at most 4 run profiles") {
+		t.Fatalf("5 run profiles: got %q", why)
+	}
+	// Bad profile configs are refused at load.
+	for name, body := range map[string]string{
+		"bad kind": `egressProfiles:
+  github: [github.com, api.github.com]
+  bad: {kind: maybe, hosts: [example.com]}
+`,
+		"github install": `egressProfiles:
+  github: {kind: install, hosts: [github.com]}
+`,
+		"unknown field": `egressProfiles:
+  github: [github.com, api.github.com]
+  bad: {kind: install, hosts: [example.com], extra: true}
+`,
+		"bad host": `egressProfiles:
+  github: [github.com, api.github.com]
+  bad: {kind: install, hosts: ["https://example.com"]}
+`,
+	} {
+		if _, err := cfgFrom(t, goodConfig+body); err == nil {
+			t.Errorf("%s: want error, got nil", name)
 		}
 	}
 }
