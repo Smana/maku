@@ -51,6 +51,7 @@ func TestTaskFactsValidate(t *testing.T) {
 		"commit without approver":  {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedCommit: "abc"}}, "approvedBy"},
 		"stale without approver":   {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovalStale: ApprovalOlderCommit}}, "approvedBy"},
 		"stale cause unknown":      {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, ApprovedBy: "smana", ApprovalStale: "yes"}}, "approvalStale"},
+		"evidence comment bad url": {TaskFacts{Phase: "AwaitingHuman", PR: &PRFact{Number: 1, URL: prURL, EvidenceComment: "https://evil.example/pull/1#issuecomment-1"}}, "evidenceComment"},
 		"negative used":            {TaskFacts{Phase: "Queued", Spend: &SpendFact{UsedMicroUSD: -1}}, "usedMicroUSD"},
 		"negative limit":           {TaskFacts{Phase: "Queued", Spend: &SpendFact{LimitMicroUSD: -1}}, "limitMicroUSD"},
 		"negative run":             {TaskFacts{Phase: "Queued", Run: &RunFact{ID: "r", MicroUSD: -1}}, "microUSD"},

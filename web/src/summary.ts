@@ -79,6 +79,11 @@ export interface CoordinationFlow { planVersion: number; planHash: string; nodes
 // its steps and its acceptance checks.
 export interface ProposedPlan { task: string; touches?: string[]; steps?: string[]; acceptance?: { check: string; proves: string }[] }
 
+export interface EvidenceCheckStep { name: string; result: string; seconds: number; ci: string; reason?: string }
+export interface EvidenceChecks { round: number; seconds: number; skipped?: string; steps?: EvidenceCheckStep[] }
+export interface EvidenceShot { run: string; count: number }
+export interface Evidence { head?: string; checks?: EvidenceChecks; stale?: string; shots?: EvidenceShot[]; comment?: string }
+
 export interface Summary {
   apiVersion: "summary/v1";
   room: string;
@@ -128,6 +133,8 @@ export interface Summary {
       classes?: { name: string; mode: string; adopted?: boolean }[];
       mergedHow?: "class" | "approved"; truncated?: boolean; how: string; decision?: string;
     };
+    // Folded sandbox checks and per-run screenshot counts for the PR's head (evidence.ts renders it).
+    evidence?: Evidence;
   };
   // A hold (N3): a factory task waits on the viewer's hold on this room; id is its wait reason.
   runs?: { id: string; role: string; provenance?: { servedModels?: string[] } }[]; // the task's run history, oldest first
@@ -177,7 +184,7 @@ export function changesSummary(e: RoomEvent): boolean {
   switch (e.type) {
     case "state_changed": return kind === "task" || kind === "room_phase" || kind === "limit" || kind === "run_phase" || kind === "queued_removed" || kind === "queued_consumed";
     case "message": return e.actor?.kind === "human" || e.payload?.delivery === "queued" || kind === "progress" || kind === "checks_result" || kind === "review_verdict" || kind === "judge_verdict" || kind === "task_amended";
-    case "handoff": case "participant": return true;
+    case "handoff": case "participant": case "screenshot": return true;
     case "approval_requested": case "approval_decided": return true;
   }
   return false;

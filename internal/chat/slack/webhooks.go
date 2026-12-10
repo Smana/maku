@@ -213,6 +213,17 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return "error"
 		}
 		return "posted"
+	case "room.pr_opened":
+		var checks string
+		if a.Broker != nil {
+			checks = a.taskSummary(ctx, e.Room).Status.Evidence.ChecksLine()
+		}
+		text := chat.PROpenedLine(cmp.Or(e.Repo, th.Repository), e.PR, checks)
+		if _, err := a.Slack.Post(ctx, th.Channel, th.TS, text, nil); err != nil {
+			a.log().Warn("slack post failed", "room", e.Room, "err", err)
+			return "error"
+		}
+		return "posted"
 	case "room.stepped_up":
 		// ClassChanged: one line in the thread, no mention.
 		if !a.stepped.add(e.Room) {

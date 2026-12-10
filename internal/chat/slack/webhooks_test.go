@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/chat"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
 	"github.com/Smana/maku/internal/webhook"
 )
@@ -588,6 +589,34 @@ func TestPROpenedLinksFromTheThreadsRepository(t *testing.T) {
 	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","pr":7}`)
 	if p := rig.posts(); len(p) != 1 || !strings.Contains(p[0].text, "https://github.com/Smana/ai-native-ref/pull/7") {
 		t.Fatalf("the PR line is not a link: %+v", p)
+	}
+}
+
+// Spec D12: room.pr_opened appends the folded sandbox check counts from summary/v1's status.evidence.
+func TestPROpenedIncludesEvidenceCheckCounts(t *testing.T) {
+	rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2})
+	sum := answerSummary()
+	sum.Status.Evidence = &summary.Evidence{
+		Head: "a1b2c3d400000000000000000000000000000000",
+		Checks: &summary.EvidenceChecks{
+			Round: 1,
+			Steps: []summary.EvidenceCheckStep{
+				{Name: "kustomize", Result: "pass", CI: "validate/kustomize"},
+				{Name: "lint", Result: "pass", CI: "validate/lint"},
+				{Name: "docs", Result: "skip", CI: "validate/docs"},
+			},
+		},
+	}
+	rig.app.Broker = feedBroker{BrokerAPI: rig.broker, task: taskFromSummary(sum, roomview.ChangeSet{})}
+	rig.threads.put("aaaaaaaa", Thread{Channel: "C03", TS: "1729.0001", Repository: "Smana/ai-native-ref"})
+	rig.webhook(`{"type":"room.pr_opened","room":"aaaaaaaa","pr":7}`)
+	p := rig.posts()
+	if len(p) != 1 {
+		t.Fatalf("posts = %+v, want 1", p)
+	}
+	want := "Pull request #7 opened: https://github.com/Smana/ai-native-ref/pull/7 · checks 2 pass, 1 skip on a1b2c3d"
+	if p[0].text != want {
+		t.Fatalf("post text = %q, want %q", p[0].text, want)
 	}
 }
 

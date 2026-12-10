@@ -874,6 +874,17 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .policy > summary { cursor: pointer; color: var(--muted-foreground); }
 .policy p { margin: 4px 0 0; }
 .policy ul { margin: 2px 0 0; padding-left: 18px; }
+.evidence { overflow-wrap: anywhere; font-size: var(--text-small); }
+.evidence > summary { cursor: pointer; color: var(--muted-foreground); }
+.evidence p { margin: 4px 0 0; }
+.evidence-steps { width: 100%; border-collapse: collapse; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.evidence-steps th, .evidence-steps td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border); }
+.evidence-steps th { color: var(--muted-foreground); font-weight: 500; }
+.evidence-result { font-weight: 500; }
+.evidence-result-pass { color: var(--success-text); }
+.evidence-result-fail, .evidence-result-timeout { color: var(--destructive-text); }
+.evidence-result-skip { color: var(--muted-foreground); }
+.evidence-stale { color: var(--warning-foreground); }
 .raw-events { margin-top: 8px; }
 .raw-events > summary { cursor: pointer; padding: 4px 0; }
 /* Until the first frame (P9): three message shapes, pulsing where motion is welcome. */

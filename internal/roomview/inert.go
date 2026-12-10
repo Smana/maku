@@ -143,7 +143,7 @@ var roomPath = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
 // allowed reports whether url is one the broker builds: a room page on the rooms base, with an
 // optional fragment, or an issue or pull request on GitHub.
 func allowed(url string, o Options) bool {
-	if envelope.GitHubURL(url) {
+	if envelope.GitHubURL(url) || envelope.GitHubPRCommentURL(url) {
 		return true
 	}
 	base := strings.TrimRight(o.Rooms, "/")

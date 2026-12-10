@@ -185,12 +185,17 @@ func issueURL(repository string, issue int) (string, bool) {
 }
 
 // PROpenedLine is room.pr_opened's thread line: the pull request's link when the thread row's
-// repository builds one, the plain line otherwise.
-func PROpenedLine(repository string, pr int) string {
+// repository builds one, the plain line otherwise, plus optional closed-vocabulary check counts
+// from summary/v1's status.evidence (e.g. "checks 9 pass, 2 skip on a1b2c3d").
+func PROpenedLine(repository string, pr int, checks ...string) string {
+	base := "Pull request #" + strconv.Itoa(pr) + " opened."
 	if u, ok := PRURL(repository, pr); ok {
-		return "Pull request #" + strconv.Itoa(pr) + " opened: " + u
+		base = "Pull request #" + strconv.Itoa(pr) + " opened: " + u
 	}
-	return "Pull request #" + strconv.Itoa(pr) + " opened."
+	if len(checks) > 0 && checks[0] != "" {
+		return base + " · " + checks[0]
+	}
+	return base
 }
 
 // The forge.push card's fixed words: its title, its two buttons and where a read-only card sends the

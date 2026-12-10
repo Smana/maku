@@ -34,6 +34,12 @@ func TestProjector_InteractivePROpenedHasClickableURL(t *testing.T) {
 	if _, ok := PRURL("acme/widgets", 0); ok {
 		t.Error("PR 0 has a URL")
 	}
+	if got := PROpenedLine("acme/widgets", 42, "checks 9 pass, 2 skip on a1b2c3d"); got != "Pull request #42 opened: https://github.com/acme/widgets/pull/42 · checks 9 pass, 2 skip on a1b2c3d" {
+		t.Fatalf("PROpenedLine with checks = %q", got)
+	}
+	if got := PROpenedLine("", 42, "checks 2 pass on a1b2c3d"); got != "Pull request #42 opened. · checks 2 pass on a1b2c3d" {
+		t.Fatalf("PROpenedLine plain with checks = %q", got)
+	}
 }
 
 // TestProjector_SocketModePushApprovalRendersReadOnlyLink (SS4 / AC4): under Socket Mode, with

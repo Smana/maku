@@ -603,6 +603,8 @@ type PRFact struct {
 	ApprovedBy     string `json:"approvedBy,omitempty"`
 	ApprovedCommit string `json:"approvedCommit,omitempty"`
 	ApprovalStale  string `json:"approvalStale,omitempty"`
+	// EvidenceComment is the factory's per-head Evidence PR comment URL, when posted.
+	EvidenceComment string `json:"evidenceComment,omitempty"`
 }
 
 // Why a shown approval is stale (PRFact.ApprovalStale): it is of an older commit than the head, or
@@ -650,8 +652,13 @@ func ValidLogin(s string) bool {
 
 var githubURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/(issues|pull)/[0-9]+$`)
 
+var githubPRCommentURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/pull/[0-9]+#issuecomment-[0-9]+$`)
+
 // GitHubURL reports whether s is the URL of a github.com issue or pull request.
 func GitHubURL(s string) bool { return githubURL.MatchString(s) }
+
+// GitHubPRCommentURL reports whether s is the URL of a github.com pull request comment.
+func GitHubPRCommentURL(s string) bool { return githubPRCommentURL.MatchString(s) }
 
 // validate is deliberately loose where the factory can produce it: an EndedAt without StartedAt,
 // an Outcome without EndedAt, and (in SpendFact) Used above Limit, a cap overrun.
@@ -697,6 +704,8 @@ func (f TaskFacts) Validate() error {
 		return errors.New("task facts: the PR's approvedCommit is a commit id")
 	case f.PR != nil && f.PR.ApprovalStale != "" && f.PR.ApprovalStale != ApprovalOlderCommit && f.PR.ApprovalStale != ApprovalBeforeRunsEnded:
 		return errors.New("task facts: the PR's approvalStale is older_commit or before_runs_ended")
+	case f.PR != nil && f.PR.EvidenceComment != "" && !GitHubPRCommentURL(f.PR.EvidenceComment):
+		return errors.New("task facts: the PR's evidenceComment is a github.com pull request comment")
 	case f.Origin != "" && !ValidID(f.Origin):
 		return errors.New("task facts: the origin is a room id")
 	case f.ChatAct != nil && (!slices.Contains(ChatActKinds(), f.ChatAct.Kind) || !ValidProof(f.ChatAct.Proof)):

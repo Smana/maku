@@ -11,6 +11,7 @@ import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./c
 import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
+import { renderEvidence } from "./evidence";
 import { renderPolicy } from "./policy";
 import { renderProfile } from "./profile";
 import { changesSummary, fetchSummary, focusApproval, renderNotes, type Summary } from "./summary";
@@ -57,6 +58,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // The blocks and the error line are separate, so a failed refresh adds a line and
   // keeps what the page already shows. No aria-live: a rebuild would re-read every block.
   const blocks = document.createElement("div");
+  const evidenceBlock = document.createElement("div");
   const policyBlock = document.createElement("div");
   const profileBlock = document.createElement("div");
   const lessonsBlock = document.createElement("div");
@@ -65,7 +67,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, policyBlock, profileBlock, lessonsBlock, skillsBlock, summaryError);
+  lead.append(blocks, evidenceBlock, policyBlock, profileBlock, lessonsBlock, skillsBlock, summaryError);
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
@@ -292,6 +294,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         stopControl.setSummary(sum);
         refreshStrip(sum); // a strip that throws leaves the notes as they were
         renderNotes(blocks, sum);
+        renderEvidence(evidenceBlock, sum, (run) => { void runView.select(run, true); });
         renderPolicy(policyBlock, sum);
         renderProfile(profileBlock, sum);
         showRail(sum);
@@ -316,7 +319,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     if (landed) return;
     let id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-    if (id.startsWith("run=")) return; // the run view's, not an approval
+    if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
     if (id) landed = focusApproval(id.replace(/^approval-/, ""));
   };
   const onHash = () => { landed = false; land(); };
