@@ -34,7 +34,8 @@ human-authored pull request changes it. Source: `internal/factory/config/config.
 | `roomsURL` | `https://<host>` of the rooms UI, linked in comments | Required |
 | `broker` | `url` (https only), `caFile`, `tokenFile` | Required |
 | `github` | `appIDFile`, `privateKeyFile`; `mergerAppIDFile`, `mergerKeyFile` (both or neither; required once a class is live or shadow; equal to `appIDFile`, the merger is folded into the factory App and every `merge.mergerLogin` must be `factoryLogin`); `agentsAppIDFile`, `agentsKeyFile` (both or neither: the agents App, over the `runTokens.appIDFile` and `privateKeyFile` aliases, which may not name another App). Each App's permissions: [GitHub Apps]({{< relref "/docs/install/github-apps.md" >}}) | Required |
-| `poll` | `issues`, `tasks`, `meter`: durations such as `"60s"` | Required, positive |
+| `poll` | `issues`, `tasks`, `meter` (required, positive durations such as `"60s"`); `unserved` (optional duration for the unserved-label poller; `"0s"` turns it off) | `unserved`: `10m` |
+| `unserved` | `{label, maxRepositories}`: factory-wide trigger label watched on installed-but-unserved repositories and served repositories with no `.github/agent-factory.yaml` fence, and the installation repository cap above which the poller turns itself off with one warning | `label: factory/ready`, `maxRepositories: 50` |
 | `defaults` | `dataClass`, `predictedClass` (`template` and `tier` were removed: a workflow names them) | Required |
 | `triage` | `controlPercent` (0–100); every task takes the static `standard` tier (`classifierURL` was removed) | Required |
 | `tiers` | Exactly `light`, `standard`, `frontier`; see [Triage]({{< relref "/docs/concepts/factory.md#triage-tiers-templates-classes" >}}) | `runUSD`, `taskUSD` from the token caps when `meter.prices` is set |

@@ -32,6 +32,8 @@ const (
 	refreshBefore = 5 * time.Minute
 	// maxAuthReply bounds an installation or token reply: a few hundred bytes in practice.
 	maxAuthReply = 64 << 10
+	// maxListReply bounds one paginated reply of GET /app/installations or GET /installation/repositories.
+	maxListReply = 4 << 20
 )
 
 // permissions is the factory App's installation-token scope: exactly what it holds (R16),
@@ -277,17 +279,26 @@ func (s appCaller) mint(ctx context.Context, appJWT string, installation int64, 
 // call is one App-authenticated request. Its errors name the status only: a reply body may
 // quote a credential.
 func (s appCaller) call(ctx context.Context, method, path, appJWT string, in, out any) (int, error) {
+	status, _, err := s.callWith(ctx, method, path, "", appJWT, maxAuthReply, in, out)
+	return status, err
+}
+
+// callWith is call with optional query string, custom reply size cap, and response headers for
+// pagination (Link: rel="next").
+func (s appCaller) callWith(ctx context.Context, method, path, rawQuery, bearer string, maxBytes int64, in, out any) (int, http.Header, error) {
 	var body bytes.Buffer
 	if in != nil {
 		if err := json.NewEncoder(&body).Encode(in); err != nil {
-			return 0, fmt.Errorf("encode: %w", err)
+			return 0, nil, fmt.Errorf("encode: %w", err)
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.api.JoinPath(path).String(), &body)
+	u := s.api.JoinPath(path)
+	u.RawQuery = rawQuery
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), &body)
 	if err != nil {
-		return 0, fmt.Errorf("request: %w", err)
+		return 0, nil, fmt.Errorf("request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+appJWT)
+	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", s.agent)
@@ -296,23 +307,35 @@ func (s appCaller) call(ctx context.Context, method, path, appJWT string, in, ou
 	}
 	resp, err := s.hc.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: %w", method, path, err)
+		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := httpx.ReadBody(resp.Body, maxAuthReply)
+	raw, err := httpx.ReadBody(resp.Body, maxBytes)
 	if err != nil {
-		return resp.StatusCode, err
+		return resp.StatusCode, resp.Header, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp.StatusCode, fmt.Errorf("%s %s: status %d", method, path, resp.StatusCode)
+		return resp.StatusCode, resp.Header, fmt.Errorf("%s %s: status %d", method, path, resp.StatusCode)
 	}
 	if out == nil {
-		return resp.StatusCode, nil
+		return resp.StatusCode, resp.Header, nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return resp.StatusCode, errors.New("the reply is not JSON")
+		return resp.StatusCode, resp.Header, errors.New("the reply is not JSON")
 	}
-	return resp.StatusCode, nil
+	return resp.StatusCode, resp.Header, nil
+}
+
+// hasNextPage reports whether a GitHub Link header advertises a next page.
+func hasNextPage(link string) bool {
+	for part := range strings.SplitSeq(link, ",") {
+		for param := range strings.SplitSeq(part, ";") {
+			if strings.TrimSpace(param) == `rel="next"` {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // auth puts the installation token on requests to the API host, and only there: anything else,

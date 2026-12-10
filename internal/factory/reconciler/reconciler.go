@@ -818,8 +818,8 @@ func (r *Reconciler) stopRequested(ctx context.Context, t *v1alpha1.Task) (bool,
 		}
 		return true, "stopped_by_annotation", nil
 	}
-	if r.issueDeleted(ctx, t) { // #644: nowhere left to narrate, and nobody left to label it
-		return true, StopIssueDeleted, nil
+	if why := r.probeIssue(ctx, t, false); why != "" { // #644, #811: deleted issue or closed issue before any PR
+		return true, why, nil
 	}
 	return false, "", nil
 }
@@ -868,7 +868,7 @@ func (r *Reconciler) stop(ctx context.Context, cfg *config.Config, t *v1alpha1.T
 		}
 	}
 	r.probes.forget(t.Name)
-	if why != "kill_switch" && why != StopIssueDeleted {
+	if why != "kill_switch" && why != StopIssueDeleted && why != StopIssueClosed {
 		r.intervention(ctx, cfg, t, "stop")
 	}
 	exit := ""
@@ -1783,6 +1783,11 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 			narrateLater(t, narrate.Held(t, why, cfg.RoomsURL))
 		}
 		return nil
+	}
+	// #811: check the issue state off the 5-minute clock right after slotFree admits a run,
+	// closing the window where the source issue closed while the task waited in Queued.
+	if stopWhy := r.probeIssue(ctx, t, true); stopWhy != "" {
+		return r.stop(ctx, cfg, t, stopWhy)
 	}
 	// A pull request merged or closed meanwhile ends the wait with no run, so it is read before
 	// the caps that guard a run's start: a landed task never escalates for a budget it no longer

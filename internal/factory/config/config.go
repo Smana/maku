@@ -127,6 +127,7 @@ type Config struct {
 	Broker    Broker              `json:"broker"`
 	GitHub    GitHub              `json:"github"`
 	Poll      Poll                `json:"poll"`
+	Unserved  Unserved            `json:"unserved,omitzero"`
 	Defaults  Defaults            `json:"defaults"`
 	Triage    Triage              `json:"triage"`
 	Tiers     map[string]Tier     `json:"tiers"`
@@ -645,11 +646,37 @@ func (c *Config) AnyGateStatus() bool {
 	return slices.ContainsFunc(c.Repos(), func(r Repository) bool { return r.Merge.PostsGateStatus() })
 }
 
+// Defaults for the unserved-label poller (#784, D11).
+const (
+	defaultPollUnserved            = 10 * time.Minute
+	defaultUnservedLabel           = "factory/ready"
+	defaultUnservedMaxRepositories = 50
+)
+
 // Poll is how often each loop runs.
 type Poll struct {
-	Issues Duration `json:"issues"`
-	Tasks  Duration `json:"tasks"`
-	Meter  Duration `json:"meter"`
+	Issues   Duration  `json:"issues"`
+	Tasks    Duration  `json:"tasks"`
+	Meter    Duration  `json:"meter"`
+	Unserved *Duration `json:"unserved,omitempty"`
+}
+
+// UnservedInterval returns how often the unserved-label poller runs, or 0 when disabled (D11).
+func (p Poll) UnservedInterval() time.Duration {
+	if p.Unserved == nil {
+		return defaultPollUnserved
+	}
+	return p.Unserved.Duration
+}
+
+// Unserved configures the leader-only poller that answers factory/ready on repositories the
+// factory App is installed on but does not serve (#784, D11).
+type Unserved struct {
+	// Label is the single factory-wide label watched on unserved repositories (A4).
+	Label string `json:"label,omitempty"`
+	// MaxRepositories caps how many installation repositories the poller scans before turning
+	// itself off with one warning (an org-wide install).
+	MaxRepositories int `json:"maxRepositories,omitempty"`
 }
 
 // Harness names accepted by AgentRun, factory config, intake, and API requests.
@@ -1919,6 +1946,15 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	if c.Resume.MaxPerTask == 0 {
 		c.Resume.MaxPerTask = defaultResumesPerTask
 	}
+	if c.Poll.Unserved == nil {
+		c.Poll.Unserved = &Duration{Duration: defaultPollUnserved}
+	}
+	if c.Unserved.Label == "" {
+		c.Unserved.Label = defaultUnservedLabel
+	}
+	if c.Unserved.MaxRepositories == 0 {
+		c.Unserved.MaxRepositories = defaultUnservedMaxRepositories
+	}
 	c.Scoper = c.Scoper.WithDefaults()
 	c.Coordination.ApplyDefaults()
 	c.Intake.Overlap.ApplyDefaults()
@@ -2204,6 +2240,12 @@ func (c *Config) Validate() error {
 		if p.d.Duration <= 0 {
 			bad("%s must be positive", p.key)
 		}
+	}
+	if c.Poll.Unserved != nil && c.Poll.Unserved.Duration < 0 {
+		bad("poll.unserved must be >= 0")
+	}
+	if c.Unserved.MaxRepositories < 0 {
+		bad("unserved.maxRepositories must be >= 0")
 	}
 	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 	for _, name := range tiers() {

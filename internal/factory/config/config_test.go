@@ -1006,3 +1006,38 @@ func TestSpecLearningIsRefusedWithAPointer(t *testing.T) {
 		})
 	}
 }
+
+func TestUnservedConfigDefaultsAndValidation(t *testing.T) {
+	c, err := Parse([]byte(good))
+	if err != nil {
+		t.Fatalf("Parse(good): %v", err)
+	}
+	if c.Poll.UnservedInterval() != 10*time.Minute {
+		t.Errorf("default poll.unserved = %v, want 10m", c.Poll.UnservedInterval())
+	}
+	if c.Unserved.Label != "factory/ready" || c.Unserved.MaxRepositories != 50 {
+		t.Errorf("default unserved = %+v, want {factory/ready 50}", c.Unserved)
+	}
+
+	offYAML := strings.Replace(good, "meter: 30s}", "meter: 30s, unserved: 0s}", 1) +
+		"\nunserved:\n  label: custom/ready\n  maxRepositories: 25\n"
+	c, err = Parse([]byte(offYAML))
+	if err != nil {
+		t.Fatalf("Parse(off): %v", err)
+	}
+	if c.Poll.UnservedInterval() != 0 {
+		t.Errorf("explicit 0s poll.unserved = %v, want 0", c.Poll.UnservedInterval())
+	}
+	if c.Unserved.Label != "custom/ready" || c.Unserved.MaxRepositories != 25 {
+		t.Errorf("custom unserved = %+v, want {custom/ready 25}", c.Unserved)
+	}
+
+	negPoll := strings.Replace(good, "meter: 30s}", "meter: 30s, unserved: -1m}", 1)
+	if _, err := Parse([]byte(negPoll)); err == nil || !strings.Contains(err.Error(), "poll.unserved") {
+		t.Errorf("negative poll.unserved: err = %v, want error mentioning poll.unserved", err)
+	}
+	negMax := good + "\nunserved:\n  maxRepositories: -1\n"
+	if _, err := Parse([]byte(negMax)); err == nil || !strings.Contains(err.Error(), "unserved.maxRepositories") {
+		t.Errorf("negative maxRepositories: err = %v, want error mentioning unserved.maxRepositories", err)
+	}
+}

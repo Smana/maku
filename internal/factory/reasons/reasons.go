@@ -123,6 +123,7 @@ var table = map[string]Words{
 	"holdout_red":                   {Short: "a holdout check failed", Long: "a holdout check its class requires did not succeed (failed, cancelled, neutral, skipped, or not posted by GitHub Actions), or its checks could not all be read", Next: ""},
 	"human_commit_in_pr":            {Short: "a human commit is in the pull request", Long: "it holds a commit no run of the task reported", Next: ""},
 	"invalid_draft":                 {Short: "the proposal does not follow the issue …", Long: "the proposal does not follow the issue template (a title `<area>: <what is wrong>`, then the sections What is wrong, What it should be and Acceptance check)", Next: ""},
+	"issue_closed":                  {Short: "its issue was closed on GitHub", Long: "its issue was closed on GitHub", Next: ""},
 	"issue_deleted":                 {Short: "its issue was deleted on GitHub", Long: "its issue was deleted on GitHub", Next: ""},
 	"judge_impossible":              {Short: "the judge found it cannot be done", Long: "the completion judge found the task cannot be done as asked", Next: "read why in the room; rewrite the issue so it can be done, then a maintainer comments `/factory retry`"},
 	"kill_switch":                   {Short: "the factory's kill switch is engaged", Long: "the factory's kill switch is engaged", Next: ""},

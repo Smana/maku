@@ -657,19 +657,29 @@ func (g *GitHub) CloseIssueNotPlanned(ctx context.Context, number int) error {
 	return permanent("close an issue as not planned", err)
 }
 
-// IssueGone reports whether GitHub answers 404 or 410 for issue number: it was deleted, or the
-// App can no longer see it (#644). Any other failure is an error, never an answer.
-func (g *GitHub) IssueGone(ctx context.Context, number int) (bool, error) {
-	_, resp, err := g.rest.Issues.Get(ctx, g.owner, g.name, number)
+// IssueStatus is the liveness and open/closed state of a GitHub issue (#644, #811).
+type IssueStatus struct {
+	Gone   bool   // GitHub answered 404 or 410 (deleted or no longer visible)
+	Closed bool   // issue state is "closed"
+	Reason string // GitHub state_reason (e.g. "completed", "not_planned"), lowercased
+}
+
+// IssueState reports whether issue number is gone (404 or 410) or closed on GitHub (#644, #811).
+// Any other failure is an error, never an answer.
+func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error) {
+	iss, resp, err := g.rest.Issues.Get(ctx, g.owner, g.name, number)
 	if resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone) {
 		g.mark(nil)
-		return true, nil
+		return IssueStatus{Gone: true}, nil
 	}
 	g.mark(err)
 	if err != nil {
-		return false, wrap("read an issue", err)
+		return IssueStatus{}, wrap("read an issue", err)
 	}
-	return false, nil
+	return IssueStatus{
+		Closed: strings.EqualFold(iss.GetState(), "closed"),
+		Reason: strings.ToLower(iss.GetStateReason()),
+	}, nil
 }
 
 // DeleteBranch deletes branch (#644: a discarded task's agent/<task>). A branch already gone,

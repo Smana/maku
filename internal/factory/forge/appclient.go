@@ -317,3 +317,95 @@ func (c *AppClient) Granted(ctx context.Context, id int64) (map[string]string, e
 	}
 	return out.Permissions, nil
 }
+
+// InstallationRepositories lists the full names (owner/repo) of repositories accessible across all
+// installations of this App (#784, D11). It paginates both GET /app/installations and
+// GET /installation/repositories, stopping as soon as more than limit repositories have been seen
+// (limit <= 0 lists all). Temporary metadata:read installation tokens are revoked after each
+// installation is listed.
+func (c *AppClient) InstallationRepositories(ctx context.Context, limit int) ([]string, error) {
+	ac, err := c.caller()
+	if err != nil {
+		return nil, err
+	}
+	appJWT, err := ac.sign(c.IDFile, c.KeyFile)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for page := 1; ; page++ {
+		var out []struct {
+			ID int64 `json:"id"`
+		}
+		q := "per_page=100&page=" + strconv.Itoa(page)
+		_, hdr, err := ac.callWith(ctx, http.MethodGet, "app/installations", q, appJWT, maxListReply, nil, &out)
+		if err != nil {
+			return nil, fmt.Errorf("list installations: %w", err)
+		}
+		for _, inst := range out {
+			if inst.ID > 0 {
+				ids = append(ids, inst.ID)
+			}
+		}
+		if len(out) == 0 || !hasNextPage(hdr.Get("Link")) {
+			break
+		}
+	}
+	seen := map[string]bool{}
+	var repos []string
+	for _, id := range ids {
+		var tok struct {
+			Token string `json:"token"`
+		}
+		path := "app/installations/" + strconv.FormatInt(id, 10) + "/access_tokens"
+		in := map[string]any{"permissions": map[string]string{"metadata": "read"}}
+		if _, err := ac.call(ctx, http.MethodPost, path, appJWT, in, &tok); err != nil {
+			return nil, fmt.Errorf("mint listing token for installation %d: %w", id, err)
+		}
+		if tok.Token == "" {
+			return nil, fmt.Errorf("mint listing token for installation %d: empty token", id)
+		}
+		revoke := func() {
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+			defer cancel()
+			_ = c.revoke(rctx, ac, tok.Token)
+		}
+		capped := false
+		for page := 1; ; page++ {
+			var out struct {
+				Repositories []struct {
+					FullName string `json:"full_name"`
+				} `json:"repositories"`
+			}
+			q := "per_page=100&page=" + strconv.Itoa(page)
+			_, hdr, err := ac.callWith(ctx, http.MethodGet, "installation/repositories", q, tok.Token, maxListReply, nil, &out)
+			if err != nil {
+				revoke()
+				return nil, fmt.Errorf("list repositories for installation %d: %w", id, err)
+			}
+			for _, r := range out.Repositories {
+				if r.FullName == "" {
+					continue
+				}
+				key := strings.ToLower(r.FullName)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				repos = append(repos, r.FullName)
+				if limit > 0 && len(repos) > limit {
+					capped = true
+					break
+				}
+			}
+			if capped || len(out.Repositories) == 0 || !hasNextPage(hdr.Get("Link")) {
+				break
+			}
+		}
+		revoke()
+		if capped {
+			return repos, nil
+		}
+	}
+	return repos, nil
+}

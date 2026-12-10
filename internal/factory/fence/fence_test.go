@@ -238,3 +238,39 @@ func TestRefreshForgetsADroppedRepository(t *testing.T) {
 		t.Fatalf("forgotten %v, want [smana/b] once", forgotten)
 	}
 }
+
+// #784 (D11): FenceMissing distinguishes a missing fence file from one naming another factory.
+func TestFenceMissing(t *testing.T) {
+	clock := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	fs := &files{by: map[string]file{
+		"o/owned":   {body: "factory: aws-0\n", found: true},
+		"o/other":   {body: "factory: gcp-0\n", found: true},
+		"o/absent":  {found: false},
+		"o/invalid": {body: "not: [yaml", found: true},
+	}}
+	f := &Fence{
+		Name:         "aws-0",
+		Read:         fs.read,
+		Repositories: func() []string { return []string{"o/owned", "o/other", "o/absent", "o/invalid"} },
+		Stale:        time.Hour,
+		Now:          func() time.Time { return clock },
+	}
+	if f.FenceMissing("o/absent") {
+		t.Fatal("unread repo reported FenceMissing=true")
+	}
+	if err := f.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if !f.FenceMissing("o/absent") {
+		t.Fatal("absent fence reported FenceMissing=false")
+	}
+	for _, repo := range []string{"o/owned", "o/other", "o/invalid"} {
+		if f.FenceMissing(repo) {
+			t.Errorf("%s reported FenceMissing=true, want false", repo)
+		}
+	}
+	clock = clock.Add(2 * time.Hour)
+	if f.FenceMissing("o/absent") {
+		t.Fatal("stale entry reported FenceMissing=true")
+	}
+}

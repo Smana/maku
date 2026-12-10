@@ -865,6 +865,23 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	}}
 	pollers.Sync(conns.names())
 	runnables = append(runnables, pollers)
+	// #784 (D11): leader-only poller answering factory/ready once on unserved or fence-missing repositories.
+	runnables = append(runnables, &intake.Unserved{
+		App: &forge.AppClient{API: githubAPIURL(), HTTP: httpx.New(githubTimeout, nil),
+			IDFile: cfg.GitHub.AppIDFile, KeyFile: cfg.GitHub.PrivateKeyFile},
+		Open: func(ctx context.Context, repository string) (intake.UnservedForge, error) {
+			if c, ok := conns.get(repository); ok && c.gh != nil {
+				return c.gh, nil
+			}
+			return forge.Connect(ctx, forge.Options{Repository: repository, AppIDFile: cfg.GitHub.AppIDFile,
+				PrivateKeyFile: cfg.GitHub.PrivateKeyFile, APIURL: githubAPIURL(),
+				UserAgent: "agent-factory/" + version.Version, HTTP: httpx.New(githubTimeout, nil), Now: time.Now})
+		},
+		FenceMissing: fenced.FenceMissing,
+		Cfg:          live,
+		Metrics:      m,
+		Log:          log.With("component", "unserved"),
+	})
 	if perRun != nil { // D12: both Apps' installations against their required sets, once
 		runnables = append(runnables, appGrantChecks(cfg, mergerFolded, agentsMinter(cfg, m, log), conns.names, m.GitHubAppPermissionMissing, log))
 	}
