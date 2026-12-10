@@ -1,12 +1,23 @@
 # Web access for agent runs: research
 
-**Status:** research brief, 2026-12-10, from a grilling session (16 decisions, section 3). **Trigger:**
-default-deny egress leaves runs unable to read docs, GitHub issues or references, so they guess APIs
-or stall. **Scope:** how a run reaches the web without dropping default deny; who approves what, where.
+**Status:** research brief, 2026-12-10, from a grilling session (16 decisions, section 3), then the
+trace analysis (section 4) and the fix and feature that follow (section 6). **Trigger:** the assumption
+that default-deny egress leaves runs unable to read docs, GitHub issues or references, so they guess
+APIs or stall. Section 4 tests it. **Scope:** how a run reaches the web without dropping default deny; who approves what, where.
 **Not here:** an implementation plan; write-side exfiltration controls (named in section 2 only).
 
-## Conclusion (provisional, pending section 4)
+## Conclusion
 
+- **Measured first: the egress pain in factory runs is toolchains, not docs.** In 155 factory pull
+  requests:
+  - 20% say a check could not run because a tool or a host was out of reach: terraform, Helm chart
+    hosts, cdn.jsdelivr.net, Go modules.
+  - None shows a run that guessed wrong for lack of docs.
+  - Only 4 of 165 issues link an outside reference.
+
+  So the fix comes first, and it is not a web tool (section 6).
+- **Web research is still worth building, as a scoped feature**, for planners and attended rooms. The
+  rest of this conclusion is its design.
 - **The pod's egress never widens.** Web access is a mediated tool outside the pod, not a socket. Both
   standing invariants hold: `egress.new` is always Deny (`internal/bridge/policy.go`), and a run pod's
   allow-list is immutable after create (`run-pod-policy.yaml`, `egress == oldEgress`).
@@ -138,20 +149,57 @@ flowchart LR
 | GitHub | blocked domains in the PR or verdict; the promotion PR | promotion, through review |
 | Coding agent (`maku mcp`) | pending grants in `maku inbox`, with a link | nothing |
 
-## 4. Trace analysis (pending)
+## 4. Trace analysis
 
-Needs the room logs and the egress-proxy logs, and so the cluster. Questions:
+**Source: GitHub only.** The VPN was down on 2026-12-10, so the room logs and the egress-proxy refusals
+(question 1 below) were out of reach.
 
-1. Proxy `refuse ... reason=not_allowed` lines over the last 30 days, by host and by repository. Which
-   hosts would the baseline (D16) have covered?
-2. Runs that failed, or whose reviewer flagged a wrong API or version, where docs would have helped.
-   Sampled from verdicts.
-3. Issues that link external URLs: the share per class, and whether the run opened them.
-4. How many tasks the triage signals (D11) would route to a research step, and how many hand-backs
-   that would have left.
+**Data:**
 
-Note: in cilium mode (the default) refusals are visible only through Hubble. Say which clusters
-supplied data.
+- 165 factory task issues, 2026-10-27 to 2026-12-08: ai-native-ref 115,
+  terraform-aws-tailscale-subnet-router 15, cloud-native-ref 13, maku-demo-try 9, maku 6, five others 7.
+- Their 155 linked pull requests, with bodies, comments, reviews and review lines.
+- Found by the factory status comment.
+
+**The pain these runs report is not docs. It is the toolchain and build hosts their checks need.**
+
+| Question | Finding |
+|---|---|
+| 1. Proxy `not_allowed` refusals, by host | **pending**: needs the cluster. In cilium mode (the default), refusals show in Hubble only. |
+| 2. Runs that guessed or failed for lack of docs | **0 of 155** PRs carry a reviewer or verdict line flagging a wrong API, field, flag, version or schema. No agent wrote that it could not look something up. |
+| 3. Issues that link external references | **4 of 165** link a genuine outside reference: api.mistral.ai (2), maku.build (2), raw.githubusercontent.com, web.archive.org. The other hits are local or placeholder hosts: 127.0.0.1:1313, example.com, 169.254.169.254. Two issues link another GitHub repository. |
+| 4. Triage signals (D11) | 15 issues carry an external-looking URL, mostly the placeholders above; 5 quote an error string; none says upgrade, bump or migrate. On this sample, a research step would almost never trigger. |
+| The pain that is there | **31 of 155 PRs (20%)** say a check did not run because a tool or a host was out of reach. |
+
+The 31 PRs break down as follows:
+
+| Cause | PRs | Example |
+|---|---|---|
+| `terraform` (and `terraform-docs`) not installed | 10, all of terraform-aws-tailscale-subnet-router | #81: "terraform is not installed in the sandbox"; formatting "matched by hand" |
+| Helm chart hosts beyond the egress (`task validate`, `task gates`) | 9, ai-native-ref and cloud-native-ref | #712: "renders ~20 chart hosts beyond the egress" |
+| `cdn.jsdelivr.net` beyond the egress (`task docs`, the Hextra build) | 8 | #616: the agent stubbed the CDN assets to build offline |
+| `hugo` or `mise` missing | 4, earlier runs | #431, #158 |
+| A Go toolchain or module registry, `cosign`, `helm` through mise | 3 | runlore-kb #218, cloud-native-ref #3030 |
+| No Docker daemon under gVisor | every ai-native-ref run that lists CI-only checks | by design |
+
+The causes overlap within a PR.
+
+**Caveats, which cut both ways:**
+
+- **Prior censoring.** Issues are written by people who know the agent cannot browse, so tasks that
+  need research may never be filed.
+- **Agents don't confess.** An agent that guesses an API from memory does not say so, and a wrong
+  guess that still passed review leaves no trace.
+- **The sample.** The tasks are small and well specified, and mostly on the owner's own repositories.
+- **Attended rooms are missing.** Interactive and Slack rooms, where D6 and D10 give web access, leave
+  no GitHub trace.
+
+**What this changes** (section 6):
+
+- **The toolchain gap is the measured problem**, and it is a fix to the install window and the egress
+  profiles, not a web tool.
+- **Web research stays a feature for planners and attended rooms**, whose demand is still unmeasured.
+  Build it after the fix, and measure first.
 
 ## 5. Search backend comparison
 
@@ -213,7 +261,46 @@ Exa, before the quarantined reader's tokens. Those tokens will dominate. Section
 - **ZDR pricing:** what Brave Enterprise and Exa Growth cost.
 - **Bake-off:** the 20 questions, scored for exact-match error strings, library versions and GitHub issues.
 
-## 6. Open questions
+## 6. What to build: the fix, then the feature
+
+### The fix: toolchain egress for checks (its own spec)
+
+These are checks that CI runs but the sandbox can't, measured in section 4. It is a separate change to
+existing mechanisms, all of them static and decided at create. None needs a mediated tool or an approval.
+
+| Gap | Candidate fix | Mechanism already there |
+|---|---|---|
+| terraform, terraform-docs, hugo, cosign not installed | The repository declares its tools in `mise.toml`, and the install window reaches each tool's release host: `releases.hashicorp.com` for terraform, GitHub release assets for the others. | install set, `installProfileHosts` (`internal/runctl/config.go`); the window closes before the agent starts |
+| Helm chart hosts for `task validate` / `task gates` | A pull-through mirror for charts (OCI) inside the cluster, so a run reaches one internal host instead of about 20 public ones. Alternatively, a per-repository chart-host list in the default branch's config, opened during the install only, if the render can run there. | egress profiles; the run's allow-list |
+| `cdn.jsdelivr.net` for the docs build | Vendor the theme's assets into the repository, or let the docs build use local assets (#616 already did this by hand). No egress change. | the repository |
+| No Docker daemon under gVisor | It stays CI-only, by design. | `ciOnly` in `.github/agent-checks.yaml` |
+
+**Success measure:** fewer than 5% of factory PRs list a check as not run for a missing tool or
+host, `ciOnly` entries aside. Today the figure is 20%.
+
+**The open question for that spec:** whether a repository's declared tool hosts belong in its
+default-branch config, like D15's curated list, or in the platform's install profiles. Either way an
+agent PR cannot change them, because the fence reads the default branch.
+
+### The feature: mediated web research (this spec)
+
+Sections 1 to 3 and 5 stand, delivered in three phases so that demand is measured before it grows.
+
+1. **Instrument first.** Before any web tool exists, record a reason code when a planner or an
+   implementer says it needs outside information. Bring section 4's question 1 back once the VPN
+   is up.
+2. **Planner and attended rooms.**
+   - D7's MCP service, with search on D13's first backend.
+   - D3's provenance and D8's reader.
+   - D6's per-run grant and D14's two surfaces.
+   - The D16 baseline and denylist.
+   - Public repositories only.
+3. **The rest.**
+   - The research step at triage (D11), once phase 1 shows a signal worth acting on.
+   - Promotions as PRs (D15).
+   - Private repositories under a ZDR contract (D9).
+
+## 7. Open questions
 
 - **Quarantined reader.** Which model and budget (the repo `search` child uses the run's model at
   effort `low`)? Does its answer count against the run's caps?
