@@ -524,7 +524,9 @@ var defaultProfiles = map[string]EgressProfile{
 	// distributions, which the Maven and Gradle wrappers download; Node's release host, where mise
 	// installs Node from. Reviewed by the platform; none is a GitHub host (Maku #742).
 	"maven": {Kind: EgressProfileRun, Hosts: []string{"repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "downloads.gradle.org"}},
-	"node":  {Kind: EgressProfileRun, Hosts: []string{"nodejs.org"}},
+	// unofficial-builds.nodejs.org serves precompiled musl Node tarballs and SHASUMS256.txt for
+	// Alpine sandboxes (maku-opencode) when MISE_ALL_COMPILE=0; nodejs.org serves dist/index.json.
+	"node": {Kind: EgressProfileRun, Hosts: []string{"nodejs.org", "unofficial-builds.nodejs.org"}},
 	// Built-in install-only profiles (toolchain egress design D2): reachable only during the install
 	// window in kubernetes mode, never by the agent, and omitted in cilium mode (D6).
 	"terraform": {Kind: EgressProfileInstall, Hosts: []string{"releases.hashicorp.com", "registry.terraform.io"}},
