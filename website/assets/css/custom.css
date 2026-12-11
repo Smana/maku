@@ -2001,3 +2001,94 @@ dialog.maku-diagram-zoom::backdrop {
     transform: none;
   }
 }
+
+/* ── Homepage showcase band ("Built with Maku") ──────────────────────────── */
+.maku-showcase-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 2.25rem clamp(2rem, 4vw, 3.5rem);
+  align-items: center;
+}
+.maku-showcase-copy {
+  display: grid;
+  gap: 1.25rem;
+}
+.maku-showcase-copy .maku-band-title {
+  margin-bottom: 0;
+  max-width: 24ch;
+}
+.maku-showcase-copy .maku-band-lead a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.maku-showcase-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  border: 1px solid var(--line);
+  background: var(--surface-100);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--violet);
+}
+.maku-showcase-stats {
+  margin-top: 0;
+  gap: 0.75rem 1.5rem;
+}
+.maku-showcase-stats li span {
+  font-size: 0.8125rem;
+  opacity: 0.85;
+}
+.maku-showcase-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.maku-showcase-tags li {
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  border: 1px solid var(--maku-line-subtle);
+  background: var(--surface-100);
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+.maku-showcase-media {
+  display: grid;
+  gap: 1rem;
+}
+.maku-showcase-shot,
+.maku-showcase-shot-sub {
+  margin: 0;
+  border-radius: var(--radius-stage);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-100);
+  box-shadow: var(--maku-shadow-stage);
+}
+.maku-showcase-shot img,
+.maku-showcase-shot-sub img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.maku-showcase-cap {
+  padding: 0.65rem 1rem;
+  border-top: 1px solid var(--maku-line-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+@media (max-width: 900px) {
+  .maku-showcase-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

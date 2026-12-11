@@ -13,4 +13,5 @@ Everything for developers and repository maintainers using Maku day to day — f
   {{< card link="interfaces/" title="Interfaces" icon="terminal" subtitle="Use Maku from the Web UI, your terminal & coding agent (CLI & MCP), or Slack." >}}
   {{< card link="automation/" title="Policies & upkeep" icon="cog" subtitle="Inspect and promote merge policies, and schedule bounded upkeep routines." >}}
   {{< card link="learning/" title="Lessons & skills" icon="sparkles" subtitle="Teach repository lessons, offer Agent Skills to runs, draft or recommend skills, and review security scans." >}}
+  {{< card link="built-with-maku/" title="Built with Maku: Headlamp plugin" icon="beaker" subtitle="End-to-end case study: building headlamp-crossplane-trace v0.1.0 from scratch — 16 PRs, 219 tests, $24.66 total spend, and honest friction findings." >}}
 {{< /cards >}}
