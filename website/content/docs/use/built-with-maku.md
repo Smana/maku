@@ -2,10 +2,10 @@
 title: "Built with Maku: headlamp-crossplane-trace"
 linkTitle: "Built with Maku"
 weight: 70
-description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 16 merged PRs, 219 tests, $24.66 total spend, screenshots, and honest friction findings."
+description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 19 merged PRs, 226 tests, $27.24 total spend, live screenshots, and honest friction findings."
 ---
 
-To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.0`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
+To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.2`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
 
 The rule was strict: **words only**. Once the repository was onboarded, the maintainer wrote GitHub issues, answered in rooms, reviewed PRs, and approved merges — and wrote **zero application code by hand**.
 
@@ -13,21 +13,21 @@ The rule was strict: **words only**. Once the repository was onboarded, the main
 
 `headlamp-crossplane-trace` is 100% generic across any Crossplane v2 installation and composition. It discovers every namespaced `CompositeResourceDefinition` (XRD) dynamically at runtime, walks `spec.crossplane.resourceRefs` and `metadata.ownerReferences`, surfaces missing and RBAC-unreadable objects instead of hiding them, and feeds the same graph into Headlamp's built-in Map.
 
-- **16 merged Maku PRs** (from empty repo to `v0.1.0` live on GKE Headlamp v0.45)
-- **219 passing tests** (`tsc`, `eslint --max-warnings 0`, `vitest`, `storybook-build`, `vite` plugin bundle `dist/main.js` + `dist/package.json`)
-- **`$18.65`** across the 16 merged PRs (**`$24.66`** total including 4 failed/split attempts — **`$1.17`** average per merged PR)
+- **19 merged Maku PRs** (from empty repo to `v0.1.2` live on GKE Headlamp v0.45)
+- **226 passing tests** (`tsc`, `eslint --max-warnings 0`, `vitest`, `storybook-build`, `vite` plugin bundle `dist/main.js` + `dist/package.json`)
+- **`$19.65`** across the 19 merged PRs (**`$27.24`** total including 5 failed/split attempts — **`$1.03`** average per merged PR)
 
 ### Live inside Headlamp v0.45 on GKE
 
 ![Composite Resource List in Headlamp](/images/showcase/headlamp-xr-list.png)
 
-Clicking any composite resource opens its live trace, highlighting the deepest failing or missing resource at the top and expanding the path down to it:
+Clicking any composite resource opens its live trace page, rendering an embedded SVG resource topology diagram above the collapsible tree and highlighting the deepest failing or missing resource at the top:
 
-![Live Trace Page in Headlamp](/images/showcase/headlamp-trace-live.png)
+![Live Trace Page in Headlamp with embedded SVG topology diagram](/images/showcase/headlamp-trace-live.png)
 
-And the layered SVG Crossplane Resource Topology diagram produced for the Map Source overview:
+When a managed resource fails, the topology diagram and root-cause callout pinpoint the exact failing leaf:
 
-![Crossplane Resource Topology](/images/showcase/map-topology.png)
+![Crossplane Resource Topology with failing leaf](/images/showcase/map-topology.png)
 
 ## Maku features exercised in the open
 
@@ -41,7 +41,9 @@ On Slice 2 (`buildTrace`), the implementer ran in 11 minutes (`$0.51`), the revi
 
 ### 2. Run Skills (`skill: generate`) and Repository Lessons (`/factory remember`)
 
-Before the UI slices, we filed a `skill: generate` issue (`#8`) asking Maku to codify the repository's Crossplane v2 and Storybook conventions. Maku probed the Storybook config live, drafted `.agents/skills/crossplane-v2-plugin-conventions/SKILL.md`, fixed a frontmatter `maku-roles` review comment in 2 minutes, and automatically offered and loaded the skill on every subsequent implementer and reviewer run.
+Before the UI slices, we filed a `skill: generate` issue (`#8`) asking Maku to codify the repository's Crossplane v2 and Storybook conventions. Maku probed the Storybook config live, drafted `.agents/skills/crossplane-v2-plugin-conventions/SKILL.md`, fixed a frontmatter `maku-roles` review comment in 2 minutes, and automatically offered and loaded the skill on every subsequent implementer and reviewer run:
+
+![Run skill generation room y33t3tce in Maku Web UI](/images/showcase/room-y33t3tce-skill.png)
 
 In parallel, we taught a repository lesson (`L-1`) directly from a merged PR comment:
 
@@ -53,9 +55,9 @@ In parallel, we taught a repository lesson (`L-1`) directly from a merged PR com
 
 ### 3. Loopback browser screenshots and parallel rooms
 
-With `screenshots.enabled: true`, UI runs built `storybook-static/`, served it on `127.0.0.1`, captured screenshots through the loopback browser gate, and attached them directly to the room's Evidence panel alongside recalled lessons:
+With `screenshots.enabled: true`, UI runs built `storybook-static/`, served it on `127.0.0.1`, captured screenshots through the loopback browser gate, and attached them directly to the room's Evidence view — alongside the loaded Run Skill (`Loaded: crossplane-v2-plugin-conventions`):
 
-![Slice 4a room showing Evidence screenshots and recalled lesson L-1](/images/showcase/room-n6bi7ft5-xr-list.png)
+![Done room cycwe5qx showing loaded Run Skill and expanded loopback Playwright Evidence screenshot](/images/showcase/room-cycwe5qx-evidence.png)
 
 Independent slices and fixes ran concurrently in separate rooms on the same repository (for example, the Trace Page and the Headlamp Map Source ran in parallel and merged cleanly with zero conflicts). Once `v0.1.0` shipped, we bound a weekly `doc-drift` upkeep routine and a `docs` shadow merge policy to `Repository/headlamp-crossplane-trace`.
 
@@ -85,7 +87,11 @@ Every number below is read directly from the `Task` records on `gcp-0` (`v0.61.1
 | `#31` | `sh624vx3` | `#34` | 6 | `$1.84` | Own-condition XR list loader |
 | `#32` | `4clfivzz` | `#35` | 1 | `$0.74` | `/c/<cluster>/` navigation + `useParams()` route reading |
 | `#36` | `j6youo5d` | `#37` | 3 | `$2.05` | UI overhaul 2 — redesigned XR list & Trace page |
-| **Total** | **20 tasks** | **16 PRs** | **53** | **`$24.66`** | **`$18.65` across merged PRs (`$1.17` avg); `$6.01` across 4 failed/split attempts** |
+| `#39` | `ae6xzbu3` | `#41` | 2 | `$0.14` | Crossplane sidebar icon (`mdi:sitemap-outline`) |
+| `#40` | `work7zdp` | — | 2 | `$1.58` | `TraceView` diagram attempt 1 (hit token cap + 80-step watchdog) |
+| `#42` | `q5eyzm7w` | `#43` | 2 | `$0.49` | Embed SVG resource topology diagram inside `TraceView` |
+| `#44` | `6r7pfd3i` | `#45` | 2 | `$0.37` | Populate `apiVersion`/`kind` on Kubernetes List items + guard |
+| **Total** | **24 tasks** | **19 PRs** | **61** | **`$27.24`** | **`$19.65` across merged PRs (`$1.03` avg); `$7.59` across 5 failed/split attempts** |
 
 ## What broke — and what we filed
 
