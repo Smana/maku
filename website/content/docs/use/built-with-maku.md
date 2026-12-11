@@ -2,10 +2,10 @@
 title: "Built with Maku: headlamp-crossplane-trace"
 linkTitle: "Built with Maku"
 weight: 70
-description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 19 merged PRs, 226 tests, $27.24 total spend, live screenshots, and honest friction findings."
+description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 21 merged PRs, 276 tests, $28.68 total spend, live screenshots, and honest friction findings."
 ---
 
-To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.2`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
+To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.3`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
 
 The rule was strict: **words only**. Once the repository was onboarded, the maintainer wrote GitHub issues, answered in rooms, reviewed PRs, and approved merges — and wrote **zero application code by hand**.
 
@@ -13,9 +13,9 @@ The rule was strict: **words only**. Once the repository was onboarded, the main
 
 `headlamp-crossplane-trace` is 100% generic across any Crossplane v2 installation and composition. It discovers every namespaced `CompositeResourceDefinition` (XRD) dynamically at runtime, walks `spec.crossplane.resourceRefs` and `metadata.ownerReferences`, surfaces missing and RBAC-unreadable objects instead of hiding them, and feeds the same graph into Headlamp's built-in Map.
 
-- **19 merged Maku PRs** (from empty repo to `v0.1.2` live on GKE Headlamp v0.45)
-- **226 passing tests** (`tsc`, `eslint --max-warnings 0`, `vitest`, `storybook-build`, `vite` plugin bundle `dist/main.js` + `dist/package.json`)
-- **`$19.65`** across the 19 merged PRs (**`$27.24`** total including 5 failed/split attempts — **`$1.03`** average per merged PR)
+- **21 merged Maku PRs** (from empty repo to `v0.1.3` live on GKE Headlamp v0.45)
+- **276 passing tests** (`tsc`, `eslint --max-warnings 0`, `vitest`, `storybook-build`, `vite` plugin bundle `dist/main.js` + `dist/package.json`)
+- **`$21.09`** across the 21 merged PRs (**`$28.68`** total including 5 failed/split attempts — **`$1.00`** average per merged PR)
 
 ### Live inside Headlamp v0.45 on GKE
 
@@ -91,7 +91,9 @@ Every number below is read directly from the `Task` records on `gcp-0` (`v0.61.1
 | `#40` | `work7zdp` | — | 2 | `$1.58` | `TraceView` diagram attempt 1 (hit token cap + 80-step watchdog) |
 | `#42` | `q5eyzm7w` | `#43` | 2 | `$0.49` | Embed SVG resource topology diagram inside `TraceView` |
 | `#44` | `6r7pfd3i` | `#45` | 2 | `$0.37` | Populate `apiVersion`/`kind` on Kubernetes List items + guard |
-| **Total** | **24 tasks** | **19 PRs** | **61** | **`$27.24`** | **`$19.65` across merged PRs (`$1.03` avg); `$7.59` across 5 failed/split attempts** |
+| `#47` | `qzw4xmi5` | `#50` | 3 | `$0.77` | Official CNCF Crossplane SVG sidebar icon via `Iconify.addIcon` |
+| `#48` | `i5b3kq64` | `#49` | 1 | `$0.67` | Search bar + dynamic kind, namespace, and clickable status filters |
+| **Total** | **26 tasks** | **21 PRs** | **65** | **`$28.68`** | **`$21.09` across merged PRs (`$1.00` avg); `$7.59` across 5 failed/split attempts** |
 
 ## What broke — and what we filed
 
