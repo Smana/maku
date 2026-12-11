@@ -46,17 +46,22 @@
 | 5 | 1 (single `standard` run, parallel!) | GitHub issue (`#15`, parallel with Slice 4b) | `g7idxh74` / [PR #17](https://github.com/Smana/headlamp-crossplane-trace/pull/17) | run 1 (`rnrs4zoq`): 9m (`$0.59`, 134 tests, 2 Storybook screenshots, opened PR #17 right before token cap); CI: green | 0 | standard · $0.59 / 1.5M tok | Reviewed, approved & merged PR #17 (`--admin`) | **Merged** (`src/map/source.ts` + overview + 18 map tests + story + 2 browser screenshots; zero conflict with parallel Slice 4b!) |
 | Polish | 1 (stepped up) | GitHub issue (`#18`, wiring + `npm run build`) | `w27xxr5c` / [PR #19](https://github.com/Smana/headlamp-crossplane-trace/pull/19) | run 1 (`wgjflejt`): 12m (`$0.68`, `budget-run`); queued note + `/factory retry deeper`; run 2 (`d3z4wwnt`): 8m (`$0.56`, 157 tests, 5/5 sandbox checks, Judge `met`); reviewer (`fszevnoq`): 9m (`$0.16`, approved); CI: green | 0 | standard → careful · $1.40 / 3.5M tok | (1) Queued note + `/factory retry deeper`; (2) Approved & merged PR #19 (`--admin` — touched `AGENTS.md` gate path so merger App refused by design) | **Merged** (Map source wired in `src/index.tsx`, `vite.plugin.config.ts` IIFE bundle `dist/main.js`, bundle-load test, 157 tests passing!) |
 
-## Summary & Totals (v0.1 Complete)
+## Summary & Totals (v0.1 Complete — Live on `gcp-0` Headlamp)
 
-- **Product delivered:** [`Smana/headlamp-crossplane-trace`](https://github.com/Smana/headlamp-crossplane-trace) — 100% authored by Maku across 7 merged feature/skill PRs (`#2`, `#5`, `#7`, `#9`, `#13`, `#16`, `#17`, `#19`; Day-0 CI workflow in `#3`). Zero manual application code commits.
-- **Final build verification (on `main`):** `npm run tsc`, `npm run lint` (0 warnings), `npm run test` (**15 test files, 157/157 tests passing in 401ms**, including `src/hardcoding.test.ts` verifying zero hardcoded XRD kinds/groups), `npm run storybook-build`, and `npm run build` (**`dist/main.js` 51.36 kB / 13.44 kB gzipped in 25ms**).
-- **Total LLM spend across all attempts (including 2 failed Slice 4 attempts):** `$12.57` (~27.8M tokens) — **$8.46** across the 7 merged PRs alone.
+- **Product delivered:** [`Smana/headlamp-crossplane-trace`](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.0`) — 100% authored by Maku across **16 merged Maku PRs** (plus Day-0 CI workflow `#3` and README screenshot asset PRs `#29`/`#38`). Zero manual application code commits.
+- **Final verification (on `main` & live `gcp-0` Headlamp v0.45.0):**
+  - `npm run tsc`, `npm run lint` (0 warnings), `npm run test` (**17 test files, 219/219 tests passing in 463ms**, including `src/hardcoding.test.ts` and `src/index.bundle.test.ts`), `npm run storybook-build`, and `npm run build` (`dist/main.js` + `dist/package.json` in 27ms).
+  - Loaded live in Headlamp v0.45.0 against `gcp-0`: dynamically discovered **22 live Crossplane v2 composite resources** across `App`, `SQLInstance`, `GCPWorkloadIdentity`, and `KVStore` with click-through to live `TracePage`.
+- **Total LLM spend across all 20 Maku tasks (53 runs):** **`$24.66`**
+  - **16 merged Maku PRs:** **`$18.65`** (avg **`$1.17` / PR**)
+  - **4 failed / split attempts:** **`$6.01`** (`$1.89` from Z.AI billing exhaustion on `#10`, `$4.12` across `#11` + `#28` from the 80-step no-commit watchdog [#946](https://github.com/Smana/maku/issues/946))
 - **Maku features exercised live:**
   - `maku repo add` / `maku repo check` / `maku doctor` / `maku rooms` / `maku status` / `maku why` / `maku post --queue` / `maku queue ls`
   - Sandbox checks (`agent-checks.yaml` on Alpine musl + Node 24 via `v0.61.1` fix `#937`)
   - Approve-to-merge via `app/ogenki-agent-merger` (<5s on PR #5) and gate-path protection (`.agents/skills/` on PR #9, `AGENTS.md` on PR #19)
-  - `skill: generate` + `skillref` validation + human PR review revision round → Run Skill auto-offered and auto-loaded on Slices 4a, 4b, 5, and Polish
+  - `skill: generate` + `skillref` validation + human PR review revision round → Run Skill auto-offered and auto-loaded on all subsequent runs
   - Repository Lesson (`L-1`) taught via `/factory remember` on merged PR #5 → recalled on implementer runs
-  - Browser MCP loopback verification: 7 real Storybook screenshots captured into rooms across Slices 4a, 4b, and 5
-  - Parallel multi-room execution on the same repository (Slice 4b `kzbcjgyj` + Slice 5 `g7idxh74`, zero merge conflicts)
-- **Maku issues filed from this experiment (9 issues):** [#939](https://github.com/Smana/maku/issues/939), [#940](https://github.com/Smana/maku/issues/940), [#941](https://github.com/Smana/maku/issues/941), [#942](https://github.com/Smana/maku/issues/942), [#943](https://github.com/Smana/maku/issues/943), [#944](https://github.com/Smana/maku/issues/944), [#945](https://github.com/Smana/maku/issues/945), [#946](https://github.com/Smana/maku/issues/946), [#947](https://github.com/Smana/maku/issues/947) (plus Alpine Node fix already shipped in [#937](https://github.com/Smana/maku/pull/937)).
+  - Browser MCP loopback verification: real Storybook screenshots captured into rooms across Slices 4a, 4b, 5, and UI Overhaul
+  - Parallel multi-room execution on the same repository (2–3 concurrent rooms)
+  - Weekly `doc-drift` upkeep routine + `docs` shadow merge policy bound in `ai-native-ref#742`
+- **Maku issues filed from this experiment (10 issues):** [#939](https://github.com/Smana/maku/issues/939), [#940](https://github.com/Smana/maku/issues/940), [#941](https://github.com/Smana/maku/issues/941), [#942](https://github.com/Smana/maku/issues/942), [#943](https://github.com/Smana/maku/issues/943), [#944](https://github.com/Smana/maku/issues/944), [#945](https://github.com/Smana/maku/issues/945), [#946](https://github.com/Smana/maku/issues/946), [#947](https://github.com/Smana/maku/issues/947), [#949](https://github.com/Smana/maku/issues/949) (plus Alpine Node fix already shipped in [#937](https://github.com/Smana/maku/pull/937)).
