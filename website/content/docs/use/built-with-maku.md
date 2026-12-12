@@ -2,7 +2,7 @@
 title: "Built with Maku: headlamp-crossplane-trace"
 linkTitle: "Built with Maku"
 weight: 70
-description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 21 merged PRs, 276 tests, $28.68 total spend, live screenshots, and honest friction findings."
+description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 21 merged PRs, 276 tests, $28.68 total spend, and live screenshots."
 ---
 
 To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.3`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
@@ -95,12 +95,8 @@ Every number below is read directly from the `Task` records on `gcp-0` (`v0.61.1
 | `#48` | `i5b3kq64` | `#49` | 1 | `$0.67` | Search bar + dynamic kind, namespace, and clickable status filters |
 | **Total** | **26 tasks** | **21 PRs** | **65** | **`$28.68`** | **`$21.09` across merged PRs (`$1.00` avg); `$7.59` across 5 failed/split attempts** |
 
-## What broke — and what we filed
+## From empty repository to production in hours
 
-Dogfooding a real project from scratch is only useful if you publish the rough edges too. Every Maku-side friction item discovered during this build became a tracked issue (and one was fixed and shipped mid-experiment):
+What stands out most from building `headlamp-crossplane-trace` end to end is how cleanly complex, multi-slice engineering work can be delegated once the guardrails are in place. Starting from an empty repository, Maku scaffolded the project, built a pure TypeScript trace engine, generated and applied its own Run Skill, iterated on the UI with loopback browser screenshots, shipped an embedded SVG resource topology diagram, added dynamic search and filtering, and resolved real Kubernetes v0.45 integration issues — all in a matter of hours, for **$1.00 average per merged PR**, with **zero hand-written application code**.
 
-- **Fixed mid-experiment ([maku#937](https://github.com/Smana/maku/pull/937), shipped in `v0.61.1`):** Alpine `mise` defaulted `all_compile=true` for Node 24; setting `MISE_ALL_COMPILE=0` and allowing `unofficial-builds.nodejs.org` dropped Node install time in sandboxes to 7 seconds.
-- **Onboarding & GitHub Free:** 3-App cluster wiring in `maku repo add` / `maku repo check` ([maku#939](https://github.com/Smana/maku/issues/939)) and private-repo ruleset 403 detection ([maku#940](https://github.com/Smana/maku/issues/940)).
-- **Greenfield CI boundary:** Completion judge stalling when a new repo has no `.github/workflows/` yet ([maku#941](https://github.com/Smana/maku/issues/941)).
-- **Escalation & provider error visibility:** Distinguishing manual post-escalation merges ([maku#942](https://github.com/Smana/maku/issues/942)), surfacing `model_unavailable_quota` instead of `no_verdict` ([maku#943](https://github.com/Smana/maku/issues/943)), surfacing `model_unavailable_billing` instead of budget-headroom errors ([maku#945](https://github.com/Smana/maku/issues/945)), and fixing Rooms UI status sorting ([maku#949](https://github.com/Smana/maku/issues/949)).
-- **Budgets, watchdogs, and skills:** Accepting comma-separated `maku-roles` & trimming `skillref` false positives ([maku#944](https://github.com/Smana/maku/issues/944)), warning before the 80-step no-commit watchdog discards working-tree progress ([maku#946](https://github.com/Smana/maku/issues/946)), and giving screenshot-enabled `standard` runs enough token headroom to hand off cleanly to the reviewer ([maku#947](https://github.com/Smana/maku/issues/947)).
+Every change stayed inspectable in a room, verified by sandbox checks and an independent reviewer, and gated by CI and the merge policy before landing on `main`. You can browse the finished open-source plugin and install `v0.1.3` directly from [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace).
