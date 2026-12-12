@@ -2065,8 +2065,7 @@ dialog.maku-diagram-zoom::backdrop {
   display: grid;
   gap: 1rem;
 }
-.maku-showcase-shot,
-.maku-showcase-shot-sub {
+.maku-showcase-shot {
   margin: 0;
   border-radius: var(--radius-stage);
   overflow: hidden;
@@ -2074,8 +2073,7 @@ dialog.maku-diagram-zoom::backdrop {
   background: var(--surface-100);
   box-shadow: var(--maku-shadow-stage);
 }
-.maku-showcase-shot img,
-.maku-showcase-shot-sub img {
+.maku-showcase-shot img {
   display: block;
   width: 100%;
   height: auto;
