@@ -2,32 +2,49 @@
 title: "Built with Maku: headlamp-crossplane-trace"
 linkTitle: "Built with Maku"
 weight: 70
-description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository with Maku: 21 merged PRs, 276 tests, $28.68 total spend, and live screenshots."
+description: "End-to-end case study of building an open-source Crossplane v2 Headlamp plugin from an empty repository through v0.2.1 with Maku: 41 merged PRs, 582 tests, $60.12 merged spend, live screenshots, and screencast."
 ---
 
-To test Maku on a greenfield repository rather than its own codebase, we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.3`) — an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
+To test Maku on a greenfield repository rather than its own codebase — and then evolve it through a full second release — we built [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace) (`v0.1.3` → `v0.2.1`), an open-source [Headlamp](https://headlamp.dev/) plugin for [Crossplane v2](https://docs.crossplane.io/) that answers one operational question: **why is this composite resource not Ready?**
 
-The rule was strict: **words only**. Once the repository was onboarded, the maintainer wrote GitHub issues, answered in rooms, reviewed PRs, and approved merges — and wrote **zero application code by hand**.
+The rule was strict: **words only**. Once the repository was onboarded, the maintainer wrote GitHub issues, answered in rooms, reviewed PRs, and approved merges — and wrote **zero application code by hand** (the only non-Maku commits were `.github/workflows/` YAML, where the agents GitHub App intentionally lacks `workflows: write`, and release tags).
 
 ## What Maku shipped
 
-`headlamp-crossplane-trace` is 100% generic across any Crossplane v2 installation and composition. It discovers every namespaced `CompositeResourceDefinition` (XRD) dynamically at runtime, walks `spec.crossplane.resourceRefs` and `metadata.ownerReferences`, surfaces missing and RBAC-unreadable objects instead of hiding them, and feeds the same graph into Headlamp's built-in Map.
+`headlamp-crossplane-trace` is 100% generic across any Crossplane v2 installation and composition. It discovers every namespaced and cluster-scoped `CompositeResourceDefinition` (XRD) dynamically at runtime, walks `spec.crossplane.resourceRefs` and `metadata.ownerReferences`, computes a nine-state rollup with stale-generation detection, surfaces missing and RBAC-unreadable objects instead of hiding them, adapts natively to Headlamp's MUI light and dark themes, and feeds real Headlamp `KubeObject` nodes into Headlamp's built-in Map.
 
-- **21 merged Maku PRs** (from empty repo to `v0.1.3` live on GKE Headlamp v0.45)
-- **276 passing tests** (`tsc`, `eslint --max-warnings 0`, `vitest`, `storybook-build`, `vite` plugin bundle `dist/main.js` + `dist/package.json`)
-- **`$21.09`** across the 21 merged PRs (**`$28.68`** total including 5 failed/split attempts — **`$1.00`** average per merged PR)
+- **41 merged Maku PRs** (21 PRs from empty repo to `v0.1.3` + 20 PRs from `v0.1.3` to `v0.2.1` live on GKE Headlamp v0.45)
+- **582 passing tests** across 25 test files (`headlamp-plugin tsc`, `eslint --max-warnings 0`, `headlamp-plugin test`, `storybook-build`, `headlamp-plugin package` + Artifact Hub metadata)
+- **`$60.12`** across the 41 merged PRs (**`$94.28`** total including failed/split attempts — **`$1.47`** average per merged PR)
 
-### Live inside Headlamp v0.45 on GKE
+### Live inside Headlamp v0.45 on GKE (`v0.2.1`)
 
-![Composite Resource List in Headlamp](/images/showcase/headlamp-xr-list.png)
+<video controls muted playsinline preload="metadata" poster="/media/headlamp-crossplane-trace-v0.2-poster.jpg" style="width:100%;border-radius:10px;border:1px solid rgba(128,128,128,0.25);margin:1rem 0;">
+  <source src="/media/headlamp-crossplane-trace-v0.2.mp4" type="video/mp4" />
+  <a href="/media/headlamp-crossplane-trace-v0.2.mp4">Download the live Headlamp v0.2.1 screencast (MP4)</a>
+</video>
 
-Clicking any composite resource opens its live trace page, rendering an embedded SVG resource topology diagram above the collapsible tree and highlighting the deepest failing or missing resource at the top:
+The composite resource list adapts natively to Headlamp's MUI dark theme, discovers all 22 live XRs across 4 XRDs dynamically, syncs Kind/Namespace/Search filters to the URL, and uses real `<a href>` links for middle-click and browser history:
 
-![Live Trace Page in Headlamp with embedded SVG topology diagram](/images/showcase/headlamp-trace-live.png)
+![Composite Resource List in Headlamp dark mode](/images/showcase/headlamp-xr-list.png)
 
-When a managed resource fails, the topology diagram and root-cause callout pinpoint the exact failing leaf:
+Clicking any composite resource opens its live trace page with an embedded SVG resource topology diagram, one-click **Copy CLI** (`crossplane resource trace ...`), Headlamp resource detail links, and the nine-state rollup callout:
 
-![Crossplane Resource Topology with failing leaf](/images/showcase/map-topology.png)
+![Live Trace Page in Headlamp for App/image-gallery with 29 nodes and 28 edges](/images/showcase/headlamp-trace-live.png)
+
+In `v0.2.1`, the plugin registers a real `{ id, label, icon, useData }` Headlamp Map source (`Crossplane`) with native `KubeObject` / `makeCustomResourceClass` instances so Crossplane XRs and composed resources render directly inside Headlamp's built-in Map:
+
+![Headlamp Map source selector showing Crossplane registered alongside Flux and Workloads](/images/showcase/map-sources-crossplane.png)
+
+![Crossplane resources rendered live inside Headlamp Map in dark mode](/images/showcase/map-topology.png)
+
+## From `v0.1.3` to `v0.2.1`: production-grade upgrade
+
+After `v0.1.3` shipped, we ran a second full release cycle (`v0.2.0` + `v0.2.1`) driven entirely through Maku — migrating the plugin to the official `@kinvolk/headlamp-plugin` 0.14 toolchain and React 18, implementing a nine-state status model (`src/trace/status.ts`) with stale-generation markers, supporting both Namespaced and Cluster XR scopes, replacing the v0.1 map stub with a real Headlamp Map source, restyling every page on Headlamp's MUI theme with URL-synced filters and Copy CLI, adding a Playwright e2e harness, and fixing two live Headlamp v0.45 bugs (`KubeObject` wrapping in `src/integrations/map.ts` and native `<Select>` label shrink in `src/xr/list.tsx`) caught during live GKE verification.
+
+- **20 merged Maku PRs** (`#53`, `#57`, `#60`, `#62`, `#65`, `#69`, `#70`, `#72`, `#74`, `#76`, `#82`, `#83`, `#86`, `#87`, `#90`, `#91`, `#94`, `#96`, `#102`, `#103`)
+- **+306 new tests** (`276` → `582` passing tests)
+- **`$39.03`** across the 20 merged PRs (**`$65.60`** total across 38 tasks / 67 runs, `v0.61.1`, `glm-5.4` implementer, `gemini-4-neon` reviewer)
 
 ## Maku features exercised in the open
 
@@ -61,7 +78,7 @@ With `screenshots.enabled: true`, UI runs built `storybook-static/`, served it o
 
 Independent slices and fixes ran concurrently in separate rooms on the same repository (for example, the Trace Page and the Headlamp Map Source ran in parallel and merged cleanly with zero conflicts). Once `v0.1.0` shipped, we bound a weekly `doc-drift` upkeep routine and a `docs` shadow merge policy to `Repository/headlamp-crossplane-trace`.
 
-## Exact cost & run breakdown
+## Exact cost & run breakdown (`v0.1.3` greenfield)
 
 Every number below is read directly from the `Task` records on `gcp-0` (`v0.61.1`, `glm-5.4` implementer, `gemini-standard` reviewer):
 
@@ -99,4 +116,4 @@ Every number below is read directly from the `Task` records on `gcp-0` (`v0.61.1
 
 What stands out most from building `headlamp-crossplane-trace` end to end is how cleanly complex, multi-slice engineering work can be delegated once the guardrails are in place. Starting from an empty repository, Maku scaffolded the project, built a pure TypeScript trace engine, generated and applied its own Run Skill, iterated on the UI with loopback browser screenshots, shipped an embedded SVG resource topology diagram, added dynamic search and filtering, and resolved real Kubernetes v0.45 integration issues — all in a matter of hours, for **$1.00 average per merged PR**, with **zero hand-written application code**.
 
-Every change stayed inspectable in a room, verified by sandbox checks and an independent reviewer, and gated by CI and the merge policy before landing on `main`. You can browse the finished open-source plugin and install `v0.1.3` directly from [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace).
+Every change stayed inspectable in a room, verified by sandbox checks and an independent reviewer, and gated by CI and the merge policy before landing on `main`. You can browse the finished open-source plugin and install `v0.2.1` directly from [**Smana/headlamp-crossplane-trace**](https://github.com/Smana/headlamp-crossplane-trace).
