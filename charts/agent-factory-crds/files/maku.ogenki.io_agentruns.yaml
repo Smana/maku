@@ -177,6 +177,7 @@ spec:
                     - tier-frontier
                     - mistral-light
                     - gemini-light
+                    - deepseek-light
                     type: string
                   search:
                     description: |-
@@ -215,6 +216,8 @@ spec:
                 - mistral-light
                 - gemini-standard
                 - gemini-light
+                - deepseek-standard
+                - deepseek-light
                 type: string
                 x-kubernetes-validations:
                 - message: model is immutable
@@ -371,7 +374,7 @@ spec:
             - message: an internal run never names a provider alias
               rule: self.dataClass == 'public' || !has(self.model) || !(self.model
                 in ['kimi-frontier', 'mistral-standard', 'mistral-light', 'gemini-standard',
-                'gemini-light'])
+                'gemini-light', 'deepseek-standard', 'deepseek-light'])
           status:
             description: AgentRunStatus is what runwatch and the factory read (C3),
               as the composition writes it.

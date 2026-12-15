@@ -68,7 +68,7 @@ broker:
 # The model providers, by name. Each one's key is a Secret in the release namespace, named here and
 # never rendered by this chart (D14); vertex has none (the proxy's own Google identity):
 #   <name>:
-#     preset: openai | anthropic | zai | mistral | moonshot | gemini | vertex | custom
+#     preset: openai | anthropic | zai | mistral | moonshot | gemini | vertex | deepseek | custom
 #     existingSecret: <Secret name>        # required; refused for vertex
 #     projectId, region                    # vertex only, and required: global | us | eu | <region>
 #     key: apiKey                          # the Secret's key

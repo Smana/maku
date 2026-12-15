@@ -99,7 +99,7 @@
       "properties": {
         "public": {
           "type": "object",
-          "propertyNames": {"enum": ["agent-default", "tier-light", "tier-standard", "tier-frontier", "kimi-frontier", "mistral-standard", "mistral-light", "gemini-standard", "gemini-light"]},
+          "propertyNames": {"enum": ["agent-default", "tier-light", "tier-standard", "tier-frontier", "kimi-frontier", "mistral-standard", "mistral-light", "gemini-standard", "gemini-light", "deepseek-standard", "deepseek-light"]},
           "additionalProperties": {"$ref": "#/definitions/target"}
         },
         "internal": {
@@ -241,7 +241,7 @@
       "additionalProperties": false,
       "required": ["preset"],
       "properties": {
-        "preset": {"type": "string", "enum": ["openai", "anthropic", "zai", "mistral", "moonshot", "gemini", "vertex", "custom"]},
+        "preset": {"type": "string", "enum": ["openai", "anthropic", "zai", "mistral", "moonshot", "gemini", "vertex", "deepseek", "custom"]},
         "existingSecret": {"type": "string"},
         "projectId": {"description": "vertex only: the Google Cloud project that serves and bills the calls, or a ${variable} a GitOps tool substitutes after rendering (Flux postBuild).", "type": "string", "pattern": "^([a-z][a-z0-9-]{4,28}[a-z0-9]|\\$\\{[a-z_][a-z0-9_]*\\})$"},
         "region": {"description": "vertex only: global, the multi-regions us and eu, or a single region such as europe-west4. Never a ${variable}: the host and the network policy are derived from it at render time.", "type": "string", "pattern": "^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$"},

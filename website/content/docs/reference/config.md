@@ -344,15 +344,16 @@ policy on, and a row without `tests` inherits `default`'s.
 that tier, the run's tier (the reviewer's is the other tier, the scoper's `planTier`):
 `kimi-frontier` (Moonshot's `k3.1-pro`) on `frontier`, `mistral-standard` (Mistral Medium 3.5) on
 `standard`, `mistral-light` (Mistral Small 4) on `light`, `gemini-standard` (Gemini 4 Neon) on
-`standard`, `gemini-light` (Gemini 4 Hydrogen) on `light`, and no alias on another tier, so a run
-keeps its tier's caps. A role or tier without an entry keeps its tier's `model`, or the template's
-`reviewerModel`, unless the workflow's own `models` field overrides it.
+`standard`, `gemini-light` (Gemini 4 Hydrogen) on `light`, `deepseek-standard` (DeepSeek V4 Pro) on
+`standard`, `deepseek-light` (DeepSeek V4.1 Flash) on `light`, and no alias on another tier, so a
+run keeps its tier's caps. A role or tier without an entry keeps its tier's `model`, or the
+template's `reviewerModel`, unless the workflow's own `models` field overrides it.
 
-This row never gives an internal task a provider alias, since Moonshot processes in China, Mistral
-in the EU, and Gemini on Google's terms; the run's `provenance.modelSource` records `tier`,
-`reviewerModel`, or `classModels`. `judge` may be `mistral-light` or `gemini-light` too, and an
-internal task then gets `tier-light`. With `meter.prices` set, each alias needs a row: its served
-model's for a query by `gen_ai_request_model`, else its own. No tier's `model` and no
+This row never gives an internal task a provider alias, since Moonshot and DeepSeek process in
+China, Mistral in the EU, and Gemini on Google's terms; the run's `provenance.modelSource` records
+`tier`, `reviewerModel`, or `classModels`. `judge` may be `mistral-light`, `gemini-light`, or
+`deepseek-light` too, and an internal task then gets `tier-light`. With `meter.prices` set, each
+alias needs a row: its served model's for a query by `gen_ai_request_model`, else its own. No tier's `model` and no
 `reviewerModel` may name a provider alias, `POST /v1/runs` refuses one on an internal run
 (`provider_alias_is_public_only`), every claim is refused one on an internal run as its model or
 its judge's, and the `Task` and `AgentRun` CRDs hold the same rule. Like `scope`, `models` never
