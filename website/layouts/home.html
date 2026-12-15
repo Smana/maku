@@ -311,13 +311,13 @@
             <span class="maku-showcase-eyebrow">Built with Maku · Real project</span>
             <h2 id="showcase-title" class="maku-band-title">An open-source Headlamp plugin — 100% built from scratch by Maku.</h2>
             <p class="maku-band-lead">
-              Starting from an empty repository, Maku authored every feature, test, UI redesign, and live Headlamp v0.45 fix for <a href="https://github.com/Smana/headlamp-crossplane-trace"><strong>headlamp-crossplane-trace</strong></a> — a generic Crossplane v2 composite resource tracer running live on GKE. Zero manual application commits.
+              Starting from an empty repository through <code>v0.2.1</code>, Maku authored every feature, test, dark-mode UI redesign, and live Headlamp v0.45 integration for <a href="https://github.com/Smana/headlamp-crossplane-trace"><strong>headlamp-crossplane-trace</strong></a> — a generic Crossplane v2 composite resource tracer and native Map source running live on GKE. Zero manual application commits.
             </p>
             <ul class="maku-fact-strip maku-showcase-stats">
-              <li><strong>21</strong> merged Maku PRs</li>
-              <li><strong>276</strong> passing tests</li>
-              <li><strong>$21.09</strong> merged spend <span>($28.68 total)</span></li>
-              <li><strong>0</strong> manual code commits</li>
+              <li><strong>41</strong> merged Maku PRs</li>
+              <li><strong>582</strong> passing tests</li>
+              <li><strong>$60.12</strong> merged spend <span>($94.28 total)</span></li>
+              <li><strong>0</strong> manual app commits</li>
             </ul>
             <ul class="maku-showcase-tags" aria-label="Maku features exercised">
               <li>Run skills (<code>skill: generate</code>)</li>
@@ -334,12 +334,20 @@
           </div>
 
           <div class="maku-showcase-media">
-            <figure class="maku-shot maku-showcase-shot">
-              <img src="{{ "images/showcase/headlamp-trace-live.png" | relURL }}" alt="headlamp-crossplane-trace running live inside Headlamp v0.45 on GKE, showing the Crossplane sidebar icon, embedded SVG resource topology diagram, and collapsible resource tree for App/podinfo." width="1600" height="1080" loading="lazy" decoding="async" />
-              <figcaption class="maku-showcase-cap">
-                Live inside Headlamp v0.45 on GKE — embedded SVG resource topology diagram and trace tree discovered dynamically with zero hardcoded kinds.
-              </figcaption>
-            </figure>
+            <div class="maku-window">
+              <div class="maku-chrome" aria-hidden="true">
+                <span class="maku-chrome-glyph">&gt;_</span>
+                <span class="maku-chrome-title">headlamp-crossplane-trace v0.2.1 · Headlamp v0.45 on GKE</span>
+                <span class="maku-chrome-meta">0:42 · live</span>
+              </div>
+              <video controls muted playsinline preload="metadata" poster="{{ "media/headlamp-crossplane-trace-v0.2-poster.jpg" | relURL }}" width="1600" height="960" aria-label="Screencast: headlamp-crossplane-trace v0.2.1 running live inside Headlamp v0.45 on GKE, showing dark mode XR list, URL-synced filters, Trace page with Copy CLI and topology diagram, and the native Crossplane Headlamp Map source">
+                <source src="{{ "media/headlamp-crossplane-trace-v0.2.mp4" | relURL }}" type="video/mp4" />
+                <a href="{{ "media/headlamp-crossplane-trace-v0.2.mp4" | relURL }}">Download the live Headlamp v0.2.1 screencast (MP4, 42 s)</a>
+              </video>
+            </div>
+            <p class="maku-showcase-cap">
+              <code>v0.2.1</code> live inside Headlamp v0.45 on GKE — native dark mode, URL-synced filters, 29-node trace topology with Copy CLI, and Headlamp Map integration discovered dynamically with zero hardcoded kinds.
+            </p>
           </div>
         </div>
       </div>
