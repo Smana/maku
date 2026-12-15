@@ -334,12 +334,20 @@
           </div>
 
           <div class="maku-showcase-media">
-            <figure class="maku-shot maku-showcase-shot">
-              <img src="{{ "images/showcase/headlamp-trace-live.png" | relURL }}" alt="headlamp-crossplane-trace v0.2.1 running live inside Headlamp v0.45 on GKE, showing the Crossplane sidebar icon, Copy CLI button, Ready callout, and embedded SVG resource topology diagram (29 nodes, 28 edges) for App/image-gallery." width="1600" height="960" loading="lazy" decoding="async" />
-              <figcaption class="maku-showcase-cap">
-                <code>v0.2.1</code> live inside Headlamp v0.45 on GKE — 29-node topology diagram, Copy CLI, native dark mode, and Headlamp Map integration discovered dynamically with zero hardcoded kinds.
-              </figcaption>
-            </figure>
+            <div class="maku-window">
+              <div class="maku-chrome" aria-hidden="true">
+                <span class="maku-chrome-glyph">&gt;_</span>
+                <span class="maku-chrome-title">headlamp-crossplane-trace v0.2.1 · Headlamp v0.45 on GKE</span>
+                <span class="maku-chrome-meta">0:42 · live</span>
+              </div>
+              <video controls muted playsinline preload="metadata" poster="{{ "media/headlamp-crossplane-trace-v0.2-poster.jpg" | relURL }}" width="1600" height="960" aria-label="Screencast: headlamp-crossplane-trace v0.2.1 running live inside Headlamp v0.45 on GKE, showing dark mode XR list, URL-synced filters, Trace page with Copy CLI and topology diagram, and the native Crossplane Headlamp Map source">
+                <source src="{{ "media/headlamp-crossplane-trace-v0.2.mp4" | relURL }}" type="video/mp4" />
+                <a href="{{ "media/headlamp-crossplane-trace-v0.2.mp4" | relURL }}">Download the live Headlamp v0.2.1 screencast (MP4, 42 s)</a>
+              </video>
+            </div>
+            <p class="maku-showcase-cap">
+              <code>v0.2.1</code> live inside Headlamp v0.45 on GKE — native dark mode, URL-synced filters, 29-node trace topology with Copy CLI, and Headlamp Map integration discovered dynamically with zero hardcoded kinds.
+            </p>
           </div>
         </div>
       </div>
