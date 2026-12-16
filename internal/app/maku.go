@@ -200,6 +200,7 @@ const makuUsage = `usage: maku <command>
   version                         print maku's build version
   setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]
                                   configure, sign in, register maku mcp as maku, install maku-handoff and /maku,
+                                  remove the factory-handoff skill and /factory command an older maku wrote,
                                   and run doctor --client, skipping what is already done; --print writes nothing
   fork <room> --at SEQ [--role R] [--pr URL] [--egress pypi,npm] [--note TEXT] [--approvals attended|unattended]
                                   a room of your own from events 1..SEQ, with an optional run; the
