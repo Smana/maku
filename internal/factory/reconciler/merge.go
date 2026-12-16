@@ -217,6 +217,18 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			evaluated = d
 		}
 	}
+	// D18: before asking for an approval, the paths no approval covers decide; the list of the
+	// pull request's files is enough (renames' old paths included). Unreadable, the approval-time
+	// check still holds.
+	if d.Verdict == "human" && !in.DiffRead && r.approvalReturns(cfg, t, d.Reason) {
+		if files, ferr := r.listedFiles(ctx, pr.Number); ferr == nil {
+			probe := in
+			probe.Stats, probe.DiffRead = files, true
+			d = byHandUpFront(d, probe, r.repo(cfg, t), gateOf(r.repo(cfg, t), t.Spec.PredictedClass).ProtectedFiles)
+		} else {
+			r.log().Warn("pull request files unreadable: the by-hand paths are read at approval", "task.id", t.Name, "pr", pr.Number, "err", ferr)
+		}
+	}
 	if d.Verdict == "arm" && !in.DiffRead {
 		// Fail closed (D22): an arm on a diff it never read could merge a skill. The read above
 		// makes this unreachable; it stays so no later path can arm past it.
