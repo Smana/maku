@@ -98,11 +98,72 @@ func mcpContext(r *http.Request) (context.Context, context.CancelFunc) {
 // or a toolError or a room-read refusal (gate.go) that the model reads as is, or another error,
 // which it reads as "unavailable".
 type mcpTool struct {
-	name, description string
-	schema            json.RawMessage
-	output            json.RawMessage // outputSchema of structuredContent, when the tool declares one
-	tasks             bool            // execution.taskSupport: optional, as an MCP Task (mcptasks.go)
-	call              func(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error)
+	name, title, description string
+	schema                   json.RawMessage
+	output                   json.RawMessage // outputSchema of structuredContent, when the tool declares one
+	annotations              *mcpwire.ToolAnnotations
+	tasks                    bool // execution.taskSupport: optional, as an MCP Task (mcptasks.go)
+	call                     func(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error)
+}
+
+// everydayToolMeta holds the MCP title and advisory annotations for each everyday tool (Speak human D8).
+var everydayToolMeta = map[string]struct {
+	title       string
+	annotations mcpwire.ToolAnnotations
+}{
+	mcpwire.Handoff: {
+		title: "Plan a piece of work",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:    mcpwire.BoolPtr(false),
+			DestructiveHint: mcpwire.BoolPtr(false),
+			OpenWorldHint:   mcpwire.BoolPtr(false),
+		},
+	},
+	mcpwire.Start: {
+		title: "Confirm and start",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:    mcpwire.BoolPtr(false),
+			DestructiveHint: mcpwire.BoolPtr(false),
+			OpenWorldHint:   mcpwire.BoolPtr(true),
+		},
+	},
+	mcpwire.Inbox: {
+		title: "What is waiting on me",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:  mcpwire.BoolPtr(true),
+			OpenWorldHint: mcpwire.BoolPtr(false),
+		},
+	},
+	mcpwire.Task: {
+		title: "Where a task stands",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:  mcpwire.BoolPtr(true),
+			OpenWorldHint: mcpwire.BoolPtr(false),
+		},
+	},
+	mcpwire.Wait: {
+		title: "Wait for a change",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:  mcpwire.BoolPtr(true),
+			OpenWorldHint: mcpwire.BoolPtr(false),
+		},
+	},
+	mcpwire.Answer: {
+		title: "Answer or leave a note",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:    mcpwire.BoolPtr(false),
+			DestructiveHint: mcpwire.BoolPtr(false),
+			OpenWorldHint:   mcpwire.BoolPtr(true),
+		},
+	},
+	mcpwire.Cancel: {
+		title: "Stop a task",
+		annotations: mcpwire.ToolAnnotations{
+			ReadOnlyHint:    mcpwire.BoolPtr(false),
+			DestructiveHint: mcpwire.BoolPtr(true),
+			OpenWorldHint:   mcpwire.BoolPtr(true),
+		},
+	},
 }
 
 // viewResult is a tool's answer in two forms: text, the view the model shows as it is, and data,
@@ -269,6 +330,22 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		tools := []map[string]any{}
 		for _, t := range s.mcpTools(p) {
 			entry := map[string]any{"name": t.name, "description": t.description, "inputSchema": t.schema}
+			title, ann := t.title, t.annotations
+			if meta, ok := everydayToolMeta[t.name]; ok {
+				if title == "" {
+					title = meta.title
+				}
+				if ann == nil {
+					a := meta.annotations
+					ann = &a
+				}
+			}
+			if title != "" {
+				entry["title"] = title
+			}
+			if ann != nil {
+				entry["annotations"] = ann
+			}
 			if t.output != nil {
 				entry["outputSchema"] = t.output
 			}
