@@ -44,7 +44,7 @@ Coding agents compile a local spec or conversation into the elastic Default Spec
 {{< /status-row >}}
 
 {{< status-row title="Local coding agents and Slack (`maku` MCP + `/maku`)" state="live" >}}
-Start, follow, and inspect tasks from local coding agents (Claude Code, OpenCode, Cursor, Codex, Copilot, Gemini) or Slack threads.
+Claude Code and OpenCode (tested), Codex, Cursor, Copilot, and Gemini (registered, not tested), or Slack.
 {{< status-refs >}}[Agents runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/19-factory-from-your-agent.md) · [Slack runbook](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/22-slack.md){{< /status-refs >}}
 {{< /status-row >}}
 
