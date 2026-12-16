@@ -86,9 +86,9 @@ A run that fails on its own, rather than losing its machine, is not restarted. T
 
 ## Out of time or money {#caps}
 
-Every run has a deadline and a spending cap, set by the task's tier, and the whole task has a cap too ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})). A task out of budget waits for you: `/factory retry` starts a fresh run if the task can still afford one. The factory also takes only so many tasks a day; past that, it refuses a labelled issue with a comment. Full budget and tier configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
+Every run and task has a deadline and spending cap ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}}), [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}})). At 80 % of its budget, the agent is told once to commit, push, and open the pull request. At the cap — or 20 steps after an 80-step no-commit warning — the run saves its branch and stops. A task out of budget waits for `/factory retry` if budget remains; past the daily limit, labelled issues are refused with a comment.
 
-A run that stops at its budget, stalls, or whose acceptance check is not met, with its pull request already open, still goes to the reviewer when every commit on the branch is the factory's own; the reviewer decides whether the work is complete. A commit or push by anyone else keeps the pull request with a maintainer.
+If a run stops at its budget, stalls, or misses its acceptance check with an open pull request, it still goes to the reviewer when every commit and push is the factory's own; foreign commits or pushes keep it with a maintainer.
 
 ## Stop everything {#stop-everything}
 

@@ -3,7 +3,8 @@
 When an implementer's conversation ends `finished`, a judge in a fresh context with no tools reads the
 acceptance checks, the diff and the checks' output and answers met, not_yet or impossible; not_yet sends
 one message into the same conversation, at most `continuations` times. A run with no commit by
-`stallSteps` cumulative steps ends `stalled`, with no judge. agent_run does the I/O. Off unless
+`stallSteps` cumulative steps is warned once, and ends `stalled` `STALL_GRACE_STEPS` later if it
+still has none, with no judge. agent_run does the I/O. Off unless
 AGENT_LOOP is set. Nothing here is a control: the budget, the deadline, OpenHands' stuck detector and
 its 500 iterations still bound every run, and an agent that games these rules only ends its own run.
 """
@@ -17,6 +18,8 @@ DEFAULTS = {"stallSteps": 80, "continuations": 2, "judgeModel": "tier-light"}
 # The conversation's max_iterations: a higher stall limit could never fire.
 MAX_STALL_STEPS = 500
 MAX_CONTINUATIONS = 5
+# D6: the stall rule warns at stallSteps and stops this many steps later if still nothing is committed.
+STALL_GRACE_STEPS = 20
 NO_JUDGE = "none"
 ALIAS = re.compile(r"[a-z0-9][a-z0-9.-]{0,62}")
 
@@ -306,6 +309,7 @@ class State:
     """A run's loop state, kept in /workspace so a suspended run's next pod goes on counting."""
     start: str  # the head before the agent's first step
     committed: bool = False  # a commit was seen past start: the stall rule is spent
+    warned: bool = False  # the stall warning was sent
     sent: int = 0  # continuations sent
     invalid: int = 0  # verdicts discarded
     failed: int = 0  # consecutive continuations that ended with no new commit
@@ -321,7 +325,7 @@ class State:
             with open(path) as f:
                 state = cls(**json.load(f))
             ok = (isinstance(state.start, str) and isinstance(state.mark, str) and isinstance(state.said, str)
-                  and type(state.committed) is bool
+                  and type(state.committed) is bool and type(state.warned) is bool
                   and all(type(n) is int and n >= 0 for n in (state.sent, state.invalid, state.failed)))
             if ok:
                 return state

@@ -103,9 +103,10 @@ class LedgerTest(unittest.TestCase):
 
     def test_a_search_fires_the_stall_rule_at_stall_steps(self):
         log = agent_run.StepLog("cid", ledger=self.ledger)
-        self.write({"outcome": "budget", "toolCalls": 40})
+        self.write({"outcome": "budget", "toolCalls": 40 + lp.STALL_GRACE_STEPS})
         policy = lp.Policy(stall_steps=40, continuations=2, judge_model=None)
         with mock.patch("agent_run.commits_since", return_value=0), \
+                mock.patch("agent_run.nudge"), \
                 mock.patch("agent_run.http", return_value={"items": [], "next_page_id": None}), \
                 mock.patch("sys.stdout", new=io.StringIO()):
             tick = agent_run.stall_watch({}, log, policy, lp.State(start="s"), os.path.join(tempfile.mkdtemp(), "loop.json"))

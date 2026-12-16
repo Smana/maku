@@ -1905,8 +1905,13 @@ def save_state(state, path: str) -> None:
         print("agent-run: loop state not saved: %s" % _short(exc, 200), file=sys.stderr, flush=True)
 
 
-def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE):
-    """poll's on_tick under the loop policy: the step log, then the stall rule until the first commit."""
+STALL_WARNING = ("You have taken %d steps and committed nothing. Commit what works now: the run stops in %d steps "
+                 "if nothing is committed.")
+
+
+def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE, cid: str = "", driver=None):
+    """poll's on_tick under the loop policy: the step log, then the stall rule until the first commit.
+    No commit by stall_steps is warned once (D6); still none STALL_GRACE_STEPS later is a stall."""
     def tick():
         steps()
         if state.committed or steps.steps < policy.stall_steps:
@@ -1914,10 +1919,16 @@ def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE):
         n = commits_since(env, state.start)
         if n is None:
             return  # never a stall on a guess
-        if n == 0:
+        if n > 0:
+            state.committed = True
+            save_state(state, path)
+            return
+        if not state.warned:
+            state.warned = True
+            save_state(state, path)
+            nudge(cid, STALL_WARNING % (steps.steps, loop_policy.STALL_GRACE_STEPS), driver)
+        if steps.steps >= policy.stall_steps + loop_policy.STALL_GRACE_STEPS:
             raise Stalled()
-        state.committed = True
-        save_state(state, path)
     return tick
 
 
@@ -2359,7 +2370,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
     """poll under the loop policy: (exit code, end reason, the end's note). A loop end exits 1, as a
     stuck conversation does, so a bridge that drops the reason still has the task escalated. deadline is
     the run's end on clock; each continuation is boxed by box_for, so none runs into it."""
-    watch = stall_watch(env, steps, policy, state, path)
+    watch = stall_watch(env, steps, policy, state, path, cid=cid, driver=getattr(steps, "driver", None))
     box = {"until": None, "minutes": 0, "reason": ""}  # the continuation in flight, if any
 
     def tick():
@@ -2381,8 +2392,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
         try:
             code = poll(cid, on_tick=tick)
         except Stalled:
-            interrupt(cid)
-            return 1, "stalled", "no commit after %d steps" % policy.stall_steps
+            return stop_and_save(env, cid, "stalled", "no commit after %d steps" % (policy.stall_steps + loop_policy.STALL_GRACE_STEPS), clock, sleep)
         except BoxSpent:
             interrupt(cid)
             settle(cid, clock, sleep)
