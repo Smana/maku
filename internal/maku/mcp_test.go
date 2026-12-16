@@ -59,6 +59,8 @@ type mcpBroker struct {
 	// tools, when set, is tools/list's tools: the broker's own set, which the relay rewrites for room
 	// references and extends with its local tools. nil serves the two-tool default.
 	tools []any
+	// bearer, when set, is the access token the broker takes in place of "tok".
+	bearer string
 }
 
 func newMCPBroker(t *testing.T) *mcpBroker {
@@ -88,7 +90,11 @@ func newMCPBroker(t *testing.T) *mcpBroker {
 			http.Error(w, http.StatusText(b.status), b.status)
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer tok" {
+		want := "Bearer tok"
+		if b.bearer != "" {
+			want = "Bearer " + b.bearer
+		}
+		if r.Header.Get("Authorization") != want {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}

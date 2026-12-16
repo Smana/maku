@@ -90,6 +90,9 @@ type Relay struct {
 	RootsWait time.Duration
 	// Git runs room_checkout's git; nil is RunGit. Tests replace it.
 	Git Git
+	// Login is what the relay signs the developer in with when a tool call finds no valid token;
+	// nil (a local broker, a probe) leaves sign-in to `maku login`.
+	Login *DeviceLogin
 	// handlers are the local tools; nil is the relay's own (localHandlers). Tests replace them.
 	handlers map[string]localTool
 
@@ -108,6 +111,9 @@ type Relay struct {
 	// offline is why the relay last answered a handshake or a tool list for the broker; causeNone
 	// once the broker has answered since.
 	offline cause
+	// signin is the one device authorization the relay may have open; bg owns its goroutine.
+	signin signIn
+	bg     sync.WaitGroup
 }
 
 // log is the relay's logger, discarding when none was injected.
@@ -180,6 +186,7 @@ func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	cancel() // stdin closed: the client is gone, so are the answers it waited for
 	_ = g.Wait()
 	_ = gw.Wait()
+	r.bg.Wait() // a sign-in still polling: ctx has ended it
 	return sc.Err()
 }
 
@@ -254,7 +261,9 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 		r.reply(m, res, err)
 	case "tools/call":
 		if pre != nil {
-			r.callLocal(m, pre)
+			if r.localSignedIn(ctx, m, pre) {
+				r.callLocal(m, pre)
+			}
 			return
 		}
 		name := callName(m.Params)
@@ -273,6 +282,17 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 			raw = r.withWorkspaceRepository(ctx, m, raw)
 		}
 		res, err := r.relay(ctx, raw)
+		if causeOf(err) == causeSignedOut {
+			// The call found no valid token: sign in where the developer is, then run it once.
+			refusal, ok := r.signedIn(ctx, ctx)
+			if !ok {
+				if refusal != nil {
+					r.write(mcpwire.Response(m.ID, refusal, nil))
+				}
+				return
+			}
+			res, err = r.relay(ctx, raw)
+		}
 		if err == nil {
 			r.backOnline(true)
 			res = viewed(name, res, r.URL, time.Now())

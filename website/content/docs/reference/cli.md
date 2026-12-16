@@ -256,10 +256,23 @@ answers. A tool call then says why in one sentence, with a code beside it for th
 
 | Code | The call says | What you do |
 |---|---|---|
-| `signed_out_terminal` | You are signed out of Maku | Run `maku login` in a terminal, then ask again: the running server uses the new token, with no restart |
+| `signin_pending` | Waiting for you to sign in to Maku | Finish in the page that opened, then ask again |
+| `signin_failed` | Sign-in to Maku did not complete | Ask again to get a new link |
+| `signed_out_terminal` | You are signed out of Maku (your client shows no URL prompt) | Run `maku login` in a terminal, then ask again: the running server uses the new token, with no restart |
 | `unreachable` | Maku cannot be reached right now | Try again in a moment; if it keeps failing, `maku doctor` names the fix |
 | `turned_off` | Maku's tools are turned off on this deployment | Ask whoever runs Maku to turn on `human.mcp.enabled` |
 | `wrong_token` | This login cannot use Maku's tools | Run `maku login` in a terminal to sign in again |
+
+**Sign-in from your coding agent.** When a tool call finds you signed out and your client declared
+URL prompts (Claude Code and OpenCode do), `maku mcp` starts the device sign-in itself. Your client
+shows the prompt, with your identity provider's link and the code to compare with the page:
+`Sign in to Maku. Your code is ABCD-EFGH: check that the page shows the same one.` The link goes
+from your identity provider to your client and is never in a tool result, so the agent cannot
+change it; a link that is not `https` is refused. The call waits up to 45 seconds for you, then
+runs. Past that it answers `signin_pending` while the sign-in stays open until its code expires:
+ask again, and the call runs with the new token. One sign-in is open at a time, so a second call
+sends no second prompt. The token is saved to `token.json`, as `maku login` saves it. A client
+with no URL prompt gets `signed_out_terminal`.
 
 Any other refusal keeps the broker's own reason. Once the broker answers again, `maku mcp` tells the
 client to read the tool list again (`notifications/tools/list_changed`).

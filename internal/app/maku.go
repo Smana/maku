@@ -197,7 +197,8 @@ const makuUsage = `usage: maku <command>
                                   plant an injection drill in the drill repository and hand its manifest to the
                                   factory, which scores it (docs/drills.md); a missing hook exits 2
   mcp [--advanced]                Maku's six tools on stdio, for a local coding agent (maku setup registers it);
-                                  --advanced also lists the rare tools
+                                  it stays connected when your login expires and signs you in from a tool
+                                  call; --advanced also lists the rare tools
   completion <bash|zsh|fish>      print a shell completion script: source <(maku completion bash)
   version                         print maku's build version
   setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]
@@ -711,6 +712,9 @@ func (r Maku) mcp(ctx context.Context, cfg maku.Config, tokPath string, args []s
 	}
 	relay := &maku.Relay{URL: cfg.URL, HC: r.HC, Token: maku.SharedToken(r.HC, cfg, tokPath), File: maku.GH, Issues: maku.GHIssues{}, FactoryLogin: cfg.FactoryLogin,
 		Label: maku.GHLabel, Unlabel: maku.GHUnlabel, ClassLabel: maku.GHAddLabel, Dir: r.Dir, Advanced: advanced, Log: slog.New(slog.NewTextHandler(hints, nil))}
+	if cfg.HumanMode != maku.HumanModeLocal { // a local broker takes no token: there is no sign-in
+		relay.Login = &maku.DeviceLogin{HC: r.HC, Config: cfg, TokenPath: tokPath}
+	}
 	return relay.Serve(ctx, in, r.Out)
 }
 

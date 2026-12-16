@@ -30,7 +30,7 @@ A failing check reads `FAIL <check>: …` with its fix, and a `warn` line flags 
 | `not configured` | No config yet | Copy the `maku configure …` line from the room list's **Use maku from your terminal** fold |
 | `FAIL dns`, or `no such host` on the rooms address | Off the private network (for private-exposure installs) | Connect to your organisation's VPN or private gateway, then run `maku doctor` again |
 | `FAIL tls`, or `x509: certificate signed by unknown authority` | Internal CA certificate is not trusted | Add the CA certificate your platform team gave you to your trust store ([chapter 2]({{< relref "/docs/use/workflow/before-your-first-task.md#five-things" >}})) |
-| `FAIL login`, `not_logged_in` | Your session ended | Run `maku login` |
+| `FAIL login`, `not_logged_in`, or your agent says you are signed out | Your session ended | Follow your agent's [sign-in prompt]({{< relref "/docs/use/interfaces/cli.md#login-expires" >}}), or run `maku login` |
 | `FAIL github`; `maku rooms` lists nothing | Your GitHub account is not linked to your sign-in | Open `/link/github` on the room pages and press **Link GitHub** ([GitHub link]({{< relref "/docs/install/github-link.md" >}})) |
 | A `403` on the room list | You are not in the configured rooms member group | Ask an administrator to add you |
 | `FAIL skill` | A `maku-handoff` skill from another `maku` release | Run `maku setup <client>` again, or delete the stale copy |
