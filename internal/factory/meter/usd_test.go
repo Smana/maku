@@ -47,10 +47,10 @@ func usdMeter(st *store, src Source, revoked *[]revocation, fell *[]string) *Met
 		OnFallback: func(_ context.Context, why string) { *fell = append(*fell, why) }}
 }
 
-// J-AC1 under OD-6 (b): the standard tier's default cap is $2.55, and none of the four cohort runs
-// reaches it, though each is past 1.5 M tokens. #465 made the token cap a ceiling beside the
-// dollar one, so each is still revoked at 1.5 M, though its cost stays far under $2.55.
-func TestCohortRunsAreRevokedOnTheTokenCapUnderTheUSDCap(t *testing.T) {
+// J-AC1 under D11: the standard tier's default cap is $2.55, and none of the four cohort runs
+// reaches it, though each is past 1.5 M tokens. Dollars bind whenever a run is priced, so none of
+// them is revoked under $2.55.
+func TestCohortRunsAreHeldToTheirDollarsNotTokens(t *testing.T) {
 	if c := config.RefUSD(1_500_000); c != 2.55 {
 		t.Fatalf("the standard tier's default cap is $%v, want $2.55", c)
 	}
@@ -67,11 +67,11 @@ func TestCohortRunsAreRevokedOnTheTokenCapUnderTheUSDCap(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := st.patches["aaaaaaaa"]
-			if p[runs.AnnRevoked] != ReasonBudgetRun || len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunTokens}) || len(fell) != 0 {
-				t.Errorf("at $%.4f of $2.55: %v %v %v, want one budget-run on the token cap", usd, p, revoked, fell)
+			if p[runs.AnnRevoked] != "" || len(revoked) != 0 || len(fell) != 0 {
+				t.Errorf("at $%.4f of $2.55: %v %v %v, want no revocation under the USD cap", usd, p, revoked, fell)
 			}
 			if p[runs.AnnUsage] == "" || u.Input+u.Output <= 1_500_000 {
-				t.Errorf("the token count is written, and past the cap: %v", p)
+				t.Errorf("the token count is written, and past the token cap: %v", p)
 			}
 		})
 	}
@@ -410,32 +410,23 @@ func with(m *Meter, f func(*config.Config)) {
 	m.Cfg = c
 }
 
-// #465: a flat-rate model's nominal prices leave the USD cap far out of reach (task ozdjcnhn's
-// implementer made 88 calls, $1.47 of $5.10 across the task), so the run token cap is a ceiling
-// beside the dollar one: the run is revoked at 1.5 M tokens though its cost is a fraction of $2.55.
-func TestARunIsRevokedAtItsTokenCapWhateverItCosts(t *testing.T) {
+// D11: a priced run is held to its dollars; its token cap no longer revokes it. The run cap on the
+// plan card is the number that stops the run.
+func TestAPricedRunIsNotRevokedOnTokensUnderItsDollars(t *testing.T) {
 	st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{standardRun("7lrzay4x")}}
 	src := typed{}
 	var revoked []revocation
 	var fell []string
 	m := usdMeter(st, src, &revoked, &fell)
-	for _, u := range []Usage{
-		{Input: 1_400_000, CacheRead: 1_350_000, Output: 20_000}, // under the cap
-		{Input: 1_960_000, CacheRead: 1_900_000, Output: 40_000}, // 2.0 M tokens, well under $2.55
-	} {
-		src["7lrzay4x"] = typedUsage(u)
-		if err := m.Tick(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if u.Input < 1_500_000 && len(revoked) != 0 {
-			t.Fatalf("revoked under the cap: %v", revoked)
-		}
+	src["7lrzay4x"] = typedUsage(Usage{Input: 1_960_000, CacheRead: 1_900_000, Output: 40_000}) // 2.0 M tokens, under $2.55
+	if err := m.Tick(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	if usd := m.last["7lrzay4x"].usd; usd >= 2_550_000 {
-		t.Fatalf("cost $%.2f, the test needs it under the USD cap", float64(usd)/1e6)
+		t.Fatalf("fixture: %d micro-USD is not under the cap", usd)
 	}
-	if len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunTokens}) {
-		t.Fatalf("revocations %v, want one budget-run on the token cap", revoked)
+	if len(revoked) != 0 {
+		t.Fatalf("revocations %v: a priced run under its dollars runs on", revoked)
 	}
 }
 
@@ -494,8 +485,8 @@ func TestPricedCeilingRunUsesTierTokenCeilingAndUnpricedKeepsShrunkCap(t *testin
 		}
 	})
 
-	t.Run("priced ceiling run still stops at tier runaway token ceiling", func(t *testing.T) {
-		// Flat-rate cheap model: 1.6 M cached tokens costing <$0.05 still hits standard's 1.5 M ceiling.
+	t.Run("priced ceiling run under its dollars is not revoked on tokens", func(t *testing.T) {
+		// Flat-rate cheap model: 1.6 M cached tokens costing <$0.05 stays under $0.333 (D11).
 		cheap := map[string]config.Price{"cheap-flat": {Input: 0.02, CacheRead: 0.01, Output: 0.05}}
 		u := typedUsage(Usage{Input: 1_580_000, CacheRead: 1_550_000, Output: 20_000})
 		st := &store{patches: map[string]map[string]string{}, runs: []runs.Run{routineRun("cheap-flat")}}
@@ -508,8 +499,8 @@ func TestPricedCeilingRunUsesTierTokenCeilingAndUnpricedKeepsShrunkCap(t *testin
 		if err := m.Tick(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if len(revoked) != 1 || revoked[0] != (revocation{ReasonBudgetRun, LimitRunTokens}) {
-			t.Fatalf("revoked=%v, want one budget-run on run-tokens at tier ceiling", revoked)
+		if len(revoked) != 0 {
+			t.Fatalf("revoked=%v, want none under the USD cap", revoked)
 		}
 	})
 
