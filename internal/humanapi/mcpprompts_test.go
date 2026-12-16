@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/maku/skill"
-	"github.com/Smana/maku/internal/mcpwire"
 )
 
 // PromptFor is prompts/get's message text for the prompt named name, filled with args: it renders
@@ -158,8 +157,8 @@ func TestHandoffPrompt(t *testing.T) {
 	text := promptText(t, e, h, "handoff", map[string]string{"what": "fix the dead link"})
 	f := flat(text)
 	for _, want := range []string{"fix the dead link", "`handoff`", "`start`", "one question", "accept the rest",
-		"never write the plan", "never apply a label", "first issue", "`wait`", "their answer exactly as they typed it",
-		"at once", "no other argument", "run no command first", "result's next says", "in the same turn", "without asking first"} {
+		"never write the plan", "never apply a label", "`wait`", "their answer exactly as they typed it",
+		"at once", "no other argument", "run no command first", "a part addressed to you", "in the same turn", "never ask"} {
 		if !strings.Contains(f, want) {
 			t.Errorf("handoff lacks %q:\n%s", want, text)
 		}
@@ -184,7 +183,7 @@ func TestTaskPrompt(t *testing.T) {
 	// Any reference goes to task as typed, which maku mcp resolves; none is an id claim.
 	for _, ref := range []string{"PR #7", "42", "#42", "26zfnuxm"} {
 		txt := promptText(t, e, h, "task", map[string]string{"task": ref})
-		if !strings.Contains(txt, "`task`") || !strings.Contains(txt, "`"+ref+"`") || !strings.Contains(txt, "as it is") {
+		if !strings.Contains(txt, "`task`") || !strings.Contains(txt, "`"+ref+"`") || !strings.Contains(txt, "Show the block unchanged") {
 			t.Errorf("task %q: %s", ref, txt)
 		}
 	}
@@ -195,7 +194,7 @@ func TestTaskPrompt(t *testing.T) {
 	if txt := promptText(t, e, h, "task", nil); !strings.Contains(txt, "`inbox`") || !strings.Contains(txt, "`task`") {
 		t.Errorf("task with no reference: %s", txt)
 	}
-	if txt := promptText(t, e, h, "inbox", nil); !strings.Contains(txt, "`inbox`") || !strings.Contains(txt, "as it is") {
+	if txt := promptText(t, e, h, "inbox", nil); !strings.Contains(txt, "`inbox`") || !strings.Contains(txt, "Show the block unchanged") {
 		t.Errorf("inbox: %s", txt)
 	}
 }
@@ -216,18 +215,6 @@ func TestSponsoredHasNoPrompts(t *testing.T) {
 	}
 }
 
-func TestInstructionsFirst512(t *testing.T) {
-	head := mcpwire.Instructions
-	if len(head) > 512 {
-		head = head[:512]
-	}
-	for _, w := range []string{"as it is", "untrusted: true", "Approvals stay on the room page", "No tool starts, stops or labels", "`wait`"} {
-		if !strings.Contains(head, w) {
-			t.Errorf("the first 512 bytes lack %q:\n%s", w, head)
-		}
-	}
-}
-
 // flat is s lowercased with every run of whitespace collapsed to one space: these texts are
 // hard-wrapped, so a rule has to hold across a line break exactly as it does within one, and a test
 // reading the raw bytes would pin the wrapping instead of the rule.
@@ -245,5 +232,69 @@ func TestTheHandoffPromptPassesContextInsteadOfWriting(t *testing.T) {
 				t.Errorf("lacks %q", want)
 			}
 		}
+	}
+}
+
+// plain is flat without Markdown's bold markers: the skill sets the start of a rule in bold, a
+// prompt does not, and the sentence is the same.
+func plain(s string) string { return strings.ReplaceAll(flat(s), "**", "") }
+
+// D8: one wording across carriers. Every sentence a prompt takes from the skill is in the skill as
+// the developer receives it, and no prompt keeps the words the skill dropped.
+func TestThePromptsSayTheSkillsSentences(t *testing.T) {
+	voice := []string{
+		"every maku tool answers with a block written for the developer.",
+		"show the block unchanged. do not reword it, translate it, shorten it or add a link.",
+		"put one line of your own before it, in the language the developer writes in, saying in plain words what just happened.",
+		"say nothing the block does not say: no estimate, no promise, no cause.",
+		"a part addressed to you (`next`, or a block marked for the assistant) is your instruction. do what it says and never show it.",
+	}
+	handOver := []string{
+		"a short, concrete request: call `handoff` at once with the developer's words,",
+		"word for word, as `text`, and no other argument. never reword or shorten them.",
+		"read no file and run no command first, git included: maku reads the repository from the workspace.",
+		"never write the plan yourself.",
+		"read the spec or the relevant files, settle blocking gaps one question at a time, compile 1 to 5 ci-green pr slices in",
+		"and call `handoff` with `issues`",
+		"it returns a question: ask the developer that one question with its recommendation, and show nothing else of the draft.",
+		"if your client has a tool for asking the developer a multiple-choice question, use it with two options, the recommendation and \"accept the rest\"; they can always type their own. otherwise ask in plain text.",
+		"do not answer it yourself and do not add questions of your own.",
+		"then call `handoff` with its id and their answer exactly as they typed it, or with `acceptrest: true`.",
+		"it returns a ready plan: show the plan, then call `start` at once with the id, in the same turn.",
+		"the form is the developer's confirmation: never ask \"do you want me to start it?\" first.",
+		"`start` says the form was not answered or not confirmed: nothing was filed and the plan is kept.",
+		"say so, and call `start` again with the same id only when the developer asks.",
+		"a tool refuses: the part addressed to you is the one step. at most one retry, and only when it says so; otherwise show the block and stop.",
+		"never reword the request to get past a refusal.",
+		"if your client can keep a tool call running in the background while the conversation goes on, run `wait` on the task that way at once, without being asked, and say you are following it. call it again when it times out.",
+		"otherwise do not wait. say they can ask about it at any time.",
+		"never apply a label, and never file anything without the developer answering the form.",
+	}
+	skillPlain := plain(skillText(t))
+	for name, tc := range map[string]struct {
+		text      string
+		sentences []string
+	}{
+		"handoff":                {PromptFor(t, "handoff", map[string]string{"what": "fix the dead link"}), slices.Concat(voice, handOver)},
+		"task, with a reference": {PromptFor(t, "task", map[string]string{"task": "#42"}), voice},
+		"task, with none":        {PromptFor(t, "task", nil), voice},
+		"inbox":                  {PromptFor(t, "inbox", nil), voice},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := plain(tc.text)
+			for _, s := range tc.sentences {
+				if !strings.Contains(skillPlain, s) {
+					t.Errorf("the skill does not say %q", s)
+				}
+				if !strings.Contains(got, s) {
+					t.Errorf("the prompt does not say %q:\n%s", s, tc.text)
+				}
+			}
+			for _, dropped := range []string{"as it is", "background task", "question tool", "wholeplans", "first issue"} {
+				if strings.Contains(got, dropped) {
+					t.Errorf("the prompt still says %q:\n%s", dropped, tc.text)
+				}
+			}
+		})
 	}
 }

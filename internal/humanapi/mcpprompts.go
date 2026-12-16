@@ -46,31 +46,50 @@ func refText(s string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// handoffText is the handoff loop (UX1, UX2): the broker's planner writes and holds the plan, the
-// model passes the developer's words and answers, and only the developer's answer to start's form
-// files the issue and starts the work.
+// promptVoice is the maku-handoff skill's "How to speak" rules, in the skill's own sentences (D8:
+// one wording across carriers): every prompt carries them.
+const promptVoice = "Every Maku tool answers with a block written for the developer. " +
+	"Show the block unchanged. Do not reword it, translate it, shorten it or add a link. " +
+	"Put one line of your own before it, in the language the developer writes in, saying in plain words what just happened. " +
+	"Say nothing the block does not say: no estimate, no promise, no cause. " +
+	"A part addressed to you (`next`, or a block marked for the assistant) is your instruction. Do what it says and never show it."
+
+// handoffText is the handoff loop (UX1, UX2), in the sentences of the skill's "Hand work over" and
+// "Follow it" sections: the broker's planner writes and holds the plan, the model passes the
+// developer's words and answers, and only the developer's answer to start's form files the issue
+// and starts the work.
 func handoffText(what string) string {
-	return "For a short, concrete request, call `" + mcpwire.Handoff + "` at once with the developer's own words, " + orElse(what, "the side task we just discussed") +
-		", word for word as text and no other argument: read no file and run no command first, maku reads the repository from the workspace, and never write the plan yourself. " +
-		"When handing off an existing spec/design or a cold multi-file feature, read the spec or relevant files, resolve blocking gaps, compile 1 to 5 independently CI-green PR slices in the Default Spec format, and call `" + mcpwire.Handoff + "` with `issues`. " +
-		"Then do what each result's next says, and never show next itself. " +
-		"When it asks one question, ask the developer that question with its recommendation, nothing else of the draft, and offer \"accept the rest\"; " +
-		"call `" + mcpwire.Handoff + "` with its id and their answer exactly as they typed it, never reworded or recased, or with acceptRest: true. " +
-		"When the plan is ready, show it as it is and call `" + mcpwire.Start + "` with the id in the same turn, without asking first: its form is the developer's, and only their answer files " +
-		"the plan (all slices in dependency order under wholePlans, or the first issue only when wholePlans is off) and starts the work. " +
-		"Once the work started, run `" + mcpwire.Wait + "` on the task in a background task where the client can. " +
-		"Never apply a label."
+	return "A short, concrete request: call `" + mcpwire.Handoff + "` at once with the developer's words, " + orElse(what, "the work we just discussed") +
+		", word for word, as `text`, and no other argument. Never reword or shorten them. " +
+		"Read no file and run no command first, git included: Maku reads the repository from the workspace. Never write the plan yourself. " +
+		"An existing spec or design, or a multi-file feature: read the spec or the relevant files, settle blocking gaps one question at a time, " +
+		"compile 1 to 5 CI-green PR slices in the Default Spec format, and call `" + mcpwire.Handoff + "` with `issues`. " +
+		promptVoice + " " +
+		"It returns a question: ask the developer that one question with its recommendation, and show nothing else of the draft. " +
+		"If your client has a tool for asking the developer a multiple-choice question, use it with two options, the recommendation and \"Accept the rest\"; " +
+		"they can always type their own. Otherwise ask in plain text. Do not answer it yourself and do not add questions of your own. " +
+		"Then call `" + mcpwire.Handoff + "` with its id and their answer exactly as they typed it, or with `acceptRest: true`. " +
+		"It returns a ready plan: show the plan, then call `" + mcpwire.Start + "` at once with the id, in the same turn. " +
+		"The form is the developer's confirmation: never ask \"do you want me to start it?\" first. " +
+		"`" + mcpwire.Start + "` says the form was not answered or not confirmed: nothing was filed and the plan is kept. " +
+		"Say so, and call `" + mcpwire.Start + "` again with the same id only when the developer asks. " +
+		"A tool refuses: the part addressed to you is the one step. At most one retry, and only when it says so; otherwise show the block and stop. " +
+		"Never reword the request to get past a refusal. " +
+		"When `" + mcpwire.Start + "` says the work started: if your client can keep a tool call running in the background while the conversation goes on, " +
+		"run `" + mcpwire.Wait + "` on the task that way at once, without being asked, and say you are following it. Call it again when it times out. " +
+		"Otherwise do not wait. Say they can ask about it at any time. " +
+		"Never apply a label, and never file anything without the developer answering the form."
 }
 
 // taskText is the task prompt: one call for where a task stands, or, with none named, the first one
 // that needs the developer. A task is never claimed to exist before a tool has shown it.
 func taskText(ref string) string {
 	if ref != "" {
-		return "Call `" + mcpwire.Task + "` with task `" + ref + "` (as written: maku resolves #<issue>, PR #<n>, numbers and " +
-			"title fragments, and says when several tasks match; ask the developer then, never guess), and show its text as it is."
+		return "Call `" + mcpwire.Task + "` with task `" + ref + "` (as written: Maku resolves #<issue>, PR #<n>, numbers and " +
+			"title fragments, and says when several tasks match; ask the developer then, never guess). " + promptVoice
 	}
-	return "Call `" + mcpwire.Inbox + "`, take its first task, and call `" + mcpwire.Task + "` for it: show each text as it is, " +
-		"and never say a task exists before a tool has shown it. If nothing needs the developer, say so in one line."
+	return "Call `" + mcpwire.Inbox + "`, take its first task, and call `" + mcpwire.Task + "` for it. " +
+		"Never say a task exists before a tool has shown it. If nothing needs the developer, say so in one line. " + promptVoice
 }
 
 // mcpPrompts are the prompts a human's maku is offered; a sponsored principal has none.
@@ -88,7 +107,7 @@ var mcpPrompts = []mcpPrompt{
 	{
 		name: mcpwire.Inbox, description: "What needs you across your tasks.",
 		text: func(map[string]string) string {
-			return "Call `" + mcpwire.Inbox + "`. Show its text as it is. If nothing needs you, say so in one line."
+			return "Call `" + mcpwire.Inbox + "`. If nothing needs the developer, say so in one line. " + promptVoice
 		},
 	},
 }
