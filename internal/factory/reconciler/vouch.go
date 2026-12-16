@@ -36,7 +36,7 @@ func (r *Reconciler) afterStoppedWriter(ctx context.Context, cfg *config.Config,
 		return err
 	}
 	if pr.State != "OPEN" || pr.HeadSHA == "" {
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+		return r.escalateOnPR(ctx, cfg, t, reason)
 	}
 	ok, err := r.factoryCommits(ctx, t, pr.HeadSHA)
 	if err != nil {
@@ -55,7 +55,7 @@ func (r *Reconciler) afterStoppedWriter(ctx context.Context, cfg *config.Config,
 		}
 	}
 	if !ok {
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+		return r.escalateOnPR(ctx, cfg, t, reason)
 	}
 	current(t).VouchedHeadSHA = pr.HeadSHA
 	t.Status.PullRequest.HeadSHA = pr.HeadSHA
