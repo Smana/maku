@@ -175,6 +175,14 @@ type Doctor struct {
 	// empty reports every measured client (fast-follow 4).
 	Caps   CapsStore
 	Client string
+	// Agent is the coding agent Client names, when maku setup knows it (AgentForClient). With it the
+	// doctor also checks what that agent sees: its maku server entry, the developer's gh, and any
+	// skill or command left from before maku's rename. Home and Dir are the home directory and the
+	// repository top ("" outside a repository): where the agent's files are.
+	Agent     *Agent
+	Home, Dir string
+	// GHAuth runs `gh auth status`; nil skips the gh check.
+	GHAuth func(ctx context.Context) error
 }
 
 // Run prints one line per check and returns an error if any failed.
@@ -195,6 +203,7 @@ func (d Doctor) Run(ctx context.Context, out io.Writer) error {
 		report(false, "dns", fmt.Sprintf("%q is not a URL: run maku configure --url https://rooms.<domain>", d.Config.URL))
 		d.skill(report, warn, skip) // neither needs the network
 		d.caps(report, warn, skip)
+		d.agent(ctx, report, warn, skip)
 		return errors.New("doctor: the configuration is unusable")
 	}
 	lookup := d.Lookup
@@ -256,6 +265,7 @@ func (d Doctor) Run(ctx context.Context, out io.Writer) error {
 	}
 	d.skill(report, warn, skip)
 	d.caps(report, warn, skip)
+	d.agent(ctx, report, warn, skip)
 	d.opencode(report, warn)
 	d.opencodeCodeMode(warn)
 	for _, e := range d.LegacyMCP {

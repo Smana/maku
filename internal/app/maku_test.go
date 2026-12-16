@@ -1172,6 +1172,19 @@ func TestMakuDoctorReportsTheClientFlag(t *testing.T) {
 		Version: "2.0.1", Protocol: "2025-06-18", Forms: true, Prompts: true}); err != nil {
 		t.Fatal(err)
 	}
+	// Both clients have their maku server entry, where maku setup registers it: the doctor checks it.
+	for file, text := range map[string]string{
+		".claude.json":       `{"mcpServers":{"maku":{"command":"maku","args":["mcp"]}}}`,
+		".codex/config.toml": "[mcp_servers.maku]\ncommand = \"maku\"\nargs = [\"mcp\"]\n",
+	} {
+		p := filepath.Join(r.Home, file)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var out strings.Builder
 	r.Out = &out
 	if err := r.Run(t.Context(), []string{"doctor", "--client", "claude-code"}); err != nil {
