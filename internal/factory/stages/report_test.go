@@ -4,6 +4,7 @@ package stages
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -152,5 +153,26 @@ func TestTheReportFoldsByModel(t *testing.T) {
 	served.Status.Runs = []v1alpha1.RunRecord{{ID: "r", Role: "implementer", Provenance: v1alpha1.RunProvenance{ServedModels: []string{"gemini-4-neon"}}}}
 	if rep := Fold("owner/repo", []v1alpha1.Task{served}, 500); len(rep.Models) != 1 || rep.Models[0].Model != "gemini-4-neon" {
 		t.Fatalf("a run's served model wins: %+v", rep.Models)
+	}
+}
+
+// D23: the report counts merged tasks by their merge path and the share of spend on tasks that never merged.
+func TestTheReportCountsMergesByPathAndTheUnmergedShare(t *testing.T) {
+	merged := func(path string, micro int64) v1alpha1.Task {
+		tk := ended("docs", "accepted", stage("implement", micro, ""))
+		tk.Status.PullRequest = &v1alpha1.PullRequestRef{Number: 1, MergePath: path}
+		return tk
+	}
+	tasks := []v1alpha1.Task{merged("approved", 1_000_000), merged("bypass", 1_000_000), merged("", 500_000),
+		ended("docs", "failed", stage("implement", 2_500_000, ""))}
+	for i := range tasks {
+		tasks[i].Name = fmt.Sprintf("a%07d", i)
+	}
+	rep := Fold("owner/repo", tasks, 500)
+	if want := map[string]int{"approved": 1, "bypass": 1, "unrecorded": 1}; !maps.Equal(rep.MergesByPath, want) {
+		t.Fatalf("merges by path %v, want %v", rep.MergesByPath, want)
+	}
+	if rep.USD != 5 || rep.UnmergedUSD != 2.5 {
+		t.Fatalf("usd %v unmerged %v, want 5 and 2.5", rep.USD, rep.UnmergedUSD)
 	}
 }

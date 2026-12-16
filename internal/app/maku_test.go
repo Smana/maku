@@ -1654,3 +1654,20 @@ func TestMakuStagesByModel(t *testing.T) {
 		t.Fatal("--by tier: want an error")
 	}
 }
+
+// D8, D23: maku stages prints the two exit numbers: merges by path, and the unmerged share of spend.
+func TestMakuStagesPrintsMergesByPathAndTheUnmergedShare(t *testing.T) {
+	b := newMakuBroker(t)
+	b.stages = &stages.Report{Repository: "acme/app", Tasks: 5, Merged: 4, USD: 10, UnmergedUSD: 1.5,
+		MergesByPath: map[string]int{"approved": 2, "by_hand": 1, "bypass": 1}, Classes: []stages.ClassReport{}}
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"stages", "--repository", "acme/app"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"merges by path: approved 2 · by_hand 1 · bypass 1",
+		"unmerged spend: $1.50 of $10.00 (15%)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output missing %q:\n%s", want, out.String())
+		}
+	}
+}
