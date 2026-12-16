@@ -419,6 +419,9 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	if t.Spec.MaxMicroUSD > 0 && s.MaxMicroUSD == 0 { // F4, C-1: the meter holds an api task's run to its own cap, not the tier's
 		s.MaxMicroUSD = runMicroUSD(t.Spec.Budget)
 	}
+	if s.MaxMicroUSD == 0 { // D12: every priced run carries its binding cap, for the pod
+		s.MaxMicroUSD = runCapMicroUSD(t, s.Role)
+	}
 	// The loop policy closes implementer runs only (L2); every one of them, revisions and CI fixes
 	// included, carries the task's policy, read at triage.
 	if l := t.Spec.Loop; l != nil && s.Role == "implementer" {

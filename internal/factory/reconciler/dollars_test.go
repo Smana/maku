@@ -48,4 +48,16 @@ func TestDollarsBindWhenPriced(t *testing.T) {
 	if got := taskLimit(nil, tk, "implementer"); got != "task-usd" {
 		t.Fatalf("limit %q", got)
 	}
+
+	// D12: startRun stamps the binding USD cap on every priced run so it reaches the pod.
+	t.Run("first implementer spec carries its USD cap", func(t *testing.T) {
+		g := newRig(t, issueTask("3buqdlot", 7, "x"))
+		tier := g.r.Cfg.Current().Tiers["standard"]
+		tier.RunUSD, tier.TaskUSD = 2.55, 5.10
+		g.r.Cfg.Current().Tiers["standard"] = tier
+		g.reconcile(t, "3buqdlot", 3)
+		if got := g.runs.specs[rid(0)].MaxMicroUSD; got != 2_550_000 {
+			t.Fatalf("MaxMicroUSD = %d, want 2550000", got)
+		}
+	})
 }
