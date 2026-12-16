@@ -764,6 +764,10 @@ Expected: FAIL (`AnnotationApprovedHead` undefined).
 // approvals route: its patch reconciles the task at once, and a reviewer still reading that head is
 // stopped. The factory reads the approval itself from GitHub; the annotation only says "look now".
 const AnnotationApprovedHead = "agents.ogenki.io/approved-head"
+
+// AnnotationApprovedAt is a monotonic RFC3339Nano timestamp written alongside AnnotationApprovedHead
+// so re-approving the same head always bumps ResourceVersion and triggers an immediate reconcile.
+const AnnotationApprovedAt = "agents.ogenki.io/approved-at"
 ```
 
 - [ ] **Step 4: Create `internal/factory/reconciler/approvenow.go`:**
@@ -1010,6 +1014,7 @@ func (s *Server) approveTask(w http.ResponseWriter, r *http.Request) {
 			t.Annotations = map[string]string{}
 		}
 		t.Annotations[factoryv1.AnnotationApprovedHead] = in.Head
+		t.Annotations[factoryv1.AnnotationApprovedAt] = s.Now().UTC().Format(time.RFC3339Nano)
 		err = s.Rooms.Patch(ctx, t, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 		if err == nil {
 			reply(w, http.StatusOK, ActResult{Result: ActApproveNoted})
@@ -2180,7 +2185,7 @@ gh pr create --title "feat: dollars bind whenever a run is priced" --body "The m
 
 Branch `feat/cap-in-the-pod`.
 
-**Spec deviations:** whole-plan notes 4 and 5. The cap reaches the pod as `runs.AnnMaxMicroUSD`, which the factory now stamps on every priced run (it already means "this run's own USD cap", and the meter already takes the lower of it and the tier's); runctl's `Pod` turns it into env. A Crossplane composition that builds the pod (cloud-native-ref) must pass the same env: that is a cloud-native-ref change, checked in Task 18 before the re-run.
+**Spec deviations:** whole-plan notes 4 and 5. The cap reaches the pod as `runs.AnnMaxMicroUSD`, which the factory now stamps on every priced run (it already means "this run's own USD cap", and the meter already takes the lower of it and the tier's); runctl's `Pod` turns it into env. A Crossplane composition that builds the pod (cloud-native-ref) must pass the same env: that is a cloud-native-ref change, checked in Task 17 before the re-run.
 
 ## Task 12: The binding cap reaches the pod
 
@@ -2492,9 +2497,11 @@ def nudge(cid: str, text: str, driver=None) -> None:
 In `describe`, right after `kind = event.get("kind")` (`:1631`):
 
 ```python
-        if kind == "MessageEvent":
+        if kind in ("MessageEvent", "UsageEvent"):
             self.count_opencode(event.get("usage"))
 ```
+
+Also in `images/maku-opencode/opencode_driver.py` (`_translate_message`, `:449-458`), emit a dedicated `{"id": f"{mid}:usage", "kind": "UsageEvent", "source": "agent", "usage": tokens}` whenever `msg.get("tokens")` is non-empty (and omit `"usage"` from the text-only `MessageEvent` to avoid double-counting), so tool-only assistant turns (where `texts` is empty) and streamed messages whose `tokens` arrive after `texts` are counted accurately.
 
 and the two methods:
 
