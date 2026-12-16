@@ -1,0 +1,12 @@
+interface:
+  display_name: "Maku"
+  short_description: "Hand work to Maku and follow it"
+  default_prompt: "Hand this to Maku: "
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "maku"
+      transport: "stdio"
+      description: "Maku's tools, registered by maku setup codex"
