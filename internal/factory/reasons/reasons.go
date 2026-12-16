@@ -33,6 +33,7 @@ var table = map[string]Words{
 	"agent_stuck":                 {Short: "the agent said it was stuck", Long: "the agent reported that it was stuck", Next: ""},
 	"approval_required":           {Short: "a maintainer approves this change", Long: "it changes a file its class asks a maintainer to approve", Next: ""},
 	"approval_stale":              {Short: "the approval is of an older head", Long: "a maintainer's approval is of an older head: approve the current one", Next: ""},
+	"approved_early":              {Short: "a maintainer approved before the review ended", Long: "a maintainer approved the head under review, so the reviewer was stopped to save its spend", Next: ""},
 	"auto_merge_cap":              {Short: "today's auto-merge cap is reached", Long: "today's auto-merge cap is reached", Next: ""},
 	"base_not_main":               {Short: "the pull request does not target main, …", Long: "the pull request does not target main, so the factory does not gate or merge it", Next: ""},
 	"branch_not_allowed":          {Short: "the branch is not allowed", Long: "its branch is not one the class adopts", Next: ""},

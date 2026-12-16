@@ -206,7 +206,8 @@ const (
 
 // escalatedPoll is how often an escalated task is reconciled. It waits only for a maintainer's
 // /factory retry, the end of its pull request, or caps.escalatedHours (#61), and each poll costs
-// GitHub calls the whole factory shares.
+// GitHub calls the whole factory shares. An Escalated task with an open pull request is read on
+// the task poll instead, so an approval or a hand merge is seen within it.
 const escalatedPoll = 5 * time.Minute
 
 // Reconciler is the Task state machine (§4). One reconcile per task every poll interval and on
@@ -537,8 +538,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if t.Status.Phase == v1alpha1.PhaseEscalated {
-		return ctrl.Result{RequeueAfter: escalatedPoll}, nil
+	if t.Status.Phase == v1alpha1.PhaseEscalated && (t.Status.PullRequest == nil || t.Status.PullRequest.MergedAt != nil) {
+		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // D16: one with an open pull request is read on the task poll
 	}
 	return ctrl.Result{RequeueAfter: cfg.Poll.Tasks.Duration}, nil
 }
@@ -596,6 +597,9 @@ func (r *Reconciler) stepPhase(ctx context.Context, cfg *config.Config, t *v1alp
 	case v1alpha1.PhaseImplementing:
 		return r.implementing(ctx, cfg, t)
 	case v1alpha1.PhaseReviewing:
+		if done, err := r.approveNow(ctx, cfg, t); done || err != nil {
+			return err
+		}
 		return r.reviewing(ctx, cfg, t)
 	case v1alpha1.PhaseAwaitingHuman:
 		return r.awaitingHuman(ctx, cfg, t)
