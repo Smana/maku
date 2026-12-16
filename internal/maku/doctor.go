@@ -388,6 +388,23 @@ const maxCapsReport = 5
 // what to do about it.
 const notMeasured = "not measured yet — run a session and ask again"
 
+// DeclaredNames are the names each maku setup client gives at initialize, newest first.
+var DeclaredNames = map[string][]string{
+	"claude":   {"claude-code", "claude"},
+	"codex":    {"codex-mcp-client", "codex"},
+	"opencode": {"opencode", "cli"},
+}
+
+// DoctorClient resolves a setup client name to the first name with a recorded capabilities entry.
+func DoctorClient(caps CapsStore, agent string) string {
+	for _, name := range DeclaredNames[agent] {
+		if _, ok := caps.Get(name); ok {
+			return name
+		}
+	}
+	return agent
+}
+
 // caps reports what each coding client declared at initialize, and says nothing about a client maku
 // has not met (fast-follow 4): a named client with no entry, an unreadable record and an empty one
 // all read "not measured yet", and no capability is ever filled in from the relay's own behaviour.
@@ -399,9 +416,17 @@ func (d Doctor) caps(report func(bool, string, string), warn, skip func(string, 
 			return
 		}
 		report(true, capsHead(c), capsBody(c))
+		if (c.Client == "codex-mcp-client" || c.Client == "codex") && (!c.URLs || c.Protocol < urlMode) {
+			warn("codex sign-in", "sign-in from the agent is not available in this Codex: run maku login in a terminal when asked")
+		}
 	}
 	if d.Client != "" {
 		c, ok := d.Caps.Get(d.Client)
+		if !ok {
+			if resolved := DoctorClient(d.Caps, d.Client); resolved != d.Client {
+				c, ok = d.Caps.Get(resolved)
+			}
+		}
 		if !ok {
 			skip("factory capabilities ("+capsField(d.Client)+")", notMeasured)
 			return
