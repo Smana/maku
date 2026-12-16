@@ -27,7 +27,18 @@ For full flag reference, shell completion, and manual configuration, see [the `m
 
 ## Six tools and `/maku` {#hand-off-from-your-coding-agent}
 
-`maku setup` registers the server as `maku` with four `/maku` verbs:
+`maku setup` registers the server as `maku`. Ask in plain language in any client; Claude Code and OpenCode also get four `/maku` verbs, and Codex also supports `$maku-handoff`:
+
+| Client | How to ask | Background follow | Status |
+|---|---|---|---|
+| Claude Code | plain language or `/maku` | yes | tested |
+| OpenCode | plain language or `/maku` | no | tested |
+| Codex CLI | plain language or `$maku-handoff` | no | registered, not tested |
+| Cursor, Copilot, Gemini | plain language | — | registered, not tested |
+
+The Codex IDE extension and desktop app share Codex CLI's `config.toml` and skill folders (`~/.agents/skills`) and are not tested separately. In Codex, approvals stay on for actions that reach GitHub (`start`, `answer`, `cancel`) — choosing "always allow" is up to you — and if `mcp_elicitations` is turned off in Codex's approval policy, forms are declined and the tool prints the `maku` command to run instead.
+
+For Claude Code and OpenCode, the four `/maku` verbs are:
 
 | You type | What it does |
 |---|---|
