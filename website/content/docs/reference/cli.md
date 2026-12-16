@@ -215,7 +215,7 @@ claude mcp login maku
 ```
 
 For OpenCode, add a remote `mcp.servers.maku` entry with that URL and `oauth: {client_id, callback_port: 8976, redirect_uri: "http://127.0.0.1:8976/callback"}`, then run `opencode mcp auth maku`. The room list's setup fold shows both configurations filled in for your broker.
-- The broker's operator turns `/mcp` on (`human.mcp.enabled`). Off, every call answers `mcp_off`. `/mcp` accepts `maku`'s own token and, when the direct connection is on, its dedicated public client's token; a web session is refused (`mcp_needs_maku`; an older broker's `mcp_needs_roomctl` is translated).
+- The broker's operator turns `/mcp` on (`human.mcp.enabled`). Off, `maku mcp` still connects and a tool call says Maku's tools are turned off on this deployment (`turned_off`, [below](#when-maku-cannot-answer)); the `maku` commands print `mcp_off`. `/mcp` accepts `maku`'s own token and, when the direct connection is on, its dedicated public client's token; a web session is refused (`mcp_needs_maku`; an older broker's `mcp_needs_roomctl` is translated).
 - **Six tools by default**, always listed in this order regardless of broker switches:
 
 | Tool | Where | Input | What it does |
@@ -238,10 +238,29 @@ For OpenCode, add a remote `mcp.servers.maku` entry with that URL and `oauth: {c
   - `coordination_checkout {parent, workspaces?}` is `maku coordination checkout` for your agent, asking one form for every child's files that run code.
 - **Prompts.** Three prompts are listed: `handoff` (`what`), `task` (`task`, optional) and `inbox` (see [Short commands](#short-commands)). Any other prompt name is an unknown prompt.
 - No tool approves or steers, and none stops or labels on the agent's say: only your answer to `start`'s, `answer`'s or `cancel`'s form does. Approvals stay on the room page.
-- Every request reads `token.json` and refreshes the token when it has expired, one refresh at a time. When the refresh is refused, a call answers `not_logged_in`: run `maku login` in a terminal, and the running server uses the new token, with no restart.
+- Every request reads `token.json` and refreshes the token when it has expired, one refresh at a time. When the refresh is refused, the server stays connected and the next tool call says you are signed out ([below](#when-maku-cannot-answer)); after `maku login`, the running server uses the new token, with no restart.
 
 The [maku-handoff skill](#the-maku-handoff-skill) does the same jobs through the shell for an
 agent with no MCP configuration.
+
+### When Maku cannot answer {#when-maku-cannot-answer}
+
+`maku mcp` stays connected whatever the broker answers. When your login has expired, `/mcp` is off
+or the broker cannot be reached, it answers the client's handshake itself and lists the tools from
+the last list the broker gave it (`tools-default.json`, or `tools-advanced.json` under
+`--advanced`, beside the config, owner-only). Before any list was saved it lists `handoff`, `start`,
+`inbox`, `task`, `wait`, `answer` and `cancel` by name, and it lists no prompt until the broker
+answers. A tool call then says why in one sentence, with a code beside it for the agent:
+
+| Code | The call says | What you do |
+|---|---|---|
+| `signed_out_terminal` | You are signed out of Maku | Run `maku login` in a terminal, then ask again: the running server uses the new token, with no restart |
+| `unreachable` | Maku cannot be reached right now | Try again in a moment; if it keeps failing, `maku doctor` names the fix |
+| `turned_off` | Maku's tools are turned off on this deployment | Ask whoever runs Maku to turn on `human.mcp.enabled` |
+| `wrong_token` | This login cannot use Maku's tools | Run `maku login` in a terminal to sign in again |
+
+Any other refusal keeps the broker's own reason. Once the broker answers again, `maku mcp` tells the
+client to read the tool list again (`notifications/tools/list_changed`).
 
 ### The plan
 
@@ -274,7 +293,7 @@ set, logging a warning for any entry the factory does not serve.
 | adds `next` to every `handoff` and `start` result, in `structuredContent` and as a last text block | each result names the one call to make, with the id in it: ask the question, `start`, `wait`, or stop |
 | turns an answer that only says "accept the rest" into `acceptRest: true`, and drops `text`, `repository` and `context` sent again beside an `id` | a continuation is never refused for its shape |
 | tells a planner refusal a second try can pass (`planner_invalid`, `invalid_draft`, `planner_timeout`) from the others | the agent retries once, then stops in one line; it never rewords your request to get past a refusal |
-| ends `unavailable` with `maku doctor` | a broker that cannot be reached is one step for you, not a retry loop |
+| ends `unavailable`, and a call the broker never received (`unreachable`), with `maku doctor` | a broker that cannot be reached is one step for you, not a retry loop |
 
 Source: `internal/maku/handoffnext.go`, `internal/maku/workspacerepo.go`.
 

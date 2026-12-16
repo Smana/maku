@@ -303,32 +303,6 @@ func TestRelayBoundsTasksResult(t *testing.T) {
 	}
 }
 
-func TestRelayExplainsRefusals(t *testing.T) {
-	for name, c := range map[string]struct {
-		status int
-		token  func(context.Context) (string, error)
-		want   string
-	}{
-		"no token":           {0, func(context.Context) (string, error) { return "", errors.New("refresh failed") }, "not_logged_in: run maku login"},
-		"a refused token":    {http.StatusUnauthorized, tok, "not_logged_in: run maku login"},
-		"the route is off":   {http.StatusNotFound, tok, "mcp_off"},
-		"the broker is down": {http.StatusServiceUnavailable, tok, "mcp: 503"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newMCPBroker(t)
-			b.status = c.status
-			s := relayTo(t, b, c.token)
-			res := s.request(t, 1, "tools/call", map[string]any{"name": "rooms_list"})
-			if r := res["result"].(map[string]any); r["isError"] != true || !strings.Contains(fmt.Sprint(r["content"]), c.want) {
-				t.Fatalf("a tool call reads it as a tool error: %v", res)
-			}
-			if res := s.request(t, 2, "ping", nil); !strings.Contains(fmt.Sprint(res["error"]), c.want) {
-				t.Fatalf("any other request as a JSON-RPC error: %v", res)
-			}
-		})
-	}
-}
-
 // One refresh for a burst of requests: a refresh token the issuer rotates is spent once.
 func TestSharedTokenRefreshesOnce(t *testing.T) {
 	var mu sync.Mutex

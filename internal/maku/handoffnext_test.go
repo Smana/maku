@@ -198,14 +198,15 @@ func TestHandoffContinuationIsTidied(t *testing.T) {
 }
 
 // A broker that cannot be reached is one plain step for the developer, never a retry loop (aws-0,
-// 2026-11-19: "unavailable: … i/o timeout" was relayed with nothing to do about it).
+// 2026-11-19: "unavailable: … i/o timeout" was relayed with nothing to do about it): one sentence
+// for the developer, with no word of the transport's, and the step as next.
 func TestUnreachableBrokerNamesDoctor(t *testing.T) {
 	b := newMCPBroker(t)
 	s, _ := locals(t, b)
 	b.srv.Close()
 	got := texts(t, callHandoff(t, s, 2, map[string]any{"text": "fix"}))
-	if len(got) != 1 || !strings.HasPrefix(got[0], "unavailable: ") ||
-		!strings.Contains(got[0], "\nnext: ") || !strings.Contains(got[0], "`maku doctor`") || !strings.Contains(got[0], "Do not retry") {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "**Maku cannot be reached right now.**") || strings.Contains(got[0], "dial") ||
+		!strings.HasPrefix(got[1], "next: ") || !strings.Contains(got[1], "`maku doctor`") || !strings.Contains(got[1], "Do not retry") {
 		t.Fatalf("%q", got)
 	}
 }
