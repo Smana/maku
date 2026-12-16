@@ -934,6 +934,9 @@ func (r *Reconciler) reportedHead(ctx context.Context, t *v1alpha1.Task) (string
 			head = c
 		}
 	}
+	if v := vouchedHead(t); v != "" {
+		return v, nil // D13: the newest implementer run stopped and the factory vouched for its head
+	}
 	return head, nil
 }
 

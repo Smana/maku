@@ -3155,6 +3155,14 @@ spec:
                     verdict:
                       maxLength: 32
                       type: string
+                    vouchedHeadSHA:
+                      description: |-
+                        VouchedHeadSHA is the head of an implementer run that stopped with its pull request open,
+                        vouched for by the factory itself: every commit claims one of the task's implementer runs and
+                        every push of the branch is the agents App's (D13). It stands for the report the stopped run
+                        never made; any later push moves the head away from it.
+                      maxLength: 64
+                      type: string
                   required:
                   - id
                   - role
