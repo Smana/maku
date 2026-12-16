@@ -1522,7 +1522,7 @@ func (r *Reconciler) prEnded(ctx context.Context, cfg *config.Config, t *v1alpha
 		now := r.mergedAt(pr)
 		t.Status.PullRequest.MergedAt = &now
 		outcome := r.mergedOutcome(cfg, t, pr) // an agents token's merge is agent_merged here too (PR12)
-		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
+		r.countMerge(ctx, t, class, outcome)
 		r.handedOffMerged(ctx, t, "human")
 		r.recordMerged(ctx, t, pr, "human")
 		return true, r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
