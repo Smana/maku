@@ -121,7 +121,7 @@ Every run has a deadline and a spending cap, and every task has a budget of its 
 
 The caps come from the task's *tier* and the factory's configured `meter.prices` table (for flat-rate subscriptions, operators can assign nominal prices so dollar caps still bound token use). A budget from Slack or your coding agent can only lower the task's cap, never raise it.
 
-Example (`standard` tier): each run at most 1.5 M tokens, 45 minutes, and $2.55; the whole task at most $5.10. When a run reaches its cap, it stops. When the task cannot afford another whole run, it waits for you with the reason `budget-task`. Full budget configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
+Example (`standard` tier): each run at most 1.5 M tokens, 45 minutes, and $2.55; the whole task at most $5.10. When a run reaches its cap, it stops. When the task cannot afford another whole run, it waits for you with the reason `budget-task`. If the task has an open pull request, approving its current head (`maku approve <room>`) returns it to the merge gate. Full budget configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
 
 ## Stop a task {#stop}
 

@@ -988,6 +988,20 @@ func (r *Reconciler) end(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 	return r.endFor(ctx, cfg, t, phase, reason, "")
 }
 
+// escalateOnPR is end(Escalated) for a run stopped with its pull request open (D20.1): the pull
+// request itself carries a comment and, where the gate posts it, maku/merge-gate on its head.
+func (r *Reconciler) escalateOnPR(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) error {
+	if ref := t.Status.PullRequest; ref != nil && ref.Number > 0 && ref.MergedAt == nil {
+		if pr, err := r.readPR(ctx, t); err == nil && pr.State == "OPEN" && pr.HeadSHA != "" {
+			if r.repo(cfg, t).Merge.PostsGateStatus() {
+				_ = r.postGateStatus(ctx, t, pr.HeadSHA, forge.Checks{}, ArmDecision{Verdict: "escalate", Reason: reason}) // logged by postGateStatus
+			}
+			narrateOn(t, ref.Number, narrate.StoppedOnPR(t, reason))
+		}
+	}
+	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+}
+
 // endFor is end naming payer as the key whose day a budget-person ending spent (narrate.EndedFor);
 // "" names the task's payer.
 func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason, payer string) error {
@@ -998,6 +1012,10 @@ func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1
 		}
 	}
 	r.finish(ctx, cfg, t, phase, reason, narrate.EndedFor(t, phase, reason, payer, r.repo(cfg, t).Maintainers...))
+	if ref := t.Status.PullRequest; phase == v1alpha1.PhaseEscalated && ref != nil && ref.MergedAt == nil &&
+		r.approvalReturns(cfg, t, reason) && reason != ReasonSplitProposed && reason != ReasonNeedsAuthor {
+		narrateOn(t, ref.Number, narrate.EscalatedApprovalReturns(t))
+	}
 	return nil
 }
 
@@ -1821,6 +1839,10 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 		nextRunRole = rr
 	}
 	if !runFitsForCfg(cfg, t, nextRunRole) {
+		if t.Status.ModelHolds > 0 && envelope.ModelUnavailable(t.Status.Reason) {
+			// #945: the task is held on its provider's refusal; the cap it now meets is not the cause.
+			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, t.Status.Reason)
+		}
 		limit := taskLimit(cfg, t, nextRunRole)
 		if cfg.Budgets.EnforceTask || t.Sponsored() != "" { // F4: an api task's ceiling is never a shadow
 			record(ctx, func(ctx context.Context) { r.Metrics.RunRevoked(ctx, "budget-task", limit) })
