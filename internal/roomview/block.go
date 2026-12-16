@@ -15,6 +15,7 @@ import (
 // BlockState is the closed set of states a coding-agent block can represent.
 type BlockState string
 
+// BlockState values match the Speak human spec's closed state list.
 const (
 	BlockQuestion  BlockState = "question"
 	BlockPlanReady BlockState = "plan_ready"
