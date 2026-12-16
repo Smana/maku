@@ -372,6 +372,17 @@ func withGatePath(d ArmDecision, in ArmInputs, rc *config.Repository, extra []st
 	return ArmDecision{Verdict: "human", Reason: "gate_path", Matched: "gate", Rows: d.Rows}
 }
 
+// byHandUpFront is D18: a decision that would ask for an approval is first held to the paths no
+// approval covers (a run skill, an upkeep path, and without policy-bot a gate path), read on
+// GitHub's list of the pull request's files, so the first hand-off already says "yours to merge,
+// and why". It asks withGatePath what an approval of this diff would meet.
+func byHandUpFront(d ArmDecision, in ArmInputs, rc *config.Repository, extra []string) ArmDecision {
+	if probe := withGatePath(ArmDecision{Verdict: "arm", Reason: "maintainer_approved", Rows: d.Rows}, in, rc, extra); probe.Verdict == "human" {
+		return probe
+	}
+	return d
+}
+
 // recordOf is the record's start (AM8), known before any row is read: the class's caps, the
 // reviewer model, and the diff's counts once the diff is read, whatever the decision refuses.
 func recordOf(in ArmInputs, cl config.Class) decision.Rows {
