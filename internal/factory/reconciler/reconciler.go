@@ -591,6 +591,9 @@ func (r *Reconciler) stepPhase(ctx context.Context, cfg *config.Config, t *v1alp
 	case v1alpha1.PhaseTriaged:
 		return r.triaged(ctx, cfg, t)
 	case v1alpha1.PhaseQueued:
+		if done, err := r.approveNow(ctx, cfg, t); done || err != nil {
+			return err
+		}
 		return r.queued(ctx, cfg, t)
 	case v1alpha1.PhaseSplit:
 		return r.splitting(ctx, cfg, t)
