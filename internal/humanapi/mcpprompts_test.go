@@ -245,8 +245,5 @@ func TestTheHandoffPromptPassesContextInsteadOfWriting(t *testing.T) {
 				t.Errorf("lacks %q", want)
 			}
 		}
-		if !strings.Contains(flatText, "first issue") {
-			t.Errorf("does not say which issue start files")
-		}
 	}
 }
