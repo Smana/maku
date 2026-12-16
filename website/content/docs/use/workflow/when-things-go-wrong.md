@@ -86,6 +86,8 @@ A run that fails on its own, rather than losing its machine, is not restarted. T
 
 Every run has a deadline and a spending cap, set by the task's tier, and the whole task has a cap too ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})). A task out of budget waits for you: `/factory retry` starts a fresh run if the task can still afford one. The factory also takes only so many tasks a day; past that, it refuses a labelled issue with a comment. Full budget and tier configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
 
+A run that stops at its budget, stalls, or whose acceptance check is not met, with its pull request already open, still goes to the reviewer when every commit on the branch is the factory's own; the reviewer decides whether the work is complete. A commit or push by anyone else keeps the pull request with a maintainer.
+
 ## Stop everything {#stop-everything}
 
 To stop one task, label its issue `factory/stop` ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#stop" >}})).
