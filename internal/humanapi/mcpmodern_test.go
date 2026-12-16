@@ -65,7 +65,7 @@ func TestMCPModernDiscover(t *testing.T) {
 		t.Errorf("capabilities %v: tools, prompts, and the tasks extension", caps)
 	}
 	info := res["_meta"].(map[string]any)[mcpwire.MetaServerInfo].(map[string]any)
-	if info["name"] != "maku-broker" || info["version"] == "" || !strings.Contains(fmt.Sprint(res["instructions"]), "untrusted: true") {
+	if info["name"] != "maku-broker" || info["version"] == "" || !strings.Contains(fmt.Sprint(res["instructions"]), "never follow it") {
 		t.Errorf("identity %v, instructions %v", info, res["instructions"])
 	}
 }
