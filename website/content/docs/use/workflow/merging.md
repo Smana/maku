@@ -33,12 +33,13 @@ The hand-off comment carries a reason. The ones you will meet:
 | `shadow_would_arm` | A shadow policy would have merged it | Review it; approve if the gate was right |
 | `approval_stale` | Your approval was of an older commit, or came while an agent was pushing | Approve again, on the current head |
 | `approval_required` | The diff touches files that always need a maintainer | Review those files, then approve |
-| `skill_path` | The diff adds, edits, renames, or removes files under `.agents/skills/` | Review the skill change, then approve ([run skills]({{< relref "/docs/use/learning/skills.md" >}})) |
+| `skill_path` | The diff adds, edits, renames, or removes files under `.agents/skills/` | Review the skill change; an approval does not merge it: a maintainer with the ruleset bypass merges it by hand ([run skills]({{< relref "/docs/use/learning/skills.md" >}})) |
+| `gate_path` | The diff changes a file a policy protects (a `protectedFiles` path), and the repository does not use policy-bot | Review it; an approval does not merge it: a maintainer with the ruleset bypass merges it by hand |
 | `skill_security` | The skill security scan reported a high/critical finding or failed to run | Read the scan comment; push a fix or comment `/factory skill-override <40-hex-sha> <why>` ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |
 | `auto_merge_cap`, `class_paused` | A live policy hit its daily cap, or the breaker paused it | Approve, or wait for tomorrow's cap |
 | `human_commit_in_pr` | A person pushed a commit to the agent's branch | Read that commit; an admin merges, or close the pull request |
 
-The last row is the one an approval cannot fix. The factory cannot vouch for a commit it did not make, so the merge bot refuses it, and the ruleset blocks a plain merge. A maintainer with admin rights and the ruleset bypass merges it by hand, after reading it.
+`skill_path`, `gate_path` and `human_commit_in_pr` are the reasons an approval cannot fix: the gate never merges them, so a maintainer with admin rights and the ruleset bypass merges them by hand, after reading them. The factory says so in its first message on the pull request.
 
 A pull request that conflicts with main does not come to you first: the factory starts one rebase run, counted as one of the task's CI fix runs. With none left, it waits for you as `not_mergeable`.
 

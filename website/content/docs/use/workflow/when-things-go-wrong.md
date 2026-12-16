@@ -67,7 +67,9 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | `skill_not_found` | `skill: remove` named a skill not on the default branch: check the Skills tab and re-file |
 | `skill_removal_branch_exists` | Branch `maku/skill-remove-<name>` remains from a closed removal PR: delete the branch and re-file |
 | `skill_removal_off` | Skill removal is not wired on this factory: connect the merger App or factory App with `contents: write` |
-| `skill_path` | On a PR: changes files under `.agents/skills/`, which always needs a maintainer's review and approval |
+| `skill_path` | On a PR: changes files under `.agents/skills/`: a maintainer reviews it and merges it by hand; an approval does not merge it |
+| `changes_requested` | On a PR: approve the current head again once the agent revised it, or to merge it as it stands |
+| `deadline` | The run hit its time limit: split the issue, or use a workflow with a longer run |
 | `skill_security` | On a PR: the skill security scan reported a high/critical finding or could not run; push a fix or comment `/factory skill-override <40-hex-sha> <why>` ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |

@@ -330,6 +330,10 @@ func nextStep(reason string, byApproval bool) string {
 		if byApproval { // the approval arms on GitHub's list of the files (final review I1)
 			return "a maintainer inspects the unreadable file, then approves the current commit or closes the pull request on GitHub; the merger App merges that commit"
 		}
+	case "changes_requested":
+		if byApproval {
+			return "the agent revises it; to merge it as it stands, the reviewer approves the current head again: the merger merges it"
+		}
 	case "contract_unread", "contract_push_unrecorded":
 		return "nothing to do: the task goes on when GitHub answers"
 	case "contract_modified":

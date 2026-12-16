@@ -771,6 +771,9 @@ func WaitingForHuman(t *v1alpha1.Task, reason string, policyBot ...bool) Event {
 // cannot say two things (CD21, fast-follow 1). The other by-hand reasons keep the ruleset's bypass
 // sentence, which no approval returns (#51).
 func howAMaintainerMerges(t *v1alpha1.Task, reason string, n int) string {
+	if reason == "changes_requested" {
+		return "the agent revises after a Request changes review; to merge it as it stands, the reviewer who asked for changes approves the current head again, and the merger merges it"
+	}
 	if reason == "human_commit_in_pr" || reason == "head_unreported" {
 		if _, next := summ.Waiting(&envelope.TaskFacts{Phase: v1alpha1.PhaseAwaitingHuman, Reason: reason}); next != "" {
 			return next
@@ -991,9 +994,20 @@ func hints() map[string]string {
 	}
 }
 
+// deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
+// /factory retry deeper would run (D20.4); on the top of its ladder it is a silent no-op.
+func deeperOffered(t *v1alpha1.Task) bool {
+	p := t.Status.Profile
+	return p != nil && p.Source != "escalation" && p.StepUp != nil && p.StepUp.To != "" && p.StepUp.To != p.Name
+}
+
 // capHeldHint is Escalated's hint at the task cap (F-4), where a plain retry is refused.
 const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` when a deeper " +
 	"workflow is offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
+
+// capHeldSplitHint is capHeldHint where no deeper workflow is offered.
+const capHeldSplitHint = "A plain `/factory retry` would stop at the same cap, so it is refused: split the issue into smaller ones, " +
+	"or open a new task with a larger budget. Without either, it stops when its escalation expires."
 
 // Ended announces the task's end, why, and what a human can do next. Its key carries the phase
 // and the run count, so a task that ends, is retried and ends again narrates both. An Escalated
@@ -1033,7 +1047,10 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	}
 	if h := hints()[phase]; h != "" && reason != "budget-family" {
 		if phase == v1alpha1.PhaseEscalated && reason == "budget-task" {
-			h = capHeldHint // F-4: a plain retry would stop at the same cap, and is refused
+			h = capHeldSplitHint // F-4: a plain retry would stop at the same cap, and is refused
+			if deeperOffered(t) {
+				h = capHeldHint
+			}
 		}
 		b.WriteString("\n\n" + h)
 	}
@@ -1245,6 +1262,23 @@ func USD(micro int64) string { return fmt.Sprintf("$%.2f", float64(micro)/1e6) }
 func NoVerdict(t *v1alpha1.Task, runID, why string) Event {
 	return Event{Key: "noverdict-" + runID, Class: ClassChanged, Body: fmt.Sprintf("The review run `%s` of agent factory task `%s` ended without a "+
 		"verdict the factory can act on: %s. A new review run starts; each one uses a review round.", runID, t.Name, Reason(why))}
+}
+
+// StoppedOnPR is said on the pull request of a run that stopped with it open and was not reviewed
+// (D20.1): why, and the one normal next move.
+func StoppedOnPR(t *v1alpha1.Task, reason string) Event {
+	return Event{Key: fmt.Sprintf("stopped-pr-%d", len(t.Status.Runs)), Class: ClassNeedsYou,
+		Body: fmt.Sprintf("Agent factory task `%s` stopped before this pull request was reviewed: %s. Nothing merges it on its own: "+
+			"a maintainer reads the diff, and approving the current head returns it to the merge gate, which merges it "+
+			"(`maku approve <room>`, or a GitHub review of that head).", t.Name, Reason(reason))}
+}
+
+// EscalatedApprovalReturns is D20.2: an escalated task whose open pull request an approval returns
+// to the merge gate says so, once per escalation.
+func EscalatedApprovalReturns(t *v1alpha1.Task) Event {
+	return Event{Key: fmt.Sprintf("escalated-approve-%d-%d", len(t.Status.Runs), t.Status.Retries), Class: ClassNeedsYou,
+		Body: fmt.Sprintf("Agent factory task `%s`: approving the pull request's current head returns it to the merge gate, "+
+			"which merges it if its checks hold (`maku approve <room>`, or a GitHub review of that head).", t.Name)}
 }
 
 // maxBody is the Task CRD's bound on an outbox narration's body.
