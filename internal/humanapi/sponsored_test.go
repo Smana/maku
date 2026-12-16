@@ -17,6 +17,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/fanout"
+	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -300,7 +301,7 @@ func TestSponsoredInstructions(t *testing.T) {
 		return fmt.Sprint(out["result"].(map[string]any)["instructions"])
 	}
 	human, sponsored := text(viaRoomctl("dev")), text(bearer("slack-app"))
-	if human != mcpInstructions || sponsored == human || strings.Contains(sponsored, "maku") ||
+	if human != mcpwire.Instructions || sponsored == human || strings.Contains(sponsored, "maku") ||
 		!strings.Contains(sponsored, "untrusted: true") {
 		t.Fatalf("human %q, sponsored %q", human, sponsored)
 	}
