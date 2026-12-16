@@ -1332,15 +1332,15 @@ func daySpent(b config.Budgets, r runs.Run, spent map[string]int64) (reason, lim
 }
 
 // revocation names why a live run must stop, and the limit that fired, in the order the design
-// lists the caps (C5). The token cap is a ceiling beside the USD one, never replaced by it (#465):
-// a flat-rate model's nominal prices leave the dollars out of reach while the run goes on.
+// lists the caps (C5). A priced run is held to its dollars and an unpriced one to its tokens (D11):
+// the cap on the plan card is the one that stops the run.
 func (m *Meter) revocation(b config.Budgets, r runs.Run, tokens, b1, usd, capUSD, maxTokens int64, throttled bool, dayReason, dayLimit string) (reason, limit string) {
 	switch {
 	case r.MaxMicroUSD <= 0 && (b.Sponsored(r.ChargedTo) || b.Sponsored(r.ChargedSponsor)): // F4, N-1: fail closed, never on the tier's cap
 		return ReasonBudgetRun, LimitRunUSD
 	case capUSD > 0 && usd >= capUSD:
 		return ReasonBudgetRun, LimitRunUSD
-	case maxTokens > 0 && tokens >= maxTokens:
+	case capUSD <= 0 && maxTokens > 0 && tokens >= maxTokens: // D11: tokens bind only an unpriced run
 		return ReasonBudgetRun, LimitRunTokens
 	case throttled && m.B1Ceiling > 0 && b1 >= m.B1Ceiling:
 		return ReasonBudgetRun, LimitGatewayCeiling
