@@ -1649,8 +1649,11 @@ func runFitsForCfg(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 }
 
 // partialRole: a run of role starts on a partial remainder of the task's cap (a quarter run),
-// capped at what remains.
-func partialRole(role string) bool { return role == "reviewer" }
+// capped at what remains: a reviewer, and a revision after changes were asked for (D15).
+func partialRole(role string) bool { return role == "reviewer" || role == "revision" }
+
+// revisionTrigger: the implementer run revises an open pull request after a review asked for changes.
+func revisionTrigger(trigger string) bool { return trigger == "review" || trigger == "human" }
 
 // runCapMicroUSD is the USD cap a run of role starts with while the task is priced: the run cap,
 // and for a partial role no more than the task has left. 0 when the task is not priced.
@@ -1859,6 +1862,9 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	nextRunRole := t.Status.NextRole
 	if rr, ok := cfg.RoleRunRole(nextRunRole); ok {
 		nextRunRole = rr
+	}
+	if nextRunRole == "" && t.Status.PullRequest != nil && revisionTrigger(t.Status.NextTrigger) {
+		nextRunRole = "revision" // D15: admitted like a reviewer
 	}
 	if !runFitsForCfg(cfg, t, nextRunRole) {
 		if t.Status.ModelHolds > 0 && envelope.ModelUnavailable(t.Status.Reason) {

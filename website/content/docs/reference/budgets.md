@@ -1,15 +1,15 @@
 ---
 title: "Budgets"
 weight: 90
-description: "The run meter revokes a run at its run cap (budget-run). Before every run, the task cap must still hold one whole run, except for a reviewer, which needs a quarter of a run's budget left."
+description: "The run meter revokes a run at its run cap (budget-run). Before every run, the task cap must still hold one whole run, except for a reviewer, or a revision after a review asked for changes, which needs a quarter of a run's budget left."
 diataxis: reference
 ---
 
 ## Pricing, tiers and meter queries
 
-The run meter revokes a run at its run cap (`budget-run`). Before every run, the task cap must still hold one whole run, except for a reviewer, which needs a quarter of a run's budget left and starts capped at what remains (at most a whole run), so the task never passes its cap. The overlap evaluation's scoper run is recorded in the task's usage but not counted against its caps. If the cap holds no such run, the task escalates as `budget-task` when `budgets.enforceTask` is set (the default), and is only counted when it is not. A run lost to its sandbox is resumed only within the cap, whatever `enforceTask` says.
+The run meter revokes a run at its run cap (`budget-run`). Before every run, the task cap must still hold one whole run, except for a reviewer, or a revision after a review asked for changes, which needs a quarter of a run's budget left and starts capped at what remains (at most a whole run), so the task never passes its cap. The overlap evaluation's scoper run is recorded in the task's usage but not counted against its caps. If the cap holds no such run, the task escalates as `budget-task` when `budgets.enforceTask` is set (the default), and is only counted when it is not. A run lost to its sandbox is resumed only within the cap, whatever `enforceTask` says.
 
-With `meter.prices` set, both caps are in USD, and they are the caps that stop a run: the meter revokes a priced run at its run cap in dollars, and no run starts without a whole run's dollars left of the task's cap (a quarter for a reviewer). A cache read costs its own rate. The token caps bind only a run whose model has no price, such as a self-hosted model. A tier that omits `runUSD` or `taskUSD` caps at its token cap counted at $1.70 per million: the `standard` tier's 1.5 M and 3 M tokens become $2.55 and $5.10. Without prices both caps stay in tokens.
+With `meter.prices` set, both caps are in USD, and they are the caps that stop a run: the meter revokes a priced run at its run cap in dollars, and no run starts without a whole run's dollars left of the task's cap (a quarter for a reviewer or a revision). A cache read costs its own rate. The token caps bind only a run whose model has no price, such as a self-hosted model. A tier that omits `runUSD` or `taskUSD` caps at its token cap counted at $1.70 per million: the `standard` tier's 1.5 M and 3 M tokens become $2.55 and $5.10. Without prices both caps stay in tokens.
 
 | Setting | Effect |
 |---|---|

@@ -59,7 +59,8 @@ func TestWIPHoldsReviewClassWork(t *testing.T) {
 // whole RunTokens still fits under TaskTokens (owner, 2026-10-07), the rule a resume follows too.
 // Standard tier: 1.5 M per run, 3 M per task. Two paths into a run: a maintainer's revision and the
 // pair's reviewer, the run a 3.35 M task kept starting while the cap was shadow (aws-0, 2026-10-06).
-// reviewerSlack is what a reviewer's fit adds to a whole run's: it needs RunTokens/4 left, not RunTokens (#475).
+// reviewerSlack is what a partial role's fit (reviewer or revision, #475 / D15) adds to a whole
+// run's: it needs RunTokens/4 left, not RunTokens.
 const reviewerSlack = 1_125_000
 
 func TestTaskTokenCapLeavesRoomForAWholeRun(t *testing.T) {
@@ -69,8 +70,8 @@ func TestTaskTokenCapLeavesRoomForAWholeRun(t *testing.T) {
 			tk.Status.Phase, tk.Status.NextTrigger = v1alpha1.PhaseQueued, "human"
 			tk.Spec.Budget.TaskTokens = 3_000_000
 			// observe rebuilds the total from the records (R49); a record keeps its last reading
-			// when its claim is gone.
-			tk.Status.Runs[0].Tokens = used
+			// when its claim is gone. D15: a revision needs a quarter of a run, like a reviewer.
+			tk.Status.Runs[0].Tokens = used + reviewerSlack
 			g := newRig(t, tk, roomOf("3buqdlot"))
 			g.f.SetPR(pr12()) // Queued re-reads the task's pull request (lateReviews) first
 			g.r.Cfg.Current().Budgets.EnforceTask = enforce
@@ -117,7 +118,7 @@ func TestTaskTokenCapLeavesRoomForAWholeRun(t *testing.T) {
 					t.Fatalf("%s %s", tk.Status.Phase, tk.Status.Reason)
 				}
 				if say := strings.Join(g.f.Comments(7), "\n"); !strings.Contains(say, "less than a whole run needs") ||
-					!strings.Contains(say, "Spent so far: "+map[string]string{"revision": "1.5 M", "reviewer": "2.6 M"}[path]+" tokens") {
+					!strings.Contains(say, "Spent so far: 2.6 M tokens") {
 					t.Fatalf("the escalation says why, honestly: %q", say)
 				}
 			})
@@ -167,7 +168,7 @@ func TestARequestChangesPastTheCapIsQueuedNotAnnounced(t *testing.T) {
 		"awaiting a human": func(t *testing.T, enforce bool) (*rig, *v1alpha1.Task) {
 			tk := awaiting()
 			tk.Spec.Budget.TaskTokens = 3_000_000
-			tk.Status.Runs[0].Tokens, tk.Status.Usage.Tokens = 1_500_001, 1_500_001
+			tk.Status.Runs[0].Tokens, tk.Status.Usage.Tokens = 1_500_001+reviewerSlack, 1_500_001+reviewerSlack
 			g := newRig(t, tk, roomOf("3buqdlot"))
 			g.f.SetPR(pr12(review))
 			g.r.Cfg.Current().Budgets.EnforceTask = enforce
@@ -181,7 +182,7 @@ func TestARequestChangesPastTheCapIsQueuedNotAnnounced(t *testing.T) {
 			g.f.SetBranch("agent/3buqdlot", 12)
 			g.f.SetPR(pr12At(head1))
 			r := g.runs.runs[rid(0)]
-			r.Tokens = 1_500_001
+			r.Tokens = 1_500_001 + reviewerSlack
 			g.runs.runs[rid(0)] = r
 			g.finish(rid(0), "Succeeded", "agent_finished")
 			g.reconcile(t, "3buqdlot", 1) // → Queued for the reviewer
