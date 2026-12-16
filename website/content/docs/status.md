@@ -58,6 +58,11 @@ Per-repository runtime images, `access.start: write`, and direct MCP sign-in wit
 {{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
+{{< status-row title="Finish-line batch: awaiting live proof" state="shipped" tag="v0.62.0" >}}
+Merge-path split (`mergePath`, `pr_outcomes_total`, `maku stages`, [#975](https://github.com/Smana/maku/pull/975)); vouched stopped PRs reviewed ([#976](https://github.com/Smana/maku/pull/976)); `maku approve` and 30 s escalated-PR polling ([#977](https://github.com/Smana/maku/pull/977)); up-front by-hand paths and truthful stops ([#979](https://github.com/Smana/maku/pull/979)); reviewer provider holds ([#970](https://github.com/Smana/maku/pull/970)); dollar-binding caps ([#980](https://github.com/Smana/maku/pull/980)); in-pod wrap-up, checkpoint, and stall save ([#973](https://github.com/Smana/maku/pull/973)); branch-continuation retries ([#981](https://github.com/Smana/maku/pull/981)); quarter-run revision clamp ([#971](https://github.com/Smana/maku/pull/971)).
+{{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
 {{< /status-ledger >}}
 
 {{< status-ledger title="Runs, sandbox, and security" variant="capabilities" >}}
@@ -252,35 +257,25 @@ Runs end to end on kind or k3d; outside-user onboarding checks on fresh laptops 
 
 </div>
 
-## New in v0.61.0 {#recently-shipped}
+## New in v0.62.0 {#recently-shipped}
 
-What the latest release added; each capability's maturity and evidence is in [What works today](#landed), and the full list is in the [v0.61.0 release notes](https://github.com/Smana/maku/releases/tag/v0.61.0) (and [v0.60.0](https://github.com/Smana/maku/releases/tag/v0.60.0) for Run Skills, cluster MCP tools, direct MCP sign-in, and converged observability).
+The finish-line batch (awaiting live proof). Maturity is tracked in [What works today](#landed); earlier notes live under [v0.61.0](https://github.com/Smana/maku/releases/tag/v0.61.0) and [v0.60.0](https://github.com/Smana/maku/releases/tag/v0.60.0).
 
 {{< status-ledger variant="releases" >}}
 
-{{< status-row title="Sandbox checks once per head and toolchain egress" tag="#923 · #935" >}}
-Diff-selected `.github/agent-checks.yaml` steps run once per pushed implementer head, reviewers read the structured `room_checks` result, and install-only egress allow-lists plus default-branch `prefetch` close before the agent starts.
-{{< status-refs >}}[Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
+{{< status-row title="Merge-path instrumentation and unmerged spend share" tag="#975" >}}
+`Task.status.pullRequest.mergePath`, `pr_outcomes_total` split into `human_merged` / `by_hand_merged` / `bypass_merged`, and `maku stages` lines for merges by path and unmerged spend.
+{{< status-refs >}}[Metrics]({{< relref "/docs/reference/metrics.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Run timings and the 7-day latency objective" tag="#925" >}}
-Per-phase run timings on `Task.status`, `maku_factory_run_phase_seconds` and `maku_factory_time_to_ready_seconds` histograms, Grafana latency panels, and the `MakuFactorySmallChangeSlow` alert.
-{{< status-refs >}}[Metrics]({{< relref "/docs/reference/metrics.md" >}}) · [Alerts]({{< relref "/docs/reference/alerts.md" >}}){{< /status-refs >}}
+{{< status-row title="Stopped PRs reviewed, `maku approve`, truthful stops, and reviewer holds" tag="#976 · #977 · #979 · #970" >}}
+Factory-vouched stopped PRs proceed to review, `maku approve` approves the exact head and reconciles immediately, by-hand paths and stop reasons are named truthfully on the PR, and provider-refused reviewers reuse the backoff hold.
+{{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Required stages at triage, revised-head gate, and closed-issue stop" tag="#924 · #927 · #928" >}}
-Regulated `## Files` settle `plan`/`tests` requirements at triage, revised-head approvals re-enter the gate with legible `maku/merge-gate` status text, PR-less tasks stop when their issue closes, and unserved labels are answered once.
-{{< status-refs >}}[Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="JSON Schemas, `maku repo lint`, conditional polling, and shadow size lane" tag="#929 · #932" >}}
-Published JSON Schemas for repository config files, offline `maku repo lint`, conditional ETag issue polling, and a shadow small-change size classifier on `Task.status`.
-{{< status-refs >}}[CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Editable queued notes and folded PR evidence across surfaces" tag="#930 · #931" >}}
-Edit or withdraw queued notes before delivery (`maku queue`, Web UI, MCP, Slack) and read folded PR evidence in the room UI, `maku status`, and Slack.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
+{{< status-row title="Dollar-binding caps, in-pod wrap-up and checkpoint, branch resume, and revision clamp" tag="#980 · #973 · #981 · #971" >}}
+Dollars bind priced runs, both harnesses warn once at 80 % and checkpoint before stopping at the cap or stall, retries continue from the saved branch (advising a split after two budget stops), and revisions fit on a quarter run clamped to remaining budget.
+{{< status-refs >}}[Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
