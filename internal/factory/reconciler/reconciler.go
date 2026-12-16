@@ -1594,11 +1594,8 @@ type costReader interface {
 	Get(id string) (meter.Cost, bool)
 }
 
-// runFits: the task's cap still holds one whole implementer run (owner, 2026-10-07). A run may
-// spend up to its run cap before the meter revokes it, so admitting on "under the cap" let a task
-// end 1.5 M past it; a resume follows the same rule. In USD while usdCapped, and always in tokens:
-// a flat-rate model's nominal prices left the dollars far from their cap while the task ran to
-// 4 M of its 3 M tokens (#465).
+// runFits: the task's cap still holds one whole implementer run (owner, 2026-10-07): in USD while
+// every run is priced, in tokens otherwise (D11).
 func runFits(cfg *config.Config, t *v1alpha1.Task) bool { return runFitsForCfg(cfg, t, "implementer") }
 
 // RetryHeld reports that a plain retry of escalated task t would not be taken (F-4): it escalated at its task
@@ -1617,12 +1614,37 @@ func RetryHeld(cfg *config.Config, t *v1alpha1.Task) bool {
 // run is capped at what is left, so the task never passes taskTokens.
 func runFitsFor(t *v1alpha1.Task, role string) bool { return runFitsForCfg(nil, t, role) }
 
+// runFitsForCfg sizes the fit check by the role about to run (#475, D11). While every run of the
+// task is priced, dollars alone decide: the token caps bind only unpriced runs. A reviewer needs a
+// quarter of a run left (reviewFloorDiv) and starts capped at what remains (runCapMicroUSD,
+// runCapTokens), so the task never passes its cap.
 func runFitsForCfg(cfg *config.Config, t *v1alpha1.Task, role string) bool {
-	b := t.Spec.Budget
-	if usdCapped(t) && b.TaskMicroUSD-chargedMicroUSD(t) < b.RunMicroUSD {
-		return false
+	if usdCapped(t) {
+		b := t.Spec.Budget
+		need := b.RunMicroUSD
+		if partialRole(role) {
+			need = b.RunMicroUSD / reviewFloorDiv
+		}
+		return b.TaskMicroUSD-chargedMicroUSD(t) >= need
 	}
 	return tokensFit(cfg, t, role)
+}
+
+// partialRole: a run of role starts on a partial remainder of the task's cap (a quarter run),
+// capped at what remains.
+func partialRole(role string) bool { return role == "reviewer" }
+
+// runCapMicroUSD is the USD cap a run of role starts with while the task is priced: the run cap,
+// and for a partial role no more than the task has left. 0 when the task is not priced.
+func runCapMicroUSD(t *v1alpha1.Task, role string) int64 {
+	b := t.Spec.Budget
+	if !usdCapped(t) || b.RunMicroUSD <= 0 {
+		return 0
+	}
+	if !partialRole(role) {
+		return b.RunMicroUSD
+	}
+	return max(1, min(b.RunMicroUSD, b.TaskMicroUSD-chargedMicroUSD(t)))
 }
 
 // reviewFloorDiv: a reviewer run needs 1/reviewFloorDiv of a whole run's tokens left to start.
@@ -1649,7 +1671,7 @@ func effectiveTokenBudget(cfg *config.Config, t *v1alpha1.Task) (runTok, taskTok
 func tokensFit(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 	runTok, taskTok := effectiveTokenBudget(cfg, t)
 	need := runTok
-	if role == "reviewer" {
+	if partialRole(role) {
 		need = runTok / reviewFloorDiv
 	}
 	return taskTok <= 0 || taskTok-chargedTokens(t) >= need
@@ -1660,7 +1682,7 @@ func tokensFit(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 // task past taskTokens (the meter revokes it at this cap).
 func runCapTokens(cfg *config.Config, t *v1alpha1.Task, role string) int64 {
 	b := t.Spec.Budget
-	if role != "reviewer" || b.TaskTokens <= 0 || b.RunTokens <= 0 {
+	if !partialRole(role) || b.TaskTokens <= 0 || b.RunTokens <= 0 {
 		return b.RunTokens
 	}
 	_, taskTok := effectiveTokenBudget(cfg, t)
@@ -1704,8 +1726,8 @@ func usdCapped(t *v1alpha1.Task) bool {
 }
 
 // taskLimit names the task cap runFits checks, for the revocations metric.
-func taskLimit(cfg *config.Config, t *v1alpha1.Task, role string) string {
-	if usdCapped(t) && tokensFit(cfg, t, role) {
+func taskLimit(_ *config.Config, t *v1alpha1.Task, _ string) string {
+	if usdCapped(t) {
 		return "task-usd"
 	}
 	return "task-tokens"
