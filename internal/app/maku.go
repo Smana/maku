@@ -794,14 +794,7 @@ func (r Maku) runDoctor(ctx context.Context, cfg maku.Config, tokPath, client, s
 }
 
 func doctorClient(caps maku.CapsStore, agent string) string {
-	if agent == "claude" {
-		if _, ok := caps.Get("claude"); !ok {
-			if _, ok := caps.Get("claude-code"); ok {
-				return "claude-code"
-			}
-		}
-	}
-	return agent
+	return maku.DoctorClient(caps, agent)
 }
 
 func (r Maku) promptRoomsURL() (string, error) {
@@ -843,7 +836,8 @@ func (r Maku) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	s := maku.Setup{Agent: agent, Advanced: *advanced, Project: *project, Print: *dry, Home: r.Home, Dir: r.Cwd, Version: version.Version,
-		LookPath: r.LookPath, Run: r.RunCmd, Out: r.Out, Capture: r.Capture, Ask: r.asker(), RestartService: *restart}
+		LookPath: r.LookPath, Run: r.RunCmd, Out: r.Out, Capture: r.Capture, Ask: r.asker(), RestartService: *restart,
+		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME")}
 	if s.Capture == nil {
 		s.Capture = func(ctx context.Context, argv []string) (string, error) {
 			out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output() //nolint:gosec // argv is opencode service status

@@ -3,5 +3,6 @@ add this to .codex/config.toml (maku setup never edits a config):
 [mcp_servers.maku]
 command = "maku"
 args = ["mcp"]
+tool_timeout_sec = 900
 
 setup installs the maku-handoff skill in .agents/skills

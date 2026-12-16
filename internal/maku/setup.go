@@ -50,7 +50,7 @@ const (
 	// "codemode": false keeps the server's tools on the native list: OpenCode v2 otherwise exposes
 	// them through Code Mode, which an `execute` deny rule turns off, hiding the server.
 	opencodeJSON = "{\n  \"mcp\": {\n    \"servers\": {\n      \"maku\": {\n        \"type\": \"local\",\n        \"command\": [\"{CMD}\", \"mcp\"],\n        \"codemode\": false,\n        \"timeout\": {\"execution\": 900000}\n      }\n    }\n  }\n}\n"
-	codexTOML    = "[mcp_servers.maku]\ncommand = \"{CMD}\"\nargs = [\"mcp\"]\n"
+	codexTOML    = "[mcp_servers.maku]\ncommand = \"{CMD}\"\nargs = [\"mcp\"]\ntool_timeout_sec = 900\n"
 )
 
 // Agents is keyed by the maku setup argument. Sources, read at build time:
@@ -89,7 +89,7 @@ var Agents = map[string]Agent{
 		CommandDir: "~/.config/opencode/commands", CommandProjectDir: ".opencode/commands"},
 	"codex": {Name: "codex",
 		Remove:  []string{"codex", "mcp", "remove", "factory"},
-		Add:     []string{"codex", "mcp", "add", "maku", "--", "{CMD}", "mcp"},
+		Add:     []string{"codex", "mcp", "add", "maku", "{ENV}", "--", "{CMD}", "mcp"},
 		Snippet: codexTOML, SnippetProject: codexTOML,
 		SnippetPath: "~/.codex/config.toml", SnippetProjectPath: ".codex/config.toml",
 		SkillDir: "~/.agents/skills", SkillProjectDir: ".agents/skills"},
@@ -211,6 +211,8 @@ type Setup struct {
 	Ask func(prompt string) (bool, error)
 	// RestartService restarts OpenCode's background service without asking (--restart-service).
 	RestartService bool
+	// XDGConfigHome, when absolute, is passed to Codex's stdio server (Codex scrubs it by default).
+	XDGConfigHome string
 }
 
 // SkillPath is the directory this setup installs the maku-handoff skill in.
@@ -242,12 +244,25 @@ func (s Setup) Do(ctx context.Context) error {
 		snippet = strings.ReplaceAll(snippet, `["{CMD}", "mcp"]`, `["{CMD}", "mcp", "--advanced"]`)
 	}
 	snippet = strings.ReplaceAll(snippet, "{CMD}", quoted(s.Cmd))
-	argv = slices.Clone(argv)
-	for i, v := range argv {
-		if v == "{CMD}" {
-			argv[i] = s.Cmd
+	if a.Name == "codex" {
+		if xdg := s.codexXDG(); xdg != "" {
+			snippet += fmt.Sprintf("env = { XDG_CONFIG_HOME = \"%s\" }\n", quoted(xdg))
 		}
 	}
+	expanded := make([]string, 0, len(argv)+2)
+	for _, v := range argv {
+		switch v {
+		case "{CMD}":
+			expanded = append(expanded, s.Cmd)
+		case "{ENV}":
+			if xdg := s.codexXDG(); xdg != "" {
+				expanded = append(expanded, "--env", "XDG_CONFIG_HOME="+xdg)
+			}
+		default:
+			expanded = append(expanded, v)
+		}
+	}
+	argv = expanded
 	if len(argv) > 0 && s.Advanced {
 		argv = append(argv, "--advanced")
 	}
@@ -310,6 +325,9 @@ func (s Setup) Do(ctx context.Context) error {
 			return err
 		}
 		if err := s.opencodeService(ctx); err != nil {
+			return err
+		}
+		if err := s.codexTimeout(s.resolve(path), path); err != nil {
 			return err
 		}
 	} else if !rewritten {
@@ -621,7 +639,11 @@ func (s Setup) printSnippet(snippet, path string) error {
 func (s Setup) print(argv []string, snippet, path, skillDir, warn string) error {
 	var errs []error
 	if len(argv) > 0 {
-		_, err := fmt.Fprintf(s.Out, "with %s on the PATH, setup runs:\n  %s\n\notherwise: ", argv[0], strings.Join(argv, " "))
+		codexNote := ""
+		if s.Agent.Name == "codex" {
+			codexNote = fmt.Sprintf("\n  and sets tool_timeout_sec = %d in [mcp_servers.maku] in %s", codexToolTimeoutSec, path)
+		}
+		_, err := fmt.Fprintf(s.Out, "with %s on the PATH, setup runs:\n  %s%s\n\notherwise: ", argv[0], strings.Join(argv, " "), codexNote)
 		errs = append(errs, err)
 	}
 	errs = append(errs, s.printSnippet(snippet, path))
