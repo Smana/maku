@@ -254,7 +254,10 @@ func (s Setup) Do(ctx context.Context) error {
 	skillDir := a.skillDir(s.Project)
 	warn := s.warning(path)
 	if s.Print {
-		return s.print(argv, snippet, path, skillDir, warn)
+		if err := s.print(argv, snippet, path, skillDir, warn); err != nil {
+			return err
+		}
+		return s.printLegacy()
 	}
 	if fi, err := os.Lstat(s.resolve(skillDir)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symlink: refusing to install the skill through it", s.resolve(skillDir))
@@ -275,6 +278,9 @@ func (s Setup) Do(ctx context.Context) error {
 		if _, err := fmt.Fprintf(s.Out, "installed the /maku command in %s: /maku handoff, /maku task, /maku inbox\n", p); err != nil {
 			return err
 		}
+	}
+	if err := s.removeLegacy(); err != nil {
+		return err
 	}
 	rewritten, err := s.rewriteFactory(s.resolve(path))
 	if err != nil {
@@ -319,6 +325,51 @@ func (s Setup) Do(ctx context.Context) error {
 	}
 	_, err = io.WriteString(s.Out, s.notes(warn))
 	return err
+}
+
+// legacyDirs are the skill and command directories this setup writes to, resolved: where an
+// install from before the rename may still sit. The command directory is empty for an agent with
+// no slash commands.
+func (s Setup) legacyDirs() (skillDir, commandDir string) {
+	if cd := s.Agent.commandDir(s.Project); cd != "" {
+		commandDir = s.resolve(cd)
+	}
+	return s.resolve(s.Agent.skillDir(s.Project)), commandDir
+}
+
+// removeLegacy removes the factory-handoff skill and the /factory command maku setup wrote before
+// the rename, in the directories this setup just wrote to, and prints one line per path: removed,
+// or left because maku did not write it.
+func (s Setup) removeLegacy() error {
+	removed, kept, err := skill.RemoveLegacy(s.legacyDirs())
+	if err != nil {
+		return fmt.Errorf("remove the factory-handoff skill and the /factory command: %w", err)
+	}
+	for _, p := range removed {
+		if _, err := fmt.Fprintf(s.Out, "removed %s\n", p); err != nil {
+			return err
+		}
+	}
+	for _, p := range kept {
+		if _, err := fmt.Fprintf(s.Out, "left %s: not written by maku\n", p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printLegacy is removeLegacy under --print: it names what setup would remove, and removes nothing.
+func (s Setup) printLegacy() error {
+	ours, _, err := skill.FindLegacy(s.legacyDirs())
+	if err != nil {
+		return err
+	}
+	for _, p := range ours {
+		if _, err := fmt.Fprintf(s.Out, "setup removes %s (installed before maku's rename)\n", p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rewriteFactory rewrites a legacy `factory` MCP server entry in resolvedPath to `maku` and prints
