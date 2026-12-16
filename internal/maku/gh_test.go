@@ -163,3 +163,22 @@ func startSession(t *testing.T, b *mcpBroker, f *filing, l *labeling, wait time.
 	s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{}}})
 	return s
 }
+
+// D10: the approval is the developer's own, of the exact head they were shown, each value its own
+// argument: no token on argv, no shell.
+func TestGHApproveArgs(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + filepath.Join(dir, "args") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	head := "4be1c9d0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	if err := GHApprove(t.Context(), "Smana/a", 12, head); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	if want := "api\n-X\nPOST\nrepos/Smana/a/pulls/12/reviews\n-f\ncommit_id=" + head + "\n-f\nevent=APPROVE\n"; string(args) != want {
+		t.Fatalf("%q, want %q", args, want)
+	}
+}

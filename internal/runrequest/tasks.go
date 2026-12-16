@@ -65,10 +65,10 @@ var refusalCodes = []string{"kill_switch", "bad_json", "idempotency_key_required
 	"repository_not_allowed", "repository_not_owned", "repository_permission", "private_code_unacknowledged", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
 	"max_cost_over_class", "unauthenticated", "not_permitted", "not_linked", "link_unverified", "access_unverified", "not_a_maintainer", "sponsored_only", "invalid_draft", "invalid_decisions", "bad_text", "tasks_unavailable",
 	"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "person_budget_exhausted", "intake_failed", "idempotency_conflict",
-	"human_only", "task_ended"}
+	"human_only", "task_ended", "bad_head"}
 
 var actResults = []string{
-	"stopped", "retried", "stepped_up", "cancelled", "discarded",
+	"stopped", "retried", "stepped_up", "cancelled", "discarded", "approve_noted",
 	"answered_restarted", "answered",
 	"split_accepted", "split_declined", "no_split",
 	"plan_approved", "plan_revised", "plan_split", "no_plan", "already_decided",
@@ -149,6 +149,14 @@ func (f Factory) CancelTask(ctx context.Context, task string, discard bool, acce
 	return f.postAct(ctx, "cancellations", task, struct {
 		Discard bool `json:"discard"`
 	}{discard}, accessToken)
+}
+
+// ApproveTaskHuman posts the head a maintainer approved with maku approve to POST
+// /v1/tasks/{task}/approvals with accessToken (D16).
+func (f Factory) ApproveTaskHuman(ctx context.Context, task, head, accessToken string) (string, error) {
+	return f.postAct(ctx, "approvals", task, struct {
+		Head string `json:"head"`
+	}{head}, accessToken)
 }
 
 // ChatTaskAct is one chat action on a task for a linked chat user (v5 §1.2): its kind (stop,

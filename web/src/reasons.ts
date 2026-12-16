@@ -16,6 +16,7 @@ export const REASONS: Record<string, { short: string; long: string; next: string
   "agent_stuck": { short: "the agent said it was stuck", long: "the agent reported that it was stuck", next: "a maintainer reviews the task and chooses the next step" },
   "approval_required": { short: "a maintainer approves this change", long: "it changes a file its class asks a maintainer to approve", next: "a maintainer reviews the task and chooses the next step" },
   "approval_stale": { short: "the approval is of an older head", long: "a maintainer's approval is of an older head: approve the current one", next: "a maintainer reviews the task and chooses the next step" },
+  "approved_early": { short: "a maintainer approved before the review…", long: "a maintainer approved the head under review, so the reviewer was stopped to save its spend", next: "a maintainer reviews the task and chooses the next step" },
   "auto_merge_cap": { short: "today's auto-merge cap is reached", long: "today's auto-merge cap is reached", next: "a maintainer reviews the task and chooses the next step" },
   "base_not_main": { short: "the pull request does not target main, …", long: "the pull request does not target main, so the factory does not gate or merge it", next: "a maintainer reviews the task and chooses the next step" },
   "branch_not_allowed": { short: "the branch is not allowed", long: "its branch is not one the class adopts", next: "a maintainer reviews the task and chooses the next step" },

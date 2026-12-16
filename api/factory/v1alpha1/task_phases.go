@@ -49,6 +49,15 @@ func Phases() []string {
 // (#644).
 const AnnotationStop = "agents.ogenki.io/stop"
 
+// AnnotationApprovedHead is the head a maintainer just approved with maku approve, written by the
+// approvals route: its patch reconciles the task at once, and a reviewer still reading that head is
+// stopped. The factory reads the approval itself from GitHub; the annotation only says "look now".
+const AnnotationApprovedHead = "agents.ogenki.io/approved-head"
+
+// AnnotationApprovedAt is a monotonic RFC3339Nano timestamp written alongside AnnotationApprovedHead
+// so re-approving the same head always bumps ResourceVersion and triggers an immediate reconcile.
+const AnnotationApprovedAt = "agents.ogenki.io/approved-at"
+
 // AnnotationRetry asks the reconciler to retry an escalated task as a maintainer resolved on a
 // sponsored route (SI23), formatted "<retries>:<login>".
 const AnnotationRetry = "agents.ogenki.io/retry"

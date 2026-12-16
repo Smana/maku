@@ -910,6 +910,22 @@ func GHAddLabel(ctx context.Context, repo string, issue int, label string) error
 	return nil
 }
 
+// GHApprove posts the developer's own APPROVE review of the exact head they were shown, through
+// their gh (D10): gh reads its own stored login, so no credential is on argv.
+func GHApprove(ctx context.Context, repo string, pr int, head string) error {
+	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "-X", "POST", "repos/"+repo+"/pulls/"+strconv.Itoa(pr)+"/reviews", //nolint:gosec // gh, with a checked repository, a number and a checked sha, never through a shell
+		"-f", "commit_id="+head, "-f", "event=APPROVE")
+	var errOut bytes.Buffer
+	cmd.Stderr = &capped{b: &errOut}
+	cmd.Stdout = io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gh api reviews: %w: %s", err, OneLine(errOut.String()))
+	}
+	return nil
+}
+
 // ghTimeout bounds one gh call.
 var ghTimeout = 60 * time.Second
 
