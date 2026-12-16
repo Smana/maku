@@ -49,3 +49,23 @@ func TestDollarsBindWhenPriced(t *testing.T) {
 		t.Fatalf("limit %q", got)
 	}
 }
+
+// D15 (#945): a revision after the reviewer asked for changes is admitted like a reviewer: a
+// quarter run left is enough, and its cap is what remains, so it never takes the task past its cap.
+func TestARevisionIsAdmittedOnAQuarterAndCappedAtWhatRemains(t *testing.T) {
+	g := pairRig(t)
+	g.r.Cfg.Current().Budgets.EnforceTask = true
+	g.patch(t, func(tk *v1alpha1.Task) {
+		tk.Spec.Budget.RunMicroUSD, tk.Spec.Budget.TaskMicroUSD = 2_550_000, 5_100_000
+		tk.Status.Usage.CostMicroUSD = 4_100_000 // $1.00 left: under a whole run, over a quarter
+	})
+	g.log.verdict(rid(1), "changes", head1, "Add a test.")
+	g.finish(rid(1), "Succeeded", "agent_finished")
+	tk := g.reconcile(t, "3buqdlot", 2)
+	if tk.Status.Phase != v1alpha1.PhaseImplementing || tk.Status.Runs[2].Trigger != "review" {
+		t.Fatalf("%s %s: the revision did not start", tk.Status.Phase, tk.Status.Reason)
+	}
+	if got := g.runs.specs[rid(2)].MaxMicroUSD; got != 1_000_000 {
+		t.Fatalf("the revision's cap %d, want what remains, 1000000", got)
+	}
+}
