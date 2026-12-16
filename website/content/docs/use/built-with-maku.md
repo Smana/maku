@@ -23,7 +23,7 @@ All numbers come directly from Maku `Task` records on `gcp-0` (`v0.61.1`, `glm-5
 
 <video controls muted playsinline preload="metadata" poster="/media/headlamp-crossplane-trace-v0.2-poster.jpg" style="width:100%;border-radius:10px;border:1px solid rgba(128,128,128,0.25);margin:1rem 0;">
   <source src="/media/headlamp-crossplane-trace-v0.2.mp4" type="video/mp4" />
-  <a href="/media/headlamp-crossplane-trace-v0.2.mp4">Download the live Headlamp v0.2.1 screencast (MP4, 10 s)</a>
+  <a href="/media/headlamp-crossplane-trace-v0.2.mp4">Download the live Headlamp v0.2.1 screencast (mp4, 10 s)</a>
 </video>
 
 - **Dynamic XR list (dark mode)**: discovers all 22 live XRs across 4 XRDs (`App`, `GCPWorkloadIdentity`, `KVStore`, `SQLInstance`) with URL-synced Kind/Namespace/Search filters and real `<a href>` links.
