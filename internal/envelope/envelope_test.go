@@ -106,7 +106,7 @@ func TestPayloadFieldNamesFollowAppendixA(t *testing.T) {
 // the loop policy's three are.
 func TestLoopEndHoldsTheHarnessEnds(t *testing.T) {
 	for reason, want := range map[string]bool{
-		EndJudgeImpossible: true, EndStalled: true, EndNotMet: true, EndBudgetCalls: true,
+		EndJudgeImpossible: true, EndStalled: true, EndNotMet: true, EndBudgetCalls: true, EndBudgetRun: true,
 		"met": false, "deadline": false, "": false,
 	} {
 		if got := LoopEnd(reason); got != want {

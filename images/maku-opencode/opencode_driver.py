@@ -452,7 +452,15 @@ class OpenCodeDriver(HarnessDriver):
                     "kind": "MessageEvent",
                     "source": "agent",
                     "llm_message": {"content": texts},
-                    "usage": msg.get("tokens") or {},
+                    "finish": msg.get("finish") or "",
+                })
+            tokens = msg.get("tokens")
+            if isinstance(tokens, dict) and tokens:
+                out.append({
+                    "id": f"{mid}:usage",
+                    "kind": "UsageEvent",
+                    "source": "agent",
+                    "usage": tokens,
                     "finish": msg.get("finish") or "",
                 })
             return out

@@ -20,8 +20,12 @@ const (
 // handoff (harness roles HR2). The factory fails it open, as a missing scope.
 const EndBudgetCalls = "budget_calls"
 
-// LoopEnd reports whether reason is one of the harness's end reasons: the loop policy's three and
-// the scoper's tool-call limit.
+// EndBudgetRun is the harness's own stop at the run's binding cap (D12); the meter's revocation
+// reads the same.
+const EndBudgetRun = "budget-run"
+
+// LoopEnd reports whether reason is one of the harness's end reasons: the loop policy's three,
+// the scoper's tool-call limit, and the harness's own budget stop.
 func LoopEnd(reason string) bool {
-	return slices.Contains([]string{EndJudgeImpossible, EndStalled, EndNotMet, EndBudgetCalls}, reason)
+	return slices.Contains([]string{EndJudgeImpossible, EndStalled, EndNotMet, EndBudgetCalls, EndBudgetRun}, reason)
 }
