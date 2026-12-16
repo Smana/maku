@@ -315,6 +315,10 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 	}
 	cur := current(t)
 	cur.Reason = reason
+	if envelope.ModelUnavailable(reason) { // D19, #943: the reviewer's provider refusal holds the task as the implementer's does
+		return r.holdForModel(ctx, cfg, t, reason)
+	}
+	clearModelHold(t)
 	stageRole := cmp.Or(cur.Persona, cur.Role)
 	isCustom := stageRole != "reviewer"
 	maxR := r.stageMaxRounds(cfg, t, stageRole)

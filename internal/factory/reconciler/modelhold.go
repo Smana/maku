@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -49,7 +50,7 @@ func (r *Reconciler) holdForModel(ctx context.Context, cfg *config.Config, t *v1
 	until := metav1.NewTime(r.Now().Add(delay))
 	t.Status.ModelHoldUntil = &until
 	if role == "reviewer" {
-		r.requestVerifier(t, role)
+		r.requestVerifier(t, cmp.Or(current(t).Persona, role))
 	} else {
 		t.Status.NextTrigger = "resume"
 		r.to(t, v1alpha1.PhaseQueued, reason)

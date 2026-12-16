@@ -56,3 +56,19 @@ func TestAnEscalatedTaskWithAnOpenPullRequestIsReadOnTheTaskPoll(t *testing.T) {
 		t.Fatalf("%v %v, want the 30 s task poll", res, err)
 	}
 }
+
+// D19: while a reviewer is held on its provider, maku approve still takes the task to the gate.
+func TestAnApprovalTakesAHeldReviewToTheGate(t *testing.T) {
+	g := pairRig(t)
+	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+	g.refuse(rid(1), "model_unavailable_quota")
+	g.reconcile(t, "3buqdlot", 1)
+	p := pr12At(head1)
+	p.Reviews = []forge.Review{{ID: 9, Author: "Smana", State: "APPROVED", Commit: head1, At: now}}
+	g.f.SetPR(p)
+	g.patch(t, func(tk *v1alpha1.Task) { tk.Annotations = map[string]string{v1alpha1.AnnotationApprovedHead: head1} })
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.ModelHolds != 0 || tk.Status.NextRole != "" {
+		t.Fatalf("%s holds %d next %q", tk.Status.Phase, tk.Status.ModelHolds, tk.Status.NextRole)
+	}
+}

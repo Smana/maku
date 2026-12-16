@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/runs"
@@ -29,7 +30,8 @@ func (r *Reconciler) approveNow(ctx context.Context, cfg *config.Config, t *v1al
 		return false, nil
 	}
 	cur := current(t)
-	if t.Status.Phase != v1alpha1.PhaseReviewing || cur.Role != "reviewer" || cur.HeadSHA != head {
+	held := t.Status.Phase == v1alpha1.PhaseQueued && t.Status.NextRole != "" && cur.Role == "reviewer" && envelope.ModelUnavailable(cur.Reason)
+	if !held && (t.Status.Phase != v1alpha1.PhaseReviewing || cur.Role != "reviewer") || cur.HeadSHA != head {
 		return false, nil
 	}
 	pr, err := r.readPR(ctx, t)
@@ -42,14 +44,19 @@ func (r *Reconciler) approveNow(ctx context.Context, cfg *config.Config, t *v1al
 	if pr.State != "OPEN" || pr.HeadSHA != head || !approved {
 		return false, nil
 	}
-	if err := r.Runs.Annotate(ctx, cur.ID, map[string]string{runs.AnnRevoked: "manual"}); err != nil {
-		return false, err
+	if !held {
+		if err := r.Runs.Annotate(ctx, cur.ID, map[string]string{runs.AnnRevoked: "manual"}); err != nil {
+			return false, err
+		}
+		if err := r.deleteRun(ctx, cur.ID); err != nil {
+			return false, err
+		}
+		ended := metav1.NewTime(r.Now())
+		cur.Phase, cur.Reason, cur.Finished = "Revoked", reasonApprovedEarly, &ended
+	} else {
+		t.Status.NextRole = ""
+		clearModelHold(t)
 	}
-	if err := r.deleteRun(ctx, cur.ID); err != nil {
-		return false, err
-	}
-	ended := metav1.NewTime(r.Now())
-	cur.Phase, cur.Reason, cur.Finished = "Revoked", reasonApprovedEarly, &ended
 	t.Status.PullRequest.HeadSHA = head
 	r.to(t, v1alpha1.PhaseAwaitingCI, "maintainer_approved")
 	r.log().Info("a maintainer approved the head under review: the reviewer is stopped", "task.id", t.Name,

@@ -82,7 +82,9 @@ The agent saves its unfinished work as a commit on the way out, so the new run p
 
 ## A run failed {#run-failed}
 
-A run that fails on its own, rather than losing its machine, is not restarted. The task waits for you, and the issue says why. Comment `/factory retry` to try again, after fixing the issue if it was unclear.
+A run that fails on its own is not restarted; the issue explains why and waits for `/factory retry`.
+
+A model-provider refusal (rate limit, quota, billing, or auth) holds the task and retries after 1, 2, 4, 8, 16, and 30 minutes for any role (including the reviewer), escalating after six in a row. `maku approve` still works while a review is held.
 
 ## Out of time or money {#caps}
 
