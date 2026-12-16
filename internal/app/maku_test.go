@@ -148,8 +148,16 @@ func newMakuBroker(t *testing.T) *makuBroker {
 				_, _ = w.Write([]byte(`{"apiVersion":"needs/v1","items":[],"cursor":"2026-11-04T19:10:00Z"}`))
 			case strings.Contains(r.URL.Path, "/gone/"):
 				http.Error(w, "no such room", http.StatusNotFound)
-			case b.summary != "" && strings.HasSuffix(r.URL.Path, "/summary"):
-				_, _ = w.Write([]byte(b.summary))
+			case strings.HasSuffix(r.URL.Path, "/summary"):
+				b.mu.Lock()
+				sum := b.summary
+				b.mu.Unlock()
+				if sum != "" {
+					_, _ = w.Write([]byte(sum))
+					return
+				}
+				_, _ = w.Write([]byte(`{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Implementing"},"needsYou":[],"actions":[],` +
+					`"notes":{"untrusted":true,"items":[{"at":"2026-10-08T19:14:00Z","run":"cf4ato2x","text":"hi\u001b[2J"}]},"cursor":"seq:142"}`))
 			default:
 				_, _ = w.Write([]byte(`{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Implementing"},"needsYou":[],"actions":[],` +
 					`"notes":{"untrusted":true,"items":[{"at":"2026-10-08T19:14:00Z","run":"cf4ato2x","text":"hi\u001b[2J"}]},"cursor":"seq:142"}`))
@@ -533,7 +541,8 @@ func TestPlanCommandSendsTheAct(t *testing.T) {
 func TestMakuNeverSteersOrDecides(t *testing.T) {
 	b := newMakuBroker(t)
 	r, _ := configured(t, b)
-	for _, cmd := range []string{"steer", "interrupt", "promote", "take", "give", "request", "driver", "decide", "approve", "deny", "invite", "close"} {
+	// maku approve approves a PR head through gh and never decides a room approval card.
+	for _, cmd := range []string{"steer", "interrupt", "promote", "take", "give", "request", "driver", "decide", "deny", "invite", "close"} {
 		if err := r.Run(t.Context(), []string{cmd, "3kq7x2ma", "now"}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Errorf("%s: %v", cmd, err)
 		}

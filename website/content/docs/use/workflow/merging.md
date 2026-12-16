@@ -48,9 +48,9 @@ Every gate reason and its check is listed in [Merge policies]({{< relref "/docs/
 
 GitHub attaches an approval to the latest commit at the moment it arrives. If an agent pushes while you read, a command-line approval can approve a commit you never saw, and the merge bot then merges it.
 
-1. Wait until the room shows no run in progress: no **NOW** line, the rail's last node finished.
-2. Approve from GitHub's web page, which shows you the commit you are approving.
-3. From a terminal, name the commit you read:
+1. Wait until the implementer has ended (you may approve while the reviewer is still running: approving stops it and saves its spend).
+2. From a terminal, run `maku approve <room>`: it shows the pull request's head and the evidence so far, asks you to confirm that exact commit, posts the approval with your own `gh` login, asks the factory to read the task at once, and follows it until it prints `merged` or the reason it cannot merge.
+3. Or approve from GitHub's web page, which shows you the commit you are approving, or name the commit directly with `gh`:
 
 ```bash
 gh api repos/<owner>/<repo>/pulls/<number>/reviews \

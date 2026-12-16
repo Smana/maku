@@ -84,6 +84,8 @@ const makuUsage = `usage: maku <command>
                                   issue was deleted; --discard also closes its pull request, deletes its agent/<task>
                                   branch and closes its issue as not planned (a GitHub App cannot delete an issue).
                                   The task's owner or a maintainer of its repository only
+  approve <room>                  show the pull request's head and evidence, approve that exact head with your
+                                  gh login, and follow the task until it is merged or says why it cannot be
   start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
                                   [y/N], and file and label it with your gh; --workflow is a maintainer's
@@ -266,6 +268,9 @@ type Maku struct {
 	FileIssue  maku.IssueFiler
 	AddLabel   maku.Labeler
 	LabelIssue maku.Labeler
+
+	// Approve posts the developer's approval of a head (maku approve); nil is maku.GHApprove.
+	Approve func(ctx context.Context, repo string, pr int, head string) error
 }
 
 // RunMaku runs one maku command (SP2 §8): its files under maku.Dir; a pre-v0.30.0 CLI's directory
@@ -348,7 +353,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -454,6 +459,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.queue(ctx, c, args)
 	case "cancel":
 		return r.cancel(ctx, c, args)
+	case "approve":
+		return r.approve(ctx, c, args)
 	case "start":
 		return r.start(ctx, c, args)
 	case "retry":
