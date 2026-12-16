@@ -416,7 +416,7 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	if p := t.Status.Profile; p != nil { // the meter labels the run's cost with them (R34)
 		s.Cohort, s.Profile = p.Cohort, p.Name
 	}
-	if t.Spec.MaxMicroUSD > 0 { // F4, C-1: the meter holds an api task's run to its own cap, not the tier's
+	if t.Spec.MaxMicroUSD > 0 && s.MaxMicroUSD == 0 { // F4, C-1: the meter holds an api task's run to its own cap, not the tier's
 		s.MaxMicroUSD = runMicroUSD(t.Spec.Budget)
 	}
 	// The loop policy closes implementer runs only (L2); every one of them, revisions and CI fixes
