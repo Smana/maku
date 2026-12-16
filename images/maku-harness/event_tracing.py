@@ -61,7 +61,7 @@ class EventTracer:
         if not isinstance(event, dict):
             return
         kind = event.get("kind") or event.get("type") or ""
-        if kind in ("step_finish", "MessageEvent") and (event.get("tokens") or event.get("usage")):
+        if kind in ("step_finish", "MessageEvent", "UsageEvent") and (event.get("tokens") or event.get("usage")):
             tokens = event.get("tokens") or event.get("usage") or {}
             if not isinstance(tokens, dict):
                 return

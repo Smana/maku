@@ -129,7 +129,7 @@ class LoopThroughAgentServerTest(unittest.TestCase):
     def test_a_stall_interrupts_a_running_conversation(self):
         env, cid = self.start("think", [])
         result, _, out = self.drive(env, cid, lp.Policy(3, 2, "tier-light"), commits=0)
-        self.assertEqual(result, (1, "stalled", "no commit after 3 steps"), out)
+        self.assertEqual(result, (1, "stalled", "no commit after %d steps" % (3 + lp.STALL_GRACE_STEPS)), out)
         self.assertEqual(Gateway.judge_bodies, [], "a stall ends the run with no judge")
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:

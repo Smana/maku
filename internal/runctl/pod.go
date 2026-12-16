@@ -200,6 +200,16 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if m.Price != nil {
 		env = append(env, corev1.EnvVar{Name: "LLM_INPUT_USD_PER_MTOK", Value: m.Price.Input},
 			corev1.EnvVar{Name: "LLM_OUTPUT_USD_PER_MTOK", Value: m.Price.Output})
+		if m.Price.CacheRead != "" {
+			env = append(env, corev1.EnvVar{Name: "LLM_CACHE_READ_USD_PER_MTOK", Value: m.Price.CacheRead})
+		}
+	}
+	// D12: the run's binding cap, for the harness's one wrap-up warning and its own stop: its USD cap
+	// when the factory stamped one and the model has prices, else its token cap.
+	if usd, err := strconv.ParseInt(r.Annotations[runs.AnnMaxMicroUSD], 10, 64); err == nil && usd > 0 && m.Price != nil {
+		env = append(env, corev1.EnvVar{Name: "AGENT_RUN_MAX_MICRO_USD", Value: strconv.FormatInt(usd, 10)})
+	} else if s.Budget.MaxTokens > 0 {
+		env = append(env, corev1.EnvVar{Name: "AGENT_RUN_MAX_TOKENS", Value: strconv.FormatInt(s.Budget.MaxTokens, 10)})
 	}
 	if s.Effort != "" {
 		env = append(env, corev1.EnvVar{Name: "LLM_REASONING_EFFORT", Value: s.Effort})
