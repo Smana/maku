@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/issuebody"
+	"github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/sanitize"
@@ -841,6 +842,28 @@ func resumed(t *v1alpha1.Task, trigger string) string {
 		return ""
 	}
 	return ResumeNotice(t)
+}
+
+// stopEnds are the implementer run ends whose work the harness saved on the task branch before it
+// stopped (D14): its own stop at the budget, the meter's revocation, and the stall rule.
+var stopEnds = map[string]bool{"budget-run": true, envelope.EndStalled: true}
+
+// lastImplementerEnd is the end reason of the task's newest implementer run, "" when none.
+func lastImplementerEnd(t *v1alpha1.Task) string {
+	for i := len(t.Status.Runs) - 1; i >= 0; i-- {
+		if t.Status.Runs[i].Role == "implementer" {
+			return t.Status.Runs[i].Reason
+		}
+	}
+	return ""
+}
+
+// continueNotice opens a retried run's brief after a stop that saved its work (D14): continue from
+// the branch, do not start over.
+func continueNotice(t *v1alpha1.Task) string {
+	return fmt.Sprintf("The previous run of agent factory task %s stopped before it finished (%s). Its work is saved on "+
+		"branch agent/%s, the last commit possibly a checkpoint. Call room_read first, check the branch with git log, and "+
+		"continue from it; do not start over.\n\n", t.Name, reasons.For(lastImplementerEnd(t)).Long, t.Name)
 }
 
 // ReviewMessage is a maintainer's "Request changes" review as the room's queued message (Δ5).

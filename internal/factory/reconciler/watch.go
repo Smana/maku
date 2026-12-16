@@ -91,7 +91,17 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		nonce := r.Nonce()
 		ls := r.recallFor(ctx, t, "implementer")
 		sr := r.hydrateSkillRequest(ctx, cfg, t)
-		text := resumed(t, trigger) + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
+		cont := ""
+		if trigger == "retry" && stopEnds[lastImplementerEnd(t)] {
+			pushed, err := r.branchPushed(ctx, "agent/"+t.Name)
+			if err != nil {
+				return runs.Spec{}, nil, "", err
+			}
+			if pushed {
+				cont = continueNotice(t)
+			}
+		}
+		text := resumed(t, trigger) + cont + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		s := r.implementerSpec(cfg, t, text)
 		s.Lessons = lessonIDs(ls)

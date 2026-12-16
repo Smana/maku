@@ -995,6 +995,17 @@ func hints() map[string]string {
 const capHeldHint = "A plain `/factory retry` would stop at the same cap, so it is refused: comment `/factory retry deeper` when a deeper " +
 	"workflow is offered (a maintainer only), or raise the cap on a new task. Without either, it stops when its escalation expires."
 
+// budgetStops counts the task's implementer runs that ended at their run cap (D22).
+func budgetStops(t *v1alpha1.Task) int {
+	n := 0
+	for _, r := range t.Status.Runs {
+		if r.Role == "implementer" && r.Reason == "budget-run" {
+			n++
+		}
+	}
+	return n
+}
+
 // Ended announces the task's end, why, and what a human can do next. Its key carries the phase
 // and the run count, so a task that ends, is retried and ends again narrates both. An Escalated
 // ending mentions the maintainers given: §6.3 puts a named human on every escalation.
@@ -1034,6 +1045,14 @@ func EndedFor(t *v1alpha1.Task, phase, reason, payer string, maintainers ...stri
 	if h := hints()[phase]; h != "" && reason != "budget-family" {
 		if phase == v1alpha1.PhaseEscalated && reason == "budget-task" {
 			h = capHeldHint // F-4: a plain retry would stop at the same cap, and is refused
+		}
+		if phase == v1alpha1.PhaseEscalated && reason == "budget-run" && t.Status.PullRequest == nil {
+			h = fmt.Sprintf("Its work is saved on branch `agent/%s`: comment `/factory retry` on this issue to continue from it "+
+				"(a maintainer only).", t.Name)
+			if budgetStops(t) >= 2 {
+				h = fmt.Sprintf("It has stopped at its run budget twice: this task is too large for one run. Split the issue into "+
+					"smaller ones; branch `agent/%s` holds what was done so far.", t.Name)
+			}
 		}
 		b.WriteString("\n\n" + h)
 	}

@@ -84,7 +84,7 @@ A run that fails on its own, rather than losing its machine, is not restarted. T
 
 ## Out of time or money {#caps}
 
-Every run has a deadline and a spending cap, set by the task's tier, and the whole task has a cap too ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})). A task out of budget waits for you: `/factory retry` starts a fresh run if the task can still afford one. The factory also takes only so many tasks a day; past that, it refuses a labelled issue with a comment. Full budget and tier configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
+Every run has a deadline and a spending cap, set by the task's tier, and the whole task has a cap too ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})). A run that stops at its budget saves its work on the task branch. `/factory retry` runs it again from that branch; the agent is told to continue, not to start over. If the retried run stops at its budget too, the task is too large for one run: split the issue. The factory also takes only so many tasks a day; past that, it refuses a labelled issue with a comment. Full budget and tier configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
 
 ## Stop everything {#stop-everything}
 
