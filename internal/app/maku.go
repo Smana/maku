@@ -54,7 +54,9 @@ const makuUsage = `usage: maku <command>
   login                           sign in with the device flow
   doctor [--client <name>]        check the VPN, the CA, your login and your GitHub link, with the fix of each;
                                   --client adds what that coding client declared at initialize (forms, URL
-                                  mode, roots, prompts, protocol revision), or that it is not measured yet
+                                  mode, roots, prompts, protocol revision), or that it is not measured yet,
+                                  and checks its maku server entry, gh's sign-in and any skill or command
+                                  left from before maku's rename
   token                           print a valid access token, for scripts (task agent:run)
   status <room> [--json] [--after seq:N] [--format md|text]
                                   where a room stands: status, what needs you, notes
@@ -270,9 +272,12 @@ type Maku struct {
 	FileIssue  maku.IssueFiler
 	AddLabel   maku.Labeler
 	LabelIssue maku.Labeler
-
 	// Approve posts the developer's approval of a head (maku approve); nil is maku.GHApprove.
 	Approve func(ctx context.Context, repo string, pr int, head string) error
+
+	// GHAuth is doctor's `gh auth status` (the real CLI sets maku.GHAuthStatus); nil skips the gh
+	// check, so no test runs the developer's gh.
+	GHAuth func(ctx context.Context) error
 }
 
 // RunMaku runs one maku command (SP2 §8): its files under maku.Dir; a pre-v0.30.0 CLI's directory
@@ -292,7 +297,8 @@ func runMaku(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		_, _ = fmt.Fprintf(stderr, "maku: roomctl's config was not imported (%s): run maku configure and maku login if maku asks\n", maku.OneLine(err.Error()))
 	}
 	stream := httpx.NewStreaming(makuTimeout, nil) // a watch lasts as long as the developer wants it
-	return Maku{Dir: dir, HC: httpx.New(makuTimeout, nil), Stream: stream, Out: stdout, Err: stderr}.Run(ctx, args)
+	return Maku{Dir: dir, HC: httpx.New(makuTimeout, nil), Stream: stream, Out: stdout, Err: stderr,
+		GHAuth: maku.GHAuthStatus}.Run(ctx, args)
 }
 
 // flags parses args with fs, flags anywhere among the positional arguments, as
@@ -794,11 +800,16 @@ func (r Maku) runDoctor(ctx context.Context, cfg maku.Config, tokPath, client, s
 	if hc == nil {
 		hc = httpx.New(makuTimeout, nil)
 	}
-	return maku.Doctor{Config: cfg, HC: hc, TokenPath: tokPath,
+	d := maku.Doctor{Config: cfg, HC: hc, TokenPath: tokPath,
 		SkillDirs: dirs, Version: version.Version, SetupSkillDir: setupSkillDir,
 		OpenCodeConfigs: maku.OpenCodeConfigs(home), ServiceStart: opencodeServiceStart(ctx),
 		LegacyMCP: maku.LegacyEntries(home, top),
-		Caps:      maku.CapsStore{Path: maku.CapsPath(r.Dir)}, Client: client}.Run(ctx, r.Out)
+		Caps:      maku.CapsStore{Path: maku.CapsPath(r.Dir)}, Client: client,
+		Home: home, Dir: top, GHAuth: r.GHAuth}
+	if a, ok := maku.AgentForClient(client); ok {
+		d.Agent = &a
+	}
+	return d.Run(ctx, r.Out)
 }
 
 func doctorClient(caps maku.CapsStore, agent string) string {

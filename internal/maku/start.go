@@ -947,6 +947,19 @@ func GH(ctx context.Context, repo, title, body string) (string, error) {
 	return strings.TrimSpace(lines[len(lines)-1]), nil
 }
 
+// GHAuthStatus is whether the developer's gh is signed in: `gh auth status`, by its exit code alone.
+// Nothing gh prints is kept.
+func GHAuthStatus(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gh auth status: %w", err)
+	}
+	return nil
+}
+
 // ghArgs are gh's arguments: each value joined to its flag, so none reads as a flag of its own.
 func ghArgs(repo, title string) []string {
 	return []string{"issue", "create", "--repo=" + repo, "--title=" + title, "--body-file=-"}

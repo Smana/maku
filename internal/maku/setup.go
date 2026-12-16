@@ -390,6 +390,21 @@ func (s Setup) printLegacy() error {
 	return nil
 }
 
+// clientAgents maps the name a coding client gives itself at initialize to the agent maku setup
+// knows it as, where the two differ: Claude Code says claude-code, Codex says codex-mcp-client,
+// and OpenCode before 2.3.0 said cli.
+var clientAgents = map[string]string{"claude-code": "claude", "codex-mcp-client": "codex", "cli": "opencode"}
+
+// AgentForClient is the agent a `maku doctor --client` value names: a setup name, or the name the
+// client gives itself at initialize. false: maku setup knows no such client.
+func AgentForClient(name string) (Agent, bool) {
+	if alias, ok := clientAgents[name]; ok {
+		name = alias
+	}
+	a, ok := Agents[name]
+	return a, ok
+}
+
 // rewriteFactory rewrites a legacy `factory` MCP server entry in resolvedPath to `maku` and prints
 // a note; when resolvedPath is absent, not plain JSON/TOML, or holds no `factory` entry, it leaves
 // the file untouched and reports false.

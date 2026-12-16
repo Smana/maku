@@ -21,7 +21,7 @@ Download `maku` from a [Maku release](https://github.com/Smana/maku/releases) an
 maku setup claude      # or opencode, codex, gemini, cursor, copilot
 ```
 
-It ends on `maku doctor`'s lines (`dns`, `tls`, `login`, `github`, `skill`). Pass `--advanced` (`maku setup claude --advanced`) if you also want `room_tail`, `room_fork`, `room_checkout`, and the `coordination_*` tools exposed to your coding agent.
+It ends on `maku doctor`'s lines (`dns`, `tls`, `login`, `github`, `skill`, then `server`, `gh` and `legacy` for your coding agent). Pass `--advanced` (`maku setup claude --advanced`) if you also want `room_tail`, `room_fork`, `room_checkout`, and the `coordination_*` tools exposed to your coding agent.
 
 For full flag reference, shell completion, and manual configuration, see [the `maku` CLI reference]({{< relref "/docs/reference/cli.md" >}}).
 
