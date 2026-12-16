@@ -123,6 +123,7 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
 	s.TimeToPR(ctx, 7*time.Minute, "issue", "standard", "solo")
 	s.PROutcome(ctx, "docs-links", "human_merged")
+	s.PROutcome(ctx, "docs-links", "bypass_merged")
 	s.TaskTokens(ctx, 120_000, "standard", "solo", "review")
 	s.BudgetDay(ctx, "system:factory", 34_000_000, 42_500_000)
 	s.Intervention(ctx, "stop", "none", "none", "")
@@ -156,6 +157,7 @@ func TestEverySection7MetricIsExposed(t *testing.T) {
 	for _, want := range []string{
 		`maku_factory_time_to_pr_seconds_bucket{repository="other",source="issue",template="solo",tier="standard",le="600"} 1`,
 		`maku_factory_pr_outcomes_total{class="docs-links",outcome="human_merged",principal="other",repository="other"} 1`,
+		`maku_factory_pr_outcomes_total{class="docs-links",outcome="bypass_merged",principal="other",repository="other"} 1`,
 		`maku_factory_task_tokens_bucket{predicted_class="review",repository="other",template="solo",tier="standard",le="200000"} 1`,
 		`maku_factory_budget_cap_usd{principal="system:factory"} 42.5`,
 		`maku_factory_budget_remaining_usd{principal="system:factory"} 8.5`,

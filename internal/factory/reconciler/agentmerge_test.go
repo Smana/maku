@@ -23,9 +23,9 @@ func TestAnAgentsMergeIsRecordedAsAgentMerged(t *testing.T) {
 		logged             bool
 	}{
 		"the agents App, at the gate":       {v1alpha1.PhaseAwaitingCI, "ogenki-agents[bot]", "agent_merged", true},
-		"a maintainer, at the gate":         {v1alpha1.PhaseAwaitingCI, "Smana", "human_merged", false},
+		"a maintainer, at the gate":         {v1alpha1.PhaseAwaitingCI, "Smana", "bypass_merged", false},
 		"the agents App, handed to a human": {v1alpha1.PhaseAwaitingHuman, "ogenki-agents[bot]", "agent_merged", true},
-		"a maintainer, handed to a human":   {v1alpha1.PhaseAwaitingHuman, "Smana", "human_merged", false},
+		"a maintainer, handed to a human":   {v1alpha1.PhaseAwaitingHuman, "Smana", "bypass_merged", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergeRig(t, c.phase)
@@ -40,7 +40,7 @@ func TestAnAgentsMergeIsRecordedAsAgentMerged(t *testing.T) {
 			if !slices.Contains(g.metrics.recorded, "pr docs-links "+c.outcome) {
 				t.Fatalf("want %s: %q", c.outcome, g.metrics.recorded)
 			}
-			if other := map[string]string{"agent_merged": "human_merged", "human_merged": "agent_merged"}[c.outcome]; slices.Contains(g.metrics.recorded, "pr docs-links "+other) {
+			if other := map[string]string{"agent_merged": "bypass_merged", "bypass_merged": "agent_merged"}[c.outcome]; slices.Contains(g.metrics.recorded, "pr docs-links "+other) {
 				t.Fatalf("counted %s too: %q", other, g.metrics.recorded)
 			}
 			if got := strings.Contains(buf.String(), "level=ERROR") && strings.Contains(buf.String(), "agents App merged"); got != c.logged {

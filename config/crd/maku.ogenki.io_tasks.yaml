@@ -2804,6 +2804,22 @@ spec:
                   mergeCommitSHA:
                     maxLength: 64
                     type: string
+                  mergePath:
+                    description: |-
+                      MergePath is how the pull request was merged, as pr_outcomes_total counts it: auto (the
+                      merger, on the class's conditions), approved (the merger, on a maintainer's approval), human
+                      (a person merged a head a maintainer approved), by_hand (a path the gate never merges: a run
+                      skill, a gate path, an upkeep or steering path), bypass (a person merged a head no maintainer
+                      approved) or agent (the agents App merged it). Empty until merged, and on Tasks merged before
+                      it was recorded.
+                    enum:
+                    - auto
+                    - approved
+                    - human
+                    - by_hand
+                    - bypass
+                    - agent
+                    type: string
                   mergedAt:
                     format: date-time
                     type: string
