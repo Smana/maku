@@ -10,6 +10,12 @@
 
 **Spec:** [`docs/superpowers/specs/2026-12-16-finish-line-batch-design.md`](../specs/2026-12-16-finish-line-batch-design.md). Decisions D1 to D27 are fixed there; this plan cites them by number. Reader pages never cite them.
 
+**Implementation status (2026-12-16):** Tasks 1–16 (Slices 1–9) implemented and opened as PRs:
+- Prereq: `#964` (`chore/go-1.27.5`, merged)
+- Slice 1: `#975` (`feat/merge-path`) · Slice 2: `#976` (`feat/stopped-run-reviewed`) · Slice 3: `#977` (`feat/maku-approve`) · Slice 4: `#979` (`fix/truthful-stops`) · Slice 5: `#970` (`fix/reviewer-model-hold`) · Slice 6: `#980` (`feat/dollars-bind`) · Slice 7: `#973` (`feat/cap-in-the-pod`) · Slice 8: `#981` (`feat/continue-from-branch`) · Slice 9: `#971` (`fix/revision-clamp`).
+- Task 17 (release `v0.62.0`, deploy to `gcp-0`, 10-slice re-run, results) remains unchecked until live execution.
+
+
 ## Global Constraints
 
 - TDD: the failing test first, then the least code that passes it. `go test` always with `-race -count=1`.
@@ -76,7 +82,7 @@ Branch `feat/merge-path`.
 **Interfaces:**
 - Produces: `PullRequestRef.MergePath string` (`json:"mergePath,omitempty"`, enum `auto;approved;human;by_hand;bypass;agent`); `byDesignReasons map[string]bool`; `approvedMergedHead(rc *config.Repository, pr forge.PR) bool`; `(*Reconciler).countMerge(ctx context.Context, t *v1alpha1.Task, class, outcome string)`. Outcome values `by_hand_merged` and `bypass_merged` join `outcomes()`.
 
-- [ ] **Step 1: Write the failing reconciler test** `internal/factory/reconciler/mergepath_test.go`:
+- [x] **Step 1: Write the failing reconciler test** `internal/factory/reconciler/mergepath_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -143,12 +149,12 @@ func TestTheMergersMergeRecordsItsPath(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail to compile** (`MergePath` does not exist):
+- [x] **Step 2: Run it and see it fail to compile** (`MergePath` does not exist):
 
 Run: `go test ./internal/factory/reconciler -run 'TestAHumanMergeIsRecordedByItsPath|TestTheMergersMergeRecordsItsPath' -race -count=1`
 Expected: FAIL, `tk.Status.PullRequest.MergePath undefined`.
 
-- [ ] **Step 3: Add the field** in `api/factory/v1alpha1/task_types.go`, right after `ApprovedBy` (`:1378`):
+- [x] **Step 3: Add the field** in `api/factory/v1alpha1/task_types.go`, right after `ApprovedBy` (`:1378`):
 
 ```go
 	// MergePath is how the pull request was merged, as pr_outcomes_total counts it: auto (the
@@ -165,7 +171,7 @@ Expected: FAIL, `tk.Status.PullRequest.MergePath undefined`.
 Run: `task crd:gen`
 Expected: `config/crd/` and the charts' CRD copies change; `git diff --stat` lists them.
 
-- [ ] **Step 4: Create `internal/factory/reconciler/mergepath.go`:**
+- [x] **Step 4: Create `internal/factory/reconciler/mergepath.go`:**
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -208,7 +214,7 @@ func (r *Reconciler) countMerge(ctx context.Context, t *v1alpha1.Task, class, ou
 
 (`skillscan.HoldReason` is `"skill_security"`, as `byHandReasons` `merge.go:555-558` spells it.)
 
-- [ ] **Step 5: Classify in `mergedOutcome`** (`merge.go:30-42`), replacing its body's first `return "human_merged"`:
+- [x] **Step 5: Classify in `mergedOutcome`** (`merge.go:30-42`), replacing its body's first `return "human_merged"`:
 
 ```go
 // mergedOutcome is the outcome of a merge the merger App did not make (D23): agent_merged when the
@@ -231,7 +237,7 @@ func (r *Reconciler) mergedOutcome(cfg *config.Config, t *v1alpha1.Task, pr forg
 }
 ```
 
-- [ ] **Step 6: Route every merge count through `countMerge`.** Replace each `record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, X) })` whose `X` is a merge:
+- [x] **Step 6: Route every merge count through `countMerge`.** Replace each `record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, X) })` whose `X` is a merge:
   - `merge.go:65` (`awaitingCI`): `r.countMerge(ctx, t, class, outcome)`
   - `merge.go:1334` (`autoMerging`, approved): `r.countMerge(ctx, t, class, "approved_merged")`
   - `merge.go:1349` (`autoMerging`, a human's): `r.countMerge(ctx, t, class, outcome)`
@@ -240,7 +246,7 @@ func (r *Reconciler) mergedOutcome(cfg *config.Config, t *v1alpha1.Task, pr forg
 
   The `"closed"`, `"reverted"` and `"follow_up"` counts stay as they are.
 
-- [ ] **Step 7: Widen the metric's vocabulary** (`fmetrics.go:46-48`):
+- [x] **Step 7: Widen the metric's vocabulary** (`fmetrics.go:46-48`):
 
 ```go
 func outcomes() []string {
@@ -251,17 +257,17 @@ func outcomes() []string {
 
 and the description at `:497`: `"PR outcomes by class: auto_merged, approved_merged, human_merged (a person merged a head a maintainer approved), by_hand_merged (a by-design by-hand path), bypass_merged (no approval of the merged head), agent_merged, closed, reverted, follow_up (§7, SC-11, AM1, D11)."`; the `PROutcome` doc comment at `:996-998` lists the same values.
 
-- [ ] **Step 8: Update the tests that pinned the old meaning.**
+- [x] **Step 8: Update the tests that pinned the old meaning.**
   - `agentmerge_test.go:26,28`: `"human_merged"` becomes `"bypass_merged"` (the rig's PR has no approval), and the `other` map at `:43` becomes `map[string]string{"agent_merged": "bypass_merged", "bypass_merged": "agent_merged"}`.
   - `reconciler_test.go:670`: `"pr review human_merged"` becomes `"pr review bypass_merged"`; `:677` `pr human_merged system:factory` becomes `pr bypass_merged system:factory`.
   - `fmetrics_test.go`: add `s.PROutcome(ctx, "docs-links", "bypass_merged")` after `:125` and the line `` `maku_factory_pr_outcomes_total{class="docs-links",outcome="bypass_merged",principal="other",repository="other"} 1`, `` to the `want` list after `:158`.
 
-- [ ] **Step 9: Run the packages:**
+- [x] **Step 9: Run the packages:**
 
 Run: `go test ./internal/factory/reconciler ./internal/factory/fmetrics -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add api/factory/v1alpha1/task_types.go config/crd charts internal/factory/reconciler internal/factory/fmetrics
@@ -281,7 +287,7 @@ git commit -m "feat(factory): record each pull request's merge path and split hu
 - Consumes: `PullRequestRef.MergePath` (Task 1).
 - Produces: `stages.Report.MergesByPath map[string]int` (`json:"mergesByPath,omitempty"`), `stages.Report.USD float64` (`json:"usd"`), `stages.Report.UnmergedUSD float64` (`json:"unmergedUSD"`); `mergePathOf(t *v1alpha1.Task) string` (`"unrecorded"` when empty).
 
-- [ ] **Step 1: Write the failing fold test** (append to `internal/factory/stages/report_test.go`; add `"maps"` to its imports):
+- [x] **Step 1: Write the failing fold test** (append to `internal/factory/stages/report_test.go`; add `"maps"` to its imports):
 
 ```go
 // D23: the report counts merged tasks by their merge path and the share of spend on tasks that never merged.
@@ -306,12 +312,12 @@ func TestTheReportCountsMergesByPathAndTheUnmergedShare(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run it and see it fail:**
+- [x] **Step 2: Run it and see it fail:**
 
 Run: `go test ./internal/factory/stages -run TestTheReportCountsMergesByPathAndTheUnmergedShare -race -count=1`
 Expected: FAIL, `rep.MergesByPath undefined`.
 
-- [ ] **Step 3: Implement.** In `Report` (`report.go:35-42`) add after `Merged`:
+- [x] **Step 3: Implement.** In `Report` (`report.go:35-42`) add after `Merged`:
 
 ```go
 	// MergesByPath counts merged tasks by status.pullRequest.mergePath (D23); "unrecorded" for
@@ -355,7 +361,7 @@ func mergePathOf(t *v1alpha1.Task) string {
 Run: `go test ./internal/factory/stages -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 4: Write the failing CLI test** (append to `internal/app/maku_test.go`):
+- [x] **Step 4: Write the failing CLI test** (append to `internal/app/maku_test.go`):
 
 ```go
 // D8, D23: maku stages prints the two exit numbers: merges by path, and the unmerged share of spend.
@@ -379,7 +385,7 @@ func TestMakuStagesPrintsMergesByPathAndTheUnmergedShare(t *testing.T) {
 Run: `go test ./internal/app -run TestMakuStagesPrintsMergesByPathAndTheUnmergedShare -race -count=1`
 Expected: FAIL, the lines are missing.
 
-- [ ] **Step 5: Print them** in `(Maku).stages`, right after the header `Fprintf` (`maku.go:1760-1762`), before the `if by == "model"` branch:
+- [x] **Step 5: Print them** in `(Maku).stages`, right after the header `Fprintf` (`maku.go:1760-1762`), before the `if by == "model"` branch:
 
 ```go
 	if len(rep.MergesByPath) > 0 {
@@ -404,7 +410,7 @@ Expected: FAIL, the lines are missing.
 Run: `go test ./internal/app -run 'TestMakuStages' -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 6: Docs and dashboards.**
+- [x] **Step 6: Docs and dashboards.**
   - `reference/metrics.md:133`: list `by_hand_merged` ("a person merged a by-design by-hand path: a run skill, a gate path, an upkeep or steering path") and `bypass_merged` ("a person merged a head no maintainer approved") beside `human_merged`, now "a person merged a head a maintainer approved". Under the table add: "The share of spend on tasks that never merged: `sum(maku_factory_task_usd_total{outcome!~\"accepted|merged_human\"}) / sum(maku_factory_task_usd_total)`; `maku stages` prints the same share from the Task records."
   - `reference/cli.md:108` (`stages` row): append "The first lines give merged tasks by merge path (`auto`, `approved`, `human`, `by_hand`, `bypass`, `agent`, `unrecorded` for tasks merged before the path was recorded) and the unmerged share of spend; `--json` carries them as `mergesByPath`, `usd` and `unmergedUSD`."
   - Dashboards: each regex `outcome=~"auto_merged|human_merged|approved_merged"` becomes `outcome=~"auto_merged|human_merged|approved_merged|by_hand_merged|bypass_merged"` (`agents-overview.json:1292`, `agent-identity.json:403` and `:409`); the description at `agent-factory.json:181` names the two new values.
@@ -412,7 +418,7 @@ Expected: PASS.
 Run: `task docs && bash charts/agent-factory/tests/monitoring/dashboards.sh`
 Expected: both exit 0.
 
-- [ ] **Step 7: Gate, commit, PR**
+- [x] **Step 7: Gate, commit, PR**
 
 ```bash
 task check
@@ -444,7 +450,7 @@ Branch `feat/stopped-run-reviewed`.
 - Produces: `RunRecord.VouchedHeadSHA string` (`json:"vouchedHeadSHA,omitempty"`, MaxLength 64); `stoppedWithPR map[string]bool`; `(*Reconciler).afterStoppedWriter(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) error`; `vouchedHead(t *v1alpha1.Task) string`.
 - Consumes: `factoryCommits`, `factoryPushed`, `pushDeadline`, `afterWriter`.
 
-- [ ] **Step 1: Write the failing test** `internal/factory/reconciler/vouch_test.go`:
+- [x] **Step 1: Write the failing test** `internal/factory/reconciler/vouch_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -542,12 +548,12 @@ func TestAStoppedRunsHeadWithAHumanCommitStaysByHand(t *testing.T) {
 
 (add `"time"` to the imports; `staticWith`, `pr12At`, `head1`, `agentsApp`, `(*rig).finish` are the existing helpers of `team_test.go:33-84` and `tester_test.go:153`.)
 
-- [ ] **Step 2: Run it and see it fail to compile:**
+- [x] **Step 2: Run it and see it fail to compile:**
 
 Run: `go test ./internal/factory/reconciler -run 'TestAStoppedRuns' -race -count=1`
 Expected: FAIL, `VouchedHeadSHA undefined`.
 
-- [ ] **Step 3: Add the field** to `RunRecord` after `HeadSHA` (`task_types.go:1105`):
+- [x] **Step 3: Add the field** to `RunRecord` after `HeadSHA` (`task_types.go:1105`):
 
 ```go
 	// VouchedHeadSHA is the head of an implementer run that stopped with its pull request open,
@@ -561,7 +567,7 @@ Expected: FAIL, `VouchedHeadSHA undefined`.
 
 Run: `task crd:gen`
 
-- [ ] **Step 4: Create `internal/factory/reconciler/vouch.go`:**
+- [x] **Step 4: Create `internal/factory/reconciler/vouch.go`:**
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -631,7 +637,7 @@ func (r *Reconciler) afterStoppedWriter(ctx context.Context, cfg *config.Config,
 }
 ```
 
-- [ ] **Step 5: Make the vouched head the reported one.** At the end of `reportedHead` (`merge.go:937`), replace `return head, nil` with:
+- [x] **Step 5: Make the vouched head the reported one.** At the end of `reportedHead` (`merge.go:937`), replace `return head, nil` with:
 
 ```go
 	if v := vouchedHead(t); v != "" {
@@ -642,24 +648,24 @@ func (r *Reconciler) afterStoppedWriter(ctx context.Context, cfg *config.Config,
 
 (the newest implementer run decides: a later run that finishes reports its own head and carries no vouch.)
 
-- [ ] **Step 6: Route the stop** in `implementing()`'s final `switch` (`implement.go:1124`), as its second case:
+- [x] **Step 6: Route the stop** in `implementing()`'s final `switch` (`implement.go:1124`), as its second case:
 
 ```go
 	case t.Status.PullRequest != nil && current(t).Role == "implementer" && stoppedWithPR[reason]:
 		return r.afterStoppedWriter(ctx, cfg, t, reason)
 ```
 
-- [ ] **Step 7: Run the reconciler package** (the new tests and everything that escalated a stopped run before):
+- [x] **Step 7: Run the reconciler package** (the new tests and everything that escalated a stopped run before):
 
 Run: `go test ./internal/factory/reconciler -race -count=1`
 Expected: PASS. If an existing test asserted that a `budget-run`, `stalled` or `not_met` run **with an open PR** escalates, it now reads either Reviewing (when its fixture's commits and pushes are the factory's) or the same escalation (when they are not): update the assertion to the D13 behaviour and keep the test's name truthful.
 
-- [ ] **Step 8: Docs.** `website/content/docs/use/workflow/when-things-go-wrong.md`: in the section on runs that stop at their budget, add: "A run that stops at its budget, stalls, or whose acceptance check is not met, with its pull request already open, still goes to the reviewer when every commit on the branch is the factory's own; the reviewer decides whether the work is complete. A commit or push by anyone else keeps the pull request with a maintainer."
+- [x] **Step 8: Docs.** `website/content/docs/use/workflow/when-things-go-wrong.md`: in the section on runs that stop at their budget, add: "A run that stops at its budget, stalls, or whose acceptance check is not met, with its pull request already open, still goes to the reviewer when every commit on the branch is the factory's own; the reviewer decides whether the work is complete. A commit or push by anyone else keeps the pull request with a maintainer."
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 9: Gate, commit, PR**
+- [x] **Step 9: Gate, commit, PR**
 
 ```bash
 task check
@@ -689,7 +695,7 @@ Branch `feat/maku-approve`.
 **Interfaces:**
 - Produces: `v1alpha1.AnnotationApprovedHead = "agents.ogenki.io/approved-head"`; route `POST /v1/tasks/{task}/approvals` body `{"head":"<40-hex>"}` answering `ActResult{Result: "approve_noted"}` or `not_linked`, `not_maintainer`, `unknown_task`, `not_running`; `(*Reconciler).approveNow(ctx, cfg, t) (bool, error)`; reason `approved_early`.
 
-- [ ] **Step 1: Write the failing reconciler tests** `internal/factory/reconciler/approvenow_test.go`:
+- [x] **Step 1: Write the failing reconciler tests** `internal/factory/reconciler/approvenow_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -752,12 +758,12 @@ func TestAnEscalatedTaskWithAnOpenPullRequestIsReadOnTheTaskPoll(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail:**
+- [x] **Step 2: Run them and see them fail:**
 
 Run: `go test ./internal/factory/reconciler -run 'TestAnEarlyApprovalStopsTheReviewer|TestAnEscalatedTaskWithAnOpenPullRequestIsReadOnTheTaskPoll' -race -count=1`
 Expected: FAIL (`AnnotationApprovedHead` undefined).
 
-- [ ] **Step 3: Add the annotation** to `api/factory/v1alpha1/task_phases.go` after `AnnotationStop`:
+- [x] **Step 3: Add the annotation** to `api/factory/v1alpha1/task_phases.go` after `AnnotationStop`:
 
 ```go
 // AnnotationApprovedHead is the head a maintainer just approved with maku approve, written by the
@@ -770,7 +776,7 @@ const AnnotationApprovedHead = "agents.ogenki.io/approved-head"
 const AnnotationApprovedAt = "agents.ogenki.io/approved-at"
 ```
 
-- [ ] **Step 4: Create `internal/factory/reconciler/approvenow.go`:**
+- [x] **Step 4: Create `internal/factory/reconciler/approvenow.go`:**
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -862,7 +868,7 @@ In `reasons.go`'s table add (alphabetical, after `"approval_stale"`):
 Run: `go test ./internal/factory/reconciler ./internal/factory/reasons -race -count=1`
 Expected: PASS. `TestAnEscalatedTaskIsPolledSlowly` (`watch_test.go:1024`) still passes: its task has no pull request.
 
-- [ ] **Step 5: Write the failing route test** `internal/factory/api/approve_test.go`:
+- [x] **Step 5: Write the failing route test** `internal/factory/api/approve_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -913,7 +919,7 @@ func TestTheApprovalsRouteAnnotatesTheTask(t *testing.T) {
 Run: `go test ./internal/factory/api -run TestTheApprovalsRouteAnnotatesTheTask -race -count=1`
 Expected: FAIL, 404.
 
-- [ ] **Step 6: Create `internal/factory/api/approve.go`**, the cancellations handler's shape (`cancel.go:44-131`) with the maintainer rule only:
+- [x] **Step 6: Create `internal/factory/api/approve.go`**, the cancellations handler's shape (`cancel.go:44-131`) with the maintainer rule only:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -1033,7 +1039,7 @@ Register it in `server.go` beside `CancelRoute` (`:278`): `mux.HandleFunc(Approv
 Run: `go test ./internal/factory/api ./internal/factory/reconciler -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add api/factory/v1alpha1/task_phases.go internal/factory/api internal/factory/reconciler internal/factory/reasons
@@ -1052,7 +1058,7 @@ git commit -m "feat(factory): read a maku approve at once and stop a reviewer th
 - Consumes: route `POST /v1/tasks/{task}/approvals` (Task 4).
 - Produces: `runrequest.Factory.ApproveTaskHuman(ctx context.Context, task, head, accessToken string) (string, error)`; `humanapi.TaskApprover`; act `{"kind":"approve","head":"<40-hex>"}`.
 
-- [ ] **Step 1: Write the failing act test** `internal/humanapi/approve_test.go`:
+- [x] **Step 1: Write the failing act test** `internal/humanapi/approve_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -1100,7 +1106,7 @@ func TestTheApproveActIsForwarded(t *testing.T) {
 Run: `go test ./internal/humanapi -run TestTheApproveActIsForwarded -race -count=1`
 Expected: FAIL (`Action.Head` undefined).
 
-- [ ] **Step 2: Implement.** `Action` gains `Head string `json:"head,omitempty"` // approve: the head the maintainer read`; `kinds` gains `"approve": policy.Chat,` (not added to `roomActKinds`: the factory's maintainer rule is the gate, as for `cancel`). Beside the other interfaces:
+- [x] **Step 2: Implement.** `Action` gains `Head string `json:"head,omitempty"` // approve: the head the maintainer read`; `kinds` gains `"approve": policy.Chat,` (not added to `roomActKinds`: the factory's maintainer rule is the gate, as for `cancel`). Beside the other interfaces:
 
 ```go
 // TaskApprover reaches the factory's approvals route with the caller's own token (D16);
@@ -1169,7 +1175,7 @@ Add a case to the existing runrequest act-route test in `internal/runrequest/tas
 Run: `go test ./internal/humanapi ./internal/runrequest -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add internal/humanapi internal/runrequest
@@ -1189,7 +1195,7 @@ git commit -m "feat(broker): relay a maintainer's approve act to the factory"
 - Consumes: room act `approve` (Task 5), `GET /api/rooms/{id}/summary` (`Client.Summary`), `summary.Summary`'s `status.{phase,reasonCode,reason,next,repository,pr.{number,url,head},run.{role,outcome},lastVerdict,evidence}`.
 - Produces: `maku.GHApprove(ctx context.Context, repo string, pr int, head string) error`; `Maku.Approve func(ctx context.Context, repo string, pr int, head string) error` (nil is `maku.GHApprove`); package vars `approveEvery = 5 * time.Second`, `approveFollowFor = 15 * time.Minute`, `approveStuckAfter = 3 * time.Minute`.
 
-- [ ] **Step 1: Write the failing gh test** (append to `internal/maku/gh_test.go`):
+- [x] **Step 1: Write the failing gh test** (append to `internal/maku/gh_test.go`):
 
 ```go
 // D10: the approval is the developer's own, of the exact head they were shown, each value its own
@@ -1215,7 +1221,7 @@ func TestGHApproveArgs(t *testing.T) {
 Run: `go test ./internal/maku -run TestGHApproveArgs -race -count=1`
 Expected: FAIL, `undefined: GHApprove`.
 
-- [ ] **Step 2: Implement** after `GHAddLabel` in `start.go`:
+- [x] **Step 2: Implement** after `GHAddLabel` in `start.go`:
 
 ```go
 // GHApprove posts the developer's own APPROVE review of the exact head they were shown, through
@@ -1238,7 +1244,7 @@ func GHApprove(ctx context.Context, repo string, pr int, head string) error {
 Run: `go test ./internal/maku -run TestGHApproveArgs -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Write the failing command test** `internal/app/maku_approve_test.go`:
+- [x] **Step 3: Write the failing command test** `internal/app/maku_approve_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -1333,7 +1339,7 @@ func TestApproveSaysWhyItCannotMerge(t *testing.T) {
 Run: `go test ./internal/app -run 'TestApprove' -race -count=1`
 Expected: FAIL, `unknown command "approve"` or `r.Approve undefined`.
 
-- [ ] **Step 4: Implement `internal/app/maku_approve.go`:**
+- [x] **Step 4: Implement `internal/app/maku_approve.go`:**
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -1502,14 +1508,14 @@ Wire it in `maku.go`: `Maku` gains
 Run: `go test ./internal/app ./internal/maku -race -count=1`
 Expected: PASS (the help and completion tests read `makuUsage`, so they pick the command up).
 
-- [ ] **Step 5: Docs.**
+- [x] **Step 5: Docs.**
   - `reference/cli.md`: a table row after `cancel` (`:107`): "| `approve <room>` | Shows the pull request's head and the evidence so far (reviewer verdict, or that the reviewer is still running; sandbox checks), asks, then approves that exact head with your own `gh` login and asks the factory to read the task at once. A reviewer still reading that head is stopped to save its spend. It follows the task and prints `merged`, or the reason it cannot merge and the next step. Maintainers with write only; not before the implementer has ended |"; and in the room-acts list (`:186-190`): "- `maku approve <room>` — approves the pull request's current head with your `gh` login and follows the task to its merge (maintainers with write only)."
   - `use/workflow/merging.md` `## Approve the exact head {#approve-the-exact-head}`: put `maku approve <room>` first as the way to approve, the `gh api ... commit_id=` command second.
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 6: Gate, commit, PR**
+- [x] **Step 6: Gate, commit, PR**
 
 ```bash
 task check
@@ -1538,7 +1544,7 @@ Branch `fix/truthful-stops`.
 **Interfaces:**
 - Produces: `byHandUpFront(d ArmDecision, in ArmInputs, rc *config.Repository, extra []string) ArmDecision`.
 
-- [ ] **Step 1: Write the failing test** (append to `gatepath_test.go`; add `"strings"` to imports):
+- [x] **Step 1: Write the failing test** (append to `gatepath_test.go`; add `"strings"` to imports):
 
 ```go
 // D18: the gate reads the paths no approval covers before it asks for one, so the first hand-off of
@@ -1564,7 +1570,7 @@ func TestAGatePathIsSaidBeforeAnyApprovalIsAskedFor(t *testing.T) {
 Run: `go test ./internal/factory/reconciler -run TestAGatePathIsSaidBeforeAnyApprovalIsAskedFor -race -count=1`
 Expected: FAIL, reason `no_policy_matched`.
 
-- [ ] **Step 2: Implement.** After `withGatePath` in `arm.go`:
+- [x] **Step 2: Implement.** After `withGatePath` in `arm.go`:
 
 ```go
 // byHandUpFront is D18: a decision that would ask for an approval is first held to the paths no
@@ -1599,14 +1605,14 @@ In `merge.go`, after the closing brace of the `if d.Verdict == "arm" || d.Verdic
 Run: `go test ./internal/factory/reconciler -run 'GatePath|SkillGate|Skill' -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Correct the docs** to match the code (`byHandReasons`, `merge.go:555-558`):
+- [x] **Step 3: Correct the docs** to match the code (`byHandReasons`, `merge.go:555-558`):
   - `merging.md:36` (`skill_path` row), "What you do": "Review the skill change; an approval does not merge it: a maintainer with the ruleset bypass merges it by hand ([run skills](...))". Add a row after it: "| `gate_path` | The diff changes a file a policy protects (a `protectedFiles` path), and the repository does not use policy-bot | Review it; an approval does not merge it: a maintainer with the ruleset bypass merges it by hand |". Replace the paragraph after the table ("The last row is the one an approval cannot fix…") with: "`skill_path`, `gate_path` and `human_commit_in_pr` are the reasons an approval cannot fix: the gate never merges them, so a maintainer with admin rights and the ruleset bypass merges them by hand, after reading them. The factory says so in its first message on the pull request."
   - `when-things-go-wrong.md:70` (`skill_path`): "On a PR: changes files under `.agents/skills/`: a maintainer reviews it and merges it by hand; an approval does not merge it".
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add internal/factory/reconciler website/content/docs/use/workflow
@@ -1627,7 +1633,7 @@ git commit -m "fix(factory): say a by-hand path before asking for an approval"
 **Interfaces:**
 - Produces: `(*Reconciler).escalateOnPR(ctx, cfg, t, reason string) error`; `narrate.StoppedOnPR(t *v1alpha1.Task, reason string) narrate.Event`; `narrate.EscalatedApprovalReturns(t *v1alpha1.Task) narrate.Event`; `deadlineEnd(run runs.Run, minutes int64) bool`; `narrate` helper `deeperOffered(t *v1alpha1.Task) bool`.
 
-- [ ] **Step 1: Write the failing reconciler tests** `internal/factory/reconciler/stops_test.go`:
+- [x] **Step 1: Write the failing reconciler tests** `internal/factory/reconciler/stops_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -1702,7 +1708,7 @@ func TestAPodDeadlineIsNarratedAsADeadline(t *testing.T) {
 Run: `go test ./internal/factory/reconciler -run 'TestAStoppedRunSaysSo|TestABillingHold|TestAPodDeadline' -race -count=1`
 Expected: FAIL on all three.
 
-- [ ] **Step 2: Implement items 1 and 2.** In `narrate.go` beside `NoVerdict`:
+- [x] **Step 2: Implement items 1 and 2.** In `narrate.go` beside `NoVerdict`:
 
 ```go
 // StoppedOnPR is said on the pull request of a run that stopped with it open and was not reviewed
@@ -1750,7 +1756,7 @@ Use it in `implementing()`'s `default:` (`implement.go:1136-1137`): `return r.es
 	}
 ```
 
-- [ ] **Step 3: Implement item 3** in `queued` (`reconciler.go:1823`), first lines inside `if !runFitsForCfg(cfg, t, nextRunRole) {`:
+- [x] **Step 3: Implement item 3** in `queued` (`reconciler.go:1823`), first lines inside `if !runFitsForCfg(cfg, t, nextRunRole) {`:
 
 ```go
 		if t.Status.ModelHolds > 0 && envelope.ModelUnavailable(t.Status.Reason) {
@@ -1759,7 +1765,7 @@ Use it in `implementing()`'s `default:` (`implement.go:1136-1137`): `return r.es
 		}
 ```
 
-- [ ] **Step 4: Implement item 5.** In `implement.go`, beside `noPRReason`:
+- [x] **Step 4: Implement item 5.** In `implement.go`, beside `noPRReason`:
 
 ```go
 // deadlineEnd: the run's pod failed after its claim had lived its whole runMinutes, so it met its
@@ -1781,7 +1787,7 @@ and after the `if reason == "pod_lost" { … }` block (`:1028-1033`), before `cu
 
 `reasons.go:75` `deadline`'s `Next`: "split the issue, or start it again on a workflow whose run is longer (`runMinutes`)".
 
-- [ ] **Step 5: Implement item 4** (never advise `retry deeper` where none is offered). In `narrate.go`:
+- [x] **Step 5: Implement item 4** (never advise `retry deeper` where none is offered). In `narrate.go`:
 
 ```go
 // deeperOffered: the task's workflow offers a deeper one and the task has not stepped up yet, so
@@ -1798,7 +1804,7 @@ const capHeldSplitHint = "A plain `/factory retry` would stop at the same cap, s
 
 and in `EndedFor` (`:1019-1021`): `h = capHeldHint` becomes `h = capHeldSplitHint; if deeperOffered(t) { h = capHeldHint }`. `reasons.go:43` `budget-run`'s `Next` drops the deeper advice: "a maintainer comments `/factory retry` to run it again, or splits the issue" (slice 8 refines it).
 
-- [ ] **Step 6: Implement item 6** (`changes_requested` says approve again). In `howAMaintainerMerges` (`narrate.go:773`), first:
+- [x] **Step 6: Implement item 6** (`changes_requested` says approve again). In `howAMaintainerMerges` (`narrate.go:773`), first:
 
 ```go
 	if reason == "changes_requested" {
@@ -1808,7 +1814,7 @@ and in `EndedFor` (`:1019-1021`): `h = capHeldHint` becomes `h = capHeldSplitHin
 
 and in `summary.nextStep` (`waiting.go:296`) a case `case "changes_requested": if byApproval { return "the agent revises it; to merge it as it stands, the reviewer approves the current head again: the merger merges it" }` before the default.
 
-- [ ] **Step 7: Implement item 8** (#942: a merged task keeps no stale next step). In `maku_why.go:41-50`, the `default:` branch:
+- [x] **Step 7: Implement item 8** (#942: a merged task keeps no stale next step). In `maku_why.go:41-50`, the `default:` branch:
 
 ```go
 	default:
@@ -1824,7 +1830,7 @@ and in `summary.nextStep` (`waiting.go:296`) a case `case "changes_requested": i
 
 (import `factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"`). Slice 3's 30 s poll of an Escalated task with an open PR is what records a hand merge after escalation as `merged` before the escalation can expire; slice 1 records its path (`bypass` or `human`).
 
-- [ ] **Step 8: Unit tests for the words.**
+- [x] **Step 8: Unit tests for the words.**
   - `internal/factory/narrate/narrate_test.go`: a table test `TestBudgetAdviceNeverOffersADeeperRetryThatCannotRun` over `EndedFor(t, PhaseEscalated, "budget-task", "")` with `Profile` `{Name: "careful", StepUp: nil}` (body lacks `retry deeper`, has `split the issue`) and `{Name: "standard", StepUp: &v1alpha1.StepUpStatus{Mode: "offered", To: "careful"}}` (body has `retry deeper`). Use the StepUp type name `ProfileStatus.StepUp` has in `task_types.go`.
   - `internal/summary/waiting_test.go`: `Waiting(&envelope.TaskFacts{Phase: "AwaitingHuman", Reason: "changes_requested", MergeByApproval: true, PR: &envelope.PRFact{Number: 12}})` returns a next step containing `approves the current head again` and not `--admin`.
   - `internal/app/maku_why_test.go`:
@@ -1848,12 +1854,12 @@ func TestWhyOfAMergedTaskHasNothingToDo(t *testing.T) {
 Run: `go test ./internal/factory/... ./internal/summary ./internal/app -race -count=1`
 Expected: PASS. Narration golden or wording tests that pinned the old `budget-run` next step or the old `changes_requested` bypass sentence are updated to the new words.
 
-- [ ] **Step 9: Docs.** `use/workflow/when-things-go-wrong.md`: the `changes_requested` row says "approve the current head again once the agent revised it, or to merge it as it stands"; the budget rows lose `retry deeper` as the advice; the `deadline` reason reads "the run hit its time limit: split the issue, or use a workflow with a longer run". `use/workflow/following-and-steering.md`: where it explains an escalation, add "If the task has an open pull request, approving its current head (`maku approve <room>`) returns it to the merge gate."
+- [x] **Step 9: Docs.** `use/workflow/when-things-go-wrong.md`: the `changes_requested` row says "approve the current head again once the agent revised it, or to merge it as it stands"; the budget rows lose `retry deeper` as the advice; the `deadline` reason reads "the run hit its time limit: split the issue, or use a workflow with a longer run". `use/workflow/following-and-steering.md`: where it explains an escalation, add "If the task has an open pull request, approving its current head (`maku approve <room>`) returns it to the merge gate."
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 10: Gate, commit, PR**
+- [x] **Step 10: Gate, commit, PR**
 
 ```bash
 task check
@@ -1880,7 +1886,7 @@ Branch `fix/reviewer-model-hold`.
 **Interfaces:**
 - Consumes: `holdForModel`, `clearModelHold`, `modelHeld` (`modelhold.go`), `approveNow` (slice 3).
 
-- [ ] **Step 1: Write the failing tests** (append to `modelhold_test.go`):
+- [x] **Step 1: Write the failing tests** (append to `modelhold_test.go`):
 
 ```go
 // D19, #943: a reviewer refused by its provider is held with the implementer's backoff, spends no
@@ -1936,7 +1942,7 @@ func TestAnApprovalTakesAHeldReviewToTheGate(t *testing.T) {
 Run: `go test ./internal/factory/reconciler -run 'TestAReviewerRefusedByItsProviderIsHeld|TestAnApprovalTakesAHeldReviewToTheGate' -race -count=1`
 Expected: FAIL (the reviewer ends `no_verdict`'s path; the held approval does nothing).
 
-- [ ] **Step 2: Implement.** In `reviewing()` right after `cur.Reason = reason` (`team.go:315`):
+- [x] **Step 2: Implement.** In `reviewing()` right after `cur.Reason = reason` (`team.go:315`):
 
 ```go
 	if envelope.ModelUnavailable(reason) { // D19, #943: the reviewer's provider refusal holds the task as the implementer's does
@@ -1961,9 +1967,9 @@ and, after the approval check, run the stop only when `!held`; when `held`: `t.S
 Run: `go test ./internal/factory/reconciler -race -count=1`
 Expected: PASS. `TestNoVerdictRetriesThenEscalates` (`team_test.go:172`) is unchanged: `agent_error` is not a provider refusal.
 
-- [ ] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`: where it explains provider refusals, "A refusal by the model provider (a rate limit, a quota, billing or authentication) holds the task and runs the same work again after 1, 2, 4, 8, 16 and 30 minutes, whichever role was running, the reviewer included; after six refusals in a row it escalates with the provider's reason. `maku approve` still works while a review is held."
+- [x] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`: where it explains provider refusals, "A refusal by the model provider (a rate limit, a quota, billing or authentication) holds the task and runs the same work again after 1, 2, 4, 8, 16 and 30 minutes, whichever role was running, the reviewer included; after six refusals in a row it escalates with the provider's reason. `maku approve` still works while a review is held."
 
-- [ ] **Step 4: Gate, commit, PR**
+- [x] **Step 4: Gate, commit, PR**
 
 ```bash
 task check
@@ -1992,7 +1998,7 @@ Branch `feat/dollars-bind`.
 **Interfaces:**
 - Produces: `partialRole(role string) bool` (`role == "reviewer"`; slice 9 adds `"revision"`); `runCapMicroUSD(t *v1alpha1.Task, role string) int64`.
 
-- [ ] **Step 1: Write the failing test** `internal/factory/reconciler/dollars_test.go`:
+- [x] **Step 1: Write the failing test** `internal/factory/reconciler/dollars_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -2051,7 +2057,7 @@ func TestDollarsBindWhenPriced(t *testing.T) {
 Run: `go test ./internal/factory/reconciler -run TestDollarsBindWhenPriced -race -count=1`
 Expected: FAIL (`runCapMicroUSD` undefined).
 
-- [ ] **Step 2: Implement** in `reconciler.go`:
+- [x] **Step 2: Implement** in `reconciler.go`:
 
 ```go
 // runFitsForCfg sizes the fit check by the role about to run (#475, D11). While every run of the
@@ -2101,12 +2107,12 @@ func taskLimit(cfg *config.Config, t *v1alpha1.Task, role string) string {
 
 Rewrite `runFits`'s comment (`:1596-1600`): "runFits: the task's cap still holds one whole implementer run (owner, 2026-10-07): in USD while every run is priced, in tokens otherwise (D11)." `verifierSpec` (`team.go:120`) and `startReviewOnly` (`team.go:168`) also set `s.MaxMicroUSD = runCapMicroUSD(t, runRole)` (`"reviewer"` in `startReviewOnly`). `startRun` (`implement.go:419`): `if t.Spec.MaxMicroUSD > 0 && s.MaxMicroUSD == 0 {` so a clamp set by the spec is kept.
 
-- [ ] **Step 3: Update the #465 tests.** `grep -n '465\|whatever the dollars\|runaway' internal/factory/reconciler/*_test.go` lists the admission tests that pinned "tokens bind beside dollars"; rewrite each priced case to the D11 rule (dollars decide; an unpriced run's tokens decide), keeping the unpriced cases as they are.
+- [x] **Step 3: Update the #465 tests.** `grep -n '465\|whatever the dollars\|runaway' internal/factory/reconciler/*_test.go` lists the admission tests that pinned "tokens bind beside dollars"; rewrite each priced case to the D11 rule (dollars decide; an unpriced run's tokens decide), keeping the unpriced cases as they are.
 
 Run: `go test ./internal/factory/reconciler -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add internal/factory/reconciler
@@ -2120,7 +2126,7 @@ git commit -m "feat(factory): admit and cap priced runs in dollars only"
 - Test: `internal/factory/meter/usd_test.go:53` (`TestCohortRunsAreRevokedOnTheTokenCapUnderTheUSDCap`), `:416-440` (`TestARunIsRevokedAtItsTokenCapWhateverItCosts`), `:446-520` (priced subcase of `TestPricedCeilingRunUsesTierTokenCeilingAndUnpricedKeepsShrunkCap`)
 - Modify: `website/content/docs/reference/budgets.md:4`, `:10`, `:12`, `:36`
 
-- [ ] **Step 1: Turn the token test into the D11 test.** Replace `TestARunIsRevokedAtItsTokenCapWhateverItCosts` (`usd_test.go:416-440`) with:
+- [x] **Step 1: Turn the token test into the D11 test.** Replace `TestARunIsRevokedAtItsTokenCapWhateverItCosts` (`usd_test.go:416-440`) with:
 
 ```go
 // D11: a priced run is held to its dollars; its token cap no longer revokes it. The run cap on the
@@ -2149,7 +2155,7 @@ Flip `TestCohortRunsAreRevokedOnTheTokenCapUnderTheUSDCap` (`:53`) and the price
 Run: `go test ./internal/factory/meter -race -count=1`
 Expected: FAIL on the flipped tests.
 
-- [ ] **Step 2: Implement** (`meter.go:1340-1343`): the token case becomes
+- [x] **Step 2: Implement** (`meter.go:1340-1343`): the token case becomes
 
 ```go
 	case capUSD <= 0 && maxTokens > 0 && tokens >= maxTokens: // D11: tokens bind only an unpriced run
@@ -2161,7 +2167,7 @@ and the comment above `revocation` (`:1331-1333`): "revocation names why a live 
 Run: `go test ./internal/factory/meter -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Docs.** `reference/budgets.md`:
+- [x] **Step 3: Docs.** `reference/budgets.md`:
   - `:4` (description) and `:10`: "...except for a reviewer, which needs a quarter of a run's budget left and starts capped at what remains...".
   - `:12` replaced by: "With `meter.prices` set, both caps are in USD, and they are the caps that stop a run: the meter revokes a priced run at its run cap in dollars, and no run starts without a whole run's dollars left of the task's cap (a quarter for a reviewer). A cache read costs its own rate. The token caps bind only a run whose model has no price, such as a self-hosted model. A tier that omits `runUSD` or `taskUSD` caps at its token cap counted at $1.70 per million: the `standard` tier's 1.5 M and 3 M tokens become $2.55 and $5.10. Without prices both caps stay in tokens."
   - `:36` keeps "held to its token caps" for unpriced runs.
@@ -2169,7 +2175,7 @@ Expected: PASS.
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 4: Gate, commit, PR**
+- [x] **Step 4: Gate, commit, PR**
 
 ```bash
 task check
@@ -2199,7 +2205,7 @@ Branch `feat/cap-in-the-pod`.
 **Interfaces:**
 - Produces: pod env `AGENT_RUN_MAX_MICRO_USD` (priced) or `AGENT_RUN_MAX_TOKENS` (unpriced), `LLM_CACHE_READ_USD_PER_MTOK` (when the gateway row sets `cacheRead`); `AliasPrice.CacheRead string` (`json:"cacheRead,omitempty"`).
 
-- [ ] **Step 1: Write the failing pod test** (append to `internal/runctl/pod_test.go`):
+- [x] **Step 1: Write the failing pod test** (append to `internal/runctl/pod_test.go`):
 
 ```go
 // D12: the run's binding cap reaches the harness: its USD cap when priced, else its token cap.
@@ -2237,7 +2243,7 @@ func TestPodCarriesTheBindingCap(t *testing.T) {
 Run: `go test ./internal/runctl -run TestPodCarriesTheBindingCap -race -count=1`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement.** `AliasPrice`:
+- [x] **Step 2: Implement.** `AliasPrice`:
 
 ```go
 // AliasPrice is one alias's input, output and cache-read rates, USD per million tokens, as decimal
@@ -2283,7 +2289,7 @@ and add to `TestDollarsBindWhenPriced` (slice 6's file) a reconcile case: a pric
 Run: `go test ./internal/runctl ./internal/factory/reconciler -race -count=1 && task chart:check`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add internal/runctl internal/factory/reconciler charts/maku/values.yaml
@@ -2302,7 +2308,7 @@ git commit -m "feat(runctl): pass the run's binding cap and cache-read price to 
 - Produces (Python): `WRAP_UP_SHARE = 0.8`; `WRAP_UP`; `END_BUDGET_RUN = "budget-run"`; `class RunBudget(kind, cap, prices)` with `add(prompt, completion, cache_read)` and `share()`; `run_budget(env) -> RunBudget | None`; `class BudgetSpent(Exception)` with `.share`; `nudge(cid, text, driver=None)`; `stop_and_save(env, cid, end, note, clock=time.monotonic, sleep=time.sleep) -> tuple[int, str, str]`; `StepLog(..., budget=None)`, `StepLog.budget_count()`, `StepLog.count_opencode(usage)`; `scoper_poll(cid, steps, env=None)`.
 - Produces (Go): `envelope.EndBudgetRun = "budget-run"` in `LoopEnd`.
 
-- [ ] **Step 1: Write the failing Python tests** `images/maku-harness/tests/test_run_budget.py`:
+- [x] **Step 1: Write the failing Python tests** `images/maku-harness/tests/test_run_budget.py`:
 
 ```python
 """D12, D14: the run's binding cap in the pod, one wrap-up warning at 80 %, and the harness's own
@@ -2421,7 +2427,7 @@ if __name__ == "__main__":
 Run: `python3 -m unittest images/maku-harness/tests/test_run_budget.py -v` (from the repository root; the image's suite runs the same file under `task harness:test`)
 Expected: FAIL, `AttributeError: module 'agent_run' has no attribute 'run_budget'`.
 
-- [ ] **Step 2: Implement in `agent_run.py`.** Constants beside the scoper's (`:113-132`):
+- [x] **Step 2: Implement in `agent_run.py`.** Constants beside the scoper's (`:113-132`):
 
 ```python
 # D12: the one wrap-up warning, at a fixed share of the run's binding cap, and the harness's own stop at it.
@@ -2552,7 +2558,7 @@ def stop_and_save(env: dict, cid: str, end: str, note: str, clock=time.monotonic
 Run: `python3 -m unittest images/maku-harness/tests/test_run_budget.py images/maku-harness/tests/test_scoper_count.py images/maku-harness/tests/test_prompt_cache.py -v && go test ./internal/envelope ./internal/runwatch -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add images/maku-harness internal/envelope
@@ -2570,7 +2576,7 @@ git commit -m "feat(harness): warn once at 80 percent of the run's cap and stop 
 **Interfaces:**
 - Produces: `loop_policy.STALL_GRACE_STEPS = 20`; `State.warned: bool = False`; `agent_run.STALL_WARNING`; `stall_watch(env, steps, policy, state, path=LOOP_STATE, cid="", driver=None)`.
 
-- [ ] **Step 1: Rewrite the stall tests** (in `StallWatchTest`, `test_loop_run.py:103-134`; `watch` gains a `nudge` patch):
+- [x] **Step 1: Rewrite the stall tests** (in `StallWatchTest`, `test_loop_run.py:103-134`; `watch` gains a `nudge` patch):
 
 ```python
     def watch(self, steps, commits, state=None):
@@ -2609,7 +2615,7 @@ git commit -m "feat(harness): warn once at 80 percent of the run's cap and stop 
 Run: `python3 -m unittest images/maku-harness/tests/test_loop_run.py -v`
 Expected: FAIL (`STALL_GRACE_STEPS` and `warned` do not exist).
 
-- [ ] **Step 2: Implement.** `loop_policy.py` after `MAX_CONTINUATIONS` (`:20`):
+- [x] **Step 2: Implement.** `loop_policy.py` after `MAX_CONTINUATIONS` (`:20`):
 
 ```python
 # D6: the stall rule warns at stallSteps and stops this many steps later if still nothing is committed.
@@ -2656,12 +2662,12 @@ def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE, cid: st
 Run: `python3 -m unittest discover -s images/maku-harness/tests -v`
 Expected: PASS.
 
-- [ ] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`, where budget and stalled runs are explained: "Near the end of its budget (80 %), the agent is told once to commit, push and open its pull request with what works. At the budget, or 20 steps after a warning that it has committed nothing in 80 steps, the run saves what it has on the task branch and stops." `reference/budgets.md`, after `:12`: "Each run is told its cap: it warns its agent once at 80 % and stops itself at the cap, saving its work on the task branch; the meter's revocation stays as the backstop."
+- [x] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`, where budget and stalled runs are explained: "Near the end of its budget (80 %), the agent is told once to commit, push and open its pull request with what works. At the budget, or 20 steps after a warning that it has committed nothing in 80 steps, the run saves what it has on the task branch and stops." `reference/budgets.md`, after `:12`: "Each run is told its cap: it warns its agent once at 80 % and stops itself at the cap, saving its work on the task branch; the meter's revocation stays as the backstop."
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 4: Gate, commit, PR**
+- [x] **Step 4: Gate, commit, PR**
 
 ```bash
 task check && task harness:test && task harness:opencode:test
@@ -2690,7 +2696,7 @@ Branch `feat/continue-from-branch`.
 **Interfaces:**
 - Produces: `stopEnds map[string]bool`; `lastImplementerEnd(t *v1alpha1.Task) string`; `continueNotice(t *v1alpha1.Task) string`; `narrate.budgetStops(t *v1alpha1.Task) int`.
 
-- [ ] **Step 1: Write the failing test** `internal/factory/reconciler/continue_test.go`:
+- [x] **Step 1: Write the failing test** `internal/factory/reconciler/continue_test.go`:
 
 ```go
 // SPDX-License-Identifier: Apache-2.0
@@ -2737,7 +2743,7 @@ func TestARetryContinuesFromTheBranchThenASecondStopAdvisesASplit(t *testing.T) 
 Run: `go test ./internal/factory/reconciler -run TestARetryContinuesFromTheBranchThenASecondStopAdvisesASplit -race -count=1`
 Expected: FAIL on the first advice.
 
-- [ ] **Step 2: Implement.** In `text.go` after `resumed`:
+- [x] **Step 2: Implement.** In `text.go` after `resumed`:
 
 ```go
 // stopEnds are the implementer run ends whose work the harness saved on the task branch before it
@@ -2813,12 +2819,12 @@ and in `EndedFor`'s hint block (`:1019-1022`), after the `budget-task` case:
 Run: `go test ./internal/factory/... -race -count=1`
 Expected: PASS (wording tests that pinned the old `budget-run` advice are updated to the new words).
 
-- [ ] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`, budget section: "A run that stops at its budget saves its work on the task branch. `/factory retry` runs it again from that branch; the agent is told to continue, not to start over. If the retried run stops at its budget too, the task is too large for one run: split the issue."
+- [x] **Step 3: Docs.** `use/workflow/when-things-go-wrong.md`, budget section: "A run that stops at its budget saves its work on the task branch. `/factory retry` runs it again from that branch; the agent is told to continue, not to start over. If the retried run stops at its budget too, the task is too large for one run: split the issue."
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 4: Gate, commit, PR**
+- [x] **Step 4: Gate, commit, PR**
 
 ```bash
 task check
@@ -2846,7 +2852,7 @@ Branch `fix/revision-clamp`.
 - Consumes: `partialRole`, `runCapMicroUSD`, `runCapTokens` (slice 6).
 - Produces: `revisionTrigger(trigger string) bool`; role key `"revision"` in `partialRole`.
 
-- [ ] **Step 1: Write the failing test** (append to `dollars_test.go`):
+- [x] **Step 1: Write the failing test** (append to `dollars_test.go`):
 
 ```go
 // D15 (#945): a revision after the reviewer asked for changes is admitted like a reviewer: a
@@ -2874,7 +2880,7 @@ func TestARevisionIsAdmittedOnAQuarterAndCappedAtWhatRemains(t *testing.T) {
 Run: `go test ./internal/factory/reconciler -run TestARevisionIsAdmittedOnAQuarterAndCappedAtWhatRemains -race -count=1`
 Expected: FAIL, Escalated `budget-task`.
 
-- [ ] **Step 2: Implement.**
+- [x] **Step 2: Implement.**
 
 ```go
 // partialRole: a run of role starts on a partial remainder of the task's cap (a quarter run),
@@ -2904,12 +2910,12 @@ In `nextImplementer`'s revise branch (`watch.go:126`), after `s := r.implementer
 Run: `go test ./internal/factory/reconciler -race -count=1`
 Expected: PASS.
 
-- [ ] **Step 3: Docs.** `reference/budgets.md:4` and `:10`: "...except for a reviewer, or a revision after a review asked for changes, which needs a quarter of a run's budget left and starts capped at what remains...".
+- [x] **Step 3: Docs.** `reference/budgets.md:4` and `:10`: "...except for a reviewer, or a revision after a review asked for changes, which needs a quarter of a run's budget left and starts capped at what remains...".
 
 Run: `task docs`
 Expected: exit 0.
 
-- [ ] **Step 4: Gate, commit, PR**
+- [x] **Step 4: Gate, commit, PR**
 
 ```bash
 task check
