@@ -346,6 +346,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.retry(ctx, p, room, act)
 	case "answer":
 		ack.Result, why = a.answer(ctx, p, room, act)
+		if why == "" {
+			ev = a.recordAnswer(ctx, d, answerSource(via))
+		}
 	case "split":
 		ack.Result, why = a.split(ctx, p, room, act)
 	case "plan":
@@ -452,6 +455,29 @@ func (a *Actor) answer(ctx context.Context, p authn.Principal, room *v1alpha1.Ro
 		return envelope.Must(map[string]any{"result": res}), ""
 	}
 	return nil, res
+}
+
+// RecordAnswer appends the source marker for an answer accepted outside room acts.
+func (a *Actor) RecordAnswer(ctx context.Context, room, actor, session, source string) envelope.Event {
+	return a.recordAnswer(ctx, envelope.Draft{RoomID: room, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: actor}, Origin: envelope.OriginClient, OriginClient: actor + ":" + session, OriginSeq: 1}, source)
+}
+
+func (a *Actor) recordAnswer(ctx context.Context, d envelope.Draft, source string) envelope.Event {
+	if a.Log == nil {
+		return envelope.Event{}
+	}
+	d.Type, d.Payload = envelope.StateChanged, envelope.StatePayload(stateAnswer, map[string]any{"source": source})
+	d, err := a.redacted(ctx, d)
+	if err == nil {
+		var ev envelope.Event
+		if ev, _, err = a.Log.Append(ctx, d); err == nil {
+			return ev
+		}
+	}
+	if a.Logger != nil {
+		a.Logger.WarnContext(ctx, "answer accepted, its room event not recorded", "room", d.RoomID, "source", source, "err", err)
+	}
+	return envelope.Event{}
 }
 
 // split forwards a room member's split decision (accept or decline) to POST /v1/tasks/{task}/splits

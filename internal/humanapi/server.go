@@ -326,6 +326,7 @@ type Server struct {
 
 	limitMu        sync.Mutex
 	mcpLimits      map[string]*rate.Limiter // /mcp requests per principal, per replica
+	forms          formLedger               // open forms of /mcp tools, per replica
 	startRefused   startRefusals            // the (caller, repository, reason) a refused start was logged for
 	readLimits     map[string]*rate.Limiter // room list and summary reads per principal, per replica
 	callbackLimits map[string]*rate.Limiter // unauthenticated /link/github/callback per host, per replica

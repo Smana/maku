@@ -165,6 +165,10 @@ func (s *Server) roomFork(ctx context.Context, p authn.Principal, args json.RawM
 // returns its ack; a refused act is a toolError naming the ack's reason (docs/reference/api.md, Actions).
 // Each call is its own session: MCP carries no retry key, so a retried call acts twice.
 func (s *Server) mcpAct(ctx context.Context, p authn.Principal, id string, act Action) (wire.ServerFrame, error) {
+	return s.mcpActVia(ctx, p, id, act, ViaMCP)
+}
+
+func (s *Server) mcpActVia(ctx context.Context, p authn.Principal, id string, act Action, via string) (wire.ServerFrame, error) {
 	room, _, _, err := s.readRoom(ctx, id, p)
 	if err != nil {
 		return wire.ServerFrame{}, err
@@ -176,7 +180,7 @@ func (s *Server) mcpAct(ctx context.Context, p authn.Principal, id string, act A
 	if err != nil {
 		return wire.ServerFrame{}, err
 	}
-	ack := s.Actor.HandleVia(ctx, p, ViaMCP, "mcp-"+runrequest.NewID(), room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
+	ack := s.Actor.HandleVia(ctx, p, via, "mcp-"+runrequest.NewID(), room, wire.ClientFrame{Type: wire.FrameAct, ClientSeq: 1, Action: raw})
 	if ack.Rejected != "" {
 		return ack, toolError("rejected: " + ack.Rejected)
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -195,6 +196,22 @@ func (s *Server) tasksGet(ctx context.Context, w http.ResponseWriter, req mcpwir
 	if !ok {
 		return
 	}
+	if ref.wait != nil {
+		view, res, cond, err := s.waitTaskStatus(ctx, p, *ref.wait)
+		if err != nil {
+			s.writeTaskError(ctx, w, req.ID, mcpwire.Wait, err)
+			return
+		}
+		if readMCPClient(req.Params).stateless {
+			if cond != "" {
+				s.countWait(ctx, "task", cond)
+			}
+			mcpwire.Write(w, req.ID, task28(view, "complete", res), nil)
+			return
+		}
+		mcpwire.Write(w, req.ID, view, nil)
+		return
+	}
 	view, _, err := s.statusOf(ctx, p, ref)
 	if err != nil {
 		s.writeTaskError(ctx, w, req.ID, ref.tool(), err)
@@ -217,6 +234,11 @@ func (s *Server) tasksResult(ctx context.Context, w http.ResponseWriter, req mcp
 	case view.Status == taskWorking:
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidRequest, Message: "task_working: poll tasks/get until it completes"})
 	default:
+		if ref.wait != nil {
+			if sc, ok := res["structuredContent"].(map[string]any); ok {
+				s.countWait(ctx, "task", fmt.Sprint(sc["condition"]))
+			}
+		}
 		res["_meta"] = map[string]any{relatedTaskID: map[string]string{"taskId": view.TaskID}}
 		mcpwire.Write(w, req.ID, res, nil)
 	}
@@ -278,6 +300,7 @@ func decodeRunTask(id string, p authn.Principal, now time.Time) (runTask, bool) 
 type taskRef struct {
 	tail *tailTask
 	run  *runTask
+	wait *waitTask
 }
 
 func decodeAnyTask(id string, p authn.Principal, now time.Time) (taskRef, bool) {
@@ -287,11 +310,17 @@ func decodeAnyTask(id string, p authn.Principal, now time.Time) (taskRef, bool) 
 	if t, ok := decodeRunTask(id, p, now); ok {
 		return taskRef{run: &t}, true
 	}
+	if t, ok := decodeWaitTask(id, p, now); ok {
+		return taskRef{wait: &t}, true
+	}
 	return taskRef{}, false
 }
 
 // tool is the tool that made the task: the error counter's label.
 func (r taskRef) tool() string {
+	if r.wait != nil {
+		return mcpwire.Wait
+	}
 	if r.run != nil {
 		return "run_create"
 	}
@@ -300,6 +329,10 @@ func (r taskRef) tool() string {
 
 // statusOf is either kind's status now, and its result once terminal.
 func (s *Server) statusOf(ctx context.Context, p authn.Principal, r taskRef) (taskView, map[string]any, error) {
+	if r.wait != nil {
+		view, res, _, err := s.waitTaskStatus(ctx, p, *r.wait)
+		return view, res, err
+	}
 	if r.run != nil {
 		return s.runTaskStatus(ctx, p, *r.run)
 	}

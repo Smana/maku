@@ -16,7 +16,27 @@ const (
 	ViaWeb     = "web"
 	ViaRoomctl = "roomctl"
 	ViaMCP     = "mcp"
+	ViaMCPForm = "mcp_form"
 )
+
+// Answer sources are the closed labels recorded on accepted answers.
+const (
+	SourceForm    = "form"
+	SourceRelayed = "relayed"
+	SourceWeb     = "web"
+	SourceSlack   = "slack"
+	stateAnswer   = "answer"
+)
+
+func answerSource(via string) string {
+	switch via {
+	case ViaWeb:
+		return SourceWeb
+	case ViaMCPForm:
+		return SourceForm
+	}
+	return SourceRelayed
+}
 
 // The two lines around machine-sent text. sanitize.Text maps the input's own ⟦ and ⟧ to 〚 and 〛,
 // so no text can forge either line, the closing one included.
