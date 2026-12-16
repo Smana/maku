@@ -282,6 +282,7 @@ func (r *Relay) callBroker(ctx context.Context, tool string, args any) (text str
 	if err != nil {
 		return "", nil, false, err
 	}
+	r.backOnline(true)
 	var out struct {
 		Content []struct {
 			Type string `json:"type"`

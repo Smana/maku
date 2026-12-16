@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Smana/maku/internal/maku/skill"
+	"github.com/Smana/maku/internal/mcpwire"
 )
 
 // PromptFor is prompts/get's message text for the prompt named name, filled with args: it renders
@@ -216,7 +217,7 @@ func TestSponsoredHasNoPrompts(t *testing.T) {
 }
 
 func TestInstructionsFirst512(t *testing.T) {
-	head := mcpInstructions
+	head := mcpwire.Instructions
 	if len(head) > 512 {
 		head = head[:512]
 	}
