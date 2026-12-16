@@ -86,6 +86,23 @@ Before the gate evaluates a pull request, the `Merge` row is omitted.
 When you return after time away, run `/maku inbox` (or `maku needs`) to see every task waiting on you, `/maku task <id>` to inspect state and milestones, `maku checkout <id>` to try a branch in a separate worktree, or `answer` to reply to a question or queue a note. Every CLI command and flag is documented in [the CLI & MCP reference]({{< relref "/docs/reference/cli.md#commands" >}}).
 
 
+## When your login expires {#login-expires}
+
+Maku stays in your coding agent's tool list when your login expires. The next time your agent calls
+a Maku tool, your client shows a sign-in prompt of its own:
+
+```text
+Sign in to Maku. Your code is ABCD-EFGH: check that the page shows the same one.
+```
+
+Open the link, check the code and sign in. The call your agent made then runs, and you restart
+nothing. If you take longer than 45 seconds, your agent says it is waiting for you to sign in:
+finish in the page, then ask again.
+
+A coding agent that cannot show such a prompt tells you to run `maku login` in a terminal; ask
+again afterwards, with no restart. What else your agent may say when Maku cannot answer is in
+[the CLI & MCP reference]({{< relref "/docs/reference/cli.md#when-maku-cannot-answer" >}}).
+
 ## Everyday terminal commands
 
 ```bash
