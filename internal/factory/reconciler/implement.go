@@ -1031,6 +1031,9 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			reason = run.Reason // the broker's pod_lost reads the same for a drain, a deletion and a crash; the AgentRun read the pod
 		}
 	}
+	if reason == runs.ReasonPodFailed && deadlineEnd(run, t.Spec.Budget.RunMinutes) {
+		reason = "deadline"
+	}
 	current(t).Reason = reason
 	if envelope.ModelUnavailable(reason) { // #450: the provider's refusal holds the task, whatever the role
 		return r.holdForModel(ctx, cfg, t, reason)
@@ -1134,8 +1137,16 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 		}
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, why) // #476: committed work is never a no-op
 	default:
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+		return r.escalateOnPR(ctx, cfg, t, reason)
 	}
+}
+
+// deadlineEnd: the run's pod failed after its claim had lived its whole runMinutes, so it met its
+// wall clock (#156), not a fault of its own. The claim is created before the pod starts, so a
+// claim that lived less cannot have met the pod's deadline.
+func deadlineEnd(run runs.Run, minutes int64) bool {
+	return run.Reason == runs.ReasonPodFailed && minutes > 0 && !run.Created.IsZero() && !run.Finished.IsZero() &&
+		run.Finished.Sub(run.Created) >= time.Duration(minutes)*time.Minute
 }
 
 // Reasons of an implementer run that committed and opened no pull request (#476).
