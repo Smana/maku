@@ -56,7 +56,7 @@ func assertSpec(t *testing.T, fm map[string]any, wantName string) {
 func TestInstallWritesTheSkill(t *testing.T) {
 	dir := t.TempDir()
 	got, err := Install(dir, "v0.8.0")
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("Install = %v, %v", got, err)
 	}
 	for _, skillDir := range []string{"maku-handoff"} {
