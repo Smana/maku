@@ -1124,6 +1124,8 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 	switch {
 	case run.Phase == "Succeeded" && t.Status.PullRequest != nil:
 		return r.afterWriter(ctx, cfg, t)
+	case t.Status.PullRequest != nil && current(t).Role == "implementer" && stoppedWithPR[reason]:
+		return r.afterStoppedWriter(ctx, cfg, t, reason)
 	case run.Phase == "Succeeded":
 		why, err := r.noPRReason(ctx, cfg, t)
 		if err != nil {

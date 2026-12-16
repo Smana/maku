@@ -1103,6 +1103,13 @@ type RunRecord struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	HeadSHA string `json:"headSHA,omitempty"`
+	// VouchedHeadSHA is the head of an implementer run that stopped with its pull request open,
+	// vouched for by the factory itself: every commit claims one of the task's implementer runs and
+	// every push of the branch is the agents App's (D13). It stands for the report the stopped run
+	// never made; any later push moves the head away from it.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	VouchedHeadSHA string `json:"vouchedHeadSHA,omitempty"`
 	// +optional
 	Started *metav1.Time `json:"started,omitempty"`
 	// +optional
