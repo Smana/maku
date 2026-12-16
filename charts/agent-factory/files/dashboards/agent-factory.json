@@ -178,7 +178,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "PR outcomes by class",
-      "description": "Outcomes the factory recorded for its pull requests per day, by task class: auto_merged, human_merged, approved_merged (merged by the merger on a human's approval), reverted, closed.",
+      "description": "Outcomes the factory recorded for its pull requests per day, by task class: auto_merged, human_merged, approved_merged (merged by the merger on a human's approval), by_hand_merged (by-design by-hand path), bypass_merged (no approval of the merged head), reverted, closed.",
       "gridPos": {
         "x": 0,
         "y": 8,

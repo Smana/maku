@@ -400,13 +400,13 @@
         {
           "refId": "A",
           "instant": true,
-          "expr": "sum(increase(maku_factory_charged_usd_total{principal=\"${principal}\", kind=\"task\"}[$__range])) / ((sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=~\"auto_merged|human_merged|approved_merged\"}[$__range])) - (sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=\"reverted\"}[$__range])) or vector(0))) >= 3)"
+          "expr": "sum(increase(maku_factory_charged_usd_total{principal=\"${principal}\", kind=\"task\"}[$__range])) / ((sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=~\"auto_merged|human_merged|approved_merged|by_hand_merged|bypass_merged\"}[$__range])) - (sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=\"reverted\"}[$__range])) or vector(0))) >= 3)"
         },
         {
           "refId": "B",
           "instant": true,
           "legendFormat": "accepted pull requests",
-          "expr": "((sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=~\"auto_merged|human_merged|approved_merged\"}[$__range])) - (sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=\"reverted\"}[$__range])) or vector(0))) or vector(0))"
+          "expr": "((sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=~\"auto_merged|human_merged|approved_merged|by_hand_merged|bypass_merged\"}[$__range])) - (sum(increase(maku_factory_pr_outcomes_total{principal=\"${principal}\", outcome=\"reverted\"}[$__range])) or vector(0))) or vector(0))"
         }
       ]
     },

@@ -1376,6 +1376,15 @@ type PullRequestRef struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	ApprovedBy string `json:"approvedBy,omitempty"`
+	// MergePath is how the pull request was merged, as pr_outcomes_total counts it: auto (the
+	// merger, on the class's conditions), approved (the merger, on a maintainer's approval), human
+	// (a person merged a head a maintainer approved), by_hand (a path the gate never merges: a run
+	// skill, a gate path, an upkeep or steering path), bypass (a person merged a head no maintainer
+	// approved) or agent (the agents App merged it). Empty until merged, and on Tasks merged before
+	// it was recorded.
+	// +kubebuilder:validation:Enum=auto;approved;human;by_hand;bypass;agent
+	// +optional
+	MergePath string `json:"mergePath,omitempty"`
 	// Policy is the merge policy the gate last decided the pull request under, chosen from its diff
 	// (merge policies MR1): the merge, the breaker, the day's count and the monitor read it. Empty
 	// before a decision named one, and then the task's predictedClass stands for it.

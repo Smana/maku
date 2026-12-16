@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -1759,6 +1760,21 @@ func (r Maku) stages(ctx context.Context, c maku.Client, args []string) error {
 	}
 	if _, err := fmt.Fprintf(r.Out, "%s · %d tasks (%d merged)\n", maku.SafeText(rep.Repository), rep.Tasks, rep.Merged); err != nil {
 		return err
+	}
+	if len(rep.MergesByPath) > 0 {
+		parts := make([]string, 0, len(rep.MergesByPath))
+		for _, p := range slices.Sorted(maps.Keys(rep.MergesByPath)) {
+			parts = append(parts, fmt.Sprintf("%s %d", maku.SafeText(p), rep.MergesByPath[p]))
+		}
+		if _, err := fmt.Fprintf(r.Out, "merges by path: %s\n", strings.Join(parts, " · ")); err != nil {
+			return err
+		}
+	}
+	if rep.USD > 0 {
+		if _, err := fmt.Fprintf(r.Out, "unmerged spend: %s of %s (%.0f%%)\n", roomview.Dollars(rep.UnmergedUSD),
+			roomview.Dollars(rep.USD), 100*rep.UnmergedUSD/rep.USD); err != nil {
+			return err
+		}
 	}
 	if by == "model" {
 		for _, m := range rep.Models {

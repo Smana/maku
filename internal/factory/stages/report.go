@@ -33,10 +33,16 @@ var stageOrder = []string{"ask", "plan", "tests", "implement", "search", "judge"
 
 // Report is one repository's folded per-class, per-stage summary.
 type Report struct {
-	Repository string        `json:"repository"`
-	Tasks      int           `json:"tasks"`
-	Merged     int           `json:"merged"`
-	Classes    []ClassReport `json:"classes"`
+	Repository string `json:"repository"`
+	Tasks      int    `json:"tasks"`
+	Merged     int    `json:"merged"`
+	// MergesByPath counts merged tasks by status.pullRequest.mergePath (D23); "unrecorded" for
+	// Tasks merged before the path was recorded.
+	MergesByPath map[string]int `json:"mergesByPath,omitempty"`
+	// USD is every folded task's spend; UnmergedUSD the part spent on tasks that never merged.
+	USD         float64       `json:"usd"`
+	UnmergedUSD float64       `json:"unmergedUSD"`
+	Classes     []ClassReport `json:"classes"`
 	// Models is the same tasks by model (Gemini plan A9): `maku stages --by model`.
 	Models []ModelReport `json:"models,omitempty"`
 }
@@ -141,13 +147,22 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 		return ma
 	}
 	rep := Report{Repository: repository, Classes: []ClassReport{}}
+	var total, unmerged int64
 
 	for i := range ended {
 		t := &ended[i]
 		rep.Tasks++
 		merged := isMerged(t)
+		micro := taskMicroUSD(t)
+		total += micro
 		if merged {
 			rep.Merged++
+			if rep.MergesByPath == nil {
+				rep.MergesByPath = map[string]int{}
+			}
+			rep.MergesByPath[mergePathOf(t)]++
+		} else {
+			unmerged += micro
 		}
 		cl := classOf(t)
 		ca, ok := byClass[cl]
@@ -192,6 +207,7 @@ func Fold(repository string, tasks []v1alpha1.Task, last int) Report {
 			}
 		}
 	}
+	rep.USD, rep.UnmergedUSD = roundCents(float64(total)/1e6), roundCents(float64(unmerged)/1e6)
 
 	var names []string
 	for name := range byClass {
@@ -352,6 +368,14 @@ func isMerged(t *v1alpha1.Task) bool {
 		return t.Status.Outcome == "accepted" || t.Status.Outcome == "merged_human"
 	}
 	return t.Status.Phase == v1alpha1.PhaseDone && t.Status.Reason != "integration_failed"
+}
+
+// mergePathOf is a merged task's recorded merge path, "unrecorded" before it was recorded.
+func mergePathOf(t *v1alpha1.Task) string {
+	if pr := t.Status.PullRequest; pr != nil && pr.MergePath != "" {
+		return pr.MergePath
+	}
+	return "unrecorded"
 }
 
 func taskMicroUSD(t *v1alpha1.Task) int64 {

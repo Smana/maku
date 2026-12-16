@@ -667,14 +667,14 @@ func TestLabelToNarratedRun(t *testing.T) {
 	if tk = g.reconcile(t, "3buqdlot", 1); !tk.Status.UsageSettled || !strings.Contains(eventCommentBodies(g.f, 7)[2], "Merged by @Smana") {
 		t.Fatalf("settled: %+v %q", tk.Status, eventCommentBodies(g.f, 7))
 	}
-	want := []string{"time_to_pr issue standard solo", "run_duration implementer initial 0", "pr review human_merged",
+	want := []string{"time_to_pr issue standard solo", "run_duration implementer initial 0", "pr review bypass_merged",
 		"time_to_merge standard le50 human 60", "tier_fit static standard over false",
 		"task_tokens 0 standard solo review", "task_outcome review none none floor none accepted 0"} // no profile: counted on the none labels (CP3); the merge's provenance is not read (R39)
 	if strings.Join(g.metrics.recorded, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", g.metrics.recorded)
 	}
 	// Spend per identity SI4: per-person caps off, the task is the fleet's.
-	if want := "pr_opened system:factory|pr human_merged system:factory"; strings.Join(g.metrics.bound, "|") != want {
+	if want := "pr_opened system:factory|pr bypass_merged system:factory"; strings.Join(g.metrics.bound, "|") != want {
 		t.Fatalf("%q, want %q", g.metrics.bound, want)
 	}
 }
