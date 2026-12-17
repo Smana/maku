@@ -270,6 +270,12 @@ out="$(helm template agent-factory . -n agent-system "${cnref[@]}")" || { echo "
 cnref_golden() { bash tests/normalize.sh <<<"$out" | yq '(select(.kind == "ConfigMap" and (.metadata.name | test("^maku-dashboard-"))) | .data[]) |= "<dashboard JSON>"' -; }
 if [[ ${UPDATE_GOLDEN:-} == 1 ]]; then cnref_golden >tests/golden/production-cnref-like.yaml; fi
 cnref_golden | diff -u tests/golden/production-cnref-like.yaml - >&2 || { echo "FAIL: the cnref-like render differs from tests/golden/production-cnref-like.yaml" >&2; fail=1; }
+# global.projects.label is one value for every subchart: unset, the factory's projects are off; set,
+# it is the factory's projects.label.
+fprojects() { yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .projects.label // "off"' -; }
+[[ "$(fprojects <<<"$out")" == "off" ]] || { echo "FAIL: the factory's projects are on with global.projects.label unset" >&2; fail=1; }
+[[ "$(helm template agent-factory . -n agent-system "${cnref[@]}" --set global.projects.label=maku/project | fprojects)" == "maku/project" ]] ||
+  { echo "FAIL: global.projects.label does not reach the factory's config.projects.label" >&2; fail=1; }
 for c in room-broker-config:broker run-controller-config:run-controller-gateway factory-slack-app-config:slack-app; do
   yq "select(.metadata.name == \"${c%%:*}\") | .data.\"config.yaml\"" - <<<"$out" >"$tmp/cnref-${c#*:}.yaml"
   (cd ../.. && go run ./charts/maku/tests/loadconfig "${c#*:}" "$tmp/cnref-${c#*:}.yaml") || { echo "FAIL: the cnref-like ${c%%:*} does not load" >&2; fail=1; }

@@ -128,6 +128,7 @@ type Config struct {
 	GitHub    GitHub              `json:"github"`
 	Poll      Poll                `json:"poll"`
 	Unserved  Unserved            `json:"unserved,omitzero"`
+	Projects  Projects            `json:"projects,omitzero"`
 	Defaults  Defaults            `json:"defaults"`
 	Triage    Triage              `json:"triage"`
 	Tiers     map[string]Tier     `json:"tiers"`
@@ -692,6 +693,8 @@ type Poll struct {
 	Tasks    Duration  `json:"tasks"`
 	Meter    Duration  `json:"meter"`
 	Unserved *Duration `json:"unserved,omitempty"`
+	// Projects is the project poller's period; unset, 60s.
+	Projects *Duration `json:"projects,omitempty"`
 }
 
 // UnservedInterval returns how often the unserved-label poller runs, or 0 when disabled (D11).
@@ -1987,6 +1990,9 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 	if c.Unserved.Label == "" {
 		c.Unserved.Label = defaultUnservedLabel
 	}
+	if c.Poll.Projects == nil {
+		c.Poll.Projects = &Duration{Duration: defaultPollProjects}
+	}
 	if c.Unserved.MaxRepositories == 0 {
 		c.Unserved.MaxRepositories = defaultUnservedMaxRepositories
 	}
@@ -2282,6 +2288,10 @@ func (c *Config) Validate() error {
 	if c.Unserved.MaxRepositories < 0 {
 		bad("unserved.maxRepositories must be >= 0")
 	}
+	if c.Poll.Projects != nil && c.Poll.Projects.Duration <= 0 {
+		bad("poll.projects must be positive")
+	}
+	c.Projects.validate(c.Repositories, bad)
 	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 	for _, name := range tiers() {
 		t, ok := c.Tiers[name]

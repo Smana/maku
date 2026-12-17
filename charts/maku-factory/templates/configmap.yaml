@@ -64,6 +64,12 @@ identity source. */ -}}
 {{- end -}}
 {{- $_ := set $cfg "runTokens" $rt -}}
 {{- end -}}
+{{- /* Projects: under an umbrella, global.projects.label is the one label every subchart shares, and
+it is this factory's projects.label. The chart's own config.projects.label wins when set. */ -}}
+{{- $projectsLabel := dig "projects" "label" "" (.Values.global | default dict) -}}
+{{- if and $projectsLabel (not (dig "projects" "label" "" $cfg)) -}}
+{{- $_ := set $cfg "projects" (dict "label" $projectsLabel) -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

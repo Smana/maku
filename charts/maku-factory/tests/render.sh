@@ -204,6 +204,20 @@ refuse() {
     echo "FAIL: $* failed, but not with \"$want\": $err" >&2; fail=1
   fi
 }
+# Projects: off by default; config.projects and config.poll.projects pass through verbatim; under an
+# umbrella global.projects.label is the factory's label, and the chart's own key wins; the schema
+# refuses a label GitHub would not take.
+fcfg() { yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | '"$1" -; }
+prender() { helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref "$@"; }
+[[ "$(fcfg '.projects // "off"' <<<"$out")" == "off" ]] || { echo "FAIL: projects are on by default" >&2; fail=1; }
+[[ "$(prender --set config.projects.label=maku/project --set config.poll.projects=2m | fcfg '.projects.label + " " + .poll.projects')" == "maku/project 2m" ]] ||
+  { echo "FAIL: config.projects.label and config.poll.projects are not rendered verbatim" >&2; fail=1; }
+[[ "$(prender --set global.projects.label=maku/project | fcfg '.projects.label')" == "maku/project" ]] ||
+  { echo "FAIL: global.projects.label does not set the factory's projects.label" >&2; fail=1; }
+[[ "$(prender --set global.projects.label=maku/project --set config.projects.label=team/epic | fcfg '.projects.label')" == "team/epic" ]] ||
+  { echo "FAIL: the chart's own config.projects.label does not win over global.projects.label" >&2; fail=1; }
+refuse 'projects' --set config.projects.label="$(printf 'p%.0s' {1..51})"
+refuse 'projects' --set config.projects.labels=maku/project
 # apps (v4 D12): the Apps' Secrets. The factory App defaults to agent-factory-github.
 render() { helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref "$@"; }
 ykind Deployment "$(vol github).secret.secretName == \"agent-factory-github\"" "default: the factory App's Secret is agent-factory-github"
