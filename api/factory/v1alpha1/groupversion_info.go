@@ -24,7 +24,7 @@ var (
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion, &Task{}, &TaskList{},
 		&Factory{}, &FactoryList{}, &Repository{}, &RepositoryList{}, &MergePolicy{}, &MergePolicyList{},
-		&Routine{}, &RoutineList{})
+		&Routine{}, &RoutineList{}, &Project{}, &ProjectList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }
