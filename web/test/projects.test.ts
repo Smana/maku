@@ -303,4 +303,18 @@ describe("mountProject", () => {
     await vi.waitFor(() => expect(app.querySelector(".list-tools .notice")?.textContent).toBe("This project is unavailable (503)."));
     expect(app.querySelector(".project-progress")?.textContent).toBe("2 of 3 done"); // the last view stays
   });
+
+  // Shown to everyone who sees the project: the page reads GET /api/projects/{id} and nothing else.
+  it("offers New task on an open project, linking to the Rooms page's form with the project named", async () => {
+    const root = await page(view());
+    const link = root.querySelector('a.project-new-task[data-act="new-task"]') as HTMLAnchorElement;
+    expect(link.textContent).toBe("New task");
+    expect(link.getAttribute("href")).toBe("/?new=1&into=k3f7a2qz");
+    expect(link.hidden).toBe(false);
+  });
+
+  it("offers no New task on a closed project", async () => {
+    const root = await page(view({ state: "closed", closedAt: "2026-12-15T10:00:00Z" }));
+    expect((root.querySelector("a.project-new-task") as HTMLAnchorElement).hidden).toBe(true);
+  });
 });

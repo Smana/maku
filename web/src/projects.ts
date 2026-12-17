@@ -287,7 +287,10 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
   const tools = el("div", { className: "list-tools" });
-  tools.append(notice);
+  // New task files into this project: the Rooms page's form, opened with the project named.
+  const newTask = el("a", { className: "project-new-task", textContent: "New task", href: `/?new=1&into=${encodeURIComponent(id)}` });
+  newTask.dataset.act = "new-task";
+  tools.append(notice, newTask);
   const body = el("div", { className: "project" });
   shell.main.append(tools, body);
   const h1 = shell.header.querySelector("h1");
@@ -298,6 +301,7 @@ export async function mountProject(app: HTMLElement, id: string, get: typeof fet
     document.title = `${v.title} · Maku projects`;
     if (h1) h1.textContent = v.title;
     if (crumb) crumb.textContent = v.title;
+    newTask.hidden = v.state !== "open"; // a closed project takes no new work
     const at = now();
     const key = JSON.stringify([v, staleWords(v.observedAt, at)]);
     if (key === shown) return;

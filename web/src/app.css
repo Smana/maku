@@ -1577,6 +1577,14 @@ a.mode-badge:hover { text-decoration: underline; }
 .new-task-row, .new-task-options, .new-task-actions, .new-task-q-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .new-task .notice { margin: 0; color: var(--destructive-text); }
 .new-task .notice:empty { display: none; }
+/* The project a New task files into: one read-only line, and the control that drops it. */
+.new-task-project { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: var(--text-small); }
+.new-task-project-name { font-weight: 700; }
+.new-task-filed-project { margin: 0; font-size: var(--text-small); }
+/* New task on a project's page: a link drawn as the Rooms page's New task button. */
+.project-new-task { display: inline-flex; align-items: center; min-height: var(--hit); box-sizing: border-box; border: 1px solid var(--primary); border-radius: var(--radius-control); padding: 0 12px; background: var(--primary); color: var(--primary-foreground); text-decoration: none; font-weight: 700; }
+.project-new-task:hover { box-shadow: var(--shadow-border-hover); }
+.project-new-task:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .new-task-preview { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
 .new-task-title { margin: 0; font-size: var(--text-body); font-weight: 700; }
 .new-task-body { margin: 4px 0 0; padding: 10px 12px; background: var(--muted); border-radius: var(--radius-control); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
