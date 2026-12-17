@@ -701,6 +701,13 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return c.gh
 		},
+		ProjectForges: func(repo string) api.SubIssueForge {
+			c, ok := conns.get(repo)
+			if !ok || c.gh == nil {
+				return nil // a nil interface, never a typed-nil *forge.GitHub (C24)
+			}
+			return c.gh
+		},
 		Answers: func(repo string) api.AnswerForge {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
-import { newTaskForm, offerServedRepositories } from "../src/newtask";
+import { newTaskForm, offerServedRepositories, prefillTaskProject, setTaskProject } from "../src/newtask";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -413,5 +413,132 @@ describe("newTaskForm withoutLessons checkbox", () => {
     (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(startBodies).toHaveLength(1));
     expect(startBodies[0].withoutLessons).toBe(true);
+  });
+});
+
+describe("New task into a project", () => {
+  const project = { id: "k3f7a2qz", title: "<b>SSO</b> for tenants", url: "https://github.com/acme/platform/issues/412", repository: "acme/platform", issue: 412 };
+  const checked = (extra: Record<string, unknown> = {}) => ({
+    id: "h1", hash: "sha256:" + "a".repeat(64), canStart: true, linked: true, workflow: "standard",
+    repository: "acme/web", title: "docs: fix dead install link", body: "## What is wrong\nDead link.",
+    plan: { repository: "acme/web", budget: { ceilingUSD: 5.1 }, issues: [{ title: "docs: fix dead install link", body: "## What is wrong\nDead link." }] },
+    ...extra,
+  });
+  // broker answers the three handoff routes; start is what POST /api/handoffs/h1/start returns.
+  const broker = (calls: { url: string; body: Record<string, unknown> }[], check: unknown, start: unknown) =>
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
+      if (url === "/api/handoffs") return jsonResp({ id: "h1", ready: true, workflow: "standard", repository: "acme/web", project });
+      if (url === "/api/handoffs/h1/check") return jsonResp(check);
+      if (url === "/api/handoffs/h1/start") return jsonResp(start, 201);
+      return jsonResp({ error: "not_found" }, 404);
+    });
+  const plan = async (root: HTMLElement) => {
+    (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix the dead install link";
+    (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(root.querySelector(".workflow-card")).not.toBeNull());
+  };
+
+  it("shows the project read-only, sends it with the plan and says where the issue is filed", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const get = broker(calls, checked({ project }),
+      { repository: "acme/web", issue: 42, url: "https://github.com/acme/web/issues/42", viewer: "dev", link: "linked", project });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    const line = root.querySelector(".new-task-project") as HTMLElement;
+    expect(line.hidden).toBe(true);
+    expect(root.querySelector('select[name="project"], input[name="project"]')).toBeNull(); // no picker
+
+    setTaskProject(root, { id: project.id, title: project.title });
+    expect(line.hidden).toBe(false);
+    expect(line.textContent).toContain("Project: <b>SSO</b> for tenants"); // GitHub's text, as text
+    expect(line.querySelector("b")).toBeNull();
+
+    await plan(root);
+    expect(calls[0]).toEqual({ url: "/api/handoffs", body: { text: "fix the dead install link", project: "k3f7a2qz" } });
+    expect(root.querySelector(".new-task-project-note")?.textContent).toBe("The issue will be filed under the project <b>SSO</b> for tenants.");
+
+    (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-filed")?.textContent).toContain("#42"));
+    const note = root.querySelector(".new-task-filed-project") as HTMLElement;
+    expect(note.textContent).toBe("Filed under the project <b>SSO</b> for tenants.");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/platform/issues/412");
+    expect(note.querySelector("b")).toBeNull();
+  });
+
+  it("names the issues of a whole plan that were not linked, and where to add them by hand", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const issues = [
+      { index: 1, title: "web: slice 1", body: "## Goal\nOne." },
+      { index: 2, title: "web: slice 2", body: "## Goal\nTwo.", dependsOn: [1] },
+    ];
+    const get = broker(calls, checked({ project, wholePlans: true, issues }), {
+      repository: "acme/web", issue: 42, url: "https://github.com/acme/web/issues/42", viewer: "dev", link: "linked", project,
+      issues: [
+        { index: 1, issue: 42, url: "https://github.com/acme/web/issues/42", link: "linked" },
+        { index: 2, issue: 43, url: "https://github.com/acme/web/issues/43", link: "project_link_failed" },
+      ],
+    });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    setTaskProject(root, { id: project.id, title: project.title });
+    await plan(root);
+    expect(root.querySelector(".new-task-project-note")?.textContent).toBe("Each issue will be filed under the project <b>SSO</b> for tenants.");
+    (root.querySelector('button[data-act="start-task"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(root.querySelector(".new-task-filed-project")).not.toBeNull());
+    const note = root.querySelector(".new-task-filed-project") as HTMLElement;
+    expect(note.textContent).toBe("Not linked under the project: #43. Add it as a sub-issue of <b>SSO</b> for tenants on GitHub.");
+    expect([...note.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "https://github.com/acme/web/issues/43", "https://github.com/acme/platform/issues/412"]);
+  });
+
+  it("Remove drops the project, and the plan is sent without it", async () => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const get = broker(calls, checked(), { repository: "acme/web", issue: 42, url: "https://github.com/acme/web/issues/42" });
+    const root = newTaskForm(get as unknown as typeof fetch);
+    setTaskProject(root, { id: project.id, title: project.title });
+    const remove = root.querySelector('button[data-act="remove-project"]') as HTMLButtonElement;
+    expect(remove.type).toBe("button"); // never the form's submit
+    remove.click();
+    expect((root.querySelector(".new-task-project") as HTMLElement).hidden).toBe(true);
+    await plan(root);
+    expect(calls[0].body).toEqual({ text: "fix the dead install link" });
+    expect(root.querySelector(".new-task-project-note")).toBeNull();
+  });
+
+  it("shows the broker's refusal of a project as any refusal, with no probe of its own", async () => {
+    for (const [status, error, message] of [
+      [409, "project_closed", "project_closed: the project's umbrella issue is closed; reopen it on GitHub, or hand off without project"],
+      [403, "project_read_only", "project_read_only: you can see this project but cannot add to it: you need write access to acme/platform"],
+    ] as const) {
+      const get = vi.fn(async () => jsonResp({ error, message }, status));
+      const root = newTaskForm(get as unknown as typeof fetch);
+      setTaskProject(root, { id: project.id, title: project.title });
+      (root.querySelector('textarea[name="text"]') as HTMLTextAreaElement).value = "fix the dead install link";
+      (root.querySelector("form.new-task-form") as HTMLFormElement).dispatchEvent(new Event("submit", { cancelable: true }));
+      await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toBe(message));
+      expect(get).toHaveBeenCalledTimes(1); // the plan request alone: nothing asks what the viewer may write
+      expect((root.querySelector(".new-task-project") as HTMLElement).hidden).toBe(false); // Remove is still one click away
+    }
+  });
+
+  it("prefills an open project the viewer may read, and says so when it cannot", async () => {
+    const open = vi.fn(async (url: string) => (url === "/api/projects/k3f7a2qz" ? jsonResp({ ...project, state: "open" }) : jsonResp({}, 404)));
+    const root = newTaskForm(open as unknown as typeof fetch);
+    await prefillTaskProject(root, "k3f7a2qz", open as unknown as typeof fetch);
+    expect(root.querySelector(".new-task-project")?.textContent).toContain("Project: <b>SSO</b> for tenants");
+
+    for (const [name, get] of Object.entries({
+      "a project that is gone": vi.fn(async () => jsonResp({ error: "no such project" }, 404)),
+      "a closed project": vi.fn(async () => jsonResp({ ...project, state: "closed" })),
+    })) {
+      const form = newTaskForm(get as unknown as typeof fetch);
+      await prefillTaskProject(form, "k3f7a2qz", get as unknown as typeof fetch);
+      expect((form.querySelector(".new-task-project") as HTMLElement).hidden, name).toBe(true);
+      expect(form.querySelector(".notice")?.textContent, name).toBe("That project is closed, or you cannot read it: this task will be filed under no project.");
+    }
+
+    const never = vi.fn(async () => jsonResp({}));
+    const form = newTaskForm(never as unknown as typeof fetch);
+    await prefillTaskProject(form, "../etc", never as unknown as typeof fetch);
+    expect(never).not.toHaveBeenCalled(); // an id that is none asks nothing
   });
 });

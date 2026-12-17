@@ -32,6 +32,7 @@ import (
 	"github.com/Smana/maku/internal/httpx"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/maku/skill"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
@@ -64,16 +65,21 @@ const makuUsage = `usage: maku <command>
                                   judge's last evidence; the pull request and the room
   changes <room> [--cursor seq:N] [--format md|text] [--json]
                                   what changed in a room since the cursor of your last call (the first call: 24 hours)
-  rooms [--repo owner/name] [--mine] [--needs-me] [--all] [--format md|text] [--json]
+  rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--all] [--format md|text] [--json]
                                   the rooms you can read, with each task's issue, title, phase and PR. --mine: the tasks of
                                   issues you filed or labelled, PRs you authored or review.
                                   --needs-me: an approval you could decide, a task held on your room,
-                                  or a PR waiting for your merge. --all: the rooms that ended over a week ago too
-  needs [--since RFC3339] [--room id] [--repo owner/name] [--format md|text] [--json]
+                                  or a PR waiting for your merge. --all: the rooms that ended over a week ago too.
+                                  --project: only the rooms of a project's issues, by its id, owner/name#N or its
+                                  umbrella issue's URL
+  projects [--closed] [--format md|text] [--json]
+                                  the projects you can see: title, repositories, progress, what needs you, open
+                                  issues, and the id --project takes. --closed: the closed projects too
+  needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--format md|text] [--json]
                                   what needs you across every room you can read, in one order: the kind, what it
                                   asks, the one action and where it happens. --since: only what moved after that
-                                  instant, as the cursor of your last call, which each call stores; --room and
-                                  --repo narrow it. It decides nothing: each action is a link
+                                  instant, as the cursor of your last call, which each call stores; --room,
+                                  --repo and --project narrow it. It decides nothing: each action is a link
   checkout <room>                 check the room's agent/<room> branch out into a new worktree beside this repository,
                                   never touching your checkout; it asks (y/N) before files that run code, and needs a terminal for that
   coordination checkout <parent> [--workspace owner/name=path]...
@@ -89,9 +95,10 @@ const makuUsage = `usage: maku <command>
                                   The task's owner or a maintainer of its repository only
   approve <room>                  show the pull request's head and evidence, approve that exact head with your
                                   gh login, and follow the task until it is merged or says why it cannot be
-  start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
+  start [--repository owner/name] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
-                                  [y/N], and file and label it with your gh; --workflow is a maintainer's
+                                  [y/N], and file and label it with your gh; --workflow is a maintainer's;
+                                  --project links each filed issue under that project's umbrella issue
   learning teach <text> [--class C] [--paths GLOB]... [--repo owner/name] [--json]
                                   teach a repository lesson (active from the next run)
   learning list [--state S] [--repo owner/name] [--json]
@@ -362,7 +369,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -421,6 +428,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		fs := flag.NewFlagSet("rooms", flag.ContinueOnError)
 		var f maku.RoomFilter
 		fs.StringVar(&f.Repo, "repo", "", "only this repository, owner/name")
+		fs.StringVar(&f.Project, "project", "", "only the rooms of this project's issues: its id, owner/name#N or its umbrella issue's URL")
 		fs.BoolVar(&f.Mine, "mine", false, "only the tasks of issues you filed or labelled, PRs you authored or review")
 		fs.BoolVar(&f.NeedsMe, "needs-me", false, "only rooms with an approval you could decide, a task held on your room, or a PR waiting for your merge")
 		fs.BoolVar(&f.JSON, "json", false, "print the broker's rows as is")
@@ -428,12 +436,29 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		format := fs.String("format", "", "md or text")
 		pos, err := flags(fs, args)
 		if err != nil || len(pos) != 0 {
-			return fmt.Errorf("rooms [--repo owner/name] [--mine] [--needs-me] [--all] [--format md|text] [--json]: %w", errors.Join(err, errors.New("no arguments")))
+			return fmt.Errorf("rooms [--repo owner/name] [--project <project>] [--mine] [--needs-me] [--all] [--format md|text] [--json]: %w", errors.Join(err, errors.New("no arguments")))
+		}
+		if err := projectFlag("rooms", f.Project); err != nil {
+			return err
 		}
 		if f.Format, err = viewFormat(r.Out, *format); err != nil {
 			return err
 		}
 		return c.Rooms(ctx, r.Out, f)
+	case "projects":
+		fs := flag.NewFlagSet("projects", flag.ContinueOnError)
+		var f maku.ProjectsFilter
+		fs.BoolVar(&f.Closed, "closed", false, "the closed projects too")
+		fs.BoolVar(&f.JSON, "json", false, "print the broker's rows as is")
+		format := fs.String("format", "", "md or text")
+		pos, err := flags(fs, args)
+		if err != nil || len(pos) != 0 {
+			return fmt.Errorf("projects [--closed] [--format md|text] [--json]: %w", errors.Join(err, errors.New("no arguments")))
+		}
+		if f.Format, err = viewFormat(r.Out, *format); err != nil {
+			return err
+		}
+		return c.Projects(ctx, r.Out, f)
 	case "needs":
 		return r.needs(ctx, c, filepath.Join(r.Dir, "cursors.json"), args)
 	case "stages":
@@ -970,7 +995,7 @@ func (r Maku) status(ctx context.Context, c maku.Client, args []string) error {
 	return err
 }
 
-const needsUsage = "needs [--since RFC3339] [--room id] [--repo owner/name] [--format md|text] [--json]"
+const needsUsage = "needs [--since RFC3339] [--room id] [--repo owner/name] [--project <project>] [--format md|text] [--json]"
 
 // needsCursor is cursors.json's entry for `maku needs`. The list spans rooms, so one entry holds the whole
 // list's cursor (cursors.go's room field is the entry's name).
@@ -985,6 +1010,7 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 	since := fs.String("since", "", "only what moved after this instant, RFC 3339 (default: where your last call ended)")
 	room := fs.String("room", "", "only this room's needs")
 	repo := fs.String("repo", "", "only this repository's needs, owner/name")
+	project := fs.String("project", "", "only what waits in this project's rooms: its id, owner/name#N or its umbrella issue's URL")
 	format := fs.String("format", "", "md or text")
 	asJSON := fs.Bool("json", false, "print the broker's answer as is")
 	pos, err := flags(fs, args)
@@ -993,6 +1019,9 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 	}
 	f, err := viewFormat(r.Out, *format)
 	if err != nil {
+		return err
+	}
+	if err := projectFlag("needs", *project); err != nil {
 		return err
 	}
 	// Review Focus 3: a `since` that is not an instant is refused here, naming the format the answer's own
@@ -1008,7 +1037,7 @@ func (r Maku) needs(ctx context.Context, c maku.Client, cursorsPath string, args
 			*since = stored
 		}
 	}
-	page, err := c.Needs(ctx, maku.NeedsFilter{Since: *since, Room: *room, Repo: *repo})
+	page, err := c.Needs(ctx, maku.NeedsFilter{Since: *since, Room: *room, Repo: *repo, Project: *project})
 	if err != nil {
 		return err
 	}
@@ -1208,12 +1237,13 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	plan := fs.String("plan", "", "stored handoff plan id to confirm and start without planning again")
 	repo := fs.String("repository", "", "target repository, owner/name")
+	project := fs.String("project", "", "file the issues under this project: its id, owner/name#N or its umbrella issue's URL")
 	workflow := fs.String("workflow", "", "workflow name to pin (maintainers only)")
 	planFirst := fs.Bool("plan-first", false, "ask for a plan to approve before implementation starts")
 	withoutLessons := fs.Bool("without-lessons", false, "start this task without repository lessons")
 	pos, err := flags(fs, args)
 	if err != nil {
-		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: %w`, err)
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons]: %w`, err)
 	}
 	planID := strings.TrimSpace(*plan)
 	requestText := strings.TrimSpace(strings.Join(pos, " "))
@@ -1221,14 +1251,17 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		return errors.New("start: --plan cannot be combined with a request sentence")
 	}
 	if planID == "" && requestText == "" {
-		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: a request sentence or --plan is required`)
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--project <project>] [--workflow <name>] [--plan-first] [--without-lessons]: a request sentence or --plan is required`)
 	}
 	if *repo != "" && !maku.ValidRepository(*repo) {
 		return fmt.Errorf("start: --repository %q is not owner/name", maku.SafeText(*repo))
 	}
+	if err := projectFlag("start", *project); err != nil {
+		return err
+	}
 
 	if planID == "" {
-		h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo})
+		h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo, Project: *project})
 		if err != nil {
 			return err
 		}
@@ -1308,6 +1341,10 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		}
 	}
 
+	if p := checked.Project; p != nil {
+		_, _ = fmt.Fprintf(r.Out, "\nProject: %s (%s): each issue is linked under it once filed.\n", maku.SafeText(p.Title), p.Ref())
+	}
+
 	ask := r.asker()
 	if ask == nil {
 		return errors.New("start: a terminal is required to confirm filing; nothing was filed")
@@ -1334,10 +1371,12 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		if len(started.Issues) > 1 {
 			for _, it := range started.Issues {
 				_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(it.URL))
+				r.printProjectLink(started.Project, it.URL, it.Link)
 			}
 			_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(started.Issues))
 			return err
 		}
+		r.printProjectLink(started.Project, started.URL, started.Link)
 		_, err = fmt.Fprintf(r.Out, "Filed and started %s\n", maku.SafeText(started.URL))
 		return err
 	}
@@ -1359,13 +1398,15 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	if repoName == "" {
 		repoName = card.Repository
 	}
+	link := func(urls []string) { r.linkToProject(ctx, c, planID, checked.Project, repoName, urls) }
 	if whole {
-		return r.startWholePlan(ctx, checked, repoName, fileIssue, addLabel, labelIssue)
+		return r.startWholePlan(ctx, checked, repoName, fileIssue, addLabel, labelIssue, link)
 	}
 	issueURL, err := fileIssue(ctx, repoName, checked.Title, checked.Body)
 	if err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
+	link([]string{issueURL})
 	if !checked.CanStart {
 		_, err = fmt.Fprintf(r.Out, "Filed %s (not started: %s)\n", maku.SafeText(issueURL), maku.SafeText(maku.StartWhy(checked.CanStartWhy)))
 		return err
@@ -1389,11 +1430,14 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 // startWholePlan files every issue of a confirmed multi-issue plan in order, as maku mcp's start
 // tool does when the factory has wholePlans enabled, then labels each one to start it.
 func (r Maku) startWholePlan(ctx context.Context, checked maku.HandoffCheckResponse, repo string,
-	fileIssue maku.IssueFiler, addLabel, labelIssue maku.Labeler) error {
+	fileIssue maku.IssueFiler, addLabel, labelIssue maku.Labeler, link func(urls []string)) error {
 	filed, err := maku.HandoffFileWholePlan(ctx, checked, repo, fileIssue)
+	urls := make([]string, 0, len(filed))
 	for _, f := range filed {
 		_, _ = fmt.Fprintf(r.Out, "Filed %s\n", maku.SafeText(f.URL))
+		urls = append(urls, f.URL)
 	}
+	link(urls)
 	if err != nil {
 		return fmt.Errorf("start: filed %d of %d issues: %w", len(filed), maku.HandoffPlanIssues(checked), err)
 	}
@@ -1416,6 +1460,55 @@ func (r Maku) startWholePlan(ctx context.Context, checked maku.HandoffCheckRespo
 	}
 	_, err = fmt.Fprintf(r.Out, "Started %d issues\n", len(filed))
 	return err
+}
+
+// projectFlag refuses a --project value that is none of a project's three spellings, before any
+// request: the broker would answer it with an empty list, which reads as a quiet project.
+func projectFlag(cmd, v string) error {
+	if v == "" {
+		return nil
+	}
+	if _, err := projectwire.ParseSelector(v); err != nil {
+		return fmt.Errorf("%s: --project %q is not a project's id, owner/name#N or its umbrella issue's URL (maku projects lists them)", cmd, maku.SafeText(v))
+	}
+	return nil
+}
+
+// linkToProject asks the broker to show the issues gh just filed under the handoff's project,
+// and prints each one's link. With no project it does nothing. An issue stays filed whatever the
+// answer: a broker that cannot be reached reads as not linked.
+func (r Maku) linkToProject(ctx context.Context, c maku.Client, id string, project *maku.HandoffProject, repo string, urls []string) {
+	if project == nil || len(urls) == 0 {
+		return
+	}
+	numbers := make([]int, 0, len(urls))
+	for _, u := range urls {
+		if n, err := maku.IssueNumber(u, repo); err == nil {
+			numbers = append(numbers, n)
+		}
+	}
+	var links maku.HandoffLinks
+	if len(numbers) > 0 {
+		links, _ = c.HandoffLink(ctx, id, numbers) // an error leaves every issue reading as not linked
+	}
+	for _, u := range urls {
+		n, _ := maku.IssueNumber(u, repo)
+		r.printProjectLink(project, u, links.Link(n))
+	}
+}
+
+// printProjectLink says whether one filed issue is linked under project, and how to link it by
+// hand when it is not. With no project it prints nothing.
+func (r Maku) printProjectLink(project *maku.HandoffProject, issueURL, link string) {
+	if project == nil {
+		return
+	}
+	if link == maku.ProjectLinked {
+		_, _ = fmt.Fprintf(r.Out, "Linked %s under %s\n", maku.SafeText(issueURL), project.Ref())
+		return
+	}
+	_, _ = fmt.Fprintf(r.Out, "Not linked (%s): add %s as a sub-issue of %s by hand\n", maku.ProjectLinkFailed,
+		maku.SafeText(issueURL), maku.SafeText(project.URL))
 }
 
 // retry queues a fresh run of an escalated task, or with --deeper steps it up once (WR4).

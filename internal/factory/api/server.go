@@ -125,6 +125,10 @@ type Server struct {
 	// Forges files an api task's issue as the factory App on its repository (R10): nil files none;
 	// a nil filer for a repository refuses a titled request.
 	Forges func(repository string) IssueFiler
+	// ProjectForges is one repository's forge for the project link route: the member's numeric id
+	// is read on the member's repository, the sub-issue is added on the umbrella's. nil, or a nil
+	// forge for either repository, links nothing (forge_unavailable).
+	ProjectForges func(repository string) SubIssueForge
 	// Answers reads and edits an issue's body for POST /v1/tasks/{task}/answers (SI24); when nil,
 	// Forges or Readers is used when it implements AnswerForge.
 	Answers func(repository string) AnswerForge
@@ -275,6 +279,9 @@ func (s *Server) Handler() http.Handler {
 	// #644: a human's cancel or discard, mounted whenever the API is. /stops above is the Slack
 	// App's alone, on behalf of a linked Slack user: a 404 until api.sponsored declares one.
 	mux.HandleFunc(CancelRoute, s.cancelTask)
+	// Projects, phase 3: a 404 while projects.label is unset, evaluated per request, so a label
+	// turned off refuses at once even though its Project objects are still in the cluster.
+	mux.HandleFunc(ProjectMemberRoute, gate(func(c *config.Config) bool { return c.Projects.Enabled() }, s.linkProjectMember))
 	mux.HandleFunc(ApproveRoute, s.approveTask)
 	// RA11, D4: a 404 until an internal principal may send verdicts.
 	mux.HandleFunc("POST /v1/tasks/{task}/verification", gate(s.anyVerifies, s.recordVerification))

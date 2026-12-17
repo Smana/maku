@@ -113,6 +113,12 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	if len(resp.Issues) > 1 {
 		out["issues"] = resp.Issues
 	}
+	if resp.Link != "" {
+		out["link"] = resp.Link
+	}
+	if resp.Project != nil {
+		out["project"] = resp.Project
+	}
 	block := roomview.Block(roomview.BlockIn{
 		State:   roomview.BlockStarted,
 		Status:  "Planning",

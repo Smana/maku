@@ -21,9 +21,10 @@ const (
 )
 
 type needsArgs struct {
-	Since string `json:"since"`
-	Room  string `json:"room"`
-	Repo  string `json:"repo"`
+	Since   string `json:"since"`
+	Room    string `json:"room"`
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
 }
 
 func (s *Server) needsServedTool(ctx context.Context, p authn.Principal, outcome string) {
@@ -32,7 +33,7 @@ func (s *Server) needsServedTool(ctx context.Context, p authn.Principal, outcome
 	}
 }
 
-var inboxInputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"since":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},"room":{"type":"string","pattern":"^[a-z2-7]{8}$"},"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}}}`)
+var inboxInputSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"since":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},"room":{"type":"string","pattern":"^[a-z2-7]{8}$"},"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},"project":{"type":"string","minLength":1,"maxLength":512}}}`)
 
 var needsOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","items","cursor","access"],"properties":{"apiVersion":{"type":"string"},"cursor":{"type":"string"},"access":{"type":"string"},"unread":{"type":"array","items":{"type":"string"}},"restricted":{"type":"array","items":{"type":"object","required":["room","restricted","url"],"properties":{"room":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"}}}},"items":{"type":"array","items":{"type":"object","required":["kind","id","what","url","room"],"properties":{"kind":{"type":"string"},"type":{"type":"string"},"act":{"type":"string"},"id":{"type":"string"},"what":{"type":"string"},"url":{"type":"string"},"room":{"type":"string"},"why":{"type":"string"},"issue":{"type":"integer"},"pr":{"type":"integer"},"deadline":{"type":"string"},"at":{"type":"string"},"author":{"type":"string"},"approve":{"type":"boolean"},"action":{"type":"object","required":["kind","label"],"properties":{"kind":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"}}}}}}}}`)
 
@@ -51,11 +52,11 @@ func (s *Server) inboxToolEntry() mcpTool {
 func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a needsArgs
 	bad := toolError("invalid_arguments: since is an RFC 3339 instant, as the answer's cursor is, and never in the future; " +
-		"room is a room id; repo is owner/name")
+		"room is a room id; repo is owner/name; project is a project's id, owner/name#N or its umbrella issue's URL")
 	if mcpwire.DecodeArgs(args, &a) != nil {
 		return nil, bad
 	}
-	if (a.Room != "" && !envelope.ValidID(a.Room)) || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) {
+	if (a.Room != "" && !envelope.ValidID(a.Room)) || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) || !projectSpelled(a.Project) {
 		return nil, bad
 	}
 	var since time.Time
@@ -71,7 +72,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 	cursor := s.now().UTC().Truncate(time.Second).Format(time.RFC3339)
 
 	if p.Sponsored || s.Needs {
-		items, unread, restricted, access, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, roomScoped: p.Sponsored})
+		items, unread, restricted, access, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, project: a.Project, roomScoped: p.Sponsored})
 		if err != nil {
 			s.needsServedTool(ctx, p, needsOutcomeError)
 			return nil, err
@@ -102,7 +103,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 		return s.inboxBlockResult(items, env), nil
 	}
 
-	_, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: true})
+	_, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: true, project: a.Project})
 	if err != nil {
 		return nil, err
 	}

@@ -89,6 +89,7 @@ Gated actions (`forge.push`, `forge.pr`, `forge.other`, `mcp.write`, `shell.high
 1. **Index (`/projects`):** lists readable projects with `Repositories`, `Progress`, `Needs you`, and `Open`; tick **Closed** for projects closed in the last 30 days.
 2. **Project page (`/projects/<id>`):** shows progress, needs-you, and cost above members grouped by repository (linking to rooms, nested projects, or GitHub issues, with PR states).
 3. **Unlisted counts & staleness:** a footer counts unreadable members (withholding the cost total), unserved-repo members, and members past 100. Stale data (> 3 min) shows its sync age; unreadable projects return `No such project`.
+4. **New task:** on an open project, **New task** opens the Rooms form prefilled with a read-only `Project:` line (and **Remove**) to file straight into the project ([File work into a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}})). Without write access to the umbrella repository, **Plan** answers `project_read_only`; if linking fails, the form links the umbrella issue to add it by hand.
 
 ## Routines
 

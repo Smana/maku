@@ -250,6 +250,10 @@ type Server struct {
 	// IssueStarter files a handoff's issue on GitHub and applies its labels for POST /api/handoffs/{id}/start.
 	// Nil refuses web start as unavailable.
 	IssueStarter IssueStarter
+	// ProjectLinks asks the factory to show a filed issue under a project's umbrella issue, with
+	// the caller's own token (Projects, phase 3). nil refuses a handoff's project
+	// (project_unavailable). Only beside Projects.
+	ProjectLinks ProjectLinker
 	// HandoffStarts records each web start (broker-confirmed handoff): the factory accepts the App's
 	// factory/ready on the filed issue only against that record. Nil refuses web start as unavailable.
 	HandoffStarts HandoffStartRecorder
@@ -403,6 +407,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/handoffs/repositories", s.handoffRepositoriesRoute)
 	mux.HandleFunc("POST /api/handoffs/{id}/check", s.handoffCheckRoute)
 	mux.HandleFunc("POST /api/handoffs/{id}/start", s.handoffStartRoute)
+	mux.HandleFunc("POST /api/handoffs/{id}/links", s.handoffLinksRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/summary", s.roomSummary)
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)
 	if s.CoordinationViews != nil { // coordination off registers no route (MR16)

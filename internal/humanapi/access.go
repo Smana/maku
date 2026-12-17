@@ -76,12 +76,17 @@ func (s *Server) gate(ctx context.Context, room *v1alpha1.Room, p authn.Principa
 // Access the Slack route reads (HR28). No admin standing short-cuts it, as on Slack: a room with
 // no repository, an unwired check, a sponsored principal or an unlinked caller writes nothing.
 func (s *Server) writes(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (bool, error) {
-	if p.Sponsored || room.Spec.Repository == "" || s.Access == nil || s.Identity == nil {
+	return s.writesRepository(ctx, room.Spec.Repository, p)
+}
+
+// writesRepository is writes' rule for a repository that is no room's: a project's umbrella.
+func (s *Server) writesRepository(ctx context.Context, repository string, p authn.Principal) (bool, error) {
+	if p.Sponsored || repository == "" || s.Access == nil || s.Identity == nil {
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, accessWait)
 	defer cancel()
-	login, err := s.Identity.Login(ctx, p.Sub, room.Spec.Repository)
+	login, err := s.Identity.Login(ctx, p.Sub, repository)
 	switch {
 	case errors.Is(err, repoaccess.ErrNoRepository):
 		return false, nil
@@ -90,7 +95,7 @@ func (s *Server) writes(ctx context.Context, room *v1alpha1.Room, p authn.Princi
 	case login == "":
 		return false, nil
 	}
-	return s.Access.CanWrite(ctx, room.Spec.Repository, login)
+	return s.Access.CanWrite(ctx, repository, login)
 }
 
 // The X-Rooms-Access header of GET /api/rooms (ruling R21): why a list may be short, about the

@@ -58,6 +58,8 @@ type makuBroker struct {
 	stages *stages.Report
 	// summary answers GET /api/rooms/{id}/summary when set; empty answers the default room.
 	summary string
+	// projects answers GET /api/projects when set; empty is a broker with the view off (404).
+	projects string
 }
 
 func newMakuBroker(t *testing.T) *makuBroker {
@@ -132,6 +134,12 @@ func newMakuBroker(t *testing.T) *makuBroker {
 					return
 				}
 				http.NotFound(w, r)
+			case r.URL.Path == "/api/projects":
+				if b.projects == "" {
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = w.Write([]byte(b.projects))
 			case r.URL.Path == "/api/rooms":
 				if b.access != "" {
 					w.Header().Set("X-Rooms-Access", b.access)
@@ -1691,5 +1699,143 @@ func TestMakuStagesPrintsMergesByPathAndTheUnmergedShare(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
+	}
+}
+
+const projectIndex = `[{"id":"k3f7a2qz","title":"SSO for tenants\u001b[2J","url":"https://github.com/acme/platform/issues/412",` +
+	`"repository":"acme/platform","issue":412,"state":"open","repositories":2,"progress":{"done":3,"total":7},"needsYou":2,"open":4}]`
+
+func TestMakuProjects(t *testing.T) {
+	b := newMakuBroker(t)
+	b.projects = projectIndex
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"projects"}); err != nil {
+		t.Fatal(err)
+	}
+	if b.query != "/api/projects?" {
+		t.Fatalf("query %q", b.query)
+	}
+	for _, want := range []string{"Projects · 1 open · 2 need you", "PROJECT", "SSO for tenants", "3/7", "k3f7a2qz"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the index lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.ContainsRune(out.String(), '\x1b') {
+		t.Fatalf("a title's escape sequence reached the terminal: %q", out)
+	}
+
+	out.Reset()
+	if err := r.Run(t.Context(), []string{"projects", "--closed", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	if b.query != "/api/projects?closed=1" || strings.TrimSpace(out.String()) != projectIndex {
+		t.Fatalf("query %q, out %q", b.query, out)
+	}
+
+	b.projects = ""
+	if err := r.Run(t.Context(), []string{"projects"}); err == nil || !strings.Contains(err.Error(), "human.projects.enabled") {
+		t.Fatalf("the view off: %v", err)
+	}
+	if err := r.Run(t.Context(), []string{"projects", "extra"}); err == nil || !strings.Contains(err.Error(), "projects [--closed]") {
+		t.Fatalf("an argument: %v", err)
+	}
+}
+
+func TestMakuProjectFilters(t *testing.T) {
+	b := newMakuBroker(t)
+	r, _ := configured(t, b)
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"rooms by id", []string{"rooms", "--project", "k3f7a2qz"}, "/api/rooms?project=k3f7a2qz"},
+		{"rooms by the umbrella", []string{"rooms", "--project", "acme/platform#412", "--mine"}, "/api/rooms?mine=1&project=acme%2Fplatform%23412"},
+		{"rooms by the umbrella's URL", []string{"rooms", "--project", "https://github.com/acme/platform/issues/412"},
+			"/api/rooms?project=https%3A%2F%2Fgithub.com%2Facme%2Fplatform%2Fissues%2F412"},
+		{"needs by id", []string{"needs", "--project", "k3f7a2qz", "--since", "2026-12-16T10:00:00Z"}, "/api/needs?project=k3f7a2qz&since=2026-12-16T10%3A00%3A00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := r.Run(t.Context(), tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if b.query != tc.want {
+				t.Fatalf("query %q, want %q", b.query, tc.want)
+			}
+		})
+	}
+	for _, cmd := range []string{"rooms", "needs"} {
+		b.query = ""
+		err := r.Run(t.Context(), []string{cmd, "--project", "SSO for tenants"})
+		if err == nil || !strings.Contains(err.Error(), "--project") || b.query != "" {
+			t.Fatalf("%s with a spelling that is none: %v, query %q", cmd, err, b.query)
+		}
+	}
+}
+
+func TestTerminalStartFilesIntoAProject(t *testing.T) {
+	const project = `"project":{"id":"k3f7a2qz","title":"SSO for tenants","url":"https://github.com/acme/platform/issues/412","repository":"acme/platform","issue":412}`
+	for _, tc := range []struct {
+		name string
+		link string
+		want string
+	}{
+		{"linked", "linked", "Linked https://github.com/acme/web/issues/42 under acme/platform#412"},
+		{"the link failed: the issue stays filed", "project_link_failed",
+			"Not linked (project_link_failed): add https://github.com/acme/web/issues/42 as a sub-issue of https://github.com/acme/platform/issues/412 by hand"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newMakuBroker(t)
+			var paths []string
+			var bodies []map[string]any
+			b.handoff = func(path string, raw []byte) (int, string) {
+				paths = append(paths, path)
+				var m map[string]any
+				_ = json.Unmarshal(raw, &m)
+				bodies = append(bodies, m)
+				switch path {
+				case "/api/handoffs":
+					return http.StatusOK, `{"apiVersion":"handoff/v1","id":"h1234567890","text":"Handoff h1234567890","ready":true,"workflow":"standard","budget":5.10,` +
+						`"repository":"acme/web","title":"docs: fix dead install link","body":"## What is wrong\nDead link.",` + project + `}`
+				case "/api/handoffs/h1234567890/check":
+					return http.StatusOK, `{"id":"h1234567890","hash":"sha256:` + strings.Repeat("a", 64) + `","canStart":true,"linked":true,"workflow":"standard",` +
+						`"repository":"acme/web","title":"docs: fix dead install link","body":"## What is wrong\nDead link.",` + project + `,` +
+						`"activeChoice":{"name":"standard","ceilingUSD":5.10,"path":["implementer","reviewer","CI","merge gate"]},` +
+						`"plan":{"repository":"acme/web","budget":{"ceilingUSD":5.10},"issues":[{"index":1,"title":"docs: fix dead install link","body":"## What is wrong\nDead link."}]}}`
+				case "/api/handoffs/h1234567890/links":
+					return http.StatusOK, `{` + project + `,"repository":"acme/web","issues":[{"issue":42,"link":"` + tc.link + `"}]}`
+				}
+				return http.StatusNotFound, `{"error":"not_found"}`
+			}
+			r, out := configured(t, b)
+			r.Ask = func(string) (bool, error) { return true, nil }
+			r.FileIssue = func(_ context.Context, repo, _, _ string) (string, error) {
+				return "https://github.com/" + repo + "/issues/42", nil
+			}
+			r.AddLabel = func(context.Context, string, int, string) error { return nil }
+			r.LabelIssue = func(context.Context, string, int, string) error { return nil }
+
+			if err := r.Run(t.Context(), []string{"start", "--project", "acme/platform#412", "fix the dead install link"}); err != nil {
+				t.Fatalf("maku start: %v", err)
+			}
+			if want := []string{"/api/handoffs", "/api/handoffs/h1234567890/check", "/api/handoffs/h1234567890/links"}; !slices.Equal(paths, want) {
+				t.Fatalf("paths %v, want %v", paths, want)
+			}
+			if bodies[0]["project"] != "acme/platform#412" || fmt.Sprint(bodies[2]["issues"]) != "[42]" {
+				t.Fatalf("bodies %v", bodies)
+			}
+			for _, want := range []string{"Project: SSO for tenants (acme/platform#412)", tc.want, "Filed and started https://github.com/acme/web/issues/42"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("the output lacks %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+
+	b := newMakuBroker(t)
+	r, _ := configured(t, b)
+	if err := r.Run(t.Context(), []string{"start", "--project", "SSO for tenants", "fix the dead install link"}); err == nil ||
+		!strings.Contains(err.Error(), "--project") {
+		t.Fatalf("a spelling that is none: %v", err)
 	}
 }

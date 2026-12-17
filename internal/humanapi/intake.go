@@ -222,7 +222,10 @@ type intakeArgs struct {
 	Ceiling    float64  `json:"ceiling"`
 	// Draft marks a handoff created via deterministic draft-submit (handoff({issues})), so its
 	// continuation and validation stay deterministic (zero broker LLM call) and allow private repos.
-	Draft     bool         `json:"draft,omitempty"`
+	Draft bool `json:"draft,omitempty"`
+	// Project is the id of the maku project a handoff files into, resolved by handoff before it
+	// is stored here. Never taken from intake_plan's caller.
+	Project   string       `json:"project,omitempty"`
 	Plan      *intake.Plan `json:"plan,omitempty"`
 	Hash      string       `json:"hash,omitempty"`
 	Candidate *intake.Plan `json:"candidate,omitempty"`
@@ -334,6 +337,9 @@ func (s *Server) intakePlanTool(ctx context.Context, p authn.Principal, args jso
 	var a intakeArgs
 	if mcpwire.DecodeArgs(args, &a) != nil {
 		return nil, toolError("invalid_arguments: text is required, and no field outside the schema is taken")
+	}
+	if a.Project != "" {
+		return nil, toolError("invalid_arguments: project is handoff's argument")
 	}
 	if err := a.check(p); err != nil {
 		return nil, err

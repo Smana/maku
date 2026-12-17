@@ -11,7 +11,7 @@ import {
 } from "./rooms-table";
 import { mountShell } from "./shell";
 import type { ThemeController } from "./theme";
-import { addTaskRepositories, newTaskForm, offerServedRepositories } from "./newtask";
+import { addTaskRepositories, newTaskForm, offerServedRepositories, prefillTaskProject } from "./newtask";
 
 // The rooms table's rows, order and cells live in rooms-table.ts. They stay importable from here.
 export {
@@ -204,6 +204,13 @@ export async function listRooms(app: HTMLElement, get: typeof fetch = fetch, fil
       taskForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
     }
   };
+  // The project page's New task link lands here: ?new=1 opens the form, and into=<id> names the
+  // project its issues are filed under. into is not project, which filters the list.
+  if (params.get("new") === "1") {
+    addTask.click();
+    const into = params.get("into");
+    if (into) void prefillTaskProject(taskForm, into, get);
+  }
   // The advanced path, behind More beside New task: a room tied to no issue, driven by you.
   const more = moreMenu(() => {
     taskForm.hidden = true;

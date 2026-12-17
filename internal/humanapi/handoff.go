@@ -65,6 +65,7 @@ type handoffArgs struct {
 	Candidates []string            `json:"candidates"`
 	Evidence   []string            `json:"evidence"`
 	Issues     []handoffDraftIssue `json:"issues,omitempty"`
+	Project    string              `json:"project"`
 	OnBehalfOf string              `json:"on_behalf_of"`
 	Ceiling    float64             `json:"ceiling"`
 }
@@ -76,6 +77,7 @@ func (a handoffArgs) toIntakeArgs() intakeArgs {
 		Context:    a.Context,
 		Candidates: a.Candidates,
 		Evidence:   a.Evidence,
+		Project:    a.Project,
 		OnBehalfOf: a.OnBehalfOf,
 		Ceiling:    a.Ceiling,
 	}
@@ -106,8 +108,8 @@ func (a handoffArgs) check(p authn.Principal) error {
 	if len(a.ID) > 128 || strings.TrimSpace(a.ID) == "" {
 		return toolError("invalid_arguments: id is a handoff identifier")
 	}
-	if a.Text != "" || a.Repository != "" || a.Context != "" || len(a.Candidates) > 0 || len(a.Evidence) > 0 {
-		return toolError("invalid_arguments: a continuation takes id with answer or acceptRest")
+	if a.Text != "" || a.Repository != "" || a.Context != "" || len(a.Candidates) > 0 || len(a.Evidence) > 0 || a.Project != "" {
+		return toolError("invalid_arguments: a continuation takes id with answer or acceptRest; its project is the one it began with")
 	}
 	hasAnswer := strings.TrimSpace(a.Answer) != ""
 	if hasAnswer == a.AcceptRest {
@@ -132,6 +134,7 @@ type handoffResult struct {
 	Ready      bool             `json:"ready"`
 	Workflow   string           `json:"workflow"`
 	Budget     float64          `json:"budget"`
+	Project    *handoffProject  `json:"project,omitempty"`
 }
 
 // WorkflowChoice describes one workflow offered by the catalogue for a handoff plan.
@@ -160,6 +163,7 @@ type handoffDraft struct {
 	WorkflowChoices []WorkflowChoice `json:"workflowChoices,omitempty"`
 	DefaultChoice   *WorkflowChoice  `json:"defaultChoice,omitempty"`
 	ActiveChoice    *WorkflowChoice  `json:"activeChoice,omitempty"`
+	Project         *handoffProject  `json:"project,omitempty"`
 }
 
 type handoffChecked struct {
@@ -173,6 +177,7 @@ type handoffChecked struct {
 	Repository      string           `json:"repository"`
 	WholePlans      bool             `json:"wholePlans,omitempty"`
 	Issues          []handoffIssue   `json:"issues,omitempty"`
+	Project         *handoffProject  `json:"project,omitempty"`
 }
 
 // newHandoffChecked is the one checked view both handoff_check (MCP) and POST
@@ -192,6 +197,7 @@ func newHandoffChecked(checked planChecked, draft handoffDraft) handoffChecked {
 		Repository:      draft.Repository,
 		WholePlans:      draft.WholePlans,
 		Issues:          draft.Issues,
+		Project:         draft.Project,
 	}
 }
 
@@ -226,6 +232,7 @@ var handoffSchema = json.RawMessage(`{"type":"object","additionalProperties":fal
 	`"acceptRest":{"type":"boolean"},` +
 	`"repository":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},` +
 	`"context":{"type":"string","maxLength":4096},` +
+	`"project":{"type":"string","minLength":1,"maxLength":512},` +
 	`"candidates":{"type":"array","maxItems":20,"items":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}},` +
 	`"evidence":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":280}},` +
 	`"issues":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object","additionalProperties":false,` +
@@ -271,6 +278,27 @@ func (s *Server) handoffTool(ctx context.Context, p authn.Principal, args json.R
 	if err := a.check(p); err != nil {
 		return nil, err
 	}
+	if a.Project != "" {
+		// Before the planner runs or a row is stored: the project is one this caller may file into.
+		id, err := s.handoffProjectID(ctx, p, a.Project)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.handoffProjectFor(ctx, p, id, a.Repository); err != nil {
+			return nil, err
+		}
+		a.Project = id
+	}
+	out, err := s.handoffPlan(ctx, p, a)
+	if err != nil {
+		return nil, err
+	}
+	return s.handoffWithProject(ctx, p, a, out)
+}
+
+// handoffPlan is handoff once its arguments are checked and its project is an id: it begins a
+// plan from text or from compiled issues, or continues a stored one.
+func (s *Server) handoffPlan(ctx context.Context, p authn.Principal, a handoffArgs) (any, error) {
 	now := s.handoffNow()
 	surface := intake.SurfaceSession
 	if p.Sponsored {
@@ -1221,6 +1249,12 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 	if err != nil {
 		return planChecked{}, handoffDraft{}, err
 	}
+	// Every check and every start comes through here: the project is resolved again, so an
+	// umbrella closed since the handoff, or a caller who lost sight of it, files nothing.
+	project, err := s.handoffProjectFor(ctx, p, storedArgs.Project, base.Repository)
+	if err != nil {
+		return planChecked{}, handoffDraft{}, err
+	}
 	if !storedArgs.Draft && s.Intake == nil {
 		return planChecked{}, handoffDraft{}, toolError(noPlannerLine)
 	}
@@ -1351,6 +1385,7 @@ func (s *Server) handoffCheckFor(ctx context.Context, p authn.Principal, id stri
 		WorkflowChoices: workflowChoices,
 		DefaultChoice:   defaultChoice,
 		ActiveChoice:    activeChoice,
+		Project:         project,
 	}
 	if len(plan.Issues) > 0 {
 		draft.Title = plan.Issues[0].Title
@@ -1421,6 +1456,9 @@ type handoffStartIssue struct {
 	Issue  int      `json:"issue"`
 	URL    string   `json:"url"`
 	Labels []string `json:"labels"`
+	// Link is the issue's link under the handoff's project: linked or project_link_failed.
+	// Absent when the handoff names no project.
+	Link string `json:"link,omitempty"`
 }
 
 type handoffStartResponse struct {
@@ -1430,6 +1468,10 @@ type handoffStartResponse struct {
 	Labels     []string            `json:"labels"`
 	Viewer     string              `json:"viewer"`
 	Issues     []handoffStartIssue `json:"issues,omitempty"`
+	// Link is the first issue's link; Project is the handoff's project, with the umbrella's URL
+	// to link an issue under it by hand. Both absent when the handoff names none.
+	Link    string          `json:"link,omitempty"`
+	Project *handoffProject `json:"project,omitempty"`
 }
 
 // writeHandoffRefusal writes a JSON refusal {"error": code, "message": message} for the HTTP handoff routes.
@@ -1475,7 +1517,11 @@ func (s *Server) writeHandoffError(w http.ResponseWriter, err error) {
 		if prefix, _, ok := strings.Cut(msg, ":"); ok && prefix != "" && !strings.ContainsAny(prefix, " \t\n") {
 			code = prefix
 		}
-		writeHandoffRefusal(w, http.StatusBadRequest, code, msg)
+		status := http.StatusBadRequest
+		if st := handoffProjectStatus(te); st != 0 {
+			status = st
+		}
+		writeHandoffRefusal(w, status, code, msg)
 		return
 	}
 	s.log().Warn("handoff route failed", "err", err)
@@ -1829,6 +1875,7 @@ func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string,
 			Issue:  filed.Number,
 			URL:    filed.URL,
 			Labels: labels,
+			Link:   s.linkToProject(ctx, p, draft.Project, draft.Repository, filed.Number),
 		})
 	}
 	resp := handoffStartResponse{
@@ -1837,6 +1884,8 @@ func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string,
 		URL:        results[0].URL,
 		Labels:     results[0].Labels,
 		Viewer:     login,
+		Link:       results[0].Link,
+		Project:    draft.Project,
 	}
 	if len(results) > 1 {
 		resp.Issues = results

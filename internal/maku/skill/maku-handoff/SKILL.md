@@ -11,9 +11,8 @@ metadata:
 
 # Hand work to Maku
 
-Maku runs work you do not want to babysit (docs and bug fixes, side tasks, planned multi-PR
-features): sandboxed, reviewed and budgeted. Never hand off an unplanned change the user is editing
-now.
+Maku runs work you do not want to babysit (docs, bug fixes, side tasks, planned multi-PR features):
+sandboxed, reviewed and budgeted. Never hand off an unplanned change the user is editing now.
 
 ## How to speak
 
@@ -78,6 +77,9 @@ Every Maku tool answers with a block written for the developer.
    it says so; otherwise show the block and stop. Never reword the request to get past a refusal.
 
 Never apply a label, and never file anything without the developer answering the form.
+
+**Into a project:** only when the developer names a maku project, pass `project` (id, `owner/name#N` or umbrella URL) on the first `handoff` call.
+`start` links each filed issue under it. On `project_link_failed` the issue is filed: show the line.
 
 ## Follow it
 

@@ -127,6 +127,42 @@ describe("listRooms", () => {
       history.replaceState(null, "", "/");
     }
   });
+
+  it("opens New task on ?new=1 and names the project of into=<id>", async () => {
+    history.replaceState(null, "", "/?new=1&into=k3f7a2qz");
+    try {
+      const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(url);
+      const get = vi.fn(async (url: string) => {
+        if (isNav(url)) return new Response("", { status: 404 });
+        if (url === "/api/projects/k3f7a2qz") return new Response(JSON.stringify({ id: "k3f7a2qz", title: "SSO for tenants", state: "open" }), { status: 200 });
+        return new Response(JSON.stringify(url.startsWith("/api/rooms") ? [] : {}), { status: 200 });
+      });
+      const root = app();
+      await listRooms(root, get as unknown as typeof fetch);
+      const form = root.querySelector(".new-task") as HTMLElement;
+      expect(form.hidden).toBe(false);
+      expect(root.querySelector('button[data-act="new-task"]')?.getAttribute("aria-expanded")).toBe("true");
+      await vi.waitFor(() => expect(form.querySelector(".new-task-project")?.textContent).toContain("Project: SSO for tenants"));
+      // into is not the room list's filter: the list is not narrowed to the project.
+      expect(get.mock.calls.map((c) => String(c[0])).some((u) => u.startsWith("/api/rooms") && u.includes("project="))).toBe(false);
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("leaves New task closed without ?new=1, and asks for no project", async () => {
+    history.replaceState(null, "", "/?into=k3f7a2qz");
+    try {
+      const isNav = (url: string) => /^\/api\/(install|routines|policy\/repositories)$/.test(url);
+      const get = vi.fn(async (url: string) => isNav(url) ? new Response("", { status: 404 }) : new Response("[]", { status: 200 }));
+      const root = app();
+      await listRooms(root, get as unknown as typeof fetch);
+      expect((root.querySelector(".new-task") as HTMLElement).hidden).toBe(true);
+      expect(get.mock.calls.map((c) => String(c[0])).some((u) => u.startsWith("/api/projects"))).toBe(false);
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
 });
 
 describe("the room table", () => {

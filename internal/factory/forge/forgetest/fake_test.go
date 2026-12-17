@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -430,5 +431,39 @@ func TestFakeDefaultBranchHead(t *testing.T) {
 	f.SetFile("a.md", "y")
 	if h3, _ := f.DefaultBranchHead(t.Context()); h3 == h1 {
 		t.Fatal("head did not move when a file changed")
+	}
+}
+
+func TestFakeIssueID(t *testing.T) {
+	ctx := t.Context()
+	f := NewFake()
+	f.SetIssue(forge.Issue{Number: 7, ID: 9007, State: "OPEN"})
+	f.SetIssue(forge.Issue{Number: 8, State: "OPEN"}) // read through GraphQL: no numeric id
+	for _, tc := range []struct {
+		name   string
+		number int
+		want   int64
+		bad    bool
+	}{
+		{"a stored issue's id", 7, 9007, false},
+		{"an issue stored without an id", 8, 0, true},
+		{"an issue never stored", 9, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := f.IssueID(ctx, tc.number)
+			if (err != nil) != tc.bad || got != tc.want {
+				t.Fatalf("IssueID(%d) = %d, %v", tc.number, got, err)
+			}
+		})
+	}
+	created, err := f.CreateIssue(ctx, "docs: a", "body", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.IssueID(ctx, created.Number); err != nil || got != created.ID {
+		t.Fatalf("a created issue's id = %d, %v, want %d", got, err, created.ID)
+	}
+	if calls := f.Calls(); !slices.Contains(calls, "issue-id 7") {
+		t.Fatalf("calls = %v", calls)
 	}
 }

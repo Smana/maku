@@ -77,4 +77,9 @@ listed. When GitHub cannot be read, the page keeps the last answer and says how 
 - **Not a way in.** The trigger label on an umbrella is refused with a comment that points at its
   sub-issues.
 
+Work can also be filed straight into a project: a handoff that names one has its issues added
+under the umbrella when they are filed
+([File work into a project]({{< relref "/docs/use/repositories/projects.md#file-work-into-a-project" >}})).
+Naming a project changes where the issue is listed, never whether or how its task runs.
+
 To make one, see [Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}).
