@@ -248,6 +248,19 @@ func TestWritePermissions(t *testing.T) {
 	}
 }
 
+func TestValuesExcludeWrittenPoliciesFromCatalog(t *testing.T) {
+	for _, name := range goldens {
+		v, err := Values(inputs(t, name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := digMap(v, "mergePolicies.catalog")["exclude"]
+		if want := []any{"docs-links"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: mergePolicies.catalog.exclude = %#v, want %#v", name, got, want)
+		}
+	}
+}
+
 // The values file names its images by digest, every one of them.
 func TestValuesPinImages(t *testing.T) {
 	in := inputs(t, "generic")
