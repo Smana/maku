@@ -463,7 +463,7 @@ func questionTable() []Question {
 		{ID: "network.mode", Prompt: "The network policies: kubernetes (NetworkPolicy) or cilium", Kind: KindString, Default: fixed("kubernetes"),
 			Keys: []string{"maku.networkPolicies.mode"}, Values: at("maku.networkPolicies.mode")},
 		// Models (IN7: Models, D7).
-		{ID: "models.provider", Prompt: "The model provider (openai, anthropic, zai, mistral, moonshot, custom)", Kind: KindString,
+		{ID: "models.provider", Prompt: "The model provider (openai, anthropic, zai, mistral, moonshot, gemini, deepseek, custom)", Kind: KindString,
 			Default: fixed("anthropic"), Keys: []string{"maku-gateway.providers"},
 			Values: func(v any, a Answers) map[string]any {
 				p := map[string]any{"preset": str(v), "existingSecret": defaultStr(a, "models.secret", "model-provider"), "key": defaultStr(a, "models.key", "apiKey")}

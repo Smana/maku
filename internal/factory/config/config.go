@@ -1714,18 +1714,20 @@ func models() []string {
 // (ai-native-ref's agent-gateway moonshot.yaml and mistral.yaml), which a by-model meter prices.
 type providerModel struct{ tier, served, provider string }
 
-// providerModels are the provider aliases (v3 F15, D9). Moonshot processes in China, Mistral in
-// the EU and Gemini on Google's terms: each serves public data only, so loops models, workflows
-// models and a judge name them, and only a public task is given one.
+// providerModels are the provider aliases (v3 F15, D9). Moonshot and DeepSeek process in China,
+// Mistral in the EU and Gemini on Google's terms: each serves public data only, so loops models,
+// workflows models and a judge name them, and only a public task is given one.
 func providerModels() map[string]providerModel {
-	// The served ids are ai-native-ref's agent-gateway model aliases (moonshot, mistral, and gcp-0's
-	// vertex), copied: when a backend pins another model, change both together.
+	// The served ids are ai-native-ref's agent-gateway model aliases (moonshot, mistral, gcp-0's
+	// vertex, and deepseek), copied: when a backend pins another model, change both together.
 	return map[string]providerModel{
-		"kimi-frontier":    {"frontier", "k3.1-pro", "moonshot"},
-		"mistral-standard": {"standard", "mistral-medium-2604", "mistral"},
-		"mistral-light":    {"light", "mistral-small-2603", "mistral"},
-		"gemini-standard":  {"standard", "gemini-4-neon", "vertex"},
-		"gemini-light":     {"light", "gemini-4-hydrogen", "vertex"},
+		"kimi-frontier":     {"frontier", "k3.1-pro", "moonshot"},
+		"mistral-standard":  {"standard", "mistral-medium-2604", "mistral"},
+		"mistral-light":     {"light", "mistral-small-2603", "mistral"},
+		"gemini-standard":   {"standard", "gemini-4-neon", "vertex"},
+		"gemini-light":      {"light", "gemini-4-hydrogen", "vertex"},
+		"deepseek-standard": {"standard", "deepseek-v4-pro", "deepseek"},
+		"deepseek-light":    {"light", "deepseek-flash", "deepseek"},
 	}
 }
 

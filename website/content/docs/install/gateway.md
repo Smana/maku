@@ -178,6 +178,7 @@ sets it (<why>); use preset custom to own it`. No value can rewrite `model`: eac
 | `mistral` | `api.mistral.ai`, `/v1/chat/completions` | `reasoning_effort: "none"`: agentgateway 1.6 and 1.7 cannot parse the list `content` Mistral's reasoning answers with (a 502) | no |
 | `moonshot` | `api.kimi.ai`, `/coding/v1/chat/completions` (the Kimi Code plan's host) | `temperature: 1` and no `top_p`: K3.1 Pro fixes both | every model: `reasoning_content` spends `max_tokens` first |
 | `gemini` | `generativelanguage.googleapis.com`, `/v1beta/openai/chat/completions` (the Gemini API, an AI Studio key) | nothing | every model: Gemini 4 cannot stop thinking |
+| `deepseek` | `api.deepseek.com`, `/chat/completions` | nothing | every model: `deepseek-flash` and `deepseek-v4-pro` think by default |
 | `vertex` | native Vertex AI: `projectId` and `region`, no key ([Gemini on Vertex AI](#gemini-on-vertex-ai)) | `thinking_config` from `reasoning_effort`: agentgateway 1.6 sends Gemini 4 a `thinkingBudget`, which it refuses with a 400 | every model |
 | `custom` | your `host`, `port`, `path`, `tls` | only yours | no |
 

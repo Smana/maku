@@ -68,6 +68,16 @@ gemini:
   fields: {}
   # Gemini 4 cannot stop thinking.
   alwaysReasons: ["*"]
+deepseek:
+  # DeepSeek's OpenAI-compatible Chat Completions endpoint. Both deepseek-flash and deepseek-v4-pro
+  # think by default (and ignore temperature/penalties in thinking mode), so alwaysReasons blocks
+  # the 64-token classifier.
+  provider: custom
+  host: api.deepseek.com
+  port: 443
+  path: /chat/completions
+  fields: {}
+  alwaysReasons: ["*"]
 vertex:
   # Vertex AI, native: agentgateway turns Chat Completions into generateContent on the region's host
   # (mgw.vertexHost) and carries each thought signature inside the tool call's id, so any caller that

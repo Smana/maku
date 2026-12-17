@@ -361,5 +361,26 @@ out="$(render "${minimal[@]}" "${trc[@]}" --set networkPolicy.mode=cilium)"
 yeq 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[] | select(.toPorts[0].ports[0].port == "4317") | .toEndpoints[0].matchLabels."k8s:app.kubernetes.io/name"] | join(",")' 'trace-collector' 'tracing: CiliumNetworkPolicy opens the collector on 4317 only'
 rejects 'tracing without collector pod labels' 'tracing.collector.podLabels' "${minimal[@]}" --set tracing.backendRef.name=trace-collector --set tracing.backendRef.namespace=observability
 
+# ---- DeepSeek: the deepseek preset
+ds=(--set providers.deepseek.preset=deepseek --set providers.deepseek.existingSecret=agents-deepseek-api-key)
+dsal=(--set aliases.public.deepseek-standard.provider=deepseek --set aliases.public.deepseek-standard.model=deepseek-v4-pro \
+  --set aliases.public.deepseek-light.provider=deepseek --set aliases.public.deepseek-light.model=deepseek-flash)
+rejects 'deepseek without existingSecret (D14)' 'providers.deepseek.existingSecret is required' "${minimal[@]}" --set providers.deepseek.preset=deepseek
+rejects 'an endpoint on deepseek' 'providers.deepseek.host: only preset custom takes an endpoint' "${minimal[@]}" "${ds[@]}" --set providers.deepseek.host=x.test
+rejects 'a classifier on deepseek (thinks by default)' 'clients.classifier: deepseek/deepseek-flash always reasons' \
+  "${minimal[@]}" "${ds[@]}" --set clients.classifier.enabled=true --set clients.classifier.provider=deepseek --set clients.classifier.model=deepseek-flash
+out="$(render "${minimal[@]}" "${ds[@]}" "${dsal[@]}" \
+  --set-json 'modelCatalog.prices.deepseek-flash={"input": 0.30, "output": 1.20, "cacheRead": 0.006}' \
+  --set-json 'modelCatalog.prices.deepseek-v4-pro={"input": 1.32, "output": 3.96, "cacheRead": 0.044}')"
+yeq "$(be deepseek-deepseek-light) | .spec.ai.provider.custom.providerOverride + \" \" + .spec.ai.provider.host + \":\" + (.spec.ai.provider.port | tostring) + .spec.ai.provider.custom.formats[0].path + \" \" + .spec.policies.auth.secretRef.name" \
+  'deepseek api.deepseek.com:443/chat/completions agents-deepseek-api-key' 'the deepseek preset: OpenAI-compatible endpoint and its key'
+yeq "$(be deepseek-deepseek-standard) | .spec.policies.ai.modelAliases.\"deepseek-standard\"" 'deepseek-v4-pro' 'deepseek-standard maps to deepseek-v4-pro'
+yeq "$(be deepseek-deepseek-light) | .spec.policies.ai.modelAliases.\"deepseek-light\"" 'deepseek-flash' 'deepseek-light maps to deepseek-flash'
+cat="$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-model-catalog") | .data."catalog.json"' - <<<"$out")"
+[[ "$(jq -c '.providers.deepseek.models."deepseek-flash".rates' <<<"$cat")" == '{"cacheRead":"0.006","input":"0.30","output":"1.20"}' ]] \
+  || { echo "FAIL: deepseek prices key under deepseek (got: $cat)" >&2; fail=1; }
+out="$(render "${minimal[@]}" "${ds[@]}" "${dsal[@]}" --set networkPolicy.mode=cilium)"
+yeq "select(.kind == \"CiliumNetworkPolicy\") | [.spec.egress[] | .toFQDNs[]?.matchName] | join(\",\")" 'api.deepseek.com,stub.models.svc.cluster.local' 'mode cilium: deepseek dials api.deepseek.com'
+
 [[ $fail == 0 ]] || exit 1
 echo "maku-gateway chart render checks passed"
