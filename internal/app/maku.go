@@ -1398,7 +1398,7 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	if repoName == "" {
 		repoName = card.Repository
 	}
-	link := func(urls []string) { r.linkToProject(ctx, c, h.ID, checked.Project, repoName, urls) }
+	link := func(urls []string) { r.linkToProject(ctx, c, planID, checked.Project, repoName, urls) }
 	if whole {
 		return r.startWholePlan(ctx, checked, repoName, fileIssue, addLabel, labelIssue, link)
 	}
