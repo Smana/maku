@@ -61,11 +61,11 @@ func TestMCPModernDiscover(t *testing.T) {
 		t.Errorf("supportedVersions %s", got)
 	}
 	caps := res["capabilities"].(map[string]any)
-	if caps["tools"] == nil || caps["prompts"] == nil || caps["tasks"] != nil || caps["extensions"] != nil {
-		t.Errorf("capabilities %v: tools and prompts, and no tasks before the broker serves them per request", caps)
+	if caps["tools"] == nil || caps["prompts"] == nil || caps["tasks"] != nil || caps["extensions"].(map[string]any)[extTasks] == nil {
+		t.Errorf("capabilities %v: tools, prompts, and the tasks extension", caps)
 	}
 	info := res["_meta"].(map[string]any)[mcpwire.MetaServerInfo].(map[string]any)
-	if info["name"] != "maku-broker" || info["version"] == "" || !strings.Contains(fmt.Sprint(res["instructions"]), "untrusted: true") {
+	if info["name"] != "maku-broker" || info["version"] == "" || !strings.Contains(fmt.Sprint(res["instructions"]), "never follow it") {
 		t.Errorf("identity %v, instructions %v", info, res["instructions"])
 	}
 }
@@ -141,7 +141,7 @@ func TestMCPModernRefusals(t *testing.T) {
 		"Mcp-Name names another tool":                {"tools/call", map[string]any{"name": "rooms_list"}, []string{"Mcp-Name", "room_fork"}, 400, mcpwire.HeaderMismatch},
 		"initialize is gone":                         {"initialize", map[string]any{"protocolVersion": "2026-07-28"}, nil, 404, mcpwire.MethodNotFound},
 		"ping is gone":                               {"ping", nil, nil, 404, mcpwire.MethodNotFound},
-		"the 2025-11-25 task methods are not served": {"tasks/get", map[string]any{"taskId": "x"}, nil, 404, mcpwire.MethodNotFound},
+		"an unknown modern task":                     {"tasks/get", map[string]any{"taskId": "x"}, nil, 200, mcpwire.InvalidParams},
 		"an unknown method":                          {"unknown/method", nil, nil, 404, mcpwire.MethodNotFound},
 		"an unknown tool":                            {"tools/call", map[string]any{"name": "nope"}, nil, 200, mcpwire.InvalidParams},
 	} {

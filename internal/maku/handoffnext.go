@@ -97,7 +97,7 @@ const (
 	nextGaveUp   = "stop: tell the developer in one line that Maku's planner failed twice (%s), that nothing was filed, and that they can run the same handoff again in a minute. Do not reword their request and do not file anything yourself"
 	nextDoctor   = "tell the developer Maku could not be reached, that nothing was filed, and to run `maku doctor` in a terminal: it names the fix. Do not retry on your own"
 	nextQuestion = "ask the developer this one question now, with its recommendation, and show nothing else of this draft: it is not final. Add no question of your own and do not answer it yourself. " +
-		"In a question tool, offer two options, the recommendation and \"Accept the rest\": they can always type their own answer. " +
+		"If your client can ask a multiple-choice question, offer two options, the recommendation and \"Accept the rest\": they can always type their own answer; otherwise ask in plain text. " +
 		"Then call handoff with {\"id\":\"%s\",\"answer\": their words exactly as typed}, or with {\"id\":\"%s\",\"acceptRest\":true} when they accept the rest"
 	nextStart = "show the plan above as it is, then call start with {\"id\":\"%s\"} in this same turn. Do not ask the developer whether to start: " +
 		"start opens their form, and nothing is filed until they answer it"

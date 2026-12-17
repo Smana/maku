@@ -489,7 +489,7 @@ uout="$(helm template af . -n maku -f values-demo.yaml "${img[@]}" --set demo.gi
 yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml"' - <<<"$uout" >"$tmp/usd-config.yaml"
 yq -e '.runs.gatewayIdentity and .meter.url == "http://vmsingle.metrics.svc.cluster.local:8428" and .meter.prices."stub-default".input == 1000' "$tmp/usd-config.yaml" >/dev/null 2>&1 ||
   { echo "FAIL: the USD proof's factory config lacks its identity, meter or prices" >&2; fail=1; }
-(cd ../.. && CHART_DEMO_FACTORY_CONFIG="$tmp/usd-config.yaml" go test -count=1 -run TestRenderedDemoChartConfigParses ./internal/factory/config >"$tmp/parse-usd.log" 2>&1) ||
+(cd ../.. && CHART_FACTORY_CONFIG="$tmp/usd-config.yaml" go test -count=1 -run TestRenderedChartConfigParses ./internal/factory/config >"$tmp/parse-usd.log" 2>&1) ||
   { echo "FAIL: the USD proof's factory config does not parse:" >&2; cat "$tmp/parse-usd.log" >&2; fail=1; }
 [[ "$(yq ea 'select(.kind == "ConfigMap" and .metadata.name == "model-gateway-model-catalog") | .data."catalog.json" | from_yaml | .providers.stub.models | keys | sort | join(",")' - <<<"$uout")" == "stub-default,stub-frontier,stub-light" ]] ||
   { echo "FAIL: the USD proof's catalog does not price every model the stub provider serves" >&2; fail=1; }

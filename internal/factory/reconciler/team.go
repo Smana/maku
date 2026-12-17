@@ -118,6 +118,7 @@ func (r *Reconciler) verifierSpec(cfg *config.Config, t *v1alpha1.Task, role str
 	}
 	s.Role, s.Persona, s.TaskText, s.TaskURL, s.BaseRef = runRole, role, "", t.Status.PullRequest.URL, "agent/"+t.Name
 	s.MaxTokens = runCapTokens(cfg, t, runRole) // #475: a reviewer admitted on a partial remainder is capped at it
+	s.MaxMicroUSD = runCapMicroUSD(t, runRole)
 	r.withChecks(cfg, &s, t)
 	if runRole == "reviewer" { // "on a different tier from the implementer where possible" (§3); R47
 		s.Tier = otherTier(t.Spec.Budget.Tier)
@@ -166,6 +167,7 @@ func (r *Reconciler) startReviewOnly(ctx context.Context, cfg *config.Config, t 
 	s.TaskURL = pr.URL
 	s.BaseRef = baseRef
 	s.MaxTokens = runCapTokens(cfg, t, "reviewer")
+	s.MaxMicroUSD = runCapMicroUSD(t, "reviewer")
 	r.withChecks(cfg, &s, t)
 	s.Tier = otherTier(t.Spec.Budget.Tier)
 	if tierCfg, ok := cfg.Tiers[s.Tier]; ok && tierCfg.Model != "" {
@@ -313,6 +315,10 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 	}
 	cur := current(t)
 	cur.Reason = reason
+	if envelope.ModelUnavailable(reason) { // D19, #943: the reviewer's provider refusal holds the task as the implementer's does
+		return r.holdForModel(ctx, cfg, t, reason)
+	}
+	clearModelHold(t)
 	stageRole := cmp.Or(cur.Persona, cur.Role)
 	isCustom := stageRole != "reviewer"
 	maxR := r.stageMaxRounds(cfg, t, stageRole)

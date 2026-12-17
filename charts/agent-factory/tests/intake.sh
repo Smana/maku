@@ -269,6 +269,8 @@ printf 'slack-app' >"$work/sponsored-client-id"
 kubectl -n "$NS" create secret generic e2e-broker-config \
   --from-file=client-id="$work/client-id" --from-file=roomctl-client-id="$work/roomctl-client-id" \
   --from-file=project-id="$work/project-id" --from-file=sponsored-client-id="$work/sponsored-client-id"
+kubectl -n "$NS" create secret generic agent-factory-oidc \
+  --from-literal=web-client-id=rooms-web --from-literal=cli-client-id=roomctl
 # The GitHub account link's OAuth client: never used, the link is seeded below.
 kubectl -n "$NS" create secret generic e2e-github-link --from-literal=client_id=Iv1.e2e-link \
   --from-literal=client_secret=e2e-throwaway-secret
@@ -307,6 +309,9 @@ k3d image import -c "$NAME" "ghcr.io/smana/maku-harness:$TAG"
 
 step "install the chart with images loaded into this cluster"
 openssl genrsa -out "$work/app.pem" 2048 2>/dev/null
+openssl genrsa -out "$work/agents-app.pem" 2048 2>/dev/null
+kubectl -n "$NS" create secret generic agent-factory-agents \
+  --from-literal=app_id=2 --from-file=private_key="$work/agents-app.pem"
 helm dependency build charts/agent-factory >/dev/null
 values=(-f charts/agent-factory/values-demo.yaml
   --set maku.e2e.unpinnedImages=true --set maku-factory.e2e.unpinnedImages=true
@@ -397,17 +402,12 @@ done
 jq -n --arg token "$(cat "$work/token")" '{access_token: $token, token_type: "Bearer"}' >"$work/config/maku/token.json"
 text='Document the verification command in README.md.'
 
-step "planner: one ranked g1 marker and its broker-owned hash"
-"$client" plan --text "$text" --repo owner/repo --out "$work/plan.json" >"$work/plan.out"
-old_hash=$(field hash "$work/plan.out")
-[[ $old_hash =~ ^sha256:[0-9a-f]{64}$ ]] || die "initial hash is invalid: $old_hash"
-assert_eq "$(field gaps "$work/plan.out")" 1 'initial gap count'
+step "planner: one ranked question and its recommendation"
+"$client" plan --text "$text" --repo owner/repo >"$work/plan.out"
+handoff=$(field id "$work/plan.out")
+[[ -n $handoff ]] || die 'initial handoff has no id'
+assert_eq "$(field question "$work/plan.out")" 'which command verifies the change?' 'initial question'
 assert_eq "$(field recommended "$work/plan.out")" 'task check' 'g1 recommendation'
-jq -e '.round == 1 and .gaps[0].id == "g1" and (.issues | length == 1)' "$work/plan.json" >/dev/null ||
-  die "initial plan is not round 1 with one g1 issue"
-body=$(jq -r '.issues[0].body' "$work/plan.json")
-assert_eq "$(grep -oF '[NEEDS CLARIFICATION:' <<<"$body" | wc -l | tr -d ' ')" 1 'initial clarification marker count'
-grep -qF '[NEEDS CLARIFICATION: g1 ' <<<"$body" || die 'the initial marker is not g1'
 
 step "planner: the plan came through the gateway's /clients/planner/v1, the model forced, the key the gateway's"
 # The stub records what each model call carried, its Authorization as a digest. Through the gateway
@@ -422,28 +422,25 @@ jq -e --arg auth "$key_digest" '.model == "stub-frontier" and .path == "/v1/chat
   .authorization == $auth and .reasoning_effort == "low" and .temperature == 0' <<<"$got" >/dev/null ||
   die "the provider did not receive the planner's call through the gateway: $got"
 
-step "planner: a candidate revision gets a new hash and no remaining gaps"
-jq '.issues[0].body |= (gsub("\\[NEEDS CLARIFICATION: g1 [^]]+\\]"; "task check") + "\n\n## Decisions\nD1 [g1]: run task check, because it verifies the change")' \
-  "$work/plan.json" >"$work/candidate.json"
-"$client" revise --text "$text" --repo owner/repo --plan "$work/plan.json" --candidate "$work/candidate.json" \
-  --hash "$old_hash" --out "$work/revised.json" >"$work/revised.out"
+step "planner: an answered handoff gets a new hash and no remaining gaps"
+"$client" revise --id "$handoff" --answer 'task check' --out "$work/revised.json" >"$work/revised.out"
 revised_hash=$(field hash "$work/revised.out")
-[[ $revised_hash =~ ^sha256:[0-9a-f]{64}$ && $revised_hash != "$old_hash" ]] ||
-  die "revision did not replace $old_hash with a valid new hash: $revised_hash"
+[[ $revised_hash =~ ^sha256:[0-9a-f]{64}$ ]] || die "revision has an invalid broker-owned hash: $revised_hash"
 assert_eq "$(field gaps "$work/revised.out")" 0 'revised gap count'
 assert_eq "$(field canStart "$work/revised.out")" true 'revised canStart'
 ! jq -e '.issues[].body | contains("[NEEDS CLARIFICATION:")' "$work/revised.json" >/dev/null ||
   die 'the revised plan retains a clarification marker'
+grep -qF 'D1 [g1]: task check' "$work/revised.json" || die 'the answer did not become a broker-owned Decision'
 
 step "planner: accept-the-rest is deterministic and spends no model call"
-"$client" plan --text "$text" --repo owner/repo --out "$work/fresh.json" >"$work/fresh.out"
-fresh_hash=$(field hash "$work/fresh.out")
+"$client" plan --text "$text" --repo owner/repo >"$work/fresh.out"
+fresh_handoff=$(field id "$work/fresh.out")
+[[ -n $fresh_handoff ]] || die 'fresh handoff has no id'
 curl_stub "$stub_url/__counts" >"$work/counts-before.json"
 assert_eq "$(jq -r '.planner' "$work/counts-before.json")" 2 'planner calls before accept-rest'
-"$client" accept-rest --plan "$work/fresh.json" --hash "$fresh_hash" --out "$work/final.json" >"$work/final.out"
+"$client" accept-rest --id "$fresh_handoff" --out "$work/final.json" >"$work/final.out"
 final_hash=$(field hash "$work/final.out")
-[[ $final_hash =~ ^sha256:[0-9a-f]{64}$ && $final_hash != "$fresh_hash" ]] ||
-  die "accept-rest did not replace $fresh_hash with a valid new hash: $final_hash"
+[[ $final_hash =~ ^sha256:[0-9a-f]{64}$ ]] || die "accept-rest has an invalid broker-owned hash: $final_hash"
 assert_eq "$(field gaps "$work/final.out")" 0 'accept-rest gap count'
 assert_eq "$(field canStart "$work/final.out")" true 'accept-rest canStart'
 curl_stub "$stub_url/__counts" >"$work/counts-after.json"
@@ -452,33 +449,10 @@ assert_eq "$(jq -r '.total' "$work/counts-after.json")" "$(jq -r '.total' "$work
 assert_eq "$(jq -r '.scoper' "$work/counts-after.json")" 0 'unexpected scoper calls in the planner phase'
 grep -qF 'A1 [g1]: assumed task check' "$work/final.json" || die 'accept-rest did not record its A1 assumption'
 
-step "planner: the final plan revalidates, while issue_draft refuses a marker"
-"$client" accept-rest --plan "$work/final.json" --hash "$final_hash" --out "$work/checked.json" >"$work/checked.out"
+step "planner: the final handoff revalidates without another model call"
+"$client" accept-rest --id "$fresh_handoff" --out "$work/checked.json" >"$work/checked.out"
 assert_eq "$(field hash "$work/checked.out")" "$final_hash" 'unchanged final plan hash'
-assert_eq "$(field gaps "$work/checked.out")" 0 'final plan-check gap count'
-
-jq -n '{jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"intake-e2e-shell",version:"1"}}}' \
-  >"$work/mcp-init.json"
-curl -fsS --config "$work/curl-token.conf" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' --data-binary @"$work/mcp-init.json" \
-  "$E2E_BROKER_URL/mcp" >"$work/mcp-init.out"
-jq -e '.result.protocolVersion == "2025-06-18"' "$work/mcp-init.out" >/dev/null || {
-  cat "$work/mcp-init.out" >&2; die 'MCP initialization for issue_draft failed';
-}
-printf '%s' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >"$work/mcp-notify.json"
-status=$(curl -sS -o /dev/null -w '%{http_code}' --config "$work/curl-token.conf" \
-  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-  --data-binary @"$work/mcp-notify.json" "$E2E_BROKER_URL/mcp")
-assert_eq "$status" 202 'MCP initialized notification status'
-jq -n --arg repo owner/repo --arg title "$(jq -r '.issues[0].title' "$work/fresh.json")" \
-  --arg body "$(jq -r '.issues[0].body' "$work/fresh.json")" \
-  '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"issue_draft",arguments:{repo:$repo,title:$title,body:$body}}}' \
-  >"$work/mcp-draft.json"
-curl -fsS --config "$work/curl-token.conf" -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-06-18' \
-  --data-binary @"$work/mcp-draft.json" "$E2E_BROKER_URL/mcp" >"$work/mcp-draft.out"
-jq -e '.result.isError == true and (.result.content[0].text | contains("unresolved_marker"))' \
-  "$work/mcp-draft.out" >/dev/null || { cat "$work/mcp-draft.out" >&2; die 'issue_draft did not return unresolved_marker'; }
+assert_eq "$(field gaps "$work/checked.out")" 0 'final handoff-check gap count'
 curl_stub "$stub_url/__counts" >"$work/counts-final.json"
 assert_eq "$(jq -r '.planner' "$work/counts-final.json")" 2 'planner calls after final checks'
 
@@ -578,7 +552,7 @@ if jq -e --argjson status "$question_status_id" 'any(.[]; .id == $status)' "$wor
 fi
 room1=$(room_for_issue "$issue")
 "$client" status --room "$room1" >"$work/question-brief.out"
-assert_eq "$(field apiVersion "$work/question-brief.out")" 'brief/v1' 'room_brief API version'
+assert_eq "$(field apiVersion "$work/question-brief.out")" 'task/v1' 'task API version'
 assert_eq "$(field question.text "$work/question-brief.out")" \
   'Which command or observation proves the change is done?' 'structured scoper question'
 assert_eq "$(field question.recommended "$work/question-brief.out")" \

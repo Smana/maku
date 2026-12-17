@@ -33,11 +33,11 @@ func TestMCPToolList(t *testing.T) {
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if (tool.Execution != nil) != (tool.Name == "room_tail") || tool.Execution != nil && tool.Execution.TaskSupport != "optional" {
+		if (tool.Execution != nil) != (tool.Name == "room_tail" || tool.Name == "wait") || tool.Execution != nil && tool.Execution.TaskSupport != "optional" {
 			t.Errorf("%s: execution %+v", tool.Name, tool.Execution)
 		}
 	}
-	if want := []string{"task", "inbox", "handoff", "rooms_list", "room_tail", "room_fork", "notes"}; !slices.Equal(names, want) {
+	if want := []string{"start", "wait", "answer", "cancel", "task", "inbox", "handoff", "rooms_list", "room_tail", "room_fork", "notes"}; !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
 }

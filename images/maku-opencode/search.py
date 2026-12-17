@@ -116,6 +116,11 @@ def search(
                 seen.add(eid)
             if ev.get("kind") == "ActionEvent":
                 tool_calls += 1
+            elif ev.get("kind") == "UsageEvent":
+                usage = ev.get("usage") or {}
+                if isinstance(usage, dict):
+                    input_tokens += int(usage.get("input") or 0)
+                    output_tokens += int(usage.get("output") or 0)
             elif ev.get("kind") == "MessageEvent" and ev.get("source") == "agent":
                 parts = (ev.get("llm_message") or {}).get("content") or []
                 txt = " ".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text").strip()

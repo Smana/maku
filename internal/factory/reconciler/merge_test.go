@@ -1084,7 +1084,7 @@ func TestTheHandOffTextFollowsTheReason(t *testing.T) {
 	approvable := []string{"no_policy_matched", "patch_too_large", "policy_pending", "policy_absent", "no_approving_verdict",
 		"maintainer_approved", "approval_stale", "closes_parent", "auto_merge_cap", "class_paused", "file_not_allowed"}
 	byHand := []string{"not_agent_authored", "gate_path", "contract_modified", "not_owned", "steering_path", "upkeep_path", "foreign_trailer",
-		"not_mergeable", "changes_requested", "human_commit_in_pr", "head_unreported", "draft_pr", "draft_mode_mismatch"}
+		"not_mergeable", "human_commit_in_pr", "head_unreported", "draft_pr", "draft_mode_mismatch"}
 	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
 	var tk v1alpha1.Task
 	if err := g.c.Get(t.Context(), client.ObjectKey{Namespace: "agent-system", Name: "3buqdlot"}, &tk); err != nil {
@@ -1099,6 +1099,10 @@ func TestTheHandOffTextFollowsTheReason(t *testing.T) {
 				if got := strings.Contains(body, "approve this pull request"); got != want || got == strings.Contains(body, "bypass rules") {
 					t.Errorf("on=%t adopted=%t %s: %q", on, adopted, reason, body)
 				}
+			}
+			// D20.6: changes_requested says approve the current head again, never bypass rules.
+			if body := g.r.handOff(g.r.Cfg.Current(), &tk, "changes_requested", adopted).Body; !strings.Contains(body, "approves the current head again") || strings.Contains(body, "bypass rules") {
+				t.Errorf("on=%t adopted=%t changes_requested: %q", on, adopted, body)
 			}
 		}
 	}

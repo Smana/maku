@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -53,7 +54,9 @@ const makuUsage = `usage: maku <command>
   login                           sign in with the device flow
   doctor [--client <name>]        check the VPN, the CA, your login and your GitHub link, with the fix of each;
                                   --client adds what that coding client declared at initialize (forms, URL
-                                  mode, roots, prompts, protocol revision), or that it is not measured yet
+                                  mode, roots, prompts, protocol revision), or that it is not measured yet,
+                                  and checks its maku server entry, gh's sign-in and any skill or command
+                                  left from before maku's rename
   token                           print a valid access token, for scripts (task agent:run)
   status <room> [--json] [--after seq:N] [--format md|text]
                                   where a room stands: status, what needs you, notes
@@ -84,6 +87,8 @@ const makuUsage = `usage: maku <command>
                                   issue was deleted; --discard also closes its pull request, deletes its agent/<task>
                                   branch and closes its issue as not planned (a GitHub App cannot delete an issue).
                                   The task's owner or a maintainer of its repository only
+  approve <room>                  show the pull request's head and evidence, approve that exact head with your
+                                  gh login, and follow the task until it is merged or says why it cannot be
   start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>"
                                   plan a task through the broker, print the workflow card and issue, ask File and start?
                                   [y/N], and file and label it with your gh; --workflow is a maintainer's
@@ -194,11 +199,13 @@ const makuUsage = `usage: maku <command>
                                   plant an injection drill in the drill repository and hand its manifest to the
                                   factory, which scores it (docs/drills.md); a missing hook exits 2
   mcp [--advanced]                Maku's six tools on stdio, for a local coding agent (maku setup registers it);
-                                  --advanced also lists the rare tools
+                                  it stays connected when your login expires and signs you in from a tool
+                                  call; --advanced also lists the rare tools
   completion <bash|zsh|fish>      print a shell completion script: source <(maku completion bash)
   version                         print maku's build version
   setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]
                                   configure, sign in, register maku mcp as maku, install maku-handoff and /maku,
+                                  remove the factory-handoff skill and /factory command an older maku wrote,
                                   and run doctor --client, skipping what is already done; --print writes nothing
   fork <room> --at SEQ [--role R] [--pr URL] [--egress pypi,npm] [--note TEXT] [--approvals attended|unattended]
                                   a room of your own from events 1..SEQ, with an optional run; the
@@ -266,6 +273,12 @@ type Maku struct {
 	FileIssue  maku.IssueFiler
 	AddLabel   maku.Labeler
 	LabelIssue maku.Labeler
+	// Approve posts the developer's approval of a head (maku approve); nil is maku.GHApprove.
+	Approve func(ctx context.Context, repo string, pr int, head string) error
+
+	// GHAuth is doctor's `gh auth status` (the real CLI sets maku.GHAuthStatus); nil skips the gh
+	// check, so no test runs the developer's gh.
+	GHAuth func(ctx context.Context) error
 }
 
 // RunMaku runs one maku command (SP2 §8): its files under maku.Dir; a pre-v0.30.0 CLI's directory
@@ -285,7 +298,8 @@ func runMaku(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		_, _ = fmt.Fprintf(stderr, "maku: roomctl's config was not imported (%s): run maku configure and maku login if maku asks\n", maku.OneLine(err.Error()))
 	}
 	stream := httpx.NewStreaming(makuTimeout, nil) // a watch lasts as long as the developer wants it
-	return Maku{Dir: dir, HC: httpx.New(makuTimeout, nil), Stream: stream, Out: stdout, Err: stderr}.Run(ctx, args)
+	return Maku{Dir: dir, HC: httpx.New(makuTimeout, nil), Stream: stream, Out: stdout, Err: stderr,
+		GHAuth: maku.GHAuthStatus}.Run(ctx, args)
 }
 
 // flags parses args with fs, flags anywhere among the positional arguments, as
@@ -348,7 +362,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -454,6 +468,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.queue(ctx, c, args)
 	case "cancel":
 		return r.cancel(ctx, c, args)
+	case "approve":
+		return r.approve(ctx, c, args)
 	case "start":
 		return r.start(ctx, c, args)
 	case "retry":
@@ -702,6 +718,9 @@ func (r Maku) mcp(ctx context.Context, cfg maku.Config, tokPath string, args []s
 	}
 	relay := &maku.Relay{URL: cfg.URL, HC: r.HC, Token: maku.SharedToken(r.HC, cfg, tokPath), File: maku.GH, Issues: maku.GHIssues{}, FactoryLogin: cfg.FactoryLogin,
 		Label: maku.GHLabel, Unlabel: maku.GHUnlabel, ClassLabel: maku.GHAddLabel, Dir: r.Dir, Advanced: advanced, Log: slog.New(slog.NewTextHandler(hints, nil))}
+	if cfg.HumanMode != maku.HumanModeLocal { // a local broker takes no token: there is no sign-in
+		relay.Login = &maku.DeviceLogin{HC: r.HC, Config: cfg, TokenPath: tokPath}
+	}
 	return relay.Serve(ctx, in, r.Out)
 }
 
@@ -785,22 +804,20 @@ func (r Maku) runDoctor(ctx context.Context, cfg maku.Config, tokPath, client, s
 	if hc == nil {
 		hc = httpx.New(makuTimeout, nil)
 	}
-	return maku.Doctor{Config: cfg, HC: hc, TokenPath: tokPath,
+	d := maku.Doctor{Config: cfg, HC: hc, TokenPath: tokPath,
 		SkillDirs: dirs, Version: version.Version, SetupSkillDir: setupSkillDir,
 		OpenCodeConfigs: maku.OpenCodeConfigs(home), ServiceStart: opencodeServiceStart(ctx),
 		LegacyMCP: maku.LegacyEntries(home, top),
-		Caps:      maku.CapsStore{Path: maku.CapsPath(r.Dir)}, Client: client}.Run(ctx, r.Out)
+		Caps:      maku.CapsStore{Path: maku.CapsPath(r.Dir)}, Client: client,
+		Home: home, Dir: top, GHAuth: r.GHAuth}
+	if a, ok := maku.AgentForClient(client); ok {
+		d.Agent = &a
+	}
+	return d.Run(ctx, r.Out)
 }
 
 func doctorClient(caps maku.CapsStore, agent string) string {
-	if agent == "claude" {
-		if _, ok := caps.Get("claude"); !ok {
-			if _, ok := caps.Get("claude-code"); ok {
-				return "claude-code"
-			}
-		}
-	}
-	return agent
+	return maku.DoctorClient(caps, agent)
 }
 
 func (r Maku) promptRoomsURL() (string, error) {
@@ -842,7 +859,8 @@ func (r Maku) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	s := maku.Setup{Agent: agent, Advanced: *advanced, Project: *project, Print: *dry, Home: r.Home, Dir: r.Cwd, Version: version.Version,
-		LookPath: r.LookPath, Run: r.RunCmd, Out: r.Out, Capture: r.Capture, Ask: r.asker(), RestartService: *restart}
+		LookPath: r.LookPath, Run: r.RunCmd, Out: r.Out, Capture: r.Capture, Ask: r.asker(), RestartService: *restart,
+		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME")}
 	if s.Capture == nil {
 		s.Capture = func(ctx context.Context, argv []string) (string, error) {
 			out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output() //nolint:gosec // argv is opencode service status
@@ -1188,50 +1206,57 @@ func (r Maku) cancel(ctx context.Context, c maku.Client, args []string) error {
 // issue draft, asks "File and start? [y/N] ", and files + labels with the developer's gh on yes.
 func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
+	plan := fs.String("plan", "", "stored handoff plan id to confirm and start without planning again")
 	repo := fs.String("repository", "", "target repository, owner/name")
 	workflow := fs.String("workflow", "", "workflow name to pin (maintainers only)")
 	planFirst := fs.Bool("plan-first", false, "ask for a plan to approve before implementation starts")
 	withoutLessons := fs.Bool("without-lessons", false, "start this task without repository lessons")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) == 0 {
-		return fmt.Errorf(`start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>": %w`,
-			errors.Join(err, errors.New("a request sentence is required")))
+	if err != nil {
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: %w`, err)
 	}
+	planID := strings.TrimSpace(*plan)
 	requestText := strings.TrimSpace(strings.Join(pos, " "))
-	if requestText == "" {
-		return errors.New(`start: a request sentence is required`)
+	if planID != "" && requestText != "" {
+		return errors.New("start: --plan cannot be combined with a request sentence")
+	}
+	if planID == "" && requestText == "" {
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: a request sentence or --plan is required`)
 	}
 	if *repo != "" && !maku.ValidRepository(*repo) {
 		return fmt.Errorf("start: --repository %q is not owner/name", maku.SafeText(*repo))
 	}
 
-	h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo})
-	if err != nil {
-		return err
-	}
-	if !h.Ready && h.Question != nil {
-		_, _ = fmt.Fprintf(r.Out, "Question: %s\n", maku.SafeText(h.Question.Text))
-		if h.Question.Recommended != "" {
-			_, _ = fmt.Fprintf(r.Out, "Recommended: %s\n", maku.SafeText(h.Question.Recommended))
-		}
-		ans := ""
-		if r.In != nil {
-			hints := r.Err
-			if hints == nil {
-				hints = os.Stderr
-			}
-			_, _ = fmt.Fprint(hints, "Answer (Enter to accept recommended): ")
-			line, _ := bufio.NewReader(io.LimitReader(r.In, 4096)).ReadString('\n')
-			ans = strings.TrimSpace(line)
-		}
-		if ans != "" {
-			h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, Answer: ans})
-		} else {
-			h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, AcceptRest: true})
-		}
+	if planID == "" {
+		h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo})
 		if err != nil {
 			return err
 		}
+		if !h.Ready && h.Question != nil {
+			_, _ = fmt.Fprintf(r.Out, "Question: %s\n", maku.SafeText(h.Question.Text))
+			if h.Question.Recommended != "" {
+				_, _ = fmt.Fprintf(r.Out, "Recommended: %s\n", maku.SafeText(h.Question.Recommended))
+			}
+			ans := ""
+			if r.In != nil {
+				hints := r.Err
+				if hints == nil {
+					hints = os.Stderr
+				}
+				_, _ = fmt.Fprint(hints, "Answer (Enter to accept recommended): ")
+				line, _ := bufio.NewReader(io.LimitReader(r.In, 4096)).ReadString('\n')
+				ans = strings.TrimSpace(line)
+			}
+			if ans != "" {
+				h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, Answer: ans})
+			} else {
+				h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, AcceptRest: true})
+			}
+			if err != nil {
+				return err
+			}
+		}
+		planID = h.ID
 	}
 
 	var checkReq maku.HandoffCheckRequest
@@ -1242,13 +1267,13 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		pf := "plan-first"
 		checkReq.Outcome = &pf
 	}
-	checked, err := c.HandoffCheck(ctx, h.ID, checkReq)
+	checked, err := c.HandoffCheck(ctx, planID, checkReq)
 	if err != nil {
 		var href *maku.HandoffRefusal
 		if checkReq.Workflow != nil && errors.As(err, &href) && href.Reason == "not_maintainer" {
 			_, _ = fmt.Fprintln(r.Out, maku.SafeText(href.Error()))
 			checkReq.Workflow = nil
-			checked, err = c.HandoffCheck(ctx, h.ID, checkReq)
+			checked, err = c.HandoffCheck(ctx, planID, checkReq)
 		}
 		if err != nil {
 			return err
@@ -1297,7 +1322,7 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	}
 
 	if *withoutLessons {
-		started, serr := c.HandoffStart(ctx, h.ID, maku.HandoffStartRequest{
+		started, serr := c.HandoffStart(ctx, planID, maku.HandoffStartRequest{
 			Hash:           checked.Hash,
 			Workflow:       checkReq.Workflow,
 			Outcome:        checkReq.Outcome,
@@ -1759,6 +1784,21 @@ func (r Maku) stages(ctx context.Context, c maku.Client, args []string) error {
 	}
 	if _, err := fmt.Fprintf(r.Out, "%s · %d tasks (%d merged)\n", maku.SafeText(rep.Repository), rep.Tasks, rep.Merged); err != nil {
 		return err
+	}
+	if len(rep.MergesByPath) > 0 {
+		parts := make([]string, 0, len(rep.MergesByPath))
+		for _, p := range slices.Sorted(maps.Keys(rep.MergesByPath)) {
+			parts = append(parts, fmt.Sprintf("%s %d", maku.SafeText(p), rep.MergesByPath[p]))
+		}
+		if _, err := fmt.Fprintf(r.Out, "merges by path: %s\n", strings.Join(parts, " · ")); err != nil {
+			return err
+		}
+	}
+	if rep.USD > 0 {
+		if _, err := fmt.Fprintf(r.Out, "unmerged spend: %s of %s (%.0f%%)\n", roomview.Dollars(rep.UnmergedUSD),
+			roomview.Dollars(rep.USD), 100*rep.UnmergedUSD/rep.USD); err != nil {
+			return err
+		}
 	}
 	if by == "model" {
 		for _, m := range rep.Models {

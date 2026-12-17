@@ -50,7 +50,7 @@ const (
 	// "codemode": false keeps the server's tools on the native list: OpenCode v2 otherwise exposes
 	// them through Code Mode, which an `execute` deny rule turns off, hiding the server.
 	opencodeJSON = "{\n  \"mcp\": {\n    \"servers\": {\n      \"maku\": {\n        \"type\": \"local\",\n        \"command\": [\"{CMD}\", \"mcp\"],\n        \"codemode\": false,\n        \"timeout\": {\"execution\": 900000}\n      }\n    }\n  }\n}\n"
-	codexTOML    = "[mcp_servers.maku]\ncommand = \"{CMD}\"\nargs = [\"mcp\"]\n"
+	codexTOML    = "[mcp_servers.maku]\ncommand = \"{CMD}\"\nargs = [\"mcp\"]\ntool_timeout_sec = 900\n"
 )
 
 // Agents is keyed by the maku setup argument. Sources, read at build time:
@@ -89,7 +89,7 @@ var Agents = map[string]Agent{
 		CommandDir: "~/.config/opencode/commands", CommandProjectDir: ".opencode/commands"},
 	"codex": {Name: "codex",
 		Remove:  []string{"codex", "mcp", "remove", "factory"},
-		Add:     []string{"codex", "mcp", "add", "maku", "--", "{CMD}", "mcp"},
+		Add:     []string{"codex", "mcp", "add", "maku", "{ENV}", "--", "{CMD}", "mcp"},
 		Snippet: codexTOML, SnippetProject: codexTOML,
 		SnippetPath: "~/.codex/config.toml", SnippetProjectPath: ".codex/config.toml",
 		SkillDir: "~/.agents/skills", SkillProjectDir: ".agents/skills"},
@@ -211,6 +211,8 @@ type Setup struct {
 	Ask func(prompt string) (bool, error)
 	// RestartService restarts OpenCode's background service without asking (--restart-service).
 	RestartService bool
+	// XDGConfigHome, when absolute, is passed to Codex's stdio server (Codex scrubs it by default).
+	XDGConfigHome string
 }
 
 // SkillPath is the directory this setup installs the maku-handoff skill in.
@@ -242,19 +244,35 @@ func (s Setup) Do(ctx context.Context) error {
 		snippet = strings.ReplaceAll(snippet, `["{CMD}", "mcp"]`, `["{CMD}", "mcp", "--advanced"]`)
 	}
 	snippet = strings.ReplaceAll(snippet, "{CMD}", quoted(s.Cmd))
-	argv = slices.Clone(argv)
-	for i, v := range argv {
-		if v == "{CMD}" {
-			argv[i] = s.Cmd
+	if a.Name == "codex" {
+		if xdg := s.codexXDG(); xdg != "" {
+			snippet += fmt.Sprintf("env = { XDG_CONFIG_HOME = \"%s\" }\n", quoted(xdg))
 		}
 	}
+	expanded := make([]string, 0, len(argv)+2)
+	for _, v := range argv {
+		switch v {
+		case "{CMD}":
+			expanded = append(expanded, s.Cmd)
+		case "{ENV}":
+			if xdg := s.codexXDG(); xdg != "" {
+				expanded = append(expanded, "--env", "XDG_CONFIG_HOME="+xdg)
+			}
+		default:
+			expanded = append(expanded, v)
+		}
+	}
+	argv = expanded
 	if len(argv) > 0 && s.Advanced {
 		argv = append(argv, "--advanced")
 	}
 	skillDir := a.skillDir(s.Project)
 	warn := s.warning(path)
 	if s.Print {
-		return s.print(argv, snippet, path, skillDir, warn)
+		if err := s.print(argv, snippet, path, skillDir, warn); err != nil {
+			return err
+		}
+		return s.printLegacy()
 	}
 	if fi, err := os.Lstat(s.resolve(skillDir)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symlink: refusing to install the skill through it", s.resolve(skillDir))
@@ -275,6 +293,9 @@ func (s Setup) Do(ctx context.Context) error {
 		if _, err := fmt.Fprintf(s.Out, "installed the /maku command in %s: /maku handoff, /maku task, /maku inbox\n", p); err != nil {
 			return err
 		}
+	}
+	if err := s.removeLegacy(); err != nil {
+		return err
 	}
 	rewritten, err := s.rewriteFactory(s.resolve(path))
 	if err != nil {
@@ -312,6 +333,9 @@ func (s Setup) Do(ctx context.Context) error {
 		if err := s.opencodeService(ctx); err != nil {
 			return err
 		}
+		if err := s.codexTimeout(s.resolve(path), path); err != nil {
+			return err
+		}
 	} else if !rewritten {
 		if err := s.printSnippet(snippet, path); err != nil {
 			return err
@@ -319,6 +343,66 @@ func (s Setup) Do(ctx context.Context) error {
 	}
 	_, err = io.WriteString(s.Out, s.notes(warn))
 	return err
+}
+
+// legacyDirs are the skill and command directories this setup writes to, resolved: where an
+// install from before the rename may still sit. The command directory is empty for an agent with
+// no slash commands.
+func (s Setup) legacyDirs() (skillDir, commandDir string) {
+	if cd := s.Agent.commandDir(s.Project); cd != "" {
+		commandDir = s.resolve(cd)
+	}
+	return s.resolve(s.Agent.skillDir(s.Project)), commandDir
+}
+
+// removeLegacy removes the factory-handoff skill and the /factory command maku setup wrote before
+// the rename, in the directories this setup just wrote to, and prints one line per path: removed,
+// or left because maku did not write it.
+func (s Setup) removeLegacy() error {
+	removed, kept, err := skill.RemoveLegacy(s.legacyDirs())
+	if err != nil {
+		return fmt.Errorf("remove the factory-handoff skill and the /factory command: %w", err)
+	}
+	for _, p := range removed {
+		if _, err := fmt.Fprintf(s.Out, "removed %s\n", p); err != nil {
+			return err
+		}
+	}
+	for _, p := range kept {
+		if _, err := fmt.Fprintf(s.Out, "left %s: not written by maku\n", p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printLegacy is removeLegacy under --print: it names what setup would remove, and removes nothing.
+func (s Setup) printLegacy() error {
+	ours, _, err := skill.FindLegacy(s.legacyDirs())
+	if err != nil {
+		return err
+	}
+	for _, p := range ours {
+		if _, err := fmt.Fprintf(s.Out, "setup removes %s (installed before maku's rename)\n", p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// clientAgents maps the name a coding client gives itself at initialize to the agent maku setup
+// knows it as, where the two differ: Claude Code says claude-code, Codex says codex-mcp-client,
+// and OpenCode before 2.3.0 said cli.
+var clientAgents = map[string]string{"claude-code": "claude", "codex-mcp-client": "codex", "cli": "opencode"}
+
+// AgentForClient is the agent a `maku doctor --client` value names: a setup name, or the name the
+// client gives itself at initialize. false: maku setup knows no such client.
+func AgentForClient(name string) (Agent, bool) {
+	if alias, ok := clientAgents[name]; ok {
+		name = alias
+	}
+	a, ok := Agents[name]
+	return a, ok
 }
 
 // rewriteFactory rewrites a legacy `factory` MCP server entry in resolvedPath to `maku` and prints
@@ -621,7 +705,11 @@ func (s Setup) printSnippet(snippet, path string) error {
 func (s Setup) print(argv []string, snippet, path, skillDir, warn string) error {
 	var errs []error
 	if len(argv) > 0 {
-		_, err := fmt.Fprintf(s.Out, "with %s on the PATH, setup runs:\n  %s\n\notherwise: ", argv[0], strings.Join(argv, " "))
+		codexNote := ""
+		if s.Agent.Name == "codex" {
+			codexNote = fmt.Sprintf("\n  and sets tool_timeout_sec = %d in [mcp_servers.maku] in %s", codexToolTimeoutSec, path)
+		}
+		_, err := fmt.Fprintf(s.Out, "with %s on the PATH, setup runs:\n  %s%s\n\notherwise: ", argv[0], strings.Join(argv, " "), codexNote)
 		errs = append(errs, err)
 	}
 	errs = append(errs, s.printSnippet(snippet, path))

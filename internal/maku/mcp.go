@@ -90,6 +90,9 @@ type Relay struct {
 	RootsWait time.Duration
 	// Git runs room_checkout's git; nil is RunGit. Tests replace it.
 	Git Git
+	// Login is what the relay signs the developer in with when a tool call finds no valid token;
+	// nil (a local broker, a probe) leaves sign-in to `maku login`.
+	Login *DeviceLogin
 	// handlers are the local tools; nil is the relay's own (localHandlers). Tests replace them.
 	handlers map[string]localTool
 
@@ -105,6 +108,12 @@ type Relay struct {
 	nextID  int
 	// handoffFails counts the handoff refusals in a row that a second try can pass (handoffFailed).
 	handoffFails int
+	// offline is why the relay last answered a handshake or a tool list for the broker; causeNone
+	// once the broker has answered since.
+	offline cause
+	// signin is the one device authorization the relay may have open; bg owns its goroutine.
+	signin signIn
+	bg     sync.WaitGroup
 }
 
 // log is the relay's logger, discarding when none was injected.
@@ -177,6 +186,7 @@ func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	cancel() // stdin closed: the client is gone, so are the answers it waited for
 	_ = g.Wait()
 	_ = gw.Wait()
+	r.bg.Wait() // a sign-in still polling: ctx has ended it
 	return sc.Err()
 }
 
@@ -210,30 +220,50 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 		r.forms, r.urls, r.roots = forms, urls, roots
 		r.mu.Unlock()
 		res, err := r.relay(ctx, raw)
-		if err == nil {
-			var v struct {
-				ProtocolVersion string `json:"protocolVersion"`
-			}
-			if json.Unmarshal(res, &v) == nil {
-				r.mu.Lock()
-				r.version = v.ProtocolVersion
-				r.mu.Unlock()
-			}
+		if err != nil {
+			// The handshake never fails: a client that is refused here drops the server for the whole
+			// session. The relay answers it, and the first tool call says why.
+			r.wentOffline(err)
+			res, _ = json.Marshal(localInitialize(p.ProtocolVersion))
+		}
+		var v struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if json.Unmarshal(res, &v) == nil {
+			r.mu.Lock()
+			r.version = v.ProtocolVersion
+			r.mu.Unlock()
 		}
 		// Whatever the broker answered, this client has now declared itself: what a later
 		// `maku doctor --client <name>` may say about it is what is recorded here (fast-follow 4).
 		r.recordCaps(Caps{Client: p.ClientInfo.Name, Version: p.ClientInfo.Version, Protocol: p.ProtocolVersion,
 			Forms: forms, URLs: urls, Roots: roots, Prompts: prompts})
-		r.reply(m, res, err)
+		r.reply(m, res, nil)
 	case "tools/list":
 		res, err := r.relay(ctx, raw)
-		if err == nil {
-			res, err = withLocalTools(res, r.Advanced)
+		switch {
+		case err == nil:
+			if res, err = withLocalTools(res, r.Advanced); err == nil {
+				r.saveTools(res)
+				r.backOnline(false) // the client now holds the broker's list
+			}
+		case causeOf(err) != causeNone:
+			// The broker did not answer: the last list it gave, else the everyday tools by name.
+			r.wentOffline(err)
+			res, err = r.offlineTools(), nil
+		}
+		r.reply(m, res, err)
+	case "prompts/list":
+		res, err := r.relay(ctx, raw)
+		if causeOf(err) != causeNone { // no prompt to offer, and no error to show for it
+			res, err = json.RawMessage(`{"prompts":[]}`), nil
 		}
 		r.reply(m, res, err)
 	case "tools/call":
 		if pre != nil {
-			r.callLocal(m, pre)
+			if r.localSignedIn(ctx, m, pre) {
+				r.callLocal(m, pre)
+			}
 			return
 		}
 		name := callName(m.Params)
@@ -252,7 +282,19 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 			raw = r.withWorkspaceRepository(ctx, m, raw)
 		}
 		res, err := r.relay(ctx, raw)
+		if causeOf(err) == causeSignedOut {
+			// The call found no valid token: sign in where the developer is, then run it once.
+			refusal, ok := r.signedIn(ctx, ctx)
+			if !ok {
+				if refusal != nil {
+					r.write(mcpwire.Response(m.ID, refusal, nil))
+				}
+				return
+			}
+			res, err = r.relay(ctx, raw)
+		}
 		if err == nil {
+			r.backOnline(true)
 			res = viewed(name, res, r.URL, time.Now())
 		}
 		if name == mcpwire.Handoff && err == nil {
@@ -291,7 +333,8 @@ func (r *Relay) relay(ctx context.Context, raw []byte) (json.RawMessage, error) 
 }
 
 // reply answers m with res, or with err: the broker's own error as is; a refusal or a failure to
-// reach it as a tool error for tools/call, so the model can tell the developer, else as -32603.
+// reach it as a tool result that names its cause for tools/call, so the model can tell the
+// developer, else as -32603.
 func (r *Relay) reply(m message, res json.RawMessage, err error) {
 	var rel relayed
 	switch {
@@ -300,13 +343,14 @@ func (r *Relay) reply(m message, res json.RawMessage, err error) {
 	case errors.As(err, &rel):
 		r.write(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": rel.e})
 	case m.Method == "tools/call":
-		r.write(mcpwire.Response(m.ID, mcpwire.ToolError(explainRelay(err)), nil))
+		r.write(mcpwire.Response(m.ID, causeResult(err), nil))
 	default:
 		r.write(mcpwire.Response(m.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: explainRelay(err)}))
 	}
 }
 
-// explainRelay says what the developer does about err.
+// explainRelay says what the developer does about err, in one line: the words of the relay's own
+// tools and of the maku commands. A relayed tool call answers with causeResult instead.
 func explainRelay(err error) string {
 	var refused *Refusal
 	switch {

@@ -86,6 +86,7 @@ type Action struct {
 	Approvals      string   `json:"approvals,omitempty"`  // fork: attended (the default) | unattended
 	Discard        bool     `json:"discard,omitempty"`    // cancel: also close the PR, the branch and the issue
 	Deeper         bool     `json:"deeper,omitempty"`     // retry: step up once to the next workflow (WR4)
+	Head           string   `json:"head,omitempty"`       // approve: the head the maintainer read
 }
 
 // TaskCanceller reaches the factory's cancellations route with the caller's own token (#644);
@@ -116,6 +117,12 @@ type TaskSplitter interface {
 // runrequest.Factory implements it.
 type TaskPlanner interface {
 	PlanTaskHuman(ctx context.Context, task, decision, note, accessToken string) (string, error)
+}
+
+// TaskApprover reaches the factory's approvals route with the caller's own token (D16);
+// runrequest.Factory implements it.
+type TaskApprover interface {
+	ApproveTaskHuman(ctx context.Context, task, head, accessToken string) (string, error)
 }
 
 // Actor serves humans' act frames: every write a human makes to a room. Log,
@@ -228,11 +235,12 @@ var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "repl
 	"cancel": policy.Close,
 	// Phase G1: room acts require room membership (Collaborator or Owner, never a watcher);
 	// the factory, never the broker, decides who may act on the task.
-	"answer": policy.Chat,
-	"split":  policy.Chat,
-	"plan":   policy.Chat,
-	"retry":  policy.Chat,
-	"stop":   policy.Chat}
+	"answer":  policy.Chat,
+	"split":   policy.Chat,
+	"plan":    policy.Chat,
+	"retry":   policy.Chat,
+	"stop":    policy.Chat,
+	"approve": policy.Chat}
 
 // roomActKinds are the act kinds gated by human.roomActs (phase G).
 var roomActKinds = map[string]bool{
@@ -338,10 +346,15 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.retry(ctx, p, room, act)
 	case "answer":
 		ack.Result, why = a.answer(ctx, p, room, act)
+		if why == "" {
+			ev = a.recordAnswer(ctx, d, answerSource(via))
+		}
 	case "split":
 		ack.Result, why = a.split(ctx, p, room, act)
 	case "plan":
 		ack.Result, why = a.plan(ctx, p, room, act)
+	case "approve":
+		ack.Result, why = a.approve(ctx, p, room, act)
 	default:
 		ev, why = a.dispatch(ctx, p, room, st, act, via, d)
 	}
@@ -442,6 +455,29 @@ func (a *Actor) answer(ctx context.Context, p authn.Principal, room *v1alpha1.Ro
 		return envelope.Must(map[string]any{"result": res}), ""
 	}
 	return nil, res
+}
+
+// RecordAnswer appends the source marker for an answer accepted outside room acts.
+func (a *Actor) RecordAnswer(ctx context.Context, room, actor, session, source string) envelope.Event {
+	return a.recordAnswer(ctx, envelope.Draft{RoomID: room, Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: actor}, Origin: envelope.OriginClient, OriginClient: actor + ":" + session, OriginSeq: 1}, source)
+}
+
+func (a *Actor) recordAnswer(ctx context.Context, d envelope.Draft, source string) envelope.Event {
+	if a.Log == nil {
+		return envelope.Event{}
+	}
+	d.Type, d.Payload = envelope.StateChanged, envelope.StatePayload(stateAnswer, map[string]any{"source": source})
+	d, err := a.redacted(ctx, d)
+	if err == nil {
+		var ev envelope.Event
+		if ev, _, err = a.Log.Append(ctx, d); err == nil {
+			return ev
+		}
+	}
+	if a.Logger != nil {
+		a.Logger.WarnContext(ctx, "answer accepted, its room event not recorded", "room", d.RoomID, "source", source, "err", err)
+	}
+	return envelope.Event{}
 }
 
 // split forwards a room member's split decision (accept or decline) to POST /v1/tasks/{task}/splits

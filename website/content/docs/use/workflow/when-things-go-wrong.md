@@ -30,7 +30,7 @@ A failing check reads `FAIL <check>: …` with its fix, and a `warn` line flags 
 | `not configured` | No config yet | Copy the `maku configure …` line from the room list's **Use maku from your terminal** fold |
 | `FAIL dns`, or `no such host` on the rooms address | Off the private network (for private-exposure installs) | Connect to your organisation's VPN or private gateway, then run `maku doctor` again |
 | `FAIL tls`, or `x509: certificate signed by unknown authority` | Internal CA certificate is not trusted | Add the CA certificate your platform team gave you to your trust store ([chapter 2]({{< relref "/docs/use/workflow/before-your-first-task.md#five-things" >}})) |
-| `FAIL login`, `not_logged_in` | Your session ended | Run `maku login` |
+| `FAIL login`, `not_logged_in`, or your agent says you are signed out | Your session ended | Follow your agent's [sign-in prompt]({{< relref "/docs/use/interfaces/cli.md#login-expires" >}}), or run `maku login` |
 | `FAIL github`; `maku rooms` lists nothing | Your GitHub account is not linked to your sign-in | Open `/link/github` on the room pages and press **Link GitHub** ([GitHub link]({{< relref "/docs/install/github-link.md" >}})) |
 | A `403` on the room list | You are not in the configured rooms member group | Ask an administrator to add you |
 | `FAIL skill` | A `maku-handoff` skill from another `maku` release | Run `maku setup <client>` again, or delete the stale copy |
@@ -67,7 +67,9 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | `skill_not_found` | `skill: remove` named a skill not on the default branch: check the Skills tab and re-file |
 | `skill_removal_branch_exists` | Branch `maku/skill-remove-<name>` remains from a closed removal PR: delete the branch and re-file |
 | `skill_removal_off` | Skill removal is not wired on this factory: connect the merger App or factory App with `contents: write` |
-| `skill_path` | On a PR: changes files under `.agents/skills/`, which always needs a maintainer's review and approval |
+| `skill_path` | On a PR: changes files under `.agents/skills/`: a maintainer reviews it and merges it by hand; an approval does not merge it |
+| `changes_requested` | On a PR: approve the current head again once the agent revised it, or to merge it as it stands |
+| `deadline` | The run hit its time limit: split the issue, or use a workflow with a longer run |
 | `skill_security` | On a PR: the skill security scan reported a high/critical finding or could not run; push a fix or comment `/factory skill-override <40-hex-sha> <why>` ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
@@ -80,11 +82,15 @@ The agent saves its unfinished work as a commit on the way out, so the new run p
 
 ## A run failed {#run-failed}
 
-A run that fails on its own, rather than losing its machine, is not restarted. The task waits for you, and the issue says why. Comment `/factory retry` to try again, after fixing the issue if it was unclear.
+A run that fails on its own is not restarted; the issue explains why and waits for `/factory retry`.
+
+A model-provider refusal (rate limit, quota, billing, or auth) holds the task and retries after 1, 2, 4, 8, 16, and 30 minutes for any role (including the reviewer), escalating after six in a row. `maku approve` still works while a review is held.
 
 ## Out of time or money {#caps}
 
-Every run has a deadline and a spending cap, set by the task's tier, and the whole task has a cap too ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}})). A task out of budget waits for you: `/factory retry` starts a fresh run if the task can still afford one. The factory also takes only so many tasks a day; past that, it refuses a labelled issue with a comment. Full budget and tier configuration: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).
+Every run and task has a deadline and spending cap ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}}), [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}})). At 80 % of its budget, the agent is told once to commit, push, and open the pull request. At the cap — or 20 steps after an 80-step no-commit warning — the run saves its branch and stops. `/factory retry` continues from that branch; after a second budget stop, split the issue. Past the daily limit, labelled issues are refused with a comment.
+
+If a run stops at its budget, stalls, or misses its acceptance check with an open pull request, it still goes to the reviewer when every commit and push is the factory's own; foreign commits or pushes keep it with a maintainer.
 
 ## Stop everything {#stop-everything}
 

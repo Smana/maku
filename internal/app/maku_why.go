@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/reasons"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/summary"
@@ -43,11 +44,13 @@ func (r Maku) why(ctx context.Context, c maku.Client, args []string) error {
 		line("%s: nothing is stuck. %s", st.Phase, st.Next)
 	default:
 		line("%s: %s (%s)", st.Phase, st.Reason, st.ReasonCode)
-		next := reasons.For(st.ReasonCode).Next
-		if next == "" {
-			next = st.Next
+		if !factoryv1.TerminalPhase(st.Phase) { // #942: a closed room has nothing left to do
+			next := reasons.For(st.ReasonCode).Next
+			if next == "" {
+				next = st.Next
+			}
+			line("What to do: %s", next)
 		}
-		line("What to do: %s", next)
 	}
 	if n := len(sum.Runs); n > 0 {
 		last := sum.Runs[n-1]

@@ -118,6 +118,68 @@ SCOPER_STOP = "the scoper stopped after %d tool calls without a handoff"
 END_BUDGET_CALLS = "budget_calls"
 HANDOFF_TOOL = "room_handoff"
 
+# D12: the one wrap-up warning, at a fixed share of the run's binding cap, and the harness's own stop at it.
+WRAP_UP_SHARE = 0.8
+WRAP_UP = ("You have used %d%% of this run's budget. Wrap up now: commit, push and open the pull request with what "
+           "works, and say in it what is left. The run stops when its budget is spent.")
+END_BUDGET_RUN = "budget-run"
+
+
+class BudgetSpent(Exception):
+    """The run spent its binding cap, as the harness reads its own responses (D12)."""
+
+    def __init__(self, share: float):
+        super().__init__("the run spent %d%% of its budget" % int(share * 100))
+        self.share = share
+
+
+class RunBudget:
+    """D12: the run's binding cap as the pod was given it, and the spend the harness reads from its
+    own responses. Dollars when the factory passed a USD cap and the model has prices, else tokens."""
+
+    def __init__(self, kind: str, cap: float, prices: tuple = (0.0, 0.0, 0.0)):
+        self.kind, self.cap, self.prices = kind, cap, prices
+        self.spent, self.warned = 0.0, False
+
+    def add(self, prompt: int, completion: int, cache_read: int) -> None:
+        if self.kind == "tokens":
+            self.spent += prompt + completion
+            return
+        inp, out, cached = self.prices
+        self.spent += (max(prompt - cache_read, 0) * inp + cache_read * cached + completion * out) / 1e6
+
+    def share(self) -> float:
+        return self.spent / self.cap if self.cap > 0 else 0.0
+
+
+def run_budget(env: dict) -> "RunBudget | None":
+    """The run's binding cap from the pod's env, None when it carries none or an unreadable one."""
+    try:
+        micro = int(env.get("AGENT_RUN_MAX_MICRO_USD") or 0)
+        tokens = int(env.get("AGENT_RUN_MAX_TOKENS") or 0)
+        inp = float(env.get("LLM_INPUT_USD_PER_MTOK") or 0)
+        out = float(env.get("LLM_OUTPUT_USD_PER_MTOK") or 0)
+        cached = float(env.get("LLM_CACHE_READ_USD_PER_MTOK") or inp)
+    except ValueError:
+        return None
+    if micro > 0 and inp > 0:
+        return RunBudget("usd", micro / 1e6, (inp, out, cached))
+    if tokens > 0:
+        return RunBudget("tokens", float(tokens))
+    return None
+
+
+def nudge(cid: str, text: str, driver=None) -> None:
+    """One message the running conversation reads at its next step (run=False). Never fails the run."""
+    try:
+        if driver is not None:
+            driver.send(cid, text, run=False)
+        else:
+            http("POST", "/api/conversations/%s/events" % cid,
+                 {"role": "user", "content": [{"type": "text", "text": text}], "run": False})
+    except Exception as exc:  # noqa: BLE001 -- a nudge never fails the run
+        print("agent-run: nudge failed: %s" % _short(exc, 200), file=sys.stderr, flush=True)
+
 
 def scoper_bounds(env: dict, task: str) -> tuple[int, int] | None:
     """(nudgeAt, maxToolCalls) for a scoping run, from its brief's first line; None for any other run, or for
@@ -1502,10 +1564,12 @@ class StepLog:
 
     def __init__(self, cid: str, trace_id: str = "", notes: "ProgressNotes | None" = None, ledger: str | None = None,
                  nudge_after: int = 0, scoper: tuple[int, int] | None = None, resumed: bool = False,
-                 summary_model: str = "", driver: HarnessDriver | None = None, on_event=None):
+                 summary_model: str = "", driver: HarnessDriver | None = None, on_event=None,
+                 budget: "RunBudget | None" = None):
         self.notes = notes
         self.driver = driver
         self.on_event = on_event
+        self.budget = budget
         # The scoper's bounds (HR2): one nudge at nudgeAt own tool calls, CallLimit at maxToolCalls. A handoff
         # ends the count once its observation comes back with no error; while one is in flight, no stop.
         # A resumed pod re-reads the first pod's events: past nudgeAt, its nudge was sent.
@@ -1580,21 +1644,16 @@ class StepLog:
             self.notes.flush()
         if self.scoper and not self.handed_off:
             self.scoper_count(*self.scoper)
+        if self.budget is not None:
+            self.budget_count()
 
     def scoper_count(self, nudge_at: int, limit: int) -> None:
         if self.resumed:
             self.resumed, self.scoper_nudged = False, self.scoper_nudged or self.own >= nudge_at
         if self.own >= nudge_at and not self.scoper_nudged:
             self.scoper_nudged = True
-            try:  # as the search nudge: no run flag, the running conversation reads it at its next step
-                if self.driver is not None:
-                    self.driver.send(self.cid, SCOPER_NUDGE % self.own, run=False)
-                else:
-                    http("POST", "/api/conversations/%s/events" % self.cid,
-                         {"role": "user", "content": [{"type": "text", "text": SCOPER_NUDGE % self.own}], "run": False})
-                print("agent-run: scoper nudge sent after %d tool calls" % self.own, flush=True)
-            except Exception as exc:  # noqa: BLE001 -- a nudge never fails the run
-                print("agent-run: scoper nudge failed: %s" % _short(exc, 200), file=sys.stderr, flush=True)
+            nudge(self.cid, SCOPER_NUDGE % self.own, self.driver)
+            print("agent-run: scoper nudge sent after %d tool calls" % self.own, flush=True)
         if self.own >= limit and not self.handoffs:
             raise CallLimit(self.own)
 
@@ -1616,6 +1675,8 @@ class StepLog:
         usage = usages[-1]
         self.responses += 1
         cache_read = usage.get("cache_read_tokens") or 0
+        if self.budget is not None:
+            self.budget.add(int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0), int(cache_read))
         miss = miss_kind(self.responses, cache_read, self.after_condensation,
                          self.start_resumed and self.responses == 1)
         self.after_condensation = False
@@ -1628,8 +1689,28 @@ class StepLog:
         self.after_condensation = True
         return condensation_line(self.responses + 1, len(forgotten), self.summary_model)
 
+    def count_opencode(self, usage) -> None:
+        """OpenCode's per-message tokens (its UsageEvent/MessageEvent usage, input without the cache reads)."""
+        if self.budget is None or not isinstance(usage, dict):
+            return
+        cache = usage.get("cache") if isinstance(usage.get("cache"), dict) else {}
+        read = int(cache.get("read") or 0)
+        self.budget.add(int(usage.get("input") or 0) + read, int(usage.get("output") or 0) + int(usage.get("reasoning") or 0), read)
+
+    def budget_count(self) -> None:
+        """D12: one wrap-up message at WRAP_UP_SHARE of the binding cap, then the harness's own stop at it."""
+        share = self.budget.share()
+        if share >= WRAP_UP_SHARE and not self.budget.warned:
+            self.budget.warned = True
+            nudge(self.cid, WRAP_UP % int(share * 100), self.driver)
+            print("agent-run: wrap-up sent at %d%% of the run's budget" % int(share * 100), flush=True)
+        if share >= 1:
+            raise BudgetSpent(share)
+
     def describe(self, event: dict) -> str | None:
         kind = event.get("kind")
+        if kind in ("MessageEvent", "UsageEvent"):
+            self.count_opencode(event.get("usage"))
         if kind == "ConversationStateUpdateEvent" and event.get("key") == "stats":
             return self.cache_stats(event.get("value"))
         if kind == "Condensation":
@@ -1824,8 +1905,13 @@ def save_state(state, path: str) -> None:
         print("agent-run: loop state not saved: %s" % _short(exc, 200), file=sys.stderr, flush=True)
 
 
-def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE):
-    """poll's on_tick under the loop policy: the step log, then the stall rule until the first commit."""
+STALL_WARNING = ("You have taken %d steps and committed nothing. Commit what works now: the run stops in %d steps "
+                 "if nothing is committed.")
+
+
+def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE, cid: str = "", driver=None):
+    """poll's on_tick under the loop policy: the step log, then the stall rule until the first commit.
+    No commit by stall_steps is warned once (D6); still none STALL_GRACE_STEPS later is a stall."""
     def tick():
         steps()
         if state.committed or steps.steps < policy.stall_steps:
@@ -1833,10 +1919,16 @@ def stall_watch(env: dict, steps, policy, state, path: str = LOOP_STATE):
         n = commits_since(env, state.start)
         if n is None:
             return  # never a stall on a guess
-        if n == 0:
+        if n > 0:
+            state.committed = True
+            save_state(state, path)
+            return
+        if not state.warned:
+            state.warned = True
+            save_state(state, path)
+            nudge(cid, STALL_WARNING % (steps.steps, loop_policy.STALL_GRACE_STEPS), driver)
+        if steps.steps >= policy.stall_steps + loop_policy.STALL_GRACE_STEPS:
             raise Stalled()
-        state.committed = True
-        save_state(state, path)
     return tick
 
 
@@ -2237,7 +2329,7 @@ def settle(cid: str, clock=time.monotonic, sleep=time.sleep, driver: HarnessDriv
         sleep(SETTLE_POLL_S)
 
 
-def scoper_poll(cid: str, steps) -> tuple[int, str | None, str]:
+def scoper_poll(cid: str, steps, env: dict | None = None) -> tuple[int, str | None, str]:
     """poll with the step log as its tick: (exit code, end reason, the end's note). A scoper that reaches its
     maxToolCalls without a handoff is interrupted and ends budget_calls (HR2); any other run ends as poll does."""
     try:
@@ -2246,6 +2338,8 @@ def scoper_poll(cid: str, steps) -> tuple[int, str | None, str]:
         interrupt(cid)
         settle(cid)
         return 1, END_BUDGET_CALLS, SCOPER_STOP % exc.calls
+    except BudgetSpent as exc:
+        return stop_and_save(env or {}, cid, END_BUDGET_RUN, "the run reached its budget (%d%%)" % int(exc.share * 100))
 
 
 def unpushed(env: dict) -> int | None:
@@ -2276,7 +2370,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
     """poll under the loop policy: (exit code, end reason, the end's note). A loop end exits 1, as a
     stuck conversation does, so a bridge that drops the reason still has the task escalated. deadline is
     the run's end on clock; each continuation is boxed by box_for, so none runs into it."""
-    watch = stall_watch(env, steps, policy, state, path)
+    watch = stall_watch(env, steps, policy, state, path, cid=cid, driver=getattr(steps, "driver", None))
     box = {"until": None, "minutes": 0, "reason": ""}  # the continuation in flight, if any
 
     def tick():
@@ -2298,12 +2392,13 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
         try:
             code = poll(cid, on_tick=tick)
         except Stalled:
-            interrupt(cid)
-            return 1, "stalled", "no commit after %d steps" % policy.stall_steps
+            return stop_and_save(env, cid, "stalled", "no commit after %d steps" % (policy.stall_steps + loop_policy.STALL_GRACE_STEPS), clock, sleep)
         except BoxSpent:
             interrupt(cid)
             settle(cid, clock, sleep)
             return box_end(env, state, policy, box["minutes"], box["reason"])
+        except BudgetSpent as exc:
+            return stop_and_save(env, cid, END_BUDGET_RUN, "the run reached its budget (%d%%)" % int(exc.share * 100), clock, sleep)
         box["until"] = None  # the conversation finished: the judge round is not the agent's time
         finished = clock()  # the factory's no-activity window counts from here (QuietWindow)
         if code == 0 and hold is not None:
@@ -2650,6 +2745,16 @@ def revoke() -> None:
     git_credential_agent.revoke()
 
 
+def stop_and_save(env: dict, cid: str, end: str, note: str, clock=time.monotonic, sleep=time.sleep) -> tuple:
+    """D14: a stop the harness makes itself (its budget, the stall rule) interrupts the agent, saves what
+    it has on the task branch while the pod is alive (implementers only), then ends the run with end."""
+    interrupt(cid)
+    settle(cid, clock, sleep)
+    if env.get("ROLE") == "implementer":
+        timed("checkpoint", CHECKPOINT_S, lambda: checkpoint(env, time.monotonic() + CHECKPOINT_S))
+    return 1, end, note
+
+
 def disrupted(env: dict, cid: str, steps) -> None:
     """The first half of a cut-short run's shutdown (disruption design §2): pause the agent, then
     checkpoint its work (implementer only), then let the room read the log to its end. main's
@@ -2657,6 +2762,7 @@ def disrupted(env: dict, cid: str, steps) -> None:
     if steps:
         steps.notes = None  # no notes on the way out: the 15 s budget is for the checkpoint
         steps.scoper = None  # nor a scoper's count: its flush runs in a thread
+        steps.budget = None
     timed("pause", PAUSE_S, lambda: pause(cid))
     if env.get("ROLE") == "implementer":
         timed("checkpoint", CHECKPOINT_S, lambda: checkpoint(env, time.monotonic() + CHECKPOINT_S))
@@ -2825,7 +2931,8 @@ def main() -> int:
         steps = StepLog(cid, trace_id, notes, SEARCH_LEDGER if search else None,
                         nudge_steps(env) if search else 0, scoper_bounds(env, task), resumed,
                         summary_model=env.get("LIGHT_MODEL") or env.get("MODEL") or "",
-                        driver=driver, on_event=getattr(driver, "on_event", None))
+                        driver=driver, on_event=getattr(driver, "on_event", None),
+                        budget=run_budget(env))
         hold = make_hold(env, base, contract, decl) if contract else None
         limit = env.get("AGENT_RUN_SECONDS", "")
         deadline = started + int(limit) if limit.isdigit() else None
@@ -2839,8 +2946,9 @@ def main() -> int:
             elif hold:
                 code = contract_loop(env, cid, steps, hold, notes)
             else:
-                code, end, note = scoper_poll(cid, steps)
+                code, end, note = scoper_poll(cid, steps, env)
         steps.scoper = None  # the run's end is read: the last read of the log counts nothing
+        steps.budget = None
         steps()
         steps.summary()
         if policy:

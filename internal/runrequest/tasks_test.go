@@ -147,6 +147,14 @@ func TestHumanTaskActs(t *testing.T) {
 		auth != "Bearer tok-author" || raw != `{"decision":"revise","note":"keep cache untouched"}` {
 		t.Fatalf("plan: %q %v %q %q %q", res, err, path, auth, raw)
 	}
+
+	head := "4be1c9d0a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	answer = `{"result":"approve_noted"}`
+	res, err = f.ApproveTaskHuman(t.Context(), "3buqdlot", head, "tok-maint")
+	if err != nil || res != "approve_noted" || path != "/v1/tasks/3buqdlot/approvals" ||
+		auth != "Bearer tok-maint" || raw != `{"head":"`+head+`"}` {
+		t.Fatalf("approve: %q %v %q %q %q", res, err, path, auth, raw)
+	}
 }
 
 // A chat act carries its proof word to the factory, and each kind only its own fields (v5 §3.1).

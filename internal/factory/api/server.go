@@ -275,6 +275,7 @@ func (s *Server) Handler() http.Handler {
 	// #644: a human's cancel or discard, mounted whenever the API is. /stops above is the Slack
 	// App's alone, on behalf of a linked Slack user: a 404 until api.sponsored declares one.
 	mux.HandleFunc(CancelRoute, s.cancelTask)
+	mux.HandleFunc(ApproveRoute, s.approveTask)
 	// RA11, D4: a 404 until an internal principal may send verdicts.
 	mux.HandleFunc("POST /v1/tasks/{task}/verification", gate(s.anyVerifies, s.recordVerification))
 	// MR16: off lists no coordination route, so each is a 404.

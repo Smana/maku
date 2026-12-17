@@ -276,3 +276,13 @@ func TestAShownApprovalNamesWhoAndWhichCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestChangesRequestedUnderApprovalSaysApproveAgain(t *testing.T) {
+	_, next := summary.Waiting(&envelope.TaskFacts{
+		Phase: "AwaitingHuman", Reason: "changes_requested", MergeByApproval: true,
+		PR: &envelope.PRFact{Number: 12},
+	})
+	if !strings.Contains(next, "approves the current head again") || strings.Contains(next, "--admin") {
+		t.Fatalf("unexpected next step: %q", next)
+	}
+}

@@ -145,3 +145,32 @@ func TestMixedCauseChainedResumesKeepOneAccurateResumeNotice(t *testing.T) {
 		t.Fatalf("run 3 notice wrong:\n%s", s3.TaskText[:min(len(s3.TaskText), 700)])
 	}
 }
+
+// D19, #943: a reviewer refused by its provider is held with the implementer's backoff, spends no
+// review round, and is narrated as the provider's refusal, not as a review without a verdict.
+func TestAReviewerRefusedByItsProviderIsHeld(t *testing.T) {
+	g := pairRig(t)
+	g.refuse(rid(1), "model_unavailable_quota")
+	tk := g.reconcile(t, "3buqdlot", 1)
+	if tk.Status.Phase != v1alpha1.PhaseQueued || tk.Status.Reason != "model_unavailable_quota" || tk.Status.ModelHolds != 1 ||
+		tk.Status.ReviewRounds != 0 || tk.Status.Verdict == "none" || tk.Status.NextRole != "reviewer" {
+		t.Fatalf("%s %s holds %d rounds %d verdict %q next %q", tk.Status.Phase, tk.Status.Reason, tk.Status.ModelHolds,
+			tk.Status.ReviewRounds, tk.Status.Verdict, tk.Status.NextRole)
+	}
+	if c := strings.Join(g.f.Comments(7), "\n"); strings.Contains(c, "without a verdict") || !strings.Contains(c, "the model provider refused: quota") {
+		t.Fatalf("narration:\n%s", c)
+	}
+	g.reconcile(t, "3buqdlot", 2) // inside the backoff: no run starts
+	if len(g.runs.specs) != 2 {
+		t.Fatalf("%d runs inside the backoff", len(g.runs.specs))
+	}
+	g.r.Now = func() time.Time { return now.Add(time.Hour) }
+	tk = g.reconcile(t, "3buqdlot", 2)
+	if tk.Status.Phase != v1alpha1.PhaseReviewing || g.runs.specs[rid(2)].Role != "reviewer" {
+		t.Fatalf("%s: the reviewer runs again after the backoff", tk.Status.Phase)
+	}
+	g.finish(rid(2), "Succeeded", "agent_finished")
+	if tk = g.reconcile(t, "3buqdlot", 1); tk.Status.ModelHolds != 0 {
+		t.Fatalf("another end resets the holds: %d", tk.Status.ModelHolds)
+	}
+}

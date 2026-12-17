@@ -416,8 +416,11 @@ func (r *Reconciler) startRun(ctx context.Context, cfg *config.Config, t *v1alph
 	if p := t.Status.Profile; p != nil { // the meter labels the run's cost with them (R34)
 		s.Cohort, s.Profile = p.Cohort, p.Name
 	}
-	if t.Spec.MaxMicroUSD > 0 { // F4, C-1: the meter holds an api task's run to its own cap, not the tier's
+	if t.Spec.MaxMicroUSD > 0 && s.MaxMicroUSD == 0 { // F4, C-1: the meter holds an api task's run to its own cap, not the tier's
 		s.MaxMicroUSD = runMicroUSD(t.Spec.Budget)
+	}
+	if s.MaxMicroUSD == 0 { // D12: every priced run carries its binding cap, for the pod
+		s.MaxMicroUSD = runCapMicroUSD(t, s.Role)
 	}
 	// The loop policy closes implementer runs only (L2); every one of them, revisions and CI fixes
 	// included, carries the task's policy, read at triage.
@@ -1031,6 +1034,9 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			reason = run.Reason // the broker's pod_lost reads the same for a drain, a deletion and a crash; the AgentRun read the pod
 		}
 	}
+	if reason == runs.ReasonPodFailed && deadlineEnd(run, t.Spec.Budget.RunMinutes) {
+		reason = "deadline"
+	}
 	current(t).Reason = reason
 	if envelope.ModelUnavailable(reason) { // #450: the provider's refusal holds the task, whatever the role
 		return r.holdForModel(ctx, cfg, t, reason)
@@ -1124,6 +1130,8 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 	switch {
 	case run.Phase == "Succeeded" && t.Status.PullRequest != nil:
 		return r.afterWriter(ctx, cfg, t)
+	case t.Status.PullRequest != nil && current(t).Role == "implementer" && stoppedWithPR[reason]:
+		return r.afterStoppedWriter(ctx, cfg, t, reason)
 	case run.Phase == "Succeeded":
 		why, err := r.noPRReason(ctx, cfg, t)
 		if err != nil {
@@ -1134,8 +1142,16 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 		}
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, why) // #476: committed work is never a no-op
 	default:
-		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+		return r.escalateOnPR(ctx, cfg, t, reason)
 	}
+}
+
+// deadlineEnd: the run's pod failed after its claim had lived its whole runMinutes, so it met its
+// wall clock (#156), not a fault of its own. The claim is created before the pod starts, so a
+// claim that lived less cannot have met the pod's deadline.
+func deadlineEnd(run runs.Run, minutes int64) bool {
+	return run.Reason == runs.ReasonPodFailed && minutes > 0 && !run.Created.IsZero() && !run.Finished.IsZero() &&
+		run.Finished.Sub(run.Created) >= time.Duration(minutes)*time.Minute
 }
 
 // Reasons of an implementer run that committed and opened no pull request (#476).
@@ -1522,7 +1538,7 @@ func (r *Reconciler) prEnded(ctx context.Context, cfg *config.Config, t *v1alpha
 		now := r.mergedAt(pr)
 		t.Status.PullRequest.MergedAt = &now
 		outcome := r.mergedOutcome(cfg, t, pr) // an agents token's merge is agent_merged here too (PR12)
-		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
+		r.countMerge(ctx, t, class, outcome)
 		r.handedOffMerged(ctx, t, "human")
 		r.recordMerged(ctx, t, pr, "human")
 		return true, r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")

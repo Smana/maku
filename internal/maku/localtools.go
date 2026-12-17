@@ -70,6 +70,7 @@ var localEntries = []any{
 
 // sixTools are the tools every client lists, in this order (UX1), then cancel (#644).
 var sixTools = []string{mcpwire.Handoff, mcpwire.Start, mcpwire.Inbox, mcpwire.Task, mcpwire.Wait, mcpwire.Answer, mcpwire.Cancel}
+var relayOwned = map[string]bool{mcpwire.Start: true, mcpwire.Wait: true, mcpwire.Answer: true, mcpwire.Cancel: true}
 
 // advancedTools are the rare tools maku mcp --advanced lists after the six.
 var advancedTools = []string{"room_tail", "room_fork", mcpwire.Notes, toolRoomCheckout, toolCoordinationCheckout, toolCoordinationOpen,
@@ -84,6 +85,7 @@ func withLocalTools(res json.RawMessage, advanced bool) (json.RawMessage, error)
 		return nil, fmt.Errorf("tools/list: %w", err)
 	}
 	tools, _ := list["tools"].([]any)
+	tools = slices.DeleteFunc(tools, func(t any) bool { tool, _ := t.(map[string]any); return relayOwned[fmt.Sprint(tool["name"])] })
 	byName := map[string]any{}
 	for i, t := range append(tools, localEntries...) {
 		tool, ok := t.(map[string]any)
@@ -282,6 +284,7 @@ func (r *Relay) callBroker(ctx context.Context, tool string, args any) (text str
 	if err != nil {
 		return "", nil, false, err
 	}
+	r.backOnline(true)
 	var out struct {
 		Content []struct {
 			Type string `json:"type"`

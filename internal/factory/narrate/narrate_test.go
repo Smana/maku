@@ -86,12 +86,12 @@ func TestEndedExplainsTheReason(t *testing.T) {
 	tk.Status.Usage.Tokens = 1_600_000
 	e := Ended(tk, v1alpha1.PhaseEscalated, "budget-run")
 	if !strings.Contains(e.Body, "needs a maintainer: the run spent its token budget.") || !strings.Contains(e.Body, "1.6 M") ||
-		!strings.Contains(e.Body, "Comment `/factory retry` on this issue to run it again (a maintainer only)") {
+		!strings.Contains(e.Body, "Its work is saved on branch `agent/3buqdlot`: comment `/factory retry` on this issue to continue from it (a maintainer only).") {
 		t.Fatal(e.Body)
 	}
 	// F-4: at the task cap a plain retry is refused, so the ending does not offer it.
 	if c := Ended(tk, v1alpha1.PhaseEscalated, "budget-task"); strings.Contains(c.Body, "to run it again (a maintainer only)") ||
-		!strings.Contains(c.Body, "`/factory retry deeper`") || !strings.Contains(c.Body, "less than a whole run needs") {
+		strings.Contains(c.Body, "retry deeper") || !strings.Contains(c.Body, "split the issue") || !strings.Contains(c.Body, "less than a whole run needs") {
 		t.Fatal(c.Body)
 	}
 	if s := Ended(tk, v1alpha1.PhaseClosed, "stale"); !strings.Contains(s.Body,
@@ -866,87 +866,89 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		ev   Event
 		want Class
 	}{
-		"Started":                {Started(tk, runs.Spec{RunID: "r1", Role: "implementer", Branch: "agent/3buqdlot", MaxTokens: 1000, MaxMinutes: 10}, "https://rooms.example"), ClassChanged},
-		"TaskCard":               {TaskCard(tk, "- **Workflow:** standard"), ClassChanged},
-		"ProposalReady":          {ProposalReady(tk, "https://rooms.example", false), ClassNeedsYou},
-		"ReviewPosted":           {ReviewPosted(tk, rooms.Verdict{Verdict: "approve", Commit: "abcdef1", Text: "looks good"}, "https://rooms.example"), ClassDone},
-		"FindingsPosted":         {FindingsPosted(tk, "root cause found", "https://rooms.example"), ClassDone},
-		"FixFiled":               {FixFiled(tk, "4buqdlot", "smana"), ClassChanged},
-		"OutcomeConflict":        {OutcomeConflict(7, []string{"plan-first", "report"}, now), ClassChanged},
-		"PublishedStarted":       {PublishedStarted(12, "smana", "3buqdlot", "docs-links"), ClassChanged},
-		"Published":              {Published(7, 12, "smana"), ClassNeedsYou},
-		"PublishRefused":         {PublishRefused(7, "no_proposal", now), ClassChanged},
-		"PublishRejected":        {PublishRejected(7, "3buqdlot", "daily_task_cap", now), ClassChanged},
-		"NeedsAuthor":            {NeedsAuthor(tk, "Which command?", "Use task check", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
-		"SplitProposed":          {SplitProposed(tk, "too wide", []string{"part 1", "part 2"}, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
-		"PlanProposed":           {PlanProposed(tk, nil, nil, "https://rooms.example"), ClassNeedsYou},
-		"PlanParked":             {PlanParked(tk, 72, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
-		"PlanRevisionLimit":      {PlanRevisionLimit(tk, "alice", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
-		"Revising":               {Revising(tk, "smana"), ClassChanged},
-		"Revised":                {Revised(tk, Revision{PR: 12, Repository: "Smana/x", From: "aaa", Head: "bbb", Files: []string{"a.go"}, FilesRead: true}, "https://rooms.example"), ClassChanged},
-		"Reminder":               {Reminder(tk, []string{"smana"}, now, false), ClassNeedsYou},
-		"Retrying":               {Retrying(tk, "smana", ""), ClassChanged},
-		"TaskCapHolds":           {TaskCapHolds(tk, 99), ClassNeedsYou},
-		"CommandHeld":            {CommandHeld(tk, 99, "/factory retry", "is escalated"), ClassChanged},
-		"PlanCommandNoted":       {PlanCommandNoted(tk, 99, "/factory plan approve"), ClassChanged},
-		"CommandApplied":         {CommandApplied(tk, 99, "/factory retry"), ClassChanged},
-		"CommandExpired":         {CommandExpired(tk, 99, "/factory retry", "smana", "the task ended"), ClassNeedsYou},
-		"CommandNotApplicable":   {CommandNotApplicable(tk, 99, "/factory fix", "not a report task"), ClassChanged},
-		"Rebasing":               {Rebasing(tk, 12, "abc", 1, 2), ClassChanged},
-		"NotActedOn":             {NotActedOn(tk, 99, "`/factory retry`"), ClassChanged},
-		"CommentReviewIgnored":   {CommentReviewIgnored(tk), ClassChanged},
-		"ImagesRemoved":          {ImagesRemoved(7, 2), ClassChanged},
-		"SkillReferences":        {SkillReferences(strings.Repeat("c", 40), "body"), ClassChanged},
-		"Resuming":               {Resuming(tk, "r1", "implementer", 1, 2), ClassChanged},
-		"SandboxRetry":           {SandboxRetry(tk, "r1"), ClassChanged},
-		"ModelHeld":              {ModelHeld(tk, "r1", "model_unavailable_quota", 5*time.Minute, 1, 6), ClassChanged},
-		"ContractReady":          {ContractReady(tk, &v1alpha1.ContractStatus{IDs: []string{"T1"}, Files: []string{"a_test.go"}}), ClassChanged},
-		"NoContract":             {NoContract(tk, "skipped"), ClassChanged},
-		"PROpened":               {PROpened(tk, 12, "https://github.com/Smana/x/pull/12", "r1"), ClassChanged},
-		"Armed":                  {Armed(tk, meaning.Sentence{}, "docs-links"), ClassChanged},
-		"WouldArm":               {WouldArm(tk, meaning.Sentence{}, "docs-links", "abcdef1", false, false), ClassNeedsYou},
-		"WouldArmAdopted":        {WouldArmAdopted(tk, config.Class{}, meaning.Sentence{}, "renovate", "abcdef1", false, false), ClassNeedsYou},
-		"WaitingForHuman":        {WaitingForHuman(tk, "file_protected"), ClassNeedsYou},
-		"WaitingForApproval":     {WaitingForApproval(tk, "class_unarmed"), ClassNeedsYou},
-		"ArmedByApproval":        {ArmedByApproval(tk, "smana"), ClassChanged},
-		"ApprovalShown":          {ApprovalShown(tk, 77, "smana", "abcdef1", ""), ClassNeedsYou},
-		"ChecksNeverReported":    {ChecksNeverReported(tk, 30*time.Minute, []string{"unit"}), ClassNeedsYou},
-		"BackToGate":             {BackToGate(tk, "reentered_policy", 1), ClassChanged},
-		"Held":                   {Held(tk, "waiting_room_busy", "https://rooms.example"), ClassChanged},
-		"CIFixing":               {CIFixing(tk, 12, "abcdef1", []string{"unit: failure"}, 1, 2), ClassChanged},
-		"CIExhausted":            {CIExhausted(tk, []string{"unit"}), ClassNeedsYou},
-		"RevertOpened":           {RevertOpened(tk, 13, "main_red", false), ClassChanged},
-		"ClassDrill":             {ClassDrill(tk), ClassChanged},
-		"ClassDemoted":           {ClassDemoted(tk, 10, 1), ClassChanged},
-		"RevertStalled":          {RevertStalled(tk, 13), ClassNeedsYou},
-		"MonitorVerdict":         {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false), ClassChanged},
-		"FollowUpFound":          {FollowUpFound(tk, 12, 14, false), ClassChanged},
-		"Ended":                  {Ended(tk, v1alpha1.PhaseDone, "merged"), ClassDone},
-		"EndedFor":               {EndedFor(tk, v1alpha1.PhaseDone, "merged", ""), ClassDone},
-		"MergedUnverified":       {MergedUnverified(tk, now.Add(time.Hour)), ClassDone},
-		"StopIgnored":            {StopIgnored(7, "unauthorised_labeller", now), ClassChanged},
-		"Refused":                {Refused(7, "edited_after_label", now), ClassChanged},
-		"PersonOverBudget":       {PersonOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},
-		"RevertNotFactoryMerged": {RevertNotFactoryMerged("Smana/maku", 7, now), ClassChanged},
-		"ApproverOverBudget":     {ApproverOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},
-		"SplitPart":              {SplitPart(tk, 1, 15), ClassChanged},
-		"SplitEnded":             {SplitEnded(tk, v1alpha1.PhaseDone, "children_merged", []Part{{Index: 1, Issue: 15, Outcome: "done"}}), ClassDone},
-		"PartReverted":           {PartReverted(tk, 16, true), ClassNeedsYou},
-		"NoVerdict":              {NoVerdict(tk, "r2", "verdict_missing"), ClassChanged},
-		"RoundsExhausted":        {RoundsExhausted(tk, rooms.Verdict{Verdict: "changes", Commit: "abcdef1", RunID: "r2", Text: "fix"}), ClassNeedsYou},
-		"ProfileChosen":          {ProfileChosen(tk, "standard", "scoper", "", "", 1), ClassChanged},
-		"ProfileRefused":         {ProfileRefused("careful", "Only a maintainer can pin."), ClassChanged},
-		"HarnessRefused":         {HarnessRefused("opencode", "not_maintainer"), ClassChanged},
-		"HarnessForModel":        {HarnessForModel("gemini-standard"), ClassChanged},
-		"ModelRefused":           {ModelRefused("gemini-standard", "model_public_only"), ClassChanged},
-		"TriageNote":             {TriageNote(0, "note"), ClassChanged},
-		"ProfileEscalated":       {ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2), ClassChanged},
-		"StepUpOffered":          {StepUpOffered(tk, "standard", "careful", "budget-run", 13_600_000, "pinned"), ClassNeedsYou},
-		"CoordinationIncident":   {CoordinationIncident("parent01", "child-a", 19), ClassChanged},
-		"RoleFindings":           {RoleFindings(tk, "security-reviewer", "r2", "comment", "no findings"), ClassChanged},
-		"LessonLearned":          {LessonLearned(tk, 99, rooms.Lesson{ID: "L-1", Number: 1, Class: "docs", Text: "Run checks"}), ClassChanged},
-		"LessonForgotten":        {LessonForgotten(tk, 100, rooms.Lesson{ID: "L-1", Number: 1, Text: "Run checks"}), ClassChanged},
-		"LessonRefused":          {LessonRefused(tk, 101, "alice", "Write the lesson text after `/factory remember`."), ClassNeedsYou},
+		"Started":                  {Started(tk, runs.Spec{RunID: "r1", Role: "implementer", Branch: "agent/3buqdlot", MaxTokens: 1000, MaxMinutes: 10}, "https://rooms.example"), ClassChanged},
+		"TaskCard":                 {TaskCard(tk, "- **Workflow:** standard"), ClassChanged},
+		"ProposalReady":            {ProposalReady(tk, "https://rooms.example", false), ClassNeedsYou},
+		"ReviewPosted":             {ReviewPosted(tk, rooms.Verdict{Verdict: "approve", Commit: "abcdef1", Text: "looks good"}, "https://rooms.example"), ClassDone},
+		"FindingsPosted":           {FindingsPosted(tk, "root cause found", "https://rooms.example"), ClassDone},
+		"FixFiled":                 {FixFiled(tk, "4buqdlot", "smana"), ClassChanged},
+		"OutcomeConflict":          {OutcomeConflict(7, []string{"plan-first", "report"}, now), ClassChanged},
+		"PublishedStarted":         {PublishedStarted(12, "smana", "3buqdlot", "docs-links"), ClassChanged},
+		"Published":                {Published(7, 12, "smana"), ClassNeedsYou},
+		"PublishRefused":           {PublishRefused(7, "no_proposal", now), ClassChanged},
+		"PublishRejected":          {PublishRejected(7, "3buqdlot", "daily_task_cap", now), ClassChanged},
+		"NeedsAuthor":              {NeedsAuthor(tk, "Which command?", "Use task check", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"SplitProposed":            {SplitProposed(tk, "too wide", []string{"part 1", "part 2"}, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"PlanProposed":             {PlanProposed(tk, nil, nil, "https://rooms.example"), ClassNeedsYou},
+		"PlanParked":               {PlanParked(tk, 72, []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"PlanRevisionLimit":        {PlanRevisionLimit(tk, "alice", []string{"smana"}, "https://rooms.example"), ClassNeedsYou},
+		"Revising":                 {Revising(tk, "smana"), ClassChanged},
+		"Revised":                  {Revised(tk, Revision{PR: 12, Repository: "Smana/x", From: "aaa", Head: "bbb", Files: []string{"a.go"}, FilesRead: true}, "https://rooms.example"), ClassChanged},
+		"Reminder":                 {Reminder(tk, []string{"smana"}, now, false), ClassNeedsYou},
+		"Retrying":                 {Retrying(tk, "smana", ""), ClassChanged},
+		"TaskCapHolds":             {TaskCapHolds(tk, 99), ClassNeedsYou},
+		"CommandHeld":              {CommandHeld(tk, 99, "/factory retry", "is escalated"), ClassChanged},
+		"PlanCommandNoted":         {PlanCommandNoted(tk, 99, "/factory plan approve"), ClassChanged},
+		"CommandApplied":           {CommandApplied(tk, 99, "/factory retry"), ClassChanged},
+		"CommandExpired":           {CommandExpired(tk, 99, "/factory retry", "smana", "the task ended"), ClassNeedsYou},
+		"CommandNotApplicable":     {CommandNotApplicable(tk, 99, "/factory fix", "not a report task"), ClassChanged},
+		"Rebasing":                 {Rebasing(tk, 12, "abc", 1, 2), ClassChanged},
+		"NotActedOn":               {NotActedOn(tk, 99, "`/factory retry`"), ClassChanged},
+		"CommentReviewIgnored":     {CommentReviewIgnored(tk), ClassChanged},
+		"ImagesRemoved":            {ImagesRemoved(7, 2), ClassChanged},
+		"SkillReferences":          {SkillReferences(strings.Repeat("c", 40), "body"), ClassChanged},
+		"Resuming":                 {Resuming(tk, "r1", "implementer", 1, 2), ClassChanged},
+		"SandboxRetry":             {SandboxRetry(tk, "r1"), ClassChanged},
+		"ModelHeld":                {ModelHeld(tk, "r1", "model_unavailable_quota", 5*time.Minute, 1, 6), ClassChanged},
+		"ContractReady":            {ContractReady(tk, &v1alpha1.ContractStatus{IDs: []string{"T1"}, Files: []string{"a_test.go"}}), ClassChanged},
+		"NoContract":               {NoContract(tk, "skipped"), ClassChanged},
+		"PROpened":                 {PROpened(tk, 12, "https://github.com/Smana/x/pull/12", "r1"), ClassChanged},
+		"Armed":                    {Armed(tk, meaning.Sentence{}, "docs-links"), ClassChanged},
+		"WouldArm":                 {WouldArm(tk, meaning.Sentence{}, "docs-links", "abcdef1", false, false), ClassNeedsYou},
+		"WouldArmAdopted":          {WouldArmAdopted(tk, config.Class{}, meaning.Sentence{}, "renovate", "abcdef1", false, false), ClassNeedsYou},
+		"WaitingForHuman":          {WaitingForHuman(tk, "file_protected"), ClassNeedsYou},
+		"WaitingForApproval":       {WaitingForApproval(tk, "class_unarmed"), ClassNeedsYou},
+		"ArmedByApproval":          {ArmedByApproval(tk, "smana"), ClassChanged},
+		"ApprovalShown":            {ApprovalShown(tk, 77, "smana", "abcdef1", ""), ClassNeedsYou},
+		"ChecksNeverReported":      {ChecksNeverReported(tk, 30*time.Minute, []string{"unit"}), ClassNeedsYou},
+		"BackToGate":               {BackToGate(tk, "reentered_policy", 1), ClassChanged},
+		"Held":                     {Held(tk, "waiting_room_busy", "https://rooms.example"), ClassChanged},
+		"CIFixing":                 {CIFixing(tk, 12, "abcdef1", []string{"unit: failure"}, 1, 2), ClassChanged},
+		"CIExhausted":              {CIExhausted(tk, []string{"unit"}), ClassNeedsYou},
+		"RevertOpened":             {RevertOpened(tk, 13, "main_red", false), ClassChanged},
+		"ClassDrill":               {ClassDrill(tk), ClassChanged},
+		"ClassDemoted":             {ClassDemoted(tk, 10, 1), ClassChanged},
+		"RevertStalled":            {RevertStalled(tk, 13), ClassNeedsYou},
+		"MonitorVerdict":           {MonitorVerdict(tk, 12, "healthy", []string{"main CI: green"}, false, false), ClassChanged},
+		"FollowUpFound":            {FollowUpFound(tk, 12, 14, false), ClassChanged},
+		"Ended":                    {Ended(tk, v1alpha1.PhaseDone, "merged"), ClassDone},
+		"EndedFor":                 {EndedFor(tk, v1alpha1.PhaseDone, "merged", ""), ClassDone},
+		"MergedUnverified":         {MergedUnverified(tk, now.Add(time.Hour)), ClassDone},
+		"StopIgnored":              {StopIgnored(7, "unauthorised_labeller", now), ClassChanged},
+		"Refused":                  {Refused(7, "edited_after_label", now), ClassChanged},
+		"PersonOverBudget":         {PersonOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},
+		"RevertNotFactoryMerged":   {RevertNotFactoryMerged("Smana/maku", 7, now), ClassChanged},
+		"ApproverOverBudget":       {ApproverOverBudget(7, "github:smana", 5_000_000, now), ClassNeedsYou},
+		"SplitPart":                {SplitPart(tk, 1, 15), ClassChanged},
+		"SplitEnded":               {SplitEnded(tk, v1alpha1.PhaseDone, "children_merged", []Part{{Index: 1, Issue: 15, Outcome: "done"}}), ClassDone},
+		"PartReverted":             {PartReverted(tk, 16, true), ClassNeedsYou},
+		"NoVerdict":                {NoVerdict(tk, "r2", "verdict_missing"), ClassChanged},
+		"StoppedOnPR":              {StoppedOnPR(tk, "budget-run"), ClassNeedsYou},
+		"EscalatedApprovalReturns": {EscalatedApprovalReturns(tk), ClassNeedsYou},
+		"RoundsExhausted":          {RoundsExhausted(tk, rooms.Verdict{Verdict: "changes", Commit: "abcdef1", RunID: "r2", Text: "fix"}), ClassNeedsYou},
+		"ProfileChosen":            {ProfileChosen(tk, "standard", "scoper", "", "", 1), ClassChanged},
+		"ProfileRefused":           {ProfileRefused("careful", "Only a maintainer can pin."), ClassChanged},
+		"HarnessRefused":           {HarnessRefused("opencode", "not_maintainer"), ClassChanged},
+		"HarnessForModel":          {HarnessForModel("gemini-standard"), ClassChanged},
+		"ModelRefused":             {ModelRefused("gemini-standard", "model_public_only"), ClassChanged},
+		"TriageNote":               {TriageNote(0, "note"), ClassChanged},
+		"ProfileEscalated":         {ProfileEscalated("standard", "careful", "stalled", 13_600_000, 2), ClassChanged},
+		"StepUpOffered":            {StepUpOffered(tk, "standard", "careful", "budget-run", 13_600_000, "pinned"), ClassNeedsYou},
+		"CoordinationIncident":     {CoordinationIncident("parent01", "child-a", 19), ClassChanged},
+		"RoleFindings":             {RoleFindings(tk, "security-reviewer", "r2", "comment", "no findings"), ClassChanged},
+		"LessonLearned":            {LessonLearned(tk, 99, rooms.Lesson{ID: "L-1", Number: 1, Class: "docs", Text: "Run checks"}), ClassChanged},
+		"LessonForgotten":          {LessonForgotten(tk, 100, rooms.Lesson{ID: "L-1", Number: 1, Text: "Run checks"}), ClassChanged},
+		"LessonRefused":            {LessonRefused(tk, 101, "alice", "Write the lesson text after `/factory remember`."), ClassNeedsYou},
 	}
 
 	for name := range discovered {
@@ -1126,5 +1128,36 @@ func TestSkillReferencesIsKeyedByTheHead(t *testing.T) {
 	}
 	if e := SkillReferences("abc", ""); e.Key != "skill-references-abc" {
 		t.Fatalf("%+v", e)
+	}
+}
+
+func TestBudgetAdviceNeverOffersADeeperRetryThatCannotRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		profile *v1alpha1.ProfileStatus
+		want    string
+		absent  string
+	}{
+		"no step-up offered": {
+			profile: &v1alpha1.ProfileStatus{Name: "careful", StepUp: nil},
+			want:    "split the issue",
+			absent:  "retry deeper",
+		},
+		"step-up offered": {
+			profile: &v1alpha1.ProfileStatus{Name: "standard", StepUp: &v1alpha1.StepUpStatus{Mode: "offered", To: "careful"}},
+			want:    "retry deeper",
+			absent:  "split the issue",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tk := &v1alpha1.Task{Status: v1alpha1.TaskStatus{Profile: c.profile}}
+			tk.Name = "3buqdlot"
+			e := EndedFor(tk, v1alpha1.PhaseEscalated, "budget-task", "")
+			if !strings.Contains(e.Body, c.want) {
+				t.Errorf("body lacks %q:\n%s", c.want, e.Body)
+			}
+			if strings.Contains(e.Body, c.absent) {
+				t.Errorf("body has %q:\n%s", c.absent, e.Body)
+			}
+		})
 	}
 }

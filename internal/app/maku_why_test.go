@@ -42,3 +42,17 @@ func TestWhyOfATaskThatWaitsForNothing(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// #942: a merged task's why carries no stale next step.
+func TestWhyOfAMergedTaskHasNothingToDo(t *testing.T) {
+	r, out := makuRig(t)
+	r.broker.summary = `{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm",` +
+		`"status":{"phase":"Done","task":"3buqdlot","reason":"merged","reasonCode":"merged"},` +
+		`"runs":[],"needsYou":[],"actions":[],"notes":{"untrusted":true,"items":[]},"cursor":"seq:9"}`
+	if err := r.Run(t.Context(), []string{"why", "26zfnuxm"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); strings.Contains(got, "What to do") {
+		t.Fatalf("a closed room still says what to do:\n%s", got)
+	}
+}

@@ -44,7 +44,8 @@ const other = "other"
 // (tier, template, source, class, classifier, principal) come from the Task CRD's enums or the
 // factory's config.
 func outcomes() []string {
-	return []string{"auto_merged", "approved_merged", "human_merged", "agent_merged", "closed", "reverted", "follow_up"}
+	return []string{"auto_merged", "approved_merged", "human_merged", "by_hand_merged", "bypass_merged", "agent_merged",
+		"closed", "reverted", "follow_up"}
 }
 func taskOutcomes() []string {
 	return []string{"accepted", "merged_human", "no_op", "closed", "stopped", "rejected", "reverted", "failed"}
@@ -494,7 +495,7 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 		metric.WithDescription("From intake to the PR opening (§7, SC-1)."), metric.WithExplicitBucketBoundaries(timeToPRBuckets...))
 	check(err)
 	s.prOutcomes, err = meter.Int64Counter("agent_factory_pr_outcomes_total",
-		metric.WithDescription("PR outcomes by class: auto_merged, approved_merged, human_merged, agent_merged, closed, reverted, follow_up (§7, SC-11, AM1, D11)."))
+		metric.WithDescription("PR outcomes by class: auto_merged, approved_merged, human_merged (a person merged a head a maintainer approved), by_hand_merged (a by-design by-hand path), bypass_merged (no approval of the merged head), agent_merged, closed, reverted, follow_up (§7, SC-11, AM1, D11)."))
 	check(err)
 	s.monitorVerdicts, err = meter.Int64Counter("agent_factory_monitor_verdicts_total",
 		metric.WithDescription("Post-merge monitor verdicts (merge gate classes MC7), by class and verdict."))
@@ -994,8 +995,9 @@ func (s *Set) PROpened(ctx context.Context) {
 }
 
 // PROutcome counts a task PR's outcome: auto_merged (the merger, on the class's conditions),
-// approved_merged (the merger, on a maintainer's approval of the head: AM1), human_merged, closed,
-// reverted or follow_up.
+// approved_merged (the merger, on a maintainer's approval of the head: AM1), human_merged (a
+// person merged a head a maintainer approved), by_hand_merged (a by-design by-hand path),
+// bypass_merged (no approval of the merged head), agent_merged, closed, reverted or follow_up.
 func (s *Set) PROutcome(ctx context.Context, class, outcome string) {
 	s.prOutcomes.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
 		attribute.String("outcome", oneOf(outcome, outcomes())), s.repoOf(ctx), principalOf(ctx)))

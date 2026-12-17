@@ -31,7 +31,7 @@ func call(t *testing.T, e env, h http.Header, name string, args any) toolCall {
 		IsError    bool            `json:"isError"`
 		Content    []struct{ Text string }
 	}
-	if json.Unmarshal(b, &r) != nil || len(r.Content) != 1 {
+	if json.Unmarshal(b, &r) != nil || len(r.Content) == 0 {
 		t.Fatalf("%s: not a tool result: %v", name, out)
 	}
 	return toolCall{structured: r.Structured, isError: r.IsError, text: r.Content[0].Text}
@@ -97,7 +97,7 @@ func TestMCPRoomTail(t *testing.T) {
 func TestViewToolsReturnTextAndStructure(t *testing.T) {
 	e := setup(t, mcpOn)
 	sum := call(t, e, viaRoomctl("dev"), "task", map[string]any{"task": roomID})
-	if !strings.Contains(sum.text, "State") {
+	if !strings.HasPrefix(sum.text, "**Running:") {
 		t.Fatalf("task text: %q", sum.text)
 	}
 	var s struct{ APIVersion string }

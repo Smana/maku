@@ -65,3 +65,33 @@ func TestPodSkillsCheckoutEnv(t *testing.T) {
 		})
 	}
 }
+
+// D12: the run's binding cap reaches the harness: its USD cap when priced, else its token cap.
+func TestPodCarriesTheBindingCap(t *testing.T) {
+	priced := testModel
+	priced.Price = &AliasPrice{Input: "1.40", Output: "4.40", CacheRead: "0.26"}
+	for name, c := range map[string]struct {
+		ann   string
+		model Model
+		want  map[string]string
+	}{
+		"priced":               {"2550000", priced, map[string]string{"AGENT_RUN_MAX_MICRO_USD": "2550000", "LLM_CACHE_READ_USD_PER_MTOK": "0.26", "AGENT_RUN_MAX_TOKENS": ""}},
+		"unpriced":             {"", testModel, map[string]string{"AGENT_RUN_MAX_TOKENS": "1500000", "AGENT_RUN_MAX_MICRO_USD": ""}},
+		"a cap without prices": {"2550000", testModel, map[string]string{"AGENT_RUN_MAX_TOKENS": "1500000", "AGENT_RUN_MAX_MICRO_USD": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
+				r.Spec.Budget.MaxTokens = 1_500_000
+				if c.ann != "" {
+					r.Annotations = map[string]string{runs.AnnMaxMicroUSD: c.ann}
+				}
+			})
+			env := harnessEnv(Pod(r, testConfig(t), c.model, "abcdefgh"))
+			for k, v := range c.want {
+				if env[k] != v {
+					t.Fatalf("%s = %q, want %q", k, env[k], v)
+				}
+			}
+		})
+	}
+}

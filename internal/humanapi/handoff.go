@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/summary"
 )
 
 const (
@@ -891,11 +892,11 @@ func (s *Server) handoffWorkflowName(ctx context.Context, p authn.Principal, onB
 	return "default"
 }
 
-func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfOf, id string, plan intake.Plan, degraded bool) (viewResult, error) {
+func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfOf, id string, plan intake.Plan, degraded bool) (any, error) {
 	wf := s.handoffWorkflowName(ctx, p, onBehalfOf, plan)
 	text, err := renderHandoffPlan(plan, wf, degraded, s.handoffNow())
 	if err != nil {
-		return viewResult{}, err
+		return nil, err
 	}
 	text = "Handoff " + id + "\n" + text
 	var q *handoffQuestion
@@ -917,7 +918,44 @@ func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfO
 		Workflow:   wf,
 		Budget:     plan.Budget.CeilingUSD,
 	}
-	return viewResult{text: text, data: res}, nil
+	if p.Sponsored {
+		return viewResult{text: text, data: res}, nil
+	}
+	title := ""
+	if len(plan.Issues) > 0 {
+		title = plan.Issues[0].Title
+	}
+	var (
+		state roomview.BlockState
+		block string
+		agent string
+	)
+	if q != nil {
+		state = roomview.BlockQuestion
+		block = roomview.Block(roomview.BlockIn{
+			State: state,
+			Title: title,
+			Need:  &summary.Need{Kind: "question", What: q.Text},
+			Next:  "answer here to finish the plan.",
+		})
+		agent = `Ask the developer this one question. If your client can ask a multiple-choice question, offer the recommendation and "Accept the rest"; otherwise ask in plain text.`
+	} else {
+		state = roomview.BlockPlanReady
+		block = roomview.Block(roomview.BlockIn{
+			State: state,
+			Title: title,
+			Next:  "confirm the plan to start it.",
+		})
+		agent = "Call start with this id now."
+	}
+	full := block + "\n\n" + text
+	res.Text = full
+	return blockResult{
+		state: state,
+		block: full,
+		agent: agent,
+		data:  res,
+	}, nil
 }
 
 func renderHandoffPlan(plan intake.Plan, workflow string, degraded bool, now time.Time) (string, error) {
@@ -1515,12 +1553,17 @@ func (s *Server) handoffCreateRoute(w http.ResponseWriter, r *http.Request) {
 		s.writeHandoffError(w, err)
 		return
 	}
-	vr, ok := out.(viewResult)
-	if !ok {
+	var data any
+	switch v := out.(type) {
+	case blockResult:
+		data = v.data
+	case viewResult:
+		data = v.data
+	default:
 		s.writeHandoffError(w, errors.New("humanapi: unexpected handoff result"))
 		return
 	}
-	hr, ok := vr.data.(handoffResult)
+	hr, ok := data.(handoffResult)
 	if !ok {
 		s.writeHandoffError(w, errors.New("humanapi: unexpected handoff data"))
 		return
@@ -1620,6 +1663,22 @@ func webStartable(c planChecked) planChecked {
 // through the factory App for the viewer's linked GitHub identity, applies its workflow, outcome and
 // factory/ready labels, and records the start, which the factory's intake confirms the App's label
 // against (broker-confirmed handoff).
+type handoffStartIn struct {
+	Hash           string  `json:"hash,omitempty"`
+	Workflow       *string `json:"workflow,omitempty"`
+	Outcome        *string `json:"outcome,omitempty"`
+	WithoutLessons bool    `json:"withoutLessons,omitempty"`
+}
+type startRefusal struct {
+	err           error
+	status        int
+	code, message string
+}
+
+func startRefused(status int, code, message string) *startRefusal {
+	return &startRefusal{status: status, code: code, message: message}
+}
+
 func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.principal(w, r)
 	if !ok {
@@ -1640,60 +1699,60 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: request body is unreadable or too large")
 		return
 	}
-	var in struct {
-		Hash           string  `json:"hash,omitempty"`
-		Workflow       *string `json:"workflow,omitempty"`
-		Outcome        *string `json:"outcome,omitempty"`
-		WithoutLessons bool    `json:"withoutLessons,omitempty"`
-	}
-	if len(strings.TrimSpace(string(raw))) > 0 {
-		if mcpwire.DecodeArgs(raw, &in) != nil {
-			writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome, withoutLessons} are taken")
-			return
-		}
+	var in handoffStartIn
+	if len(strings.TrimSpace(string(raw))) > 0 && mcpwire.DecodeArgs(raw, &in) != nil {
+		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_arguments", "invalid_arguments: only {hash, workflow, outcome, withoutLessons} are taken")
+		return
 	}
 	ctx, cancel := mcpContext(r)
 	defer cancel()
+	resp, no := s.startHandoff(ctx, p, id, in)
+	switch {
+	case no != nil && no.err != nil:
+		s.writeHandoffError(w, no.err)
+	case no != nil:
+		writeHandoffRefusal(w, no.status, no.code, no.message)
+	default:
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(w, resp)
+	}
+}
+
+func (s *Server) startHandoff(ctx context.Context, p authn.Principal, id string, in handoffStartIn) (handoffStartResponse, *startRefusal) {
 	checked, draft, err := s.handoffCheckFor(ctx, p, id, in.Workflow, in.Outcome, "")
 	if err != nil {
-		s.writeHandoffError(w, err)
-		return
+		return handoffStartResponse{}, &startRefusal{err: err}
 	}
 	if in.Hash != "" && in.Hash != checked.Hash {
 		ref := intake.ReasonRefusal(intake.ReasonPlanChanged)
-		writeHandoffRefusal(w, http.StatusConflict, ref.Reason, ref.Sentence)
-		return
+		return handoffStartResponse{}, startRefused(http.StatusConflict, ref.Reason, ref.Sentence)
 	}
 	if len(checked.Plan.Issues) == 0 {
-		writeHandoffRefusal(w, http.StatusBadRequest, "invalid_plan", "the plan has no issue to file")
-		return
+		return handoffStartResponse{}, startRefused(http.StatusBadRequest, "invalid_plan", "the plan has no issue to file")
 	}
 	checked = webStartable(checked)
 	login, lerr := s.viewerGitHubLogin(ctx, p, draft.Repository)
 	if lerr != nil {
-		writeHandoffRefusal(w, http.StatusServiceUnavailable, startUnverified, "GitHub access could not be verified right now.")
-		return
+		return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, startUnverified, "GitHub access could not be verified right now.")
 	}
 	if login == "" {
-		writeHandoffRefusal(w, http.StatusForbidden, startNotLinked, "Link your GitHub account before starting a task.")
-		return
+		return handoffStartResponse{}, startRefused(http.StatusForbidden, startNotLinked, "Link your GitHub account before starting a task.")
 	}
 	if !checked.CanStart {
 		switch checked.CanStartWhy {
 		case startNotLinked:
-			writeHandoffRefusal(w, http.StatusForbidden, startNotLinked, "Link your GitHub account before starting a task.")
+			return handoffStartResponse{}, startRefused(http.StatusForbidden, startNotLinked, "Link your GitHub account before starting a task.")
 		case startNoWrite:
-			writeHandoffRefusal(w, http.StatusForbidden, startNoWrite, "You do not have write access to this repository on GitHub.")
+			return handoffStartResponse{}, startRefused(http.StatusForbidden, startNoWrite, "You do not have write access to this repository on GitHub.")
 		case startNotOffered:
-			writeHandoffRefusal(w, http.StatusForbidden, startNotOffered, "Starting tasks from here is not offered on this repository.")
+			return handoffStartResponse{}, startRefused(http.StatusForbidden, startNotOffered, "Starting tasks from here is not offered on this repository.")
 		case startAccessUnwired, startUnverified:
-			writeHandoffRefusal(w, http.StatusServiceUnavailable, checked.CanStartWhy, "GitHub access could not be verified right now.")
+			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, checked.CanStartWhy, "GitHub access could not be verified right now.")
 		case startNotMaintainer:
-			writeHandoffRefusal(w, http.StatusForbidden, startNotMaintainer, notMaintainerStart)
+			return handoffStartResponse{}, startRefused(http.StatusForbidden, startNotMaintainer, notMaintainerStart)
 		default:
-			writeHandoffRefusal(w, http.StatusForbidden, checked.CanStartWhy, "Starting tasks from here is not allowed.")
+			return handoffStartResponse{}, startRefused(http.StatusForbidden, checked.CanStartWhy, "Starting tasks from here is not allowed.")
 		}
-		return
 	}
 	toFile := checked.Plan.Issues[:1]
 	if draft.WholePlans && len(checked.Plan.Issues) > 1 {
@@ -1709,8 +1768,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 	for i, is := range toFile {
 		d, err := s.checkFinalDraft(ctx, is.Title, is.Body)
 		if err != nil {
-			s.writeHandoffError(w, err)
-			return
+			return handoffStartResponse{}, &startRefusal{err: err}
 		}
 		idx := is.Index
 		if idx == 0 {
@@ -1719,8 +1777,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		validated = append(validated, validatedIssue{index: idx, title: d.Title, body: d.Body, issue: is})
 	}
 	if s.IssueStarter == nil || s.HandoffStarts == nil {
-		writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unavailable", "Starting tasks from the web UI is not configured on this broker.")
-		return
+		return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_unavailable", "Starting tasks from the web UI is not configured on this broker.")
 	}
 	now := s.handoffNow()
 	filedByIdx := make(map[int]int, len(validated))
@@ -1754,8 +1811,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			s.log().Warn("handoff start failed", "handoff", id, "repository", draft.Repository, "err", err)
-			writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_failed", "Could not file the issue on GitHub right now.")
-			return
+			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_failed", "Could not file the issue on GitHub right now.")
 		}
 		// The App applied factory/ready, so the factory's intake starts the task only against this record:
 		// who the broker filed the issue for, never a marker in the issue (broker-confirmed handoff).
@@ -1763,9 +1819,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 			Handoff: id, Principal: p.ID, Sub: p.Sub, Login: login, Labels: labels, WithoutLessons: in.WithoutLessons, StartedAt: now,
 			ExpiresAt: now.Add(store.HandoffStartTTL)}); err != nil {
 			s.log().Error("handoff start not recorded", "handoff", id, "repository", draft.Repository, "issue", filed.Number, "err", err)
-			writeHandoffRefusal(w, http.StatusServiceUnavailable, "start_unrecorded",
-				"The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")
-			return
+			return handoffStartResponse{}, startRefused(http.StatusServiceUnavailable, "start_unrecorded", "The issue was filed at "+filed.URL+", but its start could not be recorded: a maintainer can label it factory/ready.")
 		}
 		if filed.Number > 0 {
 			filedByIdx[v.index] = filed.Number
@@ -1787,8 +1841,7 @@ func (s *Server) handoffStartRoute(w http.ResponseWriter, r *http.Request) {
 	if len(results) > 1 {
 		resp.Issues = results
 	}
-	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, resp)
+	return resp, nil
 }
 
 // sameOnBehalf is whether a and b name the same chat user, in either form; an identity that does

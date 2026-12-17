@@ -76,9 +76,17 @@ func authParams(c Config) []oauth2.AuthCodeOption {
 	return nil
 }
 
-// Login runs the OAuth device authorization grant: no browser on this machine
-// needs a redirect, and no client secret exists to leak. hc carries every call.
-func Login(ctx context.Context, hc *http.Client, c Config, prompt io.Writer) (*oauth2.Token, error) {
+// deviceGrant is one device authorization in progress (RFC 8628): the issuer's answer, and the
+// client that polls for its token. Login prints it; maku mcp shows it through the client.
+type deviceGrant struct {
+	conf *oauth2.Config
+	cfg  Config
+	hc   *http.Client
+	da   *oauth2.DeviceAuthResponse
+}
+
+// startDeviceGrant asks the issuer for a device authorization. hc carries every call.
+func startDeviceGrant(ctx context.Context, hc *http.Client, c Config) (*deviceGrant, error) {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, hc)
 	conf, err := oauthConfig(ctx, hc, c)
 	if err != nil {
@@ -88,17 +96,43 @@ func Login(ctx context.Context, hc *http.Client, c Config, prompt io.Writer) (*o
 	if err != nil {
 		return nil, fmt.Errorf("device authorization: %w%s", err, staleClientHint(err))
 	}
-	if _, err := fmt.Fprintf(prompt, "Open %s and enter the code %s\n", da.VerificationURI, da.UserCode); err != nil {
-		return nil, err
+	return &deviceGrant{conf: conf, cfg: c, hc: hc, da: da}, nil
+}
+
+// link is where the developer signs in, and whether it already carries the code: the issuer's
+// verification_uri_complete, which RFC 8628 3.2 makes optional, else its verification_uri.
+func (g *deviceGrant) link() (url string, complete bool) {
+	if g.da.VerificationURIComplete != "" {
+		return g.da.VerificationURIComplete, true
 	}
-	tok, err := conf.DeviceAccessToken(ctx, da)
+	return g.da.VerificationURI, false
+}
+
+// token polls the issuer at its interval until the developer has signed in, the code expires or
+// ctx ends.
+func (g *deviceGrant) token(ctx context.Context) (*oauth2.Token, error) {
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, g.hc)
+	tok, err := g.conf.DeviceAccessToken(ctx, g.da)
 	if err != nil {
 		return nil, fmt.Errorf("device token: %w%s", err, staleClientHint(err))
 	}
-	if c.EffectiveTokenUse() == TokenUseID && idTokenOf(tok) == "" {
+	if g.cfg.EffectiveTokenUse() == TokenUseID && idTokenOf(tok) == "" {
 		return nil, errors.New("the IdP returned no ID token: check that the client may use the openid scope")
 	}
 	return tok, nil
+}
+
+// Login runs the OAuth device authorization grant: no browser on this machine
+// needs a redirect, and no client secret exists to leak. hc carries every call.
+func Login(ctx context.Context, hc *http.Client, c Config, prompt io.Writer) (*oauth2.Token, error) {
+	g, err := startDeviceGrant(ctx, hc, c)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(prompt, "Open %s and enter the code %s\n", g.da.VerificationURI, g.da.UserCode); err != nil {
+		return nil, err
+	}
+	return g.token(ctx)
 }
 
 // StoredToken is the token file: the OAuth token, and the ID token its response carried, which

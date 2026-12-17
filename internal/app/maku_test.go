@@ -148,8 +148,16 @@ func newMakuBroker(t *testing.T) *makuBroker {
 				_, _ = w.Write([]byte(`{"apiVersion":"needs/v1","items":[],"cursor":"2026-11-04T19:10:00Z"}`))
 			case strings.Contains(r.URL.Path, "/gone/"):
 				http.Error(w, "no such room", http.StatusNotFound)
-			case b.summary != "" && strings.HasSuffix(r.URL.Path, "/summary"):
-				_, _ = w.Write([]byte(b.summary))
+			case strings.HasSuffix(r.URL.Path, "/summary"):
+				b.mu.Lock()
+				sum := b.summary
+				b.mu.Unlock()
+				if sum != "" {
+					_, _ = w.Write([]byte(sum))
+					return
+				}
+				_, _ = w.Write([]byte(`{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Implementing"},"needsYou":[],"actions":[],` +
+					`"notes":{"untrusted":true,"items":[{"at":"2026-10-08T19:14:00Z","run":"cf4ato2x","text":"hi\u001b[2J"}]},"cursor":"seq:142"}`))
 			default:
 				_, _ = w.Write([]byte(`{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm","status":{"phase":"Implementing"},"needsYou":[],"actions":[],` +
 					`"notes":{"untrusted":true,"items":[{"at":"2026-10-08T19:14:00Z","run":"cf4ato2x","text":"hi\u001b[2J"}]},"cursor":"seq:142"}`))
@@ -533,7 +541,8 @@ func TestPlanCommandSendsTheAct(t *testing.T) {
 func TestMakuNeverSteersOrDecides(t *testing.T) {
 	b := newMakuBroker(t)
 	r, _ := configured(t, b)
-	for _, cmd := range []string{"steer", "interrupt", "promote", "take", "give", "request", "driver", "decide", "approve", "deny", "invite", "close"} {
+	// maku approve approves a PR head through gh and never decides a room approval card.
+	for _, cmd := range []string{"steer", "interrupt", "promote", "take", "give", "request", "driver", "decide", "deny", "invite", "close"} {
 		if err := r.Run(t.Context(), []string{cmd, "3kq7x2ma", "now"}); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Errorf("%s: %v", cmd, err)
 		}
@@ -1163,6 +1172,19 @@ func TestMakuDoctorReportsTheClientFlag(t *testing.T) {
 		Version: "2.0.1", Protocol: "2025-06-18", Forms: true, Prompts: true}); err != nil {
 		t.Fatal(err)
 	}
+	// Both clients have their maku server entry, where maku setup registers it: the doctor checks it.
+	for file, text := range map[string]string{
+		".claude.json":       `{"mcpServers":{"maku":{"command":"maku","args":["mcp"]}}}`,
+		".codex/config.toml": "[mcp_servers.maku]\ncommand = \"maku\"\nargs = [\"mcp\"]\n",
+	} {
+		p := filepath.Join(r.Home, file)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var out strings.Builder
 	r.Out = &out
 	if err := r.Run(t.Context(), []string{"doctor", "--client", "claude-code"}); err != nil {
@@ -1652,5 +1674,22 @@ func TestMakuStagesByModel(t *testing.T) {
 	}
 	if err := r.Run(t.Context(), []string{"stages", "--repository", "acme/app", "--by", "tier"}); err == nil {
 		t.Fatal("--by tier: want an error")
+	}
+}
+
+// D8, D23: maku stages prints the two exit numbers: merges by path, and the unmerged share of spend.
+func TestMakuStagesPrintsMergesByPathAndTheUnmergedShare(t *testing.T) {
+	b := newMakuBroker(t)
+	b.stages = &stages.Report{Repository: "acme/app", Tasks: 5, Merged: 4, USD: 10, UnmergedUSD: 1.5,
+		MergesByPath: map[string]int{"approved": 2, "by_hand": 1, "bypass": 1}, Classes: []stages.ClassReport{}}
+	r, out := configured(t, b)
+	if err := r.Run(t.Context(), []string{"stages", "--repository", "acme/app"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"merges by path: approved 2 · by_hand 1 · bypass 1",
+		"unmerged spend: $1.50 of $10.00 (15%)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output missing %q:\n%s", want, out.String())
+		}
 	}
 }

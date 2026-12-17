@@ -104,12 +104,13 @@ class StallWatchTest(unittest.TestCase):
     def watch(self, steps, commits, state=None):
         state = state or lp.State(start="s")
         path = os.path.join(tempfile.mkdtemp(), "loop.json")
-        with mock.patch("agent_run.commits_since", return_value=commits) as since:
-            tick = agent_run.stall_watch({}, steps, POLICY, state, path)
+        with mock.patch("agent_run.commits_since", return_value=commits) as since, \
+                mock.patch("agent_run.nudge") as nudge:
+            tick = agent_run.stall_watch({}, steps, POLICY, state, path, cid="cid")
             try:
                 tick()
             finally:
-                self.since = since
+                self.since, self.nudge = since, nudge
         return state, path
 
     def test_below_the_limit_git_is_not_asked(self):
@@ -118,9 +119,23 @@ class StallWatchTest(unittest.TestCase):
         self.assertEqual(steps.ticks, 1, "the step log still runs")
         self.since.assert_not_called()
 
-    def test_no_commit_by_the_limit_is_a_stall(self):
+    def test_no_commit_by_the_limit_is_warned_once(self):
+        state, path = self.watch(Steps(80), 0)
+        self.nudge.assert_called_once()
+        self.assertIn("committed nothing", self.nudge.call_args.args[1])
+        self.assertTrue(lp.State.load(path, "x").warned)
+        self.watch(Steps(90), 0, state)
+        self.nudge.assert_not_called()
+
+    def test_still_no_commit_twenty_steps_later_is_a_stall(self):
+        state, _ = self.watch(Steps(80), 0)
         with self.assertRaises(agent_run.Stalled):
-            self.watch(Steps(80), 0)
+            self.watch(Steps(80 + lp.STALL_GRACE_STEPS), 0, state)
+
+    def test_a_commit_after_the_warning_spends_the_rule(self):
+        state, _ = self.watch(Steps(80), 0)
+        state, _ = self.watch(Steps(95), 1, state)
+        self.assertTrue(state.committed)
 
     def test_a_commit_spends_the_rule_for_the_rest_of_the_run(self):
         state, path = self.watch(Steps(80), 1)
@@ -370,14 +385,14 @@ class LoopForTest(unittest.TestCase):
 class DriveTest(unittest.TestCase):
     """drive() over a scripted conversation: each poll is one finish, each judge call one answer."""
 
-    def drive(self, polls, answers, policy=POLICY, commits=1, offered=None, notes=None):
+    def drive(self, polls, answers, policy=POLICY, commits=1, offered=None, notes=None, env=None):
         self.sent, self.interrupted, state = [], [], lp.State(start="s")
         path = os.path.join(tempfile.mkdtemp(), "loop.json")
 
         def http(method, path_, body=None, timeout=30):
             if path_.endswith("/interrupt"):
                 self.interrupted.append(path_)
-            return {}
+            return {"execution_status": "idle"}
 
         polls = iter(polls)
 
@@ -393,7 +408,7 @@ class DriveTest(unittest.TestCase):
                 mock.patch("agent_run.commits_since", return_value=commits), mock.patch("agent_run.head", return_value="h"), \
                 mock.patch("agent_run.continue_conversation", side_effect=lambda cid, text: self.sent.append(text)), \
                 mock.patch("sys.stdout", new=io.StringIO()) as out:
-            result = agent_run.drive({}, "cid", Steps(0), policy, state, "task", path, notes)
+            result = agent_run.drive(env or {}, "cid", Steps(0), policy, state, "task", path, notes)
         self.out = out.getvalue()
         return result, state
 
@@ -410,7 +425,7 @@ class DriveTest(unittest.TestCase):
         def http_(method, path_, body=None, timeout=30):
             if interrupt and path_.endswith("/interrupt"):
                 raise interrupt
-            return {}
+            return {"execution_status": "idle"}
 
         def cont(cid, text):
             if send:
@@ -531,9 +546,11 @@ class DriveTest(unittest.TestCase):
         self.assertEqual(result[:2], (1, "stalled"))
 
     def test_a_stall_interrupts_the_agent_and_asks_no_judge(self):
-        result, _ = self.drive(["stall"], [])
-        self.assertEqual(result, (1, "stalled", "no commit after 80 steps"))
+        with mock.patch("agent_run.checkpoint", return_value="pushed a checkpoint commit") as cp:
+            result, _ = self.drive(["stall"], [], env={"ROLE": "implementer"})
+        self.assertEqual(result, (1, "stalled", "no commit after 100 steps"))
         self.assertEqual(self.interrupted, ["/api/conversations/cid/interrupt"])
+        cp.assert_called_once()
 
     def test_an_error_a_stuck_agent_or_no_judge_end_as_today(self):
         self.assertEqual(self.drive([1], [])[0], (1, None, ""))
@@ -563,7 +580,7 @@ class DriveTest(unittest.TestCase):
     def test_an_interrupt_that_raises_an_http_exception_still_ends_stalled(self):
         with mock.patch("sys.stderr", new=io.StringIO()):
             result = self.drive_raw(["stall"], interrupt=http.client.BadStatusLine("x"))
-        self.assertEqual(result, (1, "stalled", "no commit after 80 steps"))
+        self.assertEqual(result, (1, "stalled", "no commit after 100 steps"))
 
     def test_a_malformed_base_is_no_judge_answer(self):
         with mock.patch("sys.stderr", new=io.StringIO()):

@@ -151,8 +151,8 @@ func TestSponsoredToolsAfterRemoval(t *testing.T) {
 	if got := toolNames(t, linked, bearer("slack-app")); got != "run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink" {
 		t.Fatalf("with links: got %s, want run_create,handoff,task,inbox,room_tail,chat_link_code,chat_unlink,slack_link_code,slack_unlink", got)
 	}
-	if got := toolNames(t, e, viaRoomctl("dev")); got != "task,inbox,handoff,rooms_list,room_tail,room_fork,notes" {
-		t.Fatalf("human broker list: got %s, want task,inbox,handoff,rooms_list,room_tail,room_fork,notes", got)
+	if got := toolNames(t, e, viaRoomctl("dev")); got != "start,wait,answer,cancel,task,inbox,handoff,rooms_list,room_tail,room_fork,notes" {
+		t.Fatalf("human broker list: got %s, want start,wait,answer,cancel,task,inbox,handoff,rooms_list,room_tail,room_fork,notes", got)
 	}
 	for _, name := range []string{"room_fork", "rooms_list", "notes", "task_note"} {
 		_, out := rpc(t, e, bearer("slack-app"), "tools/call", map[string]any{"name": name,
@@ -300,7 +300,7 @@ func TestSponsoredInstructions(t *testing.T) {
 		return fmt.Sprint(out["result"].(map[string]any)["instructions"])
 	}
 	human, sponsored := text(viaRoomctl("dev")), text(bearer("slack-app"))
-	if human != mcpInstructions || sponsored == human || strings.Contains(sponsored, "maku") ||
+	if human != mcpInstructionsFor(authn.Principal{}) || sponsored == human || strings.Contains(sponsored, "maku") ||
 		!strings.Contains(sponsored, "untrusted: true") {
 		t.Fatalf("human %q, sponsored %q", human, sponsored)
 	}

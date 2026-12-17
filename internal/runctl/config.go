@@ -232,10 +232,12 @@ type GatewayPorts struct {
 	Internal int `json:"internal,omitempty"`
 }
 
-// AliasPrice is one alias's input and output rates, USD per million tokens, as decimal strings.
+// AliasPrice is one alias's input, output and cache-read rates, USD per million tokens, as decimal
+// strings. CacheRead is optional: unset, the harness prices a cache read at the input rate.
 type AliasPrice struct {
-	Input  string `json:"input"`
-	Output string `json:"output"`
+	Input     string `json:"input"`
+	Output    string `json:"output"`
+	CacheRead string `json:"cacheRead,omitempty"`
 }
 
 // GatewayAliases are the aliases served per data class.
@@ -362,6 +364,9 @@ func (c Config) model() []error {
 			if !priceRE.MatchString(v) {
 				errs = append(errs, fmt.Errorf("model.gateway.prices.%s: %q is not a decimal USD per million tokens", a, v))
 			}
+		}
+		if p.CacheRead != "" && !priceRE.MatchString(p.CacheRead) {
+			errs = append(errs, fmt.Errorf("model.gateway.prices.%s: %q is not a decimal USD per million tokens", a, p.CacheRead))
 		}
 	}
 	for _, cl := range []struct {

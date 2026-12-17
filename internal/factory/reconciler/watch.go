@@ -91,7 +91,17 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 		nonce := r.Nonce()
 		ls := r.recallFor(ctx, t, "implementer")
 		sr := r.hydrateSkillRequest(ctx, cfg, t)
-		text := resumed(t, trigger) + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
+		cont := ""
+		if trigger == "retry" && stopEnds[lastImplementerEnd(t)] {
+			pushed, err := r.branchPushed(ctx, "agent/"+t.Name)
+			if err != nil {
+				return runs.Spec{}, nil, "", err
+			}
+			if pushed {
+				cont = continueNotice(t)
+			}
+		}
+		text := resumed(t, trigger) + cont + firstBriefWithRoutine(t, nonce, sc, rp, history, ls, sr)
 		text, refs := forThisRun(text+amendBlock(amends, nonce, reviseCap-len(text)), q, nonce)
 		s := r.implementerSpec(cfg, t, text)
 		s.Lessons = lessonIDs(ls)
@@ -125,6 +135,9 @@ func (r *Reconciler) nextImplementer(ctx context.Context, cfg *config.Config, t 
 	ls := r.recallFor(ctx, t, "implementer")
 	text, refs := reviseBrief(t, evs, q, r.Nonce(), sc, evidenceSet{items: items, notes: notes, tail: judge, lessons: ls})
 	s := r.implementerSpec(cfg, t, resumed(t, trigger)+text)
+	if revisionTrigger(trigger) { // D15: a revision cannot take the task past its cap
+		s.MaxTokens, s.MaxMicroUSD = runCapTokens(cfg, t, "revision"), runCapMicroUSD(t, "revision")
+	}
 	s.Lessons = lessonIDs(ls)
 	return s, refs, trigger, nil
 }
@@ -365,7 +378,7 @@ func (r *Reconciler) revise(ctx context.Context, cfg *config.Config, t *v1alpha1
 	r.to(t, v1alpha1.PhaseQueued, "")
 	// A revision the task cap will refuse is not announced: Queued escalates it as budget-task,
 	// and the review stays queued in the room for whoever picks the task up.
-	if runFits(cfg, t) || !cfg.Budgets.EnforceTask {
+	if runFitsForCfg(cfg, t, "revision") || !cfg.Budgets.EnforceTask {
 		narrateOn(t, reviewTarget(t), narrate.Revising(t, rvs[len(rvs)-1].Author))
 	}
 	return nil

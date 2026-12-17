@@ -206,7 +206,8 @@ const (
 
 // escalatedPoll is how often an escalated task is reconciled. It waits only for a maintainer's
 // /factory retry, the end of its pull request, or caps.escalatedHours (#61), and each poll costs
-// GitHub calls the whole factory shares.
+// GitHub calls the whole factory shares. An Escalated task with an open pull request is read on
+// the task poll instead, so an approval or a hand merge is seen within it.
 const escalatedPoll = 5 * time.Minute
 
 // Reconciler is the Task state machine (§4). One reconcile per task every poll interval and on
@@ -537,8 +538,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if t.Status.Phase == v1alpha1.PhaseEscalated {
-		return ctrl.Result{RequeueAfter: escalatedPoll}, nil
+	if t.Status.Phase == v1alpha1.PhaseEscalated && (t.Status.PullRequest == nil || t.Status.PullRequest.MergedAt != nil) {
+		return ctrl.Result{RequeueAfter: escalatedPoll}, nil // D16: one with an open pull request is read on the task poll
 	}
 	return ctrl.Result{RequeueAfter: cfg.Poll.Tasks.Duration}, nil
 }
@@ -590,12 +591,18 @@ func (r *Reconciler) stepPhase(ctx context.Context, cfg *config.Config, t *v1alp
 	case v1alpha1.PhaseTriaged:
 		return r.triaged(ctx, cfg, t)
 	case v1alpha1.PhaseQueued:
+		if done, err := r.approveNow(ctx, cfg, t); done || err != nil {
+			return err
+		}
 		return r.queued(ctx, cfg, t)
 	case v1alpha1.PhaseSplit:
 		return r.splitting(ctx, cfg, t)
 	case v1alpha1.PhaseImplementing:
 		return r.implementing(ctx, cfg, t)
 	case v1alpha1.PhaseReviewing:
+		if done, err := r.approveNow(ctx, cfg, t); done || err != nil {
+			return err
+		}
 		return r.reviewing(ctx, cfg, t)
 	case v1alpha1.PhaseAwaitingHuman:
 		return r.awaitingHuman(ctx, cfg, t)
@@ -988,6 +995,20 @@ func (r *Reconciler) end(ctx context.Context, cfg *config.Config, t *v1alpha1.Ta
 	return r.endFor(ctx, cfg, t, phase, reason, "")
 }
 
+// escalateOnPR is end(Escalated) for a run stopped with its pull request open (D20.1): the pull
+// request itself carries a comment and, where the gate posts it, maku/merge-gate on its head.
+func (r *Reconciler) escalateOnPR(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, reason string) error {
+	if ref := t.Status.PullRequest; ref != nil && ref.Number > 0 && ref.MergedAt == nil {
+		if pr, err := r.readPR(ctx, t); err == nil && pr.State == "OPEN" && pr.HeadSHA != "" {
+			if r.repo(cfg, t).Merge.PostsGateStatus() {
+				_ = r.postGateStatus(ctx, t, pr.HeadSHA, forge.Checks{}, ArmDecision{Verdict: "escalate", Reason: reason}) // logged by postGateStatus
+			}
+			narrateOn(t, ref.Number, narrate.StoppedOnPR(t, reason))
+		}
+	}
+	return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, reason)
+}
+
 // endFor is end naming payer as the key whose day a budget-person ending spent (narrate.EndedFor);
 // "" names the task's payer.
 func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, phase, reason, payer string) error {
@@ -998,6 +1019,10 @@ func (r *Reconciler) endFor(ctx context.Context, cfg *config.Config, t *v1alpha1
 		}
 	}
 	r.finish(ctx, cfg, t, phase, reason, narrate.EndedFor(t, phase, reason, payer, r.repo(cfg, t).Maintainers...))
+	if ref := t.Status.PullRequest; phase == v1alpha1.PhaseEscalated && ref != nil && ref.MergedAt == nil &&
+		r.approvalReturns(cfg, t, reason) && reason != ReasonSplitProposed && reason != ReasonNeedsAuthor {
+		narrateOn(t, ref.Number, narrate.EscalatedApprovalReturns(t))
+	}
 	return nil
 }
 
@@ -1594,11 +1619,8 @@ type costReader interface {
 	Get(id string) (meter.Cost, bool)
 }
 
-// runFits: the task's cap still holds one whole implementer run (owner, 2026-10-07). A run may
-// spend up to its run cap before the meter revokes it, so admitting on "under the cap" let a task
-// end 1.5 M past it; a resume follows the same rule. In USD while usdCapped, and always in tokens:
-// a flat-rate model's nominal prices left the dollars far from their cap while the task ran to
-// 4 M of its 3 M tokens (#465).
+// runFits: the task's cap still holds one whole implementer run (owner, 2026-10-07): in USD while
+// every run is priced, in tokens otherwise (D11).
 func runFits(cfg *config.Config, t *v1alpha1.Task) bool { return runFitsForCfg(cfg, t, "implementer") }
 
 // RetryHeld reports that a plain retry of escalated task t would not be taken (F-4): it escalated at its task
@@ -1617,12 +1639,40 @@ func RetryHeld(cfg *config.Config, t *v1alpha1.Task) bool {
 // run is capped at what is left, so the task never passes taskTokens.
 func runFitsFor(t *v1alpha1.Task, role string) bool { return runFitsForCfg(nil, t, role) }
 
+// runFitsForCfg sizes the fit check by the role about to run (#475, D11). While every run of the
+// task is priced, dollars alone decide: the token caps bind only unpriced runs. A reviewer needs a
+// quarter of a run left (reviewFloorDiv) and starts capped at what remains (runCapMicroUSD,
+// runCapTokens), so the task never passes its cap.
 func runFitsForCfg(cfg *config.Config, t *v1alpha1.Task, role string) bool {
-	b := t.Spec.Budget
-	if usdCapped(t) && b.TaskMicroUSD-chargedMicroUSD(t) < b.RunMicroUSD {
-		return false
+	if usdCapped(t) {
+		b := t.Spec.Budget
+		need := b.RunMicroUSD
+		if partialRole(role) {
+			need = b.RunMicroUSD / reviewFloorDiv
+		}
+		return b.TaskMicroUSD-chargedMicroUSD(t) >= need
 	}
 	return tokensFit(cfg, t, role)
+}
+
+// partialRole: a run of role starts on a partial remainder of the task's cap (a quarter run),
+// capped at what remains: a reviewer, and a revision after changes were asked for (D15).
+func partialRole(role string) bool { return role == "reviewer" || role == "revision" }
+
+// revisionTrigger: the implementer run revises an open pull request after a review asked for changes.
+func revisionTrigger(trigger string) bool { return trigger == "review" || trigger == "human" }
+
+// runCapMicroUSD is the USD cap a run of role starts with while the task is priced: the run cap,
+// and for a partial role no more than the task has left. 0 when the task is not priced.
+func runCapMicroUSD(t *v1alpha1.Task, role string) int64 {
+	b := t.Spec.Budget
+	if !usdCapped(t) || b.RunMicroUSD <= 0 {
+		return 0
+	}
+	if !partialRole(role) {
+		return b.RunMicroUSD
+	}
+	return max(1, min(b.RunMicroUSD, b.TaskMicroUSD-chargedMicroUSD(t)))
 }
 
 // reviewFloorDiv: a reviewer run needs 1/reviewFloorDiv of a whole run's tokens left to start.
@@ -1649,7 +1699,7 @@ func effectiveTokenBudget(cfg *config.Config, t *v1alpha1.Task) (runTok, taskTok
 func tokensFit(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 	runTok, taskTok := effectiveTokenBudget(cfg, t)
 	need := runTok
-	if role == "reviewer" {
+	if partialRole(role) {
 		need = runTok / reviewFloorDiv
 	}
 	return taskTok <= 0 || taskTok-chargedTokens(t) >= need
@@ -1660,7 +1710,7 @@ func tokensFit(cfg *config.Config, t *v1alpha1.Task, role string) bool {
 // task past taskTokens (the meter revokes it at this cap).
 func runCapTokens(cfg *config.Config, t *v1alpha1.Task, role string) int64 {
 	b := t.Spec.Budget
-	if role != "reviewer" || b.TaskTokens <= 0 || b.RunTokens <= 0 {
+	if !partialRole(role) || b.TaskTokens <= 0 || b.RunTokens <= 0 {
 		return b.RunTokens
 	}
 	_, taskTok := effectiveTokenBudget(cfg, t)
@@ -1704,8 +1754,8 @@ func usdCapped(t *v1alpha1.Task) bool {
 }
 
 // taskLimit names the task cap runFits checks, for the revocations metric.
-func taskLimit(cfg *config.Config, t *v1alpha1.Task, role string) string {
-	if usdCapped(t) && tokensFit(cfg, t, role) {
+func taskLimit(_ *config.Config, t *v1alpha1.Task, _ string) string {
+	if usdCapped(t) {
 		return "task-usd"
 	}
 	return "task-tokens"
@@ -1820,7 +1870,14 @@ func (r *Reconciler) queued(ctx context.Context, cfg *config.Config, t *v1alpha1
 	if rr, ok := cfg.RoleRunRole(nextRunRole); ok {
 		nextRunRole = rr
 	}
+	if nextRunRole == "" && t.Status.PullRequest != nil && revisionTrigger(t.Status.NextTrigger) {
+		nextRunRole = "revision" // D15: admitted like a reviewer
+	}
 	if !runFitsForCfg(cfg, t, nextRunRole) {
+		if t.Status.ModelHolds > 0 && envelope.ModelUnavailable(t.Status.Reason) {
+			// #945: the task is held on its provider's refusal; the cap it now meets is not the cause.
+			return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, t.Status.Reason)
+		}
 		limit := taskLimit(cfg, t, nextRunRole)
 		if cfg.Budgets.EnforceTask || t.Sponsored() != "" { // F4: an api task's ceiling is never a shadow
 			record(ctx, func(ctx context.Context) { r.Metrics.RunRevoked(ctx, "budget-task", limit) })

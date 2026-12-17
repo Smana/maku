@@ -1289,7 +1289,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(maku_factory_pr_outcomes_total{outcome=~\"auto_merged|human_merged|approved_merged\"}[$__range]))",
+          "expr": "sum(increase(maku_factory_pr_outcomes_total{outcome=~\"auto_merged|human_merged|approved_merged|by_hand_merged|bypass_merged\"}[$__range]))",
           "instant": true
         }
       ],

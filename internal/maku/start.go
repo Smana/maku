@@ -598,8 +598,8 @@ func (r *Relay) fileWholePlan(ctx context.Context, checked *handoffCheckShape, d
 		if id := r.awaitRoom(ctx, draft.Repo, entries[0].Issue); id != "" {
 			result["task"] = id
 			result["room"] = id
-			result["next"] = "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} in a background task now, without asking, and tell the developer you are following it. " +
-				"Without background tasks, show them the task and stop"
+			result["next"] = "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} if your client can keep a tool call running in the background, without asking, and tell the developer you are following it. " +
+				"Otherwise show them the task and stop"
 			out, _ := mcpwire.ToolResult(result)
 			return out
 		}
@@ -789,8 +789,8 @@ func (r *Relay) startFromHandoff(ctx context.Context, repo, url string, labels [
 	}
 	result["task"] = id
 	result["room"] = id
-	next := "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} in a background task now, without asking, and tell the developer you are following it. " +
-		"Without background tasks, show them the task and stop"
+	next := "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} if your client can keep a tool call running in the background, without asking, and tell the developer you are following it. " +
+		"Otherwise show them the task and stop"
 	result["next"] = next
 	out, _ := mcpwire.ToolResult(result)
 	if text, sc, isErr, err := r.callBroker(ctx, mcpwire.Task, map[string]string{"task": id}); err == nil && !isErr && text != "" {
@@ -910,6 +910,22 @@ func GHAddLabel(ctx context.Context, repo string, issue int, label string) error
 	return nil
 }
 
+// GHApprove posts the developer's own APPROVE review of the exact head they were shown, through
+// their gh (D10): gh reads its own stored login, so no credential is on argv.
+func GHApprove(ctx context.Context, repo string, pr int, head string) error {
+	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "-X", "POST", "repos/"+repo+"/pulls/"+strconv.Itoa(pr)+"/reviews", //nolint:gosec // gh, with a checked repository, a number and a checked sha, never through a shell
+		"-f", "commit_id="+head, "-f", "event=APPROVE")
+	var errOut bytes.Buffer
+	cmd.Stderr = &capped{b: &errOut}
+	cmd.Stdout = io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gh api reviews: %w: %s", err, OneLine(errOut.String()))
+	}
+	return nil
+}
+
 // ghTimeout bounds one gh call.
 var ghTimeout = 60 * time.Second
 
@@ -929,6 +945,19 @@ func GH(ctx context.Context, repo, title, body string) (string, error) {
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	return strings.TrimSpace(lines[len(lines)-1]), nil
+}
+
+// GHAuthStatus is whether the developer's gh is signed in: `gh auth status`, by its exit code alone.
+// Nothing gh prints is kept.
+func GHAuthStatus(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gh auth status: %w", err)
+	}
+	return nil
 }
 
 // ghArgs are gh's arguments: each value joined to its flag, so none reads as a flag of its own.

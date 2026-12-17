@@ -27,18 +27,23 @@ import (
 	"github.com/Smana/maku/internal/hardening"
 )
 
-// mergedOutcome is the outcome of a merge the merger App did not make: agent_merged when the
-// agents App made it, else human_merged. Until H3 an implementer or tester token holds
-// contents: write, which can merge a pull request whose required checks are green, in the window
-// between the gate's success and the factory's own merge (PR12). It is logged at error level and
-// otherwise ends as a human merge does.
+// mergedOutcome is the outcome of a merge the merger App did not make (D23): agent_merged when the
+// agents App made it (PR12, logged at error level), by_hand_merged on a by-design path,
+// human_merged when a maintainer approved the merged head, else bypass_merged.
 func (r *Reconciler) mergedOutcome(cfg *config.Config, t *v1alpha1.Task, pr forge.PR) string {
-	if cfg.AgentsLogin == "" || !forge.SameLogin(pr.MergedBy, cfg.AgentsLogin) {
+	if cfg.AgentsLogin != "" && forge.SameLogin(pr.MergedBy, cfg.AgentsLogin) {
+		r.log().Error("the agents App merged a pull request: an agent token merged past the factory's own merge",
+			"task.id", t.Name, "pr", pr.Number, "merged_by", pr.MergedBy, "merge_commit", pr.MergeCommitSHA)
+		return "agent_merged"
+	}
+	ref := t.Status.PullRequest
+	switch {
+	case byDesignReasons[t.Status.Reason] || (ref != nil && byDesignReasons[ref.HandedOffReason]):
+		return "by_hand_merged"
+	case approvedMergedHead(r.repo(cfg, t), pr):
 		return "human_merged"
 	}
-	r.log().Error("the agents App merged a pull request: an agent token merged past the factory's own merge",
-		"task.id", t.Name, "pr", pr.Number, "merged_by", pr.MergedBy, "merge_commit", pr.MergeCommitSHA)
-	return "agent_merged"
+	return "bypass_merged"
 }
 
 // awaitingCI is §4's merge gate: §5.1's rule decides the pull request, and a decided "arm"
@@ -62,7 +67,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			now := r.mergedAt(pr)
 			t.Status.PullRequest.MergedAt = &now
 			class, outcome := classOf(t), r.mergedOutcome(cfg, t, pr)
-			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
+			r.countMerge(ctx, t, class, outcome)
 			r.handedOffMerged(ctx, t, "human")
 			r.recordMerged(ctx, t, pr, "human")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
@@ -215,6 +220,18 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 			}
 			d = decideUnder(in, policy)
 			evaluated = d
+		}
+	}
+	// D18: before asking for an approval, the paths no approval covers decide; the list of the
+	// pull request's files is enough (renames' old paths included). Unreadable, the approval-time
+	// check still holds.
+	if d.Verdict == "human" && !in.DiffRead && r.approvalReturns(cfg, t, d.Reason) {
+		if files, ferr := r.listedFiles(ctx, pr.Number); ferr == nil {
+			probe := in
+			probe.Stats, probe.DiffRead = files, true
+			d = byHandUpFront(d, probe, r.repo(cfg, t), gateOf(r.repo(cfg, t), t.Spec.PredictedClass).ProtectedFiles)
+		} else {
+			r.log().Warn("pull request files unreadable: the by-hand paths are read at approval", "task.id", t.Name, "pr", pr.Number, "err", ferr)
 		}
 	}
 	if d.Verdict == "arm" && !in.DiffRead {
@@ -934,6 +951,9 @@ func (r *Reconciler) reportedHead(ctx context.Context, t *v1alpha1.Task) (string
 			head = c
 		}
 	}
+	if v := vouchedHead(t); v != "" {
+		return v, nil // D13: the newest implementer run stopped and the factory vouched for its head
+	}
 	return head, nil
 }
 
@@ -1331,7 +1351,7 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 			// AM1: the merger's merge on a maintainer's approval is a human merge in the ledger.
 			r.label(ctx, pr, MergedLabel(class))
 			r.label(ctx, pr, ApprovedMergeLabel)
-			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "approved_merged") })
+			r.countMerge(ctx, t, class, "approved_merged")
 			r.handedOffMerged(ctx, t, "approved")
 			r.recordMerged(ctx, t, pr, "approved")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
@@ -1346,12 +1366,12 @@ func (r *Reconciler) autoMerging(ctx context.Context, cfg *config.Config, t *v1a
 			}
 			ref.MergedHow, ref.ApprovedBy = "", "" // a human's merge, not the merger's: nothing to revert (AM1)
 			outcome := r.mergedOutcome(cfg, t, pr)
-			record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, outcome) })
+			r.countMerge(ctx, t, class, outcome)
 			r.handedOffMerged(ctx, t, "human")
 			r.recordMerged(ctx, t, pr, "human")
 			return r.end(ctx, cfg, t, v1alpha1.PhaseDone, "merged")
 		}
-		record(ctx, func(ctx context.Context) { r.Metrics.PROutcome(ctx, class, "auto_merged") })
+		r.countMerge(ctx, t, class, "auto_merged")
 		r.recordMerged(ctx, t, pr, "auto")
 		r.noteMerged(ctx, t)
 		r.to(t, v1alpha1.PhaseVerifying, "")

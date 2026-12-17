@@ -188,5 +188,8 @@ func (a *SlackActor) answerAs(ctx context.Context, s *Server, token, sub, onBeha
 	if !slices.Contains(slackAnswerFactoryResults, res) {
 		return a.failed(ctx, "answer", "factory result", errors.New(res))
 	}
+	if (res == "answered" || res == "answered_restarted") && s != nil && s.Actor != nil {
+		s.Actor.RecordAnswer(ctx, task, "human:"+sub, "slack-"+runrequest.NewID(), SourceSlack)
+	}
 	return res
 }
