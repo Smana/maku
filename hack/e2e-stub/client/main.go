@@ -12,16 +12,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/exec"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Smana/maku/internal/factory/sanitize"
 	"github.com/Smana/maku/internal/intake"
 )
 
@@ -111,6 +108,7 @@ func newScenarioClient(stdio bool, stderr io.Writer) (*Client, error) {
 }
 
 type planResult struct {
+	ID          string           `json:"id"`
 	Plan        intake.Plan      `json:"plan"`
 	Hash        string           `json:"hash"`
 	Question    *intake.Question `json:"question"`
@@ -130,20 +128,6 @@ func decodePlan(raw json.RawMessage) (planResult, error) {
 	return result, nil
 }
 
-func readPlan(path string) (intake.Plan, error) {
-	var plan intake.Plan
-	raw, err := readLimitedFile(path)
-	if err != nil {
-		return plan, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&plan); err != nil {
-		return plan, fmt.Errorf("decode %s: %w", path, err)
-	}
-	return plan, nil
-}
-
 func writePlan(path string, plan intake.Plan) ([]byte, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
@@ -158,11 +142,18 @@ func writePlan(path string, plan intake.Plan) ([]byte, error) {
 }
 
 func printPlan(stdout io.Writer, result planResult, out string) error {
+	if result.Plan.APIVersion == "" {
+		_, _ = fmt.Fprintf(stdout, "id=%s\n", oneLine(result.ID))
+		if result.Question != nil {
+			_, _ = fmt.Fprintf(stdout, "question=%s\nrecommended=%s\n", oneLine(result.Question.Text), oneLine(result.Question.Recommended.Answer))
+		}
+		return nil
+	}
 	raw, err := writePlan(out, result.Plan)
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(stdout, "hash=%s\n", oneLine(result.Hash))
+	_, _ = fmt.Fprintf(stdout, "id=%s\nhash=%s\n", oneLine(result.ID), oneLine(result.Hash))
 	if result.Question != nil {
 		_, _ = fmt.Fprintf(stdout, "question=%s\nrecommended=%s\n", oneLine(result.Question.Text), oneLine(result.Question.Recommended.Answer))
 	} else {
@@ -176,6 +167,41 @@ func printPlan(stdout io.Writer, result planResult, out string) error {
 	return nil
 }
 
+func planHandoff(ctx context.Context, client *Client, args map[string]any) (planResult, error) {
+	raw, err := client.Call(ctx, "handoff", args)
+	if err != nil {
+		return planResult{}, err
+	}
+	var answer struct {
+		APIVersion string `json:"apiVersion"`
+		ID         string `json:"id"`
+		Question   *struct {
+			Text        string `json:"text"`
+			Recommended string `json:"recommended"`
+		} `json:"question"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return planResult{}, fmt.Errorf("decode handoff structuredContent: %w", err)
+	}
+	if answer.APIVersion != "handoff/v1" || answer.ID == "" {
+		return planResult{}, errors.New("handoff result lacks handoff/v1 or its id")
+	}
+	if answer.Question != nil {
+		return planResult{ID: answer.ID, Question: &intake.Question{Text: answer.Question.Text,
+			Recommended: intake.Answer{Answer: answer.Question.Recommended}}}, nil
+	}
+	raw, err = client.Call(ctx, "handoff_check", map[string]any{"id": answer.ID})
+	if err != nil {
+		return planResult{}, err
+	}
+	result, err := decodePlan(raw)
+	if err != nil {
+		return planResult{}, err
+	}
+	result.ID = answer.ID
+	return result, nil
+}
+
 func runPlan(ctx context.Context, args []string, stdout, stderr io.Writer, revise bool) error {
 	name := "plan"
 	if revise {
@@ -183,197 +209,59 @@ func runPlan(ctx context.Context, args []string, stdout, stderr io.Writer, revis
 	}
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	out := flags.String("out", "", "write the returned plan to this file")
 	text := flags.String("text", "", "original intake request")
 	repo := flags.String("repo", "", "owner/repository")
-	out := flags.String("out", "", "write the returned plan to this file")
-	planPath := flags.String("plan", "", "base plan JSON")
-	candidatePath := flags.String("candidate", "", "candidate plan JSON")
-	hash := flags.String("hash", "", "base plan hash")
+	id := flags.String("id", "", "handoff identifier")
+	answer := flags.String("answer", "", "answer to the handoff's question")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *text == "" || *repo == "" {
-		return fmt.Errorf("%s requires --text and --repo and takes no positional arguments", name)
-	}
-	toolArgs := map[string]any{"text": *text, "repository": *repo}
+	var toolArgs map[string]any
 	if revise {
-		if *planPath == "" || *candidatePath == "" || *hash == "" {
-			return errors.New("revise requires --plan, --candidate and --hash")
+		if flags.NArg() != 0 || *id == "" || *answer == "" || *text != "" || *repo != "" {
+			return errors.New("revise requires --id and --answer and takes no positional arguments")
 		}
-		base, err := readPlan(*planPath)
-		if err != nil {
-			return err
+		toolArgs = map[string]any{"id": *id, "answer": *answer}
+	} else {
+		if flags.NArg() != 0 || *text == "" || *repo == "" || *id != "" || *answer != "" {
+			return fmt.Errorf("%s requires --text and --repo and takes no positional arguments", name)
 		}
-		candidate, err := readPlan(*candidatePath)
-		if err != nil {
-			return err
-		}
-		toolArgs["plan"], toolArgs["hash"], toolArgs["candidate"] = base, *hash, candidate
-	} else if *planPath != "" || *candidatePath != "" || *hash != "" {
-		return errors.New("plan does not take revision flags")
+		toolArgs = map[string]any{"text": *text, "repository": *repo}
 	}
 	client, err := newScenarioClient(false, stderr)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	raw, err := client.Call(ctx, "intake_plan", toolArgs)
-	if err != nil {
-		return err
-	}
-	result, err := decodePlan(raw)
+	result, err := planHandoff(ctx, client, toolArgs)
 	if err != nil {
 		return err
 	}
 	return printPlan(stdout, result, *out)
 }
 
-// acceptRestCandidate applies only the recommendations already present in base. The broker still
-// revalidates the candidate and owns the returned hash; this helper never computes a hash itself.
-func acceptRestCandidate(base intake.Plan) (intake.Plan, error) {
-	raw, err := json.Marshal(base)
-	if err != nil {
-		return intake.Plan{}, err
-	}
-	var candidate intake.Plan
-	if err := json.Unmarshal(raw, &candidate); err != nil {
-		return intake.Plan{}, err
-	}
-	gaps := make(map[string]intake.Gap, len(base.Gaps))
-	for _, gap := range base.Gaps {
-		gaps[gap.ID] = gap
-	}
-	lastNumber := 0
-	for _, issue := range base.Issues {
-		records, err := sanitize.DecisionRecords(issue.Body)
-		if err != nil {
-			return intake.Plan{}, err
-		}
-		if len(records) > 0 {
-			lastNumber = max(lastNumber, records[len(records)-1].Number)
-		}
-	}
-	for i := range candidate.Issues {
-		markers, err := sanitize.ClarificationMarkers(candidate.Issues[i].Body)
-		if err != nil {
-			return intake.Plan{}, err
-		}
-		type assumption struct {
-			marker sanitize.ClarificationMarker
-			answer string
-			record string
-		}
-		added := make([]assumption, 0, len(markers))
-		for _, marker := range markers {
-			gap, ok := gaps[marker.ID]
-			if !ok {
-				return intake.Plan{}, fmt.Errorf("marker %s has no ranked recommendation", marker.ID)
-			}
-			answer, why := gap.Recommended.Answer, gap.Recommended.Why
-			if strings.TrimSpace(answer) == "" || strings.ContainsAny(answer+why, "\r\n") {
-				return intake.Plan{}, fmt.Errorf("recommendation %s cannot become a one-line Assumption", marker.ID)
-			}
-			if lastNumber == math.MaxInt {
-				return intake.Plan{}, errors.New("no Decision number remains")
-			}
-			lastNumber++
-			record := fmt.Sprintf("A%d [%s]: assumed %s", lastNumber, marker.ID, answer)
-			if strings.TrimSpace(why) != "" {
-				record += ", because " + why
-			}
-			added = append(added, assumption{marker: marker, answer: answer, record: record})
-		}
-		body := candidate.Issues[i].Body
-		for j := len(added) - 1; j >= 0; j-- {
-			body = body[:added[j].marker.Start] + added[j].answer + body[added[j].marker.End:]
-		}
-		for _, assumption := range added {
-			body = appendAssumption(body, assumption.record)
-		}
-		candidate.Issues[i].Body = body
-	}
-	return candidate, nil
-}
-
-func appendAssumption(body, record string) string {
-	hasDecisions := false
-	for line := range strings.SplitSeq(body, "\n") {
-		if strings.TrimSpace(line) == "## Decisions" {
-			hasDecisions = true
-			break
-		}
-	}
-	if !hasDecisions {
-		switch {
-		case strings.HasSuffix(body, "\n\n"):
-			body += "## Decisions\n"
-		case strings.HasSuffix(body, "\n"):
-			body += "\n## Decisions\n"
-		default:
-			body += "\n\n## Decisions\n"
-		}
-	} else if !strings.HasSuffix(body, "\n") {
-		body += "\n"
-	}
-	return body + record
-}
-
 func runAcceptRest(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("accept-rest", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	planPath := flags.String("plan", "", "base plan JSON")
-	hash := flags.String("hash", "", "base plan hash")
+	id := flags.String("id", "", "handoff identifier")
 	out := flags.String("out", "", "write the checked plan to this file")
-	file := flags.Bool("file", false, "file the checked first issue through local issue_file")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *planPath == "" || *hash == "" {
-		return errors.New("accept-rest requires --plan and --hash")
+	if flags.NArg() != 0 || *id == "" {
+		return errors.New("accept-rest requires --id and takes no positional arguments")
 	}
-	base, err := readPlan(*planPath)
-	if err != nil {
-		return err
-	}
-	candidate, err := acceptRestCandidate(base)
-	if err != nil {
-		return err
-	}
-	toolArgs := map[string]any{"plan": base, "hash": *hash}
-	if !reflect.DeepEqual(base, candidate) {
-		toolArgs["candidate"] = candidate
-	}
-	client, err := newScenarioClient(*file, stderr)
+	client, err := newScenarioClient(false, stderr)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	raw, err := client.Call(ctx, "plan_check", toolArgs)
+	result, err := planHandoff(ctx, client, map[string]any{"id": *id, "acceptRest": true})
 	if err != nil {
 		return err
 	}
-	result, err := decodePlan(raw)
-	if err != nil {
-		return err
-	}
-	if err := printPlan(stdout, result, *out); err != nil {
-		return err
-	}
-	if !*file {
-		return nil
-	}
-	if len(result.Plan.Issues) == 0 {
-		return errors.New("checked plan has no issue to file")
-	}
-	issue := result.Plan.Issues[0]
-	raw, err = client.Call(ctx, "issue_file", map[string]any{
-		"repo": result.Plan.Repository, "title": issue.Title, "body": issue.Body,
-		"plan": result.Plan, "hash": result.Hash,
-	})
-	if err != nil {
-		return err
-	}
-	return printStructured(stdout, raw)
+	return printPlan(stdout, result, *out)
 }
 
 func runAnswer(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -453,7 +341,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	defer func() { _ = client.Close() }()
 	tool, toolArgs := "rooms_list", map[string]any{}
 	if *room != "" {
-		tool, toolArgs = "room_brief", map[string]any{"room": *room}
+		tool, toolArgs = "task", map[string]any{"task": *room}
 	}
 	raw, err := client.Call(ctx, tool, toolArgs)
 	if err != nil {

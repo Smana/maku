@@ -302,23 +302,9 @@ func TestStdioCallHonorsDeadlineAndLineBound(t *testing.T) {
 	})
 }
 
-func TestAcceptRestCandidateReplacesMarkersAndAppendsAssumptions(t *testing.T) {
-	plan := intake.Plan{APIVersion: intake.APIVersion, Repository: "owner/repo", Issues: []intake.Issue{{
-		Index: 1, Title: "docs: verification", Class: "docs",
-		Body: "## What is wrong\n[NEEDS CLARIFICATION: g1 which check?]\n## What it should be\nDocument it.\n## Acceptance check\nDone.",
-	}}, Gaps: []intake.Gap{{ID: "g1", Text: "which check?", Recommended: intake.Answer{Answer: "task check", Why: "complete verification"}}}}
-	got, err := acceptRestCandidate(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "## What is wrong\ntask check\n## What it should be\nDocument it.\n## Acceptance check\nDone.\n\n## Decisions\nA1 [g1]: assumed task check, because complete verification"
-	if got.Issues[0].Body != want {
-		t.Fatalf("candidate body = %q, want %q", got.Issues[0].Body, want)
-	}
-}
-
-func TestRunPlanWritesMachineReadableState(t *testing.T) {
+func TestRunHandoffWritesMachineReadableStateWhenReady(t *testing.T) {
 	plan := intake.Plan{APIVersion: intake.APIVersion, Repository: "owner/repo", Issues: []intake.Issue{{Index: 1, Title: "docs: verification", Body: "body", Class: "docs"}}}
+	var tools []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m testWireMessage
 		_ = json.NewDecoder(r.Body).Decode(&m)
@@ -328,21 +314,108 @@ func TestRunPlanWritesMachineReadableState(t *testing.T) {
 		case "notifications/initialized":
 			w.WriteHeader(http.StatusAccepted)
 		case "tools/call":
-			writeTestMessage(t, w, m.ID, map[string]any{"structuredContent": map[string]any{
-				"plan": plan, "hash": "sha256:old", "question": map[string]any{"text": "Which check?", "recommended": map[string]string{"answer": "task check", "why": "verification"}},
-			}})
+			var p struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			}
+			if err := json.Unmarshal(m.Params, &p); err != nil {
+				t.Errorf("decode tools/call: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			tools = append(tools, p.Name)
+			switch p.Name {
+			case "handoff":
+				answer := map[string]any{"apiVersion": "handoff/v1", "id": "handoff-1", "ready": true}
+				if p.Arguments["text"] != nil {
+					if p.Arguments["text"] != "document verification" || p.Arguments["repository"] != "owner/repo" {
+						t.Errorf("handoff arguments = %#v", p.Arguments)
+					}
+					answer["ready"] = false
+					answer["question"] = map[string]any{"text": "Which check?", "recommended": "task check"}
+				} else if p.Arguments["acceptRest"] != true {
+					t.Errorf("handoff arguments = %#v", p.Arguments)
+				}
+				writeTestMessage(t, w, m.ID, map[string]any{"structuredContent": answer})
+			case "handoff_check":
+				if p.Arguments["id"] != "handoff-1" {
+					t.Errorf("handoff_check arguments = %#v", p.Arguments)
+				}
+				writeTestMessage(t, w, m.ID, map[string]any{"structuredContent": map[string]any{
+					"plan": plan, "hash": "sha256:old", "canStart": true,
+				}})
+			default:
+				t.Errorf("removed tool called: %s", p.Name)
+			}
 		}
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("E2E_BROKER_URL", srv.URL)
 	t.Setenv("E2E_TOKEN", "token")
 	out := filepath.Join(t.TempDir(), "plan.json")
-	var stdout bytes.Buffer
-	if err := run(t.Context(), []string{"plan", "--text", "document verification", "--repo", "owner/repo", "--out", out}, strings.NewReader(""), &stdout, &stdout); err != nil {
+	var pending bytes.Buffer
+	if err := run(t.Context(), []string{"plan", "--text", "document verification", "--repo", "owner/repo"}, strings.NewReader(""), &pending, &pending); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"id=handoff-1\n", "question=Which check?\n", "recommended=task check\n"} {
+		if !strings.Contains(pending.String(), want) {
+			t.Errorf("pending stdout lacks %q:\n%s", want, pending.String())
+		}
+	}
+	if got := strings.Join(tools, " "); got != "handoff" {
+		t.Fatalf("an unresolved handoff called %q, want only handoff", got)
+	}
+
+	var ready bytes.Buffer
+	if err := run(t.Context(), []string{"accept-rest", "--id", "handoff-1", "--out", out}, strings.NewReader(""), &ready, &ready); err != nil {
 		t.Fatal(err)
 	}
 	encoded := base64.StdEncoding.EncodeToString(mustReadFile(t, out))
-	for _, want := range []string{"hash=sha256:old\n", "question=Which check?\n", "recommended=task check\n", "plan=" + encoded + "\n", "plan_file=" + out + "\n"} {
+	for _, want := range []string{"id=handoff-1\n", "hash=sha256:old\n", "plan=" + encoded + "\n", "plan_file=" + out + "\n"} {
+		if !strings.Contains(ready.String(), want) {
+			t.Errorf("ready stdout lacks %q:\n%s", want, ready.String())
+		}
+	}
+	if got := strings.Join(tools, " "); got != "handoff handoff handoff_check" {
+		t.Errorf("tools = %q", got)
+	}
+}
+
+func TestRunStatusUsesTaskTool(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m testWireMessage
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		switch m.Method {
+		case "initialize":
+			writeTestMessage(t, w, m.ID, map[string]any{"protocolVersion": "2025-06-18"})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/call":
+			var p struct {
+				Name      string            `json:"name"`
+				Arguments map[string]string `json:"arguments"`
+			}
+			if err := json.Unmarshal(m.Params, &p); err != nil {
+				t.Errorf("decode tools/call: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if p.Name != "task" || p.Arguments["task"] != "qf2iszow" {
+				t.Errorf("tools/call = %s %#v", p.Name, p.Arguments)
+			}
+			writeTestMessage(t, w, m.ID, map[string]any{"structuredContent": map[string]any{
+				"apiVersion": "task/v1", "question": map[string]any{"text": "Which check?", "recommended": "task check"},
+			}})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("E2E_BROKER_URL", srv.URL)
+	t.Setenv("E2E_TOKEN", "token")
+	var stdout bytes.Buffer
+	if err := run(t.Context(), []string{"status", "--room", "qf2iszow"}, strings.NewReader(""), &stdout, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"apiVersion=task/v1\n", "question.text=Which check?\n", "question.recommended=task check\n"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
 		}

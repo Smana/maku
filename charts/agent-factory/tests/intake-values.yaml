@@ -15,11 +15,15 @@ maku:
       existingSecret: e2e-github-link
     human:
       mode: oidc
+      preset: generic
+      tokenUse: id
       issuer: https://e2e-stub.e2e.svc.cluster.local
       jwksURL: https://e2e-stub.e2e.svc.cluster.local/oauth/v2/keys
+      rolesClaim: groups
       clientIDFile: /etc/e2e/config/client-id
       roomctlClientIDFile: /etc/e2e/config/roomctl-client-id
-      projectIDFile: /etc/e2e/config/project-id
+      projectIDFile: null
+      audience: project
       origin: https://rooms.e2e.test
       groups: {admin: agents-admin, member: agents-member}
       access:
@@ -61,7 +65,11 @@ maku:
       - {name: e2e-github, mountPath: /etc/e2e/github, readOnly: true}
 
 maku-factory:
-  # The demo uses one throwaway App for the factory and merger: values-demo.yaml's
+  demo: false
+  runTokens: {enabled: true, perRun: true}
+  apps:
+    agents: {existingSecret: agent-factory-agents}
+  # The factory and merger share one throwaway App; the agents App is separate (D12).
   # apps.merger.mode factory points the merger at the factory App's files.
   extraEnv:
     - {name: ROOMS_GITHUB_API_URL, value: https://e2e-stub.e2e.svc.cluster.local/}
@@ -72,6 +80,19 @@ maku-factory:
   extraVolumeMounts:
     - {name: e2e-ca, mountPath: /etc/e2e/ca, readOnly: true}
   config:
+    demo: false
+    agentsLogin: maku-demo-agents[bot]
+    roomsURL: https://rooms.e2e.test
+    api:
+      listen: ":8082"
+      humanIssuer: https://e2e-stub.e2e.svc.cluster.local
+      preset: generic
+      tokenUse: id
+      rolesClaim: groups
+      audience: project
+      groups: {admin: agents-admin, member: agents-member}
+      clientIDFiles: [/etc/agent-factory-oidc/web-client-id, /etc/agent-factory-oidc/cli-client-id]
+      access: {links: broker, ttl: 5m}
     repositories:
       - name: owner/repo
         maintainers: [dev]

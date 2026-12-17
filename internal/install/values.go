@@ -165,6 +165,7 @@ func Values(in Inputs) (map[string]any, error) {
 	put("maku-factory.oidcSecret", secretFactoryOIDC)
 	put("maku-factory.runTokens.enabled", true)
 	put("maku-factory.runTokens.perRun", true)
+	put("mergePolicies.catalog.exclude", []any{"docs-links"})
 	cfg, err := factoryResidual(in)
 	if err != nil {
 		return nil, err

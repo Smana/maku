@@ -19,7 +19,7 @@ allow=(':!docs/superpowers' ':!website/content/docs/decisions' ':!web/test/fixtu
 # The pre-rebrand OIDC client id and its audiences also keep roomctl (the k3d stub's signed token).
 # The web front door's skip-auth route is a regex of the wire path: /\.well-known/roomctl (one or two
 # backslashes, as a Helm string literal spells it).
-legacy='/api/roomctl|/\.well-known/roomctl|/\\{1,2}\.well-known/roomctl|mcp_needs_roomctl|ViaRoomctl|roomctlClientIDFile|RoomctlClient|roomctl-client-id|room-broker-roomctl|/etc/room-broker/roomctl|roomctl-version|machine-sent via roomctl|formerly `?roomctl|still runs? roomctl|roomctl.s config|isRoomctl|roomctl",|roomctl"[]})]|--client-id roomctl|ClientID != "roomctl"'
+legacy='/api/roomctl|/\.well-known/roomctl|/\\{1,2}\.well-known/roomctl|mcp_needs_roomctl|ViaRoomctl|roomctlClientIDFile|RoomctlClient|roomctl-client-id|room-broker-roomctl|/etc/room-broker/roomctl|roomctl-version|machine-sent via roomctl|formerly `?roomctl|still runs? roomctl|roomctl.s config|isRoomctl|roomctl",|roomctl"[]})]|--client-id roomctl|ClientID != "roomctl"|cli-client-id=roomctl'
 # The signer identity releases before v0.30.0 carry, which the cosign examples still accept.
 history='carry the `Smana/agent-platform` identity'
 old='room-broker|room-bridge|agent-factory|agent-harness|run-controller|factory-slack-app'
