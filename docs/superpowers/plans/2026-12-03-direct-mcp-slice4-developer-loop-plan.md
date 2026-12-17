@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-03-direct-mcp-connection-design.md`, sections "Tool surface (D4, D5)", "Waiting (D7)", "Planner questions (D8)", and the two `maku_mcp_*` rows of "Observability" that this slice increments. Decisions D1–D14 are fixed.
 
+**Implementation status (2026-12-17):** Implemented and merged in `#989` (`feat/direct-mcp-slice4`, broker-side `start`, `wait`, `answer`, `cancel`, and answer sources in UI/docs). Remaining: live broker verification on Claude Code and OpenCode, plus direct-MCP slices 5 and 6 (skill over MCP and thin relay cleanup).
+
 ## Global Constraints
 
 - stdlib `testing` only; hand-written fakes; table-driven `t.Run` with behaviour names; TDD; `-race` on every `go test`.

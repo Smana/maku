@@ -229,7 +229,7 @@ func TestStartNamesTheNextCall(t *testing.T) {
 			"content": map[string]any{"file": true, "start": true}}})
 		res := s.next(t)
 		got := texts(t, res)
-		want := `call wait with {"task":"3kq7x2ma"} in a background task now`
+		want := `call wait with {"task":"3kq7x2ma"} if your client can keep a tool call running in the background`
 		if len(got) != 2 || !strings.HasPrefix(got[0], "Filed ") || !strings.Contains(got[1], want) {
 			t.Fatalf("text blocks = %q", got)
 		}

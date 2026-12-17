@@ -17,6 +17,12 @@ skill's text ([`2026-12-16-client-neutral-skill-design.md`](2026-12-16-client-ne
 
 File and line references are as of `ffd02aeb`.
 
+**Implementation status (2026-12-17):**
+- Slice 1 (Codex `tool_timeout_sec = 900`, `XDG_CONFIG_HOME` passthrough, `DeclaredNames` + Codex sign-in doctor warning): `#986` (`feat/codex-setup-and-doctor`, merged)
+- Slice 2 (embedded `agents/openai.yaml` for Codex skill metadata): `#987` (`feat/codex-skill-openai-yaml`, merged)
+- Slice 3 (12-step acceptance script `docs/superpowers/acceptance/coding-agent-loop.md` + `status.md` & `use/interfaces/cli.md` relabelling): `#988` (`feat/codex-acceptance-script-and-docs`, merged)
+- Remaining: Slice 4 — run the 12-step acceptance script against a live deployed broker on Claude Code, OpenCode, and Codex CLI, record transcripts, and promote Codex on `status.md` once green.
+
 ## Conclusion first
 
 `maku setup codex` registers the same server and installs the same skill as for Claude Code, and

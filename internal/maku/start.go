@@ -598,8 +598,8 @@ func (r *Relay) fileWholePlan(ctx context.Context, checked *handoffCheckShape, d
 		if id := r.awaitRoom(ctx, draft.Repo, entries[0].Issue); id != "" {
 			result["task"] = id
 			result["room"] = id
-			result["next"] = "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} in a background task now, without asking, and tell the developer you are following it. " +
-				"Without background tasks, show them the task and stop"
+			result["next"] = "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} if your client can keep a tool call running in the background, without asking, and tell the developer you are following it. " +
+				"Otherwise show them the task and stop"
 			out, _ := mcpwire.ToolResult(result)
 			return out
 		}
@@ -789,8 +789,8 @@ func (r *Relay) startFromHandoff(ctx context.Context, repo, url string, labels [
 	}
 	result["task"] = id
 	result["room"] = id
-	next := "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} in a background task now, without asking, and tell the developer you are following it. " +
-		"Without background tasks, show them the task and stop"
+	next := "call " + mcpwire.Wait + " with {\"task\":\"" + id + "\"} if your client can keep a tool call running in the background, without asking, and tell the developer you are following it. " +
+		"Otherwise show them the task and stop"
 	result["next"] = next
 	out, _ := mcpwire.ToolResult(result)
 	if text, sc, isErr, err := r.callBroker(ctx, mcpwire.Task, map[string]string{"task": id}); err == nil && !isErr && text != "" {

@@ -36,18 +36,14 @@ func TestInboxFallsBackToMine(t *testing.T) {
 		)
 	}
 
-	t.Run("needs off falls back to rooms_list mine", func(t *testing.T) {
+	t.Run("needs off returns empty inbox block without rooms table", func(t *testing.T) {
 		e := setup(t, mcpOn, roomsOpt)
-		want := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{"mine": true})
 		got := call(t, e, viaRoomctl("dev"), "inbox", map[string]any{})
 		if got.isError {
 			t.Fatalf("inbox failed: %s", got.text)
 		}
-		if got.text != want.text {
-			t.Fatalf("inbox text mismatch:\ngot:\n%s\nwant:\n%s", got.text, want.text)
-		}
-		if !strings.Contains(got.text, "#101") || strings.Contains(got.text, "#102") {
-			t.Fatalf("expected only caller's #101 room in text:\n%s", got.text)
+		if got.text != "**Nothing is waiting on you.**" {
+			t.Fatalf("inbox text = %q, want empty inbox block", got.text)
 		}
 		var env needsBody
 		if err := json.Unmarshal(got.structured, &env); err != nil {
@@ -61,18 +57,14 @@ func TestInboxFallsBackToMine(t *testing.T) {
 		}
 	})
 
-	t.Run("needs on with empty needs falls back to rooms_list mine", func(t *testing.T) {
+	t.Run("needs on with empty needs returns empty inbox block", func(t *testing.T) {
 		e := setup(t, mcpOn, needsOn, roomsOpt)
-		want := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{"mine": true})
 		got := call(t, e, viaRoomctl("dev"), "inbox", map[string]any{})
 		if got.isError {
 			t.Fatalf("inbox failed: %s", got.text)
 		}
-		if got.text != want.text {
-			t.Fatalf("inbox text mismatch:\ngot:\n%s\nwant:\n%s", got.text, want.text)
-		}
-		if !strings.Contains(got.text, "#101") || strings.Contains(got.text, "#102") {
-			t.Fatalf("expected only caller's #101 room in text:\n%s", got.text)
+		if got.text != "**Nothing is waiting on you.**" {
+			t.Fatalf("inbox text = %q, want empty inbox block", got.text)
 		}
 	})
 
@@ -85,8 +77,8 @@ func TestInboxFallsBackToMine(t *testing.T) {
 		if keys := needKeysOf(t, got); !slices.Equal(keys, []string{"26zfnuxm/plan_confirmation/2238", "3kq7x2ma/merge/2239"}) {
 			t.Fatalf("keys = %v", keys)
 		}
-		if !strings.Contains(got.text, "needs you") {
-			t.Fatalf("expected needs text, got:\n%s", got.text)
+		if !strings.HasPrefix(got.text, "**Waiting on you**\n") || !strings.Contains(got.text, "#2238") {
+			t.Fatalf("expected inbox block, got:\n%s", got.text)
 		}
 	})
 

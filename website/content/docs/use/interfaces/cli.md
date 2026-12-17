@@ -67,21 +67,17 @@ Spot a bug while working and tell your agent:
 
 <span id="come-back"></span>
 
-While you keep working, your agent runs `wait` in the background and wakes when the task needs you, opens a pull request, or ends. Ask `/maku task` (or run `maku status <task>`) at any time:
+While you keep working, your agent can run `wait` in the background (if your client supports it) and wake when the task needs you, opens a pull request, or ends. Every everyday Maku tool answers with a short Markdown block:
 
-```text
-#412 docs: install guide never says where the key lives     owner/repo
-State     waiting for a review
-Needs you nothing
-Budget    $0.31 of $1.50 (21 %)
-Merge     Waits for a human: policy docs is in shadow here
-Since you last looked (12 min)
-  11:02  pull request #418 opened
-  11:04  review started
-Room      https://rooms.example/r/k3f7q2ab
+```markdown
+**Pull request opened: #412 docs: install guide never says where the key lives**
+In review · 18 min · $0.31
+Next: review the pull request when ready.
+[Pull request](https://github.com/owner/repo/pull/418) · [Task page](https://rooms.example/r/k3f7q2ab)
+Also waiting on you: 2 tasks
 ```
 
-Before the gate evaluates a pull request, the `Merge` row is omitted.
+Parts the broker does not hold are left out, and the `Also waiting on you` line appears only when other tasks need you. Run `maku status <task>` in a terminal when you want the full local card with milestones.
 
 When you return after time away, run `/maku inbox` (or `maku needs`) to see every task waiting on you, `/maku task <id>` to inspect state and milestones, `maku checkout <id>` to try a branch in a separate worktree, or `answer` to reply to a question or queue a note. Every CLI command and flag is documented in [the CLI & MCP reference]({{< relref "/docs/reference/cli.md#commands" >}}).
 

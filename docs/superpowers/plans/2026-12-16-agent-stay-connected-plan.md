@@ -10,6 +10,13 @@
 
 **Spec:** [`../specs/2026-12-16-agent-stay-connected-design.md`](../specs/2026-12-16-agent-stay-connected-design.md). Its decisions D1 to D9 are settled; this plan does not re-open them.
 
+**Implementation status (2026-12-17):** All four offline slices are implemented and merged:
+- Slice 1 (offline handshake, cached/stub tool list, typed causes, `mcpwire.Instructions`): `#984` (`feat/mcp-handshake-never-fails`, merged)
+- Slice 2 (in-agent URL-prompt device sign-in on relayed and local tools): `#990` (`feat/mcp-sign-in-from-a-tool-call`, merged)
+- Slice 3 (`maku setup` removes legacy `factory-handoff` skill and `/factory` command): `#985` (`feat/setup-removes-legacy`, merged)
+- Slice 4 (`maku doctor --client` checks for `server`, `gh`, `legacy`): `#991` (`feat/doctor-agent-checks`, merged)
+- Remaining: live verification against a deployed broker and real coding-agent CLIs via [`docs/superpowers/acceptance/coding-agent-loop.md`](../acceptance/coding-agent-loop.md).
+
 ## Global Constraints
 
 - **Four slices, one pull request each, in order 1, 2, 3, 4.** Slices 1 and 3 are independent, 2 needs 1, 4 needs 3. Every diff below is written against `ffd02aeb` plus the tasks before it; a hunk is found by its context lines if the `@@` numbers have moved.

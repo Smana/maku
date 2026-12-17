@@ -83,45 +83,65 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 		s.needsServedTool(ctx, p, outcome)
 		items = newerThan(items, since)
 		s.needsItems(items)
-		if p.Sponsored || len(items) > 0 || len(unread) > 0 || a.Room != "" {
+		env := needsEnvelope{
+			APIVersion: needsVersion,
+			Items:      items,
+			Access:     access,
+			Unread:     unread,
+			Cursor:     cursor,
+			Restricted: restricted,
+		}
+		if p.Sponsored {
 			var text strings.Builder
 			if err := roomview.Needs(&text, items, unread, s.viewOptions(false)); err != nil {
 				return nil, err
 			}
 			text.WriteString(chatStubText(restricted))
-			return viewResult{
-				text: text.String(),
-				data: needsEnvelope{
-					APIVersion: needsVersion,
-					Items:      items,
-					Access:     access,
-					Unread:     unread,
-					Cursor:     cursor,
-					Restricted: restricted,
-				},
-			}, nil
+			return viewResult{text: text.String(), data: env}, nil
 		}
+		return s.inboxBlockResult(items, env), nil
 	}
 
-	rows, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: true})
+	_, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: true})
 	if err != nil {
 		return nil, err
 	}
-	views := make([]roomview.Row, len(rows))
-	for i, r := range rows {
-		views[i] = viewRow(r)
+	return s.inboxBlockResult(nil, needsEnvelope{
+		APIVersion: needsVersion,
+		Items:      []summary.Need{},
+		Access:     access,
+		Cursor:     cursor,
+	}), nil
+}
+
+func (s *Server) inboxBlockResult(items []summary.Need, env needsEnvelope) blockResult {
+	now := s.now()
+	inboxItems := make([]roomview.InboxItem, 0, len(items))
+	for _, it := range items {
+		var elapsed time.Duration
+		if !it.At.IsZero() {
+			if d := now.Sub(it.At); d > 0 {
+				elapsed = d
+			}
+		}
+		needText := it.What
+		if needText == "" {
+			needText = it.Kind
+		}
+		inboxItems = append(inboxItems, roomview.InboxItem{
+			ID:      it.Room,
+			Issue:   it.Issue,
+			Need:    needText,
+			Elapsed: elapsed,
+		})
 	}
-	var text strings.Builder
-	if err := roomview.Overview(&text, views, s.viewOptions(false)); err != nil {
-		return nil, err
+	state := roomview.BlockRunning
+	if len(inboxItems) > 0 {
+		state = roomview.BlockNeedsYou
 	}
-	return viewResult{
-		text: text.String(),
-		data: needsEnvelope{
-			APIVersion: needsVersion,
-			Items:      []summary.Need{},
-			Access:     access,
-			Cursor:     cursor,
-		},
-	}, nil
+	return blockResult{
+		state: state,
+		block: roomview.InboxBlock(inboxItems),
+		data:  env,
+	}
 }

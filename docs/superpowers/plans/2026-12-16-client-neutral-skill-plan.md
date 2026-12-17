@@ -10,6 +10,8 @@
 
 **Spec:** [`docs/superpowers/specs/2026-12-16-client-neutral-skill-design.md`](../specs/2026-12-16-client-neutral-skill-design.md). Decisions D1 to D9 are fixed there; this plan cites them by number. Reader pages never cite them. The spec's `SKILL.md` and its instructions text are carried here verbatim: do not reword them.
 
+**Implementation status (2026-12-17):** Implemented and merged in `#993` (`feat/client-neutral-skill`, covering client-neutral `SKILL.md`, `commands/maku.md`, 449-char `mcpwire.Instructions`, aligned MCP prompts, and lint/vocabulary/state-pin tests). Remaining: live acceptance across Claude Code, OpenCode, and Codex CLI via [`docs/superpowers/acceptance/coding-agent-loop.md`](../acceptance/coding-agent-loop.md).
+
 **Depends on:**
 
 1. **The "Speak human" work has shipped** ([`2026-12-16-agent-speak-human-design.md`](../specs/2026-12-16-agent-speak-human-design.md)). The skill describes that spec's blocks, and Task 1's state check reads its closed state list, `roomview.BlockState` (its section "States"). This plan can be reviewed before that; it is **executed** after it. Task 1 step 1 checks.
