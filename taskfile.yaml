@@ -62,13 +62,15 @@ tasks:
       - bash hack/slackdeps.sh
 
   scripts:
-    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh and hack/values-contract.sh, against fakes.
+    desc: The operator scripts under scripts/, hack/ci-changes.sh, hack/prerelease-publish.sh, hack/values-contract.sh and hack/subissues-probe.sh, against fakes.
     cmds:
       - bash scripts/shadow-merge-tally_test.sh
       - bash scripts/stall-steps_test.sh
       - bash hack/ci-changes_test.sh
       - bash hack/prerelease-publish_test.sh
       - bash hack/values-contract_test.sh
+      - bash hack/subissues-probe_test.sh
+      - shellcheck -x hack/subissues-probe.sh hack/subissues-probe_test.sh
       - shellcheck -x hack/install-e2e/*.sh
       - bash hack/install-e2e/lib_test.sh
 
