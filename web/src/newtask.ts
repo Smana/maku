@@ -70,6 +70,7 @@ interface HandoffCheckResponse {
   title?: string;
   body?: string;
   repository?: string;
+  project?: HandoffProject;
   plan?: {
     repository?: string;
     budget?: { ceilingUSD?: number; stepUpCeilingUSD?: number };
@@ -82,6 +83,16 @@ interface HandoffStartIssue {
   issue: number;
   url: string;
   labels?: string[];
+  link?: string;
+}
+
+// The project a handoff files into, as the broker names it. title is GitHub's text.
+interface HandoffProject {
+  id: string;
+  title: string;
+  url: string;
+  repository: string;
+  issue: number;
 }
 
 interface HandoffStartResponse {
@@ -91,6 +102,8 @@ interface HandoffStartResponse {
   labels?: string[];
   viewer?: string;
   issues?: HandoffStartIssue[];
+  link?: string;
+  project?: HandoffProject;
 }
 
 interface RefusalBody {
@@ -240,6 +253,46 @@ export async function offerServedRepositories(form: HTMLElement, get: typeof fet
   }
 }
 
+// TaskProject is the project a New task form files into: its id, and its title, which is GitHub's
+// text and enters the DOM as text.
+export interface TaskProject {
+  id: string;
+  title: string;
+}
+
+// projectHooks is each New task form's way to take or drop its project, and to say one line.
+const projectHooks = new WeakMap<HTMLElement, { set: (p: TaskProject | null) => void; say: (msg: string) => void }>();
+
+// setTaskProject names the project form files into, or with null drops it. The form has no
+// project picker: the project page's New task link is the one way in.
+export function setTaskProject(form: HTMLElement, p: TaskProject | null): void {
+  projectHooks.get(form)?.set(p);
+}
+
+const taskProjectId = /^[a-z2-7]{8}$/;
+
+// prefillTaskProject reads project id as the viewer may see it and names it on form. A project
+// that is closed, gone or unreadable is said in one line, and the task is filed under none: the
+// broker would refuse it at Plan.
+export async function prefillTaskProject(form: HTMLElement, id: string, get: typeof fetch = fetch): Promise<void> {
+  if (!taskProjectId.test(id)) return;
+  const hooks = projectHooks.get(form);
+  if (!hooks) return;
+  try {
+    const r = await api(`/api/projects/${encodeURIComponent(id)}`, {}, get);
+    if (r.ok) {
+      const v = (await r.json()) as { id?: string; title?: string; state?: string };
+      if (v.id === id && v.state === "open") {
+        hooks.set({ id, title: v.title ?? "" });
+        return;
+      }
+    }
+  } catch (e) {
+    if (e instanceof SignInRequired) return;
+  }
+  hooks.say("That project is closed, or you cannot read it: this task will be filed under no project.");
+}
+
 // newTaskForm builds the New task planner and confirmation form over POST /api/handoffs,
 // POST /api/handoffs/{id}/check and POST /api/handoffs/{id}/start.
 export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HTMLElement {
@@ -293,6 +346,28 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
   const showNotice = (msg: string) => {
     notice.textContent = msg;
   };
+
+  // The project the issues are filed under: one read-only line, with the control that drops it.
+  let project: TaskProject | null = null;
+  const projectLine = el("p", { className: "new-task-project", hidden: true });
+  const projectName = el("span", { className: "new-task-project-name" });
+  const setProject = (p: TaskProject | null) => {
+    project = p;
+    projectLine.hidden = !p;
+    projectName.textContent = p ? p.title || p.id : "";
+    if (currentId) {
+      // The plan on screen was made for another project, or for none.
+      currentId = "";
+      currentChecked = undefined;
+      preview.hidden = true;
+      preview.replaceChildren();
+    }
+  };
+  const dropProject = button("Remove", "remove-project", () => setProject(null));
+  dropProject.setAttribute("aria-label", "Remove the project: file this task under no project");
+  projectLine.append("Project: ", projectName, " ", dropProject);
+  form.insertBefore(projectLine, controlsRow);
+  projectHooks.set(root, { set: setProject, say: showNotice });
 
   const renderNotLinked = () => {
     preview.hidden = false;
@@ -360,6 +435,12 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       const title = checked.title || issue?.title;
       const body = checked.body || issue?.body;
       kids.push(renderDraft(repoName, title, body));
+    }
+    if (checked.project) {
+      kids.push(el("p", {
+        className: "hint new-task-project-note",
+        textContent: `${multiSlices ? "Each issue" : "The issue"} will be filed under the project ${checked.project.title || checked.project.id}.`,
+      }));
     }
 
     const opts = el("div", { className: "new-task-options" });
@@ -532,7 +613,26 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
       } else {
         done.append("Filed and started ", safeLink(`#${started.issue}`, started.url), ` on ${started.repository}.`);
       }
-      preview.replaceChildren(done);
+      const shown: HTMLElement[] = [done];
+      if (started.project) {
+        const name = started.project.title || started.project.id;
+        const all = started.issues && started.issues.length > 1 ? started.issues : [{ issue: started.issue, url: started.url, link: started.link }];
+        const failed = all.filter((it) => it.link !== "linked");
+        const note = el("p", { className: "new-task-filed-project" });
+        if (failed.length === 0) {
+          note.append("Filed under the project ", safeLink(name, started.project.url), ".");
+        } else {
+          // The issues are filed: only their link under the umbrella issue is missing.
+          note.append("Not linked under the project: ");
+          failed.forEach((it, idx) => {
+            if (idx > 0) note.append(", ");
+            note.append(safeLink(`#${it.issue}`, it.url));
+          });
+          note.append(`. Add ${failed.length > 1 ? "them" : "it"} as a sub-issue of `, safeLink(name, started.project.url), " on GitHub.");
+        }
+        shown.push(note);
+      }
+      preview.replaceChildren(...shown);
       text.value = "";
       currentId = "";
       currentChecked = undefined;
@@ -557,6 +657,7 @@ export function newTaskForm(get: typeof fetch = fetch, repos: string[] = []): HT
     }
     const payload: Record<string, string> = { text: prompt };
     if (repository.value) payload.repository = repository.value;
+    if (project) payload.project = project.id;
     currentId = "";
     currentChecked = undefined;
     withoutLessons = false;
