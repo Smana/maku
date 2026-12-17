@@ -745,6 +745,20 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
 	}, nil
 }
 
+// IssueID is issue number's numeric id, which the sub-issues API takes (AddSubIssue): one REST
+// read. An issue that is gone, or one GitHub answers without an id, is an error.
+func (g *GitHub) IssueID(ctx context.Context, number int) (int64, error) {
+	iss, _, err := g.rest.Issues.Get(ctx, g.owner, g.name, number)
+	g.mark(err)
+	if err != nil {
+		return 0, wrap("read an issue's id", err)
+	}
+	if iss.GetID() == 0 {
+		return 0, fmt.Errorf("forge: read an issue's id: issue %d has none", number)
+	}
+	return iss.GetID(), nil
+}
+
 // DeleteBranch deletes branch (#644: a discarded task's agent/<task>). A branch already gone,
 // which GitHub answers 422 "Reference does not exist" or 404, is no error.
 func (g *GitHub) DeleteBranch(ctx context.Context, branch string) error {
