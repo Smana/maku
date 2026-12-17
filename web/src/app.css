@@ -1292,6 +1292,9 @@ main.settings.approval-memory > p { max-width: 56ch; }
 }
 .breadcrumb a { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--link); text-decoration: none; }
 .breadcrumb a:hover { text-decoration: underline; }
+/* The shared shell's breadcrumb (shell.ts) is the header's first child: a row of its own across the
+   three columns, above "maku | Title". Without this it would take the brand's cell. */
+.page-header > .breadcrumb { grid-column: 1 / -1; margin-bottom: 0; }
 .state-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px;
   border-radius: var(--radius-pill); font-size: var(--text-small); font-weight: 500; white-space: nowrap;
