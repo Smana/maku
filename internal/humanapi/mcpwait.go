@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -193,7 +194,7 @@ func (s *Server) waitBounded(ctx context.Context, p authn.Principal, t waitTask,
 		left := budget - s.now().Sub(start)
 		if left <= 0 {
 			s.countWait(ctx, "bounded", condTimeout)
-			return s.waitTimeout(t), nil
+			return s.waitTimeout(ctx, p, t), nil
 		}
 		fired, stop := s.timer(min(interval, left))
 		select {
@@ -222,23 +223,39 @@ func (s *Server) waitBounded(ctx context.Context, p authn.Principal, t waitTask,
 		}
 	}
 }
-func (s *Server) waitTimeout(t waitTask) viewResult {
+func (s *Server) waitTimeout(ctx context.Context, p authn.Principal, t waitTask) blockResult {
 	data := map[string]any{"task": "", "condition": condTimeout, "next": "nothing new yet: call wait again with the same arguments"}
+	excludeRoom := ""
 	if len(t.Marks) == 1 {
 		data["task"] = t.Marks[0].Room
+		excludeRoom = t.Marks[0].Room
 	}
-	return viewResult{text: "Nothing new yet.", data: data}
+	block := roomview.Block(roomview.BlockIn{
+		State:   roomview.BlockRunning,
+		Status:  "Nothing new yet.",
+		Waiting: s.otherWaitingCount(ctx, p, excludeRoom),
+	})
+	return blockResult{
+		state: roomview.BlockRunning,
+		block: block,
+		agent: "Call wait again.",
+		data:  data,
+	}
 }
-func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond string) viewResult {
+func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond string) blockResult {
 	data := map[string]any{"task": room, "condition": cond, "untrusted": true}
-	text := "Task " + room + ": " + cond + "."
 	since, _ := parseBriefSince("", s.now())
 	env, err := s.readTask(ctx, room, p, since)
 	if err != nil {
 		data["next"] = "call task to see where it stands"
-		return viewResult{text: text, data: data}
+		block := roomview.Block(roomview.BlockIn{
+			State:   roomview.BlockRunning,
+			Title:   "Task " + room,
+			Status:  cond,
+			Waiting: s.otherWaitingCount(ctx, p, room),
+		})
+		return blockResult{state: roomview.BlockRunning, block: block, agent: "Call task to see where it stands.", data: data}
 	}
-	text = env.Text
 	switch {
 	case env.Question != nil:
 		data["next"] = "call answer with the task"
@@ -252,7 +269,8 @@ func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond str
 	default:
 		data["next"] = "show the developer the task as it is"
 	}
-	return viewResult{text: text, data: data}
+	state, block, agent := s.taskBlock(ctx, p, env, cond)
+	return blockResult{state: state, block: block, agent: agent, data: data}
 }
 func (s *Server) waitTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	a, ttl, err := waitArguments(args)
@@ -295,19 +313,19 @@ func (s *Server) waitTaskStatus(ctx context.Context, p authn.Principal, t waitTa
 	if err != nil {
 		return view, nil, "", err
 	}
-	var done viewResult
+	var done blockResult
 	room, cond := t.hit(rows)
 	switch {
 	case cond != "":
 		done = s.waitDone(ctx, p, room, cond)
 	case !now.Before(t.deadline()):
-		cond, done = condTimeout, s.waitTimeout(t)
+		cond, done = condTimeout, s.waitTimeout(ctx, p, t)
 	default:
 		return view, nil, "", nil
 	}
 	view.Status = taskCompleted
-	result, err = mcpwire.ToolResultText(done.text, done.data)
-	return view, result, cond, err
+	result = mcpwire.BlockResult(done.block, done.agent, done.data, done.isError)
+	return view, result, cond, nil
 }
 func (s *Server) startWait(ctx context.Context, w http.ResponseWriter, id json.RawMessage, p authn.Principal, args, task json.RawMessage) {
 	a, ttl, err := waitArguments(args)

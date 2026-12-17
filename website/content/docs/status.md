@@ -54,7 +54,7 @@ Auto-rebase on PR conflicts, `maku why` and `maku help`, the Web UI **New task**
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
-Per-repository runtime images, `access.start: write`, and direct MCP sign-in without a local `maku` binary ([maku#912](https://github.com/Smana/maku/pull/912)).
+Per-repository runtime images, `access.start: write`, direct MCP sign-in and loop ([#912](https://github.com/Smana/maku/pull/912), [#989](https://github.com/Smana/maku/pull/989)), and coding-agent UX tracks ([#984](https://github.com/Smana/maku/pull/984)–[#995](https://github.com/Smana/maku/pull/995)).
 {{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 

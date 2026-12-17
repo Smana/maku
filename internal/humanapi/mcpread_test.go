@@ -97,7 +97,7 @@ func TestMCPRoomTail(t *testing.T) {
 func TestViewToolsReturnTextAndStructure(t *testing.T) {
 	e := setup(t, mcpOn)
 	sum := call(t, e, viaRoomctl("dev"), "task", map[string]any{"task": roomID})
-	if !strings.Contains(sum.text, "State") {
+	if !strings.HasPrefix(sum.text, "**Running:") {
 		t.Fatalf("task text: %q", sum.text)
 	}
 	var s struct{ APIVersion string }

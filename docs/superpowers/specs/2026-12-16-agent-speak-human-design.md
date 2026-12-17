@@ -21,6 +21,12 @@ Codex's config ([`2026-12-16-codex-first-class-design.md`](2026-12-16-codex-firs
 
 File and line references are as of `ffd02aeb`; those marked *(slice 4)* are as of `a7e972cb`.
 
+**Implementation status (2026-12-17):**
+- Part 1 (`roomview.Block`, `BlockStates`, `mcpwire.BlockResult`, `ToolAnnotations`, `refusals.go`, tool titles & annotations): `#992` (`feat/speak-human-block`, merged)
+- Part 2 (`blockResult`, `otherWaitingCount` footer D12, `rate_limited` as `BlockResult` D6, `start`/`answer`/`cancel` blocks + D7 no-forms terminal commands, `maku start --plan <id>`): `#995` (`feat/speak-human-tools`, merged)
+- Part 3 (`inbox`/`task`/`wait`/`handoff` blocks, capability-neutral phrasing in `internal/maku`, Track 2 reader docs): `feat/speak-human-remaining-tools` (in progress)
+- Remaining: optional streaming `notifications/progress` (D9) on long-running `handoff`/`start` calls, deleting legacy `renderTaskText` once sponsored callers no longer read `taskEnvelope.Text`, and live acceptance against a deployed broker.
+
 ## Conclusion first
 
 A developer reads Maku through their coding agent. Today three of the seven everyday tools answer

@@ -63,6 +63,7 @@ type taskEnvelope struct {
 	CanStart     bool                 `json:"canStart"`
 	CanStartWhy  string               `json:"canStartWhy,omitempty"`
 	Untrusted    bool                 `json:"untrusted"`
+	sum          summary.Summary      `json:"-"`
 }
 
 func (s *Server) taskToolEntry() mcpTool {
@@ -92,7 +93,11 @@ func (s *Server) taskTool(ctx context.Context, p authn.Principal, args json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return viewResult{text: env.Text, data: env}, nil
+	if p.Sponsored {
+		return viewResult{text: env.Text, data: env}, nil
+	}
+	state, block, agent := s.taskBlock(ctx, p, env, "")
+	return blockResult{state: state, block: block, agent: agent, data: env}, nil
 }
 
 func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, since briefSince) (taskEnvelope, error) {
@@ -182,6 +187,7 @@ func (s *Server) readTask(ctx context.Context, id string, p authn.Principal, sin
 		CanStart:     canStart,
 		CanStartWhy:  canStartWhy,
 		Untrusted:    true,
+		sum:          sum,
 	}, nil
 }
 

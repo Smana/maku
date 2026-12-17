@@ -48,7 +48,7 @@ var (
 	linkIDRE       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
-const waitDescription = "Use in a background task to be told when a task needs the developer, opens a pull request or ends."
+const waitDescription = "Use to be told when a task needs the developer, opens a pull request or ends. Run it in the background if your client can."
 
 var waitEntry = map[string]any{
 	"name":        mcpwire.Wait,

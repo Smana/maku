@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/roomview"
 	"github.com/Smana/maku/internal/sponsored"
 	"github.com/Smana/maku/internal/store"
+	"github.com/Smana/maku/internal/summary"
 )
 
 const (
@@ -891,11 +892,11 @@ func (s *Server) handoffWorkflowName(ctx context.Context, p authn.Principal, onB
 	return "default"
 }
 
-func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfOf, id string, plan intake.Plan, degraded bool) (viewResult, error) {
+func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfOf, id string, plan intake.Plan, degraded bool) (any, error) {
 	wf := s.handoffWorkflowName(ctx, p, onBehalfOf, plan)
 	text, err := renderHandoffPlan(plan, wf, degraded, s.handoffNow())
 	if err != nil {
-		return viewResult{}, err
+		return nil, err
 	}
 	text = "Handoff " + id + "\n" + text
 	var q *handoffQuestion
@@ -917,7 +918,44 @@ func (s *Server) handoffAnswer(ctx context.Context, p authn.Principal, onBehalfO
 		Workflow:   wf,
 		Budget:     plan.Budget.CeilingUSD,
 	}
-	return viewResult{text: text, data: res}, nil
+	if p.Sponsored {
+		return viewResult{text: text, data: res}, nil
+	}
+	title := ""
+	if len(plan.Issues) > 0 {
+		title = plan.Issues[0].Title
+	}
+	var (
+		state roomview.BlockState
+		block string
+		agent string
+	)
+	if q != nil {
+		state = roomview.BlockQuestion
+		block = roomview.Block(roomview.BlockIn{
+			State: state,
+			Title: title,
+			Need:  &summary.Need{Kind: "question", What: q.Text},
+			Next:  "answer here to finish the plan.",
+		})
+		agent = `Ask the developer this one question. If your client can ask a multiple-choice question, offer the recommendation and "Accept the rest"; otherwise ask in plain text.`
+	} else {
+		state = roomview.BlockPlanReady
+		block = roomview.Block(roomview.BlockIn{
+			State: state,
+			Title: title,
+			Next:  "confirm the plan to start it.",
+		})
+		agent = "Call start with this id now."
+	}
+	full := block + "\n\n" + text
+	res.Text = full
+	return blockResult{
+		state: state,
+		block: full,
+		agent: agent,
+		data:  res,
+	}, nil
 }
 
 func renderHandoffPlan(plan intake.Plan, workflow string, degraded bool, now time.Time) (string, error) {
@@ -1515,12 +1553,17 @@ func (s *Server) handoffCreateRoute(w http.ResponseWriter, r *http.Request) {
 		s.writeHandoffError(w, err)
 		return
 	}
-	vr, ok := out.(viewResult)
-	if !ok {
+	var data any
+	switch v := out.(type) {
+	case blockResult:
+		data = v.data
+	case viewResult:
+		data = v.data
+	default:
 		s.writeHandoffError(w, errors.New("humanapi: unexpected handoff result"))
 		return
 	}
-	hr, ok := vr.data.(handoffResult)
+	hr, ok := data.(handoffResult)
 	if !ok {
 		s.writeHandoffError(w, errors.New("humanapi: unexpected handoff data"))
 		return
