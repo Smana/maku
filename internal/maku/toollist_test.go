@@ -70,7 +70,7 @@ func TestReplacedToolsAreGone(t *testing.T) {
 		map[string]any{"name": "room_fork"},
 	}
 	s := startSession(t, b, &filing{}, &labeling{}, time.Second)
-	for _, name := range []string{"issue_file", "need_answer", "room_wait", "handoff_check", "task_note", "task_cancel"} {
+	for _, name := range []string{"issue_file", "need_answer", "room_wait", "handoff_check", "handoff_link", "task_note", "task_cancel"} {
 		res := s.request(t, 5, "tools/call", map[string]any{"name": name, "arguments": map[string]any{}})
 		if !strings.Contains(fmt.Sprint(res["error"]), "unknown tool") && !strings.Contains(fmt.Sprint(res["result"]), "unknown tool") {
 			t.Errorf("relay %s: got %v, want unknown tool", name, res)

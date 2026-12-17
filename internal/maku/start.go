@@ -166,6 +166,7 @@ type handoffCheckShape struct {
 	Body            string           `json:"body"`
 	Repository      string           `json:"repository"`
 	WholePlans      bool             `json:"wholePlans,omitempty"`
+	Project         *HandoffProject  `json:"project,omitempty"`
 	view            planView
 	workflow        string
 }
@@ -391,6 +392,9 @@ func (r *Relay) startTool(ctx context.Context, args json.RawMessage) any {
 			meta += fmt.Sprintf("The plan holds %d issues: this files the first.\n\n", n)
 		}
 	}
+	if p := checked.Project; p != nil {
+		meta += "Each issue is then linked under the project " + p.Ref() + ".\n\n"
+	}
 
 	preview := draft.Title + "\n\n" + draft.Body
 	if checked.WholePlans && len(checked.view.Issues) > 1 {
@@ -467,7 +471,8 @@ func (r *Relay) startTool(ctx context.Context, args json.RawMessage) any {
 		r.log().Warn("start: the form answer has no usable start; treated as not started", "start", string(res.Content["start"]))
 	}
 	if checked.WholePlans && len(checked.view.Issues) > 1 {
-		return r.fileWholePlan(ctx, checked, draft, offer, startNow, chosen, workflowIgnored)
+		return stampProjectLinks(ctx, r.callBroker, a.ID, draft.Repo, checked.Project,
+			r.fileWholePlan(ctx, checked, draft, offer, startNow, chosen, workflowIgnored))
 	}
 	url, err := r.File(ctx, draft.Repo, draft.Title, draft.Body)
 	if err != nil {
@@ -483,9 +488,10 @@ func (r *Relay) startTool(ctx context.Context, args json.RawMessage) any {
 			m["workflow_ignored"] = workflowIgnored
 		}
 		out, _ := mcpwire.ToolResult(m)
-		return out
+		return stampProjectLinks(ctx, r.callBroker, a.ID, draft.Repo, checked.Project, out)
 	}
-	return r.startFromHandoff(ctx, draft.Repo, url, checked.governed().planLabels(), workflowIgnored)
+	return stampProjectLinks(ctx, r.callBroker, a.ID, draft.Repo, checked.Project,
+		r.startFromHandoff(ctx, draft.Repo, url, checked.governed().planLabels(), workflowIgnored))
 }
 
 func withDependsOn(body string, deps []int) string {
@@ -507,6 +513,9 @@ type FiledIssue struct {
 	URL       string `json:"url"`
 	Issue     int    `json:"issue,omitempty"`
 	DependsOn []int  `json:"dependsOn,omitempty"`
+	// Link is the issue's link under the handoff's project: linked or project_link_failed.
+	// Absent when the handoff names no project.
+	Link string `json:"link,omitempty"`
 }
 
 // fileInOrder files every issue of view on repo in plan order, each body naming the filed issues

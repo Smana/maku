@@ -643,3 +643,13 @@ func TestTheInstructionsFirstParagraphStandsAlone(t *testing.T) {
 		t.Errorf("the instructions say %q", got)
 	}
 }
+
+// The skill says when to pass project, and that a failed link leaves the issue filed.
+func TestTheSkillNamesTheProjectArgument(t *testing.T) {
+	flat := strings.Join(strings.Fields(SkillText(t)), " ")
+	for _, want := range []string{"only when the developer names a maku project", "pass `project`", "`project_link_failed`"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+}

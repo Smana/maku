@@ -23,6 +23,8 @@ type handoffBroker struct {
 	mu    sync.Mutex
 	calls []toolCall
 	check func(n int, args map[string]any) map[string]any
+	// link answers handoff_link when set; unset, the tool answers an empty result.
+	link  func(args map[string]any) map[string]any
 	rooms []map[string]any
 	n     int
 }
@@ -69,6 +71,11 @@ func newHandoffBroker(t *testing.T, check func(n int, args map[string]any) map[s
 						"room":       "3kq7x2ma",
 						"text":       "#7 docs: a dead link\nState     queued\nRoom      " + hb.srv.URL + "/r/3kq7x2ma",
 					},
+				}
+			case "handoff_link":
+				res = map[string]any{"content": []any{map[string]any{"type": "text", "text": "{}"}}, "structuredContent": map[string]any{}}
+				if hb.link != nil {
+					res = hb.link(c.Arguments)
 				}
 			default:
 				res = map[string]any{"content": []any{map[string]any{"type": "text", "text": "{}"}}, "structuredContent": map[string]any{}}
@@ -632,5 +639,69 @@ func TestWholePlansOffFilesTheFirstOnly(t *testing.T) {
 	}
 	if len(l.calls) != 1 {
 		t.Fatalf("Label calls = %v, want 1", l.calls)
+	}
+}
+
+func TestStartLinksTheFiledIssueUnderTheProject(t *testing.T) {
+	p := planFixture(t, "single")
+	project := map[string]any{"id": "k3f7a2qz", "title": "SSO for tenants", "url": "https://github.com/Smana/a/issues/412",
+		"repository": "Smana/a", "issue": 412}
+	for _, tc := range []struct {
+		name     string
+		link     string
+		wantText string
+	}{
+		{"linked", ProjectLinked, "project: linked under Smana/a#412."},
+		{"the link failed: the issue stays filed", ProjectLinkFailed, "project_link_failed: filed, but not linked under Smana/a#412"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hb := newHandoffBroker(t, func(_ int, _ map[string]any) map[string]any {
+				res := handoffCheckedResult(t, p, true, []string{"standard"})
+				res["structuredContent"].(map[string]any)["project"] = project
+				return res
+			})
+			hb.link = func(map[string]any) map[string]any {
+				return map[string]any{
+					"content": []any{map[string]any{"type": "text", "text": "#7: " + tc.link}},
+					"structuredContent": map[string]any{"project": project, "repository": p.Repository,
+						"issues": []any{map[string]any{"issue": 7, "link": tc.link}}},
+				}
+			}
+			hb.rooms = []map[string]any{{"id": "3kq7x2ma", "repository": p.Repository, "issue": 7}}
+			f := &filing{url: "https://github.com/" + p.Repository + "/issues/7"}
+			s := handoffSession(t, hb, true, f, &labeling{}, &labeling{})
+
+			s.send(t, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+				"params": map[string]any{"name": mcpwire.Start, "arguments": map[string]any{"id": "aaaaaaaaaaaaaaaaaaaaaaaaaa"}}})
+			ask := s.next(t)
+			if msg, _ := ask["params"].(map[string]any)["message"].(string); !strings.Contains(msg, "linked under the project Smana/a#412") ||
+				strings.Contains(msg, "SSO for tenants") {
+				t.Fatalf("the form does not name the project by its umbrella alone:\n%s", msg)
+			}
+			s.send(t, map[string]any{"jsonrpc": "2.0", "id": ask["id"], "result": map[string]any{
+				"action": "accept", "content": map[string]any{"file": true, "start": true}}})
+			res := s.next(t)
+			result := res["result"].(map[string]any)
+			sc := result["structuredContent"].(map[string]any)
+			if sc["filed"] != true || sc["link"] != tc.link || sc["project"].(map[string]any)["url"] != "https://github.com/Smana/a/issues/412" {
+				t.Fatalf("structuredContent = %v", sc)
+			}
+			content := result["content"].([]any)
+			if last := content[len(content)-1].(map[string]any)["text"].(string); !strings.Contains(last, tc.wantText) {
+				t.Fatalf("last text %q, want %q", last, tc.wantText)
+			}
+			var asked map[string]any
+			for _, c := range hb.seenCalls() {
+				if c.Name == "handoff_link" {
+					asked = c.Args
+				}
+			}
+			if asked["id"] != "aaaaaaaaaaaaaaaaaaaaaaaaaa" || fmt.Sprint(asked["issues"]) != "[7]" {
+				t.Fatalf("handoff_link was asked %v", asked)
+			}
+			if len(f.calls) != 1 {
+				t.Fatalf("filed %d issues, want 1", len(f.calls))
+			}
+		})
 	}
 }

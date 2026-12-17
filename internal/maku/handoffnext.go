@@ -28,6 +28,7 @@ var handoffArgHelp = map[string]string{
 	"acceptRest": "true when the developer accepts the recommendation (\"accept the rest\").",
 	"repository": "owner/name, only when the developer named a repository. Otherwise leave it out: maku reads it from the workspace.",
 	"context":    "Optional: paths already open in this conversation. Never read a file or run a command to fill it.",
+	"project":    "A maku project's id, owner/name#N or its umbrella issue's URL, only when the developer named a project to file this under. First call only.",
 }
 
 // guideHandoffEntry rewrites the broker's handoff entry for the model: the description that says
@@ -48,7 +49,7 @@ func guideHandoffEntry(tool map[string]any) {
 
 // continuationOnly are the arguments the broker refuses beside an id: a model that sends the
 // request again with its answer is answering, so they are dropped.
-var continuationOnly = []string{"text", "issues", "repository", "context", "candidates", "evidence"}
+var continuationOnly = []string{"text", "issues", "repository", "context", "candidates", "evidence", "project"}
 
 // tidyHandoffArgs makes a continuation the broker takes out of what a model sends for one, and says
 // whether it changed args: beside an id the first call's arguments are dropped, an answer that only
