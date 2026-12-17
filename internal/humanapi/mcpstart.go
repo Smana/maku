@@ -5,12 +5,13 @@ package humanapi
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/intake"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/roomview"
 )
 
 const startDescription = "File a checked handoff after the developer confirms in a form."
@@ -46,13 +47,37 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	ans, answered := c.form(formConfirm)
 	if !answered {
 		if show, _ := s.offerForm(c, key); !show {
-			return nil, toolError("needs_confirmation: the developer can file this plan with:\n" + startCommand(draft))
+			cmd := "maku start --plan " + a.ID
+			block := roomview.Block(roomview.BlockIn{
+				State:   roomview.BlockUnchanged,
+				Outcome: "not_started",
+				Title:   draft.Title,
+				Lines:   []string{"This agent cannot show Maku's confirmation, so nothing was filed. The plan is kept."},
+				Next:    "run this in a terminal to confirm and start it:",
+				Command: cmd,
+			})
+			return blockResult{
+				state: roomview.BlockUnchanged,
+				block: block,
+				data:  map[string]any{"state": string(roomview.BlockUnchanged), "code": "needs_confirmation", "filed": false, "command": cmd},
+			}, nil
 		}
 		return s.startForm(ctx, p, checked, draft)
 	}
 	s.settleForm(key)
 	if start, _ := formBool(ans.Content["start"]); ans.Action != "accept" || !start {
-		return map[string]any{"filed": false, "why": "the developer did not confirm (" + formAction(ans.Action) + ")"}, nil
+		why := "the developer did not confirm (" + formAction(ans.Action) + ")"
+		block := roomview.Block(roomview.BlockIn{
+			State:   roomview.BlockUnchanged,
+			Outcome: "not_started",
+			Title:   draft.Title,
+			Lines:   []string{"Nothing was filed. The plan is kept."},
+		})
+		return blockResult{
+			state: roomview.BlockUnchanged,
+			block: block,
+			data:  map[string]any{"state": string(roomview.BlockUnchanged), "filed": false, "why": why},
+		}, nil
 	}
 	in := handoffStartIn{Hash: checked.Hash, Workflow: wf}
 	if chosen := formString(ans.Content["workflow"]); chosen != "" {
@@ -75,11 +100,30 @@ func (s *Server) startTool(ctx context.Context, p authn.Principal, args json.Raw
 	case no != nil:
 		return nil, toolError(no.code + ": " + no.message)
 	}
-	out := map[string]any{"filed": true, "started": true, "url": resp.URL, "issue": resp.Issue, "repository": resp.Repository, "next": "call wait with no task to follow this work"}
+	const followHint = "Follow this task with wait if your client can run it in the background; otherwise stop here."
+	out := map[string]any{
+		"state":      string(roomview.BlockStarted),
+		"filed":      true,
+		"started":    true,
+		"url":        resp.URL,
+		"issue":      resp.Issue,
+		"repository": resp.Repository,
+		"next":       followHint,
+	}
 	if len(resp.Issues) > 1 {
 		out["issues"] = resp.Issues
 	}
-	return out, nil
+	block := roomview.Block(roomview.BlockIn{
+		State:   roomview.BlockStarted,
+		Status:  "Planning",
+		Title:   draft.Title,
+		Issue:   resp.Issue,
+		Elapsed: time.Second,
+		Next:    "Maku plans, writes and reviews it. You are asked only if it needs you.",
+		PageURL: resp.URL,
+		Waiting: s.otherWaitingCount(ctx, p, ""),
+	})
+	return blockResult{state: roomview.BlockStarted, block: block, agent: followHint, data: out}, nil
 }
 func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planChecked, draft handoffDraft) (any, error) {
 	text, err := renderHandoffPlan(checked.Plan, s.handoffWorkflowName(ctx, p, "", checked.Plan), false, s.handoffNow())
@@ -95,12 +139,4 @@ func (s *Server) startForm(ctx context.Context, p authn.Principal, checked planC
 		props["workflow"] = map[string]any{"type": "string", "title": "Workflow", "enum": names}
 	}
 	return inputRequired{requests: map[string]any{formConfirm: formRequest("File and start this plan on "+draft.Repository+"?\n\n"+text, []string{"start"}, props)}}, nil
-}
-func startCommand(d handoffDraft) string {
-	eof := "BODY_EOF"
-	for i := 1; strings.Contains("\n"+d.Body+"\n", "\n"+eof+"\n"); i++ {
-		eof = fmt.Sprintf("BODY_EOF_%d", i)
-	}
-	quote := func(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
-	return fmt.Sprintf("gh issue create --repo=%s --title=%s --body-file=- <<'%s'\n%s\n%s\n", d.Repository, quote(d.Title), eof, strings.TrimRight(d.Body, "\n"), eof)
 }

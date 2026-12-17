@@ -311,6 +311,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.mcpAllow(p.ID) {
 		s.rejected(r.Context(), rejectRateLimited)
+		if req.Method == "tools/call" {
+			mcpwire.Write(w, req.ID, refusalBlockResult("rate_limited"), nil)
+			return
+		}
 		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: "rate_limited: 10 requests a second, burst 20"})
 		return
 	}
@@ -514,6 +518,17 @@ func (s *Server) writeTool(ctx context.Context, w http.ResponseWriter, id json.R
 		if th, ok := out.(taskHandle); ok {
 			s.mcpCounted(ctx, tool, "ok")
 			mcpwire.Write(w, id, map[string]any(th), nil)
+			return
+		}
+		if b, ok := out.(blockResult); ok {
+			outcome := "ok"
+			if b.state != "" {
+				outcome = string(b.state)
+			} else if b.isError {
+				outcome = "refused"
+			}
+			s.mcpCounted(ctx, tool, outcome)
+			mcpwire.Write(w, id, mcpwire.BlockResult(b.block, b.agent, b.data, b.isError), nil)
 			return
 		}
 		var res map[string]any

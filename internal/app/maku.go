@@ -1206,50 +1206,57 @@ func (r Maku) cancel(ctx context.Context, c maku.Client, args []string) error {
 // issue draft, asks "File and start? [y/N] ", and files + labels with the developer's gh on yes.
 func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
+	plan := fs.String("plan", "", "stored handoff plan id to confirm and start without planning again")
 	repo := fs.String("repository", "", "target repository, owner/name")
 	workflow := fs.String("workflow", "", "workflow name to pin (maintainers only)")
 	planFirst := fs.Bool("plan-first", false, "ask for a plan to approve before implementation starts")
 	withoutLessons := fs.Bool("without-lessons", false, "start this task without repository lessons")
 	pos, err := flags(fs, args)
-	if err != nil || len(pos) == 0 {
-		return fmt.Errorf(`start [--repository owner/name] [--workflow <name>] [--plan-first] [--without-lessons] "<request>": %w`,
-			errors.Join(err, errors.New("a request sentence is required")))
+	if err != nil {
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: %w`, err)
 	}
+	planID := strings.TrimSpace(*plan)
 	requestText := strings.TrimSpace(strings.Join(pos, " "))
-	if requestText == "" {
-		return errors.New(`start: a request sentence is required`)
+	if planID != "" && requestText != "" {
+		return errors.New("start: --plan cannot be combined with a request sentence")
+	}
+	if planID == "" && requestText == "" {
+		return fmt.Errorf(`start [--plan <id> | --repository owner/name "<request>"] [--workflow <name>] [--plan-first] [--without-lessons]: a request sentence or --plan is required`)
 	}
 	if *repo != "" && !maku.ValidRepository(*repo) {
 		return fmt.Errorf("start: --repository %q is not owner/name", maku.SafeText(*repo))
 	}
 
-	h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo})
-	if err != nil {
-		return err
-	}
-	if !h.Ready && h.Question != nil {
-		_, _ = fmt.Fprintf(r.Out, "Question: %s\n", maku.SafeText(h.Question.Text))
-		if h.Question.Recommended != "" {
-			_, _ = fmt.Fprintf(r.Out, "Recommended: %s\n", maku.SafeText(h.Question.Recommended))
-		}
-		ans := ""
-		if r.In != nil {
-			hints := r.Err
-			if hints == nil {
-				hints = os.Stderr
-			}
-			_, _ = fmt.Fprint(hints, "Answer (Enter to accept recommended): ")
-			line, _ := bufio.NewReader(io.LimitReader(r.In, 4096)).ReadString('\n')
-			ans = strings.TrimSpace(line)
-		}
-		if ans != "" {
-			h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, Answer: ans})
-		} else {
-			h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, AcceptRest: true})
-		}
+	if planID == "" {
+		h, err := c.Handoff(ctx, maku.HandoffRequest{Text: requestText, Repository: *repo})
 		if err != nil {
 			return err
 		}
+		if !h.Ready && h.Question != nil {
+			_, _ = fmt.Fprintf(r.Out, "Question: %s\n", maku.SafeText(h.Question.Text))
+			if h.Question.Recommended != "" {
+				_, _ = fmt.Fprintf(r.Out, "Recommended: %s\n", maku.SafeText(h.Question.Recommended))
+			}
+			ans := ""
+			if r.In != nil {
+				hints := r.Err
+				if hints == nil {
+					hints = os.Stderr
+				}
+				_, _ = fmt.Fprint(hints, "Answer (Enter to accept recommended): ")
+				line, _ := bufio.NewReader(io.LimitReader(r.In, 4096)).ReadString('\n')
+				ans = strings.TrimSpace(line)
+			}
+			if ans != "" {
+				h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, Answer: ans})
+			} else {
+				h, err = c.Handoff(ctx, maku.HandoffRequest{ID: h.ID, AcceptRest: true})
+			}
+			if err != nil {
+				return err
+			}
+		}
+		planID = h.ID
 	}
 
 	var checkReq maku.HandoffCheckRequest
@@ -1260,13 +1267,13 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 		pf := "plan-first"
 		checkReq.Outcome = &pf
 	}
-	checked, err := c.HandoffCheck(ctx, h.ID, checkReq)
+	checked, err := c.HandoffCheck(ctx, planID, checkReq)
 	if err != nil {
 		var href *maku.HandoffRefusal
 		if checkReq.Workflow != nil && errors.As(err, &href) && href.Reason == "not_maintainer" {
 			_, _ = fmt.Fprintln(r.Out, maku.SafeText(href.Error()))
 			checkReq.Workflow = nil
-			checked, err = c.HandoffCheck(ctx, h.ID, checkReq)
+			checked, err = c.HandoffCheck(ctx, planID, checkReq)
 		}
 		if err != nil {
 			return err
@@ -1315,7 +1322,7 @@ func (r Maku) start(ctx context.Context, c maku.Client, args []string) error {
 	}
 
 	if *withoutLessons {
-		started, serr := c.HandoffStart(ctx, h.ID, maku.HandoffStartRequest{
+		started, serr := c.HandoffStart(ctx, planID, maku.HandoffStartRequest{
 			Hash:           checked.Hash,
 			Workflow:       checkReq.Workflow,
 			Outcome:        checkReq.Outcome,

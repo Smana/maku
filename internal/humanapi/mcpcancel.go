@@ -9,6 +9,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/roomview"
 )
 
 const formConfirm = "confirm"
@@ -37,7 +38,23 @@ func (s *Server) cancelTool(ctx context.Context, p authn.Principal, args json.Ra
 	ans, answered := c.form(formConfirm)
 	if !answered {
 		if show, _ := s.offerForm(c, key); !show {
-			return nil, toolError("needs_confirmation: the developer cancels on the room page, " + s.PublicURL + "/r/" + a.Task)
+			cmd := "maku cancel " + a.Task
+			if a.Discard {
+				cmd += " --discard"
+			}
+			block := roomview.Block(roomview.BlockIn{
+				State:   roomview.BlockUnchanged,
+				Outcome: "not_cancelled",
+				Lines:   []string{"This agent cannot show Maku's confirmation, so nothing was stopped."},
+				Next:    "run this in a terminal to stop it:",
+				Command: cmd,
+				PageURL: s.PublicURL + "/r/" + a.Task,
+			})
+			return blockResult{
+				state: roomview.BlockUnchanged,
+				block: block,
+				data:  map[string]any{"state": string(roomview.BlockUnchanged), "code": "needs_confirmation", "task": a.Task, "result": "not_cancelled", "command": cmd},
+			}, nil
 		}
 		what := "Cancel task " + a.Task + "? Its runs stop now and its room ends."
 		if a.Discard {
@@ -49,7 +66,18 @@ func (s *Server) cancelTool(ctx context.Context, p authn.Principal, args json.Ra
 	}
 	s.settleForm(key)
 	if confirm, _ := formBool(ans.Content["confirm"]); ans.Action != "accept" || !confirm {
-		return map[string]any{"task": a.Task, "result": "not_cancelled", "why": "the developer did not confirm (" + formAction(ans.Action) + ")"}, nil
+		why := "the developer did not confirm (" + formAction(ans.Action) + ")"
+		block := roomview.Block(roomview.BlockIn{
+			State:   roomview.BlockUnchanged,
+			Outcome: "not_cancelled",
+			Lines:   []string{"Nothing was changed."},
+			PageURL: s.PublicURL + "/r/" + a.Task,
+		})
+		return blockResult{
+			state: roomview.BlockUnchanged,
+			block: block,
+			data:  map[string]any{"state": string(roomview.BlockUnchanged), "task": a.Task, "result": "not_cancelled", "why": why},
+		}, nil
 	}
 	discard, chosen := formBool(ans.Content["discard"])
 	if !chosen {
@@ -58,9 +86,22 @@ func (s *Server) cancelTool(ctx context.Context, p authn.Principal, args json.Ra
 	if _, err := s.mcpAct(ctx, p, a.Task, Action{Kind: "cancel", Discard: discard}); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"task": a.Task, "result": "cancelled"}
+	result := "cancelled"
+	status := "Stopped"
 	if discard {
-		out["result"] = "discarded"
+		result = "discarded"
+		status = "Discarded"
 	}
-	return out, nil
+	block := roomview.Block(roomview.BlockIn{
+		State:   roomview.BlockFinished,
+		Outcome: "stopped",
+		Status:  status,
+		PageURL: s.PublicURL + "/r/" + a.Task,
+		Waiting: s.otherWaitingCount(ctx, p, a.Task),
+	})
+	return blockResult{
+		state: roomview.BlockFinished,
+		block: block,
+		data:  map[string]any{"state": string(roomview.BlockFinished), "task": a.Task, "result": result},
+	}, nil
 }

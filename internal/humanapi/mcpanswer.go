@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/roomview"
 )
 
 const formAnswerKey = "answer"
@@ -53,7 +55,17 @@ func (s *Server) answerQuestion(ctx context.Context, p authn.Principal, a answer
 	if ans, ok := c.form(formAnswerKey); ok {
 		s.settleForm(key)
 		if send, _ := formBool(ans.Content["send"]); ans.Action != "accept" || !send {
-			return map[string]any{"task": a.Task, "answered": false, "restarted": false}, nil
+			block := roomview.Block(roomview.BlockIn{
+				State:   roomview.BlockUnchanged,
+				Outcome: "not_answered",
+				Lines:   []string{"Nothing was written."},
+				PageURL: s.PublicURL + "/r/" + a.Task,
+			})
+			return blockResult{
+				state: roomview.BlockUnchanged,
+				block: block,
+				data:  map[string]any{"state": string(roomview.BlockUnchanged), "task": a.Task, "answered": false, "restarted": false},
+			}, nil
 		}
 		text := formString(ans.Content["answer"])
 		if text == "" {
@@ -95,9 +107,21 @@ func (s *Server) sendAnswer(ctx context.Context, p authn.Principal, task, text, 
 		Result string `json:"result"`
 	}
 	_ = json.Unmarshal(ack.Result, &res)
-	out := map[string]any{"task": task, "answered": true, "restarted": res.Result == "answered_restarted"}
-	out["next"] = "call wait to follow the task"
-	return out, nil
+	const followHint = "Follow this task with wait if your client can run it in the background; otherwise stop here."
+	out := map[string]any{
+		"state":     string(roomview.BlockRunning),
+		"task":      task,
+		"answered":  true,
+		"restarted": res.Result == "answered_restarted",
+		"next":      followHint,
+	}
+	block := roomview.Block(roomview.BlockIn{
+		State:   roomview.BlockRunning,
+		Status:  "Your answer was recorded.",
+		PageURL: s.PublicURL + "/r/" + task,
+		Waiting: s.otherWaitingCount(ctx, p, task),
+	})
+	return blockResult{state: roomview.BlockRunning, block: block, agent: followHint, data: out}, nil
 }
 
 func (s *Server) answerNote(ctx context.Context, p authn.Principal, a answerToolArgs) (any, error) {
@@ -109,19 +133,52 @@ func (s *Server) answerNote(ctx context.Context, p authn.Principal, a answerTool
 	ans, answered := c.form(formConfirm)
 	if !answered {
 		if show, _ := s.offerForm(c, key); !show {
-			return nil, toolError("needs_confirmation: a developer must confirm the note")
+			cmd := fmt.Sprintf("maku answer %s %q", a.Task, note)
+			block := roomview.Block(roomview.BlockIn{
+				State:   roomview.BlockUnchanged,
+				Outcome: "not_answered",
+				Lines:   []string{"This agent cannot show Maku's confirmation, so nothing was written."},
+				Next:    "run this in a terminal to send it:",
+				Command: cmd,
+				PageURL: s.PublicURL + "/r/" + a.Task,
+			})
+			return blockResult{
+				state: roomview.BlockUnchanged,
+				block: block,
+				data:  map[string]any{"state": string(roomview.BlockUnchanged), "code": "needs_confirmation", "task": a.Task, "queued": false, "command": cmd},
+			}, nil
 		}
 		return inputRequired{requests: map[string]any{formConfirm: formRequest("Leave this note for the next run?\n\n"+note, []string{"send"}, map[string]any{"send": map[string]any{"type": "boolean", "default": false}})}}, nil
 	}
 	s.settleForm(key)
 	if send, _ := formBool(ans.Content["send"]); ans.Action != "accept" || !send {
-		return map[string]any{"task": a.Task, "queued": false}, nil
+		block := roomview.Block(roomview.BlockIn{
+			State:   roomview.BlockUnchanged,
+			Outcome: "not_answered",
+			Lines:   []string{"Nothing was written."},
+			PageURL: s.PublicURL + "/r/" + a.Task,
+		})
+		return blockResult{
+			state: roomview.BlockUnchanged,
+			block: block,
+			data:  map[string]any{"state": string(roomview.BlockUnchanged), "task": a.Task, "queued": false},
+		}, nil
 	}
 	ack, err := s.mcpAct(ctx, p, a.Task, Action{Kind: "message", Delivery: "queued", Text: note})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"task": a.Task, "queued": ack.Seq}, nil
+	block := roomview.Block(roomview.BlockIn{
+		State:   roomview.BlockRunning,
+		Status:  "Your note was recorded.",
+		PageURL: s.PublicURL + "/r/" + a.Task,
+		Waiting: s.otherWaitingCount(ctx, p, a.Task),
+	})
+	return blockResult{
+		state: roomview.BlockRunning,
+		block: block,
+		data:  map[string]any{"state": string(roomview.BlockRunning), "task": a.Task, "queued": ack.Seq},
+	}, nil
 }
 
 func (s *Server) countQuestion(ctx context.Context, mode, outcome string) {

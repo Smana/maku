@@ -31,7 +31,7 @@ func call(t *testing.T, e env, h http.Header, name string, args any) toolCall {
 		IsError    bool            `json:"isError"`
 		Content    []struct{ Text string }
 	}
-	if json.Unmarshal(b, &r) != nil || len(r.Content) != 1 {
+	if json.Unmarshal(b, &r) != nil || len(r.Content) == 0 {
 		t.Fatalf("%s: not a tool result: %v", name, out)
 	}
 	return toolCall{structured: r.Structured, isError: r.IsError, text: r.Content[0].Text}
