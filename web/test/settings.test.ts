@@ -144,7 +144,7 @@ describe("the repository page", () => {
     await mountSettings(app, "/policies/Smana/cloud-native-ref",
       fakeFetch({ "/api/policy/repositories/Smana/cloud-native-ref": page() }));
     const primary = [...app.querySelectorAll("nav.primary-nav a")].map((a) => a.getAttribute("href"));
-    expect(primary).toEqual(["/", "/routines", "/policies", "/learning"]);
+    expect(primary).toEqual(["/", "/projects", "/routines", "/policies", "/learning"]);
     expect(app.querySelector('nav.primary-nav a[aria-current="page"]')?.getAttribute("href")).toBe("/policies");
     expect(app.querySelector(".page-header a.system-link")?.getAttribute("href")).toBe("/system");
     const nav = [...app.querySelectorAll("nav.section-nav a")].map((a) => a.getAttribute("href"));

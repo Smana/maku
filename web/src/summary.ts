@@ -93,6 +93,7 @@ export interface Summary {
     state?: string; // the coarse state (queued, running, waiting_for_human, done, failed, stopped)
     task?: string; // the room's Task, named as the room; absent without one
     repository?: string; // owner/name from Room CR
+    project?: { id: string; title: string }; // the maku project the room's issue belongs to, when the viewer may see it
     source?: string; // task intake source kind (e.g. "routine", "schedule")
     routine?: string; // upkeep routine name when source is "routine"
     run: { id: string; role: string; trigger?: string; startedAt?: string; endedAt?: string } | null;
@@ -265,6 +266,11 @@ export function focusApproval(id: string): boolean {
   return true;
 }
 
+// usd is micro-dollars as dollars and cents: "$8.42".
+export function usd(micro: number): string {
+  return `$${(micro / 1e6).toFixed(2)}`;
+}
+
 // spendWords is what the room says about its dollars (CD23): the figure while the task runs and once
 // the factory has claimed it final, "spend settling" while a finished task's figure may still move,
 // and "spend unpriced" when the meter priced none of its runs — the case where no final figure is ever
@@ -279,7 +285,6 @@ export function spendWords(st: Summary["status"]): string {
   }
   if (over(st) && !sealedRoom(st) && !st.spendFinal) return "spend settling";
   const limit = st.spend?.limitMicroUSD ?? 0;
-  const usd = (micro: number) => `$${(micro / 1e6).toFixed(2)}`;
   return limit > 0 ? `${usd(spent)} of ${usd(limit)} (${Math.round((spent / limit) * 100)} %)` : usd(spent);
 }
 

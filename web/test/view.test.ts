@@ -72,6 +72,61 @@ describe("listRooms", () => {
     expect(rowCells({ ...base, lastEventAt: "0001-01-01T00:00:00Z" }, now).last).toBe("");
     expect(rowCells({ ...base, lastEventAt: "2026-10-15T09:00:00Z" }, now).last).toBe("1 h ago");
   });
+
+  it("shows a row's project as a chip that links to it, beside the row's own link", async () => {
+    const el = app();
+    const rows = [
+      { id: "3kq7x2ma", phase: "", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 4, project: { id: "k3f7a2qz", title: "<b>SSO</b>" } },
+      { id: "4kq7x2mb", phase: "", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 2 },
+    ];
+    await listRooms(el, (() => Promise.resolve(new Response(JSON.stringify(rows)))) as typeof fetch);
+    const chips = el.querySelectorAll<HTMLAnchorElement>("tbody a.chip-project");
+    expect(chips).toHaveLength(1);
+    expect([chips[0].getAttribute("href"), chips[0].textContent]).toEqual(["/projects/k3f7a2qz", "<b>SSO</b>"]);
+    expect(el.querySelector("tbody b")).toBeNull();
+    // Not the stretched link: app.css lifts every other link of a row above it.
+    expect(chips[0].classList.contains("task-link")).toBe(false);
+    expect(chips[0].closest("td")?.querySelector("a.task-link")?.getAttribute("href")).toBe("/r/3kq7x2ma");
+  });
+
+  it("reads ?project= into the request, shows it as a removable chip, and drops it on remove", async () => {
+    history.replaceState(null, "", "/?project=k3f7a2qz");
+    try {
+      const seen: string[] = [];
+      const rows = [{ id: "3kq7x2ma", phase: "", owner: "human:1", driver: "", dataClass: "internal", lastSeq: 4, project: { id: "k3f7a2qz", title: "SSO for tenants" } }];
+      const get = ((url: string) => { seen.push(String(url)); return Promise.resolve(new Response(JSON.stringify(rows))); }) as unknown as typeof fetch;
+      const el = app();
+      await listRooms(el, get);
+      const asked = () => seen.filter((u) => u.startsWith("/api/rooms"));
+      expect(asked()[0]).toBe("/api/rooms?closed_count=1&project=k3f7a2qz");
+      const chip = el.querySelector<HTMLElement>(".list-tools .chip-filter")!;
+      expect(chip.hidden).toBe(false);
+      expect(chip.textContent).toBe("Project: SSO for tenants ");
+      const remove = chip.querySelector<HTMLButtonElement>("button")!;
+      expect(remove.getAttribute("aria-label")).toBe("Remove the project filter");
+      remove.click();
+      // Without the project the closed rooms are counted again: the count was the project's.
+      await vi.waitFor(() => expect(asked().at(-1)).toBe("/api/rooms?closed_count=1"));
+      expect(chip.hidden).toBe(true);
+      expect(location.search).toBe("");
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
+
+  it("shows no project chip without the filter, and ignores a ?project= that is no id", async () => {
+    history.replaceState(null, "", "/?project=NOPE");
+    try {
+      const seen: string[] = [];
+      const get = ((url: string) => { seen.push(String(url)); return Promise.resolve(new Response("[]")); }) as unknown as typeof fetch;
+      const el = app();
+      await listRooms(el, get);
+      expect(seen.find((u) => u.startsWith("/api/rooms"))).toBe("/api/rooms?closed_count=1");
+      expect(el.querySelector<HTMLElement>(".list-tools .chip-filter")?.hidden).toBe(true);
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
 });
 
 describe("the room table", () => {

@@ -888,3 +888,16 @@ describe("the strip's routine deep-link", () => {
     expect(h.querySelector(".chip-routine")).toBeNull();
   });
 });
+
+describe("the strip's project chip", () => {
+  it("links the room's project, as text, and shows none without one", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: summary({ project: { id: "k3f7a2qz", title: "<b>SSO</b>" } }) }));
+    const a = h.querySelector<HTMLAnchorElement>(".chip-project a")!;
+    expect([a.getAttribute("href"), a.textContent]).toEqual(["/projects/k3f7a2qz", "<b>SSO</b>"]);
+    expect(h.querySelector(".chip-project")?.textContent).toBe("Project: <b>SSO</b>");
+    expect(h.querySelector("b")).toBeNull();
+    strip.update(input({ summary: summary() }));
+    expect(h.querySelector(".chip-project")).toBeNull();
+  });
+});

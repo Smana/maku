@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The Projects view: the index of the maku projects the viewer may read (/projects) and one
+// project's page (/projects/{id}), both on the shared shell. A project is a GitHub umbrella issue
+// and its sub-issues as the broker filtered them for this viewer: the pages group and report, and
+// start nothing. Titles come from GitHub and are set as text, never as markup.
+
+import { api, SignInRequired } from "./api";
+import { mountAutoRefresh, type AutoRefreshOptions } from "./autorefresh";
+import { el, renderFetchError } from "./controls";
+import { cell, statusCell, type RowStatus } from "./rooms-table";
+import { mountShell } from "./shell";
+import { ago, safeLink, usd } from "./summary";
+import type { ThemeController } from "./theme";
+
+export interface ProjectProgress { done: number; total: number }
+
+// One row of GET /api/projects (docs/reference/api.md): the counts cover the members the viewer sees.
+export interface ProjectRow {
+  id: string; title: string; url: string; repository: string; issue: number; state: string;
+  repositories: number; progress: ProjectProgress; needsYou: number; open: number;
+}
+
+export interface ProjectPullRequest { repository: string; number: number; state: string; url: string }
+
+// A member of a project: room is its newest task's room, status that room's status line (absent
+// once the room is gone), project the id of a nested project when the member is itself an umbrella.
+export interface ProjectMember {
+  issue: number; title: string; url: string; state: string; room?: string; status?: RowStatus; needsYou: boolean;
+  pullRequests?: ProjectPullRequest[]; costMicroUSD: number; project?: string;
+}
+
+export interface ProjectGroup { repository: string; members: ProjectMember[] }
+
+// project/v1, GET /api/projects/{id}. costMicroUSD is absent while restricted is above zero.
+export interface ProjectView {
+  schema: "project/v1"; id: string; title: string; url: string; repository: string; issue: number; state: string;
+  closedAt?: string; observedAt?: string; progress: ProjectProgress; needsYou: number; costMicroUSD?: number;
+  restricted: number; unserved: number; truncated: number; groups: ProjectGroup[];
+}
+
+// A project's id, as the broker names it.
+export const projectId = /^[a-z2-7]{8}$/;
+
+// The factory syncs a project every minute by default, and rewrites an unchanged one every second
+// pass (phase 1): only past three periods does the page say its age.
+export const STALE_MS = 180_000;
+
+// projectRoute reads a path of the Projects view: {} for the index, {id} for a project's page
+// (any single segment: the page itself says when it is no project), null for any other path.
+export function projectRoute(pathname: string): { id?: string } | null {
+  if (pathname === "/projects") return {};
+  const m = pathname.match(/^\/projects\/([^/]+)$/);
+  return m ? { id: m[1] } : null;
+}
+
+// progressWords is the closed members over the visible ones, in words: no bar to misread.
+export function progressWords(p: ProjectProgress): string {
+  return `${p.done} of ${p.total}`;
+}
+
+// staleWords is the note above the members when the data is old; empty while it is fresh.
+export function staleWords(observedAt: string | undefined, nowMs: number): string {
+  if (!observedAt) return "The factory has not synced this project yet.";
+  const t = Date.parse(observedAt);
+  if (isNaN(t) || nowMs - t <= STALE_MS) return "";
+  return `Last synced ${ago(observedAt, nowMs)}: the factory has not refreshed this project since.`;
+}
+
+const INDEX_COLUMNS = ["Project", "Repositories", "Progress", "Needs you", "Open"];
+
+function indexRow(row: ProjectRow): HTMLTableRowElement {
+  // The link is stretched over its row in CSS (.task-link::after), as a room's is.
+  const name = cell("td", el("a", { className: "task-link", href: `/projects/${encodeURIComponent(row.id)}`, textContent: row.title }));
+  if (row.state === "closed") name.append(" ", el("span", { className: "chip chip-phase", textContent: "Closed" }));
+  name.append(" ", el("span", { className: "project-issue", textContent: `${row.repository}#${row.issue}` }));
+  const needs = cell("td");
+  if (row.needsYou > 0) needs.append(el("span", { className: "needs-pill", textContent: String(row.needsYou), title: `${row.needsYou} need you` }));
+  const tr = el("tr", { className: "room-row" });
+  tr.append(name, cell("td", String(row.repositories)), cell("td", progressWords(row.progress)), needs, cell("td", String(row.open)));
+  return tr;
+}
+
+// mountProjects renders /projects: one table of the projects the viewer may read, the open ones
+// unless the Closed toggle (bound to ?closed=1) asks for the closed too. It refreshes on its own,
+// as the room list does; refresh carries that control's clock and storage, for tests. A list that
+// cannot be read says why beside the toggle and keeps the last rows.
+export async function mountProjects(app: HTMLElement, get: typeof fetch = fetch, theme?: ThemeController,
+  refresh: AutoRefreshOptions = {}): Promise<void> {
+  const shell = mountShell(app, { section: "projects", title: "Projects", get, theme });
+  document.title = "Maku projects";
+  const closed = el("input", { type: "checkbox", name: "closed", checked: new URLSearchParams(location.search).get("closed") === "1" });
+  const closedLabel = el("label");
+  closedLabel.append(closed, " Closed");
+  const notice = el("span", { className: "notice" });
+  notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
+  const tools = el("div", { className: "list-tools" });
+  tools.append(closedLabel, notice);
+
+  const table = el("table", { className: "rooms project-table project-index" });
+  table.setAttribute("aria-label", "Projects");
+  const head = document.createElement("tr");
+  head.append(...INDEX_COLUMNS.map((h) => cell("th", h)));
+  const thead = document.createElement("thead");
+  thead.append(head);
+  const tbody = document.createElement("tbody");
+  table.append(thead, tbody);
+  shell.main.append(tools, table);
+
+  // fill leaves the DOM, and so the focus, alone when a refresh changes nothing.
+  let shown = "";
+  const fill = (rows: ProjectRow[]) => {
+    const key = JSON.stringify([closed.checked, rows]);
+    if (key === shown) return;
+    shown = key;
+    if (rows.length > 0) {
+      tbody.replaceChildren(...rows.map(indexRow));
+      return;
+    }
+    const td = cell("td", closed.checked ? "No projects yet. A maintainer makes one by labelling an umbrella issue on GitHub."
+      : "No open projects. A maintainer makes one by labelling an umbrella issue on GitHub.");
+    td.setAttribute("colspan", String(INDEX_COLUMNS.length));
+    const tr = document.createElement("tr");
+    tr.append(td);
+    tbody.replaceChildren(tr);
+  };
+
+  let seq = 0; // a slow answer to the other toggle state never overwrites a newer one
+  const refetch = async (): Promise<boolean> => {
+    const mark = ++seq;
+    try {
+      const r = await api(closed.checked ? "/api/projects?closed=1" : "/api/projects", {}, get);
+      if (!r.ok) {
+        if (mark === seq) notice.textContent = `The project list is unavailable (${r.status}).`;
+        return false;
+      }
+      const rows = (await r.json()) as ProjectRow[];
+      if (mark === seq) {
+        notice.textContent = "";
+        fill(rows);
+      }
+      return true;
+    } catch (e) {
+      if (mark === seq) {
+        notice.textContent = e instanceof SignInRequired ? "signing in again…"
+          : `The project list is unavailable: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      return false;
+    }
+  };
+  // click, not change: a checkbox's change event needs a connected element; click fires either way.
+  closed.addEventListener("click", () => {
+    const p = new URLSearchParams(location.search);
+    if (closed.checked) p.set("closed", "1");
+    else p.delete("closed");
+    const qs = p.toString();
+    try { history.replaceState(null, "", qs ? `${location.pathname}?${qs}` : location.pathname); } catch { /* restricted origin */ }
+    void refetch();
+  });
+  mountAutoRefresh(tools, refetch, refresh);
+  await refetch();
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// footerWords is the line below the groups: the members the viewer cannot see, those outside this
+// factory and those beyond the cap. Empty when all three are zero.
+function footerWords(v: ProjectView): string {
+  const parts: string[] = [];
+  if (v.restricted > 0) parts.push(`${count(v.restricted, "member", "members")} you cannot see (the cost total is withheld)`);
+  if (v.unserved > 0) parts.push(count(v.unserved, "member in a repository this factory does not serve", "members in repositories this factory does not serve"));
+  if (v.truncated > 0) parts.push(`${count(v.truncated, "member", "members")} beyond the 100 shown`);
+  return parts.join(" · ");
+}
+
+const MEMBER_COLUMNS = ["Issue", "Status", "Pull requests", "Cost"];
+
+function memberRow(m: ProjectMember, repository: string): HTMLTableRowElement {
+  const text = [`#${m.issue}`, m.title].filter(Boolean).join(" ");
+  const tr = document.createElement("tr");
+  const name = cell("td");
+  // A nested project opens its own page and a member with a task its room, through the row's
+  // stretched link; any other member is the issue on GitHub.
+  const inside = m.project ? `/projects/${encodeURIComponent(m.project)}` : m.room ? `/r/${encodeURIComponent(m.room)}` : "";
+  if (inside) {
+    tr.className = "room-row";
+    name.append(el("a", { className: "task-link", href: inside, textContent: text }));
+  } else {
+    name.append(safeLink(text, m.url));
+  }
+  if (m.needsYou) name.append(" ", el("span", { className: "needs-pill", textContent: "Needs you" }));
+  const prs = cell("td");
+  const links = el("span", { className: "pr-links" });
+  for (const pr of m.pullRequests ?? []) {
+    const one = el("span", { className: "pr-link" });
+    one.append(safeLink(pr.repository === repository ? `#${pr.number}` : `${pr.repository}#${pr.number}`, pr.url), " ",
+      el("span", { className: "pr-state", textContent: pr.state }));
+    links.append(one);
+  }
+  if (links.childElementCount > 0) prs.append(links);
+  // The room's status line when it has one, else the issue's own state as a chip.
+  tr.append(name, statusCell(m.status, m.state === "closed" ? "Closed" : "Open"), prs, cell("td", m.costMicroUSD > 0 ? usd(m.costMicroUSD) : "—"));
+  return tr;
+}
+
+function groupSection(g: ProjectGroup): HTMLElement {
+  const table = el("table", { className: "rooms project-table project-members" });
+  table.setAttribute("aria-label", `Members in ${g.repository}`);
+  const head = document.createElement("tr");
+  head.append(...MEMBER_COLUMNS.map((h) => cell("th", h)));
+  const thead = document.createElement("thead");
+  thead.append(head);
+  const tbody = document.createElement("tbody");
+  tbody.append(...g.members.map((m) => memberRow(m, g.repository)));
+  table.append(thead, tbody);
+  const section = el("section", { className: "project-group" });
+  section.append(el("h2", { textContent: g.repository }), table);
+  return section;
+}
+
+// projectBody is the page under its header: the totals, the staleness note, one section per
+// repository, and the counts of what is not listed.
+function projectBody(v: ProjectView, nowMs: number): Node[] {
+  const summary = el("p", { className: "project-summary" });
+  summary.append(el("span", { className: "project-progress", textContent: `${progressWords(v.progress)} done` }));
+  if (v.needsYou > 0) summary.append(el("span", { className: "needs-pill", textContent: count(v.needsYou, "needs you", "need you") }));
+  if (v.costMicroUSD !== undefined) {
+    const cost = el("span", { className: "project-cost" });
+    cost.append(el("span", { className: "fact-label", textContent: "Cost" }), ` ${usd(v.costMicroUSD)}`);
+    summary.append(cost);
+  }
+  if (v.state === "closed") summary.append(el("span", { className: "chip", textContent: "Closed" }));
+  const umbrella = el("span", { className: "project-umbrella" });
+  umbrella.append(safeLink(`${v.repository}#${v.issue}`, v.url));
+  summary.append(umbrella);
+  const out: Node[] = [summary];
+  const stale = staleWords(v.observedAt, nowMs);
+  if (stale) {
+    const p = el("p", { className: "project-stale", textContent: stale });
+    p.setAttribute("role", "status");
+    out.push(p);
+  }
+  if (v.groups.length === 0) {
+    out.push(el("p", { className: "project-empty", textContent: "No members you can see yet. Add sub-issues to the umbrella issue on GitHub." }));
+  }
+  out.push(...v.groups.map(groupSection));
+  const foot = footerWords(v);
+  if (foot) out.push(el("p", { className: "project-footer", textContent: foot }));
+  return out;
+}
+
+// mountProject renders /projects/{id}: the shell with a breadcrumb back to the index, the totals,
+// and the members grouped by repository. The project is read before the shell is mounted, so the
+// header carries its title from the first paint. A project that is missing, or that the viewer may
+// not read, is one message; one that cannot be read is an error beside Retry. It refreshes on its
+// own (refresh carries that control's clock and storage, and now the page's clock, for tests).
+export async function mountProject(app: HTMLElement, id: string, get: typeof fetch = fetch, theme?: ThemeController,
+  refresh: AutoRefreshOptions = {}, now: () => number = Date.now): Promise<void> {
+  type Read = { view: ProjectView } | { missing: true } | { error: string };
+  const read = async (): Promise<Read> => {
+    if (!projectId.test(id)) return { missing: true };
+    try {
+      const r = await api(`/api/projects/${encodeURIComponent(id)}`, {}, get);
+      if (r.status === 404) return { missing: true };
+      if (!r.ok) return { error: `This project is unavailable (${r.status}).` };
+      return { view: (await r.json()) as ProjectView };
+    } catch (e) {
+      return { error: e instanceof SignInRequired ? "signing in again…" : `This project is unavailable: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  };
+  const first = await read();
+  const title = "view" in first ? first.view.title : "Project";
+  const shell = mountShell(app, { section: "projects", title, crumbs: [{ label: "Projects", href: "/projects" }, { label: title }], get, theme });
+  document.title = "Maku projects";
+  if ("missing" in first) {
+    const p = el("p", { className: "project-empty", textContent: "No such project, or one you cannot read. " });
+    p.append(el("a", { href: "/projects", textContent: "All projects" }));
+    shell.main.append(p);
+    return;
+  }
+  if ("error" in first) {
+    shell.main.append(renderFetchError(first.error, () => void mountProject(app, id, get, theme, refresh, now)));
+    return;
+  }
+  const notice = el("span", { className: "notice" });
+  notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
+  const tools = el("div", { className: "list-tools" });
+  tools.append(notice);
+  const body = el("div", { className: "project" });
+  shell.main.append(tools, body);
+  const h1 = shell.header.querySelector("h1");
+  const crumb = shell.header.querySelector('.breadcrumb [aria-current="page"]');
+  // paint leaves the DOM, and so the focus, alone when a refresh changes nothing.
+  let shown = "";
+  const paint = (v: ProjectView) => {
+    document.title = `${v.title} · Maku projects`;
+    if (h1) h1.textContent = v.title;
+    if (crumb) crumb.textContent = v.title;
+    const at = now();
+    const key = JSON.stringify([v, staleWords(v.observedAt, at)]);
+    if (key === shown) return;
+    shown = key;
+    body.replaceChildren(...projectBody(v, at));
+  };
+  paint(first.view);
+  mountAutoRefresh(tools, async () => {
+    const next = await read();
+    if ("view" in next) {
+      notice.textContent = "";
+      paint(next.view);
+      return true;
+    }
+    notice.textContent = "missing" in next ? "This project is gone, or you can no longer read it." : next.error;
+    return false;
+  }, refresh);
+}
