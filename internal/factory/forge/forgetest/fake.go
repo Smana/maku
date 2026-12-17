@@ -631,6 +631,18 @@ func (f *Fake) FailSubIssues(err error) {
 	f.subErr = err
 }
 
+// IssueID implements the forge's IssueID: the stored issue's numeric id, recorded in Calls as
+// "issue-id <n>". An issue never stored, or stored without an id, is an error.
+func (f *Fake) IssueID(_ context.Context, n int) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("issue-id %d", n))
+	if i, ok := f.issues[n]; ok && i.ID != 0 {
+		return i.ID, nil
+	}
+	return 0, fmt.Errorf("issue %d: no numeric id", n)
+}
+
 // RenderMarkdown implements the forge's RenderMarkdown: an inert page of the escaped text, unless
 // SetRender says otherwise. It records what it was asked.
 func (f *Fake) RenderMarkdown(_ context.Context, text string) (string, error) {
