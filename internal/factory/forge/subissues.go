@@ -108,8 +108,8 @@ func (g *GitHub) SubIssues(ctx context.Context, number int) ([]SubIssue, error) 
 		etag = resp.Header.Get("ETag")
 	}
 	g.subMu.Lock()
-	switch {
-	case etag == "":
+	switch etag {
+	case "":
 		delete(g.subs, number)
 	default:
 		if g.subs == nil || len(g.subs) >= maxSubIssueCache {
