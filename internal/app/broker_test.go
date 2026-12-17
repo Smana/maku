@@ -25,7 +25,6 @@ import (
 
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/coordinationview"
-	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/envelope"
 	fconfig "github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/coordination"
@@ -35,6 +34,7 @@ import (
 	"github.com/Smana/maku/internal/lessons"
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
