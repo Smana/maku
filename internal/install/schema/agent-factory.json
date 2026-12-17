@@ -25,6 +25,14 @@
       "description": "Helm's global values, passed to every subchart.",
       "type": "object",
       "properties": {
+        "projects": {
+          "description": "Maku projects, one label for every subchart: maku-factory's config.projects.label.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {"description": "The GitHub label that makes an issue a project. Empty: off.", "type": "string", "maxLength": 50, "pattern": "^[^,]*$"}
+          }
+        },
         "slack": {
           "description": "Single-source Slack v5 settings inherited by maku (broker.chat.providers.slack), maku-slack, and the umbrella when global.slack.enabled is true.",
           "type": "object",

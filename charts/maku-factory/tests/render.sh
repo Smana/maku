@@ -117,6 +117,9 @@ ynone 'select(.kind == "ConfigMap") | .data."config.yaml" | from_yaml | .api.tls
 ykind Role '.rules[] | select((.resources | join(",")) == "factories,repositories,mergepolicies,routines") | (.verbs | join(",")) == "get,list,watch"' "the factory reads its resources"
 ykind Role '.rules[] | select((.resources | join(",")) == "factories/status,repositories/status,mergepolicies/status,routines/status") | (.verbs | join(",")) == "get,update,patch"' "the factory writes their status"
 ynone 'select(.kind == "Role" and .metadata.name == "agent-factory") | .rules[] | select(.resources[] == "repositories" or .resources[] == "routines") | .verbs[] | select(. == "create" or . == "update" or . == "patch" or . == "delete")' "the factory holds zero write verbs on repositories or routines specs"
+# Projects: created, deleted and their status written; never a spec edited, never a watch.
+ykind Role '.rules[] | select((.resources | join(",")) == "projects") | (.verbs | join(",")) == "get,list,create,delete"' "the factory mirrors projects"
+ykind Role '.rules[] | select((.resources | join(",")) == "projects/status") | (.verbs | join(",")) == "get,update"' "the factory writes a project's status"
 ykind ClusterRole 'select(.metadata.name == "maku-viewer") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-view" == "true"' "maku-viewer aggregates into view"
 ykind ClusterRole 'select(.metadata.name == "maku-mergepolicy-editor") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-edit" == "true"' "maku-mergepolicy-editor aggregates into edit"
 ykind ClusterRole 'select(.metadata.name == "maku-routine-editor") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-edit" == "true"' "maku-routine-editor aggregates into edit"
@@ -204,6 +207,20 @@ refuse() {
     echo "FAIL: $* failed, but not with \"$want\": $err" >&2; fail=1
   fi
 }
+# Projects: off by default; config.projects and config.poll.projects pass through verbatim; under an
+# umbrella global.projects.label is the factory's label, and the chart's own key wins; the schema
+# refuses a label GitHub would not take.
+fcfg() { yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | '"$1" -; }
+prender() { helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref "$@"; }
+[[ "$(fcfg '.projects // "off"' <<<"$out")" == "off" ]] || { echo "FAIL: projects are on by default" >&2; fail=1; }
+[[ "$(prender --set config.projects.label=maku/project --set config.poll.projects=2m | fcfg '.projects.label + " " + .poll.projects')" == "maku/project 2m" ]] ||
+  { echo "FAIL: config.projects.label and config.poll.projects are not rendered verbatim" >&2; fail=1; }
+[[ "$(prender --set global.projects.label=maku/project | fcfg '.projects.label')" == "maku/project" ]] ||
+  { echo "FAIL: global.projects.label does not set the factory's projects.label" >&2; fail=1; }
+[[ "$(prender --set global.projects.label=maku/project --set config.projects.label=team/epic | fcfg '.projects.label')" == "team/epic" ]] ||
+  { echo "FAIL: the chart's own config.projects.label does not win over global.projects.label" >&2; fail=1; }
+refuse 'projects' --set config.projects.label="$(printf 'p%.0s' {1..51})"
+refuse 'projects' --set config.projects.labels=maku/project
 # apps (v4 D12): the Apps' Secrets. The factory App defaults to agent-factory-github.
 render() { helm template agent-factory . --namespace agent-system --set image.tag="$digest" --set config.repository=Smana/cloud-native-ref "$@"; }
 ykind Deployment "$(vol github).secret.secretName == \"agent-factory-github\"" "default: the factory App's Secret is agent-factory-github"

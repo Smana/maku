@@ -10,6 +10,14 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "projects": {
+          "description": "Maku projects: the GitHub label that makes an issue a project. Unset, projects are off and nothing is read. Under the umbrella chart, global.projects.label fills it.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {"type": "string", "maxLength": 50, "pattern": "^[^,]*$"}
+          }
+        },
         "skillScan": {
           "type": "object",
           "additionalProperties": true,

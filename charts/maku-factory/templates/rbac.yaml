@@ -16,6 +16,14 @@ rules:
   - apiGroups: [maku.ogenki.io]
     resources: [tasks/status]
     verbs: [get, update, patch]
+  # Projects: the leader's project poller creates and deletes them and writes their status. It
+  # never edits a spec, and reads them uncached, so it needs no watch.
+  - apiGroups: [maku.ogenki.io]
+    resources: [projects]
+    verbs: [get, list, create, delete]
+  - apiGroups: [maku.ogenki.io]
+    resources: [projects/status]
+    verbs: [get, update]
   - apiGroups: [maku.ogenki.io]
     resources: [factories, repositories, mergepolicies, routines]
     verbs: [get, list, watch]

@@ -93,6 +93,10 @@ hardening:
 # Set config.runs.gatewayIdentity: true once the run-controller runs
 # in model.mode gateway (docs/gateway.md, GW10): the meter then prices the runs, and loops.<class>.models
 # and split are accepted. Not defaulted: the runs carry the identity only in gateway mode.
+# Set config.projects.label (for example maku/project) to mirror each issue carrying that label, with
+# its sub-issue tree, into a Project object; config.poll.projects is the period (60s). Under the
+# umbrella chart set global.projects.label instead: it fills config.projects.label here. Upgrade
+# agent-factory-crds first: the Project CRD is its.
 config: {}
 
 # Custom role briefs: map of filename (e.g. security-reviewer.md) to markdown brief text, rendered

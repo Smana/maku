@@ -115,6 +115,9 @@ func (e *PermanentError) Unwrap() error { return e.Err }
 type Item struct {
 	Number      int
 	PullRequest bool
+	// Title and URL are the item's as the list carries them: untrusted text, for display only.
+	Title string
+	URL   string
 }
 
 // AgentPull is one open pull request from an `agent/` branch, as the orphan scan reads it (R51):

@@ -604,6 +604,15 @@ spec:
                   type: object
                 maxProperties: 32
                 type: object
+              projects:
+                description: 'Projects is the projects switch (projects.label): set
+                  here, it replaces the file''s.'
+                properties:
+                  label:
+                    description: Label is the GitHub label that makes an issue a project.
+                    maxLength: 50
+                    type: string
+                type: object
               resume:
                 description: Resume bounds the automatic resume of a run lost to its
                   infrastructure (disruption design §4).

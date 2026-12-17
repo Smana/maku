@@ -1,0 +1,134 @@
+---
+title: "The Project CRD"
+weight: 55
+description: "projects.maku.ogenki.io/v1alpha1, namespaced, written by the factory: one GitHub umbrella issue and its sub-issue tree, joined to the tasks that work on it."
+diataxis: reference
+---
+
+`projects.maku.ogenki.io/v1alpha1`, namespaced, short name `proj`. The factory's leader creates
+one `Project` for each open issue that carries `projects.label`
+([the config file]({{< relref "/docs/reference/config.md" >}})) in a repository it serves and owns,
+refreshes it every `poll.projects`, and deletes it. Nobody else writes it. Source:
+`api/factory/v1alpha1/project_types.go`.
+
+A project groups and reports. It starts, stops, orders and budgets nothing: each sub-issue becomes
+a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
+membership is read from GitHub's sub-issues on every pass.
+
+Its name is an 8-character id (`[a-z2-7]{8}`) derived from the umbrella's repository and issue
+number, so one umbrella always has the same id.
+
+```yaml
+apiVersion: maku.ogenki.io/v1alpha1
+kind: Project
+metadata: {name: zrhrt6hq, namespace: agent-system}
+spec: {repository: acme/platform, issue: 412}
+status:
+  title: SSO for tenants
+  url: https://github.com/acme/platform/issues/412
+  state: open
+  observedAt: "2026-12-16T09:00:00Z"
+  members:
+    - repository: acme/platform
+      issue: 413
+      title: Add the tenant claim to the token
+      url: https://github.com/acme/platform/issues/413
+      state: closed
+      stateReason: completed
+      tasks:
+        - {name: 3kq7x2ma, costMicroUSD: 1200000, ended: true}
+      pullRequests:
+        - {repository: acme/platform, number: 431, state: merged, url: "https://github.com/acme/platform/pull/431"}
+    - repository: acme/web
+      issue: 7
+      title: Tenant login page
+      url: https://github.com/acme/web/issues/7
+      state: open
+  unserved: 1
+  conditions:
+    - {type: Synced, status: "True", reason: synced, message: "The last pass read GitHub.", lastTransitionTime: "2026-12-16T09:00:00Z"}
+```
+
+`kubectl get projects` (or `kubectl get proj`) prints the repository, the issue, the state, the
+title and the age.
+
+## spec
+
+Fixed at creation: another issue is another `Project`.
+
+| Field | Meaning |
+|---|---|
+| `repository` | The umbrella's `owner/name`, as the factory's config spells it |
+| `issue` | The umbrella's issue number, at least 1 |
+
+## status
+
+| Field | Meaning |
+|---|---|
+| `title`, `url` | The umbrella's title (at most 256 characters, one line) and its `https` URL |
+| `state` | `open` or `closed`: the umbrella's on GitHub |
+| `closedAt` | When the umbrella closed. The `Project` is deleted 30 days later |
+| `observedAt` | The last time the factory wrote a mirror it had just read from GitHub. An unchanged project is rewritten every second pass, so this lags by up to two `poll.projects` periods while everything works |
+| `members` | The umbrella's descendants in served repositories, breadth-first, at most 100 |
+| `unserved` | How many members sit in a repository this factory does not serve or own. Nothing of them is stored, not even a title |
+| `truncated` | How many members were found beyond the 100 kept. Their own sub-issues are not counted |
+| `conditions` | `Synced`, below |
+
+### A member
+
+| Field | Meaning |
+|---|---|
+| `repository`, `issue` | The member issue. It may live in another repository than the umbrella |
+| `title`, `url` | As for the umbrella |
+| `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `reopened`) |
+| `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
+| `tasks` | The tasks working on the member, newest first, at most 8: `name` (the task's id, and its room's), `costMicroUSD` and `ended`. A fix task counts under the issue it fixes, a review task under the member whose pull request it reviews. A deleted task stays, ended, with its last cost; a cost never drops |
+| `pullRequests` | At most 5, each `repository`, `number`, `state` (`open`, `closed`, `merged`) and `url`. For a member with a task: its tasks' pull requests. For a member without one: the pull requests GitHub links to the issue as closing it |
+
+A coordination parent's children are members too, though GitHub does not list them as
+sub-issues: they join through their parent task, in their own repository.
+
+## Lifecycle
+
+| On GitHub | The `Project` |
+|---|---|
+| An open issue gets `projects.label` | Created on the next pass |
+| A sub-issue is added, closed, renamed or removed | The mirror follows on the next pass |
+| The umbrella closes | Mirrored one last time, then `state: closed` and `closedAt`; deleted 30 days later |
+| The umbrella reopens with its label | `state: open` again, `closedAt` cleared |
+| The label is removed from an open umbrella, or the issue is deleted | Deleted on the next pass |
+
+Setting `projects.label` back to nothing stops every read and write: the `Project` objects stay
+as they were until an operator deletes them.
+
+## Bounds
+
+| Bound | Value | Past it |
+|---|---|---|
+| Open projects per factory | 20, by repository name then issue number | The rest are not mirrored, and counted `refused` in `maku_factory_project_sync_total` |
+| Members per project | 100 | The rest are counted in `status.truncated` |
+| Depth under the umbrella | 8 | Deeper sub-issues are not read |
+| Linked pull request reads | 60 per pass | The rest are read on the next passes |
+
+A member's linked pull requests are read again when the member changes on GitHub and, while it is
+open, every 10 minutes.
+
+## Conditions
+
+`Synced` is `True` after a pass that read GitHub. `False` keeps the last mirror, and `observedAt`
+says how old it is. The message is fixed text per reason; it never quotes GitHub.
+
+| Reason | Meaning |
+|---|---|
+| `synced` | The last pass read GitHub |
+| `github_unavailable` | The labelled list, the umbrella or a sub-issue list could not be read |
+| `repository_unserved` | The factory no longer serves or owns the umbrella's repository |
+| `over_limit` | More than 20 projects are open and this one is past the bound, or its repository has 100 or more labelled issues and the factory cannot tell whether it still carries the label |
+
+## Metrics and access
+
+`maku_factory_projects` and `maku_factory_project_sync_total`
+([metrics]({{< relref "/docs/reference/metrics.md" >}})). The factory's own Role may create and
+delete a `Project` and write its status; no shared ClusterRole reads the kind, because a status
+holds the titles of issues in private repositories. Grant `get` and `list` on `projects` to whoever
+should run `kubectl get projects`.

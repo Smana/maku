@@ -175,6 +175,7 @@ var table = map[string]Words{
 	"principal_unknown":             {Short: "the API principal that requested it is …", Long: "the API principal that requested it is no longer in the factory's configuration", Next: ""},
 	"private_code_unacknowledged":   {Short: "this repository is private code; a fact…", Long: "this repository is private code. " + PrivateCodeSentence + " A maintainer of the factory sets it on the Repository, then labels the issue again", Next: ""},
 	"private_repository":            {Short: "This factory runs as a demo, which serv…", Long: "This factory runs as a demo, which serves public repositories only: in the demo, an agent can read the model key and the GitHub token", Next: ""},
+	"project_umbrella":              {Short: "this issue is a project's umbrella", Long: "this issue is a project's umbrella: it groups its sub-issues and never becomes a task", Next: "label the sub-issue that should become a task"},
 	"prompt_invalid":                {Short: "the routine prompt failed validation", Long: "the repo-owned routine prompt failed validation or could not be read as a regular file", Next: "a maintainer fixes the routine prompt on the default branch and retries"},
 	"proposal_filed":                {Short: "the triager filed a public proposal", Long: "the triager filed a public proposal for a maintainer to review (factory/ready)", Next: ""},
 	"proposal_ready":                {Short: "the triager proposed a change for a mai…", Long: "the triager proposed a change for a maintainer to publish (factory/publish)", Next: ""},

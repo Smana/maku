@@ -102,6 +102,8 @@ type FactorySpec struct {
 	// MergeDefaults are the merge settings most repositories share (Q8): a Repository's merge
 	// overrides them key by key, each key whole.
 	MergeDefaults *config.Merge `json:"mergeDefaults,omitempty"`
+	// Projects is the projects switch (projects.label): set here, it replaces the file's.
+	Projects config.Projects `json:"projects,omitzero"`
 	// GitOps is the repository and manifest path where the factory opens policy-change pull requests.
 	// The factory never merges those pull requests.
 	// +optional
