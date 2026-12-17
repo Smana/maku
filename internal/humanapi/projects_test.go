@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -475,4 +476,95 @@ func TestSummaryNamesTheRoomsProject(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+}
+
+func TestRoomsProjectFilterTakesTheThreeSpellings(t *testing.T) {
+	e, _ := ssoEnv(t, ssoProjects())
+	for _, tc := range []struct {
+		name    string
+		spelled string
+		want    []string
+	}{
+		{"the id", projectSSO, []string{roomID, roomB}},
+		{"owner/name#N", "Smana/a#412", []string{roomID, roomB}},
+		{"owner/name#N in another case", "smana/A#412", []string{roomID, roomB}},
+		{"the umbrella's URL", "https://github.com/Smana/a/issues/412", []string{roomID, roomB}},
+		{"another issue of the repository", "Smana/a#413", []string{}},
+		{"a spelling that is none names no room", "SSO for tenants", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := rowsFor(t, e, "?project="+url.QueryEscape(tc.spelled), admin("boss"))
+			if got := roomIDs(rows); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoomsListToolFiltersByProject(t *testing.T) {
+	e, _ := ssoEnv(t, ssoProjects(), mcpOn)
+	ids := func(t *testing.T, got toolCall) []string {
+		t.Helper()
+		var res struct {
+			Rooms []roomRow `json:"rooms"`
+		}
+		if got.isError || json.Unmarshal(got.structured, &res) != nil {
+			t.Fatalf("rooms_list: %s", got.text)
+		}
+		return roomIDs(res.Rooms)
+	}
+	boss := viaRoomctl("boss", "X-Test-Admin", "1")
+	for _, tc := range []struct {
+		name string
+		h    http.Header
+		args map[string]any
+		want []string
+	}{
+		{"no project: every room", boss, map[string]any{}, []string{roomID, roomB, roomC}},
+		{"a project by id", boss, map[string]any{"project": projectSSO}, []string{roomID, roomB}},
+		{"a project by its umbrella", boss, map[string]any{"project": "Smana/a#412"}, []string{roomID, roomB}},
+		{"only the members the caller reads", viaRoomctl("dev1"), map[string]any{"project": projectSSO}, []string{roomID}},
+		{"a project the caller may not see lists nothing", viaRoomctl("dev2"), map[string]any{"project": projectSSO}, []string{}},
+		{"an unknown project lists nothing", boss, map[string]any{"project": "aaaaaaaa"}, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ids(t, call(t, e, tc.h, "rooms_list", tc.args)); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+	bad := call(t, e, boss, "rooms_list", map[string]any{"project": "SSO for tenants"})
+	if !bad.isError || !strings.HasPrefix(bad.text, "invalid_arguments:") {
+		t.Fatalf("a spelling that is none: %+v", bad)
+	}
+}
+
+func TestInboxToolFiltersByProject(t *testing.T) {
+	f := &fakeProjects{items: []factoryv1.Project{testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectOpen,
+		testMember("Smana/a", 2238, "open", splitRoom))}}
+	e := setup(t, mcpOn, needsOn, needsWorld(t, nil), projectsOn(f))
+	dev := viaRoomctl("dev", "X-Test-Admin", "1")
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"no project: every room's needs", map[string]any{}, []string{"26zfnuxm/plan_confirmation/2238", "3kq7x2ma/merge/2239"}},
+		{"a project by id", map[string]any{"project": projectSSO}, []string{"26zfnuxm/plan_confirmation/2238"}},
+		{"a project by its umbrella's URL", map[string]any{"project": "https://github.com/Smana/a/issues/412"}, []string{"26zfnuxm/plan_confirmation/2238"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := call(t, e, dev, "inbox", tc.args)
+			if got.isError {
+				t.Fatalf("inbox: %s", got.text)
+			}
+			if keys := needKeysOf(t, got); !slices.Equal(keys, tc.want) {
+				t.Fatalf("got %v, want %v", keys, tc.want)
+			}
+		})
+	}
+	bad := call(t, e, dev, "inbox", map[string]any{"project": "SSO for tenants"})
+	if !bad.isError || !strings.HasPrefix(bad.text, "invalid_arguments:") {
+		t.Fatalf("a spelling that is none: %+v", bad)
+	}
 }

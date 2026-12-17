@@ -297,8 +297,10 @@ func (s *Server) projectScope(ctx context.Context, p authn.Principal, project st
 		return nil, only
 	}
 	viewer, _, _ := s.projectViewer(ctx, p, projectRepos(all), known)
+	// project is an id, owner/name#N or the umbrella's URL. A spelling that is none names no room.
+	sel, selErr := projectwire.ParseSelector(project)
 	for i := range all {
-		if project == "" || all[i].Name != project {
+		if project == "" || selErr != nil || !sel.Matches(all[i].Name, all[i].Spec.Repository, int(all[i].Spec.Issue)) {
 			continue
 		}
 		for room := range projectview.RefFor(all[i:i+1], viewer) {
@@ -332,4 +334,13 @@ func (s *Server) projectRefFor(ctx context.Context, room string, p authn.Princip
 	viewer, _, _ := s.projectViewer(ctx, p, projectRepos(holding), nil)
 	ref, ok := projectview.RefFor(holding, viewer)[room]
 	return ref, ok
+}
+
+// projectSpelled is whether s is empty or one of a project's three spellings.
+func projectSpelled(s string) bool {
+	if s == "" {
+		return true
+	}
+	_, err := projectwire.ParseSelector(s)
+	return err == nil
 }

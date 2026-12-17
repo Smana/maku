@@ -34,6 +34,7 @@ type (
 		Mine    bool   `json:"mine"`
 		NeedsMe bool   `json:"needsMe"`
 		All     bool   `json:"all"`
+		Project string `json:"project"`
 	}
 	tailArgs struct {
 		Room   string   `json:"room"`
@@ -57,10 +58,11 @@ type tailPage struct {
 // rooms_list is GET /api/rooms as a tool: the rows, and why the list may be short.
 func (s *Server) roomsList(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a listArgs
-	if mcpwire.DecodeArgs(args, &a) != nil || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) {
-		return nil, toolError("invalid_arguments: repo is owner/name; mine, needsMe and all are booleans")
+	if mcpwire.DecodeArgs(args, &a) != nil || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) || !projectSpelled(a.Project) {
+		return nil, toolError("invalid_arguments: repo is owner/name; project is a project's id, owner/name#N or its umbrella issue's URL; " +
+			"mine, needsMe and all are booleans")
 	}
-	rows, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: a.Mine, needsMe: a.NeedsMe})
+	rows, access, err := s.roomRows(ctx, p, &roomFilter{repo: a.Repo, mine: a.Mine, needsMe: a.NeedsMe, project: a.Project})
 	if err != nil {
 		return nil, err
 	}
