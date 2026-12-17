@@ -117,6 +117,9 @@ ynone 'select(.kind == "ConfigMap") | .data."config.yaml" | from_yaml | .api.tls
 ykind Role '.rules[] | select((.resources | join(",")) == "factories,repositories,mergepolicies,routines") | (.verbs | join(",")) == "get,list,watch"' "the factory reads its resources"
 ykind Role '.rules[] | select((.resources | join(",")) == "factories/status,repositories/status,mergepolicies/status,routines/status") | (.verbs | join(",")) == "get,update,patch"' "the factory writes their status"
 ynone 'select(.kind == "Role" and .metadata.name == "agent-factory") | .rules[] | select(.resources[] == "repositories" or .resources[] == "routines") | .verbs[] | select(. == "create" or . == "update" or . == "patch" or . == "delete")' "the factory holds zero write verbs on repositories or routines specs"
+# Projects: created, deleted and their status written; never a spec edited, never a watch.
+ykind Role '.rules[] | select((.resources | join(",")) == "projects") | (.verbs | join(",")) == "get,list,create,delete"' "the factory mirrors projects"
+ykind Role '.rules[] | select((.resources | join(",")) == "projects/status") | (.verbs | join(",")) == "get,update"' "the factory writes a project's status"
 ykind ClusterRole 'select(.metadata.name == "maku-viewer") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-view" == "true"' "maku-viewer aggregates into view"
 ykind ClusterRole 'select(.metadata.name == "maku-mergepolicy-editor") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-edit" == "true"' "maku-mergepolicy-editor aggregates into edit"
 ykind ClusterRole 'select(.metadata.name == "maku-routine-editor") | .metadata.labels."rbac.authorization.k8s.io/aggregate-to-edit" == "true"' "maku-routine-editor aggregates into edit"

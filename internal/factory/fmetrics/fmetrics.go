@@ -251,6 +251,8 @@ type Set struct {
 	runTokenRefusals       metric.Int64Counter
 	steeringReads          metric.Int64Counter
 	skillRequests          metric.Int64Counter
+	projects               metric.Int64Gauge
+	projectSyncs           metric.Int64Counter
 	skillReads             metric.Int64Counter
 	skillScans             metric.Int64Counter
 	skillScanDuration      metric.Float64Histogram
@@ -557,6 +559,12 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.skillRequests, err = meter.Int64Counter("agent_factory_skill_requests_total",
 		metric.WithDescription("Skill requests by kind (generate, import, remove) and outcome (opened, refused); no repository or skill name (skills design)."))
+	check(err)
+	s.projects, err = meter.Int64Gauge("agent_factory_projects",
+		metric.WithDescription("Project objects after the leader's last project pass, by state (open, closed); no project or repository label (projects design)."))
+	check(err)
+	s.projectSyncs, err = meter.Int64Counter("agent_factory_project_sync_total",
+		metric.WithDescription("Project passes by result: ok, error, truncated (members past the bound) or refused (past the open-project bound); a failed repository listing counts one error (projects design)."))
 	check(err)
 	s.skillReads, err = meter.Int64Counter("agent_factory_skill_reads_total",
 		metric.WithDescription("Run skill pins read from the default branch at run creation, by outcome: pinned, empty or unavailable (skills for task runs)."))
