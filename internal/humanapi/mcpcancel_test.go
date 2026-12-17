@@ -34,7 +34,7 @@ func TestMCPCancel(t *testing.T) {
 	}
 	noForms := setup(t, mcpDirectOn, cancelRig(&fakeCancels{}))
 	got := call(t, noForms, own, "cancel", args)
-	if !got.isError || !strings.HasPrefix(got.text, "needs_confirmation:") {
+	if got.isError || !strings.Contains(got.text, "**Not cancelled**") || !strings.Contains(got.text, "`maku cancel "+roomID+" --discard`") {
 		t.Fatalf("%+v", got)
 	}
 }
