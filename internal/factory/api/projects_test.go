@@ -150,7 +150,9 @@ func TestLinkProjectMember(t *testing.T) {
 		{name: "a member issue GitHub does not know", token: "dev", project: linkOpen,
 			body: linkBody(actRepo, 412, linkMember, 8), wantCode: http.StatusBadGateway, want: `"error":"link_failed"`},
 		{name: "GitHub refuses the link", token: "dev", project: linkOpen, body: ok,
-			arrange:  func(_ *actEnv, umbrella *forgetest.Fake) { umbrella.FailSubIssues(errors.New("422 already has a parent")) },
+			arrange: func(_ *actEnv, umbrella *forgetest.Fake) {
+				umbrella.FailSubIssues(errors.New("422 already has a parent"))
+			},
 			wantCode: http.StatusBadGateway, want: `"error":"link_failed"`, asked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
