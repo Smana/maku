@@ -23,6 +23,7 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The chat loop's routes, and amenders as prompters](#the-chat-loops-routes-and-amenders-as-prompters)
 - [The Slack adapter: Socket Mode, the broker's thread map, two-step Confirm](#the-slack-adapter-socket-mode-the-brokers-thread-map-two-step-confirm)
 - [Chat links and threads move to the chat tables](#chat-links-and-threads-move-to-the-chat-tables)
+- [Projects and the `Project` CRD](#projects-and-the-project-crd)
 - [Upkeep routines and `schedules[]` deprecation](#upkeep-routines-and-schedules-deprecation)
 - [The `golang` profile reaches the Go vulnerability database](#the-golang-profile-reaches-the-go-vulnerability-database)
 - [`evaluation.treatmentModel`](#evaluationtreatmentmodel)
@@ -371,6 +372,22 @@ links only there; `/link/slack` and `slack_link_code` keep working, on the new t
   old replicas still serving during the roll answer that user `not_linked` until the roll ends.
 - **New metrics.** `maku_rooms_chat_proof_total`, `maku_rooms_chat_actions_total` and
   `maku_rooms_chat_verify_duration_seconds` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
+
+## Projects and the `Project` CRD
+
+Upgrade the CRD chart (`agent-factory-crds`) before `maku-factory`: it now ships an eighth CRD,
+`projects.maku.ogenki.io`, and the `Factory` CRD gains `spec.projects`. If your GitOps pipeline
+validates manifests against vendored CRD copies, refresh them from `charts/agent-factory-crds/files/`
+(`maku.ogenki.io_projects.yaml`, `maku.ogenki.io_factories.yaml`).
+
+Nothing changes until `projects.label` is set
+([the config file]({{< relref "/docs/reference/config.md" >}})). Once it is, the factory's leader
+mirrors each issue carrying that label into a
+[`Project`]({{< relref "/docs/reference/project-crd.md" >}}), and refuses the trigger label on such
+an issue with `project_umbrella`. The factory's Role gains `projects` (`get`, `list`, `create`,
+`delete`) and `projects/status` (`get`, `update`). A factory upgraded before its CRD chart still
+starts; with `projects.label` set it logs `project poll failed` every `poll.projects` until the
+CRD exists.
 
 ## Upkeep routines and `schedules[]` deprecation
 

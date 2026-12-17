@@ -22,6 +22,7 @@ diataxis: reference
 | [The config file]({{< relref "/docs/reference/config.md" >}}) | `maku-factory` and `maku-broker` configuration keys, `demo` rules, per-run token minting and role table, ownership fence, steering, skill scan, trusted skill sources and the scoper |
 | [The Room CRD]({{< relref "/docs/reference/room-crd.md" >}}) | `rooms.maku.ogenki.io/v1alpha1` `spec` and `status` fields, validation rules and defaults |
 | [The Task CRD]({{< relref "/docs/reference/task-crd.md" >}}) | `tasks.maku.ogenki.io/v1alpha1` `spec`, `status`, annotations and labels |
+| [The Project CRD]({{< relref "/docs/reference/project-crd.md" >}}) | `projects.maku.ogenki.io/v1alpha1`: an umbrella issue mirrored with its sub-issue tree, its `spec`, `status`, lifecycle, bounds and `Synced` condition |
 | [Budgets]({{< relref "/docs/reference/budgets.md" >}}) | Model pricing, `meter.query` PromQL, daily USD ledger ConfigMaps, failover accounting and per-person caps |
 | [Sponsored principals]({{< relref "/docs/reference/sponsored-principals.md" >}}) | Machine-triggered `api` tasks (`api.sponsored`) and internal principals (`api.internalPrincipals`, `factory/publish`) |
 
