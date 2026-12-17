@@ -419,6 +419,10 @@ func (p *IssuePoller) one(ctx context.Context, cfg *config.Config, n int) error 
 	if err != nil {
 		return err
 	}
+	// An umbrella groups its sub-issues and never becomes a task: the label goes, with one comment.
+	if projectUmbrella(cfg, iss) {
+		return p.refuse(ctx, cfg, n, last, reasonProjectUmbrella)
+	}
 	// v4 MR2: a coordination issue never becomes a work Task from its own text.
 	if handled, err := p.coordinationIssue(ctx, cfg, n, iss, last); handled || err != nil {
 		return err
