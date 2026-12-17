@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The primary navigation, System utility link, and skip link shared across page headers:
-// Rooms · Routines · Policies · Learning plus the always-visible System gear icon,
+// Rooms · Projects · Routines · Policies · Learning plus the always-visible System gear icon,
 // driven by a single GET /api/install capability probe on the 16×16 1.5 px icon grid.
 
 import { icon } from "./icons";
 import { cachedCapabilities, fetchInstall, type InstallCapabilities } from "./install-banner";
 
-export type NavSection = "rooms" | "routines" | "policies" | "learning" | "system";
+export type NavSection = "rooms" | "projects" | "routines" | "policies" | "learning" | "system";
 
 // ensureSkipLink prepends a skip-to-main link as the first child of document.body if none exists.
 export function ensureSkipLink(targetId = "main"): void {
@@ -19,7 +19,7 @@ export function ensureSkipLink(targetId = "main"): void {
   document.body.prepend(a);
 }
 
-function navItem(cls: string, href: string, iconName: "rooms" | "clock" | "shield" | "book", text: string, current: boolean, visible: boolean): HTMLAnchorElement {
+function navItem(cls: string, href: string, iconName: "rooms" | "folder" | "clock" | "shield" | "book", text: string, current: boolean, visible: boolean): HTMLAnchorElement {
   const a = document.createElement("a");
   a.className = cls;
   a.href = href;
@@ -48,10 +48,12 @@ export function mountSystemLink(host: HTMLElement, href = "/system", current = f
 function applyCapabilities(
   caps: InstallCapabilities,
   current: NavSection,
+  projects: HTMLAnchorElement,
   routines: HTMLAnchorElement,
   policies: HTMLAnchorElement,
   learning: HTMLAnchorElement,
 ): void {
+  if (current !== "projects") projects.hidden = !caps.projects;
   if (current !== "routines") routines.hidden = !caps.routines;
   const hasPolicies = Boolean(caps.policies || caps.approvalMemory);
   if (current !== "policies") policies.hidden = !hasPolicies;
@@ -63,7 +65,7 @@ function applyCapabilities(
   learning.href = !caps.learning && caps.skills ? "/learning?tab=skills" : "/learning";
 }
 
-// mountPrimaryNav mounts the four top-level destinations in fixed order inside a Primary landmark,
+// mountPrimaryNav mounts the five top-level destinations in fixed order inside a Primary landmark,
 // marking the active section with aria-current="page", keeping it visible even if its probe fails,
 // seeding optional links synchronously from sessionStorage when available, and reconciling from
 // GET /api/install.
@@ -73,20 +75,21 @@ export function mountPrimaryNav(host: HTMLElement, current: NavSection, get: typ
   nav.setAttribute("aria-label", "Primary");
 
   const rooms = navItem("rooms-link", "/", "rooms", "Rooms", current === "rooms", true);
+  const projects = navItem("projects-link", "/projects", "folder", "Projects", current === "projects", current === "projects");
   const routines = navItem("routines-link", "/routines", "clock", "Routines", current === "routines", current === "routines");
   const policies = navItem("policies-link", "/policies", "shield", "Policies", current === "policies", current === "policies");
   const learning = navItem("learning-link", "/learning", "book", "Learning", current === "learning", current === "learning");
 
   const cached = cachedCapabilities(get);
-  if (cached) applyCapabilities(cached, current, routines, policies, learning);
+  if (cached) applyCapabilities(cached, current, projects, routines, policies, learning);
 
-  nav.append(rooms, routines, policies, learning);
+  nav.append(rooms, projects, routines, policies, learning);
   host.append(nav);
 
   void fetchInstall(get).then((info) => {
     const caps = info?.capabilities;
     if (!caps) return;
-    applyCapabilities(caps, current, routines, policies, learning);
+    applyCapabilities(caps, current, projects, routines, policies, learning);
   });
 
   return nav;

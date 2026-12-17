@@ -6,6 +6,7 @@
 // nothing: the page works without it, and its own reads sign in again.
 
 export interface InstallCapabilities {
+  projects?: boolean; // the Projects view: /projects and the project a room names
   routines?: boolean;
   policies?: boolean;
   approvalMemory?: boolean;
