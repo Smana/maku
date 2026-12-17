@@ -113,6 +113,10 @@ type HumanConfig struct {
 	// Needs serves GET /api/needs, needs/v1's human door (CD28): every room's needs for one caller,
 	// read-only, with a `since` cursor. On unless a file turns it off.
 	Needs NeedsConfig `json:"needs,omitzero"`
+	// Projects serves the Projects view: GET /api/projects, a project's page, and the project a
+	// room row and a room summary name. The broker reads the factory's Project objects in its own
+	// namespace. Off unless enabled; the factory must carry projects.label for there to be any.
+	Projects ProjectsConfig `json:"projects,omitzero"`
 	// Dashboards are the room page's links out, such as Grafana's, filled with the room's ids.
 	// None by default: the page then shows no group at all.
 	Dashboards []DashboardConfig `json:"dashboards,omitempty"`
@@ -685,6 +689,12 @@ func (c SlackIntentsConfig) validate(sponsored []SponsoredConfig) []error {
 // read-only list, which the spec ships on with its release, and only an explicit false closes the door.
 type NeedsConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// ProjectsConfig switches the human listener's Projects view. An absent block is off: the view
+// lists nothing until the factory mirrors a labelled umbrella issue.
+type ProjectsConfig struct {
+	Enabled bool `json:"enabled,omitempty"`
 }
 
 // NeedsEnabled is the needs route's switch: an absent block, or a block with no enabled, is true, and

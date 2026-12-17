@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package projectview
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/projectwire"
+)
+
+// memberClosed is a member issue's closed state, as GitHub and the Project's status spell it.
+const memberClosed = "closed"
+
+// Viewer is what one caller may read. An admin reads every repository; anyone else reads the
+// repositories CanRead answers true for. The consumer resolves each repository once per request
+// and hands the answers over, so the filter stays pure: a missing login, a refusal and a failed
+// check all arrive as false.
+type Viewer struct {
+	Admin   bool
+	CanRead func(repository string) bool
+}
+
+// reads fails closed: no repository, or no check, reads nothing.
+func (v Viewer) reads(repository string) bool {
+	if v.Admin {
+		return true
+	}
+	return repository != "" && v.CanRead != nil && v.CanRead(repository)
+}
+
+// Live is what only a live room knows of a task, keyed by room id in Filter's argument: its
+// status line and whether it waits on the viewer.
+type Live struct {
+	Status   *projectwire.Status
+	NeedsYou bool
+}
+
+// Filter is p as v may read it, and whether v may read it at all. Without read on the umbrella's
+// repository the project does not exist for v: the zero View and false. A member whose repository
+// v cannot read is counted in Restricted and never listed; progress, needs-you and the groups
+// cover the visible members only, and the cost is withheld while any member is restricted. Groups
+// lead with the umbrella's repository, then go by name; members keep the factory's order. live
+// holds the rooms the consumer could read for v, keyed by room id.
+func Filter(p v1alpha1.Project, v Viewer, live map[string]Live) (projectwire.View, bool) {
+	if !v.reads(p.Spec.Repository) {
+		return projectwire.View{}, false
+	}
+	view := projectwire.View{Schema: projectwire.Schema, ID: p.Name, Title: titleOf(p), URL: p.Status.URL,
+		Repository: p.Spec.Repository, Issue: int(p.Spec.Issue), State: stateOf(p),
+		ClosedAt: timeOf(p.Status.ClosedAt), ObservedAt: timeOf(p.Status.ObservedAt),
+		Unserved: int(p.Status.Unserved), Truncated: int(p.Status.Truncated), Groups: []projectwire.Group{}}
+	at := map[string]int{} // a repository's index in view.Groups
+	var cost int64
+	for _, m := range p.Status.Members {
+		if !v.reads(m.Repository) {
+			view.Restricted++
+			continue
+		}
+		out := memberOf(m, live)
+		view.Progress.Total++
+		if out.State == memberClosed {
+			view.Progress.Done++
+		}
+		if out.NeedsYou {
+			view.NeedsYou++
+		}
+		cost += out.CostMicroUSD
+		i, seen := at[m.Repository]
+		if !seen {
+			i = len(view.Groups)
+			at[m.Repository] = i
+			view.Groups = append(view.Groups, projectwire.Group{Repository: m.Repository})
+		}
+		view.Groups[i].Members = append(view.Groups[i].Members, out)
+	}
+	slices.SortStableFunc(view.Groups, func(a, b projectwire.Group) int {
+		if home := cmp.Compare(rank(a.Repository != p.Spec.Repository), rank(b.Repository != p.Spec.Repository)); home != 0 {
+			return home
+		}
+		return cmp.Compare(a.Repository, b.Repository)
+	})
+	if view.Restricted == 0 {
+		view.CostMicroUSD = &cost
+	}
+	return view, true
+}
+
+// RowOf is view as a row of the index.
+func RowOf(view projectwire.View) projectwire.Row {
+	return projectwire.Row{ID: view.ID, Title: view.Title, URL: view.URL, Repository: view.Repository, Issue: view.Issue,
+		State: view.State, Repositories: len(view.Groups), Progress: view.Progress, NeedsYou: view.NeedsYou,
+		Open: view.Progress.Total - view.Progress.Done}
+}
+
+// RefFor maps each room to the project v may see it in: every task of every member v reads, in
+// every project whose umbrella v reads. A room's id is its task's name. An open project wins a
+// room over a closed one, then the lower id does.
+func RefFor(projects []v1alpha1.Project, v Viewer) map[string]projectwire.Ref {
+	ordered := slices.Clone(projects)
+	slices.SortStableFunc(ordered, func(a, b v1alpha1.Project) int {
+		if open := cmp.Compare(rank(stateOf(a) == v1alpha1.ProjectClosed), rank(stateOf(b) == v1alpha1.ProjectClosed)); open != 0 {
+			return open
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	refs := map[string]projectwire.Ref{}
+	for i := range ordered {
+		p := &ordered[i]
+		if !v.reads(p.Spec.Repository) {
+			continue
+		}
+		ref := projectwire.Ref{ID: p.Name, Title: titleOf(*p)}
+		for _, m := range p.Status.Members {
+			if !v.reads(m.Repository) {
+				continue
+			}
+			for _, t := range m.Tasks {
+				if _, taken := refs[t.Name]; !taken {
+					refs[t.Name] = ref
+				}
+			}
+		}
+	}
+	return refs
+}
+
+// memberOf is m on the wire. Its room is its newest task's; its cost is the sum of its tasks';
+// it needs the viewer when any of its tasks' rooms does, since an older task can still hold a merge.
+func memberOf(m v1alpha1.ProjectMember, live map[string]Live) projectwire.Member {
+	out := projectwire.Member{Issue: int(m.Issue), Title: m.Title, URL: m.URL, State: m.State, Project: m.Project}
+	for i, t := range m.Tasks {
+		out.CostMicroUSD += t.CostMicroUSD
+		l, ok := live[t.Name]
+		if i == 0 {
+			out.Room = t.Name
+			if ok {
+				out.Status = l.Status
+			}
+		}
+		out.NeedsYou = out.NeedsYou || (ok && l.NeedsYou)
+	}
+	for _, pr := range m.PullRequests {
+		out.PullRequests = append(out.PullRequests, projectwire.PullRequest{Repository: pr.Repository, Number: int(pr.Number),
+			State: pr.State, URL: pr.URL})
+	}
+	return out
+}
+
+// titleOf is the umbrella's title, or owner/name#N before the first sync wrote one.
+func titleOf(p v1alpha1.Project) string {
+	if p.Status.Title != "" {
+		return p.Status.Title
+	}
+	return fmt.Sprintf("%s#%d", p.Spec.Repository, p.Spec.Issue)
+}
+
+// stateOf is the umbrella's state: open until a sync says closed.
+func stateOf(p v1alpha1.Project) string {
+	if p.Status.State == v1alpha1.ProjectClosed {
+		return v1alpha1.ProjectClosed
+	}
+	return v1alpha1.ProjectOpen
+}
+
+func timeOf(t *metav1.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+// rank orders false before true.
+func rank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

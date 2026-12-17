@@ -1619,3 +1619,32 @@ func TestSkillRecommendationsConfig(t *testing.T) {
 		})
 	}
 }
+
+// human.projects.enabled is off unless a file turns it on, in either mode; a typo fails the load.
+func TestLoadProjects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		file    string
+		want    bool
+		refused bool
+	}{
+		{name: "absent", file: valid},
+		{name: "on", file: valid + "  projects:\n    enabled: true\n", want: true},
+		{name: "off", file: valid + "  projects:\n    enabled: false\n"},
+		{name: "on in mode local", file: localConfig + "  projects:\n    enabled: true\n", want: true},
+		{name: "a misspelt key", file: valid + "  projects:\n    enable: true\n", refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := Load(write(t, tc.file))
+			if tc.refused {
+				if err == nil {
+					t.Fatal("an unknown key under human.projects loaded")
+				}
+				return
+			}
+			if err != nil || c.Human.Projects.Enabled != tc.want {
+				t.Fatalf("enabled %v, err %v", c.Human.Projects.Enabled, err)
+			}
+		})
+	}
+}

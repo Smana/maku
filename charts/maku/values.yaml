@@ -76,6 +76,8 @@ broker:
     mode: oidc
     # issuer, jwksURL, clientIDFile, projectIDFile, origin, groups, access ... (internal/config)
     # mcp: {enabled, direct: {enabled}, start: {default: true, except: []}, sponsored: [...]} serves /mcp.
+    # projects: {enabled: true} serves the Projects view (docs/concepts/projects.md) in either
+    # mode. Under the umbrella chart, global.projects.label turns it on; false here wins.
     # Deprecated (use broker.chat below; removed in the next minor):
     # slackLink / slackDecide / slackStop / slackRetry / slackAnswer / slackIntents.
   # Consolidated chat providers and shared Tier-1 intent classifier (v5 §7.1, human.chat).
