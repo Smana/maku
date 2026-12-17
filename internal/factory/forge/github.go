@@ -72,6 +72,8 @@ type GitHub struct {
 	called      atomic.Bool  // a call was made, whatever it answered
 	labeledMu   sync.Mutex
 	labeled     map[labelKey]labelCacheEntry
+	subMu       sync.Mutex
+	subs        map[int]subCacheEntry // SubIssues' ETag cache, by issue number
 }
 
 // Connect authenticates as the App, finds its installation on the repository and mints the first
@@ -225,7 +227,7 @@ func (g *GitHub) Labeled(ctx context.Context, label string) ([]Item, error) {
 	}
 	out := make([]Item, 0, len(iss))
 	for _, i := range iss {
-		out = append(out, Item{Number: i.GetNumber(), PullRequest: i.IsPullRequest()})
+		out = append(out, Item{Number: i.GetNumber(), PullRequest: i.IsPullRequest(), Title: i.GetTitle(), URL: i.GetHTMLURL()})
 	}
 	var etag string
 	if resp != nil {
@@ -720,6 +722,8 @@ type IssueStatus struct {
 	Gone   bool   // GitHub answered 404 or 410 (deleted or no longer visible)
 	Closed bool   // issue state is "closed"
 	Reason string // GitHub state_reason (e.g. "completed", "not_planned"), lowercased
+	// ClosedAt is GitHub's closed_at; zero while open or when GitHub gave none.
+	ClosedAt time.Time
 }
 
 // IssueState reports whether issue number is gone (404 or 410) or closed on GitHub (#644, #811).
@@ -735,8 +739,9 @@ func (g *GitHub) IssueState(ctx context.Context, number int) (IssueStatus, error
 		return IssueStatus{}, wrap("read an issue", err)
 	}
 	return IssueStatus{
-		Closed: strings.EqualFold(iss.GetState(), "closed"),
-		Reason: strings.ToLower(iss.GetStateReason()),
+		Closed:   strings.EqualFold(iss.GetState(), "closed"),
+		Reason:   strings.ToLower(iss.GetStateReason()),
+		ClosedAt: iss.GetClosedAt().Time,
 	}, nil
 }
 

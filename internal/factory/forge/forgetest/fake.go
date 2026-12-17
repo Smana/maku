@@ -33,6 +33,11 @@ type Fake struct {
 
 	mu              sync.Mutex
 	labeled         map[string][]forge.Item
+	labeledErr      error
+	subIssues       map[int][]forge.SubIssue
+	subListErr      error
+	linked          map[int][]forge.LinkedPR
+	linkedErr       error
 	events          map[int][]forge.LabelEvent
 	issues          map[int]forge.Issue
 	prs             map[int]forge.PR
@@ -240,6 +245,9 @@ func (f *Fake) Removed(n int) []string {
 func (f *Fake) Labeled(_ context.Context, label string) ([]forge.Item, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.labeledErr != nil {
+		return nil, f.labeledErr
+	}
 	return slices.Clone(f.labeled[label]), nil
 }
 
@@ -701,7 +709,7 @@ func (f *Fake) IssueState(_ context.Context, n int) (forge.IssueStatus, error) {
 		return forge.IssueStatus{Gone: true}, nil
 	}
 	if i, ok := f.issues[n]; ok && strings.EqualFold(i.State, "closed") {
-		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason)}, nil
+		return forge.IssueStatus{Closed: true, Reason: strings.ToLower(i.StateReason), ClosedAt: i.ClosedAt}, nil
 	}
 	return forge.IssueStatus{}, nil
 }
