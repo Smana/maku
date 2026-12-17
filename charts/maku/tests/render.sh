@@ -57,6 +57,7 @@ ykind ClusterRoleBinding 'select(.roleRef.name=="system:auth-delegator") | .subj
 ykind Role 'select(.metadata.namespace=="agents" and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="agentruns") | (.apiGroups[0] == "maku.ogenki.io" and ((.verbs|sort|join(",")) == "delete,get,list,patch,watch"))' 'AgentRun verbs in the runs namespace'
 ykind Role 'select(.metadata.namespace==null) | .rules[] | select(.resources[]=="rooms") | ((.verbs|sort|join(",")) == "create,get,list,update,watch")' 'Room verbs (create: new room and fork)'
 ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="tasks") | (.apiGroups[0] == "maku.ogenki.io" and (.resources|join(",")) == "tasks" and (.verbs|sort|join(",")) == "get,list")' 'coordination reads Tasks: get and list only (v4 MR13)'
+ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="projects") | (.apiGroups[0] == "maku.ogenki.io" and (.resources|join(",")) == "projects" and (.verbs|sort|join(",")) == "get,list,watch")' 'the Projects view reads Project objects: get, list and watch, never a write'
 ykind Role 'select(.metadata.namespace==null and .metadata.name=="room-broker") | .rules[] | select(.resources[]=="configmaps") | ((.resources|join(",")) == "configmaps" and (.verbs|sort|join(",")) == "get,list")' 'coordination reads the day ledgers: get and list only'
 ykind CiliumNetworkPolicy 'select(.metadata.name=="room-broker") | .spec.egress[] | select(.toEntities[0]=="kube-apiserver") | (.toPorts[0].ports | map(.port) | join(",")) == "443,6443"' 'the apiserver on 443 and kind'
 ykind Deployment 'select(.metadata.name=="room-broker") | .spec.template.metadata.annotations."checksum/config" | length == 64' 'a config change rolls the broker'
@@ -1057,6 +1058,27 @@ ykind ConfigMap 'select(.metadata.name=="room-broker-config") | .data."config.ya
 brokercfg "$lc" >"$tmp/learning-enabled.yaml"
 go run ./tests/loadconfig broker "$tmp/learning-enabled.yaml" || fail=1
 bad '/learning' --set learning.unknown=true
+# The Projects view: human.projects is absent by default in both modes; broker.human.projects.enabled
+# turns it on in either; under the umbrella chart global.projects.label does, and an explicit false wins.
+pjhas='select(.kind=="ConfigMap" and .metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human | select(has("projects"))'
+pjon='select(.metadata.name=="room-broker-config") | .data."config.yaml" | from_yaml | .human.projects.enabled == true'
+out="$q"
+ynone "$pjhas" 'default, mode local: broker-config omits human.projects'
+out="$p"
+ynone "$pjhas" 'default, mode oidc: broker-config omits human.projects'
+pjl="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" --set broker.human.projects.enabled=true)"
+out="$pjl"
+ykind ConfigMap "$pjon" 'mode local: broker.human.projects.enabled reaches the broker config'
+brokercfg "$pjl" >"$tmp/projects-local.yaml"
+go run ./tests/loadconfig broker "$tmp/projects-local.yaml" || fail=1
+pjo="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false --set preflight.enabled=false --set global.projects.label=maku/project)"
+out="$pjo"
+ykind ConfigMap "$pjon" 'mode oidc: global.projects.label turns human.projects on'
+brokercfg "$pjo" >"$tmp/projects-oidc.yaml"
+go run ./tests/loadconfig broker "$tmp/projects-oidc.yaml" || fail=1
+out="$(helm template ap . -n agent-system "${imgs[@]}" "${prod[@]}" --set runController.enabled=false --set preflight.enabled=false --set global.projects.label=maku/project --set broker.human.projects.enabled=false)"
+ynone "$pjhas" 'an explicit broker.human.projects.enabled=false wins over global.projects.label'
+bad '/broker/human/projects' --set broker.human.projects.enable=true
 if lerr=$(helm lint --strict ../maku-factory --set image.tag="$digest" --set learning.enabled=true 2>&1); then
   echo "FAIL: helm lint --strict ../maku-factory --set learning.enabled=true unexpectedly succeeded" >&2
   fail=1

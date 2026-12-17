@@ -12,6 +12,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/store"
 	"github.com/Smana/maku/internal/summary"
@@ -28,26 +29,32 @@ const (
 // deletes a task's Room once it ends, so the default list, which reads Room objects, never shows
 // them. Each goes through readRoom, the gate /r/<id> takes, so a row is exactly a room its URL
 // would open. Its access value is the default list's: unverified when a check could not run.
-func (s *Server) closedRows(ctx context.Context, p authn.Principal, repo string) ([]roomRow, string, error) {
+// refs names each room's project; only, when set, keeps the rooms it names (projectScope).
+func (s *Server) closedRows(ctx context.Context, p authn.Principal, repo string, refs map[string]projectwire.Ref, only map[string]bool) ([]roomRow, string, error) {
 	out := []roomRow{}
-	access, err := s.eachClosed(ctx, p, repo, func(st store.RoomState, room *v1alpha1.Room, row store.RoomState) {
-		out = append(out, s.closedRow(ctx, p, st, room, row))
+	access, err := s.eachClosed(ctx, p, repo, only, func(st store.RoomState, room *v1alpha1.Room, row store.RoomState) {
+		r := s.closedRow(ctx, p, st, room, row)
+		if ref, ok := refs[r.ID]; ok {
+			r.Project = &ref
+		}
+		out = append(out, r)
 	})
 	return out, access, err
 }
 
 // closedCount is how many rows closedRows would answer p, without reading their task facts: the
 // default list's X-Rooms-Closed, so the page can say the closed view holds rooms. It counts only
-// rooms that pass readRoom, so it tells nothing of a room p cannot open.
-func (s *Server) closedCount(ctx context.Context, p authn.Principal, repo string) (int, error) {
+// rooms that pass readRoom, so it tells nothing of a room p cannot open. only is closedRows's.
+func (s *Server) closedCount(ctx context.Context, p authn.Principal, repo string, only map[string]bool) (int, error) {
 	n := 0
-	_, err := s.eachClosed(ctx, p, repo, func(store.RoomState, *v1alpha1.Room, store.RoomState) { n++ })
+	_, err := s.eachClosed(ctx, p, repo, only, func(store.RoomState, *v1alpha1.Room, store.RoomState) { n++ })
 	return n, err
 }
 
 // eachClosed calls fn on each room sealed in the last closedWindow that p may open (readRoom) and
 // that is on repo when one is named, newest first, and answers the default list's access value.
-func (s *Server) eachClosed(ctx context.Context, p authn.Principal, repo string,
+// only, when set, keeps the rooms it names.
+func (s *Server) eachClosed(ctx context.Context, p authn.Principal, repo string, only map[string]bool,
 	fn func(store.RoomState, *v1alpha1.Room, store.RoomState)) (string, error) {
 	sealed, err := s.Log.SealedSince(ctx, s.now().Add(-closedWindow), closedLimit)
 	if err != nil {
@@ -68,6 +75,9 @@ func (s *Server) eachClosed(ctx context.Context, p authn.Principal, repo string,
 			continue
 		}
 		if repo != "" && !strings.EqualFold(room.Spec.Repository, repo) {
+			continue
+		}
+		if only != nil && !only[st.ID] { // after the gate, as every filter: it reveals no room
 			continue
 		}
 		fn(st, room, row)

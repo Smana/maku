@@ -56,6 +56,8 @@ type needsEnvelope struct {
 // false, as the room rows and the room summary do.
 type needsFilter struct {
 	room, repo string
+	// project, when set, keeps the rooms of that project's members the caller may see.
+	project    string
 	roomScoped bool
 	// stubAs is the chat principal whose Lock 3 decides which rooms are stubs, when the scan reads as
 	// another principal (the App Home reads as the linked person); nil means the scanning principal.
@@ -98,6 +100,10 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	if f.stubAs != nil {
 		stubAs = *f.stubAs
 	}
+	var inProject map[string]bool
+	if f.project != "" {
+		_, inProject = s.projectScope(ctx, p, f.project, nil)
+	}
 	for i := range rooms.Items {
 		room := &rooms.Items[i]
 		repo := room.Spec.Repository
@@ -132,6 +138,9 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			continue
 		}
 		if f.repo != "" && !strings.EqualFold(repo, f.repo) {
+			continue
+		}
+		if inProject != nil && !inProject[room.Name] {
 			continue
 		}
 		need, read := s.needsFor(ctx, room, p, sub, f.roomScoped)
@@ -179,7 +188,7 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
-	items, unread, _, access, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo")})
+	items, unread, _, access, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo"), project: q.Get("project")})
 	if err != nil {
 		s.needsServed(ctx, p, needsOutcomeError)
 		http.Error(w, err.Error(), roomStatus(err))

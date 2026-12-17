@@ -25,6 +25,7 @@ import (
 
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/coordinationview"
+	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/envelope"
 	fconfig "github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/coordination"
@@ -1097,5 +1098,19 @@ func TestLessonCountsBoundedToConfiguredRepositories(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("lessonCounts = %+v, want %+v", got, want)
+	}
+}
+
+// The project reader exists only while human.projects.enabled, reading live in the broker's
+// namespace.
+func TestProjectViewsOnlyWhileOn(t *testing.T) {
+	cfg := plannerConfig()
+	if projectViews(cfg, nil, "agents") != nil {
+		t.Fatal("a reader while off")
+	}
+	cfg.Human.Projects.Enabled = true
+	src, ok := projectViews(cfg, nil, "agents").(projectview.Source)
+	if !ok || src.Namespace != "agents" {
+		t.Fatalf("%#v", src)
 	}
 }

@@ -172,6 +172,9 @@ type Server struct {
 	// CoordinationViews reads coordination parents' views (v4 MR13); nil while coordination is
 	// off, which serves no coordination route and attaches no family to a summary.
 	CoordinationViews CoordinationViews
+	// Projects reads the factory's Project objects (human.projects.enabled). Nil while the
+	// Projects view is off: no project route, no page, and no chip on a room.
+	Projects Projects
 	// SponsoredRepositories is each sponsored principal's repository upper bound, keyed by its
 	// principal id system:<name> (human.mcp.sponsored[].repositories): the only reach it has into
 	// a family's children.
@@ -269,6 +272,7 @@ type Server struct {
 	FactoryInstall func(ctx context.Context, accessToken string) (runrequest.InstallInfo, error)
 	// installCodes caches FactoryInstall's answer for installTTL.
 	installCodes installCache
+	projectList  projectCache // the Project list as last read (projects.go)
 	// Policy is the promotion workflow (policyManagement.promotion, merge policy stage 6): the
 	// settings pages and the policy API. Nil serves neither: each path is the mux's 404.
 	Policy *Policy
@@ -381,6 +385,12 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("GET /assets/{file...}", withCSP(assets))
 	mux.Handle("GET /assets", withCSP(http.NotFoundHandler())) // not the mux's redirect to /assets/
 	mux.HandleFunc("GET /api/rooms", s.listRooms)
+	if s.Projects != nil { // human.projects.enabled: off, the pages and the API are a 404
+		mux.Handle("GET /projects", withCSP(index))
+		mux.Handle("GET /projects/{id}", withCSP(index))
+		mux.HandleFunc("GET /api/projects", s.listProjects)
+		mux.HandleFunc("GET /api/projects/{id}", s.projectRoute)
+	}
 	if s.Stages != nil { // WR5, WR11: per-stage report and workflow dry-run forwarded from the factory.
 		mux.HandleFunc("GET /api/stages", s.stagesRoute)
 		mux.HandleFunc("POST /api/workflows/dry-run", s.workflowDryRunRoute)

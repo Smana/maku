@@ -70,7 +70,13 @@
             },
             "slackStop": {"$ref": "#/definitions/slackRoute"},
             "slackRetry": {"$ref": "#/definitions/slackRoute"},
-            "slackAnswer": {"$ref": "#/definitions/slackRoute"}
+            "slackAnswer": {"$ref": "#/definitions/slackRoute"},
+            "projects": {
+              "description": "The Projects view: the broker reads the factory's Project objects and serves /api/projects and the project pages.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"enabled": {"type": "boolean"}}
+            }
           }
         },
         "chat": {

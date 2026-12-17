@@ -16,6 +16,7 @@ import (
 
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy/matrix"
+	"github.com/Smana/maku/internal/projectwire"
 )
 
 // APIVersion is the contract maku and the web page render against.
@@ -246,6 +247,10 @@ type Summary struct {
 		Task string `json:"task,omitempty"`
 		// Repository is the room's owner/name when set by the server from the Room CR.
 		Repository string `json:"repository,omitempty"`
+		// Project is the maku project the room's issue belongs to, as the caller may see it. The
+		// server sets it from the Project objects; the fold never does. Absent for a room in no
+		// project, or in one the caller may not see.
+		Project *projectwire.Ref `json:"project,omitempty"`
 		// Source is the task's intake source kind (e.g. "routine", "schedule") when the facts name it.
 		Source string `json:"source,omitempty"`
 		// Routine is the upkeep routine name when Source is "routine".
