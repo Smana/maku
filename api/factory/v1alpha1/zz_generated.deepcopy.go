@@ -636,6 +636,7 @@ func (in *FactorySpec) DeepCopyInto(out *FactorySpec) {
 		*out = new(config.Merge)
 		(*in).DeepCopyInto(*out)
 	}
+	out.Projects = in.Projects
 	if in.GitOps != nil {
 		in, out := &in.GitOps, &out.GitOps
 		*out = new(GitOps)

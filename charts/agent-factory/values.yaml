@@ -14,6 +14,11 @@ clusterDomain: cluster.local
 # the umbrella's exposure, monitoring, and seam checks inherit these values unless overridden on a
 # subchart directly. Leave enabled unset here so existing slack.enabled installs keep working.
 global:
+  # Maku projects: the GitHub label that makes an issue a project (for example maku/project), shared
+  # by every subchart. Set, maku-factory mirrors each issue carrying it into a Project object (its
+  # config.projects.label, which wins when set there). Empty: projects are off.
+  projects:
+    label: ""
   slack:
     # enabled: true
     teamID: ""
