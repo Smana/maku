@@ -188,9 +188,10 @@ func (s *Server) mcpTools(p authn.Principal) []mcpTool {
 		{name: "rooms_list", call: s.roomsList,
 			description: "The factory rooms you can read, as a table to show as it is (text), and one row each as structuredContent: its state (queued, running, waiting_for_human, done, failed, stopped), " +
 				"phase, the task's issue, title, phase, reason and PR, what waits for you (needsYou) and its url. access says why the list may be short. " +
-				"Filters: repo (owner/name), mine (tasks of issues you filed or labelled, PRs you authored or review), needsMe. " +
+				"Filters: repo (owner/name), project (a project's id, owner/name#N or its umbrella issue's URL: the rooms of its issues), " +
+				"mine (tasks of issues you filed or labelled, PRs you authored or review), needsMe. " +
 				"all adds to the text the rooms that ended over a week ago; structuredContent always has every row.",
-			schema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},"mine":{"type":"boolean"},"needsMe":{"type":"boolean"},"all":{"type":"boolean"}}}`),
+			schema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"repo":{"type":"string","pattern":"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"},"project":{"type":"string","minLength":1,"maxLength":512},"mine":{"type":"boolean"},"needsMe":{"type":"boolean"},"all":{"type":"boolean"}}}`),
 			output: json.RawMessage(`{"type":"object","required":["rooms","access"],"properties":{"rooms":{"type":"array","items":{"type":"object","required":["id","url","phase","repository","lastSeq","needsMe","needsYou"]}},"access":{"type":"string"}}}`)},
 		{name: "room_tail", call: s.roomTail, tasks: true,
 			description: "The room's events after a cursor, a page at a time (at most 100), under untrusted: true; without a cursor, the last 50. " +
@@ -459,6 +460,8 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 		t = s.startToolEntry()
 	case c.Name == "handoff_check":
 		t = mcpTool{name: "handoff_check", call: s.handoffCheckTool}
+	case c.Name == "handoff_link" && !p.Sponsored: // maku mcp's own, after its start filed with gh
+		t = mcpTool{name: "handoff_link", call: s.handoffLinkTool}
 	case c.Name == "task_note" && !p.Sponsored:
 		t = mcpTool{name: "task_note", call: s.roomQueue}
 	case c.Name == "task_cancel" && !p.Sponsored: // maku mcp's cancel, after its form (#644)
