@@ -30,6 +30,9 @@ type api interface {
 	PullRequest(ctx context.Context, number int) (forge.PR, error)
 	CreatePR(ctx context.Context, base, head, title, body string, draft bool) (forge.PR, error)
 	EditPR(ctx context.Context, number int, title, body string) (forge.PR, error)
+	IssueState(ctx context.Context, number int) (forge.IssueStatus, error)
+	SubIssues(ctx context.Context, number int) ([]forge.SubIssue, error)
+	LinkedPullRequests(ctx context.Context, number int) ([]forge.LinkedPR, error)
 }
 
 var _ api = (*Fake)(nil)

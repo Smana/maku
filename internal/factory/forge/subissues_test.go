@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package forge
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const subIssuesPage = `[
+ {"number": 413, "title": "Add the claim", "html_url": "https://github.com/owner/repo/issues/413", "state": "open",
+  "repository_url": "https://api.github.com/repos/owner/repo", "updated_at": "2026-12-01T10:00:00Z",
+  "labels": [{"name": "maku/project"}], "sub_issues_summary": {"total": 2, "completed": 1, "percent_completed": 50}},
+ {"number": 7, "title": "Tenant login", "html_url": "https://github.com/owner/web/issues/7", "state": "closed", "state_reason": "COMPLETED",
+  "repository_url": "https://api.github.com/repos/owner/web", "updated_at": "2026-12-02T10:00:00Z"},
+ {"number": 9, "title": "A pull request", "state": "open", "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/9"}},
+ {"number": 10, "title": "No repository_url", "state": "open", "sub_issues_summary": {"total": 0}}
+]`
+
+// One conditional read per issue: the first lists, the second sends the ETag and reads the cache
+// on 304; a member of another repository carries that repository's name.
+func TestSubIssuesListsOnceThenRevalidates(t *testing.T) {
+	var mu sync.Mutex
+	var conditional []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/repo/issues/412/sub_issues", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		conditional = append(conditional, r.Header.Get("If-None-Match"))
+		mu.Unlock()
+		if r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("per_page = %q, want 100", r.URL.Query().Get("per_page"))
+		}
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = io.WriteString(w, subIssuesPage)
+	})
+	g := connectToMux(t, mux)
+
+	want := []SubIssue{
+		{Repository: "owner/repo", Number: 413, Title: "Add the claim", URL: "https://github.com/owner/repo/issues/413", State: "open",
+			Labels: []string{"maku/project"}, Children: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		{Repository: "owner/web", Number: 7, Title: "Tenant login", URL: "https://github.com/owner/web/issues/7", State: "closed",
+			StateReason: "completed", Children: -1, UpdatedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
+		{Repository: "owner/repo", Number: 10, Title: "No repository_url", State: "open", Children: 0},
+	}
+	for pass := 1; pass <= 2; pass++ {
+		got, err := g.SubIssues(t.Context(), 412)
+		if err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+		for i := range got {
+			got[i].UpdatedAt = got[i].UpdatedAt.UTC()
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("pass %d:\n got %+v\nwant %+v", pass, got, want)
+		}
+		got[0].Labels[0] = "changed by the caller" // the cache is the forge's own copy
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(conditional, []string{"", `"v1"`}) {
+		t.Fatalf("If-None-Match per request = %q, want none then the ETag", conditional)
+	}
+}
+
+// A failed read drops the cached ETag, so the next one is a plain 200 and never a stale 304.
+func TestSubIssuesFailureDropsTheETag(t *testing.T) {
+	var mu sync.Mutex
+	var conditional []string
+	calls := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/repo/issues/412/sub_issues", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		conditional = append(conditional, r.Header.Get("If-None-Match"))
+		if calls == 2 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = io.WriteString(w, `[]`)
+	})
+	g := connectToMux(t, mux)
+	if _, err := g.SubIssues(t.Context(), 412); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.SubIssues(t.Context(), 412); err == nil {
+		t.Fatal("a 404 is an error, never an empty tree")
+	}
+	if got, err := g.SubIssues(t.Context(), 412); err != nil || len(got) != 0 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(conditional, []string{"", `"v1"`, ""}) {
+		t.Fatalf("If-None-Match per request = %q", conditional)
+	}
+	if _, err := g.SubIssues(t.Context(), 0); err == nil {
+		t.Fatal("issue 0 is refused before any request")
+	}
+}
+
+func TestRepositoryOf(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"github.com":                {"https://api.github.com/repos/acme/web", "acme/web"},
+		"an enterprise server":      {"https://ghe.example/api/v3/repos/acme/web", "acme/web"},
+		"absent":                    {"", "owner/repo"},
+		"not a repository URL":      {"https://api.github.com/users/acme", "owner/repo"},
+		"a path under a repository": {"https://api.github.com/repos/acme/web/issues", "owner/repo"},
+		"an owner without a name":   {"https://api.github.com/repos/acme", "owner/repo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := repositoryOf(tc.in, "owner/repo"); got != tc.want {
+				t.Fatalf("repositoryOf(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+// The linked pull requests are GitHub's closing references, closed and merged ones included.
+func TestLinkedPullRequests(t *testing.T) {
+	var body string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /graphql", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+			"closedByPullRequestsReferences": map[string]any{"nodes": []map[string]any{
+				{"number": 431, "state": "MERGED", "url": "https://github.com/owner/repo/pull/431", "repository": map[string]any{"nameWithOwner": "owner/repo"}},
+				{"number": 12, "state": "OPEN", "url": "https://github.com/owner/web/pull/12", "repository": map[string]any{"nameWithOwner": "owner/web"}},
+			}}}}}})
+	})
+	g := connectToMux(t, mux)
+	got, err := g.LinkedPullRequests(t.Context(), 413)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []LinkedPR{
+		{Repository: "owner/repo", Number: 431, State: "merged", URL: "https://github.com/owner/repo/pull/431"},
+		{Repository: "owner/web", Number: 12, State: "open", URL: "https://github.com/owner/web/pull/12"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if !strings.Contains(body, "closedByPullRequestsReferences(first: 5, includeClosedPrs: true)") || !strings.Contains(body, `"number":413`) {
+		t.Fatalf("query = %s", body)
+	}
+	if _, err := g.LinkedPullRequests(t.Context(), 0); err == nil {
+		t.Fatal("issue 0 is refused before any request")
+	}
+}
+
+// The labelled list carries each item's title and URL, and IssueState its closing time: the
+// project poller reads an umbrella from them without another call.
+func TestLabeledCarriesTitleAndIssueStateClosedAt(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/owner/repo/issues", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[{"number": 412, "title": "SSO for tenants", "html_url": "https://github.com/owner/repo/issues/412"}]`)
+	})
+	mux.HandleFunc("GET /repos/owner/repo/issues/412", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"number": 412, "state": "closed", "state_reason": "completed", "closed_at": "2026-12-03T09:00:00Z"}`)
+	})
+	g := connectToMux(t, mux)
+	items, err := g.Labeled(t.Context(), "maku/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Item{{Number: 412, Title: "SSO for tenants", URL: "https://github.com/owner/repo/issues/412"}}; !reflect.DeepEqual(items, want) {
+		t.Fatalf("Labeled = %+v, want %+v", items, want)
+	}
+	st, err := g.IssueState(t.Context(), 412)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Closed || st.Reason != "completed" || !st.ClosedAt.Equal(time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("IssueState = %+v", st)
+	}
+}
