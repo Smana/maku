@@ -72,13 +72,14 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 | `deadline` | The run hit its time limit: split the issue, or use a workflow with a longer run |
 | `skill_security` | On a PR: the skill security scan reported a high/critical finding or could not run; push a fix or comment `/factory skill-override <40-hex-sha> <why>` ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
+| `project_umbrella` | Project umbrella: groups sub-issues and never becomes a task. Label a sub-issue instead |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
 
 ## The machine went away {#lost-machine}
 
-Agents often run on spot or preemptible cluster nodes, which the cloud provider can reclaim at short notice. When that happens, the factory says so on the issue and starts the run again on the same branch and room.
+Agents often run on spot or preemptible nodes that the cloud provider can reclaim. When that happens, the factory notes it on the issue and restarts the run on the same branch and room.
 
-The agent saves its unfinished work as a commit on the way out, so the new run picks up where it stopped. This happens at most twice per task, and you do nothing.
+The agent commits its unfinished work on exit so the new run resumes where it stopped (at most twice per task; no action needed).
 
 ## A run failed {#run-failed}
 
