@@ -938,3 +938,21 @@ func TestCardListsTaskAmendments(t *testing.T) {
 		t.Errorf("no amendments shows a block:\n%s", out)
 	}
 }
+
+func TestCardNamesTheRoomsProject(t *testing.T) {
+	const sum = `{"apiVersion":"summary/v1","room":"26zfnuxm","url":"https://rooms.example/r/26zfnuxm",` +
+		`"status":{"phase":"Implementing","project":{"id":"k3f7a2qz","title":"SSO for tenants"}},"needsYou":[],"actions":[],"cursor":"seq:9"}`
+	text := card1(t, body(t, sum), textOpts(now))
+	if !strings.Contains(text, "Project    SSO for tenants · k3f7a2qz\n") {
+		t.Fatalf("the card lacks its Project line:\n%s", text)
+	}
+	md := card1(t, body(t, sum), Options{Format: Markdown, Now: now, Rooms: rooms})
+	if !strings.Contains(md, "| Project | SSO for tenants · k3f7a2qz |") {
+		t.Fatalf("the Markdown card lacks its Project row:\n%s", md)
+	}
+	hostile := strings.Replace(sum, "SSO for tenants", `x | [y](https://evil.example) <b>`, 1)
+	assertInert(t, card1(t, body(t, hostile), Options{Format: Markdown, Now: now, Rooms: rooms}), rooms, nil)
+	if plain := card1(t, body(t, strings.Replace(sum, `,"project":{"id":"k3f7a2qz","title":"SSO for tenants"}`, "", 1)), textOpts(now)); strings.Contains(plain, "Project") {
+		t.Fatalf("a room in no project names one:\n%s", plain)
+	}
+}

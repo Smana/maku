@@ -55,6 +55,7 @@ type Client struct {
 // RoomFilter narrows the room list; the broker applies it.
 type RoomFilter struct {
 	Repo          string // owner/name
+	Project       string // a project's id, owner/name#N or its umbrella issue's URL
 	Mine, NeedsMe bool
 	All           bool            // list the rooms that ended more than a week ago too; the overview filters, not the query
 	Format        roomview.Format // how the overview is written; the zero value is Markdown, which is not for a terminal: callers set it
@@ -71,6 +72,9 @@ func (f RoomFilter) query() string {
 	}
 	if f.NeedsMe {
 		q.Set("needs_me", "1")
+	}
+	if f.Project != "" {
+		q.Set("project", f.Project)
 	}
 	return q.Encode()
 }
@@ -825,6 +829,7 @@ type HandoffRequest struct {
 	Answer     string              `json:"answer,omitempty"`
 	AcceptRest bool                `json:"acceptRest,omitempty"`
 	Repository string              `json:"repository,omitempty"`
+	Project    string              `json:"project,omitempty"`
 }
 
 // HandoffQuestion is the planner's one clarifying question, when it has one.
@@ -845,6 +850,8 @@ type HandoffResponse struct {
 	Repository string           `json:"repository,omitempty"`
 	Title      string           `json:"title,omitempty"`
 	Body       string           `json:"body,omitempty"`
+	// Project is the maku project the handoff files into; absent when it names none.
+	Project *HandoffProject `json:"project,omitempty"`
 }
 
 // HandoffWorkflowChoice describes one workflow offered by the catalogue for a handoff plan.
@@ -882,6 +889,8 @@ type HandoffCheckResponse struct {
 	Repository      string                  `json:"repository"`
 	// WholePlans is the factory's human.intake.wholePlans: start files every issue of the plan.
 	WholePlans bool `json:"wholePlans,omitempty"`
+	// Project is the maku project the handoff files into; absent when it names none.
+	Project *HandoffProject `json:"project,omitempty"`
 }
 
 // HandoffStartRequest is the body of POST /api/handoffs/{id}/start.
@@ -898,6 +907,7 @@ type HandoffStartIssue struct {
 	Issue  int      `json:"issue"`
 	URL    string   `json:"url"`
 	Labels []string `json:"labels"`
+	Link   string   `json:"link,omitempty"`
 }
 
 // HandoffStartResponse is the broker's answer to POST /api/handoffs/{id}/start.
@@ -908,6 +918,8 @@ type HandoffStartResponse struct {
 	Labels     []string            `json:"labels"`
 	Viewer     string              `json:"viewer"`
 	Issues     []HandoffStartIssue `json:"issues,omitempty"`
+	Link       string              `json:"link,omitempty"`
+	Project    *HandoffProject     `json:"project,omitempty"`
 }
 
 // HandoffRefusal is a structured refusal from one of the three /api/handoffs routes.

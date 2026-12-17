@@ -258,6 +258,10 @@ func prURL(p *envelope.PRFact) string {
 // facts writes the label/value rows: a table in Markdown, aligned lines on a terminal.
 func (c *card) facts(s summary.Summary) {
 	var rows [][2]string
+	// The project the room's issue belongs to, as this caller may see it. Its title is GitHub's text.
+	if p := s.Status.Project; p != nil && clean(p.Title) != "" {
+		rows = append(rows, [2]string{"Project", c.text(p.Title, c.md()) + " · " + c.token(p.ID, c.md())})
+	}
 	if p := s.Status.Profile; p != nil {
 		tf := &envelope.TaskFacts{
 			Phase:   s.Status.Phase,

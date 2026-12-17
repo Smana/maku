@@ -13,6 +13,7 @@ import (
 // answer's own cursor has, so one cut of the list can be asked for as is (CD28, Review Focus 3).
 type NeedsFilter struct {
 	Since, Room, Repo string
+	Project           string // a project's id, owner/name#N or its umbrella issue's URL
 }
 
 // query is the filter as the route reads it.
@@ -26,6 +27,9 @@ func (f NeedsFilter) query() string {
 	}
 	if f.Repo != "" {
 		q.Set("repo", f.Repo)
+	}
+	if f.Project != "" {
+		q.Set("project", f.Project)
 	}
 	return q.Encode()
 }
