@@ -14,10 +14,13 @@ func TestNoTypographicQuotesInRulesOrCRDs(t *testing.T) {
 	for _, f := range []string{
 		"task_types.go",
 		"routine_types.go",
+		"project_types.go",
 		"../../../config/crd/maku.ogenki.io_tasks.yaml",
 		"../../../config/crd/maku.ogenki.io_routines.yaml",
+		"../../../config/crd/maku.ogenki.io_projects.yaml",
 		"../../../charts/agent-factory-crds/files/maku.ogenki.io_tasks.yaml",
 		"../../../charts/agent-factory-crds/files/maku.ogenki.io_routines.yaml",
+		"../../../charts/agent-factory-crds/files/maku.ogenki.io_projects.yaml",
 	} {
 		b, err := os.ReadFile(f)
 		if err != nil {

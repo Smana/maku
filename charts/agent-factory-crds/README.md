@@ -1,7 +1,7 @@
 # agent-factory-crds
 
-The agent factory's seven CustomResourceDefinitions (`maku.ogenki.io`): Rooms, AgentRuns, Tasks,
-Factories, Repositories, MergePolicies and Routines. Install it before `agent-factory`.
+The agent factory's eight CustomResourceDefinitions (`maku.ogenki.io`): Rooms, AgentRuns, Tasks,
+Factories, Repositories, MergePolicies, Routines and Projects. Install it before `agent-factory`.
 
 The CRDs are templates, not `crds/`: Helm, Flux and Argo CD all upgrade a template, while Helm never
 upgrades what sits in `crds/`. Each CRD carries `helm.sh/resource-policy: keep`, so uninstalling this

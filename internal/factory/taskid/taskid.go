@@ -48,6 +48,12 @@ func FixKey(repo string, issue int, reportTask string) string {
 	return fmt.Sprintf("github:fix:%s#%d:%s", repo, issue, reportTask)
 }
 
+// ProjectKey is a project's key: its umbrella issue. A Project is named Name(ProjectKey(...)), and
+// that name is the project's id in every URL and argument, so the format never changes.
+func ProjectKey(repo string, issue int) string {
+	return fmt.Sprintf("github:project:%s#%d", repo, issue)
+}
+
 // SplitKey keys a split's part k (splitter design SL7): one Task per part of a parent, whatever replays.
 func SplitKey(parent string, k int) string { return fmt.Sprintf("split:%s/%d", parent, k) }
 

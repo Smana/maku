@@ -1,0 +1,286 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: projects.maku.ogenki.io
+spec:
+  group: maku.ogenki.io
+  names:
+    kind: Project
+    listKind: ProjectList
+    plural: projects
+    shortNames:
+    - proj
+    singular: project
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.repository
+      name: Repository
+      type: string
+    - jsonPath: .spec.issue
+      name: Issue
+      type: integer
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.title
+      name: Title
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Project mirrors one GitHub umbrella issue and its sub-issue tree (projects design): the factory
+          writes it, nobody edits it, and it groups and reports only. Its name is
+          taskid.Name(taskid.ProjectKey(repository, issue)), the project's id everywhere.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: 'ProjectSpec names the umbrella issue. It never changes:
+              another issue is another Project.'
+            properties:
+              issue:
+                description: Issue is the umbrella's number.
+                format: int32
+                minimum: 1
+                type: integer
+              repository:
+                description: Repository is the umbrella's owner/name, in the factory
+                  config's spelling.
+                maxLength: 140
+                pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                type: string
+            required:
+            - issue
+            - repository
+            type: object
+            x-kubernetes-validations:
+            - message: a Project's spec is fixed at creation
+              rule: self == oldSelf
+          status:
+            description: 'ProjectStatus is the mirror: the umbrella, its members,
+              and how the last pass went.'
+            properties:
+              closedAt:
+                description: 'ClosedAt is when the umbrella closed: the Project is
+                  deleted 30 days later.'
+                format: date-time
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                maxItems: 4
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              members:
+                description: Members are the umbrella's descendants in served repositories,
+                  breadth-first.
+                items:
+                  description: ProjectMember is one issue under the umbrella.
+                  properties:
+                    issue:
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    project:
+                      description: |-
+                        Project is the id of the nested project when this member is itself an umbrella: it is one
+                        row here, and its own members are that project's.
+                      maxLength: 8
+                      pattern: ^[a-z2-7]{8}$
+                      type: string
+                    pullRequests:
+                      items:
+                        description: ProjectPullRequest is a pull request that carries
+                          a member.
+                        properties:
+                          number:
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          repository:
+                            maxLength: 140
+                            pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                            type: string
+                          state:
+                            enum:
+                            - open
+                            - closed
+                            - merged
+                            type: string
+                          url:
+                            maxLength: 512
+                            type: string
+                        required:
+                        - number
+                        - repository
+                        - state
+                        type: object
+                      maxItems: 5
+                      type: array
+                    repository:
+                      maxLength: 140
+                      pattern: ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$
+                      type: string
+                    state:
+                      enum:
+                      - open
+                      - closed
+                      type: string
+                    stateReason:
+                      description: 'StateReason is GitHub''s state_reason: completed,
+                        not_planned, reopened or empty.'
+                      maxLength: 32
+                      type: string
+                    tasks:
+                      description: 'Tasks are the member''s tasks, newest first: the
+                        first is its room.'
+                      items:
+                        description: ProjectTask is one Task of a member, kept after
+                          the Task is gone.
+                        properties:
+                          costMicroUSD:
+                            description: CostMicroUSD is the Task's status.usage.costMicroUSD
+                              as last read; it never drops.
+                            format: int64
+                            minimum: 0
+                            type: integer
+                          ended:
+                            description: 'Ended: the Task reached a terminal phase,
+                              or is gone.'
+                            type: boolean
+                          name:
+                            maxLength: 8
+                            pattern: ^[a-z2-7]{8}$
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      maxItems: 8
+                      type: array
+                    title:
+                      maxLength: 256
+                      type: string
+                    url:
+                      maxLength: 512
+                      type: string
+                  required:
+                  - issue
+                  - repository
+                  - state
+                  type: object
+                maxItems: 100
+                type: array
+              observedAt:
+                description: ObservedAt is the last successful sync the factory recorded.
+                format: date-time
+                type: string
+              state:
+                enum:
+                - open
+                - closed
+                type: string
+              title:
+                maxLength: 256
+                type: string
+              truncated:
+                description: Truncated counts the members found beyond the 100 kept.
+                format: int32
+                minimum: 0
+                type: integer
+              unserved:
+                description: Unserved counts the members in repositories this factory
+                  does not serve; none is stored.
+                format: int32
+                minimum: 0
+                type: integer
+              url:
+                maxLength: 512
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: 'a Project is named with a C2 id: 8 characters of [a-z2-7]'
+          rule: self.metadata.name.matches('^[a-z2-7]{8}$')
+    served: true
+    storage: true
+    subresources:
+      status: {}
