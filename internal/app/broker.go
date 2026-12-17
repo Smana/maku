@@ -430,6 +430,11 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 	humans.Handoffs = st
 	humans.IssueStarter = issueStarterApp(apps.full)
 	humans.HandoffStarts = st
+	if cfg.Human.Projects.Enabled && cfg.FactoryURL != "" {
+		// Projects, phase 3: the factory links a filed issue under its project's umbrella, asked
+		// with the caller's own token. The URL is the config's, never a request's.
+		humans.ProjectLinks = runrequest.Factory{URL: cfg.FactoryURL, CAFile: cfg.FactoryCAFile}
+	}
 	if humans.IssueStarter != nil { // broker-confirmed handoff: the factory reads the record of a web start
 		api.HandoffStarts, api.LinkReader = st, fconfig.PrincipalFactory
 	}
