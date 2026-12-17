@@ -486,6 +486,20 @@ Enforces:
 {{- end -}}
 
 {{/*
+human.projects.enabled as the broker reads it: "true" when broker.human.projects.enabled is true,
+or when it is unset and the umbrella chart's global.projects.label names a project label (the value
+that also sets the factory's projects.label). An explicit false wins. Empty means off.
+*/}}
+{{- define "ap.projects" -}}
+{{- $p := dig "human" "projects" dict (.Values.broker | default dict) -}}
+{{- if hasKey $p "enabled" -}}
+{{- if $p.enabled }}true{{ end -}}
+{{- else if dig "projects" "label" "" (.Values.global | default dict) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 The human block as the broker reads it (oidc mode): the values' block, with the model gateway's
 routes filled in where the block leaves both url and apiKeyFile unset (D25: a pair you set wins).
 The planner's only when it is enabled; the classifier's when broker.chat.intents or legacy
@@ -537,6 +551,7 @@ go to another endpoint, or another key to the gateway.
 {{- end -}}
 {{- $sr := include "ap.skillRecommendations" . | fromJson -}}
 {{- if hasKey $sr "block" }}{{ $_ := set $h "skillRecommendations" $sr.block }}{{ end -}}
+{{- if include "ap.projects" . }}{{ $_ := set $h "projects" (dict "enabled" true) }}{{ else }}{{ $_ := unset $h "projects" }}{{ end -}}
 {{- toYaml $h -}}
 {{- end -}}
 

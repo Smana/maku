@@ -4,6 +4,7 @@ import { mountApprovalMemory } from "./approval-memory";
 import { fetchRoomctl } from "./dashboards";
 import { mountInstallBanner } from "./install-banner";
 import { mountLessonsPage } from "./lessons";
+import { mountProject, mountProjects, projectRoute } from "./projects";
 import { mountRoom } from "./room";
 import { isRoutines, mountRoutines } from "./routines";
 import { canonicalPath, isSettings, mountSettings, settingsFrame } from "./settings";
@@ -26,6 +27,7 @@ if (redirected) {
 }
 
 const m = pathname.match(/^\/r\/([a-z2-7]{8})$/);
+const project = projectRoute(pathname);
 // The install's unsafe settings, on the rooms list and every section page (the room has its own
 // per-run "Not sandboxed" banner).
 if (!m) void mountInstallBanner(app, fetch);
@@ -41,4 +43,5 @@ else if (pathname === "/policies/approval-memory") mountApprovalMemory(settingsF
 else if (pathname === "/learning") void mountLessonsPage(app, fetch, location.search, theme);
 else if (isRoutines(pathname)) void mountRoutines(app, pathname, fetch, theme, location.search);
 else if (isSettings(pathname)) void mountSettings(app, pathname, fetch, theme);
+else if (project) void (project.id === undefined ? mountProjects(app, fetch, theme) : mountProject(app, project.id, fetch, theme));
 else void listRooms(app, fetch, {}, theme);

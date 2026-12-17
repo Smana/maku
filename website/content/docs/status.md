@@ -113,7 +113,7 @@ Off by default. In `audit` mode the canary token, `inputTrust` and `output_shado
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (H2–H5)" state="shipped" tag="opt-in" >}}
-Built and documented: H2 safe-output enforcement (`enforceOutputs`), H3 enforced pushes, H4 filtered reads (`forge_read`) and drills, and H5. The H2 safe-output applier also writes the **Try it** footer on a pull request, only where a repository declares `enforceOutputs`. Not proven live: the reference cluster runs `mode: audit` (H1, live above).
+Built and documented: H2 safe-output enforcement (`enforceOutputs` and the **Try it** PR footer), H3 enforced pushes, H4 filtered reads (`forge_read`), and H5. Reference cluster runs `mode: audit` (H1 above).
 {{< status-refs >}}[Hardening]({{< relref "/docs/concepts/hardening.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -164,6 +164,11 @@ Queued notes can be edited or withdrawn across Web UI, `maku queue`, MCP, and Sl
 {{< status-row title="Animated room rail" state="shipped" >}}
 The animated room rail awaits live proof.
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Projects" state="shipped" tag="opt-in" >}}
+Group a feature's tasks under a GitHub umbrella issue (`/projects`): progress, needs-you, PRs, and cost, filtered by GitHub read access. Off until `projects.label` is set.
+{{< status-refs >}}[Projects]({{< relref "/docs/concepts/projects.md" >}}) · [Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -437,7 +442,7 @@ Sharp edges to know before adopting Maku today.
 {{< status-ledger variant="limits" >}}
 
 {{< status-row title="Private-repository conversational planning" state="limit" >}}
-Natural-language planning (`handoff({text})`) on a private repository requires `Repository.spec.privateCode.acknowledged: true` and an `internal`-class planner route (`human.intake.plan.internal`); from Slack, it also requires `global.slack.allowPrivateRepos: true` (off by default, so private rooms appear only as restricted stubs in Slack). Without an internal planner route, submit a compiled Default Spec via `handoff({issues})` (zero broker LLM calls, private-repo safe) or file the issue directly on GitHub.
+`handoff({text})` on a private repository requires `Repository.spec.privateCode.acknowledged: true` and an `internal` planner route (`human.intake.plan.internal`), plus `global.slack.allowPrivateRepos: true` from Slack. Without an internal planner route, submit a compiled Default Spec via `handoff({issues})` or file the issue on GitHub.
 {{< /status-row >}}
 
 {{< status-row title="GitHub Actions logs in the completion judge" state="limit" tag="#804" >}}

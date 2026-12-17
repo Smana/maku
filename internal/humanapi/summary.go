@@ -65,6 +65,9 @@ func (s *Server) summaryOf(ctx context.Context, id string, p authn.Principal, af
 	if view.Status.Repository == "" {
 		view.Status.Repository = room.Spec.Repository
 	}
+	if ref, ok := s.projectRefFor(ctx, id, p); ok {
+		view.Status.Project = &ref
+	}
 	if fold.Sealed == "" { // a sealed room takes no next run
 		if q, err := s.Log.Queue(ctx, id); err != nil {
 			s.log().Warn("summary: queue unreadable", "room", id, "err", err)

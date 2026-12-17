@@ -313,6 +313,9 @@ function chips(i: StripInput, now: number, status: boolean): [HTMLElement[], HTM
   if (st?.issue && !st.issue.title) links.push(chip("chip-issue", safeLink(`Issue #${st.issue.number}`, st.issue.url)));
   const rLink = i.summary ? routineHref(i.summary) : undefined;
   if (rLink) links.push(chip("chip-routine", label("Routine:"), " ", el("a", { href: rLink.href, textContent: rLink.label })));
+  if (st?.project) {
+    links.push(chip("chip-project", label("Project:"), " ", el("a", { href: `/projects/${encodeURIComponent(st.project.id)}`, textContent: st.project.title })));
+  }
   links.push(...[dashboardsChip(i)].filter((x): x is HTMLElement => !!x));
   if (i.snap) {
     const c = chip("chip-class", label("Data:"), ` ${i.snap.dataClass}`);

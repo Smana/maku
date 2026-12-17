@@ -63,9 +63,9 @@ describe("System and Primary nav in page headers", () => {
 });
 
 describe("mountPrimaryNav and ensureSkipLink", () => {
-  it("mounts Rooms · Routines · Policies · Learning in fixed order using one single /api/install probe", async () => {
+  it("mounts Rooms · Projects · Routines · Policies · Learning in fixed order using one single /api/install probe", async () => {
     const requested: string[] = [];
-    const get = installFetch({ routines: true, policies: true, approvalMemory: true, learning: true }, requested);
+    const get = installFetch({ projects: true, routines: true, policies: true, approvalMemory: true, learning: true }, requested);
     const host = document.createElement("div");
     const nav = mountPrimaryNav(host, "rooms", get);
     expect(nav.tagName).toBe("NAV");
@@ -74,20 +74,30 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     const links = [...nav.querySelectorAll<HTMLAnchorElement>("a")];
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Rooms", "/"],
+      ["Projects", "/projects"],
       ["Routines", "/routines"],
       ["Policies", "/policies"],
       ["Learning", "/learning"],
     ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].querySelector("svg")?.getAttribute("class")).toBe("icon icon-rooms");
-    expect(links[2].querySelector("svg")?.getAttribute("class")).toBe("icon icon-shield");
-    expect(links[0].hidden).toBe(false);
-    expect(links[1].hidden).toBe(true);
-    expect(links[2].hidden).toBe(true);
-    expect(links[3].hidden).toBe(true);
+    expect(links[1].querySelector("svg")?.getAttribute("class")).toBe("icon icon-folder");
+    expect(links[3].querySelector("svg")?.getAttribute("class")).toBe("icon icon-shield");
+    expect(links.map((a) => a.hidden)).toEqual([false, true, true, true, true]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(links.every((a) => !a.hidden)).toBe(true);
     expect(requested).toEqual(["/api/install"]);
+  });
+
+  it("shows Projects only when the install has the projects capability", async () => {
+    const cases: [Record<string, boolean>, boolean][] = [[{ projects: true }, false], [{ projects: false }, true], [{}, true]];
+    for (const [caps, hidden] of cases) {
+      const nav = mountPrimaryNav(document.createElement("div"), "rooms", installFetch(caps));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const a = nav.querySelector<HTMLAnchorElement>("a.projects-link")!;
+      expect([JSON.stringify(caps), a.hidden]).toEqual([JSON.stringify(caps), hidden]);
+      expect(a.previousElementSibling?.classList.contains("rooms-link")).toBe(true);
+    }
   });
 
   it("reveals Policies from capabilities regardless of maintainers, hides default-off Learning, and falls back to /policies/approval-memory when only approvalMemory is enabled", async () => {
@@ -124,6 +134,7 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
   it("keeps the active section visible immediately even if the install probe fails", async () => {
     const fail = (() => Promise.reject(new Error("offline"))) as typeof fetch;
     for (const [section, sel] of [
+      ["projects", "a.projects-link"],
       ["routines", "a.routines-link"],
       ["policies", "a.policies-link"],
       ["learning", "a.learning-link"],
@@ -138,7 +149,7 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     }
   });
 
-  it("leaves all four primary links un-marked when System is active", () => {
+  it("leaves all five primary links un-marked when System is active", () => {
     const host = document.createElement("div");
     const nav = mountPrimaryNav(host, "system", installFetch({}));
     expect(nav.querySelector('[aria-current="page"]')).toBeNull();
@@ -191,6 +202,7 @@ describe("header nav colours", () => {
     const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
     const primaryRule = css.match(/\.page-header \.rooms-link[^{]*\{[^}]*\}/)?.[0] ?? "";
     expect(primaryRule).toContain(".policies-link");
+    expect(primaryRule).toContain(".projects-link");
     expect(primaryRule).toMatch(/color: var\(--brand-header-foreground\)/);
     expect(primaryRule).not.toMatch(/--muted/);
     const systemRule = css.match(/\.page-header \.system-link \{[^}]*\}/)?.[0] ?? "";

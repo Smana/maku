@@ -271,11 +271,16 @@ cnref_golden() { bash tests/normalize.sh <<<"$out" | yq '(select(.kind == "Confi
 if [[ ${UPDATE_GOLDEN:-} == 1 ]]; then cnref_golden >tests/golden/production-cnref-like.yaml; fi
 cnref_golden | diff -u tests/golden/production-cnref-like.yaml - >&2 || { echo "FAIL: the cnref-like render differs from tests/golden/production-cnref-like.yaml" >&2; fail=1; }
 # global.projects.label is one value for every subchart: unset, the factory's projects are off; set,
-# it is the factory's projects.label.
+# it is the factory's projects.label and turns the broker's Projects view on.
 fprojects() { yq ea 'select(.kind == "ConfigMap" and .metadata.name == "agent-factory-config") | .data."config.yaml" | from_yaml | .projects.label // "off"' -; }
+bprojects() { yq ea 'select(.kind == "ConfigMap" and .metadata.name == "room-broker-config") | .data."config.yaml" | from_yaml | .human.projects.enabled // "off"' -; }
 [[ "$(fprojects <<<"$out")" == "off" ]] || { echo "FAIL: the factory's projects are on with global.projects.label unset" >&2; fail=1; }
-[[ "$(helm template agent-factory . -n agent-system "${cnref[@]}" --set global.projects.label=maku/project | fprojects)" == "maku/project" ]] ||
+[[ "$(bprojects <<<"$out")" == "off" ]] || { echo "FAIL: the broker's Projects view is on with global.projects.label unset" >&2; fail=1; }
+pjout="$(helm template agent-factory . -n agent-system "${cnref[@]}" --set global.projects.label=maku/project)"
+[[ "$(fprojects <<<"$pjout")" == "maku/project" ]] ||
   { echo "FAIL: global.projects.label does not reach the factory's config.projects.label" >&2; fail=1; }
+[[ "$(bprojects <<<"$pjout")" == "true" ]] ||
+  { echo "FAIL: global.projects.label does not turn the broker's Projects view on" >&2; fail=1; }
 for c in room-broker-config:broker run-controller-config:run-controller-gateway factory-slack-app-config:slack-app; do
   yq "select(.metadata.name == \"${c%%:*}\") | .data.\"config.yaml\"" - <<<"$out" >"$tmp/cnref-${c#*:}.yaml"
   (cd ../.. && go run ./charts/maku/tests/loadconfig "${c#*:}" "$tmp/cnref-${c#*:}.yaml") || { echo "FAIL: the cnref-like ${c%%:*} does not load" >&2; fail=1; }

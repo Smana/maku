@@ -28,6 +28,7 @@ import (
 	"github.com/Smana/maku/internal/coordinationview"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/store"
@@ -248,6 +249,9 @@ type roomRow struct {
 	// Coordination is a coordination parent's family as this caller may read it (v4): each visible
 	// child's state, the restricted count and the one recovery. Absent for any other room.
 	Coordination *summary.CoordinationOverview `json:"coordination,omitempty"`
+	// Project is the maku project the room's issue belongs to, as this caller may see it
+	// (human.projects.enabled). Absent for a room in no project, or in one the caller may not see.
+	Project *projectwire.Ref `json:"project,omitempty"`
 }
 
 // rowStatus is a row's status line: the kind the page colours by, its icon and its words.
@@ -267,6 +271,12 @@ type roomFilter struct {
 	login         string
 	resolved      bool
 	tries         int
+	// only, when set, keeps the rooms it names: a project route reads its members' rooms.
+	only map[string]bool
+	// project, when set, keeps the rooms of that project's members the caller may see.
+	project string
+	// bare skips the projects altogether: the project routes read rows for their status alone.
+	bare bool
 }
 
 const maxLoginTries = 3
@@ -485,6 +495,11 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
 	q := r.URL.Query()
+	project := q.Get("project")
+	// One filter per read: it memoises the caller's login.
+	filter := func() *roomFilter {
+		return &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1", project: project}
+	}
 	wantClosedCount := q.Get("closed") != "1" && q.Get("closed_count") == "1"
 	var (
 		rows      []roomRow
@@ -495,23 +510,28 @@ func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	)
 	switch {
 	case q.Get("closed") == "1": // the sealed rooms, whose Room objects are gone: closedRows
-		rows, access, err = s.closedRows(ctx, p, q.Get("repo"))
+		refs, only := s.projectScope(ctx, p, project, nil)
+		rows, access, err = s.closedRows(ctx, p, q.Get("repo"), refs, only)
 	case wantClosedCount:
 		// closed_count=1 on the default view asks how many rooms the closed view would list (the page's
 		// first load, or a new repository filter, not every refresh: each costs the closed view's gates).
 		// Run it concurrently with roomRows; a count that cannot be read is left out, never a failed list.
 		var g errgroup.Group
 		g.Go(func() error {
-			rows, access, err = s.roomRows(ctx, p, &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1"})
+			rows, access, err = s.roomRows(ctx, p, filter())
 			return nil
 		})
 		g.Go(func() error {
-			closedN, closedErr = s.closedCount(ctx, p, q.Get("repo"))
+			var only map[string]bool
+			if project != "" { // the count is the closed view's under the same project
+				_, only = s.projectScope(ctx, p, project, nil)
+			}
+			closedN, closedErr = s.closedCount(ctx, p, q.Get("repo"), only)
 			return nil
 		})
 		_ = g.Wait()
 	default:
-		rows, access, err = s.roomRows(ctx, p, &roomFilter{repo: q.Get("repo"), mine: q.Get("mine") == "1", needsMe: q.Get("needs_me") == "1"})
+		rows, access, err = s.roomRows(ctx, p, filter())
 	}
 	if err != nil {
 		http.Error(w, err.Error(), roomStatus(err))
@@ -613,6 +633,13 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 			readable[pr.repo] = pr.v == admitted
 		}
 	}
+	// The projects, after the repositories' probes: readable already answers for the rooms'
+	// repositories (it is empty for an admin and for a sponsored principal, who are not probed).
+	var refs map[string]projectwire.Ref
+	var inProject map[string]bool
+	if !f.bare {
+		refs, inProject = s.projectScope(ctx, p, f.project, readable)
+	}
 	standings := map[string]summary.GitHubStanding{}
 	out := []roomRow{}
 	var ins []summary.StatusIn   // each row's status line input, out's twin
@@ -648,6 +675,12 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 		// Filters run after the gate and the Read check, so one never reveals an unreadable room.
 		if f.repo != "" && !strings.EqualFold(repo, f.repo) {
+			continue
+		}
+		if f.only != nil && !f.only[room.Name] {
+			continue
+		}
+		if inProject != nil && !inProject[room.Name] {
 			continue
 		}
 		// Deciding happens in the web UI: judge it as the web UI would, as the summary's needsYou does.
@@ -693,6 +726,9 @@ func (s *Server) roomRows(ctx context.Context, p authn.Principal, f *roomFilter)
 		}
 		row.Need = first
 		row.Step = rowStep(row, repo, first)
+		if ref, ok := refs[room.Name]; ok {
+			row.Project = &ref
+		}
 		if v, ok := coord(); ok {
 			o := coordinationview.OverviewOf(v)
 			row.Coordination = &o

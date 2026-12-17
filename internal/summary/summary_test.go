@@ -18,6 +18,7 @@ import (
 
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/policy"
+	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/summary"
 )
 
@@ -729,5 +730,21 @@ func TestSummaryFoldsChecksResultIntoNotes(t *testing.T) {
 	st := summary.Fold([]envelope.Event{ev})
 	if len(st.Notes) != 1 || st.Notes[0].Text != "Harness (implementer): checks on aaaaaaaaaaaa: 2 pass, 1 skip." {
 		t.Fatalf("notes = %+v, want 1 checks_result note", st.Notes)
+	}
+}
+
+// status.project is the server's to set: the fold never writes it, and it is absent until then.
+func TestStatusProjectIsAbsentUntilSet(t *testing.T) {
+	var s summary.Summary
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"project"`) {
+		t.Fatalf("a summary with no project says %s", raw)
+	}
+	s.Status.Project = &projectwire.Ref{ID: "k3f7a2qz", Title: "SSO for tenants"}
+	if raw, err = json.Marshal(s); err != nil || !strings.Contains(string(raw), `"project":{"id":"k3f7a2qz","title":"SSO for tenants"}`) {
+		t.Fatalf("%v %s", err, raw)
 	}
 }

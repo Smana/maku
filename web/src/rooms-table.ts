@@ -21,6 +21,8 @@ export interface RoomRow {
   // (internal/summary CoordinationOverview): a compact line, not a second needs list.
   coordination?: { planVersion: number; restrictedChildren: number; recoveryCode?: string;
     children: { id: string; phase?: string; reason?: string; issueURL?: string; prURL?: string; dependsOn: string[] }[] };
+  // project is the maku project the room's issue belongs to, when the viewer may see it.
+  project?: { id: string; title: string };
 }
 
 // familyLine is a parent's family on one line, as maku's overview writes it.
@@ -255,7 +257,17 @@ export function roomRow(row: RoomRow, now: Date): HTMLTableRowElement {
   id.className = "room-id";
   const tr = document.createElement("tr");
   tr.className = "room-row";
-  tr.append(needs, cell("td", a), repo, status, cell("td", c.pr), last, id);
+  const task = cell("td", a);
+  if (row.project) {
+    // A second link in the row: app.css lifts it above the task link's stretched ::after.
+    const chip = document.createElement("a");
+    chip.className = "chip chip-project";
+    chip.href = `/projects/${encodeURIComponent(row.project.id)}`;
+    chip.textContent = row.project.title;
+    chip.title = "Project";
+    task.append(" ", chip);
+  }
+  tr.append(needs, task, repo, status, cell("td", c.pr), last, id);
   return tr;
 }
 

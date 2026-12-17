@@ -49,6 +49,7 @@ import (
 	"github.com/Smana/maku/internal/metrics"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/preflight"
+	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/redact"
 	"github.com/Smana/maku/internal/roomctrl"
 	"github.com/Smana/maku/internal/runrequest"
@@ -421,6 +422,9 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		if g := coordinationWrites(cfg); g != nil {
 			humans.CoordinationWrites = g
 		}
+	}
+	if v := projectViews(cfg, mgr.GetAPIReader(), ns); v != nil {
+		humans.Projects = v
 	}
 	humans.Policy = policyWorkflow(cfg, st)
 	humans.Handoffs = st
@@ -1029,6 +1033,16 @@ func coordinationViews(cfg config.Config, r client.Reader, ns string) humanapi.C
 		return nil
 	}
 	return coordinationview.Source{Reader: r, Namespace: ns}
+}
+
+// projectViews is the human API's project reader: the uncached API reader, since a stale informer
+// must never decide what a viewer sees, in the namespace the factory's Project objects share with
+// the broker; nil while human.projects.enabled is off, which serves no project route.
+func projectViews(cfg config.Config, r client.Reader, ns string) humanapi.Projects {
+	if !cfg.Human.Projects.Enabled {
+		return nil
+	}
+	return projectview.Source{Reader: r, Namespace: ns}
 }
 
 // policyWorkflow is the promotion workflow (merge policy stage 6): nil while

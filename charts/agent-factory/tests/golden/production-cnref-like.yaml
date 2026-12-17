@@ -879,6 +879,11 @@ rules:
   - apiGroups: [maku.ogenki.io]
     resources: [tasks]
     verbs: [get, list]
+  # Projects (human.projects.enabled): the human API reads the factory's Project objects live, to
+  # filter them per viewer. Never written: the factory owns them.
+  - apiGroups: [maku.ogenki.io]
+    resources: [projects]
+    verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list]

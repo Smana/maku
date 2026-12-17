@@ -1,7 +1,7 @@
 ---
 title: "Web UI"
 weight: 10
-description: "Watch rooms, steer runs, decide approvals, manage upkeep routines, and review lessons and run skills in the Maku web UI."
+description: "Watch rooms, follow projects, steer runs, decide approvals, manage upkeep routines, and review lessons and run skills in the Maku web UI."
 diataxis: how-to
 aliases:
   - /docs/web-ui/
@@ -32,13 +32,13 @@ Readable rooms appear in one table, `Needs you` first, then newest activity. Uns
 
 Columns show `Needs you`, `Task`, `Repository`, `Status`, `PR`, `Last activity` and `Room` ([room list columns]({{< relref "/docs/reference/web-ui-settings.md#room-list-columns" >}})). Click a row to open it, a header to sort, or **Search** to filter ([sorting and search]({{< relref "/docs/reference/web-ui-settings.md#sorting-and-searching-the-room-list" >}})). Auto-refresh defaults to 10 s (`Off`–`1 min`, slowing to 1 min in background tabs).
 
-Filter buttons refetch from the API ([API]({{< relref "/docs/reference/api.md#8080--human-api" >}})): **mine**, **needs me** (`question`, `plan`, `review`, `blocked`, `failed`), a repository picker, and **closed** (`closed=1`, last 30 days).
+Filter buttons refetch from the API ([API]({{< relref "/docs/reference/api.md#8080--human-api" >}})): **mine**, **needs me** (`question`, `plan`, `review`, `blocked`, `failed`), a repository picker, and **closed** (`closed=1`, last 30 days). Rooms in a [project]({{< relref "/docs/concepts/projects.md" >}}) show a linked project chip, and `/?project=<id>` filters to that project's rooms.
 
 ### New task and Investigate with an agent
 
 **New task** and **⋯ More** › **Investigate with an agent** open forms above the list:
 
-- **New task** plans via `/api/handoffs` (prompt, served repository or Auto, optional **Plan first**, workflow pin, and **Don't use lessons for this task**) and previews `Outcome`, `Workflow`, `Will run`, `Cost`, any planner question, and the drafted issue — or every `dependsOn`-ordered slice for 2–5 PR plans (`wholePlans` defaults to on). Maintainers get **Start** (or **Start all N**, filing slices with `Waits for #N` markers); the factory runs only from broker-confirmed starts ([authorization]({{< relref "/docs/concepts/security.md#authorization" >}})).
+- **New task** plans via `/api/handoffs` (prompt, repository or Auto, optional **Plan first**, workflow pin, lesson toggle) and previews `Outcome`, `Workflow`, `Will run`, `Cost`, planner questions, and drafted issues (1–5 `dependsOn`-ordered slices). Maintainers get **Start** / **Start all N**; the factory runs only from broker-confirmed starts ([authorization]({{< relref "/docs/concepts/security.md#authorization" >}})).
 - **Investigate with an agent** opens an interactive room tied to no issue.
 
 | Field | Rule |
@@ -56,11 +56,11 @@ The `Use maku from your terminal` fold gives copyable [maku]({{< relref "/docs/u
 
 Work a room top to bottom ([component reference]({{< relref "/docs/reference/web-ui-settings.md#room-page-components" >}})):
 
-- **Title strip and workflow card:** Tier 1 shows workflow, status, active run, and `Needs you · N`; Tier 2 shows spend, PR/issue links, verdict, data class, driver, `Dashboards`, `Next`, and `Now`. Two-press **Stop** optionally discards the PR, branch, and issue. **Workflow** shows `Workflow`, `Will run`, `Cost`, and refused pins.
-- **Clear `Needs you`:** decide approvals inline and act on `question` (**Answer**), `plan_confirmation` (**Accept the split** / **Run it whole**), `plan_review` (**Approve** / **Revise** / **Split**), and `recovery` (**Retry** / **Run again deeper**) cards when `human.roomActs` allows them. Cards unchanged after 30 s warn to check the room log.
-- **Inspect context:** expand `Notes`, `How it was chosen`, `Merge policy`, `PR evidence` (folded checks, verdict, and changed files), `Raw events`, **N lessons** (recalled lessons with **Not relevant here** and writer-only **Stop**), and **Skills** (offered and loaded skills per run with writer-only **Stop**; [run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}})), or click any **Rail** node (`#run=<id>`) to filter events.
-- **Steer, teach, or fork:** use **Controls** (`Run`, `Driver`, `Queued for the next run` — edit or withdraw queued notes before delivery — and `Room`) per [standings]({{< relref "/docs/reference/web-ui-settings.md#what-each-standing-may-do" >}}), click **Remember this** on a human steering message (writers only), manage rules on `/learning` ([lessons]({{< relref "/docs/use/learning/lessons.md" >}})), or **fork here** on any message ([forks]({{< relref "/docs/reference/web-ui-settings.md#forks" >}})).
-- **Dock:** pick `Deliver to` (room chat, queue, or driver-only steer), toggle [theme]({{< relref "/docs/reference/web-ui-settings.md#theme" >}}), and confirm destructive acts (**Stop**, **interrupt**, **take**, **steer now**, **close room**) within 10 s.
+- **Title strip and workflow card:** Tier 1 shows workflow, status, active run, and `Needs you · N`; Tier 2 shows spend, PR/issue links, the room's project, verdict, data class, driver, `Dashboards`, `Next`, and `Now`. Two-press **Stop** optionally discards PR, branch, and issue. **Workflow** shows `Workflow`, `Will run`, `Cost`, and refused pins.
+- **Clear `Needs you`:** decide approvals inline and act on `question`, `plan_confirmation`, `plan_review`, and `recovery` cards when `human.roomActs` allows them.
+- **Inspect context:** expand `Notes`, `How it was chosen`, `Merge policy`, `PR evidence`, `Raw events`, **N lessons**, and **Skills** ([run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}})), or click any **Rail** node (`#run=<id>`) to filter events.
+- **Steer, teach, or fork:** use **Controls** (`Run`, `Driver`, `Queued for the next run`, `Room`) per [standings]({{< relref "/docs/reference/web-ui-settings.md#what-each-standing-may-do" >}}), **Remember this** on steering messages, `/learning` ([lessons]({{< relref "/docs/use/learning/lessons.md" >}})), or **fork here** ([forks]({{< relref "/docs/reference/web-ui-settings.md#forks" >}})).
+- **Dock:** pick `Deliver to` (room chat, queue, or driver-only steer), toggle [theme]({{< relref "/docs/reference/web-ui-settings.md#theme" >}}), and confirm destructive acts within 10 s.
 
 Scrolling a finished room:
 
@@ -82,6 +82,14 @@ Gated actions (`forge.push`, `forge.pr`, `forge.other`, `mcp.write`, `shell.high
 2. Inspect `details` rather than agent chat prose.
 3. Click **approve** or **deny** (optional reason ≤ 1 KiB). First valid decision wins; expired requests deny automatically (`30 min` attended, `4 h` unattended).
 
+## Projects
+
+**Projects** appears in the header when `human.projects.enabled` is on ([Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}})):
+
+1. **Index (`/projects`):** lists readable projects with `Repositories`, `Progress`, `Needs you`, and `Open`; tick **Closed** for projects closed in the last 30 days.
+2. **Project page (`/projects/<id>`):** shows progress, needs-you, and cost above members grouped by repository (linking to rooms, nested projects, or GitHub issues, with PR states).
+3. **Unlisted counts & staleness:** a footer counts unreadable members (withholding the cost total), unserved-repo members, and members past 100. Stale data (> 3 min) shows its sync age; unreadable projects return `No such project`.
+
 ## Routines
 
 Open **Routines** (`/routines`) to monitor and configure scheduled repository maintenance ([Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}), [Routines reference]({{< relref "/docs/reference/web-ui-settings.md#routines" >}})):
@@ -97,8 +105,8 @@ Open **Routines** (`/routines`) to monitor and configure scheduled repository ma
 
 Open **Learning** (`/learning`) to manage a repository's lessons and run skills:
 
-- **Lessons tab** ([repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})): teach, browse, edit, stop, resume, or codify lessons filtered by state, showing scope, author, source, recalls, and not-relevant votes. When `learning.enabled` is off, the Lessons tab explains how to enable it and `/learning` opens on **Skills** when a factory is configured.
-- **Skills tab** ([run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}), [author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}})): opens with **Recommended** cards from repository history plus **Find more** for model-assisted cards; each card offers **Draft it**, **Copy prompt**, **Dismiss**, or (on removal cards) **Draft removal pull request**. Below the cards, each default-branch run skill shows offered/loaded counts, never-loaded flags, and its 30-day outcome line (merged, merged without revision, first review verdict). Open a skill to inspect its `SKILL.md`, files, loaded runs, stop history, and writer-only **Stop** / **Resume** controls.
+- **Lessons tab** ([repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})): teach, browse, edit, stop, resume, or codify lessons; `/learning` opens on **Skills** when only skills are enabled.
+- **Skills tab** ([run skills]({{< relref "/docs/use/learning/skills.md#see-and-stop-run-skills" >}}), [author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}})): shows **Recommended** cards (**Draft it**, **Copy prompt**, **Dismiss**, **Find more**) above default-branch skills with 30-day outcomes and writer-only **Stop** / **Resume**.
 
 {{< themed-img light="/images/web-ui/learning-1280-light.png" dark="/images/web-ui/learning-1280-dark.png" width="1280" height="1916" alt="Learning Lessons tab listing repository lessons with scope, recalls, ready-to-codify badge, and edit, stop, and codify actions" >}}
 

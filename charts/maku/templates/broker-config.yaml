@@ -50,6 +50,10 @@ data:
       {{- if hasKey $sr "block" }}
       skillRecommendations: {{- toYaml $sr.block | nindent 8 }}
       {{- end }}
+      {{- if include "ap.projects" . }}
+      projects:
+        enabled: true
+      {{- end }}
     {{- else }}
     human:
       {{- include "ap.human" . | nindent 6 }}
