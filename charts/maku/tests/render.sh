@@ -1036,8 +1036,8 @@ bad 'image.tag is <version>@sha256:<digest>, never a bare tag' --set runControll
 # Per-alias prices (Gemini plan A6): rendered as given, and loaded against the served aliases.
 out="$(helm template ap . -n maku -f values-quickstart.yaml "${imgs[@]}" \
   --set runController.model.mode=gateway --set-json 'runController.model.gateway.aliases={"public":["agent-default","tier-light","gemini-standard"],"internal":["tier-light"]}' \
-  --set-json 'runController.model.gateway.prices={"gemini-standard":{"input":"3.30","output":"16.50"}}')"
-ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | (.model.gateway.prices."gemini-standard" | .input + "/" + .output) == "3.30/16.50"' 'per-alias prices reach run-controller config'
+  --set-json 'runController.model.gateway.prices={"gemini-standard":{"input":"3.30","output":"16.50","cacheRead":"0.165"}}')"
+ykind ConfigMap 'select(.metadata.name=="run-controller-config") | .data."config.yaml" | from_yaml | (.model.gateway.prices."gemini-standard" | .input + "/" + .output + "/" + .cacheRead) == "3.30/16.50/0.165"' 'per-alias prices, cache reads included, reach run-controller config'
 yq 'select(.metadata.name=="run-controller-config") | .data."config.yaml"' - <<<"$out" >"$tmp/rc-prices.yaml"
 go run ./tests/loadconfig run-controller-gateway "$tmp/rc-prices.yaml" || fail=1
 # A pinned service sidecar image (postgres, redis) joins the run-pod allow-list too, or every run of

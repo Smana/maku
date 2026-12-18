@@ -388,7 +388,8 @@
                     "required": ["input", "output"],
                     "properties": {
                       "input": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$"},
-                      "output": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$"}
+                      "output": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$"},
+                      "cacheRead": {"description": "Cached input, USD per million tokens. Unset, the harness prices a cache read at the input rate, so a cache-heavy run reaches its USD cap early.", "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$"}
                     }
                   }
                 }
