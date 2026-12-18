@@ -35,3 +35,12 @@ sequenceDiagram
 | React to a fix that did not hold | `persisting` labels the pull request `factory/monitor:regression`, opens a follow-up stub, and pauses the policy like any other regression; clear the pause as for any policy |
 
 The investigation stays internal: it runs on an internal-approved model, read-only, and starts no public work until a maintainer labels the proposal. RunLore's link to the factory is off by default. An operator turns it on in two halves together: RunLore's configuration pointing at Maku's API, and RunLore's webhook subscriber in the room broker's `webhooks`, which carries signed task events back to RunLore. Reference operator steps and keys: [runbook 20](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/20-runlore-agent-to-agent.md).
+
+## A routine that fires on RunLore's findings {#routine-trigger}
+
+Besides the investigation above, a repository can let RunLore's findings fire one of its
+[upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) directly: bind it with
+`on: [{runlore: {alerts: ["^KubePodCrashLooping$"], minConfidence: 0.8}}]`. A finding whose alert
+name matches one of the patterns (up to 8, RE2) at or above the confidence starts the routine's task,
+through the same probe, cooldown, open pull request cap and `system:upkeep` budget as its cron
+([event triggers]({{< relref "/docs/reference/routine-crd.md#event-triggers" >}})).

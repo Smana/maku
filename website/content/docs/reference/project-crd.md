@@ -15,6 +15,15 @@ A project groups and reports. It starts, stops, orders and budgets nothing: each
 a task the usual way, when a maintainer labels it. A `Task` or a `Room` carries no project field;
 membership is read from GitHub's sub-issues on every pass.
 
+```mermaid
+flowchart LR
+  gh["GitHub: umbrella issue<br/>+ sub-issue tree"] -->|"leader, every poll.projects"| poller["factory project poller"]
+  tasks["Tasks working<br/>on the members"] -->|"joined"| poller
+  poller -->|"writes"| proj["Project<br/>(spec + status)"]
+  proj -->|"live get/list,<br/>filtered per viewer"| broker["broker"]
+  broker --> views["/projects, maku projects,<br/>--project, MCP rooms_list / inbox"]
+```
+
 Its name is an 8-character id (`[a-z2-7]{8}`) derived from the umbrella's repository and issue
 number, so one umbrella always has the same id.
 
@@ -78,7 +87,7 @@ Fixed at creation: another issue is another `Project`.
 
 | Field | Meaning |
 |---|---|
-| `repository`, `issue` | The member issue. It may live in another repository than the umbrella |
+| `repository`, `issue` | The member issue. It may live in another repository than the umbrella, under the same GitHub owner: linking an issue in another owner's repository through `maku start --project` is refused `project_other_owner` |
 | `title`, `url` | As for the umbrella |
 | `state`, `stateReason` | `open` or `closed`, and GitHub's reason (`completed`, `not_planned`, `reopened`) |
 | `project` | Set when the member is itself an umbrella: the id of its own `Project`. It is one row here, and its sub-issues are that project's |
@@ -124,6 +133,17 @@ says how old it is. The message is fixed text per reason; it never quotes GitHub
 | `github_unavailable` | The labelled list, the umbrella or a sub-issue list could not be read |
 | `repository_unserved` | The factory no longer serves or owns the umbrella's repository |
 | `over_limit` | More than 20 projects are open and this one is past the bound, or its repository has 100 or more labelled issues and the factory cannot tell whether it still carries the label |
+
+## Who reads it
+
+With `human.projects.enabled` on the broker ([config]({{< relref "/docs/reference/config.md" >}})),
+the broker reads `Project` objects live, never from a cache, and filters each one for its viewer:
+the umbrella's repository gates the whole project, and each member is shown only to someone who may
+read that member's repository. The unfiltered object never leaves the broker. The filtered view
+(`project/v1`) backs the **Projects** page, [`GET /api/projects`]({{< relref "/docs/reference/api.md#get-apiprojects" >}}),
+`maku projects`, and the `--project` filter of `maku rooms`, `maku needs` and `maku start`, and of
+the MCP tools `rooms_list` and `inbox`. A project is named by its id, `owner/name#N`, or its
+umbrella issue's URL ([projects]({{< relref "/docs/concepts/projects.md" >}})).
 
 ## Metrics and access
 

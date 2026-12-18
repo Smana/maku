@@ -75,7 +75,7 @@ cosign verify ghcr.io/smana/maku-broker@sha256:<digest> \
   --certificate-identity-regexp '^https://github\.com/Smana/(agent-platform|maku)/\.github/workflows/release\.yaml@refs/tags/v'
 ```
 
-Releases before v0.30.0 carry the `Smana/agent-platform` identity, hence both names in the
+Older releases carry the `Smana/agent-platform` identity, hence both names in the
 regexp. That accepts released images only. PR pre-releases are not release-grade (they run
 unreviewed branch code): see [verifying an image]({{< relref "/docs/reference/security-controls.md#supply-chain" >}}) for their variant.
 
@@ -138,6 +138,8 @@ Broker, bridge and CLI, by pipeline stage:
 | `cmd/maku-run-controller` | The AgentRun controller binary |
 | `cmd/maku`, `internal/maku` | The human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
 | `cmd/maku-slack`, `internal/chat/slack` | The factory's Slack App: intake from a thread, webhooks to the thread ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})) |
+| `internal/chat` | The provider-agnostic chat core: the `Provider` interface, the write grammar's action ids, the pure Confirm rules, the broker client for `/mcp` and `/api/chat/*`; no provider SDK, no Kubernetes |
+| `internal/app/slackapp` | `maku-slack`'s wiring, its own package so the binary links no Kubernetes |
 | `internal/maku/skill` | The embedded maku-handoff Agent Skill (MCP first, shell fallback), released with maku; `maku setup` and `skill install` write it, `skill.Version` reads its stamp for the doctor's `skill` drift check |
 | `internal/app` | Wiring per binary, the only importer of every adapter |
 | `internal/config` | The broker's config file: strict decode, defaults, validation |
@@ -156,10 +158,13 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/roomctrl` | The `Room` reconciler: row, first event, finalizer, status projection |
 | `internal/suspend` | The suspend trigger: a suspendable run waiting on an approval in an idle attended room is suspended, and resumed once nothing waits |
 | `internal/runctl` | The run controller: `maku.ogenki.io` AgentRuns into pod, ServiceAccount, ConfigMaps and CNP |
+| `internal/egressproxy` | The run controller's `egress-proxy` subcommand in `kubernetes` network mode: CONNECT-only, a client known by its pod IP, allowed only its pod's egress annotation and, until it closes, its install set |
+| `cmd/maku-browser-gate`, `internal/browsergate` | The browser sidecar's loopback MCP gate in front of Playwright MCP: tool allow-list, loopback-only URLs, screenshot caps |
 | `internal/bridgeapi` | `:8443`: hello, events, SSE stream, system API, approvals |
 | `internal/tlsreload` | The reloading certificate loader of `:8443` and the factory's run-request API; `tlsreload/tlsreloadtest` is its test-only pair writer |
 | `internal/mcp` | `:8090` MCP server, the `room_*` tools |
 | `internal/mcpwire` | The JSON-RPC wire both MCP servers share: one message in, one answer out |
+| `internal/mcpobs` | One MCP request's observation on either server: the span `mcp <method> <tool>` and a tool call's count and duration |
 | `internal/github`, `internal/verdictpost` | The factory App client; the leader's verdict comments |
 | `internal/brief`, `internal/runrequest` | The fenced brief; manifest and factory run requesters |
 | `internal/prpattern` | A repository's pull-request URL patterns, compiled once per repository in a bounded cache |
@@ -170,8 +175,10 @@ Broker, bridge and CLI, by pipeline stage:
 | `internal/skills` | The Agent Skills rules shared by the factory and the broker: the `maku-roles` marker, limits, refusal codes and pin validation; Kubernetes-free |
 | `internal/skillrec` | Skill recommendations: deterministic rules, task outcomes for the 30-day/60-day lines, drafted issues and copy prompts, and **Find more**'s bounded model call; Kubernetes-free |
 | `internal/roomview` | The factory's four room views as `maku` renders them; the one place that makes untrusted text inert |
+| `internal/coordinationwire` | A coordination parent's filtered view as its JSON reads, shared by `roomview` and the Slack adapter |
+| `internal/projectwire`, `internal/projectview` | A project's filtered view as its JSON reads (`project/v1`), and the broker's live read of `Project` objects with the per-viewer filter |
 | `internal/ghidentity`, `internal/repoaccess` | A member's GitHub login from their IdP link; whether it may read a room's repository, cached, failing closed |
-| `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, actions, embedded UI; `POST /mcp`, the humans' MCP server |
+| `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server, which also serves the maku-handoff skill |
 | `web/` | TypeScript UI and its vitest suite |
 | `internal/metrics` | The metric set and the Prometheus exporter maku-broker serves |
 
@@ -181,27 +188,33 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 |---|---|---|
 | Entry | `cmd/maku-factory` | The binary; `FACTORY_CONFIG`, `POD_NAMESPACE` |
 | Entry | `internal/factory/config` | The factory's config file: strict decode, defaults, validation, its hash |
+| Entry | `internal/factory/configsource` | The live config: the file merged with the `Factory`, `Repository`, `MergePolicy` and `Routine` objects, rebuilt on a watch event |
 | Intake | `internal/factory/intake` | The issue poller: maintainer labels, snapshots, dedup, stop labels |
 | Intake | `internal/factory/sanitize`, `internal/factory/taskid` | Untrusted text defused to a fixpoint; task names and ids |
 | Intake | `internal/factory/fence` | The single-owner fence: a repository is acted on only by the factory its default branch's `.github/agent-factory.yaml` names |
 | Intake | `internal/factory/finding` | What both RunLore intakes write the same way: the task text, the public stub issue, the label charset that keeps attacker-influenced identifiers inert |
 | Intake | `internal/factory/skillsource` | Trusted public skill sources a `skill: generate` drafting run may adapt: each pinned to a commit, names and descriptions only, bounded |
 | Intake | `internal/factory/skillrequest` | Skill request grammar: the first lines of a maintainer's issue (`skill: generate`, `import`, `remove`); Kubernetes-free |
+| Intake | `internal/factory/upkeep` | The routine engine: probes, triggers (cron, `on:` events, manual), cooldown, open pull request cap and yield breaker |
 | Tasks | `api/factory/v1alpha1` | The `Task` types and deepcopy; CRD generated into `config/crd/` |
 | Tasks | `internal/factory/triage`, `internal/factory/reconciler` | Template, tier and budget; the `Task` state machine |
 | Tasks | `internal/factory/runs`, `internal/factory/killswitch` | The `AgentRun` claim; the stop object |
 | Tasks | `internal/factory/steering` | A task class's steering note, read on the default branch at triage; an agent pull request that changes one is refused |
 | Tasks | `internal/factory/ledger` | The budget ledger: one ConfigMap per UTC day, its resourceVersion the transaction; admission reserves a run's ceiling, the run's end releases it, the meter owns the spent and settled columns; `api`, `intake`, `meter` and `reconciler` import it |
 | Tasks | `internal/factory/project` | The project poller: each open issue carrying `projects.label` in an owned repository mirrored, with its sub-issue tree, into a `Project`, its members joined to the tasks that work on them; groups and reports only, leader-only, bounded |
+| Tasks | `internal/factory/coordination` | Multi-repository coordination: the versioned plan, confirmations, child and integration admission behind the execution prerequisites |
+| Tasks | `internal/factory/stages` | Ended tasks' per-stage costs and effects folded into the report `maku stages` prints, and a workflow's dry-run |
 | Gate | `internal/factory/filefence`, `internal/factory/mdlinks`, `internal/factory/semverdiff` | A class's file conditions on a diff, one implementation for the gate and the adopt poller; Markdown link targets as the links-only shape reads them; whether a diff is a dependency bump of one kind |
 | Gate | `internal/factory/skillpin` | Default-branch run skills offered to a role: head commit, each skill validated once per git tree, at most 20 by name |
 | Gate | `internal/factory/skillref` | Paths and `task`/`make` targets a skill cites, checked as found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | Security scan of pull requests changing `.agents/skills/`: SkillSpector Job with no token, credential or egress, bounded report, `maku/skill-scan` status (`skill_security` hold), head-bound `/factory skill-override`; plus pure best-practice lint posted beside it |
 | Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
-| Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
+| Gate | `internal/factory/mergepolicy`, `internal/factory/evidence` | A repository's merge-policy bindings from its fence file; each class's promotion evidence |
+| Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor: uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/minter` | Per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |
 | Out | `internal/factory/rooms` | The broker's system API over TLS |
 | Out | `internal/factory/skillremove` | `skill: remove` pull request builder: one commit deleting `.agents/skills/<name>/` on `maku/skill-remove-<name>`, no model and no run; reuses open PR, refuses leftover branch, held for a human |
+| Out | `internal/factory/applier` | The safe-output applier: checks each requested output and applies it as the publisher or the factory App, answered exactly once |
 | Ops | `internal/factory/meter`, `internal/factory/fmetrics`, `internal/factory/tracing` | The run meter; the metrics; one root span per task |
 | API | `internal/factory/api` | `POST /v1/runs` |

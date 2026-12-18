@@ -1,11 +1,11 @@
 ---
 title: "Metrics reference"
 weight: 110
-description: "Prometheus metric series exported by the room broker, the Slack adapter, and the factory. For scraping, probes and operational context see Operating rooms, Operating the factory and Observability."
+description: "Prometheus metric series exported by the broker, its MCP servers, the Slack adapter, the run controller, the egress proxy and the factory. For scraping, probes and operational context see Operating rooms, Operating the factory and Observability."
 diataxis: reference
 ---
 
-Prometheus metric series exported by the room broker, the Slack adapter, and the factory. For scraping, probes and operational context see [Operating rooms]({{< relref "/docs/operate/rooms.md#metrics" >}}), [Operating the factory]({{< relref "/docs/operate/factory.md#factory-metrics" >}}) and [Observability]({{< relref "/docs/install/observability.md" >}}).
+Prometheus metric series exported by the broker, its MCP servers, the Slack adapter, the run controller, the egress proxy and the factory. For scraping, probes and operational context see [Operating rooms]({{< relref "/docs/operate/rooms.md#metrics" >}}), [Operating the factory]({{< relref "/docs/operate/factory.md#factory-metrics" >}}) and [Observability]({{< relref "/docs/install/observability.md" >}}).
 
 ## Contents
 
@@ -15,6 +15,9 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 - [Webhook metrics](#webhook-metrics)
 - [Slack adapter metrics](#slack-adapter-metrics)
 - [Factory metrics](#factory-metrics)
+- [Workflow, stage and run metrics](#workflow-stage-and-run-metrics)
+- [Routine metrics](#routine-metrics)
+- [Run controller and egress proxy metrics](#run-controller-and-egress-proxy-metrics)
 - [Coordination metrics](#coordination-metrics)
 - [Hardening metrics](#hardening-metrics)
 - [Spend and principal metrics](#spend-and-principal-metrics)
@@ -44,7 +47,7 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_rooms_fanout_listener_up` | gauge | — | 1 while the replica's fan-out hub holds its `LISTEN` connection. At 0 the hub polls every subscribed room each second, so viewers still get every event, up to a second late; `/readyz` ignores it on purpose |
 | `maku_rooms_rejected_actions_total` | counter | `reason` | Actions refused (`not_permitted`, `stale_epoch`, `approval_expired`, `mcp_needs_maku`, …) |
 | `maku_rooms_knowledge_calls_total` | counter | `tool` (`kb_search`, `kb_get`, `other`), `outcome` (`ok`, `clipped`, `refused`, `timeout`, `upstream_error`, `bad_answer`, `invalid_arguments`, `other`) | With `roomTools.knowledge`, the knowledge tools' calls on `:8090`: `refused` is a role that may not call them, `invalid_arguments` a call the broker refused on its arguments (it never reached the endpoint), `upstream_error` an answer the endpoint refused or failed, `bad_answer` one the broker cannot read, over max(8 × `maxBytes`, 1 MiB) included |
-| `maku_rooms_human_mcp_calls_total` | counter | `tool`, `outcome` | **Deprecated; emitted for one more minor release:** dashboards use [`maku_mcp_calls_total{server="human"}`](#mcp-server-metrics) instead. `POST /mcp` tool calls: `ok`, `refused` (the tool's own refusal or a room read's) or `error`. A `room_tail` task counts `ok` when it is created and `error` when a read of it fails |
+| `maku_rooms_human_mcp_calls_total` | counter | `tool`, `outcome` | **Deprecated:** still emitted beside its replacement, [`maku_mcp_calls_total{server="human"}`](#mcp-server-metrics), and will be removed. Point dashboards and alerts at the new family |
 | `maku_rooms_slack_links_total` | counter | `outcome` | The [Slack self-serve link]({{< relref "/docs/reference/slack.md#self-serve-link" >}}) (counts `/link/chat/slack` as well as `/link/slack`): `link_code`, `linked`, `unlinked`, and the refusals `code_invalid`, `not_linked_github`, `wrong_team`, `too_many_links`, `too_many_codes`, `already_linked`, `not_web` (a maku or MCP token on the page), `bad_origin`, `error` |
 | `maku_rooms_github_links_total` | counter | `outcome` | The [GitHub account link]({{< relref "/docs/install/github-link.md" >}})'s steps and refusals: `started`, `linked`, `relinked`, `unlinked`, `admin_unlinked`, `state_invalid`, `cookie_mismatch`, `sub_mismatch`, `github_account_taken`, `github_error`, `not_web`, `too_many_pending`, `bad_origin`, `error` |
 | `maku_rooms_slack_decisions_total` | counter | `result`, `decision` | Legacy [`POST /api/slack/decisions`]({{< relref "/docs/reference/api.md#post-apislackdecisions" >}}) route (one-release deprecation window; native `human.chat` installs use `maku_rooms_chat_proof_total` and `maku_rooms_chat_actions_total` instead), one count per answer: `result` is the closed code it answered with (`approved`, `denied` and every refusal of that table, `bad_request`, `rate_limited`, `unavailable`), and `decision` the decision it answered with, empty when the answer carried none |
@@ -54,6 +57,14 @@ Prometheus metric series exported by the room broker, the Slack adapter, and the
 | `maku_intent_classify_total` | counter | `outcome` | The broker's [`intent_classify`]({{< relref "/docs/reference/api.md#intent_classify-on-mcp" >}}) calls: `ok`, `low_confidence` and `invalid_output` (the model's answer, read as unknown), `timeout`, `capped` (the App's daily or the author's hourly cap), `error` (the gateway), `private_unavailable` (a private repository's reply with no internal route, so no call is made) and `phase_gated` (a plan, split or answer label outside its pause, read as unknown). See [intents in shadow]({{< relref "/docs/operate/factory.md#intents-in-shadow" >}}) |
 | `maku_intent_classify_duration_seconds` | histogram | — | One classification, the model call included |
 | `maku_rooms_verdict_posts_total` | counter | `result` | Verdict comments `posted`, `not_posted` or `error` |
+| `maku_rooms_steers_total` | counter | `via` (`web`, `slack`), `outcome` (`delivered`, `queued`, `refused`) | **Steer now** attempts: a collaborator's note delivered to a factory-driven run at its next step, queued, or refused. No room label |
+| `maku_rooms_steer_links_total` | counter | `outcome` (`drafted`, `opened`, `sent`, `expired`) | MCP [steer link drafts]({{< relref "/docs/reference/cli.md#steer-link-drafts" >}}) by outcome. No room label |
+| `maku_intake_plan_total` | counter | `outcome` | Plans the planner produced, asked, degraded or refused (`handoff`, **New task**, Slack) |
+| `maku_intake_plan_seconds` | histogram | — | One plan, its model call included |
+| `maku_intake_plan_tokens` | counter | `kind` | Tokens the planner spent, by kind |
+| `maku_intake_catalogue_reads_total` | counter | `outcome` | Reads of the factory's workflow catalogue: from cache, from the factory, or failed |
+| `maku_needs_list_total` | counter | `surface`, `principal`, `outcome` | Needs lists served (`GET /api/needs`, `maku needs`, the `inbox` tool) |
+| `maku_needs_items` | gauge | `kind` | Items the last needs list held, by inbox kind |
 | `maku_rooms_driver_changes_total` | counter | — | Driver token changes: a human's request, give or take, and the leader's lease expiries |
 | `maku_rooms_approvals_pending` | gauge | — | Undecided approvals in open rooms: the sum of the Rooms' `status.pendingApprovals` |
 | `maku_rooms_approvals_oldest_pending_seconds` | gauge | — | Age of the oldest undecided approval in an open room, set by the leader's approval sweep every 30 s; 0 on a replica that stopped leading |
@@ -225,6 +236,50 @@ Recording rules in group `maku-recording` compute the rolling 7-day small-change
 
 A label value outside its known set is recorded as `other`; `repository` takes only the configured repositories' names.
 
+
+## Workflow, stage and run metrics {#workflow-stage-and-run-metrics}
+
+What each stage of a task cost and changed, how the workflow was chosen, and where a run's time
+went. `maku stages` reads the same records from the `Task` objects.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_factory_stage_cost_usd` | histogram | `repository`, `class`, `stage` | USD one stage of an ended task spent |
+| `maku_factory_stage_effects_total` | counter | `repository`, `class`, `stage`, `effect`, `outcome` | What each stage of an ended task changed, by the task's outcome |
+| `maku_factory_ceiling_use_ratio` | histogram | `repository`, `class`, `stage_count` | An ended task's USD over the ceiling its workflow card showed |
+| `maku_factory_workflow_choices_total` | counter | `repository`, `class`, `choice` | Ended tasks by whether the automatic workflow choice was kept, overridden by a pin, or stepped up |
+| `maku_factory_step_ups_total` | counter | `repository`, `class`, `trigger`, `mode`, `outcome` | Step-ups and **Run again deeper** offers on ended tasks |
+| `maku_factory_profile_pins_total` | counter | `class`, `profile`, `outcome`, `reason` | Workflow pins seen at triage, honoured or refused, with the refusal's code |
+| `maku_factory_profile_agreement_total` | counter | `class`, `outcome` | Tasks whose planner suggestion and scoper recommendation agree or not |
+| `maku_factory_size_lane_decisions_total` | counter | `mode` (`shadow`, `live`), `reason` | The deterministic size rule's triage verdicts |
+| `maku_factory_size_lane_outcomes_total` | counter | `mode`, `check` (`diff`, `budget`), `result` (`held`, `outgrew`, `fits`, `exceeds`) | Whether a size-lane task stayed small |
+| `maku_factory_run_wait_seconds` | histogram | `role` | From a task's previous run ending to its next run starting; a task's first run records none |
+| `maku_factory_checks_skipped_total` | counter | `reason`, `outcome` | Sandbox checks skipped, by closed reason and the task's outcome |
+| `maku_factory_task_spend_final_seconds` | histogram | — | From a terminal task's last run to the pass that posted its final spend (`facts.finalSpend`) |
+| `maku_factory_monitor_verdicts_total` | counter | `class`, `verdict` | Post-merge monitor verdicts |
+| `maku_factory_monitor_verifications_total` | counter | `class`, `verdict` (`resolved`, `persisting`, `none`) | RunLore's verdict on a merged fix, as the monitor read it |
+| `maku_factory_policy_evidence_age_seconds` | gauge | `repository` | Age of the promotion evidence the leader last served; above 600 the reads are failing |
+
+## Routine metrics {#routine-metrics}
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_factory_routine_runs_total` | counter | `repository`, `routine`, `outcome`, `trigger` | Ended routine tasks, by what fired them (`cron`, `manual`, `default_branch_red`, `runlore`) |
+| `maku_factory_routine_usd_total` | counter | `repository`, `routine`, `outcome` | USD the ended routine tasks spent |
+| `maku_factory_routine_skips_total` | counter | `repository`, `routine`, `reason` | Ticks and triggers that filed nothing, by closed reason |
+| `maku_factory_routine_merge_rate` | gauge | `repository`, `routine` | Rolling merge rate, 0 to 1, the yield breaker reads |
+| `maku_factory_routine_paused` | gauge | `repository`, `routine` | 1 while the routine is paused, by hand or by its breaker |
+| `maku_factory_routine_prompt_reads_total` | counter | `repository`, `routine`, `outcome` | Reads of a repository's own routine prompt and skill |
+| `maku_factory_routine_config_writes_total` | counter | `repository`, `outcome` | Bindings saved from `/routines` (`routines.uiWrite`) |
+
+## Run controller and egress proxy metrics {#run-controller-and-egress-proxy-metrics}
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `maku_run_controller_preflight_passed` | gauge | `check` (`runtimeClass`, `gitSecrets`, `network`) | 1 while the run controller's preflight check passes, 0 while it refuses new runs |
+| `maku_egress_proxy_connections_total` | counter | `decision` (`allow`, `refuse`, `error`) | `CONNECT` requests the egress proxy decided |
+| `maku_egress_proxy_refusals_total` | counter | `reason` | Refusals by reason; `install_closed` is a run reaching its install set after the install window closed |
+| `maku_egress_proxy_bytes_total` | counter | — | Bytes tunnelled, both directions, counted when a tunnel closes |
 
 ## Coordination metrics
 

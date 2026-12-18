@@ -6,9 +6,19 @@ description: "How Maku isolates model providers by data class, configures per-ro
 diataxis: explanation
 ---
 
-Maku is model-agnostic: `maku-gateway` ships presets for OpenAI-compatible and Anthropic-compatible APIs (Anthropic, Z.ai, Moonshot Kimi, Mistral, OpenAI, Gemini, Vertex AI, or any custom self-hosted endpoint; see [The model gateway]({{< relref "/docs/install/gateway.md#presets" >}})). Every run asks for `agent-default` unless its workflow selects another alias per role or a maintainer pins one task with a `model:<alias>` label, and each run's cost is metered at the served model's configured price in `meter.prices` ([Budgets]({{< relref "/docs/reference/budgets.md" >}})).
+Maku is model-agnostic: `maku-gateway` ships presets for OpenAI-compatible and Anthropic-compatible APIs (Anthropic, Z.ai, Moonshot Kimi, Mistral, OpenAI, Gemini through AI Studio, Gemini on Vertex AI, DeepSeek, or any custom self-hosted endpoint; see [The model gateway]({{< relref "/docs/install/gateway.md#presets" >}})). Every run asks for its tier's alias unless its workflow selects another alias per role, a maintainer pins one task with a `model:<alias>` label, or an evaluation trial (`evaluation.treatmentModel`) puts its treatment cohort on one, and each run's cost is metered at the served model's configured price in `meter.prices` ([Budgets]({{< relref "/docs/reference/budgets.md" >}})).
 
 ## Data-class separation {#data-classes}
+
+```mermaid
+flowchart LR
+  task["Task<br/>dataClass"] -->|public| pubtok["run token<br/>maku-gateway.public.&lt;alias&gt;"]
+  task -->|internal| inttok["run token<br/>maku-gateway.internal.&lt;alias&gt;"]
+  pubtok --> pub[":8080 public listener<br/>tier-* and provider aliases"]
+  inttok --> int[":8081 internal listener<br/>tier-* only"]
+  pub --> provA["Z.ai, Kimi, Mistral,<br/>Gemini, DeepSeek…"]
+  int --> provB["Anthropic, Vertex AI,<br/>self-hosted"]
+```
 
 Each repository and task carries a **data class**: `public` or `internal`. Providers approved only for public repositories are isolated structurally across three layers:
 
@@ -16,7 +26,7 @@ Each repository and task carries a **data class**: `public` or `internal`. Provi
 2. **Run admission:** `maku-run-controller` refuses an `internal` `AgentRun` that names a public-only provider alias ([Roles]({{< relref "/docs/concepts/roles.md#profiles" >}})).
 3. **Factory config validation:** `maku-factory` applies public-only per-role overrides to `public` tasks only.
 
-Example (the [ai-native-ref](https://airef.ogenki.io/) reference deployment): `agent-default` maps to GLM on Z.ai for `public` tasks and Claude on the Anthropic API for `internal` tasks, with Moonshot Kimi, Mistral, and Gemini on Vertex AI (on Google Cloud) configured as opt-in public-only aliases:
+Example (the [ai-native-ref](https://airef.ogenki.io/) reference deployment): `agent-default` maps to GLM on Z.ai for `public` tasks and Claude on the Anthropic API for `internal` tasks, with Moonshot Kimi, Mistral, Gemini on Vertex AI and DeepSeek configured as opt-in public-only aliases:
 
 | Alias | Model (reference example) | Tier | Processed in |
 |---|---|---|---|
@@ -51,7 +61,9 @@ A run never switches model mid-conversation, and there is no automatic failover 
 
 **Provider quirk (Mistral):** `agentgateway` v1.6 expects Chat Completions `content` as a string, whereas Mistral reasoning models return structured content chunks; `maku-gateway`'s Mistral preset forces `reasoning_effort: "none"`.
 
-**Keyless Gemini on Vertex AI:** `maku-gateway` can call Vertex AI using GKE Workload Identity with no API key in a Secret. A task pinned to a Gemini/Vertex alias runs on OpenHands (with one comment explaining why) until `agentgateway` translates OpenCode's exclusive tool-schema bounds ([maku#798](https://github.com/Smana/maku/issues/798)).
+**Keyless Gemini on Vertex AI:** `maku-gateway` calls Vertex AI with the proxy's own Google identity: GKE Workload Identity, or, outside GKE, workload identity federation (`gcpCredentials.source: external`), with no API key in a Secret. A task pinned to a Gemini or Vertex alias runs on OpenHands, with one comment explaining why, because the gateway does not yet translate OpenCode's exclusive tool-schema bounds for it.
+
+**New aliases need no image release.** The run controller passes the aliases a listener serves to the run (`MAKU_ALIASES`) and, from `runController.model.gateway.prices`, each alias's price, so the harness prices the model that actually served it. Adding a provider alias is a gateway, run-controller and `Factory` change, never a new image.
 
 ## Hosted APIs vs self-hosted models {#why-self-host-at-all}
 

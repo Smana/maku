@@ -563,8 +563,8 @@ spec:
   evidence: low
 ---
 # Repository
-schedules:
-  - {name: dead-links, cron: "0 7 * * *", class: dead-links, probe: dead-links, workflow: quick, text: Fix the dead external links listed below.}
+routines:
+  - {name: dead-links, mode: pr, cron: "0 7 * * *", oracleClass: dead-links}   # the catalog Routine
 mergePolicies:
   - {name: dead-links, mode: shadow, allowedFiles: ['^(docs|website/content)/.+\.md$'], oracleWorkflow: dead-links.yaml}
 ```
@@ -776,7 +776,7 @@ repositories:
     maintainers: [Smana]
     triggerLabel: factory/ready
     classAuthority: repository
-    # merge, checks and schedules stay as they were; classes is removed
+    # merge, checks and routines stay as they were; classes is removed
 ```
 
 A repository served from a `Repository` object sets `classAuthority: repository` there instead,
@@ -1091,7 +1091,7 @@ central", not "valid": a new policy is `only in the repository`. Validate it wit
 `mergePolicies` bindings instead, with `maku policy export` once the factory serves the repository
 from a `Repository` ([upgrading]({{< relref "/docs/operate/upgrading.md#the-per-repository-merge-policy-removed-v0480" >}})).
 
-**A policy has unknown field `harness`, `requires` or `mode "off"`.** v0.52.0 removed workflow
+**A policy has unknown field `harness`, `requires` or `mode "off"`.** These were removed: workflow
 fields and `requires` from `MergePolicy`, replaced binding `mode: "off"` with `mode: disabled` (or
 deleting the binding), and replaced the six `policyManagement` switches with `stage`. Run
 `maku config migrate` or consult [merge policies removals]({{< relref "/docs/operate/upgrading.md#merge-policies-removals" >}}).

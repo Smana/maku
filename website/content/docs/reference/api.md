@@ -311,7 +311,7 @@ Replays are keyed as for `/messages`, `(principal, clientSeq)`, but under the or
 `<principal>:task`: the two `clientSeq` spaces never collide. Refusals as for `/messages`; facts
 that do not validate are `400 bad_message`.
 
-A broker older than the route (v0.7) answers a plain-text `404`. The factory takes that as a wait,
+A broker older than the route answers a plain-text `404`. The factory takes that as a wait,
 warns once, and keeps the facts due until the broker serves the route: upgrade the broker first.
 
 ### `POST /v1/rooms/{id}/outputs`
@@ -692,8 +692,8 @@ unknown fields refused (`400 bad_json`).
 
 | Method and path | Who | Does |
 |---|---|---|
-| `GET /settings`, `/settings/merge-policies`, `/settings/merge-policies/{owner}/{name}`, `/settings/merge-policies/{owner}/{name}/decisions/{pr}`, `/settings/merge-policies/policies/{name}`, `/settings/evidence` | Any member | The UI, on a direct load. `policies/{name}` is matched before `{owner}/{name}` |
-| `GET /api/policy/repositories` | Any member | `{repositories, maintains}`: the configured repositories the caller reads on GitHub, and those of them whose `maintainers` list the caller's linked login. The page header shows the Settings gear only when `maintains` is not empty (`null` from an older factory shows it) |
+| `GET /system`, `/policies`, `/policies/{owner}/{name}`, `/policies/{owner}/{name}/decisions/{pr}`, `/policies/policies/{name}`, `/policies/evidence` | Any member | The UI, on a direct load. `policies/{name}` is matched before `{owner}/{name}`. The older `/settings` and `/settings/merge-policies…` and `/settings/evidence` paths still load and the UI moves them to these |
+| `GET /api/policy/repositories` | Any member | `{repositories, maintains}`: the configured repositories the caller reads on GitHub, and those of them whose `maintainers` list the caller's linked login. The header shows **Policies** only when `maintains` is not empty (`null` from an older factory shows it) |
 | `GET /api/policy/repositories/{owner}/{name}` | A reader of it | `{report, promotions, exceptions, you, catalogue}`: each class's mode, source, evidence (absent while the factory reads it: `report.evidenceAt` is the last good read, `evidenceError` why a newer one failed) and proposal; the newest 100 records of each kind; the caller's `login`, `maintainer` and `operator`; and the repository's [catalogue](#get-v1catalogueownername) as the factory answers it for the caller, `null` when none is wired or the factory does not answer (the page still reads). `404` for a repository the caller cannot read or the factory does not list |
 | `POST /api/policy/repositories/{owner}/{name}/preview` | A maintainer (write) | `{file}` (at most 256 KiB) → the factory's check of a proposed policy file: `{valid, errors?, structural, simulation: {enabled, rows, counts}, strictness, proposal}`. `{kind: "binding", bindings}` checks a bound repository's proposed `spec.mergePolicies` instead: `{valid, errors?, bindings: [{name, mode, resolves, reason?, message?, change?, why?}], manifest, manifestPath}`, the `repository-<name>.yaml` to commit. `400 kind_unknown` for another kind. Nothing is written |
 | `POST /api/policy/repositories/{owner}/{name}/backtest` | A maintainer (write) | `{kind, file? | bindings? | policy, spec?, since?}` re-decides recent recorded diffs with the gate's evaluator. Returns `{valid, errors?, repository, since, counts: {considered, changed, unchanged, unknown, matched}, rows}`. Rows contain only changed and unknown decisions, each `{pullRequest, url, policy, before, after, change}`. Missing immutable diff references or original oracle findings are `unknown`, never `unchanged`; `since: 30d` selects the last 30 days and an explicit date is also accepted. Nothing is written |
@@ -992,9 +992,18 @@ With `human.mcp.direct.enabled`, `/mcp` also accepts access tokens issued to `hu
 
 A direct-connection token approves nothing. Every merge, push, or spend approval route—including approval-memory grants, policy promotions and exceptions, coordination confirmations, chat and Slack decisions, and the room WebSocket decide act—answers `403 mcp_no_approval`, counted in `maku_rooms_rejected_actions_total{reason="mcp_no_approval"}`.
 
-The broker lists `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, and `handoff` first. `start` takes `{id, repository, workflow?}` and files through the same core as the web start after developer confirmation. `answer` and `cancel` similarly require the developer's answer. On 2026-07-28, an interim answer is `resultType: "input_required"` with `inputRequests`; the retry carries `inputResponses`.
+The broker lists `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, and `handoff` first, then `rooms_list`, `room_tail` and `room_fork`, then `notes` and `steer`. `start` takes `{id, repository, workflow?}` and files through the same core as the web start after developer confirmation. `answer` and `cancel` similarly require the developer's answer. On 2026-07-28, an interim answer is `resultType: "input_required"` with `inputRequests`; the retry carries `inputResponses`.
 
 `wait` returns a 2026-07-28 task handle when the client declares `io.modelcontextprotocol/tasks`, the 2025-11-25 `{task}` shape when passed a task parameter, or a bounded result within 50 seconds. Modern clients poll `tasks/get`; `tasks/cancel` stops following without cancelling the Maku task. A question answered through a form is recorded in the room with source `form`; text relayed by an agent is `relayed`.
+
+`notes` takes `{room, action, ref?, text?}`: `list` the notes you queued for the next run, `edit` one
+by `ref`, or `withdraw` it. `steer` takes `{task, text}` (at most 1,024 characters) and never
+reaches the live run: it stores a draft for 10 minutes, readable only by the caller's principal, and
+answers with the room page's composer link, `/r/<room>?steer=<draft>`, through URL-mode elicitation
+when the client declares it. The page reads the draft once (`GET /api/rooms/{id}/steer-drafts/{draft}`),
+and a person presses **Steer now** to send it (`DELETE …/steer-drafts/{draft}` marks it sent).
+`maku_rooms_steer_links_total{outcome}` counts `drafted`, `opened`, `sent` and `expired`
+([steer link drafts]({{< relref "/docs/reference/cli.md#steer-link-drafts" >}})).
 
 It keeps no session: each `POST` holds one JSON-RPC message and gets its answer as JSON, so either
 replica answers any request. No `GET` stream and no `DELETE` (`405`), no batch, a body of at most
@@ -1048,7 +1057,7 @@ as the summary's notes do. A refused call is a tool result with `isError: true` 
 with its reason: `invalid_arguments`, `invalid_draft`, `handoff_expired`, `rejected: <the act's rejection>`, `no such
 room` (a missing room and one the caller may not read alike), `access_unverified`, `rooms
 unavailable`, `log unavailable`, `room log unreadable` or `unavailable`. Each call counts in
-`maku_rooms_human_mcp_calls_total{tool, outcome}`.
+`maku_mcp_calls_total{server="human", tool, outcome}` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
 
 **`room_tail` as a task** (MCP Tasks, F5). With `2025-11-25`, `initialize` declares
 `tasks.requests.tools.call` and `room_tail` lists `execution.taskSupport: optional`. A `tools/call`
@@ -1231,7 +1240,7 @@ records and returns a final plan without another model call. The two caps are th
 
 `handoff` files and approves nothing: the plan is shown, and `start` (or the Slack confirm) has the
 broker re-validate the stored plan first. It counts in
-`maku_rooms_human_mcp_calls_total{tool, outcome}`, and the planner's model calls also feed
+`maku_mcp_calls_total{server="human", tool, outcome}`, and the planner's model calls also feed
 `maku_intake_plan_total`, `maku_intake_plan_seconds` and `maku_intake_plan_tokens`.
 
 **For the operator:** the planner's model call is the only place the broker reaches a model; it sends
@@ -2400,7 +2409,7 @@ The broker derives the run from `X-Ar-Agent`, the gateway's verified `sub`, matc
 run issuer's `subPattern` in turn, and reads the run's room and role from its `AgentRun`, never from a
 header or an argument. It exposes `initialize`, `ping`, `tools/list` and `tools/call` only: no
 `resources` or `prompts`, which the gateway would not authorize by role. It answers `POST` only and
-never opens a stream or sends a request of its own (agent-router#2715).
+never opens a stream or sends a request of its own.
 
 | HTTP | When |
 |---|---|

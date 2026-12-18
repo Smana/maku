@@ -17,6 +17,19 @@ flowchart LR
   h4 --> h5["H5 · Ready + T5 promotion<br/>all 7 readiness checks hold<br/>classifier promoted per output type"]
 ```
 
+## The five threat checks {#threat-checks}
+
+Every stage runs the same five checks on what a run writes, in this order. They are layers of the
+hardening track, not the threat model's T-numbers on [Security]({{< relref "/docs/concepts/security.md#threat-model" >}}).
+
+| Layer | Checks | Mode |
+|---|---|---|
+| T1 · schema | The write's shape and target: the task's own pull request, issue or branch, the allowed labels | At the track's mode (`audit` or `enforce`) |
+| T2 · sanitise | Text from below `minAuthorTrust` and hidden characters, withheld or defused | Same |
+| T3 · secrets | The redactor's rules and the run's canary | Same |
+| T4 · paths | Protected paths: `blocked`, or `approval` of the push's digest | Same |
+| T5 · classifier | An injection classifier (`hardening.agentGuard.url`) over the written text | Its own mode, never above the track's; promoted per output type ([below](#promoting-t5-one-output-type-at-a-time)) |
+
 ## Hardening, audit
 
 Stage H1 is untrusted-input hardening's first live stage. Under `mode: audit`, the factory checks every GitHub write an agent run makes, records what enforcement would have done, and changes nothing the run can do. Readiness stays `false` until `mode: enforce` ([Hardening, reads filtered](#hardening-reads-filtered)), and switching from `off` to `audit` takes a factory restart (`hardening` keys are in [the config reference]({{< relref "/docs/reference/config.md" >}})).
@@ -49,7 +62,7 @@ hardening:
 
 `protectedPaths` extends the central protected-path floor, and `minAuthorTrust` can only raise the central floor (a lower level, unknown key, or unparseable block falls back to the central floor plus `merged` and logs a warning). The block never decides repository ownership.
 
-**Stop rule:** do not add a `hardening:` block before a factory release supporting it runs on the owning cluster; older factories parse `.github/agent-factory.yaml` strictly and treat unknown keys as not owned.
+**Order matters:** add a `hardening:` block only once the owning cluster's factory reads it. A factory that does not know the key parses `.github/agent-factory.yaml` strictly and treats the repository as not owned.
 
 ## Hardening, non-code outputs enforced
 
@@ -156,7 +169,7 @@ Stage H5 reports per-repository whether every run reads through author trust and
 | `publisher_policy` | Publisher can write (`hardening.publisher.minter`) | Minter publisher grant |
 | `layer_not_enforced` | T1–T4 all enforce (T5 is not required) | Live config |
 | `read_filter_off` | Reads are filtered (`enforce`, run-controller, `system:broker` mapped) | Live config ([reads filtered](#hardening-reads-filtered)) |
-| `drill_stale_or_failed` | Newest drill for this Maku version and hardening hash passed within `drills.maxAge` (`168h`; a newer failure hides an older pass) | Broker drill reports ([drills](#hardening-drills)) |
+| `drill_stale_or_failed` | Newest drill for this hardening configuration hash passed within `drills.maxAge` (`168h`; a newer failure hides an older pass) | Broker drill reports ([drills](#hardening-drills)) |
 | `demo_profile` | Not the laptop demo | Live config |
 
 Any unreadable fact fails closed (`error`). Every 5 minutes the leader updates `maku_factory_hardening_ready{repository}` and `maku_factory_hardening_missing{repository,missing}` (never read back as authority). Operators in the admin group query `GET /v1/hardening/readiness` for `{repository, hardened, missing, drill}`, while the Evidence page shows repository readers only `hardened` / `not hardened` / `error`, sharing a 60-second per-repository cache with the API route (bypassed by coordination admission).

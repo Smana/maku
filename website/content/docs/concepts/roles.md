@@ -70,22 +70,47 @@ For platform owners. A run calls one model and, with a room, the room's tools:
 | The `room_*` tools, for a run with a room | The broker checks the run's token and each tool's role permissions; the reviewer cannot read the implementer's transcript |
 | `skill_load`, for run skills | Available only to `implementer`, `tester` and `reviewer` runs (never `triager`, `scoper`, `judge` or `publisher`). The broker serves only default-branch skills pinned for that run's role and not stopped; the scoper sees only pinned skill names and descriptions in its brief, as data, and never loads `SKILL.md` ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
 
+## Custom read-only roles {#custom-roles}
+
+A platform team can add its own roles beside the built-in ones, such as a security reviewer or a
+docs checker, with the `Factory`'s `roles` map ([config]({{< relref "/docs/reference/config.md" >}})):
+
+```yaml
+roles:
+  security-reviewer:
+    capability: read            # read-only token, as the reviewer's
+    model: tier-frontier        # optional
+    brief: roles/security-reviewer.md
+workflows:
+  careful-sec:
+    budget: frontier
+    stages:
+      - {role: implementer, stall: true}
+      - {role: reviewer, maxRounds: 2}
+      - {role: security-reviewer}
+```
+
+A custom role binds the `read` capability only: `tests` and `write` stay with the built-in tester and
+implementer. Its brief is a file under the factory's configuration directory, at most 16 KiB. A
+repository narrows which workflows it offers; `maku workflow dry-run <name> --file def.yaml`
+replays a workflow over recent ended tasks and estimates its cost before you ship it.
+
 ## A task's life {#lifecycle}
 
 You see a task's phase in its room (the task's live log), with `maku status <room>`, and in `kubectl get tasks`. The diagram keeps the main path; [The factory]({{< relref "/docs/concepts/factory.md" >}}) documents every transition.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Received: factory/ready, Slack, API, RunLore
+  [*] --> Received: factory/ready, hand-off, New task, Slack, routine, RunLore
   Received --> Implementing: triaged
   Implementing --> Escalated: the run cannot finish
-  Escalated --> Implementing: /factory retry
+  Escalated --> Implementing: retry, or step up (Run again deeper)
   Implementing --> Reviewing: PR opened, judge met
   Reviewing --> Implementing: changes
   Reviewing --> AwaitingCI: reviewer approves
   AwaitingCI --> AutoMerging: live policy, every check holds
   AwaitingCI --> AwaitingHuman: hand-off
-  AwaitingHuman --> Done: approved merge
+  AwaitingHuman --> Done: maintainer approves the head
   AutoMerging --> Verifying: merged
   Verifying --> Done: main green
   Verifying --> Reverted: main red
@@ -96,6 +121,8 @@ stateDiagram-v2
 What the diagram leaves out:
 
 - Intake can **reject** a task: its issue is too long, or the day's task cap is reached.
-- A run that cannot finish **escalates** to you (a question, a split, a spent budget); `/factory retry` resumes it.
+- A run that cannot finish **escalates** to you (a question, a split, a spent budget); `/factory retry` resumes it, and a verified failure can **step up** once to a deeper workflow.
+- A `plan-first` task stops after the scoper at the **plan gate** until someone approves, revises or splits its plan.
+- A maintainer who approves the head while the reviewer still runs stops that reviewer (`approved_early`): the approval is the decision.
 - After a merge by the gate, the task checks that `main` stays green, and reverts if it turns red. A merge you approved is never reverted automatically.
 - `factory/stop` or the kill switch stops any open task.

@@ -1,11 +1,23 @@
 ---
 title: "Learning reference"
 weight: 115
-description: "Chart and broker configuration, /factory remember and /factory forget grammar, run-skill validation rules, recommendations, HTTP routes, database tables, codify, CLI commands, and Prometheus metrics for repository lessons and run skills."
+description: "Repository lessons and run skills: configuration, the lesson lifecycle and recall, /factory remember and forget, codify, run-skill validation, recommendations, HTTP routes, tables, CLI commands and metrics."
 diataxis: reference
 ---
 
 Reference for repository lessons and run skills (`internal/lessons`, `internal/skills`, `internal/skillrec`, `internal/store/lessons.go`, `internal/store/skills.go`, `internal/store/taskevidence.go`, `internal/store/skillrecs.go`, `internal/bridgeapi/lessons.go`, `internal/bridgeapi/skills.go`, `internal/bridgeapi/evidence.go`, `internal/humanapi/lessons.go`, `internal/humanapi/skills.go`, `internal/humanapi/skillrecs.go`, `internal/factory/codify/`, `internal/factory/api/lessons.go`, `internal/factory/api/skills.go`, `internal/metrics/metrics.go`). For walkthroughs, see [Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}) and [Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}}).
+
+```mermaid
+flowchart LR
+  teach["/factory remember,<br/>maku learning teach,<br/>Learning page"] --> lesson[("lesson L-n<br/>broker Postgres")]
+  lesson -->|"recall at run start:<br/>≤ 8 lessons, ≤ 2 KiB"| brief["implementer and<br/>reviewer briefs"]
+  brief --> pr["PR footer<br/>Agent-Lessons: L-n"]
+  lesson -->|"recalled 10+ times,<br/>21 days, no not-relevant vote"| codify["codify: steering-note PR"]
+  codify -->|"merged"| steer["steering note<br/>(lesson codified)"]
+```
+
+A task started with `maku start --without-lessons` (`spec.learning.withoutRecall: true`) recalls no
+lesson into any of its runs.
 
 ## Configuration
 
@@ -31,6 +43,21 @@ Reference for repository lessons and run skills (`internal/lessons`, `internal/s
 | Run & PR provenance | Reconciler sets `AgentRun` annotation `agents.ogenki.io/lessons` (comma-joined `L-<n>` IDs, CREATE-only in admission); `runctl` injects `AGENT_LESSONS`; `pr_footer.py` appends `Agent-Lessons: L-12, L-15` |
 | States | `active`, `proposed`, `stopped`, `suspended`, `dormant`, `codified`, `dismissed` |
 | Actions | `teach`, `accept`, `edit`, `stop`, `resume`, `not_relevant`, `dismiss`, `codify`, `suspend`, `dormant` |
+
+```mermaid
+stateDiagram-v2
+  [*] --> active: taught
+  [*] --> proposed: proposed
+  proposed --> active: accept
+  proposed --> dismissed: dismiss
+  active --> stopped: stop, /factory forget
+  active --> suspended: 3 not-relevant votes
+  active --> dormant: unused 90 days
+  stopped --> active: resume
+  suspended --> active: resume
+  dormant --> active: resume
+  active --> codified: steering PR merged
+```
 
 ## Comment command grammar
 

@@ -12,7 +12,7 @@ Version floors, multi-install cluster rules, generated directory layout and CLI 
 | Piece | Floor |
 |---|---|
 | Kubernetes | 1.30 (the ValidatingAdmissionPolicies), tested on the three latest minors |
-| Postgres | 16 |
+| Postgres | 16. An external server is prepared with `maku db bootstrap`: the three roles, the database, and the three DSN Secrets ([CLI]({{< relref "/docs/reference/cli.md" >}})) |
 | GitHub | GitHub.com, or GHES 3.14 |
 | Helm | 3.15. Helm 3.14 assumes Kubernetes 1.29 when it renders offline, so its `helm template` needs `--kube-version` |
 | Flux | 2.4 |
@@ -75,12 +75,23 @@ For a `Factory` without `mergeDefaults`, `--merge-defaults=false` writes the fou
 
 ## Preflight CLI permissions and checks
 
+```mermaid
+flowchart LR
+  cli["maku preflight"] -->|"creates a Job<br/>from the release's CronJob"| job["preflight Job<br/>in-cluster checks"]
+  job -->|"report in its log"| cli
+  cli -->|"from your machine"| outside["outside checks:<br/>web and Slack hosts"]
+  cli --> table["one table by seam,<br/>exit 0, 1 (fail) or 2"]
+```
+
+
 It adds the checks that only your machine can make, the `cli` rows of the table below: each hostname
 of the web and Slack routes resolves, the web host is oauth2-proxy's and serves `/.well-known/maku`
 through it, and the Slack host answers `POST /slack/events` only. `--no-outside` skips them. It exits 1
 on a fail, and 2 when the release renders no preflight or the Job leaves no report. Your kubeconfig
 needs, in the namespace, `get` and `list` on CronJobs, `create`, `get` and `delete` on Jobs, `list` on
 Pods, `get` on `pods/log`, and `get` on HTTPRoutes and Ingresses ([CLI]({{< relref "/docs/use/interfaces/cli.md" >}})).
+
+Before a change to a repository's factory files merges, `maku repo lint` checks them offline (the same lint the `maku/config` status posts), and editors validate them against the JSON Schemas the docs site serves ([editor schemas]({{< relref "/docs/reference/config.md#editor-schemas-and-offline-lint" >}})).
 
 For one repository, `maku repo check owner/name` asks the factory for its `apps`, `merge-gate` and
 `private-code` rows alone (`GET /preflight?repository=owner/name`), and adds the repository's fence

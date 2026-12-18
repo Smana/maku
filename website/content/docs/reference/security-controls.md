@@ -217,7 +217,7 @@ With the run controller, the `maku` chart's `networkPolicies.mode` decides what 
 
 In `kubernetes` mode the runs namespace is default-deny in both directions, and the broker, the run
 controller and the egress proxy each have their own default-deny NetworkPolicy with one allow per
-flow. The factory's and the Slack App's egress policies ship in `networkPolicies.factory` and `maku-slack` (v0.48.0+).
+flow. The factory's and the Slack App's egress policies ship in `networkPolicies.factory` and `maku-slack`.
 
 **The egress proxy** is a CONNECT-only forward proxy: `runController.image` run with
 `egress-proxy`, in the release namespace (only the run controller may create pods in the runs
@@ -250,7 +250,7 @@ namespace). Its guarantees:
   `proxy.golang.org` redirects large module zips and toolchains: a run with that profile reaches any
   public Cloud Storage object. GitHub Actions job logs redirect to Azure blob storage
   (`productionresultssa*.blob.core.windows.net`), which no profile opens; the harness's `gh` says so
-  instead of waiting on the refusal, and a server-side read is tracked in maku#804.
+  instead of waiting on the refusal.
 - **No private address.** It refuses an IP literal, and a name that resolves to any loopback,
   private, link-local, CGNAT, NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), IPv4-compatible (`::/96`)
   or `privateCIDRs` address. It dials the address it checked, never the name again. Its own
@@ -519,7 +519,7 @@ docker buildx imagetools inspect "$IMAGE" --format '{{ json .SBOM }}'        # S
 docker buildx imagetools inspect "$IMAGE" --format '{{ json .Provenance }}'  # SLSA provenance
 ```
 
-Releases and pre-releases before v0.30.0 carry the `Smana/agent-platform` identity, so each regexp
+Older releases and pre-releases carry the `Smana/agent-platform` identity, so each regexp
 accepts both repository names.
 
 **PR pre-releases are not release-grade: they run unreviewed branch code. Use them for integration

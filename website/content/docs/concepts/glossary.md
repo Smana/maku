@@ -34,16 +34,16 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | Term | Meaning |
 |---|---|
 | **Task** | One labelled issue's lifecycle (`Task` CR in `maku.ogenki.io`, [reference]({{< relref "/docs/reference/task-crd.md" >}})): its room, runs, pull request, verdict and narration |
-| **Trigger** | What starts or stops work: `factory/ready`, `factory/stop`, `factory/revert`, `/factory retry`, `/factory split`, a schedule, a RunLore finding, or a sponsored API call |
+| **Trigger** | What starts or stops work: `factory/ready`, `factory/stop`, `factory/revert`, `/factory retry`, `/factory split`, a hand-off from a coding agent, the web UI's **New task** or Slack, a routine (on its cron or an event), a RunLore finding, or a sponsored API call |
 | **Triage** | Picks a task's workflow, template and tier once at intake ([Triage]({{< relref "/docs/concepts/factory.md#triage-tiers-templates-classes" >}})) |
 | **Tier** | `light`, `standard` or `frontier`: a run's logical model alias (`tier-*`), deadline and budget, fixed per run |
 | **Workflow** | Which roles work on a task (`template` names the ordered list): `quick` (implementer), `standard` (implementer + reviewer, default), `careful` (scoped first, judged before review), or `none` (adopted PR); see [shipped workflows]({{< relref "/docs/concepts/factory.md#the-shipped-workflows" >}}) |
-| **Budget** | Token or USD cap enforced outside the sandbox per run, task, day and person ([Budgets]({{< relref "/docs/concepts/factory.md#budgets" >}})) |
+| **Budget** | The cap enforced outside the sandbox per run, task, day and person. Dollars bind whenever the run is priced; a token cap binds only an unpriced run ([Budgets]({{< relref "/docs/reference/budgets.md" >}})) |
 | **Policy** | One bounded merge rule (`docs-links`, `dead-links`, or one you define); no matching policy hands the pull request to a maintainer |
 | **Merge gate** | Decides whether an agent PR merges itself (`maku/merge-gate`): each bound policy is `live` (merges when checks hold), **shadow** (decided identically without merging), or `disabled` |
 | **Oracle class** | Class backed by a deterministic detector (`dead-links`) whose holdout check proves the PR fixed that exact finding |
 | **Held command** | A maintainer's slash command posted before the task reached the phase it applies in: kept in `status.held`, answered, and applied once when the task gets there ([Commands posted early]({{< relref "/docs/concepts/factory.md#commands-posted-early-and-input-that-is-not-acted-on" >}})) |
-| **Split** | Breaking a broad task into bounded child tasks proposed by the scoper and approved with `/factory split` |
+| **Split** | Breaking a broad task into bounded parts proposed by the scoper and approved with `/factory split`, **Split** on the plan card, or `maku split accept`. Parts run one at a time, or two at once with `split.parallel: 2` when their declared files do not overlap |
 | **Project** | A GitHub umbrella issue and every issue below it, mirrored as a `Project` object and shown on `/projects` with progress, what needs you, pull requests and cost. It groups tasks and starts none ([Projects]({{< relref "/docs/concepts/projects.md" >}})) |
 | **Kill switch** | `agent-factory-stop` ConfigMap or `factory/stop` on the control issue: pauses intake and revokes active runs |
 | **Narration** | Progress and status comments posted from the factory's outbox onto the issue and pull request |
@@ -52,6 +52,37 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Progress note** | A run's one-line status update (`room_progress`, [API]({{< relref "/docs/reference/api.md" >}}), ≤ 280 characters, at most once a minute) |
 | **Lesson** | A repository rule a maintainer taught once (`L-<n>`, `/factory remember`), recalled into the next implementer and reviewer runs' briefs ([Repository lessons]({{< relref "/docs/use/learning/lessons.md" >}})) |
 | **Run skill** | An Agent Skill under `.agents/skills/<name>/SKILL.md` pinned from the default branch at run creation, opted in via `metadata.maku-roles`, loaded on demand through `skill_load`, and stoppable immediately by a maintainer ([Skills for task runs]({{< relref "/docs/use/learning/skills.md" >}})) |
+
+### Workflow, cost and merge
+
+| Term | Meaning |
+|---|---|
+| **Outcome** | What a task delivers: `change` (a pull request, the default), `plan-first` (a plan you approve before any code), `review` (a person's pull request reviewed, `factory/review`) or `report` (findings posted on the issue) |
+| <span id="plan-gate"></span>**Plan gate** | A `plan-first` task's stop after the scoper: it posts a plan and waits for **approve**, **revise** (once, with one comment) or **split** |
+| **Whole plan** | Every issue of a multi-issue hand-off filed at once, in dependency order. A task with `dependsOn` waits (`Waits for #N`) until each dependency's pull request merges |
+| **Workflow card** | The room's, issue's and Slack's summary of a task before its first run: the workflow, **Will run** (the stages, those already run ticked), the cost ceiling, and how the workflow was chosen |
+| **Step-up** | A stalled or over-budget task run once more on the next workflow of its ladder (`quick` → `standard` → `careful`), costed at that workflow's ceiling. **Run again deeper** (web, Slack) or `maku retry --deeper` asks for it by hand |
+| <span id="wrap-up"></span>**Wrap-up** | The one message a run gets at 80 % of its binding cap: commit, push and open the pull request now |
+| <span id="saved-stop"></span>**Saved stop** | A run stopped by its own cap with its work pushed to the task's branch. A retry continues from that branch; after two budget stops the factory advises a split |
+| **Correctness signal** | What checked a pull request's meaning (the reviewer, a holdout check, an oracle), named on every policy, decision and merge line. A policy with none says `nothing` |
+| <span id="approval-reuse"></span>**Approval reuse** | A maintainer's approval of head A carried to a later head B without a new review, when deterministic rules hold: B descends from A, B changed only files A already changed (or only CI-fix paths), within a line cap and a push cap (`merge.approvalReuse`) |
+| **`maku/config` check** | The commit status the factory posts on a pull request that changes factory files (`.github/agent-factory.yaml`, steering notes, upkeep prompts…), after linting them as `maku repo lint` does. `merge.configCheck: required` posts it on every head so a ruleset can require it |
+| **Evidence comment** | One pull-request comment per head with what the factory knows about it: the reviewer's verdict, the sandbox checks and the screenshots, edited in place as they arrive |
+| <span id="finish-line"></span>**Finish line** | How a task's pull request ended up merged, recorded as its **merge path** (`status.pullRequest.mergePath`): `auto` (the merger, on the policy's own conditions), `approved` (the merger, on a maintainer's approval), `human` (a person merged an approved head), `by_hand` (a path the gate never merges), `bypass` (merged with no approval) or `agent`. `maku stages` counts merges by path and the share of spend that never merged |
+| **Merge path** | See **Finish line** |
+| **Demotion** | A live merge policy dropped back to shadow because a merged change relaxed it. It stays in shadow across restarts until promoted again |
+| **Routine** | A recurring piece of upkeep (`Routine` CR, [reference]({{< relref "/docs/reference/routine-crd.md" >}})) a repository binds: it runs on a cron, on an event (`defaultBranchRed`, `runlore`) or by hand, on its own daily budget, and pauses itself when its pull requests stop merging |
+
+### On the room page
+
+| Term | Meaning |
+|---|---|
+| <span id="now-band"></span>**Now band** | The tinted block under a room's title: the room's state, what the agent is doing now, what the room waits on (**Next**), the budget meter, the merge mode, `Needs you · N` and **Stop** |
+| <span id="run-view"></span>**Run view** | A room narrowed to one run: click its node on the rail and the page shows that run's events and screenshots under an **All runs** bar, at `#run=<id>` |
+| **Narrative / Activity** | The transcript's two readings: Narrative (the default) folds each step to one line and leaves out plumbing; Activity opens everything |
+| <span id="steer-now"></span>**Steer now** | A collaborator's note delivered to a factory-driven run at its next step, without taking the driver token (at most 1 KiB, 10 per run) |
+| **Steer link draft** | What a coding agent returns when you ask it to steer a run: a link to the room with the composer filled in, kept 10 minutes for you alone. You read it and press **Steer now** yourself |
+| <span id="blockresult"></span>**BlockResult** | The shape of every answer from Maku's MCP tools: a short Markdown block written for you (`audience: user`), plus at most one sentence telling the coding agent what to do next (`audience: assistant`). Refusals and rate limits come back the same way, from one catalogue of plain sentences |
 
 ### Rooms and runs
 

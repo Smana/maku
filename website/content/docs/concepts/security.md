@@ -155,11 +155,42 @@ Run confinement is controlled by `maku.networkPolicies.mode` ([network policies 
 - **`kubernetes`** pairs default-deny `networking.k8s.io/v1` `NetworkPolicy` rules with a `CONNECT`-only forward `egress-proxy` rooted in the immutable `maku.ogenki.io/egress` pod annotation; before starting any run, the run-controller's preflight proves that the CNI denies unallowed egress. DNS to cluster DNS remains open in `kubernetes` mode, leaving DNS tunnelling as its documented residual.
 - **`none`** applies no network confinement and surfaces `network_policy_none` on the install banner.
 
+```mermaid
+flowchart LR
+  create["run pod created<br/>egress + install set annotated"] --> install["install phase<br/>toolchains, hooks, prefetch"]
+  install -->|"harness: POST /v1/close-install"| closed["install set closed<br/>(annotation, one-way)"]
+  install -->|"deadline passes"| closed
+  closed --> agent["agent phase:<br/>git, GitHub API, allow-lists, model"]
+  agent -.->|"release or install host"| refuse["refused install_closed"]
+```
+
+**The install set closes one way.** A run's toolchains, check hooks and dependency prefetch install
+before the agent starts, through the install set: GitHub's release hosts, hook registries and any
+`kind: install` allow-list. The harness then closes the set, or its deadline does; the proxy records
+the close on the pod, and the run-pod admission policy refuses any change that would reopen it. After
+the close, the `github` allow-list is git and the API only.
+
 GitHub's release and raw hosts are off every run allow-list: check-enabled runs open them only while installing pinned tools, then close them at the egress proxy before starting the agent (`egress_install_open` on failure; later attempts log `install_closed` and alert `MakuEgressInstallClosedRefusal`). Residuals: `git clone` of public `github.com` repos, requested package allow-lists, and install hosts staying open for the full run in `cilium` mode ([network modes]({{< relref "/docs/reference/security-controls.md#the-run-paths-network-modes" >}})).
 
 In `gateway` model mode (the production default), no provider API key enters the runs namespace: each run receives a projected ServiceAccount token scoped to `<prefix>.<dataClass>.<alias>` for the run's deadline plus 10 minutes, verified offline by `agentgateway` ([the run's model credential]({{< relref "/docs/reference/security-controls.md#the-runs-model-credential" >}})). Run pods themselves are gated by an in-tree `ValidatingAdmissionPolicy`, `restricted` Pod Security, digest-pinned image repositories and a `runs` `ResourceQuota` ([the run pod's admission]({{< relref "/docs/reference/security-controls.md#the-run-pods-admission" >}})).
 
 With [cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}) on, a matching run holds another projected token, scoped to `<audiencePrefix>.<role>.<class>` for the tools gateway only. The run-pod policy admits that audience only on the configured roles, and the run's network policy opens the gateway's pods on the configured port and nothing else. The token is mounted in the harness alone.
+
+## MCP guardrails {#mcp-guardrails}
+
+The humans' MCP server (`POST /mcp`, reached through `maku mcp` or a direct connection) is the path
+a local coding agent uses, so it is bounded as an agent's path:
+
+- **Only two clients drive it for a person:** the `maku` CLI's token and the direct connection's
+  OAuth token; any other token is refused (`mcp_needs_maku`). A sponsored principal's token is the third
+  door, bound to its own repositories and caps.
+- **It never decides.** No tool approves, steers a live run, or moves the driver token. `steer`
+  answers with a one-time link that a person opens and sends from the web UI.
+- **Bounded:** one JSON-RPC message of at most 128 KiB per request, and 10 requests a second (burst
+  20) per principal; a refused tool call answers as a [BlockResult]({{< relref "/docs/concepts/glossary.md#blockresult" >}}),
+  so the agent shows the reason instead of retrying.
+- **Every call is observed:** one span and one count per tool call (`maku_mcp_*`), carrying the
+  tool and its outcome, never its arguments.
 
 ## The opt-in browser
 
