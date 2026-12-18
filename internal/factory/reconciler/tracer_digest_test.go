@@ -41,7 +41,7 @@ func publishedAs(t *testing.T, typ hardening.OutputType, asked any, id string) (
 	}
 	switch o := p.(type) {
 	case hardening.PRPayload:
-		return o.Title, hardening.WithFooter(o.Body, hardening.Provenance{Room: "3buqdlot", Run: rid(0), Role: "implementer", Output: id})
+		return o.Title, hardening.PRBody(o.Body, "3buqdlot", cfg().RoomsURL, hardening.Provenance{Room: "3buqdlot", Run: rid(0), Role: "implementer", Output: id})
 	case hardening.CommentPayload:
 		return "", hardening.WithMarker(o.Body, id)
 	}
@@ -186,6 +186,19 @@ func TestTracer(t *testing.T) {
 			appliedWith(g, asked)
 			title, body := publishedAs(t, hardening.PR, asked, prOut)
 			g.f.SetPR(forge.PR{Number: 12, NodeID: prNode, URL: prURL, State: "OPEN", Author: agents, Title: title, Body: body})
+		}, nil},
+		// Live on gcp-0 (room kxu2tiop): the applier writes its ## Try it facts between the model's
+		// text and the footer (#774), and the pull request GitHub holds is exactly that.
+		"the applied pull request as GitHub holds it, with the factory's facts": {func(_ *testing.T, g *rig) {
+			appliedAll(g, rid(0))
+			raw, _ := json.Marshal(prAsked)
+			p, _ := hardening.Published(hardening.PR, raw, 7)
+			pr := p.(hardening.PRPayload)
+			body := pr.Body + "\n\n## Try it\n\n" +
+				"- `maku checkout 3buqdlot` checks this branch out into a new worktree, beside your checkout.\n" +
+				"- The room, with every step the agents took: " + g.r.Cfg.Current().RoomsURL + "/r/3buqdlot\n\n" +
+				hardening.Footer(hardening.Provenance{Room: "3buqdlot", Run: rid(0), Role: "implementer", Output: prOut}) + "\n"
+			g.f.SetPR(forge.PR{Number: 12, NodeID: prNode, URL: prURL, State: "OPEN", Author: agents, Title: pr.Title, Body: body})
 		}, nil},
 		"a label added outside its request": {func(_ *testing.T, g *rig) {
 			in := now.Add(-5 * time.Minute)

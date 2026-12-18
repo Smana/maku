@@ -72,6 +72,35 @@ func githubURL(v string) bool {
 	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil
 }
 
+// PRText is a pull request body as the factory publishes it, above its footer: the model's body,
+// then the facts the factory owns (developer review gap 6: how to check the branch of room out, and
+// the room at roomsURL when set), neutralised as WithFooter neutralises them. The applier publishes
+// PRBody and the tracer compares what GitHub holds with PRText, so the two never disagree on the
+// text an applied pull request carries.
+func PRText(body, room, roomsURL string) string {
+	return strings.TrimRight(Neutralise(prText(body, room, roomsURL)), " \t\n")
+}
+
+// PRBody is PRText with the provenance footer as its last paragraph: what the applier writes.
+func PRBody(body, room, roomsURL string, p Provenance) string {
+	return WithFooter(prText(body, room, roomsURL), p)
+}
+
+// prText is body, then the facts block, before neutralising.
+func prText(body, room, roomsURL string) string {
+	text := strings.TrimRight(body, " \t\r\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	var b strings.Builder
+	b.WriteString(text)
+	b.WriteString("## Try it\n\n- `maku checkout " + room + "` checks this branch out into a new worktree, beside your checkout.\n")
+	if u := strings.TrimSuffix(roomsURL, "/"); u != "" {
+		b.WriteString("- The room, with every step the agents took: " + u + "/r/" + room + "\n")
+	}
+	return b.String()
+}
+
 // WithFooter is body as the factory publishes it: neutralised, then the footer as its last
 // paragraph, always. The factory writes the whole body, so nothing already in it is kept as a
 // footer: a copy of the real one is marked like any other forged line.

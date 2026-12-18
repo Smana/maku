@@ -57,6 +57,8 @@ type outputLedger struct {
 	waiting  map[string]bool
 	refused  map[string]string
 	ownIssue int
+	// room and roomsURL are what the facts block of the task's pull request names (hardening.PRText).
+	room, roomsURL string
 }
 
 // taskOutputs reads every run's requests and answers from t's room, from its first run's start.
@@ -165,7 +167,8 @@ func normal(s string) string { return strings.TrimRight(strings.ReplaceAll(s, "\
 // traces reports whether an observed agents-App write is exactly what the factory applied, so a
 // direct edit of an applied object is never laundered as traced:
 //   - a pull request: its footer names the newest applied pr output on it, and its title and body
-//     above the footer are that output's, as published;
+//     above the footer are that output's, as published: the model's body, then the factory's facts
+//     (hardening.PRText, as the applier writes it);
 //   - a comment: it ends with an applied comment output's marker, on its URL, and its body is that
 //     output's, as published;
 //   - labels: each label one of an applied request's on the same pull request, added between that
@@ -183,7 +186,7 @@ func (l outputLedger) traces(o observed) bool {
 		_, p := l.anchor(o)
 		pr, ok := p.(hardening.PRPayload)
 		text, _ := hardening.SplitFooter(o.raw)
-		return ok && sameTitle(o, pr) && text == normal(hardening.Neutralise(pr.Body))
+		return ok && sameTitle(o, pr) && text == normal(hardening.PRText(pr.Body, l.room, l.roomsURL))
 	case hardening.Comment:
 		id, p := l.anchor(o)
 		c, ok := p.(hardening.CommentPayload)

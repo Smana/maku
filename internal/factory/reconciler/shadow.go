@@ -152,6 +152,7 @@ func (r *Reconciler) shadowRun(ctx context.Context, cfg *config.Config, t *v1alp
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}
+		l.room, l.roomsURL = t.Room(), cfg.RoomsURL
 		ledger = l
 	}
 	var n hardening.Counts
