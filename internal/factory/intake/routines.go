@@ -275,6 +275,9 @@ func (s *Scheduler) tickRoutines(ctx context.Context, cfg *config.Config, rc *co
 		if !hasResolved {
 			cronExpr = b.Cron
 		}
+		if cronExpr == "" {
+			continue
+		}
 		now := s.Now().UTC()
 		slot, ok := LastSlot(cronExpr, now)
 		if !ok || now.Sub(slot) > time.Hour {
@@ -435,7 +438,7 @@ func (s *Scheduler) tickRoutines(ctx context.Context, cfg *config.Config, rc *co
 				}
 			}
 
-			tk := s.buildRoutineTask(cfg, rc, &rr, rr.Mode, taskName, key, "system:scheduler", res, loaded)
+			tk := s.buildRoutineTask(cfg, rc, &rr, rr.Mode, v1alpha1.RoutineTriggerCron, taskName, key, "system:scheduler", res, loaded)
 			if err := s.Client.Create(ctx, tk); err != nil && !apierrors.IsAlreadyExists(err) {
 				return err
 			}
@@ -446,6 +449,7 @@ func (s *Scheduler) tickRoutines(ctx context.Context, cfg *config.Config, rc *co
 			errs = append(errs, err)
 		}
 	}
+	errs = append(errs, s.tickDefaultBranchRed(ctx, cfg, rc, &tasks, stopped, owned)...)
 	return errs
 }
 
@@ -844,7 +848,7 @@ func isFindingsRefused(err error) bool {
 	return errors.Is(err, upkeep.ErrFindingsRefused) || errors.Is(err, ErrFindingsRefused)
 }
 
-func (s *Scheduler) buildRoutineTask(cfg *config.Config, rc *config.Repository, rr *config.ResolvedRoutine, mode, taskName, key, requestedBy string, res routineProbeResult, loaded upkeep.LoadedPrompt) *v1alpha1.Task {
+func (s *Scheduler) buildRoutineTask(cfg *config.Config, rc *config.Repository, rr *config.ResolvedRoutine, mode, trigger, taskName, key, requestedBy string, res routineProbeResult, loaded upkeep.LoadedPrompt) *v1alpha1.Task {
 	dataClass := cmp.Or(rr.DataClass, cfg.Defaults.DataClass)
 	textSum := sha256.Sum256([]byte(res.text))
 	promptSource := cmp.Or(loaded.Source, "routine")
@@ -883,6 +887,7 @@ func (s *Scheduler) buildRoutineTask(cfg *config.Config, rc *config.Repository, 
 			Routine: &v1alpha1.TaskRoutine{
 				Name:              rr.Name,
 				Mode:              mode,
+				Trigger:           trigger,
 				RoutineGeneration: routineGen,
 				PromptSource:      promptSource,
 				PromptSHA:         effectiveSHA,
@@ -1047,7 +1052,7 @@ func (s *Scheduler) TriggerManual(ctx context.Context, repo, name, modeOverride,
 		return nil, err
 	}
 
-	tk := s.buildRoutineTask(cfg, rc, &rr, effectiveMode, taskName, key, v1alpha1.Person(login), res, loaded)
+	tk := s.buildRoutineTask(cfg, rc, &rr, effectiveMode, v1alpha1.RoutineTriggerManual, taskName, key, v1alpha1.Person(login), res, loaded)
 	if err := s.Client.Create(ctx, tk); apierrors.IsAlreadyExists(err) {
 		var raced v1alpha1.Task
 		if rerr := reader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: taskName}, &raced); rerr != nil {

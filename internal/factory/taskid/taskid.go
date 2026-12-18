@@ -77,6 +77,16 @@ func ManualRoutineKey(repo, name, idempotencyKey string) string {
 	return fmt.Sprintf("routine:%s:%s:manual:%s", repo, name, idempotencyKey)
 }
 
+// DefaultBranchRedRoutineKey keys one defaultBranchRed routine firing per (repo, routine, first red head SHA) (D14).
+func DefaultBranchRedRoutineKey(repo, name, firstRedSHA string) string {
+	return fmt.Sprintf("routine:%s:%s:default-branch-red:%s", repo, name, firstRedSHA)
+}
+
+// RunloreRoutineKey keys a RunLore-triggered routine task for dedup while open (D15).
+func RunloreRoutineKey(repo, name, alert, resourceRef string) string {
+	return fmt.Sprintf("routine:%s:%s:runlore:%s:%s", repo, name, alert, resourceRef)
+}
+
 // CoordinationChildKey keys one generation of a coordination child (v4 MR2): one Task per parent,
 // child, plan version and generation, whatever replays. Generation 1 is a child's first.
 func CoordinationChildKey(parent, childID string, version, generation int) string {

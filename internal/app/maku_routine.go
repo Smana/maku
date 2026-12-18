@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	fconfig "github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/maku"
 	"github.com/Smana/maku/internal/roomview"
 )
@@ -70,13 +71,14 @@ func (r Maku) routineList(ctx context.Context, c maku.Client, args []string) err
 		return err
 	}
 	w := tabwriter.NewWriter(r.Out, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "REPO\tROUTINE\tMODE\tSTATE\tOPEN\tMERGE RATE\t$/MERGED\tNEXT RUN")
+	_, _ = fmt.Fprintln(w, "REPO\tROUTINE\tMODE\tSTATE\tON\tOPEN\tMERGE RATE\t$/MERGED\tNEXT RUN")
 	for _, ov := range list.Routines {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\t%s\n",
 			maku.OneLine(ov.Repository),
 			maku.OneLine(ov.Routine),
 			maku.OneLine(ov.Mode),
 			routineStateLabel(ov),
+			formatRoutineOnSummary(ov.On),
 			ov.OpenCount,
 			ov.MaxOpenPRs,
 			formatMergeRate(ov),
@@ -141,6 +143,14 @@ func (r Maku) routineStatus(ctx context.Context, c maku.Client, args []string) e
 	_, _ = fmt.Fprintf(w, "Workflow:\t%s\n", cmp.Or(maku.OneLine(d.Workflow), "—"))
 	_, _ = fmt.Fprintf(w, "Probe:\t%s\n", cmp.Or(maku.OneLine(d.ProbeKind), "none"))
 	_, _ = fmt.Fprintf(w, "Cron:\t%s\n", cmp.Or(maku.OneLine(d.Cron), "—"))
+	_, _ = fmt.Fprintf(w, "On:\t%s\n", formatRoutineOnSummary(d.On))
+	if d.LastEventTrigger != nil {
+		last := fmt.Sprintf("%s at %s", maku.OneLine(d.LastEventTrigger.Trigger), d.LastEventTrigger.At.UTC().Format(time.RFC3339))
+		if d.LastEventTrigger.Ref != "" {
+			last += " (" + maku.OneLine(d.LastEventTrigger.Ref) + ")"
+		}
+		_, _ = fmt.Fprintf(w, "Last Event:\t%s\n", last)
+	}
 	_, _ = fmt.Fprintf(w, "State:\t%s\n", routineStateLabel(d.RoutineOverview))
 	_, _ = fmt.Fprintf(w, "Breaker:\t%s\n", cmp.Or(maku.OneLine(d.BreakerState), "ok"))
 	_, _ = fmt.Fprintf(w, "Open PRs:\t%d/%d\n", d.OpenCount, d.MaxOpenPRs)
@@ -361,6 +371,25 @@ func formatNextRun(t *time.Time) string {
 		return "—"
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+func formatRoutineOnSummary(on []fconfig.RoutineTrigger) string {
+	if len(on) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(on))
+	for _, tr := range on {
+		switch {
+		case tr.DefaultBranchRed != nil:
+			parts = append(parts, "defaultBranchRed")
+		case tr.RunLore != nil:
+			parts = append(parts, "runlore")
+		}
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, ",")
 }
 
 func shortSHA(sha string) string {

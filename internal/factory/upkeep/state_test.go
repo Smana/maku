@@ -283,3 +283,40 @@ func TestStateStorePreservesPhase2Fields(t *testing.T) {
 		t.Fatalf("unknown future field lost: %+v", rtMap)
 	}
 }
+
+func TestStateStoreEventTriggersAndDefaultBranchRed(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	base := fake.NewClientBuilder().WithScheme(stateScheme()).Build()
+	st := &StateStore{Client: base, Namespace: "maku", Now: func() time.Time { return now }}
+
+	if err := st.RecordEventTrigger(t.Context(), "acme/app", "main-red", "default_branch_red", "1111", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateDefaultBranchRed(t.Context(), "acme/app", "main-red", &DefaultBranchRedState{
+		FirstRedSHA: "1111",
+		RedHeads:    []string{"1111", "2222"},
+		FiredSHA:    "1111",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Get(t.Context(), "acme/app", "main-red")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastEventTrigger == nil || got.LastEventTrigger.Trigger != "default_branch_red" || got.LastEventTrigger.Ref != "1111" {
+		t.Fatalf("unexpected LastEventTrigger: %+v", got.LastEventTrigger)
+	}
+	if got.DefaultBranchRed == nil || got.DefaultBranchRed.FirstRedSHA != "1111" || len(got.DefaultBranchRed.RedHeads) != 2 || got.DefaultBranchRed.FiredSHA != "1111" {
+		t.Fatalf("unexpected DefaultBranchRed: %+v", got.DefaultBranchRed)
+	}
+	if err := st.UpdateDefaultBranchRed(t.Context(), "acme/app", "main-red", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.Get(t.Context(), "acme/app", "main-red")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DefaultBranchRed != nil {
+		t.Fatalf("expected DefaultBranchRed cleared, got %+v", got.DefaultBranchRed)
+	}
+}

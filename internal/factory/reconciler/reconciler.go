@@ -284,7 +284,7 @@ type Reconciler struct {
 	// RoutineMetrics records per-routine outcomes and spend at task end (optional until
 	// fmetrics.Set implements it in Task 9; falls back to type-asserting Metrics).
 	RoutineMetrics interface {
-		RoutineRun(ctx context.Context, repository, routine, outcome string, usd float64)
+		RoutineRun(ctx context.Context, repository, routine, trigger, outcome string, usd float64)
 	}
 	// RoutineBreaker updates the rolling yield circuit breaker for routine tasks.
 	RoutineBreaker interface {
@@ -1220,7 +1220,7 @@ func (r *Reconciler) endTrace(ctx context.Context, t *v1alpha1.Task) {
 	}
 	tr := t.Status.Trace
 	err := r.Trace.Export(ctx, tracing.Task{TraceID: tr.TraceID, SpanID: tr.SpanID, TaskID: t.Name, Tier: t.Spec.Budget.Tier,
-		Phase: t.Status.Phase, Reason: t.Status.Reason, Start: t.CreationTimestamp.Time, End: end, Coordination: r.coordinationSpan(ctx, t)})
+		Phase: t.Status.Phase, Reason: t.Status.Reason, Trigger: routineTrigger(t), Start: t.CreationTimestamp.Time, End: end, Coordination: r.coordinationSpan(ctx, t)})
 	if err != nil {
 		if r.Now().Sub(end) >= spanGiveUp {
 			tr.ExportAbandoned = true

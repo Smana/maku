@@ -1543,7 +1543,7 @@ func (g *GitHub) CommitChecks(ctx context.Context, sha string) ([]Check, error) 
 		}
 		for _, cr := range res.CheckRuns {
 			out = append(out, Check{ID: cr.GetID(), Name: cr.GetName(), State: checkState(strings.ToUpper(cr.GetStatus()), strings.ToUpper(cr.GetConclusion())),
-				Conclusion: strings.ToUpper(cr.GetConclusion())})
+				Conclusion: strings.ToUpper(cr.GetConclusion()), URL: cr.GetHTMLURL()})
 		}
 		if resp.NextPage == 0 {
 			return out, nil

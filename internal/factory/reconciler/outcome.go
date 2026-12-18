@@ -264,9 +264,9 @@ func (r *Reconciler) count(ctx context.Context, cfg *config.Config, t *v1alpha1.
 	})
 	if t.Spec.Source.Kind == v1alpha1.SourceKindRoutine {
 		if rm := r.routineMetrics(); rm != nil {
-			name, repo := routineName(t), t.Spec.Repository
+			name, repo, trigger := routineName(t), t.Spec.Repository, routineTrigger(t)
 			record(ctx, func(ctx context.Context) {
-				rm.RoutineRun(ctx, repo, name, outcome, usd)
+				rm.RoutineRun(ctx, repo, name, trigger, outcome, usd)
 			})
 		}
 	}
@@ -274,14 +274,31 @@ func (r *Reconciler) count(ctx context.Context, cfg *config.Config, t *v1alpha1.
 	r.countCardHealth(ctx, t, outcome, micro)
 }
 
+func routineTrigger(t *v1alpha1.Task) string {
+	if t == nil || t.Spec.Source.Kind != v1alpha1.SourceKindRoutine {
+		return ""
+	}
+	if t.Spec.Routine != nil && t.Spec.Routine.Trigger != "" {
+		return t.Spec.Routine.Trigger
+	}
+	switch t.Spec.Source.RequestedBy {
+	case "system:scheduler":
+		return v1alpha1.RoutineTriggerCron
+	case "system:runlore":
+		return v1alpha1.RoutineTriggerRunLore
+	default:
+		return v1alpha1.RoutineTriggerManual
+	}
+}
+
 func (r *Reconciler) routineMetrics() interface {
-	RoutineRun(ctx context.Context, repository, routine, outcome string, usd float64)
+	RoutineRun(ctx context.Context, repository, routine, trigger, outcome string, usd float64)
 } {
 	if r.RoutineMetrics != nil {
 		return r.RoutineMetrics
 	}
 	if rm, ok := r.Metrics.(interface {
-		RoutineRun(ctx context.Context, repository, routine, outcome string, usd float64)
+		RoutineRun(ctx context.Context, repository, routine, trigger, outcome string, usd float64)
 	}); ok {
 		return rm
 	}

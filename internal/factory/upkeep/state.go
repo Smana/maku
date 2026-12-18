@@ -45,6 +45,20 @@ type BreakerEntry struct {
 	At      time.Time `json:"at"`
 }
 
+// EventTriggerRecord records the last event-driven trigger fire for a routine binding (D13-D15).
+type EventTriggerRecord struct {
+	Trigger string    `json:"trigger"`
+	Ref     string    `json:"ref,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// DefaultBranchRedState tracks consecutive failing default-branch heads for a defaultBranchRed trigger (D14).
+type DefaultBranchRedState struct {
+	FirstRedSHA string   `json:"firstRedSHA,omitempty"`
+	RedHeads    []string `json:"redHeads,omitempty"`
+	FiredSHA    string   `json:"firedSHA,omitempty"`
+}
+
 // RoutineState holds persisted operational state and rolling yield circuit breaker state for one
 // (repository, routine) pair, preserving any unknown future JSON fields.
 type RoutineState struct {
@@ -62,21 +76,27 @@ type RoutineState struct {
 	BreakerResetAt   *time.Time     `json:"breakerResetAt,omitempty"`
 	BreakerHistory   []BreakerEntry `json:"breakerHistory,omitempty"`
 
+	// Event trigger state (D13-D15).
+	LastEventTrigger *EventTriggerRecord    `json:"lastEventTrigger,omitempty"`
+	DefaultBranchRed *DefaultBranchRedState `json:"defaultBranchRed,omitempty"`
+
 	extra map[string]json.RawMessage
 }
 
 type routineStateAlias struct {
-	Paused           bool           `json:"paused,omitempty"`
-	PausedReason     string         `json:"pausedReason,omitempty"`
-	PausedBy         string         `json:"pausedBy,omitempty"`
-	PausedAt         *time.Time     `json:"pausedAt,omitempty"`
-	Skips            []SkipRecord   `json:"skips,omitempty"`
-	BreakerState     string         `json:"breakerState,omitempty"`
-	BreakerReason    string         `json:"breakerReason,omitempty"`
-	TrippedPromptSHA string         `json:"trippedPromptSHA,omitempty"`
-	TrippedAt        *time.Time     `json:"trippedAt,omitempty"`
-	BreakerResetAt   *time.Time     `json:"breakerResetAt,omitempty"`
-	BreakerHistory   []BreakerEntry `json:"breakerHistory,omitempty"`
+	Paused           bool                   `json:"paused,omitempty"`
+	PausedReason     string                 `json:"pausedReason,omitempty"`
+	PausedBy         string                 `json:"pausedBy,omitempty"`
+	PausedAt         *time.Time             `json:"pausedAt,omitempty"`
+	Skips            []SkipRecord           `json:"skips,omitempty"`
+	BreakerState     string                 `json:"breakerState,omitempty"`
+	BreakerReason    string                 `json:"breakerReason,omitempty"`
+	TrippedPromptSHA string                 `json:"trippedPromptSHA,omitempty"`
+	TrippedAt        *time.Time             `json:"trippedAt,omitempty"`
+	BreakerResetAt   *time.Time             `json:"breakerResetAt,omitempty"`
+	BreakerHistory   []BreakerEntry         `json:"breakerHistory,omitempty"`
+	LastEventTrigger *EventTriggerRecord    `json:"lastEventTrigger,omitempty"`
+	DefaultBranchRed *DefaultBranchRedState `json:"defaultBranchRed,omitempty"`
 }
 
 var knownRoutineStateKeys = map[string]bool{
@@ -91,6 +111,8 @@ var knownRoutineStateKeys = map[string]bool{
 	"trippedAt":        true,
 	"breakerResetAt":   true,
 	"breakerHistory":   true,
+	"lastEventTrigger": true,
+	"defaultBranchRed": true,
 }
 
 // UnmarshalJSON decodes RoutineState while retaining unknown future JSON fields.
@@ -118,6 +140,8 @@ func (s *RoutineState) UnmarshalJSON(data []byte) error {
 		TrippedAt:        alias.TrippedAt,
 		BreakerResetAt:   alias.BreakerResetAt,
 		BreakerHistory:   alias.BreakerHistory,
+		LastEventTrigger: alias.LastEventTrigger,
+		DefaultBranchRed: alias.DefaultBranchRed,
 	}
 	if len(raw) > 0 {
 		s.extra = raw
@@ -139,6 +163,8 @@ func (s RoutineState) MarshalJSON() ([]byte, error) {
 		TrippedAt:        s.TrippedAt,
 		BreakerResetAt:   s.BreakerResetAt,
 		BreakerHistory:   s.BreakerHistory,
+		LastEventTrigger: s.LastEventTrigger,
+		DefaultBranchRed: s.DefaultBranchRed,
 	}
 	if len(s.extra) == 0 {
 		return json.Marshal(alias)
@@ -174,6 +200,15 @@ func (s RoutineState) clone() RoutineState {
 	if s.BreakerResetAt != nil {
 		t := *s.BreakerResetAt
 		out.BreakerResetAt = &t
+	}
+	if s.LastEventTrigger != nil {
+		cp := *s.LastEventTrigger
+		out.LastEventTrigger = &cp
+	}
+	if s.DefaultBranchRed != nil {
+		cp := *s.DefaultBranchRed
+		cp.RedHeads = slices.Clone(s.DefaultBranchRed.RedHeads)
+		out.DefaultBranchRed = &cp
 	}
 	if len(s.extra) > 0 {
 		out.extra = maps.Clone(s.extra)
@@ -365,6 +400,56 @@ func (s *StateStore) RecordSkip(ctx context.Context, repo, routine, slotKey, rea
 		st.Skips = kept
 		return true
 	})
+}
+
+// RecordEventTrigger records the latest event-driven trigger firing for (repo, routine).
+func (s *StateStore) RecordEventTrigger(ctx context.Context, repo, routine, trigger, ref string, at time.Time) error {
+	if trigger == "" {
+		return errors.New("upkeep state: event trigger is required")
+	}
+	at = at.UTC()
+	return s.mutate(ctx, repo, routine, func(st *RoutineState, _ time.Time) bool {
+		if st.LastEventTrigger != nil &&
+			st.LastEventTrigger.Trigger == trigger &&
+			st.LastEventTrigger.Ref == ref &&
+			st.LastEventTrigger.At.Equal(at) {
+			return false
+		}
+		st.LastEventTrigger = &EventTriggerRecord{Trigger: trigger, Ref: ref, At: at}
+		return true
+	})
+}
+
+// UpdateDefaultBranchRed persists the defaultBranchRed streak state for (repo, routine).
+// A nil or empty next clears the persisted state.
+func (s *StateStore) UpdateDefaultBranchRed(ctx context.Context, repo, routine string, next *DefaultBranchRedState) error {
+	var normalized *DefaultBranchRedState
+	if next != nil && (next.FirstRedSHA != "" || len(next.RedHeads) > 0 || next.FiredSHA != "") {
+		normalized = &DefaultBranchRedState{
+			FirstRedSHA: next.FirstRedSHA,
+			RedHeads:    slices.Clone(next.RedHeads),
+			FiredSHA:    next.FiredSHA,
+		}
+	}
+	return s.mutate(ctx, repo, routine, func(st *RoutineState, _ time.Time) bool {
+		if defaultBranchRedEqual(st.DefaultBranchRed, normalized) {
+			return false
+		}
+		st.DefaultBranchRed = normalized
+		return true
+	})
+}
+
+func defaultBranchRedEqual(a, b *DefaultBranchRedState) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.FirstRedSHA == b.FirstRedSHA &&
+		a.FiredSHA == b.FiredSHA &&
+		slices.Equal(a.RedHeads, b.RedHeads)
 }
 
 // Mutate reads and updates (repo, routine)'s persisted RoutineState atomically using optimistic

@@ -168,6 +168,10 @@ func (r *Reconciler) inputTrust(ctx context.Context, cfg *config.Config, t *v1al
 	case v1alpha1.SourceKindRoutine:
 		it.Record(hardening.SourceFactory, hardening.Merged)
 		switch {
+		case t.Spec.Routine != nil && t.Spec.Routine.Trigger == v1alpha1.RoutineTriggerRunLore:
+			it.Record(hardening.SourceRunLore, hardening.SourceRunLore.Level())
+		case t.Spec.Routine != nil && t.Spec.Routine.Trigger == v1alpha1.RoutineTriggerDefaultBranchRed:
+			it.Record(hardening.SourceOwnCI, hardening.SourceOwnCI.Level())
 		case t.Spec.Source.Trust == "untrusted":
 			k, l, err := r.routineIssueTrust(ctx, cfg, t, pol)
 			if err != nil {

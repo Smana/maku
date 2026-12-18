@@ -506,6 +506,16 @@ spec:
                     maxLength: 64
                     pattern: ^[0-9a-f]{40,64}$
                     type: string
+                  trigger:
+                    description: 'Trigger records what fired this routine task: cron,
+                      manual, default_branch_red, or runlore.'
+                    enum:
+                    - cron
+                    - manual
+                    - default_branch_red
+                    - runlore
+                    maxLength: 32
+                    type: string
                 required:
                 - mode
                 - name

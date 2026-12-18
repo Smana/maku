@@ -306,7 +306,7 @@ func TestRoutinePRLabellingBriefAndOutcomeMetric(t *testing.T) {
 	// Advance clock past settleWindow to settle usage and fire count().
 	g.r.Now = func() time.Time { return now.Add(g.r.settleWindow(g.r.Cfg.Current())) }
 	_ = g.reconcile(t, rt.Name, 1)
-	if !slices.Contains(g.metrics.recorded, "routine_run Smana/cloud-native-ref doc-drift accepted 0") {
+	if !slices.Contains(g.metrics.recorded, "routine_run Smana/cloud-native-ref doc-drift cron accepted 0") {
 		t.Fatalf("recorded metrics missing routine_run: %v", g.metrics.recorded)
 	}
 }

@@ -73,6 +73,8 @@ type RunLore struct {
 	Now       func() time.Time
 	Errors    errorCounter
 	Log       *slog.Logger
+	// RoutineDispatcher routes findings to matching routine bindings before the default path (D15).
+	RoutineDispatcher RunLoreRoutineDispatcher
 
 	warnedAt atomic.Int64 // unix nanoseconds of the last unconfigured warning
 }
@@ -169,7 +171,26 @@ func (h *RunLore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "bad_finding"})
 		return
 	}
-	if (f.Verdict != "action_required" && f.Verdict != "action_suggested") || f.Confidence < cfg.RunLore.MinConfidence {
+	if f.Verdict != "action_required" && f.Verdict != "action_suggested" {
+		reply(w, http.StatusAccepted, map[string]any{"accepted": false, "reason": "below_threshold"})
+		return
+	}
+	if h.RoutineDispatcher != nil {
+		matched, code, body, err := h.RoutineDispatcher.DispatchRunLore(r.Context(), cfg, cfg.RunLoreRepository(), f)
+		if err != nil {
+			if h.Errors != nil {
+				h.Errors.IntakeError(fmetrics.WithRepository(r.Context(), cfg.RunLoreRepository()), "runlore")
+			}
+			h.log().Warn("runlore routine intake failed", "task", taskid.Name(taskid.RunloreKey(f.AlertName, f.ResourceRef)), "err", err)
+			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "intake_failed"})
+			return
+		}
+		if matched {
+			reply(w, code, body)
+			return
+		}
+	}
+	if f.Confidence < cfg.RunLore.MinConfidence {
 		reply(w, http.StatusAccepted, map[string]any{"accepted": false, "reason": "below_threshold"})
 		return
 	}

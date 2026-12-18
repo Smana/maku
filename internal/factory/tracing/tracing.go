@@ -53,8 +53,8 @@ func Traceparent(traceID, spanID string) string { return "00-" + traceID + "-" +
 
 // Task is one task's root span as the factory recorded it.
 type Task struct {
-	TraceID, SpanID, TaskID, Tier, Phase, Reason string
-	Start, End                                   time.Time
+	TraceID, SpanID, TaskID, Tier, Phase, Reason, Trigger string
+	Start, End                                            time.Time
 	// Coordination is a coordination parent's own data (v4 observability); nil for any other task.
 	Coordination *Coordination
 }
@@ -184,10 +184,17 @@ func record(tid trace.TraceID, sid trace.SpanID, t Task) (sdktrace.ReadOnlySpan,
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithResource(resource.NewSchemaless(attribute.String("service.name", "agent-factory"))))
 	cattrs, links := coordinationSpan(t.Coordination)
+	attrs := []attribute.KeyValue{
+		attribute.String("agent.task_id", t.TaskID),
+		attribute.String("agent.tier", t.Tier),
+		attribute.String("agent.task.phase", t.Phase),
+		attribute.String("agent.task.reason", spanReason(t.Reason)),
+	}
+	if t.Trigger != "" {
+		attrs = append(attrs, attribute.String("trigger", spanReason(t.Trigger)))
+	}
 	_, span := tp.Tracer("agent-factory").Start(context.Background(), "task", trace.WithTimestamp(t.Start),
-		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attribute.String("agent.task_id", t.TaskID),
-			attribute.String("agent.tier", t.Tier), attribute.String("agent.task.phase", t.Phase),
-			attribute.String("agent.task.reason", spanReason(t.Reason))), trace.WithAttributes(cattrs...), trace.WithLinks(links...))
+		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...), trace.WithAttributes(cattrs...), trace.WithLinks(links...))
 	span.End(trace.WithTimestamp(t.End))
 	if keep.span == nil {
 		return nil, errors.New("task span: not recorded")

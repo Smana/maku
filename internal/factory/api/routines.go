@@ -164,39 +164,41 @@ type RoutinePreviewResponse struct {
 
 // RoutineOverview summarizes one configured routine binding for GET /v1/routines.
 type RoutineOverview struct {
-	Repository        string                `json:"repository"`
-	Routine           string                `json:"routine"`
-	Description       string                `json:"description,omitempty"`
-	Mode              string                `json:"mode"`
-	Workflow          string                `json:"workflow,omitempty"`
-	DataClass         string                `json:"dataClass,omitempty"`
-	ProbeKind         string                `json:"probeKind,omitempty"`
-	Cron              string                `json:"cron,omitempty"`
-	Paused            bool                  `json:"paused"`
-	DeclarativePaused bool                  `json:"declarativePaused,omitempty"`
-	PausedReason      string                `json:"pausedReason,omitempty"`
-	PausedBy          string                `json:"pausedBy,omitempty"`
-	PausedAt          *time.Time            `json:"pausedAt,omitempty"`
-	MaxOpenPRs        int                   `json:"maxOpenPRs"`
-	MaxCostUSD        float64               `json:"maxCostUSD"`
-	Cooldown          string                `json:"cooldown,omitempty"`
-	Egress            []string              `json:"egress,omitempty"`
-	RepoPrompt        bool                  `json:"repoPrompt"`
-	UIWrite           bool                  `json:"uiWrite"`
-	DefinedIn         string                `json:"definedIn,omitempty"`
-	OpenCount         int                   `json:"openCount"`
-	NextRunAt         *time.Time            `json:"nextRunAt"`
-	Sparkline         []RoutineSparklineDay `json:"sparkline"`
-	RollingMerged     int                   `json:"rollingMerged"`
-	RollingClosed     int                   `json:"rollingClosed"`
-	RollingNoOp       int                   `json:"rollingNoOp"`
-	MergeRate         *float64              `json:"mergeRate"`
-	USDPerMerged      *float64              `json:"usdPerMerged"`
-	PromptEditURL     string                `json:"promptEditURL"`
-	PromptSHA         string                `json:"promptSHA,omitempty"`
-	Skill             string                `json:"skill,omitempty"`
-	BreakerState      string                `json:"breakerState"`
-	CanWrite          bool                  `json:"canWrite"`
+	Repository        string                     `json:"repository"`
+	Routine           string                     `json:"routine"`
+	Description       string                     `json:"description,omitempty"`
+	Mode              string                     `json:"mode"`
+	Workflow          string                     `json:"workflow,omitempty"`
+	DataClass         string                     `json:"dataClass,omitempty"`
+	ProbeKind         string                     `json:"probeKind,omitempty"`
+	Cron              string                     `json:"cron,omitempty"`
+	On                []config.RoutineTrigger    `json:"on,omitempty"`
+	LastEventTrigger  *upkeep.EventTriggerRecord `json:"lastEventTrigger,omitempty"`
+	Paused            bool                       `json:"paused"`
+	DeclarativePaused bool                       `json:"declarativePaused,omitempty"`
+	PausedReason      string                     `json:"pausedReason,omitempty"`
+	PausedBy          string                     `json:"pausedBy,omitempty"`
+	PausedAt          *time.Time                 `json:"pausedAt,omitempty"`
+	MaxOpenPRs        int                        `json:"maxOpenPRs"`
+	MaxCostUSD        float64                    `json:"maxCostUSD"`
+	Cooldown          string                     `json:"cooldown,omitempty"`
+	Egress            []string                   `json:"egress,omitempty"`
+	RepoPrompt        bool                       `json:"repoPrompt"`
+	UIWrite           bool                       `json:"uiWrite"`
+	DefinedIn         string                     `json:"definedIn,omitempty"`
+	OpenCount         int                        `json:"openCount"`
+	NextRunAt         *time.Time                 `json:"nextRunAt"`
+	Sparkline         []RoutineSparklineDay      `json:"sparkline"`
+	RollingMerged     int                        `json:"rollingMerged"`
+	RollingClosed     int                        `json:"rollingClosed"`
+	RollingNoOp       int                        `json:"rollingNoOp"`
+	MergeRate         *float64                   `json:"mergeRate"`
+	USDPerMerged      *float64                   `json:"usdPerMerged"`
+	PromptEditURL     string                     `json:"promptEditURL"`
+	PromptSHA         string                     `json:"promptSHA,omitempty"`
+	Skill             string                     `json:"skill,omitempty"`
+	BreakerState      string                     `json:"breakerState"`
+	CanWrite          bool                       `json:"canWrite"`
 }
 
 // RoutineTaskRun summarizes one recent Task created for a routine.
@@ -1469,6 +1471,8 @@ func buildRoutineOverview(cfg *config.Config, rc *config.Repository, rr config.R
 		DataClass:         rr.DataClass,
 		ProbeKind:         rr.Probe.Kind,
 		Cron:              rr.Cron,
+		On:                rr.On,
+		LastEventTrigger:  st.LastEventTrigger,
 		Paused:            paused,
 		DeclarativePaused: rr.Paused,
 		PausedReason:      pausedReason,
