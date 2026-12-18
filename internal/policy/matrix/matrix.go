@@ -38,12 +38,14 @@ func ParseRole(s string) Role {
 
 // Subject is who acts, with their standing in one room.
 type Subject struct {
-	Kind     envelope.ActorKind
-	ID       string
-	Role     Role
-	Approver bool // the room's approver flag
-	Driver   bool // holds the driver token
-	WebUI    bool // came through the web client, not a CLI token (ruling P18)
+	Kind         envelope.ActorKind
+	ID           string
+	Role         Role
+	Approver     bool // the room's approver flag
+	Driver       bool // holds the driver token
+	WebUI        bool // came through the web client, not a CLI token (ruling P18)
+	SignedChat   bool // the act came through a chat route whose proof verified as signed (v5 §3.1)
+	SystemHolder bool // the room's driver token is held by a system principal
 	// Sponsored marks a sponsored principal (R13): it reads, whatever else its kind is granted.
 	Sponsored bool
 }
@@ -57,6 +59,7 @@ const (
 	Chat          Action = "chat"
 	Queue         Action = "queue"
 	Steer         Action = "steer"
+	SteerNow      Action = "steer_now" // a person's note promoted on the system holder's fence (D1)
 	Interrupt     Action = "interrupt"
 	StartRun      Action = "start_run"
 	Decide        Action = "decide"
@@ -119,6 +122,8 @@ func Allowed(s Subject, a Action) bool {
 		return s.Role >= Collaborator || s.Driver
 	case Steer, Interrupt, PromoteQueued, DriverGive:
 		return s.Driver
+	case SteerNow:
+		return s.Role >= Collaborator && s.SystemHolder && (s.WebUI || s.SignedChat)
 	case StartRun:
 		return s.Driver || s.Role == Owner
 	case Decide:

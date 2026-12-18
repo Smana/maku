@@ -83,6 +83,7 @@ func TestCLITokensNeverSteerOrDecide(t *testing.T) {
 		{"owner driver", ownerDriver, Decide, false}, {"owner driver", ownerDriver, DriverGive, false},
 		{"owner driver", ownerDriver, DriverTake, false}, {"owner driver", ownerDriver, PromoteQueued, false},
 		{"collaborator", collab, DriverRequest, false},
+		{"collaborator sys-held", Subject{Kind: envelope.ActorHuman, ID: "human:x", Role: Collaborator, SystemHolder: true}, SteerNow, false},
 		{"owner driver", ownerDriver, Read, true}, {"owner driver", ownerDriver, Chat, true},
 		{"owner driver", ownerDriver, Queue, true}, {"owner driver", ownerDriver, Fork, true},
 	}
@@ -195,7 +196,7 @@ func TestIsAdmin(t *testing.T) {
 // reads, posts and queued messages (internal/bridgeapi/system.go), StartRun is the factory's
 // admission check (internal/factory/api/server.go). Fork, Invite and Close are the section 1 matrix's system grants, kept explicit.
 func TestASystemActorIsGrantedNothingByDefault(t *testing.T) {
-	all := []Action{Read, Chat, Queue, Steer, Interrupt, Decide, DriverRequest, DriverGive, DriverTake,
+	all := []Action{Read, Chat, Queue, Steer, SteerNow, Interrupt, Decide, DriverRequest, DriverGive, DriverTake,
 		PromoteQueued, RemoveQueued, StartRun, Fork, Invite, Close}
 	granted := []Action{Read, Chat, Queue, StartRun, Fork, Invite, Close}
 	sys := Subject{Kind: envelope.ActorSystem, ID: "system:factory"}
@@ -211,7 +212,7 @@ func TestASystemActorIsGrantedNothingByDefault(t *testing.T) {
 // R13, I1: a sponsored subject reads and nothing else, whatever its kind is granted.
 func TestAllowedSponsoredReadsOnly(t *testing.T) {
 	s := Subject{Kind: envelope.ActorSystem, ID: "system:slack-app", Role: Watcher, Sponsored: true}
-	all := []Action{Read, Chat, Queue, Steer, Interrupt, StartRun, Decide, DriverRequest, DriverGive, DriverTake,
+	all := []Action{Read, Chat, Queue, Steer, SteerNow, Interrupt, StartRun, Decide, DriverRequest, DriverGive, DriverTake,
 		Fork, Invite, Close, PromoteQueued, RemoveQueued}
 	for _, a := range all {
 		if got := Allowed(s, a); got != (a == Read) {

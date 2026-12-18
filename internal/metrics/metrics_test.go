@@ -1177,3 +1177,34 @@ func TestRecommendationPassAndTokenCounters(t *testing.T) {
 		}
 	}
 }
+
+func TestSteersCounter(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Steer(ctx, "web", "delivered")
+	s.Steer(ctx, "web", "queued")
+	s.Steer(ctx, "slack", "refused")
+	s.Steer(ctx, "mcp", "bogus") // outside closed sets -> other
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_steers_total{outcome="delivered",via="web"} 1`,
+		`maku_rooms_steers_total{outcome="queued",via="web"} 1`,
+		`maku_rooms_steers_total{outcome="refused",via="slack"} 1`,
+		`maku_rooms_steers_total{outcome="other",via="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") {
+		t.Errorf("unbounded outcome leaked into metrics:\n%s", body)
+	}
+}

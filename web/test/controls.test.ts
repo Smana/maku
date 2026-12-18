@@ -626,6 +626,65 @@ describe("mountComposer", () => {
     expect(send.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(c.field("text").getAttribute("placeholder")).toBe("Message the room…");
   });
+
+  it("offers Steer now without the token under a system holder, with the four-eyes notice", () => {
+    const c = setup(you("human:col", "collaborator"), "system:factory", 4);
+    const fourEyes = () => c.dock.querySelector<HTMLElement>(".four-eyes-notice")!;
+    // No live run yet: Steer now and four-eyes notice stay hidden.
+    expect(c.btn("steer_now")).toBeNull();
+    expect(fourEyes().hidden).toBe(true);
+
+    // Live run joins while system:factory drives: Steer now and four-eyes notice appear, no token cue.
+    c.state.apply({ ...queued(1, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    c.controls.refresh();
+    const steerNow = c.btn("steer_now")!;
+    expect(steerNow).not.toBeNull();
+    expect(steerNow.textContent).toBe("Steer now");
+    expect(fourEyes().hidden).toBe(false);
+    expect(fourEyes().textContent).toBe("You will not be able to approve this run's push.");
+    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.hidden).toBe(true);
+
+    // Clicking Steer now sends {kind: "steer_now", text}, clears text and announces outcome on ack.
+    const text = c.field<HTMLTextAreaElement>("text");
+    text.value = "wrong file";
+    steerNow.click();
+    expect(c.acts()).toEqual([{ kind: "steer_now", text: "wrong file" }]);
+    expect(text.value).toBe("wrong file");
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
+    expect(text.value).toBe("");
+    expect(c.deliveryNotice()).toBe("Delivered to the running agent.");
+
+    // Queued due to steer cap reports why.
+    text.value = "one more";
+    steerNow.click();
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 10, result: { result: "queued", reason: "steer_cap", ref: 10 } });
+    expect(c.deliveryNotice()).toContain("Steer limit reached");
+
+    // Socket offline disables Steer now alongside Send.
+    c.composer.setLive(false);
+    expect(steerNow.disabled).toBe(true);
+    c.composer.setLive(true);
+    expect(steerNow.disabled).toBe(false);
+
+    // When a human takes the token, Steer now hides and the four-eyes notice hides too.
+    c.state.apply({ ...queued(2, "human:a", ""), type: "driver", payload: { from: "system:factory", to: "human:a", epoch: 5, reason: "requested" } });
+    c.controls.refresh();
+    expect(c.btn("steer_now")).toBeNull();
+    expect(fourEyes().hidden).toBe(true);
+    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.hidden).toBe(false);
+
+    // When the viewer themselves holds the token and picks Steer, the four-eyes notice shows.
+    const d = setup(you("human:a", "owner"), "human:a", 4);
+    d.state.apply({ ...queued(1, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
+    d.controls.refresh();
+    const dFourEyes = d.dock.querySelector<HTMLElement>(".four-eyes-notice")!;
+    expect(d.btn("steer_now")).toBeNull();
+    expect(dFourEyes.hidden).toBe(true);
+    d.pick("steering");
+    expect(dFourEyes.hidden).toBe(false);
+    d.pick("none");
+    expect(dFourEyes.hidden).toBe(true);
+  });
 });
 
 describe("refresh", () => {

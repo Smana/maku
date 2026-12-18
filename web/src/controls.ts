@@ -34,6 +34,8 @@ const rejections: Record<string, string> = {
   task_cap_holds: "The task's cap leaves less than a whole run, so a retry would only stop again: raise the cap on a new task.",
   unknown_task: "The factory has no task for this room.",
   act_not_enabled: "This action is not enabled on this broker.",
+  steer_cap: "You have reached the steer limit for this run (10). Your note was queued for the next run instead.",
+  unsigned_steer_disabled: "Live steering from chat requires a signed transport.",
 };
 
 // The element id of an approval's card in the needs-you panel: the broker's
@@ -531,6 +533,8 @@ const deliveries: [value: string, label: string, hint: string][] = [
 // alone is a new line, so a multi-line message is never sent half-typed.
 export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState, you: Snapshot["you"]) {
   const isDriver = () => state.driver === you.principal;
+  const isSystemDriver = () => state.driver.startsWith("system:");
+  const canSteerNow = () => !state.sealed && state.running() && isSystemDriver() && you.role !== "watcher";
   const text = named(el("textarea", { name: "text", maxLength: 16384, rows: 2, placeholder: "Message the room…" }), "message to the room");
   const group = el("fieldset", { className: "delivery" });
   group.append(el("legend", { textContent: "Deliver to" }));
@@ -547,23 +551,32 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   const chosen = () => [...radios.values()].find((r) => r.checked)?.value ?? "";
   const hint = el("span", { id: "delivery-hint", className: "hint" });
   const showHint = () => { hint.textContent = deliveries.find(([v]) => v === chosen())?.[2] ?? ""; };
+  const fourEyes = el("span", { className: "hint four-eyes-notice", hidden: true, textContent: "You will not be able to approve this run's push." });
+  const showFourEyes = () => { fourEyes.hidden = state.sealed || !(canSteerNow() || (steering.checked && !steering.disabled)); };
   const choose = "You no longer hold the driver token: choose where this message goes.";
   const noRun = "No run is on now, so no agent to steer: choose where this message goes.";
   // The notice sits beside the group it is about, so the page's act notice keeps its own.
   const notice = el("span", { id: "delivery-notice", className: "notice" });
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
-  group.onchange = () => { notice.textContent = ""; showHint(); };
-  let sent = { seq: 0, text: "" };
+  group.onchange = () => { notice.textContent = ""; showHint(); showFourEyes(); };
+  let sent = { seq: 0, text: "", steerNow: false };
   const sendBtn = button("Send", "message", () => {
     if (!text.value.trim()) return;
     const delivery = chosen();
     if (!delivery) { notice.textContent = choose; return; }
-    sent = { seq: act(conn, state, { kind: "message", text: text.value, delivery }), text: text.value };
+    sent = { seq: act(conn, state, { kind: "message", text: text.value, delivery }), text: text.value, steerNow: false };
     if (sent.seq) notice.textContent = ""; // a send that went out supersedes the notice
   });
   sendBtn.classList.add("primary", "send");
   sendBtn.append(icon("send"));
+  const steerNowBtn = button("Steer now", "steer_now", () => {
+    if (!text.value.trim()) return;
+    sent = { seq: act(conn, state, { kind: "steer_now", text: text.value }), text: text.value, steerNow: true };
+    if (sent.seq) notice.textContent = "";
+  });
+  steerNowBtn.classList.add("steer-now");
+  steerNowBtn.hidden = true;
   text.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -572,9 +585,9 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   };
   const steerCue = el("span", { className: "hint steer-cue", hidden: true, textContent: "Steer requires the driver token (Session › Driver)." });
   const write = el("div", { className: "composer-write" });
-  write.append(text, sendBtn);
+  write.append(text, sendBtn, steerNowBtn);
   const row = el("div", { className: "composer-row" });
-  row.append(group, hint, notice, steerCue, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
+  row.append(group, hint, notice, fourEyes, steerCue, el("span", { className: "hint keys", textContent: "Ctrl+Enter to send" }));
   root.replaceChildren(write, row);
   showHint();
   return {
@@ -583,13 +596,14 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
       const label = steering.closest("label")!;
       label.hidden = !state.running();
       steering.disabled = !isDriver() || label.hidden;
-      const steerBlocked = !label.hidden && !isDriver();
+      const steerBlocked = !label.hidden && !isDriver() && !isSystemDriver();
       const blockedReason = steerBlocked
         ? "Only the driver can steer the running agent — request the driver token under Session › Driver."
         : "";
       label.title = blockedReason;
       steering.title = blockedReason;
       steerCue.hidden = !steerBlocked;
+      steerNowBtn.hidden = !canSteerNow();
       // A lost token or an ended run picks no other delivery for the human: both prompt or
       // skip an agent the human meant to reach (R09, reversing review 4.5 I3). The draft stays.
       if (steering.disabled && steering.checked) {
@@ -597,12 +611,24 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
         showHint();
         notice.textContent = isDriver() ? noRun : choose;
       }
+      showFourEyes();
       root.hidden = you.role === "watcher";
       write.hidden = row.hidden = state.sealed;
     },
     onAck(f: Frame) {
-      if (!f.rejected && f.clientSeq && f.clientSeq === sent.seq && text.value === sent.text) text.value = "";
+      if (!f.rejected && f.clientSeq && f.clientSeq === sent.seq) {
+        if (text.value === sent.text) text.value = "";
+        if (sent.steerNow && f.result && typeof f.result === "object") {
+          const res = f.result as { result?: string; reason?: string };
+          if (res.result === "delivered") notice.textContent = "Delivered to the running agent.";
+          else if (res.result === "queued") {
+            notice.textContent = res.reason === "steer_cap"
+              ? "Steer limit reached for this run — queued for the next run instead."
+              : "Queued for the next run.";
+          }
+        }
+      }
     },
-    setLive(live: boolean) { sendBtn.disabled = !live; },
+    setLive(live: boolean) { sendBtn.disabled = !live; steerNowBtn.disabled = !live; },
   };
 }
