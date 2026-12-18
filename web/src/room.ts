@@ -212,6 +212,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   };
   let snap: Snapshot | undefined;
   let mark = 0; // the latest state frame's throughSeq
+  // The first state frame's throughSeq: what the page loaded as history. A steer's receipt
+  // after it is news to its sender, a reconnect's replay included; one at or before it is not.
+  let loadedThrough: number | undefined;
   let summary: Summary | undefined;
   let dashboards: Dashboard[] = [];
   let connection = "connecting…";
@@ -329,6 +332,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     onState: (s: Snapshot, throughSeq: number) => {
       snap = s;
       mark = throughSeq;
+      loadedThrough ??= throughSeq;
       absent = 0; // the broker let us in: the room is readable
       checking = false;
       showBanner();
@@ -351,7 +355,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         controls.refresh();
       }
       if (!composer) {
-        composer = mountComposer(composerEl, sender, state, you);
+        composer = mountComposer(composerEl, sender, state, you, { roomId: id });
         composer.setLive(connection === "live");
       }
       composer.refresh();
@@ -362,6 +366,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
     onEvent: (e) => {
       views.apply(e);
+      composer?.observe(e, e.seq > (loadedThrough ?? Infinity));
       if (e.type === "message" && e.actor.kind === "human" && e.payload?.delivery === "steering") {
         steeringEvents.set(e.seq, e);
         attachRemember(e);
@@ -385,8 +390,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       if (e.type === "participant" && e.seq > mark && e.payload?.principal === snap?.you.principal) conn.resync();
     },
     onAck: (f) => {
-      pending.ack(f);
-      if (f.rejected) sayAct(rejection(f.rejected)); else clearAct();
+      const kind = pending.ack(f);
+      if (f.rejected) sayAct(rejection(f.rejected, kind)); else clearAct();
       controls?.onAck(f);
       composer?.onAck(f);
       fork.onAck(f);

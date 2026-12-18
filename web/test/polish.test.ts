@@ -73,6 +73,14 @@ describe("hover", () => {
   it("lifts an unchecked delivery segment toward the foreground", () => {
     expect(decl(outside, ".seg input:not(:checked, :disabled):hover + span")).toMatch(/color:\s*var\(--foreground\)/);
   });
+  // A disabled segment keeps the muted token's 4.5:1 (an opacity fade fell to 3:1 in Day) and
+  // says "not now" by its cursor and a dashed edge.
+  it("marks a disabled delivery segment without fading its text", () => {
+    const span = decl(outside, ".seg input:disabled + span");
+    expect(span).not.toMatch(/opacity/);
+    expect(span).toMatch(/color:\s*var\(--muted-foreground\)/);
+    expect(decl(outside, ".seg input:disabled")).toMatch(/cursor:\s*not-allowed/);
+  });
   it("darkens a muted fold toggle on hover, with a colour-only transition", () => {
     const sel = ".session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
     expect(decl(outside, sel)).toMatch(/transition-property:\s*color;/);
@@ -153,6 +161,14 @@ describe("icons", () => {
   it("weights Send's arrow to its bold label and trims the icon side's padding", () => {
     expect(decl(outside, "button.send .icon")).toMatch(/stroke-width:\s*2\.5/);
     expect(decl(outside, "button.send")).toMatch(/padding:\s*0 14px 0 16px/);
+  });
+  it("keeps Send at the field's resting height, at its bottom edge, however tall the field grows", () => {
+    expect(decl(outside, ".composer-write")).toMatch(/align-items:\s*flex-end/);
+    expect(decl(outside, "button.send")).toMatch(/block-size:\s*calc\(2 \* var\(--leading-body\) \+ 18px\)/);
+  });
+  it("keeps Steer now beside Send at the same resting height, and its busy state at full strength", () => {
+    expect(decl(outside, "button.steer-now")).toMatch(/block-size:\s*calc\(2 \* var\(--leading-body\) \+ 18px\)/);
+    expect(decl(outside, 'button.send[aria-busy="true"]:disabled, button.steer-now[aria-busy="true"]:disabled')).toMatch(/opacity:\s*1/);
   });
 });
 

@@ -21,7 +21,14 @@ export class PendingActs {
     return sent;
   }
 
-  ack(f: Frame) { if (f.clientSeq) this.acts.delete(f.clientSeq); }
+  // ack forgets the act f answers and returns its kind ("" when none was pending), so a
+  // refusal is told in that act's own words.
+  ack(f: Frame): string {
+    if (!f.clientSeq) return "";
+    const kind = this.acts.get(f.clientSeq) ?? "";
+    this.acts.delete(f.clientSeq);
+    return kind;
+  }
 
   status(s: string) {
     if (s === "live" || this.acts.size === 0) return;

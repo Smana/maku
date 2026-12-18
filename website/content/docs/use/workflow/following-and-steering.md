@@ -84,11 +84,11 @@ The composer at the foot of the page has a **Deliver to** choice. Pick by how ur
 
 | Deliver to | Who reads it | When | Use it for |
 |---|---|---|---|
-| **Room** | People only; no agent receives it | Now | A note to the other people in the room |
-| **Queue** | The next run, in its instructions | When the next run starts | "Also update the README", a detail the reviewer should check |
-| **Steer** | The running agent | At once: it reads it on its next step | "Stop, you are editing the wrong file" |
+| **Room** | People; an agent only if it reads the room | Now | A note to the other people in the room |
+| **Queue** | The next run, in its instructions; never a reviewer | When that run starts; queuing never starts one | "Also update the README" |
+| **Steer** | The running agent | At its next step, without interrupting; a step waiting on an approval is rejected | "Stop, you are editing the wrong file" |
 
-Most of the time a queued note, or a **Request changes** review on the pull request, is enough. A queued note never interrupts the run in progress, and you can edit or withdraw it from **Queued for the next run** (or `maku queue ls|edit|rm`) until it is delivered.
+Most of the time a queued note, or a **Request changes** review on the pull request, is enough; a reviewer's point belongs in that review. A queued note never interrupts the run in progress, and you can edit or withdraw it from **Queued for the next run** (or `maku queue ls|edit|rm`) until it is delivered.
 
 From your coding agent (`answer` when no question is open) or a terminal you can queue, edit, or withdraw a note too, but never steer:
 
@@ -101,13 +101,13 @@ maku queue rm <task> <ref>
 
 ## Steer the running agent {#steer}
 
-While the factory holds the driver token (the default), any collaborator or owner can press **Steer now** in the composer. The note reaches the running agent at its next step without moving the token or holding the task. Steering makes you a prompter of that run, so four-eyes keeps you from approving its push — the composer warns you before sending.
+While the factory holds the driver token (the default), any collaborator or owner can press **Steer now**: the note reaches the running agent at its next step; the token stays put. It makes you a prompter of that run, so four-eyes bars you from approving its push.
 
-If another person holds the token, **Steer now** queues your note for them to promote or leave for the next run.
+When a person holds the token, queue the note or ask them. The dock says what became of each steer.
 
-To **Interrupt** the agent's current step or drive the room yourself, take the token:
+To **Interrupt** the current step or drive the room, take the token:
 
-1. Open **Driver** in the controls, then **request** the token or, as owner, **take** it with a reason.
+1. Open **Driver**, then **request** the token or, as owner, **take** it with a reason. From the factory, a request takes it at once, after you confirm; it returns to the factory after 2 minutes disconnected or 15 idle.
 2. Choose **Steer** in the composer, or press **Interrupt** to stop the current step first.
 3. **Give** the token back when done; while you hold it, the task waits on a *hold* ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#hold" >}})).
 
