@@ -241,8 +241,10 @@ A task ends with one of these:
 | `NoOp` | `no_pr` (the run changed nothing and opened no pull request), `no_action` (the triager found nothing to change). Add detail and re-apply `factory/ready` |
 | `Rejected` | `text_too_long` (over `caps.maxTextBytes`), `daily_task_cap` (`caps.tasksPerDay`), `overlap_active_duplicate` (an enforced exact or scoper-confirmed active outcome match; see [outcome-overlap detection]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}})), `skill_not_found` (a `skill: remove` request names a skill absent from the default branch), `skill_removal_branch_exists` (an earlier `maku/skill-remove-<name>` branch still exists; a maintainer deletes it and re-files), `skill_removal_unsupported` (the skill's directory is a symlink or file, holds a submodule or more than 500 files, or GitHub returned a truncated tree; remove it by hand), `skill_removal_off` (no App connection with `contents: write` is wired to open a removal pull request). Fix it and re-apply `factory/ready`; an overlap refusal's citations identify the existing work to reuse or coordinate with |
 | `Closed` | `pr_closed`, `stale`, `child_dropped` (a part's issue closed unmerged, or a part reverted) |
-| `Stopped` | `stopped_by_label`, `stopped_by_annotation`, `superseded`, `kill_switch`, `escalation_expired`, `family_dropped` (a part stopped because another part was dropped or reverted) |
+| `Stopped` | `stopped_by_label`, `stopped_by_annotation`, `superseded`, `kill_switch`, `escalation_expired`, `family_dropped` (a part stopped because another part was dropped or reverted), `cancelled` (its owner or a maintainer cancelled it), `issue_deleted`, `issue_closed` (its issue was closed while it had no pull request) |
 | `Reverted` | `main_red`, `revert_requested` |
+
+**Run ends that are not failures.** `approved_early`: a maintainer approved the head a reviewer was still reading, so the reviewer was stopped to save its spend; the approval stands as the decision. `outside_declared_files`: a split part changed a file outside its declared files; the task escalates and the family goes back to one part at a time.
 
 **Skill request intake refusals:** refused at intake with an issue comment; no `Task` is created.
 
