@@ -135,6 +135,58 @@ describe("the room page", () => {
     } finally { p.app.remove(); }
   });
 
+  // The room's shortcuts (shortcuts.ts), each named on its control, none from a text field.
+  describe("shortcuts", () => {
+    const press = (target: EventTarget, key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const mounted = () => {
+      const p = page();
+      document.body.append(p.app);
+      p.join(live(), 0);
+      p.last().recv(agent(1, "tool_call", { callId: "c1", tool: "terminal", args: { command: "ls" } }));
+      return p;
+    };
+    afterEach(() => document.body.replaceChildren());
+
+    it("names each key on its control", () => {
+      const p = mounted();
+      const keyed = (sel: string) => p.app.querySelector(sel)?.getAttribute("aria-keyshortcuts") ?? document.querySelector(sel)?.getAttribute("aria-keyshortcuts");
+      expect(keyed(".now-link")).toBe("n");
+      expect(keyed(".follow-toggle")).toBe("f");
+      expect(keyed('.view-toggle input[value="activity"]')).toBe("e");
+      expect(keyed(".composer textarea")).toBe("/");
+      expect(keyed(".keys-button")).toBe("?");
+    });
+
+    it("n jumps to now: the band's row, opened and focused", () => {
+      const p = mounted();
+      const row = p.app.querySelector<HTMLDetailsElement>('.view-chat details[data-seq="1"]')!;
+      row.scrollIntoView = () => {};
+      expect(press(document.body, "n").defaultPrevented).toBe(true);
+      expect(row.open).toBe(true);
+      expect(document.activeElement).toBe(row);
+    });
+
+    it("f toggles Follow, / focuses the message box, ? opens the list", () => {
+      const p = mounted();
+      const follow = p.app.querySelector<HTMLButtonElement>(".follow-toggle")!;
+      expect(follow.getAttribute("aria-pressed")).toBe("true");
+      press(document.body, "f");
+      expect(follow.getAttribute("aria-pressed")).toBe("false");
+      const box = p.app.querySelector<HTMLTextAreaElement>(".composer textarea")!;
+      expect(press(document.body, "/").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(box);
+      // From the message box, every key types.
+      for (const k of ["n", "f", "e", "[", "]", "/", "?"]) expect(press(box, k).defaultPrevented).toBe(false);
+      expect(follow.getAttribute("aria-pressed")).toBe("false");
+      press(document.body, "?");
+      expect(document.querySelector<HTMLDialogElement>("dialog.keys-help")!.open).toBe(true);
+    });
+  });
+
   // U7: the Now link and the needs-you call link land on a visible row beside folded
   // plumbing, and a folded row's seq still resolves (its fold exposes the seqs it holds).
   it("takes the Now link and the call link to a visible row beside a folded group", () => {

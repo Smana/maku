@@ -34,6 +34,9 @@ export interface RailPane {
   // sync re-reads whether the rail has anything to show after the page changed its extras (the
   // run setup): the rail, and below 1100 px its drawer, then appear with no flow too.
   sync(): void;
+  // step moves the focus to the previous (-1) or next (1) run on the path, opening the drawer below
+  // 1100 px; a node takes the focus, never the view (shortcuts.ts [ and ]). False with no run.
+  step(dir: -1 | 1): boolean;
 }
 
 // mountRailPane puts regions in order inside the body. h.select is called with the run a node
@@ -119,8 +122,22 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
     dots.setAttribute("aria-label", items.length ? `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path` : "Show the run setup");
     if (!items.length) dots.textContent = "Run setup";
   };
+  // The narrow layout, where the rail is a drawer: app.css's breakpoint.
+  const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 1099.98px)").matches;
+  const step = (dir: -1 | 1): boolean => {
+    const nodes = [...rail.el.querySelectorAll<HTMLButtonElement>(".rail-path .rail-node > .rail-button:not([disabled])")];
+    if (!nodes.length) return false;
+    const at = nodes.indexOf(document.activeElement as HTMLButtonElement);
+    // From outside the path, the first press lands where the reader is: the run the transcript is
+    // at, else the live one, else the path's first or last.
+    const here = nodes.find((b) => b.getAttribute("aria-current") === "true") ?? nodes.find((b) => b.parentElement?.dataset.state === "live");
+    const to = at >= 0 ? nodes[Math.max(0, Math.min(nodes.length - 1, at + dir))] : here ?? (dir > 0 ? nodes[0] : nodes[nodes.length - 1]);
+    if (narrow() && body.classList.contains("has-rail") && !rail.el.classList.contains("open")) setOpen(true);
+    to.focus();
+    return true;
+  };
   return {
-    body, rail, sync,
+    body, rail, sync, step,
     show(f, phase, now, cursor, queued, merge) {
       rail.set(f, phase, now, cursor, queued, merge);
       items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];

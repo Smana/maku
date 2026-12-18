@@ -138,6 +138,7 @@ function nowLine(i: StripInput, t: number, onNow: (seq: number) => void): HTMLEl
   if (n) {
     const b = el("button", { type: "button", className: "now-link" });
     b.setAttribute("aria-label", "Jump to the latest activity");
+    b.setAttribute("aria-keyshortcuts", "n");
     setNow(b, n, t, present);
     b.onclick = () => onNow(n.call && present ? n.call.seq : n.seq);
     line.append(b);

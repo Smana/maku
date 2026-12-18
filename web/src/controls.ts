@@ -661,6 +661,7 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   // The hard cap is generous: a paste is never cut short in silence, and Send, not the field,
   // refuses a message over the broker's bytes (a UTF-16 maxLength let 48 KiB of CJK through).
   const text = named(el("textarea", { name: "text", maxLength: 4 * maxMessageBytes, rows: 2, placeholder: "Message the room…" }), "message to the room");
+  text.setAttribute("aria-keyshortcuts", "/");
   const group = el("fieldset", { className: "delivery" });
   group.append(el("legend", { textContent: "Deliver to" }));
   const radios = new Map<string, HTMLInputElement>();

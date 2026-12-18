@@ -7,7 +7,7 @@
 import { transcriptLog } from "../src/announce";
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
-import { lastVisibleSeq, liveTail } from "../src/chat";
+import { focusRow, lastVisibleSeq, liveTail } from "../src/chat";
 import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
 import { mountFollow } from "../src/follow";
@@ -28,6 +28,7 @@ import { mountViews } from "../src/roomview";
 import { mountRunView, mountScrollIndex } from "../src/runview";
 import { shotFromPayload, type Shot } from "../src/shots";
 import { mountPrimaryNav } from "../src/settingslink";
+import { mountShortcuts } from "../src/shortcuts";
 import { mountStrip } from "../src/strip";
 import type { Summary } from "../src/summary";
 import { mountThemeButton, type ThemeController } from "../src/theme";
@@ -145,6 +146,21 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const follow = mountFollow(main.querySelector<HTMLElement>(".view-chat")!);
   viewToggle.el.append(follow.button);
   forkPanel.after(follow.chip);
+  // The Now line takes the reader to its row, as room.ts does.
+  strip.onNowClick((seq) => {
+    runView.leave();
+    const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    if (row) focusRow(row);
+  });
+  // The room's keys, as room.ts mounts them.
+  const shortcuts = mountShortcuts({
+    n: () => { const b = header.querySelector<HTMLButtonElement>(".now-link"); b?.click(); return !!b; },
+    f: () => follow.toggle(),
+    "[": () => pane.step(-1),
+    "]": () => pane.step(1),
+    "/": () => { const box = composerEl.querySelector<HTMLTextAreaElement>("textarea"); box?.focus(); return !!box; },
+  }, { active: () => header.isConnected });
+  viewToggle.el.append(shortcuts.button);
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {
@@ -230,6 +246,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      shortcuts.dispose();
     },
     header,
     footer,

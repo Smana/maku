@@ -289,6 +289,7 @@ export function mountRail(h: RailHandlers): Rail {
     li.dataset.state = isLive(n) ? "live" : "done";
     const b = el("button", { type: "button", className: "rail-button" });
     b.setAttribute("aria-describedby", card.id);
+    b.setAttribute("aria-keyshortcuts", "[ ]"); // the previous and next run (railpane.ts step)
     const c = chip(n);
     const persona = el("span", { className: "rail-persona", textContent: personaLabel(n.persona) });
     const chipEl = el("span", { className: "rail-chip", textContent: c.text });

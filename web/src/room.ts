@@ -30,6 +30,7 @@ import { mountRoomSkills } from "./room-skills";
 import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
+import { mountShortcuts } from "./shortcuts";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
 import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
@@ -161,6 +162,20 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const follow = mountFollow(chatView);
   viewToggle.el.append(follow.button);
   forkPanel.after(follow.chip);
+  // The room's keys (shortcuts.ts); e is the view toggle's own. Each answers whether it acted.
+  const shortcuts = mountShortcuts({
+    n: () => { const now = header.querySelector<HTMLButtonElement>(".now-link"); now?.click(); return !!now; },
+    f: () => follow.toggle(),
+    "[": () => pane.step(-1),
+    "]": () => pane.step(1),
+    "/": () => {
+      const box = composerEl.querySelector<HTMLTextAreaElement>("textarea");
+      if (!box || box.disabled || box.closest("[hidden]")) return false;
+      box.focus();
+      return true;
+    },
+  }, { active: () => header.isConnected });
+  viewToggle.el.append(shortcuts.button);
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
@@ -286,7 +301,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); shortcuts.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -476,6 +491,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       viewToggle.dispose();
       announcer.dispose();
       follow.dispose();
+      shortcuts.dispose();
       const back = document.createElement("a");
       back.href = "/";
       back.textContent = "See the rooms you can read";

@@ -39,6 +39,15 @@ it("heads the path with an h2 that names its nav", () => {
   expect(rail.el.querySelector("nav")!.getAttribute("aria-labelledby")).toBe(h.id);
 });
 
+// [ and ] walk the path's runs (railpane.ts step): each run's button names the keys.
+it("names [ and ] on each run's button", () => {
+  const { rail } = mount();
+  rail.set(flow, "AwaitingCI", now);
+  const keys = [...rail.el.querySelectorAll("li.rail-node:not([data-state=ghost]) > .rail-button")].map((b) => b.getAttribute("aria-keyshortcuts"));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.every((k) => k === "[ ]")).toBe(true);
+});
+
 const nodeOf = (rail: { el: HTMLElement }, run: string) => rail.el.querySelector<HTMLElement>(`li.rail-node[data-run="${run}"]`)!;
 const card = (rail: { el: HTMLElement }) => rail.el.querySelector<HTMLElement>(".rail-card")!;
 

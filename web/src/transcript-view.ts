@@ -8,6 +8,7 @@
 
 import { applyView, type TranscriptView } from "./chat";
 import { el } from "./controls";
+import { typing } from "./shortcuts";
 
 export const VIEW_KEY = "maku.transcript.view";
 
@@ -34,15 +35,6 @@ function storeView(v: TranscriptView, store: Storage) {
   } catch {
     // Non-fatal: the view holds for this page, it just won't persist.
   }
-}
-
-// typing is whether a key pressed at t would type text: a text field or an editable element. A
-// radio, a checkbox or a button takes no text, so e still toggles from there.
-function typing(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable || t.contentEditable === "true") return true;
-  if (t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return true;
-  return t instanceof HTMLInputElement && !["radio", "checkbox", "button", "submit", "reset", "range", "color", "file"].includes(t.type);
 }
 
 export interface TranscriptViewControl {
@@ -97,6 +89,7 @@ export function mountTranscriptView(root: HTMLElement, o: { store?: Storage; doc
   });
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "e" || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || typing(e.target)) return;
+    if (e.target instanceof Element && e.target.closest("dialog[open]")) return; // the shortcuts' help, say
     e.preventDefault();
     set(current === "narrative" ? "activity" : "narrative", true);
   };

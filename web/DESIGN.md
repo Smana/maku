@@ -455,6 +455,18 @@ field (a radio or a button is not one), the new view announced politely.
   160 characters, at most one every 2 s, the latest one winning; never a tool row, plumbing, the
   replayed history or the viewer's own message, and never the status (the band's twin says it).
 
+### Keyboard
+The room page's single keys (`shortcuts.ts`), none with Ctrl, Meta or Alt (Shift is how `?` is
+typed), none while focus is in a text field, a select or an editable element, none inside an open
+dialog. Each control a key works names it in `aria-keyshortcuts`:
+- `n` jumps to now, the Now band's row (`.now-link`); `f` toggles Follow; `e` toggles Narrative and
+  Activity (`transcript-view.ts`).
+- `[` and `]` move the focus to the previous and next run on the rail's path (`railpane.ts step`),
+  never into the run's view; from outside the path the first press lands on the run the transcript
+  is at, else the live one. Below 1100 px they open the drawer first.
+- `/` focuses the message box; `?` opens the list, a native modal `<dialog>` in the card's dress
+  that Esc closes. A quiet "Shortcuts ?" button at the end of the transcript's head opens it too.
+
 ### Outline
 Under the title's h1, each region the reader moves between is an h2 that keeps its look: Needs
 you (its words follow what waits), Transcript and the rail's Path (both visually hidden: the

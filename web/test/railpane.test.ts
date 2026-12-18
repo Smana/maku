@@ -122,3 +122,62 @@ describe("the strip's stylesheet", () => {
     expect(body(".rail-dots")).toMatch(/font-size:\s*var\(--text-small\)/);
   });
 });
+
+// [ and ] (shortcuts.ts): the focus walks the path's runs, without switching to a run's view. From
+// outside the rail the first press lands where the reader is: the run the transcript is at, else
+// the live one.
+describe("stepping through the runs", () => {
+  const focused = () => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("li.rail-node")?.dataset.run;
+  it("lands on the live run first, then walks either way and stops at the ends", () => {
+    document.body.replaceChildren();
+    const { pane } = mount({ nodes: flow.nodes });
+    pane.step(1);
+    expect(focused()).toBe("implementer");
+    pane.step(-1);
+    expect(focused()).toBe("tester");
+    pane.step(-1);
+    pane.step(-1);
+    expect(focused()).toBe("scoper");
+    pane.step(1);
+    pane.step(1);
+    pane.step(1);
+    expect(focused()).toBe("implementer");
+  });
+  it("lands on the run the transcript is at, when one is marked", () => {
+    document.body.replaceChildren();
+    const { pane } = mount({ nodes: flow.nodes });
+    pane.rail.mark("tester");
+    pane.step(-1);
+    expect(focused()).toBe("tester");
+  });
+  it("selects nothing: the focus moves, the view stays", () => {
+    document.body.replaceChildren();
+    const picked: (string | undefined)[] = [];
+    const pane = mountRailPane({ select: (r) => picked.push(r) });
+    document.body.append(pane.body);
+    pane.show({ nodes: flow.nodes }, "running", Date.now());
+    pane.step(1);
+    pane.step(1);
+    expect(picked).toEqual([]);
+  });
+  it("does nothing with no path", () => {
+    document.body.replaceChildren();
+    const pane = mountRailPane({ select: () => {} });
+    document.body.append(pane.body);
+    pane.show(undefined, "Active", Date.now());
+    expect(pane.step(1)).toBe(false);
+  });
+  it("opens the drawer first below 1100 px", () => {
+    document.body.replaceChildren();
+    const was = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q })) as unknown as typeof matchMedia;
+    try {
+      const { pane } = mount({ nodes: flow.nodes });
+      pane.step(1);
+      expect(pane.rail.el.classList.contains("open")).toBe(true);
+      expect(focused()).toBe("implementer");
+    } finally {
+      globalThis.matchMedia = was;
+    }
+  });
+});
