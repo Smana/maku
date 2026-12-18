@@ -40,9 +40,11 @@ describe("Maku typography", () => {
 
   it("uses the readable Maku type scale", () => {
     expect(rule("body")).toMatch(/var\(--text-body\)\/var\(--leading-body\)/);
-    // The room's h1 at display size; its weight is the headings' 700 (the Ogenki scale, 2026-11-10).
-    expect(rule(".strip-title")).toMatch(/font-size:\s*var\(--text-display\)/);
-    expect(rule(".strip-title")).toMatch(/line-height:\s*var\(--leading-display\)/);
+    // The room's h1 at the Heading size since the Now band leads the page (2026-12-18); its weight is
+    // the headings' 700. One line, cut with an ellipsis.
+    expect(rule(".strip-title")).toMatch(/font-size:\s*var\(--text-heading\)/);
+    expect(rule(".strip-title")).toMatch(/line-height:\s*var\(--leading-heading\)/);
+    expect(rule(".strip-title")).toMatch(/white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
     expect(rule(".strip-title")).not.toMatch(/font-weight/);
     expect(rule(".strip-title")).toMatch(/letter-spacing:\s*-0\.02em/);
     expect(rule(".run-status")).toMatch(/font-size:\s*var\(--text-body\)/);

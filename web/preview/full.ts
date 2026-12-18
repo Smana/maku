@@ -11,6 +11,7 @@
 //   ?atdock       scrolls the live approval card to the bottom edge: its buttons clear the sticky dock
 //   ?briefs       the factory's task snapshot and a run's brief, as the live room posts them (folded)
 //   ?running      the factory's running room: a status line, spend, model and effort, every fact the header shows
+//   ?quiet        the clock five minutes past the last event: the page stands still and says the run is quiet
 //   ?long         unbreakable lines (long-fixtures.ts): a sed command, a gh api needs card, a served model behind an alias
 //   ?shots        three screenshots by the live implementer (shot-fixtures.ts), the last one unseen by a text-only model;
 //                 add #screenshots to open its gallery, as the link GitHub gets does
@@ -59,7 +60,9 @@ async function run() {
   const running = params.has("running");
   const status = running
     ? { ...status0, state: "running", reason: undefined, next: undefined, spend: { usedMicroUSD: 40_000, limitMicroUSD: 5_100_000 },
-      runModel: { run: status0.run!.id, model: "agent-default", effort: "high" } }
+      runModel: { run: status0.run!.id, model: "agent-default", effort: "high" }, repository: "Smana/maku",
+      project: { id: "chat-view", title: "Chat view" },
+      policy: { class: "review", mode: "unarmed" as const, how: "The factory never merges this class: a maintainer reviews and merges it." } }
     : status0;
   if (params.has("escalated") || running) Object.assign(snap, { driver: "system:factory", dataClass: "public" });
   // One live approval and one whose deadline has passed (the card turns expired by the browser's clock).
@@ -75,8 +78,8 @@ async function run() {
   if (shots) events.push(...shotEvents(events[events.length - 1]));
   const finished = params.has("finished") || params.has("split");
   const phase = params.has("escalated") ? status.phase : fx.phase;
-  // The fixture's events are weeks old: the rail's clock starts at the last one.
-  const loaded = Date.now();
+  // The fixture's events are weeks old: the rail's clock starts at the last one (?quiet: five minutes on).
+  const loaded = Date.now() - (params.has("quiet") ? 5 * 60_000 : 0);
   const lastAt = Date.parse(events[events.length - 1].ts);
   const page = mountPreviewPage(document.getElementById("app")!, { snap, unsandboxed: params.has("many"),
     summary: { ...summary, status: { ...status, phase, task: summary.room, ...(finished ? { run: null } : {}) }, flow: fx.flow,

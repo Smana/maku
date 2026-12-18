@@ -289,11 +289,14 @@ describe("appearance", () => {
     expect(decl(outside, ".fact-group")).toMatch(/gap:\s*4px 12px/);
     expect(css).not.toMatch(/\.fact-group[^{]*{[^}]*border-left/);
   });
-  it("draws the run status as a pill tinted in its tone, the words at full ink", () => {
-    const r = decl(outside, ".run-status");
-    expect(r).toMatch(/border-radius:\s*999px/);
-    expect(r).toMatch(/background:\s*color-mix\(in srgb, var\(--tone\) 14%, var\(--brand-header\)\)/);
-    expect(r).not.toMatch(/border-left/);
+  // The Now band carries the status's tint now: the status line inside it is words and an icon.
+  it("draws the Now band as a panel tinted in the status's tone, its edge whole, the words at full ink", () => {
+    const b = decl(outside, ".strip-band");
+    expect(b).toMatch(/--band-bg:\s*color-mix\(in srgb, var\(--tone\) 14%, var\(--brand-header\)\)/);
+    expect(b).toMatch(/background:\s*var\(--band-bg\)/);
+    expect(b).toMatch(/border:\s*1px solid color-mix\(in srgb, var\(--tone\) 60%, var\(--brand-header\)\)/);
+    expect(b).not.toMatch(/border-left/);
+    expect(decl(outside, ".run-status")).not.toMatch(/background/);
   });
   it("draws the approval card's accent as a straight bar inside the card, not a full outline", () => {
     expect(decl(outside, ".approval")).not.toMatch(/border:\s*1px solid var\(--warning-border\)/);

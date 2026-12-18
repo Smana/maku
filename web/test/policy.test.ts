@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ruleFromQuery } from "../src/approval-memory";
-import { renderPolicy } from "../src/policy";
+import { mergeMode, renderPolicy } from "../src/policy";
 import type { Summary } from "../src/summary";
 
 type Policy = NonNullable<Summary["status"]["policy"]>;
@@ -75,5 +75,22 @@ describe("the Merge policy fold", () => {
     expect(parsed).toMatchObject({ repository: "Smana/maku", class: "docs-links", pullRequest: 42 });
     const classLinks = [...root.querySelectorAll<HTMLAnchorElement>(".policy-classes li a")].map((a) => a.getAttribute("href"));
     expect(classLinks).toEqual(["/policies/Smana/maku#class-docs-links", "/policies/Smana/maku#class-deps"]);
+  });
+});
+
+// The Now band's merge chip: the class and mode, and in plain words who merges (internal/summary
+// PolicyHow's cases, shortened). mode is the badge's colour key (DESIGN.md, Chips).
+describe("mergeMode", () => {
+  it.each([
+    [{ class: "review", mode: "unarmed" }, { mode: "unarmed", label: "review · unarmed", gloss: "a maintainer merges" }],
+    [{ class: "review", mode: "unarmed", approveToMerge: true }, { mode: "unarmed", label: "review · unarmed", gloss: "a maintainer's approval merges" }],
+    [{ class: "docs-links", mode: "live" }, { mode: "live", label: "docs-links · live", gloss: "merges on its own once its conditions hold" }],
+    [{ class: "fix", mode: "live", approveToMerge: true }, { mode: "live", label: "fix · live", gloss: "merges on its own once its conditions hold, or on a maintainer's approval" }],
+    [{ class: "deps", mode: "shadow" }, { mode: "shadow", label: "deps · shadow", gloss: "the gate only records; a maintainer merges" }],
+    [{ class: "deps", mode: "shadow", approveToMerge: true }, { mode: "shadow", label: "deps · shadow", gloss: "the gate only records; a maintainer's approval merges" }],
+    [{ mode: "unarmed" }, { mode: "unarmed", label: "no class · unarmed", gloss: "a maintainer merges" }],
+    [{ mode: "unarmed", gateOff: true }, { mode: "off", label: "gate off", gloss: "a maintainer merges" }],
+  ] as [Partial<Policy>, ReturnType<typeof mergeMode>][])("%o", (p, want) => {
+    expect(mergeMode({ how: HOW, ...p } as Policy)).toEqual(want);
   });
 });

@@ -81,11 +81,38 @@ describe("the room page", () => {
     expect(p.app.querySelector(".now")?.textContent).toBe("No run yet");
     p.last().recv(event(1, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(2, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test ./..." } }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · running · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · running · just now");
     vi.advanceTimersByTime(63000);
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · running · 1 min ago");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · running · 1 min ago");
     p.last().recv(agent(3, "tool_result", { callId: "c1", status: "error", output: "FAIL" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · error · 1 min ago");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · error · 1 min ago");
+  });
+
+  // Motion is evidence of life (liveness.ts): the band, the rail and the tail move only while the
+  // socket is live, an agent runs and the log moved within two minutes; then the band says how long
+  // the room has been quiet, and the tail stands still.
+  it("moves only while the room is alive, and says when it went quiet", () => {
+    vi.setSystemTime(Date.parse("2026-10-06T10:00:05Z"));
+    const p = page();
+    p.join(live(), 0);
+    const band = () => p.app.querySelector<HTMLElement>(".strip-band")!;
+    const body = () => p.app.querySelector<HTMLElement>(".room-body")!;
+    const tail = () => p.app.querySelector<HTMLElement>(".live-tail")!;
+    expect(band().dataset.pulse).toBe("off"); // no event yet: nothing says the run is alive
+    p.last().recv(agent(1, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test ./..." } }));
+    expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["on", "on", "on"]);
+    expect(tail().textContent).toBe("implementer · running terminal go test ./... · 5 s");
+    expect(tail().getAttribute("aria-hidden")).toBe("true");
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
+    vi.advanceTimersByTime(2 * 60_000);
+    expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["off", "off", "off"]);
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("quiet for 2 min");
+    expect(tail().textContent).toBe("implementer · quiet for 2 min");
+    p.last().recv(agent(2, "tool_result", { callId: "c1", status: "ok", output: "" }, "2026-10-06T10:02:05Z"));
+    expect(band().dataset.pulse).toBe("on");
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
+    p.last().drop(1006); // the socket drops: still, whatever the log last said
+    expect(band().dataset.pulse).toBe("off");
   });
 
   it("takes the Now line's click to its row and opens it", () => {
@@ -155,7 +182,7 @@ describe("the room page", () => {
     const p = page();
     p.join(live(), 0);
     p.last().recv(agent(1, "tool_result", { callId: "gone", status: "ok", output: "done\nmore" }));
-    expect(p.app.querySelector(".now")?.textContent).toMatch(/^Now ▸ done · ok · /);
+    expect(p.app.querySelector(".now")?.textContent).toMatch(/^done · ok · /);
     expect(() => p.app.querySelector<HTMLButtonElement>(".now-link")!.click()).not.toThrow();
   });
 
@@ -172,7 +199,7 @@ describe("the room page", () => {
     expect(shown()).toBe(false);
     p.last().recv(event(2, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(3, "message", { kind: "chat", text: "on it", delivery: "none" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ on it · message · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("on it · just now");
     expect([shown(), steer().disabled]).toEqual([true, false]);
     steer().checked = true;
     p.last().recv(event(4, "participant", { principal: "agent:ikely2yk", change: "left" }));

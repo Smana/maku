@@ -87,6 +87,10 @@
   /* The page header: the card's colour in Day. */
   --brand-header: #fdfdff;
   --brand-header-foreground: #12163a;
+  /* The Now band's tint costs Day's pink and green their 4.5:1 (Derived-Token Rule): Stop, a spent
+     budget and a live merge badge on the band take these. Night keeps its bases. */
+  --band-destructive-text: #b02a64;
+  --band-success-text: #0f6e52;
 
   --placeholder: #545b85;
 
@@ -164,6 +168,8 @@
   /* The page header: the page's colour in Night. */
   --brand-header: #0d1330;
   --brand-header-foreground: #eef0fa;
+  --band-destructive-text: #ff6fb5;
+  --band-success-text: #3ddc97;
 
   --placeholder: #a9b1d6;
 
@@ -399,10 +405,30 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .page-header button { background: transparent; color: var(--brand-header-foreground); }
 
 /* The title strip (strip.ts): rows of the header, on the brand header, so every chip and link
-   takes the header's text token rather than the card's. */
-.strip { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-/* The room's h1: display size at the headings' 700, tracked in as display type is. */
-.strip-title { font-size: var(--text-display); line-height: var(--leading-display); margin: 0; letter-spacing: -0.02em; }
+   takes the header's text token rather than the card's. 12 px between its parts; the breadcrumb
+   sits tight on the title it names. */
+.strip { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+/* The breadcrumb over the title: project › repository › issue, receding at 68 %. The separator is
+   generated, with empty alt text, so a screen reader reads the links alone. */
+.strip-crumbs ol {
+  display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; padding: 0; list-style: none;
+  font-size: var(--text-small); line-height: var(--leading-small); color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header));
+}
+.strip-crumbs li { display: inline-flex; gap: 8px; min-width: 0; }
+.strip-crumbs li + li::before { content: "›" / ""; }
+.page-header .strip-crumbs a {
+  position: relative; color: inherit; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--brand-header-foreground) 40%, var(--brand-header));
+}
+.page-header .strip-crumbs a:hover { color: var(--brand-header-foreground); text-decoration-color: currentColor; }
+.page-header .strip-crumbs a::after { content: ""; position: absolute; inset: -5px -2px; }
+/* The room's h1: the Heading size at the headings' 700, one line cut with an ellipsis (the whole
+   title is its title= and the page's <title>). The Now band, not the title, is the loudest block.
+   4 px of padding, taken back by the margin, let the link's focus ring clear the ellipsis's clip. */
+.strip-title {
+  font-size: var(--text-heading); line-height: var(--leading-heading); margin: -4px; padding: 4px; letter-spacing: -0.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 /* The title links its issue: underlined on hover only, a heading first. */
 .page-header .strip-title a { text-decoration: none; }
 .page-header .strip-title a:hover, .page-header .strip-title a:focus-visible { text-decoration: underline; }
@@ -410,6 +436,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    age, Needs you), over tier 2, the rest. Both wrap: nothing in the header scrolls sideways. */
 .strip-chips { display: grid; gap: 6px; justify-items: start; font-variant-numeric: tabular-nums; }
 .strip-tier1 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.strip-chips[hidden] { display: none; }
 .strip-tier1:empty { display: none; }
 .strip-tier2 { display: flex; flex-wrap: wrap; gap: 6px 32px; align-items: center; }
 /* Tier 2 folds behind Details on a phone. Above 640 px strip.ts opens it (matchMedia) and the
@@ -441,15 +468,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Hierarchy by strength: a fact's value at the header's full ink, its name, the run's id, model and
    effort, and the separators at 68%, so the eye lands on the values. The run's role leads at 700. */
 .page-header .chip { color: var(--brand-header-foreground); background: transparent; border-color: transparent; padding: 0; font-size: var(--text-small); }
+/* The quiet row under the band (run id, model, PR, dashboards, data, driver): every value recedes
+   to the names' 68 %, so the band reads first. */
+.page-header .strip-chips .chip, .page-header .strip-chips .chip a { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .fact-label, .page-header .chip-run > :not(.run-role), .page-header .chip-run-detail { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .run-role { font-weight: 700; }
 .page-header .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
 .page-header .chip[title] { cursor: help; }
-/* The budget is quiet until it matters: amber from 80 %, red once spent. */
-.page-header .chip-budget[data-level="warn"] { color: var(--warning); font-weight: 700; }
+/* The budget is quiet until it matters: amber from 80 %, red once spent, whichever of the dollars
+   and the tokens is nearer its limit. */
+.page-header .chip-budget[data-level="warn"] { color: var(--warning-foreground); font-weight: 700; }
 .page-header .chip-budget[data-level="warn"] .meter-bar::after { background: var(--warning); }
-.page-header .chip-budget[data-level="over"] { color: var(--destructive-text); font-weight: 700; }
+.page-header .chip-budget[data-level="over"] { color: var(--band-destructive-text); font-weight: 700; }
 .page-header .chip-budget[data-level="over"] .meter-bar::after { background: var(--destructive); }
+.page-header .budget-figures { font-variant-numeric: tabular-nums; }
+.page-header .chip-budget:not([data-level]) .budget-stop { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header a { color: var(--brand-header-foreground); text-decoration: underline; }
 /* The facts' links underline in a quieter line, full ink on hover: four links on one row read as
    links without striping it. */
@@ -478,22 +511,60 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
 .page-header .copy-code { font-size: var(--text-small); padding: 0 6px; margin-left: 4px; border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 30%, transparent); border-radius: 4px; }
-/* The Now line: a button that reads as a line of text, so it takes the reader to the row. */
-.strip-now { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: var(--text-small); color: var(--brand-header-foreground); font-variant-numeric: tabular-nums; }
+/* The Now band (strip.ts): the status and what the agent does now, then the facts that decide an
+   intervention (budget, merge mode, Needs you, Stop). The loudest block on the page: a panel tinted
+   in the status's tone (--tone, 14 % over the header), its edge at 60 %, the words at full ink. */
+.strip-band {
+  --tone: var(--muted-foreground);
+  --band-bg: color-mix(in srgb, var(--tone) 14%, var(--brand-header));
+  display: grid; gap: 8px; min-width: 0; padding: 12px 16px; border-radius: var(--radius-md);
+  background: var(--band-bg); border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--brand-header));
+}
+.strip-band[data-kind="running"] { --tone: var(--primary); }
+.strip-band[data-kind="waiting-you"], .strip-band[data-kind="waiting-other"], .strip-band[data-kind="waiting-pr"], .strip-band[data-kind="waiting"] { --tone: var(--warning-border); }
+.strip-band[data-kind="done"] { --tone: var(--success); }
+.strip-band[data-kind="failed"] { --tone: var(--destructive); }
+.band-main { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; min-width: 0; }
+.band-quiet { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); font-weight: 500; }
+.band-quiet:empty { display: none; }
+.band-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; min-width: 0; }
+.band-info { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; min-width: 0; }
+/* The band's two facts wrap inside themselves on a narrow screen, never past the band's edge. */
+.page-header .band-info .chip { white-space: normal; }
+.band-info:empty { display: none; }
+.band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.band-acts { margin-left: auto; }
+/* The merge mode: a mode badge in its state's border and colour (Chips), the gloss after it. */
+.page-header .chip-merge .merge-mode {
+  padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-weight: 500;
+  color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header));
+}
+.page-header .chip-merge[data-mode="live"] .merge-mode { color: var(--band-success-text); }
+.strip-band button.destructive { color: var(--band-destructive-text); }
+.page-header .chip-merge[data-mode="shadow"] .merge-mode { color: var(--link); }
+/* The Now line: a button that reads as a line of text, so it takes the reader to the row. The
+   agent's sentence at the body size in bold; the call beside it in mono, the status and age after,
+   both receding. Each part keeps to one line, cut with an ellipsis; a part too long for the band
+   takes a line of its own. */
+.strip-now { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; flex: 1 1 24rem; min-width: 0; font-size: var(--text-small); color: var(--brand-header-foreground); font-variant-numeric: tabular-nums; }
+.strip-now > .now { min-width: 0; max-width: 100%; }
 .page-header .now-link {
-  border: 0; padding: 0; text-align: left; font-size: var(--text-small); overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; max-width: 100%;
+  border: 0; padding: 0; text-align: left; font-size: var(--text-small);
   color: var(--brand-header-foreground); background: transparent;
 }
 .page-header .now-link:hover { box-shadow: none; text-decoration: underline; }
-/* The Now line leads with a label in the NEXT box's voice; what runs reads first, the status and
-   age recede. */
-.now-lead { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.now-meta { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
+.now-text, .now-call { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-text { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.now-text.now-text-call { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); }
+.page-header .now-call { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+/* The lead (no run) and the meta recede to the names' 68 %. */
+.now-lead, .now-call, .now-meta { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .now-link { position: relative; }
 .page-header .now-link::after { content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2) 0; }
 .now-hint { font-style: italic; }
 .page-header .needs-pill {
-  background: var(--warning); color: var(--warning-solid-foreground);
+  min-height: 32px; background: var(--warning); color: var(--warning-solid-foreground);
   border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
 }
 .theme-toggle { font-size: var(--text-small); }
@@ -514,6 +585,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
      past the second only by clipping at the padding box, so a third line used to show in the
      bottom padding: a mask (it never changes hit-testing, unlike clip-path) paints everything
      but that padding. */
+  /* The Now line's parts run on as one text, clamped with the button. */
+  .page-header .now-link > * { display: inline; white-space: normal; }
   .page-header .now-link {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 12px; margin-block: -12px;
     -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 12px) no-repeat;
@@ -592,8 +665,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .t-status.st-running { color: var(--link); }
 .t-status.st-rejected { color: var(--warning-foreground); }
 .t-status.st-error { color: var(--destructive-text); }
+/* The live tail (chat.ts liveTail): the transcript's last line while an agent runs, in the log's
+   measure: who, the call it runs, for how long. One line, cut with an ellipsis. */
+.live-tail {
+  max-width: var(--log-w); margin: 8px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums;
+}
+.live-tail:empty { display: none; }
+.live-tail-icon { display: inline-flex; vertical-align: -3px; margin-right: 8px; color: var(--link); }
+.live-tail[data-pulse="off"] .live-tail-icon { color: var(--muted-foreground); }
+.live-tail-who { font-weight: 700; color: var(--foreground); }
+.live-tail-call { font: var(--text-small)/var(--leading-small) var(--font-mono); color: var(--foreground); }
 @media (prefers-reduced-motion: no-preference) {
   .icon-spinner { animation: spin 1s linear infinite; }
+  /* A spinner turns only while the room is alive (liveness.ts): the live tail's, and a running
+     call's row once the room body says the pulse is off. */
+  .live-tail:not([data-pulse="on"]) .icon-spinner, .room-body[data-pulse="off"] .icon-spinner { animation: none; }
   @keyframes spin { to { rotate: 360deg; } }
 }
 .t-cmd { min-width: 0; flex: 1 1 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -897,7 +984,8 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sk-msg, .icon-spinner, .rail-node[data-state="live"] > .rail-button,
+  .sk-msg, .icon-spinner, .rail-node[data-state="live"] > .rail-button::after,
+  .run-status-icon::after, .now-text::after,
   .rail-node.enter, .rail-stroke.draw, .rail-judge.tick, .rail-milestone.fill::before,
   .rail .arrive, .shot-viewer[open] {
     animation: none;
@@ -1042,19 +1130,40 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
    full ink, so the tint is never the only cue. */
 .run-status {
   --tone: var(--muted-foreground);
-  display: flex; gap: 8px; align-items: baseline; justify-self: start; max-width: 100%; box-sizing: border-box;
-  font-size: var(--text-body); line-height: 1.4; font-weight: 700; font-variant-numeric: tabular-nums;
-  padding: 3px 14px 3px 10px; border-radius: 999px;
-  background: color-mix(in srgb, var(--tone) 14%, var(--brand-header));
+  display: flex; gap: 8px; align-items: baseline; max-width: 100%; box-sizing: border-box;
+  font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .run-status[hidden] { display: none; }
 .run-status[data-kind="running"] { --tone: var(--primary); }
 .run-status[data-kind="waiting-you"], .run-status[data-kind="waiting-other"], .run-status[data-kind="waiting-pr"], .run-status[data-kind="waiting"] { --tone: var(--warning-border); }
 .run-status[data-kind="finished"], .run-status[data-kind="done"] { --tone: var(--success); }
 .run-status[data-kind="failed"] { --tone: var(--destructive); }
-.run-status-icon { flex: none; align-self: center; display: inline-flex; color: var(--tone); }
+.run-status-icon { position: relative; flex: none; align-self: center; display: inline-flex; color: var(--tone); }
 .run-status-icon .icon, .row-status-icon .icon { display: block; }
 .icon-dot { fill: currentColor; }
+/* The working animation (DESIGN.md, Motion), only while the band's data-pulse is on (liveness.ts:
+   the socket live, an agent running, an event within 2 min): a sonar ring leaves the running dot,
+   and a sheen crosses the Now sentence. Transform and opacity only. Under reduce, or once the room
+   is quiet, the dot stands still and only the ages tick. */
+@media (prefers-reduced-motion: no-preference) {
+  .strip-band[data-pulse="on"] .run-status[data-kind="running"] .run-status-icon::after {
+    content: ""; position: absolute; inset: 4.5px; border: 1.5px solid currentColor; border-radius: 50%;
+    pointer-events: none; animation: sonar 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  @keyframes sonar { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
+  @keyframes now-sheen { 0%, 30% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+}
+/* The sheen: a band of the panel's own colour, 40 % of the line wide, slides across the Now
+   sentence by transform and fades the letters it passes. The one gradient besides the aurora
+   (One-Gradient Rule), on this one line; above 640 px only, where the sentence is one clipped line. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 641px) {
+  .strip-band[data-pulse="on"] .now-text { position: relative; }
+  .strip-band[data-pulse="on"] .now-text::after {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; pointer-events: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--band-bg) 55%, transparent), transparent);
+    transform: translateX(-100%); animation: now-sheen 3.2s ease-in-out infinite;
+  }
+}
 
 /* The run rail (rail.ts): a node's lane colour comes from data-tone, a plan step's from
    data-state=ghost; role text never reaches a class. No node fades: a finished one's lane mutes
@@ -1071,6 +1180,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   font: inherit; color: var(--foreground); background: var(--card); cursor: pointer;
   border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: 6px;
 }
+.rail-node[data-state="live"] > .rail-button { position: relative; }
 .rail-button:hover { box-shadow: var(--shadow-border-hover); }
 .rail-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .rail-button[aria-current="true"] { border-color: var(--lane); }
@@ -1159,13 +1269,18 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .rail-judge.tick { display: inline-block; animation: rail-tick 200ms ease-out; }
   .rail-milestone.fill::before { animation: rail-fill 300ms ease-out; }
   .rail .arrive { animation: rail-arrive 180ms ease-out; }
-  .rail-node[data-state="live"] > .rail-button { animation: rail-breathe 2.4s ease-in-out infinite; }
+  /* The live node breathes while the room is alive (room-body's data-pulse, liveness.ts): a ring
+     in the lane's colour fades in and out, opacity only, never a box-shadow. */
+  .room-body[data-pulse="on"] .rail-node[data-state="live"] > .rail-button::after {
+    content: ""; position: absolute; inset: -4px -4px -4px -6px; border: 2px solid color-mix(in srgb, var(--lane) 45%, transparent);
+    border-radius: var(--radius-card); pointer-events: none; opacity: 0; animation: rail-breathe 2.4s ease-in-out infinite;
+  }
   @keyframes rail-enter { from { opacity: 0; transform: scale(0.96); } }
   @keyframes rail-arrive { from { opacity: 0; transform: translateY(2px); } }
   @keyframes rail-draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
   @keyframes rail-tick { 50% { transform: scale(1.4); } }
   @keyframes rail-fill { from { transform: scale(0); } }
-  @keyframes rail-breathe { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 35%, transparent); } }
+  @keyframes rail-breathe { 50% { opacity: 1; } }
 }
 .rail-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 
