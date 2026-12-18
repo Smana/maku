@@ -18,6 +18,7 @@ func everyApprovalRoute(s *Server, _ *fanout.Hub, _ *hubView) {
 	s.CoordinationViews, s.CoordinationWrites = &fakeCoordinations{}, &fakeGateway{}
 	s.SlackDecide, s.ChatDecide = &SlackDecider{}, &SlackDecider{}
 	s.ChatProof, s.ChatLinks = &ChatProof{}, chatLinkTable{}
+	s.GitHubApprove = &GitHubApprover{}
 }
 
 func TestApprovalRoutesRefuseTheMCPClient(t *testing.T) {
@@ -31,6 +32,7 @@ func TestApprovalRoutesRefuseTheMCPClient(t *testing.T) {
 		{http.MethodPost, "/api/coordinations/" + roomID + "/confirmations"},
 		{http.MethodPost, slackDecidePath},
 		{http.MethodPost, chatDecidePath},
+		{http.MethodPost, GitHubApproveStartPath},
 	}
 	e := setup(t, mcpDirectOn, everyApprovalRoute)
 	for _, c := range calls {
@@ -41,7 +43,7 @@ func TestApprovalRoutesRefuseTheMCPClient(t *testing.T) {
 			}
 		})
 	}
-	if want := `rooms_rejected_actions_total{reason="mcp_no_approval"} 9`; !strings.Contains(scrape(t, e), want) {
+	if want := `rooms_rejected_actions_total{reason="mcp_no_approval"} 10`; !strings.Contains(scrape(t, e), want) {
 		t.Fatalf("refusals uncounted, want %s", want)
 	}
 }

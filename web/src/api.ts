@@ -64,6 +64,7 @@ export interface NeedItem {
   url?: string;
   issue?: number;
   pr?: number;
+  head?: string;
   deadline?: string;
   at?: string;
   author?: string;
@@ -128,4 +129,26 @@ async function postCoordination(room: string, route: string, c: unknown, get: ty
     if (typeof body.error === "string" && /^[a-z][a-z_]{0,47}$/.test(body.error)) code = body.error;
   } catch { /* not JSON: the status says it */ }
   throw new Error(code);
+}
+
+// startGitHubApprove initiates the one-shot GitHub OAuth review flow for an exact commit head.
+export async function startGitHubApprove(room: string, head: string, surface: "web" | "slack" = "web",
+  get: typeof fetch = fetch): Promise<{ authorizeURL: string }> {
+  const r = await api("/approve/github/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ room, head, surface }),
+  }, get);
+  if (r.ok) {
+    const body = (await r.json()) as { authorizeURL?: unknown };
+    if (typeof body.authorizeURL === "string" && body.authorizeURL) return { authorizeURL: body.authorizeURL };
+    throw new Error("Unexpected response from the approve endpoint.");
+  }
+  let msg = `Approve failed (HTTP ${r.status}).`;
+  try {
+    const body = (await r.json()) as { message?: unknown; error?: unknown };
+    if (typeof body.message === "string" && body.message) msg = body.message;
+    else if (typeof body.error === "string" && body.error) msg = body.error;
+  } catch { /* non-JSON refusal */ }
+  throw new Error(msg);
 }

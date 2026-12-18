@@ -9,7 +9,7 @@
 // lost the race (already_decided) leaves no dead button. Every string here may be agent-written: all
 // of it enters the DOM as text.
 
-import type { NeedItem, NeedsPage } from "./api";
+import { nav, startGitHubApprove, type NeedItem, type NeedsPage } from "./api";
 import { decideStatus, deadlineText, expiredAt, expiredText, ruleFor } from "./approval-help";
 import { focusRow } from "./chat";
 import type { Frame, Snapshot } from "./conn";
@@ -189,7 +189,16 @@ export function planFold(p: ProposedPlan): HTMLDetailsElement {
   return d;
 }
 
-export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan }): HTMLLIElement {
+const validCommit = (s?: string): s is string => !!s && /^[0-9a-f]{40}$/.test(s);
+
+export interface GitHubApproveCtx {
+  roomId: string;
+  head?: string;
+  blocked: boolean;
+  get?: typeof fetch;
+}
+
+export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => void; roomActs?: ReadonlySet<string>; plan?: ProposedPlan; githubApprove?: GitHubApproveCtx }): HTMLLIElement {
   const li = el("li", { className: "need" });
   li.dataset.kind = n.kind;
   const type = n.type || needType(n.kind);
@@ -202,11 +211,17 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
   if (n.why) li.append(el("p", { className: "need-why", textContent: `Why: ${n.why}` }));
   if (n.kind === "plan_review" && ctx.plan?.task) li.append(planFold(ctx.plan));
   const bar = el("div", { className: "need-act" });
+  const status = el("p", { className: "need-ack" });
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
   const where = (text: string) => el("span", { className: "need-where", textContent: text });
   const a = n.action;
   const label = a?.label || n.what;
   const actKind = cardAct(n);
   const actEnabled = (k: string) => !ctx.roomActs || ctx.roomActs.has(k);
+  const approveHead = n.kind === "merge" && ctx.githubApprove
+    ? (validCommit(n.head) ? n.head : validCommit(ctx.githubApprove.head) ? ctx.githubApprove.head : "")
+    : "";
   if (a?.kind === "release") {
     // A hold the driver releases: one press here, when the viewer drives; else the Driver group.
     if (/wait for the other run/.test(label)) bar.append(where("Nothing to do here: the task starts when the other run in the room ends."));
@@ -267,17 +282,36 @@ export function needCard(n: NeedItem, ctx: { hands: NeedHands; release?: () => v
     } else {
       bar.append(where("Only a maintainer can retry this task."));
     }
+  } else if (approveHead && ctx.githubApprove) {
+    const ga = ctx.githubApprove;
+    const short = approveHead.slice(0, 7);
+    const btn = primary(button(`Approve ${short}`, "github-approve", () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      status.textContent = "Redirecting to GitHub…";
+      void startGitHubApprove(ga.roomId, approveHead, "web", ga.get).then(
+        ({ authorizeURL }) => { nav.go(authorizeURL); },
+        (err: unknown) => {
+          btn.disabled = false;
+          status.textContent = err instanceof Error ? err.message : String(err);
+        },
+      );
+    }));
+    btn.dataset.head = approveHead;
+    if (ga.blocked) {
+      btn.disabled = true;
+      btn.title = "Wait for the current run to finish before approving.";
+    }
+    bar.append(btn);
+    const url = a?.url || n.url;
+    if (url) bar.append(outLink("Open PR", url));
+    if (ga.blocked) bar.append(where("Wait for the current run to finish before approving."));
   } else {
     const url = a?.url || n.url;
     bar.append(url ? outLink(label, url) : where(cap(label)));
     if (url && isHttps(url)) bar.append(where(githubLine(n)));
   }
-  li.append(bar);
-  // The act's answer, in place: role=status announces it without moving the reader.
-  const status = el("p", { className: "need-ack" });
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
-  li.append(status);
+  li.append(bar, status);
   return li;
 }
 
@@ -295,7 +329,8 @@ function unreadLine(rooms: string[]): string {
 // room, and no reader leaves the summary's items as the list (the preview, which has no broker).
 export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, you: () => Snapshot["you"] | undefined,
   chat: { rowFor(callId: string): HTMLElement | undefined; reveal?(): void }, fourEyes: () => boolean | undefined = () => undefined,
-  opts: { needs?: () => Promise<NeedsPage>; hands?: NeedHands; roomActs?: string[] | (() => Promise<string[]>) } = {}):
+  opts: { needs?: () => Promise<NeedsPage>; hands?: NeedHands; roomActs?: string[] | (() => Promise<string[]>);
+    roomId?: string; get?: typeof fetch; githubApprove?: boolean | (() => Promise<boolean>) } = {}):
   { refresh(): Promise<void>; onAck(f: Frame): void; setSummary(s: Summary): void; count(): number; approvalCounts(): { total: number; mine: number }; focusFirst(): void;
     offers(act: string): boolean } {
   root.classList.add("needs");
@@ -340,6 +375,12 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
   if (typeof opts.roomActs === "function") {
     void opts.roomActs().then((acts) => { enabledActs = new Set(acts); render(); }).catch(() => {});
   }
+  let githubApproveEnabled = opts.githubApprove === true;
+  if (typeof opts.githubApprove === "function") {
+    void opts.githubApprove().then((on) => { githubApproveEnabled = on; render(); }).catch(() => {});
+  }
+  let prHead: string | undefined;
+  let prApprovable: boolean | undefined;
   // Each card's act, by its act kind (one card per kind in a room), with the item it answered: a
   // card whose item changes or leaves has moved, and its state goes with it.
   const acts = new Map<string, ActState & { seq: number; sig: string; ok: string; timer?: ReturnType<typeof setTimeout> }>();
@@ -380,11 +421,15 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const plan = opts.hands?.plan ?? (canAct && enabledActs.has("plan")
       ? (decision: "approve" | "revise" | "split", note?: string) => { track("plan", note ? { kind: "plan", decision, note } : { kind: "plan", decision }); }
       : undefined);
+    const githubApprove: GitHubApproveCtx | undefined = githubApproveEnabled && opts.roomId
+      ? { roomId: opts.roomId, head: prHead, blocked: state.running() || prApprovable === false, get: opts.get }
+      : undefined;
     return {
       hands: { ...(opts.hands ?? {}), retry, answer, split, plan },
       release: viewer?.driver ? () => { act(conn, state, { kind: "driver_give", to: "system:factory" }); } : undefined,
       roomActs: enabledActs,
       plan: proposedPlan,
+      githubApprove,
     };
   };
   // The confirmations of accepted acts whose card left, each until its time (settledFor).
@@ -479,7 +524,8 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     const actSig = [...enabledActs].sort().join(",");
     const items = (listedItems ?? summarisedItems).map((n) => {
       const key = JSON.stringify([n, !!c.release, !!c.hands.answer, !!c.hands.split, !!c.hands.plan, !!c.hands.retry, actSig,
-        n.kind === "plan_review" ? c.plan ?? null : null]);
+        n.kind === "plan_review" ? c.plan ?? null : null,
+        n.kind === "merge" ? [!!c.githubApprove, c.githubApprove?.head ?? "", !!c.githubApprove?.blocked] : null]);
       let li = cards.get(key);
       if (!li) cards.set(key, li = needCard(n, c));
       return li;
@@ -494,7 +540,10 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
       }
     }
     settled = settled.filter((s) => s.until > Date.now());
-    (listedItems ?? summarisedItems).forEach((n, i) => applyAct(items[i], acts.get(cardAct(n))));
+    (listedItems ?? summarisedItems).forEach((n, i) => {
+      const k = cardAct(n);
+      if (k) applyAct(items[i], acts.get(k));
+    });
     const note = (cls: string, text: string) => {
       const kept = other.querySelector<HTMLLIElement>(`:scope > li.${cls}`);
       return kept?.textContent === text ? kept : el("li", { className: cls, textContent: text });
@@ -566,6 +615,8 @@ export function mountNeeds(root: HTMLElement, conn: Sender, state: RoomState, yo
     setSummary(s: Summary): void {
       summarisedItems = needsItems(s);
       proposedPlan = s.status.proposedPlan;
+      prHead = s.status.pr?.head;
+      prApprovable = s.status.pr?.approvable;
       render();
     },
     // offers is whether a card here holds act's controls (the plan's Approve, Revise and Split), so

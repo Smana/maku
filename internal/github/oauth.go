@@ -38,6 +38,11 @@ var errorWordRE = regexp.MustCompile(`^[a-z_]{1,64}$`)
 // the bound is above the 39 characters of a github.com login.
 var loginRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
 
+var (
+	repoSegmentRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+	commitSHA40RE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
 func httpsBase(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
@@ -144,6 +149,44 @@ func (o OAuth) RevokeUserToken(ctx context.Context, clientID, clientSecret, toke
 	req.Header.Set("User-Agent", "maku-broker")
 	req.Header.Set("Content-Type", "application/json")
 	return o.do(req, "the token revocation", nil)
+}
+
+// CreatePullReview posts an APPROVE review on pr bound to commitID using the maintainer's
+// one-shot user token. No error quotes token.
+func (o OAuth) CreatePullReview(ctx context.Context, token, repository string, pr int, commitID, body string) error {
+	base, err := httpsBase(o.APIURL)
+	if err != nil {
+		return err
+	}
+	owner, name, ok := strings.Cut(repository, "/")
+	if !ok || !repoSegmentRE.MatchString(owner) || !repoSegmentRE.MatchString(name) || owner == "." || owner == ".." || name == "." || name == ".." {
+		return errors.New("github oauth: invalid repository")
+	}
+	if pr <= 0 {
+		return errors.New("github oauth: invalid pull request number")
+	}
+	if !commitSHA40RE.MatchString(commitID) {
+		return errors.New("github oauth: invalid commit id")
+	}
+	payload, err := json.Marshal(struct {
+		CommitID string `json:"commit_id"`
+		Event    string `json:"event"`
+		Body     string `json:"body,omitempty"`
+	}{CommitID: commitID, Event: "APPROVE", Body: body})
+	if err != nil {
+		return errors.New("github oauth: the review request")
+	}
+	u := base.JoinPath("/repos", owner, name, "pulls", strconv.Itoa(pr), "reviews").String()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(string(payload)))
+	if err != nil {
+		return errors.New("github oauth: the review request")
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "maku-broker")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	return o.do(req, "POST pull review", nil)
 }
 
 // do sends req and decodes a 2xx reply into out (nil: the body is dropped). A failure names what

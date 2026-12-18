@@ -44,6 +44,7 @@ export function expandDashboards(templates: Dashboard[] | undefined, ids: Dashbo
 export interface RoomctlSetup {
   dashboards: Dashboard[];
   roomActs: string[];
+  githubApprove: boolean;
 }
 
 const CLI_SETUP_STORAGE_PREFIX = "maku:cli-setup:";
@@ -61,7 +62,7 @@ function roomctlStorageKey(): string | null {
   }
 }
 
-function parseRoomctlBody(body: { dashboards?: unknown; roomActs?: unknown }): RoomctlSetup {
+function parseRoomctlBody(body: { dashboards?: unknown; roomActs?: unknown; githubApprove?: unknown }): RoomctlSetup {
   const dashboards = Array.isArray(body.dashboards)
     ? body.dashboards.filter((d): d is Dashboard =>
       typeof d?.label === "string" && typeof d?.url === "string").map((d) => ({ label: d.label, url: d.url }))
@@ -69,7 +70,7 @@ function parseRoomctlBody(body: { dashboards?: unknown; roomActs?: unknown }): R
   const roomActs = Array.isArray(body.roomActs)
     ? body.roomActs.filter((a): a is string => typeof a === "string")
     : [];
-  return { dashboards, roomActs };
+  return { dashboards, roomActs, githubApprove: body.githubApprove === true };
 }
 
 function readCachedRoomctl(): RoomctlSetup | null {
@@ -98,13 +99,13 @@ function writeCachedRoomctl(data: RoomctlSetup): void {
 async function loadRoomctl(get: typeof fetch): Promise<{ ok: boolean; setup: RoomctlSetup }> {
   try {
     const r = await api("/api/roomctl", {}, get);
-    if (!r.ok) return { ok: false, setup: { dashboards: [], roomActs: [] } };
-    const body = (await r.json()) as { dashboards?: unknown; roomActs?: unknown };
+    if (!r.ok) return { ok: false, setup: { dashboards: [], roomActs: [], githubApprove: false } };
+    const body = (await r.json()) as { dashboards?: unknown; roomActs?: unknown; githubApprove?: unknown };
     const setup = parseRoomctlBody(body);
     if (get === fetch) writeCachedRoomctl(setup);
     return { ok: true, setup };
   } catch {
-    return { ok: false, setup: { dashboards: [], roomActs: [] } };
+    return { ok: false, setup: { dashboards: [], roomActs: [], githubApprove: false } };
   }
 }
 

@@ -59,6 +59,22 @@ func githubLinker(l *config.GitHubLinkConfig, st humanapi.GitHubLinkStore, id *g
 	return gl, nil
 }
 
+// githubApprover is human.githubApprove's flow over the link store: a separate GitHub App client
+// with pull_requests: write only, read at use from its two mounted files.
+func githubApprover(a *config.GitHubApproveConfig, st humanapi.GitHubApproveLinks) (*humanapi.GitHubApprover, error) {
+	u, err := url.Parse(a.WebURL)
+	if err != nil || u.Host == "" {
+		return nil, errors.New("human.githubApprove.webURL is not a URL")
+	}
+	return &humanapi.GitHubApprover{
+		Links:        st,
+		WebOrigin:    u.Scheme + "://" + u.Host,
+		OAuth:        github.OAuth{WebURL: a.WebURL, APIURL: githubAPIURL(), HC: httpx.New(githubLinkTimeout, nil)},
+		ClientID:     secretFile(a.ClientIDFile),
+		ClientSecret: secretFile(a.ClientSecretFile),
+	}, nil
+}
+
 // runGitHubUnlink is `maku-broker github-unlink --sub <sub>`, the break-glass unlink, as rooms_broker
 // (ROOMS_DATABASE_URL): the link goes and the act is kept, by actor break-glass.
 func runGitHubUnlink(ctx context.Context, log *slog.Logger, args []string, getenv func(string) string) error {

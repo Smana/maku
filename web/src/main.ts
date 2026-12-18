@@ -36,6 +36,7 @@ if (m) {
   mountRoom(app, m[1], theme, {
     dashboards: () => setup.then((s) => s.dashboards),
     roomActs: () => setup.then((s) => s.roomActs),
+    githubApprove: () => setup.then((s) => s.githubApprove),
   });
 }
 // Approval memory is a Policies tab: the same header and tabs, its own page in main.
