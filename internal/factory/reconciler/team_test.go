@@ -1166,3 +1166,66 @@ func TestAnApprovalWithNoCommentIsAVerdict(t *testing.T) {
 			tk.Status.Phase, tk.Status.Reason, tk.Status.Verdict)
 	}
 }
+
+// An approval of the head under review binds when the reviewer asks for changes, so the revision's
+// descendant head is judged by the reuse rules: carried when it changes only files already changed.
+func TestApprovalDuringReviewCarriesThroughTheReviewRound(t *testing.T) {
+	g := pairRig(t) // the implementer rid(0) ended at now on head1; the reviewer rid(1) runs
+	clock := now
+	g.r.Now = func() time.Time { return clock }
+	cfg := g.r.Cfg.Current()
+	cfg.AgentsLogin = "ogenki-agents[bot]"
+	cfg.Repositories[0].Merge.ApproveToMerge = true
+	cfg.Repositories[0].Merge.ApprovalReuse = &config.ApprovalReuse{SameFiles: true, MaxLines: 40, MaxPushes: 2}
+	approval := forge.Review{ID: 77, Author: "Smana", State: "APPROVED", Commit: head1, At: now.Add(5 * time.Minute)}
+	at := func(head, run string) forge.PR {
+		p := pr12At(head)
+		p.NodeID, p.Author, p.HeadMessage = "PR_12", cfg.AgentsLogin, "docs: fix\n\nAgent-Run: "+run
+		p.Reviews = []forge.Review{approval}
+		return p
+	}
+	created := forge.Push{Type: "branch_creation", Actor: cfg.AgentsLogin, After: head1, At: now.Add(-time.Minute)}
+
+	clock = now.Add(10 * time.Minute)
+	g.f.SetPR(at(head1, rid(0)))
+	g.f.SetActivity("agent/3buqdlot", created)
+	g.log.handoff(rid(0), head1)
+	g.log.verdict(rid(1), "changes", head1, "Tighten the wording.")
+	g.finish(rid(1), "Succeeded", "agent_finished")
+	tk := g.reconcile(t, "3buqdlot", 1)
+	ap := tk.Status.PullRequest.Approval
+	if tk.Status.Phase != v1alpha1.PhaseQueued || tk.Status.NextTrigger != "review" {
+		t.Fatalf("got phase=%s trigger=%s, want Queued for the review round", tk.Status.Phase, tk.Status.NextTrigger)
+	}
+	if ap == nil || ap.By != "Smana" || ap.Commit != head1 || ap.ReviewID != approval.ID || ap.BoundAt == nil {
+		t.Fatalf("Approval = %+v, want the approval of %s bound at the review round", ap, head1)
+	}
+
+	g.reconcile(t, "3buqdlot", 1) // the revision run rid(2) starts
+	clock = now.Add(20 * time.Minute)
+	delta := []forge.FileStat{{Path: "pkg/a.go", Status: "modified", Additions: 2, Deletions: 1}}
+	g.f.SetPR(at(head2, rid(2)))
+	g.f.SetActivity("agent/3buqdlot",
+		forge.Push{Type: "push", Actor: cfg.AgentsLogin, Before: head1, After: head2, At: now.Add(19 * time.Minute)}, created)
+	g.log.handoff(rid(2), head2)
+	g.finish(rid(2), "Succeeded", "agent_finished")
+	if tk = g.reconcile(t, "3buqdlot", 2); tk.Status.Phase != v1alpha1.PhaseReviewing || current(tk).HeadSHA != head2 {
+		t.Fatalf("got phase=%s, want the reviewer on %s", tk.Status.Phase, head2)
+	}
+	g.log.verdict(rid(3), "approve", head2, "Looks right.")
+	g.finish(rid(3), "Succeeded", "agent_finished")
+	g.f.SetChecks(12, green("SUCCESS"))
+	g.f.SetFileStats(delta...)
+	g.f.SetChangedFileStats(head1, head2, delta, nil)
+	g.f.SetCompareFiles("main", head1, forge.FilePatch{Path: "pkg/a.go", Status: "modified"})
+
+	tk = g.reconcile(t, "3buqdlot", 2) // the verdict, then the gate on head2
+	ap = tk.Status.PullRequest.Approval
+	if tk.Status.Phase != v1alpha1.PhaseAutoMerging || tk.Status.PullRequest.MergedHow != "approved" {
+		t.Fatalf("got phase=%s reason=%s decision=%q, want A's approval carried to the merge", tk.Status.Phase,
+			tk.Status.Reason, tk.Status.PullRequest.Decision)
+	}
+	if ap == nil || ap.Commit != head1 || ap.Reused != 1 {
+		t.Fatalf("Approval = %+v, want %s's approval carried once", ap, head1)
+	}
+}

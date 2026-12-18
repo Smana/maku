@@ -1238,7 +1238,13 @@ policy is needed.
 Off by default. Requires `merge.approveToMerge: true` and lives in trusted repository config
 (`Repository.spec.merge.approvalReuse` or `Factory.spec.mergeDefaults.approvalReuse`). When a
 maintainer's approval was bound to head `A`, the gate carries it to a descendant head `B` only when
-every deterministic rule holds:
+every deterministic rule holds.
+
+An approval binds to `A` the first time the gate's approval rule reads it as approving `A`: no
+maintainer's veto, `A` reported and pushed by the task's runs, the approval given after they ended.
+That happens wherever it is given: while CI is red or pending on `A` (so the CI fix run's head can
+carry it), when the reviewer asks for changes on `A` (so the revision's head can), or at the merge
+call. `status.pullRequest.approval.boundAt` records when.
 
 - `A` is an ancestor of `B` (rebases and force pushes fail closed to `approval_stale`).
 - `B` was reported by the task's runs and pushed before those runs ended.
