@@ -2030,8 +2030,9 @@ principal is known and are **not counted**.
 Served on the same port only with `policyManagement.stage: manage` (otherwise `404`), for a human token
 (`403 human_only` otherwise). `GET /v1/policy/evidence?repository=owner/name` answers the
 repository's promotion evidence, for a caller who reads it on GitHub: `{repository, minimum,
-policyError?, classes: [{class, source, mode, evidence, proposal?, unproposed?}], readAt}`. A
-repository the caller cannot read, or the config does not list, is `404 not_found` alike;
+policyError?, classes: [{class, source, mode, reason?, evidence, proposal?, unproposed?}], readAt}`.
+`mode` is the mode served: a live policy a relaxing edit demoted reads `shadow` with `reason: relaxed`
+and `unproposed: relaxed`. A repository the caller cannot read, or the config does not list, is `404 not_found` alike;
 `503 evidence_unavailable` when GitHub cannot be read whole. `GET /v1/policy/repositories` answers
 `{repositories}`, those of the config the caller reads. `POST /v1/policy/preview {repository, file}`,
 for a caller who writes the repository (`403 not_a_maintainer` otherwise), checks a proposed policy

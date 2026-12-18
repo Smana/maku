@@ -69,11 +69,15 @@ type ClassReport struct {
 	Class string `json:"class"`
 	// Source is where the class is declared: "repository" (the policy file) or "central".
 	Source string `json:"source"`
-	Mode   string `json:"mode"`
+	// Mode is the mode served, which a demotion holds below the one written.
+	Mode string `json:"mode"`
+	// Reason says why the served mode is not the one written: relaxed, a merged edit relaxed the
+	// live class, which runs in shadow until a later edit tightens it (D10).
+	Reason string `json:"reason,omitempty"`
 	// Evidence is nil while it is being read: the class was never read, or was added since.
 	Evidence *Evidence `json:"evidence,omitempty"`
 	Proposal *Proposal `json:"proposal,omitempty"`
-	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy.
+	// Unproposed says why a class has no proposal: not_shadow, not_in_repository_policy, relaxed.
 	Unproposed string `json:"unproposed,omitempty"`
 	// Meaning is the sentence of the class as this repository serves it: what it merges, what
 	// checks its meaning (correctness signals CS7). Nil for a class the factory's config does not
@@ -233,7 +237,10 @@ type Service struct {
 	PolicyStatus func(ctx context.Context, name string) (PolicyStatus, bool)
 	// RepositoryStatus reads the named Repository from the manager's cache; nil reports none.
 	RepositoryStatus func(ctx context.Context, name string) (RepositoryStatusView, bool)
-	Log              *slog.Logger
+	// Demoted are a cut-over repository's live classes a relaxation runs in shadow
+	// (mergepolicy.Watch.Demotions); nil reports none.
+	Demoted func(repository string) map[string]mergepolicy.Demotion
+	Log     *slog.Logger
 	// Parallel bounds the searches one read runs at once, DefaultParallel when 0; Deadline bounds
 	// the read, DefaultDeadline when 0.
 	Parallel int
@@ -406,6 +413,9 @@ func (s *Service) repository(cfg *config.Config, name string) *config.Repository
 // judges, and its follow-up window.
 type class struct {
 	name, source, mode string
+	// written is the mode the repository's file writes, for a class it declares (inFile).
+	written string
+	inFile  bool
 	// manifest: a central binding, promoted in the Repository manifest (B5).
 	manifest bool
 	authors  []string
@@ -621,10 +631,18 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			return Report{}, err
 		}
 	}
+	var demoted map[string]mergepolicy.Demotion
+	if s.Demoted != nil && cfg.RepositoryAuthoritative(rc) {
+		demoted = s.Demoted(rc.Name)
+	}
 	for _, c := range s.classes(cfg, rc, file) {
 		cr := ClassReport{Class: c.name, Source: c.source, Mode: c.mode, Meaning: meaning.OfRepository(rc, c.name)}
 		if e, ok := classes[c.name]; ok {
 			cr.Evidence = &e
+		}
+		_, relaxed := demoted[c.name]
+		if relaxed {
+			cr.Reason = "relaxed"
 		}
 		switch {
 		case c.manifest && c.mode == string(mergepolicy.ModeShadow):
@@ -635,9 +653,12 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
 			cr.Proposal = &Proposal{Path: r.RepositoryManifestPath, Line: line, File: string(out)}
-		case c.source != sourceRepository && !c.manifest:
+		case !c.inFile && !c.manifest:
 			cr.Unproposed = "not_in_repository_policy"
-		case c.mode != string(mergepolicy.ModeShadow):
+		case relaxed:
+			// The file already says live: only a later edit that tightens the class lifts it.
+			cr.Unproposed = "relaxed"
+		case c.mode != string(mergepolicy.ModeShadow) || c.written != string(mergepolicy.ModeShadow):
 			cr.Unproposed = "not_shadow"
 		default:
 			out, line, err := Propose(h.body, c.name)
@@ -797,9 +818,11 @@ const (
 )
 
 // classes are, under central authority, a bound repository's bindings with the mode served (B5);
-// otherwise the repository file's classes or bindings when it declares any, else the central
-// config's. A binding file is read only when it is authoritative (stage 4): under central
-// authority its modes decide nothing.
+// otherwise the repository file's bindings when it declares any, else the served classes. A binding
+// file is read only when it is authoritative (stage 4): under central authority its modes decide
+// nothing. Every mode is the served one: a demotion, or a file that gives no authority, holds a
+// live binding in shadow. Under repository authority every class is the file's (MP15), even while
+// the file read here declares none.
 func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepolicy.File) []class {
 	agents := []string{SearchLogin(cfg.AgentsLogin)}
 	var out []class
@@ -815,46 +838,40 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 			c.minimum = p.Spec.MinClean(c.name)
 		}
 	}
-	if !cfg.RepositoryAuthoritative(rc) && rc.Bindings != nil {
+	served := func(b config.Binding) string {
+		if cl, ok := rc.Classes[b.Name]; ok { // a last resolved class's (B9), or the watch's (stage 4)
+			return classMode(cl)
+		}
+		return b.Mode
+	}
+	authoritative := cfg.RepositoryAuthoritative(rc)
+	if !authoritative && rc.Bindings != nil {
 		for _, b := range slices.SortedFunc(slices.Values(rc.Bindings), func(a, b config.Binding) int { return cmp.Compare(a.Name, b.Name) }) {
-			mode := b.Mode
-			if cl, ok := rc.Classes[b.Name]; ok { // the served mode: a last resolved class's (B9)
-				mode = string(mergepolicy.ModeOff)
-				switch {
-				case cl.Live:
-					mode = string(mergepolicy.ModeLive)
-				case cl.Shadow:
-					mode = string(mergepolicy.ModeShadow)
-				}
-			}
-			c := class{name: b.Name, source: sourceCentral, mode: mode, authors: agents, window: defaultWindow, manifest: true,
+			c := class{name: b.Name, source: sourceCentral, mode: served(b), authors: agents, window: defaultWindow, manifest: true,
 				minimum: config.DefaultMinPromotionEvidence}
 			policy(&c)
 			out = append(out, c)
 		}
 		return out
 	}
-	if f != nil && f.Bound() && cfg.RepositoryAuthoritative(rc) {
+	if f != nil && f.Bound() && authoritative {
 		// B5, B15: a binding's mode is promoted in the file; what it adopts and how long its merges
 		// are watched are the policy's, as the factory serves it.
 		for _, b := range slices.SortedFunc(slices.Values(f.MergePolicies), func(a, b config.Binding) int { return cmp.Compare(a.Name, b.Name) }) {
-			c := class{name: b.Name, source: sourceRepository, mode: b.Mode, authors: agents, window: defaultWindow,
+			c := class{name: b.Name, source: sourceRepository, mode: served(b), written: b.Mode, inFile: true, authors: agents, window: defaultWindow,
 				minimum: config.DefaultMinPromotionEvidence}
 			policy(&c)
 			out = append(out, c)
 		}
 		return out
 	}
+	source := sourceCentral
+	if authoritative {
+		source = sourceRepository
+	}
 	for _, name := range slices.Sorted(maps.Keys(rc.Classes)) {
 		cl := rc.Classes[name]
-		mode := string(mergepolicy.ModeOff)
-		switch {
-		case cl.Live:
-			mode = string(mergepolicy.ModeLive)
-		case cl.Shadow:
-			mode = string(mergepolicy.ModeShadow)
-		}
-		c := class{name: name, source: sourceCentral, mode: mode, authors: agents, window: defaultWindow, resolved: cl, minimum: cl.MinClean(name)}
+		c := class{name: name, source: source, mode: classMode(cl), authors: agents, window: defaultWindow, resolved: cl, minimum: cl.MinClean(name)}
 		if cl.Adopted() {
 			c.authors = adopters(cl.Author.Adopt.Logins)
 		}
@@ -864,6 +881,17 @@ func (s *Service) classes(cfg *config.Config, rc *config.Repository, f *mergepol
 		out = append(out, c)
 	}
 	return out
+}
+
+// classMode is a resolved class's mode: live, shadow, else off.
+func classMode(cl config.Class) string {
+	switch {
+	case cl.Live:
+		return string(mergepolicy.ModeLive)
+	case cl.Shadow:
+		return string(mergepolicy.ModeShadow)
+	}
+	return string(mergepolicy.ModeOff)
 }
 
 func adopters(logins []string) []string {

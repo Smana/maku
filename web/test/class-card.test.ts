@@ -208,6 +208,21 @@ describe("a class card", () => {
     expect(classCard(p.report.classes[0], ctx(p)).querySelector(".class-actions")?.textContent)
       .toBe("Not promotable here: the class is not declared in the repository's policy file.");
   });
+  it("says a demoted class runs in shadow because an edit relaxed it, and how to lift it, with no promotion", () => {
+    const p = page();
+    p.report.repositoryObject = "r";
+    p.report.policy = { factory: "aws-0", mergePolicies: [{ name: "docs", mode: "live" }] };
+    p.report.classes[0] = { class: "docs", source: "repository", mode: "shadow", reason: "relaxed", unproposed: "relaxed", evidence: ev({ eligible: true, blockers: [] }), meaning: docsMeaning };
+    const c = classCard(p.report.classes[0], ctx(p));
+    expect(c.querySelector(".mode-badge")?.textContent).toBe("Shadow");
+    expect(c.querySelector(".class-demoted")?.textContent).toBe(
+      "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion.");
+    expect(c.querySelector(".promote-where")).toBeNull();
+    expect(c.querySelector(".evidence-eligibility")).toBeNull();
+    expect(c.querySelector("button")).toBeNull();
+    expect(c.querySelector(".class-actions")?.textContent)
+      .toBe("Not promotable here: a promotion cannot lift a demotion; tighten the policy in the file instead.");
+  });
   it("shows a class's last decision from the Repository's status", () => {
     const p = page();
     p.report.repositoryObject = "r";

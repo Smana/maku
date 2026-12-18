@@ -15,6 +15,7 @@ import (
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
+	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
@@ -197,6 +198,57 @@ func TestServiceProposesABindingsMode(t *testing.T) {
 		case c.Mode != "shadow" && c.Unproposed != "not_shadow":
 			t.Fatalf("%s: %+v", c.Class, c)
 		}
+	}
+}
+
+// D10: a cut-over repository's class reads as it is served. A live binding a relaxing edit demoted
+// reads shadow, reason relaxed, with no proposal: its file already says live, and a promotion edit
+// cannot lift a demotion. Its sentence is the shadow one.
+func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
+	src := &fakeSource{file: strings.Replace(boundFile, "{name: docs-links, mode: shadow", "{name: docs-links, mode: live", 1), found: true}
+	s := cutOver(src, time.Now)
+	// The watch's view, as config.SetClassSource serves it: the demoted class in shadow.
+	s.Cfg.Current().SetClassSource(func(string) (map[string]config.Class, bool) {
+		return map[string]config.Class{"docs-links": {Shadow: true}, "revert": {Shadow: true}}, true
+	})
+	s.Demoted = func(repository string) map[string]mergepolicy.Demotion {
+		if repository != "Smana/cloud-native-ref" {
+			t.Fatalf("asked for %q", repository)
+		}
+		return map[string]mergepolicy.Demotion{"docs-links": {Hash: "abc", Why: []string{"maxModifiedLines raised or removed"}}}
+	}
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Classes, func(c ClassReport) bool { return c.Class == "docs-links" })
+	if i < 0 {
+		t.Fatalf("%+v", r.Classes)
+	}
+	c := r.Classes[i]
+	if c.Source != "repository" || c.Mode != "shadow" || c.Reason != "relaxed" || c.Proposal != nil || c.Unproposed != "relaxed" {
+		t.Fatalf("%+v", c)
+	}
+	if c.Meaning == nil || !strings.HasPrefix(c.Meaning.Lead, "Would merge") {
+		t.Fatalf("the shadow sentence: %+v", c.Meaning)
+	}
+	for _, other := range r.Classes {
+		if other.Class != "docs-links" && other.Reason != "" {
+			t.Fatalf("only the demoted class carries a reason: %+v", other)
+		}
+	}
+}
+
+// MP15: under repository authority every class is the file's, even while the file the report read
+// declares none (just cut over, or a fence-only file serving the last valid classes): never central.
+func TestACutOverRepositorysClassesAreTheFilesWhateverTheReadFileSays(t *testing.T) {
+	s := cutOver(&fakeSource{file: "factory: aws-0\n", found: true}, time.Now)
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil || len(r.Classes) != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if c := r.Classes[0]; c.Source != "repository" || c.Proposal != nil || c.Unproposed != "not_in_repository_policy" {
+		t.Fatalf("%+v", c)
 	}
 }
 

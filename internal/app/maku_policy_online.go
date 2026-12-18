@@ -255,6 +255,9 @@ func policyRows(rep evidence.Report) []policyRow {
 	var out []policyRow
 	for _, c := range rep.Classes {
 		row := policyRow{Policy: c.Class, Mode: c.Mode, CheckedBy: checkedByWord(c.Meaning), Progress: "-"}
+		if c.Reason != "" { // served below the written mode: shadow (relaxed)
+			row.Mode += " (" + c.Reason + ")"
+		}
 		if e := c.Evidence; e != nil {
 			k := countsOf(e)
 			row.WrongCalls = e.Bad
@@ -294,6 +297,10 @@ func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow
 	return w.Flush()
 }
 
+// demotedWords say why a policy its file writes live runs in shadow, and what lifts it (D10); the
+// web class card says the same.
+const demotedWords = "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion."
+
 // explainPolicy is one policy of a repository: its sentence, its progress and what blocks its
 // promotion with the next step, the settings card in a terminal (correctness signals CS7).
 func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, repository, policy, output string) error {
@@ -318,9 +325,15 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	} else {
 		lines = append(lines, "This factory does not say what checks this policy's meaning.")
 	}
+	if c.Reason == "relaxed" {
+		lines = append(lines, demotedWords)
+	}
 	if e := c.Evidence; e != nil && c.Meaning != nil {
 		lines = append(lines, meaning.Progress(c.Mode, *c.Meaning, countsOf(e)))
 		for _, code := range e.Blockers {
+			if c.Reason == "relaxed" { // a demoted policy is not promoted: its blockers say nothing it can act on
+				break
+			}
 			says, next := meaning.Blocker(code, countsOf(e), meaning.InForce)
 			if next != "" {
 				says += " " + next
