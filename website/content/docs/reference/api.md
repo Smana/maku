@@ -965,8 +965,8 @@ The room acts `answer`, `retry`, `split`, `plan` and `stop` are gated by `human.
 Text that comes through `maku` or `POST /mcp`, a message's `text` and a fork's `note`, is
 machine-sent (factory interfaces F8): a local agent can drive either on its human's token. The
 broker sanitises it as the factory does an issue (hidden and control characters out, NFKC, fence
-look-alikes, images and raw HTML defused), then stores it between two lines: `machine-sent via roomctl` from the CLI (a stored value
-that keeps its pre-maku name, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)), `machine-sent via mcp` from `POST /mcp`:
+look-alikes, images and raw HTML defused), then stores it between two lines: `machine-sent via maku` from the CLI
+(older stored messages keep `machine-sent via roomctl`), `machine-sent via mcp` from `POST /mcp`:
 
 ```text
 ⟦machine-sent via mcp: a client wrote this on a human's token⟧

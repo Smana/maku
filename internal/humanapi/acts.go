@@ -286,14 +286,14 @@ var fenced = map[string]bool{"steering": true, "promote_queued": true, "interrup
 // Handle serves one act frame of p in room, through the web UI or maku (ruling
 // P18), on the connection session, and returns its ack.
 func (a *Actor) Handle(ctx context.Context, p authn.Principal, webUI bool, session string, room *v1alpha1.Room, f wire.ClientFrame) wire.ServerFrame {
-	via := ViaRoomctl
+	via := ViaCLI
 	if webUI {
 		via = ViaWeb
 	}
 	return a.HandleVia(ctx, p, via, session, room, f)
 }
 
-// HandleVia is Handle for an act that came through via: ViaWeb, ViaRoomctl or ViaMCP. Only the web
+// HandleVia is Handle for an act that came through via: ViaWeb, ViaCLI or ViaMCP. Only the web
 // UI's standing may steer and decide (P18), and only its text is stored as typed (F8).
 func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session string, room *v1alpha1.Room, f wire.ClientFrame) (out wire.ServerFrame) {
 	webUI := via == ViaWeb
