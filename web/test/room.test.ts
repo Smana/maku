@@ -135,6 +135,29 @@ describe("the room page", () => {
     } finally { p.app.remove(); }
   });
 
+  // Beyond "Skip to main content": the transcript and the message box, each a link the focus can
+  // take from the top of the page; a click moves the focus without touching the URL's hash.
+  it("skips to the transcript and to the message box", () => {
+    const p = page();
+    document.body.append(p.app);
+    try {
+      p.join(live(), 0);
+      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link")];
+      expect(links.map((a) => a.textContent)).toEqual(["Skip to main content", "Skip to the transcript", "Skip to the message box"]);
+      expect(document.body.firstElementChild).toBe(links[0]);
+      const before = location.hash;
+      links[1].click();
+      expect(document.activeElement?.textContent).toBe("Transcript");
+      expect(links[1].getAttribute("href")).toBe(`#${document.activeElement!.id}`);
+      links[2].click();
+      expect(document.activeElement).toBe(p.app.querySelector(".composer textarea"));
+      expect(location.hash).toBe(before);
+      // A page mounted again keeps one of each.
+      page().join(live(), 0);
+      expect(document.body.querySelectorAll(":scope > a.skip-link")).toHaveLength(3);
+    } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
+  });
+
   // The room's shortcuts (shortcuts.ts), each named on its control, none from a text field.
   describe("shortcuts", () => {
     const press = (target: EventTarget, key: string) => {

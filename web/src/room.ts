@@ -33,7 +33,7 @@ import { fetchShots } from "./shots";
 import { mountShortcuts } from "./shortcuts";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
+import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "./settingslink";
 
 // mountRoom renders room id into app. get and socket are parameters so tests
 // drive the page with no broker. dashboards loads the strip's link templates once (main
@@ -156,6 +156,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const chatView = main.querySelector<HTMLElement>(".view-chat")!;
   chatView.after(tail.el);
   // The transcript is a log named by its heading; its voice says new prose and messages only.
+  viewToggle.heading.id = "transcript"; // the page's one: the skip link's target
   const announcer = transcriptLog(chatView, viewToggle.heading);
   // Follow the tail: its toggle beside the view's, its "N new below" chip at the foot of the
   // transcript's column: the body's, not main's, so it stays in view above the transcript too.
@@ -176,6 +177,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     },
   }, { active: () => header.isConnected });
   viewToggle.el.append(shortcuts.button);
+  // Past the skip to main: the transcript's heading and the message box, each one Tab from the top.
+  ensureSkipTo(viewToggle.heading.id, "Skip to the transcript", () => viewToggle.heading);
+  ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),

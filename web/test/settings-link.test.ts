@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "../src/settingslink";
+import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "../src/settingslink";
 import { mountRoom } from "../src/room";
 import { listRooms } from "../src/view";
 import { FakeSocket } from "./fakes";
@@ -163,6 +163,20 @@ describe("mountPrimaryNav and ensureSkipLink", () => {
     expect(document.body.firstElementChild).toBe(links[0]);
     expect(links[0].getAttribute("href")).toBe("#main");
     expect(links[0].textContent).toBe("Skip to main content");
+  });
+
+  it("adds a skip link after the page's own, once per target, focusing what it names", () => {
+    ensureSkipLink("main");
+    const box = document.body.appendChild(Object.assign(document.createElement("textarea"), { id: "box" }));
+    const first = ensureSkipTo("box", "Skip to the box", () => box);
+    const again = ensureSkipTo("box", "Skip to the box", () => box);
+    const links = [...document.body.querySelectorAll<HTMLAnchorElement>("a.skip-link")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#main", "#box"]);
+    expect(again).toBe(first);
+    first.click();
+    expect(document.activeElement).toBe(box);
+    for (const a of links) a.remove();
+    box.remove();
   });
 
   it("paints cached optional nav links synchronously on first paint when using browser fetch, then reconciles", async () => {

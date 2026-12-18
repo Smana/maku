@@ -662,6 +662,7 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   // refuses a message over the broker's bytes (a UTF-16 maxLength let 48 KiB of CJK through).
   const text = named(el("textarea", { name: "text", maxLength: 4 * maxMessageBytes, rows: 2, placeholder: "Message the room…" }), "message to the room");
   text.setAttribute("aria-keyshortcuts", "/");
+  text.id = "message-box"; // the skip link's target (room.ts)
   const group = el("fieldset", { className: "delivery" });
   group.append(el("legend", { textContent: "Deliver to" }));
   const radios = new Map<string, HTMLInputElement>();

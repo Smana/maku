@@ -27,7 +27,7 @@ import { RoomState } from "../src/room-state";
 import { mountViews } from "../src/roomview";
 import { mountRunView, mountScrollIndex } from "../src/runview";
 import { shotFromPayload, type Shot } from "../src/shots";
-import { mountPrimaryNav } from "../src/settingslink";
+import { ensureSkipLink, ensureSkipTo, mountPrimaryNav } from "../src/settingslink";
 import { mountShortcuts } from "../src/shortcuts";
 import { mountStrip } from "../src/strip";
 import type { Summary } from "../src/summary";
@@ -142,6 +142,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const tail = liveTail();
   main.querySelector(".view-chat")!.after(tail.el);
   // The transcript's log and its voice, as room.ts makes them: what arrives once the page settled.
+  viewToggle.heading.id = "transcript";
   const announcer = transcriptLog(main.querySelector<HTMLElement>(".view-chat")!, viewToggle.heading, now);
   const follow = mountFollow(main.querySelector<HTMLElement>(".view-chat")!);
   viewToggle.el.append(follow.button);
@@ -161,6 +162,11 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     "/": () => { const box = composerEl.querySelector<HTMLTextAreaElement>("textarea"); box?.focus(); return !!box; },
   }, { active: () => header.isConnected });
   viewToggle.el.append(shortcuts.button);
+  // The skip links, as room.ts adds them.
+  main.id = "main";
+  ensureSkipLink("main");
+  ensureSkipTo("transcript", "Skip to the transcript", () => viewToggle.heading);
+  ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {

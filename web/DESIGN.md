@@ -467,6 +467,10 @@ dialog. Each control a key works names it in `aria-keyshortcuts`:
 - `/` focuses the message box; `?` opens the list, a native modal `<dialog>` in the card's dress
   that Esc closes. A quiet "Shortcuts ?" button at the end of the transcript's head opens it too.
 
+- **Skip links**: the page's first three Tab stops, each drawn only while focused, at the top left
+  in the card's dress: "Skip to main content", "Skip to the transcript" (its h2) and "Skip to the
+  message box". A click moves the focus and leaves the URL's hash alone: the room reads it.
+
 ### Outline
 Under the title's h1, each region the reader moves between is an h2 that keeps its look: Needs
 you (its words follow what waits), Transcript and the rail's Path (both visually hidden: the
