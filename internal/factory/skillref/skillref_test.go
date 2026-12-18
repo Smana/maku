@@ -187,3 +187,48 @@ func TestRenderBoundsTheOutsideList(t *testing.T) {
 		t.Fatalf("%d listed, want %d", strings.Count(out, "`d/d/"), MaxOutside)
 	}
 }
+
+// A backticked token reads as a path only when it plausibly is one: a version or its placeholder is
+// never cited, and a token with no file extension whose first segment is absent at the head (an
+// annotation key such as headlamp/plugin/archive-url) is dropped, while a real path, found or
+// missing, is still reported.
+func TestCitesAndCheckSkipTokensThatAreNotPaths(t *testing.T) {
+	src := mapSource{
+		"docs/release.md":     "x",
+		"artifacthub-pkg.yml": "x",
+		"src":                 "",
+		"src/index.tsx":       "x",
+		"src/lib":             "",
+	}
+	for _, tc := range []struct {
+		name, span string
+		want       []Result
+	}{
+		{"a version placeholder is not a path", "vX.Y.Z", nil},
+		{"a placeholder without v is not a path", "X.Y.Z", nil},
+		{"a version is not a path", "v1.2.3", nil},
+		{"a prerelease version is not a path", "1.2.3-rc.beta", nil},
+		{"an annotation key is not a path", "headlamp/plugin/archive-url", nil},
+		{"another annotation key is not a path", "headlamp/plugin/archive-checksum", nil},
+		{"a found file is reported", "docs/release.md", []Result{{Cite: Cite{KindPath, "docs/release.md"}, Found: true}}},
+		{"a found root file is reported", "artifacthub-pkg.yml", []Result{{Cite: Cite{KindPath, "artifacthub-pkg.yml"}, Found: true}}},
+		{"a bare word is not a path", "src", nil},
+		{"a found directory is reported", "src/lib", []Result{{Cite: Cite{KindPath, "src/lib"}, Found: true}}},
+		{"a ./ path is reported", "./src/index.tsx", []Result{{Cite: Cite{KindPath, "src/index.tsx"}, Found: true}}},
+		{"a missing file is reported", "docs/gone.md", []Result{{Cite: Cite{KindPath, "docs/gone.md"}}}},
+		{"a missing file under a missing directory is reported", "nowhere/gone.md", []Result{{Cite: Cite{KindPath, "nowhere/gone.md"}}}},
+		{"a missing root file is reported", "CHANGELOG.md", []Result{{Cite: Cite{KindPath, "CHANGELOG.md"}}}},
+		{"a missing directory under a present one is reported", "src/components", []Result{{Cite: Cite{KindPath, "src/components"}}}},
+		{"a missing skill-local script is reported", "scripts/bump", []Result{{Cite: Cite{KindPath, "scripts/bump"}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Check(t.Context(), src, Cites("Use `"+tc.span+"` here."), ".agents/skills/x")
+			if len(got) == 0 {
+				got = nil
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Check(Cites(%q)) = %+v, want %+v", tc.span, got, tc.want)
+			}
+		})
+	}
+}

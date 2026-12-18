@@ -38,7 +38,8 @@ documented**, and **Should load / should not load**.
 
 A pull request comment checks every cited repository path and `task` or `make` target at the pull
 request head (found or missing) and validates each written skill directory (whether it would be
-offered, or which rule it breaks). This check informs and never blocks. Pull requests touching
+offered, or which rule it breaks). Versions such as `vX.Y.Z`, and extensionless tokens whose first
+segment is absent at the head, are not paths. This check informs and never blocks. Pull requests touching
 `.agents/skills/` are always held for a maintainer (usually `skill_path`, though another hold such as
 `no_policy_matched` can appear first). A skill is offered from the first run after merge once its
 `SKILL.md` declares `maku-roles`.

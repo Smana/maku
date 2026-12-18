@@ -65,6 +65,7 @@ var (
 	makeRE    = regexp.MustCompile(`(?:^|[\s;&|(])make\s+([A-Za-z0-9][A-Za-z0-9_.-]{0,99})`)
 	pathRE    = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
 	extRE     = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9]*$`)
+	versionRE = regexp.MustCompile(`^v?(?:[0-9]+|[A-Z])(?:\.(?:[0-9]+|[A-Z]))+(?:[-+][A-Za-z0-9.-]+)?$`)
 	taskfiles = []string{"Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml"}
 )
 
@@ -110,11 +111,11 @@ func Cites(texts ...string) []Cite {
 }
 
 // repoPath is span as a repository-relative path, when it reads as one: no scheme, no flag, not
-// absolute (a sandbox path such as /workspace/skills is not the repository's), no "..", and a
-// directory separator or a file extension.
+// absolute (a sandbox path such as /workspace/skills is not the repository's), no "..", not a
+// version or its placeholder (v1.2.3, vX.Y.Z), and a directory separator or a file extension.
 func repoPath(span string) (string, bool) {
 	p := strings.TrimPrefix(span, "./")
-	if strings.Contains(p, "://") || !pathRE.MatchString(p) || strings.HasPrefix(p, "-") {
+	if strings.Contains(p, "://") || !pathRE.MatchString(p) || strings.HasPrefix(p, "-") || versionRE.MatchString(p) {
 		return "", false
 	}
 	clean := path.Clean(p)
@@ -135,9 +136,12 @@ func isSkillLocal(p string) bool {
 
 // Check resolves each citation through src, in order. When a skill-local path citation
 // (scripts/..., references/..., assets/...) is absent at the repository root, each prefix in
-// skillDirs (such as ".agents/skills/<name>") is checked before reporting it missing.
+// skillDirs (such as ".agents/skills/<name>") is checked before reporting it missing. A missing
+// path citation with no file extension whose first segment is absent too, such as the annotation
+// key headlamp/plugin/archive-url, is not a repository path: it has no result.
 func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) []Result {
 	var tasks, includes map[string]bool
+	tops := map[string]bool{}
 	tasksRead := false
 	var makefile string
 	makeRead, makeFound := false, false
@@ -170,7 +174,12 @@ func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) [
 						break
 					}
 				}
+				break
 			}
+			if !notAPath(ctx, src, c.Value, tops) {
+				break
+			}
+			continue
 		case KindTask:
 			if !tasksRead {
 				tasks, includes = readTaskfile(ctx, src)
@@ -196,6 +205,25 @@ func Check(ctx context.Context, src Source, cites []Cite, skillDirs ...string) [
 		out = append(out, r)
 	}
 	return out
+}
+
+// notAPath reports whether p, absent at the head, reads as something other than a repository
+// path: its last segment has no file extension and its first segment is absent as well. tops
+// caches each first segment's presence; a failed read keeps p as a path.
+func notAPath(ctx context.Context, src Source, p string, tops map[string]bool) bool {
+	top, _, _ := strings.Cut(p, "/")
+	if extRE.MatchString(path.Base(p)) || top == p {
+		return false
+	}
+	present, seen := tops[top]
+	if !seen {
+		ok, err := src.Exists(ctx, top)
+		if err != nil {
+			return false
+		}
+		present, tops[top] = ok, ok
+	}
+	return !present
 }
 
 // hasMakeTarget reports whether makefile defines a rule named name. The pattern is built from a
