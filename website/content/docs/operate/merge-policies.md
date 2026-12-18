@@ -20,7 +20,7 @@ stateDiagram-v2
   [*] --> shadow: binding added
   shadow --> live: promotion PR merged
   live --> demoted: relaxing edit merged
-  demoted --> live: promotion PR or tightening edit
+  demoted --> live: tightening edit merged
   live --> paused: breaker trips or merge.paused
   paused --> live: clean merges or resume
   live --> shadow: binding set back to shadow
@@ -58,10 +58,28 @@ relaxed it. `maku_factory_policy_demoted{repository, class}` is 1 and `MakuFacto
 (warning) fires after 15 minutes. The factory log names why: `repository merge policy relaxed: the
 class runs in shadow`.
 
-**To lift it**, merge either a promotion pull request for that policy, or a later edit of the file
-that tightens the relaxed policy again. Reverting the file to an identical earlier content does not
-lift it: the lift needs a different file. If the comparison itself fails, every live policy in the
-file is treated as relaxed: uncertainty fails toward shadow.
+**To lift it**, merge a later edit of the file that tightens the policy and keeps it `mode: live`: a
+lower cap, fewer allowed files, an added check. The factory compares each file it reads with the one
+before, policy by policy, as `maku policy diff` does: the policy must read `tightening` against that
+file and against the file that relaxed it, and the new file's SHA-256 must differ from
+`demotedHash`. Restoring the file as it was before the relaxation qualifies: it is tighter than the
+relaxed file, and its content differs. If the comparison itself fails, every live policy in the file
+is treated as relaxed: uncertainty fails toward shadow.
+
+Nothing else brings it back to live:
+
+| Change | Result |
+|---|---|
+| An edit that leaves the policy as it is (a comment, another policy) | Still demoted |
+| A promotion pull request | Still demoted: the file already says `mode: live`, and no promotion lifts a demotion |
+| `mode: shadow`, then `mode: live` again | Lifted while in shadow, then demoted again: raising a mode is a relaxation |
+| Removing the binding, then adding it back live | Demoted again: a new binding is a relaxation |
+| A factory restart | Still demoted: the demotion is read back from `Repository.status` |
+
+The same comparison applies to a promotion: on a repository that keeps its policies in its own file,
+changing a binding from `mode: shadow` to `mode: live` raises its mode, which is a relaxation, so the
+policy is demoted as soon as the factory reads the file. Promotion takes a policy to live only where
+the `Repository` holds its bindings.
 
 `MakuFactoryPolicyDivergence` fires when a repository's file and the central bindings disagree, or
 dual evaluation recorded an unexplained disagreement: run `maku policy diff` and read the decision

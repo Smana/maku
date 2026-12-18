@@ -232,7 +232,7 @@ Upgrade `agent-factory-crds` before `maku-factory`. No migration and no value ch
 
 - **Policy demotions survive restarts.** When a merged change relaxes a live class, the class
   drops to shadow and `Repository.status.classes[].demotedHash` keeps it there across factory
-  restarts, until a promotion pull request or a tightening edit lifts it. An older CRD prunes the
+  restarts, until a later edit that tightens it lifts it. An older CRD prunes the
   field, and the demotion is then lost on restart. New gauges `maku_factory_policy_demoted` and
   `maku_factory_policy_shadow_tally`; the umbrella's rules add the alerts
   `MakuFactoryPolicyDemoted`, `MakuFactoryPolicyDivergence` and `MakuFactoryShadowDisagreement`
