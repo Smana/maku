@@ -169,6 +169,21 @@ describe("Follow", () => {
     expect(s.moves.length - before).toBe(1);
   });
 
+  // The history a page loads is not news: an idle room (Follow off) replays its log under the first
+  // state frame, and none of it counts. A reconnect's frame moves nothing: the reader's rows stay
+  // what they were, and what the reader missed while away is new below.
+  it("never counts the history the page loaded, nor what a reconnect's frame covers, as new", () => {
+    const p = page();
+    p.f.running(false);
+    p.f.loaded(3);
+    p.row(); p.row(); p.row();
+    expect(p.chip()).toBe("");
+    p.row();
+    expect(p.chip()).toBe("1 new below");
+    p.f.loaded(6); // a reconnect: only the first frame's history is the page's own
+    p.row(); p.row();
+    expect(p.chip()).toBe("3 new below");
+  });
   it("stops listening when disposed", () => {
     const p = page();
     p.f.running(true);

@@ -467,7 +467,8 @@ field (a radio or a button is not one), the new view announced politely.
   reader on its card. While off, the rows that arrive are counted on a chip, "N new below" (Signal
   Blue pill, a down chevron), held above the dock at the foot of the transcript's column by a
   zero-height sticky box so it moves no row; it jumps down (smooth, at once under reduced motion)
-  and turns Follow back on.
+  and turns Follow back on. The history the page loaded, up to the first state frame's mark, is
+  never new below; a reconnect resends nothing the reader had, and what it missed while away is.
 - **For assistive tech** the transcript is a `role="log"` named by its h2 "Transcript" (visually
   hidden), its own announcing off: left polite, every tool row would be read. A polite region
   (`announce.ts`) says the agents' new prose and other people's messages, "implementer: …" cut at

@@ -46,6 +46,9 @@ export interface Follow {
   on(): boolean;
   running(on: boolean): void; // a run is on: Follow's default, set again when it changes
   changed(): void; // the transcript changed: follow it, or count what is new below
+  // A state frame's throughSeq. The first is the history the page loaded, never new below; a
+  // reconnect's moves nothing (it resends nothing the reader had, and what was missed is new).
+  loaded(throughSeq: number): void;
   toggle(): void;
   // The page took the reader somewhere (an approval's link): Follow lets go, as if by hand.
   hold(): void;
@@ -75,6 +78,7 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
   let following = false;
   let byHand = false; // the reader turned it off: only the reader turns it back on
   let anchor = 0; // the last row the reader saw when Follow went off
+  let history: number | undefined; // the first state frame's throughSeq: the page's own history
   let was: boolean | undefined;
   let lastY = s.y();
   let queued = false;
@@ -82,7 +86,7 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
 
   const show = () => {
     button.setAttribute("aria-pressed", String(following));
-    const n = following ? 0 : rowsAfter(chat, anchor);
+    const n = following ? 0 : rowsAfter(chat, Math.max(anchor, history ?? 0));
     chip.hidden = n === 0;
     const words = `${n} new below`;
     if (count.textContent !== words) {
@@ -127,6 +131,11 @@ export function mountFollow(chat: HTMLElement, o: { scroller?: Scroller; reduce?
         else show();
         lastY = s.y();
       });
+    },
+    loaded(throughSeq) {
+      if (history !== undefined) return;
+      history = throughSeq;
+      show();
     },
     hold: () => set(false, true),
     dispose() { live = false; stop(); },

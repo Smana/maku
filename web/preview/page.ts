@@ -181,6 +181,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     { nodes: () => summary.flow?.nodes ?? [], mark: (run) => rail.mark(run) });
   const state = new RoomState();
   state.reset(snap, o.count);
+  follow.loaded(o.count); // the fixture's log is the page's loaded history
   const needs = mountNeeds(needsPanel, sender, state, () => snap.you, views, () => undefined, {
     needs: o.needs,
     hands: { openSession: () => { session.open = true; }, focusCoordination: () => say("Offline preview: no coordination panel.") } });

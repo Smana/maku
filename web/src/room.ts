@@ -392,6 +392,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       snap = s;
       mark = throughSeq;
       loadedThrough ??= throughSeq;
+      follow.loaded(throughSeq); // the history the page loads is never "new below"
       absent = 0; // the broker let us in: the room is readable
       checking = false;
       showBanner();

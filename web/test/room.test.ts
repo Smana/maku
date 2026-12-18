@@ -284,6 +284,28 @@ describe("the room page", () => {
     expect(chip.hidden).toBe(true);
   });
 
+  // An idle room loads its history with Follow off: none of it is "new below". Only a row past the
+  // first state frame's mark is, and a reconnect resends nothing the reader already had.
+  it("counts no loaded history on the chip, only what lands after it", () => {
+    const p = page();
+    const said = (seq: number) => agent(seq, "message", { kind: "chat", text: `Words ${seq}.`, delivery: "none" });
+    p.join(snapshot(), 3, said(1), said(2), said(3));
+    vi.advanceTimersByTime(50);
+    const chip = p.app.querySelector<HTMLElement>(".room-body > .follow-dock")!;
+    expect(chip.hidden).toBe(true);
+    p.last().recv(said(4));
+    vi.advanceTimersByTime(50);
+    expect([chip.hidden, chip.textContent]).toEqual([false, "1 new below"]);
+    p.last().drop(1006);
+    vi.advanceTimersByTime(30_000);
+    p.last().open();
+    p.last().recv({ type: "state", throughSeq: 5, snapshot: snapshot() });
+    p.last().recv({ type: "sync", fromSeq: 5, throughSeq: 5 });
+    p.last().recv(said(5)); // missed while away: new to this reader
+    vi.advanceTimersByTime(50);
+    expect(chip.textContent).toBe("2 new below");
+  });
+
   // The page's outline under the h1: Needs you, Transcript, and the rail's Path, Run setup, Links.
   it("heads its regions in order", () => {
     const p = page();
