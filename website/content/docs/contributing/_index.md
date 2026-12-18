@@ -15,3 +15,4 @@ sidebar:
 | [Development]({{< relref "/docs/contributing/development.md" >}}) | The Postgres store test harness, migration checks, the `web/` build and offline UI preview, and the `demo-e2e.yaml` install jobs |
 | [The one-run quickstart]({{< relref "/docs/contributing/one-run-quickstart.md" >}}) | `task quickstart` (one attended gVisor run via `maku run`, no factory), installing the demo chart without the script, and the `quickstart-e2e` CI job |
 | [Stubbed spec-intake functional test]({{< relref "/docs/contributing/intake-functional-test.md" >}}) | Running `task chart:intake:k3d` locally against in-cluster stubs |
+| [Direct MCP acceptance]({{< relref "/docs/contributing/direct-mcp-acceptance.md" >}}) | Proving the direct connection by hand: Claude Code and OpenCode, with no `maku` binary, on a local k3d factory |
