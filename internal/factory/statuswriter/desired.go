@@ -23,6 +23,7 @@ package statuswriter
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -72,6 +73,9 @@ type Inputs struct {
 	Connected func(repository string) (metav1.ConditionStatus, string)
 	// Snapshot is the repository's file as last read; nil when policyManagement.read is off.
 	Snapshot func(repository string) (mergepolicy.Snapshot, bool)
+	// Demoted is the cut-over repository's live classes currently demoted to shadow by a
+	// relaxation (D10), keyed by class name; nil when policyManagement.read is off.
+	Demoted func(repository string) map[string]mergepolicy.Demotion
 	// Decisions is the latest decision per class of the repository.
 	Decisions func(repository string) map[string]decision.Last
 	Stopped   bool
@@ -327,6 +331,11 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			b.LastDecisionAt = &at
 		}
 	}
+	var demoted map[string]mergepolicy.Demotion
+	if d.in.Demoted != nil {
+		demoted = d.in.Demoted(rc.Name)
+	}
+	seenClass := map[string]bool{}
 	var refused []string
 	if o != nil {
 		for _, b := range o.Bindings {
@@ -343,12 +352,38 @@ func (d *desirer) servedRepository(st *v1alpha1.RepositoryStatus, r *v1alpha1.Re
 			if b.Served {
 				bs.PolicyGeneration = b.PolicyGeneration
 			}
+			if dem, ok := demoted[b.Name]; ok {
+				bs.ServedMode = config.ModeShadow
+				bs.Reason = "relaxed"
+				bs.DemotedHash = dem.Hash
+				if len(dem.Why) > 0 {
+					bs.Message = truncate(strings.Join(dem.Why, "; "), maxBindingMessage)
+				}
+			}
 			if !b.Accepted {
 				refused = append(refused, fmt.Sprintf("%s (%s)", b.Name, b.Reason))
 			}
 			stamp(&bs)
 			st.Classes = append(st.Classes, bs)
+			seenClass[b.Name] = true
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(demoted)) {
+		if seenClass[name] {
+			continue
+		}
+		dem := demoted[name]
+		bs := v1alpha1.BindingStatus{
+			Name:        name,
+			Mode:        config.ModeLive,
+			ServedMode:  config.ModeShadow,
+			Accepted:    true,
+			Reason:      "relaxed",
+			Message:     truncate(strings.Join(dem.Why, "; "), maxBindingMessage),
+			DemotedHash: dem.Hash,
+		}
+		stamp(&bs)
+		st.Classes = append(st.Classes, bs)
 	}
 	var refusedRoutines []string
 	if o != nil {

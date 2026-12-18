@@ -755,8 +755,11 @@ including a rewritten pattern, is a relaxation.
 | A removed binding | `tightening` | |
 
 On a cut-over repository, a relaxation of a policy that is `live` in the new file runs that policy in
-shadow and logs `repository merge policy relaxed: the class runs in shadow` with the why. The
-demotion lives in the factory's memory: a restart lifts it.
+shadow, logs `repository merge policy relaxed: the class runs in shadow` with the why, sets
+`maku_factory_policy_demoted` to `1`, and writes `servedMode: shadow`, `reason: relaxed`, and
+`demotedHash` to `Repository.status.classes[]`. Restarts reload that state so a demotion survives
+restarts; it lifts on a promotion pull request or a file whose hash differs and tightens the relaxed
+policy.
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
@@ -975,8 +978,10 @@ Definitions are in [operations]({{< relref "/docs/operate/factory.md#factory-met
 | `manage` (promotions) | `increase(maku_rooms_policy_changes_total[7d])` | Each eligible automatic promotion reaches `promotion_pr_opened`, then `promotion_merged` when served live or `promotion_abandoned` when closed unmerged; a no-GitOps request begins at `promotion_requested` |
 | All | `sum by (class, reason) (increase(maku_factory_merge_decisions_total{reason=~"policy_.*\|approval_required"}[1h]))` | `policy_*` `0` |
 
-Maku ships no alert on these series; add the host's rules for an invalid or unreadable policy and a
-disabled grant.
+The chart ships `MakuFactoryPolicyDemoted` (demoted for 15 minutes), `MakuFactoryPolicyDivergence`
+(central divergence or unexplained dual decisions for 1 hour), and `MakuFactoryShadowDisagreement`
+(shadow `changed` or `reverted` tally increased in the last day). Add host rules for an invalid or
+unreadable policy and a disabled grant.
 
 ### Reading a decision
 
@@ -1120,8 +1125,9 @@ it. Expected on a pull request the central policy never diff-checks; it is not a
 Human merges still work.
 
 **A live policy went to shadow on its own.** A merged change was a relaxation; the log line
-`repository merge policy relaxed` says why. It stays in shadow until the factory restarts; promote it
-again with evidence if the relaxation was intended.
+`repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
+`demotedHash`) say why. Restarts keep it in shadow; tighten the policy or promote it again with
+evidence if the relaxation was intended.
 
 **My grant stopped matching.** `suspended`: the policy changed, reconfirm it. `expired`: renew it.
 `disabled`: its merge was reverted, create a new one if still right. Otherwise the pull request

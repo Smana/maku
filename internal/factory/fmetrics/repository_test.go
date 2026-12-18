@@ -88,6 +88,11 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 	s.PolicyLoadError(t.Context(), "Smana/a", "stale")
 	s.PolicyChange(t.Context(), "Smana/a", "docs-links", "relaxation")
 	s.PolicyChange(t.Context(), "Smana/a", "docs-links", "not-a-change")
+	s.PolicyDemoted(t.Context(), "Smana/a", "docs-links", true)
+	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "clean", 4)
+	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "changed", 1)
+	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "reverted", 0)
+	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "not-a-result", 9)
 	out := scrape()
 	for _, want := range []string{
 		`maku_factory_policy_load_errors_total{reason="invalid",repository="Smana/a"`,
@@ -97,14 +102,22 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 		`maku_factory_approval_grant_events_total{class="docs-broad",event="disabled",repository="Smana/a"`,
 		`maku_factory_policy_load_errors_total{reason="stale",repository="Smana/a"`,
 		`maku_factory_policy_changes_total{change="relaxation",class="docs-links",repository="Smana/a"`,
+		`maku_factory_policy_demoted{class="docs-links",repository="Smana/a"} 1`,
+		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="clean"} 4`,
+		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="changed"} 1`,
+		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="reverted"} 0`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "not-a-reason") || strings.Contains(out, "not-an-agreement") || strings.Contains(out, "not-an-event") ||
-		strings.Contains(out, "not-a-change") {
+		strings.Contains(out, "not-a-change") || strings.Contains(out, "not-a-result") {
 		t.Fatal("a reason outside the list")
+	}
+	s.PolicyDemoted(t.Context(), "Smana/a", "docs-links", false)
+	if want := `maku_factory_policy_demoted{class="docs-links",repository="Smana/a"} 0`; !strings.Contains(scrape(), want) {
+		t.Fatalf("missing %s", want)
 	}
 }
 

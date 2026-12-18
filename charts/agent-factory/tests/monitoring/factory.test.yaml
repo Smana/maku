@@ -240,3 +240,38 @@ tests:
       - {series: 'maku_factory_routine_skips_total{repository="o/r", routine="dead-links", reason="upkeep_budget"}', values: '0 1x15'}
     alert_rule_test:
       - {eval_time: 10m, alertname: FactoryUpkeepBudgetExhausted, exp_alerts: []}
+
+  # MakuFactoryPolicyDemoted: fires after 15m while a class is demoted, clears when lifted.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_policy_demoted{repository="o/r", class="docs-links", pod="agent-factory-0"}', values: '0x5 1x20 0x10'}
+      - {series: 'maku_factory_policy_demoted{repository="o/r", class="revert", pod="agent-factory-0"}', values: '0x35'}
+    alert_rule_test:
+      - {eval_time: 18m, alertname: MakuFactoryPolicyDemoted, exp_alerts: []}
+      - {eval_time: 22m, alertname: MakuFactoryPolicyDemoted, exp_alerts: [{exp_labels: {severity: warning, repository: o/r, class: docs-links}}]}
+      - {eval_time: 28m, alertname: MakuFactoryPolicyDemoted, exp_alerts: []}
+
+  # MakuFactoryPolicyDivergence: fires after 1h on central divergence or unexplained dual decisions.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_policy_central_divergence{repository="o/r", pod="agent-factory-0"}', values: '0x5 1x70'}
+      - {series: 'maku_factory_policy_central_divergence{repository="o/clean", pod="agent-factory-0"}', values: '0x75'}
+      - {series: 'maku_factory_policy_dual_decisions_total{repository="o/dual", class="docs-links", agreement="unexplained"}', values: '0x5 1x70'}
+      - {series: 'maku_factory_policy_dual_decisions_total{repository="o/agree", class="docs-links", agreement="agree"}', values: '0x5 1x70'}
+    alert_rule_test:
+      - {eval_time: 60m, alertname: MakuFactoryPolicyDivergence, exp_alerts: []}
+      - eval_time: 66m
+        alertname: MakuFactoryPolicyDivergence
+        exp_alerts:
+          - exp_labels: {severity: warning, repository: o/r}
+          - exp_labels: {severity: warning, repository: o/dual}
+
+  # MakuFactoryShadowDisagreement: fires immediately when changed or reverted tally increases; clean does not.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_policy_shadow_tally{repository="o/r", class="docs-links", result="clean"}', values: '2 3 4 5'}
+      - {series: 'maku_factory_policy_shadow_tally{repository="o/r", class="docs-links", result="changed"}', values: '0 0 1 1'}
+      - {series: 'maku_factory_policy_shadow_tally{repository="o/r", class="revert", result="reverted"}', values: '0 0 0 0'}
+    alert_rule_test:
+      - {eval_time: 1m, alertname: MakuFactoryShadowDisagreement, exp_alerts: []}
+      - {eval_time: 2m, alertname: MakuFactoryShadowDisagreement, exp_alerts: [{exp_labels: {severity: info, repository: o/r, class: docs-links}}]}

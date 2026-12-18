@@ -4634,6 +4634,35 @@ spec:
           for: 1h
           labels:
             severity: warning
+        - alert: MakuFactoryPolicyDemoted
+          annotations:
+            dashboard: /d/agent-factory?viewPanel=18
+            description: A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request or a tightening edit lifts it. Inspect Repository.status.classes[] for the demotedHash and reason.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/reference/merge-policies.md#troubleshooting
+            summary: Merge policy {{ $labels.class }} on {{ $labels.repository }} is demoted to shadow
+          expr: max by (repository, class) (maku_factory_policy_demoted) > 0
+          for: 15m
+          labels:
+            severity: warning
+        - alert: MakuFactoryPolicyDivergence
+          annotations:
+            dashboard: /d/agent-factory?viewPanel=18
+            description: Either .github/agent-factory.yaml differs from the central bindings (maku_factory_policy_central_divergence > 0) or dual evaluation recorded an unexplained disagreement in the last day. Run maku policy diff and check the decision logs.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/reference/merge-policies.md#troubleshooting
+            summary: Merge policy for {{ $labels.repository }} diverges from central config
+          expr: max by (repository) (maku_factory_policy_central_divergence) > 0 or sum by (repository) (increase(maku_factory_policy_dual_decisions_total{agreement="unexplained"}[1d])) > 0
+          for: 1h
+          labels:
+            severity: warning
+        - alert: MakuFactoryShadowDisagreement
+          annotations:
+            dashboard: /d/agent-factory?viewPanel=18
+            description: A pull request that {{ $labels.class }} would have armed in shadow was changed before merge or reverted in the last day. Review the policy conditions on the Policies page before promoting.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/reference/merge-policies.md#troubleshooting
+            summary: Shadow policy {{ $labels.class }} on {{ $labels.repository }} disagreed with a maintainer merge
+          expr: sum by (repository, class) (delta(maku_factory_policy_shadow_tally{result=~"changed|reverted"}[1d])) > 0
+          labels:
+            severity: info
     - name: maku-run-path
       rules:
         - alert: RunControllerPreflightFailing

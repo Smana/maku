@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,20 @@ type Recorder interface {
 	PolicyLoadError(ctx context.Context, repository, reason string)
 	PolicyDivergence(ctx context.Context, repository string, n int)
 	PolicyChange(ctx context.Context, repository, class, change string)
+	PolicyDemoted(ctx context.Context, repository, class string, demoted bool)
+}
+
+// Demotion is a cut-over repository's relaxed live class held in shadow.
+// Hash is the SHA-256 hex digest of the relaxed file; Why names the structural relaxations.
+type Demotion struct {
+	Hash string
+	Why  []string
+}
+
+type demotedClass struct {
+	hash    string
+	why     []string
+	relaxed *Resolved // nil when seeded from Repository.status until the relaxed file is observed
 }
 
 // Snapshot is the last file read for a repository, and what it came to: what a decision binds to
@@ -70,13 +85,16 @@ type Watch struct {
 	// Stale is how old a cut-over repository's last read may be and still decide (the fence's
 	// staleness window); 0 never ages.
 	Stale time.Duration
+	// OnDemotionChange is called outside the lock when a class is demoted or lifted, so the
+	// status writer can persist Repository.status.classes[] promptly.
+	OnDemotionChange func()
 
 	mu          sync.RWMutex
 	state       map[string]Snapshot
-	valid       map[string]Snapshot            // each repository's last valid snapshot with classes
-	lastBinding map[string]map[string]Resolved // each repository's bindings' last resolved classes (B9)
-	demoted     map[string]map[string][]string // a cut-over repository's relaxed live classes, and why
-	evaluations int                            // files parsed and validated, for the cache's test
+	valid       map[string]Snapshot                // each repository's last valid snapshot with classes
+	lastBinding map[string]map[string]Resolved     // each repository's bindings' last resolved classes (B9)
+	demoted     map[string]map[string]demotedClass // a cut-over repository's relaxed live classes
+	evaluations int                                // files parsed and validated, for the cache's test
 }
 
 // Observe reads one file. A file with no classes has no policy and records no divergence, and a
@@ -115,11 +133,18 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 	case s.HasClasses && !cfg.RepositoryAuthoritative(rc):
 		w.Metrics.PolicyDivergence(ctx, repository, len(s.Divergences))
 	}
-	var changes []Change
+	var (
+		changes      []Change
+		newlyDemoted []string
+		lifted       []string
+	)
 	w.mu.Lock()
 	if w.state == nil {
-		w.state, w.valid, w.demoted = map[string]Snapshot{}, map[string]Snapshot{}, map[string]map[string][]string{}
+		w.state, w.valid = map[string]Snapshot{}, map[string]Snapshot{}
 		w.lastBinding = map[string]map[string]Resolved{}
+	}
+	if w.demoted == nil {
+		w.demoted = map[string]map[string]demotedClass{}
 	}
 	if cur, ok := w.state[key]; ok && read.Before(cur.Read) {
 		w.mu.Unlock()
@@ -127,10 +152,25 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 	}
 	w.state[key] = s
 	if s.Err == nil && s.HasClasses {
-		// A binding file is compared again under a new config too: a policy edit changes its classes.
-		if prior, ok := w.valid[key]; ok && (prior.Hash != s.Hash || (s.File.Bound() && prior.cfgHash != s.cfgHash)) &&
-			cfg.RepositoryAuthoritative(rc) {
-			changes = w.demote(cfg, rc, key, prior, s)
+		if cfg.RepositoryAuthoritative(rc) {
+			for class, d := range w.demoted[key] {
+				nextRes, present := s.Classes[class]
+				switch {
+				case !present || !nextRes.Class.Live:
+					delete(w.demoted[key], class)
+					lifted = append(lifted, class)
+				case d.relaxed == nil && s.Hash == d.hash:
+					res := nextRes
+					d.relaxed = &res
+					w.demoted[key][class] = d
+				}
+			}
+			// A binding file is compared again under a new config too: a policy edit changes its classes.
+			if prior, ok := w.valid[key]; ok && (prior.Hash != s.Hash || (s.File.Bound() && prior.cfgHash != s.cfgHash)) {
+				var liftedCmp []string
+				changes, newlyDemoted, liftedCmp = w.demote(cfg, rc, key, prior, s)
+				lifted = append(lifted, liftedCmp...)
+			}
 		}
 		w.valid[key] = s
 		if evaluated && s.File.Bound() {
@@ -144,6 +184,16 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 			w.log().Warn("repository merge policy relaxed: the class runs in shadow", "repository", repository,
 				"class", c.Class, "hash", s.Hash, "why", c.Why)
 		}
+	}
+	for _, class := range newlyDemoted {
+		w.Metrics.PolicyDemoted(ctx, repository, class, true)
+	}
+	for _, class := range lifted {
+		w.Metrics.PolicyDemoted(ctx, repository, class, false)
+		w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
+	}
+	if (len(newlyDemoted) > 0 || len(lifted) > 0) && w.OnDemotionChange != nil {
+		w.OnDemotionChange()
 	}
 	if !seen || prev.Hash != s.Hash || prev.cfgHash != s.cfgHash {
 		w.log().Info("repository merge policy read", "repository", repository, "hash", s.Hash,
@@ -247,11 +297,80 @@ func (w *Watch) Snapshot(repository string) (Snapshot, bool) {
 	return s, ok
 }
 
+// SeedDemotions restores persisted demotions (class -> relaxed file SHA-256 hash) from
+// Repository.status.classes[] at startup so a restart does not silently lift a demotion.
+func (w *Watch) SeedDemotions(ctx context.Context, repository string, demoted map[string]string) {
+	if len(demoted) == 0 {
+		return
+	}
+	key := strings.ToLower(repository)
+	var seeded []string
+	w.mu.Lock()
+	if w.demoted == nil {
+		w.demoted = map[string]map[string]demotedClass{}
+	}
+	if w.demoted[key] == nil {
+		w.demoted[key] = map[string]demotedClass{}
+	}
+	for class, hash := range demoted {
+		if class == "" || hash == "" {
+			continue
+		}
+		if _, exists := w.demoted[key][class]; exists {
+			continue
+		}
+		w.demoted[key][class] = demotedClass{hash: hash}
+		seeded = append(seeded, class)
+	}
+	w.mu.Unlock()
+	if w.Metrics != nil {
+		for _, class := range seeded {
+			w.Metrics.PolicyDemoted(ctx, repository, class, true)
+		}
+	}
+}
+
+// Demotions returns a snapshot of the classes currently demoted for repository.
+func (w *Watch) Demotions(repository string) map[string]Demotion {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	m := w.demoted[strings.ToLower(repository)]
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]Demotion, len(m))
+	for class, d := range m {
+		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why)}
+	}
+	return out
+}
+
+// LiftDemotion clears a class's demotion (for example after a promotion PR merges).
+func (w *Watch) LiftDemotion(ctx context.Context, repository, class string) {
+	key := strings.ToLower(repository)
+	w.mu.Lock()
+	_, ok := w.demoted[key][class]
+	if ok {
+		delete(w.demoted[key], class)
+	}
+	w.mu.Unlock()
+	if !ok {
+		return
+	}
+	if w.Metrics != nil {
+		w.Metrics.PolicyDemoted(ctx, repository, class, false)
+	}
+	if w.OnDemotionChange != nil {
+		w.OnDemotionChange()
+	}
+}
+
 // demote compares a cut-over repository's new valid file with its last (MP8), under w.mu: a
-// relaxation of a class the new file declares live runs that class in shadow until the process
-// restarts. It returns the changes that are not unchanged, for the caller to count. A comparison
-// that fails is a relaxation of every live class: uncertainty fails toward shadow.
-func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, last, next Snapshot) []Change {
+// relaxation of a class the new file declares live runs that class in shadow until a promotion PR
+// or a file whose hash differs and tightens the relaxed class lifts it. It returns the changes
+// that are not unchanged, plus the classes newly demoted or lifted. A comparison that fails is a
+// relaxation of every live class: uncertainty fails toward shadow.
+func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, last, next Snapshot) (out []Change, newlyDemoted, lifted []string) {
 	var changes []Change
 	var err error
 	if last.File.Bound() || next.File.Bound() {
@@ -265,20 +384,30 @@ func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, la
 			changes = append(changes, Change{Class: name, Kind: KindRelaxation, Why: []string{err.Error()}})
 		}
 	}
-	var out []Change
 	for _, c := range changes {
 		if c.Kind == KindUnchanged {
 			continue
 		}
 		out = append(out, c)
-		if c.Kind == KindRelaxation && next.Classes[c.Class].Class.Live {
+		switch {
+		case c.Kind == KindRelaxation && next.Classes[c.Class].Class.Live:
 			if w.demoted[key] == nil {
-				w.demoted[key] = map[string][]string{}
+				w.demoted[key] = map[string]demotedClass{}
 			}
-			w.demoted[key][c.Class] = c.Why
+			res := next.Classes[c.Class]
+			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res}
+			newlyDemoted = append(newlyDemoted, c.Class)
+		case c.Kind == KindTightening:
+			if d, ok := w.demoted[key][c.Class]; ok && next.Hash != d.hash {
+				nextRes, exists := next.Classes[c.Class]
+				if !exists || !nextRes.Class.Live || d.relaxed == nil || resolvedChange(*d.relaxed, nextRes).Kind == KindTightening {
+					delete(w.demoted[key], c.Class)
+					lifted = append(lifted, c.Class)
+				}
+			}
 		}
 	}
-	return out
+	return out, newlyDemoted, lifted
 }
 
 // Authority is a cut-over repository's policy as the gate decides on it (stage 4): its current
@@ -343,7 +472,7 @@ func (w *Watch) Classes(repository string) (map[string]config.Class, bool) {
 
 // shadowed is classes with each demoted class, or every class when all is set, live no more:
 // a live class runs in shadow, every variant of it.
-func (w *Watch) shadowed(classes map[string]Resolved, demoted map[string][]string, all bool) map[string]Resolved {
+func (w *Watch) shadowed(classes map[string]Resolved, demoted map[string]demotedClass, all bool) map[string]Resolved {
 	if !all && len(demoted) == 0 {
 		return classes
 	}

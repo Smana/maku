@@ -279,6 +279,11 @@ type BindingStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// +kubebuilder:validation:MaxLength=1024
 	Message string `json:"message,omitempty"`
+	// DemotedHash is the SHA-256 hex digest of the repository policy file whose relaxation demoted
+	// this live class to shadow; non-empty while the demotion holds so restarts keep it.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	DemotedHash string `json:"demotedHash,omitempty"`
 	// +kubebuilder:validation:MaxLength=63
 	LastDecision   string       `json:"lastDecision,omitempty"`
 	LastDecisionAt *metav1.Time `json:"lastDecisionAt,omitempty"`
