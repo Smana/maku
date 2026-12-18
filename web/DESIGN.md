@@ -233,7 +233,8 @@ The room page is three bands: the header (title strip), the log with the rail be
 (`--measure`, 104ch) with the 360 px rail right beside it: the window's leftover width is the
 page's right margin, never 2000 px cards or a rail at the far edge. The transcript and the dock's
 composer start at the header strip's left edge (`--strip-x`, measured by `room.ts`), so the title,
-the Now band and the conversation share one left edge; the composer takes the transcript's text
+the Now band and the conversation share one left edge, and the title and the band end where the
+rail does (the nav alone stays at the window's right); the composer takes the transcript's text
 width, the dock's notice and connection the rail's column. Below 1100 px the rail folds into a
 labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
 opens it as a drawer, Run setup and Links with it. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a

@@ -1389,6 +1389,12 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
    the transcript's measure, its notice and connection the rail's column. */
   .room-body { --log-w: none; --measure: 104ch; padding-left: max(0px, var(--strip-x, 16px) - 16px); }
   .room-body:not(.has-rail) > * { max-width: var(--measure); }
+  /* The header strip's title and Now band end where the rail does: they start at --strip-x, the
+     body's column is the measure from there (main's 16 px padding inside it), then the 16 px gap
+     taken back by the body's 16 px less of left padding, then the rail. Below about 1600 px the
+     body fills the window and the band keeps the header's full column; the nav stays at the right. */
+  .page-header > .strip { --measure: 104ch; }
+  .page-header > .strip > :is(.strip-head, .strip-band) { box-sizing: border-box; max-width: calc(var(--measure) + 360px); }
   .page-dock {
     --measure: 104ch; grid-template-columns: minmax(0, calc(var(--measure) - 32px)) 360px; column-gap: 32px;
     justify-content: start; padding-left: var(--strip-x, 16px);

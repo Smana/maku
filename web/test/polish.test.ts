@@ -263,6 +263,12 @@ describe("layout", () => {
     expect(body).toMatch(/justify-content:\s*start/);
     expect(decl(wide, ".room-body:not(.has-rail) > *")).toMatch(/max-width:\s*var\(--measure\)/);
   });
+  // k3d at 2560 px: the band spanned the whole header while the body stopped at 104ch + the rail,
+  // ending 1000 px right of the content. The strip's title and band end where the rail does.
+  it("ends the header strip's title and band where the body's rail ends, on a wide screen", () => {
+    expect(decl(wide, ".page-header > .strip")).toMatch(/--measure:\s*104ch/);
+    expect(decl(wide, ".page-header > .strip > :is(.strip-head, .strip-band)")).toMatch(/max-width:\s*calc\(var\(--measure\)\s*\+\s*360px\)/);
+  });
   it("starts the conversation and the composer at the header strip's left edge on a wide screen", () => {
     expect(decl(wide, ".room-body")).toMatch(/padding-left:\s*max\(0px,\s*var\(--strip-x,\s*16px\)\s*-\s*16px\)/);
     expect(decl(wide, ".page-dock")).toMatch(/padding-left:\s*var\(--strip-x,\s*16px\)/);
