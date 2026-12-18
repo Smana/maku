@@ -266,8 +266,10 @@ func (d Doctor) Run(ctx context.Context, out io.Writer) error {
 	d.skill(report, warn, skip)
 	d.caps(report, warn, skip)
 	d.agent(ctx, report, warn, skip)
-	d.opencode(report, warn)
-	d.opencodeCodeMode(warn)
+	if d.checkOpenCode() {
+		d.opencode(report, warn)
+		d.opencodeCodeMode(warn)
+	}
 	for _, e := range d.LegacyMCP {
 		warn("mcp", e.Fix())
 	}
@@ -275,6 +277,19 @@ func (d Doctor) Run(ctx context.Context, out io.Writer) error {
 		return errors.New("doctor: a check failed, see the fix above")
 	}
 	return nil
+}
+
+// checkOpenCode is whether this doctor run should report OpenCode's service and config checks:
+// always for a bare doctor, and otherwise only when the requested client is OpenCode.
+func (d Doctor) checkOpenCode() bool {
+	if d.Client == "" {
+		return true
+	}
+	if d.Agent != nil {
+		return d.Agent.Name == "opencode"
+	}
+	a, ok := AgentForClient(d.Client)
+	return ok && a.Name == "opencode"
 }
 
 // opencode warns when OpenCode's background service started before its config last changed: the

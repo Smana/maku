@@ -154,3 +154,116 @@ func TestFindLegacyRemovesNothing(t *testing.T) {
 		t.Fatal("FindLegacy removed a file")
 	}
 }
+
+// A symlinked commands directory (common with dotfiles managers) is still inspected for maku's
+// legacy factory.md, while user-owned files, symlinked files, and the directory symlink itself are
+// never removed.
+func TestLegacyInSymlinkedCommandDir(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup    func(t *testing.T, link string) (target string)
+		wantOur  bool
+		wantKept bool
+	}{
+		"marked factory.md in symlinked commands dir": {
+			setup: func(t *testing.T, link string) string {
+				realDir := t.TempDir()
+				target := write(t, filepath.Join(realDir, "factory.md"), legacyCmdMD)
+				if err := os.Symlink(realDir, link); err != nil {
+					t.Fatal(err)
+				}
+				return target
+			},
+			wantOur: true,
+		},
+		"user-owned factory.md in symlinked commands dir": {
+			setup: func(t *testing.T, link string) string {
+				realDir := t.TempDir()
+				target := write(t, filepath.Join(realDir, "factory.md"), "---\ndescription: my own factory command\n---\n")
+				if err := os.Symlink(realDir, link); err != nil {
+					t.Fatal(err)
+				}
+				return target
+			},
+			wantKept: true,
+		},
+		"symlinked factory.md in symlinked commands dir": {
+			setup: func(t *testing.T, link string) string {
+				realDir, outside := t.TempDir(), t.TempDir()
+				target := write(t, filepath.Join(outside, "factory.md"), legacyCmdMD)
+				if err := os.Symlink(target, filepath.Join(realDir, "factory.md")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(realDir, link); err != nil {
+					t.Fatal(err)
+				}
+				return target
+			},
+			wantKept: true,
+		},
+		"empty symlinked commands dir": {
+			setup: func(t *testing.T, link string) string {
+				realDir := t.TempDir()
+				if err := os.Symlink(realDir, link); err != nil {
+					t.Fatal(err)
+				}
+				return ""
+			},
+		},
+		"dangling commands dir symlink": {
+			setup: func(t *testing.T, link string) string {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), link); err != nil {
+					t.Fatal(err)
+				}
+				return ""
+			},
+		},
+		"commands dir symlink to regular file": {
+			setup: func(t *testing.T, link string) string {
+				f := write(t, filepath.Join(t.TempDir(), "not-a-dir"), "hello")
+				if err := os.Symlink(f, link); err != nil {
+					t.Fatal(err)
+				}
+				return f
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			skills := t.TempDir()
+			commands := filepath.Join(t.TempDir(), "commands")
+			cmdPath := filepath.Join(commands, "factory.md")
+			target := tc.setup(t, commands)
+
+			ours, kept, err := FindLegacy(skills, commands)
+			if err != nil {
+				t.Fatalf("FindLegacy: %v", err)
+			}
+			var wantOurs, wantKept []string
+			if tc.wantOur {
+				wantOurs = []string{cmdPath}
+			}
+			if tc.wantKept {
+				wantKept = []string{cmdPath}
+			}
+			if !slices.Equal(ours, wantOurs) || !slices.Equal(kept, wantKept) {
+				t.Fatalf("FindLegacy = (ours %v, kept %v), want (ours %v, kept %v)", ours, kept, wantOurs, wantKept)
+			}
+
+			removed, kept, err := RemoveLegacy(skills, commands)
+			if err != nil {
+				t.Fatalf("RemoveLegacy: %v", err)
+			}
+			if !slices.Equal(removed, wantOurs) || !slices.Equal(kept, wantKept) {
+				t.Fatalf("RemoveLegacy = (removed %v, kept %v), want (removed %v, kept %v)", removed, kept, wantOurs, wantKept)
+			}
+			if !exists(commands) {
+				t.Fatal("RemoveLegacy removed the commands symlink itself")
+			}
+			if tc.wantOur && exists(target) {
+				t.Fatal("RemoveLegacy did not remove maku's factory.md")
+			}
+			if !tc.wantOur && target != "" && !exists(target) {
+				t.Fatal("RemoveLegacy removed a non-maku target")
+			}
+		})
+	}
+}
