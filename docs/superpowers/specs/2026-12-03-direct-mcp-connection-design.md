@@ -169,6 +169,30 @@ Checked 2026-12-18 (slice 5):
 - `maku setup` configures the direct connection for a client the [spike](#spike-before-slice-3) proves, and the relay otherwise.
 - Removed with the local tool copies: the relay's `tasks/result` polling, its elicitation timeout handling and the `roots/list` wait (roots are deprecated in 2026-07-28).
 
+Checked 2026-12-18 (slice 6):
+
+- **B1 (broker tools & order):** `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, `handoff` are served on `/mcp` in fixed order (`internal/humanapi/mcp.go`, `mcpstart.go`, `mcpwait.go`, `mcpanswer.go`, `mcpcancel.go`); `TestHumanToolList` passes.
+- **B2 (task reference resolution):** broker tools (`tasktool.go`, `mcpwait.go`, `mcpanswer.go`, `mcpcancel.go`) only accepted `envelope.ValidID` after slice 4; resolved in slice 6 by adding broker-side reference resolution (`internal/humanapi/mcpref.go`) before deleting the relay's `resolveCall`.
+- **B3 (`handoff` next step):** `internal/humanapi/handoff.go` returns `blockResult` with `agent` guidance ("Ask the developer this one question..." / "Call start with this id now.").
+- **B4 (`repository` argument):** `internal/humanapi/handoff.go` takes `repository`, auto-selects when one repo is served, and asks/refuses when multiple repos are served; `mcpprompts.go` and `SKILL.md` are updated together in slice 6 to pass `repository` from `git remote get-url origin`.
+- **B5 (form and text confirmation paths):** `Test*Form*`, `Test*InputRequired*`, `Test*Elicit*` pass in `internal/humanapi`.
+- **B6 (no `x-mcp-header`):** none in `internal/humanapi` or `internal/mcpwire`.
+- **B7 (`tasks/result` on working task):** `internal/humanapi/mcptasks.go` (`tasksResult`) returns `-32600 task_working: poll tasks/get until it completes`, never blocking.
+- **B8 (broker setup answer):** `internal/humanapi/rooms.go` (`writeSetup`) already carries `mcpURL` and `mcpClientID`, omitted when direct MCP is off.
+- **B9 (spike commands):** Claude Code uses `claude mcp add --transport http --scope user --client-id <id> --callback-port 8976 maku <url>` (plus `claude mcp login maku`); OpenCode uses a remote `mcp.servers.maku` entry with `oauth: {client_id, callback_port, redirect_uri}` and `opencode mcp auth maku` (no CLI add command for remote, so `maku setup opencode` keeps the relay).
+- **B10 (k3d identity leg):** `task chart:identity:k3d` runs `charts/agent-factory/tests/identity.sh` (stub OIDC issuer; live acceptance also needs `human.mcp.direct.enabled: true`, the `maku-mcp` public client, and a served repository with planner enabled).
+- **B11 (metrics):** `maku_mcp_calls_total`, `maku_mcp_call_duration_seconds`, `maku_mcp_waits_total`, `maku_mcp_questions_total` exist in `internal/metrics/metrics.go`.
+- **B12 (skills over MCP):** `TestSkills` passes in `internal/humanapi`; Claude Code v2.1.331+ enables skills over MCP by default on Pro/Max/Ultra plans (org admin activation on Team/Enterprise).
+
+| Tool | Where it runs | Needs the developer's disk | Verdict |
+|---|---|---|---|
+| `room_tail` | broker | no | Pass through |
+| `room_fork` | broker | no | Pass through |
+| `coordination_plan` | broker | no | Pass through |
+| `room_checkout` | relay | yes | Keep, local (no form; refuses flagged files with terminal command) |
+| `coordination_checkout` | relay | yes | Keep, local (no form; refuses flagged files with terminal command) |
+| `coordination_open` | relay | no (human token) | Keep for now until `coordination_draft` serves humans on the broker |
+
 ### Observability (D13)
 
 Both servers, `/mcp` and `:8090`:
