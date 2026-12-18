@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { briefPurpose, ChatView, reveal, swatchClass } from "../src/chat";
+import { briefPurpose, ChatView, liveTail, reveal, swatchClass } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
 
 const ev = (seq: number, type: string, payload: unknown, actor: { kind: string; id: string; role?: string } = { kind: "agent", id: "agent:ikely2yk", role: "implementer" }): RoomEvent => ({
@@ -661,5 +661,54 @@ describe("ChatView skill lines", () => {
   it("leaves a human's message of that kind a bubble", () => {
     const { el } = view([ev(1, "message", { kind: "skill_loaded", text: "hi" }, { kind: "human", id: "human:me" })]);
     expect(el.querySelector(".sys-skill")).toBeNull();
+  });
+});
+
+// The live tail (DESIGN.md, Motion): the transcript's last line while an agent runs, what it runs
+// now and for how long; static and quiet once the room is; gone with the run. Hidden from assistive
+// tech: the Now band's button and the status twin already say it, and a line that changes on every
+// event would read out the shell.
+describe("liveTail", () => {
+  const t0 = Date.parse("2026-12-18T10:00:00Z");
+  const call = { seq: 9, text: "terminal grep -n Plugin sdk.go", status: "running" as const, ts: "2026-12-18T09:59:48Z", by: "implementer" };
+  const said = { seq: 8, text: "Reading the plugin SDK types.", status: "message" as const, ts: "2026-12-18T09:59:40Z", by: "implementer" };
+  it.each([
+    ["a running call", { latest: call, running: true, pulse: { on: true } }, "implementer · running terminal grep -n Plugin sdk.go · 12 s", "on"],
+    ["the agent's words with their running call", { latest: { ...said, call }, running: true, pulse: { on: true } }, "implementer · running terminal grep -n Plugin sdk.go · 12 s", "on"],
+    ["a call that finished: the agent works on", { latest: { ...said, call: { ...call, status: "ok" as const } }, running: true, pulse: { on: true } }, "implementer · working · 12 s", "on"],
+    ["a quiet run, static", { latest: call, running: true, pulse: { on: false, quietMs: 3 * 60_000 } }, "implementer · quiet for 3 min", "off"],
+    ["a socket that is down: static, still timed", { latest: call, running: true, pulse: { on: false } }, "implementer · running terminal grep -n Plugin sdk.go · 12 s", "off"],
+    ["an agent with no role", { latest: { ...call, by: undefined }, running: true, pulse: { on: true } }, "the agent · running terminal grep -n Plugin sdk.go · 12 s", "on"],
+  ])("%s", (_, input, want, beat) => {
+    const tail = liveTail();
+    tail.update({ ...input, now: t0 });
+    expect(tail.el.textContent).toBe(want);
+    expect(tail.el.dataset.pulse).toBe(beat);
+    expect(tail.el.getAttribute("aria-hidden")).toBe("true");
+    expect(tail.el.querySelector("svg.icon")).not.toBeNull();
+  });
+  it("is empty with no run, and empties when the run stops", () => {
+    const tail = liveTail();
+    tail.update({ latest: call, running: false, pulse: { on: false }, now: t0 });
+    expect(tail.el.childElementCount).toBe(0);
+    tail.update({ latest: call, running: true, pulse: { on: true }, now: t0 });
+    expect(tail.el.childElementCount).toBeGreaterThan(0);
+    tail.update({ latest: call, running: false, pulse: { on: false }, now: t0 });
+    expect(tail.el.textContent).toBe("");
+  });
+  it("moves its age in place, and is replaced as the next call arrives", () => {
+    const tail = liveTail();
+    tail.update({ latest: call, running: true, pulse: { on: true }, now: t0 });
+    const code = tail.el.querySelector("code");
+    tail.update({ latest: call, running: true, pulse: { on: true }, now: t0 + 1000 });
+    expect(tail.el.textContent).toBe("implementer · running terminal grep -n Plugin sdk.go · 13 s");
+    expect(tail.el.querySelector("code")).toBe(code);
+    tail.update({ latest: { ...call, seq: 10, text: "terminal go test ./...", ts: "2026-12-18T10:00:00Z" }, running: true, pulse: { on: true }, now: t0 + 1000 });
+    expect(tail.el.textContent).toBe("implementer · running terminal go test ./... · 1 s");
+  });
+  it("puts the agent's command in as text", () => {
+    const tail = liveTail();
+    tail.update({ latest: { ...call, text: "<img src=x onerror=alert(1)>" }, running: true, pulse: { on: true }, now: t0 });
+    expect(tail.el.querySelector("img")).toBeNull();
   });
 });

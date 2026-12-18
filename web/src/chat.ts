@@ -15,6 +15,9 @@ import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
+import { span } from "./duration";
+import type { Pulse } from "./liveness";
+import type { Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
@@ -965,4 +968,51 @@ export class ChatView {
       this.drop(s);
     }
   }
+}
+
+// TailIn is what the live tail reads: the room's latest activity (RoomState.latest), whether an
+// agent is present, the pulse (liveness.ts) and the clock.
+export interface TailIn { latest?: Latest; running: boolean; pulse: Pulse; now: number }
+
+// liveTail is the transcript's last line while an agent runs: "implementer · running <call> · 12 s"
+// beside the spinner, replaced as events arrive, emptied when the run stops. A quiet run's line says
+// "quiet for N min" and stands still; the spinner turns only while the pulse is on (app.css). It is
+// aria-hidden: the Now band's button and the status twin already say what runs, and a line that
+// changed on every event would read the shell aloud.
+export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
+  const root = el("div", "live-tail");
+  root.setAttribute("aria-hidden", "true");
+  let key = "";
+  let age: HTMLElement | undefined;
+  return {
+    el: root,
+    update(i) {
+      const beat = i.pulse.on ? "on" : "off";
+      if (root.dataset.pulse !== beat) root.dataset.pulse = beat;
+      const l = i.latest;
+      if (!i.running || !l) {
+        if (key) root.replaceChildren();
+        key = "";
+        return;
+      }
+      const call = l.status === "message" ? l.call : l;
+      const who = (call ?? l).by || "the agent";
+      const quiet = i.pulse.quietMs !== undefined;
+      const runs = !quiet && call?.status === "running";
+      const at = Math.max(Date.parse(l.ts) || 0, Date.parse(call?.ts ?? "") || 0);
+      const since = quiet ? `quiet for ${span(i.pulse.quietMs!)}` : span(i.now - at);
+      const k = JSON.stringify([who, quiet, runs, runs ? call!.seq : 0, runs ? call!.text : ""]);
+      if (k !== key) {
+        age = el("span", "live-tail-age", since);
+        const glyph = el("span", "live-tail-icon");
+        glyph.append(icon(quiet ? "circle" : "spinner"));
+        const body: Node[] = [glyph, el("span", "live-tail-who", who)];
+        if (runs) body.push(document.createTextNode(" · running "), el("code", "live-tail-call", call!.text));
+        else if (!quiet) body.push(document.createTextNode(" · working"));
+        body.push(document.createTextNode(" · "), age);
+        root.replaceChildren(...body);
+        key = k;
+      } else if (age && age.textContent !== since) age.textContent = since;
+    },
+  };
 }
