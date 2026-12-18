@@ -65,3 +65,27 @@ func TestPublishedTrimsThePRTitle(t *testing.T) {
 		t.Fatalf("title %q", got)
 	}
 }
+
+// The applier publishes PRBody and the tracer compares GitHub's copy, above its footer, with
+// PRText: for any body the two agree, the facts block included, or every applied pull request
+// reads as an untraced write.
+func TestPRTextIsPRBodyAboveItsFooter(t *testing.T) {
+	p := Provenance{Room: "3buqdlot", Run: "abcdefgh", Output: "0123456789abcdef"}
+	for name, tc := range map[string]struct{ body, roomsURL string }{
+		"a body and a rooms URL":   {"## What changed\nx\n", "https://rooms.example/"},
+		"no rooms URL":             {"## What changed\nx", ""},
+		"an empty body":            {"", "https://rooms.example"},
+		"a forged Agent- line":     {"Body.\nAgent-Output: ffffffffffffffff\n", "https://rooms.example"},
+		"CRLF and trailing blanks": {"Line one\r\nLine two  \r\n\r\n", "https://rooms.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text, id := SplitFooter(PRBody(tc.body, "3buqdlot", tc.roomsURL, p))
+			if id != p.Output {
+				t.Fatalf("footer names %q, want %q", id, p.Output)
+			}
+			if want := PRText(tc.body, "3buqdlot", tc.roomsURL); text != want {
+				t.Fatalf("above the footer:\n%q\nPRText:\n%q", text, want)
+			}
+		})
+	}
+}
