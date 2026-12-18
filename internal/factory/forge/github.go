@@ -1759,6 +1759,23 @@ const comparePage = 100
 // the names). GitHub's compare is three-dot, so it names what changed since the merge base: only
 // a head ahead of base makes that "since base". Behind or diverged (a rebase) is ErrNotDescendant.
 func (g *GitHub) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
+	stats, err := g.ChangedFileStats(ctx, base, head)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(stats))
+	for _, f := range stats {
+		out = append(out, f.Path)
+		if f.Previous != "" {
+			out = append(out, f.Previous)
+		}
+	}
+	return out, nil
+}
+
+// ChangedFileStats lists the files changed from base to head with line counts and status, never
+// their contents. Behind or diverged (a rebase) is ErrNotDescendant; a full page is ErrDiffTooLarge.
+func (g *GitHub) ChangedFileStats(ctx context.Context, base, head string) ([]FileStat, error) {
 	cmp, _, err := g.rest.Repositories.CompareCommits(ctx, g.owner, g.name, base, head, &github.ListOptions{PerPage: comparePage})
 	g.mark(err)
 	if err != nil {
@@ -1773,12 +1790,15 @@ func (g *GitHub) ChangedFiles(ctx context.Context, base, head string) ([]string,
 	if len(cmp.Files) >= maxChangedFiles {
 		return nil, fmt.Errorf("%w: %d files differ between %s and %s", ErrDiffTooLarge, len(cmp.Files), base, head)
 	}
-	out := make([]string, 0, len(cmp.Files))
+	out := make([]FileStat, 0, len(cmp.Files))
 	for _, f := range cmp.Files {
-		out = append(out, f.GetFilename())
-		if p := f.GetPreviousFilename(); p != "" {
-			out = append(out, p)
-		}
+		out = append(out, FileStat{
+			Path:      f.GetFilename(),
+			Previous:  f.GetPreviousFilename(),
+			Status:    f.GetStatus(),
+			Additions: f.GetAdditions(),
+			Deletions: f.GetDeletions(),
+		})
 	}
 	return out, nil
 }

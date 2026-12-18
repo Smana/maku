@@ -129,3 +129,20 @@ func TestTheMarkerNamesTheSignal(t *testing.T) {
 		t.Fatalf("an empty signal prints: %s", without)
 	}
 }
+
+func TestTheMarkerNamesApprovalReuseOnlyWhenSet(t *testing.T) {
+	base := Rows{Counted: true, Files: 1, MaxFiles: 0, Lines: 4, MaxLines: 0, Reviewer: "glm-5.3"}
+	without := Marker("bbb", "review", "arm", "maintainer_approved", base)
+	if strings.Contains(without, "reuse=") {
+		t.Fatalf("empty reuse printed: %s", without)
+	}
+	withReuse := base
+	withReuse.Reuse = "0123456789ab:same_files"
+	got := Marker("bbb", "review", "arm", "maintainer_approved", withReuse)
+	if !strings.HasSuffix(got, " reuse=0123456789ab:same_files reviewer=glm-5.3 -->") {
+		t.Fatalf("reuse= not before reviewer=: %s", got)
+	}
+	if strings.Replace(got, " reuse=0123456789ab:same_files", "", 1) != without {
+		t.Fatalf("only reuse= may differ:\n%s\n%s", got, without)
+	}
+}

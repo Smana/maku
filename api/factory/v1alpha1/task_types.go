@@ -1450,9 +1450,11 @@ type PullRequestRef struct {
 	Approval *ApprovalRef `json:"approval,omitempty"`
 }
 
-// ApprovalRef is a maintainer's APPROVED review as the room shows it: who, the commit approved, and
-// why it is stale: older_commit, newer commits landed since; before_runs_ended, it names the head but
-// came before the task's last pushing run ended. Empty while it is current.
+// ApprovalRef is a maintainer's APPROVED review as the room shows it and as the merge gate binds
+// it: who, the commit approved, why it is stale (older_commit, newer commits landed since;
+// before_runs_ended, it names the head but came before the task's last pushing run ended; empty
+// while current), and the binding metadata (reviewID, boundAt, reused) for deterministic approval
+// reuse.
 type ApprovalRef struct {
 	// +kubebuilder:validation:MaxLength=64
 	By string `json:"by"`
@@ -1461,6 +1463,17 @@ type ApprovalRef struct {
 	// +kubebuilder:validation:Enum=older_commit;before_runs_ended
 	// +optional
 	Stale string `json:"stale,omitempty"`
+	// ReviewID is the GitHub review id of the approval that bound to Commit.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ReviewID int64 `json:"reviewID,omitempty"`
+	// BoundAt is when the merge gate first bound this approval to Commit.
+	// +optional
+	BoundAt *metav1.Time `json:"boundAt,omitempty"`
+	// Reused is how many times this bound approval has carried to a descendant head, at most maxPushes.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Reused int `json:"reused,omitempty"`
 }
 
 // Usage is the task's token spend.

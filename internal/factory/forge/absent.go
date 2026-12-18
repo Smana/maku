@@ -61,6 +61,16 @@ func (Absent) ChangedFiles(context.Context, string, string) ([]string, error) {
 	return nil, ErrNoMerger
 }
 
+// ChangedFileStats implements the Merger's ChangedFileStats and fails closed.
+func (Absent) ChangedFileStats(context.Context, string, string) ([]FileStat, error) {
+	return nil, ErrNoMerger
+}
+
+// CompareFiles implements the Merger's CompareFiles and fails closed.
+func (Absent) CompareFiles(context.Context, string, string) ([]FilePatch, error) {
+	return nil, ErrNoMerger
+}
+
 // Merge implements the Merger's Merge and fails closed.
 func (Absent) Merge(context.Context, string, string) error { return ErrNoMerger }
 

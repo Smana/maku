@@ -75,6 +75,38 @@
           "additionalProperties": false,
           "description": "Merge is the repository's merge settings (B2): config.Merge, plus fluxSource.",
           "properties": {
+            "approvalReuse": {
+              "additionalProperties": false,
+              "description": "ApprovalReuse carries a bound maintainer approval from head A to a descendant head B when\ndeterministic path, ancestry and size rules all hold. Absent: no reuse.",
+              "properties": {
+                "ciFixPaths": {
+                  "description": "CIFixPaths allows reuse after a CI-triggered fix run when every path changed in A..B matches\none of these RE2 regular expressions.",
+                  "items": {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "maxLines": {
+                  "description": "MaxLines caps added+deleted lines in A..B (1..400).",
+                  "maximum": 400,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxPushes": {
+                  "description": "MaxPushes caps how many times one bound approval may carry forward (1..5).",
+                  "maximum": 5,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sameFiles": {
+                  "description": "SameFiles allows reuse when every path changed in A..B was already changed in base..A.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
             "approveToMerge": {
               "description": "ApproveToMerge: a maintainer's APPROVED review of the current head arms the merger on an\nagents pull request (human path AM1). Off, the approval hands off to a human merge.",
               "type": "boolean"
@@ -839,6 +871,38 @@
           "additionalProperties": false,
           "description": "Merge is the repository's merge settings as resolved, the Factory's defaults applied (Q8).",
           "properties": {
+            "approvalReuse": {
+              "additionalProperties": false,
+              "description": "ApprovalReuse carries a bound maintainer approval from head A to a descendant head B when\ndeterministic path, ancestry and size rules all hold. Absent: no reuse.",
+              "properties": {
+                "ciFixPaths": {
+                  "description": "CIFixPaths allows reuse after a CI-triggered fix run when every path changed in A..B matches\none of these RE2 regular expressions.",
+                  "items": {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                "maxLines": {
+                  "description": "MaxLines caps added+deleted lines in A..B (1..400).",
+                  "maximum": 400,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxPushes": {
+                  "description": "MaxPushes caps how many times one bound approval may carry forward (1..5).",
+                  "maximum": 5,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sameFiles": {
+                  "description": "SameFiles allows reuse when every path changed in A..B was already changed in base..A.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
             "approveToMerge": {
               "description": "ApproveToMerge: a maintainer's APPROVED review of the current head arms the merger on an\nagents pull request (human path AM1). Off, the approval hands off to a human merge.",
               "type": "boolean"

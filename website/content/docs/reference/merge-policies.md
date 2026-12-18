@@ -1233,6 +1233,29 @@ a key it omits is the default's. `Repository.status.merge` shows the result, and
 merger merge a green revert at the exact head GitHub created; the default is off and no `revert`
 policy is needed.
 
+### Approval reuse (`merge.approvalReuse`)
+
+Off by default. Requires `merge.approveToMerge: true` and lives in trusted repository config
+(`Repository.spec.merge.approvalReuse` or `Factory.spec.mergeDefaults.approvalReuse`). When a
+maintainer's approval was bound to head `A`, the gate carries it to a descendant head `B` only when
+every deterministic rule holds:
+
+- `A` is an ancestor of `B` (rebases and force pushes fail closed to `approval_stale`).
+- `B` was reported by the task's runs and pushed before those runs ended.
+- No path changed in `A..B` is a gate path, steering note, upkeep prompt, run skill, `protectedFiles`
+  entry or `requiresApproval` entry.
+- Either `sameFiles: true` and every path in `A..B` was already changed in `main..A`, or `B` came
+  from a CI-triggered fix run and every path in `A..B` matches a `ciFixPaths` regular expression
+  (patterns matching a gate path are refused at load).
+- Added plus deleted lines in `A..B` are at most `maxLines` (`1..400`), and carries of this approval
+  so far are fewer than `maxPushes` (`1..5`).
+- The bound approver's newest review is still `APPROVED`, no maintainer has requested changes, and
+  CI, reviewer verdict and policy checks are re-evaluated on `B`.
+
+Any unreadable compare or failed rule falls back to `approval_stale`. A carried approval is narrated
+on the pull request and room before the merge pass and recorded as `reuse=<head12>:<rule>` in the
+decision marker.
+
 **Each binding resolves and fails on its own.** A policy is accepted when it is valid alone. A
 binding that does not resolve drops that policy only: the `Repository` and its other policies keep
 serving. While the factory runs, a refused edit can restore the last resolved policy only at the

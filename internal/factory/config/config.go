@@ -835,6 +835,10 @@ type Merge struct {
 	// agents pull request (human path AM1). Off, the approval hands off to a human merge.
 	// +optional
 	ApproveToMerge bool `json:"approveToMerge,omitempty"`
+	// ApprovalReuse carries a bound maintainer approval from head A to a descendant head B when
+	// deterministic path, ancestry and size rules all hold. Absent: no reuse.
+	// +optional
+	ApprovalReuse *ApprovalReuse `json:"approvalReuse,omitempty"`
 	// FluxSource is the GitRepository that delivers the repository to the factory's cluster,
 	// namespace/name: the source every monitor.flux of a bound MergePolicy watches (B2, Q14).
 	// +optional
@@ -2759,6 +2763,72 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	if b := r.Merge.Breaker; b.RecoverAfter < 0 || b.RecoverAfter >= b.Window {
 		// At window or more, the bad merge leaves the window before recovery could lift the pause.
 		bad("merge.breaker needs 0 ≤ recoverAfter < window (AM7)")
+	}
+	if ar := r.Merge.ApprovalReuse; ar != nil {
+		validateApprovalReuse(bad, r.Merge.ApproveToMerge, ar)
+	}
+}
+
+// ApprovalReuse carries a bound maintainer approval from head A to a descendant head B when
+// deterministic path, ancestry and size rules all hold.
+// +kubebuilder:object:generate=true
+type ApprovalReuse struct {
+	// SameFiles allows reuse when every path changed in A..B was already changed in base..A.
+	// +optional
+	SameFiles bool `json:"sameFiles,omitempty"`
+	// CIFixPaths allows reuse after a CI-triggered fix run when every path changed in A..B matches
+	// one of these RE2 regular expressions.
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=256
+	// +optional
+	CIFixPaths []string `json:"ciFixPaths,omitempty"`
+	// MaxLines caps added+deleted lines in A..B (1..400).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=400
+	MaxLines int `json:"maxLines"`
+	// MaxPushes caps how many times one bound approval may carry forward (1..5).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=5
+	MaxPushes int `json:"maxPushes"`
+}
+
+// approvalReuseGatePaths are canonical gate and guarded paths that ciFixPaths must never match.
+var approvalReuseGatePaths = []string{
+	".policy.yml",
+	".github/agent-factory.yaml",
+	".github/workflows/ci.yml",
+	".github/workflows/ci.yaml",
+	".github/CODEOWNERS",
+	".agents/skills/example/SKILL.md",
+	".github/agent-factory/steering/example.md",
+	".github/agent-factory/upkeep/example.md",
+}
+
+func validateApprovalReuse(bad func(string, ...any), approveToMerge bool, ar *ApprovalReuse) {
+	if !approveToMerge {
+		bad("merge.approvalReuse requires merge.approveToMerge")
+	}
+	if !ar.SameFiles && len(ar.CIFixPaths) == 0 {
+		bad("merge.approvalReuse needs sameFiles: true or at least one ciFixPaths pattern")
+	}
+	if ar.MaxLines < 1 || ar.MaxLines > 400 {
+		bad("merge.approvalReuse.maxLines must be 1..400")
+	}
+	if ar.MaxPushes < 1 || ar.MaxPushes > 5 {
+		bad("merge.approvalReuse.maxPushes must be 1..5")
+	}
+	for _, p := range ar.CIFixPaths {
+		re, err := regexp.Compile(p)
+		if err != nil || p == "" {
+			bad("merge.approvalReuse.ciFixPaths %q is not a regular expression", p)
+			continue
+		}
+		for _, gp := range approvalReuseGatePaths {
+			if re.MatchString(gp) {
+				bad("merge.approvalReuse.ciFixPaths %q matches a gate path (%s)", p, gp)
+				break
+			}
+		}
 	}
 }
 

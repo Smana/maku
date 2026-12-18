@@ -457,6 +457,9 @@ func (m *fakeMetrics) SizeLaneOutcome(_ context.Context, mode, check, result str
 func (m *fakeMetrics) MergeDecision(_ context.Context, class, verdict, reason string) {
 	m.add("merge_decision " + class + " " + verdict + " " + reason)
 }
+func (m *fakeMetrics) ApprovalReuse(_ context.Context, rule, outcome string) {
+	m.add("approval_reuse " + rule + " " + outcome)
+}
 func (m *fakeMetrics) PolicyConsidered(_ context.Context, repository, policy, reason string) {
 	m.add("policy_considered " + repository + " " + policy + " " + reason)
 }

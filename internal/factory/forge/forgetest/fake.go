@@ -86,36 +86,37 @@ type Fake struct {
 	labelErrFor     map[string]error
 	files           map[string]string // default-branch files by path; "!" fails the read
 	// atCommit is the files at exact commits, keyed "<sha>:<path>"; fileReads the reads, in order.
-	atCommit     map[string]forge.FileContent
-	fileReads    []string
-	calls        []string
-	merged       []forge.MergedPull
-	pullFiles    map[int][]forge.FilePatch
-	compareFiles map[string][]forge.FilePatch // CompareFiles' answer, keyed "<base>...<head>"
-	blame        map[string][]forge.BlameRange
-	blameCalls   int
-	mergedErr    error
-	labelReads   []string  // the labels PullsWithLabel was asked for, in order
-	mergedCutoff time.Time // MergedSince truncates a read that starts before it
-	filesErr     map[int]error
-	blameErr     map[string]error
-	subErr       error
-	createErr    error
-	private      bool  // Public answers false when set; a Fake is public by default
-	publicErr    error // Public fails with it
-	publicCalls  int
-	render       func(string) (string, error)
-	rendered     []string
-	listErr      error
-	closeErr     error
-	nextID       int64
-	repoInfo     *forge.RepositoryInfo // RepositoryInfo's answer; nil answers a public "owner/repo"
-	repoInfoErr  error
-	perms        map[string]string // Permission's answer by lower-case login; absent is "none"
-	permErr      error
-	edits        map[string][]forge.ContentEdit // ContentEdits' answer by node id; absent is never edited
-	editsCut     map[string]bool                // ContentEdits on the node reports its page cap
-	deleted      map[int]bool                   // issues DeleteIssue removed: IssueGone, and writes refused 404
+	atCommit         map[string]forge.FileContent
+	fileReads        []string
+	calls            []string
+	merged           []forge.MergedPull
+	pullFiles        map[int][]forge.FilePatch
+	compareFiles     map[string][]forge.FilePatch // CompareFiles' answer, keyed "<base>...<head>"
+	changedFileStats map[string]changedFileStats  // ChangedFileStats' answer, keyed "<base>..<head>"
+	blame            map[string][]forge.BlameRange
+	blameCalls       int
+	mergedErr        error
+	labelReads       []string  // the labels PullsWithLabel was asked for, in order
+	mergedCutoff     time.Time // MergedSince truncates a read that starts before it
+	filesErr         map[int]error
+	blameErr         map[string]error
+	subErr           error
+	createErr        error
+	private          bool  // Public answers false when set; a Fake is public by default
+	publicErr        error // Public fails with it
+	publicCalls      int
+	render           func(string) (string, error)
+	rendered         []string
+	listErr          error
+	closeErr         error
+	nextID           int64
+	repoInfo         *forge.RepositoryInfo // RepositoryInfo's answer; nil answers a public "owner/repo"
+	repoInfoErr      error
+	perms            map[string]string // Permission's answer by lower-case login; absent is "none"
+	permErr          error
+	edits            map[string][]forge.ContentEdit // ContentEdits' answer by node id; absent is never edited
+	editsCut         map[string]bool                // ContentEdits on the node reports its page cap
+	deleted          map[int]bool                   // issues DeleteIssue removed: IssueGone, and writes refused 404
 }
 
 // SetEdits sets the recorded edits of node's body, newest first, as ContentEdits returns them.
@@ -893,6 +894,43 @@ func (f *Fake) Commit(_ context.Context, sha string) (forge.Commit, error) {
 type changedFiles struct {
 	files []string
 	err   error
+}
+
+type changedFileStats struct {
+	stats []forge.FileStat
+	err   error
+}
+
+// SetChangedFileStats sets what ChangedFileStats returns for base..head.
+func (f *Fake) SetChangedFileStats(base, head string, stats []forge.FileStat, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changedFileStats == nil {
+		f.changedFileStats = map[string]changedFileStats{}
+	}
+	f.changedFileStats[base+".."+head] = changedFileStats{slices.Clone(stats), err}
+}
+
+// ChangedFileStats implements the Merger's ChangedFileStats. If SetChangedFileStats was not
+// called for base..head, it falls back to SetChangedFiles (0-line modified FileStats).
+func (f *Fake) ChangedFileStats(_ context.Context, base, head string) ([]forge.FileStat, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "ChangedFileStats "+base+".."+head)
+	if c, ok := f.changedFileStats[base+".."+head]; ok {
+		return slices.Clone(c.stats), c.err
+	}
+	if c, ok := f.changed[base+".."+head]; ok {
+		if c.err != nil {
+			return nil, c.err
+		}
+		out := make([]forge.FileStat, 0, len(c.files))
+		for _, p := range c.files {
+			out = append(out, forge.FileStat{Path: p, Status: "modified"})
+		}
+		return out, nil
+	}
+	return nil, nil
 }
 
 // SetChangedFiles sets what ChangedFiles returns for base..head.

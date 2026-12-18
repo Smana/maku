@@ -21,6 +21,7 @@ import (
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/decision"
+	"github.com/Smana/maku/internal/factory/filefence"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/narrate"
@@ -168,6 +169,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		in.Verifiers = verifiers(t)
 		if r.repo(cfg, t).Merge.ApproveToMerge { // row 3 binds an approval to the head's push (AM1)
 			in.HeadPushedAt = r.headPushedAt(ctx, pr)
+			if r.repo(cfg, t).Merge.ApprovalReuse != nil {
+				in.Reuse = r.readReuse(ctx, cfg, t, pr, policy)
+			}
 		}
 		if c := t.Status.Contract; c != nil {
 			// Row 2c: one compare per decision, read once CI is green. A head that is not the contract's
@@ -276,6 +280,10 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		t.Status.PullRequest.Policy = decidedPolicy(t, d)
 		class, verdict, reason := classOf(t), d.Verdict, cmp.Or(d.Reason, "armed")
 		record(ctx, func(ctx context.Context) { r.Metrics.MergeDecision(ctx, class, verdict, reason) })
+		if d.ReuseOutcome != "" {
+			rule, outcome := d.ReuseRule, d.ReuseOutcome
+			record(ctx, func(ctx context.Context) { r.Metrics.ApprovalReuse(ctx, rule, outcome) })
+		}
 		for _, candidate := range strings.Split(d.Rows.Considered, ",") {
 			name, refusal, ok := strings.Cut(candidate, ":")
 			if ok && name != "" && refusal != "" {
@@ -379,6 +387,14 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	if held, err := r.preMergeRecheck(ctx, cfg, t, pr, in, &d, gateStatus, adopted); held || err != nil {
 		return err
 	}
+	var reuseEv *narrate.Event
+	if d.Reason == "maintainer_approved" && d.Rows.Reuse != "" && t.Status.PullRequest.Approval != nil {
+		ev := narrate.ApprovalReused(t, d.Approver, t.Status.PullRequest.Approval.Commit, pr.HeadSHA, d.ReuseRule, filefence.Paths(in.Reuse.Delta))
+		if !slices.Contains(t.Status.Narrated, ev.Key) &&
+			!slices.ContainsFunc(t.Status.Outbox, func(o v1alpha1.Narration) bool { return o.Key == ev.Key }) {
+			reuseEv = &ev
+		}
+	}
 	// The decided head, pinned: GitHub checks it at merge time, so a push that landed since the
 	// read refuses the merge (409) and the new head is decided again — never merged on this
 	// decision (SC-14). A merge GitHub does not allow as it stands (405) is a human's to fix.
@@ -388,6 +404,20 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		}
 	}
 	if err := r.merger(ctx).Merge(ctx, pr.NodeID, pr.HeadSHA); err != nil {
+		// Persist a fresh approval binding even when the merge did not land (e.g. conflict or
+		// moved head) so a subsequent descendant push can evaluate approval reuse against it.
+		if d.Reason == "maintainer_approved" && d.Rows.Reuse == "" && d.Approver != "" {
+			if cur := t.Status.PullRequest.Approval; cur == nil || cur.Commit != pr.HeadSHA || cur.ReviewID != d.ApprovalReviewID || cur.BoundAt == nil {
+				now := metav1.NewTime(r.Now())
+				t.Status.PullRequest.Approval = &v1alpha1.ApprovalRef{
+					By:       d.Approver,
+					Commit:   pr.HeadSHA,
+					ReviewID: d.ApprovalReviewID,
+					BoundAt:  &now,
+					Reused:   0,
+				}
+			}
+		}
 		switch {
 		case errors.Is(err, forge.ErrHeadMoved):
 			if armStatus {
@@ -422,6 +452,20 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// AM1: a human judged it. Outside the caps (no ArmedAt), Done once merged, never reverted
 		// on main_red; the approval is the record.
 		ref.MergedHow, ref.ApprovedBy = "approved", d.Approver
+		if d.Rows.Reuse == "" && d.Approver != "" {
+			if cur := ref.Approval; cur == nil || cur.Commit != pr.HeadSHA || cur.ReviewID != d.ApprovalReviewID || cur.BoundAt == nil {
+				now := metav1.NewTime(r.Now())
+				ref.Approval = &v1alpha1.ApprovalRef{
+					By:       d.Approver,
+					Commit:   pr.HeadSHA,
+					ReviewID: d.ApprovalReviewID,
+					BoundAt:  &now,
+					Reused:   0,
+				}
+			}
+		} else if reuseEv != nil && ref.Approval != nil {
+			ref.Approval.Reused++
+		}
 	} else {
 		armed := metav1.NewTime(r.Now())
 		ref.ArmedAt, ref.MergedHow = &armed, "class"
@@ -434,6 +478,9 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 	}
 	// A failed patch leaves the pass's own write to carry the decision: the narration rides with it.
 	err = r.decidedWrite(ctx, t, base)
+	if reuseEv != nil {
+		narrateOn(t, pr.Number, *reuseEv)
+	}
 	narrateOn(t, pr.Number, ev)
 	return err
 }
@@ -512,10 +559,14 @@ func (r *Reconciler) withRecord(cfg *config.Config, ev narrate.Event, t *v1alpha
 	}
 	details := narrate.DecisionDetails(d.Rows, classes)
 	if d.Detail != "" {
+		label := "Paused: " + d.Detail
+		if d.Reason == "approval_stale" {
+			label = "Approval reuse refused: " + d.Detail
+		}
 		if details == "" {
-			details = "Paused: " + d.Detail
+			details = label
 		} else {
-			details += "; Paused: " + d.Detail
+			details += "; " + label
 		}
 	}
 	t.Status.PullRequest.Decision = details
@@ -1306,7 +1357,7 @@ func (r *Reconciler) preMergeRecheck(ctx context.Context, cfg *config.Config, t 
 		why = "not_mergeable"
 	case d.Reason == "maintainer_approved":
 		in.PR = current
-		if _, state := approval(in, rc); state != "approved" {
+		if _, state := approval(in, rc); state != "approved" && state != "reused" {
 			why = "approval_stale"
 		}
 	}

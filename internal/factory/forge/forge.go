@@ -627,6 +627,12 @@ type Merger interface {
 	// (a rename lists both names). A head not ahead of base is ErrNotDescendant; a full page of
 	// files is ErrDiffTooLarge (R21: fail closed).
 	ChangedFiles(ctx context.Context, base, head string) ([]string, error)
+	// ChangedFileStats is ChangedFiles with per-file additions, deletions and status (for
+	// deterministic approval reuse). A head not ahead of base is ErrNotDescendant; a full page
+	// of files or commits is ErrDiffTooLarge.
+	ChangedFileStats(ctx context.Context, base, head string) ([]FileStat, error)
+	// CompareFiles is the files head changes since its merge base with base, bound to head.
+	CompareFiles(ctx context.Context, base, head string) ([]FilePatch, error)
 	Merge(ctx context.Context, nodeID, head string) error
 	EnableAutoMerge(ctx context.Context, nodeID, expectedHeadSHA string) error
 	DisableAutoMerge(ctx context.Context, nodeID string) error
