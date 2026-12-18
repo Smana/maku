@@ -134,3 +134,31 @@ func TestConfigWireErrorsCountByRepository(t *testing.T) {
 		t.Fatalf("missing %s", want)
 	}
 }
+
+// The divergence series leaves the scrape when the file is no longer compared, or when the fence
+// forgets the repository, so MakuFactoryPolicyDivergence clears without a restart.
+func TestPolicyDivergenceSeriesCanBeForgotten(t *testing.T) {
+	for name, forget := range map[string]func(*Set){
+		"no longer compared":     func(s *Set) { s.ForgetPolicyDivergence("smana/a") },
+		"forgotten by the fence": func(s *Set) { s.ForgetRepository("Smana/a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(scheme()).Build()
+			s, scrape := rig(t, c, func() bool { return true })
+			s.ListRepositories("Smana/a", "Smana/b")
+			s.PolicyDivergence(t.Context(), "Smana/a", 1)
+			s.PolicyDivergence(t.Context(), "Smana/b", 0)
+			if want := `maku_factory_policy_central_divergence{repository="Smana/a"} 1`; !strings.Contains(scrape(), want) {
+				t.Fatalf("missing %s", want)
+			}
+			forget(s)
+			out := scrape()
+			if strings.Contains(out, `maku_factory_policy_central_divergence{repository="Smana/a"`) {
+				t.Fatalf("the series stayed:\n%s", out)
+			}
+			if want := `maku_factory_policy_central_divergence{repository="Smana/b"} 0`; !strings.Contains(out, want) {
+				t.Fatalf("missing %s", want)
+			}
+		})
+	}
+}

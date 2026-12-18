@@ -307,7 +307,7 @@ type Set struct {
 	budgetFallbacks        metric.Int64Counter
 	owned                  repoGauge
 	policyLoadErrors       metric.Int64Counter
-	policyDivergence       metric.Int64Gauge
+	policyDivergence       repoGauge
 	policyDemoted          metric.Int64Gauge
 	policyShadowTally      metric.Int64Gauge
 	policyPromotionETA     metric.Int64Gauge
@@ -731,8 +731,8 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.policyLoadErrors, err = meter.Int64Counter("agent_factory_policy_load_errors_total",
 		metric.WithDescription("Reads of a repository's merge policy that failed: invalid, or over a guardrail."))
 	check(err)
-	s.policyDivergence, err = meter.Int64Gauge("agent_factory_policy_central_divergence",
-		metric.WithDescription("Classes on which a repository's merge policy differs from the central config, as last compared: 0 is equivalent. A repository never compared has no series; the value is the last comparison's."))
+	err = s.registerRepoGauge(meter, &s.policyDivergence, "agent_factory_policy_central_divergence",
+		metric.WithDescription("Classes on which a repository's merge policy differs from the central config, as last compared: 0 is equivalent. A repository not compared (never, no longer, or cut over to its own file) has no series; the value is the last comparison's."))
 	check(err)
 	s.policyDemoted, err = meter.Int64Gauge("agent_factory_policy_demoted",
 		metric.WithDescription("1 while a cut-over repository's live merge-policy class is demoted to shadow by a relaxation, else 0, by repository and class."))
@@ -1056,9 +1056,13 @@ func (s *Set) PolicyLoadError(ctx context.Context, repository, reason string) {
 }
 
 // PolicyDivergence records how many classes differ from the central config (stage 1's exit: 0).
-func (s *Set) PolicyDivergence(ctx context.Context, repository string, n int) {
-	s.policyDivergence.Record(ctx, int64(n), metric.WithAttributes(attribute.String("repository", s.repository(repository))))
+func (s *Set) PolicyDivergence(_ context.Context, repository string, n int) {
+	s.policyDivergence.set(repository, int64(n))
 }
+
+// ForgetPolicyDivergence drops repository's divergence series: its file is no longer compared
+// with the central config (it declares no class, or the repository is cut over to it).
+func (s *Set) ForgetPolicyDivergence(repository string) { s.policyDivergence.forget(repository) }
 
 // PolicyDemoted records whether a cut-over repository's live class is demoted to shadow by a relaxation.
 func (s *Set) PolicyDemoted(ctx context.Context, repository, class string, demoted bool) {
@@ -1976,7 +1980,7 @@ func (s *Set) MeterSucceeded(ctx context.Context, at time.Time) {
 // in steady state, the whole blind interval's spend after an outage.
 func (s *Set) RunOvershoot(ctx context.Context, tokens int64) { s.overshoot.Add(ctx, tokens) }
 
-// repoGauge is a 0/1 gauge by repository, read at each scrape: a repository the fence forgets
+// repoGauge is a gauge by repository, read at each scrape: a repository the fence forgets
 // leaves the scrape (ForgetRepository), so an alert on it clears. Safe for concurrent use.
 type repoGauge struct {
 	mu sync.Mutex
@@ -2024,11 +2028,12 @@ func (s *Set) registerRepoGauge(meter metric.Meter, g *repoGauge, name string, o
 }
 
 // ForgetRepository drops repository's fence gauges (agent_factory_repository_owned and
-// agent_factory_private_code_unacknowledged): the fence's OnForget, once the config no longer
-// lists it.
+// agent_factory_private_code_unacknowledged) and its policy divergence: the fence's OnForget,
+// once the config no longer lists it.
 func (s *Set) ForgetRepository(repository string) {
 	s.owned.forget(repository)
 	s.privateCode.forget(repository)
+	s.policyDivergence.forget(repository)
 	s.configInvalidMu.Lock()
 	for k := range s.configInvalid {
 		if strings.EqualFold(k[0], repository) {

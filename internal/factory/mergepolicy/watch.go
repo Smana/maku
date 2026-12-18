@@ -37,6 +37,7 @@ var (
 type Recorder interface {
 	PolicyLoadError(ctx context.Context, repository, reason string)
 	PolicyDivergence(ctx context.Context, repository string, n int)
+	ForgetPolicyDivergence(repository string)
 	PolicyChange(ctx context.Context, repository, class, change string)
 	PolicyDemoted(ctx context.Context, repository, class string, demoted bool)
 }
@@ -100,9 +101,10 @@ type Watch struct {
 	evaluations int                                // files parsed and validated, for the cache's test
 }
 
-// Observe reads one file. A file with no classes has no policy and records no divergence, and a
-// failed read records none either: the gauge keeps the last comparison's value, and a repository
-// never compared has no series, so 0 is never "nothing to compare". It logs only when the file or
+// Observe reads one file. A valid file with no classes has no policy, and a cut-over repository's
+// file is compared with nothing: either drops the repository's divergence series, so an alert on
+// it clears. A failed read records none: the gauge keeps the last comparison's value, and a
+// repository not compared has no series, so 0 is never "nothing to compare". It logs only when the file or
 // its result changes: the fence reads every five minutes. The load-error counter counts every
 // failed read, so a rate shows it is still bad. A file whose hash is the last read's is not
 // evaluated again under the same config (its Hash): a published config re-evaluates it.
@@ -135,6 +137,8 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 		w.Metrics.PolicyLoadError(ctx, repository, ReasonInvalid)
 	case s.HasClasses && !cfg.RepositoryAuthoritative(rc):
 		w.Metrics.PolicyDivergence(ctx, repository, len(s.Divergences))
+	default:
+		w.Metrics.ForgetPolicyDivergence(repository)
 	}
 	var (
 		changes      []Change
