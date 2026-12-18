@@ -406,7 +406,10 @@ bottom:
   band chip's words and colours (live green, shadow blue, unarmed and gate off muted). Steps read
   in nouns, never a raw phase (`flow.ts railSteps`): `CI`, `maintainer review`, `merged`, and
   the one the task stands at adds `· waiting`, at full ink with a ringed dot; to come, dashed in
-  the plan's colour.
+  the plan's colour, with "— to come" for assistive tech. A planned run's node takes the focus
+  (`aria-disabled`, not `disabled`: it says what is planned, and `[` / `]` reach it) and its click
+  does nothing. A node's hover card (start, end, tool counts, models, steers) opens on focus too,
+  its button's `aria-describedby`.
 - **Evidence** (`renderEvidence`), when the summary has it.
 - **Run setup** (`details.run-setup`): one disclosure, its line "Run setup · <workflow>". Closed
   while a run is on (the path and the transcript are what a reader watches), open when none is
@@ -414,7 +417,7 @@ bottom:
   a run starts or ends. It holds the Workflow card (name, Will run, cost ceiling, How it was
   chosen), the merge policy fold, then the run (`Run` or `Last run`: its id in mono, model,
   effort), the data class in words ("public — the runs may use external model providers"), who
-  drives, the skills each run loaded (ids in mono, their `Stop <skill>` buttons) and the lessons
+  drives ("you", "the factory", or the whole principal in mono), the skills each run loaded (ids in mono, their `Stop <skill>` buttons) and the lessons
   recalled; a run that recalled none says nothing, and none at all renders no lessons block.
 - **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
   and the operator's dashboards in one line, each a new tab with no referrer, https only.
@@ -513,6 +516,9 @@ line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
   `web/test/contrast.test.ts` first: 4.5:1 for text, 3:1 for a border, an icon, an input
   boundary or the focus ring. The test is the gate; a pair that fails gets a derived token.
 - **Do** say every state in words as well as in colour.
+- **Do** keep a `title` for the pointer only: what it says is also visible, in an
+  `aria-describedby`, or beside it in an `.sr-only` span (the status line's raw phase, View only's
+  role, a cut actor id).
 - **Do** set code, ids, times and counters in `--font-mono` with tabular numerals.
 - **Do** animate with opacity and transform only, 150 to 200 ms ease-out (the looping liveness
   signals under Motion run 2 to 3.2 s, gated on the pulse). Gate motion on

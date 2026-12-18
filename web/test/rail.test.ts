@@ -48,6 +48,21 @@ it("names [ and ] on each run's button", () => {
   expect(keys.every((k) => k === "[ ]")).toBe(true);
 });
 
+// A planned run carries what it is (a persona, "planned"): its button takes the focus, as [ and ]
+// do, but a click selects nothing; it has no run to show.
+it("lets a planned run take the focus, and selects nothing on its click", () => {
+  const { rail, h } = mount();
+  rail.set(flow, "Implementing", now);
+  const ghost = rail.el.querySelector<HTMLButtonElement>('li.rail-node[data-state="ghost"] > .rail-button')!;
+  expect(ghost.disabled).toBe(false);
+  expect(ghost.getAttribute("aria-disabled")).toBe("true");
+  expect(ghost.getAttribute("aria-keyshortcuts")).toBe("[ ]");
+  ghost.focus();
+  expect(document.activeElement).toBe(ghost);
+  ghost.click();
+  expect(h.select).not.toHaveBeenCalled();
+});
+
 const nodeOf = (rail: { el: HTMLElement }, run: string) => rail.el.querySelector<HTMLElement>(`li.rail-node[data-run="${run}"]`)!;
 const card = (rail: { el: HTMLElement }) => rail.el.querySelector<HTMLElement>(".rail-card")!;
 
@@ -63,7 +78,7 @@ describe("rail", () => {
     expect(edge.querySelector("svg > path.rail-stroke")).not.toBeNull();
     expect(edge.querySelector(".rail-edge-label")!.textContent).toBe("plan");
     const ms = [...rail.el.querySelectorAll<HTMLElement>("ol.rail-milestones > li.rail-milestone")];
-    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? "", m.textContent])).toEqual([["AwaitingCI", "now", "CI · waiting"], ["Merged", "ghost", "merge"]]);
+    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? "", m.querySelector(".rail-step-words")!.textContent])).toEqual([["AwaitingCI", "now", "CI · waiting"], ["Merged", "ghost", "merge"]]);
   });
 
   it("matches the Will run line: CI between the last judge and the merge, the merge with its mode, no raw phase", () => {
@@ -78,7 +93,7 @@ describe("rail", () => {
     expect(ms[0].querySelector(".rail-merge-mode")).toBeNull();
     rail.set({ ...flow, ghosts: [] }, "Implementing", now);
     const ghosts = [...rail.el.querySelectorAll<HTMLElement>("li.rail-milestone")];
-    expect(ghosts.map((m) => [m.textContent, m.dataset.state])).toEqual([["CI", "done"], ["merge", "ghost"]]);
+    expect(ghosts.map((m) => [m.textContent, m.dataset.state])).toEqual([["CI", "done"], ["merge — to come", "ghost"]]); // the dashes' meaning, in words for assistive tech
     expect(rail.el.querySelector(".rail-merge-mode")).toBeNull(); // no policy, no mode
   });
 

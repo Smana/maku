@@ -366,7 +366,11 @@ export function mountRail(h: RailHandlers): Rail {
     li.dataset.run = `plan-${i}-${persona}`;
     li.dataset.tone = tone(persona);
     li.dataset.state = "ghost";
-    const b = el("button", { type: "button", className: "rail-button", disabled: true });
+    // Focusable, as [ and ] walk the path: it says a planned run. aria-disabled, not disabled (which
+    // drops it from the Tab order): it has no run to show, so its click does nothing.
+    const b = el("button", { type: "button", className: "rail-button" });
+    b.setAttribute("aria-disabled", "true");
+    b.setAttribute("aria-keyshortcuts", "[ ]");
     const chipEl = el("span", { className: "rail-chip", textContent: "planned" });
     chipEl.dataset.kind = "";
     const line = el("span", { className: "rail-line" });
@@ -535,6 +539,8 @@ export function mountRail(h: RailHandlers): Rail {
     const ms: HTMLLIElement[] = railSteps(flow, phaseNow).map((s) => {
       const li = el("li", { className: "rail-milestone" });
       li.append(el("span", { className: "rail-step-words", textContent: s.words }));
+      // A step to come is dashed in the plan's colour: the words say it too, for assistive tech.
+      if (s.state === "ghost") li.append(el("span", { className: "sr-only", textContent: " — to come" }));
       li.dataset.phase = s.phase;
       li.dataset.state = s.state;
       if (s.merge && mergeNow) {

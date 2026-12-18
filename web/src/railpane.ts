@@ -125,7 +125,7 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   // The narrow layout, where the rail is a drawer: app.css's breakpoint.
   const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 1099.98px)").matches;
   const step = (dir: -1 | 1): boolean => {
-    const nodes = [...rail.el.querySelectorAll<HTMLButtonElement>(".rail-path .rail-node > .rail-button:not([disabled])")];
+    const nodes = [...rail.el.querySelectorAll<HTMLButtonElement>(".rail-path .rail-node > .rail-button")];
     if (!nodes.length) return false;
     const at = nodes.indexOf(document.activeElement as HTMLButtonElement);
     // From outside the path, the first press lands where the reader is: the run the transcript is

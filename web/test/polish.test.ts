@@ -49,7 +49,7 @@ describe("performance", () => {
 });
 
 describe("press feedback", () => {
-  const press = "button:active:not(:disabled, .now-link, .clip-toggle, .t-more)";
+  const press = 'button:active:not(:disabled, [aria-disabled="true"], .now-link, .clip-toggle, .t-more)';
   it("scales a pressed button to .96, only where motion is welcome", () => {
     expect(decl(motionOK, press)).toMatch(/scale:\s*\.96/);
     expect(outside).not.toMatch(/button:active[^{]*{[^}]*scale/);

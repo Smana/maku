@@ -287,6 +287,16 @@ describe("ChatView noise rules (U7)", () => {
     expect(el.querySelector(".swatch")).toBeNull();
     expect(el.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-04T14:00:01Z");
   });
+  // A name that cuts the id keeps the whole of it in the tree, not in the tooltip only.
+  it("says a cut human id whole beside its name, and nothing more for a name that is whole", () => {
+    const { el, view } = mount();
+    view.apply(ev(1, "message", { kind: "chat", text: "hi", delivery: "none" }, { kind: "human", id: "human:291847362183" }));
+    view.apply(ev(2, "message", { kind: "chat", text: "yo", delivery: "none" }, { kind: "agent", id: "agent:ikely2yk", role: "implementer" }));
+    const heads = [...el.querySelectorAll(".msg-head")];
+    expect(heads[0].querySelector(".who")!.textContent).toBe("2918…");
+    expect(heads[0].querySelector(".who + .sr-only")?.textContent).toBe("human:291847362183");
+    expect(heads[1].querySelector(".who + .sr-only")).toBeNull();
+  });
   it.each([
     ["an implementer", { kind: "agent", id: "agent:a", role: "implementer" }, "tools"],
     ["a reviewer", { kind: "agent", id: "agent:b", role: "reviewer" }, "eye"],

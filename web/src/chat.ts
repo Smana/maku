@@ -186,14 +186,17 @@ export function actorName(actor: RoomEvent["actor"], you?: string): string {
   return actor.id === you ? "you" : actor.role ? `${actor.role} · ${idTail(actor.id)}` : idTail(actor.id);
 }
 
-// who names the actor with actorName, the full id as the title, after its role's glyph.
+// who names the actor with actorName, the full id as the title, after its role's glyph. A name that
+// cuts the id (a long human id, "alic…") has the whole id beside it for assistive tech: never in
+// a tooltip only.
 function who(ev: RoomEvent, you?: string): (HTMLElement | SVGSVGElement)[] {
   const id = ev.actor.id;
-  const w = el("span", "who", actorName(ev.actor, you));
+  const name = actorName(ev.actor, you);
+  const w = el("span", "who", name);
   w.title = id;
   const mark = glyph(actorGlyph(ev.actor));
   mark.classList.add("actor-glyph");
-  return [mark, w];
+  return name.includes("…") ? [mark, w, el("span", "sr-only who-id", id)] : [mark, w];
 }
 
 // whoText is who as one string, for a summary line.

@@ -352,7 +352,9 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const statusRow = el("div", { className: "run-status" });
   statusRow.hidden = true;
   const quiet = el("span", { className: "band-quiet" });
-  bandMain.append(statusRow, quiet, nowRow);
+  // The status line's tooltip, the raw phase, in the tree too: never meaning in a title only.
+  const phaseNote = el("span", { className: "run-status-phase sr-only" });
+  bandMain.append(statusRow, phaseNote, quiet, nowRow);
   const facts = el("div", { className: "band-facts" });
   const factsInfo = el("div", { className: "band-info" });
   const acts = el("div", { className: "band-acts" });
@@ -401,9 +403,12 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.snap?.you]);
       if (headKey !== shown.head) {
         factsInfo.replaceChildren(...(st ? [budgetChip(st), mergeChip(st)].filter((x): x is HTMLElement => !!x) : []));
-        acts.querySelector(":scope > .chip-you")?.remove();
+        acts.querySelectorAll(":scope > :is(.chip-you, .chip-you-role)").forEach((x) => x.remove());
         const you = viewOnly(i);
-        if (you) acts.insertBefore(you, stopSlot);
+        if (you) {
+          acts.insertBefore(you, stopSlot);
+          you.after(el("span", { className: "sr-only chip-you-role", textContent: you.title })); // the role, not in a tooltip only
+        }
         shown.head = headKey;
       }
       if (needs > 0) {
@@ -431,7 +436,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         statusRow.hidden = !shownWords;
         statusRow.dataset.kind = status.kind;
         band.dataset.kind = status.kind;
-        statusRow.title = phaseTitle(i);
+        statusRow.title = phaseNote.textContent = phaseTitle(i);
         const icon = el("span", { className: "run-status-icon" });
         const svg = statusIcon(status.kind);
         if (svg) icon.append(svg);

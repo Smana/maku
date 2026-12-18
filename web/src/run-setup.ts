@@ -11,7 +11,7 @@
 // string here may be agent- or human-written: all of it enters the DOM as text.
 
 import type { Snapshot } from "./conn";
-import { el, shortPrincipal } from "./controls";
+import { el } from "./controls";
 import { type Dashboard, expandDashboards } from "./dashboards";
 import { routineHref, safeLink, type Summary } from "./summary";
 
@@ -64,9 +64,10 @@ export function runParts(st: Summary["status"]): { id: string; model?: string; e
   return m?.run ? { id: m.run, model: m.model, effort: m.effort, last: true } : undefined;
 }
 
-// driverName says who drives: "you", "the factory", or a short principal.
-export function driverName(driver: string, you?: string): string {
-  return driver === you ? "you" : driver === "system:factory" ? "the factory" : shortPrincipal(driver);
+// driverName says who drives: "you", "the factory", or the whole principal, in mono: Run setup is
+// the fact's one home, so it is never cut to a short id with the rest in a tooltip.
+export function driverName(driver: string, you?: string): string | HTMLElement {
+  return driver === you ? "you" : driver === "system:factory" ? "the factory" : el("code", { className: "run-id", textContent: driver });
 }
 
 function row(label: string, cls: string, ...value: (string | Node)[]): HTMLElement {
@@ -92,9 +93,7 @@ function facts(i: SetupIn): HTMLElement[] {
     out.push(row("Data", "setup-data", i.snap.dataClass, ...(words ? [el("span", { className: "setup-gloss", textContent: ` — ${words}` })] : [])));
   }
   if (i.driver) {
-    const d = row("Driven by", "setup-driver", driverName(i.driver, i.snap?.you.principal));
-    if (i.driver !== i.snap?.you.principal) d.querySelector(".workflow-value")!.setAttribute("title", i.driver); // the full id; the short one reads alone
-    out.push(d);
+    out.push(row("Driven by", "setup-driver", driverName(i.driver, i.snap?.you.principal)));
   }
   return out;
 }

@@ -404,7 +404,7 @@ button:hover { box-shadow: var(--shadow-border-hover); }
    welcome. The buttons drawn as a line of text underline instead: a shrinking sentence reads
    as a glitch. */
 @media (prefers-reduced-motion: no-preference) {
-  button:active:not(:disabled, .now-link, .clip-toggle, .t-more) { scale: .96; }
+  button:active:not(:disabled, [aria-disabled="true"], .now-link, .clip-toggle, .t-more) { scale: .96; }
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
 /* The acts a reader comes to do get a full target: Send, approve, deny. */
@@ -1254,6 +1254,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-button[aria-pressed="true"] { background: var(--accent); color: var(--accent-foreground); }
 /* A ghost's button is disabled: it opts out of button:disabled's fade, as every node does. */
 .rail-node[data-state="ghost"] .rail-button { background: transparent; border-style: dashed; cursor: default; opacity: 1; }
+.rail-node[data-state="ghost"] .rail-button:hover { box-shadow: none; } /* focusable to be read, not a target */
 .rail-node[data-state="ghost"] .rail-persona { color: var(--muted-foreground); }
 .rail-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .rail-line .glyph { flex: none; width: 22px; height: 22px; color: var(--lane); }

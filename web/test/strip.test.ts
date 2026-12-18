@@ -36,6 +36,16 @@ describe("the run status line", () => {
     expect((first as HTMLElement).dataset.kind).toBe("running");
     expect(first.querySelector(".run-status-icon")?.getAttribute("aria-hidden")).toBe("true");
   });
+  // The raw phase is the status line's tooltip; beside the line, it is in the tree as well.
+  it("says the raw phase beside the status line, not in its tooltip only", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: state({ run: { id: "r1", role: "implementer", startedAt: new Date().toISOString() } }), running: true }));
+    const row = h.querySelector<HTMLElement>(".run-status")!;
+    const note = row.nextElementSibling as HTMLElement;
+    expect(note.classList.contains("sr-only")).toBe(true);
+    expect(note.textContent).toBe(row.title);
+    expect(note.textContent).toMatch(/^phase: /);
+  });
   it("announces a change of status, never the age's tick", () => {
     vi.useFakeTimers();
     try {
@@ -380,6 +390,10 @@ describe("the title strip", () => {
       return h.querySelector(".band-acts > .chip-you")?.textContent;
     };
     expect(you("watcher", false)).toBe("View only");
+    // The role behind it is not in a tooltip only: the chip's next sibling says it to assistive tech.
+    const { h, strip } = mount();
+    strip.update(input({ snap: { ...snap, you: { ...snap.you, role: "watcher", approver: false, driver: false } } }));
+    expect(h.querySelector(".band-acts > .chip-you + .sr-only")?.textContent).toBe("Your role here: watcher");
     expect(you("watcher", true)).toBeUndefined();
     expect(you("collaborator", false)).toBeUndefined();
     expect(you("owner", true)).toBeUndefined();
@@ -501,7 +515,7 @@ describe("the title strip", () => {
     expect([...h.querySelector(".strip-head")!.children].map((c) => c.className)).toEqual(["strip-crumbs", "strip-title"]);
     // A run on: the status and what it does now lead; what comes next under them.
     expect([...h.querySelector(".strip-band")!.children].map((c) => c.classList[0])).toEqual(["band-main", "strip-tail", "band-facts"]);
-    expect([...h.querySelector(".band-main")!.children].map((c) => c.className)).toEqual(["run-status", "band-quiet", "strip-now"]);
+    expect([...h.querySelector(".band-main")!.children].map((c) => c.className)).toEqual(["run-status", "run-status-phase sr-only", "band-quiet", "strip-now"]);
     expect(h.querySelector<HTMLElement>(".strip-band")!.dataset.run).toBe("on");
   });
   it("keeps the title, the band's facts and a focused pill in place when only the count moves", () => {
