@@ -829,6 +829,8 @@ func appendHandoffContext(a intakeArgs, line string) intakeArgs {
 // executeIntakePlan runs intakePlanTool's exact pipeline and extracts the resulting plan.
 // choices are the candidates nothing grounded, when more than one is left.
 func (s *Server) executeIntakePlan(ctx context.Context, p authn.Principal, a intakeArgs, initialRev int) (*intake.Plan, bool, []string, error) {
+	// handoff has already resolved Project before planning; intake_plan rejects it directly.
+	a.Project = ""
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return nil, false, nil, err

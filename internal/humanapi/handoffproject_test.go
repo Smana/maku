@@ -332,6 +332,33 @@ func TestIntakePlanTakesNoProject(t *testing.T) {
 	}
 }
 
+// Text handoff (CLI `maku start --project`, Web `/?new=1&into=`, MCP `handoff({text, project})`)
+// resolves the project once and delegates planning to executeIntakePlan without tripping
+// intake_plan's rejection of a project argument.
+func TestHandoffTextIntoProjectPlansThroughExecuteIntakePlan(t *testing.T) {
+	w := world(map[string][]string{"Smana/a": {"dev"}})
+	w.set(func() {
+		w.writes = map[string][]string{
+			"smana/ai-native-ref": {"dev"},
+			"Smana/ai-native-ref": {"dev"},
+			"Smana/a":             {"dev"},
+		}
+	})
+	e, _ := handoffProjectEnv(t, &fakeProjectLinker{},
+		intakeOption(t, func(_ *fakeIntake, in *Intake) { in.MaxRounds = 3 }),
+		w.option(),
+	)
+	body := `{"text":"the install link is dead","repository":"smana/ai-native-ref","project":"` + projectSSO + `"}`
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/handoffs", strings.NewReader(body))
+	req.Header.Set("X-Test-User", "dev")
+	req.Header.Set("X-Test-Token", "tok-dev")
+	rec := httptest.NewRecorder()
+	e.srv.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"project":{"id":"`+projectSSO+`"`) {
+		t.Fatalf("got %d %s, want 200 with project %s", rec.Code, rec.Body.String(), projectSSO)
+	}
+}
+
 func TestTheWebStartLinksEachIssueUnderTheProject(t *testing.T) {
 	twoSlices := func(project string) string {
 		args := draftInto(project)
