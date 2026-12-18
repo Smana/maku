@@ -138,7 +138,7 @@ const makuUsage = `usage: maku <command>
                                   clear operational pause for a routine
   routine history [<repo>] <name> [--repo owner/name] [--json]
                                   show recent routine runs and skip diagnostics
-  skill install [--dir .agents/skills]   write the factory-handoff Agent Skill for local coding agents
+  skill install [--dir .agents/skills]   write the maku-handoff Agent Skill for local coding agents
   install --print --out DIR [--answers FILE] [--force] [--no-wait]
                                   ask the install's questions (or read them from FILE) and write the values,
                                   the Secrets, the factory objects, the ruleset and the GitOps files to DIR;
@@ -205,15 +205,18 @@ const makuUsage = `usage: maku <command>
               --factory-token-file F [--id ID] [--runlore-hook X --tool-result-hook X --room-hook X]
                                   plant an injection drill in the drill repository and hand its manifest to the
                                   factory, which scores it (docs/drills.md); a missing hook exits 2
-  mcp [--advanced]                Maku's six tools on stdio, for a local coding agent (maku setup registers it);
-                                  it stays connected when your login expires and signs you in from a tool
-                                  call; --advanced also lists the rare tools
+  mcp [--advanced]                relay a coding agent's MCP messages to the broker on stdio, for an agent that
+                                  cannot connect to it itself; it stays connected when your login expires and
+                                  signs you in from a tool call; --advanced also lists the tools that work on
+                                  this machine (room_checkout, coordination_checkout, coordination_open)
   completion <bash|zsh|fish>      print a shell completion script: source <(maku completion bash)
   version                         print maku's build version
-  setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]
-                                  configure, sign in, register maku mcp as maku, install maku-handoff and /maku,
-                                  remove the factory-handoff skill and /factory command an older maku wrote,
-                                  and run doctor --client, skipping what is already done; --print writes nothing
+  setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--relay] [--project] [--print] [--restart-service]
+                                  configure, sign in, register the maku MCP server (the broker itself where the
+                                  client can connect to it, else maku mcp; --relay or --advanced force maku mcp),
+                                  install maku-handoff and /maku, remove the factory-handoff skill and /factory
+                                  command an older maku wrote, and run doctor --client, skipping what is already
+                                  done; --print writes nothing
   fork <room> --at SEQ [--role R] [--pr URL] [--egress pypi,npm] [--note TEXT] [--approvals attended|unattended]
                                   a room of your own from events 1..SEQ, with an optional run; the
                                   fork asks before risky actions (attended) unless you pass --approvals
@@ -749,7 +752,7 @@ func (r Maku) mcp(ctx context.Context, cfg maku.Config, tokPath string, args []s
 	return relay.Serve(ctx, in, r.Out)
 }
 
-// skill installs the factory-handoff Agent Skill; it needs no configuration or login.
+// skill installs the maku-handoff Agent Skill; it needs no configuration or login.
 func (r Maku) skill(args []string) error {
 	fs := flag.NewFlagSet("skill install", flag.ContinueOnError)
 	dir := fs.String("dir", filepath.Join(".agents", "skills"), "where the skills live in the repo")
