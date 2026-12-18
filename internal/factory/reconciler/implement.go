@@ -272,7 +272,7 @@ func (r *Reconciler) withRuntime(cfg *config.Config, s *runs.Spec, t *v1alpha1.T
 func (r *Reconciler) withChecks(cfg *config.Config, s *runs.Spec, t *v1alpha1.Task) {
 	r.withRuntime(cfg, s, t)
 	if !r.checksOn(cfg, t) || t.Spec.DataClass != "public" || (s.Role != "implementer" && s.Role != "tester") {
-		s.Checks, s.EgressProfiles = false, nil
+		s.Checks, s.ChecksCommit, s.EgressProfiles = false, "", nil
 		return
 	}
 	rc := r.repo(cfg, t)
@@ -283,6 +283,9 @@ func (r *Reconciler) withChecks(cfg *config.Config, s *runs.Spec, t *v1alpha1.Ta
 		}
 	}
 	s.Checks, s.EgressProfiles = true, slices.Clone(egress)
+	if r.ConfigFiles != nil {
+		s.ChecksCommit = r.ConfigFiles.LastValidChecksCommit(t.Spec.Repository)
+	}
 }
 
 // checksOn: a decision frozen at triage survives later config changes; a task without one (a split

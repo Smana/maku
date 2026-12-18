@@ -4663,6 +4663,16 @@ spec:
           expr: sum by (repository, class) (delta(maku_factory_policy_shadow_tally{result=~"changed|reverted"}[1d])) > 0
           labels:
             severity: info
+        - alert: MakuFactoryConfigInvalid
+          annotations:
+            dashboard: /d/agent-factory?viewPanel=18
+            description: The {{ $labels.file }} configuration file on {{ $labels.repository }}'s default branch failed validation for 30 minutes; the factory is serving the last valid revision (merge policies run in shadow only). Inspect Repository.status.conditions[type=ConfigValid] and run `maku repo lint` locally.
+            runbook_url: https://github.com/Smana/maku/blob/v0.0.0/docs/reference/config.md#repository-configuration
+            summary: Default-branch {{ $labels.file }} config on {{ $labels.repository }} is invalid
+          expr: max by (repository, file) (maku_factory_repository_config_invalid) > 0
+          for: 30m
+          labels:
+            severity: warning
     - name: maku-run-path
       rules:
         - alert: RunControllerPreflightFailing

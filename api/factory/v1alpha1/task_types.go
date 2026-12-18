@@ -349,6 +349,10 @@ type Steering struct {
 	SHA string `json:"sha"`
 	// +kubebuilder:validation:MaxLength=2048
 	Text string `json:"text"`
+	// Fallback is true when the default branch's steering note failed validation and triage fell
+	// back to the last valid blob recorded on the Repository (D6d).
+	// +optional
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 // Loop is a task's loop policy, every value resolved at triage.

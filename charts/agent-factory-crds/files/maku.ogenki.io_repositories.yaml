@@ -912,11 +912,51 @@ spec:
                   - status
                   - type
                   type: object
-                maxItems: 10
+                maxItems: 16
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              config:
+                description: Config holds the newest valid default-branch revisions
+                  of factory-managed repository files (D6).
+                properties:
+                  lastValid:
+                    description: 'LastValid holds up to 64 entries: fence, steering/<class>.md,
+                      upkeep/<name>.md, agent-checks.'
+                    items:
+                      description: LastValidFile is one factory-managed repository
+                        file as last read valid on the default branch.
+                      properties:
+                        blobSHA:
+                          description: BlobSHA is the git blob SHA of the valid file.
+                          maxLength: 40
+                          pattern: ^[0-9a-f]{40}$
+                          type: string
+                        commit:
+                          description: Commit is the default-branch commit SHA where
+                            the valid file was read.
+                          maxLength: 40
+                          pattern: ^[0-9a-f]{40}$
+                          type: string
+                        path:
+                          description: Path is the slash-separated repository-relative
+                            file path.
+                          maxLength: 256
+                          type: string
+                        readAt:
+                          description: ReadAt is when the valid file was read.
+                          format: date-time
+                          type: string
+                      required:
+                      - path
+                      type: object
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - path
+                    x-kubernetes-list-type: map
+                type: object
               liveCount:
                 minimum: 0
                 type: integer

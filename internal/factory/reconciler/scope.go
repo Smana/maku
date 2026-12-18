@@ -13,9 +13,14 @@ import (
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/steering"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
+
+type blobReader interface {
+	Blob(ctx context.Context, sha string) ([]byte, error)
+}
 
 // scopeAtTriage fixes the task's scope mode and steering note (scoper design SC2, SC3): the
 // mode profileSpec wrote, and in any other mode the class's note on the
@@ -45,17 +50,71 @@ func (r *Reconciler) scopeAtTriage(ctx context.Context, t *v1alpha1.Task) error 
 	switch verr := steering.Validate(text); {
 	case errors.Is(err, forge.ErrNotAFile): // never readable: retrying cannot help (SC4)
 		read = "invalid"
-		r.log().Warn("steering note not used", "task.id", t.Name, "path", path, "sha", sha, "err", err)
+		fellBack := r.trySteeringFallback(ctx, t, path, err.Error())
+		if !fellBack {
+			r.log().Warn("steering note not used", "task.id", t.Name, "path", path, "sha", sha, "err", err)
+		}
 	case !found:
 		read = "absent"
+		if r.ConfigFiles != nil {
+			r.ConfigFiles.RecordAbsent(ctx, t.Spec.Repository, repofiles.FileSteering, path)
+		}
 	case verr != nil:
 		read = "invalid"
-		r.log().Warn("steering note not used", "task.id", t.Name, "path", path, "sha", sha, "err", verr)
+		fellBack := r.trySteeringFallback(ctx, t, path, verr.Error())
+		if !fellBack {
+			r.log().Warn("steering note not used", "task.id", t.Name, "path", path, "sha", sha, "err", verr)
+		}
 	default:
+		if r.ConfigFiles != nil {
+			r.ConfigFiles.RecordValid(ctx, t.Spec.Repository, repofiles.FileSteering, path, sha, "")
+		}
 		t.Spec.Steering = &v1alpha1.Steering{Path: path, SHA: sha, Text: text}
 	}
 	record(ctx, func(ctx context.Context) { r.Metrics.SteeringRead(ctx, class, read) })
 	return nil
+}
+
+// trySteeringFallback loads the last valid steering blob from the default branch when the current
+// steering note failed validation (D6d). Returns true when a valid fallback blob was applied.
+func (r *Reconciler) trySteeringFallback(ctx context.Context, t *v1alpha1.Task, path, reason string) bool {
+	if r.ConfigFiles == nil {
+		return false
+	}
+	var fellBack bool
+	if lv, ok := r.ConfigFiles.LastValid(t.Spec.Repository, path); ok && lv.BlobSHA != "" {
+		if br, ok := r.gh(ctx).(blobReader); ok {
+			if raw, berr := br.Blob(ctx, lv.BlobSHA); berr == nil {
+				if steering.Validate(string(raw)) == nil {
+					t.Spec.Steering = &v1alpha1.Steering{Path: path, SHA: lv.BlobSHA, Text: string(raw), Fallback: true}
+					fellBack = true
+					r.log().Warn("steering note invalid: using last valid blob", "task.id", t.Name, "path", path, "fallback_sha", lv.BlobSHA)
+				}
+			}
+		}
+	}
+	r.ConfigFiles.RecordInvalid(ctx, t.Spec.Repository, repofiles.FileSteering, path, reason, fellBack)
+	return fellBack
+}
+
+// tryUpkeepFallback loads the last valid upkeep prompt blob from the default branch when the
+// current prompt failed validation (D6d).
+func (r *Reconciler) tryUpkeepFallback(ctx context.Context, repository, path, reason string) (text, sha string, ok bool) {
+	if r.ConfigFiles == nil {
+		return "", "", false
+	}
+	if lv, found := r.ConfigFiles.LastValid(repository, path); found && lv.BlobSHA != "" {
+		if br, canRead := r.gh(ctx).(blobReader); canRead {
+			if raw, berr := br.Blob(ctx, lv.BlobSHA); berr == nil {
+				if upkeep.ValidatePrompt(string(raw)) == nil {
+					text, sha, ok = string(raw), lv.BlobSHA, true
+					r.log().Warn("upkeep prompt invalid: using last valid blob", "repository", repository, "path", path, "fallback_sha", lv.BlobSHA)
+				}
+			}
+		}
+	}
+	r.ConfigFiles.RecordInvalid(ctx, repository, repofiles.FileUpkeep, path, reason, ok)
+	return text, sha, ok
 }
 
 // hydrateRoutinePrompt reads and validates the task's repo-owned routine prompt and optional bound
@@ -81,21 +140,35 @@ func (r *Reconciler) hydrateRoutinePrompt(ctx context.Context, t *v1alpha1.Task)
 			return RoutinePrompt{}, fmt.Errorf("%w: invalid routine name %q", upkeep.ErrPromptInvalid, rt.Name)
 		}
 		text, sha, found, err := r.gh(ctx).DefaultBranchFile(ctx, p)
-		if errors.Is(err, forge.ErrNotAFile) {
+		switch {
+		case errors.Is(err, forge.ErrNotAFile):
+			if fbText, fbSHA, ok := r.tryUpkeepFallback(ctx, t.Spec.Repository, p, err.Error()); ok {
+				out.PromptPath, out.PromptSHA, out.PromptText, out.PromptFallback = p, fbSHA, fbText, true
+				break
+			}
 			return RoutinePrompt{}, fmt.Errorf("%w: %w", upkeep.ErrPromptInvalid, err)
-		}
-		if err != nil {
+		case err != nil:
 			return RoutinePrompt{}, err
-		}
-		if !found {
+		case !found:
+			if r.ConfigFiles != nil {
+				r.ConfigFiles.RecordAbsent(ctx, t.Spec.Repository, repofiles.FileUpkeep, p)
+			}
 			return RoutinePrompt{}, fmt.Errorf("%w: %s missing on default branch", upkeep.ErrPromptInvalid, p)
+		default:
+			if verr := upkeep.ValidatePrompt(text); verr != nil {
+				if fbText, fbSHA, ok := r.tryUpkeepFallback(ctx, t.Spec.Repository, p, verr.Error()); ok {
+					out.PromptPath, out.PromptSHA, out.PromptText, out.PromptFallback = p, fbSHA, fbText, true
+					break
+				}
+				return RoutinePrompt{}, verr
+			}
+			if r.ConfigFiles != nil {
+				r.ConfigFiles.RecordValid(ctx, t.Spec.Repository, repofiles.FileUpkeep, p, sha, "")
+			}
+			out.PromptPath = p
+			out.PromptSHA = cmp.Or(sha, rt.PromptSHA)
+			out.PromptText = text
 		}
-		if err := upkeep.ValidatePrompt(text); err != nil {
-			return RoutinePrompt{}, err
-		}
-		out.PromptPath = p
-		out.PromptSHA = cmp.Or(sha, rt.PromptSHA)
-		out.PromptText = text
 	}
 	if needSkill {
 		skPath := upkeep.SkillPath(rt.Skill)

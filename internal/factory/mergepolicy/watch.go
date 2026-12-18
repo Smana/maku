@@ -88,6 +88,9 @@ type Watch struct {
 	// OnDemotionChange is called outside the lock when a class is demoted or lifted, so the
 	// status writer can persist Repository.status.classes[] promptly.
 	OnDemotionChange func()
+	// OnConfigState is called outside the lock after each Observe with the policy parse/validation
+	// error (nil when valid) and whether a last valid snapshot is serving in shadow (D6b).
+	OnConfigState func(ctx context.Context, repository string, err error, fallback bool)
 
 	mu          sync.RWMutex
 	state       map[string]Snapshot
@@ -137,10 +140,16 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 		changes      []Change
 		newlyDemoted []string
 		lifted       []string
+		hasValid     bool
 	)
 	w.mu.Lock()
 	if w.state == nil {
-		w.state, w.valid = map[string]Snapshot{}, map[string]Snapshot{}
+		w.state = map[string]Snapshot{}
+	}
+	if w.valid == nil {
+		w.valid = map[string]Snapshot{}
+	}
+	if w.lastBinding == nil {
 		w.lastBinding = map[string]map[string]Resolved{}
 	}
 	if w.demoted == nil {
@@ -177,7 +186,11 @@ func (w *Watch) observe(ctx context.Context, repository string, body []byte, rea
 			w.lastBinding[key] = lastResolved(s, last)
 		}
 	}
+	_, hasValid = w.valid[key]
 	w.mu.Unlock()
+	if w.OnConfigState != nil {
+		w.OnConfigState(ctx, repository, s.Err, s.Err != nil && hasValid)
+	}
 	for _, c := range changes {
 		w.Metrics.PolicyChange(ctx, repository, c.Class, c.Kind)
 		if c.Kind == KindRelaxation {
@@ -295,6 +308,35 @@ func (w *Watch) Snapshot(repository string) (Snapshot, bool) {
 	defer w.mu.RUnlock()
 	s, ok := w.state[strings.ToLower(repository)]
 	return s, ok
+}
+
+// SeedValid restores a repository's last valid policy snapshot from its persisted blob at startup
+// so a restart while the current file is invalid still evaluates the old bindings in shadow only (D6b).
+func (w *Watch) SeedValid(_ context.Context, repository string, body []byte) {
+	if len(body) == 0 || w.Cfg == nil {
+		return
+	}
+	cfg := w.Cfg.Current()
+	rc := w.listed(cfg, repository)
+	if rc == nil {
+		return
+	}
+	sum := sha256.Sum256(body)
+	hash := hex.EncodeToString(sum[:])
+	s := w.evaluate(cfg, rc, hash, body, nil)
+	if s.Err != nil || !s.HasClasses {
+		return
+	}
+	s.body = body
+	key := strings.ToLower(repository)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.valid == nil {
+		w.valid = map[string]Snapshot{}
+	}
+	if _, exists := w.valid[key]; !exists {
+		w.valid[key] = s
+	}
 }
 
 // SeedDemotions restores persisted demotions (class -> relaxed file SHA-256 hash) from

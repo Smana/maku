@@ -36,6 +36,7 @@ import (
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/resources"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -89,6 +90,10 @@ type Inputs struct {
 	RoutineStates map[string]map[string]upkeep.RoutineState
 	// Tasks holds the namespace's Task objects for routine status projection.
 	Tasks []v1alpha1.Task
+	// ConfigLastValid returns a repository's persisted last valid default-branch file entries (D6).
+	ConfigLastValid func(repository string) []repofiles.LastValid
+	// ConfigInvalid returns a repository's currently invalid default-branch factory files (D6).
+	ConfigInvalid func(repository string) []repofiles.InvalidEntry
 }
 
 // VisibilityUnknown is a visibility read that failed: it counts as private (D3 fails closed).
@@ -273,9 +278,11 @@ func (d *desirer) repository(r *v1alpha1.Repository) v1alpha1.RepositoryStatus {
 	if rc, ok := d.served[strings.ToLower(name)]; ok {
 		d.servedRepository(&st, r, &rc, o, g)
 		d.privateCode(&st.Conditions, g, &rc)
+		d.configStatus(&st, g, rc.Name)
 	} else {
 		d.fileConditions(&st.Conditions, g, "", false)
 		d.set(&st.Conditions, g, v1alpha1.ConditionPrivateCode, metav1.ConditionUnknown, "NotServed", "")
+		d.set(&st.Conditions, g, v1alpha1.ConditionConfigValid, metav1.ConditionUnknown, "NotServed", "")
 	}
 	return st
 }
@@ -484,6 +491,47 @@ func (d *desirer) privateCode(cs *[]metav1.Condition, gen int64, rc *config.Repo
 		d.set(cs, gen, v1alpha1.ConditionPrivateCode, metav1.ConditionFalse, v1alpha1.ReasonUnacknowledged,
 			"the repository is "+vis+". "+config.PrivateCodeSentence+" No new task starts until it is set")
 	}
+}
+
+// configStatus sets ConfigValid and Repository.status.config.lastValid[] for a served repository (D6).
+func (d *desirer) configStatus(st *v1alpha1.RepositoryStatus, gen int64, repository string) {
+	var inv []repofiles.InvalidEntry
+	if d.in.ConfigInvalid != nil {
+		inv = d.in.ConfigInvalid(repository)
+	}
+	if len(inv) > 0 {
+		msg := inv[0].Path + ": " + inv[0].Message
+		if len(inv) > 1 {
+			msg += fmt.Sprintf(" (+%d more)", len(inv)-1)
+		}
+		d.set(&st.Conditions, gen, v1alpha1.ConditionConfigValid, metav1.ConditionFalse, "ConfigInvalid", truncate(msg, maxBindingMessage))
+	} else {
+		d.set(&st.Conditions, gen, v1alpha1.ConditionConfigValid, metav1.ConditionTrue, "ConfigValid", "")
+	}
+	if d.in.ConfigLastValid == nil {
+		return
+	}
+	entries := d.in.ConfigLastValid(repository)
+	if len(entries) == 0 {
+		return
+	}
+	out := make([]v1alpha1.LastValidFile, 0, min(len(entries), repofiles.MaxLastValidEntries))
+	for _, e := range entries {
+		if len(out) >= repofiles.MaxLastValidEntries {
+			break
+		}
+		item := v1alpha1.LastValidFile{
+			Path:    e.Path,
+			BlobSHA: e.BlobSHA,
+			Commit:  e.Commit,
+		}
+		if !e.ReadAt.IsZero() {
+			t := metav1.NewTime(e.ReadAt.UTC().Truncate(time.Second))
+			item.ReadAt = &t
+		}
+		out = append(out, item)
+	}
+	st.Config = &v1alpha1.RepositoryConfigStatus{LastValid: out}
 }
 
 // mergePolicy computes a MergePolicy's status (B10): Accepted, and its consumers. A refused

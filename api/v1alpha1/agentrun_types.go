@@ -163,6 +163,13 @@ type AgentRunLoop struct {
 	// AGENT_CHECKS=1 and the pod's deadline as AGENT_RUN_SECONDS. A public run only.
 	// +optional
 	Checks bool `json:"checks,omitempty"`
+	// ChecksCommit is the default-branch commit SHA where the last valid .github/agent-checks.yaml
+	// was read (D6e): the harness falls back to it when the current default branch's fails validate.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
+	// +kubebuilder:validation:MaxLength=40
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="checksCommit is immutable"
+	// +optional
+	ChecksCommit string `json:"checksCommit,omitempty"`
 	// Search offers the search tool (v3 feature 5) to an implementer only: the harness and the room
 	// bridge both get AGENT_SEARCH=1, the bridge so it classes the harness's own search as plain.
 	// +optional

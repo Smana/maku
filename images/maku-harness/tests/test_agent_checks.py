@@ -179,6 +179,26 @@ class DeclarationTest(Rig):
         self.assertEqual((got_base, got_blob), (base, blob))
         self.assertNotIn("exit 1", str(decl))
 
+    def test_invalid_default_branch_checks_falls_back_to_checks_commit(self):
+        good_base, good_blob, _ = agent_checks.declaration()
+        # Break .github/agent-checks.yaml on origin/main.
+        self.commit(".github/agent-checks.yaml", "version: 99\nsteps: []\n")
+        bad_base = sh(self.repo, "git", "rev-parse", "HEAD")
+        sh(self.repo, "git", "update-ref", "refs/remotes/origin/main", bad_base)
+        sh(self.repo, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        # Without AGENT_CHECKS_COMMIT, declaration raises Undeclared.
+        with self.assertRaises(agent_checks.Undeclared):
+            agent_checks.declaration()
+        # With AGENT_CHECKS_COMMIT pointing at good_base, declaration falls back to good_blob while keeping bad_base as merge base.
+        with mock.patch.dict(os.environ, {"AGENT_CHECKS_COMMIT": good_base}):
+            got_base, got_blob, decl = agent_checks.declaration()
+        self.assertEqual((got_base, got_blob), (bad_base, good_blob))
+        self.assertEqual([s["name"] for s in decl["steps"]], ["first", "second"])
+        # An unreachable fallback commit still raises Undeclared.
+        with mock.patch.dict(os.environ, {"AGENT_CHECKS_COMMIT": "f" * 40}):
+            with self.assertRaises(agent_checks.Undeclared):
+                agent_checks.declaration()
+
 
     def test_json_mode_prints_the_result_on_stdout_and_writes_no_file(self):
         with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()) as out:

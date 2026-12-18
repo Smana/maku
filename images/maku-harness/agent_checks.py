@@ -171,8 +171,26 @@ def validate(doc) -> dict:
             "prefetch": prefetch, "steps": steps, "ciOnly": ci_only}
 
 
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _load_declaration_at(commit: str) -> tuple[str, dict]:
+    """Read and validate DECLARATION at commit; raises Undeclared when missing or invalid."""
+    blob = git("rev-parse", "--verify", "--quiet", "%s:%s" % (commit, DECLARATION)).stdout.strip()
+    if not blob:
+        raise Undeclared("the default branch declares no checks (%s)" % DECLARATION)
+    try:
+        raw = subprocess.run(["git", "-C", REPO, *GUARDS, "cat-file", "blob", blob], capture_output=True, env=git_env()).stdout
+        doc = yaml.safe_load(raw.decode("utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        raise Undeclared("%s: %s" % (DECLARATION, exc)) from exc
+    return blob, validate(doc)
+
+
 def declaration() -> tuple[str, str, dict]:
-    """(default branch commit, declaration blob, declaration), from the clone's default branch."""
+    """(default branch commit, declaration blob, declaration), from the clone's default branch.
+    When the default branch's declaration is present but invalid and AGENT_CHECKS_COMMIT is set
+    (D6e, A3), falls back to the declaration at that commit."""
     # AGENT_CHECKS_BASE is the commit agent-run read at startup, before the agent could move the ref.
     ref = os.environ.get("AGENT_CHECKS_BASE") or DEFAULT_BRANCH
     base = git("rev-parse", "--verify", "--quiet", ref + "^{commit}").stdout.strip()
@@ -184,9 +202,30 @@ def declaration() -> tuple[str, str, dict]:
     try:
         raw = subprocess.run(["git", "-C", REPO, *GUARDS, "cat-file", "blob", blob], capture_output=True, env=git_env()).stdout
         doc = yaml.safe_load(raw.decode("utf-8"))
-    except (yaml.YAMLError, UnicodeDecodeError) as exc:
-        raise Undeclared("%s: %s" % (DECLARATION, exc)) from exc
-    return base, blob, validate(doc)
+        return base, blob, validate(doc)
+    except (yaml.YAMLError, UnicodeDecodeError, Undeclared) as exc:
+        fallback = os.environ.get("AGENT_CHECKS_COMMIT", "").strip()
+        if not _COMMIT_SHA.match(fallback) or fallback == base:
+            if isinstance(exc, Undeclared):
+                raise
+            raise Undeclared("%s: %s" % (DECLARATION, exc)) from exc
+        resolved = git("rev-parse", "--verify", "--quiet", fallback + "^{commit}").stdout.strip()
+        if not resolved:
+            fetch = subprocess.run(
+                ["git", "-C", REPO, *GUARDS, "fetch", "--depth=1", "origin", fallback],
+                capture_output=True, env=git_env(),
+            )
+            if fetch.returncode != 0:
+                if isinstance(exc, Undeclared):
+                    raise
+                raise Undeclared("%s: %s" % (DECLARATION, exc)) from exc
+            resolved = git("rev-parse", "--verify", "--quiet", fallback + "^{commit}").stdout.strip()
+            if not resolved:
+                if isinstance(exc, Undeclared):
+                    raise
+                raise Undeclared("%s: %s" % (DECLARATION, exc)) from exc
+        fb_blob, fb_decl = _load_declaration_at(resolved)
+        return base, fb_blob, fb_decl
 
 
 def pins(tools: list[str]) -> dict[str, str | None]:

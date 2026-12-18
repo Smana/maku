@@ -259,6 +259,9 @@ func Pod(r *v1alpha1.AgentRun, c Config, m Model, runID string) *corev1.Pod {
 	if s.Loop.Checks {
 		env = append(env, corev1.EnvVar{Name: "AGENT_CHECKS", Value: "1"},
 			corev1.EnvVar{Name: "AGENT_RUN_SECONDS", Value: strconv.FormatInt(deadline, 10)})
+		if s.Loop.ChecksCommit != "" {
+			env = append(env, corev1.EnvVar{Name: "AGENT_CHECKS_COMMIT", Value: s.Loop.ChecksCommit})
+		}
 	}
 	// v3 feature 5: the search tool, which the harness offers an implementer only; the bridge reads
 	// the same switch to class a bare "search" as that tool (and not as an MCP write).

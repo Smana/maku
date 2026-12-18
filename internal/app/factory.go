@@ -62,6 +62,7 @@ import (
 	"github.com/Smana/maku/internal/factory/policyview"
 	"github.com/Smana/maku/internal/factory/promote"
 	"github.com/Smana/maku/internal/factory/reconciler"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/skillpin"
@@ -454,8 +455,10 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	routineState := &upkeep.StateStore{Client: ledgers, Reader: ledgers, Namespace: ns, Now: time.Now, Log: log}
 	routineBindings := &upkeep.BindingsStore{Client: ledgers, Reader: ledgers, Namespace: ns, Now: time.Now, Log: log}
 	breaker := &upkeep.Breaker{Store: routineState, Now: time.Now, Log: log}
+	configFiles := &repofiles.Tracker{Now: time.Now}
 	statusWriter := &statuswriter.Writer{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: ns, Log: log,
-		Inputs: factoryStatusInputs(ns, src, mgr.GetClient(), conns, func() *mergepolicy.Watch { return policyWatch }, recorder, privateCode.Visibility, routineState, log)}
+		Inputs: factoryStatusInputs(ns, src, mgr.GetClient(), conns, func() *mergepolicy.Watch { return policyWatch }, recorder, privateCode.Visibility, routineState, configFiles, log)}
+	configFiles.OnChange = statusWriter.Kick
 	src.OnSynced = statusWriter.Kick
 	watchKinds := slices.Clone(kinds)
 	if cfg.Routines.UIWrite {
@@ -474,6 +477,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	if err != nil {
 		return err
 	}
+	configFiles.OnInvalidGauge = m.ConfigInvalid
+	configFiles.OnFallback = m.ConfigFallback
 	conns.failed = m.ConfigWireError
 	m.ListRepositories(conns.names()...)
 	m.SetRoutines(routinesByRepo(cfg))
@@ -507,9 +512,19 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		m.RepositoryOwned(ctx, repo, owned)
 		privateCode.Observe(ctx, repo, owned)
 	}
+	fenced.OnValid = func(ctx context.Context, repo string, body []byte) {
+		configFiles.RecordValid(ctx, repo, repofiles.FileFence, repofiles.FencePath, repofiles.BlobSHA(body), "")
+	}
+	fenced.OnInvalid = func(ctx context.Context, repo string, _ []byte, err error, fallback bool) {
+		configFiles.RecordInvalid(ctx, repo, repofiles.FileFence, repofiles.FencePath, err.Error(), fallback)
+	}
+	fenced.OnDisowned = func(ctx context.Context, repo string) {
+		configFiles.RecordAbsent(ctx, repo, repofiles.FileFence, repofiles.FencePath)
+	}
 	fenced.OnForget = func(_ context.Context, repo string) {
 		m.ForgetRepository(repo)
 		privateCode.Forget(repo)
+		configFiles.Forget(repo)
 	}
 	// Stages 1, 3 and 5 (merge policy): observed and compared, each merge decision decided again
 	// under it, and its approval subset's grants consulted there. Stage 4: a cut-over repository
@@ -517,7 +532,14 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	var snapshots func(string) (mergepolicy.Snapshot, bool)
 	var authority func(string) (mergepolicy.Snapshot, error)
 	if cfg.PolicyManagement.Reads() {
-		w := &mergepolicy.Watch{Cfg: live, Metrics: m, Log: log, Now: time.Now, Stale: fenceStale, OnDemotionChange: statusWriter.Kick}
+		w := &mergepolicy.Watch{Cfg: live, Metrics: m, Log: log, Now: time.Now, Stale: fenceStale, OnDemotionChange: statusWriter.Kick,
+			OnConfigState: func(ctx context.Context, repo string, err error, fallback bool) {
+				if err != nil {
+					configFiles.RecordInvalid(ctx, repo, repofiles.FileMerge, repofiles.FencePath, err.Error(), fallback)
+				} else {
+					configFiles.RecordValid(ctx, repo, repofiles.FileMerge, repofiles.FencePath, "", "")
+				}
+			}}
 		seedDemotionsFromRepositories(ctx, mgr.GetAPIReader(), ns, w, log)
 		policyWatch = w
 		fenced.OnFile = w.Observe
@@ -529,12 +551,18 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			authority = w.Authority
 		}
 	}
+	seedLastValidFromRepositories(ctx, mgr.GetAPIReader(), ns, configFiles, fenced, policyWatch, conns, log)
 	// The api intake and factory/publish scan what they publish, and both fail closed without it;
 	// the hardening shadow pass scans with it too (T3).
 	redactor, err := redact.New()
 	if err != nil {
 		return err
 	}
+	configFiles.Redact = func(s string) string {
+		out, _ := redactor.String(s)
+		return out
+	}
+	fenced.OnFile = chainOnFile(fenced.OnFile, checksFileObserver(conns, configFiles, log))
 	// Hardening H1: under audit, the shadow pass's checker, and each repository's fence-file
 	// hardening block, fed beside the merge policy's watch. nil under off.
 	hardened := hardeningPorts(cfg, redactor)
@@ -578,7 +606,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		Policy: snapshots, Authority: authority, CanWrite: perms.CanWrite, Runs: rc, Rooms: broker, Evidence: broker, Lessons: broker,
 		Triage:  triage.Classify{Clients: conns.class}, // no C7: every task takes the static standard tier (WF9)
 		Metrics: m, RoutineMetrics: m, RoutineBreaker: breaker, Now: time.Now, Nonce: taskid.Random, Log: log,
-		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor,
+		Trace: sink, Costs: costs, Decisions: recorder, Hardening: hardened, Redact: redactor, ConfigFiles: configFiles,
 		SkillPins: broker, SkillStops: broker, Skills: skillReader, SkillRequests: broker, SkillMetrics: m}
 	// D48: a skill draft is offered the trusted sources' skills, read through its repository's
 	// connection, read-only. The reconciler reads skills.trustedSources live: an empty list reads nothing.
@@ -951,6 +979,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			},
 			Stopped: stopped, Now: time.Now, Errors: m, Log: log, RoutineDispatcher: sched})
 	}
+	sched.ConfigFiles = configFiles
 	onRoutinePaused := func(ctx context.Context, repository, routine, reason string) {
 		if err := broker.RoutinePaused(ctx, repository, routine, reason); err != nil {
 			log.Warn("routine paused webhook failed", "repository", repository, "routine", routine, "reason", reason, "err", err)

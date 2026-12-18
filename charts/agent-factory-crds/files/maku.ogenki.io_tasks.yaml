@@ -766,6 +766,11 @@ spec:
                 description: The class's steering note, read on the default branch
                   at triage (SC3); unset for none.
                 properties:
+                  fallback:
+                    description: |-
+                      Fallback is true when the default branch's steering note failed validation and triage fell
+                      back to the last valid blob recorded on the Repository (D6d).
+                    type: boolean
                   path:
                     maxLength: 256
                     type: string

@@ -85,6 +85,7 @@ type Fake struct {
 	labelErr        error
 	labelErrFor     map[string]error
 	files           map[string]string // default-branch files by path; "!" fails the read
+	blobs           map[string][]byte // git blobs by sha, populated by SetFile and SetBlob
 	// atCommit is the files at exact commits, keyed "<sha>:<path>"; fileReads the reads, in order.
 	atCommit         map[string]forge.FileContent
 	fileReads        []string
@@ -1440,6 +1441,34 @@ func (f *Fake) SetFile(path, text string) {
 		f.files = map[string]string{}
 	}
 	f.files[path] = text
+	if text != "!" && text != NotAFile {
+		if f.blobs == nil {
+			f.blobs = map[string][]byte{}
+		}
+		f.blobs[fmt.Sprintf("%x", sha256.Sum256([]byte(text)))[:40]] = []byte(text)
+		f.blobs[BlobSHA([]byte(text))] = []byte(text)
+	}
+}
+
+// SetBlob registers raw bytes for Blob(ctx, sha).
+func (f *Fake) SetBlob(sha string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.blobs == nil {
+		f.blobs = map[string][]byte{}
+	}
+	f.blobs[sha] = append([]byte(nil), data...)
+}
+
+// Blob returns the bytes previously stored for sha via SetFile or SetBlob.
+func (f *Fake) Blob(_ context.Context, sha string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, ok := f.blobs[sha]
+	if !ok {
+		return nil, fmt.Errorf("forgetest: blob %s not found", sha)
+	}
+	return append([]byte(nil), b...), nil
 }
 
 // DefaultBranchFile is path's text on the default branch, with a sha derived from it.

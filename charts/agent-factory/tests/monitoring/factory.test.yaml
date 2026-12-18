@@ -275,3 +275,13 @@ tests:
     alert_rule_test:
       - {eval_time: 1m, alertname: MakuFactoryShadowDisagreement, exp_alerts: []}
       - {eval_time: 2m, alertname: MakuFactoryShadowDisagreement, exp_alerts: [{exp_labels: {severity: info, repository: o/r, class: docs-links}}]}
+
+  # MakuFactoryConfigInvalid: fires after 30m while a default-branch config file is invalid, clears when fixed.
+  - interval: 1m
+    input_series:
+      - {series: 'maku_factory_repository_config_invalid{repository="o/r", file="fence", pod="agent-factory-0"}', values: '0x5 1x35 0x10'}
+      - {series: 'maku_factory_repository_config_invalid{repository="o/r", file="checks", pod="agent-factory-0"}', values: '0x50'}
+    alert_rule_test:
+      - {eval_time: 30m, alertname: MakuFactoryConfigInvalid, exp_alerts: []}
+      - {eval_time: 36m, alertname: MakuFactoryConfigInvalid, exp_alerts: [{exp_labels: {severity: warning, repository: o/r, file: fence}}]}
+      - {eval_time: 42m, alertname: MakuFactoryConfigInvalid, exp_alerts: []}

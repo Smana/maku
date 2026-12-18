@@ -28,10 +28,18 @@ func TestLoopChecksReachTheHarness(t *testing.T) {
 		t.Fatalf("AGENT_CHECKS %q AGENT_RUN_SECONDS %q, want 1 and 2700", env["AGENT_CHECKS"], env["AGENT_RUN_SECONDS"])
 	}
 	off := harnessEnv(Pod(run("run-abcdefgh"), testConfig(t), testModel, "abcdefgh"))
-	for _, k := range []string{"AGENT_CHECKS", "AGENT_RUN_SECONDS"} {
+	for _, k := range []string{"AGENT_CHECKS", "AGENT_RUN_SECONDS", "AGENT_CHECKS_COMMIT"} {
 		if _, ok := off[k]; ok {
 			t.Fatalf("%s set on a run without checks", k)
 		}
+	}
+	commit := "0123456789abcdef0123456789abcdef01234567"
+	withCommit := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
+		r.Spec.Loop.Checks = true
+		r.Spec.Loop.ChecksCommit = commit
+	})
+	if got := harnessEnv(Pod(withCommit, testConfig(t), testModel, "abcdefgh"))["AGENT_CHECKS_COMMIT"]; got != commit {
+		t.Fatalf("AGENT_CHECKS_COMMIT = %q, want %q", got, commit)
 	}
 }
 
