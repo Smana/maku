@@ -162,8 +162,8 @@ def run_budget(env: dict) -> "RunBudget | None":
         cached = float(env.get("LLM_CACHE_READ_USD_PER_MTOK") or inp)
     except ValueError:
         return None
-    if micro > 0 and inp > 0:
-        return RunBudget("usd", micro / 1e6, (inp, out, cached))
+    if micro > 0:
+        return RunBudget("usd", micro / 1e6, (inp, out, cached)) if inp > 0 else None
     if tokens > 0:
         return RunBudget("tokens", float(tokens))
     return None

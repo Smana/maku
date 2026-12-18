@@ -77,7 +77,7 @@ func TestPodCarriesTheBindingCap(t *testing.T) {
 	}{
 		"priced":               {"2550000", priced, map[string]string{"AGENT_RUN_MAX_MICRO_USD": "2550000", "LLM_CACHE_READ_USD_PER_MTOK": "0.26", "AGENT_RUN_MAX_TOKENS": ""}},
 		"unpriced":             {"", testModel, map[string]string{"AGENT_RUN_MAX_TOKENS": "1500000", "AGENT_RUN_MAX_MICRO_USD": ""}},
-		"a cap without prices": {"2550000", testModel, map[string]string{"AGENT_RUN_MAX_TOKENS": "1500000", "AGENT_RUN_MAX_MICRO_USD": ""}},
+		"a cap without prices": {"2550000", testModel, map[string]string{"AGENT_RUN_MAX_TOKENS": "", "AGENT_RUN_MAX_MICRO_USD": ""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
