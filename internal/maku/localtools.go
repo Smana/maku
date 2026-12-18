@@ -7,9 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +30,7 @@ type localCall struct {
 	Name     string
 	Args     json.RawMessage
 	Progress json.RawMessage // the client's progressToken, empty when it asked for none
+	Modern   bool            // the call names a 2026-07-28 revision in _meta: its result says resultType
 }
 
 // localTool serves a call; its result is the tools/call result. It ends when ctx does: the
@@ -43,10 +42,6 @@ var localHandlers = buildHandlers()
 
 func buildHandlers() map[string]localTool {
 	return map[string]localTool{
-		mcpwire.Start:    func(ctx context.Context, r *Relay, c localCall) any { return r.startTool(ctx, c.Args) },
-		mcpwire.Wait:     func(ctx context.Context, r *Relay, c localCall) any { return r.roomWait(ctx, c) },
-		mcpwire.Answer:   func(ctx context.Context, r *Relay, c localCall) any { return r.answerTool(ctx, c.Args) },
-		mcpwire.Cancel:   func(ctx context.Context, r *Relay, c localCall) any { return r.cancelTool(ctx, c.Args) },
 		toolRoomCheckout: func(ctx context.Context, r *Relay, c localCall) any { return r.roomCheckout(ctx, c) },
 		toolCoordinationCheckout: func(ctx context.Context, r *Relay, c localCall) any {
 			return r.coordinationCheckout(ctx, c)
@@ -57,65 +52,44 @@ func buildHandlers() map[string]localTool {
 	}
 }
 
-// localEntries are the local tools' tools/list entries, in the order they are appended.
+// localEntries are the local tools' tools/list entries, in the order --advanced appends them.
 var localEntries = []any{
-	startEntry,
-	waitEntry,
-	answerEntry,
-	cancelEntry,
 	roomCheckoutEntry,
 	coordinationCheckoutEntry,
 	coordinationOpenEntry,
 }
 
-// sixTools are the tools every client lists, in this order (UX1), then cancel (#644).
-var sixTools = []string{mcpwire.Handoff, mcpwire.Start, mcpwire.Inbox, mcpwire.Task, mcpwire.Wait, mcpwire.Answer, mcpwire.Cancel}
-var relayOwned = map[string]bool{mcpwire.Start: true, mcpwire.Wait: true, mcpwire.Answer: true, mcpwire.Cancel: true}
-
-// advancedTools are the rare tools maku mcp --advanced lists after the six.
-var advancedTools = []string{"room_tail", "room_fork", mcpwire.Notes, toolRoomCheckout, toolCoordinationCheckout, toolCoordinationOpen,
-	mcpwire.CoordinationPlan}
-
-// withLocalTools merges the local tools into the broker's tools/list result: the six, in order, and
-// with advanced the rare tools after them, then every other tool the broker or the relay still has.
-// A broker tool that takes a room says it takes a reference.
-func withLocalTools(res json.RawMessage, advanced bool) (json.RawMessage, error) {
-	var list map[string]any
+// withLocalTools appends the local tools to the broker's tools/list result. The broker's entries
+// stay byte for byte and in its order; a name the broker already lists is the broker's.
+func withLocalTools(res json.RawMessage) (json.RawMessage, error) {
+	var list map[string]json.RawMessage
 	if err := json.Unmarshal(res, &list); err != nil {
 		return nil, fmt.Errorf("tools/list: %w", err)
 	}
-	tools, _ := list["tools"].([]any)
-	tools = slices.DeleteFunc(tools, func(t any) bool { tool, _ := t.(map[string]any); return relayOwned[fmt.Sprint(tool["name"])] })
-	byName := map[string]any{}
-	for i, t := range append(tools, localEntries...) {
-		tool, ok := t.(map[string]any)
-		if !ok {
+	var tools []json.RawMessage
+	if err := json.Unmarshal(list["tools"], &tools); err != nil {
+		return nil, fmt.Errorf("tools/list: %w", err)
+	}
+	listed := map[string]bool{}
+	for _, t := range tools {
+		listed[callName(t)] = true
+	}
+	for _, e := range localEntries {
+		entry, _ := e.(map[string]any)
+		if listed[fmt.Sprint(entry["name"])] {
 			continue
 		}
-		name := fmt.Sprint(tool["name"])
-		if _, dup := byName[name]; dup {
-			continue
+		b, err := json.Marshal(entry)
+		if err != nil {
+			return nil, err
 		}
-		if key, ok := roomRefTools[name]; ok && i < len(tools) { // a local entry is shared: never rewritten
-			tool["inputSchema"] = refSchema(tool["inputSchema"])
-			tool["description"] = fmt.Sprint(tool["description"]) + " " + key + " is " + refHint + "."
-		}
-		if name == mcpwire.Handoff && i < len(tools) {
-			guideHandoffEntry(tool)
-		}
-		byName[name] = tool
+		tools = append(tools, b)
 	}
-	order := sixTools
-	if advanced {
-		order = append(slices.Clone(sixTools), advancedTools...)
+	b, err := json.Marshal(tools)
+	if err != nil {
+		return nil, err
 	}
-	listed := make([]any, 0, len(order))
-	for _, n := range order {
-		if t, ok := byName[n]; ok {
-			listed = append(listed, t)
-		}
-	}
-	list["tools"] = listed
+	list["tools"] = b
 	return json.Marshal(list)
 }
 
@@ -199,6 +173,7 @@ func (r *Relay) reserve(ctx context.Context, m message) *localEntry {
 		Arguments json.RawMessage `json:"arguments"`
 		Meta      struct {
 			ProgressToken json.RawMessage `json:"progressToken"`
+			Version       string          `json:"io.modelcontextprotocol/protocolVersion"`
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(m.Params, &c) != nil {
@@ -208,7 +183,7 @@ func (r *Relay) reserve(ctx context.Context, m message) *localEntry {
 	if !ok {
 		return nil
 	}
-	e := &localEntry{tool: tool, key: idKey(m.ID), call: localCall{Name: c.Name, Args: c.Arguments, Progress: c.Meta.ProgressToken}}
+	e := &localEntry{tool: tool, key: idKey(m.ID), call: localCall{Name: c.Name, Args: c.Arguments, Progress: c.Meta.ProgressToken, Modern: c.Meta.Version != ""}}
 	e.ctx, e.cancel = context.WithCancel(ctx)
 	r.mu.Lock()
 	r.local[e.key] = e
@@ -233,6 +208,9 @@ func (r *Relay) release(e *localEntry) {
 // request is never answered.
 func (r *Relay) callLocal(m message, e *localEntry) {
 	res := e.tool(e.ctx, r, e.call)
+	if out, ok := res.(map[string]any); ok && e.call.Modern {
+		out["resultType"] = "complete"
+	}
 	r.mu.Lock()
 	live := !e.cancelled && e.ctx.Err() == nil // a session that ended is not written to
 	if r.local[e.key] == e {
@@ -320,55 +298,12 @@ func (r *Relay) progress(token json.RawMessage, done, total float64, msg string)
 	r.write(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress", "params": p})
 }
 
-// workspace is where the developer works: the first root the client lists, else the process's
-// working directory (a client without roots, one that does not answer in time, or a root that is
-// not a file).
-func (r *Relay) workspace(ctx context.Context) (string, error) {
-	roots, err := r.rootPaths(ctx)
-	if err != nil {
-		return "", err
-	}
-	if len(roots) > 0 {
-		return roots[0], nil
+// workspace is where the developer works: Workspace, else the directory maku mcp was started in.
+func (r *Relay) workspace() (string, error) {
+	if r.Workspace != "" {
+		return r.Workspace, nil
 	}
 	return os.Getwd()
-}
-
-// rootPaths is the client's roots that are files, in its order, up to the first that is not: none
-// from a client without roots or one that does not answer within RootsWait. Only ctx's own end is
-// an error.
-func (r *Relay) rootPaths(ctx context.Context) ([]string, error) {
-	r.mu.Lock()
-	roots := r.roots
-	r.mu.Unlock()
-	if !roots {
-		return nil, nil
-	}
-	wait := r.RootsWait
-	if wait <= 0 {
-		wait = rootsWait
-	}
-	actx, cancel := context.WithTimeout(ctx, wait)
-	ans, err := r.ask(actx, "roots/list", map[string]any{})
-	cancel()
-	if err != nil {
-		return nil, ctx.Err()
-	}
-	var res struct {
-		Roots []struct {
-			URI string `json:"uri"`
-		} `json:"roots"`
-	}
-	_ = json.Unmarshal(ans.Result, &res)
-	var out []string
-	for _, root := range res.Roots {
-		u, err := url.Parse(root.URI)
-		if err != nil || u.Scheme != "file" || u.Path == "" {
-			break
-		}
-		out = append(out, u.Path)
-	}
-	return out, nil
 }
 
 // viewed gives rooms_list and room_summary results the Markdown view an older broker (FA14) did

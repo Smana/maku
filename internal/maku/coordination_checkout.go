@@ -130,7 +130,7 @@ func (c CoordinationCheckout) Run(ctx context.Context) (CoordinationCheckedOut, 
 		listed := strings.Join(CodeSpans(shown, more), ", ")
 		if c.Confirm == nil {
 			return out, refuse("the family changes files that run code on your machine, and this client cannot ask you: "+listed,
-				"read them in the pull requests, then check the children out yourself")
+				"read them in the pull requests, then run maku coordination checkout "+d.ParentTask+" in a terminal, which asks you")
 		}
 		ok, err := c.Confirm(ctx, shown, more)
 		if err != nil {
@@ -389,8 +389,8 @@ var coordinationCheckoutEntry = map[string]any{
 		"parent names (an open pull request's head, or a landed merge), under one folder beside the developer's repository, " +
 		"with maku-coordination.json describing the family. The workspace is the primary repository's clone; workspaces " +
 		"maps each other repository (owner/name) to its clone. All or nothing: a child the developer cannot read, a moved " +
-		"head or a changed plan refuses the whole family. It never touches a clone's checkout or branches, and asks the " +
-		"developer in one form before files that run code. It confirms, files, merges and recovers nothing.",
+		"head or a changed plan refuses the whole family. It never touches a clone's checkout or branches, and refuses a " +
+		"family that changes files which run code, giving the terminal command that asks the developer. It confirms, files, merges and recovers nothing.",
 	"inputSchema": json.RawMessage(`{"type":"object","additionalProperties":false,"required":["parent"],"properties":{` +
 		`"parent":{"type":"string","description":"the coordination parent's room id"},` +
 		`"workspaces":{"type":"object","maxProperties":1,"additionalProperties":{"type":"string"},` +
@@ -416,21 +416,13 @@ func (r *Relay) coordinationCheckout(ctx context.Context, c localCall) any {
 	if err != nil {
 		return mcpwire.ToolError("not_checked_out: " + OneLine(explainRelay(err)))
 	}
-	dir, err := r.workspace(ctx)
+	dir, err := r.workspace()
 	if err != nil {
 		return mcpwire.ToolError("not_checked_out: " + OneLine(err.Error()))
 	}
-	r.mu.Lock()
-	forms := r.forms
-	r.mu.Unlock()
+	// No Confirm: maku mcp asks the client nothing. A family that changes files which run code is
+	// refused with the terminal command, where the developer is asked on their own terminal.
 	co := CoordinationCheckout{Git: r.Git, Workspace: dir, Workspaces: a.Workspaces, Document: doc}
-	if forms {
-		co.Confirm = func(ctx context.Context, files []string, more int) (bool, error) {
-			return r.confirmForm(ctx, fmt.Sprintf("Check out every child of coordination parent %s into new worktrees? Its branches change "+
-				"files that run code on your machine when a tool opens those folders or you commit there. Nothing runs now.\n\n%s",
-				a.Parent, "- "+strings.Join(CodeSpans(files, more), "\n- ")), "Create the worktrees")
-		}
-	}
 	got, err := co.Run(ctx)
 	if err != nil {
 		if ref, ok := errors.AsType[*CheckoutRefusal](err); ok {

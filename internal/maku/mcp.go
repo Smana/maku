@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,6 +92,9 @@ type Relay struct {
 	RootsWait time.Duration
 	// Git runs room_checkout's git; nil is RunGit. Tests replace it.
 	Git Git
+	// Workspace is where the developer works; empty is the directory maku mcp was started in, which
+	// is the project for every agent that starts a stdio server. Tests set it.
+	Workspace string
 	// Login is what the relay signs the developer in with when a tool call finds no valid token;
 	// nil (a local broker, a probe) leaves sign-in to `maku login`.
 	Login *DeviceLogin
@@ -144,10 +148,6 @@ func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	defer cancel()
 	g := &errgroup.Group{}
 	g.SetLimit(maxInFlight)
-	// A room_wait sleeps for minutes: it has a pool of its own, so waits never take the slots of
-	// the requests that answer at once, and no more than maxWaits are ever watching.
-	gw := &errgroup.Group{}
-	gw.SetLimit(maxWaits)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
@@ -160,8 +160,7 @@ func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			r.write(mcpwire.Response(nil, nil, &mcpwire.Error{Code: mcpwire.ParseError, Message: "parse error"}))
 			continue
 		}
-		if m.Method == "" { // an answer to one of the relay's requests
-			r.answered(m)
+		if m.Method == "" { // an answer: the relay asks the client nothing it waits on, so there is none to take
 			continue
 		}
 		raw := append([]byte(nil), line...)
@@ -175,18 +174,13 @@ func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		// A local call is registered here, before its goroutine starts: the client's cancellation
 		// is handled inline, and may be the very next line.
 		pre := r.reserve(ctx, m)
-		pool, busy := g, "busy: 8 requests in flight"
-		if pre != nil && pre.call.Name == mcpwire.Wait {
-			pool, busy = gw, "busy: 8 wait calls in flight"
-		}
-		if !pool.TryGo(func() error { r.handle(ctx, m, raw, pre); return nil }) {
+		if !g.TryGo(func() error { r.handle(ctx, m, raw, pre); return nil }) {
 			r.release(pre)
-			r.write(mcpwire.Response(m.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: busy}))
+			r.write(mcpwire.Response(m.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: "busy: 8 requests in flight"}))
 		}
 	}
 	cancel() // stdin closed: the client is gone, so are the answers it waited for
 	_ = g.Wait()
-	_ = gw.Wait()
 	r.bg.Wait() // a sign-in still polling: ctx has ended it
 	return sc.Err()
 }
@@ -218,7 +212,7 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 		forms, urls := elicitationModes(p.Capabilities.Elicitation)
 		roots, prompts := present(p.Capabilities.Roots), present(p.Capabilities.Prompts)
 		r.mu.Lock()
-		r.forms, r.urls, r.roots = forms, urls, roots
+		r.urls = urls
 		r.mu.Unlock()
 		res, err := r.relay(ctx, raw)
 		if err != nil {
@@ -244,7 +238,10 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 		res, err := r.relay(ctx, raw)
 		switch {
 		case err == nil:
-			if res, err = withLocalTools(res, r.Advanced); err == nil {
+			if r.Advanced {
+				res, err = withLocalTools(res)
+			}
+			if err == nil {
 				r.saveTools(res)
 				r.backOnline(false) // the client now holds the broker's list
 			}
@@ -267,21 +264,6 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 			}
 			return
 		}
-		name := callName(m.Params)
-		if name == "handoff_check" || name == "handoff_link" || name == "task_note" || name == toolTaskCancel { // the relay's own, after their forms
-			r.write(mcpwire.Response(m.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "unknown tool: " + name}))
-			return
-		}
-		if key, ok := roomRefTools[name]; ok {
-			var refusal any
-			if raw, refusal = r.resolveCall(ctx, m, key); refusal != nil {
-				r.write(mcpwire.Response(m.ID, refusal, nil))
-				return
-			}
-		}
-		if name == mcpwire.Handoff {
-			raw = r.withWorkspaceRepository(ctx, m, raw)
-		}
 		res, err := r.relay(ctx, raw)
 		if causeOf(err) == causeSignedOut {
 			// The call found no valid token: sign in where the developer is, then run it once.
@@ -296,14 +278,11 @@ func (r *Relay) handle(ctx context.Context, m message, raw []byte, pre *localEnt
 		}
 		if err == nil {
 			r.backOnline(true)
-			res = viewed(name, res, r.URL, time.Now())
 		}
-		if name == mcpwire.Handoff && err == nil {
-			res = r.guideHandoff(res)
+		if msg, old := olderBroker(callName(m.Params), err); old {
+			r.write(mcpwire.Response(m.ID, mcpwire.ToolError(msg), nil))
+			return
 		}
-		r.reply(m, res, err)
-	case "tasks/result":
-		res, err := r.taskResult(ctx, m, raw)
 		r.reply(m, res, err)
 	default:
 		res, err := r.relay(ctx, raw)
@@ -365,6 +344,33 @@ func explainRelay(err error) string {
 		return refused.Error()
 	}
 	return "unavailable: " + err.Error() + "\nnext: " + nextDoctor
+}
+
+// movedTools are the tools maku mcp served itself until the broker took them over.
+var movedTools = []string{mcpwire.Start, mcpwire.Wait, mcpwire.Answer, mcpwire.Cancel}
+
+// brokerTooOld is the reason a call to one of movedTools fails against a broker that does not serve
+// it yet.
+const brokerTooOld = "broker_too_old"
+
+// olderBroker reads err as an older broker's answer to one of movedTools: its -32602 "unknown tool".
+// maku mcp keeps no copy of those tools to fall back to, so the answer is the one line the developer
+// acts on.
+func olderBroker(name string, err error) (string, bool) {
+	var rel relayed
+	if !slices.Contains(movedTools, name) || !errors.As(err, &rel) {
+		return "", false
+	}
+	var e struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(rel.e, &e) != nil || e.Code != mcpwire.InvalidParams || !strings.HasPrefix(strings.ToLower(e.Message), "unknown tool") {
+		return "", false
+	}
+	return brokerTooOld + ": this broker does not serve " + name + " yet, and maku mcp no longer does. " +
+		"Ask its operator to upgrade Maku, or install the maku release that matches the broker.\n" +
+		"next: show the developer this line as it is and stop", true
 }
 
 // mcpNeedsMaku is the broker's 403 for a token that is not maku's; mcpNeedsRoomctl is its

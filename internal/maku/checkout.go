@@ -176,7 +176,7 @@ func (c Checkout) Run(ctx context.Context) (CheckedOut, error) {
 		listed := strings.Join(CodeSpans(shown, more), ", ")
 		if c.Confirm == nil {
 			return out, refuse(branch+" changes files that run code on your machine, and this client cannot ask you: "+listed,
-				"read them in the pull request, then check the branch out yourself")
+				"read them in the pull request, then run maku checkout "+c.Room+" in a terminal, which asks you")
 		}
 		ok, err := c.Confirm(ctx, shown, more)
 		if err != nil {
@@ -558,7 +558,7 @@ var roomCheckoutEntry = map[string]any{
 		"repository, and return its path and pull request. It never touches the current checkout, so a dirty tree or the " +
 		"session's branch is safe, and a second call returns the same worktree. The workspace must be a checkout of the room's " +
 		"repository; otherwise it refuses and gives the gh repo clone command. When the branch changes files that run code on " +
-		"open (agent or editor config, hooks, mise), it asks the developer in a form, and refuses where the client cannot show one. " +
+		"open (agent or editor config, hooks, mise), it refuses and gives the terminal command that asks the developer. " +
 		"It runs nothing in the worktree.",
 	"inputSchema": json.RawMessage(`{"type":"object","additionalProperties":false,"required":["room"],"properties":{` +
 		`"room":{"type":"string","description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"}}}`),
@@ -607,19 +607,13 @@ func (r *Relay) roomCheckout(ctx context.Context, c localCall) any {
 	if !ok {
 		return mcpwire.ToolError("unknown_room: " + a.Room + " is not one of the rooms you can see")
 	}
-	dir, err := r.workspace(ctx)
+	dir, err := r.workspace()
 	if err != nil {
 		return mcpwire.ToolError("not_checked_out: " + OneLine(err.Error()))
 	}
-	r.mu.Lock()
-	forms := r.forms
-	r.mu.Unlock()
+	// No Confirm: maku mcp asks the client nothing. A branch that changes files which run code is
+	// refused with the terminal command, where the developer is asked on their own terminal.
 	co := Checkout{Git: r.Git, Workspace: dir, Room: a.Room, Repository: row.Repository, PR: row.PR}
-	if forms {
-		co.Confirm = func(ctx context.Context, files []string, more int) (bool, error) {
-			return r.confirmCheckout(ctx, row.Repository, a.Room, files, more)
-		}
-	}
 	got, err := co.Run(ctx)
 	if err != nil {
 		var ref *CheckoutRefusal
@@ -643,37 +637,6 @@ func CodeSpans(files []string, more int) []string {
 		out = append(out, fmt.Sprintf("and %d more", more))
 	}
 	return out
-}
-
-// confirmCheckout asks the developer, in a form, whether to create a worktree that holds files
-// which run code. The answer defaults to no.
-func (r *Relay) confirmCheckout(ctx context.Context, repo, room string, files []string, more int) (bool, error) {
-	return r.confirmForm(ctx, fmt.Sprintf("Check out agent/%s of %s into a new worktree? The branch changes files that run code on your machine "+
-		"when a tool opens that folder or you commit there. Nothing runs now.\n\n%s", room, repo, "- "+strings.Join(CodeSpans(files, more), "\n- ")),
-		"Create the worktree")
-}
-
-// confirmForm asks message with one yes/no field titled title, defaulting to no.
-func (r *Relay) confirmForm(ctx context.Context, message, title string) (bool, error) {
-	ans, err := r.ask(ctx, "elicitation/create", map[string]any{
-		"message": message,
-		"requestedSchema": map[string]any{"type": "object", "required": []string{"create"}, "properties": map[string]any{
-			"create": map[string]any{"type": "boolean", "title": title, "default": false},
-		}},
-	})
-	if err != nil {
-		return false, err
-	}
-	var res struct {
-		Action  string `json:"action"`
-		Content struct {
-			Create bool `json:"create"`
-		} `json:"content"`
-	}
-	if len(ans.Error) > 0 || json.Unmarshal(ans.Result, &res) != nil {
-		return false, errors.New("the client could not ask the developer")
-	}
-	return res.Action == "accept" && res.Content.Create, nil
 }
 
 // CodeSpan is a file name as the developer sees it: in a code span, so that nothing in it renders
