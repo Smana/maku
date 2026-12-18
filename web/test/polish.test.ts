@@ -162,6 +162,10 @@ describe("icons", () => {
     expect(decl(outside, "button.send .icon")).toMatch(/stroke-width:\s*2\.5/);
     expect(decl(outside, "button.send")).toMatch(/padding:\s*0 14px 0 16px/);
   });
+  it("keeps Send at the field's resting height, at its bottom edge, however tall the field grows", () => {
+    expect(decl(outside, ".composer-write")).toMatch(/align-items:\s*flex-end/);
+    expect(decl(outside, "button.send")).toMatch(/block-size:\s*calc\(2 \* var\(--leading-body\) \+ 18px\)/);
+  });
 });
 
 describe("fork here on touch screens", () => {

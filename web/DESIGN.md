@@ -281,6 +281,8 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 ### Buttons
 - **Shape:** gently rounded (6 px), 1 px hairline, card fill.
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
+  Send keeps the composer field's resting height (two lines) and sits at its bottom edge: a field
+  that grows with its text never stretches it.
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
 - **Hover / Focus / Active:** hover adds the hover ring (150 ms ease-out); focus is the ring
   below; press scales to .96 only where motion is welcome; disabled is 55 % opacity. A button

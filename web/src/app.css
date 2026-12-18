@@ -286,15 +286,17 @@ a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-ra
 .session[open] > section.controls { max-height: 40vh; overflow: auto; overscroll-behavior: contain; margin-top: 6px; }
 .page-dock .controls { padding: 0; background: transparent; }
 .page-dock .composer { display: grid; gap: 8px; min-width: 0; }
-/* The composer (P4): the text and Send side by side, Send as tall as the field. */
-.composer-write { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+/* The composer (P4): the text and Send side by side. Send keeps the field's resting height (two
+   lines, the textarea's min-height) and sits at its bottom edge, beside the last line typed: a
+   field grown to eight lines no longer stretches Send into a slab. */
+.composer-write { display: flex; gap: 8px; align-items: flex-end; min-width: 0; }
 .composer-write textarea {
   flex: 1 1 auto; min-width: 0; box-sizing: border-box; font: inherit;
   padding: 8px 10px; border-radius: var(--radius-row); resize: vertical;
   /* Grows with the text from two lines to eight where the browser can; rows=2 elsewhere. */
   field-sizing: content; min-height: calc(2lh + 18px); max-height: calc(8lh + 18px);
 }
-button.send { display: inline-flex; gap: 6px; align-items: center; justify-content: center; padding: 0 14px 0 16px; font-weight: 700; border-radius: var(--radius-row); min-width: 7rem; }
+button.send { display: inline-flex; gap: 6px; align-items: center; justify-content: center; padding: 0 14px 0 16px; font-weight: 700; border-radius: var(--radius-row); min-width: 7rem; block-size: calc(2 * var(--leading-body) + 18px); }
 /* The arrow beside a 700 label carries its weight: 2.5, not the set's 1.5. The icon side's
    padding is the text side's less 2 px, so the pair reads centred. */
 button.send .icon { stroke-width: 2.5; }
