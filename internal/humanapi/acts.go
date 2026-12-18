@@ -22,6 +22,7 @@ import (
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/config"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/policy"
 	"github.com/Smana/maku/internal/prpattern"
 	"github.com/Smana/maku/internal/runrequest"
@@ -150,6 +151,8 @@ type Actor struct {
 	// a non-nil empty slice disables all gated room acts.
 	RoomActs []string
 	OnReject func(ctx context.Context, reason string)
+	// OnSteer counts one steer_now attempt (rooms_steers_total{via, outcome}).
+	OnSteer func(ctx context.Context, via, outcome string)
 	// OnDecided observes a human decision's wait since its request
 	// (rooms_approval_decision_seconds).
 	OnDecided func(time.Duration)
@@ -164,11 +167,24 @@ type Actor struct {
 	// digest-bound decision.
 	Writes func(ctx context.Context, room *v1alpha1.Room, p authn.Principal) (bool, error)
 
-	mu       sync.Mutex
-	limiters map[string]*rate.Limiter
-	forks    map[string]*rate.Limiter
-	prs      prpattern.Cache // the rooms' repositories' PR patterns
+	mu          sync.Mutex
+	limiters    map[string]*rate.Limiter
+	forks       map[string]*rate.Limiter
+	steerCounts map[steerKey]int
+	prs         prpattern.Cache // the rooms' repositories' PR patterns
 }
+
+type steerKey struct {
+	runID     string
+	principal string
+}
+
+const (
+	// maxSteerNowPerRun bounds steer_now promotions per run per person (A3).
+	maxSteerNowPerRun = 10
+	// maxSteerCountKeys caps the in-memory steer counter map so long-lived replicas stay bounded.
+	maxSteerCountKeys = 4096
+)
 
 func (a *Actor) now() time.Time {
 	if a.Now != nil {
@@ -197,6 +213,7 @@ const (
 	rejectFourEyes       = "four_eyes"        // OD-16: the decider prompted the run
 	rejectTooLarge       = "too_large"        // a fork's prefix over the store's caps
 	rejectActNotEnabled  = "act_not_enabled"  // phase G: act kind not in human.roomActs
+	rejectSteerCap       = "steer_cap"        // A3: over 10 steer_now acts per run per person
 )
 
 // maxReason bounds a take's reason, which the driver event carries.
@@ -227,6 +244,7 @@ func (a *Actor) allow(limiters *map[string]*rate.Limiter, principal string, r ra
 }
 
 var kinds = map[string]policy.Action{"remove_queued": policy.RemoveQueued, "replace_queued": policy.RemoveQueued, "promote_queued": policy.PromoteQueued,
+	"steer_now": policy.SteerNow,
 	"interrupt": policy.Interrupt, "driver_request": policy.DriverRequest, "driver_give": policy.DriverGive,
 	"driver_take": policy.DriverTake, "start_run": policy.StartRun, "invite": policy.Invite, "close": policy.Close,
 	"decide": policy.Decide, "fork": policy.Fork,
@@ -312,7 +330,16 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		return reject(rejectBadAction)
 	}
 	sub := a.Groups.Resolve(room, p, st.Driver, webUI)
-	if !policy.Allowed(sub, pa) {
+	allowed := policy.Allowed(sub, pa)
+	if act.Kind == "steer_now" && !sub.SystemHolder {
+		// D4: when a human holds the token, steer_now queues rather than overriding them;
+		// still requires WebUI and Queue standing (never CLI/MCP, never watcher/sponsored).
+		allowed = sub.WebUI && policy.Allowed(sub, policy.Queue)
+	}
+	if !allowed {
+		if act.Kind == "steer_now" {
+			a.recordSteer(ctx, via, "refused")
+		}
 		return reject(rejectNotPermitted)
 	}
 	if roomActKinds[act.Kind] && !a.roomActEnabled(act.Kind) {
@@ -322,6 +349,9 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 	// first (review 4.2 M2). A fork writes only the new room, but a sealed room
 	// forks only for its owners, agents-admin included (ruling M3).
 	if st.Sealed && act.Kind != "retry" && (act.Kind != "fork" || sub.Role < policy.Owner) {
+		if act.Kind == "steer_now" {
+			a.recordSteer(ctx, via, "refused")
+		}
 		return reject(rejectSealed)
 	}
 	if fenced[fenceKey] && (f.DriverEpoch == nil || *f.DriverEpoch != st.DriverEpoch) {
@@ -355,6 +385,8 @@ func (a *Actor) HandleVia(ctx context.Context, p authn.Principal, via, session s
 		ack.Result, why = a.plan(ctx, p, room, act)
 	case "approve":
 		ack.Result, why = a.approve(ctx, p, room, act)
+	case "steer_now":
+		ev, ack.Result, why = a.steerNow(ctx, p, room, st, sub, act, via, d)
 	default:
 		ev, why = a.dispatch(ctx, p, room, st, act, via, d)
 	}
@@ -777,6 +809,101 @@ func (a *Actor) replaceQueued(ctx context.Context, room *v1alpha1.Room, act Acti
 		return envelope.Event{}, rejectLogUnavailable
 	}
 	return done(a.Log.ReplaceQueued(ctx, room.Name, act.Ref, d))
+}
+
+func (a *Actor) recordSteer(ctx context.Context, via, outcome string) {
+	if a.OnSteer != nil {
+		a.OnSteer(ctx, via, outcome)
+	}
+}
+
+func (a *Actor) takeSteerSlot(runID, principal string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.steerCounts == nil {
+		a.steerCounts = map[steerKey]int{}
+	}
+	k := steerKey{runID: runID, principal: principal}
+	if a.steerCounts[k] >= maxSteerNowPerRun {
+		return false
+	}
+	if len(a.steerCounts) >= maxSteerCountKeys {
+		clear(a.steerCounts)
+	}
+	a.steerCounts[k]++
+	return true
+}
+
+// steerNow delivers a collaborator's note to the running agent through the system driver's
+// fence without moving the driver token (D1). When a human holds the token (D4), no run is
+// live, or the person reached the per-run steer cap (A3), the note stays queued.
+func (a *Actor) steerNow(ctx context.Context, p authn.Principal, room *v1alpha1.Room, st store.RoomState, sub policy.Subject, act Action, via string, d envelope.Draft) (envelope.Event, json.RawMessage, string) {
+	if strings.TrimSpace(act.Text) == "" || len(act.Text) > intent.MaxSteerText {
+		a.recordSteer(ctx, via, "refused")
+		return envelope.Event{}, nil, rejectBadAction
+	}
+	d.Type = envelope.Message
+	d.Payload = envelope.Must(envelope.MessagePayload{Kind: envelope.KindChat, Text: act.Text, Delivery: envelope.DeliveryQueued})
+	d, err := a.redacted(ctx, d)
+	if err != nil {
+		a.recordSteer(ctx, via, "refused")
+		return envelope.Event{}, nil, rejectLogUnavailable
+	}
+	var stored envelope.MessagePayload
+	if err := json.Unmarshal(d.Payload, &stored); err != nil {
+		a.recordSteer(ctx, via, "refused")
+		return envelope.Event{}, nil, rejectLogUnavailable
+	}
+	ev, err := a.Log.Enqueue(ctx, d, d.Actor.ID, stored.Text)
+	if err != nil {
+		a.recordSteer(ctx, via, "refused")
+		return envelope.Event{}, nil, reason(err)
+	}
+	// D4: a human holder is never overridden; queue and record a request for the holder.
+	if !sub.SystemHolder {
+		if st.Driver != "" && st.Driver != p.ID {
+			reqDraft := envelope.Draft{
+				RoomID:       room.Name,
+				Actor:        d.Actor,
+				Type:         envelope.StateChanged,
+				Origin:       envelope.OriginBroker,
+				OriginClient: d.OriginClient + ":steer_requested",
+				OriginSeq:    d.OriginSeq,
+				Payload:      envelope.StatePayload("steer_requested", map[string]any{"by": p.ID, "holder": st.Driver, "ref": ev.Seq}),
+			}
+			if _, _, err := a.Log.Append(ctx, reqDraft); err != nil && a.Logger != nil {
+				a.Logger.WarnContext(ctx, "steer_now queued, holder notice not recorded", "room", room.Name, "ref", ev.Seq, "err", err)
+			}
+		}
+		a.recordSteer(ctx, via, "queued")
+		return ev, envelope.Must(map[string]any{"result": "queued", "holder": st.Driver, "ref": ev.Seq}), ""
+	}
+	run, ok := a.running(room.Name)
+	if !ok {
+		a.recordSteer(ctx, via, "queued")
+		return ev, envelope.Must(map[string]any{"result": "queued", "ref": ev.Seq}), ""
+	}
+	if !a.takeSteerSlot(run.ID, p.ID) {
+		if a.OnReject != nil {
+			a.OnReject(ctx, rejectSteerCap)
+		}
+		a.recordSteer(ctx, via, "queued")
+		return ev, envelope.Must(map[string]any{"result": "queued", "reason": rejectSteerCap, "ref": ev.Seq}), ""
+	}
+	promoteDraft := d
+	promoteDraft.OriginClient = d.OriginClient + ":promote"
+	promoted, err := a.Log.PromoteQueued(ctx, room.Name, ev.Seq, st.Driver, st.DriverEpoch, run.ID, promoteDraft)
+	if errors.Is(err, store.ErrStaleEpoch) {
+		// The driver token moved after Room(): the note is already queued, so leave it queued.
+		a.recordSteer(ctx, via, "queued")
+		return ev, envelope.Must(map[string]any{"result": "queued", "ref": ev.Seq}), ""
+	}
+	if err != nil {
+		a.recordSteer(ctx, via, "refused")
+		return envelope.Event{}, nil, reason(err)
+	}
+	a.recordSteer(ctx, via, "delivered")
+	return promoted, envelope.Must(map[string]any{"result": "delivered", "runId": run.ID, "ref": ev.Seq}), ""
 }
 
 // decide records an approver's decision on one of the room's approvals (§6).

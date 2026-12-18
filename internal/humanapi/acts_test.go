@@ -28,6 +28,7 @@ import (
 	"github.com/Smana/maku/api/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/intent"
 	"github.com/Smana/maku/internal/runrequest"
 	"github.com/Smana/maku/internal/runwatch"
 	"github.com/Smana/maku/internal/store"
@@ -482,6 +483,7 @@ func TestQueueAndPromote(t *testing.T) {
 func TestCLISessionsNeverSteer(t *testing.T) {
 	e7 := int64(7)
 	owner := func(*testing.T) (*Actor, *v1alpha1.Room) { a, _, room := fixture("human:own"); return a, room }
+	sysHeld := func(*testing.T) (*Actor, *v1alpha1.Room) { a, _, room := fixture("system:factory"); return a, room }
 	held := func(*testing.T) (*Actor, *v1alpha1.Room) { a, _, room := fixture("human:col"); return a, room }
 	queued := func(t *testing.T) (*Actor, *v1alpha1.Room) {
 		a, _, room := fixture("human:own")
@@ -505,6 +507,7 @@ func TestCLISessionsNeverSteer(t *testing.T) {
 		refused bool
 	}{
 		{"steer", owner, "human:own", &e7, Action{Kind: "message", Text: "now", Delivery: "steering"}, true},
+		{"steer now", sysHeld, "human:col", nil, Action{Kind: "steer_now", Text: "wrong file"}, true},
 		{"interrupt", owner, "human:own", &e7, Action{Kind: "interrupt"}, true},
 		{"promote a queued message", queued, "human:own", &e7, Action{Kind: "promote_queued", Ref: 1}, true},
 		{"give the token", owner, "human:own", &e7, Action{Kind: "driver_give", To: "human:col"}, true},
@@ -1343,5 +1346,190 @@ func TestAWatcherMayNotAct(t *testing.T) {
 	}
 	if len(fa.answers)+len(fa.retries)+len(fa.splits)+len(fa.plans)+len(fa.cancels) != 0 {
 		t.Fatalf("watcher/non-member must never reach factory: %+v", fa)
+	}
+}
+
+func TestSteerNowDeliveredUnderSystemHolder(t *testing.T) {
+	a, log, room := fixture("system:factory")
+	var outcomes []string
+	a.OnSteer = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+
+	f := act(a, room, "human:col", 1, nil, Action{Kind: "steer_now", Text: "fix SECRET in foo.go"})
+	if f.Rejected != "" || f.Seq == 0 {
+		t.Fatalf("steer_now: %+v", f)
+	}
+	var res struct {
+		Result string `json:"result"`
+		RunID  string `json:"runId"`
+		Ref    int64  `json:"ref"`
+	}
+	if err := json.Unmarshal(f.Result, &res); err != nil {
+		t.Fatalf("result json: %v (%s)", err, f.Result)
+	}
+	if res.Result != "delivered" || res.RunID != "7f3cq2xz" || res.Ref != 1 {
+		t.Fatalf("result = %+v, want delivered/7f3cq2xz/1", res)
+	}
+	// Driver token must not move (D1).
+	if log.st.Driver != "system:factory" || log.st.DriverEpoch != 7 {
+		t.Fatalf("driver moved: %+v", log.st)
+	}
+	if len(log.queue) != 1 || log.queue[0].State != "promoted" || log.queue[0].Author != "human:col" {
+		t.Fatalf("queue = %+v", log.queue)
+	}
+	// Promoted steering event carries the human actor (D3) and redacted text.
+	last := log.last()
+	if last.Actor.Kind != envelope.ActorHuman || last.Actor.ID != "human:col" {
+		t.Fatalf("actor = %+v, want human:col", last.Actor)
+	}
+	var mp envelope.MessagePayload
+	if err := json.Unmarshal(last.Payload, &mp); err != nil {
+		t.Fatalf("payload: %v", err)
+	}
+	if mp.Delivery != envelope.DeliverySteering || len(mp.To) != 1 || mp.To[0] != "agent:7f3cq2xz" {
+		t.Fatalf("steering payload = %+v", mp)
+	}
+	if strings.Contains(mp.Text, "SECRET") || !strings.Contains(mp.Text, "[REDACTED:test]") {
+		t.Fatalf("text not redacted: %q", mp.Text)
+	}
+	if !slices.Equal(outcomes, []string{"web:delivered"}) {
+		t.Fatalf("outcomes = %v", outcomes)
+	}
+}
+
+func TestSteerNowQueuesUnderHumanHolder(t *testing.T) {
+	a, log, room := fixture("human:own")
+	var outcomes []string
+	a.OnSteer = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+
+	f := act(a, room, "human:col", 1, nil, Action{Kind: "steer_now", Text: "check the edge case"})
+	if f.Rejected != "" || f.Seq == 0 {
+		t.Fatalf("steer_now under human holder: %+v", f)
+	}
+	var res struct {
+		Result string `json:"result"`
+		Holder string `json:"holder"`
+		Ref    int64  `json:"ref"`
+	}
+	if err := json.Unmarshal(f.Result, &res); err != nil {
+		t.Fatalf("result json: %v", err)
+	}
+	if res.Result != "queued" || res.Holder != "human:own" || res.Ref != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if log.st.Driver != "human:own" {
+		t.Fatalf("human holder was overridden: %+v", log.st)
+	}
+	if len(log.queue) != 1 || log.queue[0].State != "queued" {
+		t.Fatalf("queue = %+v", log.queue)
+	}
+	// Holder notification recorded as state_changed{kind: steer_requested}.
+	last := log.last()
+	if last.Type != envelope.StateChanged || !strings.Contains(string(last.Payload), `"kind":"steer_requested"`) ||
+		!strings.Contains(string(last.Payload), `"holder":"human:own"`) {
+		t.Fatalf("holder notice = %s %s", last.Type, last.Payload)
+	}
+	if !slices.Equal(outcomes, []string{"web:queued"}) {
+		t.Fatalf("outcomes = %v", outcomes)
+	}
+}
+
+func TestSteerNowQueuesWithNoLiveRun(t *testing.T) {
+	a, log, room := fixture("system:factory")
+	a.Runs = runwatch.New(runwatch.DefaultKind)
+	var outcomes []string
+	a.OnSteer = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+
+	f := act(a, room, "human:col", 1, nil, Action{Kind: "steer_now", Text: "for next run"})
+	if f.Rejected != "" || f.Seq == 0 {
+		t.Fatalf("steer_now without live run: %+v", f)
+	}
+	var res struct {
+		Result string `json:"result"`
+		Ref    int64  `json:"ref"`
+	}
+	if err := json.Unmarshal(f.Result, &res); err != nil {
+		t.Fatalf("result json: %v", err)
+	}
+	if res.Result != "queued" || res.Ref != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(log.queue) != 1 || log.queue[0].State != "queued" {
+		t.Fatalf("queue = %+v", log.queue)
+	}
+	if !slices.Equal(outcomes, []string{"web:queued"}) {
+		t.Fatalf("outcomes = %v", outcomes)
+	}
+}
+
+func TestSteerNowCapAndRefusals(t *testing.T) {
+	a, log, room := fixture("system:factory")
+	var rejected []string
+	var outcomes []string
+	a.OnReject = func(_ context.Context, r string) { rejected = append(rejected, r) }
+	a.OnSteer = func(_ context.Context, via, outcome string) { outcomes = append(outcomes, via+":"+outcome) }
+
+	// Watcher is refused.
+	if f := act(a, room, "human:watch", 1, nil, Action{Kind: "steer_now", Text: "hi"}); f.Rejected != rejectNotPermitted {
+		t.Fatalf("watcher steer_now: %+v", f)
+	}
+	// MCP bearer is refused even under a system holder.
+	raw, _ := json.Marshal(Action{Kind: "steer_now", Text: "hi"})
+	p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:col", Groups: []string{"agents-member"}}
+	if f := a.HandleVia(context.Background(), p, ViaMCP, "s1", room, wire.ClientFrame{Type: "act", ClientSeq: 1, Action: raw}); f.Rejected != rejectNotPermitted {
+		t.Fatalf("mcp steer_now: %+v", f)
+	}
+	// Empty and oversized text are refused.
+	if f := act(a, room, "human:col", 1, nil, Action{Kind: "steer_now", Text: "   "}); f.Rejected != rejectBadAction {
+		t.Fatalf("blank steer_now: %+v", f)
+	}
+	if f := act(a, room, "human:col", 2, nil, Action{Kind: "steer_now", Text: strings.Repeat("a", intent.MaxSteerText+1)}); f.Rejected != rejectBadAction {
+		t.Fatalf("oversized steer_now: %+v", f)
+	}
+	// 10 steer_now acts are delivered; the 11th is queued with steer_cap (A3).
+	for i := 1; i <= maxSteerNowPerRun; i++ {
+		f := act(a, room, "human:col", int64(10+i), nil, Action{Kind: "steer_now", Text: fmt.Sprintf("note %d", i)})
+		if f.Rejected != "" || !strings.Contains(string(f.Result), `"result":"delivered"`) {
+			t.Fatalf("steer %d: %+v (%s)", i, f, f.Result)
+		}
+	}
+	f := act(a, room, "human:col", 30, nil, Action{Kind: "steer_now", Text: "note 11"})
+	if f.Rejected != "" {
+		t.Fatalf("11th steer_now should queue, got rejected %+v", f)
+	}
+	if !strings.Contains(string(f.Result), `"result":"queued"`) || !strings.Contains(string(f.Result), `"reason":"steer_cap"`) {
+		t.Fatalf("11th steer_now result = %s", f.Result)
+	}
+	if !slices.Contains(rejected, rejectSteerCap) {
+		t.Fatalf("rejected = %v, want steer_cap", rejected)
+	}
+	if log.queue[len(log.queue)-1].State != "queued" {
+		t.Fatalf("11th note should stay queued: %+v", log.queue[len(log.queue)-1])
+	}
+	// Sealed room refuses steer_now.
+	log.st.Sealed = true
+	if f := act(a, room, "human:col", 31, nil, Action{Kind: "steer_now", Text: "too late"}); f.Rejected != rejectSealed {
+		t.Fatalf("sealed steer_now: %+v", f)
+	}
+	if !slices.Contains(outcomes, "web:delivered") || !slices.Contains(outcomes, "web:queued") || !slices.Contains(outcomes, "web:refused") {
+		t.Fatalf("outcomes = %v", outcomes)
+	}
+}
+
+func TestSteerNowStaleEpochFallsBackToQueued(t *testing.T) {
+	a, log, room := fixture("system:factory")
+	// Simulate another human taking the driver token between Room() and PromoteQueued().
+	log.onRoom = func(st *store.RoomState) {
+		st.Driver = "human:own"
+		st.DriverEpoch++
+	}
+	f := act(a, room, "human:col", 1, nil, Action{Kind: "steer_now", Text: "race test"})
+	if f.Rejected != "" {
+		t.Fatalf("race steer_now: %+v", f)
+	}
+	if !strings.Contains(string(f.Result), `"result":"queued"`) {
+		t.Fatalf("result = %s, want queued", f.Result)
+	}
+	if len(log.queue) != 1 || log.queue[0].State != "queued" {
+		t.Fatalf("queue = %+v", log.queue)
 	}
 }

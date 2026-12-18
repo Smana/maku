@@ -49,6 +49,7 @@ const (
 	Chat          = matrix.Chat
 	Queue         = matrix.Queue
 	Steer         = matrix.Steer
+	SteerNow      = matrix.SteerNow
 	Interrupt     = matrix.Interrupt
 	StartRun      = matrix.StartRun
 	Decide        = matrix.Decide
@@ -84,7 +85,7 @@ func (g Groups) IsAdmin(p authn.Principal) bool {
 // Resolve derives p's standing in one room from its groups and the Room's spec. driver
 // is the current driver-token holder; webUI is whether p came through the web client.
 func (g Groups) Resolve(room *v1alpha1.Room, p authn.Principal, driver string, webUI bool) Subject {
-	s := Subject{Kind: p.Kind, ID: p.ID, Driver: p.ID == driver, WebUI: webUI}
+	s := Subject{Kind: p.Kind, ID: p.ID, Driver: p.ID == driver, WebUI: webUI, SystemHolder: strings.HasPrefix(driver, "system:")}
 	if p.Sponsored { // R13: a watcher of the rooms it is a member of, as wire.You shows it
 		s.Sponsored = true
 		for _, m := range room.Spec.Members {

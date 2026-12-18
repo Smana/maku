@@ -229,6 +229,9 @@ type Set struct {
 	// adapter's proof, the actions it relayed, and the edge route's latency. Every label is closed.
 	chatProofs, chatActions metric.Int64Counter
 	chatVerifySeconds       metric.Float64Histogram
+	// steers is rooms_steers_total{via,outcome} (steer now): via web or slack, outcome delivered,
+	// queued or refused. No room label.
+	steers metric.Int64Counter
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -409,6 +412,9 @@ func New(meter metric.Meter) (*Set, error) {
 		metric.WithDescription("One POST /api/chat/verify, the signing secret's read included."),
 		metric.WithExplicitBucketBoundaries(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2))
 	check(err)
+	s.steers, err = meter.Int64Counter("rooms_steers_total",
+		metric.WithDescription("Steer-now attempts, by via and outcome. No room label."))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -577,6 +583,8 @@ var (
 	chatActionNames    = map[string]bool{"task": true, "plan": true, "split": true, "answer": true, "stop": true, "retry": true, "steer": true, "amend": true, "decide": true}
 	chatActionResults  = map[string]bool{"ok": true, "refused": true, "error": true}
 	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
+	steerVias          = map[string]bool{"web": true, "slack": true}
+	steerOutcomes      = map[string]bool{"delivered": true, "queued": true, "refused": true}
 	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
 	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
@@ -658,6 +666,13 @@ func (s *Set) ChatAction(ctx context.Context, provider, action, proof, result st
 // ChatVerifySeconds records one POST /api/chat/verify's duration.
 func (s *Set) ChatVerifySeconds(ctx context.Context, provider string, d time.Duration) {
 	s.chatVerifySeconds.Record(ctx, d.Seconds(), metric.WithAttributes(attribute.String("provider", closed(chatProviders, provider))))
+}
+
+// Steer counts one steer-now attempt: via web or slack, outcome delivered, queued or refused.
+// Any other value is counted as other so the label stays closed.
+func (s *Set) Steer(ctx context.Context, via, outcome string) {
+	s.steers.Add(ctx, 1, metric.WithAttributes(attribute.String("via", closed(steerVias, via)),
+		attribute.String("outcome", closed(steerOutcomes, outcome))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or

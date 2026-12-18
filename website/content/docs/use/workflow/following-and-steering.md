@@ -101,13 +101,17 @@ maku queue rm <task> <ref>
 
 ## Steer the running agent {#steer}
 
-Steering is the *driver's* alone. The driver holds the room's driver token; for a task that is the factory itself, until someone takes it.
+While the factory holds the driver token (the default), any collaborator or owner can press **Steer now** in the composer. The note reaches the running agent at its next step without moving the token or holding the task. Steering makes you a prompter of that run, so four-eyes keeps you from approving its push — the composer warns you before sending.
 
-1. Open **Driver** in the controls. Ask the driver for the token with **request**, or, as the room's owner, **take** it with a reason.
-2. Choose **Steer** in the composer and write your correction. **Interrupt** stops the agent's current step first.
-3. When you are done, **give** the token back. While you hold it, the task waits for you: the room shows a *hold* ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#hold" >}})).
+If another person holds the token, **Steer now** queues your note for them to promote or leave for the next run.
 
-Steering, interrupting, and taking the token work only in the browser. A token issued to `maku` is refused, because an agent on your machine can type into a terminal.
+To **Interrupt** the agent's current step or drive the room yourself, take the token:
+
+1. Open **Driver** in the controls, then **request** the token or, as owner, **take** it with a reason.
+2. Choose **Steer** in the composer, or press **Interrupt** to stop the current step first.
+3. **Give** the token back when done; while you hold it, the task waits on a *hold* ([chapter 6]({{< relref "/docs/use/workflow/when-the-factory-needs-you.md#hold" >}})).
+
+Steering, interrupting, and token moves are browser-only. Tokens issued to `maku` or MCP are refused, because a local agent can drive them.
 
 ## Budgets {#budgets}
 
