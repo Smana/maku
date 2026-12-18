@@ -110,7 +110,8 @@ The caps come from the workflow's tier and the factory's price table: when runs 
 bind. A budget from Slack or your coding agent can only lower the task's cap, never raise it.
 
 Example (`standard`): each run at most $2.55 and 45 minutes; the whole task at most $5.10. At 80 % of
-its cap a run is told once to wrap up: commit, push and open the pull request. At the cap it saves
+its cap a run is told once to wrap up: commit, push and open the pull request; the room notes the
+share it was told at. At the cap it saves
 its branch and stops. When the task cannot afford another whole run, it waits for you as
 `budget-task`; with an open pull request, approving its head (`maku approve <room>`) returns it to
 the merge gate. Every cap: [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}}).

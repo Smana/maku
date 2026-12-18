@@ -563,7 +563,8 @@ A repository listed in `enforceOutputs` goes one stage further
   title and body), the agents App's comments on the task's issue and pull request, and the labels
   it added there. Each must be exactly what an `output_applied` published. A pull request's
   footer must name the newest applied `pr` output, and its title (blanks around it aside) and
-  body must be that output's. A comment must end with an applied output's marker and hold that
+  body must be that output's; the body is compared with the factory's **Try it** block after it,
+  as the applier published it. A comment must end with an applied output's marker and hold that
   output's text. A direct open, or a direct edit of an applied object, is reported
   `untraced_write` and checked as in audit.
 - **Human edits.** An applied body that only people edited since its answer is logged

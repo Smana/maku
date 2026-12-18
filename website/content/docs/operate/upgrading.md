@@ -42,6 +42,7 @@ flowchart TD
 ## Contents
 
 - [How an upgrade runs](#upgrade-flow)
+- [v0.64.1](#v0641)
 - [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
 - [v0.63.0](#v0630)
@@ -106,6 +107,54 @@ flowchart TD
 - [Per-run tokens (v0.46.0)](#per-run-tokens-v0460)
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
+
+## v0.64.1
+
+Fixes from the reference install's live tests. No CRD change and no migration: upgrade the broker
+(`charts/maku`, with its run controller), then `maku-factory`, then the harness images, then each
+developer's `maku`.
+
+- **Price cache reads.** `runController.model.gateway.prices.<alias>` now accepts `cacheRead`, in USD
+  per million tokens, beside `input` and `output`; the values schema refused it before. Set it to
+  the cache-read rate of the alias's `meter.prices` row. Unset, the harness prices a cache read at
+  the input rate, so a cache-heavy run reaches its USD cap, and stops on `budget-run`, well before
+  the meter's own count does.
+- **Approval reuse binds at the gate.** With `merge.approvalReuse` set, a maintainer's approval of
+  the current head is bound (`Task.status.pullRequest.approval.boundAt`) as soon as the merge gate
+  reads it: while CI is red or pending, and when the reviewer asks for changes. Before, it bound
+  only at the merge call, so an approval given before a CI fix run or a revision went stale
+  instead of carrying. The reuse rules are unchanged. Nothing to configure.
+- **The wrap-up reaches the room.** When a priced run is told to wrap up, the harness also posts a
+  room note: `Harness (implementer): the agent was told to wrap up at 84% of the run's budget.` It
+  reads spend after each model response, so the warning goes at the first response past 80 %. A
+  reading already past the cap sends no wrap-up: the harness stops at once. Upgrade the harness
+  images ([Budgets]({{< relref "/docs/operate/budgets.md" >}})).
+- **`on: runlore` fires from the API.** A finding RunLore files through `POST /v1/tasks`, as an
+  internal principal that lists the repository, now goes to a matching `on: runlore` routine, as one
+  through `/intake/runlore` does. Both share one dedup key, so a replay through the other intake is a
+  `duplicate`; `maku_factory_api_intake_total{outcome="routine"}` counts the ones a routine took. An
+  enabled `on: runlore` binding that neither intake delivers to loads with a warning in the
+  factory's log: list the repository in an `api.internalPrincipals`
+  entry, or set `runlore.repository` to it ([Routines]({{< relref "/docs/operate/routines.md" >}})).
+- **The Policies API reports the served mode.** Each class in the report reads the mode the gate
+  serves. A demoted class reads `mode: shadow` with the new `reason: relaxed` and
+  `unproposed: relaxed`, and gets no proposal; every class of a repository cut over to
+  `classAuthority: repository` reads `source: repository`. `maku policy list` prints
+  `shadow (relaxed)`, and the Web UI's class card says how to lift the demotion
+  ([API]({{< relref "/docs/reference/api.md" >}})).
+- **`forge_read` is a read.** The run controller lists `platform__forge_read` in the bridge's
+  `MCP_READ_ONLY_TOOLS`. On a repository under hardening `mode: enforce`, an unattended room no longer
+  denies a run's `forge_read`, nor the other actions of the same step. A platform that builds its
+  own run pods must list it too ([Config]({{< relref "/docs/reference/config.md" >}})).
+- **The divergence series leaves.** `maku_factory_policy_central_divergence` is dropped once a
+  repository's file is no longer compared: it declares no class, it is cut over, or the repository
+  is disowned or unlisted. `MakuFactoryPolicyDivergence` then clears without a factory restart
+  ([Metrics]({{< relref "/docs/reference/metrics.md" >}})).
+- **Applied pull requests trace.** On a repository that enforces `pr`, the tracer now compares a
+  pull request with the **Try it** block the applier adds. On v0.64.0 every applied pull request was
+  posted `untraced_write` and counted in `maku_factory_hardening_untraced_total`: confirm that such
+  counts predate the upgrade before rolling back under the
+  [stop rules]({{< relref "/docs/operate/factory.md#hardening-non-code-outputs" >}}).
 
 ## v0.64.0
 

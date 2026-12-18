@@ -50,7 +50,7 @@ routines:
 |---|---|---|
 | `cron` | The schedule comes round (UTC) | — |
 | `on: defaultBranchRed` | The named checks fail on `consecutive` distinct default-branch heads | `checks`: up to 32, default the repository's `merge.verifyChecks`; `consecutive`: 1 to 3, default 1. A red head the post-merge monitor already handles is skipped (`monitor_owns`): the revert path owns it |
-| `on: runlore` | A RunLore finding's alert name matches one of `alerts` (RE2) at `minConfidence` or more | `alerts`: 1 to 8; the first matching binding takes the finding, else the usual RunLore intake does |
+| `on: runlore` | A RunLore finding's alert name matches one of `alerts` (RE2) at `minConfidence` or more | `alerts`: 1 to 8; the first matching binding takes the finding, else RunLore's usual investigation does. The finding can come through either RunLore intake; a binding neither reaches loads with a warning ([Routines]({{< relref "/docs/operate/routines.md" >}})) |
 | **Run now** | A maintainer presses it, or runs `maku routine run` | `--mode` overrides the delivery mode for that run |
 
 ## How routines stay bounded {#how-routines-stay-bounded}
