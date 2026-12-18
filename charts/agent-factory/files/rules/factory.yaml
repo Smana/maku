@@ -310,3 +310,32 @@ rules:
       description: "Over the last 7 days, fewer than 50% of <=50-line standard tasks reached ready within 10 minutes or fewer than 90% within 20 minutes. Open the per-phase panel to separate model time (conversation s/step), repository checks/install, and cluster boot."
       runbook_url: "__DOCS__/operations/failures.md#factory-alerts"
       dashboard: "/d/agent-factory?viewPanel=76"
+  - alert: MakuFactoryPolicyDemoted
+    expr: max by (repository, class) (maku_factory_policy_demoted) > 0
+    for: 15m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Merge policy {{ $labels.class }} on {{ $labels.repository }} is demoted to shadow"
+      description: "A merged change relaxed {{ $labels.class }} on {{ $labels.repository }}, so it runs in shadow and survives restarts until a promotion pull request or a tightening edit lifts it. Inspect Repository.status.classes[] for the demotedHash and reason."
+      runbook_url: "__DOCS__/reference/merge-policies.md#troubleshooting"
+      dashboard: "/d/agent-factory?viewPanel=18"
+  - alert: MakuFactoryPolicyDivergence
+    expr: max by (repository) (maku_factory_policy_central_divergence) > 0 or sum by (repository) (increase(maku_factory_policy_dual_decisions_total{agreement="unexplained"}[1d])) > 0
+    for: 1h
+    labels:
+      severity: warning
+    annotations:
+      summary: "Merge policy for {{ $labels.repository }} diverges from central config"
+      description: "Either .github/agent-factory.yaml differs from the central bindings (maku_factory_policy_central_divergence > 0) or dual evaluation recorded an unexplained disagreement in the last day. Run maku policy diff and check the decision logs."
+      runbook_url: "__DOCS__/reference/merge-policies.md#troubleshooting"
+      dashboard: "/d/agent-factory?viewPanel=18"
+  - alert: MakuFactoryShadowDisagreement
+    expr: sum by (repository, class) (delta(maku_factory_policy_shadow_tally{result=~"changed|reverted"}[1d])) > 0
+    labels:
+      severity: info
+    annotations:
+      summary: "Shadow policy {{ $labels.class }} on {{ $labels.repository }} disagreed with a maintainer merge"
+      description: "A pull request that {{ $labels.class }} would have armed in shadow was changed before merge or reverted in the last day. Review the policy conditions on the Policies page before promoting."
+      runbook_url: "__DOCS__/reference/merge-policies.md#troubleshooting"
+      dashboard: "/d/agent-factory?viewPanel=18"

@@ -295,6 +295,8 @@ type Set struct {
 	owned                  repoGauge
 	policyLoadErrors       metric.Int64Counter
 	policyDivergence       metric.Int64Gauge
+	policyDemoted          metric.Int64Gauge
+	policyShadowTally      metric.Int64Gauge
 	policyDual             metric.Int64Counter
 	grantsActive           metric.Int64Gauge
 	evidenceAge            metric.Float64Gauge
@@ -710,6 +712,12 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.policyDivergence, err = meter.Int64Gauge("agent_factory_policy_central_divergence",
 		metric.WithDescription("Classes on which a repository's merge policy differs from the central config, as last compared: 0 is equivalent. A repository never compared has no series; the value is the last comparison's."))
 	check(err)
+	s.policyDemoted, err = meter.Int64Gauge("agent_factory_policy_demoted",
+		metric.WithDescription("1 while a cut-over repository's live merge-policy class is demoted to shadow by a relaxation, else 0, by repository and class."))
+	check(err)
+	s.policyShadowTally, err = meter.Int64Gauge("agent_factory_policy_shadow_tally",
+		metric.WithDescription("Shadow merge-policy tally as the leader's evidence refresher last counted it, by repository, class and result (clean, changed, reverted)."))
+	check(err)
 	s.policyChanges, err = meter.Int64Counter("agent_factory_policy_changes_total",
 		metric.WithDescription("Structural changes of a cut-over repository's merge policy, by class: tightening, or relaxation, which runs a live class in shadow (stage 4, MP8)."))
 	check(err)
@@ -951,6 +959,34 @@ func (s *Set) PolicyLoadError(ctx context.Context, repository, reason string) {
 // PolicyDivergence records how many classes differ from the central config (stage 1's exit: 0).
 func (s *Set) PolicyDivergence(ctx context.Context, repository string, n int) {
 	s.policyDivergence.Record(ctx, int64(n), metric.WithAttributes(attribute.String("repository", s.repository(repository))))
+}
+
+// PolicyDemoted records whether a cut-over repository's live class is demoted to shadow by a relaxation.
+func (s *Set) PolicyDemoted(ctx context.Context, repository, class string, demoted bool) {
+	if s == nil {
+		return
+	}
+	var v int64
+	if demoted {
+		v = 1
+	}
+	s.policyDemoted.Record(ctx, v, metric.WithAttributes(
+		attribute.String("repository", s.repository(repository)),
+		attribute.String("class", class)))
+}
+
+func shadowTallyResults() []string { return []string{"clean", "changed", "reverted"} }
+
+// PolicyShadowTally records one class's shadow tally count (clean, changed, or reverted);
+// a result outside the list is not recorded.
+func (s *Set) PolicyShadowTally(ctx context.Context, repository, class, result string, n int) {
+	if s == nil || !slices.Contains(shadowTallyResults(), result) {
+		return
+	}
+	s.policyShadowTally.Record(ctx, int64(n), metric.WithAttributes(
+		attribute.String("repository", s.repository(repository)),
+		attribute.String("class", class),
+		attribute.String("result", result)))
 }
 
 // PolicyEvidenceAge records the age of repository's promotion evidence.

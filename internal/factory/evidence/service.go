@@ -381,12 +381,16 @@ func (s *Service) due(repository string) bool {
 	return s.entry(repository).due(s.Now())
 }
 
-// evidenceAt is the last good read of repository's evidence, false before the first.
-func (s *Service) evidenceAt(repository string) (time.Time, bool) {
+// evidenceSnapshot is the last good read time and a copy of each class's Evidence for repository,
+// false before the first good read.
+func (s *Service) evidenceSnapshot(repository string) (time.Time, map[string]Evidence, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	at := s.entry(repository).at
-	return at, !at.IsZero()
+	e := s.entry(repository)
+	if e.at.IsZero() {
+		return time.Time{}, nil, false
+	}
+	return e.at, maps.Clone(e.classes), true
 }
 
 func (s *Service) repository(cfg *config.Config, name string) *config.Repository {

@@ -710,6 +710,12 @@ spec:
                     accepted:
                       description: Accepted is always serialized, false included.
                       type: boolean
+                    demotedHash:
+                      description: |-
+                        DemotedHash is the SHA-256 hex digest of the repository policy file whose relaxation demoted
+                        this live class to shadow; non-empty while the demotion holds so restarts keep it.
+                      maxLength: 64
+                      type: string
                     lastDecision:
                       maxLength: 63
                       type: string

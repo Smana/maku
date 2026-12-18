@@ -426,6 +426,40 @@ func TestRefresherReadsOwnedRepositories(t *testing.T) {
 	}
 }
 
+// D11: the refresher emits clean, changed and reverted shadow tally counts per class after each tick.
+func TestRefresherEmitsShadowTally(t *testing.T) {
+	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	prs := cleanPRs(3)
+	// PR 101 was changed after the shadow decision (different merged head).
+	prs[1].HeadRefOid = strings.Repeat("f", 40)
+	// PR 102 was reverted.
+	src := &fakeSource{
+		file:    policyFile,
+		found:   true,
+		merged:  map[string][]PR{"author:app/ogenki-agents": prs},
+		reverts: []Revert{{Body: "Reverts Smana/cloud-native-ref#102", State: stateMerged}},
+	}
+	s := service(src, func() time.Time { return now })
+	got := map[string]int{}
+	r := &Refresher{
+		Service: s,
+		Owned:   func(repo string) bool { return repo == "Smana/cloud-native-ref" },
+		OnShadowTally: func(_ context.Context, repo, class, result string, n int) {
+			got[repo+"/"+class+"/"+result] = n
+		},
+	}
+	r.Tick(t.Context())
+	for k, want := range map[string]int{
+		"Smana/cloud-native-ref/docs-links/clean":    1,
+		"Smana/cloud-native-ref/docs-links/changed":  1,
+		"Smana/cloud-native-ref/docs-links/reverted": 1,
+	} {
+		if got[k] != want {
+			t.Errorf("%s = %d, want %d (all: %v)", k, got[k], want, got)
+		}
+	}
+}
+
 // boundCfg serves Smana/cloud-native-ref from its Repository's bindings (B3): dead-links is
 // bound but dropped (B9), the other two served at their policies' generations.
 func boundCfg() *config.Config {

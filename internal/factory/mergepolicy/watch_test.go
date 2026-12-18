@@ -14,12 +14,20 @@ type rec struct {
 	reasons []string
 	gauge   []int
 	changes []string
+	demoted []string
 }
 
 func (r *rec) PolicyLoadError(_ context.Context, _, reason string) {
 	r.reasons = append(r.reasons, reason)
 }
 func (r *rec) PolicyDivergence(_ context.Context, _ string, n int) { r.gauge = append(r.gauge, n) }
+func (r *rec) PolicyDemoted(_ context.Context, _, class string, demoted bool) {
+	if demoted {
+		r.demoted = append(r.demoted, class+":1")
+	} else {
+		r.demoted = append(r.demoted, class+":0")
+	}
+}
 
 func watchRig() (*Watch, *rec) {
 	c := central()
@@ -110,5 +118,91 @@ func TestObserveRejectsStaleCommit(t *testing.T) {
 	w.mu.RUnlock()
 	if len(demoted) != 0 {
 		t.Fatalf("stale observe ran demote backwards: %v", demoted)
+	}
+}
+
+// D10: a relaxation sets the demoted gauge and records the relaxed file hash; a restart (new
+// Watch seeded with that hash) keeps the class in shadow on the same file or a non-tightening
+// edit, and lifts it when a file with a different hash tightens the relaxed class.
+func TestDemotionPersistsAcrossRestartAndLiftsOnTightening(t *testing.T) {
+	w1, r1, _ := authorityRig()
+	kicks := 0
+	w1.OnDemotionChange = func() { kicks++ }
+
+	w1.Observe(t.Context(), "o/r", []byte(liveDocs))
+	w1.Observe(t.Context(), "o/r", []byte(looserDocs))
+
+	dems := w1.Demotions("o/r")
+	if len(dems) != 1 || dems["docs-links"].Hash == "" || len(dems["docs-links"].Why) == 0 {
+		t.Fatalf("expected demotion with hash and why, got %+v", dems)
+	}
+	if kicks != 1 {
+		t.Fatalf("expected 1 OnDemotionChange kick, got %d", kicks)
+	}
+	if len(r1.demoted) != 1 || r1.demoted[0] != "docs-links:1" {
+		t.Fatalf("expected docs-links:1 gauge, got %v", r1.demoted)
+	}
+	persistedHash := dems["docs-links"].Hash
+
+	// Simulate a process restart: a fresh Watch seeded from Repository.status.classes[].demotedHash.
+	w2, r2, _ := authorityRig()
+	kicks2 := 0
+	w2.OnDemotionChange = func() { kicks2++ }
+	w2.SeedDemotions(t.Context(), "o/r", map[string]string{"docs-links": persistedHash})
+	if len(r2.demoted) != 1 || r2.demoted[0] != "docs-links:1" {
+		t.Fatalf("seeded demotion must set gauge to 1, got %v", r2.demoted)
+	}
+
+	// Observing the same relaxed file after restart keeps the class in shadow.
+	w2.Observe(t.Context(), "o/r", []byte(looserDocs))
+	if s, err := w2.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live || !s.Classes["docs-links"].Class.Shadow {
+		t.Fatalf("after restart, relaxed file must stay in shadow: err=%v class=%+v", err, s.Classes["docs-links"])
+	}
+
+	// A comment-only edit changes the file hash but does not tighten docs-links: stays demoted.
+	w2.Observe(t.Context(), "o/r", []byte("# comment\n"+looserDocs))
+	if s, err := w2.Authority("o/r"); err != nil || s.Classes["docs-links"].Class.Live {
+		t.Fatalf("comment-only edit must not lift demotion: err=%v class=%+v", err, s.Classes["docs-links"])
+	}
+
+	// Tightening the relaxed class in a new file lifts the demotion and clears the gauge.
+	w2.Observe(t.Context(), "o/r", []byte(liveDocs))
+	if s, err := w2.Authority("o/r"); err != nil || !s.Classes["docs-links"].Class.Live {
+		t.Fatalf("tightening must lift demotion: err=%v class=%+v", err, s.Classes["docs-links"])
+	}
+	if got := w2.Demotions("o/r"); len(got) != 0 {
+		t.Fatalf("expected no remaining demotions, got %+v", got)
+	}
+	if len(r2.demoted) != 2 || r2.demoted[1] != "docs-links:0" {
+		t.Fatalf("expected docs-links:0 gauge after lift, got %v", r2.demoted)
+	}
+	if kicks2 != 1 {
+		t.Fatalf("expected 1 OnDemotionChange kick on lift, got %d", kicks2)
+	}
+}
+
+// D10: explicitly lifting a demotion (e.g. promotion PR) or switching the class to shadow clears it.
+func TestDemotionLiftsOnShadowOrExplicitLift(t *testing.T) {
+	w, r, _ := authorityRig()
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	w.Observe(t.Context(), "o/r", []byte(looserDocs))
+	if len(w.Demotions("o/r")) != 1 {
+		t.Fatalf("expected demoted")
+	}
+	w.LiftDemotion(t.Context(), "o/r", "docs-links")
+	if len(w.Demotions("o/r")) != 0 {
+		t.Fatalf("expected LiftDemotion to clear demotion")
+	}
+	if len(r.demoted) != 2 || r.demoted[1] != "docs-links:0" {
+		t.Fatalf("expected docs-links:0 after LiftDemotion, got %v", r.demoted)
+	}
+
+	// Re-demote, then switch the file to mode: shadow.
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	w.Observe(t.Context(), "o/r", []byte(looserDocs))
+	shadowDocs := "factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: shadow, maxModifiedLines: 50}\n  - {name: revert, mode: shadow}\n"
+	w.Observe(t.Context(), "o/r", []byte(shadowDocs))
+	if len(w.Demotions("o/r")) != 0 {
+		t.Fatalf("expected shadow mode to clear demotion, got %+v", w.Demotions("o/r"))
 	}
 }

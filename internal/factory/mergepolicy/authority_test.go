@@ -94,8 +94,8 @@ func TestClassesPauseWhileThePolicyGivesNoAuthority(t *testing.T) {
 	}
 }
 
-// MP8: a valid file relaxing a live class runs that class in shadow, a tightening keeps it live,
-// and both are counted. The demotion holds until the process restarts.
+// MP8, D10: a valid file relaxing a live class runs that class in shadow, a tightening keeps it
+// live, and both are counted. A non-tightening edit keeps the demotion; a tightening lifts it.
 func TestARelaxationReturnsTheClassToShadow(t *testing.T) {
 	w, r, _ := authorityRig()
 	w.Observe(t.Context(), "o/r", []byte(liveDocs))
@@ -120,9 +120,13 @@ func TestARelaxationReturnsTheClassToShadow(t *testing.T) {
 	if cl, _ := w.Classes("o/r"); cl["docs-links"].Live {
 		t.Fatal("every reader sees the demotion")
 	}
-	w.Observe(t.Context(), "o/r", []byte(liveDocs)) // tighter than the relaxed file, still demoted
+	w.Observe(t.Context(), "o/r", []byte("# still relaxed\n"+looserDocs))
 	if s, _ := w.Authority("o/r"); s.Classes["docs-links"].Class.Live {
-		t.Fatal("a demotion is not undone by the next file")
+		t.Fatal("a non-tightening edit must not lift a demotion")
+	}
+	w.Observe(t.Context(), "o/r", []byte(liveDocs)) // tighter than the relaxed file: lifts demotion
+	if s, _ := w.Authority("o/r"); !s.Classes["docs-links"].Class.Live {
+		t.Fatal("a tightening of the relaxed file lifts the demotion")
 	}
 	if want := []string{"docs-links tightening", "docs-links relaxation", "docs-links tightening"}; !slices.Equal(r.changes, want) {
 		t.Fatalf("%q", r.changes)

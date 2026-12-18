@@ -517,7 +517,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	var snapshots func(string) (mergepolicy.Snapshot, bool)
 	var authority func(string) (mergepolicy.Snapshot, error)
 	if cfg.PolicyManagement.Reads() {
-		w := &mergepolicy.Watch{Cfg: live, Metrics: m, Log: log, Now: time.Now, Stale: fenceStale}
+		w := &mergepolicy.Watch{Cfg: live, Metrics: m, Log: log, Now: time.Now, Stale: fenceStale, OnDemotionChange: statusWriter.Kick}
+		seedDemotionsFromRepositories(ctx, mgr.GetAPIReader(), ns, w, log)
 		policyWatch = w
 		fenced.OnFile = w.Observe
 		if cfg.PolicyManagement.Simulates() {
@@ -812,7 +813,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return policyWatch.Snapshot(repo)
 		}
-		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge}
+		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally}
 		apiSrv.Editor = policyEditor{Service: &policyview.Service{Cfg: live, Reports: ev, Namespace: ns, Comments: func(repo string) (policyview.CommentReader, bool) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {

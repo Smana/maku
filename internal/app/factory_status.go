@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -41,6 +43,7 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 		}
 		if w := watch(); w != nil {
 			in.Snapshot = w.Snapshot
+			in.Demoted = w.Demotions
 		}
 		if routineState != nil {
 			states, err := routineState.List(ctx)
@@ -64,6 +67,33 @@ func factoryStatusInputs(ns string, src *configsource.Source, c client.Reader, c
 		}
 		in.Stopped = stopped
 		return in
+	}
+}
+
+// seedDemotionsFromRepositories restores persisted demotions from Repository.status.classes[]
+// at startup so a factory restart does not silently lift a relaxation demotion.
+func seedDemotionsFromRepositories(ctx context.Context, r client.Reader, ns string, w *mergepolicy.Watch, log *slog.Logger) {
+	if r == nil || w == nil {
+		return
+	}
+	var repos factoryv1.RepositoryList
+	if err := r.List(ctx, &repos, client.InNamespace(ns)); err != nil {
+		if !apimeta.IsNoMatchError(err) && !apierrors.IsNotFound(err) && log != nil {
+			log.Warn("policy watch: repositories not read for demotion restore", "error", err)
+		}
+		return
+	}
+	for i := range repos.Items {
+		repo := &repos.Items[i]
+		demoted := map[string]string{}
+		for _, c := range repo.Status.Classes {
+			if c.DemotedHash != "" {
+				demoted[c.Name] = c.DemotedHash
+			}
+		}
+		if len(demoted) > 0 {
+			w.SeedDemotions(ctx, repo.Spec.Repository, demoted)
+		}
 	}
 }
 

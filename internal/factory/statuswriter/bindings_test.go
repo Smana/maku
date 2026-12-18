@@ -166,3 +166,39 @@ func TestDesiredPolicyLiveCountNeedsServed(t *testing.T) {
 		t.Fatalf("liveCount %d, want 1", p.LiveCount)
 	}
 }
+
+// D10: a cut-over repository's demoted live class is written to Repository.status.classes[] with
+// servedMode=shadow, reason=relaxed and demotedHash so restarts keep the demotion.
+func TestDesiredPersistsDemotedClass(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	c := cfg(config.Repository{
+		Name:           repo,
+		ClassAuthority: config.ClassAuthorityRepository,
+		Classes:        map[string]config.Class{"docs-links": {Shadow: true}},
+	})
+	c.PolicyManagement = config.PolicyManagement{Stage: config.StageManage}
+	in := Inputs{
+		Config:   c,
+		GitHubUp: true,
+		Outcomes: []configsource.Outcome{
+			{Kind: resources.KindRepository, Name: "cloud-native-ref", Repository: repo, ObservedGeneration: 1, ServedGeneration: 1, Accepted: true},
+		},
+		Demoted: func(r string) map[string]mergepolicy.Demotion {
+			if r != repo {
+				return nil
+			}
+			return map[string]mergepolicy.Demotion{
+				"docs-links": {Hash: "abc123", Why: []string{"maxModifiedLines raised or removed"}},
+			}
+		},
+	}
+	r := repoObj("cloud-native-ref", repo, 1)
+	r.Spec.ClassAuthority = config.ClassAuthorityRepository
+	out := Desired(in, nil, []v1alpha1.Repository{r}, nil, nil, now)
+	st := out.Repositories["cloud-native-ref"]
+	b := binding(t, st, "docs-links")
+	if b.Mode != config.ModeLive || b.ServedMode != config.ModeShadow || b.Reason != "relaxed" ||
+		b.DemotedHash != "abc123" || !b.Accepted || !strings.Contains(b.Message, "maxModifiedLines") {
+		t.Fatalf("unexpected demoted BindingStatus: %+v", b)
+	}
+}

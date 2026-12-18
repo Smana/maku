@@ -20,6 +20,9 @@ type Refresher struct {
 	Every time.Duration
 	// OnAge records a repository's evidence age after each tick; nil records nothing.
 	OnAge func(ctx context.Context, repository string, age time.Duration)
+	// OnShadowTally records each class's shadow tally counts (clean, changed, reverted) after
+	// each tick; nil records nothing.
+	OnShadowTally func(ctx context.Context, repository, class, result string, n int)
 }
 
 // NeedLeaderElection is true: one replica's reads are enough to bound GitHub.
@@ -40,7 +43,7 @@ func (r *Refresher) Start(ctx context.Context) error {
 }
 
 // Tick reads the due owned repositories at once, each under the Service's deadline, then records
-// their ages. A failure is the Service's to log.
+// their ages and shadow tallies. A failure is the Service's to log.
 func (r *Refresher) Tick(ctx context.Context) {
 	var owned []string
 	for _, rc := range r.Service.Cfg.Current().Repos() {
@@ -55,13 +58,24 @@ func (r *Refresher) Tick(ctx context.Context) {
 		}
 	}
 	wg.Wait()
-	if r.OnAge == nil {
+	if r.OnAge == nil && r.OnShadowTally == nil {
 		return
 	}
 	now := r.Service.Now()
 	for _, name := range owned {
-		if at, ok := r.Service.evidenceAt(name); ok {
+		at, classes, ok := r.Service.evidenceSnapshot(name)
+		if !ok {
+			continue
+		}
+		if r.OnAge != nil {
 			r.OnAge(ctx, name, now.Sub(at))
+		}
+		if r.OnShadowTally != nil {
+			for class, ev := range classes {
+				r.OnShadowTally(ctx, name, class, "clean", ev.Shadow.MergedUnchanged)
+				r.OnShadowTally(ctx, name, class, "changed", ev.Shadow.Changed)
+				r.OnShadowTally(ctx, name, class, "reverted", ev.Shadow.Reverted)
+			}
 		}
 	}
 }
