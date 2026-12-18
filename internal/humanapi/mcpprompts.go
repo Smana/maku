@@ -60,8 +60,8 @@ const promptVoice = "Every Maku tool answers with a block written for the develo
 // and starts the work.
 func handoffText(what string) string {
 	return "A short, concrete request: call `" + mcpwire.Handoff + "` at once with the developer's words, " + orElse(what, "the work we just discussed") +
-		", word for word, as `text`, and no other argument. Never reword or shorten them. " +
-		"Read no file and run no command first, git included: Maku reads the repository from the workspace. Never write the plan yourself. " +
+		", word for word, as `text`. Never reword or shorten them. " +
+		"Read no file first. Also pass `repository` (`owner/name`): the one the developer named, else the one `git remote get-url origin` prints. Never write the plan yourself. " +
 		"An existing spec or design, or a multi-file feature: read the spec or the relevant files, settle blocking gaps one question at a time, " +
 		"compile 1 to 5 CI-green PR slices in the Default Spec format, and call `" + mcpwire.Handoff + "` with `issues`. " +
 		promptVoice + " " +

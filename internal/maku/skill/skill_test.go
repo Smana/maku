@@ -243,8 +243,8 @@ func TestTheHandoffRulesAreSaidPlainly(t *testing.T) {
 	for name, text := range map[string]string{"SKILL.md": SkillText(t), "maku.md": string(makuCommand)} {
 		flat := strings.Join(strings.Fields(strings.ToLower(text)), " ")
 		for _, want := range []string{
-			"call `handoff` at once", "no other argument", // nothing before the first call
-			"read no file", "run no command first, git included", "maku reads the repository from the workspace",
+			"call `handoff` at once", "read no file first", // nothing before the first call
+			"pass `repository` (`owner/name`)", "git remote get-url origin",
 			"word for word", "never reword or shorten", // the developer's words
 			"do not answer it yourself", "do not add questions of your own", "accept the rest",
 			"two options",                                                                                       // a multiple-choice question: no option that can hold no answer
@@ -257,20 +257,33 @@ func TestTheHandoffRulesAreSaidPlainly(t *testing.T) {
 				t.Errorf("%s lacks %q", name, want)
 			}
 		}
+		if strings.Contains(flat, "the paths you read") {
+			t.Errorf("%s still says %q", name, "the paths you read")
+		}
 	}
 }
 
-// aws-0, 2026-11-19: told to pass the repository "from git remote get-url origin", OpenCode ran git
-// outside its workspace and stopped on a permission dialog, and every Claude Code handoff paid a
-// shell call first. The relay reads the workspace (#639), so neither text sends the agent to git or
-// to the files.
-func TestTheHandoffSendsNoOneToGitOrTheFiles(t *testing.T) {
-	for name, text := range map[string]string{"SKILL.md": SkillText(t), "maku.md": string(makuCommand)} {
-		flat := strings.Join(strings.Fields(text), " ")
-		for _, bad := range []string{"git remote", "the paths you read"} {
-			if strings.Contains(flat, bad) {
-				t.Errorf("%s still says %q", name, bad)
-			}
+// The skill reaches an agent that connected to the broker with no maku installed: it requires only
+// the MCP server and names the repository as an argument the agent passes.
+func TestTheSkillNeedsNoBinary(t *testing.T) {
+	text := SkillText(t)
+	fm := frontMatter(t, []byte(text))
+	compat, _ := fm["compatibility"].(string)
+	if strings.Contains(compat, "maku (logged in) on PATH") || !strings.Contains(compat, "maku MCP server") {
+		t.Errorf("compatibility = %q", compat)
+	}
+	flat := strings.Join(strings.Fields(text), " ")
+	for _, want := range []string{
+		"pass `repository` (`owner/name`)",
+		"No `maku` on this machine is needed",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+	for _, stale := range []string{"Maku reads the repository from the workspace", "is the whole setup"} {
+		if strings.Contains(flat, stale) {
+			t.Errorf("SKILL.md still says %q", stale)
 		}
 	}
 }

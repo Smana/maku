@@ -158,7 +158,7 @@ func TestHandoffPrompt(t *testing.T) {
 	f := flat(text)
 	for _, want := range []string{"fix the dead link", "`handoff`", "`start`", "one question", "accept the rest",
 		"never write the plan", "never apply a label", "`wait`", "their answer exactly as they typed it",
-		"at once", "no other argument", "run no command first", "a part addressed to you", "in the same turn", "never ask"} {
+		"at once", "read no file first", "pass `repository` (`owner/name`)", "a part addressed to you", "in the same turn", "never ask"} {
 		if !strings.Contains(f, want) {
 			t.Errorf("handoff lacks %q:\n%s", want, text)
 		}
@@ -251,8 +251,8 @@ func TestThePromptsSayTheSkillsSentences(t *testing.T) {
 	}
 	handOver := []string{
 		"a short, concrete request: call `handoff` at once with the developer's words,",
-		"word for word, as `text`, and no other argument. never reword or shorten them.",
-		"read no file and run no command first, git included: maku reads the repository from the workspace.",
+		"word for word, as `text`. never reword or shorten them.",
+		"read no file first. also pass `repository` (`owner/name`): the one the developer named, else the one `git remote get-url origin` prints.",
 		"never write the plan yourself.",
 		"read the spec or the relevant files, settle blocking gaps one question at a time, compile 1 to 5 ci-green pr slices in",
 		"and call `handoff` with `issues`",
