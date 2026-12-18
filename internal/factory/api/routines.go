@@ -406,29 +406,7 @@ func (s *Server) routineCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	allRepos := cfg.Repos()
-	canRead := make([]bool, len(allRepos))
-	var rg errgroup.Group
-	rg.SetLimit(repoCheckLimit)
-	for i := range allRepos {
-		name := allRepos[i].Name
-		rg.Go(func() error {
-			if can, err := s.reads(r.Context(), p, name); err == nil && can {
-				canRead[i] = true
-			}
-			return nil
-		})
-	}
-	_ = rg.Wait()
-	var readableRepos []config.Repository
-	for i, rc := range allRepos {
-		if canRead[i] {
-			readableRepos = append(readableRepos, rc)
-		}
-	}
-	slices.SortFunc(readableRepos, func(a, b config.Repository) int {
-		return cmp.Compare(a.Name, b.Name)
-	})
+	readableRepos := s.readableRepoList(r.Context(), cfg, p)
 
 	canWrites := make([]bool, len(readableRepos))
 	var wg errgroup.Group
@@ -463,21 +441,7 @@ func (s *Server) routineCatalog(w http.ResponseWriter, r *http.Request) {
 	for _, name := range slices.Sorted(maps.Keys(cfg.ServedRoutines)) {
 		sr := cfg.ServedRoutines[name]
 		item := catalogRoutineFromSpec(name, sr)
-		for i := range readableRepos {
-			rc := &readableRepos[i]
-			rr, _, bound := findRoutineEntry(cfg, rc, name)
-			if !bound {
-				continue
-			}
-			st := states[strings.ToLower(rc.Name)][name]
-			paused := rr.Paused || st.Paused || st.BreakerState == upkeep.BreakerPaused
-			item.Consumers = append(item.Consumers, CatalogConsumer{
-				Repository: rc.Name,
-				Mode:       rr.Mode,
-				Paused:     paused,
-			})
-		}
-		item.ConsumerCount = len(item.Consumers)
+		item.setConsumers(cfg, readableRepos, states)
 		routines = append(routines, item)
 	}
 
@@ -489,6 +453,55 @@ func (s *Server) routineCatalog(w http.ResponseWriter, r *http.Request) {
 		UIWrite:        cfg.Routines.UIWrite,
 		UpkeepDailyUSD: float64(cfg.Budgets.DailyMicroUSD(config.PrincipalUpkeep)) / 1e6,
 	})
+}
+
+// readableRepoList is the configured repositories p reads, sorted by name.
+func (s *Server) readableRepoList(ctx context.Context, cfg *config.Config, p authn.Principal) []config.Repository {
+	all := cfg.Repos()
+	canRead := make([]bool, len(all))
+	var g errgroup.Group
+	g.SetLimit(repoCheckLimit)
+	for i := range all {
+		name := all[i].Name
+		g.Go(func() error {
+			if can, err := s.reads(ctx, p, name); err == nil && can {
+				canRead[i] = true
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	var out []config.Repository
+	for i, rc := range all {
+		if canRead[i] {
+			out = append(out, rc)
+		}
+	}
+	slices.SortFunc(out, func(a, b config.Repository) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// setConsumers fills c's consumers and their count: each of repos that binds c, paused when its
+// binding, its state or its breaker pauses it. The catalog and a routine's detail both count them
+// here, over the repositories the caller reads.
+func (c *CatalogRoutine) setConsumers(cfg *config.Config, repos []config.Repository, states map[string]map[string]upkeep.RoutineState) {
+	c.Consumers = []CatalogConsumer{}
+	for i := range repos {
+		rc := &repos[i]
+		rr, _, bound := findRoutineEntry(cfg, rc, c.Name)
+		if !bound {
+			continue
+		}
+		st := states[strings.ToLower(rc.Name)][c.Name]
+		c.Consumers = append(c.Consumers, CatalogConsumer{
+			Repository: rc.Name,
+			Mode:       rr.Mode,
+			Paused:     rr.Paused || st.Paused || st.BreakerState == upkeep.BreakerPaused,
+		})
+	}
+	c.ConsumerCount = len(c.Consumers)
 }
 
 func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
@@ -614,7 +627,18 @@ func (s *Server) getRoutine(w http.ResponseWriter, r *http.Request) {
 
 	var spec *CatalogRoutine
 	if sr, ok := cfg.ServedRoutines[name]; ok {
+		var states map[string]map[string]upkeep.RoutineState
+		if s.RoutineState != nil {
+			var err error
+			states, err = s.RoutineState.List(r.Context())
+			if err != nil {
+				s.log().WarnContext(r.Context(), "routine state list failed", "error", err)
+				refuse(w, http.StatusServiceUnavailable, "routine_state_unavailable")
+				return
+			}
+		}
 		cr := catalogRoutineFromSpec(name, sr)
+		cr.setConsumers(cfg, s.readableRepoList(r.Context(), cfg, p), states)
 		spec = &cr
 	}
 
