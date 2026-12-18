@@ -367,6 +367,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		mcpPromptsList(w, req, p)
 	case "prompts/get":
 		mcpPromptsGet(w, req, p)
+	case "skills/list":
+		s.mcpSkillsList(w, req, p)
+	case "skills/get":
+		s.mcpSkillsGet(w, req, p)
 	case "tasks/get", "tasks/result":
 		ctx, cancel := mcpContext(r)
 		defer cancel()

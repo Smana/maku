@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package humanapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/maku/skill"
+	"github.com/Smana/maku/internal/mcpwire"
+	"github.com/Smana/maku/internal/version"
+)
+
+// Skills over MCP (the io.modelcontextprotocol/skills extension, beta): /mcp serves the maku-handoff
+// skill embedded in this binary, so a client that connected with no maku installed reads the same
+// guidance maku setup writes, and one that matches this broker. The manifest is built per request
+// from the embedded files: nothing is cached, and nothing a caller sends chooses a file.
+
+// skillsExtension is the extension's identifier in a capabilities object.
+const skillsExtension = "io.modelcontextprotocol/skills"
+
+// skillResource is one file of a skill's manifest: the digest and the size are of the bytes
+// resources/read serves.
+type skillResource struct {
+	URI    string `json:"uri"`
+	Digest string `json:"digest"`
+	Size   int    `json:"size"`
+}
+
+// skillEntry is a skill as skills/list and skills/get answer it.
+type skillEntry struct {
+	URI         string          `json:"uri"`
+	FrontMatter map[string]any  `json:"frontmatter"`
+	Resources   []skillResource `json:"resources"`
+}
+
+// servedSkill is a skill as one request serves it: its entry, and its files by URI.
+type servedSkill struct {
+	entry skillEntry
+	data  map[string][]byte
+}
+
+// skillURI is the resource URI of the skill's file at path.
+func skillURI(path string) string { return "skill://" + skill.Name + "/" + path }
+
+// loadSkill is the embedded skill, stamped with this broker's version.
+func loadSkill() (servedSkill, error) {
+	files, err := skill.Files(version.Version)
+	if err != nil {
+		return servedSkill{}, err
+	}
+	out := servedSkill{entry: skillEntry{URI: skillURI("SKILL.md"), Resources: []skillResource{}}, data: map[string][]byte{}}
+	for _, f := range files {
+		sum := sha256.Sum256(f.Data)
+		uri := skillURI(f.Path)
+		out.entry.Resources = append(out.entry.Resources, skillResource{URI: uri, Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: len(f.Data)})
+		out.data[uri] = f.Data
+	}
+	md, ok := out.data[out.entry.URI]
+	if !ok {
+		return servedSkill{}, errors.New("the embedded skill has no SKILL.md")
+	}
+	if out.entry.FrontMatter, err = skill.FrontMatter(md); err != nil {
+		return servedSkill{}, err
+	}
+	return out, nil
+}
+
+// skills is what p is served: the one skill for a human, none for a sponsored principal, which has
+// no developer to guide (as it has no prompt). false means the request was answered with an error.
+func (s *Server) skills(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) ([]servedSkill, bool) {
+	if p.Sponsored {
+		return nil, true
+	}
+	sk, err := loadSkill()
+	if err != nil {
+		s.log().Error("mcp skill unreadable", "err", err)
+		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InternalError, Message: "unavailable: try again later"})
+		return nil, false
+	}
+	return []servedSkill{sk}, true
+}
+
+// cacheable marks res as a complete result a client may keep as long as any list of /mcp, for this
+// caller only: what is listed depends on who asks. The extension requires the three fields, so they
+// are written on both generations, here and not by mcpwire.WriteList.
+func cacheable(res map[string]any) map[string]any {
+	res["resultType"], res["ttlMs"], res["cacheScope"] = "complete", mcpwire.ListTTLMs, "private"
+	return res
+}
+
+// uriParam is a request's params.uri; false means it was missing and the request was refused.
+func uriParam(w http.ResponseWriter, req mcpwire.Request, method string) (string, bool) {
+	var g struct {
+		URI string `json:"uri"`
+	}
+	if len(req.Params) == 0 || json.Unmarshal(req.Params, &g) != nil || g.URI == "" {
+		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: method + " takes {uri}"})
+		return "", false
+	}
+	return g.URI, true
+}
+
+// firstPage refuses a cursor: every list here fits one page, so no cursor was ever handed out.
+func firstPage(w http.ResponseWriter, req mcpwire.Request) bool {
+	var g struct {
+		Cursor string `json:"cursor"`
+	}
+	if (len(req.Params) > 0 && json.Unmarshal(req.Params, &g) != nil) || g.Cursor != "" {
+		mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "invalid cursor"})
+		return false
+	}
+	return true
+}
+
+// mcpSkillsList is skills/list: every skill the caller is served, each with its whole manifest.
+func (s *Server) mcpSkillsList(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
+	if !firstPage(w, req) {
+		return
+	}
+	served, ok := s.skills(w, req, p)
+	if !ok {
+		return
+	}
+	entries := []skillEntry{}
+	for _, sk := range served {
+		entries = append(entries, sk.entry)
+	}
+	mcpwire.Write(w, req.ID, cacheable(map[string]any{"skills": entries}), nil)
+}
+
+// mcpSkillsGet is skills/get: the entry of the skill whose SKILL.md is params.uri. A URI the caller
+// is not served is invalid params, whatever the reason: the answer never says a skill exists.
+func (s *Server) mcpSkillsGet(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
+	uri, ok := uriParam(w, req, "skills/get")
+	if !ok {
+		return
+	}
+	served, ok := s.skills(w, req, p)
+	if !ok {
+		return
+	}
+	for _, sk := range served {
+		if sk.entry.URI == uri {
+			mcpwire.Write(w, req.ID, cacheable(map[string]any{"skill": sk.entry}), nil)
+			return
+		}
+	}
+	mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "no such skill"})
+}
