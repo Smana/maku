@@ -96,7 +96,7 @@ func TestCompletionBashOffers(t *testing.T) {
 	}
 	for line, want := range map[string]string{
 		"maku pol":                          "policy",
-		"maku policy ":                      "list explain pause resume validate export check simulate diff",
+		"maku policy ":                      "init list explain pause resume validate export check simulate diff",
 		"maku plan ":                        "approve split revise",
 		"maku setup c":                      "claude codex cursor copilot",
 		"maku completion ":                  "bash zsh fish",

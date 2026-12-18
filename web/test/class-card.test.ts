@@ -86,6 +86,16 @@ describe("a class card", () => {
     expect(bar.getAttribute("aria-valuemax")).toBe("20");
     expect(bar.textContent).toContain("14 of 20 agreed to promote");
   });
+  it("shows promotion ETA at the last 28 days' pace, or zero-pace text", () => {
+    const withETA = evidenceBar(ev({ clean: 3, minimum: 5, pace: 4, etaWeeks: 2 }));
+    expect(withETA.querySelector(".evidence-count")?.textContent).toBe("3 of 5 agreed \u00b7 about 2 weeks at the last 28 days' pace");
+    const oneWeek = evidenceBar(ev({ clean: 4, minimum: 5, pace: 4, etaWeeks: 1 }));
+    expect(oneWeek.querySelector(".evidence-count")?.textContent).toBe("4 of 5 agreed \u00b7 about 1 week at the last 28 days' pace");
+    const stalled = evidenceBar(ev({ clean: 3, minimum: 5, pace: 0 }));
+    expect(stalled.querySelector(".evidence-count")?.textContent).toBe("3 of 5 agreed \u00b7 no agreed merge in 28 days");
+    const met = evidenceBar(ev({ clean: 5, minimum: 5, pace: 0, eligible: true, blockers: [] }));
+    expect(met.querySelector(".evidence-count")?.textContent).toBe("5 of 5 agreed to promote");
+  });
   it("counts the decisions recorded past the minimum, and never fills a blocked bar", () => {
     const past = evidenceBar(ev({ clean: 21, eligible: true, blockers: [] }));
     expect(past.querySelector(".evidence-count")?.textContent).toBe("20 of 20 agreed (21 recorded)");

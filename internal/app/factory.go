@@ -813,7 +813,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return policyWatch.Snapshot(repo)
 		}
-		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally}
+		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally, OnPromotionETA: m.PolicyPromotionETA}
 		apiSrv.Editor = policyEditor{Service: &policyview.Service{Cfg: live, Reports: ev, Namespace: ns, Comments: func(repo string) (policyview.CommentReader, bool) {
 			c, ok := conns.get(repo)
 			if !ok || c.gh == nil {

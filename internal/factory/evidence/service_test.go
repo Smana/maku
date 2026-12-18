@@ -441,11 +441,15 @@ func TestRefresherEmitsShadowTally(t *testing.T) {
 	}
 	s := service(src, func() time.Time { return now })
 	got := map[string]int{}
+	etas := map[string]int{}
 	r := &Refresher{
 		Service: s,
 		Owned:   func(repo string) bool { return repo == "Smana/cloud-native-ref" },
 		OnShadowTally: func(_ context.Context, repo, class, result string, n int) {
 			got[repo+"/"+class+"/"+result] = n
+		},
+		OnPromotionETA: func(_ context.Context, repo, class string, weeks int) {
+			etas[repo+"/"+class] = weeks
 		},
 	}
 	r.Tick(t.Context())
@@ -457,6 +461,37 @@ func TestRefresherEmitsShadowTally(t *testing.T) {
 		if got[k] != want {
 			t.Errorf("%s = %d, want %d (all: %v)", k, got[k], want, got)
 		}
+	}
+	// cleanPRs have zero MergedAt, so pace=0 and OnPromotionETA is not called.
+	if len(etas) != 0 {
+		t.Errorf("zero-pace ETA emitted %v, want none", etas)
+	}
+}
+
+// D14: the refresher emits promotion ETA weeks when pace > 0 and clean < minimum.
+func TestRefresherEmitsPromotionETA(t *testing.T) {
+	now := time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)
+	prs := cleanPRs(2)
+	prs[0].MergedAt = now.Add(-2 * 24 * time.Hour)
+	prs[1].MergedAt = now.Add(-5 * 24 * time.Hour)
+	src := &fakeSource{
+		file:   policyFile,
+		found:  true,
+		merged: map[string][]PR{"author:app/ogenki-agents": prs},
+	}
+	s := service(src, func() time.Time { return now })
+	etas := map[string]int{}
+	r := &Refresher{
+		Service: s,
+		Owned:   func(repo string) bool { return repo == "Smana/cloud-native-ref" },
+		OnPromotionETA: func(_ context.Context, repo, class string, weeks int) {
+			etas[repo+"/"+class] = weeks
+		},
+	}
+	r.Tick(t.Context())
+	// minimum=20, clean=2, pace=2 in 28d (0.5/week) => ceil(18 / 0.5) = 36 weeks.
+	if got := etas["Smana/cloud-native-ref/docs-links"]; got != 36 {
+		t.Fatalf("eta = %d, want 36 (all: %v)", got, etas)
 	}
 }
 

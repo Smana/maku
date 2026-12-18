@@ -49,9 +49,17 @@ export function evidenceBar(e: Evidence, eligible = e.eligible): HTMLElement {
   fill.style.width = `${Math.min(blocked ? 95 : 100, Math.round((100 * e.clean) / Math.max(1, e.minimum)))}%`;
   const track = el("span", undefined, "evidence-track");
   track.append(fill);
-  box.append(track, el("span", e.clean > e.minimum
-    ? `${e.minimum} of ${e.minimum} agreed (${e.clean} recorded)`
-    : `${e.clean} of ${e.minimum} agreed to promote`, "evidence-count"));
+  let countText: string;
+  if (e.clean > e.minimum) {
+    countText = `${e.minimum} of ${e.minimum} agreed (${e.clean} recorded)`;
+  } else if (e.clean < e.minimum && e.etaWeeks && e.etaWeeks > 0) {
+    countText = `${e.clean} of ${e.minimum} agreed \u00b7 about ${plural(e.etaWeeks, "week", "weeks")} at the last 28 days' pace`;
+  } else if (e.clean < e.minimum && e.pace === 0) {
+    countText = `${e.clean} of ${e.minimum} agreed \u00b7 no agreed merge in 28 days`;
+  } else {
+    countText = `${e.clean} of ${e.minimum} agreed to promote`;
+  }
+  box.append(track, el("span", countText, "evidence-count"));
   return box;
 }
 

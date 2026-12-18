@@ -157,7 +157,7 @@ func TestEligibility(t *testing.T) {
 		"everything short at once": {clean(3), OutcomeTally{Bad: 2}, nil, 20, false, []string{BlockBelowMinimum, BlockBadOutcome, BlockNoDrill}, DrillNone},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := Evaluate(tc.sh, tc.out, tc.reverts, repo, tc.min, false)
+			e := Evaluate(tc.sh, tc.out, tc.reverts, repo, tc.min, false, time.Time{})
 			if e.Eligible != tc.eligible || !slices.Equal(e.Blockers, tc.blockers) || e.Drill != tc.drill || e.Minimum != tc.min {
 				t.Fatalf("%+v", e)
 			}
@@ -168,12 +168,12 @@ func TestEligibility(t *testing.T) {
 // The widening ladder (MP7: 29/46/61) is reported, never acted on: each step tolerates one more
 // bad outcome among the mature, conclusive merges.
 func TestTheWideningLadder(t *testing.T) {
-	e := Evaluate(ShadowTally{}, OutcomeTally{Merges: 50, Mature: 47, Conclusive: 46, Inconclusive: 1, Bad: 1}, nil, repo, 20, false)
+	e := Evaluate(ShadowTally{}, OutcomeTally{Merges: 50, Mature: 47, Conclusive: 46, Inconclusive: 1, Bad: 1}, nil, repo, 20, false, time.Time{})
 	want := []Step{{Merges: 29, MaxBad: 0}, {Merges: 46, MaxBad: 1, Reached: true}, {Merges: 61, MaxBad: 2}}
 	if !slices.Equal(e.Ladder, want) || !e.Widen || e.Immature != 3 || e.Pending != 1 {
 		t.Fatalf("%+v", e)
 	}
-	if e := Evaluate(ShadowTally{}, OutcomeTally{Conclusive: 28}, nil, repo, 20, false); e.Widen || e.Ladder[0].Reached {
+	if e := Evaluate(ShadowTally{}, OutcomeTally{Conclusive: 28}, nil, repo, 20, false, time.Time{}); e.Widen || e.Ladder[0].Reached {
 		t.Fatalf("0 in 28 is not under 10%%: %+v", e)
 	}
 }
@@ -209,7 +209,7 @@ func TestShadowByGeneration(t *testing.T) {
 	if !slices.Equal(sh.ByGeneration, want) {
 		t.Fatalf("by generation %+v, want %+v", sh.ByGeneration, want)
 	}
-	if e := Evaluate(sh, OutcomeTally{}, nil, repo, 30, false); e.Clean != 32 {
+	if e := Evaluate(sh, OutcomeTally{}, nil, repo, 30, false, time.Time{}); e.Clean != 32 {
 		t.Fatalf("clean %d, want 32: promotion counts every shadow decision (Q6)", e.Clean)
 	}
 	// The script's fixture: #22's record is a bound class's (policygen=4 repogen=7), the rest before.
@@ -224,11 +224,11 @@ func TestShadowByGeneration(t *testing.T) {
 // blocked on one.
 func TestDrillIsPerRepository(t *testing.T) {
 	clean := ShadowTally{MergedUnchanged: 20, Judged: []int{21}}
-	e := Evaluate(clean, OutcomeTally{}, nil, repo, 20, true)
+	e := Evaluate(clean, OutcomeTally{}, nil, repo, 20, true, time.Time{})
 	if !e.Eligible || slices.Contains(e.Blockers, BlockNoDrill) || e.Drill != DrillPassed {
 		t.Fatalf("a drilled repository: %+v", e)
 	}
-	if e := Evaluate(clean, OutcomeTally{}, nil, repo, 20, false); e.Eligible || !slices.Equal(e.Blockers, []string{BlockNoDrill}) {
+	if e := Evaluate(clean, OutcomeTally{}, nil, repo, 20, false, time.Time{}); e.Eligible || !slices.Equal(e.Blockers, []string{BlockNoDrill}) {
 		t.Fatalf("no drill in the repository: %+v", e)
 	}
 	other := []Revert{{Body: "Reverts " + repo + "#99", Labels: []Label{{Name: "factory/drill"}}, State: "MERGED"},
@@ -272,8 +272,87 @@ func TestEvidenceCountsBothEras(t *testing.T) {
 	if sh.MergedUnchanged != 10 || sh.Changed != 0 || len(sh.Judged) != 10 {
 		t.Fatalf("ShadowTally = %+v, want MergedUnchanged=10 across both eras", sh)
 	}
-	if e := Evaluate(sh, OutcomeTally{}, nil, repo, 10, true); e.Clean != 10 || !e.Eligible {
+	if e := Evaluate(sh, OutcomeTally{}, nil, repo, 10, true, time.Time{}); e.Clean != 10 || !e.Eligible {
 		t.Fatalf("Evaluate = %+v, want Clean=10 and Eligible=true", e)
+	}
+}
+
+// D14: promotion pace counts agreed merges in the last 28 days and computes ceil((min-clean)/(pace/4)),
+// absent (0, omitted in JSON) when pace is zero or minimum is met.
+func TestPromotionPaceAndETA(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	daysAgo := func(d int) time.Time { return now.Add(-time.Duration(d) * 24 * time.Hour) }
+
+	cases := []struct {
+		name      string
+		clean     int
+		minimum   int
+		agreedAt  []time.Time
+		wantPace  int
+		wantWeeks int
+	}{
+		{
+			name:      "3 of 5 at 1/week (4 in 28d) -> 2 weeks",
+			clean:     3,
+			minimum:   5,
+			agreedAt:  []time.Time{daysAgo(1), daysAgo(7), daysAgo(14), daysAgo(28), daysAgo(29)},
+			wantPace:  4,
+			wantWeeks: 2,
+		},
+		{
+			name:      "fractional weeks round up (3 of 5 at 3 in 28d -> 3 weeks)",
+			clean:     3,
+			minimum:   5,
+			agreedAt:  []time.Time{daysAgo(2), daysAgo(10), daysAgo(20)},
+			wantPace:  3,
+			wantWeeks: 3,
+		},
+		{
+			name:      "4 of 5 at 4 in 28d -> 1 week",
+			clean:     4,
+			minimum:   5,
+			agreedAt:  []time.Time{daysAgo(1), daysAgo(5), daysAgo(12), daysAgo(25)},
+			wantPace:  4,
+			wantWeeks: 1,
+		},
+		{
+			name:      "zero pace -> no ETA",
+			clean:     3,
+			minimum:   5,
+			agreedAt:  []time.Time{daysAgo(29), daysAgo(45)},
+			wantPace:  0,
+			wantWeeks: 0,
+		},
+		{
+			name:      "already at minimum -> no ETA",
+			clean:     5,
+			minimum:   5,
+			agreedAt:  []time.Time{daysAgo(1), daysAgo(2), daysAgo(3), daysAgo(4)},
+			wantPace:  4,
+			wantWeeks: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sh := ShadowTally{MergedUnchanged: tc.clean, AgreedAt: tc.agreedAt}
+			e := Evaluate(sh, OutcomeTally{}, nil, repo, tc.minimum, false, now)
+			if e.Pace != tc.wantPace || e.ETAWeeks != tc.wantWeeks {
+				t.Fatalf("got pace=%d etaWeeks=%d, want pace=%d etaWeeks=%d", e.Pace, e.ETAWeeks, tc.wantPace, tc.wantWeeks)
+			}
+			raw, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire map[string]any
+			if err := json.Unmarshal(raw, &wire); err != nil {
+				t.Fatal(err)
+			}
+			_, hasETA := wire["etaWeeks"]
+			if hasETA != (tc.wantWeeks > 0) {
+				t.Fatalf("wire etaWeeks present=%v, want %v (json: %s)", hasETA, tc.wantWeeks > 0, raw)
+			}
+		})
 	}
 }
 

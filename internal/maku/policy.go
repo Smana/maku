@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/policyview"
 	"github.com/Smana/maku/internal/factory/promote"
@@ -50,6 +51,17 @@ func (c Client) PolicyBacktest(ctx context.Context, repository, file, since stri
 	var out policyview.Backtest
 	path := "/api/policy/repositories/" + policyRepositoryPath(repository) + "/backtest"
 	body, err := json.Marshal(map[string]any{"kind": "file", "file": file, "since": since})
+	if err != nil {
+		return out, err
+	}
+	return out, c.policyPost(ctx, path, body, &out)
+}
+
+// PolicyBacktestBindings replays a binding set through the broker.
+func (c Client) PolicyBacktestBindings(ctx context.Context, repository string, bindings []config.Binding, since string) (policyview.Backtest, error) {
+	var out policyview.Backtest
+	path := "/api/policy/repositories/" + policyRepositoryPath(repository) + "/backtest"
+	body, err := json.Marshal(map[string]any{"kind": "binding", "bindings": bindings, "since": since})
 	if err != nil {
 		return out, err
 	}

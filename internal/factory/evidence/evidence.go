@@ -219,6 +219,8 @@ type ShadowTally struct {
 	// Judged and Drilled are the pull request numbers, for the drill check.
 	Judged  []int `json:"-"`
 	Drilled []int `json:"-"`
+	// AgreedAt are the merge timestamps of MergedUnchanged pull requests, for promotion pace.
+	AgreedAt []time.Time `json:"-"`
 }
 
 // GenerationCount is one policy generation's share of the shadow decisions, or, Before, the share
@@ -349,6 +351,9 @@ func shadow(prs []PR, reverts []Revert, class, repo string, l Logins, version po
 			t.MergedUnchanged++
 			r.MergedUnchanged++
 			bucket(gens, marker).MergedUnchanged++
+			if !p.MergedAt.IsZero() {
+				t.AgreedAt = append(t.AgreedAt, p.MergedAt)
+			}
 		default:
 			t.Changed++
 			r.Changed++
@@ -538,6 +543,9 @@ type Step struct {
 	Reached bool `json:"reached"`
 }
 
+// PaceWindow is the lookback window over which agreed merges are counted to estimate promotion ETA.
+const PaceWindow = 28 * 24 * time.Hour
+
 // Evidence is a class's promotion evidence and MP7's verdict on it.
 type Evidence struct {
 	Shadow   ShadowTally  `json:"shadow"`
@@ -557,6 +565,10 @@ type Evidence struct {
 	Minimum  int      `json:"minimum"`
 	Eligible bool     `json:"eligible"`
 	Blockers []string `json:"blockers,omitempty"`
+	// Pace is the agreed merges in the last 28 days (PaceWindow). ETAWeeks is
+	// ceil((Minimum - Clean) / (Pace / 4)), absent (0) when Pace is zero or Minimum is met.
+	Pace     int `json:"pace"`
+	ETAWeeks int `json:"etaWeeks,omitempty"`
 }
 
 // RepoDrilled reports whether a factory/drill revert of one of repo's pull requests merged: the
@@ -569,11 +581,23 @@ func RepoDrilled(reverts []Revert, repo string) bool {
 
 // Evaluate is MP7 on one class: eligible with at least minimum clean decisions, no bad mature
 // outcome, and a passed drill: on one of its pull requests, or, repoDrilled, on any of the
-// repository's (RepoDrilled).
-func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool) Evidence {
+// repository's (RepoDrilled). now is the clock for the 28-day promotion pace and ETA.
+func Evaluate(sh ShadowTally, out OutcomeTally, reverts []Revert, repo string, minimum int, repoDrilled bool, now time.Time) Evidence {
 	e := Evidence{Shadow: sh, Outcomes: out, Clean: sh.MergedUnchanged, Bad: out.Bad,
 		Immature: out.Merges - out.Mature, Pending: out.Inconclusive,
 		Bound: UpperBound(out.Bad, out.Conclusive), Budget: Budget, Minimum: minimum, Drill: DrillNone}
+	if !now.IsZero() {
+		cutoff := now.Add(-PaceWindow)
+		for _, at := range sh.AgreedAt {
+			if !at.IsZero() && !at.Before(cutoff) && !at.After(now) {
+				e.Pace++
+			}
+		}
+		if e.Clean < minimum && e.Pace > 0 {
+			weeklyPace := float64(e.Pace) / (PaceWindow.Hours() / (7 * 24))
+			e.ETAWeeks = int(math.Ceil(float64(minimum-e.Clean) / weeklyPace))
+		}
+	}
 	e.Widen = e.Bound < Budget
 	for i, n := range []int{29, 46, 61} {
 		e.Ladder = append(e.Ladder, Step{Merges: n, MaxBad: i, Reached: out.Conclusive >= n && out.Bad <= i})

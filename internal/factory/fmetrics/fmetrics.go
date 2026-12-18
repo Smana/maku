@@ -310,6 +310,7 @@ type Set struct {
 	policyDivergence       metric.Int64Gauge
 	policyDemoted          metric.Int64Gauge
 	policyShadowTally      metric.Int64Gauge
+	policyPromotionETA     metric.Int64Gauge
 	policyDual             metric.Int64Counter
 	grantsActive           metric.Int64Gauge
 	evidenceAge            metric.Float64Gauge
@@ -735,6 +736,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.policyShadowTally, err = meter.Int64Gauge("agent_factory_policy_shadow_tally",
 		metric.WithDescription("Shadow merge-policy tally as the leader's evidence refresher last counted it, by repository, class and result (clean, changed, reverted)."))
 	check(err)
+	s.policyPromotionETA, err = meter.Int64Gauge("agent_factory_policy_promotion_eta_weeks",
+		metric.WithDescription("Estimated weeks until a shadow merge-policy class reaches its agreed-decision minimum at the last 28 days' pace, by repository and class. Absent when pace is zero or the minimum is met."))
+	check(err)
 	s.policyChanges, err = meter.Int64Counter("agent_factory_policy_changes_total",
 		metric.WithDescription("Structural changes of a cut-over repository's merge policy, by class: tightening, or relaxation, which runs a live class in shadow (stage 4, MP8)."))
 	check(err)
@@ -1021,6 +1025,17 @@ func (s *Set) PolicyShadowTally(ctx context.Context, repository, class, result s
 		attribute.String("repository", s.repository(repository)),
 		attribute.String("class", class),
 		attribute.String("result", result)))
+}
+
+// PolicyPromotionETA records one class's estimated weeks to promotion; non-positive values are
+// not recorded so zero-pace or met-minimum classes stay absent.
+func (s *Set) PolicyPromotionETA(ctx context.Context, repository, class string, weeks int) {
+	if s == nil || weeks <= 0 {
+		return
+	}
+	s.policyPromotionETA.Record(ctx, int64(weeks), metric.WithAttributes(
+		attribute.String("repository", s.repository(repository)),
+		attribute.String("class", class)))
 }
 
 // PolicyEvidenceAge records the age of repository's promotion evidence.
