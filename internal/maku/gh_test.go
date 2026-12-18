@@ -3,12 +3,8 @@
 package maku
 
 import (
-	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -88,19 +84,6 @@ func TestGHCallsTimeOut(t *testing.T) {
 	}
 }
 
-// The command quotes what the draft holds: a title with a quote, a body that holds the heredoc's end.
-func TestFallbackCommandQuoting(t *testing.T) {
-	cmd := fallbackCommand(draftShape{Repo: "Smana/a", Title: "fix: it's $(bad)", Body: "x\nBODY_EOF\ny"})
-	if !strings.Contains(cmd, `--title='fix: it'\''s $(bad)'`) || strings.Count(cmd, "\nBODY_EOF\n") != 1 && !strings.Contains(cmd, "BODY_EOF_1") {
-		t.Fatalf("%s", cmd)
-	}
-	if strings.Contains(cmd, "--add-label") {
-		t.Fatalf("filed only: %s", cmd)
-	}
-}
-
-// fakeBrokerServer is the broker's /mcp as issue_file calls it: the plan_check answers are the
-
 func TestLabelArgsNeverAShell(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + filepath.Join(dir, "args") + "\n"
@@ -115,53 +98,6 @@ func TestLabelArgsNeverAShell(t *testing.T) {
 	if string(args) != "api\n-X\nPOST\nrepos/Smana/a/issues/7/labels\n-f\nlabels[]=class:docs-links; rm -rf /\n" {
 		t.Fatalf("%q", args)
 	}
-}
-
-// O1: the form shows the class, the factory's choice of profile and the merge words, then the
-
-// withFile files through f.
-func withFile(f IssueFiler) func(*Relay) { return func(r *Relay) { r.File = f } }
-
-// filing records what the relay asked gh to file.
-type filing struct {
-	mu    sync.Mutex
-	calls []string
-	url   string // what gh prints; empty is an issue of Smana/a
-}
-
-func (f *filing) file(_ context.Context, repo, title, body string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, repo+"|"+title+"|"+body)
-	if f.url != "" {
-		return f.url, nil
-	}
-	return "https://github.com/Smana/a/issues/7", nil
-}
-
-// labeling records what the relay asked gh to label.
-type labeling struct {
-	mu    sync.Mutex
-	calls []string
-	err   error
-}
-
-func (l *labeling) label(_ context.Context, repo string, issue int, label string) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.calls = append(l.calls, fmt.Sprintf("%s#%d+%s", repo, issue, label))
-	return l.err
-}
-
-// startSession opens a relay whose client can ask, with the fake gh runners and a short room wait.
-func startSession(t *testing.T, b *mcpBroker, f *filing, l *labeling, wait time.Duration) session {
-	t.Helper()
-	s := relayTo(t, b, tok, withFile(f.file), func(r *Relay) {
-		r.Label, r.RoomWait = l.label, wait
-		r.After = func(time.Duration) <-chan time.Time { return time.After(5 * time.Millisecond) }
-	})
-	s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{}}})
-	return s
 }
 
 // D10: the approval is the developer's own, of the exact head they were shown, each value its own

@@ -19,6 +19,19 @@ import (
 // noToken is a developer whose login expired: the token file is gone, or its refresh was refused.
 func noToken(context.Context) (string, error) { return "", errors.New("refresh failed") }
 
+func texts(t *testing.T, res map[string]any) []string {
+	t.Helper()
+	result, ok := res["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("no result: %v", res)
+	}
+	var out []string
+	for _, c := range result["content"].([]any) {
+		out = append(out, fmt.Sprint(c.(map[string]any)["text"]))
+	}
+	return out
+}
+
 // setStatus makes the broker refuse every later request with status; 0 lets it answer again.
 func (b *mcpBroker) setStatus(status int) {
 	b.mu.Lock()
@@ -205,7 +218,7 @@ func TestTheToolListSurvivesTheBroker(t *testing.T) {
 		b.status = http.StatusUnauthorized
 		s := relayTo(t, b, tok, func(r *Relay) { r.Dir = t.TempDir() })
 		res := s.request(t, 1, "tools/list", nil)
-		if got := toolNamesOf(t, res); got != "handoff,start,inbox,task,wait,answer,cancel" {
+		if got := toolNamesOf(t, res); got != "start,wait,answer,cancel,task,inbox,handoff" {
 			t.Fatalf("tools %s", got)
 		}
 		for _, raw := range res["result"].(map[string]any)["tools"].([]any) {
@@ -238,7 +251,7 @@ func TestTheToolListSurvivesTheBroker(t *testing.T) {
 		b := newMCPBroker(t)
 		b.status = http.StatusBadGateway
 		s := relayTo(t, b, tok, func(r *Relay) { r.Dir = dir })
-		if got := toolNamesOf(t, s.request(t, 1, "tools/list", nil)); !strings.HasPrefix(got, "handoff,start,inbox") {
+		if got := toolNamesOf(t, s.request(t, 1, "tools/list", nil)); !strings.HasPrefix(got, "start,wait,answer") {
 			t.Fatalf("tools %s", got)
 		}
 	})

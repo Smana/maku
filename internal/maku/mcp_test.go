@@ -278,35 +278,6 @@ func TestRelayPostsNotificationsInOrder(t *testing.T) {
 	}
 }
 
-// F5: the relay blocks tasks/result for the client, polling tasks/get first.
-func TestRelayBlocksTasksResult(t *testing.T) {
-	b := newMCPBroker(t)
-	b.polls = 2
-	s := relayTo(t, b, tok)
-	if res := s.request(t, 1, "tasks/result", map[string]any{"taskId": "tail.x"}); fmt.Sprint(res["result"]) != "map[content:[map[text:page type:text]]]" {
-		t.Fatalf("%v", res)
-	}
-	if methods, _ := b.seen(); strings.Join(methods, ",") != "tasks/get,tasks/get,tasks/get,tasks/result" {
-		t.Fatalf("methods %v", methods)
-	}
-}
-
-// A broker that never reports a terminal status cannot hold a tasks/result call past its bound.
-func TestRelayBoundsTasksResult(t *testing.T) {
-	old := taskResultWait
-	taskResultWait = 100 * time.Millisecond
-	t.Cleanup(func() { taskResultWait = old })
-	b := newMCPBroker(t)
-	b.polls = 1 << 30
-	s := relayTo(t, b, tok, func(r *Relay) {
-		r.After = func(time.Duration) <-chan time.Time { return time.After(10 * time.Millisecond) }
-	})
-	res := s.request(t, 1, "tasks/result", map[string]any{"taskId": "tail.x"})
-	if res["error"] == nil {
-		t.Fatalf("an unbounded wait ended without an error: %v", res)
-	}
-}
-
 // One refresh for a burst of requests: a refresh token the issuer rotates is spent once.
 func TestSharedTokenRefreshesOnce(t *testing.T) {
 	var mu sync.Mutex
@@ -394,8 +365,8 @@ func TestRelayReadsElicitationModes(t *testing.T) {
 			defer r.mu.Unlock()
 			raw, _ := json.Marshal(tc.caps["elicitation"])
 			forms, urls := elicitationModes(raw)
-			if r.forms != tc.forms || forms != tc.forms || urls != tc.urls || r.roots != (name == "with roots") {
-				t.Fatalf("forms=%v/%v urls=%v roots=%v", r.forms, forms, urls, r.roots)
+			if forms != tc.forms || urls != tc.urls || r.urls != tc.urls {
+				t.Fatalf("forms=%v urls=%v/%v", forms, urls, r.urls)
 			}
 		})
 	}
@@ -425,54 +396,6 @@ func TestRelayCancelsALocalTool(t *testing.T) {
 	methods, _ := b.seen()
 	if strings.Join(methods, ",") != "notifications/initialized,tools/list" {
 		t.Fatalf("the broker saw %v", methods)
-	}
-}
-
-func TestRelayRendersForAnOlderBroker(t *testing.T) {
-	b := newMCPBroker(t)
-	b.roomText = `{"room":"r1","url":"https://rooms.example/r/r1"}`
-	s := relayTo(t, b, tok)
-	res := s.request(t, 1, "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": "aaaaaaaa"}})["result"].(map[string]any)
-	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-	if strings.HasPrefix(text, "{") || !strings.Contains(text, "r1") {
-		t.Fatalf("the card, not the JSON: %q", text)
-	}
-	if sc := fmt.Sprint(res["structuredContent"]); sc != "map[room:r1 url:https://rooms.example/r/r1]" {
-		t.Fatalf("structuredContent is the broker's: %s", sc)
-	}
-}
-
-func TestRelayPassesANewBrokersView(t *testing.T) {
-	b := newMCPBroker(t)
-	b.roomText = "# r1 <b>card</b>\n\n| x |"
-	s := relayTo(t, b, tok)
-	res := s.request(t, 1, "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": "aaaaaaaa"}})["result"].(map[string]any)
-	if text := res["content"].([]any)[0].(map[string]any)["text"]; text != b.roomText {
-		t.Fatalf("%q", text)
-	}
-}
-
-func TestRelayListsLocalTools(t *testing.T) {
-	s := relayTo(t, newMCPBroker(t), tok, func(r *Relay) { r.Advanced = true })
-	var names []string
-	for _, tl := range s.request(t, 1, "tools/list", nil)["result"].(map[string]any)["tools"].([]any) {
-		names = append(names, tl.(map[string]any)["name"].(string))
-	}
-	if got := strings.Join(names, ","); got != "start,task,wait,answer,cancel,room_checkout,coordination_checkout,coordination_open" {
-		t.Fatalf("%s", got)
-	}
-}
-
-func TestRelayProgressNeedsAToken(t *testing.T) {
-	var out strings.Builder
-	r := &Relay{out: &out}
-	r.progress(nil, 1, 2, "no token")
-	if out.Len() != 0 {
-		t.Fatalf("%q", out.String())
-	}
-	r.progress(json.RawMessage(`"p1"`), 1, 2, "half")
-	if !strings.Contains(out.String(), `"notifications/progress"`) || !strings.Contains(out.String(), `"progressToken":"p1"`) {
-		t.Fatalf("%q", out.String())
 	}
 }
 
@@ -638,55 +561,6 @@ func TestRelayCancelNormalisesTheId(t *testing.T) {
 	<-b.ended
 	if res := s.request(t, 9, "tools/list", nil); res["id"] != 9.0 {
 		t.Fatalf("%v", res)
-	}
-}
-
-// viewed renders only a payload it can trust, and touches nothing else.
-func TestViewedKeepsWhatItCannotRender(t *testing.T) {
-	mk := func(isErr bool, sc string, extra string) json.RawMessage {
-		s := `{"content":[{"type":"text","text":"{\"room\":\"r1\"}"}` + extra + `]`
-		if sc != "" {
-			s += `,"structuredContent":` + sc
-		}
-		if isErr {
-			s += `,"isError":true`
-		}
-		return json.RawMessage(s + `}`)
-	}
-	for name, tc := range map[string]struct {
-		tool string
-		res  json.RawMessage
-		same bool
-	}{
-		"null":        {"task", mk(false, "null", ""), true},
-		"absent":      {"task", mk(false, "", ""), true},
-		"empty":       {"task", mk(false, "{}", ""), true},
-		"wrong shape": {"task", mk(false, `[1]`, ""), true},
-		"list no key": {"rooms_list", mk(false, `{"x":1}`, ""), true},
-		"is error":    {"task", mk(true, `{"room":"r1"}`, ""), true},
-		"renders":     {"task", mk(false, `{"room":"r1"}`, ""), false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got := viewed(tc.tool, tc.res, "https://rooms.example", time.Now())
-			if (string(got) == string(tc.res)) != tc.same {
-				t.Fatalf("same=%v: %s", tc.same, got)
-			}
-		})
-	}
-	t.Run("keeps the other content", func(t *testing.T) {
-		got := viewed("task", mk(false, `{"room":"r1"}`, `,{"type":"text","text":"second"}`), "", time.Now())
-		if !strings.Contains(string(got), `"second"`) {
-			t.Fatalf("%s", got)
-		}
-	})
-}
-
-func TestRelayProgressOmitsAnUnknownTotal(t *testing.T) {
-	var out strings.Builder
-	r := &Relay{out: &out}
-	r.progress(json.RawMessage(`7`), 1, 0, "")
-	if strings.Contains(out.String(), "total") {
-		t.Fatalf("%q", out.String())
 	}
 }
 

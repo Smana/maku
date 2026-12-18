@@ -9,15 +9,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/maku"
-	"github.com/Smana/maku/internal/store"
 )
 
 // bearerAuth is headerAuth for maku's bearer: "Bearer <user>" is <user> through maku's client.
@@ -30,112 +28,56 @@ func (bearerAuth) Authenticate(r *http.Request) (authn.Principal, error) {
 	return headerAuth{}.Authenticate(c)
 }
 
-// The design's live proof 1, offline: an agent on maku mcp lists the six tools, queues a note via
-// answer (only after the developer accepts), tails as a task, and files a handoff via start only
-// once the developer accepts it.
+// The offline proof of the thin relay: an agent on maku mcp reaches the broker's own tools, in the
+// broker's order, and the relay adds only its local ones.
 func TestMakuMCPAgainstTheBroker(t *testing.T) {
-	l := &actLog{st: store.RoomState{ID: roomID, Driver: "system:factory", DriverEpoch: 3}}
-	hs := newMemHandoffStore()
-	e := setup(t, mcpOn, actorOn(l), withIntake(t, "session"), func(s *Server, _ *fanout.Hub, _ *hubView) {
-		s.Humans = bearerAuth{}
-		s.Handoffs = hs
-	})
-	var mu sync.Mutex
-	var filed []string
-	polled := make(chan struct{}, 8)
-	relay := &maku.Relay{URL: e.ts.URL, HC: e.ts.Client(),
-		Token: func(context.Context) (string, error) { return "own", nil },
-		File: func(_ context.Context, repo, title, body string) (string, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			filed = append(filed, repo+"|"+title+"|"+body)
-			return "https://github.com/Smana/ai-native-ref/issues/7", nil
-		},
-		Label: func(_ context.Context, _ string, _ int, _ string) error { return nil },
-		After: func(time.Duration) <-chan time.Time {
-			polled <- struct{}{}
-			c := make(chan time.Time, 1)
-			c <- time.Now()
-			return c
-		}}
+	e := setup(t, mcpOn, func(s *Server, _ *fanout.Hub, _ *hubView) { s.Humans = bearerAuth{} })
+	relay := &maku.Relay{URL: e.ts.URL, HC: e.ts.Client(), Advanced: true,
+		Token: func(context.Context) (string, error) { return "dev", nil }}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- relay.Serve(t.Context(), inR, outW); _ = outW.Close() }()
-	out := bufio.NewScanner(outR)
-	send := func(v any) {
-		b, _ := json.Marshal(v)
+	sc := bufio.NewScanner(outR)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	ask := func(id int, method string, params any) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 		if _, err := inW.Write(append(b, '\n')); err != nil {
 			t.Fatal(err)
 		}
-	}
-	next := func() map[string]any {
-		if !out.Scan() {
-			t.Fatal("the relay closed")
+		if !sc.Scan() {
+			t.Fatalf("no answer to %s: %v", method, sc.Err())
 		}
-		var m map[string]any
-		_ = json.Unmarshal(out.Bytes(), &m)
-		return m
+		var out map[string]any
+		_ = json.Unmarshal(sc.Bytes(), &out)
+		return out
 	}
-	ask := func(id int, method string, params any) map[string]any {
-		send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-		return next()
-	}
-
-	if res := ask(1, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"elicitation": map[string]any{}}}); !strings.Contains(fmt.Sprint(res), "tasks") {
-		t.Fatalf("initialize: %v", res)
-	}
-	send(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
-	var names []string
-	for _, tl := range ask(2, "tools/list", nil)["result"].(map[string]any)["tools"].([]any) {
-		names = append(names, tl.(map[string]any)["name"].(string))
-	}
-	if strings.Join(names, ",") != "handoff,start,inbox,task,wait,answer,cancel" {
-		t.Fatalf("the default list is the six, then cancel, in order: %v", names)
+	names := func(out map[string]any) []string {
+		var got []string
+		for _, raw := range out["result"].(map[string]any)["tools"].([]any) {
+			got = append(got, fmt.Sprint(raw.(map[string]any)["name"]))
+		}
+		return got
 	}
 
-	send(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "answer", "arguments": map[string]any{"task": roomID, "text": "use v2"}}})
-	elNote := next()
-	if elNote["method"] != "elicitation/create" {
-		t.Fatalf("answer elicitation: %v", elNote)
+	ask(1, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}})
+	_, direct := rpc(t, e, bearer("dev"), "tools/list", nil)
+	viaRelay := names(ask(2, "tools/list", map[string]any{}))
+	want := append(names(direct), "room_checkout", "coordination_checkout", "coordination_open")
+	if !slices.Equal(viaRelay, want) {
+		t.Fatalf("via the relay %v\nwant the broker's list, then the local tools: %v", viaRelay, want)
 	}
-	send(map[string]any{"jsonrpc": "2.0", "id": elNote["id"], "result": map[string]any{"action": "accept", "content": map[string]any{"send": true}}})
-	if res := next(); strings.Contains(fmt.Sprint(res), "isError:true") {
-		t.Fatalf("answer: %v", res)
+	for _, tool := range []string{"start", "wait", "answer", "cancel"} {
+		if !slices.Contains(viaRelay, tool) {
+			t.Errorf("%s is not the broker's to serve: slice 4 is missing", tool)
+		}
 	}
-	if len(l.queue) != 1 || !strings.HasPrefix(l.queue[0].Text, "⟦machine-sent via mcp") {
-		t.Fatalf("queued %+v", l.queue)
+	// A broker tool answers through the relay as it does directly.
+	out := ask(3, "tools/call", map[string]any{"name": "inbox", "arguments": map[string]any{}})
+	if out["error"] != nil || out["result"] == nil {
+		t.Fatalf("inbox through the relay: %v", out)
 	}
-
-	created := ask(4, "tools/call", map[string]any{"name": "room_tail", "arguments": map[string]any{"room": roomID}, "task": map[string]any{"ttl": 60000}})
-	id := created["result"].(map[string]any)["task"].(map[string]any)["taskId"]
-	send(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "tasks/result", "params": map[string]any{"taskId": id}})
-	<-polled     // the relay saw the task working and waits
-	e.log.add(1) // the room moves
-	if res := next(); res["id"] != 5.0 || !strings.Contains(fmt.Sprint(res["result"]), "seq:11") {
-		t.Fatalf("tasks/result: %v", res)
-	}
-
-	ho := ask(6, "tools/call", map[string]any{"name": "handoff", "arguments": map[string]any{"text": "fix the broken install link in README.md"}})
-	if ho["result"].(map[string]any)["structuredContent"] == nil {
-		t.Fatalf("handoff: %v", ho)
-	}
-	hoID := ho["result"].(map[string]any)["structuredContent"].(map[string]any)["id"].(string)
-	send(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{"name": "start",
-		"arguments": map[string]any{"id": hoID}}})
-	el := next()
-	if el["method"] != "elicitation/create" {
-		t.Fatalf("%v", el)
-	}
-	send(map[string]any{"jsonrpc": "2.0", "id": el["id"], "result": map[string]any{"action": "accept", "content": map[string]any{"file": true}}})
-	if res := next(); !strings.Contains(fmt.Sprint(res["result"]), "issues/7") {
-		t.Fatalf("start: %v", res)
-	}
-	mu.Lock()
-	if len(filed) != 1 || !strings.HasPrefix(filed[0], "smana/ai-native-ref|") {
-		t.Fatalf("filed %q", filed)
-	}
-	mu.Unlock()
 	_ = inW.Close()
 	if err := <-done; err != nil {
 		t.Fatal(err)

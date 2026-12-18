@@ -3,8 +3,6 @@
 package maku
 
 import (
-	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -153,38 +151,4 @@ func TestGHIssueCallsTimeOut(t *testing.T) {
 	if time.Since(start) > 10*time.Second {
 		t.Fatal("gh was not cut off")
 	}
-}
-
-const needAnswerBody = "## What is wrong\nx\n\n## What it should be\ny\n\n## Acceptance check\ntask check"
-
-var needAnswerUpdated = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
-
-type issueBodyEdit struct {
-	repo  string
-	issue int
-	body  string
-}
-
-type fakeIssueEditor struct {
-	snapshots []IssueSnapshot
-	views     int
-	edits     []issueBodyEdit
-	viewErr   error
-	editErr   error
-}
-
-func (f *fakeIssueEditor) View(context.Context, string, int) (IssueSnapshot, error) {
-	f.views++
-	if f.viewErr != nil {
-		return IssueSnapshot{}, f.viewErr
-	}
-	if len(f.snapshots) == 0 {
-		return IssueSnapshot{}, fmt.Errorf("no issue snapshot")
-	}
-	return f.snapshots[min(f.views-1, len(f.snapshots)-1)], nil
-}
-
-func (f *fakeIssueEditor) EditBody(_ context.Context, repo string, issue int, body string) error {
-	f.edits = append(f.edits, issueBodyEdit{repo: repo, issue: issue, body: body})
-	return f.editErr
 }

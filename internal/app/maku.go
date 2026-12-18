@@ -741,8 +741,8 @@ func (r Maku) mcp(ctx context.Context, cfg maku.Config, tokPath string, args []s
 	if hints == nil {
 		hints = os.Stderr
 	}
-	relay := &maku.Relay{URL: cfg.URL, HC: r.HC, Token: maku.SharedToken(r.HC, cfg, tokPath), File: maku.GH, Issues: maku.GHIssues{}, FactoryLogin: cfg.FactoryLogin,
-		Label: maku.GHLabel, Unlabel: maku.GHUnlabel, ClassLabel: maku.GHAddLabel, Dir: r.Dir, Advanced: advanced, Log: slog.New(slog.NewTextHandler(hints, nil))}
+	relay := &maku.Relay{URL: cfg.URL, HC: r.HC, Token: maku.SharedToken(r.HC, cfg, tokPath), Dir: r.Dir, Advanced: advanced,
+		Log: slog.New(slog.NewTextHandler(hints, nil))}
 	if cfg.HumanMode != maku.HumanModeLocal { // a local broker takes no token: there is no sign-in
 		relay.Login = &maku.DeviceLogin{HC: r.HC, Config: cfg, TokenPath: tokPath}
 	}

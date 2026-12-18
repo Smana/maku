@@ -9,12 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/Smana/maku/internal/mcpwire"
-	"github.com/Smana/maku/internal/roomview"
-	"github.com/Smana/maku/internal/summary"
 )
 
 // The local tools maku mcp serves beside the broker's, named once by mcpwire so the broker's
@@ -283,80 +279,10 @@ func (r *Relay) callBroker(ctx context.Context, tool string, args any) (text str
 	return text, out.Structured, out.IsError, nil
 }
 
-// progress tells the client how far a long call is, when it gave a progressToken.
-func (r *Relay) progress(token json.RawMessage, done, total float64, msg string) {
-	if len(token) == 0 || string(token) == "null" {
-		return
-	}
-	p := map[string]any{"progressToken": token, "progress": done}
-	if total > 0 {
-		p["total"] = total
-	}
-	if msg != "" {
-		p["message"] = msg
-	}
-	r.write(map[string]any{"jsonrpc": "2.0", "method": "notifications/progress", "params": p})
-}
-
 // workspace is where the developer works: Workspace, else the directory maku mcp was started in.
 func (r *Relay) workspace() (string, error) {
 	if r.Workspace != "" {
 		return r.Workspace, nil
 	}
 	return os.Getwd()
-}
-
-// viewed gives rooms_list and room_summary results the Markdown view an older broker (FA14) did
-// not write: when the text is JSON, it is replaced by the view of structuredContent, which stays
-// as it was. Anything else passes through byte for byte.
-func viewed(tool string, res json.RawMessage, rooms string, now time.Time) json.RawMessage {
-	if tool != "rooms_list" && tool != mcpwire.Task {
-		return res
-	}
-	var out map[string]json.RawMessage
-	if json.Unmarshal(res, &out) != nil || string(out["isError"]) == "true" {
-		return res
-	}
-	var content []json.RawMessage
-	if json.Unmarshal(out["content"], &content) != nil || len(content) == 0 {
-		return res
-	}
-	var first struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(content[0], &first) != nil || first.Type != "text" {
-		return res
-	}
-	if t := strings.TrimSpace(first.Text); t == "" || (t[0] != '{' && t[0] != '[') || !json.Valid([]byte(t)) {
-		return res
-	}
-	o := roomview.Options{Format: roomview.Markdown, Now: now, Rooms: rooms}
-	var view bytes.Buffer
-	switch tool {
-	case "rooms_list":
-		var sc struct {
-			Rooms *[]roomview.Row `json:"rooms"`
-		}
-		if json.Unmarshal(out["structuredContent"], &sc) != nil || sc.Rooms == nil || roomview.Overview(&view, *sc.Rooms, o) != nil {
-			return res
-		}
-	default:
-		var sum summary.Summary
-		if json.Unmarshal(out["structuredContent"], &sum) != nil || sum.Room == "" || roomview.Card(&view, sum, o) != nil {
-			return res
-		}
-	}
-	head, err := json.Marshal(map[string]string{"type": "text", "text": view.String()})
-	if err != nil {
-		return res
-	}
-	if out["content"], err = json.Marshal(append([]json.RawMessage{head}, content[1:]...)); err != nil {
-		return res
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return res
-	}
-	return b
 }

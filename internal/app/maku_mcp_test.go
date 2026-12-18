@@ -68,6 +68,9 @@ func TestMakuMCPAdvancedListsRareTools(t *testing.T) {
 		if got := strings.Contains(line, `"room_checkout"`); got != tc.want || !strings.Contains(line, `"answer"`) {
 			t.Fatalf("%v: room_checkout listed = %v, want %v: %s", tc.args, got, tc.want, line)
 		}
+		if tc.want && (!strings.Contains(line, `"coordination_checkout"`) || !strings.Contains(line, `"coordination_open"`)) {
+			t.Fatalf("%v: missing local tools: %s", tc.args, line)
+		}
 	}
 	r, _ := configuredLocal(t, newLocalBroker(t))
 	if err := r.Run(t.Context(), []string{"mcp", "--bogus"}); err == nil || !strings.Contains(err.Error(), "unknown argument") {

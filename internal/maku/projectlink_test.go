@@ -153,21 +153,3 @@ func TestHandoffLinksLink(t *testing.T) {
 		}
 	}
 }
-
-func TestHandoffsProjectArgument(t *testing.T) {
-	tool := map[string]any{"inputSchema": map[string]any{"properties": map[string]any{
-		"text": map[string]any{"type": "string"}, "project": map[string]any{"type": "string"}}}}
-	guideHandoffEntry(tool)
-	props := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
-	if d, _ := props["project"].(map[string]any)["description"].(string); !strings.Contains(d, "only when the developer named a project") {
-		t.Fatalf("project is described as %q", d)
-	}
-	// A model that sends the project again with its answer is answering: the broker keeps the stored one.
-	args := map[string]any{"id": "h1", "answer": "yes", "project": "acme/platform#412"}
-	if !tidyHandoffArgs(args) {
-		t.Fatal("a continuation with project was left as it came")
-	}
-	if _, ok := args["project"]; ok {
-		t.Fatalf("project survives beside an id: %v", args)
-	}
-}

@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,66 +29,28 @@ const (
 	maxLine     = 4 << 20 // one stdio message, either way
 	maxReply    = 8 << 20 // one answer from the broker
 	maxInFlight = 8       // requests relayed at once; past it, a request is refused, never queued
-	defaultPoll = 5 * time.Second
-	maxPoll     = 30 * time.Second
-	roomWait    = 60 * time.Second // how long issue_file waits for the room of an issue it started
-	rootsWait   = 5 * time.Second  // how long the relay waits for the client's roots
+	urlMode     = "2025-11-25"
+	nextDoctor  = "tell the developer Maku could not be reached, that nothing was filed, and to run `maku doctor` in a terminal: it names the fix. Do not retry on your own"
 )
 
-// defaultElicitWait caps the wait for the developer's answer to start's form. A client may declare
-// elicitation and never render the form (OpenCode, 2026-11-09), so the wait is bounded and the draft
-// fallback follows. It is long enough to read the issue and answer: at 60 s a developer reading the
-// form lost it (aws-0, 2026-11-18). maku setup gives OpenCode a 15 min tool timeout, above it.
-const defaultElicitWait = 5 * time.Minute
-
-// elicitWait is how long issue_file waits for the developer's answer; a var so a test can shorten it.
-var elicitWait = defaultElicitWait
-
-// defaultTaskResultWait bounds one tasks/result call. The broker already ends a task at its ttl
-// (15 min at most), so this is a backstop for a broker that never reports a terminal status: it
-// sits past that ttl, so a healthy wait is never cut.
-const defaultTaskResultWait = 20 * time.Minute
-
-// taskResultWait is that bound; a var so a test can shorten it.
-var taskResultWait = defaultTaskResultWait
-
-// Relay is maku mcp: an MCP server on stdio for a local coding agent. It relays each message to
-// the broker's /mcp with the developer's token (factory interfaces F2), and serves one tool of its
-// own, issue_file, which files a drafted issue with the developer's gh once they confirm it (F3).
-// It blocks tasks/result itself, polling tasks/get, so no request to the broker outlives its proxy.
+// Relay is maku mcp: an MCP server on stdio for a coding agent that cannot connect to the broker
+// itself. It forwards every message to the broker's /mcp with the developer's token, as it is, and
+// adds only the tools that work on the developer's disk (room_checkout, coordination_checkout) and
+// coordination_open. It sends the client no request of its own that waits for a reply.
 type Relay struct {
 	URL   string                                // https://rooms.<private domain>
 	Token func(context.Context) (string, error) // a valid access token, asked for on every request
 	HC    *http.Client                          // httpx: each request bounded
-	File  IssueFiler                            // files an accepted draft; nil refuses issue_file
-	// Issues reads and edits an existing issue for need_answer; nil refuses that tool.
-	Issues IssueEditor
-	// FactoryLogin is the only comment author need_answer trusts for its public fallback.
-	// Empty disables that fallback; an authorized brief question remains available.
-	FactoryLogin string
-	// Label puts a label on the issue just filed, as the developer; nil refuses to start one.
-	Label Labeler
-	// Unlabel removes a label before Label re-applies it when answer restarts an escalated task;
-	// nil skips the removal step.
-	Unlabel Labeler
-	// Advanced lists the rare tools after the six, then every other tool the broker lists (maku mcp
-	// --advanced). Without it only the six are listed; an unlisted tool is still relayed when called.
+	// Advanced lists the tools that work on this machine after the broker's list (maku mcp --advanced).
 	Advanced bool
-	// ClassLabel puts a planned issue's workflow:<p> pin on it before Label starts the factory
-	// (P5, P7); nil starts without it, and the factory then decides itself.
-	ClassLabel Labeler
 	// Dir is the directory maku keeps its files in: what the client declares at initialize is
 	// recorded beside config.json there. Empty records nothing, so a relay built as a probe (maku
 	// doctor's) leaves no trace and claims nothing about a client it did not meet.
 	Dir string
-	// RoomWait bounds how long issue_file waits for the room of an issue it started; zero is roomWait.
-	RoomWait time.Duration
 	// After waits d; nil is time.After. Tests step their own.
 	After func(d time.Duration) <-chan time.Time
 	// Log is where maku mcp says what it did not do for the client (stderr in the CLI); nil is silent.
 	Log *slog.Logger
-	// RootsWait bounds the client's answer to roots/list; zero is rootsWait.
-	RootsWait time.Duration
 	// Git runs room_checkout's git; nil is RunGit. Tests replace it.
 	Git Git
 	// Workspace is where the developer works; empty is the directory maku mcp was started in, which
@@ -104,15 +65,10 @@ type Relay struct {
 	out     io.Writer
 	outMu   sync.Mutex
 	mu      sync.Mutex
-	version string                          // the revision initialize settled on
-	forms   bool                            // the client can ask its human in a form (elicitation)
-	urls    bool                            // the client can open a URL for its human (elicitation, URL mode)
-	roots   bool                            // the client answers roots/list
-	local   map[string]*localEntry          // the local tool calls in flight, by request id (idKey)
-	waiting map[string]chan json.RawMessage // the relay's own requests to the client, by id
+	version string                 // the revision initialize settled on
+	urls    bool                   // the client can open a URL for its human (elicitation, URL mode)
+	local   map[string]*localEntry // the local tool calls in flight, by request id (idKey)
 	nextID  int
-	// handoffFails counts the handoff refusals in a row that a second try can pass (handoffFailed).
-	handoffFails int
 	// offline is why the relay last answered a handshake or a tool list for the broker; causeNone
 	// once the broker has answered since.
 	offline cause
@@ -143,7 +99,7 @@ type message struct {
 // or ctx does. Requests run concurrently, at most maxInFlight; the client's answers to the relay's
 // own requests are read at once, so a request waiting on one never blocks the line.
 func (r *Relay) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	r.out, r.waiting, r.local = out, map[string]chan json.RawMessage{}, map[string]*localEntry{}
+	r.out, r.local = out, map[string]*localEntry{}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	g := &errgroup.Group{}
@@ -467,7 +423,7 @@ func metadataHeaders(h http.Header, raw []byte, settled string) {
 // headerValue is v as an Mcp-Name value: as it is when it is visible ASCII with no space at either
 // end and does not look like the sentinel, else the transport's Base64 form of its UTF-8 bytes.
 func headerValue(v string) string {
-	plain := v == strings.TrimSpace(v) && !(strings.HasPrefix(v, "=?base64?") && strings.HasSuffix(v, "?="))
+	plain := v == strings.TrimSpace(v) && (!strings.HasPrefix(v, "=?base64?") || !strings.HasSuffix(v, "?="))
 	for i := 0; plain && i < len(v); i++ {
 		plain = v[i] >= 0x20 && v[i] <= 0x7e
 	}
@@ -488,99 +444,11 @@ func lastData(body []byte) []byte {
 	return last
 }
 
-// taskResult blocks for the client, which may: it polls tasks/get at the task's pollInterval
-// until the task is terminal, then relays tasks/result.
-func (r *Relay) taskResult(ctx context.Context, m message, raw []byte) (json.RawMessage, error) {
-	var p struct {
-		TaskID string `json:"taskId"`
-	}
-	_ = json.Unmarshal(m.Params, &p)
-	ctx, cancel := context.WithTimeout(ctx, taskResultWait)
-	defer cancel()
-	get, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "maku-poll", "method": "tasks/get", "params": map[string]string{"taskId": p.TaskID}})
-	for {
-		res, err := r.relay(ctx, get)
-		if err != nil {
-			return nil, err
-		}
-		var t struct {
-			Status       string `json:"status"`
-			PollInterval int64  `json:"pollInterval"`
-		}
-		if err := json.Unmarshal(res, &t); err != nil {
-			return nil, fmt.Errorf("tasks/get: %w", err)
-		}
-		if t.Status != "working" && t.Status != "input_required" {
-			return r.relay(ctx, raw)
-		}
-		wait := min(max(time.Duration(t.PollInterval)*time.Millisecond, time.Second), maxPoll)
-		if t.PollInterval <= 0 {
-			wait = defaultPoll
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-r.after(wait):
-		}
-	}
-}
-
 func (r *Relay) after(d time.Duration) <-chan time.Time {
 	if r.After != nil {
 		return r.After(d)
 	}
 	return time.After(d)
-}
-
-// ask sends the client a request of the relay's own and waits for its answer, its result or its
-// error object, for at most elicitWait.
-func (r *Relay) ask(ctx context.Context, method string, params any) (message, error) {
-	r.mu.Lock()
-	r.nextID++
-	id := "maku-" + strconv.Itoa(r.nextID)
-	ch := make(chan json.RawMessage, 1)
-	r.waiting[id] = ch
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		delete(r.waiting, id)
-		r.mu.Unlock()
-	}()
-	r.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-	ctx, cancel := context.WithTimeout(ctx, elicitWait)
-	defer cancel()
-	select {
-	case <-ctx.Done():
-		// Take the question back: the client stops asking its human, and its answer is not waited for.
-		r.write(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled",
-			"params": map[string]any{"requestId": id, "reason": "the request that needed the answer ended"}})
-		return message{}, ctx.Err()
-	case raw := <-ch:
-		var m message
-		return m, json.Unmarshal(raw, &m)
-	}
-}
-
-// answered hands the client's answer to the request of the relay's that waits for it.
-func (r *Relay) answered(m message) {
-	var id string
-	if json.Unmarshal(m.ID, &id) != nil {
-		return
-	}
-	r.mu.Lock()
-	ch, ok := r.waiting[id]
-	if ok {
-		delete(r.waiting, id)
-	}
-	r.mu.Unlock()
-	if !ok {
-		return
-	}
-	raw, _ := json.Marshal(m)
-	select {
-	case ch <- raw:
-	default:
-	}
 }
 
 // write sends one message to the client, a line at a time.
@@ -592,23 +460,4 @@ func (r *Relay) write(v any) {
 	r.outMu.Lock()
 	defer r.outMu.Unlock()
 	_, _ = r.out.Write(append(b, '\n'))
-}
-
-// resolveCall is the tools/call m with its room reference, the argument key, resolved to an id, or
-// the refusal.
-func (r *Relay) resolveCall(ctx context.Context, m message, key string) ([]byte, any) {
-	var p map[string]json.RawMessage
-	if json.Unmarshal(m.Params, &p) != nil {
-		return nil, nil
-	}
-	args, refusal := r.resolveArgs(ctx, p["arguments"], key)
-	if refusal != nil {
-		return nil, refusal
-	}
-	if args != nil {
-		p["arguments"] = args
-	}
-	params, _ := json.Marshal(p)
-	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "method": m.Method, "params": json.RawMessage(params)})
-	return raw, nil
 }
