@@ -371,6 +371,14 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		s.mcpSkillsList(w, req, p)
 	case "skills/get":
 		s.mcpSkillsGet(w, req, p)
+	case "resources/list":
+		s.mcpResourcesList(w, req, p)
+	case "resources/templates/list":
+		if firstPage(w, req) {
+			mcpwire.Write(w, req.ID, cacheable(map[string]any{"resourceTemplates": []any{}}), nil)
+		}
+	case "resources/read":
+		s.mcpResourcesRead(w, req, p)
 	case "tasks/get", "tasks/result":
 		ctx, cancel := mcpContext(r)
 		defer cancel()

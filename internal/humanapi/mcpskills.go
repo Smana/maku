@@ -4,10 +4,13 @@ package humanapi
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/maku/skill"
@@ -151,4 +154,62 @@ func (s *Server) mcpSkillsGet(w http.ResponseWriter, req mcpwire.Request, p auth
 		}
 	}
 	mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "no such skill"})
+}
+
+// resourceContent is one resources/read content: text when the bytes are UTF-8, which every file of
+// the skill is today, else a base64 blob, so a binary file added later is still served as its
+// manifest says.
+func resourceContent(uri string, b []byte) map[string]any {
+	c := map[string]any{"uri": uri, "mimeType": "application/octet-stream"}
+	switch {
+	case !utf8.Valid(b):
+		c["blob"] = base64.StdEncoding.EncodeToString(b)
+		return c
+	case strings.HasSuffix(uri, ".md"):
+		c["mimeType"] = "text/markdown"
+	default:
+		c["mimeType"] = "text/plain"
+	}
+	c["text"] = string(b)
+	return c
+}
+
+// mcpResourcesRead is resources/read: one file of a skill the caller is served, looked up by its
+// exact URI in the manifest. Nothing is resolved from the URI, so no path in it can leave the skill.
+func (s *Server) mcpResourcesRead(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
+	uri, ok := uriParam(w, req, "resources/read")
+	if !ok {
+		return
+	}
+	served, ok := s.skills(w, req, p)
+	if !ok {
+		return
+	}
+	for _, sk := range served {
+		if b, found := sk.data[uri]; found {
+			mcpwire.Write(w, req.ID, cacheable(map[string]any{"contents": []map[string]any{resourceContent(uri, b)}}), nil)
+			return
+		}
+	}
+	mcpwire.Write(w, req.ID, nil, &mcpwire.Error{Code: mcpwire.InvalidParams, Message: "no such resource"})
+}
+
+// mcpResourcesList is resources/list: the files of the skills the caller is served, in manifest
+// order. To a client without the skills extension they are ordinary resources.
+func (s *Server) mcpResourcesList(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
+	if !firstPage(w, req) {
+		return
+	}
+	served, ok := s.skills(w, req, p)
+	if !ok {
+		return
+	}
+	list := []map[string]any{}
+	for _, sk := range served {
+		for _, r := range sk.entry.Resources {
+			c := resourceContent(r.URI, sk.data[r.URI])
+			list = append(list, map[string]any{"uri": r.URI, "name": strings.TrimPrefix(r.URI, "skill://"), "mimeType": c["mimeType"], "size": r.Size})
+		}
+	}
+	mcpwire.Write(w, req.ID, cacheable(map[string]any{"resources": list}), nil)
 }

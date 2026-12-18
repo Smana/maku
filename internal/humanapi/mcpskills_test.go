@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Smana/maku/internal/maku/skill"
@@ -164,5 +165,173 @@ func TestSkillsAreServedToTheDirectClient(t *testing.T) {
 	resultInto(t, out, &list)
 	if len(list.Skills) != 1 || list.Skills[0].URI != skillMD {
 		t.Fatalf("%+v", list)
+	}
+}
+
+// rpcModern sends one 2026-07-28 request: the revision, the client and its capabilities in _meta,
+// mirrored in the headers the transport requires.
+func rpcModern(t *testing.T, e env, h http.Header, method string, params, clientCaps map[string]any) (int, map[string]any) {
+	t.Helper()
+	if params == nil {
+		params = map[string]any{}
+	}
+	if clientCaps == nil {
+		clientCaps = map[string]any{}
+	}
+	meta := modernMeta("2026-07-28")
+	meta[mcpwire.MetaClientCapabilities] = clientCaps
+	params["_meta"] = meta
+	h = h.Clone()
+	h.Set("MCP-Protocol-Version", "2026-07-28")
+	h.Set("Mcp-Method", method)
+	if uri, ok := params["uri"].(string); ok && method == "resources/read" {
+		h.Set("Mcp-Name", uri)
+	}
+	return rpc(t, e, h, method, params)
+}
+
+// readResult is a resources/read result.
+type readResult struct {
+	ResultType string `json:"resultType"`
+	Contents   []struct {
+		URI      string `json:"uri"`
+		MimeType string `json:"mimeType"`
+		Text     string `json:"text"`
+	} `json:"contents"`
+	TTL        int    `json:"ttlMs"`
+	CacheScope string `json:"cacheScope"`
+}
+
+// What a host does before it loads a skill: every file of the manifest reads back with the size and
+// the digest the manifest promised, on both generations.
+func TestEverySkillFileReadsBackAsItsManifestSays(t *testing.T) {
+	e := setup(t, mcpOn)
+	h := viaRoomctl("dev")
+	var list struct {
+		Skills []skillWire `json:"skills"`
+	}
+	_, out := rpc(t, e, h, "skills/list", map[string]any{})
+	resultInto(t, out, &list)
+	for gen, read := range map[string]func(uri string) map[string]any{
+		"2025-11-25": func(uri string) map[string]any {
+			_, out := rpc(t, e, h, "resources/read", map[string]any{"uri": uri})
+			return out
+		},
+		"2026-07-28": func(uri string) map[string]any {
+			_, out := rpcModern(t, e, h, "resources/read", map[string]any{"uri": uri}, nil)
+			return out
+		},
+	} {
+		t.Run(gen, func(t *testing.T) {
+			for _, r := range list.Skills[0].Resources {
+				var res readResult
+				resultInto(t, read(r.URI), &res)
+				wantMime := "text/plain"
+				if strings.HasSuffix(r.URI, ".md") {
+					wantMime = "text/markdown"
+				}
+				if len(res.Contents) != 1 || res.Contents[0].URI != r.URI || res.Contents[0].MimeType != wantMime {
+					t.Fatalf("%s: %+v", r.URI, res)
+				}
+				sum := sha256.Sum256([]byte(res.Contents[0].Text))
+				if len(res.Contents[0].Text) != r.Size || "sha256:"+hex.EncodeToString(sum[:]) != r.Digest {
+					t.Errorf("%s: the bytes read do not match the manifest", r.URI)
+				}
+				if res.ResultType != "complete" || res.TTL != mcpwire.ListTTLMs || res.CacheScope != "private" {
+					t.Errorf("%s: %+v", r.URI, res)
+				}
+			}
+		})
+	}
+	var first readResult
+	_, out = rpc(t, e, h, "resources/read", map[string]any{"uri": skillMD})
+	resultInto(t, out, &first)
+	if !strings.HasPrefix(first.Contents[0].Text, "---\nname: maku-handoff\n") || strings.Contains(first.Contents[0].Text, "{{VERSION}}") {
+		t.Errorf("SKILL.md as served:\n%.200s", first.Contents[0].Text)
+	}
+}
+
+func TestResourcesReadRefusals(t *testing.T) {
+	e := setup(t, mcpOn, withSponsored(sponsoredP))
+	for name, c := range map[string]struct {
+		h      http.Header
+		params any
+	}{
+		"a file outside the manifest":           {viaRoomctl("dev"), map[string]any{"uri": "skill://maku-handoff/../../etc/passwd"}},
+		"another scheme":                        {viaRoomctl("dev"), map[string]any{"uri": "file:///etc/passwd"}},
+		"the slash command is not in the skill": {viaRoomctl("dev"), map[string]any{"uri": "skill://maku-handoff/commands/maku.md"}},
+		"no uri":                                {viaRoomctl("dev"), map[string]any{}},
+		"a sponsored principal":                 {bearer("slack-app"), map[string]any{"uri": skillMD}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, out := rpc(t, e, c.h, "resources/read", c.params); rpcCode(out) != -32602 {
+				t.Fatalf("%v", out)
+			}
+		})
+	}
+	for name, c := range map[string]struct {
+		h    http.Header
+		want int
+	}{
+		"anonymous":     {header(""), http.StatusUnauthorized},
+		"a web session": {header("dev"), http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if code, out := rpc(t, e, c.h, "resources/read", map[string]any{"uri": skillMD}); code != c.want || out["result"] != nil {
+				t.Fatalf("%d %v", code, out)
+			}
+		})
+	}
+}
+
+// A client that sees resources declared may list them: the skill's files, and no template.
+func TestResourcesList(t *testing.T) {
+	e := setup(t, mcpOn, withSponsored(sponsoredP))
+	names := func(h http.Header) []string {
+		var res struct {
+			Resources []struct {
+				URI, Name, MimeType string
+			} `json:"resources"`
+		}
+		_, out := rpc(t, e, h, "resources/list", map[string]any{})
+		resultInto(t, out, &res)
+		got := []string{}
+		for _, r := range res.Resources {
+			wantMime := "text/plain"
+			if strings.HasSuffix(r.URI, ".md") {
+				wantMime = "text/markdown"
+			}
+			if r.Name == "" || r.MimeType != wantMime {
+				t.Errorf("%+v", r)
+			}
+			got = append(got, r.URI)
+		}
+		return got
+	}
+	want := []string{skillMD, "skill://maku-handoff/agents/openai.yaml", "skill://maku-handoff/references/issue-template.md"}
+	if got := names(viaRoomctl("dev")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	if got := names(bearer("slack-app")); len(got) != 0 {
+		t.Fatalf("a sponsored principal lists %v", got)
+	}
+	var tpl struct {
+		Templates []any `json:"resourceTemplates"`
+	}
+	_, out := rpc(t, e, viaRoomctl("dev"), "resources/templates/list", map[string]any{})
+	resultInto(t, out, &tpl)
+	if tpl.Templates == nil || len(tpl.Templates) != 0 {
+		t.Fatalf("%v", out)
+	}
+}
+
+// 2026-07-28 mirrors params.uri in Mcp-Name: a header that names another file is refused before
+// anything is read.
+func TestResourcesReadHeaderMustNameTheSameFile(t *testing.T) {
+	e := setup(t, mcpOn)
+	h := viaRoomctl("dev", "MCP-Protocol-Version", "2026-07-28", "Mcp-Method", "resources/read", "Mcp-Name", "skill://maku-handoff/references/issue-template.md")
+	code, out := rpc(t, e, h, "resources/read", map[string]any{"uri": skillMD, "_meta": modernMeta("2026-07-28")})
+	if code != http.StatusBadRequest || rpcCode(out) != -32020 {
+		t.Fatalf("%d %v, want 400 and HeaderMismatch", code, out)
 	}
 }
