@@ -9,11 +9,12 @@ import "slices"
 // {"kind":"harness_end","reason":…}.
 const HarnessEnd = "harness_end"
 
-// The loop policy's end reasons, as agent-run sends them on its final read (harness R13).
+// The loop policy's end reasons, as agent-run sends them on its final read (harness R13, skills feedback D14).
 const (
 	EndJudgeImpossible = "judge_impossible"
 	EndStalled         = "stalled"
 	EndNotMet          = "not_met"
+	EndNoChange        = "no_change"
 )
 
 // EndBudgetCalls is the harness's end of a scoper run stopped at its tool-call limit before any
@@ -24,8 +25,8 @@ const EndBudgetCalls = "budget_calls"
 // reads the same.
 const EndBudgetRun = "budget-run"
 
-// LoopEnd reports whether reason is one of the harness's end reasons: the loop policy's three,
+// LoopEnd reports whether reason is one of the harness's end reasons: the loop policy's four,
 // the scoper's tool-call limit, and the harness's own budget stop.
 func LoopEnd(reason string) bool {
-	return slices.Contains([]string{EndJudgeImpossible, EndStalled, EndNotMet, EndBudgetCalls, EndBudgetRun}, reason)
+	return slices.Contains([]string{EndJudgeImpossible, EndStalled, EndNotMet, EndNoChange, EndBudgetCalls, EndBudgetRun}, reason)
 }

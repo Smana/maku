@@ -19,6 +19,7 @@ import (
 	"github.com/Smana/maku/internal/factory/narrate"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
+	"github.com/Smana/maku/internal/summary"
 )
 
 // The team engine (§3). Runs are sequential and only the implementer writes (S4): a reviewer
@@ -211,7 +212,8 @@ func (r *Reconciler) startVerifier(ctx context.Context, cfg *config.Config, t *v
 		}
 		ls := r.recallFor(ctx, t, "reviewer")
 		checks := r.sandboxChecksFor(ctx, cfg, t, pr.HeadSHA)
-		s.TaskText = ReviewerBriefWithChecks(t, r.Nonce(), sc, pr.HeadSHA, ls, checks)
+		implSkills := r.implementerSkillsFor(ctx, t)
+		s.TaskText = ReviewerBriefWithSkills(t, r.Nonce(), sc, pr.HeadSHA, ls, checks, implSkills)
 		s.ReviewChecks = reviewChecks(t, sc)
 		s.Lessons = lessonIDs(ls)
 	}
@@ -227,6 +229,36 @@ func (r *Reconciler) startVerifier(ctx context.Context, cfg *config.Config, t *v
 func (r *Reconciler) ready(_ context.Context, t *v1alpha1.Task) error {
 	r.to(t, v1alpha1.PhaseAwaitingCI, "")
 	return nil
+}
+
+// implementerSkillsFor folds the broker's skills_pinned and skill_loaded events for the task's
+// implementer runs through D13's summary fold (D15). Fails open to nil if the room log cannot be
+// read so a reviewer run is never blocked by skill telemetry.
+func (r *Reconciler) implementerSkillsFor(ctx context.Context, t *v1alpha1.Task) []summary.RunSkills {
+	if r.Rooms == nil || t.Status.RoomRef == "" {
+		return nil
+	}
+	implRuns := map[string]bool{}
+	var minSeq int64
+	for _, rec := range t.Status.Runs {
+		if rec.Role != "implementer" {
+			continue
+		}
+		if len(implRuns) == 0 || rec.StartSeq < minSeq {
+			minSeq = rec.StartSeq
+		}
+		implRuns[rec.ID] = true
+	}
+	if len(implRuns) == 0 {
+		return nil
+	}
+	evs, _, err := r.roomTail(ctx, t.Status.RoomRef, minSeq, func(e envelope.Event) bool {
+		return e.Type == envelope.Message && e.Origin == envelope.OriginBroker && implRuns[e.RunID]
+	})
+	if err != nil {
+		return nil
+	}
+	return summary.Fold(evs).RunSkills()
 }
 
 // stageMaxRounds returns the round cap for verifier stage role (built-in reviewer or custom read

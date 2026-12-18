@@ -8,6 +8,8 @@ import (
 	"time"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 )
 
@@ -45,6 +47,47 @@ func TestRunEndedWithoutPullRequest(t *testing.T) {
 			g.reconcile(t, "3buqdlot", 1)
 			if got := strings.Join(eventCommentBodies(g.f, 7), "\n"); !strings.Contains(got, c.says) {
 				t.Errorf("%q does not say %q", got, c.says)
+			}
+		})
+	}
+}
+
+// D14: a clean zero-commit run ending no_change finishes NoOp with reason no_change and no step-up;
+// a committed or pushed run never qualifies (#476).
+func TestRunEndedNoChange(t *testing.T) {
+	zero := strings.Repeat("0", 40)
+	for name, c := range map[string]struct {
+		note, push bool
+		phase, why string
+	}{
+		"clean zero-commit ends NoOp with no_change": {false, false, v1alpha1.PhaseNoOp, envelope.EndNoChange},
+		"committed run still escalates":              {true, false, v1alpha1.PhaseEscalated, "committed_no_pr"},
+		"pushed run still escalates":                 {false, true, v1alpha1.PhaseEscalated, "pushed_no_pr"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tk := issueTask("3buqdlot", 7, "x")
+			g := newRig(t, tk)
+			g.r.Cfg.Current().HarnessProfiles = map[string]config.HarnessProfile{
+				"standard": {StepUp: "careful"},
+				"careful":  {},
+			}
+			g.reconcile(t, "3buqdlot", 3)
+			if c.note {
+				g.harnessNote(rid(0), "Harness (implementer): the agent committed.")
+			}
+			if c.push {
+				g.f.SetActivity("agent/3buqdlot", forge.Push{Type: "branch_creation", Actor: "agents[bot]", Before: zero, After: strings.Repeat("a", 40)})
+			} else {
+				g.f.SetActivity("agent/3buqdlot")
+			}
+			g.runs.set(rid(0), "Succeeded")
+			g.log.end(rid(0), "Succeeded", envelope.EndNoChange)
+			got := g.reconcile(t, "3buqdlot", 1)
+			if got.Status.Phase != c.phase || got.Status.Reason != c.why {
+				t.Fatalf("got %s/%s, want %s/%s", got.Status.Phase, got.Status.Reason, c.phase, c.why)
+			}
+			if c.phase == v1alpha1.PhaseNoOp && got.Status.Profile != nil && got.Status.Profile.StepUp != nil {
+				t.Fatalf("no_change must not step up: %+v", got.Status.Profile.StepUp)
 			}
 		})
 	}

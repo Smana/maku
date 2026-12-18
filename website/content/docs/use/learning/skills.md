@@ -74,7 +74,10 @@ repository lessons.
 
 These messages carry names, the commit and refusal codes only. Loaded `SKILL.md` text appears in
 the run's tool transcript: redacted, visible to room viewers and purged with the room. Pull
-requests carry `Agent-Skills: <name>@<short commit>` for loaded skills (omitted when none loaded).
+requests carry `Agent-Skills: <name>@<short commit>` for loaded skills (omitted when none loaded),
+and `summary/v1` carries each run's offered and loaded skills under `skills` (visible in the room
+summary, `maku status --json`, and the `task` and `room` MCP tools). Reviewer briefs list the
+implementer's loaded skills as data and instruct the reviewer to run only skills offered to it.
 
 ## See and stop run skills
 

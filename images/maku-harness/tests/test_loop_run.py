@@ -545,6 +545,12 @@ class DriveTest(unittest.TestCase):
         result, _ = self.drive([0, 0, 0], [self.answer("not_yet", "ci fails")] * 3, commits=0, offered=failing)
         self.assertEqual(result[:2], (1, "stalled"))
 
+    def test_clean_zero_commit_ends_no_change_with_exit_0(self):
+        with mock.patch("agent_run.clean_no_change", return_value=True):
+            result, state = self.drive([0, 0], [self.answer("not_yet", "nothing changed")] * 2, commits=0)
+        self.assertEqual(result[:2], (0, "no_change"))
+        self.assertEqual(state.sent, 1)
+
     def test_a_stall_interrupts_the_agent_and_asks_no_judge(self):
         with mock.patch("agent_run.checkpoint", return_value="pushed a checkpoint commit") as cp:
             result, _ = self.drive(["stall"], [], env={"ROLE": "implementer"})

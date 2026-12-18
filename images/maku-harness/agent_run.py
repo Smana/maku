@@ -1897,6 +1897,20 @@ def commits_since(env: dict, mark: str) -> int | None:
     return int(out) if out and out.strip().isdigit() else None
 
 
+def clean_no_change(env: dict) -> bool:
+    """True when HEAD has no commit past the merge-base with the default branch and the tree is clean (D14)."""
+    if not env.get("BASE_REF"):
+        return False
+    mb = (_git("merge-base", "HEAD", base_ref(env)) or "").strip()
+    if not mb:
+        return False
+    out = _git("rev-list", "--count", mb + "..HEAD")
+    if not out or not out.strip().isdigit() or int(out) != 0:
+        return False
+    status = _git("status", "--porcelain")
+    return status is not None and status.strip() == ""
+
+
 def save_state(state, path: str) -> None:
     """The loop state is kept for a resumed pod; a read-only or full /workspace keeps it in memory only."""
     try:
@@ -2477,7 +2491,8 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 notes.judge(v.kind, v.reason, v.evidence)
             print("agent-run judge %d: %s by %s, evidence %s: %s" % (rounds, v.kind, answer[1] or "?", ",".join(v.evidence) or "-",
                                                                    _short(v.reason, 300)), flush=True)
-            d = loop_policy.decide(policy, state, v, new_commit, settled(offered))
+            no_change_ok = (state.sent >= 1 and not state.committed and not new_commit and clean_no_change(env))
+            d = loop_policy.decide(policy, state, v, new_commit, settled(offered), clean_no_change=no_change_ok)
             log_tail = log_note = None
             seconds = box_for(deadline, clock)
             if isinstance(d, loop_policy.Continue) and failing and seconds is not None:
@@ -2489,7 +2504,7 @@ def drive(env: dict, cid: str, steps, policy, state, task: str, path: str = LOOP
                 d = loop_policy.End("not_met", TOO_LATE % d.reason)
             if isinstance(d, loop_policy.End):
                 save_state(state, path)
-                return (0 if d.reason is None else 1), d.reason, d.note
+                return (0 if d.reason in (None, "no_change") else 1), d.reason, d.note
             state.mark = head()
             save_state(state, path)
             sent = d.reason

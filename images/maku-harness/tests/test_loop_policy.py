@@ -212,6 +212,30 @@ class DecideTest(unittest.TestCase):
         _, state = self.run_rounds([(NOT_YET, False)])
         self.assertEqual(state.failed, 0)
 
+    def test_clean_zero_commit_ends_no_change_after_one_continuation(self):
+        policy = lp.Policy(80, 2, "tier-light")
+        state = lp.State(start="s")
+        # Round 0: first finish with no commit and clean tree still gets one continuation.
+        d0 = lp.decide(policy, state, NOT_YET, False, clean_no_change=True)
+        self.assertEqual(d0, lp.Continue("lint fails"))
+        self.assertEqual(state.sent, 1)
+        # Round 1: still clean with no commit after 1 continuation -> no_change, not stalled.
+        d1 = lp.decide(policy, state, NOT_YET, False, clean_no_change=True)
+        self.assertIsInstance(d1, lp.End)
+        self.assertEqual(d1.reason, "no_change")
+
+    def test_no_change_never_fires_when_committed_dirty_or_new_commit(self):
+        policy = lp.Policy(80, 2, "tier-light")
+        cases = [
+            ("already committed earlier in the run", lp.State(start="s", committed=True, sent=1), False, True),
+            ("new commit in this round", lp.State(start="s", sent=1), True, True),
+            ("dirty working tree", lp.State(start="s", sent=1), False, False),
+        ]
+        for name, state, new_commit, clean in cases:
+            with self.subTest(name):
+                d = lp.decide(policy, state, NOT_YET, new_commit, clean_no_change=clean)
+                self.assertEqual(d, lp.Continue("lint fails"))
+
 
 class StateTest(unittest.TestCase):
     def test_wrong_types_in_the_file_start_fresh(self):

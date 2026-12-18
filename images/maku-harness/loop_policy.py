@@ -377,12 +377,15 @@ def said(reason: str) -> str:
     return " ".join(reason.split()).lower().rstrip(".!;: ")
 
 
-def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: bool = False) -> End | Continue:
-    """What follows a finished conversation and its judge's verdict (L2, L3). Updates state.
-    met and impossible win; a discarded verdict counts not_yet once, then impossible; the same
-    not_yet after two continuations in a row with no new commit, on a settled head (pushed, check
-    runs none failing or pending, no named path missing), is impossible too; otherwise two
-    continuations in a row with no new commit end the run stalled; then continuations run out."""
+def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: bool = False,
+           clean_no_change: bool = False) -> End | Continue:
+    """What follows a finished conversation and its judge's verdict (L2, L3, skills feedback D14).
+    Updates state. met and impossible win; a discarded verdict counts not_yet once, then impossible;
+    the same not_yet after two continuations in a row with no new commit, on a settled head (pushed,
+    check runs none failing or pending, no named path missing), is impossible too; a clean run with
+    no commit past the default branch after one continuation ends no_change (never when committed);
+    otherwise two continuations in a row with no new commit end the run stalled; then continuations
+    run out."""
     if state.sent:
         state.failed = 0 if new_commit else state.failed + 1
     before, state.said = state.said, said(v.reason) if v.kind == "not_yet" else ""
@@ -392,6 +395,8 @@ def decide(policy: Policy, state: State, v: Verdict, new_commit: bool, settled: 
         return End("judge_impossible", v.reason)
     if v.kind == "not_yet" and settled and state.failed >= 2 and state.said and state.said == before:
         return End("judge_impossible", unshowable(v.reason))
+    if clean_no_change and not state.committed and not new_commit and state.sent >= 1:
+        return End("no_change", "no commit past the default branch with a clean tree after one continuation")
     reason = v.reason
     if v.kind == "invalid":
         state.invalid += 1
