@@ -31,7 +31,7 @@ flowchart TB
   header --> body --> dock
 ```
 
-{{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room page during a review run: the Now band, the transcript and the rail beside it, the dock at the foot." >}}
+{{< themed-img light="/images/web-ui/room-light.png" dark="/images/web-ui/room-dark.png" width="1280" height="800" alt="A room waiting on a maintainer: the Now band names the saved branch and the retry, beside the transcript and the rail." >}}
 
 From 1100 px wide the rail sits beside the transcript. Narrower, it folds into a labelled strip
 that opens it as a drawer.
@@ -155,7 +155,7 @@ now** yourself. A draft lasts 10 minutes and only you can open it
 
 ## On a phone {#phone}
 
-{{< themed-img light="/images/web-ui/room-phone-light.png" dark="/images/web-ui/room-phone-dark.png" width="780" height="1688" class="maku-shot-phone" alt="The same room on a phone: the status line first, the Now and Next lines clamped to two lines." >}}
+{{< themed-img light="/images/web-ui/room-phone-light.png" dark="/images/web-ui/room-phone-dark.png" width="780" height="1688" class="maku-shot-phone" alt="The same room on a phone: the Now band first, its lines clamped." >}}
 
 Below 640 px the header and dock reflow, and Now and Next clamp at two lines.
 

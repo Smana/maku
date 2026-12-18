@@ -47,12 +47,14 @@ async function rooms(page) {
   });
 }
 
-// Room picks: a live run, else the newest room; and the newest merged task.
+// Room picks: a live room, else the newest room; and the newest merged task.
 async function pickRoom(page, kind) {
   const list = await rooms(page);
   const byNewest = [...list].sort((a, b) => (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
-  const want = kind === "running"
-    ? byNewest.find((r) => r.status?.kind === "running")
+  // "live": a running room, else one waiting on someone, else any that has not ended.
+  const want = kind === "live"
+    ? ["running", "waiting"].map((k) => byNewest.find((r) => r.status?.kind === k)).find(Boolean)
+      ?? byNewest.find((r) => r.status?.kind !== "done")
     : byNewest.find((r) => /merged/i.test(r.status?.text ?? ""));
   return (want ?? byNewest[0]).id;
 }
@@ -63,7 +65,7 @@ const shots = [
   { name: "new-task", path: "/?new=1", view: desktop, before: async (p) => {
     await p.fill("textarea[name=text]", "Add a --json flag to the status command so scripts can read it");
   } },
-  { name: "room", room: "running", view: desktop },
+  { name: "room", room: "live", view: desktop },
   { name: "room-fold", room: "merged", view: desktop },
   { name: "room-run-view", room: "merged", view: desktop, before: async (p) => {
     await p.locator(".rail-node .rail-button", { hasText: "implementer" }).filter({ hasText: "✓" }).last().click();
@@ -77,7 +79,7 @@ const shots = [
     await p.mouse.move(0, 0);
     await p.waitForTimeout(1500);
   } },
-  { name: "room-phone", room: "running", view: phone, scale: 2 },
+  { name: "room-phone", room: "live", view: phone, scale: 2 },
   { name: "cli-setup", path: "/", view: desktop, before: async (p) => {
     const fold = p.locator("details", { hasText: "Use maku from your terminal" }).last();
     await fold.locator("summary").click();
