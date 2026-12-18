@@ -134,9 +134,15 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       app.style.setProperty("--banner-h", `${banner}px`);
       app.style.setProperty("--header-h", `${banner + header.offsetHeight}px`);
       app.style.setProperty("--dock-h", `${footer.offsetHeight}px`);
+      // The header strip's left edge, past the lockup: on a wide screen the conversation and the
+      // composer start there (app.css), one left edge from the title down.
+      app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`);
     };
     ro = new ResizeObserver(size);
     ro.observe(header);
+    // The lockup's width moves the strip when the display face loads; the header's size may not.
+    const lockup = header.querySelector(".brand");
+    if (lockup) ro.observe(lockup);
     ro.observe(sandbox);
     ro.observe(footer);
     size();

@@ -229,9 +229,14 @@ column. It is never a kicker above a heading and never a sentence.
 ## Layout
 
 The room page is three bands: the header (title strip), the log with the rail beside it from
-1100 px (`--log-w` column, then a 360 px rail), and the dock pinned at the foot. Below 1100 px
-the rail folds into a labelled strip (each run's persona and its state glyph) that opens it as a
-drawer. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
+1100 px, and the dock pinned at the foot. From 1100 px the transcript keeps a reading measure
+(`--measure`, 104ch) with the 360 px rail right beside it: the window's leftover width is the
+page's right margin, never 2000 px cards or a rail at the far edge. The transcript and the dock's
+composer start at the header strip's left edge (`--strip-x`, measured by `room.ts`), so the title,
+the Now band and the conversation share one left edge; the composer takes the transcript's text
+width, the dock's notice and connection the rail's column. Below 1100 px the rail folds into a
+labelled strip (each run's persona and its state glyph, or "Run setup" when no path is drawn) that
+opens it as a drawer, Run setup and Links with it. Phone breakpoints sit at 640 px (header and dock reflow, the settings nav becomes a
 scrolling row) and 720 px (settings forms, repository, decision and backtest tables stack into
 labelled rows without horizontal page scrolling). Policy modes use a native radio group labelled
 Off, Shadow and Live; Off serializes as `disabled`.
@@ -359,10 +364,11 @@ twin (`.run-status-live`, a polite status) announces a change of words, never th
 ### Room header
 The title strip (`web/src/strip.ts`) reads, top to bottom: a **breadcrumb** (`nav.strip-crumbs`:
 project › owner/repo › #N, each a link where the summary carries one, 68 % ink, `›` generated
-with empty alt text), the **title** (Heading, one line), the **Now band**, and the **quiet row**.
-Above 640 px the strip is a subgrid of the header's middle and actions columns: the breadcrumb and
-title sit beside the primary nav, and the band and the quiet row span the whole width under it, the
-same in every state. Nothing in the header scrolls sideways.
+with empty alt text), the **title** (Heading, one line), then the **Now band**, and nothing under
+it: the per-run facts a quiet row used to carry live in the rail (Run setup, Links). Above 640 px
+the strip is a subgrid of the header's middle and actions columns: the breadcrumb and title sit
+beside the primary nav, and the band spans the whole width under it, the same in every state.
+Nothing in the header scrolls sideways.
 
 ### Now band
 The loudest block on the room page (`.strip-band`): a panel tinted in the status's tone (`--tone`
@@ -378,25 +384,57 @@ change during a run or decide an intervention:
   the body size in bold, then "Why: …" at the small size, 68 %; no label, no box (the band is
   the box). It holds only what no Needs-you card holds: what a card holds is the pill's. A closed
   room's line takes the same place.
+- **No status line**: the room phase says itself in the status row, muted, with no icon.
 - **No run on** (`data-run="off"`): Next leads under the status, and the Now line follows as a quiet
   line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
   80 %, `--band-destructive-text` at 100 %) followed by "stops when spent" in words; the merge mode
   as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
-  ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N` and the room's
-  Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
+  ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N`, `View only` for
+  a watcher who cannot act, and the room's Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
   wrap inside their own box first, and the row itself wraps only at 640 px and below.
 At 640 px and below the Now line, Next and its why each clamp at two lines.
 
-### Quiet row
-Under the band, every value at 68 %: **tier 1** (`.strip-tier1`) is the workflow, the phase when
-no status line says it, and the run's persona and age when the status does not already name them;
-**tier 2** (`.strip-tier2`) the rest (run id, model, effort, verdict, PR, routine, dashboards,
-data, driver, View only), inside `details.strip-details`: open on a desktop with its summary
-hidden, closed behind `Details` at 640 px and below. `matchMedia("(min-width: 641px)")` sets
-`open` when the width crosses the line, never `::details-content`, so a browser without it still
-shows tier 2 on a desktop.
+### Rail: path, Run setup, Links
+The rail (`rail.ts`, `run-setup.ts`) is the home of the run's shape and configuration, top to
+bottom:
+- **Path**: the run nodes (the last judge's verdict on its node, the PR beside its run), then the
+  steps after them as the Workflow card's Will run line says them: the milestones reached, then CI
+  between the last judge and the merge, then the merge carrying the merge mode as a pill in the
+  band chip's words and colours (live green, shadow blue, unarmed and gate off muted). Steps read
+  in nouns, never a raw phase (`flow.ts railSteps`): `CI`, `maintainer review`, `merged`, and
+  the one the task stands at adds `· waiting`, at full ink with a ringed dot; to come, dashed in
+  the plan's colour.
+- **Evidence** (`renderEvidence`), when the summary has it.
+- **Run setup** (`details.run-setup`): one disclosure, its line "Run setup · <workflow>". Closed
+  while a run is on (the path and the transcript are what a reader watches), open when none is
+  (how the task was set up is what the next decision rests on); a reader's own toggle stands until
+  a run starts or ends. It holds the Workflow card (name, Will run, cost ceiling, How it was
+  chosen), the merge policy fold, then the run (`Run` or `Last run`: its id in mono, model,
+  effort), the data class in words ("public — the runs may use external model providers"), who
+  drives, the skills each run loaded (ids in mono, their `Stop <skill>` buttons) and the lessons
+  recalled; a run that recalled none says nothing, and none at all renders no lessons block.
+- **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
+  and the operator's dashboards in one line, each a new tab with no referrer, https only.
+The rail shows whenever any of these has something to say, even with no path drawn.
+
+### Transcript
+At its top a segmented control (`transcript-view.ts`, legend "Transcript view") picks how it
+reads, kept in `localStorage` (`maku.transcript.view`); `e` toggles it when focus is in no text
+field (a radio or a button is not one), the new view announced politely.
+- **Narrative**, the default: the prose, human messages, handoffs, verdicts and failures, every
+  step folded to its one line (`Ran 3 commands · 1 rejected · 15 s`); a failed step opens itself,
+  a running one says so in the live tail. It leaves out boilerplate (`data-boring`: the harness's
+  "…the agent started working." note, the broker's "Skills offered to …" line), plumbing rows and
+  their "N changes" folds, and a step of plumbing alone.
+- **Activity**: every step open, every row shown, each message with its head and time.
+- **One head per run**: a message from the same actor in the same run as the message before it,
+  with only calls, plumbing or boilerplate between, continues it (`data-cont`): in Narrative its
+  name, swatch and time are for assistive tech only; a chip (delivery, verdict) keeps the head.
+- A step's line has no duration under 1 s, and its duration sits beside the line after a visible
+  separator, never at the far edge.
+- Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
 
 ### Motion
 Motion is evidence of life. The room page's working animation runs only while the socket is live,

@@ -1382,13 +1382,18 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .room-body.has-rail > .rail:not(.open) { display: none; }
 }
 @media (min-width: 1100px) {
-  /* The column takes the window's width and the rail sits at its right edge; the composer shares
-     the grid (the rail's 360 px, the same 32 px gap). Cards grow with the column (no --log-w
-     cap here), prose inside them keeps a readable measure. */
-  .room-body { --log-w: none; }
-  .page-dock { grid-template-columns: minmax(0, 1fr) 360px; column-gap: 32px; }
-  .room-body.has-rail { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 16px; align-items: start; padding-right: 16px; }
-  .bubble .md, .handoff > .md { max-width: 100ch; }
+  /* The transcript keeps a reading measure (--measure, about 104 characters) with the rail right
+   beside it, never at the window's far edge: on a wide screen the space left over is the page's
+   right margin, not 2000 px cards. Both start at the header's strip (--strip-x, room.ts measures
+   it), so the title, the band and the conversation share one left edge. The dock's composer takes
+   the transcript's measure, its notice and connection the rail's column. */
+  .room-body { --log-w: none; --measure: 104ch; padding-left: max(0px, var(--strip-x, 16px) - 16px); }
+  .room-body:not(.has-rail) > * { max-width: var(--measure); }
+  .page-dock {
+    --measure: 104ch; grid-template-columns: minmax(0, calc(var(--measure) - 32px)) 360px; column-gap: 32px;
+    justify-content: start; padding-left: var(--strip-x, 16px);
+  }
+  .room-body.has-rail { display: grid; grid-template-columns: minmax(0, var(--measure)) 360px; column-gap: 16px; justify-content: start; align-items: start; padding-right: 16px; }
   .room-body.has-rail > :not(.rail) { grid-column: 1; }
   .room-body.has-rail > .rail {
     grid-column: 2; grid-row: 1 / span 9; position: sticky; top: var(--header-h, 0px);

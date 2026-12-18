@@ -254,11 +254,20 @@ describe("layout", () => {
   it("aligns the lockup with the title's row, not the middle of the whole header", () => {
     expect(decl(outside, ".brand")).toMatch(/align-self:\s*start/);
   });
-  it("lets the conversation's column grow with the window on a wide screen, the rail at its right edge", () => {
+  // Slice 2 (2026-12): a 2560 px window drew 2000 px cards and put the rail at the far edge.
+  it("caps the conversation at a reading measure on a wide screen, the rail right beside it", () => {
     expect(decl(outside, ":root")).toMatch(/--log-w:\s*72ch/);
-    expect(decl(wide, ".room-body")).toMatch(/--log-w:\s*none/);
-    expect(decl(wide, ".room-body.has-rail")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/);
-    expect(decl(wide, ".bubble .md, .handoff > .md")).toMatch(/max-width:\s*100ch/);
+    expect(decl(wide, ".room-body")).toMatch(/--log-w:\s*none;\s*--measure:\s*104ch/);
+    const body = decl(wide, ".room-body.has-rail");
+    expect(body).toMatch(/grid-template-columns:\s*minmax\(0,\s*var\(--measure\)\)\s*360px/);
+    expect(body).toMatch(/justify-content:\s*start/);
+    expect(decl(wide, ".room-body:not(.has-rail) > *")).toMatch(/max-width:\s*var\(--measure\)/);
+  });
+  it("starts the conversation and the composer at the header strip's left edge on a wide screen", () => {
+    expect(decl(wide, ".room-body")).toMatch(/padding-left:\s*max\(0px,\s*var\(--strip-x,\s*16px\)\s*-\s*16px\)/);
+    expect(decl(wide, ".page-dock")).toMatch(/padding-left:\s*var\(--strip-x,\s*16px\)/);
+    const room = readFileSync(join(__dirname, "../src/room.ts"), "utf8");
+    expect(room).toMatch(/--strip-x/);
   });
   it("fills the window's height, the dock at the bottom of a short room", () => {
     expect(decl(outside, "#app")).toMatch(/min-height:\s*100dvh/);
@@ -282,9 +291,11 @@ describe("layout", () => {
   });
   it("shares the conversation's grid with the composer on a wide screen", () => {
     const d = decl(wide, ".page-dock");
-    expect(d).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/);
-    // 16 px of the main's padding past the measure, plus the room body's 16 px gap: the meta sits under the rail.
+    // The composer is the transcript's text width (the measure less main's 2 x 16 px of padding)...
+    expect(d).toMatch(/grid-template-columns:\s*minmax\(0,\s*calc\(var\(--measure\)\s*-\s*32px\)\)\s*360px/);
+    // ...then main's 16 px of padding past it, plus the room body's 16 px gap: the meta sits under the rail.
     expect(d).toMatch(/column-gap:\s*32px/);
+    expect(d).toMatch(/justify-content:\s*start/);
   });
 });
 
