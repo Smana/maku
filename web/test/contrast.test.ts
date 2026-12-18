@@ -59,8 +59,21 @@ const pairs = (t: Tokens) => [
   ["a settings tab on the header", t["--muted-foreground"], t["--brand-header"], 4.5],
   ["the current tab's bar on the header", t["--primary"], t["--brand-header"], 3],
   ["the strip's fact names and receding parts", mix(t["--brand-header-foreground"], t["--brand-header"], 0.68), t["--brand-header"], 4.5],
-  ...(["--muted-foreground", "--primary", "--warning-border", "--success", "--destructive"] as const).map((tone) =>
-    [`the run status's words on its ${tone} tint`, t["--brand-header-foreground"], mix(t[tone], t["--brand-header"], 0.14), 4.5] as const),
+  // The Now band (strip.ts) is tinted in the status's tone at 14 %: the status and Now words at full
+  // ink, the call, meta, fact names and quiet line at 68 %, the budget's warn and over words, the
+  // merge badge's live and shadow colours, and Stop's word, on each tone's tint.
+  ...(["--muted-foreground", "--primary", "--warning-border", "--success", "--destructive"] as const).flatMap((tone) => {
+    const band = mix(t[tone], t["--brand-header"], 0.14);
+    return [
+      [`the run status's and the Now band's words on its ${tone} tint`, t["--brand-header-foreground"], band, 4.5],
+      [`the Now band's receding parts on its ${tone} tint`, mix(t["--brand-header-foreground"], t["--brand-header"], 0.68), band, 4.5],
+      [`the band's budget warn words on its ${tone} tint`, t["--warning-foreground"], band, 4.5],
+      [`the band's budget over words and Stop on its ${tone} tint`, t["--band-destructive-text"], band, 4.5],
+      [`the band's live merge badge on its ${tone} tint`, t["--band-success-text"], band, 4.5],
+      [`the band's shadow merge badge on its ${tone} tint`, t["--link"], band, 4.5],
+      [`the focus ring on the band's ${tone} tint`, t["--ring"], band, 3],
+    ] as const;
+  }),
   // The run rail's lanes and ghosts, drawn on a card.
   ["the writer lane on a card", t["--flow-writer"], t["--card"], 3],
   ["the judge lane on a card", t["--flow-judge"], t["--card"], 3],

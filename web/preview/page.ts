@@ -6,10 +6,12 @@
 
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
-import { mountComposer, mountControls } from "../src/controls";
+import { liveTail } from "../src/chat";
+import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
 import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
+import { pulse } from "../src/liveness";
 import { mountNeeds } from "../src/needs";
 import { renderPolicy } from "../src/policy";
 import { mountRailPane } from "../src/railpane";
@@ -113,6 +115,8 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const say = (text: string) => { notice.textContent = text; };
   const sender = { send: () => { say(o.nothingSent); return false; } };
   const views = mountViews(main, (seq) => fork.open(seq), () => snap.you.principal);
+  const tail = liveTail();
+  main.querySelector(".view-chat")!.after(tail.el);
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {
@@ -135,12 +139,27 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const composer = mountComposer(composerEl, sender, state, you);
   composer.setLive(true);
   const fork = mountFork(forkPanel, sender, state);
+  const stop = mountStop(strip.stopSlot, sender, state, () => snap.you);
 
   let applied = 0;
-  const ticker = setInterval(() => rail.tick(now()), 1000);
+  let lastEventAt: number | undefined;
+  // The header and the tail, as room.ts refreshes them: the preview's socket is always live.
+  const refresh = () => {
+    const t = now();
+    const beat = pulse({ live: true, running: state.running(), lastEventAt, now: t });
+    const latest = state.latest();
+    strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
+      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), dashboards: o.dashboards, pulse: beat });
+    tail.update({ latest, running: state.running(), pulse: beat, now: t });
+    pane.body.dataset.pulse = beat.on ? "on" : "off";
+  };
+  let settled = false;
+  const ticker = setInterval(() => { rail.tick(now()); if (settled) refresh(); }, 1000);
   return {
     apply(e) {
       log.push(e);
+      const at = Date.parse(e.ts);
+      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
       rail.live(e);
       runView.apply(e);
@@ -156,9 +175,10 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       composer.refresh();
       renderNotes(blocks, summary);
       renderPolicy(policyBlock, summary);
-      strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
-        summary, needs: needs.count(), now: state.latest(), running: state.running(), ran: state.ran(),
-        dashboards: o.dashboards });
+      stop.setSummary(summary);
+      stop.refresh();
+      refresh();
+      settled = true;
       pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0);
       runView.set(summary.flow?.nodes ?? []);
     },

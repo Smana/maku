@@ -6,12 +6,13 @@
 
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
-import { focusRow, rememberAction } from "./chat";
+import { focusRow, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
 import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
+import { pulse } from "./liveness";
 import { renderPolicy } from "./policy";
 import { renderProfile } from "./profile";
 import { changesSummary, fetchSummary, focusApproval, renderNotes, type Summary } from "./summary";
@@ -136,6 +137,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     size();
   }
   const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal);
+  // The live tail: the transcript's last line while an agent runs (chat.ts liveTail).
+  const tail = liveTail();
+  main.querySelector(".view-chat")!.after(tail.el);
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
@@ -156,7 +160,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let enabledActs = new Set<string>(Array.isArray(o.roomActs) ? o.roomActs : []);
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
   mountPrimaryNav(headerActions, "rooms", o.get);
-  const stopControl = mountStop(headerActions, sender, state, () => snap?.you, () => enabledActs.has("stop"));
+  // The room's Stop sits in the Now band, beside Needs you: the two acts that answer what the band says.
+  const stopControl = mountStop(strip.stopSlot, sender, state, () => snap?.you, () => enabledActs.has("stop"));
   mountSystemLink(headerActions, "/system", false);
   mountThemeButton(headerActions, theme);
   if (roomActsPromise) {
@@ -219,12 +224,23 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let dashboards: Dashboard[] = [];
   let connection = "connecting…";
   let events = 0; // the counters' last seq, for the dock's "live · N events"
+  let lastEventAt: number | undefined; // the newest event's time: the pulse's evidence of life
   const showStatus = () => { status.textContent = connection === "live" ? `live · ${events} events` : connection; };
   // The strip renders from the state frame alone until a summary arrives: a summary
   // that cannot be fetched leaves the room's id, phase, driver and you in place.
-  const refreshStrip = (sum = summary) => strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
-    sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-    now: state.latest(), running: state.running(), ran: state.ran(), dashboards, cardActs: ["plan"].filter((a) => needsPanelView.offers(a)) });
+  // The pulse (liveness.ts) gates every working animation: the band's, the tail's and the rail's
+  // (room-body's data-pulse).
+  const refreshStrip = (sum = summary) => {
+    const t = Date.now();
+    const beat = pulse({ live: connection === "live", running: state.running(), lastEventAt, now: t });
+    const latest = state.latest();
+    strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
+      sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
+      now: latest, running: state.running(), ran: state.ran(), dashboards, cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+    tail.update({ latest, running: state.running(), pulse: beat, now: t });
+    const on = beat.on ? "on" : "off";
+    if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
+  };
   void o.dashboards?.().then((d) => { dashboards = d; refreshStrip(); }).catch(() => { /* no links */ });
   // The pill takes the reader, and the keyboard focus, to the panel.
   strip.onNeedsClick(() => {
@@ -365,6 +381,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       land();
     },
     onEvent: (e) => {
+      const at = Date.parse(e.ts);
+      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
       composer?.observe(e, e.seq > (loadedThrough ?? Infinity));
       if (e.type === "message" && e.actor.kind === "human" && e.payload?.delivery === "steering") {

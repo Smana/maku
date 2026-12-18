@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fmtTokens, mountStrip, plainText, shortPrincipal, type StripInput } from "../src/strip";
+import { budgetMeter, firstSentence, fmtTokens, mountStrip, plainText, shortPrincipal, type StripInput } from "../src/strip";
 import type { Summary } from "../src/summary";
 
 const summary = (over: Partial<Summary["status"]> = {}): Summary => ({
@@ -20,10 +20,11 @@ const input = (over: Partial<StripInput> = {}): StripInput =>
 
 describe("the run status line", () => {
   const state = (over: Partial<Summary["status"]>) => summary({ state: "running", ...over });
-  it("is the first element of the strip, a polite status", () => {
+  it("leads the Now band, a polite status", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: state({ run: { id: "r1", role: "implementer", startedAt: new Date(Date.now() - 4 * 60000).toISOString() } }), running: true }));
-    const first = h.querySelector(".strip")!.firstElementChild!;
+    const first = h.querySelector(".strip-band > .band-main")!.firstElementChild!;
+    expect(h.querySelector<HTMLElement>(".strip-band")!.dataset.kind).toBe("running"); // the band takes the status's tone
     expect(first.className).toBe("run-status");
     expect(first.getAttribute("aria-live")).toBeNull(); // the ticking age is never announced
     expect(first.textContent).toBe(" Running — implementer, 4 min");
@@ -110,9 +111,9 @@ describe("the title strip", () => {
     strip.onNowClick((seq) => { clicked = seq; });
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, needs: 0,
       now: { seq: 27, text: "terminal git log --oneline -3", status: "running", ts: new Date(Date.now() - 12_000).toISOString() } });
-    expect(h.querySelector(".now")?.textContent).toBe("Now ▸ terminal git log --oneline -3 · running · just now");
+    expect(h.querySelector(".now")?.textContent).toBe("terminal git log --oneline -3 · running · just now");
     expect([...h.querySelectorAll(".now-link > span")].map((e) => [e.className, e.textContent]))
-      .toEqual([["now-lead", "Now ▸ "], ["now-text", "terminal git log --oneline -3"], ["now-meta", " · running · just now"]]);
+      .toEqual([["now-text now-text-call", "terminal git log --oneline -3"], ["now-meta", " · running · just now"]]);
     (h.querySelector(".now button") as HTMLButtonElement).click();
     expect(clicked).toBe(27);
   });
@@ -155,13 +156,13 @@ describe("the title strip", () => {
     const strip = mountStrip(h, () => t);
     const i = input({ now: { seq: 3, text: "hi", status: "message", ts: "2026-10-04T13:59:58Z" } });
     strip.update(i);
-    expect(h.querySelector(".now")?.textContent).toBe("Now ▸ hi · message · just now");
+    expect(h.querySelector(".now")?.textContent).toBe("hi · just now");
     t += 4 * 60_000;
     strip.update(i);
-    expect(h.querySelector(".now")?.textContent).toBe("Now ▸ hi · message · 4 min ago");
+    expect(h.querySelector(".now")?.textContent).toBe("hi · 4 min ago");
     t += 2 * 3600_000;
     strip.update(i);
-    expect(h.querySelector(".now")?.textContent).toBe("Now ▸ hi · message · 2 h ago");
+    expect(h.querySelector(".now")?.textContent).toBe("hi · 2 h ago");
   });
   // The 1 s refresh must not rebuild the strip: a focused PR link or Now button keeps its node.
   it("moves both ages in place, keeping every node", () => {
@@ -174,7 +175,7 @@ describe("the title strip", () => {
     t += 60_000;
     strip.update(i);
     expect(h.querySelector(".chip-run")?.textContent).toBe("implementer · 5 min");
-    expect(h.querySelector(".now")?.textContent).toBe("Now ▸ hi · running · 1 min ago");
+    expect(h.querySelector(".now")?.textContent).toBe("hi · running · 1 min ago");
     expect(h.querySelector("h1")).toBe(h1);
     expect(h.querySelector("a")).toBe(link);
     expect(h.querySelector(".now-link")).toBe(btn);
@@ -208,12 +209,12 @@ describe("the title strip", () => {
     expect(h.querySelector(".strip-conn")).toBeNull();
     expect(h.textContent).not.toMatch(/\blive\b/);
   });
-  it("says the budget as labelled tokens with a meter, and the driver as 'you'", () => {
+  it("says the budget in the band as a labelled meter, what a spent one does in words, and the driver as 'you'", () => {
     const { h, strip } = mount();
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary(), needs: 0 });
-    const budget = h.querySelector<HTMLElement>(".chip-budget")!;
-    expect(budget.textContent).toBe("Tokens 189 k of 1.5 M ");
-    expect(budget.title).toBe("13 % of this task's token budget: the task stops when it is spent");
+    const budget = h.querySelector<HTMLElement>(".strip-band .band-facts .chip-budget")!;
+    expect(budget.textContent).toBe("Budget 189 k of 1.5 M tokens  13 % · stops when spent");
+    expect(budget.title).toBe(""); // the words are on the page, not in a tooltip
     expect(budget.dataset.level).toBeUndefined();
     // CSP: no style= in markup; the fill is set through the CSSOM, which the CSP permits
     // (jsdom, like a browser, reflects it into the attribute, so the attribute is no evidence).
@@ -410,11 +411,12 @@ describe("the title strip", () => {
     expect(age.title).toBe(new Date(age.dateTime).toLocaleString());
   });
   // D1: tier 1 is what a glance needs; tier 2 the rest, folded behind Details on a phone.
-  it("puts the phase, the persona, the run's age and Needs you in tier 1, in that order", () => {
+  it("puts the phase and the persona and run's age in tier 1, in that order, and Needs you in the band", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: summary({ phase: "" }), needs: 2 }));
     const tier1 = h.querySelector(".strip-chips > .strip-tier1")!;
-    expect([...tier1.children].map((c) => c.classList[c.classList.length - 1])).toEqual(["chip-phase", "chip-run", "needs-pill"]);
+    expect([...tier1.children].map((c) => c.classList[c.classList.length - 1])).toEqual(["chip-phase", "chip-run"]);
+    expect(h.querySelector(".strip-band .band-acts > .needs-pill")?.textContent).toBe("Needs you · 2");
     expect([...tier1.querySelectorAll(".chip-run > :not(.sep)")].map((c) => c.className)).toEqual(["run-role", "dur run-age"]);
     expect(tier1.querySelector("time.run-age")).not.toBeNull();
   });
@@ -478,13 +480,13 @@ describe("the title strip", () => {
     strip.update({ roomId: "3kq7x2ma", phase: "", driver: "", needs: 0 });
     expect(h.querySelector("details.strip-details")).toBeNull();
   });
-  it("clusters tier 2's facts: the run, its cost, its links, who may reach it", () => {
+  it("clusters tier 2's facts: the run, its links, who may reach it; the cost is the band's", () => {
     const { h, strip } = mount();
     strip.update(input({ dashboards: [{ label: "Room", url: "https://g.example.com/?r={room}" }],
       summary: summary({ lastVerdict: { by: "reviewer", verdict: "approved", at: "2026-10-04T13:00:00Z" } }) }));
     const groups = [...h.querySelectorAll<HTMLElement>(".strip-tier2 > .fact-group")].map((g) => [g.dataset.group, [...g.children].map((c) => c.classList[1])]);
-    expect(groups).toEqual([["run", ["chip-run-detail", "chip-verdict"]], ["cost", ["chip-budget"]], ["links", ["chip-pr", "chip-dashboards"]], ["who", ["chip-class", "chip-driver"]]]);
-    expect([...h.querySelectorAll(".fact-label")].map((l) => l.textContent)).toEqual(["Tokens", "Dashboards:", "Data:", "Driven by"]);
+    expect(groups).toEqual([["run", ["chip-run-detail", "chip-verdict"]], ["links", ["chip-pr", "chip-dashboards"]], ["who", ["chip-class", "chip-driver"]]]);
+    expect([...h.querySelectorAll(".strip-chips .fact-label")].map((l) => l.textContent)).toEqual(["Dashboards:", "Data:", "Driven by"]);
   });
   it("puts a run's model in as text", () => {
     const { h, strip } = mount();
@@ -551,7 +553,7 @@ describe("the title strip", () => {
     expect(h.querySelector("h1 a")).toBeNull();
     strip.update(input());
     expect([...h.querySelectorAll("a")].map((a) => a.getAttribute("href")))
-      .toEqual(["https://github.com/o/r/issues/74", "https://github.com/o/r/pull/77"]);
+      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74", "https://github.com/o/r/pull/77"]);
   });
   it("skips the parts the broker omits", () => {
     const { h, strip } = mount();
@@ -634,7 +636,7 @@ describe("the title strip", () => {
       const strip = mountStrip(h, () => Date.parse("2026-10-04T14:04:30Z"));
       strip.update(input({ running: false, ran: true, now: hi }));
       strip.update(input({ running: true, ran: true, now: hi }));
-      expect(h.querySelector(".now")?.textContent).toBe("Now ▸ hi · ok · 4 min ago");
+      expect(h.querySelector(".now")?.textContent).toBe("hi · ok · 4 min ago");
       expect(h.querySelector(".chip-run")?.textContent).toBe("implementer · 4 min");
     });
   });
@@ -645,11 +647,14 @@ describe("the title strip", () => {
     strip.update(input());
     expect(h.querySelector(".chip-verdict")).toBeNull();
   });
-  it("reads Waiting or Closed before the Now line, as the spec draws it", () => {
+  it("reads the breadcrumb and title, the Now band, then Waiting or Closed, then the quiet facts", () => {
     const { h, strip } = mount();
     strip.update(input({ now: { seq: 1, text: "hi", status: "message", ts: new Date().toISOString() } }));
     const order = [...h.querySelector(".strip")!.children].map((c) => c.classList[0]);
-    expect(order).toEqual(["run-status", "strip-head", "strip-tail", "strip-now", "run-status-live"]);
+    expect(order).toEqual(["strip-head", "strip-band", "strip-tail", "strip-chips", "run-status-live"]);
+    expect([...h.querySelector(".strip-head")!.children].map((c) => c.className)).toEqual(["strip-crumbs", "strip-title"]);
+    expect([...h.querySelector(".strip-band")!.children].map((c) => c.className)).toEqual(["band-main", "band-facts"]);
+    expect([...h.querySelector(".band-main")!.children].map((c) => c.className)).toEqual(["run-status", "band-quiet", "strip-now"]);
   });
   it("keeps the title, the chips and a focused pill in place when only the count moves", () => {
     const { h, strip } = mount();
@@ -668,7 +673,7 @@ describe("the title strip", () => {
       expect(h.querySelector(".needs-pill")).toBeNull();
       strip.update(input({ needs: 3 }));
       expect(h.querySelector(".needs-pill")?.textContent).toBe("Needs you · 3");
-      expect(h.querySelector(".strip-tier1")!.lastElementChild?.className).toBe("needs-pill"); // tier 1's end
+      expect(h.querySelector(".band-acts")!.firstElementChild?.className).toBe("needs-pill"); // before Stop
     } finally {
       h.remove();
     }
@@ -757,7 +762,8 @@ describe("formatting", () => {
   it("reads a zero limit as no limit, with no percentage", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: summary({ budget: { usedTokens: 5000, limitTokens: 0 } }) }));
-    expect(h.querySelector(".chip-budget")?.textContent?.trim()).toBe("Tokens 5 k");
+    expect(h.querySelector(".chip-budget")?.textContent?.trim()).toBe("Budget 5 k tokens");
+    expect(h.querySelector(".chip-budget .meter-bar")).toBeNull();
     expect(h.querySelector<HTMLElement>(".chip-budget")!.title).toBe("");
   });
   it("shortens a principal and keeps a short one", () => {
@@ -855,18 +861,43 @@ describe("the strip's dollars", () => {
     const { h, strip } = mount();
     const done = (over: Partial<Summary["status"]> = {}) =>
       input({ summary: summary({ state: "done", phase: "Done", ...over }) });
+    const figures = () => h.querySelector(".chip-budget .budget-figures")?.textContent;
     strip.update(done({ spend: { usedMicroUSD: 310_000, limitMicroUSD: 1_500_000 } }));
-    expect(h.querySelector(".chip-spend")?.textContent).toBe("spend settling");
+    expect(figures()).toBe("spend settling · 189 k of 1.5 M tokens");
     strip.update(done({ spend: { usedMicroUSD: 310_000, limitMicroUSD: 1_500_000 }, spendFinal: true }));
-    expect(h.querySelector(".chip-spend")?.textContent).toBe("$0.31 of $1.50 (21 %)");
+    expect(figures()).toBe("$0.31 of $1.50 · 189 k of 1.5 M tokens");
     strip.update(done({ spend: { usedMicroUSD: 0, limitMicroUSD: 1_500_000 } }));
-    expect(h.querySelector(".chip-spend")?.textContent).toBe("spend unpriced");
+    expect(figures()).toBe("spend unpriced · 189 k of 1.5 M tokens");
     // No `spend` at all, tokens spent: the same words the card uses, not silence.
     strip.update(done());
-    expect(h.querySelector(".chip-spend")?.textContent).toBe("spend unpriced");
+    expect(figures()).toBe("spend unpriced · 189 k of 1.5 M tokens");
     // A finished task that spent nothing has nothing to say.
     strip.update(done({ budget: null }));
-    expect(h.querySelector(".chip-spend")).toBeNull();
+    expect(h.querySelector(".chip-budget")).toBeNull();
+  });
+});
+
+// One meter for the task's budget: the dollars and the tokens, the one nearer its limit driving
+// the bar and the tone (warn from 80 %, over at 100 %).
+describe("budgetMeter", () => {
+  const st = (over: Partial<Summary["status"]>) => summary({ state: "running", ...over }).status;
+  const tokens = (used: number, limit: number) => ({ budget: { usedTokens: used, limitTokens: limit } });
+  const dollars = (used: number, limit?: number) => ({ spend: { usedMicroUSD: used, limitMicroUSD: limit } });
+  it.each([
+    ["tokens alone", st(tokens(189_093, 1_500_000)), { figures: ["189 k of 1.5 M tokens"], pct: 13 }],
+    ["tokens at 80 %", st(tokens(800, 1000)), { figures: ["800 of 1 k tokens"], pct: 80, level: "warn" }],
+    ["tokens spent", st(tokens(1000, 1000)), { figures: ["1 k of 1 k tokens"], pct: 100, level: "over" }],
+    ["dollars nearer their limit", st({ ...tokens(150_000, 1_500_000), ...dollars(4_500_000, 5_000_000) }),
+      { figures: ["$4.50 of $5.00", "150 k of 1.5 M tokens"], pct: 90, level: "warn" }],
+    ["tokens nearer theirs", st({ ...tokens(1_200_000, 1_500_000), ...dollars(40_000, 5_100_000) }),
+      { figures: ["$0.04 of $5.10", "1.2 M of 1.5 M tokens"], pct: 80, level: "warn" }],
+    ["dollars spent", st({ ...tokens(10, 1000), ...dollars(5_100_000, 5_100_000) }),
+      { figures: ["$5.10 of $5.10", "10 of 1 k tokens"], pct: 100, level: "over" }],
+    ["dollars with no limit", st({ budget: null, ...dollars(40_000) }), { figures: ["$0.04"] }],
+    ["a zero token limit", st(tokens(5000, 0)), { figures: ["5 k tokens"] }],
+    ["nothing spent, nothing known", st({ budget: null }), undefined],
+  ])("%s", (_, status, want) => {
+    expect(budgetMeter(status)).toEqual(want);
   });
 });
 
@@ -889,15 +920,111 @@ describe("the strip's routine deep-link", () => {
   });
 });
 
-describe("the strip's project chip", () => {
-  it("links the room's project, as text, and shows none without one", () => {
-    const { h, strip } = mount();
-    strip.update(input({ summary: summary({ project: { id: "k3f7a2qz", title: "<b>SSO</b>" } }) }));
-    const a = h.querySelector<HTMLAnchorElement>(".chip-project a")!;
-    expect([a.getAttribute("href"), a.textContent]).toEqual(["/projects/k3f7a2qz", "<b>SSO</b>"]);
-    expect(h.querySelector(".chip-project")?.textContent).toBe("Project: <b>SSO</b>");
-    expect(h.querySelector("b")).toBeNull();
-    strip.update(input({ summary: summary() }));
-    expect(h.querySelector(".chip-project")).toBeNull();
+// The breadcrumb above the title: project › repository › issue, each linked where the summary
+// carries the target. The project chip it replaces said the project alone.
+describe("the strip's breadcrumb", () => {
+  const crumbs = (h: HTMLElement) => [...h.querySelectorAll(".strip-crumbs li")].map((li) => {
+    const a = li.querySelector("a");
+    return [li.textContent, a?.getAttribute("href") ?? ""];
   });
+  it("names the project, the repository and the issue, each a link, as text", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: summary({ project: { id: "k3f7a2qz", title: "<b>SSO</b>" }, repository: "Smana/maku" }) }));
+    const nav = h.querySelector<HTMLElement>("nav.strip-crumbs")!;
+    expect(nav.getAttribute("aria-label")).toBe("Breadcrumb");
+    expect(nav.hidden).toBe(false);
+    expect(crumbs(h)).toEqual([["<b>SSO</b>", "/projects/k3f7a2qz"], ["Smana/maku", "https://github.com/Smana/maku"], ["#74", "https://github.com/o/r/issues/74"]]);
+    expect(h.querySelector("b")).toBeNull();
+    expect(h.querySelector(".chip-project")).toBeNull(); // the chip is gone: the trail says it
+  });
+  it("leaves the project out without one, and the repository unlinked off GitHub", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: summary() }));
+    expect(crumbs(h)).toEqual([["o/r", "https://github.com/o/r"], ["#74", "https://github.com/o/r/issues/74"]]);
+    strip.update(input({ summary: summary({ repository: "acme/tool", pr: null, issue: { number: 3, url: "http://git.example/3" } }) }));
+    expect(crumbs(h)).toEqual([["acme/tool", ""], ["#3", ""]]);
+  });
+  it("hides before the summary arrives", () => {
+    const { h, strip } = mount();
+    strip.update(input({ summary: undefined }));
+    expect(h.querySelector<HTMLElement>("nav.strip-crumbs")!.hidden).toBe(true);
+  });
+});
+
+// The Now band (DESIGN.md): what the agent says it does leads, its call the detail; a stable name
+// on the jump; the merge mode and Stop beside Needs you; still when the room is quiet.
+describe("the Now band", () => {
+  const at = Date.parse("2026-12-18T10:00:00Z");
+  const said = { seq: 8, text: "Reading the plugin **SDK** types. Then the tests.", status: "message" as const, ts: "2026-12-18T09:59:40Z", by: "implementer" };
+  const call = { seq: 9, text: "terminal grep -n Plugin sdk.go", status: "running" as const, ts: "2026-12-18T09:59:48Z", by: "implementer" };
+  const band = (over: Partial<StripInput>) => {
+    const h = document.createElement("header");
+    const strip = mountStrip(h, () => at);
+    strip.update(input({ running: true, ...over }));
+    return { h, strip };
+  };
+  it("leads with the agent's first sentence, its running call beside it in mono, the call's status and age", () => {
+    const { h } = band({ now: { ...said, call } });
+    expect([...h.querySelectorAll(".now-link > *")].map((e) => [e.className, e.textContent]))
+      .toEqual([["now-text", "Reading the plugin SDK types."], ["now-call", "terminal grep -n Plugin sdk.go"], ["now-meta", " · running · just now"]]);
+    expect(h.querySelector(".now-call")?.tagName).toBe("CODE");
+  });
+  it("names the jump for what it does and describes it by what it shows", () => {
+    const { h, strip } = band({ now: { ...said, call } });
+    const b = h.querySelector<HTMLButtonElement>(".now-link")!;
+    expect(b.getAttribute("aria-label")).toBe("Jump to the latest activity");
+    const described = () => h.querySelector(".now-link")!.getAttribute("aria-describedby")!.split(" ").map((id) => h.querySelector(`#${id}`)?.textContent);
+    expect(described()).toEqual(["Reading the plugin SDK types.", "terminal grep -n Plugin sdk.go", " · running · just now"]);
+    let jumped = 0;
+    strip.onNowClick((seq) => { jumped = seq; });
+    b.click();
+    expect(jumped).toBe(9); // the latest activity: the call's row
+    strip.update(input({ running: true, now: { ...said, text: "Found it." } }));
+    expect(h.querySelector(".now-link")!.getAttribute("aria-label")).toBe("Jump to the latest activity");
+    expect(described()).toEqual(["Found it.", " · just now"]);
+  });
+  it("drops the run chip while the status already names the persona and age", () => {
+    const run = { id: "r1", role: "implementer", startedAt: "2026-12-18T09:55:00Z" };
+    const { h } = band({ summary: summary({ state: "running", run }) });
+    expect(h.querySelector(".run-status")?.textContent).toBe(" Running — implementer, 5 min");
+    expect(h.querySelector(".chip-run")).toBeNull();
+    expect(h.querySelector(".chip-run-detail")?.textContent).toBe("r1"); // the quiet row keeps the id
+  });
+  it("shows the merge mode in its state's colour key, with who merges in words", () => {
+    const { h } = band({ summary: summary({ policy: { class: "review", mode: "unarmed", how: "" } }) });
+    const c = h.querySelector<HTMLElement>(".strip-band .chip-merge")!;
+    expect(c.dataset.mode).toBe("unarmed");
+    expect(c.textContent).toBe("Merge review · unarmed — a maintainer merges");
+    const { h: none } = band({});
+    expect(none.querySelector(".chip-merge")).toBeNull();
+  });
+  it("offers a slot for Stop after Needs you, kept across rebuilds", () => {
+    const { h, strip } = band({ needs: 1 });
+    strip.stopSlot.append(document.createElement("button"));
+    expect([...h.querySelector(".band-acts")!.children].map((c) => c.className)).toEqual(["needs-pill", "band-stop"]);
+    strip.update(input({ running: true, needs: 2, summary: summary({ phase: "Reviewing" }) }));
+    expect(h.querySelector(".band-stop button")).not.toBeNull();
+  });
+  it("moves only on the pulse, and says how long a quiet run has been quiet", () => {
+    const { h, strip } = band({ pulse: { on: true } });
+    const b = h.querySelector<HTMLElement>(".strip-band")!;
+    expect(b.dataset.pulse).toBe("on");
+    expect(h.querySelector(".band-quiet")?.textContent).toBe("");
+    strip.update(input({ running: true, pulse: { on: false, quietMs: 7 * 60_000 } }));
+    expect(b.dataset.pulse).toBe("off");
+    expect(h.querySelector(".band-quiet")?.textContent).toBe("quiet for 7 min");
+    expect(h.querySelector(".run-status-live")?.textContent).not.toContain("quiet"); // the twin stays still
+    strip.update(input({ running: true }));
+    expect(b.dataset.pulse).toBe("off");
+  });
+});
+
+describe("firstSentence", () => {
+  it.each([
+    ["Reading the types. Then the tests.", "Reading the types."],
+    ["Done! Next step.", "Done!"],
+    ["Is it green? Checking.", "Is it green?"],
+    ["no stop at all", "no stop at all"],
+    ["v1.2.3 is out. Tagging.", "v1.2.3 is out."],
+  ])("%s", (src, want) => expect(firstSentence(src)).toBe(want));
 });

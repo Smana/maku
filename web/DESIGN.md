@@ -159,6 +159,9 @@ A deep navy ground with a cool blue voice; amber, pink and green are kept for st
   `--warning-foreground` (night `#ffcf85`, day `#6b3f00`), never the base amber.
 - **Critical Pink** (`--destructive`, `--destructive-text`): failed, denied, an error, a budget
   spent.
+- **On the Now band** (`--band-destructive-text`, `--band-success-text`): the band's 14 % tint costs
+  Day's pink and green their 4.5:1, so Stop, a spent budget and a live merge badge on it take
+  derived twins (Day `#b02a64`, `#0f6e52`; Night keeps its bases). The Derived-Token Rule below.
 
 ### Neutral
 - **Night Ground / Day Paper** (`--background`, `--muted`): the page, and inset surfaces.
@@ -201,10 +204,12 @@ loaded with `font-display: swap` from the page's own origin. No font CDN; the CS
 `font-src 'self'`. Every family goes through `--font-display`, `--font-sans` or `--font-mono`.
 
 ### Hierarchy
-- **Display** (700, 32 px / 40 px, `--text-display`): the room's title, once per page. 22 px on a
-  phone.
-- **Heading** (700, 22 px / 30 px, `--text-heading`): the wordmark, a list or settings page title,
-  a settings section.
+- **Display** (700, 32 px / 40 px, `--text-display`): kept in the scale, used by no surface since
+  the room's title moved to Heading (2026-12-18): at 32 px it out-shouted the Now band, the line the
+  page exists to show.
+- **Heading** (700, 22 px / 30 px, `--text-heading`): the room's title (one line cut with an
+  ellipsis, the whole of it in `title=` and the page's `<title>`; two lines on a phone), the
+  wordmark, a list or settings page title, a settings section.
 - **Body** (400, 16 px / 26 px, `--text-body`): prose, bubbles, h2 to h4 (in 700). The log's
   measure is `--log-w` (72ch).
 - **Small** (14 px / 20 px, `--text-small`): meta, chips, code, tool I/O. Code, ids, times and
@@ -255,7 +260,10 @@ from shadows. Cards carry none. The shadows that remain:
   hover.
 
 ### Named Rules
-**The No-Glow Rule.** No glow backgrounds, no coloured halo, no glass on a working page.
+**The No-Glow Rule.** No glow backgrounds, no coloured halo, no glass on a working page. The two
+rings that move (the running dot's sonar, the live rail node's breathing ring) are motion gated on
+liveness, drawn as a stroke whose opacity (and, for the sonar, scale) changes, never a box-shadow;
+once the room is quiet they are gone.
 
 **The One-Gradient Rule.** At most one gradient per screen. `--aurora-bar` (pink to violet,
 90deg) fills the room page's token budget bar (`.meter-bar::after`) and nothing else. Night uses
@@ -263,7 +271,9 @@ Ogenki's aurora; Day derives its own from Day pink to Day violet, so both stops 
 bar's track (the bar is a meaningful graphic). A budget
 past 80 % or spent turns its bar solid amber or pink. The evidence bar repeats once per class on
 a repository page, so it fills with solid `--primary`, muted when blocked.
-`web/test/surfaces.test.ts` pins the one user.
+`web/test/surfaces.test.ts` pins the one user. The one exception is motion, not a fill: the Now
+sentence's sheen, a transparent band of the panel's own colour that slides across that one line by
+`transform` while the room is alive (Motion, below). It paints nothing at rest.
 
 ## Shapes
 
@@ -342,19 +352,60 @@ inside a clipping container (the section nav's phone row, the YAML editor's text
 -2 px; each one is named with its reason in `web/test/surfaces.test.ts`. Never a box-shadow ring.
 
 ### Status line
-A room's status, in the room list and the title strip: an icon in its state's colour, then the
-words ("Running — implementer, 13 min"). The icon is aria-hidden; the words say it all.
+A room's status, in the room list and the Now band: an icon in its state's colour, then the
+words ("Running — implementer, 13 min"). The icon is aria-hidden; the words say it all. A hidden
+twin (`.run-status-live`, a polite status) announces a change of words, never the ticking age.
 
-### Room header tiers
-The title strip's facts sit in two tiers (`web/src/strip.ts`). **Tier 1** (`.strip-tier1`) is
-what a glance needs: the phase when no status line says it, the run's persona and age, the
-`Needs you · N` pill; it always shows and wraps. **Tier 2** (`.strip-tier2`) is the rest (run id,
-model, effort, tokens, spend, PR, dashboards, data, driver, View only), inside
-`details.strip-details`: open on a desktop with its summary hidden, closed behind `Details` at
-640 px and below. `matchMedia("(min-width: 641px)")` sets `open` when the width crosses the line,
-never `::details-content`, so a browser without it still shows tier 2 on a desktop. Nothing in
-the header scrolls sideways. The **Next** box below holds only what the room waits on; what a
-Needs-you card holds is the pill's, never repeated in the box.
+### Room header
+The title strip (`web/src/strip.ts`) reads, top to bottom: a **breadcrumb** (`nav.strip-crumbs`:
+project › owner/repo › #N, each a link where the summary carries one, 68 % ink, `›` generated
+with empty alt text), the **title** (Heading, one line), the **Now band**, the **Next** box, and
+the **quiet row**. Nothing in the header scrolls sideways.
+
+### Now band
+The loudest block on the room page (`.strip-band`): a panel tinted in the status's tone (`--tone`
+at 14 % over the header, its 1 px edge at 60 %), its words at full ink. It holds only facts that
+change during a run or decide an intervention:
+- **State and Now** (`.band-main`): the status line, then what the agent does now, a button that
+  jumps to the latest row. The agent's latest sentence leads (body size, 700, one line cut with an
+  ellipsis), its running call beside it in mono, then the call's status and age at 68 %; a call
+  with no words of its run's agent leads alone, in mono. The button's name stays "Jump to the
+  latest activity"; what it shows is its `aria-describedby`. A run that has gone quiet adds "quiet
+  for N min" (`.band-quiet`).
+- **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
+  whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
+  80 %, `--band-destructive-text` at 100 %) followed by "stops when spent" in words; the merge mode
+  as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
+  ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N` and the room's
+  Stop (its two-press confirm), pushed to the band's end.
+Below 1100 px the facts wrap inside the band; at 640 px and below the Now line clamps at two lines.
+
+### Quiet row
+Under the band, every value at 68 %: **tier 1** (`.strip-tier1`) is the workflow, the phase when
+no status line says it, and the run's persona and age when the status does not already name them;
+**tier 2** (`.strip-tier2`) the rest (run id, model, effort, verdict, PR, routine, dashboards,
+data, driver, View only), inside `details.strip-details`: open on a desktop with its summary
+hidden, closed behind `Details` at 640 px and below. `matchMedia("(min-width: 641px)")` sets
+`open` when the width crosses the line, never `::details-content`, so a browser without it still
+shows tier 2 on a desktop. The **Next** box between the band and the quiet row holds only what the
+room waits on; what a Needs-you card holds is the pill's, never repeated in the box.
+
+### Motion
+Motion is evidence of life. The room page's working animation runs only while the socket is live,
+an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min,
+`web/src/liveness.ts`, a pure function of an injected clock); the band and `.room-body` carry it as
+`data-pulse="on"`. Otherwise everything stands still and the band says "quiet for N min".
+- **Sonar** (`.run-status-icon::after`): a 1.5 px ring leaves the running dot, scale 1 to 2.8 and
+  opacity .8 to 0 over 2 s.
+- **Sheen** (`.now-text::after`, above 640 px): see the One-Gradient Rule; 3.2 s, a 30 % rest.
+- **Live tail** (`chat.ts liveTail`, `.live-tail`): the transcript's last line while an agent
+  runs, "implementer · running `<call>` · 12 s" beside the spinner, replaced as events arrive,
+  emptied when the run stops. `aria-hidden`: the band's button and the status twin already say it.
+- **Rail** (`.rail-node[data-state="live"] > .rail-button::after`): a 2 px ring at the lane's 45 %
+  fades in and out over 2.4 s.
+- **Spinners**: a running call's row and the live tail stop turning once the pulse is off.
+Under `prefers-reduced-motion: reduce` none of these move: the dot is static and only the ages
+tick.
 
 ### Durations
 One rule, one helper per language: `web/src/duration.ts` (`span`, `ago`, `timeEl`) and
@@ -373,7 +424,8 @@ time on hover. Never a third formatter.
   boundary or the focus ring. The test is the gate; a pair that fails gets a derived token.
 - **Do** say every state in words as well as in colour.
 - **Do** set code, ids, times and counters in `--font-mono` with tabular numerals.
-- **Do** animate with opacity and transform only, 150 to 200 ms ease-out. Gate motion on
+- **Do** animate with opacity and transform only, 150 to 200 ms ease-out (the looping liveness
+  signals under Motion run 2 to 3.2 s, gated on the pulse). Gate motion on
   `prefers-reduced-motion: no-preference`, or cancel it in a `reduce` block (the file does both:
   the press scale and the rail sit inside `no-preference`, `settle-in` and the settings-card lift
   are cancelled under `reduce`); under reduce, nothing moves and marks simply appear. Hover may fade a colour or the hover ring over 150 ms.
