@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// capture-docs.mjs: the Web UI screenshots the docs and maku.build show, recaptured from a
+// running install in both themes, into docs/assets/web-ui/<name>-<light|dark>.png.
+//
+//   PLAYWRIGHT_MODULES=/path/to/node_modules [CHROME_PATH=/usr/bin/chromium] \
+//   MAKU_URL=https://rooms.example.com [MAKU_TOKEN_FILE=~/.config/maku/token.json] \
+//     node web/scripts/capture-docs.mjs [name ...]
+//
+// It signs in as you: the access token `maku login` saved is sent as a bearer header, read from
+// the file and never put on argv. Run `maku login` first if it has expired. With names, only
+// those shots are taken. The rooms, policies and routines shown are whatever the install holds:
+// pick a moment when a run is live and a task has merged recently.
+
+import { mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const modules = process.env.PLAYWRIGHT_MODULES;
+if (!modules) throw new Error("set PLAYWRIGHT_MODULES to a node_modules holding playwright or playwright-core");
+const req = createRequire(join(modules, "noop.js"));
+let chromium;
+try { ({ chromium } = req("playwright")); } catch { ({ chromium } = req("playwright-core")); }
+
+const base = (process.env.MAKU_URL ?? "").replace(/\/$/, "");
+if (!base.startsWith("https://")) throw new Error("set MAKU_URL to the install's https:// rooms URL");
+const tokenFile = process.env.MAKU_TOKEN_FILE ?? join(homedir(), ".config/maku/token.json");
+const token = JSON.parse(readFileSync(tokenFile, "utf8")).access_token;
+if (!token) throw new Error(`no access_token in ${tokenFile}: run maku login`);
+
+const out = resolve(dirname(fileURLToPath(import.meta.url)), "../../docs/assets/web-ui");
+mkdirSync(out, { recursive: true });
+
+const desktop = { width: 1280, height: 800 };
+const phone = { width: 390, height: 844 };
+const settle = (page, ms = 1500) => page.waitForLoadState("networkidle").then(() => page.waitForTimeout(ms));
+
+// The room list, read by the page (its fetch carries the header and trusts the install's CA, and a
+// failure never prints the header the way Playwright's request log would).
+async function rooms(page) {
+  return page.evaluate(async () => {
+    const r = await fetch("/api/rooms");
+    if (!r.ok) throw new Error(`GET /api/rooms: ${r.status}`);
+    return r.json();
+  });
+}
+
+// Room picks: a live run, else the newest room; and the newest merged task.
+async function pickRoom(page, kind) {
+  const list = await rooms(page);
+  const byNewest = [...list].sort((a, b) => (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
+  const want = kind === "running"
+    ? byNewest.find((r) => r.status?.kind === "running")
+    : byNewest.find((r) => /merged/i.test(r.status?.text ?? ""));
+  return (want ?? byNewest[0]).id;
+}
+
+// Each shot: where to go, the window, whether the whole page or the window, and what to do first.
+const shots = [
+  { name: "rooms", path: "/", view: desktop },
+  { name: "new-task", path: "/?new=1", view: desktop, before: async (p) => {
+    await p.fill("textarea[name=text]", "Add a --json flag to the status command so scripts can read it");
+  } },
+  { name: "room", room: "running", view: desktop },
+  { name: "room-fold", room: "merged", view: desktop },
+  { name: "room-run-view", room: "merged", view: desktop, before: async (p) => {
+    await p.locator(".rail-node .rail-button", { hasText: "implementer" }).filter({ hasText: "✓" }).last().click();
+    await settle(p, 2500); // the folds above it finish loading first, or they push it down after the scroll
+    // The run view opens under the room's folds: bring its All runs bar up under the pinned header.
+    await p.evaluate(() => {
+      const v = document.querySelector(".run-view");
+      const pinned = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      if (v) window.scrollBy(0, v.getBoundingClientRect().top - pinned - 12);
+    });
+    await p.mouse.move(0, 0);
+    await p.waitForTimeout(1500);
+  } },
+  { name: "room-phone", room: "running", view: phone, scale: 2 },
+  { name: "cli-setup", path: "/", view: desktop, before: async (p) => {
+    const fold = p.locator("details", { hasText: "Use maku from your terminal" }).last();
+    await fold.locator("summary").click();
+    await fold.scrollIntoViewIfNeeded();
+    await p.evaluate(() => window.scrollBy(0, 120));
+  } },
+  { name: "merge-policies-1280", path: "/policies", view: desktop, full: true },
+  { name: "merge-policies-390", path: "/policies", view: phone, full: true },
+  { name: "policy-repository-1280", path: "/policies/Smana/headlamp-crossplane-trace", view: desktop, clip: 1400 },
+  { name: "policy-evidence-1280", path: "/policies/evidence", view: desktop, full: true, wait: 8000 },
+  { name: "approval-memory-1280", path: "/policies/approval-memory", view: desktop, full: true },
+  { name: "routines-overview-1280", path: "/routines", view: desktop, full: true },
+  { name: "routines-catalog-1280", path: "/routines/catalog", view: desktop, full: true },
+  { name: "routine-detail-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift", view: desktop, full: true },
+  { name: "routines-configurator-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift/edit", view: desktop, full: true },
+  { name: "skills-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, full: true },
+  { name: "skill-detail-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, clip: 1400, before: async (p) => {
+    await p.locator("a[href*='skill=']").first().click();
+    await settle(p);
+  } },
+  { name: "settings-env-1280", path: "/system", view: desktop },
+];
+
+const only = new Set(process.argv.slice(2));
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+try {
+  for (const theme of ["light", "dark"]) {
+    for (const s of shots) {
+      if (only.size && !only.has(s.name)) continue;
+      const ctx = await browser.newContext({
+        viewport: s.view, deviceScaleFactor: s.scale ?? 1,
+        extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+        colorScheme: theme, reducedMotion: "reduce",
+      });
+      await ctx.addInitScript((t) => localStorage.setItem("app-wizard:theme", t), theme);
+      const page = await ctx.newPage();
+      if (!s.path) await page.goto(base + "/", { waitUntil: "networkidle" });
+      const path = s.path ?? `/r/${await pickRoom(page, s.room)}`;
+      await page.goto(base + path, { waitUntil: "networkidle" });
+      await settle(page, s.wait ?? 1500);
+      if (s.before) await s.before(page);
+      const file = join(out, `${s.name}-${theme}.png`);
+      const clip = s.clip ? { x: 0, y: 0, width: s.view.width, height: s.clip } : undefined;
+      await page.screenshot({ path: file, fullPage: Boolean(s.full || s.clip), clip });
+      console.log(`${s.name}-${theme}.png  ${path}`);
+      await ctx.close();
+    }
+  }
+} finally {
+  await browser.close();
+}
