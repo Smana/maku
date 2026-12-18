@@ -29,7 +29,7 @@ Maku uses one elastic **Default Spec**: three required sections for small fixes,
 Keep headings in order without duplicates. The acceptance check matters most: the implementer runs it before opening a pull request and the reviewer verifies it.
 
 <div class="maku-note">
-<strong>One task equals one independently CI-green PR targeting <code>main</code>.</strong> Default to one issue with commit-sized steps in <code>## Checklist</code>; split into <strong>2–5</strong> <code>dependsOn</code>-linked issues only when each slice compiles, passes CI, and merges on its own.
+<strong>One task equals one independently CI-green PR targeting <code>main</code>.</strong> Default to one issue with commit-sized steps in <code>## Checklist</code>; split into <strong>2–5</strong> <code>dependsOn</code>-linked issues only when each slice compiles, passes CI, and merges on its own (<a href="../plans-and-splits/#whole-plans">whole plans</a>).
 </div>
 
 ## Good and bad issues {#examples}
@@ -119,7 +119,7 @@ On the text path, open the file first so the planner has facts to copy rather th
 {{< tab name="Verified facts (prefer)" >}}
 
 ```text
-@factory docs/install.md, section "Download", links to maku-linux,
+@maku docs/install.md, section "Download", links to maku-linux,
 which 404s. It should link to maku-linux-amd64, the published asset.
 The link resolves, and the link check passes.
 ```
@@ -128,7 +128,7 @@ The link resolves, and the link check passes.
 {{< tab name="Unverified claim (avoid)" >}}
 
 ```text
-@factory the install guide only shows Helm, it should cover Flux too
+@maku the install guide only shows Helm, it should cover Flux too
 ```
 
 If the guide already has a Flux section, the planner still proposes an issue claiming it is missing.
@@ -136,7 +136,7 @@ If the guide already has a Flux section, the planner still proposes an issue cla
 {{< /tab >}}
 {{< /tabs >}}
 
-For multi-PR plans (**2–5** slices), confirming files every slice in dependency order by default (`wholePlans` enabled across CLI, MCP, Slack, and the web UI’s **Start all N**), adding `Waits for #N` markers so downstream tasks wait until their upstream PR merges.
+For a plan of **2–5** slices, confirming files every slice in dependency order (**Start all N** in the web UI), and each slice waits, marked `Waits for #N`, until the pull request it depends on merges ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md#whole-plans" >}})).
 
 Before you press **Confirm**, **Start**, or answer **File: yes**:
 
@@ -155,7 +155,7 @@ Two choices stay separate: the **workflow** decides which roles run, and the **m
 | `workflow:quick` | Implementer alone, for mechanical fixes and scheduled runs |
 | `workflow:careful` | Scoper, optional tester (when `testFirst` is set), implementer (with repo search, checks, and completion judge), then reviewer |
 
-The planner picks the workflow from the factory’s live catalogue, or a maintainer adds `workflow:quick` / `workflow:careful` before `factory/ready`. Pre-specced issues with `## Scope` usually stay on `standard`: the factory forwards `Touches` and `Leave alone` to both implementer and reviewer without paying for a scoper run.
+The planner picks the workflow from the factory’s live catalogue, or a maintainer adds `workflow:quick` / `workflow:careful` before `factory/ready` (the issue’s first comment shows the chosen workflow, what will run and its cost). A failed run can step up the ladder once, and `plan-first` or `model:<alias>` labels change how it runs ([Plans, splits and deeper runs]({{< relref "/docs/use/workflow/plans-and-splits.md" >}})). Pre-specced issues with `## Scope` usually stay on `standard`: the factory forwards `Touches` and `Leave alone` to both implementer and reviewer without paying for a scoper run.
 
 When the PR opens, the merge gate matches its diff against the repository’s bound **merge policies**:
 

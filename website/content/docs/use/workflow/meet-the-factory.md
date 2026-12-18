@@ -14,13 +14,13 @@ By the end of this chapter you will know what the factory does for you, and the 
 
 You have more small fixes than time. A dead link, a version number that drifted, a script that needs one more flag. Maku takes that kind of work off your plate.
 
-Here is the deal. You describe the fix: in a Slack thread, to your coding agent, or in a GitHub issue labelled `factory/ready`. The factory hands it to an AI agent, which works on its own branch, in a locked-down sandbox, and opens a pull request.
+Here is the deal. You describe the fix: in a Slack thread, to your coding agent, in the web UI's **New task** form, or in a GitHub issue labelled `factory/ready`. The factory hands it to an AI agent, which works on its own branch, in a locked-down sandbox, and opens a pull request.
 
 A second agent reviews that pull request before you see it. If the checks fail, the first agent fixes them. Only then does the factory ask for you.
 
 You review it the way you review any pull request. Ask for changes, and the agent revises it on the same branch, with your review as its instructions. Approve it, and that approval is the merge.
 
-Every task has a room: a live page of what each agent did and said. You can watch it, leave a note, or stop the task at any time.
+Every task has a room: a live page of what each agent did and said. You can watch it, leave a note, steer the running agent, or stop the task at any time.
 
 ## Watch a real run end to end {#real-run}
 

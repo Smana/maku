@@ -9,19 +9,21 @@ aliases:
   - /docs/guide/merge-policies/
 ---
 
-By the end of this chapter you will know how to inspect a repository's merge policies, adjust a policy safely in Git, and promote a `shadow` policy to `live`.
+By the end of this page you will know how to inspect a repository's merge policies, adjust a policy safely in Git, and promote a `shadow` policy to `live`.
 
 A `MergePolicy` defines a class of change the factory's merge gate can evaluate, and each `Repository` binds the policies it uses with a mode (`live`, `shadow`, or `disabled`). Every served repository starts with Maku's shipped catalog (`docs-links`, `deps-patch`, and `docs`) in `shadow` mode, so humans review every pull request until a maintainer explicitly promotes a policy.
 
-Full field schemas, guardrails, and worked YAML recipes live in [Merge policies reference]({{< relref "/docs/reference/merge-policies.md" >}}) and [Reference › Web UI reference and settings]({{< relref "/docs/reference/web-ui-settings.md" >}}).
+Full field schemas, guardrails, and worked YAML recipes live in [Merge policies reference]({{< relref "/docs/reference/merge-policies.md" >}}). The pages that show them: [The Policies pages]({{< relref "/docs/use/automation/policies-pages.md" >}}).
 
 ## Inspect policies on the Policies page {#configuration}
 
 <span id="where"></span><span id="change-a-class"></span><span id="starter"></span><span id="by-hand"></span><span id="editor"></span><span id="promote"></span><span id="limits"></span>
 
-Open **Policies** (`/policies`) in the rooms web UI to see every policy bound to your repositories, its current mode, its conditions, and the shadow evidence it has collected.
+Open **Policies** (`/policies`) in the rooms web UI to see every policy bound to your repositories, its current mode, its conditions, and the shadow evidence it has collected. From a terminal, `maku policy list --repository owner/name` prints the same.
 
-{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="934" alt="Policies page showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog, in Day and Night themes." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before promoting a policy." >}}
+{{< themed-img light="/images/web-ui/merge-policies-1280-light.png" dark="/images/web-ui/merge-policies-1280-dark.png" width="1280" height="1141" alt="The Policies Repositories tab: per repository, pull requests merged on their own, shadow decisions that would have merged, decisions that waited, and the policy nearest to live, above the policy catalog." caption="The Policies page: compare shadow evidence per repository and the catalog's conditions before promoting a policy." >}}
+
+The **Evidence** tab lists every policy's track record and what blocks its promotion; **Approval memory** saves rules for files that always need approval ([how]({{< relref "/docs/use/automation/policies-pages.md#approval-memory" >}})).
 
 ## Change a policy safely {#change-a-policy}
 
@@ -30,7 +32,7 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 1. **Edit the binding or policy.** Narrow `allowedFiles`, tighten line/file caps, or disable a catalog policy (`mode: disabled`). Central `mergeGuardrails` always cap what a repository binding can ask for.
 2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast before review. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.
 3. **Simulate against past pull requests.** Check how the edited policy would have classified recent pull requests before switching it on.
-4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths.
+4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a promotion pull request merges ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
 
 ## Promote a policy {#promote-a-policy}
 

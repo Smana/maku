@@ -12,7 +12,7 @@ A maintainer tells Maku a repository rule once, where the correction happens, an
 
 See [Learning reference]({{< relref "/docs/reference/learning.md" >}}) for the grammar, HTTP routes, CLI flags, and metrics.
 
-## Enable repository lessons
+## Enable repository lessons {#enable-repository-lessons}
 
 Set `learning.enabled: true` in `charts/maku` (or `maku.learning.enabled: true` in the umbrella chart `charts/agent-factory`), then upgrade the release so `maku-broker` (Deployment `room-broker`) loads the updated config:
 
@@ -121,9 +121,9 @@ Check **Don't use lessons for this task** on the **New task** form (shown only w
 maku start --without-lessons "Rebuild the release index"
 ```
 
-## Leftovers from a `main` install
+## Leftovers from a `main` install {#leftovers-from-a-main-install}
 
-If you provisioned the withdrawn November learning stack on a cluster or PostgreSQL server from `main`, upgrading the chart removes the `maku-learning` workloads and leaves the database objects and Secrets untouched. Remove them manually after the upgrade:
+An install built from `main` before repository lessons may still carry the earlier, separate `maku-learning` stack. Upgrading the chart removes the `maku-learning` workloads and leaves the database objects and Secrets untouched. Remove them manually after the upgrade:
 
 1. Run these statements as the PostgreSQL superuser against the `rooms` database:
 

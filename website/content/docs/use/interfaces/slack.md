@@ -2,71 +2,131 @@
 title: "Slack App"
 weight: 30
 diataxis: how-to
-description: "Hand off tasks from a Slack channel or DM, confirm proposals in two steps, follow live thread updates, and decide plan or retry pauses."
+description: "Hand off tasks from a Slack channel or a DM, confirm them in two steps, decide plans and splits from cards, steer the next run, amend a task, and read your inbox on App Home."
 aliases:
   - /docs/use/slack/
   - /docs/slack/
 ---
 
-`maku-slack` connects a Slack workspace to Maku. Mention the App in a served channel — or message it in a DM — to plan a task, confirm it in two steps, and follow progress in the same thread through the broker's signed webhooks.
+The Maku Slack App turns a mention or a direct message into a task, and keeps the task's story in
+the same thread: plan, start, pull request, what it needs, how it ended. Every write sits behind a
+ten-minute confirmation that names who may press it, checked against your linked GitHub rights.
 
 ```mermaid
 sequenceDiagram
-  participant U as Slack user
+  actor U as You
   participant S as Slack
-  participant A as maku-slack
-  participant B as maku-broker
-  participant F as maku-factory
-  U->>S: @maku what to do (or a DM)
-  S->>A: app_mention / message (Socket Mode, or Events API)
-  A->>B: handoff
-  A->>S: proposal message (metadata)
+  participant A as Maku App
+  participant B as Maku broker
+  participant F as Factory
+  U->>S: @maku what should change (or a DM)
+  S->>A: the mention
+  A->>B: plan it
+  A->>S: plan message: issue, workflow, cost, Confirm
   U->>S: Confirm, then the Confirm card's Confirm
-  S->>A: block_actions
-  A->>B: POST /api/chat/tasks (confirm:task)
-  B->>F: task
-  B-->>A: webhook (signed, ids only)
-  A->>S: thread line (end line edited in place)
+  A->>B: file and start
+  B->>F: the task
+  B-->>A: signed event (ids only)
+  A->>S: thread line, end line edited in place
 ```
 
-## Link your account
+## Link your account, once {#link-your-account}
 
-Before filing your first task from Slack, link your Slack account to your GitHub identity:
+Mention `@maku link` in a channel the App serves, or send `link` in a DM. Open the one-time page it
+sends you, sign in, check your Slack user and GitHub login, and press **Link**. `unlink` removes it.
 
-1. Mention the App with `link` (`@maku link`) in a served channel or send `link` in a DM.
-2. Open the printed `<rooms URL>/link/slack` URL in your browser and confirm the link.
+## Ask for a task {#plan-and-start-a-task}
 
-## Plan and start a task
-
-Mention the App in a channel configured for your repository (or message it in a DM with the repository name):
+In a served channel, mention the App with what is wrong, what it should be and where:
 
 ```text
-@maku fix the dead link in the install guide
+@maku docs/install.md links to quickstart-old.md, which does not exist. It should link to quickstart.md.
 ```
 
-1. **Review the proposal.** The App posts one plan message (`Plan v1`) showing the repository, drafted issue, workflow card (`Workflow`, `Will run`, `Cost`), and **Confirm** / **Cancel** buttons. Maintainers can pick another workflow from the selector.
-2. **Refine in the thread.** Reply in the thread to re-plan in place (or answer a clarifying question if the planner asks one).
-3. **Confirm in two steps.** Only the proposal's author can press **Confirm**. A second ten-minute **Confirm card** echoes the exact `<repository>: <title>` line and cost ceiling; pressing **Confirm** there files the issue and starts the task.
+Or message the App directly: a DM needs no channel set-up. With one repository you may file into,
+the plan names it; with several, the planner asks which. Each DM request gets its own thread.
 
-## Follow and act in a filed thread
+1. **Read the plan.** One message (`Plan v1`): the repository, the drafted **Issue**, the workflow
+   card (`Workflow`, `Will run`, `Cost`) and **Confirm** / **Cancel**. Check the issue first: the
+   planner copies your words without reading the repository. Maintainers can pick another workflow
+   from the selector.
+2. **Revise by replying.** A reply in the thread re-plans in place, as the next revision, with
+   changes marked. If the planner asks a question, answer it there.
+3. **Confirm twice.** Only the plan's author presses **Confirm**. A Confirm card then repeats the
+   exact `<repository>: <title>` line and the cost; its **Confirm**, within ten minutes, files the
+   issue and starts the task.
 
-Once a task is filed, webhooks post lifecycle updates in the thread. Anyone in the thread can ask read questions (`status`, `needs me`, `what changed`, `the pull request`). The task's requester or filer can also act behind a ten-minute confirmation card (when enabled on the channel):
+A plan of several issues is filed whole where your install allows whole plans; otherwise the App
+answers `Proposal not posted: this plan covers N issues and Slack files one` and points you to your
+coding agent or **New task**.
 
-| Reply or button | Effect |
+## Follow the thread {#follow-and-act-in-a-filed-thread}
+
+The thread gets a few lines, not a stream: started, needs you, pull request opened, and one end
+line edited in place when the task merges, is reverted or stops. Anyone in the thread may ask:
+
+| Reply | Answer |
 |---|---|
-| `approve plan` / `split` / reply during plan review | Approves, splits, or revises a paused plan |
-| `accept split` / `decline split` | Decides a proposed split (maintainer standing checked by the factory) |
-| `answer: <text>` | Answers a scoper question |
-| `steer: <text>` / `next run: <text>` | Queues guidance for the task's next run (never interrupts mid-turn) |
-| `amend: <text>` | Amends the task specification and mirrors the amendment to the GitHub issue |
-| `stop` / `retry` / `retry deeper` | Stops a running task or retries an escalated task |
+| `status` | Where the task stands, its spend and the gate's decision |
+| `needs me` | What waits on you in this task |
+| `what changed` | What changed since you last asked |
+| `the pull request` | Its link and state |
 
-The App's **Home** tab lists tasks waiting on you, and an optional `dmFeedChannel` posts one read-only lifecycle line per DM-filed task without echoing DM text.
+## Act from the thread {#act}
 
-## What stays outside Slack
+Where your platform turned an action on for the channel (a DM has them all), these replies or
+buttons post a confirmation card for you; nothing acts on its own.
 
-Live mid-turn steering, merges, and every approval other than `forge.push` stay in the [web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) or GitHub. By default `maku-slack` runs in **Socket Mode** (`transport: socket`, zero public ingress, no signing secret), where `forge.push` cards link out to the Room Web UI. Switch to **Events API** (`transport: events`) when you want broker-verified HMAC proofs and clickable `forge.push` approvals without an unsigned-deputy warning. Private repositories require all three locks (repository acknowledgement, internal planner route, and `global.slack.allowPrivateRepos: true`).
+| Reply or button | Does |
+|---|---|
+| **Approve plan** / **Split**, or a reply with what to change | Decides a [plan-first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}}) task's plan. The plan card shows its first five steps |
+| **Accept split** / **Keep as one** | Decides a proposed split; the parts are on the issue and in the room |
+| a reply to the scoper's question | `I understood: answer "<your words>"`, then **Answer** |
+| `steer: <text>` or `next run: <text>` | Queues a note for the task's next run. It never reaches a running agent: use **Steer now** on the room page for that |
+| `amend: <text>` | Adds an amendment (2 KiB at most) that every later brief quotes; the issue gets it as a comment |
+| `stop` or **Stop** | Ends the task's run; the pull request stays open |
+| `retry`, **Retry** or **Run again deeper** | Runs an escalated task again, or one workflow deeper |
 
-## Setup and full reference
+Plan buttons are the requester's; split buttons anyone's in the thread; stop, retry and answers
+need a maintainer, or the issue's author for an answer that a maintainer then restarts.
 
-For Helm installation values (`global.slack`), required Secrets, Slack App manifest, Socket Mode vs Events API security guarantees, intent classifier (`shadow` / `on`), channel configuration, and every refusal message, see the [Slack App reference]({{< relref "/docs/reference/slack.md" >}}).
+**Approvals.** A `forge.push` approval (an agent's push to a protected path) also posts a card in
+the thread. Every other approval stays on the room page.
+
+## Your own view: commands and App Home {#home}
+
+These are answered at once, with no model, in a DM (or by DM when you mention them in a channel):
+
+| Message | Answer |
+|---|---|
+| `inbox`, `needs me` | What waits on you, with each room's link and the thread it lives in |
+| `my tasks`, `tasks`, `status` | Your open rooms |
+| `help` | What the App understands |
+
+The App's **Home** tab shows whether you are linked (and as which GitHub login), up to ten needs
+waiting on you and up to ten open rooms. Your platform may also run a team feed: one line per
+DM-filed task in a shared channel, never quoting your DM.
+
+## When Slack says no {#slack-says-no}
+
+<span id="slack"></span>
+
+| You see | Fix |
+|---|---|
+| `… is not linked to a GitHub account here` | Mention `@maku link`, open the page, press **Link** |
+| `Not filed: … is not a maintainer of …` | Ask a maintainer of the repository to press **Confirm** |
+| `Not proposed: you may file in no repository from Slack` | Hand it off from your coding agent or GitHub instead, for example for a private repository chat may not file into |
+| `Proposal not posted: this plan covers N issues …` | One mention per issue, or your coding agent |
+| `This confirmation expired.` | Press the action again |
+| No answer at all | The App is not in the channel, or the channel is not served: invite it, or ask your platform team |
+
+## What stays outside Slack {#what-stays-outside-slack}
+
+<span id="setup-and-full-reference"></span>
+
+Live steering, merges, reviews and every approval but `forge.push` happen on the
+[room page]({{< relref "/docs/use/interfaces/room-page.md" >}}) or GitHub. Your platform chooses the
+App's transport: Socket Mode (the default, no public ingress), where a `forge.push` card links to the
+room page unless your platform allows unsigned decisions, or the Events API, where the broker
+verifies every press. Install values, channel settings, every phrase and refusal:
+[Slack App reference]({{< relref "/docs/reference/slack.md" >}}).

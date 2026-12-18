@@ -3,25 +3,28 @@ title: "3. Get started in five minutes"
 linkTitle: "3. Get started"
 weight: 30
 diataxis: tutorial
-description: "One task from request to merged pull request, three ways: a Slack mention, your coding agent through MCP, or a GitHub issue and a label."
+description: "One task from request to merged pull request, four ways: a Slack mention, your coding agent through MCP, the web UI's New task, or a GitHub issue and a label."
 aliases:
   - /docs/guide/your-first-task/
 ---
 
-By the end of this chapter you will have handed the factory one small fix and merged its pull request. Pick the path that matches where you work; all three end at the same pull request.
+By the end of this chapter you will have handed the factory one small fix and merged its pull
+request. Pick the path that matches where you work; all four end at the same pull request.
 
 | You are in | Path | You need |
 |---|---|---|
-| A Slack conversation | [Slack](#paths) | Your Slack user linked, a channel the app serves |
-| Your coding agent (Claude Code, OpenCode, Codex…) | [Coding agent](#paths) | `maku` installed and set up for your agent |
+| A Slack conversation | [Slack](#paths) | Your Slack user linked, a channel the App serves or a DM |
+| Your coding agent (Claude Code, OpenCode, Codex…) | [Coding agent](#paths) | `maku` set up for your agent |
+| The web UI | [New task](#paths) | Maintainer rights (or write access, where allowed) |
 | GitHub | [GitHub issue](#paths) | Maintainer rights on the repository |
 
-Your five minutes are the request and the review. The agents' work in between takes ten to twenty minutes, and you do not have to watch.
+Your five minutes are the request and the review. The agents' work in between takes ten to twenty
+minutes, and you do not have to watch.
 
 ```mermaid
 sequenceDiagram
   actor You
-  participant In as Slack, coding agent or GitHub
+  participant In as Slack, agent, web UI or GitHub
   participant F as The factory
   participant GH as GitHub
   You->>In: describe the fix
@@ -33,7 +36,7 @@ sequenceDiagram
   F->>GH: the reviewer posts its verdict
   F->>GH: comment: waits for a maintainer's review
   You->>GH: approve the pull request
-  F->>GH: merges it, then comments how it ended
+  F->>GH: merges it, then comments what it spent
 ```
 
 ## Pick your path {#paths}
@@ -41,42 +44,46 @@ sequenceDiagram
 {{< tabs >}}
 {{< tab name="Slack" icon="chat-alt-2" >}}
 
-**1. Link your Slack user, once.** Mention `@factory link` in a channel the app serves. Open the private one-time link, sign in, verify your Slack user and GitHub login, and press **Link**.
+**1. Link your Slack user, once.** Mention `@maku link` (or send `link` in a DM), open the one-time
+page, sign in and press **Link**.
 
-**2. Ask in your own words.** Mention `@factory` with what is wrong, what it should be, and the file path:
+**2. Ask in your own words.** Say what is wrong, what it should be, and where:
 
 ```text
-@factory docs/install.md links to quickstart-old.md, which does not exist.
+@maku docs/install.md links to quickstart-old.md, which does not exist.
 It should link to quickstart.md.
 ```
 
-**3. Read the proposal.** Within seconds the app posts one plan message in the thread showing the repository, exact **Issue** body, workflow (`standard`), roles (`implementer, reviewer`), ceiling (`$5.10`), and **Confirm / Cancel** buttons.
+**3. Read the plan.** Within seconds the App posts one plan message: the repository, the exact
+**Issue**, the workflow card (`Workflow`, `Will run`, `Cost`) and **Confirm / Cancel**. Check the
+issue first: the agents read nothing else, and the planner copies your words without checking the
+repository ([chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md#slack-requests" >}})).
 
-Check the **Issue** section first: the agents read nothing else, and the planner copies your words without checking the repository ([chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md#slack-requests" >}})).
+**4. Edit by replying.** A reply in the thread revises the plan in place, with the changes marked.
 
-**4. Edit by replying.** Reply in the thread to revise the plan (for example `the acceptance check should also verify no other page links to the old name`). The proposal updates in place with `‹changed›` markers.
-
-**5. Confirm.** You, the author, click **Confirm**: the app posts a Confirm card naming the exact line it files; click its **Confirm** within ten minutes. The app files the issue and posts the room URL:
+**5. Confirm, twice.** You, the author, press **Confirm**; a Confirm card names the exact line it
+files. Press its **Confirm** within ten minutes, and the App posts the room link:
 
 ```text
 Filed #N for @you; the factory starts it. Room: https://rooms.example/r/<room>
 ```
 
-**6. Follow in the thread.** The thread posts `Triaged.`, `Pull request #… opened.`, and `The work waits for a human (…)`. Reply `status`, `needs me`, or `the pull request` anytime; thread replies do not steer the agent.
+**6. Follow in the thread.** It posts when the task starts, needs you, opens a pull request and
+ends. Reply `status`, `needs me` or `the pull request` at any time.
 
-**7. Approve on GitHub.** Review and approve the pull request. The merger merges the approved commit within a minute and the thread posts `#… merged.`
-
-Every Slack message and refusal: [Use › Slack]({{< relref "/docs/use/interfaces/slack.md" >}}).
+**7. Approve on GitHub.** The merger merges the approved commit within a minute, and the thread
+says so. More: [Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}).
 
 {{< /tab >}}
 {{< tab name="Coding agent" icon="terminal" >}}
 
-**1. Set up, once.** Install `maku` ([chapter 8]({{< relref "/docs/use/interfaces/cli.md#from-a-terminal-maku" >}})), then connect it to your coding agent:
+**1. Set up, once.** Install `maku` ([CLI]({{< relref "/docs/use/interfaces/cli.md#from-a-terminal-maku" >}})), then:
 
 ```bash
 maku setup claude      # or opencode, codex, gemini, cursor, copilot
-maku doctor            # every line should read ok
 ```
+
+It signs you in, connects your agent and ends with `maku doctor`: every line should read `ok`.
 
 **2. Hand off a side task.** When you spot a bug mid-session, tell your agent:
 
@@ -85,7 +92,7 @@ maku doctor            # every line should read ok
 repo is checked out under .claude/: it matches SKIP against the absolute path
 ```
 
-**3. Read the plan.** `handoff` stores the plan on the broker and shows the drafted issue, workflow, and budget:
+**3. Read the plan.** `handoff` shows the drafted issue, the workflow and the cost ceiling:
 
 ```markdown
 ci(tests): test-storage-dashboard finds no dashboard under .claude/
@@ -102,23 +109,39 @@ Running the test from a `.claude/worktrees/t` worktree and from a normal
 checkout both exit 0.
 ```
 
-**4. Confirm and start.** Your agent calls `start`, which re-validates the plan and opens a confirmation form: tick **File this issue** (off by default) and leave **Start now** on (its default). `maku` files the issue with your `gh` credentials and applies `factory/ready`. Clients without form support receive a copyable `gh issue create` command instead; your agent never starts a task on its own.
+**4. Confirm and start.** Your agent calls `start`, which opens a form. Tick **File and start** (off
+by default). Maku files the issue for your GitHub login and labels it `factory/ready`. An agent with
+no forms files nothing and gives you `maku start --plan <id>` to run instead.
 
-**5. Let your agent follow it.** `wait` runs in the background while you keep working and wakes when the task needs you, opens a pull request, or ends:
+**5. Let your agent follow it.** Where it can, your agent runs `wait` in the background and speaks
+up when the task needs you, opens a pull request or ends:
 
 ```markdown
-### gmmrmund · #2759 ci(tests): test-storage-dashboard finds no dashboard …
-**needs you** · waiting for a human · owner/repo
-[open the room](https://rooms.example/r/gmmrmund)
-
-| Run | reviewer · succeeded |
-| Spend | $0.16 of $5.10 (3 %) |
-| PR | #2760 · reviewer approved |
+**Needs you: #2759 ci(tests): test-storage-dashboard finds no dashboard …**
+Waiting on you · 14 min · $0.16
+Next: review pull request #2760, which the reviewer approved.
+[Pull request](https://github.com/owner/repo/pull/2760) · [Task page](https://rooms.example/r/gmmrmund)
 ```
 
-**6. Try the branch locally (optional).** Run `maku checkout gmmrmund` (or `room_checkout`) to inspect the branch in a clean worktree beside your checkout.
+**6. Try the branch (optional).** `maku checkout gmmrmund` puts it in a new worktree beside yours.
 
-**7. Approve on GitHub.** Read the diff and reviewer verdict, then approve. The factory merges and posts what it spent (`Spent: $0.16 (433 k tokens)`).
+**7. Approve.** On GitHub, or with `maku approve gmmrmund`, which approves the exact head you saw.
+More: [Coding agents]({{< relref "/docs/use/interfaces/coding-agents.md" >}}).
+
+{{< /tab >}}
+{{< tab name="New task" icon="plus-circle" >}}
+
+**1. Open the room list** and press **New task**.
+
+**2. Describe the fix** in a few sentences, pick the repository (or **Auto**), and press **Plan**.
+
+**3. Read the plan:** the drafted issue, **Workflow**, **Will run** and the cost. Answer the
+planner's question if it asks one, or press **Accept recommendation**.
+
+**4. Press Start.** Maku files the issue for your GitHub login, labels it, and links its room.
+
+**5. Approve on GitHub** once the reviewer has spoken. More:
+[Web UI › New task]({{< relref "/docs/use/interfaces/web-ui.md#new-task-and-investigate-with-an-agent" >}}).
 
 {{< /tab >}}
 {{< tab name="GitHub issue" icon="code" >}}
@@ -139,46 +162,51 @@ The page says 0.13.10, the version the repository pins.
 - No other page names 0.13.9 for this chart.
 ```
 
-**2. Label it `factory/ready`.** Only a maintainer's label counts, and the factory snapshots the issue at that moment.
+**2. Label it `factory/ready`.** Only a maintainer's label counts, and the factory snapshots the
+issue at that moment.
 
-**3. Follow the factory's comments.** Within a minute it narrates the run, budget, room URL, pull request, reviewer start, and hand-off:
+**3. Follow the factory's comments.** First a card with the workflow, its stages and its cost, then:
 
 ```text
-Agent factory task `gmmrmund` started run `tabl4eue` (implementer) on branch `agent/gmmrmund`.
-- Budget: 1.5 M tokens, 45 minutes (tier standard)
+Maku task `gmmrmund` started the implementer's run `tabl4eue` on branch `agent/gmmrmund`.
+
+- Budget: up to $2.55 for this run, 45 minutes
 - Watch: https://rooms.example/r/gmmrmund
 - Stop: apply the label `factory/stop`
-
-Run `tabl4eue` opened #2760. Reviewer run `sitjutqz` started.
-Task `gmmrmund` waits for a maintainer's review. Approve this pull request to merge.
 ```
 
-Open the **Watch** link to inspect live steps in the room ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md" >}})).
+Open **Watch** to see the run live ([the room page]({{< relref "/docs/use/interfaces/room-page.md" >}})).
 
-**4. Read the reviewer's verdict.** The reviewer posts one advisory comment (`Agent review: approved` or changes requested) naming the commit it checked.
+**4. Read the reviewer's verdict.** One advisory comment, approved or changes requested, naming
+the commit it checked.
 
-**5. Review and approve.** Use **Request changes** to trigger a revision run on the same branch, or **Approve** once no run is active. The merger merges the approved head and closes the task with total spend.
+**5. Review and approve.** **Request changes** starts a revision run on the same branch; **Approve**
+merges the approved head.
 
 {{< /tab >}}
 {{< /tabs >}}
 
 ## What just happened {#agents-work}
 
-Whichever path you took, the factory ran five steps:
+Whichever path you took, the factory:
 
-1. **Snapshotted the issue** when labelled (later edits require re-applying `factory/ready`).
-2. **Triaged the task** into a workflow and budget tier ([chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md#classes" >}})).
-3. **Ran the implementer** on `agent/<task>` against your acceptance check and CI.
-4. **Ran the reviewer** to check the pull request and post its verdict.
-5. **Handed off to you** for final approval and merge.
+1. **Snapshotted the issue** when labelled (later edits need `factory/ready` again).
+2. **Triaged it** into a workflow and a budget ([chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md#classes" >}})).
+3. **Ran the implementer** on `agent/<task>`: it ran your repository's checks in the sandbox before it pushed.
+4. **Ran the reviewer**, which checked the pull request against your acceptance check.
+5. **Handed it to you** for the final approval, unless a live merge policy let it merge on its own.
 
 ## You review {#you-review}
 
-Review the pull request on GitHub as you would a colleague's. When the repository has an `enforceOutputs` list, the factory publishes the pull request itself and its body ends with **Try it**: the `maku checkout` line that puts the branch in a new worktree beside yours, and the room's link. Without that list the agent opens the pull request and there is no **Try it**: run `maku checkout <room>` yourself, with the room the issue links to.
+Review the pull request as you would a colleague's. Its body has four headings: **What changed**,
+**Why**, **How it was verified** (the commands run, and what could not run) and **What was left
+out**. Where the factory publishes the pull request itself, it adds **Try it**: the `maku checkout`
+line and the room's link. An **Evidence** comment lists the sandbox checks of the current head.
 
-- **Request changes:** the factory launches a revision run on the same branch using your review comments.
-- **Approve:** wait until the room shows no active run so your approval lands on the exact head ([chapter 7]({{< relref "/docs/use/workflow/merging.md#approve-the-exact-head" >}})).
+- **Request changes:** a revision run on the same branch, with your review as its brief.
+- **Approve:** once the implementer has stopped, so your approval lands on the head you read
+  ([chapter 7]({{< relref "/docs/use/workflow/merging.md#approve-the-exact-head" >}})).
 
-If the merge bot cannot merge, it comments the reason and [chapter 7]({{< relref "/docs/use/workflow/merging.md#why-a-human" >}}) explains what to do.
+If the merger cannot merge, it comments the reason; [chapter 7]({{< relref "/docs/use/workflow/merging.md#why-a-human" >}}) explains each.
 
 **Next:** [chapter 4]({{< relref "/docs/use/workflow/writing-a-good-task.md" >}}) shows how to write requests the agents finish on the first try.

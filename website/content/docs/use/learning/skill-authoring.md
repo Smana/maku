@@ -49,9 +49,9 @@ The factory refuses invalid requests with a comment and removes `factory/ready`:
 |---|---|
 | `skill_request_invalid` | First lines break the grammar: fix them and re-apply the label |
 | `skill_request_not_maintainer` | Only a maintainer's request is acted on |
-| `skill_request_unsupported` | Only `skill: generate` and `skill: remove` are supported |
+| `skill_request_unsupported` | `skill: import` is read but not acted on yet: only `skill: generate` and `skill: remove` are. To adapt a public skill, see [Adapt a trusted source](#adapt-a-trusted-source) |
 
-## Codify lessons into a skill
+## Codify lessons into a skill {#codify-lessons-into-a-skill}
 
 When several [repository lessons]({{< relref "/docs/use/learning/lessons.md" >}}) describe one
 procedure, or a steering note is full, name up to eight active lessons on the optional `lessons:`
@@ -60,7 +60,7 @@ lessons into the skill's procedure. Stopped lessons — and internal lessons in 
 request — are omitted and noted in the brief. When the pull request merges, each named lesson becomes
 `codified` with a link to the pull request; if closed unmerged, the lessons stay active.
 
-## Adapt a trusted source
+## Adapt a trusted source {#adapt-a-trusted-source}
 
 When the factory's `skills.trustedSources` lists public repositories, a drafting run sees their
 skills (names and descriptions at a pinned commit) and may adapt one. The pull request body then
@@ -78,10 +78,11 @@ The factory opens a pull request deleting `.agents/skills/release-notes/` direct
 model — and holds it for a maintainer like any change to `.agents/skills/`. Removal cards on the
 Skills tab file this request for you.
 
-## Recommended skills
+## Recommended skills {#recommended-skills}
 
-The **Skills** tab opens with **Recommended**: places where a new skill would prevent repeated
-friction, or where an existing skill should be removed. Recommendations never run as a background
+When the repository's history gives a reason, the **Skills** tab opens with **Recommended**: places
+where a new skill would prevent repeated friction, or where an existing skill should be removed. With
+no such evidence, the tab shows no cards. Recommendations never run as a background
 AI job and never edit a repository on their own — a card suggests, and a human chooses whether to
 draft, copy, or dismiss it.
 
@@ -130,8 +131,7 @@ flowchart LR
 | Not loaded in 60 days | Offered in 20+ runs and never loaded | `Remove idle: offered 20 times in 60 days, never loaded` · `Offered in 20 runs · loaded in none` |
 | Runs with it do worse | Over 60 days, tasks loading it merged without revision ≥ 25 points less often | `Remove slow: runs with it merge without a revision less often` · `Without a revision: 1 of 5 tasks with it · 5 of 6 without` |
 
-A CI failure card quotes the failing check run's one-line summary when present, or the check name
-alone. Lesson text, check names and summaries render as truncated plain text; an internal lesson's
+Lesson text, check names and failure summaries render as truncated plain text; an internal lesson's
 text is never shown.
 
 ### Acting on a card
@@ -142,19 +142,16 @@ Each card lists its evidence and offers:
   factory drafts the skill in a pull request, and merging that pull request codifies any lessons
   named on the card.
 - **Copy prompt** (anyone who can read the tab): copies a ready-to-use prompt for your own skill
-  creator (Claude Code's skill-creator, Codex's `$skill-creator`, `gh skill`). The prompt states the
-  goal (for example, ``Runs on owner/repo keep failing the CI check `tflint` (3 tasks). Write a skill
-  that prevents it.``) and lists the evidence — each lesson's id and text, or each failing task's
-  room, pull request, failure summary and changed directories. Goals and titles use counts, ids and
-  names only; lesson text and failure summaries stay in the evidence block, marked as data rather
-  than instructions.
+  creator (Claude Code's skill-creator, Codex's `$skill-creator`, `gh skill`): the goal, then the
+  evidence (lesson ids and text, or each failing task's room, pull request and failure summary),
+  marked as data rather than instructions.
 - **Dismiss** (maintainers): hides the card until new evidence arrives.
 - **Draft removal pull request** (removal cards, maintainers): files a `skill: remove` issue; the
   factory opens the removal pull request with no model.
 - **Find more** (maintainers, when `human.skillRecommendations` is configured): runs the on-demand
   90-day model pass described above.
 
-## The outcome line
+## The outcome line {#the-outcome-line}
 
 Each skill shows its last 30 days of ended public-room tasks (internal-class rooms are excluded):
 tasks that loaded it versus those offered it that did not, counting how many merged, how many merged

@@ -80,8 +80,8 @@ A run whose alias is not on the vision list still gets the browser. Its screensh
 
 ## What humans see
 
-- **In the room**, each screenshot appears as a card in the conversation, with the page path and size, and in a gallery above the run's events. Selecting one opens it full size. A card says when the run's model could not see it.
-- **On GitHub**, the reviewer's verdict comment ends with a link: `Screenshots: <k> taken by the agent, in the room: <rooms URL>/r/<room>#screenshots`. GitHub never receives the images. The link opens only for people who can read the room, which for a repository's room means GitHub read access to that repository.
+- **In the room**, each screenshot appears as a card in the transcript, with the page path and size, and the rail's **Evidence** holds those of the current head. A run's own view (click its node on the run path) shows only its screenshots, at `#screenshots-<run>`. Selecting one opens it full size. A card says when the run's model could not see it.
+- **On GitHub**, the pull request's **Evidence** comment counts each run's screenshots and links to them in the room (`Screenshots: <k> by run <run>, in the room: …#screenshots-<run>`), and the reviewer's verdict comment ends with `Screenshots: <k> taken by the agent, in the room: …`. GitHub never receives the images. The links open only for people who can read the room, which for a repository's room means GitHub read access to that repository.
 
 ## Boundaries
 

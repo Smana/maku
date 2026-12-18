@@ -8,10 +8,10 @@ Everything for developers and repository maintainers using Maku day to day — f
 
 {{< cards >}}
   {{< card link="cheat-sheet/" title="Cheat sheet" icon="bookmark" subtitle="Every label, comment, Slack phrase, MCP tool, and maku command on one page." >}}
-  {{< card link="workflow/" title="Core workflow" icon="academic-cap" subtitle="Eight-chapter developer handbook: request a task, steer rooms, answer needs, merge, and troubleshoot." >}}
-  {{< card link="repositories/" title="Repositories" icon="folder" subtitle="Onboard a repository, make it build-ready, enable browser verification, pick OpenCode, or coordinate across repos." >}}
-  {{< card link="interfaces/" title="Interfaces" icon="terminal" subtitle="Use Maku from the Web UI, your terminal & coding agent (CLI & MCP), or Slack." >}}
-  {{< card link="automation/" title="Policies & upkeep" icon="cog" subtitle="Inspect and promote merge policies, and schedule bounded upkeep routines." >}}
+  {{< card link="workflow/" title="Core workflow" icon="academic-cap" subtitle="Eight-chapter developer handbook: request a task, steer rooms, answer needs, merge, and troubleshoot, plus plans, splits and deeper runs." >}}
+  {{< card link="repositories/" title="Repositories" icon="folder" subtitle="Onboard a repository, make it build-ready, enable browser verification, pick OpenCode, coordinate across repos, or group work in a project." >}}
+  {{< card link="interfaces/" title="Interfaces" icon="terminal" subtitle="Use Maku from the Web UI and its room page, the maku CLI, your coding agent through MCP, or Slack." >}}
+  {{< card link="automation/" title="Policies & upkeep" icon="cog" subtitle="Inspect and promote merge policies, save approval rules, and run bounded upkeep routines." >}}
   {{< card link="learning/" title="Lessons & skills" icon="sparkles" subtitle="Teach repository lessons, offer Agent Skills to runs, draft or recommend skills, and review security scans." >}}
   {{< card link="built-with-maku/" title="Built with Maku: Headlamp plugin" icon="beaker" subtitle="End-to-end case study: building headlamp-crossplane-trace through v0.2.1 — 41 PRs, 582 tests, $60.12 merged spend, live screenshots, and screencast." >}}
 {{< /cards >}}
