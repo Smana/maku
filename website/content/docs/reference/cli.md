@@ -501,6 +501,11 @@ removed and made again, unless you locked it (`git worktree lock`).
 
 `maku skill install` writes an Agent Skill that lets a local coding agent hand a side task to Maku ([the factory]({{< relref "/docs/concepts/factory.md" >}})) and follow it. The skill is embedded in the binary, so it always matches the CLI that runs its commands (`internal/maku/skill`). It passes `project` to `handoff` only when the developer names a maku project.
 
+A coding agent that supports [skills over MCP](https://modelcontextprotocol.io/extensions/skills/overview)
+loads the skill from the broker itself ([the skill on `/mcp`]({{< relref "/docs/reference/api.md#the-skill-on-mcp" >}})),
+stamped with the broker's version, and needs no copy on disk. Every other agent reads the copy
+`maku setup <client>` writes.
+
 It works MCP first. With the `maku` MCP server registered (`maku setup <client>`), it uses the six tools — `handoff`, `start`, `inbox`, `task`, `wait` and `answer` (plus `room_checkout` when `--advanced` is enabled) — and shows each tool's text as it is. Without the server, a shell fallback section runs the same jobs through `gh` and `maku`.
 
 It does:

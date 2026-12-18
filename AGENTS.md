@@ -161,7 +161,7 @@ flowchart LR
 | Entry | `cmd/maku-slack`, `internal/chat/slack` | the Slack adapter (v5): Socket Mode (default) or the broker-verified Events API door, channel and DM intake, the author-only two-step Confirm, App Home, the DM team feed, webhooks to the thread; no signing secret, no Kubernetes, the thread map is the broker's (docs/use/slack.md) |
 | Entry | `internal/chat` | the provider-agnostic chat core: `Provider`, the write grammar's action ids, the pure Confirm rules (`th` from `intent.ConfirmHash`), the broker client for `/mcp` and `/api/chat/*` and the thread store over `/api/chat/threads`; no provider SDK, no Kubernetes |
 | Entry | `cmd/maku`, `internal/maku` | the human CLI and its client; `maku mcp`, the stdio relay to `/mcp` |
-| Entry | `internal/maku/skill` | the embedded maku-handoff Agent Skill, released with maku; `maku skill install` writes it |
+| Entry | `internal/maku/skill` | the embedded maku-handoff Agent Skill, one source for both sides: `maku setup` and `maku skill install` write it, and the broker serves the same files over MCP |
 | Entry | `internal/app` | wiring per binary, the only importer of every adapter |
 | Entry | `internal/app/slackapp` | `maku-slack`'s wiring, its own package so the binary links no Kubernetes: config, the App over `internal/chat` and `internal/chat/slack`, Socket Mode or the Events API door, webhooks, ops |
 | Entry | `internal/authn/discovery` | an issuer's OIDC discovery document, a Kubernetes-free leaf; `authn` aliases it |
@@ -201,7 +201,7 @@ flowchart LR
 | Viewers | `internal/projectwire` | a maku project's filtered view as its JSON reads: `project/v1`, an index row and the reference a room row and `summary/v1` carry; standard library only, so the CLI and the MCP relay share it; `ParseSelector`, the three spellings of a project a caller may use, and `SameOwner`, the limit on a project's members |
 | Viewers | `internal/projectview` | the factory's `Project` objects read live (uncached, get and list) and the pure per-viewer `Filter`: the umbrella's repository gates the project, each member gates on its own, and the unfiltered object never leaves the broker |
 | Viewers | `internal/ghidentity`, `internal/repoaccess` | a member's GitHub login from their GitHub account link; whether it may read a room's repository, cached, failing closed |
-| Viewers | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server |
+| Viewers | `internal/humanapi` + `ui/dist/` | `:8080` WebSocket, room list, the Projects view, actions, embedded UI; `POST /mcp`, the humans' MCP server, which also serves the maku-handoff skill (skills over MCP) |
 | Viewers | `web/` | TypeScript UI and its vitest suite |
 | Ops | `internal/metrics` | the §9 metric set and the Prometheus exporter maku-broker serves |
 
