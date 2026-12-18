@@ -34,18 +34,28 @@ const (
 )
 const waitDescription = "Follow a task until it needs the developer, opens a pull request, or ends."
 
-var waitSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","pattern":"^[a-z2-7]{8}$"},"timeout":{"type":"integer","minimum":1,"maximum":1800}}}`)
+var waitSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"timeout":{"type":"integer","minimum":1,"maximum":1800}}}`)
 
 type waitToolArgs struct {
 	Task    string `json:"task"`
 	Timeout *int   `json:"timeout"`
 }
 
-func waitArguments(args json.RawMessage) (waitToolArgs, time.Duration, error) {
+func (s *Server) waitArguments(ctx context.Context, p authn.Principal, args json.RawMessage) (waitToolArgs, time.Duration, error) {
 	var a waitToolArgs
 	bad := toolError("invalid_arguments: task is a task id, timeout is 1 to 1800 seconds")
-	if mcpwire.DecodeArgs(args, &a) != nil || (a.Task != "" && !envelope.ValidID(a.Task)) {
+	if mcpwire.DecodeArgs(args, &a) != nil {
 		return a, 0, bad
+	}
+	if a.Task != "" {
+		id, err := s.resolveTaskRef(ctx, p, a.Task)
+		if err != nil {
+			return a, 0, err
+		}
+		if !envelope.ValidID(id) {
+			return a, 0, bad
+		}
+		a.Task = id
 	}
 	ttl := waitDefault
 	if a.Timeout != nil {
@@ -273,7 +283,7 @@ func (s *Server) waitDone(ctx context.Context, p authn.Principal, room, cond str
 	return blockResult{state: state, block: block, agent: agent, data: data}
 }
 func (s *Server) waitTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
-	a, ttl, err := waitArguments(args)
+	a, ttl, err := s.waitArguments(ctx, p, args)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +338,7 @@ func (s *Server) waitTaskStatus(ctx context.Context, p authn.Principal, t waitTa
 	return view, result, cond, nil
 }
 func (s *Server) startWait(ctx context.Context, w http.ResponseWriter, id json.RawMessage, p authn.Principal, args, task json.RawMessage) {
-	a, ttl, err := waitArguments(args)
+	a, ttl, err := s.waitArguments(ctx, p, args)
 	var opts struct {
 		TTL *int64 `json:"ttl"`
 	}

@@ -5,6 +5,7 @@ package maku
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -19,19 +20,32 @@ import (
 // resolved through the room list. A reference that matches several rooms is never guessed: the
 // candidates are listed and the developer chooses.
 
+// roomIDRE is a room id: eight lowercase base32 characters.
+var roomIDRE = regexp.MustCompile(`^[a-z2-7]{8}$`)
+
 // refRE reads `#12`, `12`, `PR #12`, `pr 12`: the optional PR marker, then the number.
 var refRE = regexp.MustCompile(`(?i)^(pr|pull request|pull)?\s*#?\s*([1-9][0-9]{0,8})$`)
 
-// refHint is what the tools say a room can be.
-const refHint = "the room's id, #<issue>, PR #<n>, a bare number (asked about when it is an issue in one room and a PR in another) or a fragment of its title"
-
-// roomRefTools are the broker tools whose room argument the relay resolves, by the argument's name:
-// `room` for the room_* tools, `task` for task. wait, answer and room_checkout resolve their own,
-// as local tools.
-var roomRefTools = map[string]string{"room_tail": "room", "room_fork": "room", mcpwire.Notes: "room", mcpwire.Task: "task"}
-
 // minFragment is the shortest title fragment that names a room.
 const minFragment = 3
+
+// listRows is one rooms_list call: the rows of the broker's structuredContent.
+func (r *Relay) listRows(ctx context.Context, args map[string]any) ([]roomview.Row, error) {
+	text, sc, isErr, err := r.callBroker(ctx, "rooms_list", args)
+	if err != nil {
+		return nil, err
+	}
+	if isErr {
+		return nil, errors.New("rooms_list: " + OneLine(text))
+	}
+	var list struct {
+		Rooms []roomview.Row `json:"rooms"`
+	}
+	if json.Unmarshal(sc, &list) != nil {
+		return nil, errors.New("rooms_list gave no rooms")
+	}
+	return list.Rooms, nil
+}
 
 // match is a room a reference names, and what it named: its issue, its PR or its title.
 type match struct {
@@ -171,27 +185,4 @@ func (r *Relay) resolveArgs(ctx context.Context, args json.RawMessage, key strin
 		return args, nil
 	}
 	return rewritten, nil
-}
-
-// refSchema lets a room property take a reference: the id pattern goes, the description says what
-// is accepted.
-func refSchema(schema any) any {
-	sch, ok := schema.(map[string]any)
-	if !ok {
-		return schema
-	}
-	props, _ := sch["properties"].(map[string]any)
-	for _, k := range []string{"room", "rooms", "task"} {
-		p, _ := props[k].(map[string]any)
-		if p == nil {
-			continue
-		}
-		target := p
-		if items, ok := p["items"].(map[string]any); ok {
-			target = items
-		}
-		delete(target, "pattern")
-		target["description"] = refHint
-	}
-	return sch
 }

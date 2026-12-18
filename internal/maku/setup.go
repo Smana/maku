@@ -37,12 +37,23 @@ type Agent struct {
 	// Remove and RemoveProject drop the factory entry through the agent's CLI; nil means the
 	// developer deletes it from the config file.
 	Remove, RemoveProject []string
+	// Direct and DirectProject register the broker's /mcp itself, with no maku in between, through
+	// the agent's CLI: {MCP} is the broker's /mcp URL and {CLIENT_ID} the public client's id. nil
+	// means the direct connection is not proven for this agent: setup registers maku mcp.
+	Direct, DirectProject []string
+	// DirectSnippet is the direct connection's config entry, printed when the CLI is missing.
+	DirectSnippet string
+	// SkillOverMCP is whether the agent loads maku-handoff from the broker: a direct setup then
+	// writes no copy on disk, which could only lag the broker.
+	SkillOverMCP bool
 }
 
 const (
 	mcpServersJSON = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"command\": \"{CMD}\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"
-	copilotJSON    = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"type\": \"local\",\n      \"command\": \"{CMD}\",\n      \"args\": [\"mcp\"],\n      \"tools\": [\"*\"]\n    }\n  }\n}\n"
-	cursorJSON     = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"type\": \"stdio\",\n      \"command\": \"{CMD}\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"
+	// claudeDirectJSON is Claude Code's entry for a remote server with a pre-registered client.
+	claudeDirectJSON = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"type\": \"http\",\n      \"url\": \"{MCP}\",\n      \"oauth\": {\"clientId\": \"{CLIENT_ID}\"}\n    }\n  }\n}\n"
+	copilotJSON      = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"type\": \"local\",\n      \"command\": \"{CMD}\",\n      \"args\": [\"mcp\"],\n      \"tools\": [\"*\"]\n    }\n  }\n}\n"
+	cursorJSON       = "{\n  \"mcpServers\": {\n    \"maku\": {\n      \"type\": \"stdio\",\n      \"command\": \"{CMD}\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"
 	// opencodeJSON is what opencode 2.0.22's own `mcp add` writes to ./opencode.json (observed):
 	// mcp.servers.<name>, not the mcp.<name> its docs show. The CLI is the authority for the version
 	// we target.
@@ -76,7 +87,10 @@ var Agents = map[string]Agent{
 		RemoveProject: []string{"claude", "mcp", "remove", "--scope", "project", "factory"},
 		Add:           []string{"claude", "mcp", "add", "--scope", "user", "maku", "--", "{CMD}", "mcp"},
 		AddProject:    []string{"claude", "mcp", "add", "--scope", "project", "maku", "--", "{CMD}", "mcp"},
-		Snippet:       mcpServersJSON, SnippetProject: mcpServersJSON,
+		Direct:        []string{"claude", "mcp", "add", "--transport", "http", "--scope", "user", "--client-id", "{CLIENT_ID}", "--callback-port", "8976", "maku", "{MCP}"},
+		DirectProject: []string{"claude", "mcp", "add", "--transport", "http", "--scope", "project", "--client-id", "{CLIENT_ID}", "--callback-port", "8976", "maku", "{MCP}"},
+		DirectSnippet: claudeDirectJSON, SkillOverMCP: true,
+		Snippet: mcpServersJSON, SnippetProject: mcpServersJSON,
 		SnippetPath: "~/.claude.json", SnippetProjectPath: ".mcp.json",
 		SkillDir: "~/.claude/skills", SkillProjectDir: ".claude/skills",
 		CommandDir: "~/.claude/commands", CommandProjectDir: ".claude/commands"},
@@ -211,12 +225,33 @@ type Setup struct {
 	Ask func(prompt string) (bool, error)
 	// RestartService restarts OpenCode's background service without asking (--restart-service).
 	RestartService bool
+	// Relay registers maku mcp even where the direct connection is proven and offered (--relay).
+	Relay bool
+	// MCPURL and MCPClientID are the broker's direct connection: its /mcp URL, and the public
+	// client's id from its setup answer. An empty id means the broker does not offer it.
+	MCPURL, MCPClientID string
 	// XDGConfigHome, when absolute, is passed to Codex's stdio server (Codex scrubs it by default).
 	XDGConfigHome string
 }
 
 // SkillPath is the directory this setup installs the maku-handoff skill in.
 func (s Setup) SkillPath() string { return s.resolve(s.Agent.skillDir(s.Project)) }
+
+// direct is whether this setup registers the broker's /mcp itself: the agent has a proven command,
+// the broker offers the connection, and nothing asked for the relay. --advanced asks for it: the
+// tools that work on the developer's disk live in maku mcp.
+func (s Setup) direct() bool {
+	return !s.Relay && !s.Advanced && s.MCPURL != "" && s.MCPClientID != "" && len(s.Agent.Direct) > 0
+}
+
+// fill replaces a direct command's or snippet's placeholders.
+func (s Setup) fill(v string, quote bool) string {
+	u, id := s.MCPURL, s.MCPClientID
+	if quote {
+		u, id = quoted(u), quoted(id)
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(v, "{MCP}", u), "{CLIENT_ID}", id)
+}
 
 // resolve places a ~/ path under home and any other under dir.
 func (s Setup) resolve(p string) string {
@@ -239,6 +274,13 @@ func (s Setup) Do(ctx context.Context) error {
 	if s.Project {
 		argv, snippet, path = a.AddProject, a.SnippetProject, a.SnippetProjectPath
 	}
+	direct := s.direct()
+	if direct {
+		argv, snippet = a.Direct, s.fill(a.DirectSnippet, true)
+		if s.Project {
+			argv = a.DirectProject
+		}
+	}
 	if s.Advanced {
 		snippet = strings.ReplaceAll(snippet, `["mcp"]`, `["mcp", "--advanced"]`)
 		snippet = strings.ReplaceAll(snippet, `["{CMD}", "mcp"]`, `["{CMD}", "mcp", "--advanced"]`)
@@ -259,7 +301,11 @@ func (s Setup) Do(ctx context.Context) error {
 				expanded = append(expanded, "--env", "XDG_CONFIG_HOME="+xdg)
 			}
 		default:
-			expanded = append(expanded, v)
+			if direct {
+				expanded = append(expanded, s.fill(v, false))
+			} else {
+				expanded = append(expanded, v)
+			}
 		}
 	}
 	argv = expanded
@@ -269,21 +315,27 @@ func (s Setup) Do(ctx context.Context) error {
 	skillDir := a.skillDir(s.Project)
 	warn := s.warning(path)
 	if s.Print {
-		if err := s.print(argv, snippet, path, skillDir, warn); err != nil {
+		if err := s.print(argv, snippet, path, skillDir, warn, direct); err != nil {
 			return err
 		}
 		return s.printLegacy()
 	}
-	if fi, err := os.Lstat(s.resolve(skillDir)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a symlink: refusing to install the skill through it", s.resolve(skillDir))
-	}
-	// The skill first: a failed install leaves nothing half set up, and a second run refreshes it.
-	paths, err := skill.Install(s.resolve(skillDir), s.Version)
-	if err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(s.Out, "installed the maku-handoff skill in %s (%d files)\n", s.resolve(skillDir), len(paths)); err != nil {
-		return err
+	if direct && a.SkillOverMCP {
+		if _, err := fmt.Fprintf(s.Out, "%s loads the maku-handoff skill from the broker: no copy is written\n", a.Name); err != nil {
+			return err
+		}
+	} else {
+		if fi, err := os.Lstat(s.resolve(skillDir)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink: refusing to install the skill through it", s.resolve(skillDir))
+		}
+		// The skill first: a failed install leaves nothing half set up, and a second run refreshes it.
+		paths, err := skill.Install(s.resolve(skillDir), s.Version)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(s.Out, "installed the maku-handoff skill in %s (%d files)\n", s.resolve(skillDir), len(paths)); err != nil {
+			return err
+		}
 	}
 	if cd := a.commandDir(s.Project); cd != "" {
 		p, err := skill.InstallCommand(s.resolve(cd))
@@ -311,7 +363,11 @@ func (s Setup) Do(ctx context.Context) error {
 	}
 	if len(argv) > 0 {
 		line := "registered the maku MCP server: " + strings.Join(argv, " ")
-		if p := s.resolve(path); s.opencodeRegistered(p, argv) {
+		if direct {
+			line = "registered the maku MCP server (direct, no maku in between): " + strings.Join(argv, " ") +
+				"\nyour agent opens the browser to sign in on its first call"
+		}
+		if p := s.resolve(path); !direct && s.opencodeRegistered(p, argv) {
 			// `opencode mcp add` rewrites the entry every time, dropping codemode and the timeout,
 			// so running it again would rewrite a config that needs no change (#627).
 			line = "the maku MCP server is already registered in " + p
@@ -327,17 +383,24 @@ func (s Setup) Do(ctx context.Context) error {
 		if _, err := fmt.Fprintln(s.Out, line); err != nil {
 			return err
 		}
-		if err := s.opencodeCodeMode(snippetPath(s, path)); err != nil {
-			return err
-		}
-		if err := s.opencodeService(ctx); err != nil {
-			return err
+		if !direct {
+			if err := s.opencodeCodeMode(snippetPath(s, path)); err != nil {
+				return err
+			}
+			if err := s.opencodeService(ctx); err != nil {
+				return err
+			}
 		}
 		if err := s.codexTimeout(s.resolve(path), path); err != nil {
 			return err
 		}
 	} else if !rewritten {
 		if err := s.printSnippet(snippet, path); err != nil {
+			return err
+		}
+	}
+	if len(a.Direct) > 0 && !s.Relay && !s.Advanced && s.MCPClientID == "" {
+		if _, err := fmt.Fprintf(s.Out, "to connect %s to the broker itself, run maku configure --url <rooms URL> again once its operator has turned the direct connection on\n", a.Name); err != nil {
 			return err
 		}
 	}
@@ -702,7 +765,7 @@ func (s Setup) printSnippet(snippet, path string) error {
 	return err
 }
 
-func (s Setup) print(argv []string, snippet, path, skillDir, warn string) error {
+func (s Setup) print(argv []string, snippet, path, skillDir, warn string, direct bool) error {
 	var errs []error
 	if len(argv) > 0 {
 		codexNote := ""
@@ -717,7 +780,11 @@ func (s Setup) print(argv []string, snippet, path, skillDir, warn string) error 
 	if cd := s.Agent.commandDir(s.Project); cd != "" {
 		extra = fmt.Sprintf("and the /maku command (handoff, task, inbox) in %s\n", cd)
 	}
-	_, err := fmt.Fprintf(s.Out, "\nsetup installs the maku-handoff skill in %s\n%s%s", skillDir, extra, s.notes(warn))
+	skillLine := fmt.Sprintf("setup installs the maku-handoff skill in %s", skillDir)
+	if direct && s.Agent.SkillOverMCP {
+		skillLine = fmt.Sprintf("setup writes no skill copy: %s loads maku-handoff from the broker", s.Agent.Name)
+	}
+	_, err := fmt.Fprintf(s.Out, "\n%s\n%s%s", skillLine, extra, s.notes(warn))
 	return errors.Join(append(errs, err)...)
 }
 

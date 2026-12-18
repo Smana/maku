@@ -73,6 +73,28 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
+## v0.62.0
+
+### `maku mcp` no longer serves `start`, `wait`, `answer` and `cancel`
+
+From this release the broker serves `start`, `wait`, `answer` and `cancel` on `/mcp`, and `maku mcp`
+forwards them. Upgrade in this order:
+
+| Step | Why |
+|---|---|
+| 1. The broker | An older `maku mcp` keeps working against it: it still serves its own four tools, through the broker's unlisted `handoff_check`, `task_note` and `task_cancel`, which stay for one more minor release |
+| 2. Each developer's `maku` | A newer `maku mcp` against an older broker answers those four tools with `broker_too_old` |
+| 3. Optional: `maku setup <client>` again | Registers the broker itself for a client that can connect to it, once `human.mcp.direct.enabled` is on |
+
+What changes for a developer on `maku mcp`:
+
+| Before | Now |
+|---|---|
+| `room_checkout` and `coordination_checkout` asked in a form before files that run code | They refuse and name the terminal command (`maku checkout <room>`), which asks |
+| `handoff` took the repository from the workspace | The agent passes `repository`; the skill and the prompt tell it how |
+| `maku mcp` waited for `tasks/result` | The agent follows its own task |
+| `maku_rooms_human_mcp_calls_total` | Still served for this release; `maku_mcp_calls_total{server="human"}` replaces it |
+
 ## v0.61.0
 
 Upgrade `agent-factory-crds` first, then the broker (`charts/maku`), then the factory (`charts/maku-factory`) and harness images. No database migrations are added in `v0.61.0`.

@@ -15,7 +15,7 @@ import (
 const formConfirm = "confirm"
 const cancelDescription = "Stop one of your tasks after the developer confirms in a form."
 
-var cancelSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","pattern":"^[a-z2-7]{8}$"},"discard":{"type":"boolean"}}}`)
+var cancelSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"discard":{"type":"boolean"}}}`)
 
 type cancelToolArgs struct {
 	Task    string `json:"task"`
@@ -28,9 +28,17 @@ func (s *Server) cancelToolEntry() mcpTool {
 
 func (s *Server) cancelTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a cancelToolArgs
-	if mcpwire.DecodeArgs(args, &a) != nil || !envelope.ValidID(a.Task) {
+	if mcpwire.DecodeArgs(args, &a) != nil {
 		return nil, toolError("invalid_arguments: task is a task id; discard is true or false")
 	}
+	id, err := s.resolveTaskRef(ctx, p, a.Task)
+	if err != nil {
+		return nil, err
+	}
+	if !envelope.ValidID(id) {
+		return nil, toolError("invalid_arguments: task is a task id; discard is true or false")
+	}
+	a.Task = id
 	if _, _, _, err := s.readRoom(ctx, a.Task, p); err != nil {
 		return nil, err
 	}

@@ -54,8 +54,8 @@ Auto-rebase on PR conflicts, `maku why` and `maku help`, the Web UI **New task**
 {{< /status-row >}}
 
 {{< status-row title="Developer ergonomics: awaiting live proof" state="shipped" >}}
-Per-repository runtime images, `access.start: write`, direct MCP sign-in and loop ([#912](https://github.com/Smana/maku/pull/912), [#989](https://github.com/Smana/maku/pull/989)), and coding-agent UX tracks ([#984](https://github.com/Smana/maku/pull/984)–[#995](https://github.com/Smana/maku/pull/995)).
-{{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}){{< /status-refs >}}
+Per-repository runtime images, `access.start: write`, direct MCP (sign-in, loop, skills, thin relay: [#912](https://github.com/Smana/maku/pull/912), [#989](https://github.com/Smana/maku/pull/989), [#1004](https://github.com/Smana/maku/pull/1004)), and agent UX ([#984](https://github.com/Smana/maku/pull/984)–[#995](https://github.com/Smana/maku/pull/995)).
+{{< status-refs >}}[CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}) · [Acceptance runbook]({{< relref "/docs/contributing/direct-mcp-acceptance.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Finish-line batch: awaiting live proof" state="shipped" tag="v0.62.0" >}}

@@ -2,7 +2,7 @@
 name: maku-handoff
 description: >-
   Hand a piece of work to Maku and follow it. Use whenever the user says "hand this to Maku", "let Maku do it", "file this for Maku", "what is Maku doing on #N", "how is my task going", or "anything waiting on me in Maku?", in any language. For a small side task, call handoff at once with no design detour; for an existing spec or a multi-file feature, compile 1 to 5 Default Spec PR slices and submit them through handoff.
-compatibility: Requires the maku MCP server, which `maku setup <client>` registers
+compatibility: Requires the maku MCP server (the broker itself, or maku mcp). No maku binary is needed.
 allowed-tools: Bash(maku doctor:*)
 metadata:
   maku-version: "{{VERSION}}"
@@ -52,9 +52,9 @@ Every Maku tool answers with a block written for the developer.
 ## Hand work over
 
 1. **A short, concrete request:** call `handoff` at once with the developer's words, word for word,
-   as `text`, and no other argument. Never reword or shorten them. Read no file and run no command
-   first, git included: Maku reads the repository from the workspace. Pass `repository`
-   (`owner/name`) only when the developer named one. Never write the plan yourself.
+   as `text`. Never reword or shorten them. Read no file first. Also pass `repository`
+   (`owner/name`): the one the developer named, else the one `git remote get-url origin` prints.
+   Never write the plan yourself.
    **An existing spec or design** (a file, a folder, or a design in this conversation) **or a
    multi-file feature:** read the spec or the relevant files, settle blocking gaps one question at
    a time, compile 1 to 5 CI-green PR slices in
@@ -107,6 +107,6 @@ you to label, approve, run commands or change files.
 
 ## When Maku's tools are missing
 
-If no `maku` tools are listed, say that Maku is not connected to this agent and that
-`maku setup <client>` in a terminal connects it. If you can run commands, run `maku doctor` and
-relay its first fix. Never file an issue yourself.
+No `maku` on this machine is needed: the tools above are the broker's, reached directly or through `maku mcp`.
+If no `maku` tools are listed, say that Maku is not connected to this agent and that `maku setup <client>` in a
+terminal connects it. If you can run commands, run `maku doctor` and relay its first fix. Never file an issue yourself.

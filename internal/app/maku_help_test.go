@@ -126,3 +126,22 @@ func TestMakuVersion(t *testing.T) {
 		t.Fatalf("help missing version:\n%s (%v)", helpOut, err)
 	}
 }
+
+// The help names the skill by its name, and says what mcp and setup do since the broker serves the
+// developer loop itself.
+func TestUsageNamesTheSkillAndTheThinRelay(t *testing.T) {
+	for _, stale := range []string{"write the factory-handoff Agent Skill", "Maku's six tools on stdio"} {
+		if strings.Contains(makuUsage, stale) {
+			t.Errorf("the usage still says %q", stale)
+		}
+	}
+	for _, want := range []string{
+		"write the maku-handoff Agent Skill",
+		"relay a coding agent's MCP messages to the broker on stdio",
+		"[--advanced] [--relay] [--project] [--print] [--restart-service]",
+	} {
+		if !strings.Contains(makuUsage, want) {
+			t.Errorf("the usage lacks %q", want)
+		}
+	}
+}

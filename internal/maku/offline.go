@@ -173,22 +173,28 @@ func (r *Relay) offlineTools() json.RawMessage {
 // stubDescriptions are the broker's everyday tools as the relay lists them before it has ever seen
 // the broker's own list: a name and one line each.
 var stubDescriptions = [][2]string{
-	{mcpwire.Handoff, "Use when the developer wants Maku to do a piece of work."},
-	{mcpwire.Inbox, "Use to see what is waiting for the developer across their tasks."},
+	{mcpwire.Start, "Start a planned task after the developer confirms."},
+	{mcpwire.Wait, "Follow a task until it needs the developer, opens a pull request, or ends."},
+	{mcpwire.Answer, "Answer a task's question or leave a note for its next run."},
+	{mcpwire.Cancel, "Stop one of your tasks after the developer confirms."},
 	{mcpwire.Task, "Use to see where one task stands, what it needs and what changed since you last asked."},
+	{mcpwire.Inbox, "Use to see what is waiting for the developer across their tasks."},
+	{mcpwire.Handoff, "Use when the developer wants Maku to do a piece of work."},
 }
 
-// stubTools lists the everyday tools with no saved list to serve: the broker's three take any
-// object, so a call with any arguments reaches the relay and can start the sign-in, and the
-// relay's own keep their real entries.
+// stubTools lists the everyday tools with no saved list to serve: each takes any object, so a call
+// with any arguments reaches the relay and can start the sign-in. With --advanced the local tools
+// are appended.
 func stubTools(advanced bool) json.RawMessage {
 	tools := make([]any, 0, len(stubDescriptions))
 	for _, d := range stubDescriptions {
 		tools = append(tools, map[string]any{"name": d[0], "description": d[1], "inputSchema": map[string]any{"type": "object"}})
 	}
 	raw, _ := json.Marshal(map[string]any{"tools": tools})
-	if res, err := withLocalTools(raw, advanced); err == nil {
-		return res
+	if advanced {
+		if res, err := withLocalTools(raw); err == nil {
+			return res
+		}
 	}
 	return raw
 }

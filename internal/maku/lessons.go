@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -144,9 +145,37 @@ func readLessonError(op string, resp *http.Response) error {
 	return &LessonError{Status: resp.StatusCode, Message: OneLine(string(raw))}
 }
 
+// repositoryRE matches owner/name for a repository.
+var repositoryRE = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+
 // RepositoryFromRemote extracts owner/name from a git remote URL, or "" if it is not one.
 func RepositoryFromRemote(remote string) string {
 	return repositoryOf(strings.TrimSpace(remote))
+}
+
+// repositoryOf is owner/name from a remote URL: https://host/owner/name(.git), ssh://user@host/owner/name
+// or user@host:owner/name; "" for a local path or anything else.
+func repositoryOf(remote string) string {
+	var path string
+	switch {
+	case strings.Contains(remote, "://"):
+		_, rest, _ := strings.Cut(remote, "://")
+		_, path, _ = strings.Cut(rest, "/")
+	case strings.Contains(remote, ":") && !strings.HasPrefix(remote, "/"):
+		_, path, _ = strings.Cut(remote, ":")
+	default:
+		return ""
+	}
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	repo := parts[len(parts)-2] + "/" + parts[len(parts)-1]
+	if !repositoryRE.MatchString(repo) {
+		return ""
+	}
+	return repo
 }
 
 // ListLessons reads GET /api/lessons?repo=<repo>[&state=<state>] from the broker.

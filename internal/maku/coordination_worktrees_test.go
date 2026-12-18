@@ -284,38 +284,27 @@ func TestCoordinationCheckoutSafety(t *testing.T) {
 	})
 }
 
-func coordinationCall(t *testing.T, s session, args map[string]any, ws string) map[string]any {
+func coordinationCall(t *testing.T, s session, args map[string]any) map[string]any {
 	t.Helper()
-	s.send(t, map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": toolCoordinationCheckout, "arguments": args}})
-	for {
-		m := s.next(t)
-		switch {
-		case m["method"] == "roots/list":
-			s.send(t, map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"roots": []any{map[string]any{"uri": "file://" + ws}}}})
-		case m["method"] == "elicitation/create":
-			t.Fatalf("no form expected: %v", m)
-		case m["id"] == 9.0 && m["method"] == nil:
-			return m
-		}
-	}
+	return s.request(t, 9, "tools/call", map[string]any{"name": toolCoordinationCheckout, "arguments": args})
 }
 
 func TestRelayCoordinationCheckout(t *testing.T) {
 	f := newFamily(t, nil)
 	b := newMCPBroker(t)
 	start := func() session {
-		s := relayTo(t, b, tok)
-		s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"roots": map[string]any{}}})
+		s := relayTo(t, b, tok, func(r *Relay) { r.Workspace = f.wsA })
+		s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{}})
 		return s
 	}
 	t.Run("no document is refused", func(t *testing.T) {
-		text, _, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x"}, f.wsA))
+		text, _, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x"}))
 		if !isErr || !strings.Contains(text, "not_checked_out") {
 			t.Fatalf("%q", text)
 		}
 	})
 	t.Run("a field beyond parent and workspaces is refused", func(t *testing.T) {
-		text, _, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x", "confirm": true}, f.wsA))
+		text, _, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x", "confirm": true}))
 		if !isErr || !strings.Contains(text, "invalid_arguments") {
 			t.Fatalf("%q", text)
 		}
@@ -324,7 +313,7 @@ func TestRelayCoordinationCheckout(t *testing.T) {
 		b.mu.Lock()
 		b.checkoutDoc = f.document()
 		b.mu.Unlock()
-		_, sc, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x", "workspaces": map[string]any{"Smana/b": f.wsB}}, f.wsA))
+		_, sc, isErr := resultOf(coordinationCall(t, start(), map[string]any{"parent": "parent1x", "workspaces": map[string]any{"Smana/b": f.wsB}}))
 		if isErr || sc["root"] != filepath.Join(f.parent, "a.parent1x") || sc["reused"] != false {
 			t.Fatalf("%v", sc)
 		}

@@ -13,7 +13,7 @@ import (
 // without a type, and then every run fails on its first turn. Every local tool's schema is held
 // to it.
 func TestEveryLocalToolSchemaNodeNamesItsType(t *testing.T) {
-	if len(localEntries) < 6 {
+	if len(localEntries) < 3 {
 		t.Fatalf("only %d local tools: the registry changed shape", len(localEntries))
 	}
 	for _, e := range localEntries {

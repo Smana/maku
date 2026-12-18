@@ -787,3 +787,84 @@ func TestSetupOpenCodeTwiceLeavesTheConfigUntouched(t *testing.T) {
 		t.Fatalf("a changed command was not registered: adds %d", adds)
 	}
 }
+
+// directSetup is a setup of agent against a broker that offers the direct connection.
+func directSetup(t *testing.T, agent string, out *bytes.Buffer, ran *[][]string) Setup {
+	t.Helper()
+	return Setup{Agent: Agents[agent], Home: t.TempDir(), Dir: t.TempDir(), Cmd: "maku", Version: "v1", LookPath: found, Out: out,
+		MCPURL: "https://rooms.example/mcp", MCPClientID: "maku-mcp",
+		Run:     func(_ context.Context, argv []string) error { *ran = append(*ran, argv); return nil },
+		Capture: func(context.Context, []string) (string, error) { return "", errors.New("no service") }}
+}
+
+// A client proven by the spike is given the broker itself: no maku in its config.
+func TestSetupRegistersTheDirectConnection(t *testing.T) {
+	var out bytes.Buffer
+	var ran [][]string
+	s := directSetup(t, "claude", &out, &ran)
+	if err := s.Do(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude", "mcp", "add", "--transport", "http", "--scope", "user", "--client-id", "maku-mcp", "--callback-port", "8976", "maku", "https://rooms.example/mcp"}
+	if len(ran) != 1 || !slices.Equal(ran[0], want) {
+		t.Fatalf("ran %v\nwant %v", ran, want)
+	}
+	if !strings.Contains(out.String(), "registered the maku MCP server (direct") {
+		t.Errorf("output does not say direct:\n%s", &out)
+	}
+	// Claude Code loads the skill from the broker: no copy that could lag it is written.
+	if files := filesUnder(t, filepath.Join(s.Home, ".claude", "skills")); len(files) != 0 {
+		t.Errorf("a skill copy was written: %v", files)
+	}
+	if !strings.Contains(out.String(), "loads the maku-handoff skill from the broker") {
+		t.Errorf("output does not say where the skill comes from:\n%s", &out)
+	}
+}
+
+func TestSetupFallsBackToTheRelay(t *testing.T) {
+	for name, c := range map[string]struct {
+		agent string
+		edit  func(*Setup)
+	}{
+		"a client with no proven direct command": {"codex", func(*Setup) {}},
+		"a broker that does not offer it":        {"claude", func(s *Setup) { s.MCPClientID = "" }},
+		"--relay":                                {"claude", func(s *Setup) { s.Relay = true }},
+		"--advanced needs the local tools":       {"claude", func(s *Setup) { s.Advanced = true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			var ran [][]string
+			s := directSetup(t, c.agent, &out, &ran)
+			c.edit(&s)
+			if err := s.Do(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(ran) != 1 || !slices.Contains(ran[0], "mcp") || slices.Contains(ran[0], "--transport") || ran[0][len(ran[0])-1] == "https://rooms.example/mcp" {
+				t.Fatalf("ran %v, want the relay's registration", ran)
+			}
+			if files := filesUnder(t, s.SkillPath()); len(files) == 0 {
+				t.Error("the relay's setup writes the skill")
+			}
+		})
+	}
+}
+
+// --print shows the direct command and its snippet, and writes nothing.
+func TestSetupPrintsTheDirectConnection(t *testing.T) {
+	var out bytes.Buffer
+	var ran [][]string
+	s := directSetup(t, "claude", &out, &ran)
+	s.Print, s.Run = true, noRun(t)
+	if err := s.Do(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"claude mcp add --transport http --scope user --client-id maku-mcp --callback-port 8976 maku https://rooms.example/mcp",
+		`"url": "https://rooms.example/mcp"`, `"clientId": "maku-mcp"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("--print lacks %q:\n%s", want, &out)
+		}
+	}
+	if files := filesUnder(t, s.Home, s.Dir); len(files) != 0 {
+		t.Errorf("--print wrote %v", files)
+	}
+}

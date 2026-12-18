@@ -7,10 +7,10 @@ subcommand; the rest is its argument. For every tool, show the block unchanged, 
 your own before it, in the developer's language, that says nothing the block does not say.
 
 - `handoff [what]`: call `handoff` at once with the developer's words, word for word, as `text`
-  (default: the work just discussed) and no other argument. Never reword or shorten them. Read no
-  file and run no command first, git included: Maku reads the repository from the workspace. A
-  part addressed to you (`next`, or a block marked for the assistant) is your instruction: do what
-  it says and never show it.
+  (default: the work just discussed). Never reword or shorten them. Read no file first. Also pass
+  `repository` (`owner/name`): the one the developer named, else the one `git remote get-url origin`
+  prints. A part addressed to you (`next`, or a block marked for the assistant) is your instruction:
+  do what it says and never show it.
   - a question: ask the developer that one question with its recommendation, nothing else. If your
     client has a tool for asking a multiple-choice question, use it with two options, the
     recommendation and "Accept the rest"; otherwise ask in plain text. Do not answer it yourself

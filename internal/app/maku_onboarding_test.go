@@ -271,10 +271,15 @@ func newLocalBroker(t *testing.T) *localBroker {
 			_, _ = w.Write([]byte(`[{"id":"3kq7x2ma","repository":"Smana/a","phase":"Active","owner":"human:local","lastSeq":42,"you":{"role":"admin"}}]`))
 		case "/mcp":
 			var m struct {
-				ID json.RawMessage `json:"id"`
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&m)
 			w.Header().Set("Content-Type", "application/json")
+			if m.Method == "tools/list" {
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(m.ID) + `,"result":{"tools":[{"name":"start"},{"name":"wait"},{"name":"answer"},{"name":"cancel"},{"name":"task"},{"name":"inbox"},{"name":"handoff"}]}}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(m.ID) + `,"result":{}}`))
 		default:
 			c, err := websocket.Accept(w, r, nil)

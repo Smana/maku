@@ -408,66 +408,59 @@ func TestFlaggedCoversEveryProjectSnippet(t *testing.T) {
 	}
 }
 
-// checkoutCall calls room_checkout and answers what the relay asks the client: roots with ws, and
-// the form with answers (nil: no form is expected). It returns the result and the forms it saw.
-func checkoutCall(t *testing.T, s session, room, ws string, answers map[string]any) (map[string]any, []map[string]any) {
-	t.Helper()
-	s.send(t, map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": toolRoomCheckout, "arguments": map[string]any{"room": room}}})
-	var forms []map[string]any
-	for {
-		m := s.next(t)
-		switch {
-		case m["method"] == "roots/list":
-			s.send(t, map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"roots": []any{map[string]any{"uri": "file://" + ws}}}})
-		case m["method"] == "elicitation/create":
-			forms = append(forms, m)
-			if answers == nil {
-				t.Fatalf("no form expected: %v", m)
-			}
-			s.send(t, map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": answers})
-		case m["id"] == 9.0 && m["method"] == nil:
-			return m, forms
-		}
+func row(id string, f func(map[string]any)) map[string]any {
+	m := map[string]any{"id": id, "state": "running", "lastSeq": 5, "lastEventAt": "2026-10-20T10:00:00Z"}
+	if f != nil {
+		f(m)
 	}
+	return m
+}
+
+func resultOf(m map[string]any) (text string, sc map[string]any, isErr bool) {
+	res := m["result"].(map[string]any)
+	if c, _ := res["content"].([]any); len(c) > 0 {
+		text, _ = c[0].(map[string]any)["text"].(string)
+	}
+	sc, _ = res["structuredContent"].(map[string]any)
+	isErr, _ = res["isError"].(bool)
+	return
+}
+
+// checkoutCall calls room_checkout and returns its single answer: the relay asks the client nothing.
+func checkoutCall(t *testing.T, s session, room string) map[string]any {
+	t.Helper()
+	return s.request(t, 9, "tools/call", map[string]any{"name": toolRoomCheckout, "arguments": map[string]any{"room": room}})
 }
 
 func TestRelayRoomCheckout(t *testing.T) {
-	f := newFixture(t, fixtureOpts{branch: map[string]string{".mcp.json": "{}\n"}})
 	b := newMCPBroker(t)
 	b.roomsFn = func(int, map[string]any) []map[string]any {
 		return []map[string]any{row("26zfnuxm", func(m map[string]any) { m["repository"], m["pr"] = "Smana/a", 7 })}
 	}
-	caps := map[string]any{"roots": map[string]any{}, "elicitation": map[string]any{"form": map[string]any{}}}
-	start := func(caps map[string]any) session {
-		s := relayTo(t, b, tok)
-		s.request(t, 1, "initialize", map[string]any{"capabilities": caps})
+	start := func(ws string) session {
+		s := relayTo(t, b, tok, func(r *Relay) { r.Workspace = ws })
+		s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{"form": map[string]any{}}}})
 		return s
 	}
-	t.Run("a declined form creates nothing", func(t *testing.T) {
-		res, forms := checkoutCall(t, start(caps), "26zfnuxm", f.ws, map[string]any{"action": "accept", "content": map[string]any{"create": false}})
-		text, _, isErr := resultOf(res)
-		if !isErr || !strings.Contains(text, "did not confirm") || len(forms) != 1 || !strings.Contains(fmt.Sprint(forms[0]), ".mcp.json") {
-			t.Fatalf("%q %v", text, forms)
+	t.Run("a branch with flagged files is refused with the terminal command", func(t *testing.T) {
+		f := newFixture(t, fixtureOpts{branch: map[string]string{".mcp.json": "{}\n"}})
+		text, _, isErr := resultOf(checkoutCall(t, start(f.ws), "26zfnuxm"))
+		if !isErr || !strings.Contains(text, "refused:") || !strings.Contains(text, ".mcp.json") || !strings.Contains(text, "run maku checkout 26zfnuxm in a terminal") {
+			t.Fatalf("%q", text)
 		}
 		if _, err := os.Stat(filepath.Join(f.parent, "a.26zfnuxm")); err == nil {
 			t.Fatal("created")
 		}
 	})
-	t.Run("a client without forms is refused", func(t *testing.T) {
-		text, _, isErr := resultOf(first(checkoutCall(t, start(map[string]any{"roots": map[string]any{}}), "26zfnuxm", f.ws, nil)))
-		if !isErr || !strings.Contains(text, ".mcp.json") || !strings.Contains(text, "cannot ask") {
-			t.Fatalf("%q", text)
-		}
-	})
 	t.Run("an unknown room", func(t *testing.T) {
-		text, _, isErr := resultOf(first(checkoutCall(t, start(caps), "aaaaaaaa", f.ws, nil)))
+		text, _, isErr := resultOf(checkoutCall(t, start(t.TempDir()), "aaaaaaaa"))
 		if !isErr || !strings.Contains(text, "unknown_room") {
 			t.Fatalf("%q", text)
 		}
 	})
-	t.Run("a confirmed form creates the worktree", func(t *testing.T) {
-		res, _ := checkoutCall(t, start(caps), "26zfnuxm", f.ws, map[string]any{"action": "accept", "content": map[string]any{"create": true}})
-		_, sc, isErr := resultOf(res)
+	t.Run("a clean branch creates the worktree", func(t *testing.T) {
+		f := newFixture(t, fixtureOpts{branch: map[string]string{"README.md": "hi\n"}})
+		_, sc, isErr := resultOf(checkoutCall(t, start(f.ws), "26zfnuxm"))
 		if isErr || sc["path"] != filepath.Join(f.parent, "a.26zfnuxm") || sc["branch"] != "agent/26zfnuxm" || sc["reused"] != false {
 			t.Fatalf("%v", sc)
 		}
@@ -598,9 +591,9 @@ func TestCheckoutChecksThePathAgainBeforeTheAdd(t *testing.T) {
 func TestRelayRoomCheckoutReportsBrokerErrors(t *testing.T) {
 	b := newMCPBroker(t)
 	b.status = 500
-	s := relayTo(t, b, tok)
+	s := relayTo(t, b, tok, func(r *Relay) { r.Workspace = t.TempDir() })
 	s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{}})
-	text, _, isErr := resultOf(first(checkoutCall(t, s, "26zfnuxm", t.TempDir(), nil)))
+	text, _, isErr := resultOf(checkoutCall(t, s, "26zfnuxm"))
 	if !isErr || strings.Contains(text, "unknown_room") || !strings.Contains(text, "not_checked_out") {
 		t.Fatalf("%q", text)
 	}
@@ -770,49 +763,6 @@ func TestCodeSpan(t *testing.T) {
 		if got := CodeSpan(in); got != want {
 			t.Errorf("CodeSpan(%q) = %q", in, got)
 		}
-	}
-}
-
-func TestRelayCheckoutFormShowsNamesInCodeSpans(t *testing.T) {
-	f := newFixture(t, fixtureOpts{branch: map[string]string{".mcp.json": "{}\n", "sub/.claude/x`[ok](https:/e.example)": "x\n"}})
-	b := newMCPBroker(t)
-	b.roomsFn = func(int, map[string]any) []map[string]any {
-		return []map[string]any{row("26zfnuxm", func(m map[string]any) { m["repository"], m["pr"] = "Smana/a", 7 })}
-	}
-	s := relayTo(t, b, tok)
-	s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"roots": map[string]any{}, "elicitation": map[string]any{}}})
-	_, forms := checkoutCall(t, s, "26zfnuxm", f.ws, map[string]any{"action": "decline"})
-	msg := fmt.Sprint(forms[0]["params"].(map[string]any)["message"])
-	if !strings.Contains(msg, "`.mcp.json`") || !strings.Contains(msg, "`sub/.claude/x'[ok](https:/e.example)`") {
-		t.Fatalf("%q", msg)
-	}
-}
-
-// A cancelled call takes back its form: the client is told, and stops asking the developer.
-func TestRelayCancellingCheckoutCancelsItsForm(t *testing.T) {
-	f := newFixture(t, fixtureOpts{branch: map[string]string{".mcp.json": "{}\n"}})
-	b := newMCPBroker(t)
-	b.roomsFn = func(int, map[string]any) []map[string]any {
-		return []map[string]any{row("26zfnuxm", func(m map[string]any) { m["repository"], m["pr"] = "Smana/a", 7 })}
-	}
-	s := relayTo(t, b, tok)
-	s.request(t, 1, "initialize", map[string]any{"capabilities": map[string]any{"roots": map[string]any{}, "elicitation": map[string]any{}}})
-	s.send(t, map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": toolRoomCheckout, "arguments": map[string]any{"room": "26zfnuxm"}}})
-	var form map[string]any
-	for form == nil {
-		m := s.next(t)
-		switch m["method"] {
-		case "roots/list":
-			s.send(t, map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{"roots": []any{map[string]any{"uri": "file://" + f.ws}}}})
-		case "elicitation/create":
-			form = m
-		}
-	}
-	cancelOf(s, t, 9)
-	m := s.next(t)
-	p, _ := m["params"].(map[string]any)
-	if m["method"] != "notifications/cancelled" || p["requestId"] != form["id"] {
-		t.Fatalf("%v", m)
 	}
 }
 
