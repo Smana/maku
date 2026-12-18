@@ -1899,6 +1899,8 @@ def commits_since(env: dict, mark: str) -> int | None:
 
 def clean_no_change(env: dict) -> bool:
     """True when HEAD has no commit past the merge-base with the default branch and the tree is clean (D14)."""
+    if not env.get("BASE_REF"):
+        return False
     mb = (_git("merge-base", "HEAD", base_ref(env)) or "").strip()
     if not mb:
         return False
