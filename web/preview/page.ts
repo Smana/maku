@@ -10,6 +10,7 @@ import type { RoomEvent, Snapshot } from "../src/conn";
 import { lastVisibleSeq, liveTail } from "../src/chat";
 import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
+import { mountFollow } from "../src/follow";
 import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
 import { pulse } from "../src/liveness";
@@ -141,6 +142,9 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   main.querySelector(".view-chat")!.after(tail.el);
   // The transcript's log and its voice, as room.ts makes them: what arrives once the page settled.
   const announcer = transcriptLog(main.querySelector<HTMLElement>(".view-chat")!, viewToggle.heading, now);
+  const follow = mountFollow(main.querySelector<HTMLElement>(".view-chat")!);
+  viewToggle.el.append(follow.button);
+  forkPanel.after(follow.chip);
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {
@@ -176,6 +180,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), pulse: beat });
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
     pane.body.dataset.pulse = beat.on ? "on" : "off";
+    follow.running(state.running());
     setup.update({ roomId: summary.room, summary, snap, driver: state.driver, dashboards: o.dashboards, running: state.running() });
     pane.sync();
   };
@@ -188,6 +193,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
       if (settled) announcer.offer(e, snap.you.principal);
+      if (settled) follow.changed();
       rail.live(e);
       runView.apply(e);
       scrollIndex.refresh();
@@ -223,6 +229,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       strip.dispose();
       viewToggle.dispose();
       announcer.dispose();
+      follow.dispose();
     },
     header,
     footer,

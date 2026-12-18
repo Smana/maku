@@ -440,6 +440,15 @@ field (a radio or a button is not one), the new view announced politely.
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
+- **Follow** (`follow.ts`, `f`): a toggle beside the view's, drawn as its raised segment with a
+  drawn check while on. On by default while a run is on, set again when a run starts or ends; on,
+  each new row keeps the window at the bottom (at once, never a smooth scroll, coalesced to one per
+  frame). Scrolling up more than 48 px from the bottom turns it off by itself; scrolling back to the
+  bottom turns it on again, unless the reader turned it off by hand, or an approval's link put the
+  reader on its card. While off, the rows that arrive are counted on a chip, "N new below" (Signal
+  Blue pill, a down chevron), held above the dock at the foot of the transcript's column by a
+  zero-height sticky box so it moves no row; it jumps down (smooth, at once under reduced motion)
+  and turns Follow back on.
 - **For assistive tech** the transcript is a `role="log"` named by its h2 "Transcript" (visually
   hidden), its own announcing off: left polite, every tool row would be read. A polite region
   (`announce.ts`) says the agents' new prose and other people's messages, "implementer: …" cut at

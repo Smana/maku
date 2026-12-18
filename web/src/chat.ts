@@ -1063,6 +1063,20 @@ export function lastVisibleSeq(chat: HTMLElement): number | undefined {
   return undefined;
 }
 
+// rowsAfter counts the rows a reader would see past seq in the transcript, each row once: a part of
+// a row (a decision inside a call's row) is its row, a hidden or folded one does not count. The
+// Follow chip's "N new below" (follow.ts). A row is new when its own seq is past seq.
+export function rowsAfter(chat: HTMLElement, seq: number): number {
+  const seen = new Set<HTMLElement>();
+  for (const r of chat.querySelectorAll<HTMLElement>("[data-seq]")) {
+    if (Number(r.dataset.seq) <= seq || !shownIn(chat, r)) continue;
+    let row = r;
+    for (let up = r.parentElement; up && up !== chat; up = up.parentElement) if (up.dataset.seq) row = up;
+    if (Number(row.dataset.seq) > seq) seen.add(row); // a result landing in an older call's row is not a new row
+  }
+  return seen.size;
+}
+
 // shownIn says whether r shows inside root: no [hidden] ancestor, and no folded details it sits in
 // below the summary.
 function shownIn(root: HTMLElement, r: HTMLElement): boolean {

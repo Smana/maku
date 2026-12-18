@@ -197,6 +197,18 @@ describe("the room page", () => {
     expect(region.textContent).toBe("implementer: New words.");
   });
 
+  // Follow sits beside the view's toggle, on while a run is on; its chip waits at the transcript's foot.
+  it("follows the tail while a run is on, its toggle beside the view's", () => {
+    const p = page();
+    p.join(snapshot(), 0);
+    const toggle = p.app.querySelector<HTMLButtonElement>(".transcript-view .follow-toggle")!;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    p.join(live(), 0);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const chip = p.app.querySelector<HTMLElement>(".room-body > .follow-dock")!;
+    expect(chip.hidden).toBe(true);
+  });
+
   // The page's outline under the h1: Needs you, Transcript, and the rail's Path, Run setup, Links.
   it("heads its regions in order", () => {
     const p = page();
