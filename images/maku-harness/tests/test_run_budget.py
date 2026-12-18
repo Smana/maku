@@ -27,6 +27,14 @@ class FakeDriver:
         self.sent.append((cid, text, run))
 
 
+def room_notes():
+    """ProgressNotes whose broker call records the text it would post."""
+    notes = agent_run.ProgressNotes("http://127.0.0.1:1/mcp", role="implementer", clock=lambda: 1000.0)
+    posted = []
+    notes.send = lambda text: posted.append(text) or True
+    return notes, posted
+
+
 class RunBudgetTest(unittest.TestCase):
     def test_dollars_bind_when_priced(self):
         b = agent_run.run_budget(PRICED)
@@ -79,6 +87,45 @@ class WrapUpTest(unittest.TestCase):
         steps.describe(stats(200_000, 0))
         with self.assertRaises(agent_run.BudgetSpent):
             steps.budget_count()
+
+    def test_the_warning_is_posted_to_the_room(self):
+        notes, posted = room_notes()
+        steps = agent_run.StepLog("cid", budget=agent_run.run_budget(PRICED), driver=FakeDriver(), notes=notes)
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            steps.describe(stats(840_000, 0))  # $0.84
+            steps.budget_count()
+            steps.describe(stats(10_000, 0))
+            steps.budget_count()
+        self.assertEqual(posted, ["Harness (implementer): the agent was told to wrap up at 84% of the run's budget."],
+                         "one room note, with the share the warning went at")
+
+    def test_the_warning_goes_at_the_first_response_past_80_percent(self):
+        # Several responses read in one poll: the warning goes at the response that crossed 80 %,
+        # not at the poll's sum, which may already be past the cap.
+        steps, d = self.steps()
+        with mock.patch("sys.stdout", new=io.StringIO()):
+            steps.describe(stats(500_000, 0))  # $0.50
+            steps.describe(stats(350_000, 0))  # $0.85
+            steps.describe(stats(200_000, 0))  # $1.05
+            with self.assertRaises(agent_run.BudgetSpent):
+                steps.budget_count()
+        self.assertEqual(len(d.sent), 1)
+        self.assertIn("used 85% of this run's budget", d.sent[0][1])
+
+    def test_no_wrap_up_once_the_cap_is_spent(self):
+        # A first reading past 80 % that is already at the cap: the harness stops now, so a message
+        # asking the agent to wrap up could not be acted on. None is sent, to the agent or the room.
+        notes, posted = room_notes()
+        d = FakeDriver()
+        steps = agent_run.StepLog("cid", budget=agent_run.run_budget(PRICED), driver=d, notes=notes)
+        out = io.StringIO()
+        with mock.patch("sys.stdout", new=out):
+            steps.describe(stats(1_100_000, 0))  # $1.10
+            with self.assertRaises(agent_run.BudgetSpent):
+                steps.budget_count()
+        self.assertEqual(d.sent, [])
+        self.assertEqual(posted, [])
+        self.assertIn("no wrap-up: the first reading past 80% was 110%", out.getvalue())
 
     def test_opencode_usage_counts(self):
         steps, _ = self.steps()

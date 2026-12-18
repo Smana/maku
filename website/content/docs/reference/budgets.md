@@ -11,7 +11,7 @@ The run meter revokes a run at its run cap (`budget-run`). Before every run, the
 
 With `meter.prices` set, both caps are in USD, and they are the caps that stop a run: the meter revokes a priced run at its run cap in dollars, and no run starts without a whole run's dollars left of the task's cap (a quarter for a reviewer or a revision). A cache read costs its own rate. The token caps bind only a run whose model has no price, such as a self-hosted model. A tier that omits `runUSD` or `taskUSD` caps at its token cap counted at $1.70 per million: the `standard` tier's 1.5 M and 3 M tokens become $2.55 and $5.10. Without prices both caps stay in tokens.
 
-Each run is told its cap: it warns its agent once at 80 % and stops itself at the cap, saving its work on the task branch; the meter's revocation stays as the backstop.
+Each run is told its cap: it warns its agent once at 80 % and stops itself at the cap, saving its work on the task branch; the meter's revocation stays as the backstop. The harness reads its spend after each model response, and the warning is also posted to the room as a harness note naming the share it went at. A first reading already at the cap sends no warning: the run stops at once, and the stop's note gives the share.
 
 | Setting | Effect |
 |---|---|
