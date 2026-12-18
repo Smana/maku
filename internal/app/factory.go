@@ -822,6 +822,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				}
 				return evidenceSource{c.gh}, true
 			}}
+		if policyWatch != nil { // a cut-over class a relaxation demoted reads shadow, reason relaxed
+			ev.Demoted = policyWatch.Demotions
+		}
 		apiSrv.Evidence, apiSrv.Policies = ev, ev
 		rec.CleanDecisions = func(ctx context.Context, repository, policy string) (int, bool) {
 			report, err := ev.Report(ctx, repository)

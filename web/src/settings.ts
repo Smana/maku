@@ -41,7 +41,8 @@ export interface Evidence {
 export interface Proposal { path: string; line: number; file: string; editURL: string }
 // evidence is absent while the factory reads it: never read yet, or the class was added since.
 // meaning is the factory's sentence for this repository's binding (correctness signals CS7).
-export interface ClassReport { class: string; source: string; mode: string; evidence?: Evidence; proposal?: Proposal; unproposed?: string; meaning?: Sentence }
+// reason says why the served mode is below the written one: relaxed, demoted by a relaxing edit (D10).
+export interface ClassReport { class: string; source: string; mode: string; reason?: string; evidence?: Evidence; proposal?: Proposal; unproposed?: string; meaning?: Sentence }
 export interface Condition { type: string; status: "True" | "False" | "Unknown" | string; reason?: string; message?: string }
 // A binding's parameters, as Repository.spec.mergePolicies holds them (B4).
 export interface Binding {

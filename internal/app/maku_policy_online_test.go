@@ -190,6 +190,8 @@ func policyReportJSON(t *testing.T) []byte {
 		{Class: "alert-rules", Mode: "shadow", Meaning: ptr(m["alert-rules"]), Evidence: &evidence.Evidence{Clean: 8, Minimum: 20, Pace: 6, ETAWeeks: 8}},
 		{Class: "docs-links", Mode: "live", Meaning: ptr(m["docs-links"]), Evidence: &evidence.Evidence{Clean: 5, Minimum: 5,
 			Outcomes: evidence.OutcomeTally{Merges: 34, Conclusive: 34}}},
+		{Class: "readme", Mode: "shadow", Reason: "relaxed", Unproposed: "relaxed", Meaning: ptr(m["docs"]),
+			Evidence: &evidence.Evidence{Clean: 20, Minimum: 20, Drill: "none", Blockers: []string{"no_drill"}}},
 	}}
 	raw, err := json.Marshal(map[string]any{"report": rep})
 	if err != nil {
@@ -244,6 +246,27 @@ func TestPolicyExplainOfAPolicy(t *testing.T) {
 	}
 	if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", "nope"}); err == nil {
 		t.Fatal("an unknown policy explained")
+	}
+}
+
+// D10: a demoted policy reads as served, shadow, says why, and offers no promotion.
+func TestPolicyCLISaysAPolicyIsDemoted(t *testing.T) {
+	m, out, _ := policyOnlineApp(t)
+	if err := m.run(t.Context(), []string{"policy", "list", "--repository", "Smana/a"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "shadow (relaxed)") {
+		t.Errorf("list:\n%s", out.String())
+	}
+	out.Reset()
+	if err := m.run(t.Context(), []string{"policy", "explain", "Smana/a", "readme"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion."; !strings.Contains(out.String(), want) {
+		t.Errorf("missing %q in\n%s", want, out.String())
+	}
+	if strings.Contains(out.String(), "Blocks promotion") {
+		t.Errorf("a demoted policy is not promoted:\n%s", out.String())
 	}
 }
 

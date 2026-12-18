@@ -30,6 +30,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 const unproposedWords: Record<string, string> = {
   not_shadow: "the class is not in shadow",
   not_in_repository_policy: "the class is not declared in the repository's policy file",
+  relaxed: "a promotion cannot lift a demotion; tighten the policy in the file instead",
 };
 
 // evidenceBar is a class's agreed decisions (the wire's clean) toward the minimum; eligible says whether it may promote
@@ -212,6 +213,10 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const spec = ctx.page.policySpecs?.[c.class] ?? {};
   // The factory's sentence for this repository's binding (correctness signals CS7), never rebuilt.
   card.append(meaningNode(c.meaning));
+  // D10: the file says live, the factory serves shadow until an edit tightens the policy again.
+  if (c.reason === "relaxed") {
+    card.append(el("p", "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion.", "class-demoted"));
+  }
   const patterns = binding?.allowedFiles?.length ? binding.allowedFiles : (Array.isArray(spec.allowedFiles) ? spec.allowedFiles as string[] : []);
   if (patterns.length) card.append(patternDetails(patterns));
   bindingRows(card, c, ctx);
@@ -250,15 +255,18 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     const reviewers = (e.shadow.reviewers ?? []).map((x) => `${x.model} ${x.mergedUnchanged}/${x.mergedUnchanged + x.changed}`).join(", ");
     if (reviewers) extras.push(el("p", `Reviewers: ${reviewers}`, "evidence-reviewers"));
     card.append(evidenceBar(e, eligible), el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
-    if (r.repositoryObject) {
+    if (r.repositoryObject && c.reason !== "relaxed") {
       const where = policyState(r) === "repository" ? ".github/agent-factory.yaml" : r.repositoryManifestPath ?? "the Repository manifest";
       card.append(el("p", `To promote, set mode: live on the binding in ${where} and merge the change.`, "promote-where"));
     }
-    card.append(el("p", eligible
-      ? (e.eligible ? "Eligible to promote: enough agreed decisions, no wrong call, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
-      : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
-    // W6: one line per blocker, each with its next step.
-    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));
+    // A demoted class is not promoted: its eligibility says nothing it can act on.
+    if (c.reason !== "relaxed") {
+      card.append(el("p", eligible
+        ? (e.eligible ? "Eligible to promote: enough agreed decisions, no wrong call, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
+        : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
+      // W6: one line per blocker, each with its next step.
+      if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));
+    }
     // The broker refuses a second request while one is open (promotion_open): offer neither then.
     const open = ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
     if (open) act.textContent = "";
