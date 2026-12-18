@@ -283,8 +283,10 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
 - **Primary:** Signal Blue fill with ink-on-accent text (approve, Send, Open the pull request).
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
 - **Hover / Focus / Active:** hover adds the hover ring (150 ms ease-out); focus is the ring
-  below; press scales to .96 only where motion is welcome; disabled is 55 % opacity. A disabled
-  segment keeps its muted text at 4.5:1 and dashes its edge instead of fading.
+  below; press scales to .96 only where motion is welcome; disabled is 55 % opacity. A button
+  busy with its own request (Send awaiting its ack) keeps full strength and says so in its label
+  (`Sending…`, `aria-busy`); a disabled segment keeps its muted text at 4.5:1 and dashes its edge
+  instead of fading.
 
 ### Chips
 - **Style:** a pill with a hairline border and muted small text (`.chip`). A mode badge (live,

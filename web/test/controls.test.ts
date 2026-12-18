@@ -95,17 +95,19 @@ describe("mountControls", () => {
     expect(text.value).toBe("look at the flaky test");
     c.controls.onAck({ type: "ack", clientSeq: seq, rejected: "stale_epoch" });
     expect(text.value).toBe("look at the flaky test");
-    c.controls.onAck({ type: "ack", clientSeq: seq + 100, seq: 9 }); // another act's
+    c.btn("message")!.click(); // sent again once refused
+    const again = c.sent[1].clientSeq;
+    c.controls.onAck({ type: "ack", clientSeq: again + 100, seq: 9 }); // another act's
     expect(text.value).toBe("look at the flaky test");
-    c.controls.onAck({ type: "ack", clientSeq: seq, seq: 9 });
+    c.controls.onAck({ type: "ack", clientSeq: again, seq: 9 });
     expect(text.value).toBe("");
     c.btn("message")!.click(); // blank: nothing sent
-    expect(c.sent).toHaveLength(1);
+    expect(c.sent).toHaveLength(2);
     // Text edited while its ack was in flight is the human's next message: kept.
     text.value = "first";
     c.btn("message")!.click();
     text.value = "second, typed meanwhile";
-    c.controls.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 10 });
+    c.controls.onAck({ type: "ack", clientSeq: c.sent[2].clientSeq, seq: 10 });
     expect(text.value).toBe("second, typed meanwhile");
   });
 
@@ -145,9 +147,9 @@ describe("mountControls", () => {
     const choices = [...c.dock.querySelectorAll<HTMLInputElement>('input[name="delivery"]')];
     expect(choices.map((r) => [r.value, r.closest("label")!.textContent])).toEqual([["none", "Room"], ["queued", "Queue"], ["steering", "Steer"]]);
     const hint = () => c.dock.querySelector("#delivery-hint")!.textContent;
-    expect(hint()).toBe("Posted to the room; no agent is prompted.");
+    expect(hint()).toMatch(/^Posted to the room only\. No agent is prompted/);
     c.pick("queued");
-    expect(hint()).toBe("Queued for the next run's brief.");
+    expect(hint()).toMatch(/^Added to the next run's brief, never a reviewer's/);
   });
 
   it("shows the queue as text, with remove for its author and steer for the driver", () => {
@@ -615,6 +617,7 @@ describe("mountComposer", () => {
     expect(c.sent).toHaveLength(0);
     expect(press({ ctrlKey: true }).defaultPrevented).toBe(true);
     expect(c.acts()).toEqual([{ kind: "message", text: "first line", delivery: "none" }]);
+    c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, rejected: "rate_limited" }); // one at a time: answered first
     press({ metaKey: true });
     expect(c.sent).toHaveLength(2);
   });
@@ -634,7 +637,7 @@ describe("mountComposer", () => {
     expect(c.btn("steer_now")).toBeNull();
     expect(fourEyes().hidden).toBe(true);
 
-    // Live run joins while system:factory drives: Steer now and four-eyes notice appear, no token cue.
+    // Live run joins while system:factory drives: Steer now and four-eyes notice appear; the cue points to Steer now.
     c.state.apply({ ...queued(1, "system:room-broker", ""), type: "participant", payload: { principal: "agent:r1", change: "joined" } });
     c.controls.refresh();
     const steerNow = c.btn("steer_now")!;
@@ -642,7 +645,7 @@ describe("mountComposer", () => {
     expect(steerNow.textContent).toBe("Steer now");
     expect(fourEyes().hidden).toBe(false);
     expect(fourEyes().textContent).toBe("You will not be able to approve this run's push.");
-    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.hidden).toBe(true);
+    expect(c.dock.querySelector<HTMLElement>(".steer-cue")!.textContent).toMatch(/^Steer now reaches the running agent/);
 
     // Clicking Steer now sends {kind: "steer_now", text}, clears text and announces outcome on ack.
     const text = c.field<HTMLTextAreaElement>("text");
@@ -652,13 +655,14 @@ describe("mountComposer", () => {
     expect(text.value).toBe("wrong file");
     c.controls.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
     expect(text.value).toBe("");
-    expect(c.deliveryNotice()).toBe("Delivered to the running agent.");
+    const receipt = () => c.dock.querySelector<HTMLElement>(".steer-receipt")!.textContent;
+    expect(receipt()).toBe("Your steer is on its way: the agent reads it at its next step.");
 
     // Queued due to steer cap reports why.
     text.value = "one more";
     steerNow.click();
     c.controls.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 10, result: { result: "queued", reason: "steer_cap", ref: 10 } });
-    expect(c.deliveryNotice()).toContain("Steer limit reached");
+    expect(receipt()).toContain("Steer limit reached");
 
     // Socket offline disables Steer now alongside Send.
     c.composer.setLive(false);
@@ -778,6 +782,14 @@ describe("rejection", () => {
     expect(reasons.length).toBeGreaterThanOrEqual(15);
     for (const r of reasons) expect(rejection(r), r).not.toBe(`Refused: ${r}`);
     expect(rejection("something_new")).toBe("Refused: something_new");
+  });
+
+  // The broker answers bad_action to a message over 16 KiB of UTF-8, or empty: not a give's copy.
+  it("explains a refused message by what a message can get wrong", () => {
+    expect(rejection("bad_action", "message")).toBe("The broker refused the message: it is empty, or over 16 KiB once encoded as UTF-8. Shorten it, then send it again.");
+    expect(rejection("bad_action", "driver_give")).toMatch(/a give goes to a member who can drive/);
+    expect(rejection("bad_action")).not.toMatch(/give/);
+    expect(rejection("stale_epoch", "message")).toBe(rejection("stale_epoch"));
   });
 });
 

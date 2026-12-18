@@ -47,6 +47,14 @@ describe("PendingActs (review 4.5 I2)", () => {
     expect(c.notices).toHaveLength(1);
   });
 
+  it("names the kind of the act an ack answers, once", () => {
+    const pending = new PendingActs(() => {});
+    const conn = { send: () => true };
+    pending.send(conn, { type: "act", clientSeq: 7, action: { kind: "message" } });
+    expect(pending.ack({ type: "ack", clientSeq: 7, rejected: "bad_action" })).toBe("message");
+    expect(pending.ack({ type: "ack", clientSeq: 7 })).toBe("");
+  });
+
   it("says an ordinary act may not have landed", () => {
     const c = setup();
     c.act(1, "message");
