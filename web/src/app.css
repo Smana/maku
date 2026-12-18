@@ -956,7 +956,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .cli-code { background: var(--muted); border-radius: var(--radius-row); padding: 4px; }
 .cli-code pre { margin: 0; padding: 8px 8px 8px 10px; white-space: pre-wrap; overflow-wrap: break-word; max-height: none; overflow: visible; color: var(--foreground); }
 .cli-copy { float: right; min-height: var(--hit); min-width: 84px; margin: 0 0 4px 8px; padding: 0 12px; font-size: var(--text-small); border-radius: 6px; }
-.cli-live, .run-status-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sr-only, .cli-live, .run-status-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) {
   .cli-card { padding: 12px; }
   .cli-step { grid-template-columns: minmax(0, 1fr); }
@@ -2158,7 +2158,7 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
 .room-lessons { margin-top: 8px; }
 .room-lessons-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-small); }
-.room-lessons-title { font-weight: 700; color: var(--foreground); }
+.room-lessons-title { font: inherit; font-weight: 700; margin: 0; color: var(--foreground); } /* an h3 that reads as the line it was */
 .room-lessons-manage, .room-lessons-omitted, .decision-rule-link, .workflow-routine-link { font-size: var(--text-small); }
 .policy-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; font-size: var(--text-small); }
 .room-lessons-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }

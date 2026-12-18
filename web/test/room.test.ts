@@ -179,6 +179,35 @@ describe("the room page", () => {
     expect(p.app.querySelector(".view-chat .msg-head .who")?.textContent).toBe("you");
   });
 
+  // The transcript is a log in the page's outline, whose own announcing is off: its live region
+  // says new prose and other people's messages only, and never the replayed history.
+  it("is a labelled log that announces only new messages, not the history", () => {
+    const p = page();
+    const said = (seq: number, text: string) => agent(seq, "message", { kind: "chat", text, delivery: "none" });
+    p.join(live(), 2, said(1, "Old words."), agent(2, "tool_call", { callId: "a", tool: "terminal", args: {} }));
+    const log = p.app.querySelector<HTMLElement>(".view-chat")!;
+    expect(log.getAttribute("role")).toBe("log");
+    expect(log.getAttribute("aria-live")).toBe("off");
+    expect(document.getElementById(log.getAttribute("aria-labelledby")!)?.textContent ?? p.app.querySelector(`#${log.getAttribute("aria-labelledby")}`)?.textContent).toBe("Transcript");
+    const region = p.app.querySelector<HTMLElement>(".transcript-live")!;
+    expect(region.textContent).toBe("");
+    p.last().recv(agent(3, "tool_call", { callId: "b", tool: "terminal", args: {} }));
+    expect(region.textContent).toBe("");
+    p.last().recv(said(4, "New words."));
+    expect(region.textContent).toBe("implementer: New words.");
+  });
+
+  // The page's outline under the h1: Needs you, Transcript, and the rail's Path, Run setup, Links.
+  it("heads its regions in order", () => {
+    const p = page();
+    p.join(live(), 0);
+    const heads = [...p.app.querySelectorAll("h1, h2")].map((h) => `${h.tagName} ${h.textContent}`);
+    expect(heads[0]).toMatch(/^H1 /);
+    // The needs panel's h2 says what waits ("Needs you", "Waiting for an approver").
+    expect(p.app.querySelector("#needs-title")?.tagName).toBe("H2");
+    expect(heads.slice(1, 6)).toEqual([`H2 ${p.app.querySelector("#needs-title")!.textContent}`, "H2 Transcript", "H2 Path", "H2 Run setup", "H2 Links"]);
+  });
+
   // Review focus 2: the call row went at the cap; its result alone heads the Now line.
   it("shows a result whose call the page dropped, and its click finds nothing without throwing", () => {
     const p = page();

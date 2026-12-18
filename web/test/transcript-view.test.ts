@@ -50,6 +50,17 @@ afterEach(() => {
 });
 
 describe("the transcript's view", () => {
+  // The transcript's heading: an h2 in the page's outline, for assistive tech only, and the skip
+  // link's target (tabindex -1: it takes the focus, never a Tab stop).
+  it("heads the transcript with a visually hidden h2", () => {
+    const { toggle } = page();
+    const h = toggle.el.querySelector<HTMLElement>("h2")!;
+    expect(h.textContent).toBe("Transcript");
+    expect(h.classList.contains("sr-only")).toBe(true);
+    expect(h.tabIndex).toBe(-1);
+    expect(toggle.heading).toBe(h);
+    expect(h.id).toMatch(/^transcript-title/);
+  });
   it("reads Narrative unless the store says Activity, and a throwing store as Narrative", () => {
     expect(readView(memory())).toBe("narrative");
     expect(readView(memory({ [VIEW_KEY]: "activity" }))).toBe("activity");

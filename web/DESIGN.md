@@ -440,6 +440,17 @@ field (a radio or a button is not one), the new view announced politely.
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.
+- **For assistive tech** the transcript is a `role="log"` named by its h2 "Transcript" (visually
+  hidden), its own announcing off: left polite, every tool row would be read. A polite region
+  (`announce.ts`) says the agents' new prose and other people's messages, "implementer: …" cut at
+  160 characters, at most one every 2 s, the latest one winning; never a tool row, plumbing, the
+  replayed history or the viewer's own message, and never the status (the band's twin says it).
+
+### Outline
+Under the title's h1, each region the reader moves between is an h2 that keeps its look: Needs
+you (its words follow what waits), Transcript and the rail's Path (both visually hidden: the
+controls and the nodes say them to the eye), Run setup (inside its `summary`) and Links. Inside Run
+setup, Run skills and Repository lessons are h3s drawn as the bold lines they were.
 
 ### Motion
 Motion is evidence of life. The room page's working animation runs only while the socket is live,

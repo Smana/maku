@@ -60,7 +60,7 @@ export function mountRoomLessons(
     if (learningHref) {
       const header = el("div", { className: "room-lessons-header" });
       header.append(
-        el("span", { className: "room-lessons-title", textContent: "Repository lessons" }),
+        el("h3", { className: "room-lessons-title", textContent: "Repository lessons" }),
         el("a", { className: "room-lessons-manage", href: learningHref, textContent: "Manage lessons" }),
       );
       section.append(header);

@@ -18,6 +18,15 @@ const mount = (i: SetupIn = input()) => { const s = mountRunSetup(); document.bo
 const rowText = (s: { el: HTMLElement }, cls: string) => s.el.querySelector(`.${cls} .workflow-value`)?.textContent;
 const linkTexts = (s: { el: HTMLElement }) => [...s.el.querySelectorAll(".rail-links li")].map((li) => li.textContent);
 
+// The page's outline below its h1: the rail's blocks are h2s, their look unchanged.
+describe("the run setup's headings", () => {
+  it("heads the disclosure and the links with an h2 each", () => {
+    const s = mount(input({ summary: summary({ issue: { number: 7, url: "https://github.com/a/b/issues/7", title: "t" } }) }));
+    expect(s.el.querySelector("details.run-setup > summary > h2")?.textContent).toBe("Run setup");
+    expect(s.el.querySelector(".rail-links h2")?.textContent).toBe("Links");
+  });
+});
+
 describe("run setup", () => {
   it("is one disclosure, closed while a run is on and open when none is, the reader's toggle kept until the run starts or ends", () => {
     const s = mount();

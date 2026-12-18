@@ -4,6 +4,7 @@
 // views with the rail beside them (the run's path, then its setup and links), and the dock (the
 // session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
+import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
@@ -152,6 +153,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const tail = liveTail();
   const chatView = main.querySelector<HTMLElement>(".view-chat")!;
   chatView.after(tail.el);
+  // The transcript is a log named by its heading; its voice says new prose and messages only.
+  const announcer = transcriptLog(chatView, viewToggle.heading);
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
@@ -276,7 +279,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -398,6 +401,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
       composer?.observe(e, e.seq > (loadedThrough ?? Infinity));
+      // History the state frame already covers (a replay, a reconnect) is not news.
+      if (snap && e.seq > mark) announcer.offer(e, snap.you.principal);
       if (e.type === "message" && e.actor.kind === "human" && e.payload?.delivery === "steering") {
         steeringEvents.set(e.seq, e);
         attachRemember(e);
@@ -460,6 +465,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       rail.dispose();
       strip.dispose();
       viewToggle.dispose();
+      announcer.dispose();
       const back = document.createElement("a");
       back.href = "/";
       back.textContent = "See the rooms you can read";

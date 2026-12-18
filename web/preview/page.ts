@@ -4,6 +4,7 @@
 // broker: every act is inert. The rail and the run view are mounted as room.ts mounts them. The developer preview (full.ts) and the live demo (demo.ts)
 // both mount through here, so the demo can never drift from what the preview shows.
 
+import { transcriptLog } from "../src/announce";
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
 import { lastVisibleSeq, liveTail } from "../src/chat";
@@ -138,6 +139,8 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const views = mountViews(main, (seq) => fork.open(seq), () => snap.you.principal);
   const tail = liveTail();
   main.querySelector(".view-chat")!.after(tail.el);
+  // The transcript's log and its voice, as room.ts makes them: what arrives once the page settled.
+  const announcer = transcriptLog(main.querySelector<HTMLElement>(".view-chat")!, viewToggle.heading, now);
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {
@@ -184,6 +187,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       const at = Date.parse(e.ts);
       if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
+      if (settled) announcer.offer(e, snap.you.principal);
       rail.live(e);
       runView.apply(e);
       scrollIndex.refresh();
@@ -218,6 +222,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       rail.dispose();
       strip.dispose();
       viewToggle.dispose();
+      announcer.dispose();
     },
     header,
     footer,

@@ -31,6 +31,14 @@ function mount() {
   return { rail, h };
 }
 
+// The path's heading: an h2 for the page's outline, for assistive tech only (the nodes say it to the eye).
+it("heads the path with an h2 that names its nav", () => {
+  const { rail } = mount();
+  const h = rail.el.querySelector<HTMLElement>("nav > h2.sr-only")!;
+  expect(h.textContent).toBe("Path");
+  expect(rail.el.querySelector("nav")!.getAttribute("aria-labelledby")).toBe(h.id);
+});
+
 const nodeOf = (rail: { el: HTMLElement }, run: string) => rail.el.querySelector<HTMLElement>(`li.rail-node[data-run="${run}"]`)!;
 const card = (rail: { el: HTMLElement }) => rail.el.querySelector<HTMLElement>(".rail-card")!;
 
@@ -38,7 +46,7 @@ describe("rail", () => {
   it("draws nodes, edges, ghosts and milestones in order", () => {
     const { rail } = mount();
     rail.set(flow, "AwaitingCI", now);
-    const path = rail.el.querySelector('aside.rail > nav[aria-label="Task path"] > ol.rail-path')!;
+    const path = rail.el.querySelector('aside.rail > nav[aria-labelledby] > ol.rail-path')!;
     const items = [...path.children].map((li) => li.className + ":" + ((li as HTMLElement).dataset.state ?? ""));
     expect(items).toEqual(["rail-node:done", "rail-edge:", "rail-node:live", "rail-edge:ghost", "rail-node:ghost"]);
     expect(path.querySelectorAll("li.rail-node")).toHaveLength(3);

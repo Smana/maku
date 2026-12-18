@@ -127,7 +127,8 @@ export function mountRunSetup(): RunSetup {
   const evidence = el("div", { className: "setup-evidence" });
   const setup = el("details", { className: "run-setup" });
   const sum = el("summary");
-  const label = el("span", { className: "run-setup-label", textContent: "Run setup" });
+  // An h2 in the summary (HTML allows a heading there): the page's outline names the disclosure.
+  const label = el("h2", { className: "run-setup-label", textContent: "Run setup" });
   const name = el("span", { className: "run-setup-name" });
   sum.append(label, name);
   const profile = el("div", { className: "setup-workflow" });

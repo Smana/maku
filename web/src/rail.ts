@@ -135,10 +135,12 @@ function roundMark(n: FlowNode): string {
 export function mountRail(h: RailHandlers): Rail {
   const root = el("aside", { className: "rail", hidden: true });
   const nav = el("nav");
-  nav.setAttribute("aria-label", "Task path");
+  // The path's h2, for the page's outline: the nodes say it to the eye.
+  const pathHead = el("h2", { className: "sr-only", textContent: "Path", id: `rail-path-${cards + 1}` });
+  nav.setAttribute("aria-labelledby", pathHead.id);
   const path = el("ol", { className: "rail-path" });
   const milestones = el("ol", { className: "rail-milestones" });
-  nav.append(path, milestones);
+  nav.append(pathHead, path, milestones);
   const card = el("div", { className: "rail-card", id: `rail-card-${++cards}`, hidden: true });
   card.setAttribute("role", "tooltip");
   const announcer = el("p", { className: "rail-live" });

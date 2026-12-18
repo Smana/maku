@@ -11,6 +11,8 @@ import { el } from "./controls";
 
 export const VIEW_KEY = "maku.transcript.view";
 
+let mounted = 0;
+
 const views: [TranscriptView, string, string][] = [
   ["narrative", "Narrative", "Narrative view: one line per step"],
   ["activity", "Activity", "Activity view: every step open, with the room's plumbing"],
@@ -45,6 +47,8 @@ function typing(t: EventTarget | null): boolean {
 
 export interface TranscriptViewControl {
   el: HTMLElement;
+  // The transcript's h2, visually hidden: the page's outline and the skip link's target.
+  heading: HTMLElement;
   view(): TranscriptView;
   dispose(): void;
 }
@@ -55,6 +59,8 @@ export function mountTranscriptView(root: HTMLElement, o: { store?: Storage; doc
   const store = o.store ?? localStorage;
   const doc = o.doc ?? document;
   const box = el("div", { className: "transcript-view" });
+  const heading = el("h2", { className: "sr-only", textContent: "Transcript", id: `transcript-title-${++mounted}` });
+  heading.tabIndex = -1;
   const group = el("fieldset", { className: "view-toggle" });
   group.append(el("legend", { textContent: "Transcript view" }));
   const radios = new Map<TranscriptView, HTMLInputElement>();
@@ -72,7 +78,7 @@ export function mountTranscriptView(root: HTMLElement, o: { store?: Storage; doc
   const live = el("span", { className: "view-live" });
   live.setAttribute("role", "status");
   live.setAttribute("aria-live", "polite");
-  box.append(group, hint, live);
+  box.append(heading, group, hint, live);
 
   let current: TranscriptView = readView(store);
   const set = (v: TranscriptView, announce: boolean) => {
@@ -95,5 +101,5 @@ export function mountTranscriptView(root: HTMLElement, o: { store?: Storage; doc
     set(current === "narrative" ? "activity" : "narrative", true);
   };
   doc.addEventListener("keydown", onKey);
-  return { el: box, view: () => current, dispose: () => doc.removeEventListener("keydown", onKey) };
+  return { el: box, heading, view: () => current, dispose: () => doc.removeEventListener("keydown", onKey) };
 }

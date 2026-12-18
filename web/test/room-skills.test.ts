@@ -30,7 +30,7 @@ describe("mountRoomSkills", () => {
     expect(flag?.querySelector("strong")?.textContent).toBe("Stopped after load:");
     expect(flag?.textContent).toContain("Stopped after load: chart-check. This run keeps the text it loaded");
     // Run skills has the lessons block's header: a title, and the way to the Skills tab.
-    expect(host.querySelector(".room-lessons-header .room-lessons-title")?.textContent).toBe("Run skills");
+    expect(host.querySelector(".room-lessons-header h3.room-lessons-title")?.textContent).toBe("Run skills"); // under Run setup's h2
     const manage = host.querySelector<HTMLAnchorElement>(".room-lessons-header a.room-lessons-manage");
     expect(manage?.textContent).toBe("Manage skills");
     expect(manage?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");

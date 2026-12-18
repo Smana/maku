@@ -42,7 +42,7 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
     box.setAttribute("aria-label", "Run skills");
     // The same header row as the recalled lessons beside it: a title, then the way to the tab.
     const header = el("div", { className: "room-lessons-header" });
-    header.append(el("span", { className: "room-lessons-title", textContent: "Run skills" }));
+    header.append(el("h3", { className: "room-lessons-title", textContent: "Run skills" }));
     if (data.repository) {
       header.append(el("a", { className: "room-lessons-manage", textContent: "Manage skills",
         href: `/learning?${new URLSearchParams({ repo: data.repository, tab: "skills" })}` }));
