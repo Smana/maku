@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -389,10 +390,9 @@ func (r *Relay) forward(ctx context.Context, raw []byte) ([]byte, error) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	r.mu.Lock()
-	if r.version != "" {
-		req.Header.Set("MCP-Protocol-Version", r.version)
-	}
+	settled := r.version
 	r.mu.Unlock()
+	metadataHeaders(req.Header, raw, settled)
 	resp, err := r.HC.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: %w", err)
@@ -401,7 +401,9 @@ func (r *Relay) forward(ctx context.Context, raw []byte) ([]byte, error) {
 	switch resp.StatusCode {
 	case http.StatusAccepted:
 		return nil, nil
-	case http.StatusOK, http.StatusBadRequest: // a 400 carries a JSON-RPC error: the protocol version
+	// A 400 carries a JSON-RPC error (the protocol version, a header mismatch), and so does a
+	// 2026-07-28 broker's 404 for a method it does not serve; a 404 with any other body is no /mcp.
+	case http.StatusOK, http.StatusBadRequest, http.StatusNotFound:
 		if resp.StatusCode == http.StatusOK || strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 			body, err := httpx.ReadBody(resp.Body, maxReply)
 			if err != nil {
@@ -419,6 +421,54 @@ func (r *Relay) forward(ctx context.Context, raw []byte) ([]byte, error) {
 		ref.Reason = r
 	}
 	return nil, ref
+}
+
+// metadataHeaders writes the request metadata the HTTP transport requires for raw. A 2026-07-28
+// message names its revision in _meta: it is mirrored with the method and, for the three methods
+// that have one, the name. Any other message carries the revision initialize settled on, if any.
+func metadataHeaders(h http.Header, raw []byte, settled string) {
+	var m struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string                     `json:"name"`
+			URI  string                     `json:"uri"`
+			Meta map[string]json.RawMessage `json:"_meta"`
+		} `json:"params"`
+	}
+	_ = json.Unmarshal(raw, &m)
+	var version string
+	_ = json.Unmarshal(m.Params.Meta["io.modelcontextprotocol/protocolVersion"], &version)
+	if version == "" {
+		if settled != "" {
+			h.Set("MCP-Protocol-Version", settled)
+		}
+		return
+	}
+	h.Set("MCP-Protocol-Version", version)
+	h.Set("Mcp-Method", m.Method)
+	name := ""
+	switch m.Method {
+	case "tools/call", "prompts/get":
+		name = m.Params.Name
+	case "resources/read":
+		name = m.Params.URI
+	}
+	if name != "" {
+		h.Set("Mcp-Name", headerValue(name))
+	}
+}
+
+// headerValue is v as an Mcp-Name value: as it is when it is visible ASCII with no space at either
+// end and does not look like the sentinel, else the transport's Base64 form of its UTF-8 bytes.
+func headerValue(v string) string {
+	plain := v == strings.TrimSpace(v) && !(strings.HasPrefix(v, "=?base64?") && strings.HasSuffix(v, "?="))
+	for i := 0; plain && i < len(v); i++ {
+		plain = v[i] >= 0x20 && v[i] <= 0x7e
+	}
+	if plain {
+		return v
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
 }
 
 // lastData is a server-sent event stream's last data line: the answer.
