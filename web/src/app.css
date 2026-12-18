@@ -2198,6 +2198,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-actions, .room-lesson-actions, .remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button,
 .skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
+/* A secondary act (the rail's "Stop offering <skill>"): a ghost in muted ink, its hairline on hover,
+   never the band's pink Stop, which stops the task. */
+button.secondary { background: transparent; border-color: transparent; color: var(--muted-foreground); font-size: var(--text-small); }
+button.secondary:hover { color: var(--foreground); }
 /* A card's own gap sets its rhythm: no inherited heading or paragraph margins inside it (scoped
    under .settings so it outweighs .settings h2's 28 px). */
 .settings :is(.lessons-off, .lessons-empty, .skill-row) > * { margin: 0; }

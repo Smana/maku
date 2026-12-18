@@ -37,7 +37,11 @@ describe("mountRoomSkills", () => {
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
     const stops = host.querySelectorAll('button[data-act="stop-skill"]');
     expect(stops).toHaveLength(1);
-    expect(stops[0].textContent).toBe("Stop release");
+    // It stops offering one skill, not the task: its words say so, and it wears the quiet secondary
+    // style, never the room's destructive Stop.
+    expect(stops[0].textContent).toBe("Stop offering release");
+    expect(stops[0].classList.contains("secondary")).toBe(true);
+    expect(stops[0].classList.contains("destructive")).toBe(false);
   });
 
   it("sets the ids in mono: the run, the commit, each skill and the skill a Stop names", async () => {

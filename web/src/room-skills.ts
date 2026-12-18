@@ -72,7 +72,9 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       const actions = el("div", { className: "room-skills-actions" });
       const buttons: HTMLButtonElement[] = [];
       for (const n of stoppable) {
-        const b = el("button", { type: "button", textContent: "Stop " });
+        // It stops offering one skill, not the task: its words say so, and it is the quiet secondary
+        // button, never the room's destructive Stop in the band.
+        const b = el("button", { type: "button", className: "secondary", textContent: "Stop offering " });
         b.append(code(n));
         b.dataset.act = "stop-skill";
         b.onclick = () => actions.replaceChildren(stopSkillForm(

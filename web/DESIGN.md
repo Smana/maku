@@ -300,6 +300,9 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   Send keeps the composer field's resting height (two lines) and sits at its bottom edge: a field
   that grows with its text never stretches it. Steer now, the secondary button beside it, matches.
 - **Ghost (deny):** the destructive word, no border until hovered, then a 10 % pink tint.
+- **Secondary** (`button.secondary`): an act beside a fact, small muted text, no fill and no
+  border until the hover ring. The rail's `Stop offering <skill>` wears it: it stops offering a
+  skill, so it must never look like the band's destructive Stop, which stops the task.
 - **Hover / Focus / Active:** hover adds the hover ring (150 ms ease-out); focus is the ring
   below; press scales to .96 only where motion is welcome; disabled is 55 % opacity. A button
   busy with its own request (Send or Steer now awaiting its ack) keeps full strength and says so in its label
@@ -425,8 +428,9 @@ bottom:
   a run starts or ends. It holds the Workflow card (name, Will run, cost ceiling, How it was
   chosen), the merge policy fold, then the run (`Run` or `Last run`: its id in mono, model,
   effort), the data class in words ("public — the runs may use external model providers"), who
-  drives ("you", "the factory", or the whole principal in mono), the skills each run loaded (ids in mono, their `Stop <skill>` buttons) and the lessons
-  recalled; a run that recalled none says nothing, and none at all renders no lessons block.
+  drives ("you", "the factory", or the whole principal in mono), the skills each run loaded (ids
+  in mono, their `Stop offering <skill>` buttons, secondary) and the lessons recalled; a run that
+  recalled none says nothing, and none at all renders no lessons block.
 - **Links** (`section.rail-links`, fixed): the issue, the PR, a routine without a Workflow card,
   and the operator's dashboards in one line, each a new tab with no referrer, https only.
 The rail shows whenever any of these has something to say, even with no path drawn.
