@@ -239,19 +239,26 @@ describe("the title strip", () => {
     expect(h.querySelector(".run-status")?.getAttribute("title")).toBe("phase: Escalated · room: Active");
     expect(h.querySelector(".chip-phase")).toBeNull();
   });
-  it("says why the task waits and what comes next, on one line", () => {
+  it("leads with what comes next, who acts and what, then why", () => {
     const { h, strip } = mount();
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary(), needs: 0 });
-    expect(h.querySelector(".waiting")?.textContent).toBe("The policy needs a maintainer's approval → an approver decides");
+    const w = h.querySelector(".waiting")!;
+    expect([...w.children].map((c) => [c.className, c.textContent])).toEqual([["next-what", "An approver decides"], ["next-why", "Why: the policy needs a maintainer's approval"]]);
+    strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary({ next: undefined }), needs: 0 });
+    expect(h.querySelector(".waiting")?.textContent).toBe("The policy needs a maintainer's approval"); // a reason alone leads
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary({ reason: undefined, next: undefined }), needs: 0 });
     expect(h.querySelector(".waiting")).toBeNull();
   });
-  it("heads what comes next with Next, and a closed room with none", () => {
+  // One home per fact: what comes next is the band's, under the status, with no label of its own;
+  // a closed room says so in the same place.
+  it("keeps what comes next in the band, under the status, and a closed room's line there too", () => {
     const { h, strip } = mount();
-    strip.update(input());
-    expect(h.querySelector(".strip-tail > .next-label")?.textContent).toBe("Next");
-    strip.update(input({ sealed: true, summary: summary({ phase: "Closed", reason: undefined, next: undefined }) }));
+    strip.update(input({ running: false }));
+    expect(h.querySelector(".strip-band > .strip-tail.strip-next .waiting")).not.toBeNull();
     expect(h.querySelector(".next-label")).toBeNull();
+    strip.update(input({ sealed: true, summary: summary({ phase: "Closed", reason: undefined, next: undefined }) }));
+    expect(h.querySelector(".strip-band > .strip-tail > .closed")).not.toBeNull();
+    expect(h.querySelector(".strip-next")).toBeNull();
   });
   // D5: NEXT says only what the room waits on; what Needs you holds, the pill takes you to.
   describe("NEXT", () => {
@@ -271,18 +278,18 @@ describe("the title strip", () => {
       const { h, strip } = mount();
       const step = { kind: "pr" as const, label: "review and merge or close PR #77", url: "https://github.com/o/r/pull/77" };
       strip.update(input({ summary: { ...summary(), step } }));
-      expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides", "Your move: review and merge or close PR #77"]);
+      expect(yourMove(h)).toEqual(["An approver decidesWhy: the policy needs a maintainer's approval", "Your move: review and merge or close PR #77"]);
       const merge = { kind: "merge" as const, id: "77", what: "merge it", url: step.url };
       // Still drops a step already listed in summary.needsYou even when needs is 0.
       strip.update(input({ needs: 0, summary: { ...summary(), step, needsYou: [merge] } }));
-      expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides"]);
+      expect(yourMove(h)).toEqual(["An approver decidesWhy: the policy needs a maintainer's approval"]);
       // Once Needs-you holds the card (needs > 0), the NEXT box is suppressed altogether.
       strip.update(input({ needs: 1, summary: { ...summary(), step, needsYou: [merge] } }));
       expect(h.querySelector(".strip-next")).toBeNull();
       const answer = { kind: "answer" as const, label: "answer the question on issue #3", url: "https://github.com/o/r/issues/3" };
       const question = { kind: "question" as const, id: "3", what: "a question", url: answer.url };
       strip.update(input({ needs: 0, summary: { ...summary(), step: answer, needsYou: [question] } }));
-      expect(yourMove(h)).toEqual(["The policy needs a maintainer's approval → an approver decides"]);
+      expect(yourMove(h)).toEqual(["An approver decidesWhy: the policy needs a maintainer's approval"]);
     });
     it("is absent with nothing to say", () => {
       const { h, strip } = mount();
@@ -579,7 +586,8 @@ describe("the title strip", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: st({}), cardActs: ["plan"] }));
     const line = h.querySelector(".strip-next .waiting")!;
-    expect(line.firstChild?.textContent).toBe("Waiting on plan approval → Approve, revise or split the plan on its card under Needs you");
+    expect(line.firstChild?.textContent).toBe("Approve, revise or split the plan on its card under Needs you");
+    expect(line.querySelector(".next-why")?.textContent).toBe("Why: waiting on plan approval");
     const fold = line.querySelector<HTMLDetailsElement>("details.next-commands")!;
     expect(fold.open).toBe(false);
     expect(fold.querySelector("summary")?.textContent).toBe("or comment on the issue");
@@ -596,7 +604,7 @@ describe("the title strip", () => {
     const at = () => Date.parse("2026-10-04T14:00:00Z");
     it.each([
       ["a room that never ran, a human's message aside", { ran: false, summary: summary({ run: null }), now: { ...hi, status: "message" as const } }, "No run yet"],
-      ["a run that ended, with its last activity", { ran: true, now: hi }, "No run · last: hi · just now"],
+      ["a run that ended, with its last activity", { ran: true, now: hi }, "Last: hi · just now"],
       ["a run that ended with no activity seen", { ran: true, now: undefined }, "No run"],
     ])("%s", (_name, over, want) => {
       const h = document.createElement("header");
@@ -615,12 +623,12 @@ describe("the title strip", () => {
       const base = summary();
       const handed = { ...hi, text: "Scope handed off to the implementer" };
       strip.update(input({ running: false, ran: true, now: handed, summary: { ...base, status: { ...base.status, reasonCode: "plan_review" } } }));
-      expect(h.querySelector(".now")?.textContent).toBe("No run · last: The scoper proposed a plan; it waits for approval · just now");
+      expect(h.querySelector(".now")?.textContent).toBe("Last: The scoper proposed a plan; it waits for approval · just now");
       expect(h.querySelector(".now")?.textContent).not.toContain("handed off");
       strip.update(input({ running: false, ran: true, now: handed, summary: { ...base, status: { ...base.status, reasonCode: "plan_review" } } }));
       expect(h.querySelector(".now")?.textContent).not.toContain("handed off"); // the same input again: the tick keeps the words
       strip.update(input({ running: false, ran: true, now: handed, summary: { ...base, status: { ...base.status, reasonCode: "split_proposed" } } }));
-      expect(h.querySelector(".now")?.textContent).toBe("No run · last: The scoper proposed a split; it waits for a decision · just now");
+      expect(h.querySelector(".now")?.textContent).toBe("Last: The scoper proposed a split; it waits for a decision · just now");
     });
     it("links the last activity to its row", () => {
       const h = document.createElement("header");
@@ -647,14 +655,16 @@ describe("the title strip", () => {
     strip.update(input());
     expect(h.querySelector(".chip-verdict")).toBeNull();
   });
-  it("reads the breadcrumb and title, the Now band, then Waiting or Closed, then the quiet facts", () => {
+  it("reads the breadcrumb and title, the Now band with what comes next, then the quiet facts", () => {
     const { h, strip } = mount();
     strip.update(input({ now: { seq: 1, text: "hi", status: "message", ts: new Date().toISOString() } }));
     const order = [...h.querySelector(".strip")!.children].map((c) => c.classList[0]);
-    expect(order).toEqual(["strip-head", "strip-band", "strip-tail", "strip-chips", "run-status-live"]);
+    expect(order).toEqual(["strip-head", "strip-band", "strip-chips", "run-status-live"]);
     expect([...h.querySelector(".strip-head")!.children].map((c) => c.className)).toEqual(["strip-crumbs", "strip-title"]);
-    expect([...h.querySelector(".strip-band")!.children].map((c) => c.className)).toEqual(["band-main", "band-facts"]);
+    // A run on: the status and what it does now lead; what comes next under them.
+    expect([...h.querySelector(".strip-band")!.children].map((c) => c.classList[0])).toEqual(["band-main", "strip-tail", "band-facts"]);
     expect([...h.querySelector(".band-main")!.children].map((c) => c.className)).toEqual(["run-status", "band-quiet", "strip-now"]);
+    expect(h.querySelector<HTMLElement>(".strip-band")!.dataset.run).toBe("on");
   });
   it("keeps the title, the chips and a focused pill in place when only the count moves", () => {
     const { h, strip } = mount();
@@ -743,11 +753,28 @@ describe("the strip on a phone", () => {
     expect(css).not.toMatch(/::details-content/); // matchMedia opens it: no browser-gated CSS
     expect(phone).not.toMatch(/strip-details[^{]*{[^}]*display:\s*none/);
   });
+  // Needs you and Stop end the band's facts row at every desktop width; the facts wrap inside
+  // their own box first. Only a phone lets the row itself wrap.
+  it("ends the band's facts row with Needs you and Stop, wrapping the row only on a phone", () => {
+    expect(decl(desktop, ".band-facts")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(decl(desktop, ".band-info")).toMatch(/flex-wrap:\s*wrap;[^}]*min-width:\s*0;[^}]*flex:\s*1 1 auto/);
+    expect(decl(desktop, ".band-acts")).toMatch(/margin-left:\s*auto;\s*flex:\s*none/);
+    expect(decl(phone, ".page-header .band-facts")).toMatch(/flex-wrap:\s*wrap/);
+  });
+  // The band spans the header under the nav, whatever it holds: the strip is a subgrid of the
+  // header's middle and actions columns, its head alone kept beside the nav.
+  it("spans the band across the header's column under the nav, at every state", () => {
+    const wide = [...css.matchAll(/@media \(min-width: 641px\)\s*{([\s\S]*?)\n}\n/g)].map((m) => m[1]).join("\n");
+    expect(decl(wide, ".page-header > .strip")).toMatch(/grid-column:\s*2 \/ -1;[^}]*grid-template-columns:\s*subgrid/);
+    expect(decl(wide, ".page-header > .strip > *")).toMatch(/grid-column:\s*1 \/ -1/);
+    expect(decl(wide, ".page-header > .strip > .strip-head")).toMatch(/grid-column:\s*1;/);
+    expect(decl(wide, ".page-header:has(> .strip) > .header-actions")).toMatch(/grid-column:\s*3;\s*grid-row:\s*1/);
+  });
   it("gives the Details toggle a full target on a phone", () => {
     expect(decl(phone, ".strip-details > summary")).toMatch(/padding-block:\s*12px;[^}]*margin-block:\s*-12px/);
   });
-  it("clamps the title, the waiting lines and the Now line to two lines each", () => {
-    for (const sel of [".strip-title", ".page-header .waiting", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);
+  it("clamps the title, what comes next, its why and the Now line to two lines each", () => {
+    for (const sel of [".strip-title", ".page-header .next-what, .page-header .next-why", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);
   });
   it("leaves the desktop strip as it was", () => {
     expect(desktop).not.toMatch(/line-clamp|scrollbar-width/);
@@ -1016,6 +1043,26 @@ describe("the Now band", () => {
     expect(h.querySelector(".run-status-live")?.textContent).not.toContain("quiet"); // the twin stays still
     strip.update(input({ running: true }));
     expect(b.dataset.pulse).toBe("off");
+  });
+});
+
+// No run on: what comes next leads the band (who acts, and what), the last activity a quiet line
+// under it: "Last: … · 12 d ago".
+describe("the Now band with no run", () => {
+  it("leads with what comes next, the last activity after it", () => {
+    const h = document.createElement("header");
+    const strip = mountStrip(h, () => Date.parse("2026-10-04T14:00:00Z"));
+    const hi = { seq: 3, text: "I approved PR #94 at head 949cef3. Merging is yours.", status: "message" as const, ts: "2026-10-04T13:59:58Z" };
+    strip.update(input({ running: false, ran: true, now: hi, summary: summary({ phase: "AwaitingHuman" }) }));
+    const band = h.querySelector<HTMLElement>(".strip-band")!;
+    expect(band.dataset.run).toBe("off");
+    expect([...band.children].map((c) => c.classList[0])).toEqual(["band-main", "strip-tail", "strip-now", "band-facts"]);
+    expect(h.querySelector(".strip-now")?.textContent).toBe("Last: I approved PR #94 at head 949cef3. · just now");
+    expect(h.querySelector(".now-lead")?.textContent).toBe("Last: ");
+    // A run starts: the Now line goes back beside the status.
+    strip.update(input({ running: true, now: hi }));
+    expect(band.dataset.run).toBe("on");
+    expect(h.querySelector(".band-main > .strip-now")).not.toBeNull();
   });
 });
 

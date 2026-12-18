@@ -6,7 +6,7 @@
 
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
-import { liveTail } from "../src/chat";
+import { lastVisibleSeq, liveTail } from "../src/chat";
 import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
 import { mountFork } from "../src/fork";
@@ -19,6 +19,7 @@ import { RoomState } from "../src/room-state";
 import { mountViews } from "../src/roomview";
 import { mountRunView, mountScrollIndex } from "../src/runview";
 import { shotFromPayload, type Shot } from "../src/shots";
+import { mountPrimaryNav } from "../src/settingslink";
 import { mountStrip } from "../src/strip";
 import { renderNotes, type Summary } from "../src/summary";
 import { mountThemeButton, type ThemeController } from "../src/theme";
@@ -57,6 +58,11 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   header.className = "page-header";
   mountBrand(header, o.assetBase ?? "/assets", o.homeHref ?? "/");
   const strip = mountStrip(header);
+  // The primary nav, as room.ts mounts it: the header's third column, which the band spans under.
+  const headerActions = document.createElement("div");
+  headerActions.className = "header-actions";
+  header.append(headerActions);
+  mountPrimaryNav(headerActions, "rooms", (() => Promise.resolve(new Response("{}", { status: 404 }))) as typeof fetch);
   const needsPanel = document.createElement("section");
   const lead = document.createElement("section");
   lead.className = "summary";
@@ -150,7 +156,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     const latest = state.latest();
     strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
       summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), dashboards: o.dashboards, pulse: beat });
-    tail.update({ latest, running: state.running(), pulse: beat, now: t });
+    tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
     pane.body.dataset.pulse = beat.on ? "on" : "off";
   };
   let settled = false;

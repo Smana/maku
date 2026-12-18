@@ -228,7 +228,7 @@ button, a, select, input, summary { touch-action: manipulation; }
 /* The eyebrow: a label that names a column, a section or a fact, never a sentence or a heading's
    kicker. The rules below keep each one's colour. The settings dt keeps the body's leading, so it
    sits on its value's line. */
-.rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .next-label, .now-lead, .brief-kind, .t-sec,
+.rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .brief-kind, .t-sec,
 .controls h2, .controls .group-room > summary, .controls .group-label, .shots-head {
   font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
 }
@@ -408,6 +408,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    takes the header's text token rather than the card's. 12 px between its parts; the breadcrumb
    sits tight on the title it names. */
 .strip { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+/* Above a phone the strip spans the header's middle and actions columns, a subgrid: the breadcrumb
+   and title keep the middle beside the nav, and the band and the rows under it take the whole width
+   under it, the same at every state. The nav paints over the strip's empty corner. */
+@media (min-width: 641px) {
+  .page-header > .strip { grid-column: 2 / -1; grid-row: 1; grid-template-columns: subgrid; }
+  .page-header > .strip > * { grid-column: 1 / -1; }
+  .page-header > .strip > .strip-head { grid-column: 1; }
+  .page-header:has(> .strip) > .header-actions { grid-column: 3; grid-row: 1; position: relative; z-index: 1; }
+}
 /* The breadcrumb over the title: project › repository › issue, receding at 68 %. The separator is
    generated, with empty alt text, so a screen reader reads the links alone. */
 .strip-crumbs ol {
@@ -499,13 +508,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .waiting, .closed { font-size: var(--text-small); color: var(--brand-header-foreground); opacity: .9; }
 .strip-head { display: grid; gap: 4px; min-width: 0; }
 .strip-tail:empty { display: none; }
-/* What comes next: one box under the title, the most actionable lines on the page. */
-.strip-next {
-  display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; width: fit-content; max-width: 100%;
-  background: color-mix(in srgb, var(--brand-header-foreground) 6%, transparent);
-}
-.strip-next .waiting { opacity: 1; font-weight: 700; } /* the emphasis is the weight, not a stripe */
-.next-label { color: var(--brand-header-foreground); opacity: .7; }
+/* What comes next: inside the Now band, the most actionable lines on the page. Who acts and what
+   at the body size in bold (with no run on, the band's lead); why after it, quieter. The emphasis
+   is the weight, not a stripe or a box: the band is the box. */
+.strip-next { display: grid; gap: 4px; min-width: 0; }
+.strip-next .waiting { opacity: 1; font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.next-why { display: block; font-size: var(--text-small); line-height: var(--leading-small); font-weight: 400; }
+.next-why, .strip-next .next-commands > summary { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
+.strip-next .next-commands { font-size: var(--text-small); font-weight: 400; }
 .page-header .waiting code {
   padding: .1em .35em; border-radius: 4px;
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
@@ -527,13 +537,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .band-main { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; min-width: 0; }
 .band-quiet { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); font-weight: 500; }
 .band-quiet:empty { display: none; }
-.band-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; min-width: 0; }
-.band-info { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; min-width: 0; }
+/* Needs you and Stop always end the facts row, at its right; the facts wrap inside their own box
+   first, and the row itself wraps only on a phone. */
+.band-facts { display: flex; flex-wrap: nowrap; gap: 8px 24px; align-items: center; min-width: 0; }
+.band-info { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; min-width: 0; flex: 1 1 auto; }
 /* The band's two facts wrap inside themselves on a narrow screen, never past the band's edge. */
 .page-header .band-info .chip { white-space: normal; }
 .band-info:empty { display: none; }
 .band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.band-acts { margin-left: auto; }
+.band-acts { margin-left: auto; flex: none; }
 /* The merge mode: a mode badge in its state's border and colour (Chips), the gloss after it. */
 .page-header .chip-merge .merge-mode {
   padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-weight: 500;
@@ -558,11 +570,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .now-text { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
 .now-text.now-text-call { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); }
 .page-header .now-call { font: var(--text-small)/var(--leading-small) var(--font-mono); }
-/* The lead (no run) and the meta recede to the names' 68 %. */
+/* The lead ("Last:", no run) and the meta recede to the names' 68 %. */
 .now-lead, .now-call, .now-meta { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .now-link { position: relative; }
 .page-header .now-link::after { content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2) 0; }
 .now-hint { font-style: italic; }
+/* No run on: the last activity follows what comes next as one quiet line that wraps as text. */
+.strip-band[data-run="off"] .now-link { display: block; }
+.strip-band[data-run="off"] .now-link > * { white-space: normal; }
+.strip-band[data-run="off"] .now-text { font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
 .page-header .needs-pill {
   min-height: 32px; background: var(--warning); color: var(--warning-solid-foreground);
   border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
@@ -579,7 +595,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .strip-details > summary { padding-block: 12px; margin-block: -12px; }
   .strip-details[open] > summary { margin-bottom: -6px; }
   .strip-title { font-size: var(--text-heading); line-height: var(--leading-heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .page-header .waiting { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* What comes next and why, two lines each: a clamp over the whole line would cut the why. */
+  .page-header .next-what, .page-header .next-why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The clamp's overflow clips an ::after: the button's own box grows instead, the margin
      taking the 24 px back: 20 px of line and 24 px of padding is the 44. The clamp hides lines
      past the second only by clipping at the padding box, so a third line used to show in the
@@ -587,6 +604,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
      but that padding. */
   /* The Now line's parts run on as one text, clamped with the button. */
   .page-header .now-link > * { display: inline; white-space: normal; }
+  .page-header .band-facts { flex-wrap: wrap; }
   .page-header .now-link {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 12px; margin-block: -12px;
     -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 12px) no-repeat;

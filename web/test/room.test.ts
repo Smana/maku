@@ -103,11 +103,13 @@ describe("the room page", () => {
     expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["on", "on", "on"]);
     expect(tail().textContent).toBe("implementer · running terminal go test ./... · 5 s");
     expect(tail().getAttribute("aria-hidden")).toBe("true");
+    expect(tail().hidden).toBe(true); // the running call's own row ends the transcript: no second line
     expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
     vi.advanceTimersByTime(2 * 60_000);
     expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["off", "off", "off"]);
     expect(p.app.querySelector(".band-quiet")?.textContent).toBe("quiet for 2 min");
     expect(tail().textContent).toBe("implementer · quiet for 2 min");
+    expect(tail().hidden).toBe(false);
     p.last().recv(agent(2, "tool_result", { callId: "c1", status: "ok", output: "" }, "2026-10-06T10:02:05Z"));
     expect(band().dataset.pulse).toBe("on");
     expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
@@ -203,7 +205,7 @@ describe("the room page", () => {
     expect([shown(), steer().disabled]).toEqual([true, false]);
     steer().checked = true;
     p.last().recv(event(4, "participant", { principal: "agent:ikely2yk", change: "left" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("No run · last: on it · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("Last: on it · just now");
     expect(p.app.querySelector(".now-hint")?.textContent).toBe("Start one under Session › Run");
     expect([shown(), steer().disabled]).toEqual([false, true]);
     expect(p.app.querySelector('input[name="delivery"]:checked')).toBeNull(); // a steer with no run: chosen again

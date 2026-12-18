@@ -354,8 +354,10 @@ twin (`.run-status-live`, a polite status) announces a change of words, never th
 ### Room header
 The title strip (`web/src/strip.ts`) reads, top to bottom: a **breadcrumb** (`nav.strip-crumbs`:
 project › owner/repo › #N, each a link where the summary carries one, 68 % ink, `›` generated
-with empty alt text), the **title** (Heading, one line), the **Now band**, the **Next** box, and
-the **quiet row**. Nothing in the header scrolls sideways.
+with empty alt text), the **title** (Heading, one line), the **Now band**, and the **quiet row**.
+Above 640 px the strip is a subgrid of the header's middle and actions columns: the breadcrumb and
+title sit beside the primary nav, and the band and the quiet row span the whole width under it, the
+same in every state. Nothing in the header scrolls sideways.
 
 ### Now band
 The loudest block on the room page (`.strip-band`): a panel tinted in the status's tone (`--tone`
@@ -367,13 +369,20 @@ change during a run or decide an intervention:
   with no words of its run's agent leads alone, in mono. The button's name stays "Jump to the
   latest activity"; what it shows is its `aria-describedby`. A run that has gone quiet adds "quiet
   for N min" (`.band-quiet`).
+- **Next** (`.strip-tail.strip-next`): what the room waits on, its one home. Who acts and what at
+  the body size in bold, then "Why: …" at the small size, 68 %; no label, no box (the band is
+  the box). It holds only what no Needs-you card holds: what a card holds is the pill's. A closed
+  room's line takes the same place.
+- **No run on** (`data-run="off"`): Next leads under the status, and the Now line follows as a quiet
+  line, "Last: <the last activity> · 12 d ago", small and regular, wrapping as text.
 - **Facts** (`.band-facts`): one budget meter (the dollars and the tokens, each "used of limit";
   whichever is nearer its limit drives the bar, the share and the tone: `--warning-foreground` from
   80 %, `--band-destructive-text` at 100 %) followed by "stops when spent" in words; the merge mode
   as a mode badge (live green, shadow blue, unarmed and gate off muted) with who merges in words
   ("— a maintainer merges", the short form of `policy.how`); then `Needs you · N` and the room's
-  Stop (its two-press confirm), pushed to the band's end.
-Below 1100 px the facts wrap inside the band; at 640 px and below the Now line clamps at two lines.
+  Stop (its two-press confirm), always the row's end, at its right: the budget and the merge mode
+  wrap inside their own box first, and the row itself wraps only at 640 px and below.
+At 640 px and below the Now line, Next and its why each clamp at two lines.
 
 ### Quiet row
 Under the band, every value at 68 %: **tier 1** (`.strip-tier1`) is the workflow, the phase when
@@ -382,8 +391,7 @@ no status line says it, and the run's persona and age when the status does not a
 data, driver, View only), inside `details.strip-details`: open on a desktop with its summary
 hidden, closed behind `Details` at 640 px and below. `matchMedia("(min-width: 641px)")` sets
 `open` when the width crosses the line, never `::details-content`, so a browser without it still
-shows tier 2 on a desktop. The **Next** box between the band and the quiet row holds only what the
-room waits on; what a Needs-you card holds is the pill's, never repeated in the box.
+shows tier 2 on a desktop.
 
 ### Motion
 Motion is evidence of life. The room page's working animation runs only while the socket is live,
@@ -396,6 +404,8 @@ an agent runs, and the newest room event is younger than `QUIET_AFTER_MS` (2 min
 - **Live tail** (`chat.ts liveTail`, `.live-tail`): the transcript's last line while an agent
   runs, "implementer · running `<call>` · 12 s" beside the spinner, replaced as events arrive,
   emptied when the run stops. `aria-hidden`: the band's button and the status twin already say it.
+  It steps aside while the running call's own row, spinner and all, is the transcript's last
+  visible row (`lastVisibleSeq`); folded, or with rows after it, the tail says it at the end.
 - **Rail** (`.rail-node[data-state="live"] > .rail-button::after`): a 2 px ring at the lane's 45 %
   fades in and out over 2.4 s.
 - **Spinners**: a running call's row and the live tail stop turning once the pulse is off.
