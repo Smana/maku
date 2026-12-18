@@ -113,6 +113,17 @@ func TestDoctorChecksForALegacyInstall(t *testing.T) {
 		"a factory-handoff skill that is not maku's": {func(t *testing.T, home, _ string) {
 			seedLegacy(t, filepath.Join(home, ".claude", "skills"), "", "---\nname: factory-handoff\n---\n")
 		}, "ok   legacy"},
+		"factory.md in a symlinked commands directory": {func(t *testing.T, home, _ string) {
+			realCmds := t.TempDir()
+			seedLegacy(t, t.TempDir(), realCmds, "")
+			link := filepath.Join(home, ".claude", "commands")
+			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(realCmds, link); err != nil {
+				t.Fatal(err)
+			}
+		}, "run maku setup claude, which removes them"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, home, dir := agentRig(t, "claude")

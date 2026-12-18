@@ -475,6 +475,72 @@ func TestDoctorOpenCodeCodeMode(t *testing.T) {
 	}
 }
 
+// OpenCode's service and config checks run for a bare doctor or for OpenCode itself, never when
+// --client (or maku setup <client>) asks about another coding agent.
+func TestDoctorOpenCodeChecksScopedToClient(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "opencode.json")
+	conf := `{"permission":[{"action":"execute","resource":"*","effect":"deny"}],"mcp":{"servers":{"maku":{"type":"local"}}}}`
+	if err := os.WriteFile(cfg, []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(cfg, changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		client       string
+		setAgent     bool
+		wantOpenCode bool
+	}{
+		"bare doctor":     {"", false, true},
+		"opencode":        {"opencode", true, true},
+		"opencode legacy": {"cli", true, true},
+		"claude":          {"claude", true, false},
+		"claude-code":     {"claude-code", true, false},
+		"codex":           {"codex", true, false},
+		"unknown client":  {"zed", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDoctorRig(t)
+			*r.rooms, *r.draft = `[{"id":"aaaaaaa1","repository":"Smana/a"}]`, `{"canStart":true}`
+			r.d.Client = tc.client
+			r.d.Home, r.d.Dir = t.TempDir(), t.TempDir()
+			if tc.setAgent {
+				a, ok := AgentForClient(tc.client)
+				if !ok {
+					t.Fatalf("AgentForClient(%q) = false", tc.client)
+				}
+				r.d.Agent = &a
+				switch a.Name {
+				case "claude":
+					writeConfig(t, filepath.Join(r.d.Home, ".claude.json"), `{"mcpServers":{"maku":{}}}`)
+				case "opencode":
+					writeConfig(t, filepath.Join(r.d.Home, ".config", "opencode", "opencode.json"), `{"mcp":{"servers":{"maku":{"type":"local"}}}}`)
+				case "codex":
+					writeConfig(t, filepath.Join(r.d.Home, ".codex", "config.toml"), "[mcp_servers.maku]\ncommand = \"maku\"\n")
+				}
+			}
+			serviceCalled := false
+			r.d.OpenCodeConfigs = []string{cfg}
+			r.d.ServiceStart = func() (time.Time, bool) {
+				serviceCalled = true
+				return changed.Add(time.Minute), true
+			}
+			var out strings.Builder
+			if err := r.d.Run(t.Context(), &out); err != nil {
+				t.Fatalf("%v\n%s", err, &out)
+			}
+			got := strings.Contains(out.String(), "opencode:")
+			if got != tc.wantOpenCode {
+				t.Errorf("opencode line present = %v, want %v:\n%s", got, tc.wantOpenCode, &out)
+			}
+			if serviceCalled != tc.wantOpenCode {
+				t.Errorf("ServiceStart called = %v, want %v", serviceCalled, tc.wantOpenCode)
+			}
+		})
+	}
+}
+
 // countingRoundTrip answers nothing and counts: a refusal that must happen before any request shows
 // a count of zero.
 type countingRoundTrip struct {

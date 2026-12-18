@@ -32,8 +32,17 @@ func FindLegacy(skillDir, commandDir string) (ours, kept []string, err error) {
 	if commandDir == "" {
 		return ours, kept, nil
 	}
+	fi, err := os.Stat(commandDir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return ours, kept, nil
+	case err != nil:
+		return nil, nil, err
+	case !fi.IsDir():
+		return ours, kept, nil
+	}
 	cmd := filepath.Join(commandDir, legacyCommandFile)
-	switch b, state, err := readOwn(commandDir, cmd); {
+	switch b, state, err := readOwn("", cmd); {
 	case err != nil:
 		return nil, nil, err
 	case state == fileLink:
@@ -139,11 +148,13 @@ const (
 	fileLink   // a symlink, or its directory is one: never read
 )
 
-// readOwn reads the regular file p in dir. A symlink at p, or dir being one, is fileLink and is
+// readOwn reads the regular file p. A symlink at p, or at dir when non-empty, is fileLink and is
 // not read; a file that is not there is fileAbsent.
 func readOwn(dir, p string) ([]byte, int, error) {
-	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return nil, fileLink, nil
+	if dir != "" {
+		if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, fileLink, nil
+		}
 	}
 	fi, err := os.Lstat(p)
 	switch {
