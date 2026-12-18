@@ -37,7 +37,7 @@ func TestMCPToolList(t *testing.T) {
 			t.Errorf("%s: execution %+v", tool.Name, tool.Execution)
 		}
 	}
-	if want := []string{"start", "wait", "answer", "cancel", "task", "inbox", "handoff", "rooms_list", "room_tail", "room_fork", "notes"}; !slices.Equal(names, want) {
+	if want := []string{"start", "wait", "answer", "cancel", "task", "inbox", "handoff", "rooms_list", "room_tail", "room_fork", "notes", "steer"}; !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
 }

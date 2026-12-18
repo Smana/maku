@@ -159,6 +159,8 @@ func stateHeadlineWord(state BlockState, outcome string) string {
 			return "Not answered"
 		case "not_cancelled", "not_canceled":
 			return "Not cancelled"
+		case "steer_drafted", "steer_link":
+			return "Steer link ready"
 		default:
 			return "Not started"
 		}

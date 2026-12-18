@@ -34,6 +34,20 @@ export async function fetchEvents(id: string, after: number, limit: number, get:
   return body.events ?? [];
 }
 
+// fetchSteerDraft loads a short-lived MCP steer link draft (?steer=<id>) for this room and viewer.
+export async function fetchSteerDraft(room: string, draft: string, get: typeof fetch = fetch): Promise<{ text: string } | "expired" | "missing"> {
+  const r = await api(`/api/rooms/${encodeURIComponent(room)}/steer-drafts/${encodeURIComponent(draft)}`, {}, get);
+  if (r.status === 410) return "expired";
+  if (!r.ok) return "missing";
+  const body = (await r.json()) as { text?: unknown };
+  return typeof body.text === "string" ? { text: body.text } : "missing";
+}
+
+// markSteerDraftSent notifies the broker that a prefilled steer draft was sent from the browser.
+export async function markSteerDraftSent(room: string, draft: string, get: typeof fetch = fetch): Promise<void> {
+  await api(`/api/rooms/${encodeURIComponent(room)}/steer-drafts/${encodeURIComponent(draft)}`, { method: "DELETE" }, get);
+}
+
 // NeedItem is one item of the needs route's answer, as needs/v1 serves it (internal/summary's Need):
 // the kind in the one order's vocabulary, what it asks and why, when its cause landed, and the one
 // action with the label to show and where to do it. source is where the broker derived it from: it is

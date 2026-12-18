@@ -232,6 +232,9 @@ type Set struct {
 	// steers is rooms_steers_total{via,outcome} (steer now): via web or slack, outcome delivered,
 	// queued or refused. No room label.
 	steers metric.Int64Counter
+	// steerLinks is rooms_steer_links_total{outcome} (MCP steer link drafts): drafted, opened,
+	// sent or expired. No room label.
+	steerLinks metric.Int64Counter
 
 	meter             metric.Meter
 	appended          metric.Int64Counter
@@ -415,6 +418,9 @@ func New(meter metric.Meter) (*Set, error) {
 	s.steers, err = meter.Int64Counter("rooms_steers_total",
 		metric.WithDescription("Steer-now attempts, by via and outcome. No room label."))
 	check(err)
+	s.steerLinks, err = meter.Int64Counter("rooms_steer_links_total",
+		metric.WithDescription("MCP steer link draft outcomes, by outcome (drafted, opened, sent, expired). No room label."))
+	check(err)
 	s.coordCheckouts, err = meter.Int64Counter("rooms_coordination_checkout_manifests_total",
 		metric.WithDescription("Coordination checkout documents asked for, by outcome."))
 	check(err)
@@ -585,6 +591,7 @@ var (
 	chatActionProofs   = map[string]bool{"signed": true, "unsigned": true}
 	steerVias          = map[string]bool{"web": true, "slack": true}
 	steerOutcomes      = map[string]bool{"delivered": true, "queued": true, "refused": true}
+	steerLinkOutcomes  = map[string]bool{"drafted": true, "opened": true, "sent": true, "expired": true}
 	knowledgeToolNames = map[string]bool{"kb_search": true, "kb_get": true}
 	knowledgeOutcomes  = map[string]bool{"ok": true, "clipped": true, "refused": true, "timeout": true,
 		"upstream_error": true, "bad_answer": true, "invalid_arguments": true}
@@ -673,6 +680,12 @@ func (s *Set) ChatVerifySeconds(ctx context.Context, provider string, d time.Dur
 func (s *Set) Steer(ctx context.Context, via, outcome string) {
 	s.steers.Add(ctx, 1, metric.WithAttributes(attribute.String("via", closed(steerVias, via)),
 		attribute.String("outcome", closed(steerOutcomes, outcome))))
+}
+
+// SteerLink counts one MCP steer link draft outcome: drafted, opened, sent or expired.
+// Any other value is counted as other so the label stays closed.
+func (s *Set) SteerLink(ctx context.Context, outcome string) {
+	s.steerLinks.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", closed(steerLinkOutcomes, outcome))))
 }
 
 // CoordinationCheckout counts one checkout document asked for: served, restricted, not_ready or

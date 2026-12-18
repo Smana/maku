@@ -5,7 +5,7 @@
 // session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
 import { transcriptLog } from "./announce";
-import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
+import { api, confirmCoordination, fetchEvents, fetchNeeds, fetchSteerDraft, markSteerDraftSent, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
 import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
@@ -234,6 +234,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     } });
   let controls: ReturnType<typeof mountControls> | undefined;
   let composer: ReturnType<typeof mountComposer> | undefined;
+  const steerDraftParam = new URLSearchParams(location.search).get("steer")?.trim() ?? "";
+  let steerDraftLoaded = false;
   const say = (text: string) => { notice.textContent = text; };
   // What an act said (a refusal, not connected, a lost act): an ack clears only that,
   // never a notice the controls set meanwhile, such as a lost token's. A send that went
@@ -417,6 +419,19 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       if (!composer) {
         composer = mountComposer(composerEl, sender, state, you, { roomId: id });
         composer.setLive(connection === "live");
+        if (steerDraftParam && !steerDraftLoaded && you.role !== "watcher") {
+          steerDraftLoaded = true;
+          const next = new URL(location.href);
+          next.searchParams.delete("steer");
+          history.replaceState(null, "", next.pathname + next.search + next.hash);
+          const target = composer;
+          void fetchSteerDraft(id, steerDraftParam, o.get).then((res) => {
+            if (stopped) return;
+            if (res === "expired") target.showSteerNotice("error", "This steer link expired after 10 minutes. Write your steer below.");
+            else if (res === "missing") target.showSteerNotice("error", "This steer link is unavailable or belongs to another account.");
+            else target.prefillSteer(res.text, () => { void markSteerDraftSent(id, steerDraftParam, o.get).catch(() => {}); });
+          }).catch(() => {});
+        }
       }
       composer.refresh();
       stopControl.refresh();

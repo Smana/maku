@@ -335,6 +335,7 @@ type Server struct {
 	limitMu        sync.Mutex
 	mcpLimits      map[string]*rate.Limiter // /mcp requests per principal, per replica
 	forms          formLedger               // open forms of /mcp tools, per replica
+	steerDrafts    steerDraftStore          // short-lived MCP steer link drafts, per replica (Steer D5)
 	startRefused   startRefusals            // the (caller, repository, reason) a refused start was logged for
 	readLimits     map[string]*rate.Limiter // room list and summary reads per principal, per replica
 	callbackLimits map[string]*rate.Limiter // unauthenticated /link/github/callback per host, per replica
@@ -410,6 +411,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/handoffs/{id}/links", s.handoffLinksRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/summary", s.roomSummary)
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)
+	mux.HandleFunc("GET /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftGet)
+	mux.HandleFunc("DELETE /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftSent)
 	if s.CoordinationViews != nil { // coordination off registers no route (MR16)
 		mux.HandleFunc("GET /api/coordinations/{task}", s.coordinationRoute)
 		mux.HandleFunc("GET /api/coordinations/{task}/checkout", s.coordinationCheckoutRoute)

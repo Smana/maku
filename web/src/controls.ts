@@ -708,6 +708,7 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
   let live = true;
   let over: "" | "bytes" | "frame" = "";
   let steerOver = false; // over Steer now's 1 KiB
+  let onSteerSent: (() => void) | undefined;
   let sent = { seq: 0, text: "", steerNow: false }; // the act awaiting its ack, seq 0 when none
   const label = el("span", { textContent: "Send" });
   const steerLabel = el("span", { textContent: "Steer now" });
@@ -823,6 +824,11 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
           keep("");
           measure();
         }
+        if (sent.steerNow && onSteerSent) {
+          const cb = onSteerSent;
+          onSteerSent = undefined;
+          cb();
+        }
         const outcome = sent.steerNow && f.result && typeof f.result === "object" ? steerNowOutcome(f.result as Record<string, string>) : undefined;
         if (outcome) say(...outcome);
       }
@@ -844,6 +850,18 @@ export function mountComposer(root: HTMLElement, conn: Sender, state: RoomState,
       live = on;
       if (!on) sent = { seq: 0, text: "", steerNow: false };
       sync();
+    },
+    // prefillSteer loads an MCP steer link draft (?steer=<id>) into the composer and focuses it;
+    // onSent runs once a steer_now act is acknowledged.
+    prefillSteer(draftText: string, onSent?: () => void) {
+      text.value = draftText;
+      keep(draftText);
+      onSteerSent = onSent;
+      measure();
+      text.focus();
+    },
+    showSteerNotice(tone: "ok" | "queued" | "error", words: string) {
+      say(tone, words);
     },
   };
 }

@@ -1208,3 +1208,36 @@ func TestSteersCounter(t *testing.T) {
 		t.Errorf("unbounded outcome leaked into metrics:\n%s", body)
 	}
 }
+
+func TestSteerLinkMetric(t *testing.T) {
+	ctx := t.Context()
+	exp, err := NewExporter(BrokerBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	s, err := New(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SteerLink(ctx, "drafted")
+	s.SteerLink(ctx, "opened")
+	s.SteerLink(ctx, "sent")
+	s.SteerLink(ctx, "expired")
+	s.SteerLink(ctx, "bogus") // outside closed set -> other
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_rooms_steer_links_total{outcome="drafted"} 1`,
+		`maku_rooms_steer_links_total{outcome="opened"} 1`,
+		`maku_rooms_steer_links_total{outcome="sent"} 1`,
+		`maku_rooms_steer_links_total{outcome="expired"} 1`,
+		`maku_rooms_steer_links_total{outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "bogus") {
+		t.Errorf("unbounded outcome leaked into metrics:\n%s", body)
+	}
+}
