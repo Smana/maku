@@ -193,7 +193,7 @@ func TestMCPSteerValidation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := call(t, e, own, "steer", args)
-			if !got.isError || !strings.HasPrefix(got.text, "invalid_arguments") {
+			if !got.isError || got.code != "invalid_arguments" {
 				t.Fatalf("got %+v, want invalid_arguments", got)
 			}
 		})

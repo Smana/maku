@@ -320,6 +320,16 @@ func InboxBlock(items []InboxItem) string {
 	return strings.Join(lines, "\n")
 }
 
+// CandidateLine is one task a refusal offers the developer to pick from (task_ambiguous): the
+// issue, its title made inert, the repository, and the id to pass back. id is a validated task id.
+func CandidateLine(id string, issue int, title, repo string) string {
+	subj := blockSubject(issue, title, repo, true)
+	if subj != "" {
+		subj += " · "
+	}
+	return "- " + subj + "`" + id + "`"
+}
+
 // InboxItem is one row in InboxBlock.
 type InboxItem struct {
 	ID      string

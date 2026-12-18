@@ -534,7 +534,7 @@ func TestRoomsListToolFiltersByProject(t *testing.T) {
 		})
 	}
 	bad := call(t, e, boss, "rooms_list", map[string]any{"project": "SSO for tenants"})
-	if !bad.isError || !strings.HasPrefix(bad.text, "invalid_arguments:") {
+	if !bad.isError || bad.code != "invalid_arguments" {
 		t.Fatalf("a spelling that is none: %+v", bad)
 	}
 }
@@ -564,7 +564,7 @@ func TestInboxToolFiltersByProject(t *testing.T) {
 		})
 	}
 	bad := call(t, e, dev, "inbox", map[string]any{"project": "SSO for tenants"})
-	if !bad.isError || !strings.HasPrefix(bad.text, "invalid_arguments:") {
+	if !bad.isError || bad.code != "invalid_arguments" {
 		t.Fatalf("a spelling that is none: %+v", bad)
 	}
 }

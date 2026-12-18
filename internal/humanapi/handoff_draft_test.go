@@ -217,13 +217,14 @@ func TestHandoffDraftSubmitDeterministic(t *testing.T) {
 						{"title": "docs: a", "body": featureDraftBody + "\ntoken SECRET"},
 					},
 				},
-				want: "invalid_draft:",
+				want: "secret_in_request",
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				res := call(t, e, viaRoomctl("dev"), "handoff", tc.args)
-				if !res.isError || !strings.Contains(res.text, tc.want) {
-					t.Fatalf("isError=%v text=%q, want %q", res.isError, res.text, tc.want)
+				// The block is the catalogue's; the refusal's own words reach the agent as its detail.
+				if !res.isError || (res.code != tc.want && !strings.Contains(res.agent, tc.want)) {
+					t.Fatalf("isError=%v code=%q agent=%q, want %q", res.isError, res.code, res.agent, tc.want)
 				}
 			})
 		}

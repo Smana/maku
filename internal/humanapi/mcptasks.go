@@ -152,8 +152,10 @@ func (s *Server) taskStatus(ctx context.Context, p authn.Principal, t tailTask) 
 	}
 	switch {
 	case errors.Is(err, errNoSuchRoom):
-		view.Status, view.StatusMessage = taskFailed, noSuchRoom
-		return view, mcpwire.ToolError(noSuchRoom), nil
+		var res map[string]any
+		view.Status = taskFailed
+		view.StatusMessage, res = missingTask(p)
+		return view, res, nil
 	case err != nil:
 		return view, nil, err
 	}
@@ -242,6 +244,16 @@ func (s *Server) tasksResult(ctx context.Context, w http.ResponseWriter, req mcp
 		res["_meta"] = map[string]any{relatedTaskID: map[string]string{"taskId": view.TaskID}}
 		mcpwire.Write(w, req.ID, res, nil)
 	}
+}
+
+// missingTask is a task's failure on a room that does not exist, as p reads it: a developer's is the
+// catalogue's task_not_found block and its headline (Speak human D5); a sponsored principal's, the
+// room read's text, which its adapter matches.
+func missingTask(p authn.Principal) (string, map[string]any) {
+	if p.Sponsored {
+		return noSuchRoom, mcpwire.ToolError(noSuchRoom)
+	}
+	return refusalCatalogue["task_not_found"].Lines[0], refusalResultFor(errNoSuchRoom)
 }
 
 // writeTaskError answers a task request that could not be read: a room read's refusal by its
@@ -352,11 +364,11 @@ func (s *Server) startRun(ctx context.Context, w http.ResponseWriter, id json.Ra
 	if rp := (replanned{}); errors.As(err, &rp) {
 		// P14: no task was made, so the answer is the plan to confirm, not a task to follow.
 		view, verr := rp.result(s)
-		s.writeTool(ctx, w, id, "run_create", view, verr)
+		s.writeTool(ctx, w, id, p, "run_create", view, verr)
 		return
 	}
 	if err != nil {
-		s.writeTool(ctx, w, id, "run_create", nil, err)
+		s.writeTool(ctx, w, id, p, "run_create", nil, err)
 		return
 	}
 	life := runWait
@@ -392,8 +404,10 @@ func (s *Server) runTaskStatus(ctx context.Context, p authn.Principal, t runTask
 		view.StatusMessage = "the room is not created yet: triage makes it"
 		return view, nil, nil
 	case errors.Is(err, errNoSuchRoom):
-		view.Status, view.StatusMessage = taskFailed, noSuchRoom
-		return view, mcpwire.ToolError(noSuchRoom), nil
+		var res map[string]any
+		view.Status = taskFailed
+		view.StatusMessage, res = missingTask(p)
+		return view, res, nil
 	case err != nil:
 		return view, nil, err
 	}

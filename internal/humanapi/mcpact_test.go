@@ -33,7 +33,7 @@ func TestMCPTaskNote(t *testing.T) {
 	if d := l.last(); d.OriginClient == "" || !strings.HasPrefix(d.OriginClient, "human:own:mcp-") {
 		t.Fatalf("origin %q", d.OriginClient)
 	}
-	if got := call(t, e, viaRoomctl("dev"), "task_note", map[string]any{"room": roomID, "text": "x"}); got.text != "rejected: not_permitted" {
+	if got := call(t, e, viaRoomctl("dev"), "task_note", map[string]any{"room": roomID, "text": "x"}); got.code != "not_permitted" {
 		t.Fatalf("a watcher queues nothing: %+v", got)
 	}
 }
@@ -52,7 +52,7 @@ func TestMCPRoomFork(t *testing.T) {
 	if p["note"] != "⟦machine-sent via mcp: a client wrote this on a human's token⟧\ntry uv\n⟦end of machine-sent text⟧" {
 		t.Fatalf("note %v", p["note"])
 	}
-	if got := call(t, e, viaRoomctl("bob"), "room_fork", map[string]any{"room": roomID, "at": 0}); !strings.HasPrefix(got.text, "invalid_arguments") {
+	if got := call(t, e, viaRoomctl("bob"), "room_fork", map[string]any{"room": roomID, "at": 0}); got.code != "invalid_arguments" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -64,7 +64,7 @@ func TestMCPTaskCancel(t *testing.T) {
 	e := setup(t, mcpOn, func(s *Server, _ *fanout.Hub, _ *hubView) {
 		s.Actor = &Actor{Log: l, Runs: s.Runs, Groups: groups, Redactor: testRedactor{}, Cancels: fc}
 	})
-	if got := call(t, e, viaRoomctl("dev"), "task_cancel", map[string]any{"room": roomID}); got.text != "rejected: not_permitted" {
+	if got := call(t, e, viaRoomctl("dev"), "task_cancel", map[string]any{"room": roomID}); got.code != "not_permitted" {
 		t.Fatalf("a watcher cancels nothing: %+v", got)
 	}
 	got := call(t, e, viaRoomctl("own", "X-Test-Token", "tok"), "task_cancel", map[string]any{"room": roomID, "discard": true})

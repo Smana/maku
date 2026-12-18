@@ -211,7 +211,7 @@ func TestCoordinationPlanUsesExistingDailyCounter(t *testing.T) {
 		if tool == "coordination_plan" {
 			args = coordArgs()
 		}
-		if got := call(t, e, viaRoomctl("dev"), tool, args); !got.isError || !strings.Contains(got.text, "daily_plans_reached") {
+		if got := call(t, e, viaRoomctl("dev"), tool, args); !got.isError || got.code != "daily_limit" {
 			t.Fatalf("%s at N+1: %s", tool, got.text)
 		}
 	}
@@ -305,7 +305,7 @@ func TestCoordinationPlanGuardsBeforeTheCall(t *testing.T) {
 			a := coordArgs()
 			a["candidates"] = []string{"Smana/public-contracts", "Smana/private-x"}
 			return a
-		}(), "private_repository_unsupported"},
+		}(), "planning_off"},
 		{"a candidate nobody serves", viaRoomctl("dev"), func() map[string]any {
 			a := coordArgs()
 			a["candidates"] = []string{"Smana/public-contracts", "Smana/elsewhere"}
@@ -329,10 +329,11 @@ func TestCoordinationPlanGuardsBeforeTheCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := e.intake.calls()
 			got := call(t, e, tc.h, "coordination_plan", tc.args)
-			if !got.isError || !strings.Contains(got.text, tc.want) || e.intake.calls() != before {
-				t.Fatalf("%s (%d calls)", got.text, e.intake.calls()-before)
+			// A developer's refusal carries its catalogue code; the Slack App's, its text.
+			if !got.isError || (got.code != tc.want && !strings.Contains(got.text, tc.want)) || e.intake.calls() != before {
+				t.Fatalf("%+v (%d calls)", got, e.intake.calls()-before)
 			}
-			if strings.Contains(got.text, "private-x") || strings.Contains(got.text, "elsewhere") {
+			if said := got.text + got.agent; strings.Contains(said, "private-x") || strings.Contains(said, "elsewhere") {
 				t.Fatalf("the refusal names a repository: %s", got.text)
 			}
 		})
@@ -348,7 +349,7 @@ func TestCoordinationPlanTimesOutTyped(t *testing.T) {
 	}))
 	start := time.Now()
 	got := call(t, e, viaRoomctl("dev"), "coordination_plan", coordArgs())
-	if !got.isError || !strings.HasPrefix(got.text, "planner_timeout") || time.Since(start) > 3*time.Second {
+	if !got.isError || got.code != "planner_unavailable" || time.Since(start) > 3*time.Second {
 		t.Fatalf("%s after %s", got.text, time.Since(start))
 	}
 }
@@ -363,7 +364,7 @@ func TestCoordinationPlanRefusesAnInvalidComposition(t *testing.T) {
 		f.coordReply = []byte(`{"choices":[{"message":{"content":` + string(content) + `}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
 	}))
 	got := call(t, e, viaRoomctl("dev"), "coordination_plan", coordArgs())
-	if !got.isError || !strings.HasPrefix(got.text, "policy_unresolved") || strings.Contains(got.text, "infra-admin") {
+	if !got.isError || !strings.HasPrefix(got.agent, refusalCatalogue["refused"].Agent+" Detail: policy_unresolved") || strings.Contains(got.text+got.agent, "infra-admin") {
 		t.Fatalf("%s", got.text)
 	}
 }

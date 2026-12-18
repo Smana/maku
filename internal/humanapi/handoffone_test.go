@@ -245,8 +245,8 @@ func TestHandoffServedRepositoryInPassing(t *testing.T) {
 		e := setup(t, mcpOn, withIntake(t, "session"), actorOn(&actLog{}), withHandoffs(newMemHandoffStore()), twoServed(t, holds))
 		got := call(t, e, viaRoomctl("dev"), "handoff", map[string]any{
 			"text": "the budget numbers in tooling/aws-0/agent-factory/helm-values-sponsored.yaml are wrong, as Smana/runlore v0.20.0 shows"})
-		if !got.isError || !strings.Contains(got.text, "repository_not_served_here") || !strings.Contains(got.text, "Smana/runlore isn't served here") {
-			t.Fatalf("%s", got.text)
+		if !got.isError || got.code != "not_watching" || !strings.Contains(got.agent, "repository_not_served_here") || !strings.Contains(got.agent, "Smana/runlore isn't served here") {
+			t.Fatalf("%+v", got)
 		}
 	})
 }

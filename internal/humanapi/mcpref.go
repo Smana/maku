@@ -112,5 +112,14 @@ func (s *Server) resolveTaskRef(ctx context.Context, p authn.Principal, ref stri
 	for _, m := range matches {
 		fmt.Fprintf(&b, "- %s: #%d %s · %s · room %s\n", m.kind, m.row.Issue, taskClean(m.row.Title), taskClean(m.row.Repository), m.row.ID)
 	}
-	return "", toolError(strings.TrimRight(b.String(), "\n"))
+	return "", ambiguousRef{msg: strings.TrimRight(b.String(), "\n"), matches: matches}
 }
+
+// ambiguousRef is a reference that matched more than one task: its text for a sponsored caller, and
+// the matches, which a developer's refusal block lists (task_ambiguous).
+type ambiguousRef struct {
+	msg     string
+	matches []refMatch
+}
+
+func (e ambiguousRef) Error() string { return e.msg }

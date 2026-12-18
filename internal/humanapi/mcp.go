@@ -503,7 +503,7 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 	ctx = withMCPClient(ctx, readMCPClient(req.Params))
 	if msg := s.mcpChatScoped(p, c.Arguments); msg != "" {
 		// Before any tool runs, as a task or not: nothing is read for another provider's user.
-		s.writeTool(ctx, w, req.ID, t.name, nil, toolError(msg))
+		s.writeTool(ctx, w, req.ID, p, t.name, nil, toolError(msg))
 		return
 	}
 	if !mcpwire.IsModern(w) && len(c.Task) > 0 && string(c.Task) != "null" {
@@ -523,12 +523,14 @@ func (s *Server) mcpCall(w http.ResponseWriter, r *http.Request, req mcpwire.Req
 		return
 	}
 	out, err := t.call(ctx, p, c.Arguments)
-	s.writeTool(ctx, w, req.ID, t.name, out, err)
+	s.writeTool(ctx, w, req.ID, p, t.name, out, err)
 }
 
-// writeTool answers a tool's call, and counts it: its result; its refusal, or a room read's,
-// quoted; any other failure as "unavailable", since its text could echo a value.
-func (s *Server) writeTool(ctx context.Context, w http.ResponseWriter, id json.RawMessage, tool string, out any, err error) {
+// writeTool answers p's call of tool, and counts it: its result; its refusal, or a room read's,
+// quoted; any other failure as "unavailable", since its text could echo a value. A developer's
+// refusal or failure is the catalogue's block (Speak human D5); a sponsored principal's stays the
+// refusal's text, which its adapter reads by code.
+func (s *Server) writeTool(ctx context.Context, w http.ResponseWriter, id json.RawMessage, p authn.Principal, tool string, out any, err error) {
 	if err == nil {
 		if ir, ok := out.(inputRequired); ok {
 			res := map[string]any{"resultType": "input_required", "inputRequests": ir.requests}
@@ -569,11 +571,19 @@ func (s *Server) writeTool(ctx context.Context, w http.ResponseWriter, id json.R
 	}
 	if msg, ok := refusal(err); ok {
 		s.mcpCounted(ctx, tool, "refused")
+		if !p.Sponsored {
+			mcpwire.Write(w, id, refusalResultFor(err), nil)
+			return
+		}
 		mcpwire.Write(w, id, mcpwire.ToolError(msg), nil)
 		return
 	}
 	s.mcpCounted(ctx, tool, "error")
 	s.log().Error("mcp tool failed", "tool", tool, "err", err)
+	if !p.Sponsored {
+		mcpwire.Write(w, id, refusalBlockResult("unavailable"), nil)
+		return
+	}
 	mcpwire.Write(w, id, mcpwire.ToolError("unavailable: try again later"), nil)
 }
 
@@ -583,6 +593,9 @@ func refusal(err error) (string, bool) {
 	var te toolError
 	if errors.As(err, &te) {
 		return te.Error(), true
+	}
+	if amb, ok := errors.AsType[ambiguousRef](err); ok {
+		return amb.Error(), true
 	}
 	var ir *intake.Refusal
 	if errors.As(err, &ir) && ir != nil {

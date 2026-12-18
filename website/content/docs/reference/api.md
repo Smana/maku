@@ -1036,7 +1036,7 @@ disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve
 
 | Tool | Standing | Arguments | Result |
 |---|---|---|---|
-| `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 5 locally compiled Default Spec slices, with `repository?`, `context?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` answers `Planning is not available here; file on GitHub.` as a tool error while `{issues}` still validates whenever the handoff store and catalogue are wired |
+| `handoff` | any member; a sponsored principal | `text` to begin with the broker planner (with `repository?`, `candidates?`, `context?`, `evidence?`), `issues` (1 to 5 locally compiled Default Spec slices, with `repository?`, `context?`) for deterministic $0-LLM validation, or `id` with `answer` or `acceptRest: true` to continue; `project?` on the first call, to [file into a project](#filing-into-a-project); a sponsored principal's `on_behalf_of` and `ceiling` | `{apiVersion: "handoff/v1", id, text, question?, ready, workflow, budget}`: the plan as the text (to show as it is), the one question to ask with its recommendation, `ready` once no gap is left, the workflow the plan names and its budget in USD. The broker stores the plan under `id` for 24 hours, bound to the caller, and files nothing ([the planner](#the-planner-on-mcp)). With LLM planning off, `{text}` is refused `planning_unavailable` (a sponsored principal reads `Planning is not available here; file on GitHub.`) while `{issues}` still validates whenever the handoff store and catalogue are wired |
 | `inbox` | any member; a sponsored principal, the rooms it watches | `since?` (RFC 3339 UTC instant, not in the future), `room?`, `repo?`, `project?` (a project, [named in one of three ways](#filing-into-a-project)) | The caller's needs across the rooms they may read, as `needs/v1`, as the text and as `structuredContent`: [`GET /api/needs`](#get-apineeds)'s `{apiVersion, items, cursor, access, unread?}`, item for item and in the same order. It decides nothing: each item's `action` is a link — a merge on GitHub, an approval on the room page. When `human.needs.enabled` is off, or nothing waits, the text is instead the table of the caller's own tasks (the rows of `GET /api/rooms` for issues they filed or labelled and pull requests they authored or review) and `items` is empty |
 | `task` | a reader of the room; a sponsored principal, its own task's room | `task` (the 8-character room id), `since?` (`seq:N`, the `cursor` of the last call, or an RFC 3339 instant) | Where one task stands, as the text (Markdown) and as `structuredContent`, `task/v1`: `{apiVersion, room, url?, since?, text, cursor, status, runs?, needsYou?, coordination?, question?, items?, more?, canStart, canStartWhy?, untrusted: true}`. It is the room's [summary](#get-apiroomsidsummary) card (state, budget, the merge gate's decision once the pull request has been evaluated), what needs you, the scoper's `question` (`{text, recommended}`) when one is open, and the milestones since `since` (without one, the last 24 hours; at most 2,000 events scanned, `more > 0` says there is more to read). Pass `cursor` back as `since`: a cursor past the room's last event is clamped to it. `canStart` is true when `human.mcp.start` offers start for the task's repository (with a planner, one it serves: the factory catalog's repositories, narrowed by `human.intake.plan.repositories` when set) and the caller writes to it on GitHub; else `canStartWhy` is `repository_not_offered`, `access_unwired` (no `human.access` check wired), `sponsored` (a sponsored caller), `not_linked`, `no_write` (read only, or the GitHub App cannot see the repository) or `unverified` (the check or the catalog read failed). The broker logs a refused start once per caller and repository. A fork's copied events are not its own milestones |
 | `room_tail` | a reader of the room | `room`, `cursor?` (`seq:N`), `kinds?` (at most 10 event types) | `{room, state, events: {untrusted: true, items}, cursor, more}`: at most 100 events and 256 KiB of payload past the first, at most 2,000 scanned for `kinds`; without a cursor, the last 50. Pass `cursor` back; `more` says the log held more when it was read |
@@ -1053,11 +1053,38 @@ The view tools (`inbox`, `task`) return their text as `content` and their JSON a
 No tool approves, steers or stops, and none labels or starts factory work by itself: only the developer's answer to `start`'s form, which the broker offers where `handoff`'s re-validation says `canStart`, starts work; `answer` and `cancel` similarly require the developer's confirmation. The tools that write act through
 the CLI's client (`human.roomctlClientIDFile`): the [actions](#actions)' rules, limits and rejections apply. Arguments are
 strict: an unknown field is refused. Every string an agent wrote comes back under `untrusted: true`,
-as the summary's notes do. A refused call is a tool result with `isError: true` whose text starts
-with its reason: `invalid_arguments`, `invalid_draft`, `handoff_expired`, `rejected: <the act's rejection>`, `no such
-room` (a missing room and one the caller may not read alike), `access_unverified`, `rooms
-unavailable`, `log unavailable`, `room log unreadable` or `unavailable`. Each call counts in
+as the summary's notes do. Each call counts in
 `maku_mcp_calls_total{server="human", tool, outcome}` ([metrics]({{< relref "/docs/reference/metrics.md" >}})).
+
+**Refusals.** A developer's refused or failed call, on every tool above, is a `refused` block with
+`isError: true`: `content[0]` (audience `user`) says what happened and what the developer can do,
+`content[1]` (audience `assistant`) is one fixed sentence telling the agent what to do next, and
+`structuredContent` is `{state: "refused", code}`. The block never carries the code, an argument
+rule or another person's words; for the codes marked *detail* below, the refusal's own text (an
+argument rule, or the repository the request named) follows the agent's sentence after `Detail:`.
+A missing task and one the caller may not read are the same `task_not_found`. A sponsored principal
+keeps the plain refusal text (`invalid_arguments: …`, `no such room`, `rejected: <reason>`), which
+its adapter reads by code.
+
+| `code` | When |
+|---|---|
+| `task_not_found` | The task, issue or pull request names no task the caller can read (`no such room`, `unknown_room`, `unknown_task`) |
+| `task_ambiguous` | A reference matches more than one task; the block lists them, each with its id |
+| `invalid_arguments` *(detail)* | An argument is missing, unknown or malformed; an act's `bad_action` or `reviewer_needs_pr`; a workflow pin the repository does not offer |
+| `not_permitted` | The caller's standing does not allow it from MCP, such as an answer on a private repository's task; an act's `not_permitted`, `over_budget` or `four_eyes` |
+| `invalid_answer`, `no_question` | An answer that is not one line; `answer` with no text on a task with no open question |
+| `handoff_expired` | A handoff id that expired or is another person's |
+| `planning_unavailable` | No planner, or start, is configured on this broker |
+| `planning_off` | The planner's internal route is off and the repository is private |
+| `planner_unavailable` | The planner is down or did not answer in time |
+| `plan_changed`, `plan_invalid` *(detail)*, `secret_in_request` | The plan was superseded; a plan or draft breaks the contract; a draft holds what looks like a secret |
+| `daily_limit`, `too_large` | The caller's plans for the day are used; a request or plan over a bound |
+| `repository_mismatch` *(detail)*, `repository_elsewhere` *(detail)*, `not_watching` *(detail)*, `repository_not_allowed` | The plan files elsewhere than the session's repository; the request names a repository outside its candidates; one Maku does not serve; one outside the allowlist |
+| `github_not_linked`, `no_write`, `not_maintainer`, `start_not_offered`, `access_off`, `access_unverified` | Start's and the planner's GitHub checks |
+| `project_unknown`, `project_closed`, `project_other_owner`, `project_unavailable`, `project_read_only` *(detail)* | [Filing into a project](#filing-into-a-project) refused |
+| `task_ended`, `issue_changed`, `no_run`, `note_gone`, `act_off` | An act's `sealed`; `stale_epoch`, `conflict`, `already_decided` or `approval_expired`; `no_running_run`; `not_queued`; `act_not_enabled` |
+| `rate_limited`, `unavailable` | Over the rate limit, or an act's `room_busy` or `steer_cap`; any failure that is not a refusal (a room read, the log, the factory) |
+| `refused` *(detail)* | A refusal no entry above names |
 
 **`room_tail` as a task** (MCP Tasks, F5). With `2025-11-25`, `initialize` declares
 `tasks.requests.tools.call` and `room_tail` lists `execution.taskSupport: optional`. A `tools/call`
@@ -1069,7 +1096,7 @@ room's reader, on any replica, from the log.
 
 | Method | Answers |
 |---|---|
-| `tasks/get` | `completed` once an event of the task's `kinds` follows its cursor, its room is `done`, `failed` or `stopped`, or the wait is over; `failed` with `no such room` when the room cannot be read; else `working`, the room's state in `statusMessage`. `pollInterval` is 5 s |
+| `tasks/get` | `completed` once an event of the task's `kinds` follows its cursor, its room is `done`, `failed` or `stopped`, or the wait is over; `failed` when the room cannot be read, its `statusMessage` `Maku could not find that task.` and its result the `task_not_found` block (a sponsored principal's: `no such room`); else `working`, the room's state in `statusMessage`. `pollInterval` is 5 s |
 | `tasks/result` | A terminal task's page, as `room_tail` returns it, with `_meta["io.modelcontextprotocol/related-task"]`. A `working` task is `-32600 task_working`: it does not block. A client polls `tasks/get` until the task is terminal |
 
 Another person's task id, or a malformed one, is `-32602 no such task`. A room read that fails for

@@ -5,6 +5,7 @@ package humanapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +15,15 @@ import (
 	"github.com/Smana/maku/internal/fanout"
 )
 
-// toolCall is one tools/call's result as the model reads it.
+// toolCall is one tools/call's result as the model reads it: text is the first part (the
+// developer's block, or a bare text), agent the part addressed to the assistant, if any.
 type toolCall struct {
 	structured json.RawMessage
 	isError    bool
 	text       string
+	audience   []string // the first part's annotations.audience
+	agent      string
+	code       string // structuredContent.code, a refusal's catalogue code
 }
 
 // call sends tools/call name(args) to /mcp with h.
@@ -29,12 +34,29 @@ func call(t *testing.T, e env, h http.Header, name string, args any) toolCall {
 	var r struct {
 		Structured json.RawMessage `json:"structuredContent"`
 		IsError    bool            `json:"isError"`
-		Content    []struct{ Text string }
+		Content    []struct {
+			Text        string
+			Annotations struct {
+				Audience []string `json:"audience"`
+			} `json:"annotations"`
+		}
 	}
 	if json.Unmarshal(b, &r) != nil || len(r.Content) == 0 {
 		t.Fatalf("%s: not a tool result: %v", name, out)
 	}
-	return toolCall{structured: r.Structured, isError: r.IsError, text: r.Content[0].Text}
+	got := toolCall{structured: r.Structured, isError: r.IsError, text: r.Content[0].Text, audience: r.Content[0].Annotations.Audience}
+	for _, c := range r.Content[1:] {
+		if slices.Equal(c.Annotations.Audience, []string{"assistant"}) {
+			got.agent = c.Text
+		}
+	}
+	var sc struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(r.Structured, &sc) == nil {
+		got.code = sc.Code
+	}
+	return got
 }
 
 func TestMCPRoomsList(t *testing.T) {
@@ -58,7 +80,7 @@ func TestMCPRoomsList(t *testing.T) {
 	if r := res.Rooms[0]; r.State != "waiting_for_human" || r.Task != "AwaitingHuman" || r.Reason != "merge_blocked" || r.URL != "/r/"+roomID || res.Access != "ok" {
 		t.Fatalf("%+v %s", r, res.Access)
 	}
-	if got := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{"repo": "not a repo"}); !got.isError || !strings.HasPrefix(got.text, "invalid_arguments") {
+	if got := call(t, e, viaRoomctl("dev"), "rooms_list", map[string]any{"repo": "not a repo"}); !got.isError || got.code != "invalid_arguments" {
 		t.Fatalf("%+v", got)
 	}
 }
