@@ -6,7 +6,7 @@
 
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
-import { focusRow, liveTail, rememberAction } from "./chat";
+import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
 import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
 import { mountFork } from "./fork";
@@ -139,7 +139,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal);
   // The live tail: the transcript's last line while an agent runs (chat.ts liveTail).
   const tail = liveTail();
-  main.querySelector(".view-chat")!.after(tail.el);
+  const chatView = main.querySelector<HTMLElement>(".view-chat")!;
+  chatView.after(tail.el);
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
@@ -237,7 +238,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
       now: latest, running: state.running(), ran: state.ran(), dashboards, cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
-    tail.update({ latest, running: state.running(), pulse: beat, now: t });
+    tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     const on = beat.on ? "on" : "off";
     if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
   };
