@@ -335,3 +335,72 @@ func TestResourcesReadHeaderMustNameTheSameFile(t *testing.T) {
 		t.Fatalf("%d %v, want 400 and HeaderMismatch", code, out)
 	}
 }
+
+// skillCaps reads a capabilities object: whether it declares resources, and the skills extension.
+func skillCaps(t *testing.T, res map[string]any) (resources, extension bool) {
+	t.Helper()
+	caps, ok := res["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("no capabilities: %v", res)
+	}
+	_, resources = caps["resources"]
+	ext, _ := caps["extensions"].(map[string]any)
+	settings, extension := ext["io.modelcontextprotocol/skills"].(map[string]any)
+	if extension && len(settings) != 0 {
+		t.Errorf("the settings object declares %v, want it empty: no directoryRead", settings)
+	}
+	return resources, extension
+}
+
+// The initialize generations have no official extensions field: the broker answers it only to a
+// client that sent it.
+func TestInitializeDeclaresSkillsToAClientThatDoes(t *testing.T) {
+	e := setup(t, mcpOn, withSponsored(sponsoredP))
+	declared := map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/skills": map[string]any{}}}
+	for name, c := range map[string]struct {
+		h    http.Header
+		caps map[string]any
+		want bool
+	}{
+		"a client that declares it":         {viaRoomctl("dev"), declared, true},
+		"a client that declares nothing":    {viaRoomctl("dev"), map[string]any{}, false},
+		"a client with another extension":   {viaRoomctl("dev"), map[string]any{"extensions": map[string]any{"io.modelcontextprotocol/ui": map[string]any{}}}, false},
+		"a sponsored principal declares it": {bearer("slack-app"), declared, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, out := rpc(t, e, c.h, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": c.caps})
+			res, _ := out["result"].(map[string]any)
+			if resources, ext := skillCaps(t, res); resources != c.want || ext != c.want {
+				t.Fatalf("resources %v, extension %v, want both %v", resources, ext, c.want)
+			}
+		})
+	}
+}
+
+// 2026-07-28: the extension obliges the server to declare on server/discover, whatever the client
+// sent, and the instructions are the ones initialize serves.
+func TestDiscoverDeclaresSkillsAndCarriesTheInstructions(t *testing.T) {
+	e := setup(t, mcpOn, withSponsored(sponsoredP))
+	for name, c := range map[string]struct {
+		h            http.Header
+		want         bool
+		instructions string
+	}{
+		"a developer":           {viaRoomctl("dev"), true, mcpwire.Instructions},
+		"a sponsored principal": {bearer("slack-app"), false, sponsoredInstructions},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, out := rpcModern(t, e, c.h, "server/discover", nil, nil)
+			res, ok := out["result"].(map[string]any)
+			if !ok {
+				t.Fatalf("%v", out)
+			}
+			if resources, ext := skillCaps(t, res); resources != c.want || ext != c.want {
+				t.Errorf("resources %v, extension %v, want both %v", resources, ext, c.want)
+			}
+			if res["instructions"] != c.instructions {
+				t.Errorf("instructions = %v", res["instructions"])
+			}
+		})
+	}
+}

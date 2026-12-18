@@ -213,3 +213,32 @@ func (s *Server) mcpResourcesList(w http.ResponseWriter, req mcpwire.Request, p 
 	}
 	mcpwire.Write(w, req.ID, cacheable(map[string]any{"resources": list}), nil)
 }
+
+// declaresSkills is whether a client's capabilities name the extension: initialize's
+// params.capabilities, or a request's _meta["io.modelcontextprotocol/clientCapabilities"].
+func declaresSkills(caps json.RawMessage) bool {
+	var c struct {
+		Extensions map[string]json.RawMessage `json:"extensions"`
+	}
+	if json.Unmarshal(caps, &c) != nil {
+		return false
+	}
+	_, ok := c.Extensions[skillsExtension]
+	return ok
+}
+
+// addSkillCaps declares on caps what serving the skill takes: the resources capability and the
+// extension, its settings empty (no directoryRead). A sponsored principal is served no skill, so
+// nothing is declared to it. An extensions object another slice already put on caps is kept.
+func addSkillCaps(caps map[string]any, p authn.Principal) {
+	if p.Sponsored {
+		return
+	}
+	caps["resources"] = map[string]any{}
+	ext, _ := caps["extensions"].(map[string]any)
+	if ext == nil {
+		ext = map[string]any{}
+	}
+	ext[skillsExtension] = map[string]any{}
+	caps["extensions"] = ext
+}

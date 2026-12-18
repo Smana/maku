@@ -399,7 +399,8 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 // mcpInitialize answers the requested revision when /mcp serves it, else its newest.
 func (s *Server) mcpInitialize(w http.ResponseWriter, req mcpwire.Request, p authn.Principal) {
 	var asked struct {
-		ProtocolVersion string `json:"protocolVersion"`
+		ProtocolVersion string          `json:"protocolVersion"`
+		Capabilities    json.RawMessage `json:"capabilities"`
 	}
 	_ = json.Unmarshal(req.Params, &asked)
 	v := mcpProtocols[len(mcpProtocols)-1]
@@ -415,6 +416,10 @@ func (s *Server) mcpInitialize(w http.ResponseWriter, req mcpwire.Request, p aut
 	if !p.Sponsored {
 		caps["prompts"] = map[string]bool{"listChanged": false}
 	}
+	// The extension is no part of these revisions' schemas: it is answered to a client that sent it.
+	if declaresSkills(asked.Capabilities) {
+		addSkillCaps(caps, p)
+	}
 	mcpwire.Write(w, req.ID, map[string]any{"protocolVersion": v, "capabilities": caps,
 		"serverInfo": map[string]string{"name": "maku-broker", "version": version.Version}, "instructions": mcpInstructionsFor(p)}, nil)
 }
@@ -428,6 +433,9 @@ func (s *Server) mcpDiscover(w http.ResponseWriter, req mcpwire.Request, p authn
 		caps["prompts"] = map[string]bool{"listChanged": false}
 		caps["extensions"] = map[string]any{extTasks: map[string]any{}}
 	}
+	// The extension obliges a server to declare here, whatever the client sent: a client calls
+	// skills/list only after it has seen this.
+	addSkillCaps(caps, p)
 	mcpwire.WriteList(w, req.ID, map[string]any{
 		"supportedVersions": mcpwire.Supported(mcpProtocols, mcpModern),
 		"capabilities":      caps,
