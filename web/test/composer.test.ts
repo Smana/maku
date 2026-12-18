@@ -335,4 +335,35 @@ describe("Steer now", () => {
     expect(takeoverNote("system:factory")).toMatch(/^The factory hands you/);
     expect(takeoverNote("system:factory", true)).toMatch(/^Steer now reaches the agent without the token/);
   });
+
+  it("prefills a steer link draft and reports sent once steer_now is acknowledged", () => {
+    const c = steerable();
+    let markedSent = 0;
+    c.composer.prefillSteer("use the existing helper instead", () => { markedSent++; });
+    expect(c.text.value).toBe("use the existing helper instead");
+    expect(c.steerNow.disabled).toBe(false);
+    // A rejected steer_now does not mark the draft sent.
+    c.steerNow.click();
+    c.composer.onAck({ type: "ack", clientSeq: c.sent[0].clientSeq, rejected: "rate_limited" });
+    expect(markedSent).toBe(0);
+    // An acknowledged steer_now marks the draft sent once.
+    c.steerNow.click();
+    c.composer.onAck({ type: "ack", clientSeq: c.sent[1].clientSeq, seq: 9, result: { result: "delivered", runId: "r1", ref: 8 } });
+    expect(markedSent).toBe(1);
+    expect(c.text.value).toBe("");
+    // A later steer_now does not fire the callback again.
+    c.type("follow up");
+    c.steerNow.click();
+    c.composer.onAck({ type: "ack", clientSeq: c.sent[2].clientSeq, seq: 10, result: { result: "delivered", runId: "r1", ref: 9 } });
+    expect(markedSent).toBe(1);
+  });
+
+  it("shows a steer notice when a draft link expired or is missing", () => {
+    const c = steerable();
+    c.composer.showSteerNotice("error", "This steer link expired after 10 minutes. Write your steer below.");
+    const receipt = c.q(".steer-receipt");
+    expect(shown(receipt)).toBe(true);
+    expect(receipt.dataset.tone).toBe("error");
+    expect(receipt.textContent).toMatch(/expired after 10 minutes/);
+  });
 });

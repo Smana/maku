@@ -33,6 +33,8 @@ const (
 	Cancel = "cancel"
 	// Notes lists, edits, or withdraws queued notes for a room's next run (Steer D8).
 	Notes = "notes"
+	// Steer drafts a room-page link with a steering note filled in for the developer to send (Steer D5, P18).
+	Steer = "steer"
 
 	RoomCheckout = "room_checkout"
 	// CoordinationCheckout is maku mcp's parent checkout (v4 MR14): every child of a family at its
