@@ -177,7 +177,7 @@ func TestRelayListsTheBrokersToolsThenItsOwn(t *testing.T) {
 		local    []string
 	}{
 		"by default":      {false, nil},
-		"with --advanced": {true, []string{"room_checkout", "coordination_checkout", "coordination_open"}},
+		"with --advanced": {true, []string{"room_checkout", "room_resume", "coordination_checkout", "coordination_open"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newMCPBroker(t)

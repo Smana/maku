@@ -37,6 +37,10 @@ const (
 	Steer = "steer"
 
 	RoomCheckout = "room_checkout"
+	// RoomResume is maku mcp's local takeover tool (Steer D16): checks out the room's branch,
+	// writes the fenced brief pack under .git/maku/resume/<room>/, records the takeover, and
+	// returns the pack path. Local, like RoomCheckout; it never launches an agent.
+	RoomResume = "room_resume"
 	// CoordinationCheckout is maku mcp's parent checkout (v4 MR14): every child of a family at its
 	// exact commit. Local, like RoomCheckout; it confirms, files, merges and recovers nothing.
 	CoordinationCheckout = "coordination_checkout"

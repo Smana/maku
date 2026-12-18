@@ -64,7 +64,7 @@ func TestMakuMCPAgainstTheBroker(t *testing.T) {
 	ask(1, "initialize", map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{}})
 	_, direct := rpc(t, e, bearer("dev"), "tools/list", nil)
 	viaRelay := names(ask(2, "tools/list", map[string]any{}))
-	want := append(names(direct), "room_checkout", "coordination_checkout", "coordination_open")
+	want := append(names(direct), "room_checkout", "room_resume", "coordination_checkout", "coordination_open")
 	if !slices.Equal(viaRelay, want) {
 		t.Fatalf("via the relay %v\nwant the broker's list, then the local tools: %v", viaRelay, want)
 	}
