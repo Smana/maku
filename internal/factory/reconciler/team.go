@@ -440,6 +440,9 @@ func (r *Reconciler) reviewing(ctx context.Context, cfg *config.Config, t *v1alp
 		}
 		return r.ready(ctx, t)
 	}
+	// A maintainer may approve the head while the reviewer asks for changes: bind it now, so the
+	// revision's head is judged by the reuse rules rather than read stale.
+	r.bindReviewedHead(ctx, cfg, t)
 	cur.Verdict = v.Verdict
 	if isCustom {
 		r.noteStage(t, stageRole, v.Verdict)

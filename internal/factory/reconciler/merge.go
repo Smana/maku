@@ -297,6 +297,11 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		r.dual(ctx, cfg, t, in, evaluated, &d)
 		r.log().Info("merge decision", "task.id", t.Name, "head", pr.HeadSHA, "verdict", d.Verdict, "reason", reason, "rows", d.Rows)
 	}
+	if !adopted && (d.Verdict == "wait" || d.Verdict == "ci_red" || d.Verdict == "ci_cancelled") {
+		// No merge call follows: an approval of this head binds now, so the head a fix run or a
+		// re-run pushes on top of it is judged by the reuse rules rather than read stale.
+		r.bindHeadApproval(ctx, cfg, t, pr)
+	}
 	switch d.Verdict {
 	case "wait":
 		b := r.repo(cfg, t).Merge.AwaitingCIBound()
@@ -407,16 +412,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// Persist a fresh approval binding even when the merge did not land (e.g. conflict or
 		// moved head) so a subsequent descendant push can evaluate approval reuse against it.
 		if d.Reason == "maintainer_approved" && d.Rows.Reuse == "" && d.Approver != "" {
-			if cur := t.Status.PullRequest.Approval; cur == nil || cur.Commit != pr.HeadSHA || cur.ReviewID != d.ApprovalReviewID || cur.BoundAt == nil {
-				now := metav1.NewTime(r.Now())
-				t.Status.PullRequest.Approval = &v1alpha1.ApprovalRef{
-					By:       d.Approver,
-					Commit:   pr.HeadSHA,
-					ReviewID: d.ApprovalReviewID,
-					BoundAt:  &now,
-					Reused:   0,
-				}
-			}
+			bindApproval(t.Status.PullRequest, d.Approver, d.ApprovalReviewID, pr.HeadSHA, r.Now())
 		}
 		switch {
 		case errors.Is(err, forge.ErrHeadMoved):
@@ -453,16 +449,7 @@ func (r *Reconciler) awaitingCI(ctx context.Context, cfg *config.Config, t *v1al
 		// on main_red; the approval is the record.
 		ref.MergedHow, ref.ApprovedBy = "approved", d.Approver
 		if d.Rows.Reuse == "" && d.Approver != "" {
-			if cur := ref.Approval; cur == nil || cur.Commit != pr.HeadSHA || cur.ReviewID != d.ApprovalReviewID || cur.BoundAt == nil {
-				now := metav1.NewTime(r.Now())
-				ref.Approval = &v1alpha1.ApprovalRef{
-					By:       d.Approver,
-					Commit:   pr.HeadSHA,
-					ReviewID: d.ApprovalReviewID,
-					BoundAt:  &now,
-					Reused:   0,
-				}
-			}
+			bindApproval(ref, d.Approver, d.ApprovalReviewID, pr.HeadSHA, r.Now())
 		} else if reuseEv != nil && ref.Approval != nil {
 			ref.Approval.Reused++
 		}

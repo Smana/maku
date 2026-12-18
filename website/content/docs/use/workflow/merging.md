@@ -85,7 +85,9 @@ gh api repos/<owner>/<repo>/pulls/<number>/reviews -f commit_id=<sha> -f event=A
 An agent push after your approval normally makes it stale. A repository can let it carry instead
 (`merge.approvalReuse`, off by default): only to a descendant head the task's own runs pushed, that
 touches no gate, skill, steering or protected file, stays under a line cap, and either changes only
-files the pull request already changed or is a CI fix inside allowed paths. CI, the reviewer and the
+files the pull request already changed or is a CI fix inside allowed paths. You can approve while CI
+is still red or pending, or while the reviewer is still asking for changes: the approval holds for
+the fix or the revision that follows. CI, the reviewer and the
 policy are checked again on the new head. Anything else reads `approval_stale`. The rules:
 [Approval reuse]({{< relref "/docs/reference/merge-policies.md#approval-reuse-mergeapprovalreuse" >}}).
 

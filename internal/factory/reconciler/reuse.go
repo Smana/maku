@@ -8,6 +8,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/config"
@@ -207,6 +210,59 @@ func shortHead12(sha string) string {
 	return sha[:min(len(sha), 12)]
 }
 
+// bindApproval records maintainer by's approval (review id) as bound to head at at, the record the
+// reuse rules carry from (D5 rule 1), unless that exact binding is already recorded. A new binding
+// starts its carry count again.
+func bindApproval(ref *v1alpha1.PullRequestRef, by string, id int64, head string, at time.Time) {
+	if cur := ref.Approval; cur != nil && cur.Commit == head && cur.ReviewID == id && cur.BoundAt != nil {
+		return
+	}
+	bound := metav1.NewTime(at)
+	ref.Approval = &v1alpha1.ApprovalRef{By: by, Commit: head, ReviewID: id, BoundAt: &bound}
+}
+
+// reuseBinds is whether an approval of an agents pull request may bind outside a merge: only with
+// merge.approvalReuse on, the one reader of a binding, and never on an adopted class (R-B1).
+func (r *Reconciler) reuseBinds(cfg *config.Config, t *v1alpha1.Task) bool {
+	rc := r.repo(cfg, t)
+	return rc != nil && rc.Merge.ApproveToMerge && rc.Merge.ApprovalReuse != nil && t.Status.PullRequest != nil &&
+		!gateOf(rc, t.Spec.PredictedClass).Adopted()
+}
+
+// bindHeadApproval binds a maintainer's approval of the pull request's current head the first time
+// the gate's own rule (evalApproval: no veto, the approval names the head, the task's runs reported
+// and pushed it, and it came after they ended) reads it as approving that head, wherever no merge
+// call follows: a pass at red or pending CI, before the fix run pushes, or a reviewer's request for
+// changes, before the revision pushes. Bound only at the merge, an approval given there could never
+// carry to the descendant head those runs push: it read approval_stale. The room's report and the
+// head's push are read only when an approval of the head came after the runs ended and is not
+// bound yet; an unreadable report binds nothing.
+func (r *Reconciler) bindHeadApproval(ctx context.Context, cfg *config.Config, t *v1alpha1.Task, pr forge.PR) {
+	if !r.reuseBinds(cfg, t) || pr.HeadSHA == "" {
+		return
+	}
+	if cur := t.Status.PullRequest.Approval; cur != nil && cur.BoundAt != nil && cur.Commit == pr.HeadSHA {
+		return
+	}
+	rc, ended := r.repo(cfg, t), runsEnded(t)
+	if ended.IsZero() || !slices.ContainsFunc(slices.Collect(maps.Values(newestReviews(pr, rc))), func(rv forge.Review) bool {
+		return rv.State == "APPROVED" && rv.Commit == pr.HeadSHA && rv.At.After(ended.Add(retrySkew))
+	}) {
+		return
+	}
+	head, err := r.reportedHead(ctx, t)
+	if err != nil {
+		r.log().Warn("reported head unreadable: no approval binds", "task.id", t.Name, "head", pr.HeadSHA, "err", err)
+		return
+	}
+	ar := evalApproval(ArmInputs{PR: pr, Task: t, ReportedHead: head, HeadPushedAt: r.headPushedAt(ctx, pr)}, rc)
+	if ar.state != "approved" {
+		return
+	}
+	bindApproval(t.Status.PullRequest, ar.review.Author, ar.review.ID, pr.HeadSHA, r.Now())
+	r.log().Info("approval bound", "task.id", t.Name, "head", pr.HeadSHA, "review", ar.review.ID)
+}
+
 // readReuse fetches the A..B delta and main..A base paths when the task carries a bound approval
 // on an earlier commit A and the repository enables merge.approvalReuse. Every unreadable compare
 // fails closed into ReuseRead so approval() returns approval_stale.
@@ -258,4 +314,18 @@ func (r *Reconciler) readReuse(ctx context.Context, cfg *config.Config, t *v1alp
 		out.BasePaths = basePaths
 	}
 	return out
+}
+
+// bindReviewedHead is bindHeadApproval at a reviewer's request for changes, on the pull request
+// read now; a pull request it cannot read binds nothing, and the round goes on.
+func (r *Reconciler) bindReviewedHead(ctx context.Context, cfg *config.Config, t *v1alpha1.Task) {
+	if !r.reuseBinds(cfg, t) {
+		return
+	}
+	pr, err := r.readPR(ctx, t)
+	if err != nil {
+		r.log().Warn("pull request unreadable: no approval binds", "task.id", t.Name, "err", err)
+		return
+	}
+	r.bindHeadApproval(ctx, cfg, t, pr)
 }

@@ -197,8 +197,10 @@ What changes for a developer on `maku mcp`:
 
 ### Approval reuse and the `maku/config` status
 
-Both are off until set, in a repository's `merge` block or the `Factory`'s `spec.mergeDefaults`;
-the CRDs must carry them first ([config reference]({{< relref "/docs/reference/config.md" >}})).
+Set both in a repository's `merge` block or the `Factory`'s `spec.mergeDefaults`; the CRDs must carry
+them first ([config reference]({{< relref "/docs/reference/config.md" >}})). Approval reuse is off
+until set. The `maku/config` status is not: `merge.configCheck` defaults to `advisory`, which posts it
+on any pull request that changes a factory file with nothing set.
 
 - **`merge.approvalReuse`** carries a maintainer's approval of head A to a descendant head B when
   every rule holds: `sameFiles: true` (A..B touches only paths base..A already changed) or a

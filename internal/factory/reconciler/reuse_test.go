@@ -528,3 +528,170 @@ func TestReconcilerApprovalReuseFailClosedAndThirdPush(t *testing.T) {
 		})
 	}
 }
+
+// reuseRig is mergeRig with approve-to-merge and approval reuse on, its solo task's implementer
+// rid(0) ended at now-30m on head A, and a maintainer's approval of A after that end. Nothing seeds
+// a binding: the gate must make it.
+func reuseRig(t *testing.T) (*rig, *time.Time, forge.Review) {
+	t.Helper()
+	g := mergeRig(t, v1alpha1.PhaseAwaitingCI)
+	clock := now
+	g.r.Now = func() time.Time { return clock }
+	g.r.Cfg.Current().Repositories[0].Merge.ApproveToMerge = true
+	g.r.Cfg.Current().Repositories[0].Merge.ApprovalReuse = &config.ApprovalReuse{
+		SameFiles:  true,
+		CIFixPaths: []string{`^go\.sum$`},
+		MaxLines:   40,
+		MaxPushes:  2,
+	}
+	g.patch(t, func(tk *v1alpha1.Task) {
+		tk.Spec.Template = "solo"
+		tk.Status.Runs[0].Trigger = "initial"
+		tk.Status.PullRequest.HeadSHA = reuseHeadA
+	})
+	g.log.handoff(rid(0), reuseHeadA)
+	approval := forge.Review{ID: 77, Author: "Smana", State: "APPROVED", Commit: reuseHeadA, At: now.Add(-10 * time.Minute)}
+	pr := gatePR(reuseHeadA, rid(0))
+	pr.Reviews = []forge.Review{approval}
+	g.f.SetPR(pr)
+	g.f.SetActivity("agent/3buqdlot", forge.Push{
+		Type: "branch_creation", Actor: g.r.Cfg.Current().AgentsLogin, After: reuseHeadA, At: now.Add(-40 * time.Minute),
+	})
+	return g, &clock, approval
+}
+
+// An approval given while CI is red binds at that pass, so the CI fix run's descendant head is
+// judged by the reuse rules: carried within them, stale outside them or on a non-descendant head.
+func TestApprovalAtRedCIBindsAndCarriesToTheFixRunsHead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		delta      []forge.FileStat
+		deltaErr   error
+		wantPhase  string
+		wantReason string
+		wantDetail string
+	}{
+		"the fix stays inside ciFixPaths: reused": {
+			delta:     []forge.FileStat{{Path: "go.sum", Status: "modified", Additions: 4, Deletions: 2}},
+			wantPhase: v1alpha1.PhaseAutoMerging,
+		},
+		"the fix leaves the rules: stale": {
+			delta:      []forge.FileStat{{Path: "pkg/new.go", Status: "added", Additions: 3}},
+			wantPhase:  v1alpha1.PhaseAwaitingHuman,
+			wantReason: "approval_stale",
+			wantDetail: "ci_fix_paths",
+		},
+		"the fix head does not descend from the approved one: stale": {
+			delta:      []forge.FileStat{{Path: "go.sum", Status: "modified", Additions: 1}},
+			deltaErr:   forge.ErrNotDescendant,
+			wantPhase:  v1alpha1.PhaseAwaitingHuman,
+			wantReason: "approval_stale",
+			wantDetail: "not_descendant",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, clock, approval := reuseRig(t)
+			red := green("SUCCESS")
+			red.Runs[1].State, red.Runs[1].Conclusion = "FAILURE", "FAILURE"
+			g.f.SetChecks(12, red)
+
+			tk := g.reconcile(t, "3buqdlot", 1) // ci_red: a fix run is queued
+			ap := tk.Status.PullRequest.Approval
+			if tk.Status.Phase != v1alpha1.PhaseQueued || tk.Status.NextTrigger != "ci" {
+				t.Fatalf("got phase=%s reason=%s trigger=%s, want Queued for a CI fix", tk.Status.Phase, tk.Status.Reason, tk.Status.NextTrigger)
+			}
+			if ap == nil || ap.By != "Smana" || ap.Commit != reuseHeadA || ap.ReviewID != approval.ID || ap.BoundAt == nil || ap.Reused != 0 {
+				t.Fatalf("Approval = %+v, want the approval of %s bound at the red pass", ap, reuseHeadA)
+			}
+			if tk = g.reconcile(t, "3buqdlot", 1); tk.Status.Phase != v1alpha1.PhaseImplementing || current(tk).Trigger != "ci" {
+				t.Fatalf("got phase=%s, want the CI fix run started", tk.Status.Phase)
+			}
+			if tk.Status.PullRequest.Approval == nil || tk.Status.PullRequest.Approval.BoundAt == nil {
+				t.Fatalf("the binding is lost when the fix run starts: %+v", tk.Status.PullRequest.Approval)
+			}
+
+			// The fix run pushes B on top of A, reports it and ends; CI is green on B.
+			*clock = now.Add(5 * time.Minute)
+			pr := gatePR(reuseHeadB, rid(1))
+			pr.Reviews = []forge.Review{approval}
+			g.f.SetPR(pr)
+			g.f.SetActivity("agent/3buqdlot",
+				forge.Push{Type: "push", Actor: g.r.Cfg.Current().AgentsLogin, Before: reuseHeadA, After: reuseHeadB, At: now.Add(4 * time.Minute)},
+				forge.Push{Type: "branch_creation", Actor: g.r.Cfg.Current().AgentsLogin, After: reuseHeadA, At: now.Add(-40 * time.Minute)},
+			)
+			g.log.handoff(rid(1), reuseHeadB)
+			g.runs.set(rid(1), "Succeeded")
+			g.log.end(rid(1), "Succeeded", "agent_finished")
+			g.f.SetChecks(12, green("SUCCESS"))
+			g.f.SetFileStats(tc.delta...)
+			g.f.SetChangedFileStats(reuseHeadA, reuseHeadB, tc.delta, tc.deltaErr)
+			g.f.SetCompareFiles("main", reuseHeadA, forge.FilePatch{Path: "pkg/a.go", Status: "modified"})
+
+			tk = g.reconcile(t, "3buqdlot", 2) // the fix run ends, then the gate reads B
+			if tk.Status.Phase != tc.wantPhase || (tc.wantReason != "" && tk.Status.Reason != tc.wantReason) {
+				t.Fatalf("got phase=%s reason=%s decision=%q, want %s %s", tk.Status.Phase, tk.Status.Reason,
+					tk.Status.PullRequest.Decision, tc.wantPhase, tc.wantReason)
+			}
+			if tc.wantDetail != "" {
+				if !strings.Contains(tk.Status.PullRequest.Decision, tc.wantDetail) {
+					t.Fatalf("Decision = %q, want substring %q", tk.Status.PullRequest.Decision, tc.wantDetail)
+				}
+				return
+			}
+			ap = tk.Status.PullRequest.Approval
+			if tk.Status.PullRequest.MergedHow != "approved" || ap == nil || ap.Commit != reuseHeadA || ap.Reused != 1 {
+				t.Fatalf("mergedHow=%s Approval=%+v, want A's approval carried once", tk.Status.PullRequest.MergedHow, ap)
+			}
+			if !strings.Contains(strings.Join(g.metrics.recorded, "\n"), "approval_reuse ci_fix reused") {
+				t.Fatalf("metrics %v missing the ci_fix carry", g.metrics.recorded)
+			}
+		})
+	}
+}
+
+// An approval given while CI is pending binds as at red: the pass waits, and the binding stays.
+func TestApprovalAtPendingCIBinds(t *testing.T) {
+	g, _, approval := reuseRig(t)
+	pending := green("SUCCESS")
+	pending.Runs[1].State, pending.Runs[1].Conclusion = "PENDING", ""
+	g.f.SetChecks(12, pending)
+
+	tk := g.reconcile(t, "3buqdlot", 1)
+	ap := tk.Status.PullRequest.Approval
+	if tk.Status.Phase != v1alpha1.PhaseAwaitingCI || tk.Status.Reason != "ci_pending" {
+		t.Fatalf("got phase=%s reason=%s, want AwaitingCI ci_pending", tk.Status.Phase, tk.Status.Reason)
+	}
+	if ap == nil || ap.Commit != reuseHeadA || ap.ReviewID != approval.ID || ap.BoundAt == nil {
+		t.Fatalf("Approval = %+v, want the approval of %s bound while CI is pending", ap, reuseHeadA)
+	}
+}
+
+// The gate's own rules decide what binds at red: an approval sent before the task's runs ended, or
+// one of another head, or any approval without approvalReuse, binds nothing.
+func TestApprovalAtRedCIBindsOnlyWhatTheGateWouldRead(t *testing.T) {
+	for name, edit := range map[string]func(g *rig, pr *forge.PR){
+		"approved before the runs ended": func(_ *rig, pr *forge.PR) { pr.Reviews[0].At = now.Add(-31 * time.Minute) },
+		"approved another head":          func(_ *rig, pr *forge.PR) { pr.Reviews[0].Commit = reuseHeadB },
+		"not a maintainer":               func(_ *rig, pr *forge.PR) { pr.Reviews[0].Author = "mallory" },
+		"vetoed by another maintainer": func(g *rig, pr *forge.PR) {
+			g.r.Cfg.Current().Repositories[0].Maintainers = []string{"Smana", "octocat"}
+			pr.Reviews = append(pr.Reviews, forge.Review{ID: 88, Author: "octocat", State: "CHANGES_REQUESTED", Commit: reuseHeadA, At: now.Add(-5 * time.Minute)})
+		},
+		"approvalReuse off": func(g *rig, _ *forge.PR) { g.r.Cfg.Current().Repositories[0].Merge.ApprovalReuse = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, _, approval := reuseRig(t)
+			pr := gatePR(reuseHeadA, rid(0))
+			pr.Reviews = []forge.Review{approval}
+			edit(g, &pr)
+			g.f.SetPR(pr)
+			red := green("SUCCESS")
+			red.Runs[1].State, red.Runs[1].Conclusion = "FAILURE", "FAILURE"
+			g.f.SetChecks(12, red)
+
+			tk := g.reconcile(t, "3buqdlot", 1)
+			if ap := tk.Status.PullRequest.Approval; ap != nil && ap.BoundAt != nil {
+				t.Fatalf("Approval = %+v, want nothing bound", ap)
+			}
+		})
+	}
+}
