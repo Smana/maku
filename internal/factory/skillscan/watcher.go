@@ -592,6 +592,11 @@ func (h *head) collect(ctx context.Context, dirs []string) (map[string][]byte, m
 	}
 	in := map[string][]byte{}
 	lint := map[string][]skilllint.Note{}
+	atHead := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		atHead[e.Path] = true
+	}
+	inRepo := func(p string) bool { return atHead[p] } // a cited script may be the repository's
 	for _, name := range dirs {
 		prefix := skills.Dir + "/" + name + "/"
 		var paths []string
@@ -628,7 +633,7 @@ func (h *head) collect(ctx context.Context, dirs []string) (map[string][]byte, m
 			in[name+"/"+rel] = fc.Bytes
 		}
 		if len(files) > 0 {
-			lint[name] = skilllint.Lint(files)
+			lint[name] = skilllint.Lint(files, inRepo)
 		}
 	}
 	return in, lint, nil

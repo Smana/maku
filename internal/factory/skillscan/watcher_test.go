@@ -1161,3 +1161,23 @@ func TestWatcherLogsAnOpenPullRequestListAtItsBound(t *testing.T) {
 		t.Fatalf("the bound is not logged:\n%s", buf.String())
 	}
 }
+
+// headlamp#138: a skill citing a repository-root script (scripts/checksum.sh) is not told the
+// script is missing; one the head has nowhere is, once.
+func TestWatcherLintFindsRepositoryScripts(t *testing.T) {
+	r := newWatcherRig(t)
+	md := strings.Replace(skillMD, "Body.", "Run `scripts/checksum.sh`, then `scripts/gone.sh` and `./scripts/gone.sh`.", 1)
+	r.skill(headA, "chart-bump", map[string]string{"SKILL.md": md})
+	r.f.trees[headA] = append(r.f.trees[headA], forge.TreeEntry{Path: "scripts/checksum.sh", Mode: "100755", Type: "blob", Size: 10})
+	r.pass(t)
+	if len(r.f.posted) != 1 {
+		t.Fatalf("%d comments, want 1", len(r.f.posted))
+	}
+	c := r.f.posted[0]
+	if strings.Contains(c, "checksum.sh") {
+		t.Errorf("a repository script is flagged:\n%s", c)
+	}
+	if n := strings.Count(c, "scripts/gone.sh"); n != 1 {
+		t.Errorf("the missing script is named %d times, want once:\n%s", n, c)
+	}
+}

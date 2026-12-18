@@ -46,7 +46,7 @@ The lint informs and never holds a pull request. Its rules, by the name each not
 | `description_short` | description is under 40 bytes |
 | `description_when` | description does not say when to use the skill: it has neither "use when", "use for" nor "use to", nor a clause opening on "when", "before", "after", "whenever" or "if" followed by a word ("…before opening a pull request…") |
 | `body_size` | `SKILL.md` is over 500 lines or near its size limit |
-| `script_missing` | `SKILL.md` cites a file the directory does not have |
+| `script_missing` | `SKILL.md` cites a file that is neither in the skill directory nor at that path from the repository root (one note per file) |
 | `network_call` | script makes a network call |
 
 ## Repository setup
