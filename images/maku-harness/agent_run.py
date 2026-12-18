@@ -123,6 +123,7 @@ WRAP_UP_SHARE = 0.8
 WRAP_UP = ("You have used %d%% of this run's budget. Wrap up now: commit, push and open the pull request with what "
            "works, and say in it what is left. The run stops when its budget is spent.")
 END_BUDGET_RUN = "budget-run"
+WRAP_UP_NOTE = "wrap_up"  # the room note that says the wrap-up went, a ProgressNotes notice
 
 
 class BudgetSpent(Exception):
@@ -648,6 +649,7 @@ class ProgressNotes:
         # note nest under it (cloud-native-ref#2283). None when tracing is off.
         self.start_span, self.traceparent = start_span, None
         self.seen, self.pending, self.sent = set(), [], 0
+        self.notices = {}
         self.calls = {}
         self.last = None
         self.failures = 0
@@ -676,8 +678,19 @@ class ProgressNotes:
                 self.seen.add(name)
                 self.pending.append(name)
 
+    def notice(self, name: str, text: str) -> None:
+        """A harness fact other than a milestone, such as the budget's wrap-up: noted once, ahead of any
+        milestone still waiting. The text is the harness's own: nothing the agent wrote."""
+        if name in self.seen:
+            return
+        self.seen.add(name)
+        self.notices[name] = text
+        self.pending.insert(0, name)
+
     def text(self, name: str) -> str:
         lead = "(resumed) " if self.resumed and not self.sent else ""
+        if name in self.notices:
+            return "%sHarness (%s): %s" % (lead, self.role, self.notices[name])
         return "%sHarness (%s): the agent %s" % (lead, self.role, MILESTONES[name])
 
     def flush(self) -> None:
@@ -1677,6 +1690,7 @@ class StepLog:
         cache_read = usage.get("cache_read_tokens") or 0
         if self.budget is not None:
             self.budget.add(int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0), int(cache_read))
+            self.wrap_up()
         miss = miss_kind(self.responses, cache_read, self.after_condensation,
                          self.start_resumed and self.responses == 1)
         self.after_condensation = False
@@ -1696,16 +1710,34 @@ class StepLog:
         cache = usage.get("cache") if isinstance(usage.get("cache"), dict) else {}
         read = int(cache.get("read") or 0)
         self.budget.add(int(usage.get("input") or 0) + read, int(usage.get("output") or 0) + int(usage.get("reasoning") or 0), read)
+        self.wrap_up()
 
     def budget_count(self) -> None:
         """D12: one wrap-up message at WRAP_UP_SHARE of the binding cap, then the harness's own stop at it."""
+        self.wrap_up()
         share = self.budget.share()
-        if share >= WRAP_UP_SHARE and not self.budget.warned:
-            self.budget.warned = True
-            nudge(self.cid, WRAP_UP % int(share * 100), self.driver)
-            print("agent-run: wrap-up sent at %d%% of the run's budget" % int(share * 100), flush=True)
         if share >= 1:
             raise BudgetSpent(share)
+
+    def wrap_up(self) -> None:
+        """D12's one wrap-up, read after each response's usage rather than once per poll, whose several
+        responses could carry the share past the cap unseen. It goes to the agent and, as a harness
+        note, to the room, where a person sees it. A first reading already at the cap sends none: the
+        harness stops at once, so the agent could not act on it, and the stop's own note says so."""
+        share = self.budget.share()
+        if share < WRAP_UP_SHARE or self.budget.warned:
+            return
+        self.budget.warned = True
+        pct = int(share * 100)
+        if share >= 1:
+            print("agent-run: no wrap-up: the first reading past %d%% was %d%%, past the cap"
+                  % (int(WRAP_UP_SHARE * 100), pct), flush=True)
+            return
+        nudge(self.cid, WRAP_UP % pct, self.driver)
+        print("agent-run: wrap-up sent at %d%% of the run's budget" % pct, flush=True)
+        if self.notes:
+            self.notes.notice(WRAP_UP_NOTE, "the agent was told to wrap up at %d%% of the run's budget." % pct)
+            self.notes.flush()
 
     def describe(self, event: dict) -> str | None:
         kind = event.get("kind")

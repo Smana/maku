@@ -25,7 +25,7 @@ flowchart LR
 
 | Limit | Set by | When it fires |
 |---|---|---|
-| Run | The tier's `runUSD` (or the workflow card's ceiling) | The harness warns the agent once at 80 % to wrap up, then stops at 100 % and saves its work on the task branch; the meter revokes a run that overshoots anyway |
+| Run | The tier's `runUSD` (or the workflow card's ceiling) | The harness warns the agent once at 80 % to wrap up, and notes it in the room (`Harness (implementer): the agent was told to wrap up at 84% of the run's budget.`), then stops at 100 % and saves its work on the task branch. A usage reading that jumps past the cap gets no warning, only the stop. The meter revokes a run that overshoots anyway |
 | Task | The tier's `taskUSD`, or `maxCostUSD` | No new run starts unless a whole run fits in what is left (`budget-task`) |
 | Split family | `split.familyMicroUSD` | The parent and its parts together (`budget-family`) |
 | Person | `budgets.perPerson.dailyUSD` with `perPerson.enabled` | The person who caused a run, per UTC day (`budget-person`) |
