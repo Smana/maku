@@ -3,7 +3,7 @@ title: "6. When the factory needs you"
 linkTitle: "6. When it needs you"
 weight: 60
 diataxis: how-to
-description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, answering the scoper's question from Slack or your coding agent, a split, a failed check, a recovery, a hold, a coordination plan."
+description: "Every kind of need, what to do for each and where: an approval in the room or Slack, a merge or review on GitHub, a question, a plan or a split to decide, a failed check, a recovery, a hold, a coordination plan."
 aliases:
   - /docs/guide/when-the-factory-needs-you/
 ---
@@ -12,18 +12,21 @@ By the end of this chapter you will know what to do each time a task stops and w
 
 ## Every kind of need {#kinds}
 
-| Need | Where you answer | Room button |
+| Need | Where you answer | In the room |
 |---|---|---|
-| [Plan confirmation](#split): proposed split | Issue: `/factory split` or `/factory retry` | No |
-| [Approval](#approval): agent asks first | Room page card (or Slack for `forge.push`) | **Yes** |
-| [Question](#scoper-question): scoper asks | Reply in Slack and confirm, or `answer` in your coding agent | No |
-| [Merge](#hand-off) or [review](#review) | GitHub: review or approve the current head | No |
-| [Failed check](#failed-check) or [recovery](#recovery) | GitHub re-run, Slack `retry`, or issue `/factory retry` | Close only |
-| [Hold](#hold) or [coordination](#coordination) | Room controls (**Driver**) or coordination panel | **Yes** |
+| [Approval](#approval): an agent asks first | The room's card (or Slack, for a `forge.push`) | **approve** / **deny** |
+| [Question](#scoper-question): the scoper asks | Your coding agent's `answer`, the Slack thread, `maku answer`, or the room's card | Yes, where room acts are on |
+| [Plan](#split): a plan-first task's plan | `/factory plan approve\|revise\|split`, `maku plan …`, Slack's plan card, or the room | Yes, where room acts are on |
+| [Split](#split): a proposed split | `/factory split` or `/factory retry`, `maku split accept\|decline`, Slack's split card | No |
+| [Merge](#hand-off) or [review](#review) | GitHub: review or approve the current head, or `maku approve` | Link to GitHub |
+| [Failed check](#failed-check) or [recovery](#recovery) | GitHub re-run, `/factory retry [deeper]`, `maku retry`, Slack, or the room | **Retry**, **Run again deeper** |
+| [Hold](#hold) or [coordination](#coordination) | The room's **Session › Driver**, or its coordination panel | Yes |
 
-### Why most needs have no button in the room {#why-no-button}
+### Why merges have no button in the room {#why-no-button}
 
-GitHub is the authority for merges and reviews, so the room links you there. In your coding agent, `start` and `answer` open a form before your own `gh` writes anything; in Slack every action sits behind a confirmation button checked against your linked GitHub rights.
+GitHub is the authority for merges and reviews, so the room links you there. Everywhere else a write
+sits behind a confirmation you answer yourself: a form in your coding agent, a ten-minute card in
+Slack, a second press in the room, each checked against your GitHub rights.
 
 ## One list, wherever you look {#one-list}
 
@@ -31,39 +34,56 @@ Every surface lists what needs you in the same order: deadlines first, then by t
 
 | Where | Covers |
 |---|---|
-| `maku needs` and `/maku inbox` (`inbox`) | Every task you can read |
-| The room page's **Needs you** panel | That task |
-| A Slack thread (`needs me`) | That thread's task |
+| `maku needs`, `/maku inbox`, Slack `inbox` and App Home | Every task you can read |
+| The room list's **Needs me** filter | Every room you can read |
+| The room page's **Needs you** cards | That task |
+| A Slack thread's `needs me` | That thread's task |
 
-See [Chapter 8]({{< relref "/docs/use/interfaces/cli.md#come-back" >}}) for returning after time away.
+`maku needs` remembers your last call, so after time away it shows only what moved.
 
 ## An agent asks for approval {#approval}
 
-An agent that asks before pushing, opening a pull request, calling a write tool, running a flagged command, or reaching an external host raises a card in **Needs you** with **approve** and **deny** (subject to four-eyes when enabled).
-
-A `forge.push` approval also posts a card in the Slack thread ([Slack flows]({{< relref "/docs/reference/slack.md#flows" >}})); every other approval class stays on the room page.
+An agent that asks before pushing to a protected path, opening a pull request, calling a write
+tool, running a flagged command or reaching a new host raises a **Needs you** card with **approve**
+and **deny**. Read its `details`, not the agent's prose. Under four-eyes, whoever prompted the turn
+(steering included) cannot approve it. An unanswered request denies itself after 30 minutes
+(attended) or 4 hours (unattended). A `forge.push` approval also posts a card in the Slack thread;
+every other kind stays on the room page.
 
 ## Merge and review on GitHub {#hand-off}
 
 <span id="approve-the-commit-you-read"></span><span id="review"></span>
 
-Review the pull request on GitHub. Approve the current commit to merge it ([chapter 7]({{< relref "/docs/use/workflow/merging.md#approve-the-exact-head" >}})); **Request changes** starts a revision run.
+Review the pull request on GitHub. Approve the current commit to merge it, from GitHub or with
+`maku approve <room>` ([chapter 7]({{< relref "/docs/use/workflow/merging.md#approve-the-exact-head" >}}));
+**Request changes** starts a revision run.
 
 ## The scoper asks a question {#scoper-question}
 
-When an issue leaves something ambiguous, the scoper posts one question with its recommended assumption and pauses the task (`factory/needs-author`):
+When an issue leaves something ambiguous, the scoper posts one question with its recommended
+assumption and pauses the task (`factory/needs-author`):
 
-- **From your coding agent:** call `answer`. It shows the question, recommendation, and issue diff in a form, writes your decision to `## Decisions` with your `gh`, and restarts the task when you maintain the repository (otherwise it names who can).
-- **From the Slack thread:** reply in the thread and press **Confirm** ([Slack flows]({{< relref "/docs/reference/slack.md#flows" >}})). A maintainer's answer writes the record and restarts the task; the issue author's answer is recorded and a maintainer restarts it.
-- **To proceed on the assumption instead:** type `retry` in Slack or comment `/factory retry` on the issue.
+- **From your coding agent:** call `answer`. A form shows the question, the recommendation and the
+  issue's change; your decision goes into `## Decisions`, and the task restarts when you maintain the
+  repository (otherwise it names who can).
+- **From the Slack thread:** reply in the thread and press **Answer**. A maintainer's answer
+  restarts the task; the issue author's is recorded and a maintainer restarts it.
+- **From a terminal:** `maku answer <task> "<one line>"`.
+- **To proceed on the assumption instead:** `/factory retry` on the issue, or `retry` in Slack.
 
-## Splits, failed checks, recovery, holds, and coordination {#split}
+## Plans, splits, failed checks, recovery, holds and coordination {#split}
 
 <span id="failed-check"></span><span id="recovery"></span><span id="hold"></span><span id="coordination"></span>
 
-- **Split (`factory/split-proposed`):** comment `/factory split` to accept, or `/factory retry` to run as one task.
-- **Failed check or recovery (`budget-task`, `resumes_exhausted`, reverted merge):** re-run a flaky check on GitHub, or retry from Slack (`retry`) or the issue (`/factory retry`).
-- **Hold:** return the room's driver token under **Driver** so runs can resume.
-- **Coordination:** confirm and authorize two-repository plans in the room's coordination panel ([chapter 9]({{< relref "/docs/use/repositories/multi-repository.md" >}})).
+- **Plan (`plan_review`):** approve it, revise it once with a comment, or split it
+  ([Plan first]({{< relref "/docs/use/workflow/plans-and-splits.md#plan-first" >}})).
+- **Split (`factory/split-proposed`):** `/factory split` to accept, charged to you, or `/factory
+  retry` to run it as one task ([Splits]({{< relref "/docs/use/workflow/plans-and-splits.md#splits" >}})).
+- **Failed check or recovery** (`budget-task`, `stalled`, `not_met`, a reverted merge): re-run a
+  flaky check on GitHub, or retry. `/factory retry deeper` (or **Run again deeper**) retries one
+  workflow up ([chapter 8]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}})).
+- **Hold:** give the room's driver token back under **Session › Driver** so runs can resume.
+- **Coordination:** confirm and authorize two-repository plans in the room's coordination panel
+  ([Work across repositories]({{< relref "/docs/use/repositories/multi-repository.md" >}})).
 
 **Next:** [chapter 7]({{< relref "/docs/use/workflow/merging.md" >}}) explains why a pull request comes to you.

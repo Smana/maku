@@ -2,14 +2,14 @@
 title: "Opt-in OpenCode harness"
 linkTitle: "OpenCode harness"
 weight: 40
-description: "Maku supports OpenCode 2.4.1 as an opt-in second harness alongside OpenHands. OpenHands remains the default everywhere until an operator opts a run, task, cohort, or factory."
+description: "Run tasks on OpenCode instead of OpenHands: how a run's harness is chosen (label, cohort, factory default), what the OpenCode image carries, its limits, and how to go back."
 diataxis: how-to
 aliases:
   - /docs/opencode-harness/
   - /docs/concepts/opencode-harness/
 ---
 
-Maku supports OpenCode 2.4.1 as an opt-in second harness alongside OpenHands. **OpenHands remains the default everywhere** until an operator opts a run, task, cohort, or factory into OpenCode.
+Maku runs its agents on one of two harnesses: OpenHands or OpenCode. **OpenHands is the built-in default**; an operator opts a factory, a cohort or a task into OpenCode, and a maintainer can pick one per issue with a label. A factory that sets `defaults.harness: opencode` (the reference install does) runs every task on OpenCode unless something below says otherwise.
 
 ## Enable the OpenCode runner image
 
@@ -62,7 +62,7 @@ Selection follows a strict precedence and is frozen onto `Task.status.profile` a
 
 Integration-only (no-model) verification tasks are always pinned to `openhands`.
 
-A run whose model is a Vertex alias (`gemini-standard`, `gemini-light`) never runs on OpenCode: Vertex refuses OpenCode's tool schemas through the gateway ([#798](https://github.com/Smana/maku/issues/798)). Whatever chose OpenCode (the default, `evaluation.treatmentHarness` or a `harness:opencode` label), the task runs on OpenHands from that run on. `Task.status.profile` records `harness: openhands, harnessSource: model`, and the issue gets one comment: "OpenCode can't use `<alias>` yet (#798); this task runs on OpenHands."
+A run whose model is a Vertex alias (`gemini-standard`, `gemini-light`) never runs on OpenCode: Vertex refuses OpenCode's tool schemas through the gateway. Whatever chose OpenCode (the default, `evaluation.treatmentHarness` or a `harness:opencode` label), the task runs on OpenHands from that run on. `Task.status.profile` records `harness: openhands, harnessSource: model`, and the issue gets one comment saying OpenCode cannot use that alias yet, so the task runs on OpenHands.
 
 ## Rescuing an escalated OpenCode task onto OpenHands
 
@@ -96,7 +96,7 @@ To stop new OpenCode runs immediately:
 
 ## Offline parity verification
 
-Run the full offline suite against the real pinned OpenCode 2.4.1 binary:
+Run the full offline suite against the real pinned OpenCode binary:
 
 ```bash
 # Image unit and real-server suites

@@ -1,6 +1,6 @@
 ---
-title: "9. Work across repositories"
-linkTitle: "9. Across repositories"
+title: "Work across repositories"
+linkTitle: "Across repositories"
 weight: 50
 diataxis: how-to
 description: "Plan one change that spans two repositories: what a coordination plan holds, how it runs, and what plan mode does."
@@ -8,7 +8,7 @@ aliases:
   - /docs/guide/multi-repository/
 ---
 
-By the end of this chapter you will know how the factory treats one change across two repositories, and what you can do with a coordination plan.
+By the end of this page you will know how the factory treats one change across two repositories, and what you can do with a coordination plan.
 
 A task never spans two repositories: each has its own maintainers, branch rules, and merge gate. A change that needs both, such as a new field in a library and the service that reads it, becomes a **coordination**: a family of ordinary tasks, one per repository, held together by a plan.
 
@@ -65,4 +65,4 @@ maku coordination checkout <parent>
 
 There is no automatic rollback across repositories. If a child's merge must be undone, revert it in its own repository, as for any task ([chapter 7]({{< relref "/docs/use/workflow/merging.md#revert" >}})).
 
-**Next:** [chapter 10]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}) covers what to do when something goes wrong.
+**Next:** to follow a feature that spans many issues rather than one change across two repositories, [group it in a project]({{< relref "/docs/use/repositories/projects.md" >}}).

@@ -10,7 +10,7 @@ aliases:
 
 By the end of this chapter you will have what you need, and know whom to ask for each piece.
 
-It is a one-time set-up. To hand over a task from GitHub you need only the first item; the other four let you watch it in its room, and Slack and your coding agent need them too. If you do not know your platform team, ask whoever told you about the factory.
+It is a one-time set-up. To hand over a task from GitHub you need only the first item; the other four let you watch it in its room, and Slack, the web UI and your coding agent need them too. If you do not know your platform team, ask whoever told you about the factory.
 
 ## The five things {#five-things}
 
@@ -30,8 +30,9 @@ Open the room list. You should see your repositories' rooms, or an empty list wi
 
 Two more, for the path you choose in [chapter 3]({{< relref "/docs/use/workflow/your-first-task.md" >}}):
 
-- **Slack:** mention `@factory link` once in a channel the app serves, and confirm the page it sends you.
-- **Your coding agent:** install `maku`, then run `maku setup <client>` and `maku doctor` ([chapter 8]({{< relref "/docs/use/interfaces/cli.md#from-a-terminal-maku" >}})).
+- **Slack:** mention `@maku link` once in a channel the App serves (or send `link` in a DM), and confirm the page it sends you.
+- **Your coding agent:** install `maku`, then run `maku setup <client>`: it connects the agent and ends with `maku doctor` ([Coding agents]({{< relref "/docs/use/interfaces/coding-agents.md#connect" >}})).
+- **The web UI's New task:** nothing more; starting a task there needs maintainer rights, or write access where your platform allows it.
 
 Before the agents can test their work on your repository, it needs three small files: [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}).
 

@@ -1,7 +1,7 @@
 ---
 title: "Upkeep routines"
 weight: 20
-description: "Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers, and knowledge-base gaps."
+description: "Upkeep routines run recurring repository maintenance on a schedule, on a red default branch or on a RunLore finding: broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers and knowledge-base gaps."
 diataxis: how-to
 aliases:
   - /docs/upkeep-routines/
@@ -9,23 +9,66 @@ aliases:
   - /docs/guide/upkeep-routines/
 ---
 
-Upkeep routines run recurring repository maintenance — broken links, failing Renovate pull requests, documentation drift, unreachable code, flaky tests, duplicated helpers, and knowledge-base gaps — inside hard spend, open pull-request, and yield boundaries.
+Upkeep routines run recurring repository maintenance (broken links, failing Renovate pull requests,
+documentation drift, unreachable code, flaky tests, duplicated helpers, knowledge-base gaps) inside
+hard spend, open pull-request and yield bounds.
 
-Every routine stays inert until you explicitly bind it on a `Repository` under `spec.routines[]`. Upkeep never auto-merges on its own: automatic merges still require a `live` [merge policy]({{< relref "/docs/use/automation/merge-policies.md" >}}).
+Every routine stays inert until a repository binds it under `spec.routines[]`. Upkeep never merges on
+its own: an automatic merge still needs a `live` [merge policy]({{< relref "/docs/use/automation/merge-policies.md" >}}).
 
-## How routines stay bounded
+## What starts a run {#triggers}
 
-| Guardrail | Behavior |
+```mermaid
+flowchart LR
+  cron["cron<br/>schedule"] --> guard
+  red["on: defaultBranchRed<br/>named checks red"] --> guard
+  lore["on: runlore<br/>matching finding"] --> guard
+  manual["Run now<br/>or maku routine run"] --> guard
+  guard{"Guardrails<br/>pause, breaker, open PRs,<br/>cooldown, upkeep budget"} -- "skip: reason recorded" --> hist["Run history"]
+  guard -- "pass" --> probe{"Probe<br/>finds work?"}
+  probe -- "no" --> hist
+  probe -- "yes" --> task["Task in its mode:<br/>propose, draft or pr"]
+```
+
+A binding takes a `cron` schedule, up to four `on:` triggers, or both:
+
+```yaml
+# Repository acme/platform
+routines:
+  - name: renovate-red
+    mode: draft
+    cron: "0 6 * * 1"            # Mondays, 06:00 UTC
+  - name: flaky-tests
+    mode: pr
+    probeWorkflow: ci.yaml
+    on:
+      - defaultBranchRed: {checks: [test], consecutive: 2}
+      - runlore: {alerts: ['^KubePodCrashLooping$'], minConfidence: 0.7}
+```
+
+| Trigger | Fires when | Limits |
+|---|---|---|
+| `cron` | The schedule comes round (UTC) | — |
+| `on: defaultBranchRed` | The named checks fail on `consecutive` distinct default-branch heads | `checks`: up to 32, default the repository's `merge.verifyChecks`; `consecutive`: 1 to 3, default 1. A red head the post-merge monitor already handles is skipped (`monitor_owns`): the revert path owns it |
+| `on: runlore` | A RunLore finding's alert name matches one of `alerts` (RE2) at `minConfidence` or more | `alerts`: 1 to 8; the first matching binding takes the finding, else the usual RunLore intake does |
+| **Run now** | A maintainer presses it, or runs `maku routine run` | `--mode` overrides the delivery mode for that run |
+
+## How routines stay bounded {#how-routines-stay-bounded}
+
+Every run, scheduled, triggered or manual, passes the same guardrails, and a skipped slot records its
+reason in the routine's history.
+
+| Guardrail | Behaviour |
 |---|---|
-| **Explicit opt-in** | Unbound `Routine` definitions never schedule or trigger runs |
-| **Isolated upkeep budget** | Charged against `budgets.upkeepDailyUSD` (independent of human and interactive budgets) |
-| **Open PR cap and cooldown** | Skips a slot when `maxOpenPRs` is reached or inside `cooldown` (`open_cap`, `cooldown`) |
-| **Zero-token probes** | `dead-links`, `renovate-red`, `actions-findings`, and `issues` probes check deterministically before spending model tokens |
-| **Progressive delivery modes** | Start in `propose` (read-only issue) or `draft` (draft PR) before graduating to `pr` |
-| **Yield breaker** | Trips `half_open` or `paused` when consecutive closes/failures cross thresholds or rolling merge rate drops |
-| **Ceilings on `Routine`** | A `Repository` binding can only tighten `maxOpenPRs`, `maxCostUSD`, `cooldown`, `egress`, and breaker bounds — widening is refused |
+| **Explicit opt-in** | An unbound `Routine` never runs |
+| **Upkeep budget** | Charged to `budgets.upkeepDailyUSD`, apart from people's budgets |
+| **Open pull requests and cooldown** | Skips while `maxOpenPRs` (1 to 5) are open (`open_cap`) or inside `cooldown` (`cooldown`) |
+| **Zero-token probes** | `dead-links`, `renovate-red`, `actions-findings` and `issues` look for work deterministically before any model is called |
+| **Delivery modes** | `propose` (a read-only issue), `draft` (a draft pull request), `pr`, or `disabled`. Start low and graduate |
+| **Yield breaker** | Pauses the routine after 3 closed or 3 failed runs in a row, or when the merge rate over the last 10 runs (5 at least) falls under 25 %. A maintainer's **Resume** clears it; a changed prompt or skill earns it a trial run (`half_open`), and a merge resets it |
+| **Ceilings** | A binding can only tighten the `Routine`'s `maxOpenPRs`, `maxCostUSD`, `cooldown`, `egress` and breaker; widening is refused |
 
-## Starter catalog
+## Starter catalog {#starter-catalog}
 
 The `agent-factory` Helm chart installs seven starter `Routine` objects in the factory's namespace (`routines.catalog.enabled: true`, labelled `maku.ogenki.io/catalog`):
 
@@ -39,7 +82,7 @@ The `agent-factory` Helm chart installs seven starter `Routine` objects in the f
 | `dup-unifier` | `none` | `standard` | 1 open PR · $2/run · 24h | — |
 | `kb-gaps` | `issues` | `standard` | 1 open PR · $2/run · 24h | — |
 
-### Adding a custom routine
+### Adding a custom routine {#adding-a-custom-routine}
 
 Apply any `Routine` (`maku.ogenki.io/v1alpha1`) custom resource in the factory's namespace. It appears immediately in `/routines/catalog` labelled `custom`:
 
@@ -76,7 +119,7 @@ spec:
 
 To replace a shipped catalog routine with your own manifest, add its name to `routines.catalog.exclude` in the chart values.
 
-## Drafting knowledge-base entries from gap issues
+## Drafting knowledge-base entries from gap issues {#drafting-knowledge-base-entries-from-gap-issues}
 
 The `kb-gaps` routine turns the `knowledge-gap` issues RunLore files into one drafted entry per run. Its `issues` probe lists the bound repository's open issues that `probeAuthor` (`runlore[bot]`) opened and whose title starts with `probeTitlePrefix` (`knowledge-gap: `), and takes the oldest one still open as a gap. The text after the prefix is the gap's resource, such as `apps/image-gallery`. The probe skips an issue when:
 
@@ -114,32 +157,23 @@ routines:
 
 `maxModifiedLines: 90` ranks it stricter than the catalog's `docs` policy (100 lines), so it decides these pull requests. Nothing in a diff proves an entry is new rather than an edit: the maintainer's review and merge do, and `evidence: standard` asks for 20 agreed decisions before a promotion.
 
-## Managing routines in the Web UI
+## Manage routines {#manage}
 
-### Overview (`/routines`)
+<span id="managing-routines-in-the-web-ui"></span><span id="cli-prompts-and-slack"></span>
 
-Monitor every bound routine across repositories you can read on GitHub. Cards sort attention items (`paused`, `half-open`) first and show 14-day outcome sparklines, rolling merge rate, `$/merged`, open PR count, and next UTC run. Maintainers with write access can override the mode and click **Run now**, **Pause**, **Resume**, or **Configure**.
+| You want | Web UI | Terminal |
+|---|---|---|
+| See every bound routine | **Routines** ([guide]({{< relref "/docs/use/automation/routines-web-ui.md" >}})) | `maku routine list` |
+| One routine's figures, runs and skips | The routine's page | `maku routine status <routine> --repo owner/name`, `maku routine history …` |
+| Run it now | **Run now** | `maku routine run <routine> --repo owner/name [--mode propose\|draft\|pr]` |
+| Pause or resume it | **Pause**, **Resume** | `maku routine pause\|resume <routine> --repo owner/name` |
+| Bind or tune it | **Configure** | Edit the `Repository`; `maku config export --routines` writes UI-saved bindings back as YAML |
 
-{{< themed-img light="/images/web-ui/routines-overview-1280-light.png" dark="/images/web-ui/routines-overview-1280-dark.png" width="1280" height="820" alt="Routines overview showing three bound routines with 14-day outcome sparklines, merge rate, cost per merged PR, open PR counts, breaker badges, and Run now, Pause, and Configure controls" >}}
+**Tailor the instructions** without editing cluster objects: commit
+`.github/agent-factory/upkeep/<routine>.md` on the default branch (`repoPrompt: true`), or point
+`skill:` at `.agents/skills/<skill>/SKILL.md`. `maku repo lint` checks the prompt before you push it.
+Your Slack App can route proposals, breaker trips and a weekly digest to an upkeep channel
+([Slack reference]({{< relref "/docs/reference/slack.md#upkeep-channel-and-weekly-scorecard" >}})).
 
-### Routine catalog (`/routines/catalog`)
-
-Browse shipped (`catalog`) and cluster-authored (`custom`) `Routine` definitions, pick a target repository, inspect ceilings and active consumers, and click **Enable on repository →** or **Configure on repository →**.
-
-{{< themed-img light="/images/web-ui/routines-catalog-1280-light.png" dark="/images/web-ui/routines-catalog-1280-dark.png" width="1280" height="1512" alt="The starter routine catalog, listing each routine with its probe type, workflow, ceilings, breaker rules, active consumers, and a target repository selector" >}}
-
-### Guided configurator (`/routines/<owner>/<repo>/<name>/edit`)
-
-Configure delivery mode (`propose`, `draft`, `pr`, `disabled`), pick a UTC cron schedule with live local and UTC previews of the next three runs, adjust bounds inside the `Routine` ceilings, and author a repository prompt (`.github/agent-factory/upkeep/<routine>.md`) with live validation (`<= 4096` bytes, `<= 5` `## ` sections, a `## Verify` checklist, and no control or invisible characters).
-
-Click **Check & Generate YAML** to validate against the factory and copy or download `repository-<name>.yaml` for GitOps. When `routines.uiWrite: true` is enabled on the factory, **Save to cluster** persists UI-managed bindings into ConfigMap `agent-factory-routine-bindings`; GitOps-defined bindings stay read-only in the cluster (`409 defined_twice`).
-
-{{< themed-img light="/images/web-ui/routines-configurator-1280-light.png" dark="/images/web-ui/routines-configurator-1280-dark.png" width="1280" height="2494" alt="Guided Routine Configurator showing delivery mode cards, UTC cron schedule with next three runs preview, bounds and parameters, split-view prompt editor, and Check and Generate YAML action" >}}
-
-## CLI, prompts, and Slack
-
-- **CLI:** run `maku routine list`, `maku routine run <owner/name> <routine> [--mode propose|draft|pr] [--dry-run]`, `maku routine pause|resume <owner/name> <routine>`, and `maku config export --routines` to export UI-stored bindings back to GitOps manifests ([CLI reference]({{< relref "/docs/use/interfaces/cli.md" >}})).
-- **Repository prompts and skills:** commit `.github/agent-factory/upkeep/<routine>.md` on the default branch (`repoPrompt: true`) or point `skill:` at `.agents/skills/<skill>/SKILL.md` to tailor instructions without editing cluster manifests.
-- **Slack upkeep channel and weekly digest:** configure `upkeepChannel` on [maku-slack]({{< relref "/docs/use/interfaces/slack.md" >}}) to route routine proposals, breaker trips, and weekly summaries (`GET /api/routines/digest`) to a dedicated channel.
-
-Full field schemas, skip codes, and API contracts live in [The factory]({{< relref "/docs/concepts/factory.md#upkeep-routines" >}}), [Web UI reference]({{< relref "/docs/reference/web-ui-settings.md#routines" >}}), and [API reference]({{< relref "/docs/reference/api.md" >}}).
+Every field, skip code and route: [The factory › Upkeep routines]({{< relref "/docs/concepts/factory.md#upkeep-routines" >}})
+and the [API reference]({{< relref "/docs/reference/api.md" >}}).

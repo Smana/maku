@@ -73,18 +73,23 @@ repository lessons.
 | `unavailable` | the default branch's skills could not be read; the run starts without skills |
 
 These messages carry names, the commit and refusal codes only. Loaded `SKILL.md` text appears in
-the run's tool transcript: redacted, visible to room viewers and purged with the room. Pull
-requests carry `Agent-Skills: <name>@<short commit>` for loaded skills (omitted when none loaded),
-and `summary/v1` carries each run's offered and loaded skills under `skills` (visible in the room
-summary, `maku status --json`, and the `task` and `room` MCP tools). Reviewer briefs list the
-implementer's loaded skills as data and instruct the reviewer to run only skills offered to it.
+the run's tool transcript: redacted, visible to room viewers and purged with the room.
 
-## See and stop run skills
+Where else you see which skills a run used:
+
+| Where | Shows |
+|---|---|
+| The room's **Run setup** | Each run's offered and loaded skills, with **Stop offering** for writers |
+| The pull request | `Agent-Skills: <name>@<short commit>` for each loaded skill (none when nothing loaded) |
+| `maku status --json`, the `task` tool | `skills`: each run's offered and loaded skills |
+| The reviewer's brief | The implementer's loaded skills, as data, with the rule to run only skills offered to the reviewer |
+
+## See and stop run skills {#see-and-stop-run-skills}
 
 Open **Learning**, choose the repository, then **Skills**. Each skill on the default branch with
 `maku-roles` lists:
 
-{{< themed-img light="/images/web-ui/skills-1280-light.png" dark="/images/web-ui/skills-1280-dark.png" width="1280" height="1880" alt="Learning Skills tab showing Recommended skill cards above offered, stopped, and never-loaded run skills with 30-day outcome counts" >}}
+{{< themed-img light="/images/web-ui/skills-1280-light.png" dark="/images/web-ui/skills-1280-dark.png" width="1280" height="800" alt="The Learning Skills tab for one repository: its one run skill with how many runs were offered it and how many loaded it." >}}
 
 | Shown | Meaning |
 |---|---|
@@ -101,7 +106,7 @@ on it; internal-class rooms are excluded ([the outcome line]({{< relref "/docs/u
 Anyone who can read the repository sees the tab; opening a skill shows its `SKILL.md`, files,
 loaded runs and stop history.
 
-{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1332" alt="Skill detail page showing rendered SKILL.md, metadata strip, offered and loaded counts, supporting files, runs that loaded it, and stop history" >}}
+{{< themed-img light="/images/web-ui/skill-detail-1280-light.png" dark="/images/web-ui/skill-detail-1280-dark.png" width="1280" height="1400" alt="A skill's page: its rendered SKILL.md, metadata, offered and loaded counts, supporting files, the runs that loaded it and its stop history." >}}
 
 To stop a skill, choose **Stop** and enter a reason (up to 500 bytes, redacted before storage).
 Only repository writers can stop or resume a skill. Immediately, no run — including runs already in
@@ -130,7 +135,7 @@ for broker and local-mode configuration.
 
 ## Recommendations and the security scan
 
-The tab opens with recommended places for a skill: see
+Where task history shows a skill would help, the tab opens with a recommendation: see
 [Author, draft and recommend skills]({{< relref "/docs/use/learning/skill-authoring.md" >}}).
 Pull requests changing `.agents/skills/` are scanned: see
 [The skill security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}).

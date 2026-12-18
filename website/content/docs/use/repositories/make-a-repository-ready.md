@@ -32,6 +32,14 @@ Java versions): a tool or artefact the agent tries to download later is refused,
 `mise.toml` and warm caches in `prefetch`. Install-only allow-lists require `kubernetes` network
 mode; in `cilium` mode they are omitted and `prefetch` notes that install hosts are unavailable.
 
+### A bigger pod, or your own image {#runtime}
+
+When the default image or pod is too small, the platform team sets the repository's `runtime` on
+its `Repository` object: `size: small` (the default), `medium` or `large`, and an `image` of your
+own, built `FROM` the harness image and pinned by digest (`registry/name@sha256:…`). The run's
+network stays what the registries above allow. Prefer `mise.toml` for tools: an image is for what
+`mise` cannot install.
+
 ### Services your tests need {#services}
 
 The platform team can add a loopback Postgres or Redis service (`runtime.services`) to a
@@ -54,8 +62,9 @@ golangci-lint = "2.14.0"
 ### `.github/agent-checks.yaml`: what the sandbox runs when an implementer finishes
 
 The fast subset of your CI. The sandbox reads it from the default branch only, so a branch cannot change
-what it is held to. The harness runs the selected steps once when an implementer finishes, hands a failure
-back once in the same pod, publishes the result to the room, and quotes it in the reviewer's brief.
+what it is held to. The harness runs the steps the diff selects once per implementer head, hands a
+failure back once in the same pod, publishes the result to the room and the pull request's Evidence
+comment, and quotes it in the reviewer's brief.
 
 ```yaml
 version: 1
@@ -108,14 +117,37 @@ One ready repository per stack, under [`examples/agent-ready/`](https://github.c
 | [Python](https://github.com/Smana/maku/tree/main/examples/agent-ready/python) | `uv sync`, pytest, ruff | warehouse tests (DuckDB fixtures run instead) | `pypi` |
 | [JVM](https://github.com/Smana/maku/tree/main/examples/agent-ready/jvm) | `./mvnw` resolve, unit tests offline | Testcontainers | `maven` |
 
-## Check it
+## Check it {#check-it}
+
+Lint the factory's files in your checkout before you push them, offline:
 
 ```bash
-maku repo check acme/my-service
+maku repo lint                 # .github/agent-factory.yaml, .github/agent-checks.yaml, steering notes, upkeep prompts
+maku repo lint --base main     # also says what the change does to the factory's behaviour
 ```
+
+It exits `0` when clean, `1` on findings (file, line and fix), `2` on a usage error; `--json` for CI.
+Your editor can check the same files as you type: start each with its JSON Schema.
+
+```yaml
+# yaml-language-server: $schema=https://maku.build/schemas/v1alpha1/agent-checks.schema.json
+version: 1
+```
+
+| File | Schema |
+|---|---|
+| `.github/agent-factory.yaml` | `https://maku.build/schemas/v1alpha1/agent-factory.schema.json` |
+| `.github/agent-checks.yaml` | `https://maku.build/schemas/v1alpha1/agent-checks.schema.json` |
+
+A pull request that changes one of these files also gets a `maku/config` status: red, with a
+comment naming the file and line, when a file no longer parses. Your platform can make it run on
+every head, so a ruleset can require it.
+
+Once merged, ask your platform team to run `maku repo check acme/my-service`:
 
 ```text
 PASS  readiness      .github/agent-checks.yaml, mise.toml and AGENTS.md are on the default branch
 ```
 
 A missing file prints `WARN  readiness      missing on the default branch: …` and the fix for the first one.
+For a repository's cluster access from a run, see [Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}).

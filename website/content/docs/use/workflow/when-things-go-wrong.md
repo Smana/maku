@@ -38,15 +38,9 @@ A failing check reads `FAIL <check>: …` with its fix, and a `warn` line flags 
 
 ## Slack says no {#slack}
 
-| You see | Fix |
-|---|---|
-| `Not proposed: … is not linked to a GitHub account here` | Mention `@factory link`, open the page it sends you, press **Link** |
-| `Not filed: … is not a maintainer of …` | Ask a maintainer of the repository to press **Confirm** |
-| `Not proposed: the planner reads public repositories only` | The work is in a private repository: hand it off from your coding agent or GitHub instead |
-| `Proposal not posted: this plan covers N issues and Slack files one` | One mention per issue, or use your coding agent |
-| No answer at all | The app is not in the channel, or the channel is not served: invite `@factory`, ask your platform team |
-
-Full Slack behaviour and flows live in [Use › Slack]({{< relref "/docs/use/interfaces/slack.md" >}}).
+The App's refusals say what to do: link your account (`@maku link`), ask a maintainer to press
+**Confirm**, or hand off from your coding agent instead. Each one, with its fix:
+[Slack App › When Slack says no]({{< relref "/docs/use/interfaces/slack.md#slack-says-no" >}}).
 
 ## A task looks stuck {#stuck}
 
@@ -61,19 +55,19 @@ The factory answers a `factory/ready` it will not act on with a comment, and rem
 |---|---|
 | `unauthorised_labeller` | The label was not a maintainer's: ask one to apply it |
 | `edited_after_label` | The issue changed after the label: re-apply it |
-| `skill_request_invalid` | The issue's `skill:` line breaks the grammar: fix it and re-apply the label |
-| `skill_request_not_maintainer` | A skill request needs a maintainer's label |
-| `skill_request_unsupported` | Only `skill: generate` and `skill: remove` are acted on |
-| `skill_not_found` | `skill: remove` named a skill not on the default branch: check the Skills tab and re-file |
-| `skill_removal_branch_exists` | Branch `maku/skill-remove-<name>` remains from a closed removal PR: delete the branch and re-file |
-| `skill_removal_off` | Skill removal is not wired on this factory: connect the merger App or factory App with `contents: write` |
-| `skill_path` | On a PR: changes files under `.agents/skills/`: a maintainer reviews it and merges it by hand; an approval does not merge it |
-| `changes_requested` | On a PR: approve the current head again once the agent revised it, or to merge it as it stands |
-| `deadline` | The run hit its time limit: split the issue, or use a workflow with a longer run |
-| `skill_security` | On a PR: the skill security scan reported a high/critical finding or could not run; push a fix or comment `/factory skill-override <40-hex-sha> <why>` ([security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}})) |
 | `task_active` | A task for this issue is still running: wait, or stop it first |
-| `project_umbrella` | Project umbrella: groups sub-issues and never becomes a task. Label a sub-issue instead |
+| `project_umbrella` | The issue is a project's umbrella, which never becomes a task: label a sub-issue instead |
+| `model_unknown`, `model_public_only` | The `model:` label names no gateway alias, or an outside model for internal work: fix the label |
 | `unsanitisable` | The text could not be made safe for an agent: simplify its markup |
+| `skill_request_…` | A `skill:` request broke the grammar, came from a non-maintainer, or asked to `import` (not acted on yet): see [Skill requests]({{< relref "/docs/use/learning/skill-authoring.md" >}}) |
+
+A task can also end without a pull request on purpose:
+
+| Ending | Means |
+|---|---|
+| `no_change` | The default branch already does what the issue asks; the agent's last message says why. Nothing to merge |
+| `issue_closed` | Someone closed the issue before a pull request existed. With a pull request open, the task goes on |
+| `cancelled` | Its owner or a maintainer stopped it (`factory/stop`, **Stop**, `maku cancel`) |
 
 ## The machine went away {#lost-machine}
 
@@ -89,9 +83,16 @@ A model-provider refusal (rate limit, quota, billing, or auth) holds the task an
 
 ## Out of time or money {#caps}
 
-Every run and task has a deadline and spending cap ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}}), [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}})). At 80 % of its budget, the agent is told once to commit, push, and open the pull request. At the cap — or 20 steps after an 80-step no-commit warning — the run saves its branch and stops. `/factory retry` continues from that branch; after a second budget stop, split the issue. Past the daily limit, labelled issues are refused with a comment.
+Every run and task has a deadline and spending cap ([chapter 5]({{< relref "/docs/use/workflow/following-and-steering.md#budgets" >}}), [Reference › Budgets]({{< relref "/docs/reference/budgets.md" >}})). At 80 % of its budget, the agent is told once to commit, push, and open the pull request. At the cap (or 20 steps after a warning that it has gone 80 steps without a commit), the run saves its work on its branch and stops. Past the factory's daily limit, labelled issues are refused with a comment.
 
-If a run stops at its budget, stalls, or misses its acceptance check with an open pull request, it still goes to the reviewer when every commit and push is the factory's own; foreign commits or pushes keep it with a maintainer.
+| The run ended | Do |
+|---|---|
+| `budget-run` or `stalled` | `/factory retry`: the next run continues from the saved branch instead of starting over. After a second stop at the budget, split the issue |
+| `budget-task` | The task cannot afford another run: approve its open pull request (`maku approve`), or split the issue |
+| `deadline` | Split the issue, or use a workflow with a longer run |
+| `not_met` | Sharpen the acceptance check, or `/factory retry deeper` |
+
+A stopped run's open pull request still goes to the reviewer when every commit and push on it is the factory's own; otherwise it waits for a maintainer.
 
 ## Stop everything {#stop-everything}
 
@@ -101,7 +102,7 @@ To stop every task at once, label the factory's pinned control issue `factory/st
 
 ## Continue a stopped task {#continue}
 
-A stopped task stays stopped. Its branch keeps everything the agents pushed, and a new run can carry on from there. Ask your platform team to start it, or follow the terminal workflow in [the `maku` CLI]({{< relref "/docs/reference/cli.md#acting-on-a-task-from-the-terminal" >}}).
+An escalated task waits for you; its branch keeps everything the agents pushed. Comment `/factory retry` on the issue, press **Retry** in the room or the Slack thread, or run `maku retry <task>`: a run that stopped at its budget or stalled continues from its saved branch. `/factory retry deeper` (or **Run again deeper**, `maku retry <task> --deeper`) runs it one workflow up ([step-ups]({{< relref "/docs/use/workflow/plans-and-splits.md#step-up" >}})). A cancelled task stays cancelled: label the issue `factory/ready` again to start over.
 
 ## Undo an automatic merge {#revert}
 
@@ -111,7 +112,7 @@ Label the merged pull request `factory/revert` within 7 days ([chapter 7]({{< re
 
 **Can an agent push to `main`?** No. Agents may push only to their own `agent/` branches. The merge bot merges, and only what you approved or one of the few low-risk kinds of change.
 
-**Can my coding agent approve or start work on its own?** No. `maku` and the factory's tools never approve, label, or merge. Starting a task is your answer to a form, or your own label.
+**Can my coding agent approve or start work on its own?** No. Its Maku tools never approve, merge or steer. Starting a task is your answer to a form, or your own label.
 
 **Can it read our secrets?** It holds no long-lived credential: each run's GitHub token covers one repository and ends with the run.
 

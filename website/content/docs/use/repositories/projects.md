@@ -7,8 +7,24 @@ description: "Make a maku project from a GitHub umbrella issue, add sub-issues o
 ---
 
 A project shows one feature on one page: every issue under a GitHub umbrella issue, with the task
-that works on each. This page makes one. For what a project is and who may see it, read
-[Projects]({{< relref "/docs/concepts/projects.md" >}}).
+that works on each. It groups and reports; it never starts a run. For what a project is and who may
+see it, read [Projects]({{< relref "/docs/concepts/projects.md" >}}).
+
+```mermaid
+flowchart TD
+  U["Umbrella issue<br/>labelled maku/project"] -->|"sub-issue"| A["#413 API"]
+  U -->|"sub-issue"| B["#414 docs"]
+  U -->|"sub-issue, other repo,<br/>same owner"| C["#88 UI"]
+  C -->|"sub-issue"| D["#89 UI tests"]
+  A -->|"factory/ready"| TA["Task and room"]
+  C -->|"factory/ready"| TC["Task and room"]
+  TA --> P["Project page:<br/>progress, needs you, cost"]
+  TC --> P
+  B -->|"no task yet: links to GitHub"| P
+```
+
+Each viewer sees only the members in repositories their GitHub account can read; the page counts
+the rest without naming them.
 
 ## Before you start
 
@@ -35,7 +51,8 @@ before its first task.
 Add each piece of work as a sub-issue of the umbrella, on GitHub
 ([adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues)).
 A sub-issue may sit in another repository of the same owner, and may have sub-issues of its own:
-every issue below the umbrella is a member.
+every issue below the umbrella is a member, eight levels deep at most. A factory follows up to 20
+open projects, 100 members each.
 
 Members show as plain rows that link to GitHub until a task works on them.
 
@@ -64,6 +81,15 @@ Open **Projects**, then the project ([web UI]({{< relref "/docs/use/interfaces/w
   repositories the factory does not serve, and members past the first 100.
 
 In the room list, a room's row names its project, and `/?project=<id>` keeps one project's rooms.
+The room page's breadcrumb starts with the project.
+
+From a terminal or your coding agent:
+
+| You want | Terminal | Coding agent |
+|---|---|---|
+| The projects you can see | `maku projects` (`--closed` adds the closed ones) | Ask "which Maku projects can I see?" |
+| A project's rooms | `maku rooms --project acme/platform#412` | `rooms_list` with `project` |
+| What needs you in it | `maku needs --project acme/platform#412` | `inbox` with `project` |
 
 ## 5. Close it
 
@@ -71,7 +97,7 @@ Close the umbrella issue on GitHub when the feature is done. The project moves u
 **Closed** toggle of the index and is kept for 30 days. Removing the project label instead
 removes the project at once; the issues and their tasks are untouched.
 
-## File work into a project
+## File work into a project {#file-work-into-a-project}
 
 Steps 2 and 3 add an issue that already exists. To have Maku write the issue and put it under
 the umbrella in one go, name the project when you hand the work over. A project is named by its
@@ -79,7 +105,7 @@ id (`maku projects` lists it), by its umbrella issue as `owner/name#N`, or by th
 
 | From | How |
 |---|---|
-| A coding agent | Ask it to hand the work to Maku "in the project `acme/platform#412`". It calls `handoff` with `project`, and `start` files the issues with your `gh` |
+| A coding agent | Ask it to hand the work to Maku "in the project `acme/platform#412`". It calls `handoff` with `project`, and `start` files the issues for your linked GitHub login |
 | The web UI | Open the project and choose **New task**. The form opens with a `Project:` line; **Remove** drops it |
 | A terminal | `maku start --project acme/platform#412 "fix the dead install link"` |
 

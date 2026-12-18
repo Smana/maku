@@ -1,0 +1,102 @@
+---
+title: "Plans, splits and deeper runs"
+linkTitle: "Plans, splits, deeper runs"
+weight: 90
+diataxis: how-to
+description: "Hand over work bigger than one pull request: whole plans with dependencies, plan-first tasks, splits run one or two parts at a time, step-ups and Run again deeper, a pinned model, and review or report tasks."
+aliases:
+  - /docs/use/plans-and-splits/
+---
+
+Most tasks are one issue, one pull request. This page covers the rest: work that needs several
+pull requests, work you want planned before anyone writes code, and a task that needs a stronger
+workflow or model.
+
+| You want | Use |
+|---|---|
+| A feature in 2 to 5 pull requests you can describe now | [A whole plan](#whole-plans) |
+| A plan you approve before any change | [Plan first](#plan-first) |
+| The factory to cut a wide issue into parts | [A split](#splits) |
+| A failed or shallow run tried again, harder | [Run again deeper](#step-up) |
+| One model for a task | [`model:<alias>`](#model) |
+| A review of a person's pull request, or findings without a change | [Review and report tasks](#outcomes) |
+
+## Whole plans and dependencies {#whole-plans}
+
+A plan is 2 to 5 issues, each a pull request that compiles, passes CI and merges on its own. Your
+coding agent compiles one from a spec, the **New task** form drafts one from a request, and each
+slice names the slices it waits for (at most 4).
+
+Confirming files every slice in order (**Start all N** in the web UI) and starts them all. A slice
+that depends on another waits, reading `Waits for #N`, until that issue's pull request merges
+(`waiting_dependency`); if the dependency closes unmerged, it ends `dependency_dropped`.
+
+```mermaid
+flowchart LR
+  A["#101 schema<br/>starts now"] -->|"merged"| B["#102 API<br/>waits for #101"]
+  A -->|"merged"| C["#103 docs<br/>waits for #101"]
+  B -->|"merged"| D["#104 UI<br/>waits for #102"]
+```
+
+Do not split a single pull request's steps into issues: an intermediate slice that cannot pass CI
+alone fails. Keep those steps in the issue's `## Checklist`
+([the template]({{< relref "/docs/use/workflow/writing-a-good-task.md#write-an-issue" >}})).
+
+## Plan first {#plan-first}
+
+Label the issue `plan-first` (or tick **Plan first** in the New task form or the `start` form, or
+`maku start --plan-first`). The scoper reads the issue and the repository, posts a plan and waits
+(`plan_review`). Nothing changes until you decide:
+
+| Decision | Issue comment | Terminal | Slack |
+|---|---|---|---|
+| Start the implementer on this plan | `/factory plan approve` | `maku plan approve <task>` | **Approve plan** |
+| Re-plan once with your comment | `/factory plan revise <comment>` | `maku plan revise <task> "<comment>"` | Reply with what to change |
+| Cut it into parts | `/factory plan split` | `maku plan split <task>` | **Split** |
+
+## Splits {#splits}
+
+On a workflow your platform lets split (usually `careful`), the scoper of a wide issue may propose 2
+to 5 parts instead of one change. The task waits with `factory/split-proposed` (`split_proposed`):
+
+| Decision | How | Then |
+|---|---|---|
+| Accept | `/factory split`, `maku split accept <task>` or **Accept split** | Each part opens as a sub-issue, `Part k of N of #p`, labelled `factory/child-of:#p`, charged to you |
+| Run it whole | `/factory retry`, `maku split decline <task>` or **Keep as one** | The task runs as one, on the scope already written |
+
+Parts open one at a time, each after the previous one is `Done`. The whole family shares one budget;
+merging the last part completes the parent, and closing a part unmerged ends it. The parts show as
+lanes on the room's rail, a table in the issue's status comment, a Slack line and `maku status`.
+
+**Two parts at once.** Where the factory sets `split.parallel: 2` on the workflow, two parts run
+together when their declared files do not overlap, each names at least one check, and neither
+depends on the other. A part that touches a file outside its declared files ends
+`outside_declared_files`, and the family goes back to one part at a time.
+
+## Step-ups and Run again deeper {#step-up}
+
+Workflows form a ladder: `quick` → `standard` → `careful`. When an implementer run fails in a way a
+deeper workflow can fix (it stalled, spent its budget, or did not meet the acceptance check), the
+task steps up **once** on its own, if the deeper workflow's cost fits the task's cap. The workflow
+card shows that cost in advance: `up to $5.10 · up to $12.40 if it steps up`. A repository can set
+step-ups to ask first, or turn them off; then the task stops and offers the step.
+
+To ask for it yourself, on an escalated or no-op task: **Run again deeper** (room or Slack),
+`/factory retry deeper`, or `maku retry <task> --deeper`. A task steps up once at most.
+
+## Pin a model {#model}
+
+A maintainer labels the issue `model:<alias>` before `factory/ready` to run the implementer and the
+reviewer on one gateway alias, such as `model:mistral-standard`. An unknown alias is refused
+(`model_unknown`); an alias that sends code to an outside provider needs a public task
+(`model_public_only`).
+
+## Review and report tasks {#outcomes}
+
+| Label | On | What you get |
+|---|---|---|
+| *(none)* | An issue | A change: a branch and a pull request |
+| `factory/review` | A person's pull request | One review verdict on its head. Nothing is pushed |
+| `report` | An issue | Findings on the issue, no branch. Comment `/factory fix` to file a change task from them |
+
+**Next:** keep the [cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) at hand for every label and comment.
