@@ -147,7 +147,7 @@ func (s *Server) roomctlSetup(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.principal(w, r); !ok {
 		return
 	}
-	s.writeSetup(w, s.Dashboards, s.effectiveRoomActs())
+	s.writeSetup(w, s.Dashboards, s.effectiveRoomActs(), s.GitHubApprove != nil)
 }
 
 // publicSetup is GET /.well-known/maku: the same
@@ -155,7 +155,9 @@ func (s *Server) roomctlSetup(w http.ResponseWriter, r *http.Request) {
 // issuer, the client id and the project id are public by design (a native app has no secret) and
 // the CLI setup view shows them to any member. The proxy in front must let this path through
 // unauthenticated.
-func (s *Server) publicSetup(w http.ResponseWriter, _ *http.Request) { s.writeSetup(w, nil, nil) }
+func (s *Server) publicSetup(w http.ResponseWriter, _ *http.Request) {
+	s.writeSetup(w, nil, nil, false)
+}
 
 func (s *Server) effectiveRoomActs() []string {
 	if s.RoomActs != nil {
@@ -174,7 +176,7 @@ type Dashboard struct {
 	URL   string `json:"url"`
 }
 
-func (s *Server) writeSetup(w http.ResponseWriter, dashboards []Dashboard, roomActs []string) {
+func (s *Server) writeSetup(w http.ResponseWriter, dashboards []Dashboard, roomActs []string, githubApprove bool) {
 	read := func(f func() string) string {
 		if f == nil {
 			return ""
@@ -195,6 +197,9 @@ func (s *Server) writeSetup(w http.ResponseWriter, dashboards []Dashboard, roomA
 		// RoomActs are the phase-G room acts enabled on this broker (human.roomActs), served to
 		// signed-in callers only.
 		RoomActs []string `json:"roomActs,omitempty"`
+		// GitHubApprove says whether the room page's exact-head Approve button is enabled
+		// (human.githubApprove), served to signed-in callers only.
+		GitHubApprove bool `json:"githubApprove,omitempty"`
 		// Preset and TokenUse say how maku signs in (v4 D8): additive, so an older maku reads the
 		// zitadel answer it always did. Scopes and Audience are left out when empty.
 		Preset      string   `json:"preset"`
@@ -203,7 +208,7 @@ func (s *Server) writeSetup(w http.ResponseWriter, dashboards []Dashboard, roomA
 		Audience    string   `json:"audience,omitempty"`
 		MCPURL      string   `json:"mcpURL,omitempty"`
 		MCPClientID string   `json:"mcpClientID,omitempty"`
-	}{s.PublicURL, s.Issuer, read(s.RoomctlClient), read(s.ProjectID), version.Version, cmp.Or(s.HumanMode, config.HumanModeOIDC), dashboards, roomActs,
+	}{s.PublicURL, s.Issuer, read(s.RoomctlClient), read(s.ProjectID), version.Version, cmp.Or(s.HumanMode, config.HumanModeOIDC), dashboards, roomActs, githubApprove,
 		cmp.Or(s.Preset, config.PresetZITADEL), cmp.Or(s.TokenUse, config.TokenUseAccess), s.Scopes, read(s.Audience), func() string {
 			if s.mcpClient() != "" {
 				return s.mcpResource()

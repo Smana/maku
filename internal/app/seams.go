@@ -23,6 +23,9 @@ func checkBrokerSecrets(cfg config.Config, read func(string) ([]byte, error)) er
 	if l := h.GitHubLink; l != nil {
 		files = append(files, l.ClientIDFile, l.ClientSecretFile)
 	}
+	if a := h.GitHubApprove; a != nil {
+		files = append(files, a.ClientIDFile, a.ClientSecretFile)
+	}
 	return install.CheckFiles(read, files...)
 }
 

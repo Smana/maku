@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NeedItem, NeedsPage } from "../src/api";
+import { nav, type NeedItem, type NeedsPage } from "../src/api";
 import type { Snapshot } from "../src/conn";
 import { RULES } from "../src/approval-help";
 import { approvalCard, rejection } from "../src/controls";
@@ -946,5 +946,91 @@ describe("the plan-review card shows the proposed plan (gcp-0, 2026-11-25)", () 
   it("shows no fold without a plan, nor on another kind", () => {
     expect(needCard(item, { hands: {} }).querySelector("details.need-plan")).toBeNull();
     expect(needCard({ ...item, kind: "question" }, { hands: {}, plan }).querySelector("details.need-plan")).toBeNull();
+  });
+});
+
+describe("exact-head GitHub approve button (D2/D3)", () => {
+  const head = "3f9c1e2a4b5d6e7f8091a2b3c4d5e6f708192a3b";
+  const mergeNeed: Summary["needsYou"][number] = {
+    kind: "merge", id: "42", head, approve: true,
+    what: "a maintainer approves PR #42", url: "https://github.com/Smana/maku/pull/42",
+  };
+  const mergeSum = (approvable = true): Summary => ({
+    ...sum([mergeNeed]),
+    status: {
+      phase: "AwaitingHuman", run: null, budget: null,
+      pr: { number: 42, url: "https://github.com/Smana/maku/pull/42", head, approvable },
+      issue: null, lastVerdict: null,
+    },
+  });
+
+  it("hides the button when githubApprove is off", () => {
+    const root = document.createElement("section");
+    const needs = mountNeeds(root, { send: () => true }, new RoomState(), () => you,
+      { rowFor: () => undefined }, () => undefined, { roomId: "abcdef23", githubApprove: false });
+    needs.setSummary(mergeSum(true));
+    expect(root.querySelector('button[data-act="github-approve"]')).toBeNull();
+  });
+
+  it("disables Approve <short> while a run is in progress or pr.approvable is false", () => {
+    const state = new RoomState();
+    state.apply({ v: 1, id: "e1", roomId: "abcdef23", seq: 1, ts: "2026-12-18T10:00:00Z", origin: "broker", redactions: [], actor: { kind: "system", id: "system:broker" }, type: "participant", payload: { principal: "agent:r1", change: "joined", role: "reviewer" } });
+    const root = document.createElement("section");
+    const needs = mountNeeds(root, { send: () => true }, state, () => you,
+      { rowFor: () => undefined }, () => undefined, { roomId: "abcdef23", githubApprove: true });
+    needs.setSummary(mergeSum(true));
+    const btn = root.querySelector<HTMLButtonElement>('button[data-act="github-approve"]')!;
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).toBe("Approve 3f9c1e2");
+    expect(btn.disabled).toBe(true);
+    expect(root.textContent).toContain("Wait for the current run to finish before approving.");
+
+    // When the run ends and pr.approvable is true, the button enables.
+    state.apply({ v: 1, id: "e2", roomId: "abcdef23", seq: 2, ts: "2026-12-18T10:01:00Z", origin: "broker", redactions: [], actor: { kind: "system", id: "system:broker" }, type: "participant", payload: { principal: "agent:r1", change: "left", role: "reviewer" } });
+    needs.refresh();
+    const enabled = root.querySelector<HTMLButtonElement>('button[data-act="github-approve"]')!;
+    expect(enabled.disabled).toBe(false);
+
+    // When pr.approvable is false, the button stays disabled even with no agent present.
+    needs.setSummary(mergeSum(false));
+    expect(root.querySelector<HTMLButtonElement>('button[data-act="github-approve"]')!.disabled).toBe(true);
+  });
+
+  it("POSTs {room, head, surface} to /approve/github/start and navigates to authorizeURL", async () => {
+    const origGo = nav.go;
+    const went: string[] = [];
+    nav.go = (u: string) => { went.push(u); };
+    try {
+      const calls: { url: string; body: string }[] = [];
+      const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), body: String(init?.body ?? "") });
+        return new Response(JSON.stringify({ authorizeURL: "https://github.com/login/oauth/authorize?state=st" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }) as typeof fetch;
+      const root = document.createElement("section");
+      const needs = mountNeeds(root, { send: () => true }, new RoomState(), () => you,
+        { rowFor: () => undefined }, () => undefined, { roomId: "abcdef23", githubApprove: true, get: fakeFetch });
+      needs.setSummary(mergeSum(true));
+      root.querySelector<HTMLButtonElement>('button[data-act="github-approve"]')!.click();
+      await vi.waitFor(() => expect(went).toEqual(["https://github.com/login/oauth/authorize?state=st"]));
+      expect(calls).toEqual([{ url: "/approve/github/start", body: JSON.stringify({ room: "abcdef23", head, surface: "web" }) }]);
+    } finally {
+      nav.go = origGo;
+    }
+  });
+
+  it("shows inline refusal and re-enables button when /approve/github/start refuses", async () => {
+    const fakeFetch = (async () => new Response(JSON.stringify({ error: "head_moved", message: "a new commit arrived: read it" }), {
+      status: 409, headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
+    const root = document.createElement("section");
+    const needs = mountNeeds(root, { send: () => true }, new RoomState(), () => you,
+      { rowFor: () => undefined }, () => undefined, { roomId: "abcdef23", githubApprove: true, get: fakeFetch });
+    needs.setSummary(mergeSum(true));
+    const btn = root.querySelector<HTMLButtonElement>('button[data-act="github-approve"]')!;
+    btn.click();
+    await vi.waitFor(() => expect(root.querySelector(".need-ack")?.textContent).toBe("a new commit arrived: read it"));
+    expect(btn.disabled).toBe(false);
   });
 });

@@ -1324,6 +1324,47 @@ func TestLoadGitHubLink(t *testing.T) {
 	}
 }
 
+func TestLoadGitHubApprove(t *testing.T) {
+	const githubApprove = "  githubApprove:\n    clientIDFile: /etc/room-broker/github-approve/client_id\n    clientSecretFile: /etc/room-broker/github-approve/client_secret\n"
+	if c, err := Load(write(t, valid+githubLink)); err != nil || c.Human.GitHubApprove != nil {
+		t.Fatalf("off by default: %+v %v", c.Human.GitHubApprove, err)
+	}
+	c, err := Load(write(t, valid+githubLink+githubApprove))
+	if err != nil || c.Human.GitHubApprove == nil || c.Human.GitHubApprove.WebURL != "https://github.com" ||
+		c.Human.GitHubApprove.ClientSecretFile != "/etc/room-broker/github-approve/client_secret" {
+		t.Fatalf("defaults: %+v %v", c.Human.GitHubApprove, err)
+	}
+	// Inherits githubLink.webURL when unset.
+	c, err = Load(write(t, valid+githubLink+"    webURL: https://ghes.example.test\n"+githubApprove))
+	if err != nil || c.Human.GitHubApprove.WebURL != "https://ghes.example.test" {
+		t.Fatalf("inherited GHES webURL: %+v %v", c.Human.GitHubApprove, err)
+	}
+	for name, tc := range map[string]struct{ body, want string }{
+		"without githubLink": {githubApprove, "human.githubApprove needs human.githubLink"},
+		"no client id":       {githubLink + strings.Replace(githubApprove, "    clientIDFile: /etc/room-broker/github-approve/client_id\n", "", 1), "human.githubApprove.clientIDFile"},
+		"no client secret":   {githubLink + strings.Replace(githubApprove, "    clientSecretFile: /etc/room-broker/github-approve/client_secret\n", "", 1), "human.githubApprove.clientSecretFile"},
+		"plain http":         {githubLink + githubApprove + "    webURL: http://ghes.example.test\n", "human.githubApprove.webURL"},
+		"credentials":        {githubLink + githubApprove + "    webURL: https://u:p@ghes.example.test\n", "human.githubApprove.webURL"},
+		"a path":             {githubLink + githubApprove + "    webURL: https://ghes.example.test/x\n", "human.githubApprove.webURL"},
+		"an unknown key":     {githubLink + githubApprove + "    token: x\n", "token"},
+		"an http publicURL":  {githubLink + githubApprove, "publicURL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := valid + tc.body
+			if name == "an http publicURL" {
+				body = strings.Replace(body, "publicURL: https://rooms.priv.aws.ogenki.io", "publicURL: http://rooms.priv.aws.ogenki.io", 1)
+			}
+			_, err := Load(write(t, body))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := Load(write(t, localBare+githubApprove)); err == nil || !strings.Contains(err.Error(), "human.githubApprove: mode local takes no githubApprove") {
+		t.Fatalf("mode local: %v", err)
+	}
+}
+
 // v4 step 8 PR F (D8): the GitHub account link is human.access's only source. Access needs the
 // link, and the ZITADEL reader's readerFile is refused by name, pointing at the link.
 func TestLoadAccessFromTheGitHubLink(t *testing.T) {

@@ -45,6 +45,30 @@ func TestGitHubLinkerReadsItsClientAtUse(t *testing.T) {
 	}
 }
 
+func TestGitHubApproverReadsItsClientAtUse(t *testing.T) {
+	dir := t.TempDir()
+	id, secret := filepath.Join(dir, "client_id"), filepath.Join(dir, "client_secret")
+	if err := os.WriteFile(id, []byte(" Iv1.approve\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ga, err := githubApprover(&config.GitHubApproveConfig{ClientIDFile: id, ClientSecretFile: secret, WebURL: "https://ghes.example.test"}, nil)
+	if err != nil || ga.WebOrigin != "https://ghes.example.test" {
+		t.Fatalf("%+v %v", ga, err)
+	}
+	if v, err := ga.ClientID(); err != nil || v != "Iv1.approve" {
+		t.Fatalf("client id: %q %v", v, err)
+	}
+	if _, err := ga.ClientSecret(); err == nil || !strings.Contains(err.Error(), secret) {
+		t.Fatalf("missing secret: %v", err)
+	}
+	if err := os.WriteFile(secret, []byte("asecret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := ga.ClientSecret(); err != nil || v != "asecret" {
+		t.Fatalf("rotated secret: %q %v", v, err)
+	}
+}
+
 // github-unlink needs one --sub and the broker's DSN, and refuses anything else before it connects.
 func TestGitHubUnlinkArguments(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

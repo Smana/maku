@@ -110,7 +110,7 @@ export interface Summary {
     // without it.
     spend?: { usedMicroUSD: number; limitMicroUSD?: number };
     spendFinal?: boolean;
-    pr: { number: number; url: string; author?: string; reviewers?: string[] } | null;
+    pr: { number: number; url: string; head?: string; approvable?: boolean; author?: string; reviewers?: string[] } | null;
     issue: { number: number; url: string; title?: string; author?: string; labelledBy?: string } | null;
     lastVerdict: { by: string; verdict: string; at: string } | null;
     reason?: string; // why the task waits (#59)
@@ -149,7 +149,7 @@ export interface Summary {
   // approval settles (approveToMerge).
   needsYou: { kind: "plan_confirmation" | "plan_review" | "approval" | "question" | "merge" | "review" | "failed_check" | "recovery" | "hold";
     type?: string; act?: string;
-    id: string; what: string; deadline?: string; url: string; author?: string; approve?: boolean;
+    id: string; what: string; head?: string; deadline?: string; url: string; author?: string; approve?: boolean;
     deeper?: { workflow: string; ceilingMicroUSD?: number }; retryHeld?: boolean }[];
   // The one thing to do for the room and where: "pr" and "answer" are on GitHub, "approve" on this page.
   // approve: the pr step is an approval of the current commit, not a merge by hand.
@@ -317,6 +317,7 @@ export function needsItems(s: Summary): NeedItem[] {
       kind: n.kind, id: n.id, what: n.what, url: n.url,
       ...(n.type ? { type: n.type } : {}),
       ...(n.act ? { act: n.act } : {}),
+      ...(n.head ? { head: n.head } : {}),
       ...(n.approve ? { approve: true } : {}),
       ...(n.deeper ? { deeper: n.deeper } : {}),
       ...(n.retryHeld ? { retryHeld: true } : {}),

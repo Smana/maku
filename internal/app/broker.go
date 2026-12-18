@@ -394,6 +394,11 @@ func serveBroker(ctx context.Context, log *slog.Logger, getenv func(string) stri
 		}
 		api.GitHubLinks, api.LinkReader, api.GitHubActiveWindow = st, fconfig.PrincipalFactory, l.ActiveWindow.Duration
 	}
+	if a := cfg.Human.GitHubApprove; a != nil { // exact-head PR approval from the room page (D2/D3)
+		if humans.GitHubApprove, err = githubApprover(a, st); err != nil {
+			return fmt.Errorf("room-broker: %w", err)
+		}
+	}
 	humans.Screenshots = st // the room's screenshots, to its readers (screenshots phase B)
 	humans.LearningEnabled = cfg.Learning.Enabled
 	humans.LessonRedactor = red

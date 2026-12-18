@@ -167,3 +167,59 @@ func TestOAuthUserAcceptsAnEMULogin(t *testing.T) {
 		t.Fatalf("%d %q %v", id, login, err)
 	}
 }
+
+func TestOAuthCreatePullReview(t *testing.T) {
+	const sha = "3f9c1e2a4b5d6e7f8091a2b3c4d5e6f708192a3b"
+	var gotAuth, gotPath string
+	var gotBody struct {
+		CommitID string `json:"commit_id"`
+		Event    string `json:"event"`
+		Body     string `json:"body"`
+	}
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		if r.Header.Get("Authorization") != "Bearer gho_secret" {
+			http.Error(w, "gho_secret_denied", http.StatusUnprocessableEntity)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			http.Error(w, "bad", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"id": 1, "state": "APPROVED"}`)
+	}))
+	t.Cleanup(ts.Close)
+	o := OAuth{WebURL: ts.URL, APIURL: ts.URL + "/", HC: ts.Client()}
+	ctx := t.Context()
+
+	if err := o.CreatePullReview(ctx, "gho_secret", "Smana/maku", 42, sha, "Approved from maku room abcdef23"); err != nil {
+		t.Fatalf("CreatePullReview: %v", err)
+	}
+	if gotAuth != "Bearer gho_secret" || gotPath != "/repos/Smana/maku/pulls/42/reviews" {
+		t.Fatalf("auth=%q path=%q", gotAuth, gotPath)
+	}
+	if gotBody.CommitID != sha || gotBody.Event != "APPROVE" || gotBody.Body != "Approved from maku room abcdef23" {
+		t.Fatalf("body=%+v", gotBody)
+	}
+
+	if err := o.CreatePullReview(ctx, "gho_other", "Smana/maku", 42, sha, "body"); err == nil || strings.Contains(err.Error(), "gho_") {
+		t.Fatalf("refused token: %v", err)
+	}
+	for _, tc := range []struct {
+		name, repo, commit string
+		pr                 int
+	}{
+		{"bad repo", "Smana/../maku", sha, 42},
+		{"no slash", "Smana", sha, 42},
+		{"zero pr", "Smana/maku", sha, 0},
+		{"short sha", "Smana/maku", "3f9c1e2", 42},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := o.CreatePullReview(ctx, "gho_secret", tc.repo, tc.pr, tc.commit, "body"); err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+		})
+	}
+}

@@ -203,6 +203,9 @@ type Server struct {
 	// GitHubLink is the GitHub account link (human.githubLink, v4 D8): /link/github and the admin's
 	// DELETE /api/links/github/{sub}. Nil serves neither.
 	GitHubLink *GitHubLinker
+	// GitHubApprove is the exact-head PR approval flow (human.githubApprove, D2/D3): /approve/github/*.
+	// Nil serves none: every path is the mux's 404.
+	GitHubApprove *GitHubApprover
 	// Grants is human.approvalMemory: the saved approval grants' page and API (merge policy stage
 	// 5). Nil serves neither.
 	Grants GrantStore
@@ -455,6 +458,9 @@ func (s *Server) Routes() http.Handler {
 	}
 	if s.GitHubLink != nil {
 		s.githubLinkRoutes(mux)
+	}
+	if s.GitHubApprove != nil {
+		s.githubApproveRoutes(mux)
 	}
 	if s.Grants != nil { // human.approvalMemory (merge policy stage 5): off, every path is a 404
 		s.grantRoutes(mux, index)

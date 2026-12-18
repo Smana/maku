@@ -126,6 +126,10 @@ type HumanConfig struct {
 	// GitHubLink turns on the GitHub account link (v4 D8): each human links their GitHub account once,
 	// through GitHub's OAuth flow, on /link/github. Off unless set.
 	GitHubLink *GitHubLinkConfig `json:"githubLink,omitempty"`
+	// GitHubApprove turns on the web/Slack exact-head PR approval flow (D2/D3): a separate GitHub App
+	// whose only user permission is pull_requests: write, posting one review on the exact head shown
+	// and revoking the user token at once. Off unless set; requires human.githubLink.
+	GitHubApprove *GitHubApproveConfig `json:"githubApprove,omitempty"`
 	// SlackDecide turns on POST /api/slack/decisions: the Slack App's Approve/Deny buttons decide a
 	// forge.push approval. Off unless set: the path is then the mux's 404.
 	SlackDecide *SlackDecideConfig `json:"slackDecide,omitempty"`
@@ -537,6 +541,36 @@ func (l GitHubLinkConfig) validate(publicURL string) []error {
 	// The flow's cookie is Secure, and its callback a redirect GitHub sends the browser to.
 	if u, err := url.Parse(publicURL); err != nil || u.Scheme != "https" || u.Host == "" {
 		errs = append(errs, fmt.Errorf("publicURL %q: human.githubLink needs https: its cookie is Secure and GitHub redirects the browser to <publicURL>/link/github/callback", publicURL))
+	}
+	return errs
+}
+
+// GitHubApproveConfig is human.githubApprove: the separate GitHub App OAuth client used for
+// one-shot exact-head pull request approvals from the room page (pull_requests: write only;
+// callback URL <publicURL>/approve/github/callback), read at use from the two files.
+type GitHubApproveConfig struct {
+	ClientIDFile     string `json:"clientIDFile"`
+	ClientSecretFile string `json:"clientSecretFile"`
+	WebURL           string `json:"webURL,omitempty"`
+}
+
+func (a GitHubApproveConfig) validate(publicURL string, hasLink bool) []error {
+	var errs []error
+	if !hasLink {
+		errs = append(errs, errors.New("human.githubApprove needs human.githubLink: the callback checks the authorized GitHub user against the caller's link"))
+	}
+	if a.ClientIDFile == "" {
+		errs = append(errs, errors.New("human.githubApprove.clientIDFile: is required"))
+	}
+	if a.ClientSecretFile == "" {
+		errs = append(errs, errors.New("human.githubApprove.clientSecretFile: is required"))
+	}
+	if u, err := url.Parse(a.WebURL); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+		strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+		errs = append(errs, fmt.Errorf("human.githubApprove.webURL: %q must be https://<host>, GitHub's site or a GHES's", a.WebURL))
+	}
+	if u, err := url.Parse(publicURL); err != nil || u.Scheme != "https" || u.Host == "" {
+		errs = append(errs, fmt.Errorf("publicURL %q: human.githubApprove needs https: its cookie is Secure and GitHub redirects the browser to <publicURL>/approve/github/callback", publicURL))
 	}
 	return errs
 }
@@ -1279,6 +1313,13 @@ func (c *Config) ApplyDefaults() {
 			l.ActiveWindow.Duration = DefaultGitHubActiveWindow
 		}
 	}
+	if a := c.Human.GitHubApprove; a != nil && a.WebURL == "" {
+		if c.Human.GitHubLink != nil && c.Human.GitHubLink.WebURL != "" {
+			a.WebURL = c.Human.GitHubLink.WebURL
+		} else {
+			a.WebURL = DefaultGitHubWebURL
+		}
+	}
 	c.applyChatDefaults()
 	if c.Human.EffectiveMode() == HumanModeLocal {
 		// Validate refuses any other value: the Origin check is the only gate, so it accepts
@@ -1358,6 +1399,9 @@ func (c *Config) Validate() error {
 	}
 	if l := c.Human.GitHubLink; l != nil && c.Human.EffectiveMode() != HumanModeLocal {
 		errs = append(errs, l.validate(c.PublicURL)...)
+	}
+	if a := c.Human.GitHubApprove; a != nil && c.Human.EffectiveMode() != HumanModeLocal {
+		errs = append(errs, a.validate(c.PublicURL, c.Human.GitHubLink != nil)...)
 	}
 	if len(c.Human.MCP.Sponsored) > 0 && c.FactoryURL == "" {
 		errs = append(errs, errors.New("human.mcp.sponsored needs factoryURL: run_create posts to the factory's POST /v1/tasks"))
@@ -1493,6 +1537,7 @@ func (h HumanConfig) validate(system []string) []error {
 			{"human.access", h.Access != nil, "the local user is an admin, and D7 gates members only"},
 			{"human.slackLink", h.SlackLink != nil, "a link code names a sponsored principal and a GitHub link, neither of which mode local has"},
 			{"human.githubLink", h.GitHubLink != nil, "the local user is an admin with no GitHub account to link"},
+			{"human.githubApprove", h.GitHubApprove != nil, "the local user is an admin with no GitHub account to approve as"},
 			{"human.slackDecide", h.SlackDecide != nil, "a decision names a sponsored principal and a GitHub link, neither of which mode local has"},
 			{"human.slackStop", h.SlackStop != nil, "a stop names a sponsored principal and a GitHub link, neither of which mode local has"},
 			{"human.slackRetry", h.SlackRetry != nil, "a retry names a sponsored principal and a GitHub link, neither of which mode local has"},

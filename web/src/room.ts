@@ -39,7 +39,8 @@ import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "
 // drive the page with no broker. dashboards loads the strip's link templates once (main
 // passes fetchDashboards); absent, the strip shows none.
 export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
-  o: Options & { get?: typeof fetch; dashboards?: () => Promise<Dashboard[]>; roomActs?: string[] | (() => Promise<string[]>) } = {}) {
+  o: Options & { get?: typeof fetch; dashboards?: () => Promise<Dashboard[]>; roomActs?: string[] | (() => Promise<string[]>);
+    githubApprove?: boolean | (() => Promise<boolean>) } = {}) {
   ensureSkipLink("main");
   const header = document.createElement("header");
   header.className = "page-header";
@@ -213,7 +214,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const needsPanelView = mountNeeds(needsPanel, sender, state, () => snap?.you, { rowFor: views.rowFor, reveal: () => runView.leave() }, () => snap?.fourEyes,
     // The panel's list is this room's from the route the CLI and the tools read (CD21), through the
     // page's own fetch so a test drives it as it drives the summary.
-    { needs: () => fetchNeeds(id, undefined, o.get), roomActs: roomActsPromise ? () => roomActsPromise : o.roomActs, hands: {
+    { needs: () => fetchNeeds(id, undefined, o.get), roomActs: roomActsPromise ? () => roomActsPromise : o.roomActs,
+      roomId: id, get: o.get, githubApprove: o.githubApprove, hands: {
       // A need done in this room takes the reader to its control: the session opened at the group.
       openSession(to) {
         session.open = true;
@@ -237,6 +239,34 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   const steerDraftParam = new URLSearchParams(location.search).get("steer")?.trim() ?? "";
   let steerDraftLoaded = false;
   const say = (text: string) => { notice.textContent = text; };
+  // Outcome notice when returning from GET /approve/github/callback (?approve=<outcome>&head=<sha>).
+  const approveNotice = (() => {
+    try {
+      const q = new URLSearchParams(location.search);
+      const outcome = q.get("approve");
+      if (!outcome) return "";
+      const head = q.get("head") ?? "";
+      q.delete("approve");
+      q.delete("head");
+      const next = `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`;
+      history.replaceState(history.state, "", next);
+      switch (outcome) {
+        case "posted":
+          return head ? `Approved ${head} on GitHub. The merge gate will read your review.` : "Approved on GitHub. The merge gate will read your review.";
+        case "head_moved":
+          return "Not approved: a new commit arrived — read it before approving.";
+        case "login_mismatch":
+          return "Not approved: the GitHub account you authorized does not match your linked GitHub account.";
+        case "github_error":
+          return "Not approved: GitHub refused the review. Try again or approve on the pull request.";
+        case "state_invalid":
+          return "Not approved: the approval request expired or was started in another browser. Try again.";
+        default:
+          return "";
+      }
+    } catch { return ""; }
+  })();
+  if (approveNotice) say(approveNotice);
   // What an act said (a refusal, not connected, a lost act): an ack clears only that,
   // never a notice the controls set meanwhile, such as a lost token's. A send that went
   // out supersedes every notice.
@@ -383,7 +413,14 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     let id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
-    if (id) landed = focusApproval(id.replace(/^approval-/, ""));
+    if (id === "approve") {
+      const btn = needsPanel.querySelector<HTMLElement>('button[data-act="github-approve"]');
+      if (btn) {
+        btn.scrollIntoView?.({ block: "nearest" });
+        btn.focus({ preventScroll: true });
+        landed = true;
+      }
+    } else if (id) landed = focusApproval(id.replace(/^approval-/, ""));
     if (landed) follow.hold(); // the link put the reader on a card: new rows must not pull them away
   };
   const onHash = () => { landed = false; land(); };
