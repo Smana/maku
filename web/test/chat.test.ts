@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { applyView, boring, briefPurpose, ChatView, lastVisibleSeq, liveTail, reveal, swatchClass, viewOf } from "../src/chat";
+import { applyView, boring, briefPurpose, ChatView, lastVisibleSeq, liveTail, reveal, actorGlyph, viewOf } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
 
 const ev = (seq: number, type: string, payload: unknown, actor: { kind: string; id: string; role?: string } = { kind: "agent", id: "agent:ikely2yk", role: "implementer" }): RoomEvent => ({
@@ -274,19 +274,27 @@ describe("ChatView noise rules (U7)", () => {
     (buttons[0] as HTMLButtonElement).click();
     expect(forks).toEqual([1]);
   });
-  it("names the actor as role · id with a swatch, and 'you' for the viewer", () => {
+  it("names the actor as role · id after its role's glyph, and 'you' for the viewer", () => {
     const { el, view } = mount(undefined, "human:291847362183");
     view.apply(ev(1, "message", { kind: "chat", text: "hi", delivery: "none" }, { kind: "agent", id: "agent:ikely2yk", role: "implementer" }));
     view.apply(ev(2, "message", { kind: "chat", text: "yo", delivery: "none" }, { kind: "human", id: "human:291847362183" }));
     const heads = [...el.querySelectorAll(".msg-head .who")].map((h) => h.textContent);
     expect(heads).toEqual(["implementer · ikely2yk", "you"]);
-    // One fixed colour per actor, the same on every row: six classes keyed on the id.
-    const swatches = [...el.querySelectorAll(".msg-head .swatch")].map((s) => s.className);
-    expect(swatches).toEqual([`swatch ${swatchClass("agent:ikely2yk")}`, `swatch ${swatchClass("human:291847362183")}`]);
-    expect(swatchClass("agent:ikely2yk")).toMatch(/^swatch-[0-5]$/);
-    expect(swatchClass("agent:ikely2yk")).toBe(swatchClass("agent:ikely2yk"));
+    // The rail's role glyph, in ink, never a colour square from the state palette (DESIGN.md: colour means state).
+    const glyphs = [...el.querySelectorAll(".msg-head svg.actor-glyph")];
+    expect(glyphs.map((g) => g.classList.contains("glyph-tools") ? "tools" : g.classList.contains("glyph-person") ? "person" : "?")).toEqual(["tools", "person"]);
+    expect(glyphs.every((g) => g.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(el.querySelector(".swatch")).toBeNull();
     expect(el.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-04T14:00:01Z");
   });
+  it.each([
+    ["an implementer", { kind: "agent", id: "agent:a", role: "implementer" }, "tools"],
+    ["a reviewer", { kind: "agent", id: "agent:b", role: "reviewer" }, "eye"],
+    ["a tester", { kind: "agent", id: "agent:c", role: "tester" }, "checklist"],
+    ["an agent with no role", { kind: "agent", id: "agent:d" }, "tools"],
+    ["a human", { kind: "human", id: "human:x" }, "person"],
+    ["the factory", { kind: "system", id: "system:factory" }, "branch"],
+  ])("gives %s its glyph", (_, actor, want) => expect(actorGlyph(actor as RoomEvent["actor"])).toBe(want));
 });
 
 describe("ChatView folds", () => {

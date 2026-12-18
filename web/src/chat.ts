@@ -13,6 +13,7 @@ import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
 import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
+import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
 import { span } from "./duration";
@@ -170,11 +171,13 @@ export function idTail(id: string): string {
   return id.startsWith("human:") && tail.length > 8 ? `${tail.slice(0, 4)}…` : tail;
 }
 
-// swatchClass picks one of six fixed actor colours, keyed on the principal.
-export function swatchClass(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `swatch-${h % 6}`;
+// actorGlyph is an actor's mark beside its name: its role's glyph, the rail's own (glyphs.ts), a
+// person for a human and the pipeline's branch for a system actor (the factory, the broker). A mark
+// in ink, not a colour: on this page colour means state (DESIGN.md).
+export function actorGlyph(actor: RoomEvent["actor"]): GlyphName {
+  if (actor.kind === "human") return "person";
+  if (actor.kind === "system") return "branch";
+  return glyphFor(actor.role ?? "", actor.role ?? "");
 }
 
 // actorName is how the conversation names an actor: "you" for the viewer, else its room role
@@ -183,12 +186,14 @@ export function actorName(actor: RoomEvent["actor"], you?: string): string {
   return actor.id === you ? "you" : actor.role ? `${actor.role} · ${idTail(actor.id)}` : idTail(actor.id);
 }
 
-// who names the actor with actorName, the full id as the title, after its colour swatch.
-function who(ev: RoomEvent, you?: string): HTMLElement[] {
+// who names the actor with actorName, the full id as the title, after its role's glyph.
+function who(ev: RoomEvent, you?: string): (HTMLElement | SVGSVGElement)[] {
   const id = ev.actor.id;
   const w = el("span", "who", actorName(ev.actor, you));
   w.title = id;
-  return [el("span", `swatch ${swatchClass(id)}`), w];
+  const mark = glyph(actorGlyph(ev.actor));
+  mark.classList.add("actor-glyph");
+  return [mark, w];
 }
 
 // whoText is who as one string, for a summary line.

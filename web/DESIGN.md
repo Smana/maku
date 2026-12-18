@@ -432,7 +432,11 @@ field (a radio or a button is not one), the new view announced politely.
 - **Activity**: every step open, every row shown, each message with its head and time.
 - **One head per run**: a message from the same actor in the same run as the message before it,
   with only calls, plumbing or boilerplate between, continues it (`data-cont`): in Narrative its
-  name, swatch and time are for assistive tech only; a chip (delivery, verdict) keeps the head.
+  name, glyph and time are for assistive tech only; a chip (delivery, verdict) keeps the head.
+- **A head** is the actor's mark, then its name (`role · id`, or "you"), then its time. The mark is
+  the role's glyph from the rail (`glyphs.ts`: tools for the implementer, an eye for the reviewer, …),
+  a person for a human, a branch for a system actor such as the factory, 16 px in muted ink. Never
+  a colour square: the state palette is the page's only colour, so an actor in pink read as a failure.
 - A step's line has no duration under 1 s, and its duration sits beside the line after a visible
   separator, never at the far edge.
 - Briefs (Task snapshot, Run brief) stay folded to their first line in both views.

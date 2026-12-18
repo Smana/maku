@@ -757,7 +757,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-control);
 }
 [data-view="narrative"] :is([data-boring], [data-plumbing], .fold, .step-calls[data-quiet]) { display: none; }
-[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head > :is(.swatch, .who, time) {
+[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head > :is(.actor-glyph, .who, time) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 [data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head:not(:has(.chip)) { margin-bottom: 0; }
@@ -782,14 +782,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .step-body > .tool[open] { background: var(--card); border: 1px solid var(--border); margin: 4px 0; }
 .step-body > .fold { margin: 2px 0 2px 10px; }
 .step-body .mark { max-width: none; } /* its time aligns with the call lines' */
-/* An actor's colour, keyed on its id: decoration beside the name, which carries the meaning. */
-.swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: -2px; flex: none; align-self: center; }
-.swatch-0 { background: var(--primary); }
-.swatch-1 { background: var(--accent); }
-.swatch-2 { background: var(--warning); }
-.swatch-3 { background: var(--destructive); }
-.swatch-4 { background: var(--link); }
-.swatch-5 { background: var(--muted-foreground); }
+/* An actor's mark: its role's glyph (the rail's), in muted ink beside the name, which carries the
+   meaning. Never a colour: on this page colour means state. */
+.actor-glyph { flex: none; width: 16px; height: 16px; align-self: center; color: var(--muted-foreground); }
+.actor-glyph path { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
 .other { max-width: var(--log-w); color: var(--muted-foreground); }
 .other summary { cursor: pointer; }
 
