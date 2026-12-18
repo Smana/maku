@@ -872,18 +872,19 @@ func (r Maku) promptRoomsURL() (string, error) {
 func (r Maku) setup(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	advanced := fs.Bool("advanced", false, "register maku mcp --advanced")
+	relay := fs.Bool("relay", false, "register maku mcp even where the client can connect to the broker itself")
 	project := fs.Bool("project", false, "register and install in this repository, not for the user")
 	dry := fs.Bool("print", false, "print what setup would do, and write nothing")
 	restart := fs.Bool("restart-service", false, "opencode: restart its background service if it runs, without asking")
 	pos, err := flags(fs, args)
 	if err != nil || len(pos) != 1 {
-		return fmt.Errorf("setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--project] [--print] [--restart-service]: %w", errors.Join(err, errors.New("one client")))
+		return fmt.Errorf("setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--relay] [--project] [--print] [--restart-service]: %w", errors.Join(err, errors.New("one client")))
 	}
 	agent, err := maku.LookupAgent(pos[0])
 	if err != nil {
 		return err
 	}
-	s := maku.Setup{Agent: agent, Advanced: *advanced, Project: *project, Print: *dry, Home: r.Home, Dir: r.Cwd, Version: version.Version,
+	s := maku.Setup{Agent: agent, Advanced: *advanced, Relay: *relay, Project: *project, Print: *dry, Home: r.Home, Dir: r.Cwd, Version: version.Version,
 		LookPath: r.LookPath, Run: r.RunCmd, Out: r.Out, Capture: r.Capture, Ask: r.asker(), RestartService: *restart,
 		XDGConfigHome: os.Getenv("XDG_CONFIG_HOME")}
 	if s.Capture == nil {
@@ -915,12 +916,16 @@ func (r Maku) setup(ctx context.Context, args []string) error {
 		}
 	}
 	s.Cmd = maku.SetupCmd(s.LookPath, os.Executable)
+	cfgPath, tokPath := filepath.Join(r.Dir, "config.json"), filepath.Join(r.Dir, "token.json")
+	var cfg maku.Config
+	loaded := maku.LoadJSON(cfgPath, &cfg) == nil && cfg.Validate() == nil
+	if loaded {
+		s.MCPURL, s.MCPClientID = cfg.MCPURL, cfg.MCPClientID
+	}
 	if s.Print {
 		return s.Do(ctx)
 	}
-	cfgPath, tokPath := filepath.Join(r.Dir, "config.json"), filepath.Join(r.Dir, "token.json")
-	var cfg maku.Config
-	if maku.LoadJSON(cfgPath, &cfg) != nil || cfg.Validate() != nil {
+	if !loaded {
 		rawURL, perr := r.promptRoomsURL()
 		if perr != nil {
 			return perr
@@ -931,6 +936,7 @@ func (r Maku) setup(ctx context.Context, args []string) error {
 		if err := maku.LoadJSON(cfgPath, &cfg); err != nil {
 			return err
 		}
+		s.MCPURL, s.MCPClientID = cfg.MCPURL, cfg.MCPClientID
 	}
 	hc := r.HC
 	if hc == nil {

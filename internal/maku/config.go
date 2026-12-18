@@ -50,6 +50,12 @@ type Config struct {
 	// configure. Empty, zitadel uses its fixed paths and generic discovers them at login.
 	DeviceAuthURL string `json:"deviceAuthorizationEndpoint,omitempty"`
 	TokenURL      string `json:"tokenEndpoint,omitempty"`
+	// MCPURL and MCPClientID are the direct connection as /.well-known/maku reports it: the
+	// broker's /mcp, and the public client a coding agent signs in with when it connects to it
+	// itself. Empty: the broker does not offer the direct connection (it is off, or the broker is
+	// older), and maku setup registers maku mcp.
+	MCPURL      string `json:"mcpURL,omitempty"`
+	MCPClientID string `json:"mcpClientID,omitempty"`
 }
 
 // The broker's presets and token uses, as /.well-known/maku reports them (v4 D8).
