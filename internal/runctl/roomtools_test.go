@@ -3,12 +3,14 @@
 package runctl
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 
 	v1alpha1 "github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/bridge"
 )
 
 const roomToolsURL = "http://room-broker.agent-platform.svc.cluster.local:8090/mcp"
@@ -144,7 +146,7 @@ func bridgeEnvOf(p *corev1.Pod) map[string]string {
 // HR14: a run whose claim names safe outputs reaches the output tools through the bridge as
 // room-only appends, and the harness's gh wrapper reads SAFE_OUTPUTS; any other run is today's.
 func TestRunctlReadOnlyTools(t *testing.T) {
-	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load" // EX11: harmless without the tools
+	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load,platform__forge_read" // EX11, HR37: harmless without the tools
 	enforced := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
 		r.Annotations = map[string]string{"agents.ogenki.io/safe-outputs": "comment,pr"}
 	})
@@ -173,7 +175,7 @@ func TestRunctlReadOnlyTools(t *testing.T) {
 
 func TestRoomToolsPassTheBridgesPolicy(t *testing.T) {
 	env := bridgeEnvOf(Pod(run("run-abcdefgh"), withRoomTools(t), testModel, "abcdefgh"))
-	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load" // EX11: harmless without the tools
+	const tools = "platform__room_read,platform__room_post,platform__room_progress,platform__room_handoff,platform__room_verdict,platform__kb_search,platform__kb_get,platform__skill_load,platform__forge_read" // EX11, HR37: harmless without the tools
 	if env["MCP_BARE_SERVER"] != "platform" || env["MCP_READ_ONLY_TOOLS"] != tools {
 		t.Fatalf("bridge env %v", env)
 	}
@@ -182,5 +184,35 @@ func TestRoomToolsPassTheBridgesPolicy(t *testing.T) {
 		if v, ok := env[k]; ok {
 			t.Errorf("unset: %s=%q", k, v)
 		}
+	}
+}
+
+// HR37: a run annotated forge-api: deny reads its issue, pull request and checks through
+// forge_read, a read. The bridge built from the pod's own env must class it plain, as each harness
+// names it, or an unattended room denies every forge read (and the rest of the step with it).
+func TestForgeReadIsReadOnlyForTheBridge(t *testing.T) {
+	denied := run("run-abcdefgh", func(r *v1alpha1.AgentRun) {
+		r.Annotations = map[string]string{"agents.ogenki.io/forge-api": "deny"}
+	})
+	env := bridgeEnvOf(Pod(denied, withRoomTools(t), testModel, "abcdefgh"))
+	ro := map[string]bool{}
+	for _, s := range strings.Split(env["MCP_READ_ONLY_TOOLS"], ",") {
+		ro[s] = true
+	}
+	c := bridge.Classifier{Branch: "agent/abcdefgh", ReadOnlyMCP: ro, BareServer: env["MCP_BARE_SERVER"]}
+	for _, tc := range []struct {
+		name, tool string
+		want       bridge.Class
+	}{
+		{"openhands sends the bare name", "forge_read", bridge.Plain},
+		{"opencode prefixes the server", "platform_forge_read", bridge.Plain},
+		{"router shape", "platform__forge_read", bridge.Plain},
+		{"a tool outside the set stays a write", "platform_room_delete", bridge.MCPWrite},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := c.Classify(tc.tool, json.RawMessage(`{"target":"issue"}`), ""); got != tc.want {
+				t.Fatalf("Classify(%q) = %q, want %q (MCP_READ_ONLY_TOOLS %q)", tc.tool, got, tc.want, env["MCP_READ_ONLY_TOOLS"])
+			}
+		})
 	}
 }
