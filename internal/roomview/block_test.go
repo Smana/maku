@@ -131,3 +131,23 @@ func TestInboxBlock(t *testing.T) {
 		t.Fatalf("inbox =\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// A refusal's candidate line names a task the developer can pick: the issue, its title made inert,
+// the repository and the id to pass back.
+func TestCandidateLine(t *testing.T) {
+	for _, c := range []struct {
+		name                  string
+		id, title, repo, want string
+		issue                 int
+	}{
+		{"issue and title", "aaaaaaaa", "Fix the dead link", "Smana/maku", "- #42 Fix the dead link (Smana/maku) · `aaaaaaaa`", 42},
+		{"markdown in the title is inert", "bbbbbbbb", "[click](http://x) **now**", "Smana/maku", "- #7 `[click](http://x)` \\*\\*now\\*\\* (Smana/maku) · `bbbbbbbb`", 7},
+		{"no issue yet", "cccccccc", "", "Smana/maku", "- (Smana/maku) · `cccccccc`", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := CandidateLine(c.id, c.issue, c.title, c.repo); got != c.want {
+				t.Fatalf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}

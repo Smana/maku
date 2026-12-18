@@ -317,19 +317,19 @@ func TestHandoffForeignOrExpiredID(t *testing.T) {
 	}
 
 	foreign := call(t, e, viaRoomctl("other"), "handoff", map[string]any{"id": r1.ID, "acceptRest": true})
-	if !foreign.isError || foreign.text != "handoff_expired: start a new handoff" {
+	if !foreign.isError || foreign.code != "handoff_expired" {
 		t.Fatalf("foreign = %+v", foreign)
 	}
-	if strings.Contains(foreign.text, "README") || len(foreign.structured) != 0 {
+	if strings.Contains(foreign.text+foreign.agent+string(foreign.structured), "README") {
 		t.Fatalf("foreign leaked plan content: %+v", foreign)
 	}
 
 	e.intake.advance(24*time.Hour + time.Second)
 	expired := call(t, e, viaRoomctl("dev"), "handoff", map[string]any{"id": r1.ID, "acceptRest": true})
-	if !expired.isError || expired.text != "handoff_expired: start a new handoff" {
+	if !expired.isError || expired.code != "handoff_expired" {
 		t.Fatalf("expired = %+v", expired)
 	}
-	if strings.Contains(expired.text, "README") || len(expired.structured) != 0 {
+	if strings.Contains(expired.text+expired.agent+string(expired.structured), "README") {
 		t.Fatalf("expired leaked plan content: %+v", expired)
 	}
 }
@@ -342,7 +342,7 @@ func TestHandoffPlanningOff(t *testing.T) {
 		}
 	}
 	humanGot := call(t, e, viaRoomctl("dev"), "handoff", map[string]any{"text": "the link is dead"})
-	if !humanGot.isError || humanGot.text != "Planning is not available here; file on GitHub." {
+	if !humanGot.isError || humanGot.code != "planning_unavailable" {
 		t.Fatalf("human planning off = %+v", humanGot)
 	}
 	slackGot := call(t, e, bearer("slack-app"), "handoff", map[string]any{

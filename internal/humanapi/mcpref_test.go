@@ -51,8 +51,8 @@ func TestResolveTaskRef(t *testing.T) {
 		"PR number":                 {"PR #42", "bbbbbbbb", ""},
 		"unique bare number":        {"99", "bbbbbbbb", ""},
 		"unique title fragment":     {"dead link", "aaaaaaaa", ""},
-		"ambiguous bare number":     {"42", "", "ambiguous_room"},
-		"unknown issue reference":   {"#777", "", "unknown_room"},
+		"ambiguous bare number":     {"42", "", "task_ambiguous"},
+		"unknown issue reference":   {"#777", "", "task_not_found"},
 		"short non-ref is rejected": {"ab", "", "invalid_arguments"},
 	} {
 		t.Run(name, func(t *testing.T) {

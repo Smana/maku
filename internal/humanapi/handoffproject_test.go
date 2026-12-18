@@ -115,7 +115,7 @@ func TestHandoffResolvesItsProjectBeforeAnythingIsStored(t *testing.T) {
 			e, st := handoffProjectEnv(t, &fakeProjectLinker{})
 			got := call(t, e, tc.h, "handoff", draftInto(tc.project))
 			if tc.refused != "" {
-				if !got.isError || !strings.HasPrefix(got.text, tc.refused+":") {
+				if !got.isError || got.code != tc.refused {
 					t.Fatalf("got %+v, want %s", got, tc.refused)
 				}
 				if rows := st.all(); len(rows) != 0 {
@@ -153,11 +153,11 @@ func TestAnUnknownAndAnInvisibleProjectReadAlike(t *testing.T) {
 		"invisible and closed": call(t, e, asUser("dev2"), "handoff", draftInto(projectOld)),
 		"the view is off":      call(t, off, asUser("dev"), "handoff", draftInto(projectSSO)),
 	} {
-		if !got.isError || got.text != unknown.text {
-			t.Errorf("%s: %q, want %q", name, got.text, unknown.text)
+		if !got.isError || got.text != unknown.text || got.agent != unknown.agent {
+			t.Errorf("%s: %q %q, want %q %q", name, got.text, got.agent, unknown.text, unknown.agent)
 		}
 	}
-	if !strings.HasPrefix(unknown.text, "project_unknown:") {
+	if unknown.code != "project_unknown" {
 		t.Fatalf("unknown: %q", unknown.text)
 	}
 }
@@ -181,12 +181,12 @@ func TestASponsoredHandoffNamesNoProject(t *testing.T) {
 func TestHandoffIntoAProjectNeedsWriteOnItsUmbrella(t *testing.T) {
 	e, st := handoffProjectEnv(t, &fakeProjectLinker{})
 	seen := call(t, e, asUser("dev3"), "handoff", draftInto(projectSSO))
-	if want := "project_read_only: you can see this project but cannot add to it: you need write access to Smana/a"; !seen.isError || !strings.HasPrefix(seen.text, want) {
+	if want := "project_read_only: you can see this project but cannot add to it: you need write access to Smana/a"; !seen.isError || seen.code != "project_read_only" || !strings.Contains(seen.agent, want) {
 		t.Fatalf("got %+v, want %q", seen, want)
 	}
 	unseen := call(t, e, asUser("dev2"), "handoff", draftInto(projectSSO))
 	unknown := call(t, e, asUser("dev2"), "handoff", draftInto("aaaaaaaa"))
-	if !unseen.isError || unseen.text != unknown.text || !strings.HasPrefix(unseen.text, "project_unknown:") {
+	if !unseen.isError || unseen.text != unknown.text || unseen.agent != unknown.agent || unseen.code != "project_unknown" {
 		t.Fatalf("invisible %q, unknown %q", unseen.text, unknown.text)
 	}
 	if rows := st.all(); len(rows) != 0 {
@@ -217,7 +217,7 @@ func TestHandoffCheckRefusesOnceTheUmbrellaIsReadOnly(t *testing.T) {
 	// dev keeps read and loses write on the umbrella's repository; the caches lapse.
 	w.set(func() { w.now = w.now.Add(10 * time.Minute); w.writes["Smana/a"] = nil })
 	check := call(t, e, asUser("dev"), "handoff_check", map[string]any{"id": rows[0].ID})
-	if !check.isError || !strings.HasPrefix(check.text, "project_read_only:") {
+	if !check.isError || check.code != "project_read_only" {
 		t.Fatalf("check: %+v", check)
 	}
 	if got := links.seen(); len(got) != 0 {
@@ -232,7 +232,7 @@ func TestHandoffChecksTheOwnerOnceThePlanHasARepository(t *testing.T) {
 	args := draftInto(projectFar)
 	delete(args, "repository")
 	got := call(t, e, asUser("dev"), "handoff", args)
-	if !got.isError || !strings.HasPrefix(got.text, "project_other_owner:") {
+	if !got.isError || got.code != "project_other_owner" {
 		t.Fatalf("got %+v", got)
 	}
 	rows := st.all()
@@ -240,7 +240,7 @@ func TestHandoffChecksTheOwnerOnceThePlanHasARepository(t *testing.T) {
 		t.Fatalf("stored %d handoffs, want the one the refusal came after", len(rows))
 	}
 	check := call(t, e, asUser("dev"), "handoff_check", map[string]any{"id": rows[0].ID})
-	if !check.isError || !strings.HasPrefix(check.text, "project_other_owner:") {
+	if !check.isError || check.code != "project_other_owner" {
 		t.Fatalf("check: %+v", check)
 	}
 }
@@ -270,13 +270,13 @@ func TestHandoffCheckResolvesTheProjectAgain(t *testing.T) {
 	}
 	// A continuation carries no project of its own: the stored one stands.
 	if got := call(t, e, asUser("dev"), "handoff", map[string]any{"id": out.ID, "acceptRest": true, "project": projectOld}); !got.isError ||
-		!strings.HasPrefix(got.text, "invalid_arguments:") {
+		got.code != "invalid_arguments" {
 		t.Fatalf("a continuation with project: %+v", got)
 	}
 
 	// The umbrella is closed between the handoff and its check.
 	e.srv.Projects = &fakeProjects{items: []factoryv1.Project{testProject(projectSSO, "Smana/a", 412, factoryv1.ProjectClosed)}}
-	if got := call(t, e, asUser("dev"), "handoff_check", map[string]any{"id": out.ID}); !got.isError || !strings.HasPrefix(got.text, "project_closed:") {
+	if got := call(t, e, asUser("dev"), "handoff_check", map[string]any{"id": out.ID}); !got.isError || got.code != "project_closed" {
 		t.Fatalf("check after the close: %+v", got)
 	}
 	if rec := post("/api/handoffs/"+out.ID+"/check", `{}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"error":"project_closed"`) {
@@ -486,7 +486,7 @@ func TestHandoffLink(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(links.seen())
 			got := call(t, e, tc.h, "handoff_link", tc.args)
-			if !got.isError || !strings.HasPrefix(got.text, tc.want) {
+			if !got.isError || got.code != strings.TrimSuffix(tc.want, ":") {
 				t.Fatalf("got %+v, want %s", got, tc.want)
 			}
 			if after := len(links.seen()); after != before {

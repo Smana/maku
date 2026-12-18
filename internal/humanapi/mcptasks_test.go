@@ -102,7 +102,7 @@ func TestMCPTailTask(t *testing.T) {
 		t.Fatalf("past the wait: %v", out)
 	}
 
-	if failed := taskOf(t, e, viaRoomctl("dev"), map[string]any{"room": "aaaaaaaa"}, map[string]any{}); failed.Status != "failed" || failed.StatusMessage != "no such room" {
+	if failed := taskOf(t, e, viaRoomctl("dev"), map[string]any{"room": "aaaaaaaa"}, map[string]any{}); failed.Status != "failed" || failed.StatusMessage != "Maku could not find that task." {
 		t.Fatalf("a missing room: %+v", failed)
 	}
 	if _, out := rpc(t, e, viaRoomctl("dev"), "tools/call", map[string]any{"name": "task", "arguments": map[string]any{"task": roomID}, "task": map[string]any{}}); rpcCode(out) != -32601 {

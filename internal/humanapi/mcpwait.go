@@ -346,7 +346,7 @@ func (s *Server) startWait(ctx context.Context, w http.ResponseWriter, id json.R
 		err = toolError("invalid_arguments: task takes {ttl?}")
 	}
 	if err != nil {
-		s.writeTool(ctx, w, id, mcpwire.Wait, nil, err)
+		s.writeTool(ctx, w, id, p, mcpwire.Wait, nil, err)
 		return
 	}
 	if opts.TTL != nil {
@@ -354,7 +354,7 @@ func (s *Server) startWait(ctx context.Context, w http.ResponseWriter, id json.R
 	}
 	t, nothing, err := s.waitBase(ctx, p, a.Task, ttl)
 	if err != nil || nothing != nil {
-		s.writeTool(ctx, w, id, mcpwire.Wait, nothing, err)
+		s.writeTool(ctx, w, id, p, mcpwire.Wait, nothing, err)
 		return
 	}
 	view, _, _, err := s.waitTaskStatus(ctx, p, t)

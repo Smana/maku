@@ -617,6 +617,15 @@ func TestToolErrors(t *testing.T) {
 	if _, _, err := c.Tool(t.Context(), "x", nil); err == nil || !strings.Contains(err.Error(), "no_room: no such room") || errors.Is(err, ErrUnknownTool) {
 		t.Fatalf("an isError result carries its text: %v", err)
 	}
+	// A refusal block's agent part (audience assistant) is the model's, never the terminal's.
+	c, _ = toolBroker(t, http.StatusOK, func(map[string]any) string {
+		return `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"state":"refused","code":"task_not_found"},"content":[` +
+			`{"type":"text","text":"**Maku could not find that task.**\nNext: ask what is waiting on you.","annotations":{"audience":["user"]}},` +
+			`{"type":"text","text":"Never guess a task id.","annotations":{"audience":["assistant"]}}]}}`
+	})
+	if _, _, err := c.Tool(t.Context(), "x", nil); err == nil || !strings.Contains(err.Error(), "Maku could not find that task.") || strings.Contains(err.Error(), "Never guess") {
+		t.Fatalf("a refusal block shows the developer's part alone: %v", err)
+	}
 	c, _ = toolBroker(t, http.StatusOK, func(map[string]any) string {
 		return `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"unknown tool: x"}}`
 	})

@@ -54,7 +54,9 @@ func callEngine(t *testing.T, e env, h http.Header, name string, args any) toolC
 		t.Fatalf("unknown engine %q", name)
 	}
 	rec := httptest.NewRecorder()
-	e.srv.writeTool(ctx, rec, json.RawMessage("1"), name, out, err)
+	// The engine's refusal as written: a sponsored principal's answer is the text itself. A
+	// developer's rendering of the same refusal is TestEverydayToolRefusalsAreCatalogueBlocks'.
+	e.srv.writeTool(ctx, rec, json.RawMessage("1"), authn.Principal{Sponsored: true}, name, out, err)
 	var rpcOut map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &rpcOut); err != nil {
 		t.Fatalf("decode engine result: %v (%s)", err, rec.Body.String())
@@ -616,7 +618,7 @@ func TestTheDailyCapIsPerRequesterNotPerApp(t *testing.T) {
 func TestNoIntakePlansWithoutTheSwitch(t *testing.T) {
 	e := setup(t, mcpOn, withSponsored(sponsoredP))
 	got := call(t, e, viaRoomctl("dev"), "handoff", map[string]any{"text": "fix the dead link"})
-	if !got.isError || got.text != noPlannerLine {
+	if !got.isError || got.code != "planning_unavailable" {
 		t.Fatalf("handoff with planner off: %+v", got)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -408,7 +409,10 @@ func (c Client) Tool(ctx context.Context, name string, args any) (text string, s
 	}
 	var out struct {
 		Content []struct {
-			Type, Text string
+			Type, Text  string
+			Annotations struct {
+				Audience []string `json:"audience"`
+			} `json:"annotations"`
 		}
 		Structured json.RawMessage `json:"structuredContent"`
 		IsError    bool            `json:"isError"`
@@ -418,7 +422,8 @@ func (c Client) Tool(ctx context.Context, name string, args any) (text string, s
 	}
 	var b strings.Builder
 	for _, p := range out.Content {
-		if p.Type == "text" {
+		// A part addressed to the assistant alone is the model's instruction, never the terminal's.
+		if p.Type == "text" && !slices.Equal(p.Annotations.Audience, []string{"assistant"}) {
 			b.WriteString(p.Text)
 		}
 	}
