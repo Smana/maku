@@ -156,6 +156,13 @@ The task ID stays stateless (it carries the query), so either replica answers an
 - The three prompts (`handoff`, `task`, `inbox`) are unchanged.
 - **Skills over MCP:** when the client declares `io.modelcontextprotocol/skills`, the broker serves `skills/list`, `skills/get` and `resources/read` for `skill://maku-handoff/SKILL.md`, with a sha256 and size per file. The content is the file embedded in the binary (`internal/maku/skill`), which stays the single source.
 
+Checked 2026-12-18 (slice 5):
+
+- **Q1 (settings object / `revision`):** no `revision` field was added; the settings object still has only the optional `directoryRead` boolean (default `false`), so `{}` is unchanged ([specification/beta/skills.mdx](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx), [docs/decisions.md](https://github.com/modelcontextprotocol/ext-skills/blob/main/docs/decisions.md)).
+- **Q2 (Claude Code client capability declaration):** Claude Code (v2.1.331+) requires `2026-07-28` and discovers skills from `server/discover` declaring `resources: {}` and `extensions["io.modelcontextprotocol/skills"]: {}` ([code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp), [modelcontextprotocol.io/extensions/client-matrix](https://modelcontextprotocol.io/extensions/client-matrix)).
+- **Q3 (`resources/list` and `resources/templates/list`):** the broker serves both alongside `resources/read`, so any client or conformance check that enumerates declared `resources` succeeds ([specification/beta/skills.mdx](https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx)).
+- **Q4 (Claude Code enablement):** enabled by default on Pro, Max and Ultra plans in Claude Code v2.1.331+; Team and Enterprise plans require org admin activation, and `Skill(mcp__<server>__*)` permission rules can gate loading ([code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp)).
+
 ### The relay (D12)
 
 - `maku mcp` forwards every message to `/mcp` with the developer's token and adds only the local filesystem tools.
