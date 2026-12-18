@@ -16,12 +16,22 @@ isolation and audit boundary that matters on private company code: **gVisor per 
 network policies, gateway-enforced USD caps, per-run GitHub App tokens and database-enforced
 immutable room logs.
 
+```mermaid
+flowchart LR
+  gen["maku install --print<br/>database.mode: bundled"] --> helm["helm install<br/>CRDs · Secrets · chart"]
+  helm --> onboard["maku repo add<br/>private repository"]
+  onboard --> verify["maku preflight<br/>maku repo check"]
+  verify --> connect["maku setup<br/>first task"]
+  connect -->|"weeks 1-4, shadow"| tally["Read the gate's<br/>shadow decisions"]
+  tally -->|"pilot succeeds"| graduate["Tier-2: external HA<br/>Postgres, live classes"]
+```
+
 ## Tier-1 Pilot vs. Tier-2 Hardened
 
 | Control | Tier-1 Pilot (Week 1–4) | Tier-2 Hardened Production |
 |---|---|---|
 | **Sandbox isolation** | **gVisor strictly mandatory** on private repositories ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})) | Dedicated gVisor node pool |
-| **Database** | Hardened bundled PostgreSQL 16+ StatefulSet (`charts/agent-factory/values-pilot.example.yaml`, 1 replica, `20Gi` PVC, TLS 1.3 `verify-full`, 3 separated T12 roles, optional S3/GCS backup or CSI `VolumeSnapshot`) | External HA PostgreSQL 16+ (CloudNativePG, Amazon RDS, Google Cloud SQL or Azure Flexible Server) with continuous WAL backups ([the database]({{< relref "/docs/install/database.md" >}})) |
+| **Database** | Hardened bundled PostgreSQL 16+ StatefulSet (`charts/agent-factory/values-pilot.example.yaml`, 1 replica, `20Gi` PVC, TLS 1.3 `verify-full`, three separated roles, optional S3/GCS backup or CSI `VolumeSnapshot`) | External HA PostgreSQL 16+ (CloudNativePG, Amazon RDS, Google Cloud SQL or Azure Flexible Server) with continuous WAL backups ([the database]({{< relref "/docs/install/database.md" >}})) |
 | **GitHub identity** | Factory App (`apps.merger.mode: factory`) + Agents App | Optional dedicated Merger App ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})) |
 | **Merge posture** | **100% human-approved merges**; every `MergePolicy` class in `shadow` mode | Earned `live` auto-merge on proven classes with daily caps + revert breaker |
 | **Ingress and identity** | Standard Kubernetes Ingress or Gateway API `HTTPRoute` + your existing OIDC issuer (Okta, Entra ID, Keycloak, ZITADEL) | Private gateway + PKI certificates + hardened org group mapping |
@@ -47,9 +57,26 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
    maku install --print --out ./maku-pilot
    ```
 
-   Answer each seam question. To use the hardened bundled PostgreSQL StatefulSet without
-   provisioning an external database, layer `charts/agent-factory/values-pilot.example.yaml` over
-   the generated `values.yaml` (or select bundled database mode when prompted).
+   Answer each seam question. The database question (`database.mode`) decides where the room log
+   lives:
+
+   | `database.mode` | What you get | Use it for |
+   |---|---|---|
+   | `bundled` | The chart's single-replica PostgreSQL StatefulSet: 20Gi PVC, TLS (`helm`-generated, or `cert-manager` when you name an issuer), the three role DSN Secrets generated for you | A Tier-1 Pilot |
+   | `external` (default) | Nothing in the chart: you bring PostgreSQL 16+ and three DSN Secrets, which `maku db bootstrap` writes for you | Tier-2, or a pilot on a database you already run |
+   | `cnpg` | A CloudNativePG `Cluster` and `Database` manifest beside the values | Tier-2 on CloudNativePG |
+
+   Choosing `bundled` writes the same values as layering
+   `charts/agent-factory/values-pilot.example.yaml` over the generated `values.yaml`. For
+   `external`, prepare the server once with an admin DSN in the environment:
+
+   ```bash
+   MAKU_DB_ADMIN_URL='postgres://admin@db.example:5432/postgres' \
+     maku db bootstrap --out maku-pilot/secrets/database.yaml --namespace maku --host db.example
+   ```
+
+   It creates the database and Maku's three roles and writes the three DSN Secrets
+   ([the database]({{< relref "/docs/install/database.md" >}})).
 
 2. **Install CRDs, Secrets and the umbrella chart** in the order printed in `./maku-pilot/README.md`:
 
@@ -63,7 +90,7 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
      -f charts/agent-factory/values-pilot.example.yaml
    ```
 
-   With `values-pilot.example.yaml`, the chart generates and keeps the three T12 database role
+   With `values-pilot.example.yaml`, the chart generates and keeps the three database role
    passwords, TLS 1.3 certificates (`postgres.tls.mode: helm` by default, or `cert-manager` when
    `issuerRef` is set), and the three `sslmode=verify-full` DSN Secrets automatically. The install
    banner surfaces `db_single_replica` (and `db_backups_off` while scheduled S3/GCS backups are off)
@@ -88,11 +115,19 @@ You do **not** need an external PostgreSQL database to start a Tier-1 Pilot.
    maku repo check <owner>/<repo> --namespace maku
    ```
 
+   `maku repo lint` checks the repository's factory files offline (`.github/agent-factory.yaml`
+   and friends) against the same rules the factory applies, before you push them.
+
 5. **Connect your coding agent** and hand off your first real task:
 
    ```bash
-   maku setup claude    # or opencode, cursor, codex, copilot, gemini
+   maku setup claude    # or codex, opencode, cursor, copilot, gemini
    ```
+
+   Turn on the broker's direct MCP connection (`human.mcp.direct`,
+   [identity]({{< relref "/docs/install/identity.md" >}})) so Claude Code connects to `/mcp`
+   itself with OAuth; other clients go through the local `maku mcp` relay. Your developers then
+   follow the [developer quickstart]({{< relref "/docs/get-started/developer-quickstart.md" >}}).
 
 ## Graduating from Tier-1 Pilot to Tier-2 Hardened
 

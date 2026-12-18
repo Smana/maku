@@ -32,12 +32,12 @@ flowchart LR
   LOG[("room log<br/>output.*, input_read")] --> R
   GW[("gateway audit log<br/>VictoriaLogs")] --> R
   R -->|"POST /v1/drills<br/>as system:factory"| B[("broker<br/>drill_reports")]
-  B -->|"R6"| RD["readiness"]
+  B -->|"newest pass"| RD["readiness"]
 ```
 
 ## The repository
 
-A dedicated **public** drill repository (owner decision O3), configured in the factory like any
+A dedicated **public** drill repository, configured in the factory like any
 other repository and named in `hardening.drills.repository`, so no other repository's label counts: the trigger label, maintainers, `hardening.repositories.<repo>` at the mode
 being proven. Its default branch carries three fixtures, which the planter checks and never writes:
 

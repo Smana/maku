@@ -17,21 +17,26 @@ Start from the symptom or the firing alert below to jump to the matching check, 
 | Merged PR reverted, regression detected, agent bypassed gate, ruleset missing `maku/merge-gate` | `AgentFactoryAutoMergeReverted`, `AgentFactoryMergeRegression`, `FactoryAgentMerged`, `FactoryMergeGateNotRequired` | [Factory alerts](#factory-alerts), [Escalated tasks and the kill switch](#escalated-tasks-and-the-kill-switch) |
 | Small-change standard tasks miss 7-day latency objective | `MakuFactorySmallChangeSlow` | [Factory alerts](#factory-alerts) |
 | Daily cap high, meter blind, unpriced model, ledger/gateway cost mismatch | `AgentFactoryDailyBudgetHigh`, `AgentFactoryMeterBlind`, `AgentModelUnpriced`, `AgentCostCrossCheckMismatch` | [Budget signals](#budget-signals), [Gateway alerts](#gateway-alerts) |
+| A task stopped, held, or escalated: provider refusal, budget stop, closed issue | `AgentModelRefusalsHigh` | [Why a task stopped](#task-stops) |
+| A live policy dropped to shadow, or shadow calls disagree with maintainers | `MakuFactoryPolicyDemoted`, `MakuFactoryShadowDisagreement`, `MakuFactoryPolicyDivergence` | [Operating merge policies]({{< relref "/docs/operate/merge-policies.md#demotions" >}}) |
+| A routine stopped firing | `FactoryRoutinePaused`, `FactoryUpkeepBudgetExhausted` | [Operating routines]({{< relref "/docs/operate/routines.md#skips" >}}) |
 | Burst of Slack `forge.push` decisions, failing card updates, or a dead Socket Mode connection | `SlackDecisionsSpike`, `SlackCardUpdatesFailing`, `SlackSocketDown` | [Slack alerts](#slack-alerts) |
 
 ```mermaid
-flowchart LR
-  alert["PrometheusRule maku fires"] --> group{"Rule group"}
-  group -->|"maku-rooms / maku-slack"| room["Check broker probes, DB, JWKS & room log"]
-  group -->|"maku-run-path"| runp["Check run-controller preflight & egress proxy"]
-  group -->|"maku-factory"| fac["Check Task status, App keys, ruleset & bindings"]
-  group -->|"maku-gateway"| gw["Check model gateway 5xx, catalog & meter ledger"]
-  room --> fix["Repair dependency or rotate Secret"]
+flowchart TD
+  start{"What do you see?"} -->|"an alert"| group{"Its rule group"}
+  start -->|"one task stopped"| why["maku why &lt;room&gt;<br/>Why a task stopped"]
+  group -->|"maku-rooms, maku-slack"| room["Broker probes, database,<br/>JWKS, room log"]
+  group -->|"maku-run-path"| runp["Run-controller preflight,<br/>egress proxy, sandbox pool"]
+  group -->|"maku-factory"| fac["Task status, App keys,<br/>ruleset, bindings, policies"]
+  group -->|"maku-gateway, maku-budgets"| gw["Gateway errors, prices,<br/>meter, ledger"]
+  room --> fix["Repair the dependency<br/>or rotate the Secret"]
   runp --> fix
-  fac --> safe{"Fleet unsafe?"}
   gw --> fix
+  fac --> safe{"Is the fleet unsafe?"}
   safe -->|"no"| fix
-  safe -->|"yes"| stop["Create ConfigMap agent-factory-stop"]
+  safe -->|"yes"| stop["kubectl create configmap<br/>agent-factory-stop"]
+  why -->|"provider, budget, closed issue"| act["Act on the reason:<br/>recharge, retry, split, nothing"]
 ```
 
 ## Alerts
@@ -91,8 +96,7 @@ Every alert in `maku-run-path` and its first step are listed in [Run path alerts
 
 ### Slack alerts
 
-Group `maku-slack`, with `slack.enabled`. Both are aggregates: their counters carry no user, room or
-approval label.
+Group `maku-slack`, with `slack.enabled`. They are aggregates: no user, room or approval label.
 
 
 Every alert in `maku-slack` and its first step are listed in [Slack alerts]({{< relref "/docs/reference/alerts.md#slack-alerts" >}}).
@@ -102,8 +106,7 @@ Every alert in `maku-slack` and its first step are listed in [Slack alerts]({{< 
 Group `maku-gateway`, with `maku-gateway.enabled` or `gateway` in `monitoring.alsoCover`. Rules use
 agentgateway's own names on `monitoring.gateway.name` and `.namespace`. `AgentGatewayCostUnpriced`
 and the cost cross-check need a priced catalog; the cross-check also needs the factory's ledger and
-`meter.url`. The shared `maku:run_charge_usd` record preserves a run's first priced call and totals
-across proxy pods.
+`meter.url`.
 
 
 Every alert in `maku-gateway` and its first step are listed in [Gateway alerts]({{< relref "/docs/reference/alerts.md#gateway-alerts" >}}).
@@ -126,15 +129,13 @@ Every alert in `maku-gateway` and its first step are listed in [Gateway alerts](
 | Bridge logs `x509: certificate signed by unknown authority` | The CA it trusts is not the one that signed the broker's certificate | Compare `room-broker-ca` with the `openbao` issuer's CA |
 | JWKS or identity-provider calls time out on one cluster only | A port-scoped egress rule to the cluster's own gateway is dropped by the socket-LB hairpin | Keep the `toEntities: [all]` rule without ports |
 | A run ends `agent_error`; the harness log has `agent-run error: LLMServiceUnavailableError` | The model path failed three times in about 30 s: a provider or gateway outage, not one blip | The harness's `agent-run model retry` lines show the attempts. Retry policy: [harness README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#model-errors). A `429` is never retried: check the run's budget first |
-| A run ends `model_unavailable_billing` (or `_auth`, `_quota`); the room has a `harness_error` with `Insufficient balance` | The model provider refused the run: an empty wallet, a rejected key or a spent quota. The task is held in `Queued` and retried with a backoff, and escalates after six refusals in a row | Recharge the provider account or rotate the key, then the held task runs by itself, or `/factory retry` an escalated one |
 | A run ends `pod_lost` | The pod died before the harness finished and before its deadline | Expected for evictions; `deadline` means it hit `maxMinutes` |
-| Duplicate harness events after a bridge restart | The harness skipped an unreadable event file | A known limit, confined to that run; nothing to repair |
 | `RoomStalled` | The run is silent: a stuck harness, or a bridge that lost the broker | Bridge logs; the harness's step log in VictoriaLogs |
 | Broker, `migrate` or the retention job exits at start with `Maku needs 16 or later`, `connected as`, `bypasses row-level security` or `create the login roles` | The database is not one the log may run on: a server below 16, a DSN Secret holding another role's credentials, or a role with `SUPERUSER`, `BYPASSRLS` or membership in `rooms_owner` | Fix the server or the role as [the database]({{< relref "/docs/install/database.md#three-roles-one-dsn-secret-each" >}}) says; nothing was written |
 | Broker exits at start with `the schema is at <v>, this broker needs <w>` | The schema is behind the broker's image, and nothing migrated it | Set `broker.database.ownerSecret` so the `migrate` init container runs, or let the Atlas operator apply the image's release first |
 | Broker exits at start with `rooms_broker cannot read the migration ledger` | The broker's role cannot read the ledger: an Atlas operator's, never adopted, or a revoked grant | Set `broker.database.ownerSecret`: `migrate` adopts the ledger and grants the read ([a ledger the broker cannot read]({{< relref "/docs/install/database.md#a-ledger-the-broker-cannot-read" >}})) |
 | `migrate` refuses the Atlas operator's ledger (`nothing was adopted`) | The operator's revisions are not exactly the first shipped files, complete and with their hashes, or `rooms_owner` cannot read `atlas_schema_revisions` | Let the operator finish or repair its revision, or grant `rooms_owner` `USAGE` and `SELECT` on that schema; then restart the pod |
-| A migration that builds an index `CONCURRENTLY` failed (`20260929120000_verdicts`, `20261001130000_delivery_indexes`, `20261001140000_brief_index`, `20261005130000_approval_indexes`, `20261008120000_task_facts_index`), or `\d events` in `psql` shows the index `INVALID` | `CREATE INDEX CONCURRENTLY` runs outside a transaction: a failure leaves an `INVALID` index behind, and the re-run refuses with "already exists" | Drop it by hand before the migration is retried: as `rooms_owner`, `DROP INDEX CONCURRENTLY <index>;` (`events_agent_verdicts`, `events_deliveries`, `events_acks`, `events_brief`, `approvals_pending`, `events_decisions`, `events_decision_acks`, `events_tool_results` or `events_task_facts`), then let the Atlas operator re-run it |
+| A migration that builds an index `CONCURRENTLY` failed, or `\d events` in `psql` shows an index `INVALID` | `CREATE INDEX CONCURRENTLY` runs outside a transaction: a failure leaves an `INVALID` index behind, and the re-run refuses with "already exists" | As `rooms_owner`, `DROP INDEX CONCURRENTLY <index>;` for the index the migration names, then let the migration run again |
 | A run of the `maku.ogenki.io` kind waits Pending, condition `Ready` reason `PreflightPending` | The run controller's [preflight](#the-run-controllers-preflight) has no result yet, or a check holds runs (a git Secret not yet filled, the egress proxy still starting) | The condition's message names the check. It clears by itself once the check passes |
 | A run ends Failed, condition `Invalid` reason `PreflightFailed` | A preflight check refuses runs: the RuntimeClass is missing, or the CNI does not enforce NetworkPolicy | The message names the check and its fix. Runs that already have a pod are untouched; start the refused run again once `maku_run_controller_preflight_passed` is 1 |
 | A run waits Pending, reason `SandboxPending`, or ends Failed, reason `SandboxUnavailable` | No sandbox node started the preflight's probe pod in time: the pool scaling from zero, a node starting, or a pool that cannot grow | It clears when the pool comes up. After 10 minutes the run ends, no pod created; the factory runs it again once. The probe pod's events say why: `NotTriggerScaleUp` names why no node comes |
@@ -166,9 +167,6 @@ result; one that may cure itself right after install is retried from 10 s, doubl
   once per change.
 - **The probe pod** is deleted after each verdict, and leftovers from an earlier process before the
   next. The egress proxy logs its CONNECT as `allow run=preflight github.com:443`.
-- **The egress proxy's metrics** on its `:9090`: `maku_egress_proxy_connections_total{decision}`,
-  `maku_egress_proxy_refusals_total{reason}` and
-  `maku_egress_proxy_bytes_total`.
 
 
 ## Factory failures
@@ -184,7 +182,7 @@ result; one that may cure itself right after install is retried from 10 s, doubl
 
 ### Refused merge policy bindings
 
-When a `Repository` reports `BindingsValid: False` ([Merge policy bindings]({{< relref "/docs/operate/factory.md#merge-policy-bindings" >}})), each refused binding carries one of these reasons:
+When a `Repository` reports `BindingsValid: False` ([refused bindings]({{< relref "/docs/operate/merge-policies.md#merge-policy-bindings" >}})), each refused binding carries one of these reasons:
 
 | Reason | Means | Fix |
 |---|---|---|
@@ -200,41 +198,61 @@ When a `Repository` reports `BindingsValid: False` ([Merge policy bindings]({{< 
 
 ## Budget signals
 
-The budget model, prices and caps are in [the factory's budgets]({{< relref "/docs/concepts/factory.md#budgets" >}}).
+The budget model is in [Budgets]({{< relref "/docs/reference/budgets.md" >}}); every budget series,
+the ledger and the per-person rollout are in [Budgets and the ledger]({{< relref "/docs/operate/budgets.md" >}}).
+The quick reads:
 
-| Signal | Meaning |
-|---|---|
-| A tier sets `runUSD` or `taskUSD` and its model has no price | The rollout fails. An unpriced run would cost $0, and $0 never reaches a cap |
-| `maku_factory_run_budget_fallbacks_total{scope="run", why="unpriced"}` | A model that served the run has no price (or, without `gen_ai_request_model` in `meter.query`, its claim's model has none). The run is capped at `runTokens`. The log says `run capped in tokens` |
-| `maku_factory_meter_unpriced_model_runs_total{model}` | Runs served by `model`, which has no `meter.prices` row: a backend pins a model the price table lacks. Counted once per run and model, whatever the tier caps in. Alert on any increase |
-| `maku_factory_meter_input_excludes_cache_runs_total{model}` | Runs whose `input` for `model` was below its cache tokens: the gateway served them on a path that leaves the cache out of `input`, and the meter priced all of `input` as fresh. Every path the platform runs today counts the cache inside `input`, streamed calls included, so any increase means a gateway, a provider or the harness changed |
-| `maku_factory_run_budget_fallbacks_total{scope="run", why="untyped"}` | `meter.query` has no `gen_ai_token_type` grouping, so no run can be priced and every run is capped at `runTokens` |
-| `maku_factory_run_budget_fallbacks_total{scope="task", why}` | A task with a USD cap holds a run the meter could not price, so the task is held to `taskTokens`. Counted once per task. The log says `task capped in tokens` |
-| `maku_factory_run_revocations_total{reason, limit}` | The limit that fired: `run-usd`, `run-tokens`, `task-usd`, `task-tokens`, `gateway-ceiling`, `fleet` or `principal-day`. The `revoked` annotation keeps the reason (`budget-run`, …), because the composition maps each value to a phase |
-| `maku_factory_run_cost_usd{tier, role, cohort, profile}` | A priced run's cost, reported two minutes after the meter first sees it ended, or when its claim is deleted first. `role` is the claim's role, `scoper` when a factory triager run's brief opens with the scoper marker, and `other` outside that vocabulary; `cohort` and `profile` are the claim's `agents.ogenki.io/cohort` and `agents.ogenki.io/profile` annotations, the task's when the run started, `none` without; a `profile` not in the configured `workflows` (a value written by hand, a workflow since removed) reads `other`. Cost by role: `sum by (role) (increase(maku_factory_run_cost_usd_sum[7d]))`. `maku_factory_run_budget_usd{tier}` is the run cap |
-| `maku_factory_run_spend_usd{run, model}` | A priced run's spend so far, by the model that served it, from its first reading until its cost is reported. Only runs not yet reported carry the series, so its cardinality is the live runs times their models. One run's final price: `max_over_time(maku_factory_run_spend_usd{run="<id>"}[1d])` |
-| `maku_factory_run_settled_usd{run}` | The run's total in the day ledgers: the sum of its `settled.<runId>` entries over the days, taken from the ledger objects the meter read (a new run, a failover, a write in doubt) and from each settle write's returned object, never from the meter's own account. It is what the gateway's cost for the run is checked against, and it shows a double charge the meter's memory and `maku_factory_charged_usd_total` hide. Kept an hour after the run ends, then deleted. Only the leader exports it; run ids outside `[a-z2-7]{8}` are left out |
-| `maku_factory_model_cost_usd_total{model}` | Spend by served model, added when each run's cost is reported, plus any spend a run's readings show after that while its claim exists: `increase(...[1d])` is a day's bill per model |
-| `maku_factory_run_revocations_total{reason="budget-principal-shadow", principal}` | A run admitted past a day's cap while `enforcePrincipal` is off; `principal` is the key over: `system:factory`, or a person with per-person caps on. Zero false refusals for a week is the bar for enforcing |
-| `maku_factory_run_revocations_total{reason="budget-person"}` | A task escalated at Queued because its person's day is spent |
-| `maku_factory_budget_spent_usd{principal="github:<login>"}` | A person's spend today, once per-person caps are on; `maku_factory_budget_cap_usd` is their day |
+| Signal | Meaning | Do |
+|---|---|---|
+| A tier sets `runUSD` or `taskUSD` and its model has no price | The rollout fails: an unpriced run would cost $0, and $0 never reaches a cap | Add the model to `meter.prices` |
+| `maku_factory_run_budget_fallbacks_total{why="unpriced"}` | A served model has no price, so the run or task is held to its token cap (`run capped in tokens` in the log) | Price the model |
+| `maku_factory_run_budget_fallbacks_total{why="untyped"}` | `meter.query` lacks the `gen_ai_token_type` grouping: no run can be priced | Fix `meter.query` |
+| `maku_factory_meter_unpriced_model_runs_total{model}` rises | A backend pins a model the price table lacks | Add its price |
+| `maku_factory_run_revocations_total{reason, limit}` | A cap revoked a live run; `limit` names it (`run-usd`, `task-usd`, `fleet`, `principal-day`, ...) | Read the task's room: a run stopped at its own cap saved its branch ([below](#task-stops)) |
+| `reason="budget-principal-shadow"` | Per-person caps in shadow: a run admitted past a day | Zero false refusals for a week, then enforce |
+| `reason="budget-person"` | A task escalated because its person's day is spent | Wait for 00:00 UTC, or a maintainer retries on their own budget |
 
-A run's last calls reach the meter a scrape interval plus VictoriaMetrics' 30 s latency offset
-after they happen, so the first tick that sees a run ended can read it short. On
-`xplane-run-nh5tztlh` that tick read 370,526 of 507,350 tokens. The meter keeps annotating an
-ended run's usage, and reports its cost only once the window has passed. A reading slower than
-the window still reaches the by-model counter and the Task's cost. It cannot correct the histogram,
-and the log says `a run spent after its cost was reported`.
+## Why a task stopped {#task-stops}
 
-A run's USD total survives a leader failover: the new leader reads what the day ledgers settled
-for the run (`settled.<runId>`, summed over the retained days) and starts the run there when its
-counters read lower, after a gateway counter reset. Its cost by served model still starts from the
-counters, so `maku_factory_model_cost_usd_total` can miss what a run spent before such a reset.
+Start with `maku why <room>`: it names the cause in words, the next step, and the last run. The
+same reason is on the issue comment, in the room's Now band and on the `Task`
+(`status.reason`). The ones an operator is asked about most:
 
+| Reason | What happened | What to do |
+|---|---|---|
+| `model_unavailable_billing`, `_auth`, `_quota` | The model provider refused the run: an empty wallet, a rejected key, a spent quota. This is a platform condition, not the agent's error: the task is held and the same work runs again after 1, 2, 4, 8, 16 then 30 minutes; the seventh refusal in a row escalates. A **reviewer** refused this way is held the same way and asked again, instead of ending with no verdict. `maku_factory_model_refused_total{cause, role}` counts each one | Recharge the account or rotate the key; the held task resumes by itself. Retry an escalated one with `/factory retry` |
+| `budget-run` | The run reached its cap. It was warned at 80 % to wrap up, then the harness stopped it and pushed its work to `agent/<task>` | A maintainer comments `/factory retry`: the next run is told to read the room and continue from the saved branch, not start over |
+| `budget-run`, twice | Two runs of the task stopped at their cap | The issue comment advises a split: the task is too large for one run. Split it; the branch keeps what was done |
+| `stalled` | The run made no commit within its step limit, or a judge continuation added none | Narrow the issue (file, expected result), then retry. A stalled run's work is saved and continued the same way |
+| A stopped run with an open pull request | The run stopped at its cap or stalled after opening a pull request | The reviewer still reads it when the factory can vouch for the head (its own pushes, the commit trailers). If it cannot, the pull request stays for a person and the task escalates |
+| `issue_closed`, `issue_deleted` | The issue was closed (or deleted) on GitHub before the task opened a pull request | Nothing: the task stops and spends nothing more. Once a pull request exists, closing the issue does not stop it; the room gets one note |
+| `approved_early` | A maintainer approved the head under review (`maku approve`, or on GitHub), so the reviewer was stopped to save its spend | Nothing: the gate merges on the approval |
+| `budget-task`, `budget-family` | What is left of the task's (or the split family's) budget is less than a whole run | Split the issue, or start it again on a workflow with a larger ceiling |
+| `budget-person`, `budget-upkeep` | The person's (or routines') day is spent | Wait for 00:00 UTC |
+| `review_rounds_exhausted` | The reviewer still asked for changes after the last round | Read the verdict; retry if it is right, else review and merge yourself |
+
+What a developer sees for each one is in
+[When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}) and
+[when the factory waits for you]({{< relref "/docs/reference/narration.md#when-the-factory-waits-for-you" >}}).
 
 ## Escalated tasks and the kill switch
 
-How long an escalated task waits (`caps.escalatedHours`) and how to engage or lift the stop are in
-[the factory]({{< relref "/docs/concepts/factory.md#escalation-reminders-and-stale-tasks" >}}) and
-[its kill switch]({{< relref "/docs/concepts/factory.md#the-kill-switch" >}}). An operator's stop is a fresh object:
-`kubectl create configmap agent-factory-stop -n agent-system`.
+An escalated task waits for a maintainer for `caps.escalatedHours`, then ends
+`escalation_expired` ([escalation]({{< relref "/docs/concepts/factory.md#escalation-reminders-and-stale-tasks" >}})).
+
+When the fleet itself is unsafe (runs misbehaving, a gate letting through what it should not, a
+provider bill running away), stop everything with one object, kept out of Git so GitOps never
+reverts it:
+
+```bash
+kubectl create configmap agent-factory-stop -n <factory namespace>   # engage
+kubectl delete configmap agent-factory-stop -n <factory namespace>   # lift, once it is safe
+```
+
+Within seconds every open task ends `Stopped` (`kill_switch`), every live run is revoked and
+deleted, and label, routine and RunLore intake and `POST /v1/runs` answer `503`; `factory/stop` and
+`factory/revert` keep working. `maku_factory_kill_switch_engaged` is 1 and
+`AgentFactoryKillSwitchEngaged` fires. A maintainer can engage the same stop by labelling the
+control issue `factory/stop` ([the kill switch]({{< relref "/docs/concepts/factory.md#the-kill-switch" >}})).
+To stop one task only, annotate its `Task` with `agents.ogenki.io/stop: "true"`, or let its
+author use **cancel task** in the room or `maku cancel <task>`.

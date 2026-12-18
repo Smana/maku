@@ -17,10 +17,23 @@ issuer. ZITADEL is one preset among others. This page covers:
 - what each IdP was found to issue;
 - moving an install off ZITADEL.
 
+Four clients at the issuer sign in four kinds of caller, and every token ends at the broker, which
+forwards it to the factory for a second check:
+
+```mermaid
+flowchart LR
+  W["browser"] -->|"web client (confidential)"| P["oauth2-proxy"] -->|"ID token + access header"| B["room-broker"]
+  C["maku CLI, maku mcp"] -->|"CLI client (public, device grant)"| B
+  A["coding agent, direct"] -->|"MCP client (public, PKCE)"| B
+  S["Slack App"] -->|"its client (client credentials)"| B
+  B -->|"forwards the verified token"| F["agent-factory"]
+  I["OIDC issuer"] -.->|"discovery, JWKS"| B & F
+```
+
 ## The presets
 
-`preset` picks the token rules. An empty preset is `zitadel`: every install configured before v4
-keeps its behaviour with no edit.
+`preset` picks the token rules. An empty preset is `zitadel`, so an install that never named a
+preset keeps ZITADEL's rules with no edit. `maku install --print` writes `generic` with `tokenUse: id`.
 
 | Preset | `tokenUse` | Audience a token must hold | Roles | Client claim | Extra scopes `maku login` asks for |
 |---|---|---|---|---|---|
@@ -96,7 +109,33 @@ The chart mounts the Secret at `/etc/room-broker/oidc`. It fills `human.clientID
 the human block leaves them unset. A path the block sets wins. The ids are read at use, so a
 rotated Secret needs no restart.
 
-The direct MCP connection uses a fourth, distinct public client in the same project. Create a Native application with authorization code and PKCE, authentication method None, JWT access tokens, and both `http://localhost:8976/callback` and `http://127.0.0.1:8976/callback`. Store its id as `mcp-client-id`, enable `human.mcp.direct`, and use token use `access`. Its tokens never approve a merge, push, or spend.
+### The direct MCP connection {#direct-mcp}
+
+A coding agent can call the broker's `/mcp` straight over HTTP, with an OAuth sign-in and no `maku`
+binary in between. When the broker offers it, `maku setup` registers this direct connection for the
+clients where it is proven (Claude Code today), and the `maku mcp` relay for the others. It needs its
+own public client at the IdP:
+
+1. Create a **Native application** in the same project: authorization code with PKCE, authentication
+   method **None**, JWT access tokens, and both redirect URIs `http://localhost:8976/callback` and
+   `http://127.0.0.1:8976/callback` (the agent's local callback).
+2. Store its id under the OIDC Secret's `mcp-client-id` key (`broker.oidc.keys.mcp`).
+3. Turn it on:
+
+```yaml
+broker:
+  human:
+    tokenUse: access           # required: an MCP client presents an access token, never an ID token
+    mcp:
+      enabled: true
+      direct:
+        enabled: true          # clientIDFile defaults to /etc/room-broker/oidc/mcp-client-id
+```
+
+The loader refuses `direct.enabled` without `mcp.enabled`, without `tokenUse: access`, or with a
+`clientIDFile` equal to the web or CLI client's: the direct client is its own. Its tokens can start,
+follow and answer tasks; they never approve a merge, push, or spend. The exposure chart then routes `/mcp` and its two OAuth discovery
+paths around the web front door ([the routes]({{< relref "/docs/install/exposure.md#the-routes" >}})).
 
 ### The factory: `config.api`
 
@@ -162,7 +201,7 @@ Under `tokenUse: id`, the ID token is the credential:
 - **The factory:** the broker forwards the verified ID token, and the factory checks that its `aud`
   holds one of `clientIDFiles`.
 
-A web session may steer and decide, and the CLI may not (P18). A token with the RFC 9068 `typ`
+A web session may steer and decide, and the CLI may not. A token with the RFC 9068 `typ`
 `at+jwt` is never accepted as an ID token.
 
 **oauth2-proxy must write `X-Forwarded-Access-Token` itself, on every request, overwriting whatever
@@ -211,8 +250,8 @@ oauth2-proxy sets the same:
 
 ## The IdPs
 
-Two IdPs were run through `hack/oidc-probe/probe.sh` on 2026-11-13. The others are documented
-from their vendors' references, not run.
+Two IdPs were run through `hack/oidc-probe/probe.sh`. The others are documented from their
+vendors' references, not run.
 
 | IdP | Tested | `rolesClaim` | Notes |
 |---|---|---|---|

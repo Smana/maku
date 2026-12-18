@@ -6,17 +6,39 @@ description: "Install the agent factory on a Kubernetes cluster your platform te
 diataxis: how-to
 ---
 
-Install the agent factory on a Kubernetes cluster your platform team runs, with your own identity provider, Secrets tooling and GitOps controller. To try the loop on a laptop in 15 minutes, run the [quickstart]({{< relref "/docs/get-started/quickstart.md" >}}). To start a Week-1 pilot on private repositories without an external database, start with [Tier-1 Pilot]({{< relref "/docs/get-started/pilot.md" >}}) (`charts/agent-factory/values-pilot.example.yaml`).
+Install the agent factory on your own cluster, with your identity provider, Secrets tooling and GitOps controller. To try it on a laptop, run the [quickstart]({{< relref "/docs/get-started/quickstart.md" >}}); for a pilot without an external database, start with the [Tier-1 pilot]({{< relref "/docs/get-started/pilot.md" >}}).
 
-An install is one factory (one namespace, two GitHub Apps, one database and the repositories it serves) running the factory, the broker and the run-controller beside the model gateway. `maku install --print` writes plain manifests for review; apply them with Helm, Flux or Argo CD.
+An install is one factory: one release namespace, two GitHub Apps, one database and the repositories
+it serves. `maku install --print` writes plain manifests for review; apply them with Helm, Flux or
+Argo CD. Optional capabilities (Projects, routines, the browser, OpenCode, Slack, lessons) are
+[feature switches]({{< relref "/docs/install/features.md" >}}) you turn on afterwards.
 
 ```mermaid
 flowchart LR
-  crds["1. CRDs\nagent-factory-crds &\nagentgateway CRDs"] --> secrets["2. Secrets\nsecrets/ or\nExternalSecrets"]
-  secrets --> umbrella["3. Umbrella chart\nagent-factory\n(production seams)"]
-  umbrella --> preflight["4. Preflight\nhelm test /\nmaku preflight"]
-  preflight --> repo["5. First repository\nFactory, Repository\n& ruleset"]
+  subgraph rel["release namespace (maku)"]
+    BR["room-broker"]
+    FA["agent-factory"]
+    RC["run-controller"]
+    GW["model-gateway"]
+    WP["rooms-web-proxy"]
+    SL["factory-slack-app"]
+  end
+  subgraph runs["runs namespace (agents), sandbox nodes"]
+    RUN["run pods: harness + bridge"]
+  end
+  PG[("Postgres 16+: rooms-db or yours")]
+  WP -->|"signed-in requests"| BR
+  SL -->|"chat API"| BR
+  BR -->|"room log"| PG
+  FA -->|"AgentRun"| RC -->|"creates"| RUN
+  RUN -->|"events :8443"| BR
+  RUN -->|"model calls"| GW -->|"provider key"| LLM["model providers"]
+  FA <-->|"polls, posts (two Apps)"| GH["GitHub"]
+  BR & FA -.->|"verify tokens"| IDP["OIDC issuer"]
 ```
+
+The factory never takes a webhook: it polls GitHub. Only the web front door, and Slack under
+`transport: events`, need a route ([exposure]({{< relref "/docs/install/exposure.md" >}})).
 
 ## What you bring
 
@@ -33,14 +55,11 @@ production: every render validates enabled seams and fails naming any missing ke
 | Two GitHub Apps | yes | created by `maku install --print` ([GitHub Apps]({{< relref "/docs/install/github-apps.md" >}})) | the merger folded into the factory App | no work starts |
 | Model provider keys | yes | one Secret per provider, read only by the model gateway ([model gateway]({{< relref "/docs/install/gateway.md" >}})) | `model.mode: gateway` | runs fail at the gateway |
 | Exposure of the web | yes, for people | a Gateway or an IngressClass, and its TLS ([exposure]({{< relref "/docs/install/exposure.md" >}})) | `expose.mode: none` | the web is reachable by port-forward only |
-| A public path for Slack | with Slack | `POST /slack/events` on a public host | off | no Slack App |
-| The Slack App | no | a Slack App and its three Secrets ([Slack App]({{< relref "/docs/reference/slack.md#install" >}})) | `slack.enabled: false` | MCP, the CLI and the web only |
+| The Slack App | no | a Slack App and its Secrets; a public `POST /slack/events` only under `transport: events` ([Slack App]({{< relref "/docs/reference/slack.md#install" >}})) | off (`global.slack.enabled`) | MCP, the CLI and the web only |
 | RunLore's knowledge MCP | no | its endpoint ([integration]({{< relref "/docs/install/integration.md" >}})) | unset | no knowledge-base lookups for triagers |
 | External Secrets Operator | no | a ClusterSecretStore ([install Secrets]({{< relref "/docs/install/install-secrets.md#externalsecrets" >}})) | off | create the Secrets another way |
 | The prometheus-operator CRDs, Grafana's dashboard sidecar | no | the CRDs, the sidecar ([observability]({{< relref "/docs/install/observability.md" >}})) | off | metrics only: no scrape objects, alerts or dashboards |
 | A meter | yes, outside the demo | a Prometheus-compatible URL holding agentgateway's metrics | none | the factory refuses to start |
-
-GitHub needs no public path (the factory polls). Only Slack's events path must be public, when enabled.
 
 ## Write the install: `maku install --print`
 
@@ -68,18 +87,14 @@ helm test agent-factory -n maku
 
 The written `README.md` holds these lines with your names.
 
-### Flux
+### Flux or Argo CD
 
-`gitops/flux.yaml` holds two `OCIRepository` sources, the CRD chart's `HelmRelease`, a `Kustomization`
-of `config/agentgateway` with `prune: false`, and the umbrella's `HelmRelease`, which `dependsOn` the
-CRDs and sets `install.crds` and `upgrade.crds` to `Skip`. Commit `secrets/` through your own Secrets
-tooling, never as files. Flux runs the preflight when the `HelmRelease` sets `spec.test.enable: true`.
-
-### Argo CD
-
-`gitops/argocd.yaml` holds three `Application`s in sync waves: the CRD chart (wave 0), agentgateway's
-CRDs with `Prune=false` (wave 1), and the umbrella with `skipCrds: true` (wave 2). Argo CD runs no Helm
-test hook: run the preflight by hand, as below.
+`gitops/flux.yaml` holds the two `OCIRepository` sources, the CRD chart's `HelmRelease`, a
+`Kustomization` of `config/agentgateway` with `prune: false`, and the umbrella's `HelmRelease`
+(`dependsOn` the CRDs, CRDs `Skip`, `spec.test.enable: true` runs the preflight). `gitops/argocd.yaml`
+holds three `Application`s in sync waves: the CRD chart, agentgateway's CRDs (`Prune=false`), then the
+umbrella (`skipCrds: true`); Argo CD runs no Helm test, so run the preflight by hand. Commit `secrets/`
+through your Secrets tooling, never as files.
 
 ## Check it: the preflight
 
@@ -130,7 +145,10 @@ spec:
   privateCode: {acknowledged: true}   # true or absent: false is refused
 ```
 
-On each 5-minute fence pass, the factory reads visibility through the factory App (`private`, `internal`, and failed reads fail closed as private code; nothing starts before the first read). Without acknowledgement, running tasks finish while new work is refused across the `PrivateCode` condition, the `private-code` preflight check, `maku_factory_private_code_unacknowledged`, and the install banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Demo mode and [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) (`publicOnly: true`) remain public-only.
+Every 5 minutes the factory reads visibility through the factory App; `private`, `internal` and a
+failed read all count as private code. Without acknowledgement, running tasks finish and new work is
+refused, shown on the `PrivateCode` condition, the `private-code` preflight check and the install
+banner ([private code surfaces]({{< relref "/docs/reference/support.md#private-code-surfaces" >}})). Planning into a private repository also needs the planner's internal route ([private repositories]({{< relref "/docs/install/github-apps.md#private-repositories" >}})). Demo mode and [multi-repository coordination]({{< relref "/docs/concepts/multi-repository.md" >}}) (`publicOnly: true`) remain public-only.
 
 ## Upgrading
 

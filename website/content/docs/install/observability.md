@@ -13,6 +13,30 @@ guesses at the cluster: with one on, the prometheus-operator CRDs (`monitoring.c
 exist. The VictoriaMetrics operator converts `ServiceMonitor`, `PodMonitor` and `PrometheusRule` to its
 own kinds.
 
+```mermaid
+flowchart LR
+  subgraph maku["release namespace"]
+    BR["room-broker :9090"]
+    FA["agent-factory :9090"]
+    RC["run-controller, egress proxy :9090"]
+    GW["model-gateway proxies :15020"]
+  end
+  RUN["run pods (runs namespace)"]
+  BR & FA & RC & GW -->|"scrape: ServiceMonitor, PodMonitor"| PROM[("Prometheus or VictoriaMetrics")]
+  PROM -->|"PrometheusRule maku"| AM["alerts"]
+  PROM -->|"ConfigMaps maku-dashboard-*"| GRAF["Grafana"]
+  FA & BR & GW -->|"OTLP/gRPC spans"| COL[("trace collector")]
+  RUN -->|"OTLP/HTTP run span"| COL
+  COL --> GRAF
+```
+
+| You want | Turn on |
+|---|---|
+| Scrape every component | `monitoring.serviceMonitor.enabled` ([metrics](#metrics)) |
+| Alerts with runbooks, and the recording rules dashboards read | `monitoring.prometheusRule.enabled` ([alerts](#alerts)) |
+| The seven Grafana dashboards | `monitoring.dashboards.enabled` ([dashboards](#dashboards)) |
+| One trace per task, its runs, its MCP calls and its model calls | each emitter's endpoint ([traces](#traces)) |
+
 ## Metrics
 
 | Component | Port | Scraped by (`monitoring.serviceMonitor.enabled`) | Job |
@@ -80,6 +104,59 @@ sum(increase(maku_factory_step_ups_total{mode=~"auto|manual", outcome=~"accepted
 ```
 
 For the per-repository, per-class breakdown of recent ended tasks (including `typicalUSD` median cost once a class has 30 merged tasks), query [`GET /v1/stages`]({{< relref "/docs/reference/api.md#get-v1stages" >}}) or run `maku stages --repository <owner/name>`.
+
+### Run timings and the latency objective {#run-timings}
+
+Each finished run reports its phases, numbers only, and the factory keeps them on the task
+(`status.runs[].timings`: `boot`, `clone`, `install`, `conversation`, `checks`, in seconds, with the
+check and step counts) and in these histograms:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `maku_factory_run_duration_seconds` | `role`, `trigger` | A finished run, claim to finish |
+| `maku_factory_run_phase_seconds` | `role`, `phase` | One in-container phase: `boot`, `clone`, `install`, `conversation`, `checks`, `fix`, `other` |
+| `maku_factory_run_step_seconds` | `role`, `model` | Average conversation seconds per step: model time |
+| `maku_factory_time_to_ready_seconds` | `workflow`, `size` (`le50`, `le200`, `gt200` changed lines) | Task creation to ready for its human: the first reviewer approval, or a hand-off that carries a pull request |
+| `maku_factory_time_to_merge_seconds` | `workflow`, `size`, `how` (the merge path) | Task creation to merge |
+| `maku_factory_checks_skipped_total` | `reason`, `outcome` | Sandbox checks skipped, and why |
+
+**The small-change objective.** Over a rolling 7 days, a standard-workflow task of 50 changed lines
+or fewer should be ready for its human within 10 minutes half the time, and within 20 minutes 90 % of
+the time. The recording rules `maku:small_change_ready_7d_count`,
+`maku:small_change_ready_within_600s_7d_ratio` and `maku:small_change_ready_within_1200s_7d_ratio`
+compute it, and **`MakuFactorySmallChangeSlow`** fires once at least 10 such tasks missed it for an
+hour. Its panel splits the time into model time (seconds per step), repository checks and install,
+and cluster boot, which tells you whether to change the model, the repository's checks or the
+sandbox nodes ([sandbox nodes]({{< relref "/docs/install/sandbox-nodes.md" >}})).
+
+### MCP calls {#mcp-metrics}
+
+The broker counts every tool call on its two MCP servers, the humans' `/mcp` and the runs' `:8090`:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `maku_mcp_calls_total` | `server` (`human`, `run`), `tool`, `outcome` (`ok`, `tool_error`, `refused`, `protocol_error`), `client`, `generation` (`legacy`, `modern`) | Every tool call |
+| `maku_mcp_call_duration_seconds` | `server`, `tool`, `outcome` | One call, request decoded to answer |
+| `maku_mcp_waits_total` | `mode` (`task`, `bounded`), `outcome` (`settled`, `needs_you`, `timeout`) | A coding agent waiting on a task |
+| `maku_mcp_questions_total` | `mode` (`form`, `text`), `outcome` (`answered`, `abandoned`) | The planner's questions over MCP |
+
+`client` is a closed list (`claude-code`, `opencode`, `codex`, `gemini-cli`, `cursor`, `copilot`,
+`maku`, `other`), so a misbehaving client shows by name. The **Gateway and MCP** dashboard charts
+them per server and per tool. The older `maku_rooms_human_mcp_calls_total` is deprecated: read
+`maku_mcp_calls_total{server="human"}` ([metrics]({{< relref "/docs/reference/metrics.md#mcp-server-metrics" >}})).
+
+### Merge policy signals {#merge-policy-signals}
+
+| Metric | Meaning | Alert |
+|---|---|---|
+| `maku_factory_policy_demoted{repository, class}` | 1 while a live class runs in shadow because a merged change relaxed it; it survives restarts until a promotion pull request or a tightening edit lifts it | `MakuFactoryPolicyDemoted` |
+| `maku_factory_policy_shadow_tally{repository, class, result}` | The shadow tally the leader last counted: `clean`, `changed`, `reverted` | `MakuFactoryShadowDisagreement` (info): a pull request a shadow class would have armed was changed or reverted |
+| `maku_factory_policy_central_divergence{repository}` | Classes where a repository's policy differs from the central config | `MakuFactoryPolicyDivergence` |
+| `maku_factory_approval_reuses_total{repository, rule, outcome}` | A maintainer approval carried to a newer head (`same_files`, `ci_fix`), or why not | none |
+| `maku_factory_config_checks_total{outcome}` | `maku/config` statuses posted on pull requests that touch factory files: `success`, `failure`, `error` | none |
+
+What each signal means for a repository, and how to lift a demotion, is in
+[merge policies]({{< relref "/docs/reference/merge-policies.md" >}}).
 
 ### Harness trials and rescue accounting
 
@@ -164,19 +241,6 @@ monitoring:
 
 Every page opens on a golden-signals row or its own headline figures. Every run, room and payer in a
 table opens its page, and every alert's `dashboard` annotation opens the panel that shows it.
-
-### The fleet page moved
-
-The dashboard `agent-fleet` is gone. A bookmark or a link to `/d/agent-fleet` no longer opens: point
-it at the page that now holds what you used.
-
-| On the fleet page | Now |
-|---|---|
-| Runs, tier and effort tables, spend by model and principal | `/d/agent-factory`, row "Runs" |
-| Sandbox pods, run controller, preflight, egress proxy | `/d/agent-factory`, row "Run path health" |
-| Model provider refusals, trace pipeline | `/d/agent-gateway`, row "Health" |
-| Runs by phase | `/d/agents-overview` |
-| Tokens per run | `/d/agent-gateway`, "Tokens per agent" |
 
 **grafana-operator.** Point a `GrafanaDashboard` at each ConfigMap:
 
@@ -330,7 +394,7 @@ its AgentRun carries a valid annotation. The bridge gets neither.
 
 ### What tracing opens on the network
 
-Without `tracing`, a run's network policy is the same as before. With it, each run's own policy
+Without `tracing`, a run's network policy has no collector rule. With it, each run's own policy
 gains one rule: egress to the collector's pods, on the endpoint's port, and nothing else.
 
 | `networkPolicies.mode` | The added rule |
@@ -357,6 +421,6 @@ namespace as the run's own report, not as proof. At the collector, for that name
 
 ### The factory's endpoint
 
-`maku-factory.config.tracing.otlpEndpoint` has not changed: a gRPC `host:port`, empty for off. The
+`maku-factory.config.tracing.otlpEndpoint` is a gRPC `host:port`, empty for off. The
 factory gives up a task span the collector has refused for a day, and counts it in
 `maku_factory_trace_export_abandoned_total`.

@@ -134,8 +134,8 @@ serves from any prefix.
 
 `npm --prefix web run preview` builds two pages and serves `web/` on localhost from recorded
 fixtures, so it needs no broker, no cluster and no network. The first shows the log views
-alone; the second is the whole room page: the title strip, what needs you, the notes, the
-chat and raw views, the controls and the composer.
+alone; the second is the whole room page: the Now band, the rail, what needs you, the
+Narrative and Activity views of the transcript, the controls and the composer.
 
 - `http://127.0.0.1:4180/preview/preview.html` (add `?live` to replay the session at reading pace)
 - `http://127.0.0.1:4180/preview/full.html` (add `?theme=dark` for the dark palette)
@@ -182,6 +182,24 @@ For the demo, build it with `bash web/scripts/demo-site.sh "${TMPDIR:-/tmp}/ui-d
 with `SERVE_ROOT="${TMPDIR:-/tmp}/ui-demo" PORT=4181 node web/preview/serve.mjs`, and capture
 `http://127.0.0.1:4181/?theme=light` the same way with `--virtual-time-budget=180000`, so the
 replay reaches its last frame.
+
+### The documentation screenshots
+
+The Web UI screenshots on the website (`docs/assets/web-ui/<name>-light.png` and `-dark.png`,
+shown through the `themed-img` shortcode) are captured from a live install, not the preview, so
+they show real rooms, policies and routines. `web/scripts/capture-docs.mjs` recaptures every one,
+or only the names you pass, in both themes:
+
+```bash
+maku login                                        # the script signs in with the token maku saved
+export PLAYWRIGHT_MODULES=<a node_modules holding playwright>
+export MAKU_URL=https://rooms.example.com
+node web/scripts/capture-docs.mjs                 # every screenshot
+node web/scripts/capture-docs.mjs room-run-view   # only the names you pass
+```
+
+Review the new PNGs before committing them: they show whatever the install holds, so pick an
+install whose rooms are fit to publish.
 
 ## The install jobs
 
