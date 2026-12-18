@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -476,4 +477,50 @@ func TestPutRoutineOptInAndValidation(t *testing.T) {
 			t.Fatal("missing agent_factory_routine_config_writes_total metric")
 		}
 	})
+}
+
+// The detail's spec counts the Routine's consumers as the catalog does: every repository the caller
+// reads that binds it, the one asked for included, and never one the caller cannot read.
+func TestRoutineDetailSpecCountsConsumersLikeTheCatalog(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	s, _, _, _ := routineWriteTestServer(t, true, now)
+	h := s.Handler()
+
+	w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/catalog", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+	}
+	var cat RoutineCatalogResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &cat); err != nil {
+		t.Fatal(err)
+	}
+	fromCatalog := map[string]CatalogRoutine{}
+	for _, r := range cat.Routines {
+		fromCatalog[r.Name] = r
+	}
+
+	for _, name := range []string{"dead-links"} {
+		t.Run(name, func(t *testing.T) {
+			w := doRoutineReq(h, http.MethodGet, "maint", "/v1/routines/"+coordPrimary+"/"+name, "")
+			if w.Code != http.StatusOK {
+				t.Fatalf("detail status=%d body=%s", w.Code, w.Body.String())
+			}
+			var det RoutineDetail
+			if err := json.Unmarshal(w.Body.Bytes(), &det); err != nil {
+				t.Fatal(err)
+			}
+			if det.Spec == nil {
+				t.Fatalf("%s detail has no spec", name)
+			}
+			want, ok := fromCatalog[name]
+			if !ok {
+				t.Fatalf("%s missing from the catalog", name)
+			}
+			if det.Spec.ConsumerCount == 0 || det.Spec.ConsumerCount != want.ConsumerCount ||
+				!reflect.DeepEqual(det.Spec.Consumers, want.Consumers) {
+				t.Fatalf("detail spec consumers = %d %+v, catalog = %d %+v",
+					det.Spec.ConsumerCount, det.Spec.Consumers, want.ConsumerCount, want.Consumers)
+			}
+		})
+	}
 }
