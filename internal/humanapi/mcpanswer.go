@@ -19,7 +19,7 @@ const formAnswerKey = "answer"
 const answerDescription = "Answer a task's question in a developer form, or return the question as text."
 const maxAnswerArg = 16384
 
-var answerSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","pattern":"^[a-z2-7]{8}$"},"text":{"type":"string","maxLength":16384}}}`)
+var answerSchema = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"text":{"type":"string","maxLength":16384}}}`)
 
 type answerToolArgs struct {
 	Task string `json:"task"`
@@ -32,9 +32,17 @@ func (s *Server) answerToolEntry() mcpTool {
 
 func (s *Server) answerTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a answerToolArgs
-	if mcpwire.DecodeArgs(args, &a) != nil || !envelope.ValidID(a.Task) || len(a.Text) > maxAnswerArg {
+	if mcpwire.DecodeArgs(args, &a) != nil || len(a.Text) > maxAnswerArg {
 		return nil, toolError("invalid_arguments: task is a task id, and text is at most 16384 bytes")
 	}
+	id, err := s.resolveTaskRef(ctx, p, a.Task)
+	if err != nil {
+		return nil, err
+	}
+	if !envelope.ValidID(id) {
+		return nil, toolError("invalid_arguments: task is a task id, and text is at most 16384 bytes")
+	}
+	a.Task = id
 	since, _ := parseBriefSince("", s.now())
 	env, err := s.readTask(ctx, a.Task, p, since)
 	if _, restricted := errors.AsType[restrictedRoom](err); restricted {

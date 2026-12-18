@@ -35,7 +35,7 @@ const (
 )
 
 var (
-	taskInputSchema  = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","pattern":"^[a-z2-7]{8}$"},"since":{"type":"string","pattern":"^(seq:[0-9]{1,18}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))$"}}}`)
+	taskInputSchema  = json.RawMessage(`{"type":"object","additionalProperties":false,"required":["task"],"properties":{"task":{"type":"string","minLength":1,"description":"the room's id, #<issue>, PR #<n>, a bare number or a fragment of its title"},"since":{"type":"string","pattern":"^(seq:[0-9]{1,18}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2}))$"}}}`)
 	taskOutputSchema = json.RawMessage(`{"type":"object","required":["apiVersion","room"],"anyOf":[{"type":"object","required":["text","cursor","status","canStart","untrusted"]},{"type":"object","required":["restricted","url"],"properties":{"restricted":{"type":"boolean","const":true}}}],"properties":{"apiVersion":{"type":"string"},"room":{"type":"string"},"restricted":{"type":"boolean"},"url":{"type":"string"},"since":{"type":"string"},"text":{"type":"string"},"cursor":{"type":"string"},"status":{"type":"object","required":["phase"]},"runs":{"type":"array","items":{"type":"object","required":["id","role"]}},"needsYou":{"type":"array","items":{"type":"object"}},"coordination":{"type":"object"},"items":{"type":"array","items":{"type":"object","required":["seq","at","kind"]}},"more":{"type":"integer"},"question":{"type":"object","required":["text","recommended"],"properties":{"text":{"type":"string"},"recommended":{"type":"string"}}},"canStart":{"type":"boolean"},"canStartWhy":{"type":"string"},"untrusted":{"type":"boolean"}}}`)
 	taskRoomPathRE   = regexp.MustCompile(`^/r/[a-z0-9]{1,32}(#[A-Za-z0-9_-]{1,64})?$`)
 )
@@ -79,9 +79,17 @@ func (s *Server) taskToolEntry() mcpTool {
 func (s *Server) taskTool(ctx context.Context, p authn.Principal, args json.RawMessage) (any, error) {
 	var a taskArgs
 	bad := toolError("invalid_arguments: task is a room id; " + briefSinceForms)
-	if mcpwire.DecodeArgs(args, &a) != nil || !envelope.ValidID(a.Task) {
+	if mcpwire.DecodeArgs(args, &a) != nil {
 		return nil, bad
 	}
+	id, err := s.resolveTaskRef(ctx, p, a.Task)
+	if err != nil {
+		return nil, err
+	}
+	if !envelope.ValidID(id) {
+		return nil, bad
+	}
+	a.Task = id
 	since, err := parseBriefSince(a.Since, s.now())
 	if err != nil {
 		return nil, bad
