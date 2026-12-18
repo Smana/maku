@@ -3,14 +3,20 @@
 package humanapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/Smana/maku/internal/fanout"
 	"github.com/Smana/maku/internal/maku/skill"
 	"github.com/Smana/maku/internal/mcpwire"
 	"github.com/Smana/maku/internal/version"
@@ -402,5 +408,28 @@ func TestDiscoverDeclaresSkillsAndCarriesTheInstructions(t *testing.T) {
 				t.Errorf("instructions = %v", res["instructions"])
 			}
 		})
+	}
+}
+
+// Slice 1 traces the whole method switch (and counts tools/call only): skills/list, skills/get and
+// resources/read each emit their own server span.
+func TestSkillReadsAreTraced(t *testing.T) {
+	spans := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(spans))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	e := setup(t, mcpOn, func(s *Server, _ *fanout.Hub, _ *hubView) { s.MCPObserver.Tracer = tp.Tracer("test") })
+	h := viaRoomctl("dev")
+
+	rpc(t, e, h, "skills/list", map[string]any{})
+	rpc(t, e, h, "skills/get", map[string]any{"uri": skillMD})
+	rpc(t, e, h, "resources/read", map[string]any{"uri": skillMD})
+
+	var names []string
+	for _, sp := range spans.GetSpans() {
+		names = append(names, sp.Name)
+	}
+	want := []string{"mcp skills/list", "mcp skills/get", "mcp resources/read"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("spans = %q, want %q", names, want)
 	}
 }

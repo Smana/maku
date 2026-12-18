@@ -13,7 +13,6 @@ server:
   - tools-call-mixed-content                 # fixture
   - tools-call-error                         # fixture
   - tools-call-with-progress                 # fixture
-  - resources-list                           # not-served: resources
   - resources-read-text                      # not-served: resources
   - resources-read-binary                    # not-served: resources
   - resources-templates-read                 # not-served: resources
@@ -23,8 +22,6 @@ server:
   - prompts-get-embedded-resource            # fixture
   - prompts-get-with-image                   # fixture
   - dns-rebinding-protection                 # not-served: Origin checks on a bearer-only server
-  - caching:sep-2549-resources-list-caching-hints           # not-served: resources
-  - caching:sep-2549-resources-templates-list-caching-hints # not-served: resources
   - input-required-result-basic-elicitation  # fixture
   - input-required-result-basic-sampling     # fixture
   - input-required-result-basic-list-roots   # fixture

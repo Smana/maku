@@ -16,7 +16,6 @@ server:
   - elicitation-sep1034-defaults           # fixture
   - server-sse-multiple-streams            # not-served: SSE streams
   - elicitation-sep1330-enums              # fixture
-  - resources-list                         # not-served: resources
   - resources-read-text                    # not-served: resources
   - resources-read-binary                  # not-served: resources
   - resources-templates-read               # not-served: resources
