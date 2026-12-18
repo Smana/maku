@@ -21,7 +21,7 @@ What works in Maku today, what recent releases added, and where the v5 roadmap g
 
 <span id="experimental"></span><span id="class-modes"></span>
 
-Each capability appears once, grouped by area. Evidence links point to [ai-native-ref](https://github.com/Smana/ai-native-ref) validation runbooks; the latest pass ran on the `aws-0` reference cluster under `v0.59.0-rc.1`–`rc.3` and `v0.59.0` ([2026-12-02](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md), [residuals](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02-residuals.md), [SRE loop gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md), [remediation leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-remediation.md)).
+Each capability appears once, grouped by area; evidence links point to [ai-native-ref](https://github.com/Smana/ai-native-ref) runbooks: the latest reading is `gcp-0` on `v0.64.0` ([2026-12-18](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md)); the last full pass ran on `aws-0` under `v0.59.0` ([2026-12-02](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md)).
 
 <div class="maku-status-note">
 <strong>Default merge posture:</strong> every starter merge policy runs in <code>shadow</code> mode out of the box, so every pull request waits for a maintainer's approval until a repository explicitly promotes a policy to <code>live</code>.
@@ -53,9 +53,9 @@ Auto-rebase on PR conflicts, `maku why` and `maku help`, the Web UI **New task**
 {{< status-refs >}}[Cheat sheet]({{< relref "/docs/use/cheat-sheet.md" >}}) · [Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Direct MCP connection and the broker-served developer loop" state="shipped" tag="v0.63.0" >}}
-Coding agents connect to the broker's `/mcp` with OAuth; the broker serves the seven everyday tools and `maku mcp` only relays. Sign-in through the client's URL prompt, the skill over MCP, and `maku doctor` client checks. A first live acceptance with Claude Code and OpenCode passed handoff and follow; block fidelity in some clients is open.
-{{< status-refs >}}[CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}) · [Acceptance runbook]({{< relref "/docs/contributing/direct-mcp-acceptance.md" >}}){{< /status-refs >}}
+{{< status-row title="Direct MCP connection and the broker-served developer loop" state="live" tag="v0.63.0" >}}
+Coding agents connect to the broker's `/mcp` with OAuth; the broker serves the seven everyday tools and `maku mcp` only relays. Sign-in through the client's URL prompt, the skill over MCP, and `maku doctor` client checks. Claude Code and OpenCode passed handoff and follow live; block fidelity in some clients is open.
+{{< status-refs >}}[CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}) · [Acceptance runbook]({{< relref "/docs/contributing/direct-mcp-acceptance.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Speak-human MCP answers" state="shipped" tag="v0.62.0" >}}
@@ -63,8 +63,13 @@ Every everyday MCP tool returns a Markdown block for the person and an instructi
 {{< status-refs >}}[API reference]({{< relref "/docs/reference/api.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Finish line: merge paths, vouched stops, `maku approve`, dollar caps" state="shipped" tag="v0.62.0" >}}
-Merges record their path; a vouched stopped run's pull request is reviewed; `maku approve` merges the exact head at once; a provider-refused reviewer is held; priced runs bind in dollars, warn at 80 % and stop with the branch saved, and a retry continues from it.
+{{< status-row title="Finish line: merge paths, dollar spend, and budget stops that keep the branch" state="live" tag="v0.62.0" >}}
+Merges record their path; priced runs bind in dollars; a run out of budget saves its work on the branch for the next run.
+{{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Finish line: `maku approve`, vouched stops, the 80 % warning, and held reviewers" state="shipped" tag="v0.62.0" >}}
+`maku approve` merges the exact head at once; a vouched stopped run's pull request is reviewed; priced runs warn at 80 %; a provider-refused reviewer is held.
 {{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -107,9 +112,9 @@ Implementers run diff-selected `.github/agent-checks.yaml` steps once per pushed
 {{< status-refs >}}[Make a repository ready]({{< relref "/docs/use/repositories/make-a-repository-ready.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#v0610" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Read-only cluster MCP tools for runs" state="shipped" tag="v0.60.0" >}}
+{{< status-row title="Read-only cluster MCP tools for runs" state="live" tag="v0.60.0" >}}
 Triager runs call allow-listed read-only cluster MCP servers (Flux, VictoriaLogs, VictoriaMetrics) via the broker proxy.
-{{< status-refs >}}[Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Cluster tools]({{< relref "/docs/install/cluster-tools.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Untrusted-input hardening (H0 contracts, H1 audit)" state="live" tag="opt-in" >}}
@@ -137,7 +142,7 @@ Proven on the reference cluster: App Home, DM `status`, thread re-plans, signed 
 {{< /status-row >}}
 
 {{< status-row title="Slack push approval" state="live" tag="v0.59.0" >}}
-A maintainer approves a factory run's `forge.push` from the signed Slack card ("Allow the push", `decide:approve`). Proven on v0.59.0: the task room listed the repository maintainer as an approver, the click was recorded as a signed decision (`result=approved`), and the run pushed and opened its pull request.
+A maintainer approves a factory run's `forge.push` from the signed Slack card ("Allow the push", `decide:approve`). Proven on v0.59.0: the click was recorded as a signed decision and the run pushed and opened its pull request.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}) · [Task](https://github.com/Smana/ai-native-ref/issues/718) · [Pull request](https://github.com/Smana/ai-native-ref/pull/719){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -161,14 +166,19 @@ Cross-repository planning in `plan` mode, proven across two repositories with ze
 {{< status-refs >}}[Multi-repository]({{< relref "/docs/concepts/multi-repository.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Editable queued notes and pull request evidence" state="shipped" tag="v0.62.1" >}}
-Queued notes can be edited or withdrawn across the Web UI, `maku queue`, MCP, and Slack; pull request evidence folds into `summary/v1`, and one Evidence comment per head (checks, durations, CI names, screenshots) stays in sync on the pull request.
+{{< status-row title="Pull request evidence" state="live" tag="v0.62.1" >}}
+Pull request evidence folds into `summary/v1`, and one Evidence comment per head (checks, durations, CI names, screenshots) stays in sync on the pull request.
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Editable queued notes" state="shipped" tag="v0.62.1" >}}
+Queued notes can be edited or withdrawn across the Web UI, `maku queue`, MCP, and Slack.
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Room page: Now band, run view, and animated rail" state="shipped" tag="v0.63.1" >}}
+{{< status-row title="Room page: Now band, run view, and animated rail" state="live" tag="v0.63.1" >}}
 The room leads with a Now band (the agent's latest step, a liveness pulse, a follow chip); the transcript reads as **Narrative** or **Activity**; a rail node opens that run's own view; the composer says where a message goes.
-{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Steer now and steer links" state="shipped" tag="v0.63.0" >}}
@@ -190,8 +200,13 @@ Maintainers teach lessons (`/factory remember`, **Remember this**, `/learning`, 
 {{< status-refs >}}[Use learning]({{< relref "/docs/use/learning/lessons.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Run skills for implementer, tester, and reviewer runs" state="shipped" tag="v0.60.0" >}}
-Agent Skills under `.agents/skills/`, pinned at run start; the **Skills** tab, outcomes, stop/resume, `skill: generate`/`remove`, recommendations, and SkillSpector scans. A run that loads a skill and changes nothing ends `no_change`.
+{{< status-row title="Run skills pinned at run start" state="live" tag="v0.60.0" >}}
+Agent Skills under `.agents/skills/` reach implementer, tester, and reviewer runs, pinned to the default branch's commit at run start.
+{{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Skill outcomes, authoring, and scans" state="shipped" tag="v0.60.0" >}}
+The **Skills** tab, outcomes, stop/resume, `skill: generate`/`remove`, recommendations, and SkillSpector scans. A run that loads a skill and changes nothing ends `no_change`.
 {{< status-refs >}}[Run skills]({{< relref "/docs/use/learning/skills.md" >}}) · [Author & recommend]({{< relref "/docs/use/learning/skill-authoring.md" >}}) · [Security scan]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) · [Operate]({{< relref "/docs/operate/skills.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -201,7 +216,7 @@ RunLore investigates alerts, hands off fix proposals via signed webhooks, and re
 {{< /status-row >}}
 
 {{< status-row title="Self-improving SRE loop with RunLore" state="shipped" tag="partial" >}}
-Gap leg: an agent drafted the entry for a RunLore knowledge gap, a maintainer merged it, and the next incident's recall matched it, but verification rejected the recall ([tracking issue](https://github.com/Smana/runlore/issues/643)). Remediation leg: fixed and recovered, but verification is not wired, so no entry followed. Drafted knowledge, `factory/publish` and merges stay human.
+Gap leg: an agent drafted a RunLore knowledge-gap entry, a maintainer merged it, and the next incident recalled it, but verification rejected the recall ([tracking issue](https://github.com/Smana/runlore/issues/643)). Remediation leg: fixed and recovered, but verification is not wired. Drafted knowledge, `factory/publish` and merges stay human.
 {{< status-refs >}}[Use case]({{< relref "/docs/concepts/self-improving-sre-loop.md" >}}) · [Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md) · [Remediation leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-remediation.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -244,9 +259,9 @@ A routine fires when named checks fail on one to three consecutive default-branc
 {{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#unreleased" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Approval after a requested revision" state="shipped" >}}
+{{< status-row title="Approval after a requested revision" state="live" >}}
 A requested revision runs back through the reviewer, CI, and the merge gate, so an approval of the revised head merges it like any other.
-{{< status-refs >}}[Gap leg](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-03-sre-loop-gap.md){{< /status-refs >}}
+{{< status-refs >}}[Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -294,7 +309,7 @@ Runs end to end on kind or k3d; fresh-laptop checks by outside users remain.
 
 ## Recently shipped {#recently-shipped}
 
-Each item below has its row in [What works today](#landed) and its operator steps in [Upgrading]({{< relref "/docs/operate/upgrading.md" >}}).
+Each item has its row in [What works today](#landed) and its steps in [Upgrading]({{< relref "/docs/operate/upgrading.md" >}}).
 
 | Release | What it added |
 |---|---|
@@ -305,8 +320,6 @@ Each item below has its row in [What works today](#landed) and its operator step
 ## In progress {#in-progress}
 
 <span id="v3x"></span>
-
-One item is in progress: merge policies cutover to repository authority. Everything else once listed here has shipped (see [What works today](#landed)) or moved to the [roadmap](#v5).
 
 {{< status-ledger variant="active" >}}
 
@@ -378,10 +391,6 @@ Enable `enforceOutputs` on one repository and prove enforced outputs and pushes 
 {{< status-row title="Socket Mode on the reference cluster" tag="Slack" >}}
 An operator choice, held deliberately: the reference cluster stays on the Events API until it is made.
 {{< status-refs >}}[Slack App]({{< relref "/docs/use/interfaces/slack.md" >}}){{< /status-refs >}}
-{{< /status-row >}}
-
-{{< status-row title="Run a workflow trial on the reference cluster" tag="Trials" >}}
-None is configured, and the November Gemini paired trial stopped without a verdict.
 {{< /status-row >}}
 
 {{< status-row title="Repository lessons: proposals and reach" tag="Learning" >}}
@@ -459,7 +468,7 @@ Sharp edges to know before adopting.
 {{< status-ledger variant="limits" >}}
 
 {{< status-row title="Private-repository conversational planning" state="limit" >}}
-`handoff({text})` on a private repository requires `Repository.spec.privateCode.acknowledged: true` and an `internal` planner route (`human.intake.plan.internal`), plus `global.slack.allowPrivateRepos: true` from Slack. Without an internal planner route, submit a compiled Default Spec via `handoff({issues})` or file the issue on GitHub.
+`handoff({text})` on a private repository needs `Repository.spec.privateCode.acknowledged: true` and an `internal` planner route (`human.intake.plan.internal`), plus `global.slack.allowPrivateRepos: true` from Slack. Otherwise submit a compiled Default Spec via `handoff({issues})` or file the issue on GitHub.
 {{< /status-row >}}
 
 {{< status-row title="GitHub Actions logs in the completion judge" state="limit" >}}
