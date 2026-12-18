@@ -12,6 +12,7 @@
 //   ?briefs       the factory's task snapshot and a run's brief, as the live room posts them (folded)
 //   ?running      the factory's running room: a status line, spend, model and effort, every fact the header shows
 //   ?quiet        the clock five minutes past the last event: the page stands still and says the run is quiet
+//   ?waiting      no run on, the PR waiting on a maintainer: what comes next leads the band, the last words after it
 //   ?long         unbreakable lines (long-fixtures.ts): a sed command, a gh api needs card, a served model behind an alias
 //   ?shots        three screenshots by the live implementer (shot-fixtures.ts), the last one unseen by a text-only model;
 //                 add #screenshots to open its gallery, as the link GitHub gets does
@@ -58,13 +59,28 @@ async function run() {
       reason: "the agent stopped on an error", next: "a maintainer comments `/factory retry` on the issue to run it again, or pushes to the branch" }
     : summary.status;
   const running = params.has("running");
+  // ?waiting: the run's agents left and the task waits on a maintainer, as a skill change does.
+  const waiting = params.has("waiting");
+  if (waiting) {
+    const last = events[events.length - 1];
+    const agents = [...new Set(events.filter((e) => e.type === "participant" && e.payload?.change === "joined" && String(e.payload?.principal).startsWith("agent:"))
+      .map((e) => String(e.payload!.principal)))];
+    agents.forEach((principal, n) => events.push({ ...last, id: `left${n}`, seq: last.seq + n + 1, type: "participant", origin: "system",
+      actor: { kind: "system", id: "system:broker" }, payload: { principal, change: "left" } }));
+    snap.approvals = [];
+  }
   const status = running
     ? { ...status0, state: "running", reason: undefined, next: undefined, spend: { usedMicroUSD: 40_000, limitMicroUSD: 5_100_000 },
       runModel: { run: status0.run!.id, model: "agent-default", effort: "high" }, repository: "Smana/maku",
       project: { id: "chat-view", title: "Chat view" },
       policy: { class: "review", mode: "unarmed" as const, how: "The factory never merges this class: a maintainer reviews and merges it." } }
-    : status0;
-  if (params.has("escalated") || running) Object.assign(snap, { driver: "system:factory", dataClass: "public" });
+    : waiting
+      ? { ...status0, phase: "AwaitingHuman", state: "waiting_for_human", run: null, repository: "Smana/maku", reasonCode: undefined,
+        reason: "it changes a skill under .agents/skills/, which only a maintainer on the default branch may do",
+        next: "a maintainer reviews and merges or closes the pull request on GitHub",
+        policy: { class: "skill", mode: "unarmed" as const, how: "A maintainer's approval merges this class." } }
+      : status0;
+  if (params.has("escalated") || running || waiting) Object.assign(snap, { driver: "system:factory", dataClass: "public" });
   // One live approval and one whose deadline has passed (the card turns expired by the browser's clock).
   const first = snap.approvals?.[0];
   if (first) snap.approvals = [{ ...first, expiresAt: new Date(Date.now() + 25 * 60_000).toISOString() },
@@ -83,6 +99,7 @@ async function run() {
   const lastAt = Date.parse(events[events.length - 1].ts);
   const page = mountPreviewPage(document.getElementById("app")!, { snap, unsandboxed: params.has("many"),
     summary: { ...summary, status: { ...status, phase, task: summary.room, ...(finished ? { run: null } : {}) }, flow: fx.flow,
+      ...(waiting ? { needsYou: [] } : {}),
       // A note queued for the next run, so the rail shows its chip (none once the task is over).
       ...(finished ? {} : { queued: { untrusted: true, items: [{ ref: 26, author: "human:291847362183", text: "Add the dashboard's screenshot to the PR." }] } }) },
     count: events.length, dashboards,

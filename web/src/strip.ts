@@ -90,14 +90,14 @@ export function firstSentence(src: string): string {
 }
 
 // nowParts is the Now line: what (the agent's words, else the call), the call beside the words,
-// the call's status, and how long ago; with no agent present, the last activity, which no longer
-// runs. Parts, so the call and the meta can recede.
+// the call's status, and how long ago; with no agent present, the last activity ("Last: …"),
+// which no longer runs and follows what comes next. Parts, so the call and the meta can recede.
 function nowParts(n: Latest, t: number, present: boolean): { lead: string; text: string; call: string; status: string; age: string; ts: string } {
   const said = n.status === "message";
   const call = present && said ? n.call : undefined;
   const at = call ?? n;
   const status = present && at.status !== "message" ? at.status : "";
-  return { lead: present ? "" : "No run · last: ", text: said ? firstSentence(plainText(n.text)) : plainText(n.text),
+  return { lead: present ? "" : "Last: ", text: said ? firstSentence(plainText(n.text)) : plainText(n.text),
     call: call ? plainText(call.text) : "", status, age: ago(at.ts, t), ts: at.ts };
 }
 
@@ -136,9 +136,9 @@ function planWaits(n: Latest | undefined, s: Summary | undefined, present: boole
 }
 
 // nowLine says what the agent is doing: the latest activity, a button that takes the
-// reader to its row. With no agent present it says so: "No run yet" until one ever ran (a
-// human's message does not start one), then "No run" and the last activity; an owner or
-// the driver is told where to start a run.
+// reader to its row. With no agent present it names the last activity ("Last: …"), else "No run
+// yet" until one ever ran (a human's message does not start one), then "No run"; an owner or the
+// driver is told where to start a run.
 function nowLine(i: StripInput, t: number, onNow: (seq: number) => void): HTMLElement[] {
   const line = el("div", { className: "now" });
   const present = i.running ?? !!i.now;
@@ -456,8 +456,8 @@ function sealedText(i: StripInput): string {
 // page mounts the room's Stop (controls.ts mountStop): in the band, beside Needs you.
 export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const root = el("div", { className: "strip" });
-  // The parts, in the spec's order: the breadcrumb and title, the Now band, the waiting or closed
-  // line, the quiet facts. Each is rebuilt only when its own input changes. The ages (the run's,
+  // The parts, in the spec's order: the breadcrumb and title, the Now band (with the waiting or
+  // closed line), the quiet facts. Each is rebuilt only when its own input changes. The ages (the run's,
   // the Now line's, the quiet line's), the needs-you count and the pulse move in place, so a
   // focused link, button or pill keeps its focus.
   const head = el("div", { className: "strip-head" });
@@ -483,8 +483,9 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const stopSlot = el("div", { className: "band-stop" });
   acts.append(stopSlot);
   facts.append(factsInfo, acts);
-  band.append(bandMain, facts);
+  // What comes next (the waiting or closed line) lives in the band: one home per fact.
   const tail = el("div", { className: "strip-tail" });
+  band.append(bandMain, tail, facts);
   // The status is announced from a hidden twin without the age: the visible row's age moves every
   // second for a run's first minute, and a live region there would be read out at each tick.
   const statusLive = el("span", { className: "run-status-live" });
@@ -497,7 +498,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const details = el("details", { className: "strip-details" });
   const tier2 = el("div", { className: "strip-tier2" });
   details.append(el("summary", { textContent: "Details" }), tier2);
-  root.append(head, band, tail, row, statusLive);
+  root.append(head, band, row, statusLive);
   header.append(root);
   // Open above 640 px (the CSS hides its toggle there), closed by default below; set again only
   // when the width crosses the line, so a phone reader's choice stands. matchMedia, not
@@ -588,6 +589,14 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         shown.status = statusKey;
       }
       const present = i.running ?? !!latest;
+      // A run on: what it does now sits beside the status. None: what comes next leads, and the
+      // last activity follows it as a quiet line.
+      const run = present ? "on" : "off";
+      if (band.dataset.run !== run) {
+        band.dataset.run = run;
+        if (present) quiet.after(nowRow);
+        else tail.after(nowRow);
+      }
       // The tick redraws the age in place, from the line nowLine showed: a plan that waits keeps
       // its words rather than the scoper's last ones (planWaits).
       const nowKey = JSON.stringify([latest, i.running, i.ran || !!st?.run, i.snap?.you.role, i.snap?.you.driver, !!(st?.next || own),
@@ -601,7 +610,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         if (b && n) setNow(b, n, t, present);
       }
       // What a Needs-you card or pending approval already holds belongs to the pill and the panel,
-      // never repeated in the NEXT box (DESIGN.md).
+      // never repeated in the band's Next (DESIGN.md).
       const heldByNeeds = i.needs > 0 || (i.approvals?.total ?? 0) > 0;
       const tailKey = JSON.stringify([sealedBy, i.sealed, i.snap?.you.principal, st?.phase, i.phase, st?.reason, st?.next, own, st?.reasonCode, i.cardActs, heldByNeeds]);
       if (tailKey !== shown.tail) {
@@ -609,16 +618,26 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
         if (sealedBy || i.sealed) lines.push(el("div", { className: "closed", textContent: sealedText(i) }));
         else if (!heldByNeeds) {
           if (st?.reason || st?.next) {
+            // Who acts and what leads, the band's sentence; why follows, quieter. A reason with
+            // nothing next leads alone.
             const line = el("div", { className: "waiting" });
             const onCard = CARD_ACT_REASON[st.reasonCode ?? ""];
-            if (onCard && st.next && i.cardActs?.includes(onCard.act)) {
-              line.append(cap([st.reason, onCard.line].filter(Boolean).join(" → ")));
+            const carded = !!(onCard && st.next && i.cardActs?.includes(onCard.act));
+            const what = el("span", { className: "next-what" });
+            what.append(...withCode(cap(carded ? onCard!.line : st.next || st.reason!)));
+            line.append(what);
+            if (st.next && st.reason) {
+              const why = el("span", { className: "next-why" });
+              why.append(...withCode(`Why: ${st.reason.charAt(0).toLowerCase()}${st.reason.slice(1)}`));
+              line.append(why);
+            }
+            if (carded) {
               const fold = el("details", { className: "next-commands" });
               const cmds = el("p");
-              cmds.append(...withCode(cap(st.next)));
+              cmds.append(...withCode(cap(st.next!)));
               fold.append(el("summary", { textContent: "or comment on the issue" }), cmds);
               line.append(fold);
-            } else line.append(...withCode(cap([st.reason, st.next].filter(Boolean).join(" → "))));
+            }
             lines.push(line);
           }
           // A step no Needs-you card holds: say where to act, and link it on GitHub. What the
@@ -629,9 +648,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
             lines.push(line);
           }
         }
-        // What comes next, headed as such; a closed room has nothing next.
+        // What comes next: the band's lead while no run is on; a closed room has nothing next.
         const next = lines.length > 0 && !(sealedBy || i.sealed);
-        if (next) lines.unshift(el("span", { className: "next-label", textContent: "Next" }));
         tail.classList.toggle("strip-next", next);
         tail.replaceChildren(...lines);
         shown.tail = tailKey;
