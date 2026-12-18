@@ -163,7 +163,7 @@ func TestForkCreatesTheForkersRoomAndItsRun(t *testing.T) {
 	var p map[string]any
 	_ = json.Unmarshal(ev.Payload, &p)
 	if p["kind"] != "forked_from" || p["room"] != room.Name || p["seq"] != 2.0 || p["commit"] != "4be1c9d" ||
-		p["note"] != "⟦machine-sent via roomctl: a client wrote this on a human's token⟧\ntry uv, key [REDACTED:test]\n⟦end of machine-sent text⟧" ||
+		p["note"] != "⟦machine-sent via maku: a client wrote this on a human's token⟧\ntry uv, key [REDACTED:test]\n⟦end of machine-sent text⟧" ||
 		len(ev.Redactions) != 1 || ev.Actor.ID != "human:bob" {
 		t.Fatalf("forked_from %s %v", ev.Payload, ev.Redactions)
 	}

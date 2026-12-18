@@ -14,7 +14,7 @@ import (
 // maku and the MCP server on its human's token.
 const (
 	ViaWeb     = "web"
-	ViaRoomctl = "roomctl"
+	ViaCLI     = "maku"
 	ViaMCP     = "mcp"
 	ViaMCPForm = "mcp_form"
 )

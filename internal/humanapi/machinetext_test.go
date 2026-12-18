@@ -41,9 +41,9 @@ func TestMachineSentTextIsLabelled(t *testing.T) {
 		return a.HandleVia(context.Background(), p, via, "s1", room, wire.ClientFrame{Type: "act", ClientSeq: 1, Action: raw}), log
 	}
 	for via, want := range map[string]string{
-		ViaWeb:     "use\u200b the v2 API",
-		ViaRoomctl: "⟦machine-sent via roomctl: a client wrote this on a human's token⟧\nuse the v2 API\n⟦end of machine-sent text⟧",
-		ViaMCP:     "⟦machine-sent via mcp: a client wrote this on a human's token⟧\nuse the v2 API\n⟦end of machine-sent text⟧",
+		ViaWeb: "use\u200b the v2 API",
+		ViaCLI: "⟦machine-sent via maku: a client wrote this on a human's token⟧\nuse the v2 API\n⟦end of machine-sent text⟧",
+		ViaMCP: "⟦machine-sent via mcp: a client wrote this on a human's token⟧\nuse the v2 API\n⟦end of machine-sent text⟧",
 	} {
 		t.Run(via, func(t *testing.T) {
 			f, log := queue(via, "use\u200b the v2 API")
@@ -69,7 +69,7 @@ func TestMachineSentTextIsLabelled(t *testing.T) {
 	raw, _ := json.Marshal(Action{Kind: "message", Delivery: "none", Text: "hi"})
 	p := authn.Principal{Kind: envelope.ActorHuman, ID: "human:col", Groups: []string{"agents-member"}}
 	if f := a.Handle(context.Background(), p, false, "s1", room, wire.ClientFrame{Type: "act", ClientSeq: 1, Action: raw}); f.Rejected != "" ||
-		!strings.Contains(string(log.last().Payload), "machine-sent via roomctl") {
+		!strings.Contains(string(log.last().Payload), "machine-sent via maku") {
 		t.Fatalf("%+v %s", f, log.last().Payload)
 	}
 }
