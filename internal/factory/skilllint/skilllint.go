@@ -2,9 +2,9 @@
 
 // Package skilllint is the best-practice lint of one skill directory (skills design D47): the
 // description says what the skill does and when to use it, the body stays small, the frontmatter keys
-// are the standard's, the scripts it cites exist and make no obvious network call. It informs a
-// reviewer beside the security scan and never holds a pull request. Pure and Kubernetes-free; a
-// note names a rule and a path, never the skill's text.
+// are the standard's, the scripts it cites exist (in the skill directory or at the repository root)
+// and make no obvious network call. It informs a reviewer beside the security scan and never holds
+// a pull request. Pure and Kubernetes-free; a note names a rule and a path, never the skill's text.
 package skilllint
 
 import (
@@ -51,10 +51,16 @@ var (
 	netRE  = regexp.MustCompile(`\b(curl|wget|Invoke-WebRequest|nc |requests\.|urllib|http\.Get|fetch\()|/dev/tcp/`)
 )
 
-// Lint returns files' notes, at most MaxNotes, sorted by rule then path.
-func Lint(files map[string][]byte) []Note {
+// Lint returns files' notes, at most MaxNotes, sorted by rule then path, each note once. A script
+// SKILL.md cites is found in the skill directory (files) or, when inRepo is not nil, at that path
+// from the repository root: a skill may run a repository script such as scripts/checksum.sh.
+func Lint(files map[string][]byte, inRepo func(path string) bool) []Note {
 	var out []Note
-	add := func(rule, p, msg string) { out = append(out, Note{Rule: rule, Path: p, Msg: msg}) }
+	add := func(rule, p, msg string) {
+		if n := (Note{Rule: rule, Path: p, Msg: msg}); !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
 	md := string(files["SKILL.md"])
 	fm, err := skills.Parse(md)
 	if err != nil && !errors.Is(err, skills.ErrRoles) {
@@ -81,7 +87,7 @@ func Lint(files map[string][]byte) []Note {
 	}
 	for _, m := range citeRE.FindAllStringSubmatch(md, -1) {
 		p := path.Clean(strings.TrimPrefix(m[1]+m[2], "./"))
-		if _, ok := files[p]; !ok {
+		if _, ok := files[p]; !ok && (inRepo == nil || !inRepo(p)) {
 			add(RuleScriptMissing, p, "SKILL.md cites a file the directory does not have")
 		}
 	}
