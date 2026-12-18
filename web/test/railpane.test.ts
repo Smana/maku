@@ -30,6 +30,21 @@ describe("the narrow strip", () => {
     expect(mount(flow).dots.getAttribute("aria-label")).toBe(
       "scoper done, tester done, implementer running, reviewer planned: show the task path");
   });
+  it("shows the rail, and below 1100 px its drawer, for a run setup with no path", () => {
+    const pane = mountRailPane({ select: () => {} });
+    document.body.append(pane.body);
+    const dots = pane.body.querySelector<HTMLButtonElement>(".rail-dots")!;
+    pane.show(undefined, "Active", Date.now());
+    expect([pane.body.classList.contains("has-rail"), pane.rail.el.hidden, dots.hidden]).toEqual([false, true, true]);
+    const setup = document.createElement("div");
+    pane.rail.extras.append(setup);
+    pane.sync();
+    expect([pane.body.classList.contains("has-rail"), pane.rail.el.hidden, dots.hidden]).toEqual([true, false, false]);
+    expect([dots.textContent, dots.getAttribute("aria-label")]).toEqual(["Run setup", "Show the run setup"]);
+    setup.hidden = true;
+    pane.sync();
+    expect([pane.body.classList.contains("has-rail"), pane.rail.el.hidden]).toEqual([false, true]);
+  });
   it("gives a failed run the rail's ✗ and its word", () => {
     const { dots } = mount({ nodes: [node("implementer", { endedAt: "x", outcome: "failed" })] });
     expect(dots.textContent).toBe("implementer\u00a0✗");

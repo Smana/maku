@@ -197,9 +197,9 @@ h1, h2, h3, h4 { text-wrap: balance; font-family: var(--font-display); font-weig
 /* Section headings: 16 px bold; metadata labels stay labels, never headings. */
 h2, h3, h4 { font-size: var(--text-body); line-height: 1.4; font-weight: 700; }
 strong, b { font-weight: 700; }
-/* Long prose reads lighter at 400: message bodies, handoff summaries and the notes. Pinned at 400
+/* Long prose reads lighter at 400: message bodies and handoff summaries. Pinned at 400
    so a parent that sets 500 (a name, a chip) never thickens them. */
-.bubble .md, .handoff > .md, .notes { font-weight: 400; }
+.bubble .md, .handoff > .md { font-weight: 400; }
 /* Code, commands and tool I/O are monospace at 14 px; IDs, timestamps and counters at 13 px
    with tabular numerals. Prose, bubbles and cards stay in the sans. */
 .t-cmd, .t-command, .approval-command, pre, code { font: var(--text-small)/var(--leading-small) var(--font-mono); }
@@ -412,15 +412,15 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .icon { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
 /* The small standalone controls reach --hit through a centred ::after: it only grows, never
    shrinks a control already larger. Each has 8 px or more of inert space around it. */
-.theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary, .notes details > summary { position: relative; }
-.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after, .notes details > summary::after {
+.theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary { position: relative; }
+.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after {
   content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2);
 }
 /* The muted fold toggles darken on hover: a colour, the cheapest cue for a frequent act. */
-.session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary {
+.session > summary, .cli-setup > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary {
   transition-property: color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
-.session > summary:hover, .cli-setup > summary:hover, .notes details > summary:hover, .fold > summary:hover, .step-calls > summary:hover, .controls .advanced > summary:hover, .approval-json > summary:hover { color: var(--foreground); }
+.session > summary:hover, .cli-setup > summary:hover, .fold > summary:hover, .step-calls > summary:hover, .controls .advanced > summary:hover, .approval-json > summary:hover { color: var(--foreground); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
@@ -463,25 +463,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* The title links its issue: underlined on hover only, a heading first. */
 .page-header .strip-title a { text-decoration: none; }
 .page-header .strip-title a:hover, .page-header .strip-title a:focus-visible { text-decoration: underline; }
-/* The facts in two tiers (strip.ts): tier 1, what a glance needs (the phase, the run's persona and
-   age, Needs you), over tier 2, the rest. Both wrap: nothing in the header scrolls sideways. */
-.strip-chips { display: grid; gap: 6px; justify-items: start; font-variant-numeric: tabular-nums; }
-.strip-tier1 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-.strip-chips[hidden] { display: none; }
-.strip-tier1:empty { display: none; }
-.strip-tier2 { display: flex; flex-wrap: wrap; gap: 6px 32px; align-items: center; }
-/* Tier 2 folds behind Details on a phone. Above 640 px strip.ts opens it (matchMedia) and the
-   toggle goes. */
-.strip-details > summary { cursor: pointer; width: fit-content; font-size: var(--text-small); line-height: var(--leading-small); color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.strip-details > summary:hover { color: var(--brand-header-foreground); }
-.strip-details[open] > summary { margin-bottom: 6px; }
-@media (min-width: 641px) {
-  .strip-details > summary { display: none; }
-}
-/* Tier 2's facts in four clusters (strip.ts's group): the run, its cost, its links, who and what
-   may reach it. Proximity alone groups them, 12 px inside a cluster and 32 px between: a divider
-   would lead every wrapped line. */
-.fact-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 /* A chip's link and the Needs-you pill grow to their half of the 6 px row gap: a full --hit
    would cover the next row's chips. */
 .page-header .chip a { position: relative; }
@@ -489,22 +470,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* On a touch screen the link's target reaches 44 px: the row gap grows to 24 px so the taller
    targets of two wrapped rows (19 px link + 2 x 12.5 px) do not overlap. */
 @media (pointer: coarse) {
-  .strip-tier1, .strip-tier2 { row-gap: 24px; }
   .page-header .chip a::after { inset: calc((100% - 44px) / 2) -4px; }
 }
 .page-header .needs-pill { position: relative; }
 .page-header .needs-pill::after { content: ""; position: absolute; inset: -3px 0; }
-/* The facts read as one line of text, not a row of buttons: no outline, a middle dot between
-   them; the links among them stay underlined. */
-/* Hierarchy by strength: a fact's value at the header's full ink, its name, the run's id, model and
-   effort, and the separators at 68%, so the eye lands on the values. The run's role leads at 700. */
+/* The band's facts read as text, not a row of buttons: no outline. Hierarchy by strength: a
+   fact's value at the header's full ink, its name at 68%, so the eye lands on the values. */
 .page-header .chip { color: var(--brand-header-foreground); background: transparent; border-color: transparent; padding: 0; font-size: var(--text-small); }
-/* The quiet row under the band (run id, model, PR, dashboards, data, driver): every value recedes
-   to the names' 68 %, so the band reads first. */
-.page-header .strip-chips .chip, .page-header .strip-chips .chip a { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.page-header .fact-label, .page-header .chip-run > :not(.run-role), .page-header .chip-run-detail { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.page-header .run-role { font-weight: 700; }
-.page-header .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+.page-header .fact-label { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .chip[title] { cursor: help; }
 /* The budget is quiet until it matters: amber from 80 %, red once spent, whichever of the dollars
    and the tokens is nearer its limit. */
@@ -606,16 +579,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
 }
 .theme-toggle { font-size: var(--text-small); }
-/* On a phone the strip stays short, so the conversation starts on the first screen: tier 1
-   wraps, tier 2 folds behind Details, and the title, the waiting lines and the Now line clamp at
-   two lines. The desktop strip is untouched: nothing here applies above 640px. */
+/* On a phone the strip stays short, so the conversation starts on the first screen: the title,
+   the waiting lines and the Now line clamp at two lines. The desktop strip is untouched: nothing
+   here applies above 640px. */
 @media (max-width: 640px) {
   .page-header .needs-pill::after { inset: -8px 0; }
-  .page-header .strip-tier2 { column-gap: 20px; }
-  /* The toggle is the target: 20 px of line and 24 px of padding make the 44, the margin taking
-     the padding back from the row. */
-  .strip-details > summary { padding-block: 12px; margin-block: -12px; }
-  .strip-details[open] > summary { margin-bottom: -6px; }
   .strip-title { font-size: var(--text-heading); line-height: var(--leading-heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* What comes next and why, two lines each: a clamp over the whole line would cut the why. */
   .page-header .next-what, .page-header .next-why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -777,7 +745,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .fold > summary::before { content: "▸"; color: var(--placeholder); margin-right: 6px; }
 .fold[open] > summary::before { content: "▾"; }
 .fold-body { padding-left: 14px; }
-.notes details > summary, .fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
+.fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
 /* A step (P1): an agent's message, then its calls behind one line, on a rail under it. */
 .step { margin: 12px 0; max-width: var(--log-w); }
 .step > .msg, .step > .row > .msg { margin: 0; }
@@ -990,15 +958,11 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .new-room .hint { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-small); }
 .gone { padding: 16px; }
 
-/* Room page lead: the notes. Wraps at phone width, never scrolls sideways. */
+/* Room page lead: the summary's error line alone (the run's setup is the rail's). Wraps at phone
+   width, never scrolls sideways. */
 .summary { padding: 8px 16px; display: grid; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
 .summary-error { color: var(--destructive); margin: 0; }
 .summary .hint { color: var(--muted-foreground); font-size: var(--text-small); }
-.notes { overflow-wrap: anywhere; }
-.notes .note-latest { margin: 0; }
-.notes .note-latest .hint { margin-left: 8px; }
-.notes details > summary { cursor: pointer; color: var(--muted-foreground); font-size: var(--text-small); }
-.notes ul { margin: 4px 0 0; padding-left: 18px; }
 .policy { overflow-wrap: anywhere; font-size: var(--text-small); }
 .policy > summary { cursor: pointer; color: var(--muted-foreground); }
 .policy p { margin: 4px 0 0; }
@@ -1292,6 +1256,44 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-milestone::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
 .rail-milestone[data-state="ghost"] { color: var(--flow-plan); }
 .rail-milestone[data-state="ghost"]::before { background: transparent; border: 1px dashed var(--flow-plan); }
+/* The step the task stands at (CI · waiting, maintainer review · waiting): full ink, its dot ringed in
+   the writer's lane. The merge step carries the merge mode as the band's chip words it, in the
+   same state colours. */
+.rail-milestone[data-state="now"] { color: var(--foreground); font-weight: 500; }
+.rail-milestone[data-state="now"]::before { background: var(--card); border: 2px solid var(--flow-writer); width: 6px; height: 6px; }
+.rail-merge-mode {
+  margin-left: 4px; padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill);
+  font-weight: 500; color: var(--muted-foreground); white-space: nowrap;
+}
+.rail-merge-mode[data-mode="live"] { color: var(--success-text); }
+.rail-merge-mode[data-mode="shadow"] { color: var(--link); }
+/* Under the path (run-setup.ts): Evidence, the Run setup disclosure and the Links block, each set
+   off by a hairline and space, not a card: the rail is already the panel. */
+.rail-extras { display: grid; gap: 16px; margin-top: 16px; }
+.rail-extras:empty, .rail-setup[hidden] { display: none; }
+.rail-setup { display: grid; gap: 16px; }
+.setup-evidence:empty, .setup-workflow:empty, .setup-policy:empty, .setup-skills:empty, .setup-lessons:empty { display: none; }
+.run-setup, .rail-links { border-top: 1px solid var(--border); padding-top: 12px; }
+.run-setup > summary {
+  display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; cursor: pointer; list-style: none;
+  min-height: var(--hit); box-sizing: border-box; padding-block: 10px; margin-block: -10px;
+}
+.run-setup > summary::-webkit-details-marker { display: none; }
+.run-setup > summary::before { content: "▸"; color: var(--placeholder); }
+.run-setup[open] > summary::before { content: "▾"; }
+.run-setup-label, .rail-head { font-size: var(--text-body); font-weight: 700; color: var(--foreground); margin: 0; }
+.run-setup-name { color: var(--muted-foreground); min-width: 0; overflow-wrap: anywhere; }
+.run-setup > summary:hover .run-setup-label { text-decoration: underline; text-underline-offset: 3px; }
+.run-setup-body { display: grid; gap: 16px; margin-top: 12px; }
+.run-setup .hint, .setup-gloss { color: var(--muted-foreground); }
+.run-setup .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+/* The rail is 360 px: the setup's facts stack their name over the value once a name would crowd
+   it, and the skills' and lessons' boxes lose the card they wear in the transcript. */
+.rail .workflow-head { grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: 12px; } /* one label column for both grids */
+.rail .room-skills-run { padding: 0; border: 0; background: transparent; }
+.rail .room-skills-run + .room-skills-run { border-top: 1px solid var(--border); padding-top: 8px; }
+.rail-links ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.rail-links a { overflow-wrap: anywhere; }
 /* Fixed, placed by rail.ts beside its node: inside the rail's scroll box it was clipped (v0.40.0).
    Its height is capped to the room the window has; a longer card scrolls on its own. */
 .rail-card {
@@ -1371,10 +1373,10 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .room-body { --log-w: none; }
   .page-dock { grid-template-columns: minmax(0, 1fr) 360px; column-gap: 32px; }
   .room-body.has-rail { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 16px; align-items: start; padding-right: 16px; }
-  .bubble .md, .handoff > .md, .notes { max-width: 100ch; }
+  .bubble .md, .handoff > .md { max-width: 100ch; }
   .room-body.has-rail > :not(.rail) { grid-column: 1; }
   .room-body.has-rail > .rail {
-    grid-column: 2; grid-row: 1 / span 6; position: sticky; top: var(--header-h, 0px);
+    grid-column: 2; grid-row: 1 / span 9; position: sticky; top: var(--header-h, 0px);
     /* border-box: the 8 px of padding is inside the height, or the rail's last 8 px sit under the dock. */
     box-sizing: border-box; padding: 8px 0;
     max-height: calc(100vh - var(--header-h, 0px) - var(--dock-h, 0px));

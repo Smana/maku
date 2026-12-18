@@ -82,7 +82,7 @@ describe("hover", () => {
     expect(decl(outside, ".seg input:disabled")).toMatch(/cursor:\s*not-allowed/);
   });
   it("darkens a muted fold toggle on hover, with a colour-only transition", () => {
-    const sel = ".session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
+    const sel = ".session > summary, .cli-setup > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
     expect(decl(outside, sel)).toMatch(/transition-property:\s*color;/);
     expect(decl(outside, sel.split(", ").map((s) => `${s}:hover`).join(", "))).toMatch(/color:\s*var\(--foreground\)/);
   });
@@ -97,7 +97,7 @@ describe("hit areas", () => {
     expect(decl(phone, ":root")).toMatch(/--hit:\s*44px/);
   });
   it("extends the small standalone controls with a centred pseudo-element of --hit", () => {
-    const small = ".theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary, .notes details > summary";
+    const small = ".theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary";
     expect(decl(outside, small)).toMatch(/position:\s*relative/);
     const after = decl(outside, small.split(", ").map((s) => `${s}::after`).join(", "));
     expect(after).toMatch(/content:\s*""/);
@@ -133,10 +133,10 @@ describe("hit areas", () => {
 
 describe("steady numbers", () => {
   it("sets the strip's counters, the list's cells and the fold counts in tabular numerals", () => {
-    for (const sel of [".strip-chips", ".strip-now", ".rooms th, .rooms td"]) {
+    for (const sel of [".strip-now", ".rooms th, .rooms td"]) {
       expect(decl(outside, sel), sel).toMatch(/font-variant-numeric:\s*tabular-nums/);
     }
-    expect(decl(outside, ".notes details > summary, .fold > summary, .step-calls > summary, .t-sec")).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(decl(outside, ".fold > summary, .step-calls > summary, .t-sec")).toMatch(/font-variant-numeric:\s*tabular-nums/);
   });
 });
 
@@ -258,7 +258,7 @@ describe("layout", () => {
     expect(decl(outside, ":root")).toMatch(/--log-w:\s*72ch/);
     expect(decl(wide, ".room-body")).toMatch(/--log-w:\s*none/);
     expect(decl(wide, ".room-body.has-rail")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/);
-    expect(decl(wide, ".bubble .md, .handoff > .md, .notes")).toMatch(/max-width:\s*100ch/);
+    expect(decl(wide, ".bubble .md, .handoff > .md")).toMatch(/max-width:\s*100ch/);
   });
   it("fills the window's height, the dock at the bottom of a short room", () => {
     expect(decl(outside, "#app")).toMatch(/min-height:\s*100dvh/);
@@ -294,16 +294,10 @@ describe("appearance", () => {
   it("sets the room title at display size, a heading on a phone", () => {
     expect(decl(phone, ".strip-title")).toMatch(/font-size:\s*var\(--text-heading\)/);
   });
-  it("sets a header fact's value at full ink and mutes its name and the run's id, model and effort", () => {
+  it("sets a band fact's value at full ink and mutes its name", () => {
     expect(decl(outside, ".page-header .chip")).toMatch(/color:\s*var\(--brand-header-foreground\)/);
-    expect(decl(outside, ".page-header .fact-label, .page-header .chip-run > :not(.run-role), .page-header .chip-run-detail"))
+    expect(decl(outside, ".page-header .fact-label"))
       .toMatch(/color:\s*color-mix\(in srgb, var\(--brand-header-foreground\) 68%, var\(--brand-header\)\)/);
-    expect(decl(outside, ".page-header .run-role")).toMatch(/font-weight:\s*700/);
-  });
-  it("groups the header's facts by proximity, never a divider that would lead a wrapped line", () => {
-    expect(decl(outside, ".strip-tier2")).toMatch(/gap:\s*6px 32px/);
-    expect(decl(outside, ".fact-group")).toMatch(/gap:\s*4px 12px/);
-    expect(css).not.toMatch(/\.fact-group[^{]*{[^}]*border-left/);
   });
   // The Now band carries the status's tint now: the status line inside it is words and an icon.
   it("draws the Now band as a panel tinted in the status's tone, its edge whole, the words at full ink", () => {

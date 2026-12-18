@@ -40,6 +40,14 @@ describe("mountRoomSkills", () => {
     expect(stops[0].textContent).toBe("Stop release");
   });
 
+  it("sets the ids in mono: the run, the commit, each skill and the skill a Stop names", async () => {
+    const host = document.createElement("div");
+    await mountRoomSkills(host, "bbbbbbbb", vi.fn(async () => resp(room)) as unknown as typeof fetch).refresh();
+    const first = host.querySelector(".room-skills-run")!;
+    expect([...first.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["aaaaaaaa", "0123456", "chart-check", "release", "big", "chart-check"]);
+    expect(host.querySelector('button[data-act="stop-skill"] code')?.textContent).toBe("release");
+  });
+
   it("stops a skill with a reason through the shared form, then refreshes", async () => {
     let posted = "";
     const get = vi.fn(async (_url: string, init?: RequestInit) => {

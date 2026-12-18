@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chip, detail, fillDetail, ghostMerge, modelsOf, ghostsAfter, isLive, parts, personaLabel, rows, tone } from "../src/flow";
+import { chip, detail, fillDetail, ghostMerge, modelsOf, ghostsAfter, isLive, parts, personaLabel, railSteps, rows, tone } from "../src/flow";
 import type { Flow, FlowNode } from "../src/summary";
 
 const node = (o: Partial<FlowNode> = {}): FlowNode => ({
@@ -110,6 +110,26 @@ describe("ghosts", () => {
     expect(ghostMerge(f(undefined), "Verifying")).toBe(false);
     expect(ghostMerge({ ...f(undefined), split: { of: 2 } }, "Split")).toBe(false);
     expect(ghostMerge(f([{ phase: "Verifying", at: "t", seq: 1 }]), "Reverted")).toBe(false);
+  });
+  it.each([
+    ["a plan short of CI draws CI then merge, both to come", undefined, "Implementing",
+      [["AwaitingCI", "CI", "ghost"], ["Merged", "merge", "ghost"]]],
+    ["CI reached and waiting reads in words, merge still to come", [{ phase: "AwaitingCI", at: "t", seq: 1 }], "AwaitingCI",
+      [["AwaitingCI", "CI · waiting", "now"], ["Merged", "merge", "ghost"]]],
+    ["a maintainer's wait after CI, in the band's words", [{ phase: "AwaitingCI", at: "t", seq: 1 }, { phase: "AwaitingHuman", at: "t", seq: 2 }], "AwaitingHuman",
+      [["AwaitingCI", "CI", "done"], ["AwaitingHuman", "maintainer review · waiting", "now"], ["Merged", "merge", "ghost"]]],
+    ["a plan review before CI keeps CI ahead of the merge", [{ phase: "AwaitingHuman", at: "t", seq: 1 }], "Implementing",
+      [["AwaitingHuman", "maintainer review", "done"], ["AwaitingCI", "CI", "ghost"], ["Merged", "merge", "ghost"]]],
+    ["a merged task draws no ghost", [{ phase: "AwaitingCI", at: "t", seq: 1 }, { phase: "Merged", at: "t", seq: 2 }], "Merged",
+      [["AwaitingCI", "CI", "done"], ["Merged", "merged", "done"]]],
+    ["an unknown phase reads as itself", [{ phase: "Frobbing", at: "t", seq: 1 }], "Done", [["Frobbing", "Frobbing", "done"]]],
+  ] as [string, Flow["milestones"], string, [string, string, string][]][])("railSteps: %s", (_name, ms, phase, want) => {
+    const steps = railSteps(f(ms), phase);
+    expect(steps.map((s) => [s.phase, s.words, s.state])).toEqual(want);
+    expect(steps.filter((s) => s.merge).map((s) => s.phase)).toEqual(want.some(([p, , st]) => p === "Merged" && st === "ghost") ? ["Merged"] : []);
+  });
+  it("railSteps draws no CI and no merge for an investigation", () => {
+    expect(railSteps(f(undefined, ["triager"]), "Investigating")).toEqual([]);
   });
   it("ghostsAfter the matched steps", () => {
     expect(ghostsAfter(plan, [node({ persona: "scoper" }), node({ persona: "tester" })])).toEqual(["implementer", "reviewer"]);

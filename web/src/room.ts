@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The room page: the header, the reconnecting banner, the needs-you panel, the notes,
-// the chat and raw views, and the dock (the session's controls behind a toggle, the
-// composer, the connection), all fed by one RoomConnection.
+// The room page: the header, the reconnecting banner, the needs-you panel, the chat and raw
+// views with the rail beside them (the run's path, then its setup and links), and the dock (the
+// session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
@@ -13,9 +13,9 @@ import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
 import { pulse } from "./liveness";
-import { renderPolicy } from "./policy";
+import { mergeMode, renderPolicy } from "./policy";
 import { renderProfile } from "./profile";
-import { changesSummary, fetchSummary, focusApproval, renderNotes, type Summary } from "./summary";
+import { changesSummary, fetchSummary, focusApproval, type Summary } from "./summary";
 import { PendingActs } from "./pending";
 import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
@@ -24,6 +24,7 @@ import { mountRailPane } from "./railpane";
 import { mountCoordinationPanel } from "./coordination";
 import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
+import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
 import { mountStrip } from "./strip";
@@ -54,21 +55,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   sandbox.setAttribute("role", "alert");
   sandbox.hidden = true;
   const needsPanel = document.createElement("section");
+  // The summary's error line, at the top of the transcript only while a refresh fails: the blocks
+  // the summary feeds (the evidence, the run setup, the links) sit in the rail and keep what they
+  // showed. No aria-live on them: a rebuild would re-read every block.
   const lead = document.createElement("section");
   lead.className = "summary";
-  // The blocks and the error line are separate, so a failed refresh adds a line and
-  // keeps what the page already shows. No aria-live: a rebuild would re-read every block.
-  const blocks = document.createElement("div");
-  const evidenceBlock = document.createElement("div");
-  const policyBlock = document.createElement("div");
-  const profileBlock = document.createElement("div");
-  const lessonsBlock = document.createElement("div");
-  const skillsBlock = document.createElement("div");
+  lead.hidden = true;
   const summaryError = document.createElement("p");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, evidenceBlock, policyBlock, profileBlock, lessonsBlock, skillsBlock, summaryError);
+  lead.append(summaryError);
+  const setup = mountRunSetup();
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
@@ -118,9 +116,11 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   });
   const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, skeleton, main, forkPanel);
   const { rail, body: roomBody } = pane;
+  rail.extras.append(setup.el);
   app.replaceChildren(sandbox, header, banner, roomBody, footer);
   const showRail = (sum: Summary) =>
-    pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0);
+    pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0,
+      sum.status.policy ? mergeMode(sum.status.policy) : undefined);
   // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between them.
   let ro: ResizeObserver | undefined;
   if (typeof ResizeObserver !== "undefined") {
@@ -237,7 +237,9 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const latest = state.latest();
     strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
       sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-      now: latest, running: state.running(), ran: state.ran(), dashboards, cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+    setup.update({ roomId: id, summary: sum, snap, driver: state.driver, dashboards, running: state.running() });
+    pane.sync();
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
     const on = beat.on ? "on" : "off";
     if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
@@ -286,13 +288,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const btn = rememberAction(ev, id, rememberCtx);
     if (btn) tools.prepend(btn);
   };
-  const roomLessons = mountRoomLessons(lessonsBlock, id, o.get, (data) => {
+  const roomLessons = mountRoomLessons(setup.lessons, id, o.get, (data) => {
     rememberCtx.canTeach = data.enabled && !!data.viewer?.canTeach;
     rememberCtx.repository = data.repository ?? "";
     for (const sev of steeringEvents.values()) attachRemember(sev);
   });
 
-  const roomSkills = mountRoomSkills(skillsBlock, id, o.get);
+  const roomSkills = mountRoomSkills(setup.skills, id, o.get);
 
   let requested = 0;
   let rendered = 0;
@@ -312,21 +314,20 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
-        refreshStrip(sum); // a strip that throws leaves the notes as they were
-        renderNotes(blocks, sum);
-        renderEvidence(evidenceBlock, sum, (run) => { void runView.select(run, true); });
-        renderPolicy(policyBlock, sum);
-        renderProfile(profileBlock, sum);
+        refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
+        renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
+        renderPolicy(setup.policy, sum);
+        renderProfile(setup.profile, sum);
         showRail(sum);
         coordination.set(sum.flow?.coordination, sum.coordination);
         runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
-      summaryError.hidden = true;
+      summaryError.hidden = lead.hidden = true;
     }).catch((e) => {
       if (stopped || n < rendered) return;
       summaryError.textContent = e instanceof Error ? e.message : String(e);
-      summaryError.hidden = false;
+      summaryError.hidden = lead.hidden = false;
     });
   };
   const scheduleSummary = () => { refreshTimer ??= setTimeout(loadSummary, 1000); };

@@ -1,26 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The title strip heads the room page: a breadcrumb (project › repository › issue), the task's
-// title (its issue's link), the Now band, what comes next, and the quieter facts. The Now band is
-// the loudest thing on the page: the status line and what the agent is doing now, then the facts
-// that decide an intervention (the budget, the merge mode, Needs you, Stop). The quiet row's tier 1
-// holds the phase when no status line says it and the run's persona and age when the status does
-// not; tier 2 the rest (the run's id, model and effort, PR, dashboards, data class, who drives, a
-// watcher's View only), folded behind Details on a phone. A fact that is the norm says nothing: the
-// role shows only when it stops you. It renders from the state frame alone until a summary arrives,
-// so a summary that cannot be fetched leaves a working strip. Every string here may
+// title (its issue's link), then the Now band, which holds what comes next. The Now band is the
+// loudest thing on the page: the status line and what the agent is doing now, then the facts that
+// decide an intervention (the budget, the merge mode, Needs you, Stop, or a watcher's View only).
+// The run's shape and configuration (its id, model and effort, the workflow, the PR, dashboards, the
+// data class, who drives) live in the rail (run-setup.ts), one home per fact. A fact that is the norm
+// says nothing: the role shows only when it stops you. It renders from the state frame alone until a
+// summary arrives, so a summary that cannot be fetched leaves a working strip. Every string here may
 // be agent- or human-written: all of it enters the DOM as text.
 
 import type { Snapshot } from "./conn";
 import { el, shortPrincipal } from "./controls";
-import { type Dashboard, expandDashboards } from "./dashboards";
 import { span, timeEl } from "./duration";
 import { statusIcon } from "./icons";
 import type { Pulse } from "./liveness";
 import { mergeMode } from "./policy";
 import type { Latest } from "./room-state";
 import { type RunStatus, statusLine } from "./run-status";
-import { ago, routineHref, safeLink, spendWords, summaryRepository, type Summary, usd, when } from "./summary";
+import { ago, safeLink, spendWords, summaryRepository, type Summary, usd, when } from "./summary";
 
 export { shortPrincipal };
 
@@ -39,7 +37,6 @@ export interface StripInput {
   // Whether an agent is present now, and whether one ever was (RoomState.running, ran).
   // Undefined when nothing tracks it: the Now line then reads the latest activity as current.
   running?: boolean; ran?: boolean;
-  dashboards?: Dashboard[]; // the operator's link templates (GET /api/roomctl); none, no group
   // The room acts a Needs-you card offers as controls (needs.ts offers): Next then says so in one
   // line, its slash commands folded under "or comment on the issue".
   cardActs?: string[];
@@ -58,12 +55,6 @@ export function fmtTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 999_500) return `${Math.round(n / 1e3)} k`;
   return `${String(Math.round(n / 1e5) / 10)} M`;
-}
-
-function since(iso: string, now: number): string {
-  const t = Date.parse(iso);
-  if (isNaN(t)) return "";
-  return span(now - t);
 }
 
 // plainText reduces an agent's markdown to one line of text for a place that cannot render it
@@ -161,40 +152,6 @@ function nowLine(i: StripInput, t: number, onNow: (seq: number) => void): HTMLEl
   return lead ? [line, el("span", { className: "now-hint", textContent: "Start one under Session › Run" })] : [line];
 }
 
-type Parts = [cls: string, text: string | undefined][];
-
-// runParts is the run chip, tier 1's: persona · age. The age moves in place every second.
-function runParts(st: Summary["status"], t: number): Parts {
-  const r = st.run!;
-  return [["run-role", r.role], ["run-age", r.startedAt ? since(r.startedAt, t) : ""]];
-}
-
-// detailParts is the run's detail chip, tier 2's: id · model · effort. The model and effort are the
-// run's own (the present run's or the last's, matched by id), each left out when the log does not say it.
-function detailParts(st: Summary["status"]): Parts {
-  const r = st.run!;
-  const m = [st.runModel, st.lastRunModel].find((x) => x?.run === r.id);
-  return [["run-id", r.id], ["run-model", m?.model], ["run-model", m?.effort]];
-}
-
-// withClass adds cls beside the element's own classes (a <time>'s "dur").
-function withClass<T extends Element>(e: T, cls: string): T {
-  e.classList.add(cls);
-  return e;
-}
-
-// setParts fills a chip with its parts, dot-separated, the empty ones left out; the age as a
-// <time>. Text only; only when changed.
-function setParts(c: Element, all: Parts, t: number, at = ""): void {
-  const parts = all.filter((p): p is [string, string] => !!p[1]);
-  if (c.textContent === parts.map((p) => p[1]).join(" · ")) return;
-  c.replaceChildren(...parts.flatMap(([cls, text], n) => [
-    ...(n ? [el("span", { className: "sep", textContent: " · " })] : []),
-    cls === "run-age" ? withClass(timeEl(t - Date.parse(at), at, "span"), cls) : el("span", { className: cls, textContent: text })]));
-}
-
-const setRun = (c: Element, st: Summary["status"], t: number) => setParts(c, runParts(st, t), t, st.run?.startedAt);
-
 // statusOf is the room's run status: the summary's own state, phase and facts, and the viewer's approvals.
 // timed false leaves the run's age out: the words a screen reader is told, which change with the status only.
 function statusOf(i: StripInput, t: number, timed = true): RunStatus {
@@ -208,12 +165,6 @@ function statusOf(i: StripInput, t: number, timed = true): RunStatus {
     step: i.summary?.step, now: t,
   });
 }
-
-// The data class, in words: which model backends the room's runs may reach (docs/concepts.md).
-const DATA_CLASS: Record<string, string> = {
-  public: "Public: the runs may use external model providers",
-  internal: "Internal: the runs use self-hosted models only, with no egress",
-};
 
 const COPY_RESET_MS = 2000;
 
@@ -262,40 +213,8 @@ function chip(cls: string, ...body: (string | Node)[]): HTMLElement {
   return c;
 }
 
-// label is a fact's name ("Tokens", "Data:"): it recedes so the value reads first.
+// label is a fact's name ("Budget", "Merge"): it recedes so the value reads first.
 const label = (text: string) => el("span", { className: "fact-label", textContent: text });
-
-// group gathers the facts of one kind (the run, its cost, its links, who and what may reach it),
-// so the row reads as four clusters rather than one dotted sentence. None, no group.
-function group(name: string, items: (HTMLElement | undefined)[]): HTMLElement[] {
-  const kept = items.filter((x): x is HTMLElement => !!x);
-  if (kept.length === 0) return [];
-  const g = el("span", { className: "fact-group" });
-  g.dataset.group = name;
-  g.append(...kept);
-  return [g];
-}
-
-// epochMs is an RFC 3339 time as epoch milliseconds, undefined when absent or unreadable.
-function epochMs(at?: string): string | undefined {
-  const ms = at ? Date.parse(at) : NaN;
-  return Number.isFinite(ms) ? String(ms) : undefined;
-}
-
-// dashboardsChip is the "Dashboards:" group, filled with the room's ids: the run is the
-// facts' current or last one, else the history's last, else the state frame's last; the
-// room's lifetime is the state frame's, ending "now" until the log is sealed. A chip in
-// tier 2's links. Undefined when no link shows.
-function dashboardsChip(i: StripInput): HTMLElement | undefined {
-  const s = i.summary;
-  const run = s?.status.run?.id || s?.runs?.at(-1)?.id || i.snap?.runs?.at(-1)?.id;
-  const links = expandDashboards(i.dashboards, { room: i.roomId, run, task: s?.status.task,
-    created: epochMs(i.snap?.createdAt), ended: epochMs(i.snap?.closedAt) ?? "now" });
-  if (links.length === 0) return undefined;
-  const body: (string | Node)[] = [label("Dashboards:"), " "];
-  links.forEach((l, n) => body.push(...(n ? [" · "] : []), safeLink(l.label, l.url)));
-  return chip("chip-dashboards", ...body);
-}
 
 // Budget is the task's budget as one meter: the dollars and the tokens, each "used of limit", and
 // the share of whichever is nearer its limit, which drives the bar and the tone (warn from 80 %,
@@ -351,58 +270,14 @@ function mergeChip(st: Summary["status"]): HTMLElement | undefined {
   return c;
 }
 
-// chips are the quiet row's facts, as [tier 1, tier 2]. status is the status line that heads the
-// band: when it says where the task stands, the phase is its tooltip, not a chip; when it names the
-// running run's persona and age, the run chip would say them twice.
-function chips(i: StripInput, now: number, status: RunStatus): [HTMLElement[], HTMLElement[]] {
-  const st = i.summary?.status;
-  const tier1: HTMLElement[] = [], run: HTMLElement[] = [], links: HTMLElement[] = [], who: HTMLElement[] = [];
-  if (st?.profile?.name) tier1.push(chip("chip-workflow", st.profile.name));
-  const phase = st?.phase || i.phase;
-  if (phase && !status.kind) tier1.push(chip("chip-phase", phase));
-  // The facts' run outlives it: with no agent present, its age would keep counting.
-  if (st?.run && i.running !== false) {
-    if (!saysRun(status, st)) {
-      const c = chip("chip-run");
-      setRun(c, st, now);
-      tier1.push(c);
-    }
-    const d = chip("chip-run-detail");
-    setParts(d, detailParts(st), now);
-    run.push(d);
-  }
-  if (st?.lastVerdict) run.push(chip("chip-verdict", `last verdict: ${st.lastVerdict.by} ${st.lastVerdict.verdict}`));
-  if (st?.pr) links.push(chip("chip-pr", safeLink(`PR #${st.pr.number}`, st.pr.url)));
-  // The title links the issue when it names it; an issue with no title keeps its own link here.
-  if (st?.issue && !st.issue.title) links.push(chip("chip-issue", safeLink(`Issue #${st.issue.number}`, st.issue.url)));
-  const rLink = i.summary ? routineHref(i.summary) : undefined;
-  if (rLink) links.push(chip("chip-routine", label("Routine:"), " ", el("a", { href: rLink.href, textContent: rLink.label })));
-  links.push(...[dashboardsChip(i)].filter((x): x is HTMLElement => !!x));
-  if (i.snap) {
-    const c = chip("chip-class", label("Data:"), ` ${i.snap.dataClass}`);
-    if (Object.hasOwn(DATA_CLASS, i.snap.dataClass)) c.title = DATA_CLASS[i.snap.dataClass];
-    who.push(c);
-  }
-  if (i.driver) {
-    const yours = i.snap?.you.principal === i.driver;
-    const name = yours ? "you" : i.driver === "system:factory" ? "the factory" : shortPrincipal(i.driver);
-    const d = chip("chip-driver", label("Driven by"), ` ${name}`);
-    d.title = `${yours ? "You" : i.driver}: the one who may steer or interrupt the running run`;
-    who.push(d);
-  }
-  // A watcher who cannot approve can only read: the one role worth saying.
+// viewOnly is a watcher who cannot approve, who can only read: the one role worth saying, in the
+// band where the acts the viewer does not have would be.
+function viewOnly(i: StripInput): HTMLElement | undefined {
   const you = i.snap?.you;
-  if (you && (you.role === "watcher" || !you.role) && !you.approver) {
-    const c = chip("chip-you", "View only");
-    c.title = `Your role here: ${you.role || "none"}`;
-    who.push(c);
-  }
-  return [tier1, [...group("run", run), ...group("links", links), ...group("who", who)]];
-}
-
-// saysRun is whether the status line already names the present run's persona and age.
-function saysRun(status: RunStatus, st: Summary["status"]): boolean {
-  return status.kind === "running" && !!st.run?.role && status.words.includes(st.run.role);
+  if (!you || (you.role !== "watcher" && you.role) || you.approver) return undefined;
+  const c = chip("chip-you", "View only");
+  c.title = `Your role here: ${you.role || "none"}`;
+  return c;
 }
 
 // httpsUrl is url when it is https, else "".
@@ -456,9 +331,9 @@ function sealedText(i: StripInput): string {
 // page mounts the room's Stop (controls.ts mountStop): in the band, beside Needs you.
 export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const root = el("div", { className: "strip" });
-  // The parts, in the spec's order: the breadcrumb and title, the Now band (with the waiting or
-  // closed line), the quiet facts. Each is rebuilt only when its own input changes. The ages (the run's,
-  // the Now line's, the quiet line's), the needs-you count and the pulse move in place, so a
+  // The parts, in the spec's order: the breadcrumb and title, then the Now band (with the waiting or
+  // closed line). Each is rebuilt only when its own input changes. The ages (the Now line's, the
+  // quiet line's), the needs-you count and the pulse move in place, so a
   // focused link, button or pill keeps its focus.
   const head = el("div", { className: "strip-head" });
   const trail = el("nav", { className: "strip-crumbs" });
@@ -491,23 +366,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
   const statusLive = el("span", { className: "run-status-live" });
   statusLive.setAttribute("role", "status");
   statusLive.setAttribute("aria-live", "polite");
-  // The quiet facts: tier 1 always shows and wraps; tier 2 wraps open on a desktop and folds behind
-  // Details on a phone. The disclosure is kept across rebuilds, so it stays as the reader left it.
-  const row = el("div", { className: "strip-chips" });
-  const tier1 = el("div", { className: "strip-tier1" });
-  const details = el("details", { className: "strip-details" });
-  const tier2 = el("div", { className: "strip-tier2" });
-  details.append(el("summary", { textContent: "Details" }), tier2);
-  root.append(head, band, row, statusLive);
+  root.append(head, band, statusLive);
   header.append(root);
-  // Open above 640 px (the CSS hides its toggle there), closed by default below; set again only
-  // when the width crosses the line, so a phone reader's choice stands. matchMedia, not
-  // ::details-content: every browser then shows tier 2 on a desktop.
-  const wide = typeof matchMedia === "function" ? matchMedia("(min-width: 641px)") : undefined;
-  const fit = () => { details.open = !!wide?.matches; };
-  fit();
-  wide?.addEventListener("change", fit);
-  row.append(tier1);
   const pill = el("button", { type: "button", className: "needs-pill" });
   let onNeeds = () => {};
   let onNow = (_seq: number) => {};
@@ -536,19 +396,14 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       document.title = phase ? `${text} · ${phase} · Maku` : `${text} · Maku`;
       const { now: latest, sealedBy, needs, approvals: _pend, pulse: beat, ...rest } = i;
       const status = statusOf(i, t);
-      const headKey = JSON.stringify([rest, status.kind, !!st && saysRun(status, st)]);
+      const headKey = JSON.stringify([rest.summary?.status.spend, rest.summary?.status.spendFinal, rest.summary?.status.budget,
+        rest.summary?.status.state, rest.summary?.status.phase, rest.summary?.status.policy, rest.snap?.you]);
       if (headKey !== shown.head) {
-        const [one, two] = chips(i, t, status);
-        tier1.replaceChildren(...one);
-        tier2.replaceChildren(...two);
-        if (two.length === 0) details.remove();
-        else if (!details.isConnected) row.append(details);
-        row.hidden = one.length === 0 && two.length === 0;
         factsInfo.replaceChildren(...(st ? [budgetChip(st), mergeChip(st)].filter((x): x is HTMLElement => !!x) : []));
+        acts.querySelector(":scope > .chip-you")?.remove();
+        const you = viewOnly(i);
+        if (you) acts.insertBefore(you, stopSlot);
         shown.head = headKey;
-      } else if (st?.run) {
-        const run = row.querySelector(".chip-run");
-        if (run) setRun(run, st, t);
       }
       if (needs > 0) {
         const p = `Needs you · ${needs}`;
@@ -567,9 +422,12 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
       const prUrl = status.kind === "waiting-pr" && isGitHubUrl(step?.url) ? step!.url! : "";
       const said = status.kind ? statusOf(i, t, false).words : "";
       if (statusLive.textContent !== said) statusLive.textContent = said;
-      const statusKey = JSON.stringify([status, prUrl, phaseTitle(i)]);
+      // No status line (a phase the line does not read, a room with no task): the phase alone, muted,
+      // stands in, as the quiet row's chip did before the band held every state.
+      const shownWords = status.words || phase || "";
+      const statusKey = JSON.stringify([status, shownWords, prUrl, phaseTitle(i)]);
       if (statusKey !== shown.status) {
-        statusRow.hidden = !status.kind;
+        statusRow.hidden = !shownWords;
         statusRow.dataset.kind = status.kind;
         band.dataset.kind = status.kind;
         statusRow.title = phaseTitle(i);
@@ -584,8 +442,8 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
           words.onclick = (e) => { e.preventDefault(); onApprovals(); };
         } else if (prUrl) {
           words = el("a", { className: "run-status-words", href: prUrl, textContent: status.words, rel: "noopener noreferrer", target: "_blank" });
-        } else words = el("span", { className: "run-status-words", textContent: status.words });
-        statusRow.replaceChildren(icon, " ", words); // the space keeps the copied text readable; the flex row ignores it
+        } else words = el("span", { className: "run-status-words", textContent: shownWords });
+        statusRow.replaceChildren(...(status.kind ? [icon, " "] : []), words); // the space keeps the copied text readable; the flex row ignores it
         shown.status = statusKey;
       }
       const present = i.running ?? !!latest;
@@ -658,7 +516,7 @@ export function mountStrip(header: HTMLElement, now: () => number = Date.now) {
     onNeedsClick(f: () => void): void { onNeeds = f; },
     onApprovalsClick(f: () => void): void { onApprovals = f; },
     onNowClick(f: (seq: number) => void): void { onNow = f; },
-    // dispose drops the width listener: the page calls it when the strip leaves.
-    dispose(): void { wide?.removeEventListener("change", fit); },
+    // dispose is the page's call when the strip leaves: nothing listens past it today.
+    dispose(): void {},
   };
 }

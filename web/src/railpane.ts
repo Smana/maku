@@ -5,7 +5,7 @@
 
 import { chip, isLive, personaLabel, tone } from "./flow";
 import { icon } from "./icons";
-import { mountRail, type Rail, type RailHandlers } from "./rail";
+import { mountRail, type MergeMode, type Rail, type RailHandlers } from "./rail";
 import type { Flow } from "./summary";
 
 // stripItem says one step of the path as a glyph and a word: the glyph is text, so the strip reads
@@ -30,7 +30,10 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 export interface RailPane {
   body: HTMLElement; // div.room-body: dots, the regions, backdrop, then the rail
   rail: Rail;
-  show(flow: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number): void;
+  show(flow: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode): void;
+  // sync re-reads whether the rail has anything to show after the page changed its extras (the
+  // run setup): the rail, and below 1100 px its drawer, then appear with no flow too.
+  sync(): void;
 }
 
 // mountRailPane puts regions in order inside the body. h.select is called with the run a node
@@ -104,16 +107,25 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
   const body = document.createElement("div");
   body.className = "room-body";
   body.append(dots, ...regions, backdrop, rail.el);
+  let items: ReturnType<typeof stripItem>[] = [];
+  // The rail is on while it has a path or a run setup to show; with no path the dots say what opens.
+  const sync = () => {
+    rail.sync();
+    const on = rail.visible();
+    body.classList.toggle("has-rail", on);
+    dots.hidden = !on;
+    if (!on) setOpen(false);
+    // The name starts with the strip's own words, so a voice user can say what they see.
+    dots.setAttribute("aria-label", items.length ? `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path` : "Show the run setup");
+    if (!items.length) dots.textContent = "Run setup";
+  };
   return {
-    body, rail,
-    show(f, phase, now, cursor, queued) {
-      rail.set(f, phase, now, cursor, queued);
-      body.classList.toggle("has-rail", !!f);
-      dots.hidden = !f;
-      if (!f) setOpen(false);
-      const items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];
-      // The name starts with the strip's own words, so a voice user can say what they see.
-      dots.setAttribute("aria-label", items.length ? `${items.map((x) => `${x.who} ${x.word}`).join(", ")}: show the task path` : "Show the task path");
+    body, rail, sync,
+    show(f, phase, now, cursor, queued, merge) {
+      rail.set(f, phase, now, cursor, queued, merge);
+      items = f ? Array.from({ length: f.nodes.length + (f.ghosts?.length ?? 0) }, (_, i) => stripItem(f, i)) : [];
+      sync();
+      if (!items.length) return;
       const nodes: (Node | string)[] = items.flatMap((x, i) => {
         const d = document.createElement("span");
         d.className = "rail-dot";
@@ -128,11 +140,9 @@ export function mountRailPane(h: RailHandlers, ...regions: HTMLElement[]): RailP
         d.append(`${x.who}\u00a0`, g);
         return i ? [" · ", d] : [d];
       });
-      if (items.length > 0) {
-        const chev = icon("chevron");
-        chev.classList.add("rail-dots-chevron");
-        nodes.push(chev);
-      }
+      const chev = icon("chevron");
+      chev.classList.add("rail-dots-chevron");
+      nodes.push(chev);
       dots.replaceChildren(...nodes);
     },
   };

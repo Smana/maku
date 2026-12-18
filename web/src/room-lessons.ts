@@ -45,7 +45,9 @@ export function mountRoomLessons(
       host.replaceChildren();
       return;
     }
-    const runs = data.runs ?? [];
+    // A run that recalled nothing says nothing: "No lessons recalled", once per run, was the run
+    // setup's loudest line about an absence. A skipped or unavailable recall is a fact and stays.
+    const runs = (data.runs ?? []).filter((r) => r.lessons.length > 0 || r.outcome === "skipped" || r.outcome === "unavailable");
     if (runs.length === 0) {
       host.replaceChildren();
       return;
@@ -155,8 +157,6 @@ export function mountRoomLessons(
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons skipped for this task` }));
       } else if (run.outcome === "unavailable") {
         runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}Lessons unavailable when this run started` }));
-      } else if (run.lessons.length === 0) {
-        runBox.append(el("p", { className: "room-lessons-status", textContent: `${rolePrefix}No lessons recalled` }));
       } else {
         const countWord = `${run.lessons.length} ${run.lessons.length === 1 ? "lesson" : "lessons"}`;
         const details = el("details", { className: "room-lessons-details", open: true });

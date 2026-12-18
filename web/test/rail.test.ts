@@ -46,7 +46,23 @@ describe("rail", () => {
     expect(edge.querySelector("svg > path.rail-stroke")).not.toBeNull();
     expect(edge.querySelector(".rail-edge-label")!.textContent).toBe("plan");
     const ms = [...rail.el.querySelectorAll<HTMLElement>("ol.rail-milestones > li.rail-milestone")];
-    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? ""])).toEqual([["AwaitingCI", "done"], ["Merged", "ghost"]]);
+    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? "", m.textContent])).toEqual([["AwaitingCI", "now", "CI · waiting"], ["Merged", "ghost", "merge"]]);
+  });
+
+  it("matches the Will run line: CI between the last judge and the merge, the merge with its mode, no raw phase", () => {
+    const { rail } = mount();
+    const waits: Flow = { ...flow, ghosts: [], milestones: [...flow.milestones!, { phase: "AwaitingHuman", at: "2026-11-03T10:12:00Z", seq: 95 }] };
+    rail.set(waits, "AwaitingHuman", now, undefined, 0, { mode: "unarmed", label: "skill · unarmed" });
+    const ms = [...rail.el.querySelectorAll<HTMLElement>("ol.rail-milestones > li.rail-milestone")];
+    expect(ms.map((m) => m.querySelector(".rail-step-words")!.textContent)).toEqual(["CI", "maintainer review · waiting", "merge"]);
+    expect(rail.el.textContent).not.toMatch(/Awaiting/);
+    const mode = ms[2].querySelector<HTMLElement>(".rail-merge-mode")!;
+    expect([mode.textContent, mode.dataset.mode]).toEqual(["skill · unarmed", "unarmed"]);
+    expect(ms[0].querySelector(".rail-merge-mode")).toBeNull();
+    rail.set({ ...flow, ghosts: [] }, "Implementing", now);
+    const ghosts = [...rail.el.querySelectorAll<HTMLElement>("li.rail-milestone")];
+    expect(ghosts.map((m) => [m.textContent, m.dataset.state])).toEqual([["CI", "done"], ["merge", "ghost"]]);
+    expect(rail.el.querySelector(".rail-merge-mode")).toBeNull(); // no policy, no mode
   });
 
   it("renders a persona as text", () => {

@@ -96,7 +96,7 @@ describe("the run status line", () => {
   });
   it("hides when nothing is known, and does not show agent text", () => {
     const { h, strip } = mount();
-    strip.update(input({ summary: undefined }));
+    strip.update(input({ summary: undefined, phase: "" }));
     expect((h.querySelector(".run-status") as HTMLElement).hidden).toBe(true);
     strip.update(input({ summary: state({ state: "waiting_for_human", phase: "Escalated", reason: "<img src=x onerror=alert(1)>" }) }));
     expect(h.querySelector(".run-status")?.textContent).toBe(" Escalated — a maintainer decides");
@@ -165,7 +165,7 @@ describe("the title strip", () => {
     expect(h.querySelector(".now")?.textContent).toBe("hi · 2 h ago");
   });
   // The 1 s refresh must not rebuild the strip: a focused PR link or Now button keeps its node.
-  it("moves both ages in place, keeping every node", () => {
+  it("moves the Now line's age in place, keeping every node", () => {
     let t = Date.parse("2026-10-04T14:04:30Z");
     const h = document.createElement("header");
     const strip = mountStrip(h, () => t);
@@ -174,7 +174,6 @@ describe("the title strip", () => {
     const [h1, link, btn] = [h.querySelector("h1"), h.querySelector("a"), h.querySelector(".now-link")];
     t += 60_000;
     strip.update(i);
-    expect(h.querySelector(".chip-run")?.textContent).toBe("implementer · 5 min");
     expect(h.querySelector(".now")?.textContent).toBe("hi · running · 1 min ago");
     expect(h.querySelector("h1")).toBe(h1);
     expect(h.querySelector("a")).toBe(link);
@@ -209,7 +208,7 @@ describe("the title strip", () => {
     expect(h.querySelector(".strip-conn")).toBeNull();
     expect(h.textContent).not.toMatch(/\blive\b/);
   });
-  it("says the budget in the band as a labelled meter, what a spent one does in words, and the driver as 'you'", () => {
+  it("says the budget in the band as a labelled meter, and what a spent one does in words", () => {
     const { h, strip } = mount();
     strip.update({ roomId: "3kq7x2ma", snap, phase: "Active", driver: snap.driver, summary: summary(), needs: 0 });
     const budget = h.querySelector<HTMLElement>(".strip-band .band-facts .chip-budget")!;
@@ -219,7 +218,6 @@ describe("the title strip", () => {
     // CSP: no style= in markup; the fill is set through the CSSOM, which the CSP permits
     // (jsdom, like a browser, reflects it into the attribute, so the attribute is no evidence).
     expect((h.querySelector(".meter-bar") as HTMLElement).style.getPropertyValue("--fill")).toBe("13%");
-    expect(h.querySelector(".chip-driver")?.textContent).toBe("Driven by you");
   });
   it("warns from 80 % of the budget, and past it", () => {
     const level = (used: number) => {
@@ -363,185 +361,38 @@ describe("the title strip", () => {
     h.querySelector<HTMLButtonElement>(".needs-pill")!.click();
     expect(clicked).toBe(1);
   });
-  it("shows the room phase as a chip when no status line says more", () => {
+  it("says the room phase in the band, muted and with no icon, when no status line says more", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: undefined }));
-    expect(h.querySelector<HTMLElement>(".run-status")!.hidden).toBe(true);
-    expect(h.querySelector(".chip-phase")?.textContent).toBe("Active");
+    const row = h.querySelector<HTMLElement>(".run-status")!;
+    expect([row.hidden, row.dataset.kind, row.textContent, row.querySelector(".run-status-icon")]).toEqual([false, "", "Active", null]);
+    expect(h.querySelector(".run-status-live")?.textContent).toBe(""); // nothing to announce: no status line
     strip.update(input({ summary: summary({ phase: "Escalated" }) }));
+    expect(row.textContent).toBe(" Escalated — a maintainer decides");
     expect(h.querySelector(".chip-phase")).toBeNull();
   });
-  it("names the run, its role and how long it has run", () => {
-    const h = document.createElement("header");
-    const strip = mountStrip(h, () => Date.parse("2026-10-04T14:04:30Z"));
-    strip.update(input());
-    expect(h.querySelector(".strip-tier1 .chip-run")?.textContent).toBe("implementer · 4 min");
-    expect(h.querySelector(".strip-tier2 .chip-run-detail")?.textContent).toBe("ikely2yk");
-  });
-  it("names the run's model (its claim's) and effort (its harness's)", () => {
-    const at = () => Date.parse("2026-10-04T14:12:30Z");
-    const chipFor = (over: Partial<Summary["status"]>) => {
-      const h = document.createElement("header");
-      mountStrip(h, at).update(input({ summary: summary(over) }));
-      return h.querySelector(".chip-run-detail")?.textContent;
-    };
-    expect(chipFor({ runModel: { run: "ikely2yk", model: "agent-default", effort: "high" } })).toBe("ikely2yk · agent-default · high");
-    // The last run's, when the facts' run is that one (the agent left, the chip still shows).
-    expect(chipFor({ lastRunModel: { run: "ikely2yk", model: "agent-default", effort: "low" } })).toBe("ikely2yk · agent-default · low");
-    expect(chipFor({ runModel: { run: "ikely2yk", effort: "max" } })).toBe("ikely2yk · max");
-    // Another run's model is not this run's; with neither known the chip is as before.
-    expect(chipFor({ runModel: { run: "zzzzzzzz", model: "agent-default", effort: "high" } })).toBe("ikely2yk");
-    expect(chipFor({})).toBe("ikely2yk");
-  });
-  it("keeps the model and effort when the run's age moves in place", () => {
-    let t = Date.parse("2026-10-04T14:04:30Z");
-    const h = document.createElement("header");
-    const strip = mountStrip(h, () => t);
-    const i = input({ summary: summary({ runModel: { run: "ikely2yk", model: "agent-default", effort: "high" } }) });
-    strip.update(i);
-    const [chip, detail] = [h.querySelector(".chip-run"), h.querySelector(".chip-run-detail")];
-    t += 60_000;
-    strip.update(i);
-    expect(h.querySelector(".chip-run")).toBe(chip);
-    expect(h.querySelector(".chip-run-detail")).toBe(detail);
-    expect(chip?.textContent).toBe("implementer · 5 min");
-    expect(detail?.textContent).toBe("ikely2yk · agent-default · high");
-  });
-  it("leads the run chip with its role and age, the id, model and effort receding in the details", () => {
-    const { h, strip } = mount();
-    strip.update(input({ summary: summary({ runModel: { run: "ikely2yk", model: "agent-default", effort: "high" } }) }));
-    const parts = (sel: string) => [...h.querySelectorAll(`${sel} > :not(.sep)`)].map((e) => [e.className, e.textContent]);
-    expect(parts(".chip-run-detail")).toEqual([["run-id", "ikely2yk"], ["run-model", "agent-default"], ["run-model", "high"]]);
-    expect(parts(".chip-run").map((p) => p[0])).toEqual(["run-role", "dur run-age"]);
-    const age = h.querySelector<HTMLTimeElement>(".chip-run time.run-age")!;
-    expect(age.dateTime).toBe(new Date(age.dateTime).toISOString());
-    expect(age.title).toBe(new Date(age.dateTime).toLocaleString());
-  });
-  // D1: tier 1 is what a glance needs; tier 2 the rest, folded behind Details on a phone.
-  it("puts the phase and the persona and run's age in tier 1, in that order, and Needs you in the band", () => {
-    const { h, strip } = mount();
-    strip.update(input({ summary: summary({ phase: "" }), needs: 2 }));
-    const tier1 = h.querySelector(".strip-chips > .strip-tier1")!;
-    expect([...tier1.children].map((c) => c.classList[c.classList.length - 1])).toEqual(["chip-phase", "chip-run"]);
-    expect(h.querySelector(".strip-band .band-acts > .needs-pill")?.textContent).toBe("Needs you · 2");
-    expect([...tier1.querySelectorAll(".chip-run > :not(.sep)")].map((c) => c.className)).toEqual(["run-role", "dur run-age"]);
-    expect(tier1.querySelector("time.run-age")).not.toBeNull();
-  });
-  it("folds the rest into a closed Details disclosure, which keeps its state across a rebuild", () => {
-    const { h, strip } = mount();
-    strip.update(input());
-    const d = h.querySelector<HTMLDetailsElement>(".strip-chips > details.strip-details")!;
-    expect(d.open).toBe(false);
-    expect(d.querySelector(":scope > summary")?.textContent).toBe("Details");
-    expect(d.querySelector(":scope > .strip-tier2")).not.toBeNull();
-    d.open = true;
-    strip.update(input({ summary: summary({ budget: { usedTokens: 1, limitTokens: 10 } }) }));
-    expect(h.querySelector("details.strip-details")).toBe(d);
-    expect(d.open).toBe(true);
-  });
-  // Tier 2 opens by matchMedia, not by ::details-content: every browser shows it on a desktop.
-  describe("Details by width", () => {
-    const WIDE = "(min-width: 641px)";
-    type Listener = () => void;
-    const media = (wide: boolean) => {
-      const listeners = new Set<Listener>();
-      const mq = { matches: wide, media: WIDE,
-        addEventListener: (_: string, f: Listener) => { listeners.add(f); },
-        removeEventListener: (_: string, f: Listener) => { listeners.delete(f); } };
-      vi.stubGlobal("matchMedia", (q: string) => { expect(q).toBe(WIDE); return mq; });
-      return { listeners, set(w: boolean) { mq.matches = w; for (const f of [...listeners]) f(); } };
-    };
-    afterEach(() => { vi.unstubAllGlobals(); });
-    const details = (h: HTMLElement) => h.querySelector<HTMLDetailsElement>("details.strip-details")!;
-
-    it("opens on a desktop", () => {
-      media(true);
-      const { h, strip } = mount();
-      strip.update(input());
-      expect(details(h).open).toBe(true);
-    });
-    it("stays closed on a phone, and keeps the reader's choice across a rebuild", () => {
-      media(false);
-      const { h, strip } = mount();
-      strip.update(input());
-      expect(details(h).open).toBe(false);
-      details(h).open = true;
-      strip.update(input({ summary: summary({ budget: { usedTokens: 1, limitTokens: 10 } }) }));
-      expect(details(h).open).toBe(true);
-    });
-    it("follows the width as it changes, and drops its listener when disposed", () => {
-      const m = media(false);
-      const { h, strip } = mount();
-      strip.update(input());
-      m.set(true);
-      expect(details(h).open).toBe(true);
-      m.set(false);
-      expect(details(h).open).toBe(false);
-      expect(m.listeners.size).toBe(1);
-      strip.dispose();
-      expect(m.listeners.size).toBe(0);
-    });
-  });
-  it("has no Details when there is nothing to fold", () => {
-    const { h, strip } = mount();
-    strip.update({ roomId: "3kq7x2ma", phase: "", driver: "", needs: 0 });
-    expect(h.querySelector("details.strip-details")).toBeNull();
-  });
-  it("clusters tier 2's facts: the run, its links, who may reach it; the cost is the band's", () => {
-    const { h, strip } = mount();
-    strip.update(input({ dashboards: [{ label: "Room", url: "https://g.example.com/?r={room}" }],
-      summary: summary({ lastVerdict: { by: "reviewer", verdict: "approved", at: "2026-10-04T13:00:00Z" } }) }));
-    const groups = [...h.querySelectorAll<HTMLElement>(".strip-tier2 > .fact-group")].map((g) => [g.dataset.group, [...g.children].map((c) => c.classList[1])]);
-    expect(groups).toEqual([["run", ["chip-run-detail", "chip-verdict"]], ["links", ["chip-pr", "chip-dashboards"]], ["who", ["chip-class", "chip-driver"]]]);
-    expect([...h.querySelectorAll(".strip-chips .fact-label")].map((l) => l.textContent)).toEqual(["Dashboards:", "Data:", "Driven by"]);
-  });
-  it("puts a run's model in as text", () => {
-    const { h, strip } = mount();
-    const evil = "<img src=x onerror=alert(1)>";
-    strip.update(input({ summary: summary({ runModel: { run: "ikely2yk", model: evil, effort: evil } }) }));
-    expect(h.querySelector("img")).toBeNull();
-    expect(h.querySelector(".chip-run-detail")?.textContent).toContain(evil);
-  });
-  it("names another driver short, the full id and what a driver does as a title", () => {
-    const { h, strip } = mount();
-    strip.update(input({ driver: "human:999999999999" }));
-    const d = h.querySelector(".chip-driver")!;
-    expect(d.textContent).toBe("Driven by human:9999…");
-    expect(d.getAttribute("title")).toBe("human:999999999999: the one who may steer or interrupt the running run");
-    strip.update(input({ driver: "system:factory" }));
-    expect(h.querySelector(".chip-driver")?.textContent).toBe("Driven by the factory");
-  });
-  it("says the data class with what it allows", () => {
-    const { h, strip } = mount();
-    strip.update(input());
-    const c = h.querySelector<HTMLElement>(".chip-class")!;
-    expect(c.textContent).toBe("Data: internal");
-    expect(c.title).toBe("Internal: the runs use self-hosted models only, with no egress");
-    strip.update(input({ snap: { ...snap, dataClass: "public" } }));
-    expect(h.querySelector<HTMLElement>(".chip-class")!.title).toBe("Public: the runs may use external model providers");
-  });
-  // Your role shows only when it stops you: an owner, a collaborator or an approver can act.
+  // Your role shows only when it stops you: an owner, a collaborator or an approver can act. It sits
+  // in the band, where the acts a watcher does not have would be.
   it("says View only to a watcher who cannot approve, and nothing to anyone who can act", () => {
     const you = (role: string, approver: boolean) => {
       const { h, strip } = mount();
       strip.update(input({ snap: { ...snap, you: { ...snap.you, role, approver, driver: false } } }));
-      return h.querySelector(".chip-you")?.textContent;
+      return h.querySelector(".band-acts > .chip-you")?.textContent;
     };
     expect(you("watcher", false)).toBe("View only");
     expect(you("watcher", true)).toBeUndefined();
     expect(you("collaborator", false)).toBeUndefined();
     expect(you("owner", true)).toBeUndefined();
   });
-  it("links the title to its issue, and drops the issue chip", () => {
+  it("links the title to its issue; an issue with no title keeps its link in the breadcrumb", () => {
     const { h, strip } = mount();
     strip.update(input());
     const a = h.querySelector("h1 a")!;
     expect(a.getAttribute("href")).toBe("https://github.com/o/r/issues/74");
     expect(a.textContent).toBe("#74 Chat view: pair tool calls");
-    expect(h.querySelector(".chip-issue")).toBeNull();
     strip.update(input({ summary: summary({ issue: { number: 3, url: "https://github.com/o/r/issues/3" } }) }));
     expect(h.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
-    expect(h.querySelector(".chip-issue a")?.textContent).toBe("Issue #3");
+    expect(h.querySelector<HTMLAnchorElement>(".strip-crumbs a[href='https://github.com/o/r/issues/3']")?.textContent).toBe("#3");
   });
   it("renders untrusted text as text, never as markup", () => {
     const { h, strip } = mount();
@@ -556,18 +407,15 @@ describe("the title strip", () => {
     strip.update(input({ summary: summary({ pr: { number: 7, url: "javascript:alert(1)" }, issue: { number: 3, url: "http://insecure.example/3" } }) }));
     const hrefs = [...h.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs.some((x) => x?.startsWith("javascript:") || x?.startsWith("http:"))).toBe(false);
-    expect(h.textContent).toContain("javascript:alert(1)");
     expect(h.querySelector("h1 a")).toBeNull();
     strip.update(input());
     expect([...h.querySelectorAll("a")].map((a) => a.getAttribute("href")))
-      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74", "https://github.com/o/r/pull/77"]);
+      .toEqual(["https://github.com/o/r", "https://github.com/o/r/issues/74", "https://github.com/o/r/issues/74"]);
   });
   it("skips the parts the broker omits", () => {
     const { h, strip } = mount();
     strip.update(input({ summary: summary({ run: { id: "run-1", role: "implementer" }, budget: null, pr: null,
       issue: { number: 3, url: "https://github.com/o/r/issues/3" }, reason: undefined, next: undefined }) }));
-    expect(h.querySelector(".chip-run")?.textContent).toBe("implementer");
-    expect(h.querySelector(".chip-run-detail")?.textContent).toBe("run-1");
     expect(h.querySelector(".chip-budget")).toBeNull();
     expect(h.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
     expect(h.textContent).not.toMatch(/undefined|null|NaN/);
@@ -614,8 +462,6 @@ describe("the title strip", () => {
       strip.update(input({ running: false, ...over, summary: { ...base, status: { ...base.status, next: undefined } } }));
       expect(h.querySelector(".now")?.textContent).toBe(want);
       expect(h.querySelector(".now-hint")?.textContent).toBe("Start one under Session › Run");
-      expect(h.querySelector(".chip-run")).toBeNull(); // the facts' run is over: no ageing chip
-      expect(h.querySelector(".chip-run-detail")).toBeNull();
     });
     it("says the plan waits for approval while a plan-first task is in plan review (gcp-0, 2026-11-25)", () => {
       const h = document.createElement("header");
@@ -645,37 +491,29 @@ describe("the title strip", () => {
       strip.update(input({ running: false, ran: true, now: hi }));
       strip.update(input({ running: true, ran: true, now: hi }));
       expect(h.querySelector(".now")?.textContent).toBe("hi · ok · 4 min ago");
-      expect(h.querySelector(".chip-run")?.textContent).toBe("implementer · 4 min");
     });
   });
-  it("shows the last verdict, as maku status does", () => {
-    const { h, strip } = mount();
-    strip.update(input({ summary: summary({ lastVerdict: { by: "reviewer", verdict: "changes_requested", at: "2026-10-04T13:00:00Z" } }) }));
-    expect(h.querySelector(".chip-verdict")?.textContent).toBe("last verdict: reviewer changes_requested");
-    strip.update(input());
-    expect(h.querySelector(".chip-verdict")).toBeNull();
-  });
-  it("reads the breadcrumb and title, the Now band with what comes next, then the quiet facts", () => {
+  it("reads the breadcrumb and title, then the Now band with what comes next, and no quiet row", () => {
     const { h, strip } = mount();
     strip.update(input({ now: { seq: 1, text: "hi", status: "message", ts: new Date().toISOString() } }));
     const order = [...h.querySelector(".strip")!.children].map((c) => c.classList[0]);
-    expect(order).toEqual(["strip-head", "strip-band", "strip-chips", "run-status-live"]);
+    expect(order).toEqual(["strip-head", "strip-band", "run-status-live"]);
     expect([...h.querySelector(".strip-head")!.children].map((c) => c.className)).toEqual(["strip-crumbs", "strip-title"]);
     // A run on: the status and what it does now lead; what comes next under them.
     expect([...h.querySelector(".strip-band")!.children].map((c) => c.classList[0])).toEqual(["band-main", "strip-tail", "band-facts"]);
     expect([...h.querySelector(".band-main")!.children].map((c) => c.className)).toEqual(["run-status", "band-quiet", "strip-now"]);
     expect(h.querySelector<HTMLElement>(".strip-band")!.dataset.run).toBe("on");
   });
-  it("keeps the title, the chips and a focused pill in place when only the count moves", () => {
+  it("keeps the title, the band's facts and a focused pill in place when only the count moves", () => {
     const { h, strip } = mount();
     document.body.append(h);
     try {
       strip.update(input({ needs: 1 }));
-      const [h1, pr, pill] = [h.querySelector("h1"), h.querySelector(".chip-pr"), h.querySelector<HTMLButtonElement>(".needs-pill")!];
+      const [h1, pr, pill] = [h.querySelector("h1"), h.querySelector(".chip-budget"), h.querySelector<HTMLButtonElement>(".needs-pill")!];
       pill.focus();
       strip.update(input({ needs: 2 }));
       expect(h.querySelector("h1")).toBe(h1);
-      expect(h.querySelector(".chip-pr")).toBe(pr);
+      expect(h.querySelector(".chip-budget")).toBe(pr);
       expect(h.querySelector(".needs-pill")).toBe(pill);
       expect(pill.textContent).toBe("Needs you · 2");
       expect(document.activeElement).toBe(pill);
@@ -710,12 +548,8 @@ describe("the broker's golden summaries in the strip", () => {
     const { want } = JSON.parse(readFileSync(join(dir, f), "utf8")) as { want: Summary };
     const { h, strip } = mount();
     strip.update(input({ summary: want }));
-    const phase = h.querySelector(".chip-phase")?.textContent ?? h.querySelector(".run-status")?.getAttribute("title");
-    expect(phase).toContain(want.status.phase);
-    if (want.status.pr) expect(h.textContent).toContain(`#${want.status.pr.number}`);
+    expect(h.querySelector(".run-status")?.getAttribute("title")).toContain(want.status.phase);
     if (want.status.issue) expect(h.textContent).toContain(`#${want.status.issue.number}`);
-    const told = [want.status.runModel, want.status.lastRunModel].find((m) => m && m.run === want.status.run?.id);
-    if (told?.model) expect(h.querySelector(".chip-run-detail")?.textContent).toContain(` · ${told.model}`);
     expect(h.textContent).not.toMatch(/undefined|null|NaN|Invalid Date/);
   });
 });
@@ -741,18 +575,6 @@ describe("the strip on a phone", () => {
     strip.update(input({ summary: undefined }));
     expect(h.querySelector(".strip-title")?.getAttribute("title")).toBe("Room 3kq7x2ma");
   });
-  it("lets nothing in the strip scroll sideways: both tiers wrap", () => {
-    expect(css).not.toMatch(/\.strip[^{]*{[^}]*(overflow-x:\s*auto|flex-wrap:\s*nowrap)/);
-    for (const sel of [".strip-tier1", ".strip-tier2"]) expect(decl(desktop, sel), sel).toMatch(/flex-wrap:\s*wrap/);
-    expect(decl(desktop, ".fact-group")).toMatch(/flex-wrap:\s*wrap/);
-    expect(phone).not.toMatch(/\.fact-group\s*{[^}]*nowrap/);
-  });
-  it("hides the Details toggle above 640 px, and never hides it below", () => {
-    const wide = [...css.matchAll(/@media \(min-width: 641px\)\s*{([\s\S]*?)\n}\n/g)].map((m) => m[1]).join("\n");
-    expect(decl(wide, ".strip-details > summary")).toMatch(/display:\s*none/);
-    expect(css).not.toMatch(/::details-content/); // matchMedia opens it: no browser-gated CSS
-    expect(phone).not.toMatch(/strip-details[^{]*{[^}]*display:\s*none/);
-  });
   // Needs you and Stop end the band's facts row at every desktop width; the facts wrap inside
   // their own box first. Only a phone lets the row itself wrap.
   it("ends the band's facts row with Needs you and Stop, wrapping the row only on a phone", () => {
@@ -770,15 +592,11 @@ describe("the strip on a phone", () => {
     expect(decl(wide, ".page-header > .strip > .strip-head")).toMatch(/grid-column:\s*1;/);
     expect(decl(wide, ".page-header:has(> .strip) > .header-actions")).toMatch(/grid-column:\s*3;\s*grid-row:\s*1/);
   });
-  it("gives the Details toggle a full target on a phone", () => {
-    expect(decl(phone, ".strip-details > summary")).toMatch(/padding-block:\s*12px;[^}]*margin-block:\s*-12px/);
-  });
   it("clamps the title, what comes next, its why and the Now line to two lines each", () => {
     for (const sel of [".strip-title", ".page-header .next-what, .page-header .next-why", ".page-header .now-link"]) expect(decl(phone, sel), sel).toMatch(clamp2);
   });
   it("leaves the desktop strip as it was", () => {
     expect(desktop).not.toMatch(/line-clamp|scrollbar-width/);
-    expect(decl(desktop, ".strip-tier2")).toMatch(/flex-wrap:\s*wrap/);
   });
 });
 
@@ -799,66 +617,6 @@ describe("formatting", () => {
   });
 });
 
-// Operator-configured dashboards (human.dashboards): one chip in tier 2's links; none
-// configured, no element at all.
-describe("the strip's dashboards", () => {
-  const templates = [
-    { label: "Room metrics", url: "https://grafana.example.com/d/agent-room/x?var-room={room}" },
-    { label: "Run", url: "https://grafana.example.com/d/agent-run/x?var-run={run}" },
-    { label: "Task", url: "https://grafana.example.com/d/agent-factory/x?var-task={task}" },
-  ];
-  const links = (h: HTMLElement) => [...h.querySelectorAll<HTMLAnchorElement>(".chip-dashboards a")];
-
-  it("shows nothing without templates", () => {
-    const { h, strip } = mount();
-    strip.update(input());
-    strip.update(input({ dashboards: [] }));
-    expect(h.querySelector(".chip-dashboards")).toBeNull();
-  });
-  it("fills the room's ids, and opens each in a new tab with no referrer", () => {
-    const { h, strip } = mount();
-    strip.update(input({ dashboards: templates, summary: summary({ task: "3kq7x2ma" }) }));
-    const chip = h.querySelector(".strip-tier2 > .fact-group[data-group=links] > .chip-dashboards")!;
-    expect(chip.textContent).toBe("Dashboards: Room metrics · Run · Task");
-    expect(links(h).map((a) => a.href)).toEqual([
-      "https://grafana.example.com/d/agent-room/x?var-room=3kq7x2ma",
-      "https://grafana.example.com/d/agent-run/x?var-run=ikely2yk",
-      "https://grafana.example.com/d/agent-factory/x?var-task=3kq7x2ma"]);
-    for (const a of links(h)) expect([a.rel, a.target]).toEqual(["noopener noreferrer", "_blank"]);
-  });
-  it("hides a {run} link with no run and a {task} link with no task", () => {
-    const { h, strip } = mount();
-    strip.update(input({ dashboards: templates, summary: summary({ run: null }) }));
-    expect(links(h).map((a) => a.textContent)).toEqual(["Room metrics"]);
-    strip.update(input({ dashboards: templates.slice(1), summary: undefined }));
-    expect(h.querySelector(".chip-dashboards")).toBeNull();
-  });
-  it("takes the last run from the run history, else the state frame", () => {
-    const { h, strip } = mount();
-    strip.update(input({ dashboards: templates.slice(1, 2), summary: { ...summary({ run: null }), runs: [{ id: "aaaaaaaa", role: "implementer" }, { id: "bbbbbbbb", role: "reviewer" }] } }));
-    expect(links(h)[0].href).toBe("https://grafana.example.com/d/agent-run/x?var-run=bbbbbbbb");
-    strip.update(input({ dashboards: templates.slice(1, 2), summary: undefined,
-      snap: { ...snap, runs: [{ id: "cccccccc", role: "implementer", phase: "Running" }] } }));
-    expect(links(h)[0].href).toBe("https://grafana.example.com/d/agent-run/x?var-run=cccccccc");
-  });
-  // #630: a chip can open on the room's own lifetime.
-  it("fills {created} and {ended} in epoch ms, {ended} now while the room runs", () => {
-    const { h, strip } = mount();
-    const life = [{ label: "Life", url: "https://grafana.example.com/d/x?from={created}&to={ended}" }];
-    const createdAt = "2026-11-18T09:00:00Z", closedAt = "2026-11-18T10:00:00Z";
-    strip.update(input({ dashboards: life, snap: { ...snap, createdAt } }));
-    expect(links(h)[0].href).toBe(`https://grafana.example.com/d/x?from=${Date.parse(createdAt)}&to=now`);
-    strip.update(input({ dashboards: life, snap: { ...snap, createdAt, closedAt, sealed: true } }));
-    expect(links(h)[0].href).toBe(`https://grafana.example.com/d/x?from=${Date.parse(createdAt)}&to=${Date.parse(closedAt)}`);
-    strip.update(input({ dashboards: life, snap: { ...snap, createdAt: undefined } }));
-    expect(h.querySelector(".chip-dashboards")).toBeNull(); // a broker that does not say: hidden
-  });
-  it("drops a link that does not come out https", () => {
-    const { h, strip } = mount();
-    strip.update(input({ dashboards: [{ label: "Plain", url: "http://grafana.example.com/?r={room}" }] }));
-    expect(h.querySelector(".chip-dashboards")).toBeNull();
-  });
-});
 
 describe("plainText", () => {
   it.each([
@@ -928,24 +686,6 @@ describe("budgetMeter", () => {
   });
 });
 
-describe("the strip's routine deep-link", () => {
-  it("links routine-triggered rooms to the routine detail or repo-filtered routines list", () => {
-    const { h, strip } = mount();
-    strip.update(input({ summary: summary({ repository: "Smana/maku", source: "routine", routine: "dead-links" }) }));
-    const exact = h.querySelector<HTMLAnchorElement>(".chip-routine a")!;
-    expect(exact).not.toBeNull();
-    expect(exact.textContent).toBe("dead-links");
-    expect(exact.getAttribute("href")).toBe("/routines/Smana/maku/dead-links");
-
-    strip.update(input({ summary: summary({ repository: "Smana/maku", profile: { name: "quick", source: "schedule", cohort: "labeled" } }) }));
-    const fallback = h.querySelector<HTMLAnchorElement>(".chip-routine a")!;
-    expect(fallback.textContent).toBe("View routines");
-    expect(fallback.getAttribute("href")).toBe("/routines?repo=Smana%2Fmaku");
-
-    strip.update(input({ summary: summary({ repository: "Smana/maku", source: "issue" }) }));
-    expect(h.querySelector(".chip-routine")).toBeNull();
-  });
-});
 
 // The breadcrumb above the title: project › repository › issue, each linked where the summary
 // carries the target. The project chip it replaces said the project alone.
@@ -1014,8 +754,7 @@ describe("the Now band", () => {
     const run = { id: "r1", role: "implementer", startedAt: "2026-12-18T09:55:00Z" };
     const { h } = band({ summary: summary({ state: "running", run }) });
     expect(h.querySelector(".run-status")?.textContent).toBe(" Running — implementer, 5 min");
-    expect(h.querySelector(".chip-run")).toBeNull();
-    expect(h.querySelector(".chip-run-detail")?.textContent).toBe("r1"); // the quiet row keeps the id
+    expect(h.querySelector(".chip-run")).toBeNull(); // the rail's live node and its run setup say the rest
   });
   it("shows the merge mode in its state's colour key, with who merges in words", () => {
     const { h } = band({ summary: summary({ policy: { class: "review", mode: "unarmed", how: "" } }) });

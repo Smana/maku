@@ -31,7 +31,7 @@ describe("Maku typography", () => {
   });
 
   it("sets message prose and the body at 400 and bold at 700", () => {
-    expect(rule(".bubble .md, .handoff > .md, .notes")).toMatch(/font-weight:\s*400/);
+    expect(rule(".bubble .md, .handoff > .md")).toMatch(/font-weight:\s*400/);
     expect(rule("body")).toMatch(/font:\s*400 /);
     expect(rule("strong, b")).toMatch(/font-weight:\s*700/);
     expect(rule(".md :is(h2, h3, h4, h5, h6)")).toMatch(/font-weight:\s*700/);

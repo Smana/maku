@@ -8,6 +8,19 @@ import { el } from "./controls";
 import { REFUSALS, stopSkillForm } from "./skills";
 import { fetchRoomSkills, type RoomSkillsResponse } from "./skills-api";
 
+const code = (text: string) => el("code", { textContent: text });
+
+function line(...parts: (string | Node)[]): HTMLElement {
+  const p = el("p");
+  p.append(...parts);
+  return p;
+}
+
+// names is a list of skill names, each in mono, comma-separated, with an optional note after each.
+function names(list: string[], note: (n: string) => string = () => ""): (string | Node)[] {
+  return list.flatMap((n, i) => [...(i ? [", "] : []), code(n), ...(note(n) ? [note(n)] : [])]);
+}
+
 export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof fetch = fetch): { refresh(): Promise<void> } {
   let seq = 0;
   let lastKey = "";
@@ -37,20 +50,18 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
     box.append(header);
     for (const r of runs) {
       const item = el("div", { className: "room-skills-run" });
-      item.append(el("p", { textContent: `Run ${r.runID} · ${r.role} · commit ${r.commit.slice(0, 7)}` }));
+      // Ids (the run, the commit, a skill's name) are set in mono; the words around them in sans.
+      item.append(line("Run ", code(r.runID), ` · ${r.role} · commit `, code(r.commit.slice(0, 7))));
       const notLoaded = r.offered.filter((n) => !r.loaded.includes(n));
-      if (r.loaded.length) item.append(el("p", { textContent: `Loaded: ${r.loaded.join(", ")}` }));
-      if (notLoaded.length) {
-        const names = notLoaded.map((n) => (stopped.has(n) ? `${n} (stopped)` : n));
-        item.append(el("p", { textContent: `Offered, not loaded: ${names.join(", ")}` }));
-      }
+      if (r.loaded.length) item.append(line("Loaded: ", ...names(r.loaded)));
+      if (notLoaded.length) item.append(line("Offered, not loaded: ", ...names(notLoaded, (n) => (stopped.has(n) ? " (stopped)" : ""))));
       const refused = Object.entries(r.refused ?? {});
-      if (refused.length) item.append(el("p", { textContent: `Not offered: ${refused.map(([n, c]) => `${n} (${REFUSALS[c] ?? c})`).join(", ")}` }));
+      if (refused.length) item.append(line("Not offered: ", ...names(refused.map(([n]) => n), (n) => ` (${REFUSALS[r.refused[n]] ?? r.refused[n]})`)));
       if (r.stoppedAfterLoad.length) {
         // The one line here that may call for cancelling the run: led by its state word, toned amber.
         const flag = el("p", { className: "room-skills-flag" });
-        flag.append(el("strong", { textContent: "Stopped after load:" }),
-          ` ${r.stoppedAfterLoad.join(", ")}. This run keeps the text it loaded; cancel the run if it must not continue.`);
+        flag.append(el("strong", { textContent: "Stopped after load:" }), " ", ...names(r.stoppedAfterLoad),
+          ". This run keeps the text it loaded; cancel the run if it must not continue.");
         item.append(flag);
       }
       box.append(item);
@@ -61,7 +72,8 @@ export function mountRoomSkills(host: HTMLElement, roomID: string, get: typeof f
       const actions = el("div", { className: "room-skills-actions" });
       const buttons: HTMLButtonElement[] = [];
       for (const n of stoppable) {
-        const b = el("button", { type: "button", textContent: `Stop ${n}` });
+        const b = el("button", { type: "button", textContent: "Stop " });
+        b.append(code(n));
         b.dataset.act = "stop-skill";
         b.onclick = () => actions.replaceChildren(stopSkillForm(
           repo,

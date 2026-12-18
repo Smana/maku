@@ -9,7 +9,7 @@
 import { api, type NeedItem } from "./api";
 import type { RoomEvent } from "./conn";
 import { approvalAnchor, el } from "./controls";
-import { ago as durationAgo, timeEl } from "./duration";
+import { ago as durationAgo } from "./duration";
 
 export interface RunModel { run: string; model?: string; effort?: string }
 export interface RunSkills { run: string; role?: string; commit?: string; loaded: string[]; offered: number; stoppedAfterLoad?: string[] }
@@ -331,34 +331,4 @@ export function needsItems(s: Summary): NeedItem[] {
     if (n.kind === "hold") out.push({ ...base, action: { kind: "release", label: "hand the driver back to the factory" } });
   }
   return out;
-}
-
-// renderNotes renders the agents' notes (oldest first in the summary): the latest on one
-// line, labelled as the agent's claim, and the earlier ones, newest first, behind a
-// "Notes (N)" toggle. No notes, no block.
-export function renderNotes(root: HTMLElement, s: Summary, now = Date.now()): void {
-  const items = s.notes.items;
-  if (!items.length) {
-    root.replaceChildren();
-    return;
-  }
-  const last = items[items.length - 1];
-  const box = el("div", { className: "notes" });
-  box.dataset.block = "notes";
-  const latest = el("p", { className: "note-latest" });
-  const lead = el("span", { textContent: last.run ?? "" });
-  const at = Date.parse(last.at);
-  if (!isNaN(at)) lead.append(last.run ? " · " : "", timeEl(now - at, last.at, "ago"));
-  if (last.text) lead.append(lead.textContent ? " · " : "", last.text);
-  latest.append(lead, el("span", { className: "hint", textContent: "the agent's claim" }));
-  box.append(latest);
-  const rest = items.slice(0, -1).reverse();
-  if (rest.length) {
-    const ul = el("ul");
-    for (const i of rest) ul.append(el("li", { textContent: `${when(i.at)} · ${i.run}: ${i.text}` }));
-    const d = el("details");
-    d.append(el("summary", { textContent: `Notes (${rest.length})` }), ul);
-    box.append(d);
-  }
-  root.replaceChildren(box);
 }

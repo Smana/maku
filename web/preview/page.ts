@@ -13,20 +13,25 @@ import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
 import { pulse } from "../src/liveness";
 import { mountNeeds } from "../src/needs";
-import { renderPolicy } from "../src/policy";
+import { renderEvidence } from "../src/evidence";
+import { mergeMode, renderPolicy } from "../src/policy";
+import { renderProfile } from "../src/profile";
 import { mountRailPane } from "../src/railpane";
+import { mountRoomLessons } from "../src/room-lessons";
+import { mountRoomSkills } from "../src/room-skills";
+import { mountRunSetup } from "../src/run-setup";
 import { RoomState } from "../src/room-state";
 import { mountViews } from "../src/roomview";
 import { mountRunView, mountScrollIndex } from "../src/runview";
 import { shotFromPayload, type Shot } from "../src/shots";
 import { mountPrimaryNav } from "../src/settingslink";
 import { mountStrip } from "../src/strip";
-import { renderNotes, type Summary } from "../src/summary";
+import type { Summary } from "../src/summary";
 import { mountThemeButton, type ThemeController } from "../src/theme";
 
 export interface PreviewPage {
   apply(e: RoomEvent): void;
-  settle(): void; // refresh needs, controls, composer, strip, notes and merge policy
+  settle(): void; // refresh needs, controls, composer, strip and the rail's run setup
   setSummary(s: Summary): void; // the summary the next settle() shows
   say(text: string): void; // the dock's act notice
   setStatus(text: string): void;
@@ -49,6 +54,7 @@ export interface PreviewOptions {
   dashboards?: Dashboard[]; // the strip's link templates; none by default
   now?: () => number; // the rail's clock; Date.now unless the fixture's events are not recent
   needs?: () => Promise<NeedsPage>; // the needs route's answer; none: the summary's needs, as before a read
+  get?: typeof fetch; // answers the room's skills and lessons reads; none: the rail shows neither
 }
 
 export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPage {
@@ -64,11 +70,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   header.append(headerActions);
   mountPrimaryNav(headerActions, "rooms", (() => Promise.resolve(new Response("{}", { status: 404 }))) as typeof fetch);
   const needsPanel = document.createElement("section");
-  const lead = document.createElement("section");
-  lead.className = "summary";
-  const blocks = document.createElement("div");
-  const policyBlock = document.createElement("div");
-  lead.append(blocks, policyBlock);
+  const setup = mountRunSetup();
   const main = document.createElement("main");
   const section = document.createElement("section");
   section.className = "controls";
@@ -93,8 +95,11 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   mountThemeButton(meta, o.theme);
   meta.append(status);
   footer.append(session, composerEl, meta);
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, lead, main, forkPanel);
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, main, forkPanel);
   const { rail } = pane;
+  rail.extras.append(setup.el);
+  const skills = mountRoomSkills(setup.skills, o.summary.room, o.get);
+  const lessons = mountRoomLessons(setup.lessons, o.summary.room, o.get);
   const sandbox = document.createElement("div");
   sandbox.className = "banner-unsandboxed";
   sandbox.setAttribute("role", "alert");
@@ -155,9 +160,11 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     const beat = pulse({ live: true, running: state.running(), lastEventAt, now: t });
     const latest = state.latest();
     strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
-      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), dashboards: o.dashboards, pulse: beat });
+      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), pulse: beat });
     tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
     pane.body.dataset.pulse = beat.on ? "on" : "off";
+    setup.update({ roomId: summary.room, summary, snap, driver: state.driver, dashboards: o.dashboards, running: state.running() });
+    pane.sync();
   };
   let settled = false;
   const ticker = setInterval(() => { rail.tick(now()); if (settled) refresh(); }, 1000);
@@ -179,13 +186,16 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       controls.setSummary(summary);
       controls.refresh();
       composer.refresh();
-      renderNotes(blocks, summary);
-      renderPolicy(policyBlock, summary);
+      renderEvidence(setup.evidence, summary, (run) => { void runView.select(run, true); });
+      renderPolicy(setup.policy, summary);
+      renderProfile(setup.profile, summary);
+      if (o.get) { void skills.refresh(); void lessons.refresh(); }
       stop.setSummary(summary);
       stop.refresh();
       refresh();
       settled = true;
-      pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0);
+      pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0,
+        summary.status.policy ? mergeMode(summary.status.policy) : undefined);
       runView.set(summary.flow?.nodes ?? []);
     },
     setSummary(s) { summary = s; },

@@ -33,9 +33,8 @@ function page(get?: typeof fetch, dashboards?: () => Promise<Dashboard[]>) {
     last().recv({ type: "sync", fromSeq: 1, throughSeq });
     for (const f of replay) last().recv(f);
   };
-  // The phase: the chip's when no status line says more, else the status line's tooltip.
-  const phase = () => app.querySelector(".chip-phase")?.textContent
-    ?? app.querySelector(".run-status:not([hidden])")?.getAttribute("title")?.match(/^phase: ([^ ]+)/)?.[1];
+  // The phase: the status line's tooltip (the band says the phase itself when no status line does).
+  const phase = () => app.querySelector(".run-status:not([hidden])")?.getAttribute("title")?.match(/^phase: ([^ ]+)/)?.[1];
   return { app, sockets, last, join, phase };
 }
 
@@ -58,13 +57,14 @@ describe("the room page", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  // The templates load once, beside the summary; the strip fills them with the room's ids.
-  it("shows the configured dashboards in the strip, loaded once", async () => {
+  // The templates load once, beside the summary; the rail's Links fill them with the room's ids.
+  it("shows the configured dashboards in the rail's links, loaded once", async () => {
     const load = vi.fn(async () => [{ label: "Room metrics", url: "https://grafana.example.com/d/r/x?var-room={room}" }]);
     const p = page((async () => new Response("", { status: 503 })) as unknown as typeof fetch, load);
     p.join(snapshot(), 0);
     await vi.advanceTimersByTimeAsync(0);
-    expect(p.app.querySelector<HTMLAnchorElement>(".chip-dashboards a")?.href).toBe("https://grafana.example.com/d/r/x?var-room=3kq7x2ma");
+    expect(p.app.querySelector<HTMLAnchorElement>(".rail .rail-links .link-dashboards a")?.href).toBe("https://grafana.example.com/d/r/x?var-room=3kq7x2ma");
+    expect(p.app.querySelector(".page-header a[href^='https://grafana']")).toBeNull(); // one home: the header has none
     await vi.advanceTimersByTimeAsync(3000);
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -478,7 +478,10 @@ describe("the room page", () => {
     const p = page(get);
     await vi.advanceTimersByTimeAsync(0);
     expect(summaryCalls()).toBe(1);
-    expect(p.app.querySelector('.summary [data-block="notes"]')).not.toBeNull();
+    // The run's setup sits in the rail; no claim note leads the transcript: the notes are its messages.
+    expect(p.app.querySelector<HTMLElement>(".rail .rail-setup")!.hidden).toBe(false);
+    expect(p.app.querySelector('[data-block="notes"]')).toBeNull();
+    expect(p.app.querySelector<HTMLElement>("section.summary")!.hidden).toBe(true);
     expect(p.app.querySelector<HTMLDetailsElement>("details.raw-events")!.open).toBe(false);
     p.join(snapshot(), 0);
     p.last().recv(event(1, "message", { kind: "chat", text: "a", delivery: "none" }));
@@ -516,7 +519,7 @@ describe("the room page", () => {
     expect(panel().querySelector("h2")?.textContent).toBe("Waiting for an approver");
     expect(p.app.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
     expect(p.phase()).toBe("Open");
-    expect(p.app.querySelector(".chip-driver")?.textContent).toBe("Driven by human:a");
+    expect(p.app.querySelector(".rail .setup-driver .workflow-value")?.textContent).toBe("human:a");
     expect(p.app.querySelector(".summary-error")?.textContent).toMatch(/unavailable/);
     p.last().recv(event(1, "message", { kind: "chat", text: "still flowing", delivery: "none" }));
     expect(p.app.querySelector(".view-chat")!.textContent).toContain("still flowing");
@@ -741,7 +744,7 @@ describe("the room page", () => {
 
   describe("summary refresh", () => {
     const sum = (phase: string, cursor: string) => ({ apiVersion: "summary/v1", room: "3kq7x2ma", url: "u",
-      status: { phase, run: null, budget: null, pr: null, issue: null, lastVerdict: null },
+      status: { phase, run: null, budget: null, pr: null, issue: null, lastVerdict: null, policy: { class: "review", mode: "unarmed", how: "a maintainer merges" } },
       needsYou: [], actions: [], notes: { untrusted: true, items: [{ at: "2026-10-06T10:00:00Z", run: "ikely2yk", text: "reading" }] }, cursor });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     const tick = async () => { await vi.advanceTimersByTimeAsync(1000); };
@@ -779,7 +782,8 @@ describe("the room page", () => {
       const { want } = JSON.parse(readFileSync(join(__dirname, "../../internal/summary/testdata/normal.json"), "utf8"));
       const p = page((async () => ok(want)) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      expect(p.app.querySelector(".page-header")?.textContent).toContain("#2239");
+      expect(p.app.querySelector(".page-header")?.textContent).toContain("#42");
+      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239");
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 
@@ -795,26 +799,26 @@ describe("the room page", () => {
       } });
       const p = page((async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      expect(p.app.querySelector('[data-block="notes"]')).toBeNull();
+      expect(p.app.querySelector('[data-block="policy"]')).toBeNull();
       expect(p.phase()).toBeUndefined();
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(false);
       p.join(snapshot(), 0);
       note(p, 1);
       await tick();
       expect(p.phase()).toBe("Running");
-      expect(p.app.querySelector('[data-block="notes"]')).not.toBeNull();
+      expect(p.app.querySelector('[data-block="policy"]')).not.toBeNull();
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 
     it("does not rebuild the blocks when the summary is unchanged", async () => {
       const p = page((async () => ok(sum("Running", "seq:1"))) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      const first = p.app.querySelector('[data-block="notes"]');
+      const first = p.app.querySelector('[data-block="policy"]');
       p.join(snapshot(), 0);
       const h1 = p.app.querySelector("h1");
       note(p, 1);
       await tick();
-      expect(p.app.querySelector('[data-block="notes"]')).toBe(first);
+      expect(p.app.querySelector('[data-block="policy"]')).toBe(first);
       expect(p.app.querySelector("h1")).toBe(h1); // nor the strip, whose PR link may hold the focus
     });
   });
@@ -870,10 +874,12 @@ describe("the room page", () => {
       expect(p.app.querySelector<HTMLElement>(".rail-coordination")!.hidden).toBe(true);
     });
 
-    it("a summary without a flow hides it", async () => {
+    it("a summary without a flow draws no path, the rail kept for the run setup", async () => {
       const { p } = await withFlow();
-      expect(p.app.querySelector(".room-body.has-rail")).toBeNull();
-      expect(p.app.querySelector<HTMLElement>("aside.rail")!.hidden).toBe(true);
+      expect(p.app.querySelector(".rail-path")!.childElementCount).toBe(0);
+      expect(p.app.querySelector(".room-body.has-rail")).not.toBeNull();
+      expect(p.app.querySelector<HTMLElement>("aside.rail")!.hidden).toBe(false);
+      expect(p.app.querySelector<HTMLElement>("aside.rail .rail-setup")!.hidden).toBe(false);
     });
 
     it("the ticker ages the live node", async () => {
