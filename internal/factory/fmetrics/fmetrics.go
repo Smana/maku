@@ -319,6 +319,7 @@ type Set struct {
 	routineSkips       metric.Int64Counter
 	routinePromptReads metric.Int64Counter
 	unservedReplies    metric.Int64Counter
+	configChecks       metric.Int64Counter
 	routineConfigWrite metric.Int64Counter
 	routineUSD         metric.Float64Counter
 	coord              coordination
@@ -789,6 +790,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.unservedReplies, err = meter.Int64Counter("agent_factory_unserved_replies_total",
 		metric.WithDescription("Unserved-label replies posted by intake.Unserved, by outcome: replied, fence_missing, capped or error (#784)."))
 	check(err)
+	s.configChecks, err = meter.Int64Counter("agent_factory_config_checks_total",
+		metric.WithDescription("maku/config commit statuses posted on pull requests, by outcome: success, failure or error."))
+	check(err)
 	check(s.registerRoutines(meter))
 	sponsorInfo, err := meter.Int64ObservableGauge("agent_factory_principal_sponsor_info",
 		metric.WithDescription("1 for each sponsored principal, labelled with the maintainer accountable for it (SI9)."))
@@ -931,6 +935,20 @@ func (s *Set) UnservedReply(ctx context.Context, outcome string) {
 		return
 	}
 	s.unservedReplies.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+// ConfigCheck counts one maku/config PR status check by closed outcome: success, failure or error.
+// Unknown outcomes are ignored to keep the label bounded.
+func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
+	if s == nil {
+		return
+	}
+	switch outcome {
+	case "success", "failure", "error":
+	default:
+		return
+	}
+	s.configChecks.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 func policyLoadReasons() []string {

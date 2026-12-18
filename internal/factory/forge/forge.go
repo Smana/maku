@@ -578,9 +578,11 @@ type PRSummary struct {
 	// poller's membership read; the merge gate reads the pull request again).
 	HeadRef string
 	HeadSHA string
-	// BaseRef is the branch the pull request targets; CrossRepository: its head is a fork's (or a
-	// deleted one's), read from the head's repository against the base's.
+	// BaseRef and BaseSHA are the branch and commit the pull request targets; CrossRepository:
+	// its head is a fork's (or a deleted one's), read from the head's repository against the
+	// base's.
 	BaseRef         string
+	BaseSHA         string
 	CrossRepository bool
 	// NodeID and URL are the pull request's GraphQL id and page: an adopted revert needs no second read.
 	NodeID string

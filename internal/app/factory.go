@@ -893,6 +893,29 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		Metrics:      m,
 		Log:          log.With("component", "unserved"),
 	})
+	// maku/config PR status check: validates factory files on open PRs in owned repositories.
+	runnables = append(runnables, &reconciler.ConfigChecker{
+		Clients: func(repo string) (reconciler.ConfigCheckForge, reconciler.ConfigCheckStatus, bool) {
+			c, ok := conns.get(repo)
+			if !ok || c.gh == nil {
+				return nil, nil, false
+			}
+			var st reconciler.ConfigCheckStatus = c.gh
+			if ms, ok := c.merger.(reconciler.ConfigCheckStatus); ok {
+				if _, absent := c.merger.(forge.Absent); !absent {
+					if gh, isGH := c.merger.(*forge.GitHub); !isGH || gh != nil {
+						st = ms
+					}
+				}
+			}
+			return c.gh, st, true
+		},
+		Owned:   fenced.Owned,
+		Cfg:     live,
+		Metrics: m,
+		Redact:  redactor,
+		Log:     log.With("component", "configcheck"),
+	})
 	if perRun != nil { // D12: both Apps' installations against their required sets, once
 		runnables = append(runnables, appGrantChecks(cfg, mergerFolded, agentsMinter(cfg, m, log), conns.names, m.GitHubAppPermissionMissing, log))
 	}

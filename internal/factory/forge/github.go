@@ -1846,7 +1846,7 @@ func (g *GitHub) OpenPullRequests(ctx context.Context) ([]PRSummary, error) {
 			labels = append(labels, l.GetName())
 		}
 		out = append(out, PRSummary{Number: p.GetNumber(), Labels: labels, Author: p.GetUser().GetLogin(), Created: p.GetCreatedAt().Time,
-			HeadRef: p.GetHead().GetRef(), HeadSHA: p.GetHead().GetSHA(), BaseRef: p.GetBase().GetRef(),
+			HeadRef: p.GetHead().GetRef(), HeadSHA: p.GetHead().GetSHA(), BaseRef: p.GetBase().GetRef(), BaseSHA: p.GetBase().GetSHA(),
 			CrossRepository: p.GetHead().GetRepo() == nil || !strings.EqualFold(p.GetHead().GetRepo().GetFullName(), p.GetBase().GetRepo().GetFullName()),
 			NodeID:          p.GetNodeID(), URL: p.GetHTMLURL()})
 	}
