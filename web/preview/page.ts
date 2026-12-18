@@ -4,26 +4,38 @@
 // broker: every act is inert. The rail and the run view are mounted as room.ts mounts them. The developer preview (full.ts) and the live demo (demo.ts)
 // both mount through here, so the demo can never drift from what the preview shows.
 
+import { transcriptLog } from "../src/announce";
 import { mountBrand } from "../src/brand";
 import type { RoomEvent, Snapshot } from "../src/conn";
-import { mountComposer, mountControls } from "../src/controls";
+import { focusRow, lastVisibleSeq, liveTail } from "../src/chat";
+import { mountComposer, mountControls, mountStop } from "../src/controls";
 import type { Dashboard } from "../src/dashboards";
+import { mountFollow } from "../src/follow";
 import { mountFork } from "../src/fork";
 import type { NeedsPage } from "../src/api";
+import { pulse } from "../src/liveness";
 import { mountNeeds } from "../src/needs";
-import { renderPolicy } from "../src/policy";
+import { renderEvidence } from "../src/evidence";
+import { mergeMode, renderPolicy } from "../src/policy";
+import { renderProfile } from "../src/profile";
 import { mountRailPane } from "../src/railpane";
+import { mountTranscriptView } from "../src/transcript-view";
+import { mountRoomLessons } from "../src/room-lessons";
+import { mountRoomSkills } from "../src/room-skills";
+import { mountRunSetup } from "../src/run-setup";
 import { RoomState } from "../src/room-state";
 import { mountViews } from "../src/roomview";
 import { mountRunView, mountScrollIndex } from "../src/runview";
 import { shotFromPayload, type Shot } from "../src/shots";
+import { ensureSkipLink, ensureSkipTo, mountPrimaryNav } from "../src/settingslink";
+import { mountShortcuts } from "../src/shortcuts";
 import { mountStrip } from "../src/strip";
-import { renderNotes, type Summary } from "../src/summary";
+import type { Summary } from "../src/summary";
 import { mountThemeButton, type ThemeController } from "../src/theme";
 
 export interface PreviewPage {
   apply(e: RoomEvent): void;
-  settle(): void; // refresh needs, controls, composer, strip, notes and merge policy
+  settle(): void; // refresh needs, controls, composer, strip and the rail's run setup
   setSummary(s: Summary): void; // the summary the next settle() shows
   say(text: string): void; // the dock's act notice
   setStatus(text: string): void;
@@ -46,6 +58,7 @@ export interface PreviewOptions {
   dashboards?: Dashboard[]; // the strip's link templates; none by default
   now?: () => number; // the rail's clock; Date.now unless the fixture's events are not recent
   needs?: () => Promise<NeedsPage>; // the needs route's answer; none: the summary's needs, as before a read
+  get?: typeof fetch; // answers the room's skills and lessons reads; none: the rail shows neither
 }
 
 export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPage {
@@ -55,12 +68,13 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   header.className = "page-header";
   mountBrand(header, o.assetBase ?? "/assets", o.homeHref ?? "/");
   const strip = mountStrip(header);
+  // The primary nav, as room.ts mounts it: the header's third column, which the band spans under.
+  const headerActions = document.createElement("div");
+  headerActions.className = "header-actions";
+  header.append(headerActions);
+  mountPrimaryNav(headerActions, "rooms", (() => Promise.resolve(new Response("{}", { status: 404 }))) as typeof fetch);
   const needsPanel = document.createElement("section");
-  const lead = document.createElement("section");
-  lead.className = "summary";
-  const blocks = document.createElement("div");
-  const policyBlock = document.createElement("div");
-  lead.append(blocks, policyBlock);
+  const setup = mountRunSetup();
   const main = document.createElement("main");
   const section = document.createElement("section");
   section.className = "controls";
@@ -85,8 +99,14 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   mountThemeButton(meta, o.theme);
   meta.append(status);
   footer.append(session, composerEl, meta);
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, lead, main, forkPanel);
+  const transcriptHead = document.createElement("div");
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, transcriptHead, main, forkPanel);
   const { rail } = pane;
+  const viewToggle = mountTranscriptView(pane.body);
+  transcriptHead.replaceWith(viewToggle.el);
+  rail.extras.append(setup.el);
+  const skills = mountRoomSkills(setup.skills, o.summary.room, o.get);
+  const lessons = mountRoomLessons(setup.lessons, o.summary.room, o.get);
   const sandbox = document.createElement("div");
   sandbox.className = "banner-unsandboxed";
   sandbox.setAttribute("role", "alert");
@@ -101,9 +121,15 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       app.style.setProperty("--banner-h", `${banner}px`);
       app.style.setProperty("--header-h", `${banner + header.offsetHeight}px`);
       app.style.setProperty("--dock-h", `${footer.offsetHeight}px`);
+      // The header strip's left edge, past the lockup: on a wide screen the conversation and the
+      // composer start there (app.css), one left edge from the title down.
+      app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`);
     };
     ro = new ResizeObserver(size);
     ro.observe(header);
+    // The lockup's width moves the strip when the display face loads; the header's size may not.
+    const lockup = header.querySelector(".brand");
+    if (lockup) ro.observe(lockup);
     ro.observe(sandbox);
     ro.observe(footer);
     size();
@@ -113,6 +139,34 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const say = (text: string) => { notice.textContent = text; };
   const sender = { send: () => { say(o.nothingSent); return false; } };
   const views = mountViews(main, (seq) => fork.open(seq), () => snap.you.principal);
+  const tail = liveTail();
+  main.querySelector(".view-chat")!.after(tail.el);
+  // The transcript's log and its voice, as room.ts makes them: what arrives once the page settled.
+  viewToggle.heading.id = "transcript";
+  const announcer = transcriptLog(main.querySelector<HTMLElement>(".view-chat")!, viewToggle.heading, now);
+  const follow = mountFollow(main.querySelector<HTMLElement>(".view-chat")!);
+  viewToggle.el.append(follow.button);
+  forkPanel.after(follow.chip);
+  // The Now line takes the reader to its row, as room.ts does.
+  strip.onNowClick((seq) => {
+    runView.leave();
+    const row = main.querySelector<HTMLElement>(`.view-chat [data-seq="${seq}"]`) ?? main.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    if (row) focusRow(row);
+  });
+  // The room's keys, as room.ts mounts them.
+  const shortcuts = mountShortcuts({
+    n: () => { const b = header.querySelector<HTMLButtonElement>(".now-link"); b?.click(); return !!b; },
+    f: () => follow.toggle(),
+    "[": () => pane.step(-1),
+    "]": () => pane.step(1),
+    "/": () => { const box = composerEl.querySelector<HTMLTextAreaElement>("textarea"); box?.focus(); return !!box; },
+  }, { active: () => header.isConnected });
+  viewToggle.el.append(shortcuts.button);
+  // The skip links, as room.ts adds them.
+  main.id = "main";
+  ensureSkipLink("main");
+  ensureSkipTo("transcript", "Skip to the transcript", () => viewToggle.heading);
+  ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   // The run view reads the events held here instead of fetching them.
   const log: RoomEvent[] = [];
   const runView = mountRunView(main, {
@@ -127,6 +181,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
     { nodes: () => summary.flow?.nodes ?? [], mark: (run) => rail.mark(run) });
   const state = new RoomState();
   state.reset(snap, o.count);
+  follow.loaded(o.count); // the fixture's log is the page's loaded history
   const needs = mountNeeds(needsPanel, sender, state, () => snap.you, views, () => undefined, {
     needs: o.needs,
     hands: { openSession: () => { session.open = true; }, focusCoordination: () => say("Offline preview: no coordination panel.") } });
@@ -135,13 +190,33 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   const composer = mountComposer(composerEl, sender, state, you);
   composer.setLive(true);
   const fork = mountFork(forkPanel, sender, state);
+  const stop = mountStop(strip.stopSlot, sender, state, () => snap.you);
 
   let applied = 0;
-  const ticker = setInterval(() => rail.tick(now()), 1000);
+  let lastEventAt: number | undefined;
+  // The header and the tail, as room.ts refreshes them: the preview's socket is always live.
+  const refresh = () => {
+    const t = now();
+    const beat = pulse({ live: true, running: state.running(), lastEventAt, now: t });
+    const latest = state.latest();
+    strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
+      summary, needs: needs.count(), now: latest, running: state.running(), ran: state.ran(), pulse: beat });
+    tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(main.querySelector<HTMLElement>(".view-chat")!) });
+    pane.body.dataset.pulse = beat.on ? "on" : "off";
+    follow.running(state.running());
+    setup.update({ roomId: summary.room, summary, snap, driver: state.driver, dashboards: o.dashboards, running: state.running() });
+    pane.sync();
+  };
+  let settled = false;
+  const ticker = setInterval(() => { rail.tick(now()); if (settled) refresh(); }, 1000);
   return {
     apply(e) {
       log.push(e);
+      const at = Date.parse(e.ts);
+      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
+      if (settled) announcer.offer(e, snap.you.principal);
+      if (settled) follow.changed();
       rail.live(e);
       runView.apply(e);
       scrollIndex.refresh();
@@ -154,12 +229,16 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       controls.setSummary(summary);
       controls.refresh();
       composer.refresh();
-      renderNotes(blocks, summary);
-      renderPolicy(policyBlock, summary);
-      strip.update({ roomId: summary.room, snap, phase: state.phase, driver: state.driver, sealedBy: state.closed, sealed: state.sealed,
-        summary, needs: needs.count(), now: state.latest(), running: state.running(), ran: state.ran(),
-        dashboards: o.dashboards });
-      pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0);
+      renderEvidence(setup.evidence, summary, (run) => { void runView.select(run, true); });
+      renderPolicy(setup.policy, summary);
+      renderProfile(setup.profile, summary);
+      if (o.get) { void skills.refresh(); void lessons.refresh(); }
+      stop.setSummary(summary);
+      stop.refresh();
+      refresh();
+      settled = true;
+      pane.show(summary.flow, summary.status.phase, now(), undefined, summary.queued?.items?.length ?? 0,
+        summary.status.policy ? mergeMode(summary.status.policy) : undefined);
       runView.set(summary.flow?.nodes ?? []);
     },
     setSummary(s) { summary = s; },
@@ -171,6 +250,10 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      viewToggle.dispose();
+      announcer.dispose();
+      follow.dispose();
+      shortcuts.dispose();
     },
     header,
     footer,

@@ -118,6 +118,41 @@ export function ghostMerge(f: Flow, phase: string): boolean {
   return plan.length > 0 && !(plan.length === 1 && plan[0] === "triager") && !f.split && !terminal.has(phase) && !merged(phase) && !f.milestones?.some((m) => merged(m.phase));
 }
 
+// The task phases the rail's milestones name, in the Now band's words (run-status.ts): a raw phase
+// (AwaitingCI, AwaitingHuman) never reaches the reader. A phase not listed reads as itself.
+// A milestone in words: what the step is, as a noun, so a step reached reads as done ("maintainer
+// review") and the one the task stands at adds that it waits (WAITING, the band's word for it).
+const PHASE_WORDS: Record<string, string> = {
+  AwaitingCI: "CI", AutoMerging: "auto-merge", AwaitingHuman: "maintainer review", Merged: "merged",
+  Verifying: "verifying", Done: "done", Reverted: "the merge was reverted", Escalated: "escalated",
+  Closed: "closed", Stopped: "stopped", NoOp: "nothing to change", Rejected: "rejected",
+};
+const WAITS = new Set(["AwaitingCI", "AwaitingHuman"]);
+
+export function phaseWords(phase: string): string {
+  return Object.hasOwn(PHASE_WORDS, phase) ? PHASE_WORDS[phase] : phase;
+}
+
+// A step after the runs: a milestone the task reached (done), the one it stands at (now), or one
+// still to come (ghost). merge marks the merge step, which carries the merge mode.
+export interface RailStep { phase: string; words: string; state: "done" | "now" | "ghost"; merge?: boolean }
+
+// railSteps is the path after the runs, as the Workflow card's Will run line says it ("… · CI →
+// merge gate"): the milestones the task reached, in order, then CI and the merge still to come. CI
+// is a step of its own whether reached (the AwaitingCI milestone) or not; a path that reaches no
+// merge (ghostMerge) draws neither ghost.
+export function railSteps(f: Flow, phase: string): RailStep[] {
+  const ms = f.milestones ?? [];
+  const out: RailStep[] = ms.map((m) => {
+    const now = m.phase === phase && !terminal.has(phase);
+    return { phase: m.phase, words: now && WAITS.has(m.phase) ? `${phaseWords(m.phase)} · waiting` : phaseWords(m.phase), state: now ? "now" : "done" };
+  });
+  if (!ghostMerge(f, phase)) return out;
+  if (!ms.some((m) => m.phase === "AwaitingCI")) out.push({ phase: "AwaitingCI", words: "CI", state: "ghost" });
+  out.push({ phase: "Merged", words: "merge", state: "ghost", merge: true });
+  return out;
+}
+
 // ghostsAfter mirrors the broker's cursor (internal/summary flow.go): each node advances past the
 // first plan step, at or after the cursor, named for its persona.
 export function ghostsAfter(plan: string[], nodes: FlowNode[]): string[] {

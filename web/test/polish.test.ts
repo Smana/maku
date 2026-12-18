@@ -49,7 +49,7 @@ describe("performance", () => {
 });
 
 describe("press feedback", () => {
-  const press = "button:active:not(:disabled, .now-link, .clip-toggle, .t-more)";
+  const press = 'button:active:not(:disabled, [aria-disabled="true"], .now-link, .clip-toggle, .t-more)';
   it("scales a pressed button to .96, only where motion is welcome", () => {
     expect(decl(motionOK, press)).toMatch(/scale:\s*\.96/);
     expect(outside).not.toMatch(/button:active[^{]*{[^}]*scale/);
@@ -82,7 +82,7 @@ describe("hover", () => {
     expect(decl(outside, ".seg input:disabled")).toMatch(/cursor:\s*not-allowed/);
   });
   it("darkens a muted fold toggle on hover, with a colour-only transition", () => {
-    const sel = ".session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
+    const sel = ".session > summary, .cli-setup > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
     expect(decl(outside, sel)).toMatch(/transition-property:\s*color;/);
     expect(decl(outside, sel.split(", ").map((s) => `${s}:hover`).join(", "))).toMatch(/color:\s*var\(--foreground\)/);
   });
@@ -97,7 +97,7 @@ describe("hit areas", () => {
     expect(decl(phone, ":root")).toMatch(/--hit:\s*44px/);
   });
   it("extends the small standalone controls with a centred pseudo-element of --hit", () => {
-    const small = ".theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary, .notes details > summary";
+    const small = ".theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary";
     expect(decl(outside, small)).toMatch(/position:\s*relative/);
     const after = decl(outside, small.split(", ").map((s) => `${s}::after`).join(", "));
     expect(after).toMatch(/content:\s*""/);
@@ -133,10 +133,10 @@ describe("hit areas", () => {
 
 describe("steady numbers", () => {
   it("sets the strip's counters, the list's cells and the fold counts in tabular numerals", () => {
-    for (const sel of [".strip-chips", ".strip-now", ".rooms th, .rooms td"]) {
+    for (const sel of [".strip-now", ".rooms th, .rooms td"]) {
       expect(decl(outside, sel), sel).toMatch(/font-variant-numeric:\s*tabular-nums/);
     }
-    expect(decl(outside, ".notes details > summary, .fold > summary, .step-calls > summary, .t-sec")).toMatch(/font-variant-numeric:\s*tabular-nums/);
+    expect(decl(outside, ".fold > summary, .step-calls > summary, .t-sec")).toMatch(/font-variant-numeric:\s*tabular-nums/);
   });
 });
 
@@ -239,9 +239,19 @@ describe("layout", () => {
   it("takes an empty act notice out of the dock's row, so the theme button keeps its edge", () => {
     expect(decl(outside, ".dock-meta .act-notice:empty")).toMatch(/display:\s*none/);
   });
-  it("marks a plumbing fold with the step folds' disclosure, never a leading dot", () => {
-    expect(decl(outside, ".fold > summary::before")).toMatch(/content:\s*"▸"/);
-    expect(decl(outside, ".fold[open] > summary::before")).toMatch(/content:\s*"▾"/);
+  // One fold marker for every <details> (DESIGN.md, Folds): a drawn chevron, turned by transform
+  // when open, the turn animated only where motion is welcome; no glyph, no native triangle.
+  it("marks every fold with one drawn chevron that turns open", () => {
+    expect(decl(outside, "summary")).toMatch(/list-style:\s*none/);
+    expect(decl(outside, "summary::-webkit-details-marker")).toMatch(/display:\s*none/);
+    const mark = decl(outside, "summary::before");
+    expect(mark).toMatch(/content:\s*""/);
+    expect(mark).toMatch(/border-width:\s*0 1\.5px 1\.5px 0/);
+    expect(mark).toMatch(/rotate:\s*-45deg/);
+    expect(mark).not.toMatch(/transition/);
+    expect(decl(outside, "details[open] > summary::before")).toMatch(/rotate:\s*45deg/);
+    expect(decl(motionOK, "summary::before")).toMatch(/transition:\s*rotate 150ms ease-out/);
+    expect(css).not.toMatch(/content:\s*"[▸▾▶▼]"/);
   });
   it("keeps the theme button and the connection on one line on a phone", () => {
     const m = decl(phone, ".dock-meta");
@@ -254,11 +264,26 @@ describe("layout", () => {
   it("aligns the lockup with the title's row, not the middle of the whole header", () => {
     expect(decl(outside, ".brand")).toMatch(/align-self:\s*start/);
   });
-  it("lets the conversation's column grow with the window on a wide screen, the rail at its right edge", () => {
+  // Slice 2 (2026-12): a 2560 px window drew 2000 px cards and put the rail at the far edge.
+  it("caps the conversation at a reading measure on a wide screen, the rail right beside it", () => {
     expect(decl(outside, ":root")).toMatch(/--log-w:\s*72ch/);
-    expect(decl(wide, ".room-body")).toMatch(/--log-w:\s*none/);
-    expect(decl(wide, ".room-body.has-rail")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/);
-    expect(decl(wide, ".bubble .md, .handoff > .md, .notes")).toMatch(/max-width:\s*100ch/);
+    expect(decl(wide, ".room-body")).toMatch(/--log-w:\s*none;\s*--measure:\s*104ch/);
+    const body = decl(wide, ".room-body.has-rail");
+    expect(body).toMatch(/grid-template-columns:\s*minmax\(0,\s*var\(--measure\)\)\s*360px/);
+    expect(body).toMatch(/justify-content:\s*start/);
+    expect(decl(wide, ".room-body:not(.has-rail) > *")).toMatch(/max-width:\s*var\(--measure\)/);
+  });
+  // k3d at 2560 px: the band spanned the whole header while the body stopped at 104ch + the rail,
+  // ending 1000 px right of the content. The strip's title and band end where the rail does.
+  it("ends the header strip's title and band where the body's rail ends, on a wide screen", () => {
+    expect(decl(wide, ".page-header > .strip")).toMatch(/--measure:\s*104ch/);
+    expect(decl(wide, ".page-header > .strip > :is(.strip-head, .strip-band)")).toMatch(/max-width:\s*calc\(var\(--measure\)\s*\+\s*360px\)/);
+  });
+  it("starts the conversation and the composer at the header strip's left edge on a wide screen", () => {
+    expect(decl(wide, ".room-body")).toMatch(/padding-left:\s*max\(0px,\s*var\(--strip-x,\s*16px\)\s*-\s*16px\)/);
+    expect(decl(wide, ".page-dock")).toMatch(/padding-left:\s*var\(--strip-x,\s*16px\)/);
+    const room = readFileSync(join(__dirname, "../src/room.ts"), "utf8");
+    expect(room).toMatch(/--strip-x/);
   });
   it("fills the window's height, the dock at the bottom of a short room", () => {
     expect(decl(outside, "#app")).toMatch(/min-height:\s*100dvh/);
@@ -282,9 +307,11 @@ describe("layout", () => {
   });
   it("shares the conversation's grid with the composer on a wide screen", () => {
     const d = decl(wide, ".page-dock");
-    expect(d).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/);
-    // 16 px of the main's padding past the measure, plus the room body's 16 px gap: the meta sits under the rail.
+    // The composer is the transcript's text width (the measure less main's 2 x 16 px of padding)...
+    expect(d).toMatch(/grid-template-columns:\s*minmax\(0,\s*calc\(var\(--measure\)\s*-\s*32px\)\)\s*360px/);
+    // ...then main's 16 px of padding past it, plus the room body's 16 px gap: the meta sits under the rail.
     expect(d).toMatch(/column-gap:\s*32px/);
+    expect(d).toMatch(/justify-content:\s*start/);
   });
 });
 
@@ -294,22 +321,19 @@ describe("appearance", () => {
   it("sets the room title at display size, a heading on a phone", () => {
     expect(decl(phone, ".strip-title")).toMatch(/font-size:\s*var\(--text-heading\)/);
   });
-  it("sets a header fact's value at full ink and mutes its name and the run's id, model and effort", () => {
+  it("sets a band fact's value at full ink and mutes its name", () => {
     expect(decl(outside, ".page-header .chip")).toMatch(/color:\s*var\(--brand-header-foreground\)/);
-    expect(decl(outside, ".page-header .fact-label, .page-header .chip-run > :not(.run-role), .page-header .chip-run-detail"))
+    expect(decl(outside, ".page-header .fact-label"))
       .toMatch(/color:\s*color-mix\(in srgb, var\(--brand-header-foreground\) 68%, var\(--brand-header\)\)/);
-    expect(decl(outside, ".page-header .run-role")).toMatch(/font-weight:\s*700/);
   });
-  it("groups the header's facts by proximity, never a divider that would lead a wrapped line", () => {
-    expect(decl(outside, ".strip-tier2")).toMatch(/gap:\s*6px 32px/);
-    expect(decl(outside, ".fact-group")).toMatch(/gap:\s*4px 12px/);
-    expect(css).not.toMatch(/\.fact-group[^{]*{[^}]*border-left/);
-  });
-  it("draws the run status as a pill tinted in its tone, the words at full ink", () => {
-    const r = decl(outside, ".run-status");
-    expect(r).toMatch(/border-radius:\s*999px/);
-    expect(r).toMatch(/background:\s*color-mix\(in srgb, var\(--tone\) 14%, var\(--brand-header\)\)/);
-    expect(r).not.toMatch(/border-left/);
+  // The Now band carries the status's tint now: the status line inside it is words and an icon.
+  it("draws the Now band as a panel tinted in the status's tone, its edge whole, the words at full ink", () => {
+    const b = decl(outside, ".strip-band");
+    expect(b).toMatch(/--band-bg:\s*color-mix\(in srgb, var\(--tone\) 14%, var\(--brand-header\)\)/);
+    expect(b).toMatch(/background:\s*var\(--band-bg\)/);
+    expect(b).toMatch(/border:\s*1px solid color-mix\(in srgb, var\(--tone\) 60%, var\(--brand-header\)\)/);
+    expect(b).not.toMatch(/border-left/);
+    expect(decl(outside, ".run-status")).not.toMatch(/background/);
   });
   it("draws the approval card's accent as a straight bar inside the card, not a full outline", () => {
     expect(decl(outside, ".approval")).not.toMatch(/border:\s*1px solid var\(--warning-border\)/);

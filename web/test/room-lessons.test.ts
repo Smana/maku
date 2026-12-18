@@ -151,6 +151,21 @@ describe("mountRoomLessons", () => {
     expect(host.textContent).toContain("Lessons unavailable when this run started");
   });
 
+  it("renders nothing at all when no run recalled a lesson, and leaves out a run that recalled none", async () => {
+    const run = (runID: string, role: string, lessons: unknown[] = []) => ({ runID, role, outcome: "recalled", lessons, at: "2026-12-01T10:00:00Z" });
+    const lesson = { id: "L-1", number: 1, version: 1, state: "active", text: "Run task check.", class: "", paths: [], taughtBy: "human:a",
+      source: "", recallCount: 1, lastRecalledAt: null, notRelevantCount: 0 };
+    const read = (runs: unknown[]) => vi.fn(async () => jsonResp({ enabled: true, repository: "smana/maku", viewer: { canTeach: false, canStop: false }, runs }));
+    const none = document.createElement("div");
+    await mountRoomLessons(none, "3kq7x2ma", read([run("r1aaaaaa", "implementer"), run("r2aaaaaa", "reviewer")]) as unknown as typeof fetch).refresh();
+    expect(none.childElementCount).toBe(0);
+    const some = document.createElement("div");
+    await mountRoomLessons(some, "3kq7x2ma", read([run("r1aaaaaa", "implementer", [lesson]), run("r2aaaaaa", "reviewer")]) as unknown as typeof fetch).refresh();
+    expect(some.querySelectorAll(".room-lessons-run")).toHaveLength(1);
+    expect(some.textContent).not.toContain("No lessons recalled");
+    expect(some.textContent).toContain("implementer · 1 lesson");
+  });
+
   it("renders nothing when learning is disabled", async () => {
     const get = vi.fn(async () => jsonResp({ enabled: false }));
     const host = document.createElement("div");

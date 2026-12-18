@@ -61,7 +61,7 @@ export function stepState(t: StepTally): StepState {
 export interface StepLine {
   head: string; // "Running 2 commands", "Ran 1 tool call", "3 changes" for plumbing alone
   exceptions: string; // "1 rejected · 2 failed", or ""
-  duration: string; // "15 s" (duration.ts's span), or "" for one call or none finished
+  duration: string; // "15 s" (duration.ts's span), or "" for one call, none finished, or under 1 s
 }
 
 export function stepLine(t: StepTally): StepLine {
@@ -73,6 +73,7 @@ export function stepLine(t: StepTally): StepLine {
   return {
     head: `${t.running > 0 ? "Running" : "Ran"} ${t.calls} ${noun}`,
     exceptions,
-    duration: one || t.end < t.start ? "" : span(t.end - t.start),
+    // Under a second, no duration: "0 s" says nothing a reader can use.
+    duration: one || t.end - t.start < 1000 ? "" : span(t.end - t.start),
   };
 }

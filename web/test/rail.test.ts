@@ -31,6 +31,38 @@ function mount() {
   return { rail, h };
 }
 
+// The path's heading: an h2 for the page's outline, for assistive tech only (the nodes say it to the eye).
+it("heads the path with an h2 that names its nav", () => {
+  const { rail } = mount();
+  const h = rail.el.querySelector<HTMLElement>("nav > h2.sr-only")!;
+  expect(h.textContent).toBe("Path");
+  expect(rail.el.querySelector("nav")!.getAttribute("aria-labelledby")).toBe(h.id);
+});
+
+// [ and ] walk the path's runs (railpane.ts step): each run's button names the keys.
+it("names [ and ] on each run's button", () => {
+  const { rail } = mount();
+  rail.set(flow, "AwaitingCI", now);
+  const keys = [...rail.el.querySelectorAll("li.rail-node:not([data-state=ghost]) > .rail-button")].map((b) => b.getAttribute("aria-keyshortcuts"));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.every((k) => k === "[ ]")).toBe(true);
+});
+
+// A planned run carries what it is (a persona, "planned"): its button takes the focus, as [ and ]
+// do, but a click selects nothing; it has no run to show.
+it("lets a planned run take the focus, and selects nothing on its click", () => {
+  const { rail, h } = mount();
+  rail.set(flow, "Implementing", now);
+  const ghost = rail.el.querySelector<HTMLButtonElement>('li.rail-node[data-state="ghost"] > .rail-button')!;
+  expect(ghost.disabled).toBe(false);
+  expect(ghost.getAttribute("aria-disabled")).toBe("true");
+  expect(ghost.getAttribute("aria-keyshortcuts")).toBe("[ ]");
+  ghost.focus();
+  expect(document.activeElement).toBe(ghost);
+  ghost.click();
+  expect(h.select).not.toHaveBeenCalled();
+});
+
 const nodeOf = (rail: { el: HTMLElement }, run: string) => rail.el.querySelector<HTMLElement>(`li.rail-node[data-run="${run}"]`)!;
 const card = (rail: { el: HTMLElement }) => rail.el.querySelector<HTMLElement>(".rail-card")!;
 
@@ -38,7 +70,7 @@ describe("rail", () => {
   it("draws nodes, edges, ghosts and milestones in order", () => {
     const { rail } = mount();
     rail.set(flow, "AwaitingCI", now);
-    const path = rail.el.querySelector('aside.rail > nav[aria-label="Task path"] > ol.rail-path')!;
+    const path = rail.el.querySelector('aside.rail > nav[aria-labelledby] > ol.rail-path')!;
     const items = [...path.children].map((li) => li.className + ":" + ((li as HTMLElement).dataset.state ?? ""));
     expect(items).toEqual(["rail-node:done", "rail-edge:", "rail-node:live", "rail-edge:ghost", "rail-node:ghost"]);
     expect(path.querySelectorAll("li.rail-node")).toHaveLength(3);
@@ -46,7 +78,23 @@ describe("rail", () => {
     expect(edge.querySelector("svg > path.rail-stroke")).not.toBeNull();
     expect(edge.querySelector(".rail-edge-label")!.textContent).toBe("plan");
     const ms = [...rail.el.querySelectorAll<HTMLElement>("ol.rail-milestones > li.rail-milestone")];
-    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? ""])).toEqual([["AwaitingCI", "done"], ["Merged", "ghost"]]);
+    expect(ms.map((m) => [m.dataset.phase, m.dataset.state ?? "", m.querySelector(".rail-step-words")!.textContent])).toEqual([["AwaitingCI", "now", "CI · waiting"], ["Merged", "ghost", "merge"]]);
+  });
+
+  it("matches the Will run line: CI between the last judge and the merge, the merge with its mode, no raw phase", () => {
+    const { rail } = mount();
+    const waits: Flow = { ...flow, ghosts: [], milestones: [...flow.milestones!, { phase: "AwaitingHuman", at: "2026-11-03T10:12:00Z", seq: 95 }] };
+    rail.set(waits, "AwaitingHuman", now, undefined, 0, { mode: "unarmed", label: "skill · unarmed" });
+    const ms = [...rail.el.querySelectorAll<HTMLElement>("ol.rail-milestones > li.rail-milestone")];
+    expect(ms.map((m) => m.querySelector(".rail-step-words")!.textContent)).toEqual(["CI", "maintainer review · waiting", "merge"]);
+    expect(rail.el.textContent).not.toMatch(/Awaiting/);
+    const mode = ms[2].querySelector<HTMLElement>(".rail-merge-mode")!;
+    expect([mode.textContent, mode.dataset.mode]).toEqual(["skill · unarmed", "unarmed"]);
+    expect(ms[0].querySelector(".rail-merge-mode")).toBeNull();
+    rail.set({ ...flow, ghosts: [] }, "Implementing", now);
+    const ghosts = [...rail.el.querySelectorAll<HTMLElement>("li.rail-milestone")];
+    expect(ghosts.map((m) => [m.textContent, m.dataset.state])).toEqual([["CI", "done"], ["merge — to come", "ghost"]]); // the dashes' meaning, in words for assistive tech
+    expect(rail.el.querySelector(".rail-merge-mode")).toBeNull(); // no policy, no mode
   });
 
   it("renders a persona as text", () => {

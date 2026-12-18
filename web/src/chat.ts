@@ -13,8 +13,12 @@ import type { RoomEvent } from "./conn";
 import { Clips } from "./clip";
 import { teachLesson } from "./lessons-api";
 import { deliveryChip, handoffHead, kindChip, markdown, stateHead } from "./render";
+import { glyph, glyphFor, type GlyphName } from "./glyphs";
 import { icon, type IconName } from "./icons";
 import { maxRows } from "./limits";
+import { span } from "./duration";
+import type { Pulse } from "./liveness";
+import type { Latest } from "./room-state";
 import { screenshotCard, shotFromPayload, type Shot } from "./shots";
 import { REFUSALS } from "./skills";
 import { count, emptyTally, stepLine, stepState, type StepCall, type StepTally } from "./step";
@@ -167,11 +171,13 @@ export function idTail(id: string): string {
   return id.startsWith("human:") && tail.length > 8 ? `${tail.slice(0, 4)}…` : tail;
 }
 
-// swatchClass picks one of six fixed actor colours, keyed on the principal.
-export function swatchClass(id: string): string {
-  let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `swatch-${h % 6}`;
+// actorGlyph is an actor's mark beside its name: its role's glyph, the rail's own (glyphs.ts), a
+// person for a human and the pipeline's branch for a system actor (the factory, the broker). A mark
+// in ink, not a colour: on this page colour means state (DESIGN.md).
+export function actorGlyph(actor: RoomEvent["actor"]): GlyphName {
+  if (actor.kind === "human") return "person";
+  if (actor.kind === "system") return "branch";
+  return glyphFor(actor.role ?? "", actor.role ?? "");
 }
 
 // actorName is how the conversation names an actor: "you" for the viewer, else its room role
@@ -180,12 +186,17 @@ export function actorName(actor: RoomEvent["actor"], you?: string): string {
   return actor.id === you ? "you" : actor.role ? `${actor.role} · ${idTail(actor.id)}` : idTail(actor.id);
 }
 
-// who names the actor with actorName, the full id as the title, after its colour swatch.
-function who(ev: RoomEvent, you?: string): HTMLElement[] {
+// who names the actor with actorName, the full id as the title, after its role's glyph. A name that
+// cuts the id (a long human id, "alic…") has the whole id beside it for assistive tech: never in
+// a tooltip only.
+function who(ev: RoomEvent, you?: string): (HTMLElement | SVGSVGElement)[] {
   const id = ev.actor.id;
-  const w = el("span", "who", actorName(ev.actor, you));
+  const name = actorName(ev.actor, you);
+  const w = el("span", "who", name);
   w.title = id;
-  return [el("span", `swatch ${swatchClass(id)}`), w];
+  const mark = glyph(actorGlyph(ev.actor));
+  mark.classList.add("actor-glyph");
+  return name.includes("…") ? [mark, w, el("span", "sr-only who-id", id)] : [mark, w];
 }
 
 // whoText is who as one string, for a summary line.
@@ -506,6 +517,19 @@ function fallback(ev: RoomEvent): HTMLElement {
   return d;
 }
 
+// The harness's note as a run starts (images/maku-harness/agent_run.py ProgressNotes): it repeats
+// what the rail's live node and the Now band already say.
+const harnessStart = /^(?:\(resumed\) )?Harness \([^)]*\): the agent started working\.$/;
+
+// boring is whether ev is boilerplate Narrative leaves out and Activity shows: the harness's
+// "started working" note, and the broker's "Skills offered to …" line (the run setup lists them).
+export function boring(ev: RoomEvent): boolean {
+  const p = ev.payload ?? {};
+  if (ev.type !== "message") return false;
+  if (p.kind === "skills_pinned") return true;
+  return ev.actor.kind === "agent" && p.kind === "progress" && harnessStart.test(String(p.text ?? "").trim());
+}
+
 // plumbing is whether ev is a row the reader need not see one by one: a marker or a
 // system line, except a harness error, a seal, and a driver change to or from you.
 export function plumbing(ev: RoomEvent, you?: string): boolean {
@@ -576,9 +600,29 @@ function recount(step: HTMLElement) {
   tallies.set(step, t);
 }
 
-// refreshStep rewrites a step's summary line from its tally and opens or closes it when
-// its state changes: open while a call runs or after one failed, closed once all are
-// ok. A state that did not change leaves the reader's own toggle alone.
+// TranscriptView is how the transcript reads (transcript-view.ts): Narrative, the default, folds
+// every step to its one line and leaves boilerplate and plumbing out; Activity opens them all.
+export type TranscriptView = "narrative" | "activity";
+
+// viewOf is the view of the transcript n sits in: its nearest [data-view], else Narrative.
+export function viewOf(n: HTMLElement): TranscriptView {
+  return n.closest<HTMLElement>("[data-view]")?.dataset.view === "activity" ? "activity" : "narrative";
+}
+
+// stepOpen is whether a step's calls show: always in Activity; in Narrative only a failed step
+// opens itself, a running one says so in the live tail.
+const stepOpen = (view: TranscriptView, state: string) => view === "activity" || state === "failed";
+
+// applyView sets root's view and opens or folds every step in it to match: a change of view
+// overrides the reader's own toggles, which then stay theirs until a step's state changes.
+export function applyView(root: HTMLElement, view: TranscriptView): void {
+  root.dataset.view = view;
+  for (const calls of root.querySelectorAll<HTMLDetailsElement>("details.step-calls")) calls.open = stepOpen(view, calls.dataset.state ?? "");
+}
+
+// refreshStep rewrites a step's summary line from its tally and opens or folds it when its
+// state changes, by the view's rule (stepOpen). A state that did not change leaves the
+// reader's own toggle alone. A step of plumbing alone is quiet: Narrative leaves it out.
 function refreshStep(step: HTMLElement) {
   const calls = callsOf(step);
   if (!calls) return;
@@ -592,9 +636,11 @@ function refreshStep(step: HTMLElement) {
   if (line.duration) sum.append(sep(), el("span", "step-dur", line.duration));
   const state = stepState(t);
   step.dataset.state = state;
+  if (t.calls === 0) calls.dataset.quiet = "1";
+  else delete calls.dataset.quiet;
   if (calls.dataset.state !== state) {
     calls.dataset.state = state;
-    calls.open = state !== "done";
+    calls.open = stepOpen(viewOf(step), state);
   }
 }
 
@@ -638,14 +684,20 @@ export class ChatView {
       this.put(ev.seq, row, quiet ? "member" : "break");
     };
     switch (ev.type) {
-      case "message":
+      case "message": {
         if (!ev.actor.role && ev.actor.kind !== "human" && (p.kind === "skills_pinned" || p.kind === "skill_loaded")) {
-          this.put(ev.seq, skillNote(ev), "member");
+          const note = skillNote(ev);
+          if (boring(ev)) note.dataset.boring = "1";
+          this.put(ev.seq, note, "member");
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.
-        this.put(ev.seq, this.tools(bubble(ev, this.clips, you), ev.seq), ev.actor.kind === "agent" ? "owner" : "break");
+        const row = this.tools(bubble(ev, this.clips, you), ev.seq);
+        if (boring(ev)) row.dataset.boring = "1";
+        else row.dataset.speaker = `${ev.actor.id}|${ev.runId ?? ""}`;
+        this.put(ev.seq, row, ev.actor.kind === "agent" ? "owner" : "break");
         break;
+      }
       case "tool_call":
         this.merge(String(p.callId ?? `seq${ev.seq}`), ev, "call");
         break;
@@ -748,6 +800,31 @@ export class ChatView {
   private flow(i: number): string | undefined { return this.rows.get(this.seqs[i])?.dataset.flow; }
   private isPlumbing(i: number): boolean { return this.rows.get(this.seqs[i])?.dataset.plumbing === "1"; }
 
+  // One head per run of messages from the same actor in the same run: a message continues the
+  // message before it (data-cont, its head left to Activity) when nothing but members (calls,
+  // plumbing) and boilerplate sits between them. Any other row (a handoff, an error) breaks it.
+  private passes(i: number): boolean {
+    const d = this.rows.get(this.seqs[i])!.dataset;
+    return d.speaker === undefined && (d.flow === "member" || d.boring === "1");
+  }
+  private head(i: number) {
+    const row = this.rows.get(this.seqs[i]);
+    const me = row?.dataset.speaker;
+    if (!row || me === undefined) return;
+    let j = i - 1;
+    while (j >= 0 && this.passes(j)) j--;
+    const cont = j >= 0 && this.rows.get(this.seqs[j])!.dataset.speaker === me;
+    if (cont) row.dataset.cont = "1";
+    else delete row.dataset.cont;
+  }
+  // heads re-reads the head at i and at the first message from i on that it could change.
+  private heads(i: number) {
+    this.head(i);
+    let j = i + 1;
+    while (j < this.seqs.length && this.passes(j)) j++;
+    if (j < this.seqs.length) this.head(j);
+  }
+
   // The fold around a row, if any.
   private foldOf(n: HTMLElement): HTMLElement | undefined {
     const parent = n.parentElement;
@@ -844,6 +921,7 @@ export class ChatView {
     }
     this.regroup(i - 1);
     this.regroup(i);
+    if (i < this.seqs.length) this.heads(i);
   }
 
   // regroup lays out the run of consecutive plumbing rows around index i: one fold for
@@ -898,6 +976,7 @@ export class ChatView {
       const step = this.stepOf(old);
       old.replaceWith(row); // inside its fold or step, if in one: a resend never doubles a line
       this.rows.set(seq, row);
+      this.heads(this.seqs.indexOf(seq));
       if (step) {
         count(tallyOf(step), callOf(old), -1);
         count(tallyOf(step), callOf(row), 1);
@@ -949,6 +1028,7 @@ export class ChatView {
         this.settle(node.classList.contains("step") ? node : undefined);
       }
     }
+    this.heads(i);
     while (this.seqs.length > this.cap) {
       const s = this.seqs[0];
       const gone = this.rows.get(s)!;
@@ -965,4 +1045,97 @@ export class ChatView {
       this.drop(s);
     }
   }
+}
+
+// TailIn is what the live tail reads: the room's latest activity (RoomState.latest), whether an
+// agent is present, the pulse (liveness.ts), the clock, and the seq of the transcript's last
+// visible row (lastVisibleSeq), read only while a call runs.
+export interface TailIn { latest?: Latest; running: boolean; pulse: Pulse; now: number; lastSeq?: () => number | undefined }
+
+// lastVisibleSeq is the seq of the row a reader sees last in the transcript: a row inside a folded
+// step or under [hidden] does not count, and a part of a row (a decision inside a call's row)
+// counts as its row.
+export function lastVisibleSeq(chat: HTMLElement): number | undefined {
+  const rows = chat.querySelectorAll<HTMLElement>("[data-seq]");
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!shownIn(chat, rows[i])) continue;
+    let row = rows[i];
+    for (let up = row.parentElement; up && up !== chat; up = up.parentElement) if (up.dataset.seq) row = up;
+    return Number(row.dataset.seq);
+  }
+  return undefined;
+}
+
+// rowsAfter counts the rows a reader would see past seq in the transcript, each row once: a part of
+// a row (a decision inside a call's row) is its row, a hidden or folded one does not count. The
+// Follow chip's "N new below" (follow.ts). A row is new when its own seq is past seq.
+export function rowsAfter(chat: HTMLElement, seq: number): number {
+  const seen = new Set<HTMLElement>();
+  for (const r of chat.querySelectorAll<HTMLElement>("[data-seq]")) {
+    if (Number(r.dataset.seq) <= seq || !shownIn(chat, r)) continue;
+    let row = r;
+    for (let up = r.parentElement; up && up !== chat; up = up.parentElement) if (up.dataset.seq) row = up;
+    if (Number(row.dataset.seq) > seq) seen.add(row); // a result landing in an older call's row is not a new row
+  }
+  return seen.size;
+}
+
+// shownIn says whether r shows inside root: no [hidden] ancestor, and no folded details it sits in
+// below the summary.
+function shownIn(root: HTMLElement, r: HTMLElement): boolean {
+  let child: HTMLElement = r;
+  for (let up = r.parentElement; up && up !== root; child = up, up = up.parentElement) {
+    if (r.hidden || up.hidden) return false;
+    if (up instanceof HTMLDetailsElement && !up.open && child.tagName !== "SUMMARY") return false;
+  }
+  return !r.hidden;
+}
+
+// liveTail is the transcript's last line while an agent runs: "implementer · running <call> · 12 s"
+// beside the spinner, replaced as events arrive, emptied when the run stops. A quiet run's line says
+// "quiet for N min" and stands still; the spinner turns only while the pulse is on (app.css). It is
+// aria-hidden: the Now band's button and the status twin already say what runs, and a line that
+// changed on every event would read the shell aloud. It steps aside while the running call's own
+// row, spinner and all, is the transcript's last visible row: it would say the same line twice.
+export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
+  const root = el("div", "live-tail");
+  root.setAttribute("aria-hidden", "true");
+  let key = "";
+  let age: HTMLElement | undefined;
+  return {
+    el: root,
+    update(i) {
+      const beat = i.pulse.on ? "on" : "off";
+      if (root.dataset.pulse !== beat) root.dataset.pulse = beat;
+      const l = i.latest;
+      if (!i.running || !l) {
+        root.hidden = false;
+        if (key) root.replaceChildren();
+        key = "";
+        return;
+      }
+      const call = l.status === "message" ? l.call : l;
+      const who = (call ?? l).by || "the agent";
+      const quiet = i.pulse.quietMs !== undefined;
+      const runs = !quiet && call?.status === "running";
+      const at = Math.max(Date.parse(l.ts) || 0, Date.parse(call?.ts ?? "") || 0);
+      // Under a second, no age: "0 s" says nothing a reader can use (a step's line has none either).
+      const since = quiet ? `quiet for ${span(i.pulse.quietMs!)}` : i.now - at < 1000 ? "" : span(i.now - at);
+      const twin = runs && i.lastSeq?.() === call!.seq;
+      if (root.hidden !== twin) root.hidden = twin;
+      const k = JSON.stringify([who, quiet, runs, runs ? call!.seq : 0, runs ? call!.text : ""]);
+      if (k !== key) {
+        // The separator lives in the age, so a line with no age ends on its words.
+        age = el("span", "live-tail-age", since && ` · ${since}`);
+        const glyph = el("span", "live-tail-icon");
+        glyph.append(icon(quiet ? "circle" : "spinner"));
+        const body: Node[] = [glyph, el("span", "live-tail-who", who)];
+        if (runs) body.push(document.createTextNode(" · running "), el("code", "live-tail-call", call!.text));
+        else if (!quiet) body.push(document.createTextNode(" · working"));
+        body.push(age);
+        root.replaceChildren(...body);
+        key = k;
+      } else if (age && age.textContent !== (since && ` · ${since}`)) age.textContent = since && ` · ${since}`;
+    },
+  };
 }

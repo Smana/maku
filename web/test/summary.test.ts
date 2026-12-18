@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mountNeeds } from "../src/needs";
 import { RoomState } from "../src/room-state";
-import { changesSummary, fetchSummary, needsItems, renderNotes, spendWords, type Summary } from "../src/summary";
+import { changesSummary, fetchSummary, needsItems, spendWords, type Summary } from "../src/summary";
 
 const base = (): Summary => ({
   apiVersion: "summary/v1", room: "3kq7x2ma", url: "https://rooms.example/r/3kq7x2ma",
@@ -21,11 +21,6 @@ const base = (): Summary => ({
   cursor: "seq:9",
 });
 
-const render = (s: Summary) => {
-  const root = document.createElement("div");
-  renderNotes(root, s);
-  return root;
-};
 // The summary's needs as the panel draws them (needs.ts), before any route read.
 const needs = (s: Summary) => {
   const root = document.createElement("section");
@@ -33,61 +28,6 @@ const needs = (s: Summary) => {
   panel.setSummary(s);
   return root.querySelector("ul.needs-other")!;
 };
-
-describe("renderNotes", () => {
-  it("renders the notes block alone: needs you lives in the panel (needs.ts)", () => {
-    const r = render(base());
-    expect([...r.children].map((s) => (s as HTMLElement).dataset.block)).toEqual(["notes"]);
-  });
-
-  // U7: the latest note on one line, labelled the agent's claim; the rest behind a toggle.
-  it("shows the latest note inline and the rest behind Notes (N)", () => {
-    const s = base();
-    s.notes.items = [
-      { at: "2026-10-08T10:01:00Z", run: "run-1", text: "reading the repo" },
-      { at: "2026-10-08T10:03:00Z", run: "run-1", text: "running the tests" },
-      { at: "2026-10-08T10:05:00Z", run: "ikely2yk", text: "Quoting the last three commits" },
-    ];
-    const root = document.createElement("div");
-    renderNotes(root, s, Date.parse("2026-10-08T10:07:00Z"));
-    const latest = root.querySelector(".notes > p.note-latest")!;
-    expect(latest.firstChild?.textContent).toBe("ikely2yk · 2 min ago · Quoting the last three commits");
-    expect(latest.querySelector(".hint")?.textContent).toBe("the agent's claim");
-    const d = root.querySelector<HTMLDetailsElement>(".notes > details")!;
-    expect(d.open).toBe(false);
-    expect(d.querySelector("summary")?.textContent).toBe("Notes (2)");
-    expect([...d.querySelectorAll("li")].map((l) => l.textContent)).toEqual([
-      expect.stringContaining("run-1: running the tests"), expect.stringContaining("run-1: reading the repo")]);
-  });
-  it("has no toggle for a single note, and no block at all without notes", () => {
-    const one = render(base());
-    expect(one.querySelector(".note-latest")).not.toBeNull();
-    expect(one.querySelector("details")).toBeNull();
-    const s = base();
-    s.notes.items = [];
-    expect(render(s).children).toHaveLength(0);
-  });
-
-  it("renders agent text as text, never as markup", () => {
-    const s = base();
-    const evil = "<img src=x onerror=alert(1)>";
-    s.notes.items[0].text = evil;
-    const r = render(s);
-    expect(r.querySelector("img")).toBeNull();
-    expect(r.querySelector('[data-block="notes"]')?.textContent).toContain(evil);
-  });
-
-  it("labels notes as the agent's claim", () => {
-    expect(render(base()).querySelector('[data-block="notes"]')?.textContent).toMatch(/agent's claim/i);
-  });
-
-  it("shows a watcher no action buttons", () => {
-    const s = base();
-    s.actions = [];
-    s.needsYou = [];
-    expect(render(s).querySelectorAll("button")).toHaveLength(0);
-  });
-});
 
 describe("needsItems", () => {
   // N3: a hold is no approval: it says what releases it, with no decide link.
@@ -232,10 +172,8 @@ describe("the broker's golden summaries", () => {
   it("are there", () => expect(files.length).toBeGreaterThan(0));
   it.each(files)("%s renders every part it carries", (f) => {
     const { want } = JSON.parse(readFileSync(join(dir, f), "utf8")) as { want: Summary };
-    const r = render(want);
-    r.append(needs(want));
+    const r = needs(want);
     for (const n of want.needsYou) if (n.kind !== "approval") expect(r.textContent).toContain(n.what);
-    for (const n of want.notes.items) expect(r.textContent).toContain(n.text);
     expect(r.textContent).not.toMatch(/undefined|null|NaN|Invalid Date/);
   });
 });

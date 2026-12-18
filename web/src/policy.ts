@@ -29,6 +29,17 @@ function conditionWords(c: Conditions | undefined, approve: boolean): string[] {
   return out;
 }
 
+// mergeMode is the Now band's merge chip: the class and its mode, and who merges in a few words,
+// the short form of the broker's sentence (internal/summary PolicyHow, which policy.how carries in
+// full). mode keys the chip's colour: live, shadow, unarmed, or off when the gate is.
+export function mergeMode(p: Policy): { mode: string; label: string; gloss: string } {
+  if (p.gateOff) return { mode: "off", label: "gate off", gloss: "a maintainer merges" };
+  const human = p.approveToMerge ? "a maintainer's approval merges" : "a maintainer merges";
+  const gloss = p.mode === "live" ? `merges on its own once its conditions hold${p.approveToMerge ? ", or on a maintainer's approval" : ""}`
+    : p.mode === "shadow" ? `the gate only records; ${human}` : human;
+  return { mode: p.mode, label: `${p.class || "no class"} · ${p.mode}`, gloss };
+}
+
 function headline(p: Policy): string {
   return p.gateOff ? "Merge policy · gate off" : `Merge policy · ${p.class || "no class"} · ${p.mode}`;
 }

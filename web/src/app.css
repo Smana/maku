@@ -87,6 +87,10 @@
   /* The page header: the card's colour in Day. */
   --brand-header: #fdfdff;
   --brand-header-foreground: #12163a;
+  /* The Now band's tint costs Day's pink and green their 4.5:1 (Derived-Token Rule): Stop, a spent
+     budget and a live merge badge on the band take these. Night keeps its bases. */
+  --band-destructive-text: #b02a64;
+  --band-success-text: #0f6e52;
 
   --placeholder: #545b85;
 
@@ -164,6 +168,8 @@
   /* The page header: the page's colour in Night. */
   --brand-header: #0d1330;
   --brand-header-foreground: #eef0fa;
+  --band-destructive-text: #ff6fb5;
+  --band-success-text: #3ddc97;
 
   --placeholder: #a9b1d6;
 
@@ -191,9 +197,9 @@ h1, h2, h3, h4 { text-wrap: balance; font-family: var(--font-display); font-weig
 /* Section headings: 16 px bold; metadata labels stay labels, never headings. */
 h2, h3, h4 { font-size: var(--text-body); line-height: 1.4; font-weight: 700; }
 strong, b { font-weight: 700; }
-/* Long prose reads lighter at 400: message bodies, handoff summaries and the notes. Pinned at 400
+/* Long prose reads lighter at 400: message bodies and handoff summaries. Pinned at 400
    so a parent that sets 500 (a name, a chip) never thickens them. */
-.bubble .md, .handoff > .md, .notes { font-weight: 400; }
+.bubble .md, .handoff > .md { font-weight: 400; }
 /* Code, commands and tool I/O are monospace at 14 px; IDs, timestamps and counters at 13 px
    with tabular numerals. Prose, bubbles and cards stay in the sans. */
 .t-cmd, .t-command, .approval-command, pre, code { font: var(--text-small)/var(--leading-small) var(--font-mono); }
@@ -205,6 +211,18 @@ time, .t-time, .step-dur, .replay-progress, .t-prompt {
 .dur { white-space: nowrap; }
 p, li, figcaption { text-wrap: pretty; }
 button, a, select, input, summary { touch-action: manipulation; }
+/* Folds (DESIGN.md): every <details> on every page opens from one marker, a chevron drawn in the
+   placeholder ink (two 1.5 px strokes, the icons' weight), pointing at the text while closed and
+   turned down by a transform when open; the turn moves only where motion is welcome. No glyph, no
+   native triangle. A flex summary's gap spaces it; a text one, its margin. */
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin: 0 8px 0 2px; vertical-align: .18em;
+  border: solid var(--placeholder); border-width: 0 1.5px 1.5px 0; rotate: -45deg;
+}
+details[open] > summary::before { rotate: 45deg; }
+:is(.brief-summary, .tool summary, .step-calls > summary, .run-setup > summary)::before { margin: 0 0 0 2px; align-self: center; }
 [id], section.needs, .class-card, .binding-card, .approval, [tabindex="-1"] {
   scroll-margin-top: calc(var(--header-h, 72px) + 16px);
 }
@@ -222,7 +240,7 @@ button, a, select, input, summary { touch-action: manipulation; }
 /* The eyebrow: a label that names a column, a section or a fact, never a sentence or a heading's
    kicker. The rules below keep each one's colour. The settings dt keeps the body's leading, so it
    sits on its value's line. */
-.rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .next-label, .now-lead, .brief-kind, .t-sec,
+.rooms th, .page-header .fact-label, .policy-header dt, .workflow-label, .brief-kind, .t-sec,
 .controls h2, .controls .group-room > summary, .controls .group-label, .shots-head {
   font: 500 var(--text-eyebrow)/var(--leading-eyebrow) var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em;
 }
@@ -308,8 +326,8 @@ button.steer-now { min-width: 7rem; padding: 0 14px; font-weight: 700; border-ra
 .composer-row .keys { margin-left: auto; }
 /* Where a message goes (P5): a segmented radio group. The radios stay real inputs, for
    the keyboard and assistive tech; the checked one's label is the raised segment. */
-fieldset.delivery { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
-fieldset.delivery > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+fieldset.delivery, fieldset.view-toggle { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
+fieldset.delivery > legend, fieldset.view-toggle > legend, .view-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .seg { position: relative; display: flex; }
 /* The radio is the target: 6 px taller than its pill on each side (8 px on a phone), inside
    the composer's 8 px gaps; the segments' 2 px gap stays theirs. */
@@ -398,7 +416,8 @@ button:hover { box-shadow: var(--shadow-border-hover); }
    welcome. The buttons drawn as a line of text underline instead: a shrinking sentence reads
    as a glitch. */
 @media (prefers-reduced-motion: no-preference) {
-  button:active:not(:disabled, .now-link, .clip-toggle, .t-more) { scale: .96; }
+  button:active:not(:disabled, [aria-disabled="true"], .now-link, .clip-toggle, .t-more) { scale: .96; }
+  summary::before { transition: rotate 150ms ease-out; }
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
 /* The acts a reader comes to do get a full target: Send, approve, deny. */
@@ -406,46 +425,57 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .icon { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
 /* The small standalone controls reach --hit through a centred ::after: it only grows, never
    shrinks a control already larger. Each has 8 px or more of inert space around it. */
-.theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary, .notes details > summary { position: relative; }
-.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after, .notes details > summary::after {
+.theme-toggle, .fork-here, .clip-toggle, .t-more, .cli-setup > summary { position: relative; }
+.theme-toggle::after, .fork-here::after, .clip-toggle::after, .t-more::after, .cli-setup > summary::after {
   content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2);
 }
 /* The muted fold toggles darken on hover: a colour, the cheapest cue for a frequent act. */
-.session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary {
+.session > summary, .cli-setup > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary {
   transition-property: color; transition-duration: 150ms; transition-timing-function: ease-out;
 }
-.session > summary:hover, .cli-setup > summary:hover, .notes details > summary:hover, .fold > summary:hover, .step-calls > summary:hover, .controls .advanced > summary:hover, .approval-json > summary:hover { color: var(--foreground); }
+.session > summary:hover, .cli-setup > summary:hover, .fold > summary:hover, .step-calls > summary:hover, .controls .advanced > summary:hover, .approval-json > summary:hover { color: var(--foreground); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
 .page-header button { background: transparent; color: var(--brand-header-foreground); }
 
 /* The title strip (strip.ts): rows of the header, on the brand header, so every chip and link
-   takes the header's text token rather than the card's. */
-.strip { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-/* The room's h1: display size at the headings' 700, tracked in as display type is. */
-.strip-title { font-size: var(--text-display); line-height: var(--leading-display); margin: 0; letter-spacing: -0.02em; }
+   takes the header's text token rather than the card's. 12 px between its parts; the breadcrumb
+   sits tight on the title it names. */
+.strip { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+/* Above a phone the strip spans the header's middle and actions columns, a subgrid: the breadcrumb
+   and title keep the middle beside the nav, and the band and the rows under it take the whole width
+   under it, the same at every state. The nav paints over the strip's empty corner. */
+@media (min-width: 641px) {
+  .page-header > .strip { grid-column: 2 / -1; grid-row: 1; grid-template-columns: subgrid; }
+  .page-header > .strip > * { grid-column: 1 / -1; }
+  .page-header > .strip > .strip-head { grid-column: 1; }
+  .page-header:has(> .strip) > .header-actions { grid-column: 3; grid-row: 1; position: relative; z-index: 1; }
+}
+/* The breadcrumb over the title: project › repository › issue, receding at 68 %. The separator is
+   generated, with empty alt text, so a screen reader reads the links alone. */
+.strip-crumbs ol {
+  display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; padding: 0; list-style: none;
+  font-size: var(--text-small); line-height: var(--leading-small); color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header));
+}
+.strip-crumbs li { display: inline-flex; gap: 8px; min-width: 0; }
+.strip-crumbs li + li::before { content: "›" / ""; }
+.page-header .strip-crumbs a {
+  position: relative; color: inherit; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--brand-header-foreground) 40%, var(--brand-header));
+}
+.page-header .strip-crumbs a:hover { color: var(--brand-header-foreground); text-decoration-color: currentColor; }
+.page-header .strip-crumbs a::after { content: ""; position: absolute; inset: -5px -2px; }
+/* The room's h1: the Heading size at the headings' 700, one line cut with an ellipsis (the whole
+   title is its title= and the page's <title>). The Now band, not the title, is the loudest block.
+   4 px of padding, taken back by the margin, let the link's focus ring clear the ellipsis's clip. */
+.strip-title {
+  font-size: var(--text-heading); line-height: var(--leading-heading); margin: -4px; padding: 4px; letter-spacing: -0.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 /* The title links its issue: underlined on hover only, a heading first. */
 .page-header .strip-title a { text-decoration: none; }
 .page-header .strip-title a:hover, .page-header .strip-title a:focus-visible { text-decoration: underline; }
-/* The facts in two tiers (strip.ts): tier 1, what a glance needs (the phase, the run's persona and
-   age, Needs you), over tier 2, the rest. Both wrap: nothing in the header scrolls sideways. */
-.strip-chips { display: grid; gap: 6px; justify-items: start; font-variant-numeric: tabular-nums; }
-.strip-tier1 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
-.strip-tier1:empty { display: none; }
-.strip-tier2 { display: flex; flex-wrap: wrap; gap: 6px 32px; align-items: center; }
-/* Tier 2 folds behind Details on a phone. Above 640 px strip.ts opens it (matchMedia) and the
-   toggle goes. */
-.strip-details > summary { cursor: pointer; width: fit-content; font-size: var(--text-small); line-height: var(--leading-small); color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.strip-details > summary:hover { color: var(--brand-header-foreground); }
-.strip-details[open] > summary { margin-bottom: 6px; }
-@media (min-width: 641px) {
-  .strip-details > summary { display: none; }
-}
-/* Tier 2's facts in four clusters (strip.ts's group): the run, its cost, its links, who and what
-   may reach it. Proximity alone groups them, 12 px inside a cluster and 32 px between: a divider
-   would lead every wrapped line. */
-.fact-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 /* A chip's link and the Needs-you pill grow to their half of the 6 px row gap: a full --hit
    would cover the next row's chips. */
 .page-header .chip a { position: relative; }
@@ -453,25 +483,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* On a touch screen the link's target reaches 44 px: the row gap grows to 24 px so the taller
    targets of two wrapped rows (19 px link + 2 x 12.5 px) do not overlap. */
 @media (pointer: coarse) {
-  .strip-tier1, .strip-tier2 { row-gap: 24px; }
   .page-header .chip a::after { inset: calc((100% - 44px) / 2) -4px; }
 }
 .page-header .needs-pill { position: relative; }
 .page-header .needs-pill::after { content: ""; position: absolute; inset: -3px 0; }
-/* The facts read as one line of text, not a row of buttons: no outline, a middle dot between
-   them; the links among them stay underlined. */
-/* Hierarchy by strength: a fact's value at the header's full ink, its name, the run's id, model and
-   effort, and the separators at 68%, so the eye lands on the values. The run's role leads at 700. */
+/* The band's facts read as text, not a row of buttons: no outline. Hierarchy by strength: a
+   fact's value at the header's full ink, its name at 68%, so the eye lands on the values. */
 .page-header .chip { color: var(--brand-header-foreground); background: transparent; border-color: transparent; padding: 0; font-size: var(--text-small); }
-.page-header .fact-label, .page-header .chip-run > :not(.run-role), .page-header .chip-run-detail { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.page-header .run-role { font-weight: 700; }
-.page-header .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+.page-header .fact-label { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .chip[title] { cursor: help; }
-/* The budget is quiet until it matters: amber from 80 %, red once spent. */
-.page-header .chip-budget[data-level="warn"] { color: var(--warning); font-weight: 700; }
+/* The budget is quiet until it matters: amber from 80 %, red once spent, whichever of the dollars
+   and the tokens is nearer its limit. */
+.page-header .chip-budget[data-level="warn"] { color: var(--warning-foreground); font-weight: 700; }
 .page-header .chip-budget[data-level="warn"] .meter-bar::after { background: var(--warning); }
-.page-header .chip-budget[data-level="over"] { color: var(--destructive-text); font-weight: 700; }
+.page-header .chip-budget[data-level="over"] { color: var(--band-destructive-text); font-weight: 700; }
 .page-header .chip-budget[data-level="over"] .meter-bar::after { background: var(--destructive); }
+.page-header .budget-figures { font-variant-numeric: tabular-nums; }
+.page-header .chip-budget:not([data-level]) .budget-stop { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header a { color: var(--brand-header-foreground); text-decoration: underline; }
 /* The facts' links underline in a quieter line, full ink on hover: four links on one row read as
    links without striping it. */
@@ -488,54 +516,98 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .waiting, .closed { font-size: var(--text-small); color: var(--brand-header-foreground); opacity: .9; }
 .strip-head { display: grid; gap: 4px; min-width: 0; }
 .strip-tail:empty { display: none; }
-/* What comes next: one box under the title, the most actionable lines on the page. */
-.strip-next {
-  display: grid; gap: 2px; padding: 8px 12px; border-radius: 8px; width: fit-content; max-width: 100%;
-  background: color-mix(in srgb, var(--brand-header-foreground) 6%, transparent);
-}
-.strip-next .waiting { opacity: 1; font-weight: 700; } /* the emphasis is the weight, not a stripe */
-.next-label { color: var(--brand-header-foreground); opacity: .7; }
+/* What comes next: inside the Now band, the most actionable lines on the page. Who acts and what
+   at the body size in bold (with no run on, the band's lead); why after it, quieter. The emphasis
+   is the weight, not a stripe or a box: the band is the box. */
+.strip-next { display: grid; gap: 4px; min-width: 0; }
+.strip-next .waiting { opacity: 1; font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.next-why { display: block; font-size: var(--text-small); line-height: var(--leading-small); font-weight: 400; }
+.next-why, .strip-next .next-commands > summary { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
+.strip-next .next-commands { font-size: var(--text-small); font-weight: 400; }
 .page-header .waiting code {
-  padding: .1em .35em; border-radius: 4px;
+  padding: .1em .35em; border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
-.page-header .copy-code { font-size: var(--text-small); padding: 0 6px; margin-left: 4px; border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 30%, transparent); border-radius: 4px; }
-/* The Now line: a button that reads as a line of text, so it takes the reader to the row. */
-.strip-now { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: var(--text-small); color: var(--brand-header-foreground); font-variant-numeric: tabular-nums; }
+.page-header .copy-code { font-size: var(--text-small); padding: 0 6px; margin-left: 4px; border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 30%, transparent); border-radius: var(--radius-control); }
+/* The Now band (strip.ts): the status and what the agent does now, then the facts that decide an
+   intervention (budget, merge mode, Needs you, Stop). The loudest block on the page: a panel tinted
+   in the status's tone (--tone, 14 % over the header), its edge at 60 %, the words at full ink. */
+.strip-band {
+  --tone: var(--muted-foreground);
+  --band-bg: color-mix(in srgb, var(--tone) 14%, var(--brand-header));
+  display: grid; gap: 8px; min-width: 0; padding: 12px 16px; border-radius: var(--radius-md);
+  background: var(--band-bg); border: 1px solid color-mix(in srgb, var(--tone) 60%, var(--brand-header));
+}
+.strip-band[data-kind="running"] { --tone: var(--primary); }
+.strip-band[data-kind="waiting-you"], .strip-band[data-kind="waiting-other"], .strip-band[data-kind="waiting-pr"], .strip-band[data-kind="waiting"] { --tone: var(--warning-border); }
+.strip-band[data-kind="done"] { --tone: var(--success); }
+.strip-band[data-kind="failed"] { --tone: var(--destructive); }
+.band-main { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; min-width: 0; }
+.band-quiet { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); font-weight: 500; }
+.band-quiet:empty { display: none; }
+/* Needs you and Stop always end the facts row, at its right; the facts wrap inside their own box
+   first, and the row itself wraps only on a phone. */
+.band-facts { display: flex; flex-wrap: nowrap; gap: 8px 24px; align-items: center; min-width: 0; }
+.band-info { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; min-width: 0; flex: 1 1 auto; }
+/* The band's two facts wrap inside themselves on a narrow screen, never past the band's edge. */
+.page-header .band-info .chip { white-space: normal; }
+.band-info:empty { display: none; }
+.band-acts, .band-stop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.band-acts { margin-left: auto; flex: none; }
+/* The merge mode: a mode badge in its state's border and colour (Chips), the gloss after it. */
+.page-header .chip-merge .merge-mode {
+  padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill); font-weight: 500;
+  color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header));
+}
+.page-header .chip-merge[data-mode="live"] .merge-mode { color: var(--band-success-text); }
+.strip-band button.destructive { color: var(--band-destructive-text); }
+.page-header .chip-merge[data-mode="shadow"] .merge-mode { color: var(--link); }
+/* The Now line: a button that reads as a line of text, so it takes the reader to the row. The
+   agent's sentence at the body size in bold; the call beside it in mono, the status and age after,
+   both receding. Each part keeps to one line, cut with an ellipsis; a part too long for the band
+   takes a line of its own. */
+.strip-now { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; flex: 1 1 24rem; min-width: 0; font-size: var(--text-small); color: var(--brand-header-foreground); font-variant-numeric: tabular-nums; }
+.strip-now > .now { min-width: 0; max-width: 100%; }
 .page-header .now-link {
-  border: 0; padding: 0; text-align: left; font-size: var(--text-small); overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; max-width: 100%;
+  border: 0; padding: 0; text-align: left; font-size: var(--text-small);
   color: var(--brand-header-foreground); background: transparent;
 }
 .page-header .now-link:hover { box-shadow: none; text-decoration: underline; }
-/* The Now line leads with a label in the NEXT box's voice; what runs reads first, the status and
-   age recede. */
-.now-lead { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
-.now-meta { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
+.now-text, .now-call { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-text { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; }
+.now-text.now-text-call { font: 500 var(--text-small)/var(--leading-small) var(--font-mono); }
+.page-header .now-call { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+/* The lead ("Last:", no run) and the meta recede to the names' 68 %. */
+.now-lead, .now-call, .now-meta { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .page-header .now-link { position: relative; }
 .page-header .now-link::after { content: ""; position: absolute; inset: min(0px, (100% - var(--hit)) / 2) 0; }
 .now-hint { font-style: italic; }
+/* No run on: the last activity follows what comes next as one quiet line that wraps as text. */
+.strip-band[data-run="off"] .now-link { display: block; }
+.strip-band[data-run="off"] .now-link > * { white-space: normal; }
+.strip-band[data-run="off"] .now-text { font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
 .page-header .needs-pill {
-  background: var(--warning); color: var(--warning-solid-foreground);
+  min-height: 32px; background: var(--warning); color: var(--warning-solid-foreground);
   border: 0; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: var(--text-small);
 }
 .theme-toggle { font-size: var(--text-small); }
-/* On a phone the strip stays short, so the conversation starts on the first screen: tier 1
-   wraps, tier 2 folds behind Details, and the title, the waiting lines and the Now line clamp at
-   two lines. The desktop strip is untouched: nothing here applies above 640px. */
+/* On a phone the strip stays short, so the conversation starts on the first screen: the title,
+   the waiting lines and the Now line clamp at two lines. The desktop strip is untouched: nothing
+   here applies above 640px. */
 @media (max-width: 640px) {
   .page-header .needs-pill::after { inset: -8px 0; }
-  .page-header .strip-tier2 { column-gap: 20px; }
-  /* The toggle is the target: 20 px of line and 24 px of padding make the 44, the margin taking
-     the padding back from the row. */
-  .strip-details > summary { padding-block: 12px; margin-block: -12px; }
-  .strip-details[open] > summary { margin-bottom: -6px; }
   .strip-title { font-size: var(--text-heading); line-height: var(--leading-heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .page-header .waiting { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* What comes next and why, two lines each: a clamp over the whole line would cut the why. */
+  .page-header .next-what, .page-header .next-why { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The clamp's overflow clips an ::after: the button's own box grows instead, the margin
      taking the 24 px back: 20 px of line and 24 px of padding is the 44. The clamp hides lines
      past the second only by clipping at the padding box, so a third line used to show in the
      bottom padding: a mask (it never changes hit-testing, unlike clip-path) paints everything
      but that padding. */
+  /* The Now line's parts run on as one text, clamped with the button. */
+  .page-header .now-link > * { display: inline; white-space: normal; }
+  .page-header .band-facts { flex-wrap: wrap; }
   .page-header .now-link {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-block: 12px; margin-block: -12px;
     -webkit-mask: linear-gradient(#000, #000) top / 100% calc(100% - 12px) no-repeat;
@@ -551,7 +623,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .bubble {
   --bubble-bg: var(--card);
   background: var(--bubble-bg); color: var(--card-foreground);
-  border-radius: 4px var(--radius-card) var(--radius-card) var(--radius-card); padding: 8px 14px;
+  border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-card); padding: 8px 14px;
   box-shadow: var(--shadow-border);
 }
 .from-human .bubble { --bubble-bg: color-mix(in srgb, var(--primary) 10%, var(--card)); }
@@ -575,15 +647,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .bubble .md > :first-child { margin-top: 0; } .bubble .md > :last-child { margin-bottom: 0; }
 /* A brief (chat.ts's briefKind): folded to its kind and first line on the bubble's own surface,
    the full text under it in the DOM, so copy and find-in-page still reach it. */
-.brief { border-radius: 4px var(--radius-card) var(--radius-card) var(--radius-card); box-shadow: var(--shadow-border); background: var(--muted); }
+.brief { border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-card); box-shadow: var(--shadow-border); background: var(--muted); }
 .from-agent .brief { background: var(--card); }
 .brief-summary {
   display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 8px 14px; cursor: pointer; list-style: none;
   font-size: var(--text-small); color: var(--card-foreground); border-radius: inherit;
 }
-.brief-summary::-webkit-details-marker { display: none; }
-.brief-summary::before { content: "▸"; color: var(--placeholder); }
-.brief[open] > .brief-summary::before { content: "▾"; }
 .brief-kind { color: var(--muted-foreground); }
 .brief-purpose { flex: 1 1 20ch; min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
 .brief-toggle { font-size: var(--text-small); font-weight: 700; color: var(--link); white-space: nowrap; }
@@ -599,9 +668,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border: 1px solid var(--border); border-radius: var(--radius-md); margin: 6px 0; max-width: var(--log-w);
 }
 .tool summary { display: flex; gap: 8px; align-items: center; padding: 6px 10px; cursor: pointer; list-style: none; flex-wrap: wrap; border-radius: calc(var(--radius-md) - 1px); }
-.tool summary::before { content: "▸"; color: var(--placeholder); }
-.tool[open] summary::before { content: "▾"; }
-.tool summary::-webkit-details-marker { display: none; }
 .tool[open] > summary { border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; } /* its bottom meets the body's rule */
 /* A call that failed or was refused tones its own 1 px border; its t-status word says which. */
 .tool.st-error { border-color: var(--destructive); }
@@ -614,8 +680,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .t-status.st-running { color: var(--link); }
 .t-status.st-rejected { color: var(--warning-foreground); }
 .t-status.st-error { color: var(--destructive-text); }
+/* The live tail (chat.ts liveTail): the transcript's last line while an agent runs, in the log's
+   measure: who, the call it runs, for how long. One line, cut with an ellipsis. */
+.live-tail {
+  max-width: var(--log-w); margin: 8px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--text-small); line-height: var(--leading-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums;
+}
+.live-tail:empty { display: none; }
+.live-tail-icon { display: inline-flex; vertical-align: -3px; margin-right: 8px; color: var(--link); }
+.live-tail[data-pulse="off"] .live-tail-icon { color: var(--muted-foreground); }
+.live-tail-who { font-weight: 700; color: var(--foreground); }
+.live-tail-call { font: var(--text-small)/var(--leading-small) var(--font-mono); color: var(--foreground); }
 @media (prefers-reduced-motion: no-preference) {
   .icon-spinner { animation: spin 1s linear infinite; }
+  /* A spinner turns only while the room is alive (liveness.ts): the live tail's, and a running
+     call's row once the room body says the pulse is off. */
+  .live-tail:not([data-pulse="on"]) .icon-spinner, .room-body[data-pulse="off"] .icon-spinner { animation: none; }
   @keyframes spin { to { rotate: 360deg; } }
 }
 .t-cmd { min-width: 0; flex: 1 1 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -667,12 +747,73 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* U7: a run of plumbing rows reads as one "· N changes" line, open on click. */
 .fold { color: var(--muted-foreground); font-size: var(--text-small); margin: 6px 0; max-width: var(--log-w); }
 .fold > summary { cursor: pointer; list-style: none; }
-.fold > summary::-webkit-details-marker { display: none; }
-/* The fold's marker is the step folds' (▸, ▾ open), drawn here, so its line never starts with a stray dot. */
-.fold > summary::before { content: "▸"; color: var(--placeholder); margin-right: 6px; }
-.fold[open] > summary::before { content: "▾"; }
 .fold-body { padding-left: 14px; }
-.notes details > summary, .fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
+.fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
+/* The transcript's view (transcript-view.ts): the segmented control at its top, the e that toggles
+   it beside, quiet. Narrative leaves out the boilerplate (the harness's start note, the skills
+   pin), the plumbing rows and their "N changes" folds, and a step of plumbing alone; a message
+   that continues the same actor's run of messages keeps its head for assistive tech only.
+   Activity shows every row and every head, each with its time. */
+.transcript-view { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 0; }
+.view-key {
+  font: var(--text-small)/var(--leading-small) var(--font-mono); color: var(--muted-foreground);
+  padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-control);
+}
+/* Follow (follow.ts): a toggle beside the view's, drawn as the view's segment: raised and bold with
+   a check while it follows, flat and muted while it does not. Its hit area reaches --hit. */
+.follow-toggle {
+  position: relative; display: inline-flex; gap: 6px; align-items: center; min-height: 0;
+  padding: 2px 4px 2px 10px; border: 0; border-radius: var(--radius-row); background: var(--muted);
+  font-size: var(--text-small); color: var(--muted-foreground);
+}
+.follow-toggle::after { content: ""; position: absolute; inset: -6px 0; }
+.follow-toggle[aria-pressed="true"] { background: var(--card); color: var(--foreground); font-weight: 700; box-shadow: var(--shadow-border); }
+.follow-toggle[aria-pressed="true"]::before {
+  /* The check: a drawn mark, so "on" is a mark as well as a tone. */
+  content: ""; flex: none; width: 8px; height: 4px; margin: 0 1px 3px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; rotate: -45deg;
+}
+.follow-toggle .view-key { font-weight: 400; }
+/* The shortcuts (shortcuts.ts): a quiet button at the row's end opens the list, a native modal
+   dialog in the card's dress; Esc and its Close button shut it. */
+.keys-button {
+  position: relative; margin-left: auto; display: inline-flex; gap: 6px; align-items: center; min-height: 0;
+  padding: 2px 4px 2px 8px; border-color: transparent; background: transparent; font-size: var(--text-small); color: var(--muted-foreground);
+}
+.keys-button::after { content: ""; position: absolute; inset: -6px 0; }
+.keys-button:hover { color: var(--foreground); }
+.keys-help {
+  max-width: min(28rem, calc(100vw - 32px)); padding: var(--space-4) var(--space-6); box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--card-foreground);
+}
+.keys-help::backdrop { background: color-mix(in srgb, var(--background) 55%, transparent); }
+.keys-help h2 { margin: 0 0 var(--space-3); font-size: var(--text-heading); line-height: var(--leading-heading); }
+.keys-list { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-3); align-items: baseline; margin: 0; }
+.keys-list dd { margin: 0; }
+.keys-list kbd {
+  display: inline-block; min-width: 1.5em; text-align: center; font: var(--text-small)/var(--leading-small) var(--font-mono);
+  padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-control);
+}
+.keys-note { margin: var(--space-3) 0; color: var(--muted-foreground); font-size: var(--text-small); }
+.keys-help form { display: flex; justify-content: flex-end; margin: 0; }
+.keys-help form button { min-height: var(--hit); padding: 0 var(--space-4); }
+/* The "N new below" chip: a zero-height sticky dock, the room body's last child in the transcript's
+   column, held above the dock, so it floats over the rows without moving them. */
+.follow-dock {
+  position: sticky; bottom: calc(var(--dock-h, 0px) + 12px); z-index: 3; height: 0;
+  display: flex; justify-content: center; pointer-events: none;
+}
+.follow-chip {
+  pointer-events: auto; translate: 0 -100%; display: inline-flex; gap: 6px; align-items: center;
+  min-height: var(--hit); padding: 0 16px; border-radius: var(--radius-pill); border-color: var(--primary);
+  background: var(--primary); color: var(--primary-foreground); font-size: var(--text-small); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.follow-chip-icon { rotate: 90deg; }
+[data-view="narrative"] :is([data-boring], [data-plumbing], .fold, .step-calls[data-quiet]) { display: none; }
+[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head > :is(.actor-glyph, .who, time) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head:not(:has(.chip)) { margin-bottom: 0; }
 /* A step (P1): an agent's message, then its calls behind one line, on a rail under it. */
 .step { margin: 12px 0; max-width: var(--log-w); }
 .step > .msg, .step > .row > .msg { margin: 0; }
@@ -682,26 +823,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; list-style: none;
   font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground);
 }
-.step-calls > summary::-webkit-details-marker { display: none; }
-.step-calls > summary::before { content: "▸"; color: var(--placeholder); }
-.step-calls[open] > summary::before { content: "▾"; }
 .step-exc { color: var(--warning-foreground); font-weight: 700; }
 .step-sep { color: var(--placeholder); }
-.step-dur { margin-left: auto; color: var(--placeholder); }
+.step-dur { color: var(--placeholder); } /* beside the line, never at the far edge: the separator before it would dangle */
 /* Inside a step a call is a line, not a card: the rail groups them. */
 .step-body > .tool { background: transparent; border-color: transparent; box-shadow: none; margin: 0; }
 .step-body > .tool > summary:hover { background: color-mix(in srgb, var(--card) 70%, transparent); }
 .step-body > .tool[open] { background: var(--card); border: 1px solid var(--border); margin: 4px 0; }
 .step-body > .fold { margin: 2px 0 2px 10px; }
 .step-body .mark { max-width: none; } /* its time aligns with the call lines' */
-/* An actor's colour, keyed on its id: decoration beside the name, which carries the meaning. */
-.swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: -2px; flex: none; align-self: center; }
-.swatch-0 { background: var(--primary); }
-.swatch-1 { background: var(--accent); }
-.swatch-2 { background: var(--warning); }
-.swatch-3 { background: var(--destructive); }
-.swatch-4 { background: var(--link); }
-.swatch-5 { background: var(--muted-foreground); }
+/* An actor's mark: its role's glyph (the rail's), in muted ink beside the name, which carries the
+   meaning. Never a colour: on this page colour means state. */
+.actor-glyph { flex: none; width: 16px; height: 16px; align-self: center; color: var(--muted-foreground); }
+.actor-glyph path { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
 .other { max-width: var(--log-w); color: var(--muted-foreground); }
 .other summary { cursor: pointer; }
 
@@ -715,7 +849,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
    browser's 2em poster, and inline code reads as code inside the prose. */
 .md h1 { font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; margin: .9em 0 .3em; }
 .md :is(h2, h3, h4, h5, h6) { font-size: var(--text-body); line-height: 1.4; font-weight: 700; margin: .9em 0 .3em; }
-.md :not(pre) > code { font-size: var(--text-small); padding: .1em .35em; border-radius: 4px; background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.md :not(pre) > code { font-size: var(--text-small); padding: .1em .35em; border-radius: var(--radius-control); background: color-mix(in srgb, var(--foreground) 7%, transparent); }
 .md pre { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .status-error, .status-rejected { color: var(--destructive); }
 /* An audit note, not an alarm: the warning foreground reads on both schemes. */
@@ -872,7 +1006,7 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .cli-code { background: var(--muted); border-radius: var(--radius-row); padding: 4px; }
 .cli-code pre { margin: 0; padding: 8px 8px 8px 10px; white-space: pre-wrap; overflow-wrap: break-word; max-height: none; overflow: visible; color: var(--foreground); }
 .cli-copy { float: right; min-height: var(--hit); min-width: 84px; margin: 0 0 4px 8px; padding: 0 12px; font-size: var(--text-small); border-radius: 6px; }
-.cli-live, .run-status-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sr-only, .cli-live, .run-status-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) {
   .cli-card { padding: 12px; }
   .cli-step { grid-template-columns: minmax(0, 1fr); }
@@ -885,15 +1019,11 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 .new-room .hint { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-small); }
 .gone { padding: 16px; }
 
-/* Room page lead: the notes. Wraps at phone width, never scrolls sideways. */
+/* Room page lead: the summary's error line alone (the run's setup is the rail's). Wraps at phone
+   width, never scrolls sideways. */
 .summary { padding: 8px 16px; display: grid; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
 .summary-error { color: var(--destructive); margin: 0; }
 .summary .hint { color: var(--muted-foreground); font-size: var(--text-small); }
-.notes { overflow-wrap: anywhere; }
-.notes .note-latest { margin: 0; }
-.notes .note-latest .hint { margin-left: 8px; }
-.notes details > summary { cursor: pointer; color: var(--muted-foreground); font-size: var(--text-small); }
-.notes ul { margin: 4px 0 0; padding-left: 18px; }
 .policy { overflow-wrap: anywhere; font-size: var(--text-small); }
 .policy > summary { cursor: pointer; color: var(--muted-foreground); }
 .policy p { margin: 4px 0 0; }
@@ -921,7 +1051,8 @@ button.deny:hover { background: color-mix(in srgb, var(--destructive) 10%, trans
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sk-msg, .icon-spinner, .rail-node[data-state="live"] > .rail-button,
+  .sk-msg, .icon-spinner, .rail-node[data-state="live"] > .rail-button::after,
+  .run-status-icon::after, .now-text::after,
   .rail-node.enter, .rail-stroke.draw, .rail-judge.tick, .rail-milestone.fill::before,
   .rail .arrive, .shot-viewer[open] {
     animation: none;
@@ -1066,19 +1197,40 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
    full ink, so the tint is never the only cue. */
 .run-status {
   --tone: var(--muted-foreground);
-  display: flex; gap: 8px; align-items: baseline; justify-self: start; max-width: 100%; box-sizing: border-box;
-  font-size: var(--text-body); line-height: 1.4; font-weight: 700; font-variant-numeric: tabular-nums;
-  padding: 3px 14px 3px 10px; border-radius: 999px;
-  background: color-mix(in srgb, var(--tone) 14%, var(--brand-header));
+  display: flex; gap: 8px; align-items: baseline; max-width: 100%; box-sizing: border-box;
+  font-size: var(--text-body); line-height: var(--leading-body); font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .run-status[hidden] { display: none; }
 .run-status[data-kind="running"] { --tone: var(--primary); }
 .run-status[data-kind="waiting-you"], .run-status[data-kind="waiting-other"], .run-status[data-kind="waiting-pr"], .run-status[data-kind="waiting"] { --tone: var(--warning-border); }
 .run-status[data-kind="finished"], .run-status[data-kind="done"] { --tone: var(--success); }
 .run-status[data-kind="failed"] { --tone: var(--destructive); }
-.run-status-icon { flex: none; align-self: center; display: inline-flex; color: var(--tone); }
+.run-status-icon { position: relative; flex: none; align-self: center; display: inline-flex; color: var(--tone); }
 .run-status-icon .icon, .row-status-icon .icon { display: block; }
 .icon-dot { fill: currentColor; }
+/* The working animation (DESIGN.md, Motion), only while the band's data-pulse is on (liveness.ts:
+   the socket live, an agent running, an event within 2 min): a sonar ring leaves the running dot,
+   and a sheen crosses the Now sentence. Transform and opacity only. Under reduce, or once the room
+   is quiet, the dot stands still and only the ages tick. */
+@media (prefers-reduced-motion: no-preference) {
+  .strip-band[data-pulse="on"] .run-status[data-kind="running"] .run-status-icon::after {
+    content: ""; position: absolute; inset: 4.5px; border: 1.5px solid currentColor; border-radius: 50%;
+    pointer-events: none; animation: sonar 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  @keyframes sonar { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
+  @keyframes now-sheen { 0%, 30% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+}
+/* The sheen: a band of the panel's own colour, 40 % of the line wide, slides across the Now
+   sentence by transform and fades the letters it passes. The one gradient besides the aurora
+   (One-Gradient Rule), on this one line; above 640 px only, where the sentence is one clipped line. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 641px) {
+  .strip-band[data-pulse="on"] .now-text { position: relative; }
+  .strip-band[data-pulse="on"] .now-text::after {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; pointer-events: none;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--band-bg) 55%, transparent), transparent);
+    transform: translateX(-100%); animation: now-sheen 3.2s ease-in-out infinite;
+  }
+}
 
 /* The run rail (rail.ts): a node's lane colour comes from data-tone, a plan step's from
    data-state=ghost; role text never reaches a class. No node fades: a finished one's lane mutes
@@ -1095,12 +1247,14 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   font: inherit; color: var(--foreground); background: var(--card); cursor: pointer;
   border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: 6px;
 }
+.rail-node[data-state="live"] > .rail-button { position: relative; }
 .rail-button:hover { box-shadow: var(--shadow-border-hover); }
 .rail-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .rail-button[aria-current="true"] { border-color: var(--lane); }
 .rail-button[aria-pressed="true"] { background: var(--accent); color: var(--accent-foreground); }
 /* A ghost's button is disabled: it opts out of button:disabled's fade, as every node does. */
 .rail-node[data-state="ghost"] .rail-button { background: transparent; border-style: dashed; cursor: default; opacity: 1; }
+.rail-node[data-state="ghost"] .rail-button:hover { box-shadow: none; } /* focusable to be read, not a target */
 .rail-node[data-state="ghost"] .rail-persona { color: var(--muted-foreground); }
 .rail-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .rail-line .glyph { flex: none; width: 22px; height: 22px; color: var(--lane); }
@@ -1148,7 +1302,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-part-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .rail-part-run {
   --lane: var(--flow-writer); display: flex; gap: 6px; align-items: center;
-  padding: 2px 6px; border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: 4px; background: var(--card); color: var(--foreground);
+  padding: 2px 6px; border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: var(--radius-control); background: var(--card); color: var(--foreground);
 }
 .rail-part-run[data-tone="judge"] { --lane: var(--flow-judge); }
 .rail-part-run .glyph { flex: none; width: 16px; height: 16px; color: var(--lane); }
@@ -1164,6 +1318,41 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-milestone::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
 .rail-milestone[data-state="ghost"] { color: var(--flow-plan); }
 .rail-milestone[data-state="ghost"]::before { background: transparent; border: 1px dashed var(--flow-plan); }
+/* The step the task stands at (CI · waiting, maintainer review · waiting): full ink, its dot ringed in
+   the writer's lane. The merge step carries the merge mode as the band's chip words it, in the
+   same state colours. */
+.rail-milestone[data-state="now"] { color: var(--foreground); font-weight: 500; }
+.rail-milestone[data-state="now"]::before { background: var(--card); border: 2px solid var(--flow-writer); width: 6px; height: 6px; }
+.rail-merge-mode {
+  margin-left: 4px; padding: 0 8px; border: 1px solid currentColor; border-radius: var(--radius-pill);
+  font-weight: 500; color: var(--muted-foreground); white-space: nowrap;
+}
+.rail-merge-mode[data-mode="live"] { color: var(--success-text); }
+.rail-merge-mode[data-mode="shadow"] { color: var(--link); }
+/* Under the path (run-setup.ts): Evidence, the Run setup disclosure and the Links block, each set
+   off by a hairline and space, not a card: the rail is already the panel. */
+.rail-extras { display: grid; gap: 16px; margin-top: 16px; }
+.rail-extras:empty, .rail-setup[hidden] { display: none; }
+.rail-setup { display: grid; gap: 16px; }
+.setup-evidence:empty, .setup-workflow:empty, .setup-policy:empty, .setup-skills:empty, .setup-lessons:empty { display: none; }
+.run-setup, .rail-links { border-top: 1px solid var(--border); padding-top: 12px; }
+.run-setup > summary {
+  display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; cursor: pointer; list-style: none;
+  min-height: var(--hit); box-sizing: border-box; padding-block: 10px; margin-block: -10px;
+}
+.run-setup-label, .rail-head { font-size: var(--text-body); font-weight: 700; color: var(--foreground); margin: 0; }
+.run-setup-name { color: var(--muted-foreground); min-width: 0; overflow-wrap: anywhere; }
+.run-setup > summary:hover .run-setup-label { text-decoration: underline; text-underline-offset: 3px; }
+.run-setup-body { display: grid; gap: 16px; margin-top: 12px; }
+.run-setup .hint, .setup-gloss { color: var(--muted-foreground); }
+.run-setup .run-id { font: var(--text-small)/var(--leading-small) var(--font-mono); }
+/* The rail is 360 px: the setup's facts stack their name over the value once a name would crowd
+   it, and the skills' and lessons' boxes lose the card they wear in the transcript. */
+.rail .workflow-head { grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: 12px; } /* one label column for both grids */
+.rail .room-skills-run { padding: 0; border: 0; background: transparent; }
+.rail .room-skills-run + .room-skills-run { border-top: 1px solid var(--border); padding-top: 8px; }
+.rail-links ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.rail-links a { overflow-wrap: anywhere; }
 /* Fixed, placed by rail.ts beside its node: inside the rail's scroll box it was clipped (v0.40.0).
    Its height is capped to the room the window has; a longer card scrolls on its own. */
 .rail-card {
@@ -1183,13 +1372,19 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .rail-judge.tick { display: inline-block; animation: rail-tick 200ms ease-out; }
   .rail-milestone.fill::before { animation: rail-fill 300ms ease-out; }
   .rail .arrive { animation: rail-arrive 180ms ease-out; }
-  .rail-node[data-state="live"] > .rail-button { animation: rail-breathe 2.4s ease-in-out infinite; }
+  /* The live node breathes while the room is alive (room-body's data-pulse, liveness.ts): a 2 px
+     border on the button's ::after, the lane's colour at 45 %, whose opacity alone animates. A
+     stroke, not a box-shadow and not a halo (DESIGN.md, the No-Glow Rule). */
+  .room-body[data-pulse="on"] .rail-node[data-state="live"] > .rail-button::after {
+    content: ""; position: absolute; inset: -4px -4px -4px -6px; border: 2px solid color-mix(in srgb, var(--lane) 45%, transparent);
+    border-radius: var(--radius-card); pointer-events: none; opacity: 0; animation: rail-breathe 2.4s ease-in-out infinite;
+  }
   @keyframes rail-enter { from { opacity: 0; transform: scale(0.96); } }
   @keyframes rail-arrive { from { opacity: 0; transform: translateY(2px); } }
   @keyframes rail-draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
   @keyframes rail-tick { 50% { transform: scale(1.4); } }
   @keyframes rail-fill { from { transform: scale(0); } }
-  @keyframes rail-breathe { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 35%, transparent); } }
+  @keyframes rail-breathe { 50% { opacity: 1; } }
 }
 .rail-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 
@@ -1232,16 +1427,27 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .room-body.has-rail > .rail:not(.open) { display: none; }
 }
 @media (min-width: 1100px) {
-  /* The column takes the window's width and the rail sits at its right edge; the composer shares
-     the grid (the rail's 360 px, the same 32 px gap). Cards grow with the column (no --log-w
-     cap here), prose inside them keeps a readable measure. */
-  .room-body { --log-w: none; }
-  .page-dock { grid-template-columns: minmax(0, 1fr) 360px; column-gap: 32px; }
-  .room-body.has-rail { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 16px; align-items: start; padding-right: 16px; }
-  .bubble .md, .handoff > .md, .notes { max-width: 100ch; }
+  /* The transcript keeps a reading measure (--measure, about 104 characters) with the rail right
+   beside it, never at the window's far edge: on a wide screen the space left over is the page's
+   right margin, not 2000 px cards. Both start at the header's strip (--strip-x, room.ts measures
+   it), so the title, the band and the conversation share one left edge. The dock's composer takes
+   the transcript's measure, its notice and connection the rail's column. */
+  .room-body { --log-w: none; --measure: 104ch; padding-left: max(0px, var(--strip-x, 16px) - 16px); }
+  .room-body:not(.has-rail) > * { max-width: var(--measure); }
+  /* The header strip's title and Now band end where the rail does: they start at --strip-x, the
+     body's column is the measure from there (main's 16 px padding inside it), then the 16 px gap
+     taken back by the body's 16 px less of left padding, then the rail. Below about 1600 px the
+     body fills the window and the band keeps the header's full column; the nav stays at the right. */
+  .page-header > .strip { --measure: 104ch; }
+  .page-header > .strip > :is(.strip-head, .strip-band) { box-sizing: border-box; max-width: calc(var(--measure) + 360px); }
+  .page-dock {
+    --measure: 104ch; grid-template-columns: minmax(0, calc(var(--measure) - 32px)) 360px; column-gap: 32px;
+    justify-content: start; padding-left: var(--strip-x, 16px);
+  }
+  .room-body.has-rail { display: grid; grid-template-columns: minmax(0, var(--measure)) 360px; column-gap: 16px; justify-content: start; align-items: start; padding-right: 16px; }
   .room-body.has-rail > :not(.rail) { grid-column: 1; }
   .room-body.has-rail > .rail {
-    grid-column: 2; grid-row: 1 / span 6; position: sticky; top: var(--header-h, 0px);
+    grid-column: 2; grid-row: 1 / span 9; position: sticky; top: var(--header-h, 0px);
     /* border-box: the 8 px of padding is inside the height, or the rail's last 8 px sit under the dock. */
     box-sizing: border-box; padding: 8px 0;
     max-height: calc(100vh - var(--header-h, 0px) - var(--dock-h, 0px));
@@ -1993,6 +2199,10 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-actions, .room-lesson-actions, .remember-actions, .skill-actions, .room-skills-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lesson-actions button, .room-lesson-actions button, .lessons-teach-form button, .remember-actions button,
 .skill-actions button, .room-skills-actions button, .skill-stop-form button { min-height: var(--hit); }
+/* A secondary act (the rail's "Stop offering <skill>"): a ghost in muted ink, its hairline on hover,
+   never the band's pink Stop, which stops the task. */
+button.secondary { background: transparent; border-color: transparent; color: var(--muted-foreground); font-size: var(--text-small); }
+button.secondary:hover { color: var(--foreground); }
 /* A card's own gap sets its rhythm: no inherited heading or paragraph margins inside it (scoped
    under .settings so it outweighs .settings h2's 28 px). */
 .settings :is(.lessons-off, .lessons-empty, .skill-row) > * { margin: 0; }
@@ -2001,7 +2211,7 @@ a.mode-badge:hover { text-decoration: underline; }
 .lesson-example-code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
 .room-lessons { margin-top: 8px; }
 .room-lessons-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 4px; font-size: var(--text-small); }
-.room-lessons-title { font-weight: 700; color: var(--foreground); }
+.room-lessons-title { font: inherit; font-weight: 700; margin: 0; color: var(--foreground); } /* an h3 that reads as the line it was */
 .room-lessons-manage, .room-lessons-omitted, .decision-rule-link, .workflow-routine-link { font-size: var(--text-small); }
 .policy-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; font-size: var(--text-small); }
 .room-lessons-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }

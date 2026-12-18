@@ -1,33 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// The room page: the header, the reconnecting banner, the needs-you panel, the notes,
-// the chat and raw views, and the dock (the session's controls behind a toggle, the
-// composer, the connection), all fed by one RoomConnection.
+// The room page: the header, the reconnecting banner, the needs-you panel, the chat and raw
+// views with the rail beside them (the run's path, then its setup and links), and the dock (the
+// session's controls behind a toggle, the composer, the connection), all fed by one RoomConnection.
 
+import { transcriptLog } from "./announce";
 import { api, confirmCoordination, fetchEvents, fetchNeeds, recoverCoordination } from "./api";
 import { mountBrand } from "./brand";
-import { focusRow, rememberAction } from "./chat";
+import { focusRow, lastVisibleSeq, liveTail, rememberAction } from "./chat";
 import { RoomConnection, type Options, type RoomEvent, type Snapshot } from "./conn";
 import { hasControls, mountComposer, mountControls, mountStop, rejection, shortPrincipal } from "./controls";
+import { mountFollow } from "./follow";
 import { mountFork } from "./fork";
 import { mountNeeds } from "./needs";
 import { renderEvidence } from "./evidence";
-import { renderPolicy } from "./policy";
+import { pulse } from "./liveness";
+import { mergeMode, renderPolicy } from "./policy";
 import { renderProfile } from "./profile";
-import { changesSummary, fetchSummary, focusApproval, renderNotes, type Summary } from "./summary";
+import { changesSummary, fetchSummary, focusApproval, type Summary } from "./summary";
 import { PendingActs } from "./pending";
 import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
+import { mountTranscriptView } from "./transcript-view";
 import { mountCoordinationPanel } from "./coordination";
 import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
+import { mountRunSetup } from "./run-setup";
 import { mountRunView, mountScrollIndex } from "./runview";
 import { fetchShots } from "./shots";
+import { mountShortcuts } from "./shortcuts";
 import { mountStrip } from "./strip";
 import { mountThemeButton, type ThemeController } from "./theme";
-import { ensureSkipLink, mountPrimaryNav, mountSystemLink } from "./settingslink";
+import { ensureSkipLink, ensureSkipTo, mountPrimaryNav, mountSystemLink } from "./settingslink";
 
 // mountRoom renders room id into app. get and socket are parameters so tests
 // drive the page with no broker. dashboards loads the strip's link templates once (main
@@ -53,21 +59,18 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   sandbox.setAttribute("role", "alert");
   sandbox.hidden = true;
   const needsPanel = document.createElement("section");
+  // The summary's error line, at the top of the transcript only while a refresh fails: the blocks
+  // the summary feeds (the evidence, the run setup, the links) sit in the rail and keep what they
+  // showed. No aria-live on them: a rebuild would re-read every block.
   const lead = document.createElement("section");
   lead.className = "summary";
-  // The blocks and the error line are separate, so a failed refresh adds a line and
-  // keeps what the page already shows. No aria-live: a rebuild would re-read every block.
-  const blocks = document.createElement("div");
-  const evidenceBlock = document.createElement("div");
-  const policyBlock = document.createElement("div");
-  const profileBlock = document.createElement("div");
-  const lessonsBlock = document.createElement("div");
-  const skillsBlock = document.createElement("div");
+  lead.hidden = true;
   const summaryError = document.createElement("p");
   summaryError.className = "summary-error";
   summaryError.setAttribute("role", "status");
   summaryError.hidden = true;
-  lead.append(blocks, evidenceBlock, policyBlock, profileBlock, lessonsBlock, skillsBlock, summaryError);
+  lead.append(summaryError);
+  const setup = mountRunSetup();
   // Until the first frame, three grey message shapes stand where the stream will be:
   // an empty page reads as broken (P9).
   const skeleton = document.createElement("div");
@@ -115,11 +118,17 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, skeleton, main, forkPanel);
+  // The transcript's view (Narrative or Activity) heads it, outside main: mountViews wipes main.
+  const transcriptHead = document.createElement("div");
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel);
   const { rail, body: roomBody } = pane;
+  const viewToggle = mountTranscriptView(roomBody);
+  transcriptHead.replaceWith(viewToggle.el);
+  rail.extras.append(setup.el);
   app.replaceChildren(sandbox, header, banner, roomBody, footer);
   const showRail = (sum: Summary) =>
-    pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0);
+    pane.show(sum.flow, sum.status.phase, Date.now(), Number(sum.cursor?.replace("seq:", "")) || 0, sum.queued?.items?.length ?? 0,
+      sum.status.policy ? mergeMode(sum.status.policy) : undefined);
   // The pinned block (the unsandboxed banner, then the header) and the dock place the sticky rail between them.
   let ro: ResizeObserver | undefined;
   if (typeof ResizeObserver !== "undefined") {
@@ -128,14 +137,49 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       app.style.setProperty("--banner-h", `${banner}px`);
       app.style.setProperty("--header-h", `${banner + header.offsetHeight}px`);
       app.style.setProperty("--dock-h", `${footer.offsetHeight}px`);
+      // The header strip's left edge, past the lockup: on a wide screen the conversation and the
+      // composer start there (app.css), one left edge from the title down.
+      app.style.setProperty("--strip-x", `${header.querySelector<HTMLElement>(":scope > .strip")?.offsetLeft ?? 16}px`);
     };
     ro = new ResizeObserver(size);
     ro.observe(header);
+    // The lockup's width moves the strip when the display face loads; the header's size may not.
+    const lockup = header.querySelector(".brand");
+    if (lockup) ro.observe(lockup);
     ro.observe(sandbox);
     ro.observe(footer);
     size();
   }
   const views = mountViews(main, (seq) => fork.open(seq), () => snap?.you.principal);
+  // The live tail: the transcript's last line while an agent runs (chat.ts liveTail).
+  const tail = liveTail();
+  const chatView = main.querySelector<HTMLElement>(".view-chat")!;
+  chatView.after(tail.el);
+  // The transcript is a log named by its heading; its voice says new prose and messages only.
+  viewToggle.heading.id = "transcript"; // the page's one: the skip link's target
+  const announcer = transcriptLog(chatView, viewToggle.heading);
+  // Follow the tail: its toggle beside the view's, its "N new below" chip at the foot of the
+  // transcript's column: the body's, not main's, so it stays in view above the transcript too.
+  const follow = mountFollow(chatView);
+  viewToggle.el.append(follow.button);
+  forkPanel.after(follow.chip);
+  // The room's keys (shortcuts.ts); e is the view toggle's own. Each answers whether it acted.
+  const shortcuts = mountShortcuts({
+    n: () => { const now = header.querySelector<HTMLButtonElement>(".now-link"); now?.click(); return !!now; },
+    f: () => follow.toggle(),
+    "[": () => pane.step(-1),
+    "]": () => pane.step(1),
+    "/": () => {
+      const box = composerEl.querySelector<HTMLTextAreaElement>("textarea");
+      if (!box || box.disabled || box.closest("[hidden]")) return false;
+      box.focus();
+      return true;
+    },
+  }, { active: () => header.isConnected });
+  viewToggle.el.append(shortcuts.button);
+  // Past the skip to main: the transcript's heading and the message box, each one Tab from the top.
+  ensureSkipTo(viewToggle.heading.id, "Skip to the transcript", () => viewToggle.heading);
+  ensureSkipTo("message-box", "Skip to the message box", () => composerEl.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)"));
   const runView = mountRunView(main, {
     load: (after, limit) => fetchEvents(id, after, limit, o.get),
     views: (el) => mountViews(el, (seq) => fork.open(seq), () => snap?.you.principal),
@@ -156,7 +200,8 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let enabledActs = new Set<string>(Array.isArray(o.roomActs) ? o.roomActs : []);
   const roomActsPromise = typeof o.roomActs === "function" ? o.roomActs().catch(() => [] as string[]) : undefined;
   mountPrimaryNav(headerActions, "rooms", o.get);
-  const stopControl = mountStop(headerActions, sender, state, () => snap?.you, () => enabledActs.has("stop"));
+  // The room's Stop sits in the Now band, beside Needs you: the two acts that answer what the band says.
+  const stopControl = mountStop(strip.stopSlot, sender, state, () => snap?.you, () => enabledActs.has("stop"));
   mountSystemLink(headerActions, "/system", false);
   mountThemeButton(headerActions, theme);
   if (roomActsPromise) {
@@ -219,12 +264,26 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   let dashboards: Dashboard[] = [];
   let connection = "connecting…";
   let events = 0; // the counters' last seq, for the dock's "live · N events"
+  let lastEventAt: number | undefined; // the newest event's time: the pulse's evidence of life
   const showStatus = () => { status.textContent = connection === "live" ? `live · ${events} events` : connection; };
   // The strip renders from the state frame alone until a summary arrives: a summary
   // that cannot be fetched leaves the room's id, phase, driver and you in place.
-  const refreshStrip = (sum = summary) => strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
-    sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
-    now: state.latest(), running: state.running(), ran: state.ran(), dashboards, cardActs: ["plan"].filter((a) => needsPanelView.offers(a)) });
+  // The pulse (liveness.ts) gates every working animation: the band's, the tail's and the rail's
+  // (room-body's data-pulse).
+  const refreshStrip = (sum = summary) => {
+    const t = Date.now();
+    const beat = pulse({ live: connection === "live", running: state.running(), lastEventAt, now: t });
+    const latest = state.latest();
+    strip.update({ roomId: id, snap, phase: state.phase, driver: state.driver,
+      sealedBy: state.closed, sealed: state.sealed, summary: sum, needs: needsPanelView.count(), approvals: needsPanelView.approvalCounts(),
+      now: latest, running: state.running(), ran: state.ran(), cardActs: ["plan"].filter((a) => needsPanelView.offers(a)), pulse: beat });
+    setup.update({ roomId: id, summary: sum, snap, driver: state.driver, dashboards, running: state.running() });
+    pane.sync();
+    tail.update({ latest, running: state.running(), pulse: beat, now: t, lastSeq: () => lastVisibleSeq(chatView) });
+    follow.running(state.running());
+    const on = beat.on ? "on" : "off";
+    if (roomBody.dataset.pulse !== on) roomBody.dataset.pulse = on;
+  };
   void o.dashboards?.().then((d) => { dashboards = d; refreshStrip(); }).catch(() => { /* no links */ });
   // The pill takes the reader, and the keyboard focus, to the panel.
   strip.onNeedsClick(() => {
@@ -246,7 +305,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); announcer.dispose(); follow.dispose(); shortcuts.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -269,13 +328,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     const btn = rememberAction(ev, id, rememberCtx);
     if (btn) tools.prepend(btn);
   };
-  const roomLessons = mountRoomLessons(lessonsBlock, id, o.get, (data) => {
+  const roomLessons = mountRoomLessons(setup.lessons, id, o.get, (data) => {
     rememberCtx.canTeach = data.enabled && !!data.viewer?.canTeach;
     rememberCtx.repository = data.repository ?? "";
     for (const sev of steeringEvents.values()) attachRemember(sev);
   });
 
-  const roomSkills = mountRoomSkills(skillsBlock, id, o.get);
+  const roomSkills = mountRoomSkills(setup.skills, id, o.get);
 
   let requested = 0;
   let rendered = 0;
@@ -295,21 +354,20 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
         needsPanelView.setSummary(sum); // before the strip: its count reads it
         controls?.setSummary(sum);
         stopControl.setSummary(sum);
-        refreshStrip(sum); // a strip that throws leaves the notes as they were
-        renderNotes(blocks, sum);
-        renderEvidence(evidenceBlock, sum, (run) => { void runView.select(run, true); });
-        renderPolicy(policyBlock, sum);
-        renderProfile(profileBlock, sum);
+        refreshStrip(sum); // a strip that throws leaves the rail's blocks as they were
+        renderEvidence(setup.evidence, sum, (run) => { void runView.select(run, true); });
+        renderPolicy(setup.policy, sum);
+        renderProfile(setup.profile, sum);
         showRail(sum);
         coordination.set(sum.flow?.coordination, sum.coordination);
         runView.set(sum.flow?.nodes ?? []);
         shown = key;
       }
-      summaryError.hidden = true;
+      summaryError.hidden = lead.hidden = true;
     }).catch((e) => {
       if (stopped || n < rendered) return;
       summaryError.textContent = e instanceof Error ? e.message : String(e);
-      summaryError.hidden = false;
+      summaryError.hidden = lead.hidden = false;
     });
   };
   const scheduleSummary = () => { refreshTimer ??= setTimeout(loadSummary, 1000); };
@@ -324,6 +382,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     if (id.startsWith("run=") || id === "screenshots" || id.startsWith("screenshots-")) return; // the run view's, not an approval
     if (id) landed = focusApproval(id.replace(/^approval-/, ""));
+    if (landed) follow.hold(); // the link put the reader on a card: new rows must not pull them away
   };
   const onHash = () => { landed = false; land(); };
   addEventListener("hashchange", onHash);
@@ -333,6 +392,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       snap = s;
       mark = throughSeq;
       loadedThrough ??= throughSeq;
+      follow.loaded(throughSeq); // the history the page loads is never "new below"
       absent = 0; // the broker let us in: the room is readable
       checking = false;
       showBanner();
@@ -365,8 +425,13 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       land();
     },
     onEvent: (e) => {
+      const at = Date.parse(e.ts);
+      if (Number.isFinite(at) && (lastEventAt === undefined || at > lastEventAt)) lastEventAt = at;
       views.apply(e);
       composer?.observe(e, e.seq > (loadedThrough ?? Infinity));
+      // History the state frame already covers (a replay, a reconnect) is not news.
+      if (snap && e.seq > mark) announcer.offer(e, snap.you.principal);
+      follow.changed();
       if (e.type === "message" && e.actor.kind === "human" && e.payload?.delivery === "steering") {
         steeringEvents.set(e.seq, e);
         attachRemember(e);
@@ -428,6 +493,10 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      viewToggle.dispose();
+      announcer.dispose();
+      follow.dispose();
+      shortcuts.dispose();
       const back = document.createElement("a");
       back.href = "/";
       back.textContent = "See the rooms you can read";

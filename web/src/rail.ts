@@ -7,19 +7,28 @@
 import type { RoomEvent } from "./conn";
 import { actorName, idTail } from "./chat";
 import { el } from "./controls";
-import { chip, fillDetail, ghostMerge, isLive, modelsOf, partRunChip, parts, personaLabel, rows, tone, type Row } from "./flow";
+import { chip, fillDetail, isLive, modelsOf, partRunChip, parts, personaLabel, railSteps, rows, tone, type Row } from "./flow";
 import { glyph, glyphFor } from "./glyphs";
 import { timeEl } from "./duration";
 import type { Flow, FlowNode } from "./summary";
+
+// The merge step's chip: policy.ts mergeMode's mode (the colour key) and label (the words).
+export interface MergeMode { mode: string; label: string }
 
 // you, when given, is the viewer's principal, so the steer card names the viewer's own steers "you".
 export interface RailHandlers { select(run: string | undefined): void; you?(): string | undefined }
 
 export interface Rail {
   el: HTMLElement;
+  // Under the path: what the page puts there (run-setup.ts). The rail shows while a flow or
+  // anything in it has something to say; sync re-reads that after the page changed it.
+  extras: HTMLElement;
+  visible(): boolean;
+  sync(): void;
   // cursor is the seq the summary folded through: live counts only past it. queued is how many
-  // notes wait for the next run (the summary's queued).
-  set(f: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number): void;
+  // notes wait for the next run (the summary's queued). merge is the merge mode the merge step
+  // carries (policy.ts mergeMode), absent without a policy.
+  set(f: Flow | undefined, phase: string, now: number, cursor?: number, queued?: number, merge?: MergeMode): void;
   tick(now: number): void;
   live(e: RoomEvent): void;
   mark(run: string | undefined): void;
@@ -126,18 +135,22 @@ function roundMark(n: FlowNode): string {
 export function mountRail(h: RailHandlers): Rail {
   const root = el("aside", { className: "rail", hidden: true });
   const nav = el("nav");
-  nav.setAttribute("aria-label", "Task path");
+  // The path's h2, for the page's outline: the nodes say it to the eye.
+  const pathHead = el("h2", { className: "sr-only", textContent: "Path", id: `rail-path-${cards + 1}` });
+  nav.setAttribute("aria-labelledby", pathHead.id);
   const path = el("ol", { className: "rail-path" });
   const milestones = el("ol", { className: "rail-milestones" });
-  nav.append(path, milestones);
+  nav.append(pathHead, path, milestones);
   const card = el("div", { className: "rail-card", id: `rail-card-${++cards}`, hidden: true });
   card.setAttribute("role", "tooltip");
   const announcer = el("p", { className: "rail-live" });
   announcer.setAttribute("aria-live", "polite");
-  root.append(nav, card, announcer);
+  const extras = el("div", { className: "rail-extras" });
+  root.append(nav, extras, card, announcer);
 
   let flow: Flow | undefined;
   let phaseNow = "";
+  let mergeNow: MergeMode | undefined;
   let clock = 0;
   let known: Set<string> | undefined;
   let current: string | undefined;
@@ -161,6 +174,8 @@ export function mountRail(h: RailHandlers): Rail {
   let prev: { runs: Set<string>; edges: Set<string>; judges: Map<string, number>; done: Set<string>; marks: Map<string, number> } | undefined;
 
   const nodeOf = (run: string) => flow?.nodes.find((n) => n.run === run);
+  // The extras count once one of them shows: a hidden block says nothing.
+  const visible = () => !!flow || [...extras.children].some((c) => !(c as HTMLElement).hidden);
 
   function fillCard(n: FlowNode): void {
     const t = toolsOf(n);
@@ -274,6 +289,7 @@ export function mountRail(h: RailHandlers): Rail {
     li.dataset.state = isLive(n) ? "live" : "done";
     const b = el("button", { type: "button", className: "rail-button" });
     b.setAttribute("aria-describedby", card.id);
+    b.setAttribute("aria-keyshortcuts", "[ ]"); // the previous and next run (railpane.ts step)
     const c = chip(n);
     const persona = el("span", { className: "rail-persona", textContent: personaLabel(n.persona) });
     const chipEl = el("span", { className: "rail-chip", textContent: c.text });
@@ -350,7 +366,11 @@ export function mountRail(h: RailHandlers): Rail {
     li.dataset.run = `plan-${i}-${persona}`;
     li.dataset.tone = tone(persona);
     li.dataset.state = "ghost";
-    const b = el("button", { type: "button", className: "rail-button", disabled: true });
+    // Focusable, as [ and ] walk the path: it says a planned run. aria-disabled, not disabled (which
+    // drops it from the Tab order): it has no run to show, so its click does nothing.
+    const b = el("button", { type: "button", className: "rail-button" });
+    b.setAttribute("aria-disabled", "true");
+    b.setAttribute("aria-keyshortcuts", "[ ]");
     const chipEl = el("span", { className: "rail-chip", textContent: "planned" });
     chipEl.dataset.kind = "";
     const line = el("span", { className: "rail-line" });
@@ -420,7 +440,7 @@ export function mountRail(h: RailHandlers): Rail {
       animate(p, "draw");
     }
     for (const li of milestones.querySelectorAll<HTMLElement>("li.rail-milestone")) {
-      if (li.dataset.state !== "done") continue;
+      if (li.dataset.state === "ghost") continue; // done or now: reached
       done.add(li.dataset.phase!);
       if (last && !last.done.has(li.dataset.phase!)) animate(li, "fill");
     }
@@ -515,35 +535,39 @@ export function mountRail(h: RailHandlers): Rail {
     }
     path.replaceChildren(...items);
 
-    const ms: HTMLLIElement[] = (flow.milestones ?? []).map((m) => {
-      const li = el("li", { className: "rail-milestone", textContent: m.phase });
-      li.dataset.phase = m.phase;
-      li.dataset.state = "done";
+    // After the runs: the milestones in words, CI, and the merge with its mode (the band's chip's words).
+    const ms: HTMLLIElement[] = railSteps(flow, phaseNow).map((s) => {
+      const li = el("li", { className: "rail-milestone" });
+      li.append(el("span", { className: "rail-step-words", textContent: s.words }));
+      // A step to come is dashed in the plan's colour: the words say it too, for assistive tech.
+      if (s.state === "ghost") li.append(el("span", { className: "sr-only", textContent: " — to come" }));
+      li.dataset.phase = s.phase;
+      li.dataset.state = s.state;
+      if (s.merge && mergeNow) {
+        const mode = el("span", { className: "rail-merge-mode", textContent: mergeNow.label });
+        mode.dataset.mode = mergeNow.mode;
+        li.append(mode);
+      }
       return li;
     });
-    if (ghostMerge(flow, phaseNow)) {
-      const li = el("li", { className: "rail-milestone", textContent: "merge" });
-      li.dataset.phase = "Merged";
-      li.dataset.state = "ghost";
-      ms.push(li);
-    }
     milestones.replaceChildren(...ms);
     applyMarks();
     motion();
     if (focused) buttons.get(focused)?.focus();
   }
 
-  function show(f: Flow | undefined, phase: string, now: number, cursor?: number, q = 0): void {
+  function show(f: Flow | undefined, phase: string, now: number, cursor?: number, q = 0, merge?: MergeMode): void {
     flow = f;
     queued = q;
     phaseNow = phase;
+    mergeNow = merge;
     clock = now;
     if (cursor === undefined) extra = [];
     else {
       through = cursor;
       extra = extra.filter((x) => x.seq > cursor);
     }
-    root.hidden = !f;
+    root.hidden = !visible();
     if (f) {
       if (known) {
         const started = f.nodes.filter((n) => isLive(n) && !known!.has(n.run));
@@ -556,8 +580,11 @@ export function mountRail(h: RailHandlers): Rail {
 
   return {
     el: root,
-    set(f, phase, now, cursor, q) {
-      show(f, phase, now, cursor, q);
+    extras,
+    visible,
+    sync() { root.hidden = !visible(); },
+    set(f, phase, now, cursor, q, merge) {
+      show(f, phase, now, cursor, q, merge);
     },
     tick(now) {
       clock = now;

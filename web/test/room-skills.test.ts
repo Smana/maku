@@ -30,14 +30,26 @@ describe("mountRoomSkills", () => {
     expect(flag?.querySelector("strong")?.textContent).toBe("Stopped after load:");
     expect(flag?.textContent).toContain("Stopped after load: chart-check. This run keeps the text it loaded");
     // Run skills has the lessons block's header: a title, and the way to the Skills tab.
-    expect(host.querySelector(".room-lessons-header .room-lessons-title")?.textContent).toBe("Run skills");
+    expect(host.querySelector(".room-lessons-header h3.room-lessons-title")?.textContent).toBe("Run skills"); // under Run setup's h2
     const manage = host.querySelector<HTMLAnchorElement>(".room-lessons-header a.room-lessons-manage");
     expect(manage?.textContent).toBe("Manage skills");
     expect(manage?.getAttribute("href")).toBe("/learning?repo=Smana%2Fmaku&tab=skills");
     // One Stop per distinct skill not already stopped: "release" once, across both runs; none for chart-check.
     const stops = host.querySelectorAll('button[data-act="stop-skill"]');
     expect(stops).toHaveLength(1);
-    expect(stops[0].textContent).toBe("Stop release");
+    // It stops offering one skill, not the task: its words say so, and it wears the quiet secondary
+    // style, never the room's destructive Stop.
+    expect(stops[0].textContent).toBe("Stop offering release");
+    expect(stops[0].classList.contains("secondary")).toBe(true);
+    expect(stops[0].classList.contains("destructive")).toBe(false);
+  });
+
+  it("sets the ids in mono: the run, the commit, each skill and the skill a Stop names", async () => {
+    const host = document.createElement("div");
+    await mountRoomSkills(host, "bbbbbbbb", vi.fn(async () => resp(room)) as unknown as typeof fetch).refresh();
+    const first = host.querySelector(".room-skills-run")!;
+    expect([...first.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["aaaaaaaa", "0123456", "chart-check", "release", "big", "chart-check"]);
+    expect(host.querySelector('button[data-act="stop-skill"] code')?.textContent).toBe("release");
   });
 
   it("stops a skill with a reason through the shared form, then refreshes", async () => {

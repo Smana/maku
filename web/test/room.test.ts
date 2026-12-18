@@ -33,9 +33,8 @@ function page(get?: typeof fetch, dashboards?: () => Promise<Dashboard[]>) {
     last().recv({ type: "sync", fromSeq: 1, throughSeq });
     for (const f of replay) last().recv(f);
   };
-  // The phase: the chip's when no status line says more, else the status line's tooltip.
-  const phase = () => app.querySelector(".chip-phase")?.textContent
-    ?? app.querySelector(".run-status:not([hidden])")?.getAttribute("title")?.match(/^phase: ([^ ]+)/)?.[1];
+  // The phase: the status line's tooltip (the band says the phase itself when no status line does).
+  const phase = () => app.querySelector(".run-status:not([hidden])")?.getAttribute("title")?.match(/^phase: ([^ ]+)/)?.[1];
   return { app, sockets, last, join, phase };
 }
 
@@ -58,13 +57,14 @@ describe("the room page", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  // The templates load once, beside the summary; the strip fills them with the room's ids.
-  it("shows the configured dashboards in the strip, loaded once", async () => {
+  // The templates load once, beside the summary; the rail's Links fill them with the room's ids.
+  it("shows the configured dashboards in the rail's links, loaded once", async () => {
     const load = vi.fn(async () => [{ label: "Room metrics", url: "https://grafana.example.com/d/r/x?var-room={room}" }]);
     const p = page((async () => new Response("", { status: 503 })) as unknown as typeof fetch, load);
     p.join(snapshot(), 0);
     await vi.advanceTimersByTimeAsync(0);
-    expect(p.app.querySelector<HTMLAnchorElement>(".chip-dashboards a")?.href).toBe("https://grafana.example.com/d/r/x?var-room=3kq7x2ma");
+    expect(p.app.querySelector<HTMLAnchorElement>(".rail .rail-links .link-dashboards a")?.href).toBe("https://grafana.example.com/d/r/x?var-room=3kq7x2ma");
+    expect(p.app.querySelector(".page-header a[href^='https://grafana']")).toBeNull(); // one home: the header has none
     await vi.advanceTimersByTimeAsync(3000);
     expect(load).toHaveBeenCalledTimes(1);
   });
@@ -81,11 +81,40 @@ describe("the room page", () => {
     expect(p.app.querySelector(".now")?.textContent).toBe("No run yet");
     p.last().recv(event(1, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(2, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test ./..." } }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · running · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · running · just now");
     vi.advanceTimersByTime(63000);
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · running · 1 min ago");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · running · 1 min ago");
     p.last().recv(agent(3, "tool_result", { callId: "c1", status: "error", output: "FAIL" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ terminal go test ./... · error · 1 min ago");
+    expect(p.app.querySelector(".now")?.textContent).toBe("terminal go test ./... · error · 1 min ago");
+  });
+
+  // Motion is evidence of life (liveness.ts): the band, the rail and the tail move only while the
+  // socket is live, an agent runs and the log moved within two minutes; then the band says how long
+  // the room has been quiet, and the tail stands still.
+  it("moves only while the room is alive, and says when it went quiet", () => {
+    vi.setSystemTime(Date.parse("2026-10-06T10:00:05Z"));
+    const p = page();
+    p.join(live(), 0);
+    const band = () => p.app.querySelector<HTMLElement>(".strip-band")!;
+    const body = () => p.app.querySelector<HTMLElement>(".room-body")!;
+    const tail = () => p.app.querySelector<HTMLElement>(".live-tail")!;
+    expect(band().dataset.pulse).toBe("off"); // no event yet: nothing says the run is alive
+    p.last().recv(agent(1, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test ./..." } }));
+    expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["on", "on", "on"]);
+    expect(tail().textContent).toBe("implementer · running terminal go test ./... · 5 s");
+    expect(tail().getAttribute("aria-hidden")).toBe("true");
+    expect(tail().hidden).toBe(true); // the running call's own row ends the transcript: no second line
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
+    vi.advanceTimersByTime(2 * 60_000);
+    expect([band().dataset.pulse, body().dataset.pulse, tail().dataset.pulse]).toEqual(["off", "off", "off"]);
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("quiet for 2 min");
+    expect(tail().textContent).toBe("implementer · quiet for 2 min");
+    expect(tail().hidden).toBe(false);
+    p.last().recv(agent(2, "tool_result", { callId: "c1", status: "ok", output: "" }, "2026-10-06T10:02:05Z"));
+    expect(band().dataset.pulse).toBe("on");
+    expect(p.app.querySelector(".band-quiet")?.textContent).toBe("");
+    p.last().drop(1006); // the socket drops: still, whatever the log last said
+    expect(band().dataset.pulse).toBe("off");
   });
 
   it("takes the Now line's click to its row and opens it", () => {
@@ -104,6 +133,81 @@ describe("the room page", () => {
       expect(document.activeElement).toBe(row); // the keyboard lands there too
       expect(row.tabIndex).toBe(-1);
     } finally { p.app.remove(); }
+  });
+
+  // Beyond "Skip to main content": the transcript and the message box, each a link the focus can
+  // take from the top of the page; a click moves the focus without touching the URL's hash.
+  it("skips to the transcript and to the message box", () => {
+    const p = page();
+    document.body.append(p.app);
+    try {
+      p.join(live(), 0);
+      const links = [...document.body.querySelectorAll<HTMLAnchorElement>(":scope > a.skip-link")];
+      expect(links.map((a) => a.textContent)).toEqual(["Skip to main content", "Skip to the transcript", "Skip to the message box"]);
+      expect(document.body.firstElementChild).toBe(links[0]);
+      const before = location.hash;
+      links[1].click();
+      expect(document.activeElement?.textContent).toBe("Transcript");
+      expect(links[1].getAttribute("href")).toBe(`#${document.activeElement!.id}`);
+      links[2].click();
+      expect(document.activeElement).toBe(p.app.querySelector(".composer textarea"));
+      expect(location.hash).toBe(before);
+      // A page mounted again keeps one of each.
+      page().join(live(), 0);
+      expect(document.body.querySelectorAll(":scope > a.skip-link")).toHaveLength(3);
+    } finally { p.app.remove(); document.body.querySelectorAll(".skip-link").forEach((a) => a.remove()); }
+  });
+
+  // The room's shortcuts (shortcuts.ts), each named on its control, none from a text field.
+  describe("shortcuts", () => {
+    const press = (target: EventTarget, key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    const mounted = () => {
+      const p = page();
+      document.body.append(p.app);
+      p.join(live(), 0);
+      p.last().recv(agent(1, "tool_call", { callId: "c1", tool: "terminal", args: { command: "ls" } }));
+      return p;
+    };
+    afterEach(() => document.body.replaceChildren());
+
+    it("names each key on its control", () => {
+      const p = mounted();
+      const keyed = (sel: string) => p.app.querySelector(sel)?.getAttribute("aria-keyshortcuts") ?? document.querySelector(sel)?.getAttribute("aria-keyshortcuts");
+      expect(keyed(".now-link")).toBe("n");
+      expect(keyed(".follow-toggle")).toBe("f");
+      expect(keyed('.view-toggle input[value="activity"]')).toBe("e");
+      expect(keyed(".composer textarea")).toBe("/");
+      expect(keyed(".keys-button")).toBe("?");
+    });
+
+    it("n jumps to now: the band's row, opened and focused", () => {
+      const p = mounted();
+      const row = p.app.querySelector<HTMLDetailsElement>('.view-chat details[data-seq="1"]')!;
+      row.scrollIntoView = () => {};
+      expect(press(document.body, "n").defaultPrevented).toBe(true);
+      expect(row.open).toBe(true);
+      expect(document.activeElement).toBe(row);
+    });
+
+    it("f toggles Follow, / focuses the message box, ? opens the list", () => {
+      const p = mounted();
+      const follow = p.app.querySelector<HTMLButtonElement>(".follow-toggle")!;
+      expect(follow.getAttribute("aria-pressed")).toBe("true");
+      press(document.body, "f");
+      expect(follow.getAttribute("aria-pressed")).toBe("false");
+      const box = p.app.querySelector<HTMLTextAreaElement>(".composer textarea")!;
+      expect(press(document.body, "/").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(box);
+      // From the message box, every key types.
+      for (const k of ["n", "f", "e", "[", "]", "/", "?"]) expect(press(box, k).defaultPrevented).toBe(false);
+      expect(follow.getAttribute("aria-pressed")).toBe("false");
+      press(document.body, "?");
+      expect(document.querySelector<HTMLDialogElement>("dialog.keys-help")!.open).toBe(true);
+    });
   });
 
   // U7: the Now link and the needs-you call link land on a visible row beside folded
@@ -150,12 +254,75 @@ describe("the room page", () => {
     expect(p.app.querySelector(".view-chat .msg-head .who")?.textContent).toBe("you");
   });
 
+  // The transcript is a log in the page's outline, whose own announcing is off: its live region
+  // says new prose and other people's messages only, and never the replayed history.
+  it("is a labelled log that announces only new messages, not the history", () => {
+    const p = page();
+    const said = (seq: number, text: string) => agent(seq, "message", { kind: "chat", text, delivery: "none" });
+    p.join(live(), 2, said(1, "Old words."), agent(2, "tool_call", { callId: "a", tool: "terminal", args: {} }));
+    const log = p.app.querySelector<HTMLElement>(".view-chat")!;
+    expect(log.getAttribute("role")).toBe("log");
+    expect(log.getAttribute("aria-live")).toBe("off");
+    expect(document.getElementById(log.getAttribute("aria-labelledby")!)?.textContent ?? p.app.querySelector(`#${log.getAttribute("aria-labelledby")}`)?.textContent).toBe("Transcript");
+    const region = p.app.querySelector<HTMLElement>(".transcript-live")!;
+    expect(region.textContent).toBe("");
+    p.last().recv(agent(3, "tool_call", { callId: "b", tool: "terminal", args: {} }));
+    expect(region.textContent).toBe("");
+    p.last().recv(said(4, "New words."));
+    expect(region.textContent).toBe("implementer: New words.");
+  });
+
+  // Follow sits beside the view's toggle, on while a run is on; its chip waits at the transcript's foot.
+  it("follows the tail while a run is on, its toggle beside the view's", () => {
+    const p = page();
+    p.join(snapshot(), 0);
+    const toggle = p.app.querySelector<HTMLButtonElement>(".transcript-view .follow-toggle")!;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    p.join(live(), 0);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const chip = p.app.querySelector<HTMLElement>(".room-body > .follow-dock")!;
+    expect(chip.hidden).toBe(true);
+  });
+
+  // An idle room loads its history with Follow off: none of it is "new below". Only a row past the
+  // first state frame's mark is, and a reconnect resends nothing the reader already had.
+  it("counts no loaded history on the chip, only what lands after it", () => {
+    const p = page();
+    const said = (seq: number) => agent(seq, "message", { kind: "chat", text: `Words ${seq}.`, delivery: "none" });
+    p.join(snapshot(), 3, said(1), said(2), said(3));
+    vi.advanceTimersByTime(50);
+    const chip = p.app.querySelector<HTMLElement>(".room-body > .follow-dock")!;
+    expect(chip.hidden).toBe(true);
+    p.last().recv(said(4));
+    vi.advanceTimersByTime(50);
+    expect([chip.hidden, chip.textContent]).toEqual([false, "1 new below"]);
+    p.last().drop(1006);
+    vi.advanceTimersByTime(30_000);
+    p.last().open();
+    p.last().recv({ type: "state", throughSeq: 5, snapshot: snapshot() });
+    p.last().recv({ type: "sync", fromSeq: 5, throughSeq: 5 });
+    p.last().recv(said(5)); // missed while away: new to this reader
+    vi.advanceTimersByTime(50);
+    expect(chip.textContent).toBe("2 new below");
+  });
+
+  // The page's outline under the h1: Needs you, Transcript, and the rail's Path, Run setup, Links.
+  it("heads its regions in order", () => {
+    const p = page();
+    p.join(live(), 0);
+    const heads = [...p.app.querySelectorAll("h1, h2")].map((h) => `${h.tagName} ${h.textContent}`);
+    expect(heads[0]).toMatch(/^H1 /);
+    // The needs panel's h2 says what waits ("Needs you", "Waiting for an approver").
+    expect(p.app.querySelector("#needs-title")?.tagName).toBe("H2");
+    expect(heads.slice(1, 6)).toEqual([`H2 ${p.app.querySelector("#needs-title")!.textContent}`, "H2 Transcript", "H2 Path", "H2 Run setup", "H2 Links"]);
+  });
+
   // Review focus 2: the call row went at the cap; its result alone heads the Now line.
   it("shows a result whose call the page dropped, and its click finds nothing without throwing", () => {
     const p = page();
     p.join(live(), 0);
     p.last().recv(agent(1, "tool_result", { callId: "gone", status: "ok", output: "done\nmore" }));
-    expect(p.app.querySelector(".now")?.textContent).toMatch(/^Now ▸ done · ok · /);
+    expect(p.app.querySelector(".now")?.textContent).toMatch(/^done · ok · /);
     expect(() => p.app.querySelector<HTMLButtonElement>(".now-link")!.click()).not.toThrow();
   });
 
@@ -172,11 +339,11 @@ describe("the room page", () => {
     expect(shown()).toBe(false);
     p.last().recv(event(2, "participant", { principal: "agent:ikely2yk", change: "joined", role: "implementer" }));
     p.last().recv(agent(3, "message", { kind: "chat", text: "on it", delivery: "none" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("Now ▸ on it · message · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("on it · just now");
     expect([shown(), steer().disabled]).toEqual([true, false]);
     steer().checked = true;
     p.last().recv(event(4, "participant", { principal: "agent:ikely2yk", change: "left" }));
-    expect(p.app.querySelector(".now")?.textContent).toBe("No run · last: on it · just now");
+    expect(p.app.querySelector(".now")?.textContent).toBe("Last: on it · just now");
     expect(p.app.querySelector(".now-hint")?.textContent).toBe("Start one under Session › Run");
     expect([shown(), steer().disabled]).toEqual([false, true]);
     expect(p.app.querySelector('input[name="delivery"]:checked')).toBeNull(); // a steer with no run: chosen again
@@ -449,7 +616,10 @@ describe("the room page", () => {
     const p = page(get);
     await vi.advanceTimersByTimeAsync(0);
     expect(summaryCalls()).toBe(1);
-    expect(p.app.querySelector('.summary [data-block="notes"]')).not.toBeNull();
+    // The run's setup sits in the rail; no claim note leads the transcript: the notes are its messages.
+    expect(p.app.querySelector<HTMLElement>(".rail .rail-setup")!.hidden).toBe(false);
+    expect(p.app.querySelector('[data-block="notes"]')).toBeNull();
+    expect(p.app.querySelector<HTMLElement>("section.summary")!.hidden).toBe(true);
     expect(p.app.querySelector<HTMLDetailsElement>("details.raw-events")!.open).toBe(false);
     p.join(snapshot(), 0);
     p.last().recv(event(1, "message", { kind: "chat", text: "a", delivery: "none" }));
@@ -487,7 +657,7 @@ describe("the room page", () => {
     expect(panel().querySelector("h2")?.textContent).toBe("Waiting for an approver");
     expect(p.app.querySelector("h1")?.textContent).toBe("Room 3kq7x2ma");
     expect(p.phase()).toBe("Open");
-    expect(p.app.querySelector(".chip-driver")?.textContent).toBe("Driven by human:a");
+    expect(p.app.querySelector(".rail .setup-driver .workflow-value")?.textContent).toBe("human:a");
     expect(p.app.querySelector(".summary-error")?.textContent).toMatch(/unavailable/);
     p.last().recv(event(1, "message", { kind: "chat", text: "still flowing", delivery: "none" }));
     expect(p.app.querySelector(".view-chat")!.textContent).toContain("still flowing");
@@ -712,7 +882,7 @@ describe("the room page", () => {
 
   describe("summary refresh", () => {
     const sum = (phase: string, cursor: string) => ({ apiVersion: "summary/v1", room: "3kq7x2ma", url: "u",
-      status: { phase, run: null, budget: null, pr: null, issue: null, lastVerdict: null },
+      status: { phase, run: null, budget: null, pr: null, issue: null, lastVerdict: null, policy: { class: "review", mode: "unarmed", how: "a maintainer merges" } },
       needsYou: [], actions: [], notes: { untrusted: true, items: [{ at: "2026-10-06T10:00:00Z", run: "ikely2yk", text: "reading" }] }, cursor });
     const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     const tick = async () => { await vi.advanceTimersByTimeAsync(1000); };
@@ -750,7 +920,8 @@ describe("the room page", () => {
       const { want } = JSON.parse(readFileSync(join(__dirname, "../../internal/summary/testdata/normal.json"), "utf8"));
       const p = page((async () => ok(want)) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      expect(p.app.querySelector(".page-header")?.textContent).toContain("#2239");
+      expect(p.app.querySelector(".page-header")?.textContent).toContain("#42");
+      expect(p.app.querySelector(".rail .link-pr")?.textContent).toBe("PR #2239");
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 
@@ -766,26 +937,26 @@ describe("the room page", () => {
       } });
       const p = page((async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      expect(p.app.querySelector('[data-block="notes"]')).toBeNull();
+      expect(p.app.querySelector('[data-block="policy"]')).toBeNull();
       expect(p.phase()).toBeUndefined();
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(false);
       p.join(snapshot(), 0);
       note(p, 1);
       await tick();
       expect(p.phase()).toBe("Running");
-      expect(p.app.querySelector('[data-block="notes"]')).not.toBeNull();
+      expect(p.app.querySelector('[data-block="policy"]')).not.toBeNull();
       expect(p.app.querySelector<HTMLElement>(".summary-error")!.hidden).toBe(true);
     });
 
     it("does not rebuild the blocks when the summary is unchanged", async () => {
       const p = page((async () => ok(sum("Running", "seq:1"))) as unknown as typeof fetch);
       await vi.advanceTimersByTimeAsync(0);
-      const first = p.app.querySelector('[data-block="notes"]');
+      const first = p.app.querySelector('[data-block="policy"]');
       p.join(snapshot(), 0);
       const h1 = p.app.querySelector("h1");
       note(p, 1);
       await tick();
-      expect(p.app.querySelector('[data-block="notes"]')).toBe(first);
+      expect(p.app.querySelector('[data-block="policy"]')).toBe(first);
       expect(p.app.querySelector("h1")).toBe(h1); // nor the strip, whose PR link may hold the focus
     });
   });
@@ -841,10 +1012,12 @@ describe("the room page", () => {
       expect(p.app.querySelector<HTMLElement>(".rail-coordination")!.hidden).toBe(true);
     });
 
-    it("a summary without a flow hides it", async () => {
+    it("a summary without a flow draws no path, the rail kept for the run setup", async () => {
       const { p } = await withFlow();
-      expect(p.app.querySelector(".room-body.has-rail")).toBeNull();
-      expect(p.app.querySelector<HTMLElement>("aside.rail")!.hidden).toBe(true);
+      expect(p.app.querySelector(".rail-path")!.childElementCount).toBe(0);
+      expect(p.app.querySelector(".room-body.has-rail")).not.toBeNull();
+      expect(p.app.querySelector<HTMLElement>("aside.rail")!.hidden).toBe(false);
+      expect(p.app.querySelector<HTMLElement>("aside.rail .rail-setup")!.hidden).toBe(false);
     });
 
     it("the ticker ages the live node", async () => {
