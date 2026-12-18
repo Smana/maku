@@ -66,6 +66,10 @@ Every factory room has a **Merge policy** fold. Open it to see the task's policy
 
 Maintainers change a policy, check a change, and promote a shadow policy from the **Policies** pages: [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}).
 
+## Evidence on the pull request {#evidence-comment}
+
+When sandbox checks or browser screenshots are enabled, the factory maintains one Evidence comment on the pull request and edits it in place as the head changes. It lists the implementer's check steps, durations, and CI check names for the current commit, plus per-run screenshot counts with links to the room gallery. Full check tails and screenshot images stay in the room; skip reasons and loopback page URLs appear only for public rooms. The comment is evidence, not a gate: CI and the merge policy still decide.
+
 ## Undo a merge {#revert}
 
 Label a pull request the factory merged on its own `factory/revert`, within 7 days. The factory opens a pull request that undoes it, and the policy's breaker counts the revert. A merge you approved, you revert by hand, as usual.

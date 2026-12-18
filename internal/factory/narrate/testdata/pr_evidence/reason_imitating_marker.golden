@@ -1,0 +1,10 @@
+### Evidence for a1b2c3d
+
+Sandbox checks, run by the harness after the implementer finished (round 1, 5 s):
+
+| Step | Result | Time | CI check |
+|---|---|---|---|
+| docs-links | skip | | `'!-- agent-factory pr-evidence task=bbbbbbbb generation=99 --' \| ＠everyone ＃1` |
+
+Evidence, not a gate: CI and the merge policy decide. Tails and the full log are in the room.
+<!-- agent-factory pr-evidence task=aaaaaaaa generation=1 -->

@@ -100,6 +100,10 @@ func routineConfigWriteOutcomes() []string {
 	return []string{"ok", "defined_twice", "over_routine", "missing_ref", "invalid", "forbidden", "error"}
 }
 
+func prEvidenceSyncOutcomes() []string {
+	return []string{"posted", "updated", "unchanged", "stale", "error"}
+}
+
 // runRE bounds the run label to a C2 run id: the gauge holds only the runs the meter has not
 // reported yet, so its cardinality is the live runs' times the models that served them.
 var runRE = regexp.MustCompile(`^[a-z2-7]{8}$`)
@@ -253,6 +257,7 @@ type Set struct {
 	skillRequests          metric.Int64Counter
 	projects               metric.Int64Gauge
 	projectSyncs           metric.Int64Counter
+	prEvidenceSyncs        metric.Int64Counter
 	skillReads             metric.Int64Counter
 	skillScans             metric.Int64Counter
 	skillScanDuration      metric.Float64Histogram
@@ -565,6 +570,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.projectSyncs, err = meter.Int64Counter("agent_factory_project_sync_total",
 		metric.WithDescription("Project passes by result: ok, error, truncated (members past the bound) or refused (past the open-project bound); a failed repository listing counts one error (projects design)."))
+	check(err)
+	s.prEvidenceSyncs, err = meter.Int64Counter("agent_factory_pr_evidence_syncs_total",
+		metric.WithDescription("Pull request Evidence comment syncs by outcome: posted, updated, unchanged, stale or error."))
 	check(err)
 	s.skillReads, err = meter.Int64Counter("agent_factory_skill_reads_total",
 		metric.WithDescription("Run skill pins read from the default branch at run creation, by outcome: pinned, empty or unavailable (skills for task runs)."))
@@ -2047,4 +2055,13 @@ func (s *Set) RoutineMergeRate(_ context.Context, repository, routine string, ra
 		s.routineMergeRate = map[[2]string]float64{}
 	}
 	s.routineMergeRate[[2]string{r, rt}] = rate
+}
+
+// PREvidenceSync counts one pull request Evidence comment sync by closed outcome: posted, updated,
+// unchanged, stale or error. Nil-safe.
+func (s *Set) PREvidenceSync(ctx context.Context, outcome string) {
+	if s == nil {
+		return
+	}
+	s.prEvidenceSyncs.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", oneOf(outcome, prEvidenceSyncOutcomes()))))
 }
