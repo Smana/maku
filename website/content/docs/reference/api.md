@@ -1012,14 +1012,14 @@ It serves two generations of the protocol on the one route, decided per request:
 | Revisions | `2025-06-18`, `2025-11-25` | `2026-07-28` |
 | A request is one when | it carries no protocol version in `params._meta`, and no `MCP-Protocol-Version` header or one of these two | `params._meta["io.modelcontextprotocol/protocolVersion"]` names a version, or the header names any other |
 | Opens with | `initialize` (any other asked revision gets the newest of the two) | nothing; `server/discover` answers the versions, the capabilities, the server's identity and its instructions |
-| Methods | `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `tasks/get`, `tasks/result` | `server/discover`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get` |
+| Methods | `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `skills/list`, `skills/get`, `resources/list`, `resources/templates/list`, `resources/read`, `tasks/get`, `tasks/result` | `server/discover`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `skills/list`, `skills/get`, `resources/list`, `resources/templates/list`, `resources/read` |
 | An unknown method | `-32601`, HTTP `200` | `-32601`, HTTP `404` (`initialize`, `ping` and the task methods included) |
 | Results | as each method defines them | each carries `resultType`; `server/discover` and the lists also carry `ttlMs` (60000) and `cacheScope: "private"` |
 
 A per-request request also carries `io.modelcontextprotocol/clientCapabilities` in `_meta` (without
 it, or without the version: `-32602`, HTTP `400`) and mirrors its body in three headers:
-`MCP-Protocol-Version` (the `_meta` version), `Mcp-Method` (the method) and, on `tools/call` and
-`prompts/get`, `Mcp-Name` (the name, plain or as `=?base64?…?=`). A header that is missing or
+`MCP-Protocol-Version` (the `_meta` version), `Mcp-Method` (the method) and, on `tools/call`,
+`prompts/get` and `resources/read`, `Mcp-Name` (the name or URI, plain or as `=?base64?…?=`). A header that is missing or
 disagrees with the body is `-32020`, HTTP `400`. A version `/mcp` does not serve is `-32022`, HTTP
 `400`, with `data.supported` (the three revisions, newest first) and `data.requested`.
 
@@ -1074,6 +1074,33 @@ room's reader, on any replica, from the log.
 Another person's task id, or a malformed one, is `-32602 no such task`. A room read that fails for
 a while is `-32603`: poll again. There is no `tasks/list` or `tasks/cancel` (`-32601`), and no task
 is `input_required`: that state belongs to [`run_create`](#sponsored-principals-on-mcp).
+
+
+### The skill on `/mcp`
+
+`/mcp` serves the [maku-handoff skill]({{< relref "/docs/reference/cli.md#the-maku-handoff-skill" >}}) through the
+[skills extension](https://modelcontextprotocol.io/extensions/skills/overview) of MCP
+(`io.modelcontextprotocol/skills`), so a coding agent that connected with no `maku` installed reads
+the same guidance `maku setup` writes. The files are the ones embedded in the broker's binary, with
+the broker's version in `metadata.maku-version`: the skill always matches the broker that runs its
+tools.
+
+| Method | Answers |
+|---|---|
+| `skills/list` | `{skills: [{uri, frontmatter, resources}]}`: one skill, `skill://maku-handoff/SKILL.md`, its front matter as written, and its whole manifest. Each manifest entry is `{uri, digest, size}`: `digest` is `sha256:` and 64 hexadecimal characters over the file's bytes, `size` their length. A `cursor` is `-32602`: there is one page |
+| `skills/get` | `{skill}` for `uri: "skill://maku-handoff/SKILL.md"`, the same entry; any other URI is `-32602` |
+| `resources/read` | `{contents: [{uri, mimeType, text}]}` (`text/markdown` for `.md`, `text/plain` for other UTF-8 files) for a URI of the manifest; any other URI is `-32602`. The bytes match the manifest's digest and size |
+| `resources/list`, `resources/templates/list` | The manifest's files as ordinary resources; no template |
+
+Every result carries `resultType: "complete"`, `ttlMs: 60000` and `cacheScope: "private"`, on both generations.
+
+| Who asks | What is declared and served |
+|---|---|
+| A client on `2026-07-28` | `server/discover` declares `resources` and `extensions["io.modelcontextprotocol/skills"]` (no `directoryRead`), and carries the same `instructions` as `initialize` |
+| A client on `2025-06-18` or `2025-11-25` | `initialize` declares both only when the request's `capabilities.extensions` names the extension; the methods answer either way, since `/mcp` keeps no session |
+| A sponsored principal | Nothing is declared; the lists are empty and a read is `-32602`, as it has no prompt |
+
+The same checks as the tools apply first: the token, its client, the group and the rate limit.
 
 
 ### The planner on `/mcp`

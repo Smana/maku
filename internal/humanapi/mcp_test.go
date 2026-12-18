@@ -149,7 +149,7 @@ func TestMCPMethods(t *testing.T) {
 	if _, out := rpc(t, e, h, "tools/list", nil); out["result"].(map[string]any)["tools"] == nil {
 		t.Fatalf("tools/list: %v", out)
 	}
-	for method, want := range map[string]int{"resources/list": -32601, "server/discover": -32601, "tasks/list": -32601} {
+	for method, want := range map[string]int{"server/discover": -32601, "tasks/list": -32601} {
 		if _, out := rpc(t, e, h, method, map[string]any{}); rpcCode(out) != want {
 			t.Errorf("%s: %v", method, out)
 		}

@@ -3,6 +3,7 @@
 package skill
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -651,5 +652,58 @@ func TestTheSkillNamesTheProjectArgument(t *testing.T) {
 		if !strings.Contains(flat, want) {
 			t.Errorf("SKILL.md lacks %q", want)
 		}
+	}
+}
+
+// The broker serves Files over MCP and maku setup writes Install: one source, the same bytes.
+func TestFilesAreWhatInstallWrites(t *testing.T) {
+	got, err := Files("v0.8.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Path != "SKILL.md" || got[1].Path != "agents/openai.yaml" || got[2].Path != "references/issue-template.md" {
+		t.Fatalf("files = %+v, want SKILL.md first, then agents/openai.yaml and references/issue-template.md", got)
+	}
+	dir := t.TempDir()
+	if _, err := Install(dir, "v0.8.0"); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range got {
+		onDisk, err := os.ReadFile(filepath.Join(dir, Name, filepath.FromSlash(f.Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(onDisk, f.Data) {
+			t.Errorf("%s: Files and Install disagree", f.Path)
+		}
+	}
+	if bytes.Contains(got[0].Data, []byte("{{VERSION}}")) || !bytes.Contains(got[0].Data, []byte(`maku-version: "v0.8.0"`)) {
+		t.Errorf("SKILL.md is not stamped:\n%s", got[0].Data)
+	}
+}
+
+// The skills extension sends the front matter as a JSON object with every field the author wrote.
+func TestFrontMatterKeepsEveryField(t *testing.T) {
+	files, err := Files("v0.8.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm, err := FrontMatter(files[0].Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fm["name"] != Name {
+		t.Errorf("name = %v", fm["name"])
+	}
+	for _, key := range []string{"description", "compatibility", "allowed-tools", "metadata"} {
+		if _, ok := fm[key]; !ok {
+			t.Errorf("front matter lost %q: %v", key, fm)
+		}
+	}
+	if v := fm["metadata"].(map[string]any)["maku-version"]; v != "v0.8.0" {
+		t.Errorf("maku-version = %v", v)
+	}
+	if _, err := FrontMatter([]byte("# no front matter\n")); err == nil {
+		t.Error("want an error for a file without front matter")
 	}
 }
