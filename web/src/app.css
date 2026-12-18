@@ -300,6 +300,9 @@ button.send { display: inline-flex; gap: 6px; align-items: center; justify-conte
 /* The arrow beside a 700 label carries its weight: 2.5, not the set's 1.5. The icon side's
    padding is the text side's less 2 px, so the pair reads centred. */
 button.send .icon { stroke-width: 2.5; }
+/* Steer now, beside Send while a system principal drives a running room: a secondary button at
+   Send's resting height and bottom edge, so the pair reads as one row of actions. */
+button.steer-now { min-width: 7rem; padding: 0 14px; font-weight: 700; border-radius: var(--radius-row); block-size: calc(2 * var(--leading-body) + 18px); }
 .composer-row, .dock-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; min-width: 0; }
 .composer-row .hint { color: var(--muted-foreground); font-size: var(--text-small); }
 .composer-row .keys { margin-left: auto; }
@@ -323,16 +326,18 @@ fieldset.delivery > legend { position: absolute; width: 1px; height: 1px; overfl
    edge and the cursor say "not now", and the steer cue beside says why. */
 .seg input:disabled { cursor: not-allowed; }
 .seg input:disabled + span { color: var(--muted-foreground); border-style: dashed; border-color: var(--input); }
-/* Send while its message awaits the broker's ack: its label says so, at full strength.
-   Its arrow steps aside for the longer label, and 7 rem holds either: the field never jumps. */
-button.send[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+/* Send or Steer now while its act awaits the broker's ack: its label says so, at full strength.
+   Send's arrow steps aside for the longer label, and 7 rem holds either: the field never jumps. */
+button.send[aria-busy="true"]:disabled, button.steer-now[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
 button.send[aria-busy="true"] .icon { display: none; }
 /* The size, only near the cap; over it, in the notice's colour and weight. */
 .composer-count { margin-left: auto; font-size: var(--text-small); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .composer-count:not([hidden]) + .keys { margin-left: 0; }
 .composer-count[data-over="true"] { color: var(--destructive-text); font-weight: 700; }
-/* What became of the viewer's last steer: quiet when delivered, the notice's colour when not. */
+/* What became of the viewer's last steer: quiet on its way or delivered, full ink when queued
+   instead, the notice's colour when not delivered. */
 .steer-receipt { font-size: var(--text-small); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.steer-receipt[data-tone="queued"] { color: var(--foreground); font-weight: 700; }
 .steer-receipt[data-tone="error"] { color: var(--destructive-text); font-weight: 700; }
 .dock-meta { justify-content: flex-end; }
 .page-dock .status { color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }

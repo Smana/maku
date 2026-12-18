@@ -166,6 +166,10 @@ describe("icons", () => {
     expect(decl(outside, ".composer-write")).toMatch(/align-items:\s*flex-end/);
     expect(decl(outside, "button.send")).toMatch(/block-size:\s*calc\(2 \* var\(--leading-body\) \+ 18px\)/);
   });
+  it("keeps Steer now beside Send at the same resting height, and its busy state at full strength", () => {
+    expect(decl(outside, "button.steer-now")).toMatch(/block-size:\s*calc\(2 \* var\(--leading-body\) \+ 18px\)/);
+    expect(decl(outside, 'button.send[aria-busy="true"]:disabled, button.steer-now[aria-busy="true"]:disabled')).toMatch(/opacity:\s*1/);
+  });
 });
 
 describe("fork here on touch screens", () => {
