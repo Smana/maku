@@ -525,10 +525,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .next-why, .strip-next .next-commands > summary { color: color-mix(in srgb, var(--brand-header-foreground) 68%, var(--brand-header)); }
 .strip-next .next-commands { font-size: var(--text-small); font-weight: 400; }
 .page-header .waiting code {
-  padding: .1em .35em; border-radius: 4px;
+  padding: .1em .35em; border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--brand-header-foreground) 10%, transparent);
 }
-.page-header .copy-code { font-size: var(--text-small); padding: 0 6px; margin-left: 4px; border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 30%, transparent); border-radius: 4px; }
+.page-header .copy-code { font-size: var(--text-small); padding: 0 6px; margin-left: 4px; border: 1px solid color-mix(in srgb, var(--brand-header-foreground) 30%, transparent); border-radius: var(--radius-control); }
 /* The Now band (strip.ts): the status and what the agent does now, then the facts that decide an
    intervention (budget, merge mode, Needs you, Stop). The loudest block on the page: a panel tinted
    in the status's tone (--tone, 14 % over the header), its edge at 60 %, the words at full ink. */
@@ -623,7 +623,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .bubble {
   --bubble-bg: var(--card);
   background: var(--bubble-bg); color: var(--card-foreground);
-  border-radius: 4px var(--radius-card) var(--radius-card) var(--radius-card); padding: 8px 14px;
+  border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-card); padding: 8px 14px;
   box-shadow: var(--shadow-border);
 }
 .from-human .bubble { --bubble-bg: color-mix(in srgb, var(--primary) 10%, var(--card)); }
@@ -647,7 +647,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .bubble .md > :first-child { margin-top: 0; } .bubble .md > :last-child { margin-bottom: 0; }
 /* A brief (chat.ts's briefKind): folded to its kind and first line on the bubble's own surface,
    the full text under it in the DOM, so copy and find-in-page still reach it. */
-.brief { border-radius: 4px var(--radius-card) var(--radius-card) var(--radius-card); box-shadow: var(--shadow-border); background: var(--muted); }
+.brief { border-radius: var(--radius-control) var(--radius-card) var(--radius-card) var(--radius-card); box-shadow: var(--shadow-border); background: var(--muted); }
 .from-agent .brief { background: var(--card); }
 .brief-summary {
   display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 8px 14px; cursor: pointer; list-style: none;
@@ -849,7 +849,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow
    browser's 2em poster, and inline code reads as code inside the prose. */
 .md h1 { font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: 700; margin: .9em 0 .3em; }
 .md :is(h2, h3, h4, h5, h6) { font-size: var(--text-body); line-height: 1.4; font-weight: 700; margin: .9em 0 .3em; }
-.md :not(pre) > code { font-size: var(--text-small); padding: .1em .35em; border-radius: 4px; background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.md :not(pre) > code { font-size: var(--text-small); padding: .1em .35em; border-radius: var(--radius-control); background: color-mix(in srgb, var(--foreground) 7%, transparent); }
 .md pre { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .status-error, .status-rejected { color: var(--destructive); }
 /* An audit note, not an alarm: the warning foreground reads on both schemes. */
@@ -1302,7 +1302,7 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
 .rail-part-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .rail-part-run {
   --lane: var(--flow-writer); display: flex; gap: 6px; align-items: center;
-  padding: 2px 6px; border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: 4px; background: var(--card); color: var(--foreground);
+  padding: 2px 6px; border: 1px solid var(--border); border-left: 3px solid var(--lane); border-radius: var(--radius-control); background: var(--card); color: var(--foreground);
 }
 .rail-part-run[data-tone="judge"] { --lane: var(--flow-judge); }
 .rail-part-run .glyph { flex: none; width: 16px; height: 16px; color: var(--lane); }
@@ -1372,8 +1372,9 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   .rail-judge.tick { display: inline-block; animation: rail-tick 200ms ease-out; }
   .rail-milestone.fill::before { animation: rail-fill 300ms ease-out; }
   .rail .arrive { animation: rail-arrive 180ms ease-out; }
-  /* The live node breathes while the room is alive (room-body's data-pulse, liveness.ts): a ring
-     in the lane's colour fades in and out, opacity only, never a box-shadow. */
+  /* The live node breathes while the room is alive (room-body's data-pulse, liveness.ts): a 2 px
+     border on the button's ::after, the lane's colour at 45 %, whose opacity alone animates. A
+     stroke, not a box-shadow and not a halo (DESIGN.md, the No-Glow Rule). */
   .room-body[data-pulse="on"] .rail-node[data-state="live"] > .rail-button::after {
     content: ""; position: absolute; inset: -4px -4px -4px -6px; border: 2px solid color-mix(in srgb, var(--lane) 45%, transparent);
     border-radius: var(--radius-card); pointer-events: none; opacity: 0; animation: rail-breathe 2.4s ease-in-out infinite;

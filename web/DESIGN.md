@@ -287,7 +287,11 @@ Gentle, concentric corners. A card is 16 px (`--radius-md`), a row (a call's bod
 composer, the YAML editor) 8 px (`--radius-row`), a control 6 px (`--radius-control`), a pill
 9999 px. A box inside a bordered box takes the outer radius minus the border (a tool row's
 summary is `calc(var(--radius-md) - 1px)`). `--radius-card` (12 px) survives on bubbles and
-the brief; new work uses `--radius-md`. Literal 6 px and 999px radii remain in older rules; they
+the brief, their tail corner `--radius-control`; new work uses `--radius-md`. Inline code, a copy
+button and a coordination lane take `--radius-control`. The radii off the scale that stay are a
+focus ring's (2 px, 4 px), a sub-control track's (the budget meter's 3 px, the approval bar's end,
+the section nav's 2 px underline) and a sparkline day's 3 px: each draws a mark smaller than a
+control. Literal 6 px and 999px radii remain in older rules; they
 equal `--radius-control` and `--radius-pill`.
 
 Borders are 1 px, with the side stripes listed under Don't as the only exceptions.
