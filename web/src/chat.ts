@@ -509,6 +509,19 @@ function fallback(ev: RoomEvent): HTMLElement {
   return d;
 }
 
+// The harness's note as a run starts (images/maku-harness/agent_run.py ProgressNotes): it repeats
+// what the rail's live node and the Now band already say.
+const harnessStart = /^(?:\(resumed\) )?Harness \([^)]*\): the agent started working\.$/;
+
+// boring is whether ev is boilerplate Narrative leaves out and Activity shows: the harness's
+// "started working" note, and the broker's "Skills offered to …" line (the run setup lists them).
+export function boring(ev: RoomEvent): boolean {
+  const p = ev.payload ?? {};
+  if (ev.type !== "message") return false;
+  if (p.kind === "skills_pinned") return true;
+  return ev.actor.kind === "agent" && p.kind === "progress" && harnessStart.test(String(p.text ?? "").trim());
+}
+
 // plumbing is whether ev is a row the reader need not see one by one: a marker or a
 // system line, except a harness error, a seal, and a driver change to or from you.
 export function plumbing(ev: RoomEvent, you?: string): boolean {
@@ -579,9 +592,29 @@ function recount(step: HTMLElement) {
   tallies.set(step, t);
 }
 
-// refreshStep rewrites a step's summary line from its tally and opens or closes it when
-// its state changes: open while a call runs or after one failed, closed once all are
-// ok. A state that did not change leaves the reader's own toggle alone.
+// TranscriptView is how the transcript reads (transcript-view.ts): Narrative, the default, folds
+// every step to its one line and leaves boilerplate and plumbing out; Activity opens them all.
+export type TranscriptView = "narrative" | "activity";
+
+// viewOf is the view of the transcript n sits in: its nearest [data-view], else Narrative.
+export function viewOf(n: HTMLElement): TranscriptView {
+  return n.closest<HTMLElement>("[data-view]")?.dataset.view === "activity" ? "activity" : "narrative";
+}
+
+// stepOpen is whether a step's calls show: always in Activity; in Narrative only a failed step
+// opens itself, a running one says so in the live tail.
+const stepOpen = (view: TranscriptView, state: string) => view === "activity" || state === "failed";
+
+// applyView sets root's view and opens or folds every step in it to match: a change of view
+// overrides the reader's own toggles, which then stay theirs until a step's state changes.
+export function applyView(root: HTMLElement, view: TranscriptView): void {
+  root.dataset.view = view;
+  for (const calls of root.querySelectorAll<HTMLDetailsElement>("details.step-calls")) calls.open = stepOpen(view, calls.dataset.state ?? "");
+}
+
+// refreshStep rewrites a step's summary line from its tally and opens or folds it when its
+// state changes, by the view's rule (stepOpen). A state that did not change leaves the
+// reader's own toggle alone. A step of plumbing alone is quiet: Narrative leaves it out.
 function refreshStep(step: HTMLElement) {
   const calls = callsOf(step);
   if (!calls) return;
@@ -595,9 +628,11 @@ function refreshStep(step: HTMLElement) {
   if (line.duration) sum.append(sep(), el("span", "step-dur", line.duration));
   const state = stepState(t);
   step.dataset.state = state;
+  if (t.calls === 0) calls.dataset.quiet = "1";
+  else delete calls.dataset.quiet;
   if (calls.dataset.state !== state) {
     calls.dataset.state = state;
-    calls.open = state !== "done";
+    calls.open = stepOpen(viewOf(step), state);
   }
 }
 
@@ -641,14 +676,20 @@ export class ChatView {
       this.put(ev.seq, row, quiet ? "member" : "break");
     };
     switch (ev.type) {
-      case "message":
+      case "message": {
         if (!ev.actor.role && ev.actor.kind !== "human" && (p.kind === "skills_pinned" || p.kind === "skill_loaded")) {
-          this.put(ev.seq, skillNote(ev), "member");
+          const note = skillNote(ev);
+          if (boring(ev)) note.dataset.boring = "1";
+          this.put(ev.seq, note, "member");
           break;
         }
         // An agent's message opens a step; anyone else's closes the one open.
-        this.put(ev.seq, this.tools(bubble(ev, this.clips, you), ev.seq), ev.actor.kind === "agent" ? "owner" : "break");
+        const row = this.tools(bubble(ev, this.clips, you), ev.seq);
+        if (boring(ev)) row.dataset.boring = "1";
+        else row.dataset.speaker = `${ev.actor.id}|${ev.runId ?? ""}`;
+        this.put(ev.seq, row, ev.actor.kind === "agent" ? "owner" : "break");
         break;
+      }
       case "tool_call":
         this.merge(String(p.callId ?? `seq${ev.seq}`), ev, "call");
         break;
@@ -751,6 +792,31 @@ export class ChatView {
   private flow(i: number): string | undefined { return this.rows.get(this.seqs[i])?.dataset.flow; }
   private isPlumbing(i: number): boolean { return this.rows.get(this.seqs[i])?.dataset.plumbing === "1"; }
 
+  // One head per run of messages from the same actor in the same run: a message continues the
+  // message before it (data-cont, its head left to Activity) when nothing but members (calls,
+  // plumbing) and boilerplate sits between them. Any other row (a handoff, an error) breaks it.
+  private passes(i: number): boolean {
+    const d = this.rows.get(this.seqs[i])!.dataset;
+    return d.speaker === undefined && (d.flow === "member" || d.boring === "1");
+  }
+  private head(i: number) {
+    const row = this.rows.get(this.seqs[i]);
+    const me = row?.dataset.speaker;
+    if (!row || me === undefined) return;
+    let j = i - 1;
+    while (j >= 0 && this.passes(j)) j--;
+    const cont = j >= 0 && this.rows.get(this.seqs[j])!.dataset.speaker === me;
+    if (cont) row.dataset.cont = "1";
+    else delete row.dataset.cont;
+  }
+  // heads re-reads the head at i and at the first message from i on that it could change.
+  private heads(i: number) {
+    this.head(i);
+    let j = i + 1;
+    while (j < this.seqs.length && this.passes(j)) j++;
+    if (j < this.seqs.length) this.head(j);
+  }
+
   // The fold around a row, if any.
   private foldOf(n: HTMLElement): HTMLElement | undefined {
     const parent = n.parentElement;
@@ -847,6 +913,7 @@ export class ChatView {
     }
     this.regroup(i - 1);
     this.regroup(i);
+    if (i < this.seqs.length) this.heads(i);
   }
 
   // regroup lays out the run of consecutive plumbing rows around index i: one fold for
@@ -901,6 +968,7 @@ export class ChatView {
       const step = this.stepOf(old);
       old.replaceWith(row); // inside its fold or step, if in one: a resend never doubles a line
       this.rows.set(seq, row);
+      this.heads(this.seqs.indexOf(seq));
       if (step) {
         count(tallyOf(step), callOf(old), -1);
         count(tallyOf(step), callOf(row), 1);
@@ -952,6 +1020,7 @@ export class ChatView {
         this.settle(node.classList.contains("step") ? node : undefined);
       }
     }
+    this.heads(i);
     while (this.seqs.length > this.cap) {
       const s = this.seqs[0];
       const gone = this.rows.get(s)!;

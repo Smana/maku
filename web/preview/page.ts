@@ -17,6 +17,7 @@ import { renderEvidence } from "../src/evidence";
 import { mergeMode, renderPolicy } from "../src/policy";
 import { renderProfile } from "../src/profile";
 import { mountRailPane } from "../src/railpane";
+import { mountTranscriptView } from "../src/transcript-view";
 import { mountRoomLessons } from "../src/room-lessons";
 import { mountRoomSkills } from "../src/room-skills";
 import { mountRunSetup } from "../src/run-setup";
@@ -95,8 +96,11 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
   mountThemeButton(meta, o.theme);
   meta.append(status);
   footer.append(session, composerEl, meta);
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, main, forkPanel);
+  const transcriptHead = document.createElement("div");
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap.you.principal }, needsPanel, transcriptHead, main, forkPanel);
   const { rail } = pane;
+  const viewToggle = mountTranscriptView(pane.body);
+  transcriptHead.replaceWith(viewToggle.el);
   rail.extras.append(setup.el);
   const skills = mountRoomSkills(setup.skills, o.summary.room, o.get);
   const lessons = mountRoomLessons(setup.lessons, o.summary.room, o.get);
@@ -207,6 +211,7 @@ export function mountPreviewPage(app: HTMLElement, o: PreviewOptions): PreviewPa
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      viewToggle.dispose();
     },
     header,
     footer,

@@ -314,8 +314,8 @@ button.steer-now { min-width: 7rem; padding: 0 14px; font-weight: 700; border-ra
 .composer-row .keys { margin-left: auto; }
 /* Where a message goes (P5): a segmented radio group. The radios stay real inputs, for
    the keyboard and assistive tech; the checked one's label is the raised segment. */
-fieldset.delivery { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
-fieldset.delivery > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+fieldset.delivery, fieldset.view-toggle { display: inline-flex; gap: 2px; margin: 0; padding: 2px; border: 0; border-radius: 8px; background: var(--muted); min-width: 0; }
+fieldset.delivery > legend, fieldset.view-toggle > legend, .view-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .seg { position: relative; display: flex; }
 /* The radio is the target: 6 px taller than its pill on each side (8 px on a phone), inside
    the composer's 8 px gaps; the segments' 2 px gap stays theirs. */
@@ -746,6 +746,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .fold[open] > summary::before { content: "▾"; }
 .fold-body { padding-left: 14px; }
 .fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
+/* The transcript's view (transcript-view.ts): the segmented control at its top, the e that toggles
+   it beside, quiet. Narrative leaves out the boilerplate (the harness's start note, the skills
+   pin), the plumbing rows and their "N changes" folds, and a step of plumbing alone; a message
+   that continues the same actor's run of messages keeps its head for assistive tech only.
+   Activity shows every row and every head, each with its time. */
+.transcript-view { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px 0; }
+.view-key {
+  font: var(--text-small)/var(--leading-small) var(--font-mono); color: var(--muted-foreground);
+  padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-control);
+}
+[data-view="narrative"] :is([data-boring], [data-plumbing], .fold, .step-calls[data-quiet]) { display: none; }
+[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head > :is(.swatch, .who, time) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+[data-view="narrative"] :is(.msg[data-cont], [data-cont] > .msg) > .msg-head:not(:has(.chip)) { margin-bottom: 0; }
 /* A step (P1): an agent's message, then its calls behind one line, on a rail under it. */
 .step { margin: 12px 0; max-width: var(--log-w); }
 .step > .msg, .step > .row > .msg { margin: 0; }
@@ -760,7 +775,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .step-calls[open] > summary::before { content: "▾"; }
 .step-exc { color: var(--warning-foreground); font-weight: 700; }
 .step-sep { color: var(--placeholder); }
-.step-dur { margin-left: auto; color: var(--placeholder); }
+.step-dur { color: var(--placeholder); } /* beside the line, never at the far edge: the separator before it would dangle */
 /* Inside a step a call is a line, not a card: the rail groups them. */
 .step-body > .tool { background: transparent; border-color: transparent; box-shadow: none; margin: 0; }
 .step-body > .tool > summary:hover { background: color-mix(in srgb, var(--card) 70%, transparent); }

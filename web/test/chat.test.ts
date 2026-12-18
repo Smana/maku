@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { briefPurpose, ChatView, lastVisibleSeq, liveTail, reveal, swatchClass } from "../src/chat";
+import { applyView, boring, briefPurpose, ChatView, lastVisibleSeq, liveTail, reveal, swatchClass, viewOf } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
 
 const ev = (seq: number, type: string, payload: unknown, actor: { kind: string; id: string; role?: string } = { kind: "agent", id: "agent:ikely2yk", role: "implementer" }): RoomEvent => ({
@@ -428,10 +428,15 @@ describe("ChatView steps (P1, P2)", () => {
     expect(shape(el)).toEqual(["step(1)"]);
     expect(el.querySelector(".step-calls")).toBeNull();
   });
-  it("recounts and opens a step whose calls landed before its message", () => {
+  it("recounts a step whose calls landed before its message, and opens it in Activity", () => {
     const { el } = view([call(2, "a"), said(1)]);
     expect(line(el, 1)).toBe("Running 1 command");
-    expect(el.querySelector<HTMLDetailsElement>(".step-calls")!.open).toBe(true);
+    expect(el.querySelector<HTMLDetailsElement>(".step-calls")!.open).toBe(false); // Narrative: folded
+    const act = document.createElement("div");
+    act.dataset.view = "activity";
+    const v = new ChatView(act, 5000);
+    for (const e of [call(2, "a"), said(1)]) v.apply(e);
+    expect(act.querySelector<HTMLDetailsElement>(".step-calls")!.open).toBe(true);
   });
   it("sums the step's calls on its line and rewrites it as results land", () => {
     const { el, v } = view([said(1), call(2, "a"), call(3, "b")]);
@@ -450,17 +455,55 @@ describe("ChatView steps (P1, P2)", () => {
     const { el } = view([said(1), call(2, "a"), ev(3, "driver", { from: "human:a", to: "human:me" }, sys), call(4, "b")], 5000, "human:me");
     expect(shape(el)).toEqual(["step(1: 2 3 4)"]);
   });
-  it("opens a running step, keeps a failed one open, and closes a clean one", () => {
-    const { el, v } = view([said(1), call(2, "a")]);
+  // Narrative, the default: one line per step, a failed one opening itself (the live tail says
+  // what runs). Activity: every step open, running, failed or done.
+  it.each([
+    ["narrative", [false, false, false, true]],
+    ["activity", [true, true, true, true]],
+  ])("in %s, opens a step by its state: running, done, running again, failed", (mode, want) => {
+    const root = document.createElement("div");
+    root.dataset.view = mode;
+    const el = root.appendChild(document.createElement("div"));
+    const v = new ChatView(el, 5000);
     const calls = () => el.querySelector<HTMLDetailsElement>(".step-calls")!;
-    expect(calls().open).toBe(true);
-    v.apply(done(3, "a"));
-    expect(calls().open).toBe(false);
-    v.apply(call(4, "b"));
-    expect(calls().open).toBe(true);
-    v.apply(done(5, "b", "error"));
-    expect(calls().open).toBe(true);
+    const got: boolean[] = [];
+    for (const e of [[said(1), call(2, "a")], [done(3, "a")], [call(4, "b")], [done(5, "b", "error")]]) {
+      for (const x of e) v.apply(x);
+      got.push(calls().open);
+    }
+    expect(got).toEqual(want);
     expect(el.querySelector<HTMLElement>(".step")!.dataset.state).toBe("failed");
+  });
+  it("opens every step on a switch to Activity, folds all but a failed one back in Narrative", () => {
+    const root = document.createElement("div");
+    const el = root.appendChild(document.createElement("div"));
+    const v = new ChatView(el, 5000);
+    for (const e of [said(1), call(2, "a"), done(3, "a"), said(4), call(5, "b"), done(6, "b", "error"), said(7), call(8, "c")]) v.apply(e);
+    const open = () => [...el.querySelectorAll<HTMLDetailsElement>(".step-calls")].map((d) => d.open);
+    expect([viewOf(el), open()]).toEqual(["narrative", [false, true, false]]);
+    applyView(root, "activity");
+    expect([viewOf(el), open()]).toEqual(["activity", [true, true, true]]);
+    applyView(root, "narrative");
+    expect(open()).toEqual([false, true, false]);
+    // The per-step toggle still works in either view.
+    el.querySelector<HTMLDetailsElement>(".step-calls")!.open = true;
+    v.apply(turn(9)); // plumbing joins the last step; nothing changes the first's state
+    expect(open()[0]).toBe(true);
+  });
+  it("marks a step of plumbing alone quiet, and a step with a call not", () => {
+    const { el, v } = view([said(1), turn(2)]);
+    expect(el.querySelector<HTMLElement>(".step-calls")!.dataset.quiet).toBe("1");
+    v.apply(call(3, "a"));
+    expect(el.querySelector<HTMLElement>(".step-calls")!.dataset.quiet).toBeUndefined();
+  });
+  it("keeps the duration beside the step's line, after a visible separator", () => {
+    const { el, v } = view([said(1), call(2, "a"), call(3, "b")]);
+    v.apply(done(4, "a"));
+    v.apply(done(5, "b"));
+    const sum = el.querySelector(".step-calls > summary")!;
+    expect([...sum.children].map((c) => c.className)).toEqual(["step-head", "step-sep", "step-dur"]);
+    const css = readFileSync(join(__dirname, "../src/app.css"), "utf8");
+    expect(css).not.toMatch(/\.step-dur\s*{[^}]*margin-left:\s*auto/);
   });
   it("keeps the reader's toggle while the step's state holds", () => {
     const { el, v } = view([said(1), call(2, "a"), done(3, "a")]);
@@ -661,6 +704,55 @@ describe("ChatView skill lines", () => {
   it("leaves a human's message of that kind a bubble", () => {
     const { el } = view([ev(1, "message", { kind: "skill_loaded", text: "hi" }, { kind: "human", id: "human:me" })]);
     expect(el.querySelector(".sys-skill")).toBeNull();
+  });
+});
+
+// Narrative leaves boilerplate out (app.css hides [data-boring] under [data-view="narrative"]);
+// Activity shows it. One head per run of messages from one actor in one run.
+describe("ChatView boilerplate and heads", () => {
+  const broker = { kind: "system", id: "system:broker" };
+  const impl = { kind: "agent", id: "agent:ikely2yk", role: "implementer" };
+  const rev = { kind: "agent", id: "agent:r2", role: "reviewer" };
+  const human = { kind: "human", id: "human:me" };
+  const say = (seq: number, text: string, actor: { kind: string; id: string; role?: string } = impl, kind = "chat") => ev(seq, "message", { kind, text, delivery: "none" }, actor);
+  const call = (seq: number, id: string) => ev(seq, "tool_call", { callId: id, tool: "terminal", args: { command: "ls" } });
+  const flags = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>("[data-seq]")].filter((r) => r.dataset.flow)
+    .map((r) => `${r.dataset.seq}${r.dataset.boring ? " boring" : ""}${r.dataset.cont ? " cont" : ""}`);
+
+  it.each([
+    ["the harness's start note", say(1, "Harness (implementer): the agent started working.", impl, "progress"), true],
+    ["the start note of a resumed run", say(1, "(resumed) Harness (reviewer): the agent started working.", rev, "progress"), true],
+    ["a progress note that says more", say(1, "Harness (implementer): the agent started working. Tests next.", impl, "progress"), false],
+    ["the same words from a human", say(1, "Harness (implementer): the agent started working.", human, "progress"), false],
+    ["a skills pin", ev(1, "message", { kind: "skills_pinned", text: "t", skill: { role: "implementer", offered: ["a"] } }, broker), true],
+    ["a skill load", ev(1, "message", { kind: "skill_loaded", text: "t", skill: { name: "a" } }, broker), false],
+  ])("boring: %s is %s", (_n, e, want) => {
+    expect(boring(e)).toBe(want);
+    const { el } = view([e]);
+    expect(!!el.querySelector("[data-boring]")).toBe(want);
+  });
+
+  it("gives a run of messages from one actor in one run one head, across calls and boilerplate", () => {
+    const { el } = view([
+      say(1, "Harness (implementer): the agent started working.", impl, "progress"),
+      say(2, "Reading the repo."), call(3, "a"), say(4, "Found it."),
+      ev(5, "message", { kind: "skills_pinned", text: "t", skill: { role: "implementer", offered: ["a"] } }, broker),
+      say(6, "Writing the fix."), say(7, "Looks right.", rev), say(8, "Thanks.", human), say(9, "Next.", human),
+      ev(10, "handoff", { from: "implementer", to: "reviewer", summary: "done" }), say(11, "Again.", human),
+    ]);
+    expect(flags(el)).toEqual(["1 boring", "2", "3", "4 cont", "5 boring", "6 cont", "7", "8", "9 cont", "10", "11"]);
+  });
+  it("starts a new head for the same actor in another run", () => {
+    const other = { ...say(2, "Second run."), runId: "zzzzzzzz" };
+    expect(flags(view([say(1, "First run."), other]).el)).toEqual(["1", "2"]);
+  });
+  it("re-reads the heads when a row lands between two messages, or leaves", () => {
+    const { el, v } = view([say(1, "a"), say(3, "b")]);
+    expect(flags(el)).toEqual(["1", "3 cont"]);
+    v.apply(say(2, "c", rev)); // out of order: a reviewer's message lands between them
+    expect(flags(el)).toEqual(["1", "2", "3"]);
+    v.apply(say(2, "c")); // resent as the implementer's own
+    expect(flags(el)).toEqual(["1", "2 cont", "3 cont"]);
   });
 });
 

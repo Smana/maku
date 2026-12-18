@@ -37,6 +37,12 @@ describe("stepLine", () => {
     const line = stepLine(tally(c("ok", t(1), t(2)), c("error", t(3), t(4)), c("rejected", t(5), t(16))));
     expect(line).toEqual({ head: "Ran 3 commands", exceptions: "1 rejected · 1 failed", duration: "15 s" });
   });
+  // "0 s" says nothing a reader can use: under a second, the line has no duration at all.
+  it("gives no duration to calls that took under a second", () => {
+    const ms = (n: number) => `2026-10-18T07:54:01.${String(n).padStart(3, "0")}Z`;
+    expect(stepLine(tally(c("ok", ms(0), ms(200)), c("ok", ms(300), ms(999)))).duration).toBe("");
+    expect(stepLine(tally(c("ok", t(1), t(1)), c("ok", t(1), t(2)))).duration).toBe("1 s");
+  });
   it("rolls seconds over into minutes, and minutes into hours", () => {
     expect(stepLine(tally(c("ok", "2026-10-18T07:54:00Z", t(1)), c("ok", t(2), "2026-10-18T07:56:05Z"))).duration).toBe("2 min");
     // The page's one duration rule (duration.ts): past the hour, hours and minutes, never "75:03".

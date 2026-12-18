@@ -21,6 +21,7 @@ import { RoomState } from "./room-state";
 import { mountViews } from "./roomview";
 import type { Dashboard } from "./dashboards";
 import { mountRailPane } from "./railpane";
+import { mountTranscriptView } from "./transcript-view";
 import { mountCoordinationPanel } from "./coordination";
 import { mountRoomLessons } from "./room-lessons";
 import { mountRoomSkills } from "./room-skills";
@@ -114,8 +115,12 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
     recover: (r) => recoverCoordination(id, r, o.get),
     refresh: () => loadSummary(),
   });
-  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, skeleton, main, forkPanel);
+  // The transcript's view (Narrative or Activity) heads it, outside main: mountViews wipes main.
+  const transcriptHead = document.createElement("div");
+  const pane = mountRailPane({ select: (run) => { void runView.select(run); }, you: () => snap?.you.principal }, needsPanel, lead, coordinationRegion, transcriptHead, skeleton, main, forkPanel);
   const { rail, body: roomBody } = pane;
+  const viewToggle = mountTranscriptView(roomBody);
+  transcriptHead.replaceWith(viewToggle.el);
   rail.extras.append(setup.el);
   app.replaceChildren(sandbox, header, banner, roomBody, footer);
   const showRail = (sum: Summary) =>
@@ -265,7 +270,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
   // mounted page, rewriting them in place every second. It stops with the page, and on
   // its own once the page has left app (a re-mount or the "no such room" page replaced it).
   const ticker = setInterval(() => {
-    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); }
+    if (!app.contains(header)) { clearInterval(ticker); ro?.disconnect(); scrollIndex.disconnect(); rail.dispose(); strip.dispose(); viewToggle.dispose(); }
     else { needsPanelView.refresh(); refreshStrip(); rail.tick(Date.now()); }
   }, 1000);
   // The summary loads on mount, then at most once a second while events it folds arrive
@@ -448,6 +453,7 @@ export function mountRoom(app: HTMLElement, id: string, theme: ThemeController,
       scrollIndex.disconnect();
       rail.dispose();
       strip.dispose();
+      viewToggle.dispose();
       const back = document.createElement("a");
       back.href = "/";
       back.textContent = "See the rooms you can read";
