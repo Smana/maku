@@ -139,7 +139,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10h10"/><path d="M7 14h6"/></svg>
             <div>
               <h3>Sandboxed runs with hard external budgets</h3>
-              <p>Each agent runs in its own gVisor pod behind a default-deny network policy and scoped short-lived GitHub App tokens—a reviewer cannot push and an implementer cannot merge. Per-run, per-person, and per-task USD caps are enforced at the model gateway outside the sandbox, alongside a single emergency kill switch.</p>
+              <p>Each agent runs in its own gVisor pod behind a default-deny network policy and scoped short-lived GitHub App tokens—a reviewer cannot push and an implementer cannot merge. Per-run, per-person, and per-task USD caps are enforced at the model gateway outside the sandbox. A run nearing its cap gets one wrap-up warning and saves its branch, so a retry continues where it stopped.</p>
               <a href="{{ "docs/install/gateway/" | relURL }}">Model gateway &amp; budgets →</a>
             </div>
           </div>
@@ -147,8 +147,8 @@
           <div class="maku-ledger-item">
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16v10H8l-4 4V6z"/><path d="M9 10h6"/><path d="M9 13h4"/></svg>
             <div>
-              <h3>Collaborative rooms, complementary to local agents</h3>
-              <p>Run <code>maku setup</code> once to register the MCP server and handoff skill for Claude Code, OpenCode, Cursor, Codex, Copilot, and Gemini—or file from Slack and GitHub. Follow live tool calls in the Web UI or CLI, steer a run mid-flight, approve sensitive actions from raw diffs, or fork a room from any event.</p>
+              <h3>Hand work over from your coding agent</h3>
+              <p>Run <code>maku setup</code> once and Claude Code, Codex, OpenCode, Cursor, Copilot, or Gemini connect straight to Maku's MCP server with the handoff skill. Your agent starts a task, waits on it, answers the factory's questions, and cancels it without leaving the editor—or file from Slack, the Web UI, or a GitHub label.</p>
               <a href="{{ "docs/use/interfaces/cli/" | relURL }}">CLI &amp; MCP handoff →</a>
             </div>
           </div>
@@ -157,7 +157,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6h7"/><path d="M7.5 8l3.5 7.5"/><path d="M16.5 8L13 15.5"/></svg>
             <div>
               <h3>Earned auto-merge with GitOps revert breakers</h3>
-              <p>Every merge policy begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven policies to <code>live</code> in GitOps with daily blast-radius caps, reviewer verdicts, and an automatic post-merge revert breaker if the default branch goes red.</p>
+              <p>Every merge policy begins in <code>shadow</code> mode so humans review while Maku logs its verdicts. Promote proven policies to <code>live</code> in GitOps with daily blast-radius caps, reviewer verdicts, and an automatic post-merge revert breaker if the default branch goes red. Everything else waits for you: <code>maku approve</code> approves the exact commit you read and it merges within a minute.</p>
               <a href="{{ "docs/use/automation/merge-policies/" | relURL }}">Merge policies →</a>
             </div>
           </div>
@@ -166,7 +166,7 @@
             <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <div>
               <h3>Scheduled upkeep routines on an isolated budget</h3>
-              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>, <code>kb-gaps</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
+              <p>Bind starter or custom <code>Routine</code> CRDs (<code>dead-links</code>, <code>renovate-red</code>, <code>doc-drift</code>, <code>dead-code</code>, <code>flaky-tests</code>, <code>dup-unifier</code>, <code>kb-gaps</code>) across <code>propose</code>, <code>draft</code>, or <code>pr</code> modes. They run on a schedule or on an event—a red default branch, a RunLore finding—with deterministic probes, open-PR caps, an isolated daily upkeep budget, and a yield breaker.</p>
               <a href="{{ "docs/use/automation/upkeep-routines/" | relURL }}">Upkeep routines →</a>
             </div>
           </div>
@@ -195,6 +195,23 @@
               <h3>Built-in observability &amp; cluster tools</h3>
               <p>The chart ships converged Grafana dashboards, Prometheus alert rules, and 100% OpenTelemetry task and MCP tracing out of the box—plus an opt-in read-only cluster MCP gateway so triager runs can inspect metrics, logs, and cluster state without direct apiserver access.</p>
               <a href="{{ "docs/install/observability/" | relURL }}">Observability &amp; cluster tools →</a>
+            </div>
+          </div>
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <div>
+              <h3>Follow and steer every run, live</h3>
+              <p>Each task gets a room: an append-only log of every tool call, verdict, and cost, readable in the Web UI, the CLI, or Slack. Narrow the room to one run from its rail, steer the agent now or queue a note for its next run, approve gated commands from the raw diff, or fork a room from any event.</p>
+              <a href="{{ "docs/use/workflow/following-and-steering/" | relURL }}">Following and steering →</a>
+            </div>
+          </div>
+
+          <div class="maku-ledger-item">
+            <svg class="maku-ledger-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v4.5a2 2 0 0 0 2 2H14"/><path d="M10 6.5h4"/></svg>
+            <div>
+              <h3>Projects that span issues and repositories</h3>
+              <p>Label an umbrella issue and its GitHub sub-issues become one project: every member's task, progress, and anything waiting on you on a single page, filtered to what each viewer may read. Projects group and report—they never start work on their own.</p>
+              <a href="{{ "docs/use/repositories/projects/" | relURL }}">Projects →</a>
             </div>
           </div>
         </div>
@@ -226,8 +243,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-rooms" aria-labelledby="tab-rooms">
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme showing factory rooms with issue, repository, status, pull request, and last activity, filtered to one repository including closed rooms." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme showing factory rooms with issue, repository, status, pull request, and last activity, filtered to one repository including closed rooms." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/rooms-light.png" | relURL }}" alt="Maku Room list in Day theme: live factory rooms across repositories with their task, repository, status (running, queued, waiting on CI, escalated, merged), pull request, last activity, and room id, under the Mine, Needs me, and Closed filters, search, and the New task action." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/rooms-dark.png" | relURL }}" alt="Maku Room list in Night theme: live factory rooms across repositories with their task, repository, status (running, queued, waiting on CI, escalated, merged), pull request, last activity, and room id, under the Mine, Needs me, and Closed filters, search, and the New task action." width="1280" height="800" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Triage active tasks across repositories with tasks waiting for you pinned first, and launch new tasks or interactive rooms.</span>
@@ -237,8 +254,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-room" aria-labelledby="tab-room" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room view in Day theme showing a merged task with its run rail of implementer and reviewer verdicts, token and cost bar, and the workflow it ran." width="1280" height="800" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room view in Night theme showing a merged task with its run rail of implementer and reviewer verdicts, token and cost bar, and the workflow it ran." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/room-fold-light.png" | relURL }}" alt="Maku room in Day theme for a merged task: its token and dollar budget, pull request and dashboard links, the Evidence and Merge policy folds, the workflow it ran and its cost, and the run rail of implementer attempts ending in the reviewer's approval." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/room-fold-dark.png" | relURL }}" alt="Maku room in Night theme for a merged task: its token and dollar budget, pull request and dashboard links, the Evidence and Merge policy folds, the workflow it ran and its cost, and the run rail of implementer attempts ending in the reviewer's approval." width="1280" height="800" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Watch folded tool calls, read reviewer verdicts, approve gated commands, or steer the running agent live.</span>
@@ -248,8 +265,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-policies" aria-labelledby="tab-policies" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku Policies page in Day theme showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog." width="1280" height="934" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku Policies page in Night theme showing, per repository, pull requests merged on their own, would-have-merged shadow verdicts, and the policy catalog." width="1280" height="934" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/merge-policies-1280-light.png" | relURL }}" alt="Maku Policies page in Day theme: per repository, pull requests merged on their own, would-have-merged shadow verdicts, waits, and how close each is to going live, above the policy catalog and what each policy allows." width="1280" height="1141" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/merge-policies-1280-dark.png" | relURL }}" alt="Maku Policies page in Night theme: per repository, pull requests merged on their own, would-have-merged shadow verdicts, waits, and how close each is to going live, above the policy catalog and what each policy allows." width="1280" height="1141" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Inspect every shadow decision against real pull requests, verify daily blast-radius caps, and promote by pull request.</span>
@@ -259,8 +276,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-routines" aria-labelledby="tab-routines" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku Upkeep Routines overview in Day theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="820" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku Upkeep Routines overview in Night theme showing scheduled routines, isolated daily budget, merge yield, and breaker posture." width="1280" height="820" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-overview-1280-light.png" | relURL }}" alt="Maku Routines page in Day theme: each active routine with its repository, mode, breaker state, 14-day outcome strip, merge rate, cost per merged pull request, open pull requests, next run, and Run now, Pause, and Configure controls." width="1280" height="1376" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-overview-1280-dark.png" | relURL }}" alt="Maku Routines page in Night theme: each active routine with its repository, mode, breaker state, 14-day outcome strip, merge rate, cost per merged pull request, open pull requests, next run, and Run now, Pause, and Configure controls." width="1280" height="1376" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Bind starter or custom <code>Routine</code> CRDs across propose, draft, or PR modes with yield breakers and an isolated upkeep budget.</span>
@@ -270,8 +287,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-catalog" aria-labelledby="tab-catalog" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/routines-catalog-1280-light.png" | relURL }}" alt="Maku Routine catalog in Day theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1512" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-catalog-1280-dark.png" | relURL }}" alt="Maku Routine catalog in Night theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="1512" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/routines-catalog-1280-light.png" | relURL }}" alt="Maku Routine catalog in Day theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="2120" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/routines-catalog-1280-dark.png" | relURL }}" alt="Maku Routine catalog in Night theme listing shipped and custom Routine definitions with probe types, ceilings, breaker rules, and repository binding controls." width="1280" height="2120" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Browse shipped catalog and custom <code>Routine</code> definitions, inspect ceilings, and bind them to any repository.</span>
@@ -292,8 +309,8 @@
 
         <div class="maku-panel" role="tabpanel" id="panel-skills" aria-labelledby="tab-skills" hidden>
           <figure class="maku-shot">
-            <img class="maku-shot-light" src="{{ "images/web-ui/skills-1280-light.png" | relURL }}" alt="Maku Learning page (Skills tab) in Day theme showing Recommended skill cards with Draft it, Copy prompt, Dismiss, and Find more above the repository's offered, stopped, and never-loaded run skills." width="1280" height="1880" loading="lazy" decoding="async" />
-            <img class="maku-shot-dark" src="{{ "images/web-ui/skills-1280-dark.png" | relURL }}" alt="Maku Learning page (Skills tab) in Night theme showing Recommended skill cards with Draft it, Copy prompt, Dismiss, and Find more above the repository's offered, stopped, and never-loaded run skills." width="1280" height="1880" loading="lazy" decoding="async" />
+            <img class="maku-shot-light" src="{{ "images/web-ui/skills-1280-light.png" | relURL }}" alt="Maku Learning page (Skills tab) in Day theme: a repository's run skill with its description, the roles it is offered to, how often runs were offered it and loaded it, its size, and a Stop control." width="1280" height="800" loading="lazy" decoding="async" />
+            <img class="maku-shot-dark" src="{{ "images/web-ui/skills-1280-dark.png" | relURL }}" alt="Maku Learning page (Skills tab) in Night theme: a repository's run skill with its description, the roles it is offered to, how often runs were offered it and loaded it, its size, and a Stop control." width="1280" height="800" loading="lazy" decoding="async" />
           </figure>
           <div class="maku-panel-bar">
             <span>Turn recurring failures into draft skill PRs, see which <code>.agents/skills/</code> playbooks runs load and merge cleanly, and stop any skill immediately.</span>
@@ -308,7 +325,6 @@
       <div class="maku-wrap">
         <div class="maku-showcase-grid">
           <div class="maku-showcase-copy">
-            <span class="maku-showcase-eyebrow">Built with Maku · Real project</span>
             <h2 id="showcase-title" class="maku-band-title">An open-source Headlamp plugin — 100% built from scratch by Maku.</h2>
             <p class="maku-band-lead">
               Starting from an empty repository through <code>v0.2.1</code>, Maku authored every feature, test, dark-mode UI redesign, and live Headlamp v0.45 integration for <a href="https://github.com/Smana/headlamp-crossplane-trace"><strong>headlamp-crossplane-trace</strong></a> — a generic Crossplane v2 composite resource tracer and native Map source running live on GKE. Zero manual application commits.

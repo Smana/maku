@@ -93,8 +93,8 @@ const shots = [
   { name: "routines-catalog-1280", path: "/routines/catalog", view: desktop, full: true },
   { name: "routine-detail-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift", view: desktop, full: true },
   { name: "routines-configurator-1280", path: "/routines/Smana/headlamp-crossplane-trace/doc-drift/edit", view: desktop, full: true },
-  { name: "skills-1280", path: "/learning?tab=skills&repo=Smana/cloud-native-ref", view: desktop, full: true },
-  { name: "skill-detail-1280", path: "/learning?tab=skills&repo=Smana/cloud-native-ref", view: desktop, full: true, before: async (p) => {
+  { name: "skills-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, full: true },
+  { name: "skill-detail-1280", path: "/learning?tab=skills&repo=Smana/headlamp-crossplane-trace", view: desktop, clip: 1400, before: async (p) => {
     await p.locator("a[href*='skill=']").first().click();
     await settle(p);
   } },
