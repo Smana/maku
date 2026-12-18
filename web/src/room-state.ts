@@ -4,10 +4,15 @@ import type { RoomEvent } from "./conn";
 import { maxRows } from "./limits";
 
 export interface Queued { ref: number; author: string; text: string }
-// The latest activity, for the strip's Now line: a tool call (running until its result
+// The latest activity, for the strip's Now band: a tool call (running until its result
 // says ok, error or rejected, or ended when its run ended first), a result alone, or an
-// agent's or a human's message.
-export interface Latest { seq: number; text: string; status: "running" | "ok" | "error" | "rejected" | "ended" | "message"; ts: string }
+// agent's or a human's message. by is the actor's role, when the event names one. call is the
+// call beside an agent's words: the band leads with what the agent said it is doing, and its
+// call (running, or the last one it ran since) is the detail.
+export interface Latest {
+  seq: number; text: string; status: "running" | "ok" | "error" | "rejected" | "ended" | "message"; ts: string;
+  by?: string; call?: Latest;
+}
 // A pending approval: its card. action is the raw, redacted call (T3).
 // A human member as the log's participant events last named them.
 export interface Member { principal: string; role: string; approver: boolean }
@@ -21,6 +26,9 @@ export class RoomState {
   private through = 0;
   private last?: Latest;
   private lastAt = 0; // the seq of the event that set last: a result's, for a call's entry
+  private lastBy = ""; // the principal whose event set last
+  // The latest agent message and its principal: the band's lead while that run works.
+  private said?: { l: Latest; owner: string };
   // The calls still open to a result, by callId, oldest first, at most maxCalls of them,
   // each with the principal of the run that owns it (agent:<runId>).
   private calls = new Map<string, { l: Latest; owner: string }>();
@@ -81,11 +89,12 @@ export class RoomState {
         const what = args?.command !== undefined ? String(args.command)
           : typeof args?.message === "string" ? args.message
             : args === undefined ? "" : JSON.stringify(args);
-        const call: Latest = { seq: ev.seq, text: firstLine(`${String(p.tool ?? "")} ${what}`), status: "running", ts: ev.ts };
-        this.set(call, ev.seq);
+        const call: Latest = { seq: ev.seq, text: firstLine(`${String(p.tool ?? "")} ${what}`), status: "running", ts: ev.ts, ...role(ev) };
+        const owner = ev.runId ? `agent:${ev.runId}` : ev.actor.id;
+        this.set(call, ev.seq, owner);
         if (typeof p.callId === "string") {
           this.calls.delete(p.callId); // a resent call moves to the newest end
-          this.calls.set(p.callId, { l: call, owner: ev.runId ? `agent:${ev.runId}` : ev.actor.id });
+          this.calls.set(p.callId, { l: call, owner });
           if (this.calls.size > maxCalls) { // gone from the page: no result will reach its row
             const [id, oldest] = this.calls.entries().next().value!;
             oldest.l.status = "ended";
@@ -96,22 +105,27 @@ export class RoomState {
       }
       case "tool_result": {
         const status = resultStatus(p.status);
-        const call = typeof p.callId === "string" ? this.calls.get(p.callId)?.l : undefined;
+        const open = typeof p.callId === "string" ? this.calls.get(p.callId) : undefined;
+        const call = open?.l;
         // The result is the latest activity, shown as its call's line with the result's
         // status. A result whose call the page never saw (its tail began after it, or the
         // row went at the cap) stands alone, its output's first line as the text.
         if (call) {
           call.status = status;
           this.calls.delete(p.callId);
-          this.set(call, ev.seq);
+          this.set(call, ev.seq, open.owner);
         } else {
-          this.set({ seq: ev.seq, text: firstLine(String(p.output ?? "")) || "tool result", status, ts: ev.ts }, ev.seq);
+          this.set({ seq: ev.seq, text: firstLine(String(p.output ?? "")) || "tool result", status, ts: ev.ts, ...role(ev) }, ev.seq,
+            ev.runId ? `agent:${ev.runId}` : ev.actor.id);
         }
         break;
       }
       case "message":
         if (ev.actor.kind === "agent" || ev.actor.kind === "human") {
-          this.set({ seq: ev.seq, text: firstLine(String(p.text ?? "")), status: "message", ts: ev.ts }, ev.seq);
+          const said: Latest = { seq: ev.seq, text: firstLine(String(p.text ?? "")), status: "message", ts: ev.ts, ...role(ev) };
+          const owner = ev.actor.kind === "agent" && ev.runId ? `agent:${ev.runId}` : ev.actor.id;
+          this.set(said, ev.seq, owner);
+          if (ev.actor.kind === "agent" && ev.seq >= (this.said?.l.seq ?? 0)) this.said = { l: said, owner };
         }
         // At or below the mark, the snapshot's queue decides: a message refused at
         // the room's event limit stays in the log, unqueued.
@@ -178,12 +192,17 @@ export class RoomState {
   queue(): Queued[] { return [...this.queued.values()].sort((a, b) => a.ref - b.ref); }
 
   // latest is the newest call still running, which holds the line over any later
-  // message until its result lands; with none running, the latest activity.
+  // message until its result lands; with none running, the latest activity. A call (running, or
+  // the last activity) whose run's agent spoke leads with those words instead, the call beside them:
+  // what the agent says it is doing reads before the shell it runs.
   latest(): Latest | undefined {
-    let running: Latest | undefined;
-    for (const { l } of this.calls.values()) if (!running || l.seq > running.seq) running = l;
-    const l = running ?? this.last;
-    return l && { ...l };
+    let running: { l: Latest; owner: string } | undefined;
+    for (const c of this.calls.values()) if (!running || c.l.seq > running.l.seq) running = c;
+    const [l, owner] = running ? [running.l, running.owner] : [this.last, this.lastBy];
+    if (!l) return undefined;
+    const said = this.said;
+    if (l.status !== "message" && said && said.owner === owner) return { ...said.l, call: { ...l } };
+    return { ...l };
   }
 
   // release ends the open calls that match: a run that ended before its result leaves
@@ -196,11 +215,12 @@ export class RoomState {
     }
   }
 
-  // set makes l the latest activity unless a resend of an older event replays it.
-  private set(l: Latest, at: number) {
+  // set makes l, by owner, the latest activity unless a resend of an older event replays it.
+  private set(l: Latest, at: number, owner: string) {
     if (at < this.lastAt) return;
     this.last = l;
     this.lastAt = at;
+    this.lastBy = owner;
   }
 
   approvals(): Approval[] { return [...this.pending.values()].sort((a, b) => a.seq - b.seq); }
@@ -210,6 +230,11 @@ export class RoomState {
 const terminal = new Set(["Succeeded", "Failed", "BudgetExhausted", "Revoked"]);
 
 const maxCalls = maxRows; // the chat's row cap: an open call older than that is gone from the page too
+
+// role is the event's actor role as Latest's by, when it names one.
+function role(ev: RoomEvent): { by?: string } {
+  return ev.actor.role ? { by: ev.actor.role } : {};
+}
 
 // firstLine keeps the line short: an edit's args can be a whole file on one line.
 function firstLine(s: string): string {

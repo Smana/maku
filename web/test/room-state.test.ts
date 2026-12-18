@@ -150,7 +150,7 @@ describe("RoomState", () => {
     s.apply({ ...ev(8, "message", { kind: "chat", text: "broker note", delivery: "none" }), actor: { kind: "system", id: "system:room-broker" } });
     expect(s.latest()?.seq).toBe(7);
   });
-  it("holds the Now line on a running call over a later message, until its result", () => {
+  it("holds the Now line on a running call over a later human message, until its result", () => {
     const s = new RoomState();
     s.apply(agentEv(1, "tool_call", { callId: "c1", tool: "terminal", args: { command: "go test ./..." } }));
     s.apply(ev(2, "message", { kind: "chat", text: "how is it going?", delivery: "none" }));
@@ -159,6 +159,30 @@ describe("RoomState", () => {
     expect(s.latest()).toMatchObject({ seq: 1, status: "error" }); // the result is the latest activity
     s.apply(agentEv(4, "message", { kind: "chat", text: "Tests fail.", delivery: "none" }));
     expect(s.latest()).toMatchObject({ seq: 4, status: "message" });
+  });
+  // The Now band leads with what the agent said it is doing; the call it runs is the detail.
+  it("leads with the agent's latest words, its running call beside them", () => {
+    const s = new RoomState();
+    s.apply(agentEv(1, "message", { kind: "chat", text: "Reading the plugin SDK types. Then the tests.", delivery: "none" }));
+    s.apply(agentEv(2, "tool_call", { callId: "c1", tool: "terminal", args: { command: "grep -n Plugin sdk.go" } }));
+    expect(s.latest()).toMatchObject({ seq: 1, text: "Reading the plugin SDK types. Then the tests.", status: "message", by: "implementer",
+      call: { seq: 2, text: "terminal grep -n Plugin sdk.go", status: "running", by: "implementer" } });
+    s.apply(agentEv(3, "tool_result", { callId: "c1", status: "ok", output: "" }));
+    expect(s.latest()).toMatchObject({ seq: 1, status: "message", call: { seq: 2, status: "ok" } });
+    s.apply(agentEv(4, "message", { kind: "chat", text: "Found it.", delivery: "none" }));
+    expect(s.latest()).toMatchObject({ seq: 4, text: "Found it.", status: "message" });
+    expect(s.latest()?.call).toBeUndefined();
+  });
+  it.each([
+    ["another run's words", { ...agentEv(1, "message", { kind: "chat", text: "I am the scoper.", delivery: "none" }),
+      actor: { kind: "agent", id: "agent:scoper01", role: "scoper" } }],
+    ["a human's words", ev(1, "message", { kind: "chat", text: "how is it going?", delivery: "none" })],
+  ])("never leads a call with %s", (_, said) => {
+    const s = new RoomState();
+    s.apply(said);
+    s.apply(agentEv(2, "tool_call", { callId: "c1", tool: "terminal", args: { command: "make" } }));
+    expect(s.latest()).toMatchObject({ seq: 2, text: "terminal make", status: "running" });
+    expect(s.latest()?.call).toBeUndefined();
   });
   // A run that ends without its call's result: the call no longer holds the line as running.
   it.each([
