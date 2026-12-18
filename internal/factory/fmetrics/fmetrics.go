@@ -104,6 +104,14 @@ func prEvidenceSyncOutcomes() []string {
 	return []string{"posted", "updated", "unchanged", "stale", "error"}
 }
 
+func approvalReuseRules() []string {
+	return []string{"same_files", "ci_fix", "none"}
+}
+
+func approvalReuseOutcomes() []string {
+	return []string{"reused", "same_files", "ci_fix_paths", "max_lines", "max_pushes", "guarded_path", "not_descendant", "unreadable"}
+}
+
 // runRE bounds the run label to a C2 run id: the gauge holds only the runs the meter has not
 // reported yet, so its cardinality is the live runs' times the models that served them.
 var runRE = regexp.MustCompile(`^[a-z2-7]{8}$`)
@@ -239,6 +247,7 @@ type Set struct {
 	interventions          metric.Int64Counter
 	classMismatch          metric.Int64Counter
 	mergeDecisions         metric.Int64Counter
+	approvalReuses         metric.Int64Counter
 	policyConsidered       metric.Int64Counter
 	tierFit                metric.Int64Counter
 	intakeErrors           metric.Int64Counter
@@ -534,6 +543,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	check(err)
 	s.mergeDecisions, err = meter.Int64Counter("agent_factory_merge_decisions_total",
 		metric.WithDescription("The merge gate's decisions by repository, class, verdict and reason (v2 D2, AM9); a wait is none."))
+	check(err)
+	s.approvalReuses, err = meter.Int64Counter("agent_factory_approval_reuses_total",
+		metric.WithDescription("Deterministic approval-reuse evaluations by repository, rule (same_files, ci_fix, none) and outcome (reused or the refused rule)."))
 	check(err)
 	s.policyConsidered, err = meter.Int64Counter("agent_factory_policy_considered_total",
 		metric.WithDescription("Each candidate policy that refused, by repository, policy and reason."))
@@ -1244,6 +1256,18 @@ func (s *Set) ClassMismatch(ctx context.Context, predicted, matched string) {
 func (s *Set) MergeDecision(ctx context.Context, class, verdict, reason string) {
 	s.mergeDecisions.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
 		attribute.String("verdict", verdict), attribute.String("reason", reason), s.repoOf(ctx)))
+}
+
+// ApprovalReuse counts a deterministic approval-reuse evaluation by repository, rule (same_files,
+// ci_fix, or none) and outcome (reused or the refused rule). Nil-safe.
+func (s *Set) ApprovalReuse(ctx context.Context, rule, outcome string) {
+	if s == nil {
+		return
+	}
+	s.approvalReuses.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("rule", oneOf(rule, approvalReuseRules())),
+		attribute.String("outcome", oneOf(outcome, approvalReuseOutcomes())),
+		s.repoOf(ctx)))
 }
 
 // PolicyConsidered counts a candidate policy that refused, with its reason, by repository and policy.

@@ -3,6 +3,7 @@
 package reconciler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -73,6 +74,8 @@ type ArmInputs struct {
 	Grants GrantRead `json:"-"`
 	// GrantsByClass holds per-class grant lookups when the policy is chosen from the diff (MR1).
 	GrantsByClass map[string]GrantRead `json:"-"`
+	// Reuse holds the A..B delta and main..A paths for deterministic approval reuse (D4, D5).
+	Reuse ReuseRead `json:"-"`
 }
 
 // grantsOf returns the grant read for class: GrantsByClass[class] when present, else Grants.
@@ -119,6 +122,11 @@ type ArmDecision struct {
 	Detail string
 	// Approver is the maintainer whose approval armed row 3 (AM1); "" otherwise.
 	Approver string
+	// ApprovalReviewID is the GitHub review id of the approval that armed row 3; 0 otherwise.
+	ApprovalReviewID int64
+	// ReuseRule and ReuseOutcome record an approval-reuse evaluation for metrics ("same_files",
+	// "ci_fix", "none"; outcome "reused" or the refused rule). Empty when reuse was not evaluated.
+	ReuseRule, ReuseOutcome string
 	// Paused and Capped say what a shadow decision would have met as a live one (AM4).
 	Paused, Capped bool
 	// Rows are what the decision read, row by row (AM8): its record, on every decision.
@@ -232,6 +240,7 @@ func decide(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.C
 	class := in.Task.Spec.PredictedClass
 	rows := recordOf(in, cl)
 	if d, done := front(in, cfg, rc, cl, class); done {
+		rows.Reuse = d.Rows.Reuse
 		d.Rows = rows
 		return withIntegrationHold(in.Integration, d)
 	}
@@ -288,11 +297,17 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 		return human("not_agent_authored", "")
 	}
 	if !cl.Adopted() && rc.Merge.ApproveToMerge { // R-B1: adopted classes keep today's path (AM1)
-		switch rv, st := approval(in, rc); st {
+		ar := evalApproval(in, rc)
+		switch ar.state {
 		case "veto":
 			return human("changes_requested", "review")
 		case "stale":
-			return human("approval_stale", "review")
+			d := ArmDecision{Verdict: "human", Reason: "approval_stale", Matched: "review", Detail: ar.detail}
+			if ar.detail != "" {
+				d.ReuseRule = cmp.Or(ar.rule, "none")
+				d.ReuseOutcome = ar.detail
+			}
+			return d, true
 		case "unreported":
 			return human("head_unreported", "review")
 		case "pushed_after_runs":
@@ -300,7 +315,28 @@ func front(in ArmInputs, cfg *config.Config, rc *config.Repository, cl config.Cl
 			// with the bypass instructions, rather than asking for an approval that cannot count.
 			return human("human_commit_in_pr", "review")
 		case "approved": // a gate path is held once, over every variant, by withGatePath
-			return ArmDecision{Verdict: "arm", Reason: "maintainer_approved", Matched: "review", Approver: rv.Author}, true
+			return ArmDecision{
+				Verdict:          "arm",
+				Reason:           "maintainer_approved",
+				Matched:          "review",
+				Approver:         ar.review.Author,
+				ApprovalReviewID: ar.review.ID,
+			}, true
+		case "reused":
+			if reason := reusedReviewerEvidence(in, cfg); reason != "" {
+				return human(reason, "review")
+			}
+			ref := in.Task.Status.PullRequest.Approval
+			return ArmDecision{
+				Verdict:          "arm",
+				Reason:           "maintainer_approved",
+				Matched:          "review",
+				Approver:         ar.review.Author,
+				ApprovalReviewID: ar.review.ID,
+				Rows:             decision.Rows{Reuse: shortHead12(ref.Commit) + ":" + ar.rule},
+				ReuseRule:        ar.rule,
+				ReuseOutcome:     "reused",
+			}, true
 		}
 	} else {
 		for _, rv := range in.PR.Reviews {
@@ -421,15 +457,28 @@ func reviewerModel(t *v1alpha1.Task) string {
 // names the head but no implementer run reported that head in the room (gmmrmund: that is not an
 // older approval, and only the report returns it); approved when it binds. DecideArm
 // calls it for no other pull request: off, or adopted, today's loop reads.
+type approvalResult struct {
+	review forge.Review
+	state  string
+	rule   string
+	detail string
+}
+
 func approval(in ArmInputs, rc *config.Repository) (forge.Review, string) {
+	ar := evalApproval(in, rc)
+	return ar.review, ar.state
+}
+
+func evalApproval(in ArmInputs, rc *config.Repository) approvalResult {
 	if in.PR.ReviewsTruncated {
-		return forge.Review{}, "veto"
+		return approvalResult{state: "veto"}
 	}
+	newest := newestReviews(in.PR, rc)
 	var approved forge.Review
-	for _, rv := range newestReviews(in.PR, rc) {
+	for _, rv := range newest {
 		switch rv.State {
 		case "CHANGES_REQUESTED":
-			return rv, "veto"
+			return approvalResult{review: rv, state: "veto"}
 		case "APPROVED":
 			if !approvesHead(approved, in) { // an approval of the head wins, whatever the map's order
 				approved = rv
@@ -438,16 +487,27 @@ func approval(in ArmInputs, rc *config.Repository) (forge.Review, string) {
 	}
 	switch {
 	case approved.Author == "":
-		return forge.Review{}, ""
+		return approvalResult{}
 	case approvesHead(approved, in):
-		return approved, "approved"
+		return approvalResult{review: approved, state: "approved"}
 	case pushedAfterRuns(in):
-		return approved, "pushed_after_runs"
+		return approvalResult{review: approved, state: "pushed_after_runs"}
 	case approved.Commit != "" && approved.Commit == in.PR.HeadSHA && in.ReportedHead != in.PR.HeadSHA:
-		return approved, "unreported"
-	default:
-		return approved, "stale"
+		return approvalResult{review: approved, state: "unreported"}
 	}
+	if rc.Merge.ApprovalReuse != nil && in.Task != nil && in.Task.Status.PullRequest != nil {
+		if ref := in.Task.Status.PullRequest.Approval; ref != nil && ref.BoundAt != nil &&
+			ref.Commit != "" && ref.By != "" && ref.Commit != in.PR.HeadSHA {
+			if boundRV, ok := newest[strings.ToLower(ref.By)]; ok && boundRV.State == "APPROVED" {
+				rule, detail := reuseHolds(in, rc, ref)
+				if detail == "" {
+					return approvalResult{review: boundRV, state: "reused", rule: rule}
+				}
+				return approvalResult{review: approved, state: "stale", rule: rule, detail: detail}
+			}
+		}
+	}
+	return approvalResult{review: approved, state: "stale"}
 }
 
 // newestReviews is each maintainer's newest review that is not a comment, by login folded to lower

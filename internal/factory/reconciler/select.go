@@ -107,6 +107,7 @@ func decideAmong(in ArmInputs, cfg *config.Config, rc *config.Repository, classe
 	approvals map[string][]string) ArmDecision {
 	rows := recordOf(in, config.Class{})
 	if d, done := front(in, cfg, rc, config.Class{}, ""); done {
+		rows.Reuse = d.Rows.Reuse
 		d.Rows = rows
 		return withIntegrationHold(in.Integration, d)
 	}

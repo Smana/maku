@@ -50,6 +50,9 @@ type Rows struct {
 	// "<signal>:ok" or "none". It is "" on a refusal, and then it does not print, so a refusal's
 	// record is unchanged.
 	Signal string
+	// Reuse is "<approved head, 12 hex>:same_files" or ":ci_fix" when a bound maintainer approval
+	// carried to a descendant head; "" otherwise, and then it does not print.
+	Reuse string
 }
 
 // Marker is the hidden one-line record appended to the decision's comment. It is a line of its
@@ -82,6 +85,9 @@ func Marker(head, class, verdict, reason string, r Rows) string {
 	}
 	if r.Signal != "" {
 		dual += " signal=" + r.Signal
+	}
+	if r.Reuse != "" {
+		dual += " reuse=" + r.Reuse
 	}
 	return fmt.Sprintf("<!-- agent-factory-decision head=%s class=%s decision=%s:%s files=%s/%d lines=%s/%d shape=%s holdout=%s oracle=%s age=%s evidence=%s paused=%s capped=%s%s reviewer=%s -->",
 		dash(head), dash(class), dash(verdict), dash(reason), count(r.Files, r.Counted), r.MaxFiles, count(r.Lines, r.Counted), r.MaxLines,

@@ -949,6 +949,7 @@ func TestEveryNarrationEventHasAClass(t *testing.T) {
 		"LessonLearned":            {LessonLearned(tk, 99, rooms.Lesson{ID: "L-1", Number: 1, Class: "docs", Text: "Run checks"}), ClassChanged},
 		"LessonForgotten":          {LessonForgotten(tk, 100, rooms.Lesson{ID: "L-1", Number: 1, Text: "Run checks"}), ClassChanged},
 		"LessonRefused":            {LessonRefused(tk, 101, "alice", "Write the lesson text after `/factory remember`."), ClassNeedsYou},
+		"ApprovalReused":           {ApprovalReused(tk, "Smana", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "same_files", []string{"go.sum"}), ClassChanged},
 	}
 
 	for name := range discovered {

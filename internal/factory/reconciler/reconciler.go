@@ -139,6 +139,7 @@ type metrics interface {
 	TraceExportAbandoned(ctx context.Context)
 	ClassMismatch(ctx context.Context, predicted, matched string)
 	MergeDecision(ctx context.Context, class, verdict, reason string)
+	ApprovalReuse(ctx context.Context, rule, outcome string)
 	PolicyConsidered(ctx context.Context, repository, policy, reason string)
 	PolicyDualDecision(ctx context.Context, repository, class, agreement string)
 	ApprovalGrantsActive(ctx context.Context, repository, class string, n int)
@@ -711,7 +712,7 @@ func (r *Reconciler) to(t *v1alpha1.Task, phase, reason string) {
 		t.Status.PhaseSince = &now
 	}
 	t.Status.Phase, t.Status.Reason = phase, reason
-	if ref := t.Status.PullRequest; ref != nil {
+	if ref := t.Status.PullRequest; ref != nil && (ref.Approval == nil || ref.Approval.BoundAt == nil) {
 		ref.Approval = nil // what showApproval showed stands with its reason only
 	}
 	// AM9: the pull request's first hand-off to a human starts its hand-off to merge clock, from

@@ -2729,12 +2729,28 @@ spec:
                       every return and by-hand guidance stands. Cleared when no maintainer's approval stands (a
                       dismissal, a veto) and by the task's next transition.
                     properties:
+                      boundAt:
+                        description: BoundAt is when the merge gate first bound this
+                          approval to Commit.
+                        format: date-time
+                        type: string
                       by:
                         maxLength: 64
                         type: string
                       commit:
                         maxLength: 64
                         type: string
+                      reused:
+                        description: Reused is how many times this bound approval
+                          has carried to a descendant head, at most maxPushes.
+                        minimum: 0
+                        type: integer
+                      reviewID:
+                        description: ReviewID is the GitHub review id of the approval
+                          that bound to Commit.
+                        format: int64
+                        minimum: 0
+                        type: integer
                       stale:
                         enum:
                         - older_commit

@@ -806,6 +806,24 @@ func ArmedByApproval(t *v1alpha1.Task, login string, policyBot ...bool) Event {
 		"a moved one. It counts as a human merge: no automatic revert, the monitor watches it.", t.Name, checked, login)}
 }
 
+// ApprovalReused narrates a deterministic approval reuse before the merge pass: names the
+// approver, the original and descendant heads, the escaped paths changed in A..B, and how to
+// veto it.
+func ApprovalReused(t *v1alpha1.Task, login, fromHead, toHead, rule string, paths []string) Event {
+	from, to := fromHead[:min(len(fromHead), 12)], toHead[:min(len(toHead), 12)]
+	why := "inside the files approved"
+	if rule == "ci_fix" {
+		why = "matching the repository's CI-fix paths"
+	}
+	changed := "no files"
+	if len(paths) > 0 {
+		changed = "only " + codeList(paths)
+	}
+	body := fmt.Sprintf("Agent factory task `%s`: @%s's approval of `%s` carried to `%s`: the push changed %s, %s. Request changes to stop it.",
+		t.Name, login, from, to, changed, why)
+	return Event{Key: "approval-reuse-" + to, Class: ClassChanged, Body: body}
+}
+
 // ApprovalShown says a maintainer's review approved the pull request, with merge.approveToMerge off
 // where no approval merges: login approved commit, or why it is stale (stale, an
 // envelope.Approval* cause; "" while current). The
