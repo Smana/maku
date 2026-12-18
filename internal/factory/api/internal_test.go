@@ -3,6 +3,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -244,6 +246,68 @@ func TestTheFactoryDailyTaskCapIsRefusedBeforeAnyStub(t *testing.T) {
 			s.Cfg.Current().Caps.TasksPerDay = 3 // the rejected, adopted and yesterday's tasks leave one slot
 			if w := postTask(s, c.body, key); w.Code != http.StatusCreated {
 				t.Fatalf("under the cap: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// fakeRunLoreRoutines answers DispatchRunLore with its fields and records what it was offered.
+type fakeRunLoreRoutines struct {
+	matched bool
+	err     error
+	got     []finding.Finding
+	repos   []string
+	bars    []float64
+}
+
+func (f *fakeRunLoreRoutines) DispatchRunLore(_ context.Context, _ *config.Config, repo string, fd finding.Finding, bar float64) (bool, int, any, error) {
+	f.got, f.repos, f.bars = append(f.got, fd), append(f.repos, repo), append(f.bars, bar)
+	if f.err != nil || !f.matched {
+		return false, 0, nil, f.err
+	}
+	return true, http.StatusCreated, map[string]any{"task": "rt", "routine": "alert-triage"}, nil
+}
+
+// R14, D15: an internal principal's actionable finding is offered to the repository's on: runlore
+// routines before the principal's confidence bar, which is the routines' default; the request's
+// own gates still come first.
+func TestInternalTaskOffersTheFindingToRunLoreRoutines(t *testing.T) {
+	for name, c := range map[string]struct {
+		routines *fakeRunLoreRoutines
+		body     string
+		status   int
+		reason   string
+		offered  int
+		tasks    int
+	}{
+		"a matching routine answers, below the principal's bar too": {&fakeRunLoreRoutines{matched: true}, incident(0.5), http.StatusCreated, `"routine":"alert-triage"`, 1, 0},
+		"no routine matches: the default investigation":             {&fakeRunLoreRoutines{}, incident(0.9), http.StatusCreated, `"issue":42`, 1, 1},
+		"no routine matches and below the bar":                      {&fakeRunLoreRoutines{}, incident(0.5), http.StatusAccepted, "below_threshold", 1, 0},
+		"a routine read that fails is a 503":                        {&fakeRunLoreRoutines{err: errors.New("boom")}, incident(0.9), http.StatusServiceUnavailable, "intake_failed", 1, 0},
+		"a finding that is not actionable is offered to none": {&fakeRunLoreRoutines{matched: true},
+			strings.Replace(incident(0.9), "action_required", "no_action", 1), http.StatusAccepted, "below_threshold", 0, 0},
+		"a refused request is offered to none": {&fakeRunLoreRoutines{matched: true},
+			strings.Replace(incident(0.9), `"internal"`, `"public"`, 1), http.StatusBadRequest, "bad_data_class", 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := internalServer(t)
+			s.RunLoreRoutines = c.routines
+			w := postTask(s, c.body, key)
+			if w.Code != c.status || !strings.Contains(w.Body.String(), c.reason) {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if len(c.routines.got) != c.offered {
+				t.Fatalf("offered %d times, want %d", len(c.routines.got), c.offered)
+			}
+			if c.offered > 0 {
+				f := c.routines.got[0]
+				if c.routines.repos[0] != "Smana/cloud-native-ref" || c.routines.bars[0] != 0.75 ||
+					f.AlertName != "KubePodCrashLooping" || f.ResourceRef != "apps/web" || f.Text != "the pod restarts on OOM" {
+					t.Fatalf("offered %q at %v: %+v", c.routines.repos[0], c.routines.bars[0], f)
+				}
+			}
+			if n := len(tasks(t, s)); n != c.tasks {
+				t.Fatalf("%d investigate tasks, want %d", n, c.tasks)
 			}
 		})
 	}

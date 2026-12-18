@@ -2098,6 +2098,7 @@ func parse(raw []byte, assembled bool, configDir string) (*Config, error) {
 		}
 	}
 	c.Warnings = append(c.Warnings, inherits...)
+	c.Warnings = append(c.Warnings, c.runLoreRoutineWarnings()...)
 	if carefulTestsWarn != "" {
 		c.Warnings = append(c.Warnings, carefulTestsWarn)
 	}

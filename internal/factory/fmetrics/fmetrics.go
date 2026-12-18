@@ -131,10 +131,10 @@ var principalRE = regexp.MustCompile(`^(system:[a-z0-9][a-z0-9-]{0,62}|github:[a
 func charges() []string     { return []string{runs.KindTask, runs.KindRoom} }
 func humanPhases() []string { return []string{v1alpha1.PhaseAwaitingHuman, v1alpha1.PhaseEscalated} }
 
-// apiOutcomes are POST /v1/tasks's outcomes (F4): admitted, or a refusal's code. Anything else is
-// recorded as other, so the label stays bounded.
+// apiOutcomes are POST /v1/tasks's outcomes (F4): admitted, routine (an on: runlore routine took
+// the finding), or a refusal's code. Anything else is recorded as other, so the label stays bounded.
 func apiOutcomes() []string {
-	return []string{"admitted", "kill_switch", "bad_json", "idempotency_key_required", "bad_data_class", "bad_ref",
+	return []string{"admitted", "routine", "kill_switch", "bad_json", "idempotency_key_required", "bad_data_class", "bad_ref",
 		"repository_not_allowed", "repository_not_owned", "private_code_unacknowledged", "meter_unpriced", "max_cost_required", "max_cost_over_principal",
 		"max_cost_over_class", "not_linked", "link_unverified", "access_unverified", "not_a_maintainer", "invalid_draft", "bad_text", "tasks_unavailable",
 		"principal_task_cap", "daily_task_cap", "ledger_unavailable", "principal_budget_exhausted", "person_budget_exhausted", "intake_failed", "duplicate", "idempotency_conflict"}

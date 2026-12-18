@@ -907,3 +907,33 @@ func cloneRoutineTriggers(on []RoutineTrigger) []RoutineTrigger {
 	}
 	return out
 }
+
+// runLoreRoutineWarnings name each enabled on: runlore binding no RunLore intake can deliver a
+// finding to (R14): /intake/runlore files on runlore.repository when the runlore block is set, and
+// POST /v1/tasks takes the repositories an internal principal lists. Such a binding loads and
+// never fires.
+func (c *Config) runLoreRoutineWarnings() []string {
+	delivered := func(repo string) bool {
+		if c.RunLore.Listen != "" && strings.EqualFold(c.RunLoreRepository(), repo) {
+			return true
+		}
+		for i := range c.API.InternalPrincipals {
+			if slices.ContainsFunc(c.API.InternalPrincipals[i].Repositories, func(r string) bool { return strings.EqualFold(r, repo) }) {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	for i := range c.Repositories {
+		rc := &c.Repositories[i]
+		for _, b := range rc.Routines {
+			if b.Mode == RoutineModeDisabled || !slices.ContainsFunc(b.On, func(t RoutineTrigger) bool { return t.RunLore != nil }) || delivered(rc.Name) {
+				continue
+			}
+			out = append(out, fmt.Sprintf("repository %s: routine %s's on: runlore never fires: no RunLore intake delivers its findings; "+
+				"list the repository in an api.internalPrincipals entry's repositories, or set runlore.repository to it (R14)", rc.Name, b.Name))
+		}
+	}
+	return out
+}

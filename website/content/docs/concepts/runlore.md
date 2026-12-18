@@ -41,6 +41,7 @@ The investigation stays internal: it runs on an internal-approved model, read-on
 Besides the investigation above, a repository can let RunLore's findings fire one of its
 [upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) directly: bind it with
 `on: [{runlore: {alerts: ["^KubePodCrashLooping$"], minConfidence: 0.8}}]`. A finding whose alert
-name matches one of the patterns (up to 8, RE2) at or above the confidence starts the routine's task,
+name matches one of the patterns (up to 8, RE2) at or above the confidence, sent through `POST /v1/tasks`
+or the retiring `/intake/runlore`, starts the routine's task instead of an investigation,
 through the same probe, cooldown, open pull request cap and `system:upkeep` budget as its cron
 ([event triggers]({{< relref "/docs/reference/routine-crd.md#event-triggers" >}})).

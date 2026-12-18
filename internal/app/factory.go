@@ -990,6 +990,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	apiSrv.RoutineState = routineState
 	apiSrv.RoutineBindings = routineBindings
 	apiSrv.RoutineTrigger = routineTrigger{s: sched}
+	apiSrv.RunLoreRoutines = sched // R14: RunLore's findings through POST /v1/tasks fire on: runlore routines too
 	apiSrv.ConfigKick = src.Kick
 	apiSrv.RoutinePrompts = func(repo string) upkeep.DefaultBranchReader {
 		c, ok := conns.get(repo)

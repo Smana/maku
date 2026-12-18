@@ -1890,8 +1890,9 @@ required). `Idempotency-Key` is the incident's trigger key.
 | | |
 |---|---|
 | `201` | `{task, room, issue}`: an `investigate` task and a public stub issue labelled `factory/proposed`; it names the alert, resource and room, never the finding |
+| `201`, `200`, `202` (routine) | `{task, routine}`, `{duplicate: true, task, routine}` or `{accepted: false, routine, reason}`: an actionable finding matched one of the repository's [`on: runlore` routines]({{< relref "/docs/reference/routine-crd.md#event-triggers" >}}), checked before `minConfidence`, so it went to that routine instead; `reason` is the [skip reason]({{< relref "/docs/operate/routines.md#skips" >}}) |
 | `200` | `{task, room, issue, duplicate: true}`: a task of the key is still open. Once it ended, the same key is a new generation |
-| `202` | `{accepted: false, reason: below_threshold}`: the verdict is not `action_required` or `action_suggested`, or `confidence` is under `minConfidence` |
+| `202` | `{accepted: false, reason: below_threshold}`: the verdict is not `action_required` or `action_suggested`, or no routine took it and `confidence` is under `minConfidence` |
 | `400` | `bad_json`, `idempotency_key_required`, `title_not_allowed`, `on_behalf_of_not_allowed`, `bad_ref`, `bad_data_class` (anything but `internal`), `incident_required`, `max_cost_required`, `max_cost_over_principal`, `max_cost_over_class` |
 | `403`, `409` | `repository_not_allowed`, `repository_not_owned` |
 | `429` | `daily_task_cap` (as above: no Task and no stub issue, so no stub claims an investigation the reconciler would reject; two racing requests can still pass, and the second's rejection is narrated on its stub), `principal_daily_tasks` (the principal's tasks created this UTC day, whatever their kind), `principal_task_cap`, `principal_budget_exhausted` |
