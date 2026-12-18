@@ -758,8 +758,10 @@ On a cut-over repository, a relaxation of a policy that is `live` in the new fil
 shadow, logs `repository merge policy relaxed: the class runs in shadow` with the why, sets
 `maku_factory_policy_demoted` to `1`, and writes `servedMode: shadow`, `reason: relaxed`, and
 `demotedHash` to `Repository.status.classes[]`. Restarts reload that state so a demotion survives
-restarts; it lifts on a promotion pull request or a file whose hash differs and tightens the relaxed
-policy.
+restarts. It lifts only on a later file whose SHA-256 differs from `demotedHash` and that tightens
+the policy while keeping it `live`; restoring the file from before the relaxation qualifies. A
+promotion pull request does not lift it, and raising a binding from `shadow` to `live` in the file
+is itself a relaxation ([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
 
 ### Moving a repository to its own file (`classAuthority: repository`)
 
@@ -1071,7 +1073,7 @@ for a policy, or to the central `Factory` / config for a stage.
 | Undo a bad file on a cut-over repository | Revert it on the default branch. Meanwhile an invalid file already pauses auto-merge (`policy_invalid`); human merges continue | On the next read |
 
 A relaxation needs no rollback to be safe: a cut-over repository runs a relaxed live policy in
-shadow until the factory restarts.
+shadow until a later edit tightens it again; a restart keeps the demotion.
 
 ### A stage
 
@@ -1126,8 +1128,9 @@ Human merges still work.
 
 **A live policy went to shadow on its own.** A merged change was a relaxation; the log line
 `repository merge policy relaxed` and `Repository.status.classes[]` (`reason: relaxed`,
-`demotedHash`) say why. Restarts keep it in shadow; tighten the policy or promote it again with
-evidence if the relaxation was intended.
+`demotedHash`) say why. Restarts keep it in shadow. A later edit that tightens it lifts the
+demotion. A relaxation you meant cannot be served live on a repository that keeps its policies in
+its own file: no promotion lifts a demotion there, and raising the mode again is another relaxation.
 
 **My grant stopped matching.** `suspended`: the policy changed, reconfirm it. `expired`: renew it.
 `disabled`: its merge was reverted, create a new one if still right. Otherwise the pull request
