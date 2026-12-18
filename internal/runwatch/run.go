@@ -261,6 +261,9 @@ func EndReason(r Run, harnessStatus, loopEnd string, refused bool) string {
 	if r.Phase == "Failed" && envelope.LoopEnd(loopEnd) {
 		return loopEnd
 	}
+	if r.Phase == "Succeeded" && loopEnd == envelope.EndNoChange {
+		return loopEnd
+	}
 	switch harnessStatus {
 	case "finished":
 		return "agent_finished"

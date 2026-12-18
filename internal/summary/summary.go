@@ -79,6 +79,7 @@ type State struct {
 	LLM, PrevLLM *RunModel
 	flow         flowState
 	evidence     evidenceState
+	skills       skillsState
 }
 
 // Clone is a copy of st that folds on apart from it. Add writes Pending, Agents, Notes, the run
@@ -103,6 +104,7 @@ func (st State) Clone() State {
 	c.flow.requested = slices.Clone(st.flow.requested)
 	c.flow.human = slices.Clone(st.flow.human)
 	c.evidence = st.evidence.clone()
+	c.skills = st.skills.clone()
 	return c
 }
 
@@ -295,8 +297,10 @@ type Summary struct {
 		ProposedPlan *ProposedPlan `json:"proposedPlan,omitempty"`
 	} `json:"status"`
 	// Runs is the task's run history, oldest first: the factory's facts, so a sealed room keeps it.
-	Runs     []envelope.RunFact `json:"runs,omitempty"`
-	NeedsYou []Need             `json:"needsYou"`
+	Runs []envelope.RunFact `json:"runs,omitempty"`
+	// Skills is each run's offered and loaded skills, oldest first (D13): absent when no run pinned or loaded skills.
+	Skills   []RunSkills `json:"skills,omitempty"`
+	NeedsYou []Need      `json:"needsYou"`
 	// Step is the one thing a human does for this room and where (approve here, or merge or close
 	// the PR on GitHub): absent when nothing waits for them.
 	Step    *Step    `json:"step,omitempty"`
@@ -399,6 +403,7 @@ func (st *State) Add(evs []envelope.Event) {
 		}
 		foldFlow(st, ev) // after the switch: a forked_from has reset st, and st.Facts is the new task facts
 		foldEvidence(st, ev)
+		foldSkills(st, ev)
 	}
 }
 
@@ -598,6 +603,7 @@ func View(st State, room, url string, sub matrix.Subject, standing GitHubStandin
 	s.Status.ReasonCode = ReasonCode(st.Facts)
 	s.Status.RunModel, s.Status.LastRunModel = runModels(st)
 	s.Status.Evidence = evidenceView(st)
+	s.Skills = skillsView(st)
 	s.Flow = flowView(st)
 	s.NeedsYou, s.Actions = []Need{}, []Action{}
 	s.Notes.Untrusted, s.Notes.Items = true, []Note{}

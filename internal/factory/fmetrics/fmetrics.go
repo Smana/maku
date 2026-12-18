@@ -1612,7 +1612,7 @@ func (s *Set) RunTokenRefusal(ctx context.Context, reason string) {
 // LoopRun counts an implementer run under the loop policy once it ends, by its task's class and end.
 func (s *Set) LoopRun(ctx context.Context, class, end string) {
 	s.loopRuns.Add(ctx, 1, metric.WithAttributes(attribute.String("class", class),
-		attribute.String("end", oneOf(end, []string{"judge_impossible", "stalled", "not_met", "finished"})), s.repoOf(ctx)))
+		attribute.String("end", oneOf(end, []string{"judge_impossible", "stalled", "not_met", "no_change", "finished"})), s.repoOf(ctx)))
 }
 
 // ContractEnd counts a tester run's end once the factory has read it (R23).

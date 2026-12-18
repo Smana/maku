@@ -1138,6 +1138,9 @@ func (r *Reconciler) implementing(ctx context.Context, cfg *config.Config, t *v1
 			return err
 		}
 		if why == "no_pr" {
+			if reason == envelope.EndNoChange {
+				why = envelope.EndNoChange
+			}
 			return r.end(ctx, cfg, t, v1alpha1.PhaseNoOp, why)
 		}
 		return r.end(ctx, cfg, t, v1alpha1.PhaseEscalated, why) // #476: committed work is never a no-op

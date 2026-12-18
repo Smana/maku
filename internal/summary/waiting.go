@@ -232,6 +232,7 @@ var summaryReasonCodes = []string{
 	"parent_not_split",
 	"parent_missing",
 	"no_pr",
+	"no_change",
 	"committed_no_pr",
 	"pushed_no_pr",
 	"push_refused",

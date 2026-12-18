@@ -105,6 +105,7 @@ export const REASONS: Record<string, { short: string; long: string; next: string
   "needs_author": { short: "the issue's author must answer", long: "the scoper needs an answer from the issue's author before any code is written", next: "the issue author answers, then a maintainer re-applies `factory/ready`" },
   "no_action": { short: "the triager found nothing to change", long: "the triager found nothing to change", next: "a maintainer reviews the task and chooses the next step" },
   "no_approving_verdict": { short: "the reviewer did not approve it", long: "the reviewer did not approve it", next: "a maintainer reviews the task and chooses the next step" },
+  "no_change": { short: "no change needed", long: "the default branch already satisfies the task; the agent's last message says why", next: "a maintainer reviews the task and chooses the next step" },
   "no_policy_matched": { short: "no merge policy holds on this diff", long: "no merge policy of the repository holds on this diff: a maintainer reviews and merges it", next: "a maintainer reviews the task and chooses the next step" },
   "no_pr": { short: "the agent opened no pull request", long: "the agent opened no pull request", next: "a maintainer reviews the task and chooses the next step" },
   "no_proposal": { short: "the triager's run made no proposal to p…", long: "the triager's run made no proposal to publish", next: "a maintainer reviews the task and chooses the next step" },

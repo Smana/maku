@@ -146,6 +146,7 @@ var table = map[string]Words{
 	"needs_author":                  {Short: "the issue's author must answer", Long: "the scoper needs an answer from the issue's author before any code is written", Next: "the issue author answers, then a maintainer re-applies `factory/ready`"},
 	"no_action":                     {Short: "the triager found nothing to change", Long: "the triager found nothing to change", Next: ""},
 	"no_approving_verdict":          {Short: "the reviewer did not approve it", Long: "the reviewer did not approve it", Next: ""},
+	"no_change":                     {Short: "no change needed", Long: "the default branch already satisfies the task; the agent's last message says why", Next: ""},
 	"no_policy_matched":             {Short: "no merge policy holds on this diff", Long: "no merge policy of the repository holds on this diff: a maintainer reviews and merges it", Next: ""},
 	"no_pr":                         {Short: "the agent opened no pull request", Long: "the agent opened no pull request", Next: ""},
 	"no_proposal":                   {Short: "the triager's run made no proposal to p…", Long: "the triager's run made no proposal to publish", Next: ""},
