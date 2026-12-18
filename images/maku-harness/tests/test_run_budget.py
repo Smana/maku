@@ -46,6 +46,9 @@ class RunBudgetTest(unittest.TestCase):
         self.assertIsNone(agent_run.run_budget({}))
         self.assertIsNone(agent_run.run_budget({"AGENT_RUN_MAX_MICRO_USD": "x"}))
 
+    def test_usd_cap_without_prices_never_falls_back_to_tokens(self):
+        self.assertIsNone(agent_run.run_budget({"AGENT_RUN_MAX_MICRO_USD": "2550000", "AGENT_RUN_MAX_TOKENS": "1500000"}))
+
     def test_a_missing_cache_rate_is_the_input_rate(self):
         env = dict(PRICED)
         del env["LLM_CACHE_READ_USD_PER_MTOK"]
