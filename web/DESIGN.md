@@ -352,6 +352,14 @@ Borders are 1 px, with the side stripes listed under Don't as the only exception
   (Night) and `theme: system` (follows the OS). `web/src/theme.ts` owns the `.dark` class on
   `<html>`; no `prefers-color-scheme` block replaces it.
 
+### Folds
+Every `<details>` opens from one marker (`summary::before`, `app.css`): a chevron drawn as two
+1.5 px strokes in the placeholder ink, pointing at its line while closed and turned down by a
+`rotate` when open, over 150 ms only under `prefers-reduced-motion: no-preference` (it simply
+appears turned under `reduce`). No glyph (▸), no native triangle, no fold drawn as a bare link: a
+step's line, a tool row, a plumbing fold, a brief, Run setup, the session toggle, an approval's
+details and the raw log all read alike. A flex summary spaces it with its gap.
+
 ### Focus ring
 A 2 px solid `--ring` outline with a 2 px offset, so the page colour shows as the gap. A ring
 inside a clipping container (the section nav's phone row, the YAML editor's textarea) insets at

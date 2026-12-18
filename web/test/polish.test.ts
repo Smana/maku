@@ -239,9 +239,19 @@ describe("layout", () => {
   it("takes an empty act notice out of the dock's row, so the theme button keeps its edge", () => {
     expect(decl(outside, ".dock-meta .act-notice:empty")).toMatch(/display:\s*none/);
   });
-  it("marks a plumbing fold with the step folds' disclosure, never a leading dot", () => {
-    expect(decl(outside, ".fold > summary::before")).toMatch(/content:\s*"▸"/);
-    expect(decl(outside, ".fold[open] > summary::before")).toMatch(/content:\s*"▾"/);
+  // One fold marker for every <details> (DESIGN.md, Folds): a drawn chevron, turned by transform
+  // when open, the turn animated only where motion is welcome; no glyph, no native triangle.
+  it("marks every fold with one drawn chevron that turns open", () => {
+    expect(decl(outside, "summary")).toMatch(/list-style:\s*none/);
+    expect(decl(outside, "summary::-webkit-details-marker")).toMatch(/display:\s*none/);
+    const mark = decl(outside, "summary::before");
+    expect(mark).toMatch(/content:\s*""/);
+    expect(mark).toMatch(/border-width:\s*0 1\.5px 1\.5px 0/);
+    expect(mark).toMatch(/rotate:\s*-45deg/);
+    expect(mark).not.toMatch(/transition/);
+    expect(decl(outside, "details[open] > summary::before")).toMatch(/rotate:\s*45deg/);
+    expect(decl(motionOK, "summary::before")).toMatch(/transition:\s*rotate 150ms ease-out/);
+    expect(css).not.toMatch(/content:\s*"[▸▾▶▼]"/);
   });
   it("keeps the theme button and the connection on one line on a phone", () => {
     const m = decl(phone, ".dock-meta");

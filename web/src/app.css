@@ -211,6 +211,18 @@ time, .t-time, .step-dur, .replay-progress, .t-prompt {
 .dur { white-space: nowrap; }
 p, li, figcaption { text-wrap: pretty; }
 button, a, select, input, summary { touch-action: manipulation; }
+/* Folds (DESIGN.md): every <details> on every page opens from one marker, a chevron drawn in the
+   placeholder ink (two 1.5 px strokes, the icons' weight), pointing at the text while closed and
+   turned down by a transform when open; the turn moves only where motion is welcome. No glyph, no
+   native triangle. A flex summary's gap spaces it; a text one, its margin. */
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: ""; display: inline-block; flex: none; width: 5px; height: 5px; margin: 0 8px 0 2px; vertical-align: .18em;
+  border: solid var(--placeholder); border-width: 0 1.5px 1.5px 0; rotate: -45deg;
+}
+details[open] > summary::before { rotate: 45deg; }
+:is(.brief-summary, .tool summary, .step-calls > summary, .run-setup > summary)::before { margin: 0 0 0 2px; align-self: center; }
 [id], section.needs, .class-card, .binding-card, .approval, [tabindex="-1"] {
   scroll-margin-top: calc(var(--header-h, 72px) + 16px);
 }
@@ -405,6 +417,7 @@ button:hover { box-shadow: var(--shadow-border-hover); }
    as a glitch. */
 @media (prefers-reduced-motion: no-preference) {
   button:active:not(:disabled, [aria-disabled="true"], .now-link, .clip-toggle, .t-more) { scale: .96; }
+  summary::before { transition: rotate 150ms ease-out; }
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
 /* The acts a reader comes to do get a full target: Send, approve, deny. */
@@ -640,9 +653,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 8px 14px; cursor: pointer; list-style: none;
   font-size: var(--text-small); color: var(--card-foreground); border-radius: inherit;
 }
-.brief-summary::-webkit-details-marker { display: none; }
-.brief-summary::before { content: "▸"; color: var(--placeholder); }
-.brief[open] > .brief-summary::before { content: "▾"; }
 .brief-kind { color: var(--muted-foreground); }
 .brief-purpose { flex: 1 1 20ch; min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
 .brief-toggle { font-size: var(--text-small); font-weight: 700; color: var(--link); white-space: nowrap; }
@@ -658,9 +668,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border: 1px solid var(--border); border-radius: var(--radius-md); margin: 6px 0; max-width: var(--log-w);
 }
 .tool summary { display: flex; gap: 8px; align-items: center; padding: 6px 10px; cursor: pointer; list-style: none; flex-wrap: wrap; border-radius: calc(var(--radius-md) - 1px); }
-.tool summary::before { content: "▸"; color: var(--placeholder); }
-.tool[open] summary::before { content: "▾"; }
-.tool summary::-webkit-details-marker { display: none; }
 .tool[open] > summary { border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; } /* its bottom meets the body's rule */
 /* A call that failed or was refused tones its own 1 px border; its t-status word says which. */
 .tool.st-error { border-color: var(--destructive); }
@@ -740,10 +747,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* U7: a run of plumbing rows reads as one "· N changes" line, open on click. */
 .fold { color: var(--muted-foreground); font-size: var(--text-small); margin: 6px 0; max-width: var(--log-w); }
 .fold > summary { cursor: pointer; list-style: none; }
-.fold > summary::-webkit-details-marker { display: none; }
-/* The fold's marker is the step folds' (▸, ▾ open), drawn here, so its line never starts with a stray dot. */
-.fold > summary::before { content: "▸"; color: var(--placeholder); margin-right: 6px; }
-.fold[open] > summary::before { content: "▾"; }
 .fold-body { padding-left: 14px; }
 .fold > summary, .step-calls > summary, .t-sec { font-variant-numeric: tabular-nums; }
 /* The transcript's view (transcript-view.ts): the segmented control at its top, the e that toggles
@@ -820,9 +823,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; list-style: none;
   font-size: var(--text-small); font-weight: 500; color: var(--muted-foreground);
 }
-.step-calls > summary::-webkit-details-marker { display: none; }
-.step-calls > summary::before { content: "▸"; color: var(--placeholder); }
-.step-calls[open] > summary::before { content: "▾"; }
 .step-exc { color: var(--warning-foreground); font-weight: 700; }
 .step-sep { color: var(--placeholder); }
 .step-dur { color: var(--placeholder); } /* beside the line, never at the far edge: the separator before it would dangle */
@@ -1340,9 +1340,6 @@ table.rooms { width: calc(100% - 32px); margin: 0 16px; border-collapse: collaps
   display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; cursor: pointer; list-style: none;
   min-height: var(--hit); box-sizing: border-box; padding-block: 10px; margin-block: -10px;
 }
-.run-setup > summary::-webkit-details-marker { display: none; }
-.run-setup > summary::before { content: "▸"; color: var(--placeholder); }
-.run-setup[open] > summary::before { content: "▾"; }
 .run-setup-label, .rail-head { font-size: var(--text-body); font-weight: 700; color: var(--foreground); margin: 0; }
 .run-setup-name { color: var(--muted-foreground); min-width: 0; overflow-wrap: anywhere; }
 .run-setup > summary:hover .run-setup-label { text-decoration: underline; text-underline-offset: 3px; }
