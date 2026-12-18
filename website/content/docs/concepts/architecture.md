@@ -1,90 +1,126 @@
 ---
 title: "Architecture"
 weight: 20
-description: "Five services, one CLI, two run images, an opt-in browser sidecar and a skill-scan Job image: what each does, the trust boundaries between them, one task's life, and where each runs."
+description: "The services around one log: broker, factory, bridge, run controller and egress proxy, Slack App, CLI and MCP, run images, browser sidecar and model gateway. What each does, the trust boundaries, one task's life, and where each runs."
 diataxis: explanation
 aliases:
   - /docs/architecture/
 ---
 
-Five services, one CLI, two run images and two auxiliary images. **`maku-factory`** turns a labelled GitHub issue into a
-narrated run and merges the result through its gate. **`maku-broker`** is the log of record: it owns
-the `Room` CRD, authenticates every writer, redacts and sequences events, and stores each room's log
-in Postgres. **`maku-bridge`** is a native sidecar in every `AgentRun` pod that names a room: it polls
-the harness on loopback and pushes its events to the broker over TLS on `:8443`.
-**`maku-run-controller`**, on a cluster without cloud-native-ref's Crossplane runtime, turns each
-`maku.ogenki.io` `AgentRun` into a gVisor pod. **`maku-slack`** is the factory's Slack App: a thread
-becomes a task, and the broker's webhooks post the room's progress back to it. **`maku`** is the
-terminal client for people. **`maku-harness`** (OpenHands agent-server) and **`maku-opencode`**
-(OpenCode) are the two run images, sharing one bootstrap, `gh` wrapper and pull-request footer.
-**`maku-browser`** is the opt-in browser verification sidecar (Playwright MCP behind
-`maku-browser-gate`), and **`maku-skillspector`** runs ephemeral zero-network scan Jobs for pull
-requests touching `.agents/skills/`. Nothing dials into a sandbox: every connection from the `agents`
-namespace is one the pod opens.
+Maku is a handful of services around one log. **`maku-factory`** turns a labelled issue, a
+hand-off or a routine into a narrated task and merges the result through its gate.
+**`maku-broker`** is the log of record: it authenticates every writer, redacts and sequences events
+into Postgres, and serves people (the web UI and `/mcp`), runs (`:8443`, `:8090`) and the factory.
+**`maku-bridge`** sits beside the agent in every run pod and mirrors it into its room.
+**`maku-run-controller`** turns each `AgentRun` into a gVisor pod, and its **egress proxy** lets a
+run reach only the hosts it was given. **`maku-slack`** is the Slack App, over the provider-neutral
+chat core. **`maku`** is the terminal client and the stdio relay for coding agents.
+
+The run pod holds one of two harness images, **`maku-harness`** (OpenHands) or **`maku-opencode`**
+(OpenCode), and, when a repository opts in, **`maku-browser`** (Playwright MCP behind
+`maku-browser-gate`). **`maku-skillspector`** runs zero-network scan Jobs for pull requests that
+change `.agents/skills/`. Every model call crosses the **model gateway** (agentgateway), which
+holds the provider keys. Nothing dials into a sandbox: every connection from the runs namespace is
+one the pod opens.
+
+```mermaid
+flowchart LR
+  subgraph people["People and their tools"]
+    web["Browser<br/>web UI"]
+    cli["maku CLI"]
+    agent["Coding agent<br/>(Claude Code, Codex, OpenCode…)"]
+    slack["Slack"]
+  end
+  subgraph sys["agent-system"]
+    broker["maku-broker<br/>:8080 UI + /mcp · :8443 · :8090"]
+    factory["maku-factory<br/>reconciler · issue, project and routine pollers<br/>meter · applier · API :8082"]
+    slackapp["maku-slack<br/>(internal/chat)"]
+    pg[("Postgres<br/>room logs")]
+  end
+  subgraph runs["runs namespace · gVisor"]
+    pod["AgentRun pod<br/>harness · maku-bridge · browser + gate"]
+  end
+  ctl["maku-run-controller<br/>+ egress proxy"]
+  gw["Model gateway<br/>(agentgateway)"]
+  gh["GitHub<br/>factory · merger · agents Apps"]
+
+  web --> broker
+  cli --> broker
+  agent -->|"MCP: direct, or via maku mcp"| broker
+  slack <--> slackapp -->|"/mcp, /api/chat"| broker
+  broker --> pg
+  factory -->|"system API, Room CRs"| broker
+  factory -->|"AgentRun claims"| ctl -->|creates| pod
+  pod -->|"bridge :8443"| broker
+  pod -->|"model calls"| gw
+  gw -->|"room_* tools :8090"| broker
+  pod -->|"git push, gh pr create"| gh
+  factory <-->|"poll, narrate, merge"| gh
+```
 
 For listening ports, container images, release signing, Kubernetes resources and Go package layout, see [Components, ports, images and packages]({{< relref "/docs/reference/components.md" >}}).
 
-![Maku at a glance: one task, end to end. A maintainer labels a GitHub issue. The factory controller, maku-factory, turns the issue into a task, starts an agent run in a gVisor sandbox, and opens a room on maku-broker. Every model call crosses agentgateway with per-run identity and budgets, while the agent pushes an agent/** branch and opens a pull request for review.](/images/diagrams/agent-factory-overview.svg)
 
 ## Components
 
 | Component | Runs | Does |
 |---|---|---|
-| `maku-factory` | Deployment `agent-factory` in `agent-system`, two replicas, one leading; chart `charts/maku-factory` | Reconciles the `Task` CRD, polls maintainer-labelled issues, answers `POST /v1/runs` on `:8082` (TLS 1.3 with `api.tls`), meters each run, narrates on the issue, runs the merge gate |
+| `maku-factory` | Deployment `agent-factory` in `agent-system`, two replicas, one leading; chart `charts/maku-factory` | Reconciles the `Task` CRD; polls maintainer-labelled issues, umbrella issues (`Project`s) and routines (cron and `on:` events); answers `POST /v1/runs` and `/v1/tasks` on `:8082` (TLS 1.3 with `api.tls`); meters each run; narrates on the issue; applies the runs' requested outputs; runs the merge gate |
 | `maku-broker` | Deployment `room-broker` (an identity that keeps its pre-maku name, see [naming](https://github.com/Smana/maku/blob/main/docs/superpowers/naming.md#technical-names)) in `agent-system`, from an `App` claim; two replicas with a PDB | The log of record, the Room controller, the `:8443`, `:8080`, `:8090` and `:9090` listeners, the retention job (`maku-broker retention`) |
 | `maku-bridge` | Native sidecar `room-bridge` (`restartPolicy: Always`) after `identity-proxy`, in every run pod with `spec.roomRef` | Mirrors the harness into the room; carries steering, interrupts and decisions back over one SSE stream |
 | `maku-harness` | The run container of the `AgentRun` pod | The agent itself; it opens the pull request with `gh pr create` and the provenance footer (`images/maku-harness/pr_footer.py`). In the test-first flow it also runs the tester's red check and signed contract push, and holds an implementer to the contract with the `pre-commit` hook and `test-contract hold` ([README](https://github.com/Smana/maku/blob/main/images/maku-harness/README.md#the-test-first-tester)) |
 | `maku-run-controller` | Deployment `run-controller`, chart `charts/maku`, on clusters without cloud-native-ref's Crossplane runtime | Reconciles `maku.ogenki.io` `AgentRun`s into a run's pod, ServiceAccount, ConfigMaps and CiliumNetworkPolicy |
-| `maku-slack` | A Deployment beside the factory ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})) | Slack events on `:8080` start factory tasks from a thread; the broker's webhooks on `:8081` post each room's progress back to it |
+| `maku-slack` | A Deployment beside the factory ([Slack App]({{< relref "/docs/use/interfaces/slack.md" >}})), with no Kubernetes access | Socket Mode by default (or Slack's Events API through the broker): a thread or a DM becomes a task, plan and split cards, steering and answers; the broker's webhooks on `:8081` post each room's progress back. It speaks to the broker only, through the provider-neutral chat core (`internal/chat`) |
+| Egress proxy | `maku-run-controller egress-proxy`, a Deployment beside the run controller | A `CONNECT`-only proxy: a run pod reaches only the `host:port` pairs its own annotation names, and a check-enabled run its install set until the harness closes it, one way ([security]({{< relref "/docs/concepts/security.md" >}})) |
+| `maku-browser` | An opt-in container in the run pod, for repositories with `screenshots` | Playwright MCP behind `maku-browser-gate`: an allow-list of tools, loopback URLs only, capped screenshots the room shows ([browser verification]({{< relref "/docs/use/repositories/browser-verification.md" >}})) |
+| Model gateway | agentgateway, chart `charts/maku-gateway` | Holds the provider keys, serves logical aliases (`tier-*`, provider presets), meters every call per run, and fronts the runs' `room_*` tools on `:8090` ([gateway]({{< relref "/docs/install/gateway.md" >}})) |
 | `maku-skillspector` | Ephemeral Kubernetes Job (`skill-scan-<hash>`) created by the factory leader in `skillScan.namespace` | Runs static [SkillSpector]({{< relref "/docs/use/learning/skill-security-scan.md" >}}) scans on pull requests touching `.agents/skills/` with no credentials, no ServiceAccount token and deny-all network policy; returns a bounded JSON report over pod logs |
 | Room controller | Inside the broker, reconciling `Room` CRs | Creates the room's log row and its first event, projects `status`, runs the finalizer that seals the log |
 | `AgentRun` watch | Inside the broker, on every replica | Admits bridges of live runs only, drops a run's connections when it ends, records joins, phases and end reasons |
 | Log store | CNPG `SQLInstance xplane-rooms`, database `rooms` | Append-only events, one gapless `seq` per room |
 | `Room` CRD | `maku.ogenki.io/v1alpha1`, namespaced | The room's policy and projected status ([reference]({{< relref "/docs/reference/room-crd.md" >}})) |
-| `Task` CRD | `charts/maku-factory`, shipped with the factory | One issue's state machine, from `Received` to `Done` ([factory]({{< relref "/docs/concepts/factory.md" >}})) |
+| `Task` CRD | `charts/maku-factory`, shipped with the factory | One issue's state machine, from `Received` to `Done` ([reference]({{< relref "/docs/reference/task-crd.md" >}})) |
+| `Project`, `Routine` CRDs | `maku.ogenki.io/v1alpha1`, in the factory's namespace | An umbrella issue mirrored with its sub-issues ([reference]({{< relref "/docs/reference/project-crd.md" >}})); a reusable upkeep routine a `Repository` binds ([reference]({{< relref "/docs/reference/routine-crd.md" >}})) |
 | Fan-out | Postgres `LISTEN`/`NOTIFY` on channel `rooms_events`, one listener connection per replica | Every append notifies `"<room> <last_seq>"` in its own transaction, so only committed events are announced. Each replica reads a notified room once for all its viewers, and polls every second while its listener is down ([connection budget](#connection-budget)) |
-| Web UI | Embedded in the broker (`web/`, TypeScript), behind oauth2-proxy | Watch a room, post, steer, approve, fork, invite and close |
-| `maku` | A CLI on a developer's machine | Watch, post, queue and fork from a terminal; never steer or approve |
+| Web UI | Embedded in the broker (`web/`, TypeScript), behind oauth2-proxy | Start a task, watch a room, post, steer, approve, fork, invite and close; Projects, Routines, Policies, Learning and System pages |
+| `/mcp` | `POST /mcp` on the broker's `:8080` | The MCP server for coding agents: `handoff`, `start`, `wait`, `answer`, `cancel`, `task`, `inbox`, `notes`, `steer`, and the `maku-handoff` skill over MCP. Agents connect directly with OAuth, or through `maku mcp` ([CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}})) |
+| `maku` | A CLI on a developer's machine | Start, follow, answer, cancel, approve a head, post, queue and fork from a terminal; `maku mcp` relays a coding agent's MCP messages. It never steers or decides an approval card |
 
 ## Trust boundaries
 
 ```mermaid
 flowchart LR
-  human["Human browser<br/>(IdP + private route)"] -->|"Gateway / Ingress<br/>rooms.&lt;domain&gt;"| proxy["oauth2-proxy"]
-  cli["maku"] --> proxy
-  proxy -->|":8080 · ID + access token"| broker
-  gh["GitHub"]
-
-  subgraph agents["namespace agents · gVisor · default-deny CNP"]
-    subgraph pod["AgentRun sandbox pod"]
-      harness["harness<br/>OpenHands agent-server<br/>127.0.0.1:8000"]
-      bridge["maku-bridge<br/>native sidecar :8085"]
-      bridge -->|"polls every 1 s<br/>loopback"| harness
+  human["Browser, maku,<br/>coding agent"] -->|"Gateway / Ingress<br/>OIDC"| proxy["oauth2-proxy"]
+  proxy -->|":8080 · UI, /mcp"| broker
+  coding["Coding agent<br/>(direct MCP)"] -->|"/mcp · OAuth access token"| broker
+  subgraph agents["runs namespace · gVisor · default-deny"]
+    subgraph pod["AgentRun pod"]
+      harness["harness<br/>127.0.0.1:8000"]
+      bridge["maku-bridge"]
+      bridge -->|"loopback poll"| harness
     end
   end
-  bridge -->|":8443 TLS · run token<br/>POST up, SSE down"| broker
-  harness -->|"gh pr create"| gh
-
-  subgraph sys["namespace agent-system"]
-    factory["maku-factory<br/>(system caller)"]
-    broker["maku-broker<br/>+ Room controller<br/>+ AgentRun watch"]
-    pg[("CNPG xplane-rooms<br/>log of record")]
+  bridge -->|":8443 TLS · run token"| broker
+  harness -->|"CONNECT, allowed hosts only"| egress["egress proxy"]
+  egress --> gh["GitHub"]
+  harness -->|"per-run token"| gw["model gateway"]
+  gw -->|":8090 · injected key, x-ar-agent"| broker
+  subgraph sys["agent-system"]
+    factory["maku-factory"]
+    broker["maku-broker"]
+    pg[("Postgres")]
   end
-  factory -->|":8443 system API<br/>rooms-system token"| broker
-  factory -->|"factory App · merger App"| gh
-  harness -.->|"MCP room_*"| router["model gateway"]
-  router -.->|":8090 injected key + x-ar-agent"| broker
-
+  factory -->|":8443 system API"| broker
+  factory -->|"factory · merger Apps"| gh
   broker -->|"append-only role"| pg
-  pg -.->|"NOTIFY rooms_events"| broker
-  broker <-->|"watch Room CRs (CRUD)<br/>watch AgentRuns (read, delete)"| kube["Kubernetes API"]
 ```
 
 | Boundary | Crossed by | Control |
 |---|---|---|
+| Sandbox → the web | The egress proxy (or the run's CiliumNetworkPolicy) | A run reaches only the `host:port` pairs its own annotation names: `github` is git and the API; registries (`pypi`, `npm`, `golang`, `crates`, `maven`, `node`) only when the repository asks. A check-enabled run also reaches its toolchain's install hosts until the harness closes that window, and the close is one-way ([security controls]({{< relref "/docs/reference/security-controls.md" >}})) |
 | Sandbox → broker | The bridge's `POST` and SSE on `:8443` | TLS; an audience-bound run token checked offline, then a live `AgentRun` watch; the run CNP opens this egress only when `roomRef` is set; the bridge lease admits one run per room |
 | Harness → bridge | Nothing: the bridge calls the harness, on loopback | The harness never holds the room token: only the bridge container mounts it |
-| Human → broker | oauth2-proxy → `:8080`, for the web UI and `maku` alike | OIDC SSO, agent groups, re-validated ID and access tokens; the web UI adds an `Origin` check and a `SameSite=Strict` cookie, `maku` sends a bearer token |
+| Human → broker | oauth2-proxy → `:8080`, for the web UI and `maku` alike; a coding agent's direct connection to `/mcp` | OIDC SSO, agent groups, re-validated ID and access tokens; the web UI adds an `Origin` check and a `SameSite=Strict` cookie, `maku` sends a bearer token; a direct MCP client signs in with OAuth as its own public client (`human.mcp.direct`). No MCP tool approves or steers: `start`, `answer` and `cancel` need your confirmation, and `steer` only drafts a link |
 | Agent tools → broker | Model gateway → `:8090` | The gateway authenticates the run and injects a key; the broker derives the run from `x-ar-agent` and its role from the `AgentRun`, never from a header |
 | System callers → broker | `:8443` system API | Audience `rooms-system`, and `sub` in an explicit allowlist |
 | Factory → GitHub | Two Apps, each a key in a Secret: the factory App, with the merger App beside it or folded into it, and the agents App, whose key mints the runs' tokens | The factory merges only as the merger App, squash, at the head it decided on. Under policy-bot, the repository's ruleset blocks a plain merge, and the merger App and a repository admin bypass it. Without it, the ruleset requires `maku/merge-gate` from the App that posts it, `success` only when the factory merges ([branch protection]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate" >}})). The minter's role table never grants a run or the publisher `statuses`, `workflows` or `administration` |
@@ -103,8 +139,9 @@ After the model answers, a deterministic gap floor checks the issue body without
 
 ## One task's life
 
-A maintainer labels an issue; the factory opens a room, starts runs in it, narrates on the issue
-and merges when the gate allows. The pull request is opened by the run, not by the factory.
+Work starts from a labelled issue, a coding agent's hand-off, **New task**, Slack, a routine or a
+RunLore finding; each ends as a `Task`. The factory opens a room, starts runs in it, narrates on the
+issue and merges when the gate allows. The pull request is opened by the run, not by the factory.
 
 ```mermaid
 sequenceDiagram
@@ -113,72 +150,47 @@ sequenceDiagram
   participant GH as GitHub
   participant F as maku-factory
   participant BR as maku-broker
-  participant P as AgentRun pod (bridge, harness)
+  participant P as AgentRun pod
 
-  M->>GH: label the issue
-  F->>GH: poll maintainer-labelled issues
-  F->>F: create the Task; initial outcome-overlap evaluation when enabled
-  Note over F: an enforced exact-active match is rejected here; ambiguous candidates get one read-only evaluation run
-  F->>F: triage template, tier and budget
-  F->>BR: create the Room CR (Kubernetes API, reconciled by the broker)
-  F->>P: create the implementer AgentRun with roomRef
-  P->>BR: bridge mirrors the harness into the room
-  P->>GH: gh pr create, with the provenance footer
-  F->>GH: narrate on the issue: PR, room link
-  F->>P: create the reviewer AgentRun in the same room
-  P->>BR: reviewer verdict (approve or changes)
-  BR->>GH: verdict comment on the PR
-  F->>GH: read checks
-  alt gate allows, CI green
-    F->>GH: merge as the merger App
-  else a maintainer is needed
-    F->>GH: narrate: waiting for a maintainer
-    M->>BR: review, steer or approve in the web UI (maku: watch, post, queue and fork)
-    M->>GH: merge, or ask for changes
+  M->>GH: label the issue (or hand off, New task, Slack)
+  F->>GH: poll the issue
+  F->>F: create the Task; triage the workflow, tier and budget
+  F->>GH: workflow card on the issue: Will run, cost ceiling
+  F->>BR: create the Room
+  F->>P: implementer run (scoper and tester first when the workflow says so)
+  P->>BR: the bridge mirrors every step into the room
+  P->>GH: push agent/<task>, open the pull request
+  F->>P: reviewer run in the same room
+  P->>BR: verdict (approve or changes)
+  F->>GH: Evidence comment for this head: verdict, checks, screenshots
+  alt a live policy holds and CI is green
+    F->>GH: merge as the merger App (merge path auto)
+  else a maintainer decides
+    M->>GH: approve the head (or maku approve)
+    F->>GH: merge as the merger App (merge path approved)
   end
-  Note over F,P: a lost sandbox is resumed from the room's log in a fresh run
-  F->>GH: narrate the outcome on the issue
+  F->>GH: narrate the outcome; the room is sealed
 ```
 
 | Step | What happens | Detail |
 |---|---|---|
-| 1. Label | A maintainer labels the issue | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
-| 2. Implementer run | The factory starts a run in a new room; the run opens the pull request | [concepts]({{< relref "/docs/concepts/glossary.md" >}}) |
-| 3. Reviewer verdict | A reviewer run in the same room reads the diff and records a verdict | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
-| 4. CI | The factory waits for the required checks | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
-| 5. Wait for a maintainer | Outside the live merge policies the task is `AwaitingHuman` | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
-| 6. Review and revise | A person steers in the room, or requests changes on the pull request (queued as the room's message); the next run starts from the brief | [concepts]({{< relref "/docs/concepts/glossary.md" >}}) |
-| 7. Resume a lost sandbox | The next run rebuilds its context from the log | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
-| 8. Approve and merge | The merger App merges, or a maintainer does | [security]({{< relref "/docs/concepts/security.md" >}}) |
+| 1. Start | A label, a hand-off, **New task**, Slack, a routine or RunLore creates the `Task`. Dependent issues of a whole plan wait for theirs to merge | [factory]({{< relref "/docs/concepts/factory.md" >}}) |
+| 2. Triage | The workflow, its stages, tier and dollar ceiling are fixed and shown before any run | [routing and cost]({{< relref "/docs/concepts/routing-and-cost.md" >}}) |
+| 3. Implementer run | The run works in its sandbox, is warned at 80 % of its cap, pushes and opens the pull request | [budgets]({{< relref "/docs/reference/budgets.md" >}}) |
+| 4. Reviewer verdict | A reviewer run in the same room judges correctness and records a verdict | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
+| 5. Evidence and CI | One Evidence comment per head; the factory waits for the required checks | [merge policies]({{< relref "/docs/reference/merge-policies.md" >}}) |
+| 6. Merge | A live policy merges on its own, or a maintainer's approval of the exact head arms the merger (an approval can carry to a later head under `merge.approvalReuse`) | [security]({{< relref "/docs/concepts/security.md" >}}) |
+| 7. Steer or revise | People steer in the room or request changes on the pull request; the next run starts from the brief | [glossary]({{< relref "/docs/concepts/glossary.md" >}}) |
+| 8. Resume a lost sandbox | The next run rebuilds its context from the log | [room log]({{< relref "/docs/reference/room-log.md" >}}) |
 
 ### Outcome-overlap evaluation
 
-The factory's initial Task admission can compare an outcome across issue, sponsored API and
-scheduled intake without adding a service or changing the room protocol. The feature is off by
-default; `shadow` persists the same decisions without refusing, while `enforce` permits exact-active
-refusal and a separate `scoperEnforcement` selector permits scoper-confirmed refusal.
-
-```mermaid
-flowchart LR
-  intake["issue / sponsored API / schedule Task"] --> retrieve["canonical goal + repository fingerprint<br/>Tasks → Runs → retained Rooms<br/>GitHub refs for retained candidates only"]
-  retrieve --> persist["persist bounded status.overlap<br/>at most 20 cited candidates"]
-  persist --> result{"initial result"}
-  result -->|source failed| unverified["final unverified_overlap"]
-  result -->|no candidates| nomatch["final no_match"]
-  result -->|exact active| exact{"enforce?"}
-  exact -->|yes| reject["Rejected: overlap_active_duplicate<br/>no AgentRun or implementation reservation"]
-  exact -->|no, shadow| active["final active_duplicate, advisory"]
-  result -->|other candidates| scope["one deterministic read-only triager<br/>existing reservation, resume and adoption"]
-  scope --> final2["persist final classification + checkedAt"]
-  final2 --> full{"active_duplicate<br/>and full enforcement?"}
-  full -->|yes| reject2["Rejected; evaluation spend remains<br/>no implementation run or reservation"]
-  full -->|no| lifecycle["existing scoper / tester / implementer lifecycle"]
-  unverified --> lifecycle
-  nomatch --> lifecycle
-  active --> lifecycle
-```
-
-The fingerprint is SHA-256 over the lowercase repository, a NUL separator and the sanitized goal's NFKC/case/punctuation/whitespace-normalized form. Retrieval is deterministic and bounded; source failures or inconclusive evaluations become `unverified_overlap`, never an automatic refusal. Final records replay without re-evaluation, pending candidate reviews survive restarts and rollbacks, and only confirmed active duplicates refuse work. The field and phase contract is in [the factory]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}}); rollout and evidence collection are in [Operations]({{< relref "/docs/operate/factory.md#outcome-overlap-rollout-and-shadow-evidence" >}}).
+Before triage, the factory can compare a new issue, sponsored API or routine task's outcome with
+the repository's active and recent work, without a new service or a change to the room protocol.
+It is off by default; `shadow` records decisions without refusing, and `enforce` refuses only a
+confirmed active duplicate. Missing evidence becomes `unverified_overlap`, never a refusal. The
+contract is in [the factory]({{< relref "/docs/concepts/factory.md#outcome-overlap-detection" >}}),
+its rollout in [Operations]({{< relref "/docs/operate/factory.md#outcome-overlap-rollout-and-shadow-evidence" >}}).
 
 A second run whose bridge says hello while the first is live gets `409 room_busy`, and the broker
 appends `state_changed{kind: limit, reason: concurrent_run}`. The lease holds the work, not only
@@ -220,6 +232,7 @@ Any replica serves any room. The broker's replicas elect one leader through a Ku
 | Expire a lapsed human driver's lease, back to the room's system holder | The broker leader, sweeping every 30 s | Each change is keyed on its epoch and re-checks the lapse under the room's row lock, so a new leader never moves a token twice |
 | Deliver new events to viewers | Every broker replica, for its own viewers | Each `LISTEN`s once; notifications coalesce per room, so one read serves every viewer |
 | Poll issues, reconcile `Task`s, sweep the stop object | The factory leader | One poller means one snapshot and one deduplication |
+| Mirror umbrella issues into `Project`s; tick routines and watch their `on:` events | The factory leader | One writer per project and one tick per routine |
 | Meter runs and tasks | The factory leader | One reading of the usage query per interval |
 | Narrate on issues (the outbox) | The factory leader | At least once, so a comment carries a marker and is never posted twice |
 | Probe GitHub, serve `POST /v1/runs`, `:9090` metrics | Every factory replica | A follower must report its own view of GitHub and answer requests |
@@ -239,13 +252,13 @@ PgBouncer, so `LISTEN` holds a plain session.
 ## How the factory reads its configuration
 
 Every factory replica builds its configuration from two inputs: the config file the chart renders,
-and the `Factory`, `Repository` and `MergePolicy` resources in `agent-system`. A change to a
+and the `Factory`, `Repository`, `MergePolicy` and `Routine` resources in `agent-system`. A change to a
 resource applies without a restart.
 
 ```mermaid
 flowchart LR
   file["config.yaml<br/>(chart ConfigMap)"]
-  res["Factory, Repository,<br/>MergePolicy<br/>(agent-system)"]
+  res["Factory, Repository,<br/>MergePolicy, Routine<br/>(agent-system)"]
   src["configsource.Source<br/>every replica"]
   asm["resources.Assemble"]
   live[("config.Live")]
@@ -258,9 +271,9 @@ flowchart LR
   live -- "on publish" --> sub
 ```
 
-`Source` lists the three kinds through the uncached API reader, so a replica never serves a stale
+`Source` lists the four kinds through the uncached API reader, so a replica never serves a stale
 cache. When `Assemble` refuses an object, `Source` substitutes the last spec it accepted for that
-object and assembles again; the result goes into `config.Live`. A watch event on any of the three
+object and assembles again; the result goes into `config.Live`. A watch event on any of the four
 kinds, or the five-minute resync, runs it again. A reader calls `Current()` once at the top of a
 decision and drops the result afterwards, so one decision never sees two configurations.
 

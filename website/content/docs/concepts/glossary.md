@@ -82,7 +82,7 @@ Everything that happens in a room is an event in its log, assigned a gapless seq
 | **Narrative / Activity** | The transcript's two readings: Narrative (the default) folds each step to one line and leaves out plumbing; Activity opens everything |
 | <span id="steer-now"></span>**Steer now** | A collaborator's note delivered to a factory-driven run at its next step, without taking the driver token (at most 1 KiB, 10 per run) |
 | **Steer link draft** | What a coding agent returns when you ask it to steer a run: a link to the room with the composer filled in, kept 10 minutes for you alone. You read it and press **Steer now** yourself |
-| **BlockResult** | The shape of every answer from Maku's MCP tools: a short Markdown block written for you (`audience: user`), plus at most one sentence telling the coding agent what to do next (`audience: assistant`). Refusals and rate limits come back the same way, from one catalogue of plain sentences |
+| <span id="blockresult"></span>**BlockResult** | The shape of every answer from Maku's MCP tools: a short Markdown block written for you (`audience: user`), plus at most one sentence telling the coding agent what to do next (`audience: assistant`). Refusals and rate limits come back the same way, from one catalogue of plain sentences |
 
 ### Rooms and runs
 

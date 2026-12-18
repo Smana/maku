@@ -10,9 +10,10 @@ aliases:
 One change across two public repositories, as one family: a **parent** Task (`spec.kind:
 coordination`) holding a versioned plan, one ordinary **child** Task in each repository, and
 read-only **integration** Tasks (`spec.kind: integration`). The parent never runs, branches, opens
-a pull request, merges or reverts: each child lands through its own repository's gate. In this
-release `execute` refuses every filing and admission (see [prerequisites](#execution-prerequisites)),
-so a family can be drafted and confirmed but never started.
+a pull request, merges or reverts: each child lands through its own repository's gate. `execute`
+files and admits only while every repository involved passes the
+[execution prerequisites](#execution-prerequisites); a repository that does not leaves the family
+drafted and confirmed, but not started.
 
 ```mermaid
 flowchart LR
@@ -131,7 +132,7 @@ parent issue) and the parent stays `Done`. A parent's `factory/stop` pauses the 
 scheduling and integration releases; it revokes no running child, whose own stop and the kill
 switch keep theirs.
 
-## Not in this release
+## Out of scope
 
 - No new CRD, AgentRun role, gateway audience, STS trust policy, parent branch, parent pull request,
   parent run holding a repository token, or parent merge call.
@@ -140,6 +141,5 @@ switch keep theirs.
 - No parent roles rail, inbox, resume or notification rendering, filtered parent projection, Slack
   proposal, parent multi-worktree checkout or summary fold: the experience plan owns them. The
   internal `coordination.View` is unfiltered and served on no human route.
-- Execute itself, until both prerequisites ship.
 
 Metrics and the parent span: [operations]({{< relref "/docs/operate/factory.md#coordination" >}}).

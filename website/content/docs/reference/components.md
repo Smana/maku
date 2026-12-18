@@ -75,7 +75,7 @@ cosign verify ghcr.io/smana/maku-broker@sha256:<digest> \
   --certificate-identity-regexp '^https://github\.com/Smana/(agent-platform|maku)/\.github/workflows/release\.yaml@refs/tags/v'
 ```
 
-Releases before v0.30.0 carry the `Smana/agent-platform` identity, hence both names in the
+Older releases carry the `Smana/agent-platform` identity, hence both names in the
 regexp. That accepts released images only. PR pre-releases are not release-grade (they run
 unreviewed branch code): see [verifying an image]({{< relref "/docs/reference/security-controls.md#supply-chain" >}}) for their variant.
 
@@ -198,7 +198,7 @@ The factory, by the same stages. Its wiring is `internal/app/factory.go`.
 | Gate | `internal/factory/skillref` | Paths and `task`/`make` targets a skill cites, checked as found or missing at a pull request's head; informs, never blocks |
 | Gate | `internal/factory/skillscan`, `internal/factory/skilllint` | Security scan of pull requests changing `.agents/skills/`: SkillSpector Job with no token, credential or egress, bounded report, `maku/skill-scan` status (`skill_security` hold), head-bound `/factory skill-override`; plus pure best-practice lint posted beside it |
 | Gate | `internal/factory/decision` | the per-decision record: the values each declared row read, so the tally can replay a cap |
-| Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor (MC7): uncached, read-only, `unstructured` |
+| Gate | `internal/factory/fluxwatch` | Flux's objects for the post-merge monitor: uncached, read-only, `unstructured` |
 | Out | `internal/factory/forge`, `internal/factory/narrate` | GitHub as the factory App (`internal/factory/forge/forgetest`: its test-only fake); narration, at least once |
 | Out | `internal/factory/minter` | Per-run tokens: `Roles`, the one role table every run and publisher token is minted from, and `Minter`, a token for one repository and role from the agents App |
 | Out | `internal/factory/rooms` | The broker's system API over TLS |

@@ -76,7 +76,7 @@ Each layer's reconsideration triggers — when Temporal, NATS JetStream, microVM
 
 <span id="googleax"></span><span id="agent-substrate"></span><span id="kagent"></span><span id="opencode"></span><span id="temporal"></span><span id="openai-symphony"></span><span id="otari"></span><span id="agentmesh"></span><span id="google-model-armor"></span><span id="dsh-superagent-prototype"></span><span id="would-rebuilding-on-kagent--substrate-be-simpler"></span>
 
-Checked in October and November 2026 across `google/ax`, `Agent Substrate`, `kagent`, `OpenCode`, `Temporal`, `OpenAI Symphony`, `otari`, `agentmesh`, `Google Model Armor`, and `dsh-superagent-prototype` (plus the `kagent` + `Substrate` rebuild comparison); the commit-pinned evaluations and gap tables are in [the evaluation records](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-alternatives-evaluations.md).
+Checked across `google/ax`, `Agent Substrate`, `kagent`, `OpenCode`, `Temporal`, `OpenAI Symphony`, `otari`, `agentmesh`, `Google Model Armor`, and `dsh-superagent-prototype` (plus the `kagent` + `Substrate` rebuild comparison); the commit-pinned evaluations and gap tables are in [the evaluation records](https://github.com/Smana/ai-native-ref/blob/main/docs/superpowers/specs/2026-11-14-alternatives-evaluations.md).
 
 ## Reconsidering Substrate and kagent: not now, deliberately open
 

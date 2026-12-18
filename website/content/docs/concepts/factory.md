@@ -6,20 +6,23 @@ aliases:
   - /docs/factory/
 ---
 
-A maintainer labels an issue; the factory turns it into a task, runs agents on it in sandboxes,
-narrates each step on the issue, and stops at its budget. The agent run opens the pull request;
-the factory watches it through CI and its merge gate. Humans steer through GitHub reviews and
-comments, or from the task's room. Only low-risk classes the config marks `live` merge
-themselves; a `shadow` class is decided the same way and never merged.
+A maintainer labels an issue, or someone hands work over from a coding agent, the web UI's **New
+task** or Slack; the factory turns it into a task, runs agents on it in sandboxes, narrates each
+step on the issue, and stops at its budget. The agent run opens the pull request; the factory
+watches it through CI and its merge gate. People steer through GitHub reviews and comments, or
+from the task's room. Only pull requests a `live` merge policy covers merge themselves; a `shadow`
+policy is decided the same way and never merged, and everything else waits for a maintainer's
+approval of the exact head.
 
 ```mermaid
 flowchart LR
-  label["factory/ready on an issue"] --> task["Task"] --> runs["agent runs<br/>in the task's room"]
+  start["factory/ready · hand-off · New task<br/>Slack · routine · RunLore"] --> task["Task<br/>workflow, tier, $ ceiling"]
+  task --> runs["agent runs<br/>in the task's room"]
   runs -->|"the implementer run opens it"| pr["pull request<br/>agent/&lt;task&gt;"]
   pr --> gate{"merge gate"}
-  gate -->|"live class, every check holds"| merged["merged, then main watched"]
-  gate -->|"anything else"| human["a maintainer reviews and merges"]
-  task -. "narration" .-> issue["comments on the issue"]
+  gate -->|"live policy, every check holds"| merged["merged (auto),<br/>then main watched"]
+  gate -->|"anything else"| human["a maintainer approves the head<br/>(approved) or merges"]
+  task -. "narration, Evidence comment" .-> issue["the issue and PR"]
 ```
 
 ## Triggers
@@ -34,6 +37,8 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 | Label `factory/stop` on the issue or its PR | Revokes and deletes active runs and ends the task `Stopped` (kept if no task is running yet so a later start stops immediately; removed and answered if applied by a non-maintainer) | Maintainer |
 | **cancel task** or **discard task** on the room page, `maku cancel <task> [--discard]`, or the `cancel` tool | Stops the task as `factory/stop` does, reason `cancelled`, even when its issue was deleted; a discard also closes the pull request, deletes `agent/<task>` and closes the issue as not planned ([`POST /v1/tasks/{task}/cancellations`]({{< relref "/docs/reference/api.md#post-v1taskstaskcancellations" >}})) | The task's owner or a maintainer, with write |
 | The task's issue deleted on GitHub | Ends the task `Stopped`, reason `issue_deleted`, within 5 minutes | — |
+| The task's issue closed on GitHub while the task has no pull request | Ends the task `Stopped`, reason `issue_closed`: closing the issue is how you say the work is no longer wanted | Anyone who may close the issue |
+| `maku approve <room>`, or a maintainer's approval of the pull request's current head | Arms the merger at once: the factory reads the approval without waiting for its next pass, stops a reviewer still reading that head (`approved_early`) to save its spend, and merges when the checks hold ([merging]({{< relref "/docs/use/workflow/merging.md" >}})) | Maintainer with `write` |
 | Label `factory/revert` on an auto-merged PR within `merge.revertWindow` | Opens a revert PR via the merger App, ends the task `Reverted`, and counts against the class [breaker](#the-merge-gate) (human merges are never reverted: on a PR the factory did not merge, the factory removes the label and comments that it opened no revert, naming `maku policy drill`) | Maintainer |
 | Label `factory/drill` on an auto-merged PR **before** `factory/revert` | Marks the revert a [drill](#the-merge-gate), copies the label to the revert PR, and skips the breaker | Maintainer |
 | Label `factory/hold` on a PR | Hands the PR to a human (`held`) before class or approval checks; removing it re-enters the gate (`reentered_unheld`), though it does not disarm an already-armed GitHub auto-merge | Anyone able to label |
@@ -44,7 +49,7 @@ Every label below is read once a minute (`poll.issues`). Labels applied by non-m
 | **Request changes** review on the task's PR | Queues a revision run on the same branch with the review in its brief, then hands back to the maintainer | Maintainer |
 | **Comment** review or inline thread on the task's PR | Starts nothing. The factory answers once per task that **Request changes** starts a revision and **Approve** merges (`comment-review`) | Maintainer |
 | `factory/stop` on `control.issue`, or `agent-factory-stop` ConfigMap | Stops every task and pauses intake ([The kill switch](#the-kill-switch)) | Maintainer or operator |
-| Routine (`Repository.spec.routines[]`, 5-field UTC cron) | Starts one task per slot under an hour old according to the bound `Routine`'s probe (`none`, `actions-findings`, `dead-links`, `renovate-red`, `issues`), repo prompt, optional Agent Skill, delivery mode (`propose`, `draft`, `pr`), cooldown, `maxOpenPRs`, and rolling yield breaker ([Upkeep routines](#upkeep-routines)) | The factory |
+| Routine (`Repository.spec.routines[]`: a 5-field UTC cron, and/or `on:` events: `defaultBranchRed` when named checks fail on consecutive default-branch heads, `runlore` when a RunLore finding's alert matches) | Starts one task per slot under an hour old, or per event, according to the bound `Routine`'s probe (`none`, `actions-findings`, `dead-links`, `renovate-red`, `issues`), repo prompt, optional Agent Skill, delivery mode (`propose`, `draft`, `pr`), cooldown, `maxOpenPRs`, and rolling yield breaker ([Upkeep routines](#upkeep-routines)) | The factory |
 | Manual routine run (`maku routine run`, `/routines` UI, or `POST /v1/routines/{owner}/{name}/{routine}/runs`) | Starts one routine task immediately (`mode` may tighten `pr` → `draft` → `propose`, never widen); executes a single trial run even while the yield breaker is `paused` | Maintainer with `write` |
 | `POST /intake/runlore` or `POST /v1/tasks` | Opens an `investigate` task (`factory/proposed` issue) from RunLore or a sponsored/internal task ([API]({{< relref "/docs/reference/api.md#the-factorys-api" >}})) | RunLore or sponsored caller |
 
@@ -133,7 +138,7 @@ stateDiagram-v2
 
 ### Outcome-overlap detection
 
-Idempotency keys prevent replaying one request; `intake.overlap.mode` (`off` by default, `shadow`, or `enforce`) checks whether two distinct **issue, sponsored API, or scheduled** tasks pursue the same outcome (split, coordination, adopted and RunLore tasks are excluded).
+Idempotency keys prevent replaying one request; `intake.overlap.mode` (`off` by default, `shadow`, or `enforce`) checks whether two distinct **issue, sponsored API, or routine** tasks pursue the same outcome (split, coordination, adopted and RunLore tasks are excluded).
 
 Before triage or room creation, the factory hashes `lowercase(repository) + NUL + canonicalGoal` (NFKC, lowercase, punctuation/whitespace normalized `spec.text`) and ranks up to **20 same-repository candidates** from Tasks, AgentRuns and retained room outcomes by lexical term overlap and recency, reading GitHub issues/PRs only for retained candidates. Results persist once per generation in `status.overlap` (fingerprint, classification, cited IDs/phases, checked sources, optional evaluation-run ID, `checkedAt`, and a ≤ 512-char note, never raw untrusted prose):
 - **`active_duplicate`:** exact active fingerprint, or a read-only evaluation scoper run citing a supplied active candidate. Under `mode: enforce`, exact-active matches end `Rejected` (`overlap_active_duplicate`) before any run or budget reservation; setting `scoperEnforcement: true` also refuses valid scoper-confirmed active matches after the single evaluation run.
@@ -219,9 +224,9 @@ workflows:
 
 Reviewers run on the opposite tier (`standard` after `frontier`, `frontier` otherwise, unless `reviewerModel` overrides it) and receive fenced acceptance checks plus the PR URL without the implementer's handoff. The reviewer brief asks for correctness defects against the diff and acceptance checks only (style, naming, and unasked scope are not findings), and an `approve` verdict with no comment is a complete answer. The brief still asks for one to three lines on approve, naming the acceptance checks the reviewer verified and the tests it ran or read: they cost no extra run, and the verdict comment quotes them as an inert code block. When an approve carries no text, the comment says so and quotes the acceptance the reviewer was asked to check instead (the scope's checks, else the issue's acceptance, at most 2 KiB, carried on the claim as `agents.ogenki.io/review-checks`), so a developer sees what the approval covers. A private room's comment quotes neither. The brief names the pull request head in full, and `room_verdict` records that head itself (the claim's `agents.ogenki.io/head`): the reviewer leaves `commit` out. A commit it does pass counts as the head when it is a prefix of at least 7 digits or shares the head's first 12, so a reviewer that extends a 12-digit short sha by guessing costs no second review run. On a foreign pull request (`outcome: review`, template `review`), the reviewer runs alone with a read-only token, starts from the pull request's head branch (`baseRef`) on its own `agent/<task>` branch (a person's branch is no agent branch, and it pushes to neither), posts one verdict comment (`Done` `review_posted`), and never pushes or merges; the merge gate ignores verdicts on pull requests not authored by the agents App. `investigate` runs a read-only `triager`: RunLore and internal API sources force `internal` data class, whereas a public `report` task keeps its `public` data class, posts its findings on the issue (`Done` `findings_posted`), and offers `/factory fix` to file a `change` task with those findings.
 
-When a workflow enables `ask` (on by default in `quick`, `standard`, and `careful`), triage checks deterministically before starting any run that an issue states an acceptance check (`## Acceptance`, or an `Acceptance:` label, plain or bold, with text on its line or a list or paragraph on the lines after it). Issues without one bounce immediately to `Escalated` (`needs_author`) with `factory/needs-author` and zero runs started. The task's room is made at that bounce, so the question is listed by `maku needs` and the web inbox, and `maku answer` and `maku cancel` reach it as well as the issue; upkeep routines, legacy schedules, and confirmed intake plans that already settled acceptance proceed unasked, and `/factory retry` proceeds as assumed without re-asking.
+When a workflow enables `ask` (on by default in `quick`, `standard`, and `careful`), triage checks deterministically before starting any run that an issue states an acceptance check (`## Acceptance`, or an `Acceptance:` label, plain or bold, with text on its line or a list or paragraph on the lines after it). Issues without one bounce immediately to `Escalated` (`needs_author`) with `factory/needs-author` and zero runs started. The task's room is made at that bounce, so the question is listed by `maku needs` and the web inbox, and `maku answer` and `maku cancel` reach it as well as the issue; upkeep routines and confirmed intake plans that already settled acceptance proceed unasked, and `/factory retry` proceeds as assumed without re-asking.
 
-Triage selects the workflow by first match: (1) a maintainer's pin, (2) task source (`quick` for reverts, oracle findings and unpinned legacy schedules; a bound `Routine`'s `workflow` for routines; `none` for adopted PRs), or (3) `Repository.spec.workflow.default` (`standard` if unset), recording `status.profile.source` and hashing unpinned default-path tasks into `control` (`evaluation.controlPercent`) or `treatment` cohorts for live cost/merge-rate evaluation. Triage also sets the predicted merge class (`routine.oracleClass`, legacy `schedule.class`, maintainer-sponsored `spec.intake.class`, origin class, or `review`; `class:<name>` issue labels are ignored with a one-time notice).
+Triage selects the workflow by first match: (1) a maintainer's pin, (2) task source (`quick` for reverts and oracle findings; a bound `Routine`'s `workflow` for routines; `none` for adopted PRs), or (3) `Repository.spec.workflow.default` (`standard` if unset), recording `status.profile.source` and hashing unpinned default-path tasks into `control` (`evaluation.controlPercent`) or `treatment` cohorts for live cost/merge-rate evaluation. Triage also sets the predicted merge class (`routine.oracleClass`, maintainer-sponsored `spec.intake.class`, origin class, or `review`; `class:<name>` issue labels are ignored with a one-time notice).
 
 After selecting the workflow, triage applies `MergePolicy` `requires` stages for the predicted class and for every class matched by the paths in the issue's `## Files` section (narrating which class and path added a stage; a required `plan` runs the scoper first and waits at the plan gate unless `workflow.planGate` is `auto`). On the first pull request diff, late `review` and `judge` requirements are still added in place, while `plan` and `tests` requirements first seen on the diff are recorded unmet rather than requeued backwards so the merge gate hands the pull request to a maintainer with `required_stage_missing`.
 
@@ -233,10 +238,23 @@ A maintainer can also pin the model with a `model:<alias>` label: the implemente
 
 ## Budgets
 
-Budgets bound token and dollar spend from outside the sandbox:
-- **Per-run cap (`runTokens`, `runUSD`):** the meter revokes a run as `budget-run` as soon as it reaches either its token limit or its priced USD limit. Unpriced models never cost $0; they bind on token caps (or $1.70 / 1M tokens for daily reservations).
-- **Per-task cap (`taskTokens`, `taskUSD`):** before starting a run, the task must have at least one full run left (one quarter for a reviewer, capped at the remainder; the overlap evaluation scoper is recorded without counting against task caps). When insufficient and `budgets.enforceTask` is `true` (default), the task escalates as `budget-task` and `/factory retry` cannot bypass it: the retries route answers a plain retry `task_cap_holds`, and the room offers none (its facts carry `retryHeld`), only an offered `Run again deeper`; lost sandboxes also resume only within the remaining cap.
-- **Fleet, upkeep, and human daily caps (`factoryDailyUSD`, `upkeepDailyUSD`, `humanDailyUSD`):** reservations and settled spend are tracked per UTC day in `agent-factory-ledger-usd-<YYYYMMDD>` ConfigMaps. Exhausting the fleet day holds queued tasks in `waiting_daily_budget` until `00:00 UTC`; gateway fleet 429s revoke runs as `budget-fleet`. Scheduled cron routines reserve against `system:upkeep` bounded by `budgets.upkeepDailyUSD` (defaults to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend), while manual routine runs charge `github:<login>` when `budgets.perPerson.enabled` is on (else `system:upkeep`). `caps.upkeepAwaitingHumanWIP` (defaults to `max(1, awaitingHumanWIP / 2)`) isolates routine PRs from starving non-routine queued tasks.
+Budgets bound spend from outside the sandbox. **Dollars bind whenever a run is priced** (the
+gateway reports a price for its model, `meter.prices`): the run is admitted and capped in USD only,
+and never falls back to a token cap. A token cap binds only a run whose model has no price.
+
+```mermaid
+flowchart LR
+  start["run starts<br/>told its cap"] --> work["agent works"]
+  work -->|"80 % of the cap"| wrap["wrap-up message:<br/>commit, push, open the PR"]
+  wrap -->|"cap reached"| stop["the harness stops itself,<br/>work saved on agent/&lt;task&gt;"]
+  stop --> retry["retry continues<br/>from the saved branch"]
+  retry -->|"second budget stop"| advise["the factory advises a split"]
+  work -.->|"meter: over the cap"| revoke["revoked budget-run<br/>(backstop)"]
+```
+
+- **Per-run cap (`runUSD`, or `runTokens` when unpriced):** each run is told its binding cap. At 80 % it gets one [wrap-up]({{< relref "/docs/concepts/glossary.md#wrap-up" >}}) message; at the cap the harness stops itself and pushes its work to the task's branch (a [saved stop]({{< relref "/docs/concepts/glossary.md#saved-stop" >}})). The meter's revocation (`budget-run`) stays as the backstop. A retry continues from that branch, and after two budget stops the factory advises splitting the task.
+- **Per-task cap (`taskUSD`, or `taskTokens` when unpriced):** before starting a run, the task must have at least one full run left (one quarter for a reviewer or a revision, capped at what the task has left; the overlap evaluation scoper is recorded without counting against task caps). When insufficient and `budgets.enforceTask` is `true` (default), the task escalates as `budget-task` and `/factory retry` cannot bypass it: the retries route answers a plain retry `task_cap_holds`, and the room offers none (its facts carry `retryHeld`), only an offered **Run again deeper**; lost sandboxes also resume only within the remaining cap.
+- **Fleet, upkeep, and human daily caps (`factoryDailyUSD`, `upkeepDailyUSD`, `humanDailyUSD`):** reservations and settled spend are tracked per UTC day in `agent-factory-ledger-usd-<YYYYMMDD>` ConfigMaps. Exhausting the fleet day holds queued tasks in `waiting_daily_budget` until `00:00 UTC`; gateway fleet 429s revoke runs as `budget-fleet`. Routines fired by their cron or an `on:` event reserve against `system:upkeep` bounded by `budgets.upkeepDailyUSD` (defaults to `min(10.00, 0.25 * factoryDailyUSD)`, `0` disables cron routine spend), while manual routine runs charge `github:<login>` when `budgets.perPerson.enabled` is on (else `system:upkeep`). `caps.upkeepAwaitingHumanWIP` (defaults to `max(1, awaitingHumanWIP / 2)`) isolates routine PRs from starving non-routine queued tasks.
 
 ### Per-person caps
 
@@ -435,6 +453,30 @@ ends (`run_lost`, `resumes_exhausted`, `PodLost`, `Disrupted`, `PodFailed`, and 
 phases), and every reason narrate has prose for, the gate's refusals (`class_paused`,
 `patch_too_large`, `file_*`, `oracle_*`, …) and the stops included. Only free text reads `other`,
 such as a hand-written `revoked` annotation.
+
+### The human path: approve, reuse, finish line
+
+Most pull requests end on the human path: no live policy covers them, so a maintainer decides.
+
+```mermaid
+flowchart LR
+  pr["agent PR, head A"] --> ev["Evidence comment for A:<br/>verdict, checks, screenshots"]
+  ev --> approve{"maintainer approves A<br/>(GitHub or maku approve)"}
+  approve -->|"reviewer still running"| early["reviewer stopped<br/>approved_early"]
+  approve --> armed["merger armed on A"]
+  early --> armed
+  armed -->|"checks green"| merged["merged · path approved"]
+  armed -->|"new head B"| reuse{"merge.approvalReuse<br/>rules hold?"}
+  reuse -->|yes| armed
+  reuse -->|no| ev
+```
+
+- **Evidence comment.** Each head gets one comment with what the factory knows about it: the reviewer's verdict, the sandbox checks and the screenshots, edited in place as they arrive. The room, `maku why` and Slack show the same evidence.
+- **Approve the exact head.** Under `merge.approveToMerge`, a maintainer's `APPROVED` review of the current head arms the merger App. `maku approve <room>` does it from a terminal with your own `gh` login, after showing the head and its evidence. The factory reads the approval at once; a reviewer still reading that head is stopped (`approved_early`) to save its spend.
+- **Approval reuse.** A later push normally needs a new approval. With `merge.approvalReuse`, an approval of head A carries to a descendant head B when B changed only files A already changed (`sameFiles`) or, after a CI-fix run, only paths matching `ciFixPaths`, within `maxLines` and at most `maxPushes` times. A pattern that matches a gate path is refused at load ([config]({{< relref "/docs/reference/config.md" >}})). `maku_factory_approval_reuses_total` counts the carries.
+- **The `maku/config` check.** A pull request that changes the factory's own files (`.github/agent-factory.yaml`, steering notes, upkeep prompts) gets a `maku/config` commit status from the same lint as `maku repo lint`. `merge.configCheck: required` posts it on every head, so a ruleset can require it; `advisory` (the default) posts it only when such a file changes.
+- **The finish line.** Every merged task records its merge path (`status.pullRequest.mergePath`): `auto`, `approved`, `human`, `by_hand`, `bypass` or `agent` ([glossary]({{< relref "/docs/concepts/glossary.md#finish-line" >}})). `maku stages` prints merges by path and the share of spend on tasks that never merged.
+- **A stopped run's pull request.** When a run is stopped but its pull request is open, the reviewer still reads it if the factory can vouch that the head is that run's; otherwise the pull request gets an escalation status and waits for a person.
 
 ### The gate's commit status
 
@@ -1017,7 +1059,21 @@ The merger App's token must read `actions` (runs and artifacts). Artifact downlo
 
 ## Upkeep routines
 
-Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([config reference]({{< relref "/docs/reference/config.md#the-routine-crd" >}}); legacy `schedules[]` is deprecated). The chart ships seven inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound. A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
+Recurring maintenance tasks are split between reusable `Routine` definitions (`maku.ogenki.io/v1alpha1`, namespaced) and per-repository bindings under `Repository.spec.routines[]` ([Routine CRD]({{< relref "/docs/reference/routine-crd.md" >}}), [how to use them]({{< relref "/docs/use/automation/upkeep-routines.md" >}})). The chart ships seven inert catalog routines (`dead-links`, `renovate-red`, `doc-drift`, `dead-code`, `flaky-tests`, `dup-unifier`, `kb-gaps`, labelled `maku.ogenki.io/catalog: "true"`): none runs on a repository until explicitly bound. A binding may fill unset parameters and tighten ceilings (`maxOpenPRs`, `maxCostUSD`, `dataClass: internal`, stricter `breaker` bounds, or narrower `egress` allow-lists), never widen them.
+
+### When a routine runs
+
+A binding fires on its `cron`, on events, or by hand:
+
+| Trigger | Fires when |
+|---|---|
+| `cron` | A 5-field UTC schedule, one task per slot under an hour old |
+| `on: [{defaultBranchRed: {checks, consecutive}}]` | The named checks (default the repository's `merge.verifyChecks`) fail on `consecutive` (1–3) distinct default-branch heads in a row |
+| `on: [{runlore: {alerts, minConfidence}}]` | A RunLore finding whose alert name matches one of `alerts` (up to 8 RE2 patterns) at or above `minConfidence` |
+| Manual | `maku routine run`, **Run now** on `/routines`, or `POST /v1/routines/{owner}/{name}/{routine}/runs` |
+
+Every trigger goes through the same probe, cooldown, open pull request cap, yield breaker and
+`system:upkeep` day; the task records which one fired it (`spec.routine.trigger`).
 
 ### Prompts, Agent Skills, and the `upkeep_path` guard
 
@@ -1088,7 +1144,7 @@ The notes are quoted after the brief, in the untrusted `QUEUED-DATA` fence, olde
 Creating ConfigMap `agent-factory-stop` in the factory's namespace (kept out of Git so GitOps never reverts it) immediately:
 - ends every open task `Stopped` (`kill_switch`) and revokes/deletes its runs;
 - revokes and deletes every live `AgentRun` in `agents` every 15 s, including human-started runs;
-- pauses label, routine, schedule and RunLore intake (`503 factory_stopped`) and `POST /v1/runs` (`503 kill_switch`), while still honouring `factory/stop` and `factory/revert`.
+- pauses label, routine and RunLore intake (`503 factory_stopped`) and `POST /v1/runs` (`503 kill_switch`), while still honouring `factory/stop` and `factory/revert`.
 
 Labelling `control.issue` with `factory/stop` creates the ConfigMap annotated `agents.ogenki.io/stop-source: control-issue`, and removing the label deletes only that annotated object. An operator stop created directly stays engaged until deleted in cluster:
 
@@ -1106,6 +1162,7 @@ Private and internal repositories require explicit SaaS-model acknowledgement (`
 
 On workflows whose `loops` row configures `split` (and where `meter.prices` plus `runs.gatewayIdentity` are set), the scoper of a classifier-rated `frontier` task — or any tier when `split.anyTier: true` — can propose 2..`maxChildren` ordered `ready` part scopes alongside the whole-task scope (sponsored API tasks with `spec.maxMicroUSD` are never split: [sponsored principals]({{< relref "/docs/reference/sponsored-principals.md" >}})). Invalid proposals are ignored (`status.split.state: ignored`); valid proposals post the plan, add `factory/split-proposed`, and wait in `Escalated` (`split_proposed`).
 
-- **Approval and billing:** `/factory split` from a maintainer with `write` approves the plan and charges every part to that approver (re-labelling a part later charges the re-labeller; `/factory retry` declines the split and runs the whole task at the parent's cap).
-- **Sequential execution:** the parent enters `Split` and opens `Part k of N of #p` (`factory/child-of:#p`, sub-issue, `pair` at `childTier` without a scoper) only after part `k-1` reaches `Done`. Part PRs that write `Fixes/Closes/Resolves #<parent>` hand off to a human as `closes_parent`.
+- **Approval and billing:** `/factory split` (or **Split** in the room or Slack, or `maku split accept`) from a maintainer with `write` approves the plan and charges every part to that approver (re-labelling a part later charges the re-labeller; `/factory retry` declines the split and runs the whole task at the parent's cap).
+- **One part at a time, or two:** the parent enters `Split` and opens `Part k of N of #p` (`factory/child-of:#p`, sub-issue, `pair` at `childTier` without a scoper) after part `k-1` reaches `Done`. With `split.parallel: 2` on the workflow's `loops` row, two parts run at once when their declared files do not overlap, each names at least one check, and neither depends on the other. A part that changes a file outside its declared files escalates `outside_declared_files`, and the family goes back to one part at a time (`status.split.serialised`).
+- **One tree on every surface:** the parent's parts show as lanes on the room's rail, a table in the issue's status comment, one line in Slack and the card `maku status` prints: each part's state, cost and what it waits on. Part PRs that write `Fixes/Closes/Resolves #<parent>` hand off to a human as `closes_parent`.
 - **Family budget and completion:** `spec.split.familyMicroUSD` bounds the parent plus all parts (`min(childTier.taskUSD, remaining)`); running out escalates `budget-family`. Merging the last part closes the parent `Done` (`children_merged`); closing a part unmerged or reverting a part ends the parent `Closed` (`child_dropped`) and stops remaining active parts (`family_dropped`). `factory/stop` on the parent stops the parent and all open parts.
