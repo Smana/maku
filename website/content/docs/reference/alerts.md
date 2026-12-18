@@ -62,6 +62,14 @@ Alert rules shipped in the umbrella chart's `PrometheusRule` `maku` ([Alerts]({{
 
 No series, no alert: on a release without a gauge the expression is empty, so a rule is safe to ship ahead of it.
 
+### Merge policy alerts {#merge-policy-alerts}
+
+| Alert | Fires when | For | First step |
+|---|---|---|---|
+| `MakuFactoryPolicyDemoted` | A live class was demoted to shadow by a merged relaxation (`maku_factory_policy_demoted > 0`). The demotion survives restarts until a promotion pull request or a tightening edit lifts it | 15 min | Read `Repository.status.classes[]` for the `demotedHash` and the reason, then decide: re-promote it on **Policies**, or tighten the file |
+| `MakuFactoryPolicyDivergence` | A repository's `.github/agent-factory.yaml` merge policy differs from the central bindings, or dual evaluation recorded an `unexplained` disagreement in the last day | 1 h | `maku policy diff`, then the decision logs |
+| `MakuFactoryShadowDisagreement` (info) | A pull request a shadow class would have merged was changed before merge or reverted in the last day (`maku_factory_policy_shadow_tally` `changed` or `reverted`) | — | Review the class's conditions on **Policies** before promoting it |
+
 ## Run path alerts
 
 | Alert | Fires when | For | First step |
