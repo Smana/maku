@@ -17,6 +17,7 @@ import (
 // instructions and this relay cannot drift (L16).
 const (
 	toolRoomCheckout         = mcpwire.RoomCheckout
+	toolRoomResume           = mcpwire.RoomResume
 	toolCoordinationCheckout = mcpwire.CoordinationCheckout
 	toolCoordinationOpen     = mcpwire.CoordinationOpen
 )
@@ -39,6 +40,7 @@ var localHandlers = buildHandlers()
 func buildHandlers() map[string]localTool {
 	return map[string]localTool{
 		toolRoomCheckout: func(ctx context.Context, r *Relay, c localCall) any { return r.roomCheckout(ctx, c) },
+		toolRoomResume:   func(ctx context.Context, r *Relay, c localCall) any { return r.roomResume(ctx, c) },
 		toolCoordinationCheckout: func(ctx context.Context, r *Relay, c localCall) any {
 			return r.coordinationCheckout(ctx, c)
 		},
@@ -51,6 +53,7 @@ func buildHandlers() map[string]localTool {
 // localEntries are the local tools' tools/list entries, in the order --advanced appends them.
 var localEntries = []any{
 	roomCheckoutEntry,
+	roomResumeEntry,
 	coordinationCheckoutEntry,
 	coordinationOpenEntry,
 }

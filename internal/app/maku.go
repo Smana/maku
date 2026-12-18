@@ -82,6 +82,10 @@ const makuUsage = `usage: maku <command>
                                   --repo and --project narrow it. It decides nothing: each action is a link
   checkout <room>                 check the room's agent/<room> branch out into a new worktree beside this repository,
                                   never touching your checkout; it asks (y/N) before files that run code, and needs a terminal for that
+  resume --local <room> [--transcript] [--agent claude|opencode]
+                                  take a room home locally: check out agent/<room>, write the fenced brief pack under
+                                  .git/maku/resume/<room>/ (with optional --transcript), record the takeover in the room,
+                                  and print the next command or open --agent claude|opencode in the worktree
   coordination checkout <parent> [--workspace owner/name=path]...
                                   check every child of a coordination parent out, detached at the exact commit the
                                   parent names, under ../<this repository>.<parent>, with maku-coordination.json; this
@@ -208,7 +212,7 @@ const makuUsage = `usage: maku <command>
   mcp [--advanced]                relay a coding agent's MCP messages to the broker on stdio, for an agent that
                                   cannot connect to it itself; it stays connected when your login expires and
                                   signs you in from a tool call; --advanced also lists the tools that work on
-                                  this machine (room_checkout, coordination_checkout, coordination_open)
+                                  this machine (room_checkout, room_resume, coordination_checkout, coordination_open)
   completion <bash|zsh|fish>      print a shell completion script: source <(maku completion bash)
   version                         print maku's build version
   setup <claude|opencode|codex|gemini|cursor|copilot> [--advanced] [--relay] [--project] [--print] [--restart-service]
@@ -372,7 +376,7 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.version(args)
 	case "help", "-h", "--help":
 		return r.help(args)
-	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
+	case "login", "token", "rooms", "projects", "needs", "status", "why", "changes", "checkout", "resume", "coordination", "watch", "post", "queue", "cancel", "approve", "start", "retry", "answer", "split", "plan", "stages", "workflow", "routine", "learning", "fork", "run", "doctor", "mcp":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", cmd, everydayUsage())
 	}
@@ -480,6 +484,8 @@ func (r Maku) run(ctx context.Context, args []string) error {
 		return r.changes(ctx, c, filepath.Join(r.Dir, "cursors.json"), args)
 	case "checkout":
 		return r.checkout(ctx, c, args)
+	case "resume":
+		return r.resume(ctx, c, args)
 	case "coordination":
 		return r.coordination(ctx, c, args)
 	case "watch":
@@ -1770,6 +1776,66 @@ func (r Maku) checkout(ctx context.Context, c maku.Client, args []string) error 
 		note = "already there"
 	}
 	_, _ = fmt.Fprintf(hints, "%s: %s%s\n", got.Branch, note, map[bool]string{true: ", " + got.PR, false: ""}[got.PR != ""])
+	_, err = fmt.Fprintln(r.Out, got.Path)
+	return err
+}
+
+// resume takes a room home locally (D13–D15): checks out agent/<room>, writes the fenced brief
+// pack under <git-dir>/maku/resume/<room>/ (plus TRANSCRIPT.md with --transcript), records the
+// takeover in the room without moving the driver token, and prints the next command or opens
+// --agent claude|opencode in the worktree.
+func (r Maku) resume(ctx context.Context, c maku.Client, args []string) error {
+	fs := flag.NewFlagSet("resume", flag.ContinueOnError)
+	local := fs.Bool("local", false, "resume the room locally in a git worktree beside this repository")
+	transcript := fs.Bool("transcript", false, "include the last 200 room events as a fenced TRANSCRIPT.md")
+	agent := fs.String("agent", "", "open a local agent in the worktree (claude or opencode)")
+	pos, err := flags(fs, args)
+	if err != nil || len(pos) != 1 || !*local {
+		return fmt.Errorf("resume --local <room> [--transcript] [--agent claude|opencode]: %w",
+			errors.Join(err, errors.New("--local and one room are required")))
+	}
+	if !maku.ValidResumeAgent(*agent) {
+		return fmt.Errorf("resume: unsupported --agent %s (use claude or opencode)", maku.SafeText(*agent))
+	}
+	dir := r.Cwd
+	if dir == "" {
+		if dir, err = os.Getwd(); err != nil {
+			return err
+		}
+	}
+	hints := r.Err
+	if hints == nil {
+		hints = os.Stderr
+	}
+	in := r.In
+	if in == nil {
+		in = os.Stdin
+	}
+	res := maku.Resume{
+		Client:     c,
+		Workspace:  dir,
+		Room:       pos[0],
+		Transcript: *transcript,
+		Agent:      *agent,
+		Confirm:    terminalConfirm(in, hints, "agent/"+pos[0], "Create the worktree?"),
+	}
+	got, err := res.Run(ctx)
+	var refusal *maku.CheckoutRefusal
+	if errors.As(err, &refusal) {
+		return fmt.Errorf("resume: %s", maku.SafeText(refusal.Error()))
+	}
+	if err != nil {
+		return err
+	}
+	note := "created"
+	if got.Reused {
+		note = "already there"
+	}
+	_, _ = fmt.Fprintf(hints, "%s at %s: %s\n", got.Branch, got.ShortHead, note)
+	_, _ = fmt.Fprintf(hints, "pack: %s\n", maku.SafeText(got.PackDir))
+	if *agent == "" && got.NextCommand != "" {
+		_, _ = fmt.Fprintf(hints, "next: %s\n", maku.SafeText(got.NextCommand))
+	}
 	_, err = fmt.Fprintln(r.Out, got.Path)
 	return err
 }

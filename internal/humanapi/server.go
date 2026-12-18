@@ -413,6 +413,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/rooms/{id}/brief", s.roomBriefRoute)
 	mux.HandleFunc("GET /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftGet)
 	mux.HandleFunc("DELETE /api/rooms/{id}/steer-drafts/{draft}", s.steerDraftSent)
+	mux.HandleFunc("POST /api/rooms/{id}/resume", s.roomResumeRoute)
 	if s.CoordinationViews != nil { // coordination off registers no route (MR16)
 		mux.HandleFunc("GET /api/coordinations/{task}", s.coordinationRoute)
 		mux.HandleFunc("GET /api/coordinations/{task}/checkout", s.coordinationCheckoutRoute)

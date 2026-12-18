@@ -475,6 +475,123 @@ func (c Client) Brief(ctx context.Context, room, since string) (string, error) {
 	return env.Text, nil
 }
 
+// Events is GET /api/rooms/{id}/events?after=N&limit=M: one page of the room's log in seq order.
+func (c Client) Events(ctx context.Context, room string, after int64, limit int) ([]envelope.Event, error) {
+	h, err := c.header(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	if after > 0 {
+		q.Set("after", strconv.FormatInt(after, 10))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	u := c.URL + "/api/rooms/" + url.PathEscape(room) + "/events"
+	if enc := q.Encode(); enc != "" {
+		u += "?" + enc
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header = h
+	resp, err := c.HC.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("events: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, errors.New("events: no such room (or you cannot read it)")
+	default:
+		return nil, c.refused("events", resp)
+	}
+	body, err := httpx.ReadBody(resp.Body, maxRoomsBody)
+	if err != nil {
+		return nil, fmt.Errorf("events: %w", err)
+	}
+	var env struct {
+		Events []envelope.Event `json:"events"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, fmt.Errorf("events: %w", err)
+	}
+	return env.Events, nil
+}
+
+// ResumeRecord is POST /api/rooms/{id}/resume's answer: the takeover chat message recorded in the room.
+type ResumeRecord struct {
+	Seq     int64  `json:"seq"`
+	Login   string `json:"login"`
+	Head    string `json:"head"`
+	Message string `json:"message"`
+}
+
+// Resume is POST /api/rooms/{id}/resume: records a local takeover at head as the signed-in person
+// without moving the driver token (D15). Returns *CheckoutRefusal when a run is live.
+func (c Client) Resume(ctx context.Context, room, head string) (ResumeRecord, error) {
+	var rec ResumeRecord
+	h, err := c.header(ctx)
+	if err != nil {
+		return rec, err
+	}
+	raw, err := json.Marshal(struct {
+		Head string `json:"head"`
+	}{Head: head})
+	if err != nil {
+		return rec, err
+	}
+	u := c.URL + "/api/rooms/" + url.PathEscape(room) + "/resume"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
+	if err != nil {
+		return rec, err
+	}
+	req.Header = h
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HC.Do(req)
+	if err != nil {
+		return rec, fmt.Errorf("resume: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := httpx.ReadBody(resp.Body, 64<<10)
+	if err != nil {
+		return rec, fmt.Errorf("resume: %w", err)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if err := json.Unmarshal(body, &rec); err != nil {
+			return rec, fmt.Errorf("resume: %w", err)
+		}
+		return rec, nil
+	case http.StatusConflict:
+		var apiErr struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(body, &apiErr) == nil && apiErr.Error == "run_live" {
+			return rec, refuse("a run is live in this room", "maku cancel "+room+" first, or wait for it to stop")
+		}
+		if apiErr.Message != "" {
+			return rec, refuse(apiErr.Message, "")
+		}
+		return rec, refuse("room cannot be resumed", "")
+	case http.StatusNotFound:
+		return rec, errors.New("resume: no such room (or you cannot read it)")
+	default:
+		var apiErr struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(body, &apiErr) == nil && apiErr.Message != "" {
+			return rec, fmt.Errorf("resume: %s", OneLine(apiErr.Message))
+		}
+		return rec, fmt.Errorf("resume: HTTP %d", resp.StatusCode)
+	}
+}
+
 // dial opens the room's WebSocket and says hello.
 func (c Client) dial(ctx context.Context, hello wire.ClientFrame) (*websocket.Conn, error) {
 	h, err := c.header(ctx)
