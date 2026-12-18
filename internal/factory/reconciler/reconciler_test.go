@@ -346,6 +346,9 @@ func (m *fakeMetrics) TimeToPR(_ context.Context, _ time.Duration, source, tier,
 	m.add("time_to_pr " + source + " " + tier + " " + template)
 }
 func (m *fakeMetrics) PROpened(ctx context.Context) { m.who(ctx, "pr_opened") }
+func (m *fakeMetrics) PREvidenceSync(_ context.Context, outcome string) {
+	m.add("pr_evidence " + outcome)
+}
 func (m *fakeMetrics) PROutcome(ctx context.Context, class, outcome string) {
 	m.add("pr " + class + " " + outcome)
 	m.who(ctx, "pr "+outcome)

@@ -177,6 +177,8 @@ type metrics interface {
 	// TaskSpendFinal records how long a terminal task's dollars took to settle, from its last
 	// run's end to the pass that posted them (CD23).
 	TaskSpendFinal(ctx context.Context, d time.Duration)
+	// PREvidenceSync counts one pull request Evidence comment sync by closed outcome.
+	PREvidenceSync(ctx context.Context, outcome string)
 	// The coordination series (v4 observability), each on the repository it is about.
 	CoordinationFamily(ctx context.Context, repository, outcome string)
 	CoordinationAdmissionRefused(ctx context.Context, repository, reason string)
@@ -321,6 +323,7 @@ type Reconciler struct {
 	mon           monitorCache
 	held          heldScans
 	lessonScans   lessonScans
+	prEvidence    prEvidenceCache
 	recallTimeout time.Duration
 }
 
@@ -350,6 +353,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err := r.Client.Get(ctx, req.NamespacedName, &t); err != nil {
 		if apierrors.IsNotFound(err) {
 			r.notServed.forget(req.Name) // deleted while its repository was unserved
+			r.prEvidence.forget(req.Name)
 		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -449,9 +453,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	// written end exports the task's span: a write that conflicts posts and exports nothing, and its
 	// replay may take another path. The second write records what was posted and exported. Facts
 	// are advisory: a failed post is returned for a retry, and no phase waits on it.
-	if len(t.Status.Outbox) > 0 || r.spanDue(&t) || r.factsDueCtx(ctx, cfg, &t) || r.statusCommentDueCtx(ctx, cfg, &t) {
+	if len(t.Status.Outbox) > 0 || r.spanDue(&t) || r.factsDueCtx(ctx, cfg, &t) || r.statusCommentDueCtx(ctx, cfg, &t) || (!ended && r.prEvidenceEnabled(cfg, &t)) {
 		queued := t.Status.DeepCopy()
 		err = errors.Join(err, r.drain(ctx, cfg, &t))
+		if !ended && r.prEvidenceEnabled(cfg, &t) {
+			r.syncPREvidence(ctx, cfg, &t)
+		}
 		perr := r.postFacts(ctx, cfg, &t)
 		err = errors.Join(err, perr)
 		if r.statusCommentDueCtx(ctx, cfg, &t) {

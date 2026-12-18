@@ -5,6 +5,7 @@ package reconciler
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,7 +14,11 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	v1alpha1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/forge/forgetest"
 	"github.com/Smana/maku/internal/factory/rooms"
@@ -244,5 +249,197 @@ func TestNoteFailingChecksSummaryReadsShareOneDeadline(t *testing.T) {
 	r.noteFailingChecks(ctx, tk, names, runs)
 	if m.calls != 1 || time.Since(start) > 2*time.Second {
 		t.Fatalf("%d reads in %v, want one under the shared deadline", m.calls, time.Since(start))
+	}
+}
+
+func appendChecksResultEvent(t *testing.T, log *fakeLog, room, runID string, res envelope.ChecksResult) {
+	t.Helper()
+	raw, err := json.Marshal(envelope.MessagePayload{
+		Kind:         envelope.KindChecksResult,
+		ChecksResult: &res,
+		Delivery:     envelope.DeliveryNone,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.evs = append(log.evs, envelope.Event{
+		RoomID:  room,
+		Seq:     int64(len(log.evs) + 1),
+		Origin:  envelope.OriginClient,
+		Type:    envelope.Message,
+		RunID:   runID,
+		Actor:   envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:" + runID, Role: "implementer"},
+		Payload: raw,
+	})
+}
+
+func appendScreenshotEvent(t *testing.T, log *fakeLog, room, runID, pageURL string) {
+	t.Helper()
+	raw, err := json.Marshal(envelope.ScreenshotPayload{
+		Run:     runID,
+		N:       1,
+		Source:  "browser",
+		PageURL: pageURL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.evs = append(log.evs, envelope.Event{
+		RoomID:  room,
+		Seq:     int64(len(log.evs) + 1),
+		Origin:  envelope.OriginClient,
+		Type:    envelope.Screenshot,
+		RunID:   runID,
+		Actor:   envelope.Actor{Kind: envelope.ActorAgent, ID: "agent:" + runID, Role: "implementer"},
+		Payload: raw,
+	})
+}
+
+func TestSyncPREvidencePostsEditsAndSkipsUnchanged(t *testing.T) {
+	head1 := strings.Repeat("a", 40)
+	head2 := strings.Repeat("b", 40)
+	tree := strings.Repeat("1", 40)
+	decl := strings.Repeat("2", 40)
+
+	f := forgetest.NewFake()
+	// A forged marker by another login must be ignored.
+	f.SetComments(42, forge.Comment{
+		ID:     7,
+		Author: "attacker",
+		Body:   "forged\n<!-- agent-factory pr-evidence task=3buqdlot generation=0 -->",
+	})
+	log := &fakeLog{}
+	m := &fakeMetrics{}
+	cfg := &config.Config{
+		FactoryLogin:    "ogenki-agent-factory[bot]",
+		RoomsURL:        "https://rooms.example",
+		Repositories:    []config.Repository{{Name: "Smana/cloud-native-ref"}},
+		HarnessProfiles: map[string]config.HarnessProfile{"checked": {Checks: true}},
+	}
+
+	r := &Reconciler{
+		Forge:   f,
+		Rooms:   log,
+		Metrics: m,
+	}
+	tk := &v1alpha1.Task{
+		ObjectMeta: metav1.ObjectMeta{Name: "3buqdlot"},
+		Spec: v1alpha1.TaskSpec{
+			Repository: "Smana/cloud-native-ref",
+			DataClass:  "public",
+		},
+		Status: v1alpha1.TaskStatus{
+			Phase:   v1alpha1.PhaseAwaitingCI,
+			RoomRef: "3buqdlot",
+			Profile: &v1alpha1.ProfileStatus{Name: "checked", Checks: true},
+			PullRequest: &v1alpha1.PullRequestRef{
+				Number:  42,
+				URL:     "https://github.com/Smana/cloud-native-ref/pull/42",
+				HeadSHA: head1,
+			},
+			Runs: []v1alpha1.RunRecord{{ID: "k3m5q7ra", Role: "implementer", StartSeq: 0}},
+		},
+	}
+
+	// Seed checks_result for head1 + a screenshot.
+	appendChecksResultEvent(t, log, "3buqdlot", "k3m5q7ra", envelope.ChecksResult{
+		Head:        head1,
+		Tree:        tree,
+		Declaration: decl,
+		Round:       1,
+		Seconds:     12.4,
+		Steps: []envelope.ChecksStep{
+			{Name: "lint", Result: "pass", Seconds: 12.4, CI: "ci / lint"},
+		},
+	})
+	appendScreenshotEvent(t, log, "3buqdlot", "k3m5q7ra", "http://127.0.0.1:3000/home")
+
+	// 1. Initial sync posts one factory-owned comment and records its URL for facts.
+	r.syncPREvidence(t.Context(), cfg, tk)
+	cs, _ := f.AllComments(t.Context(), 42)
+	if len(cs) != 2 {
+		t.Fatalf("comments = %d, want 2 (forged + factory)", len(cs))
+	}
+	var factoryComment forge.Comment
+	for _, c := range cs {
+		if c.Author == cfg.FactoryLogin {
+			factoryComment = c
+		}
+	}
+	if factoryComment.ID == 0 || !strings.Contains(factoryComment.Body, "### Evidence for aaaaaaa") ||
+		!strings.Contains(factoryComment.Body, "| lint | pass | 12 s | ci / lint |") ||
+		!strings.Contains(factoryComment.Body, "Screenshots: 1 by run `k3m5q7ra`, in the room: https://rooms.example/r/3buqdlot#screenshots-k3m5q7ra") ||
+		!strings.Contains(factoryComment.Body, "http:⁄⁄127.0.0.1:3000/home") {
+		t.Fatalf("unexpected factory comment: %+v", factoryComment)
+	}
+	facts := r.factsForCtx(t.Context(), cfg, tk)
+	wantURL := fmt.Sprintf("https://github.com/Smana/cloud-native-ref/pull/42#issuecomment-%d", factoryComment.ID)
+	if facts.PR == nil || facts.PR.EvidenceComment != wantURL {
+		t.Fatalf("facts.PR.EvidenceComment = %q, want %q", facts.PR.EvidenceComment, wantURL)
+	}
+
+	// 2. Re-syncing unchanged input makes no edit.
+	r.syncPREvidence(t.Context(), cfg, tk)
+	cs, _ = f.AllComments(t.Context(), 42)
+	for _, c := range cs {
+		if c.ID == factoryComment.ID && c.Edited {
+			t.Fatal("unchanged sync unexpectedly edited the comment")
+		}
+	}
+
+	// 3. After a cache reset (restart), sync finds the existing comment, makes no edit, and counts unchanged.
+	r.prEvidence.forget(tk.Name)
+	r.syncPREvidence(t.Context(), cfg, tk)
+	cs, _ = f.AllComments(t.Context(), 42)
+	for _, c := range cs {
+		if c.ID == factoryComment.ID && c.Edited {
+			t.Fatal("post-restart unchanged sync unexpectedly edited the comment")
+		}
+	}
+
+	// 4. A new checks_result on the same head edits the existing comment in place.
+	appendChecksResultEvent(t, log, "3buqdlot", "k3m5q7ra", envelope.ChecksResult{
+		Head:        head1,
+		Tree:        tree,
+		Declaration: decl,
+		Round:       2,
+		Seconds:     20.0,
+		Steps: []envelope.ChecksStep{
+			{Name: "lint", Result: "pass", Seconds: 10.0, CI: "ci / lint"},
+			{Name: "test", Result: "pass", Seconds: 10.0, CI: "ci / test"},
+		},
+	})
+	r.syncPREvidence(t.Context(), cfg, tk)
+	cs, _ = f.AllComments(t.Context(), 42)
+	if len(cs) != 2 {
+		t.Fatalf("comments after update = %d, want 2", len(cs))
+	}
+	for _, c := range cs {
+		if c.ID == factoryComment.ID {
+			if !c.Edited || !strings.Contains(c.Body, "| test | pass | 10 s | ci / test |") {
+				t.Fatalf("expected edited comment with round 2, got %+v", c)
+			}
+		}
+	}
+
+	// 5. Moving the PR head without a matching checks_result edits the comment as stale.
+	tk.Status.PullRequest.HeadSHA = head2
+	r.syncPREvidence(t.Context(), cfg, tk)
+	cs, _ = f.AllComments(t.Context(), 42)
+	for _, c := range cs {
+		if c.ID == factoryComment.ID {
+			if !strings.Contains(c.Body, "### Evidence for bbbbbbb") ||
+				!strings.Contains(c.Body, "the pull request head moved after the implementer's checks") {
+				t.Fatalf("expected stale comment for head2, got %+v", c)
+			}
+		}
+		if c.ID == 7 && c.Edited {
+			t.Fatal("forged comment by attacker was edited")
+		}
+	}
+
+	wantMetrics := []string{"pr_evidence posted", "pr_evidence unchanged", "pr_evidence updated", "pr_evidence stale"}
+	if !slices.Equal(m.recorded, wantMetrics) {
+		t.Fatalf("metrics = %v, want %v", m.recorded, wantMetrics)
 	}
 }

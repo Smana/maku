@@ -350,6 +350,11 @@ func (r *Reconciler) factsForCtx(ctx context.Context, cfg *config.Config, t *v1a
 	if f.Split != nil {
 		r.enrichSplitParts(ctx, cfg, t, f.Split)
 	}
+	if f.PR != nil {
+		if u := r.prEvidence.url(t.Name); u != "" && envelope.GitHubPRCommentURL(u) {
+			f.PR.EvidenceComment = u
+		}
+	}
 	return f
 }
 
