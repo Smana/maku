@@ -345,6 +345,8 @@ type Check struct {
 	// when it gave none (or CommitChecks). The rollup never reads a run's summary: CheckRunSummary
 	// does, for a failing run. The check's own text: untrusted, evidence only.
 	Summary string
+	// URL is the check run's HTML URL on GitHub, when reported by CommitChecks.
+	URL string
 }
 
 // MaxCheckSummary bounds Check.Summary, in bytes.

@@ -88,8 +88,12 @@ func routineSkipReasons() []string {
 	return []string{
 		"kill_switch", "not_owned", "disabled", "paused_manual", "breaker_paused",
 		"open_cap", "cooldown", "upkeep_budget", "probe_empty", "probe_refused",
-		"prompt_invalid", "skill_missing", "skill_invalid",
+		"prompt_invalid", "skill_missing", "skill_invalid", "monitor_owns",
 	}
+}
+
+func routineTriggers() []string {
+	return []string{"cron", "manual", "default_branch_red", "runlore"}
 }
 
 func routinePromptReadOutcomes() []string {
@@ -2046,21 +2050,24 @@ func (s *Set) routine(repo, name string) string {
 }
 
 // RoutineRun records an ended upkeep routine task and its USD spend, bounded by repository,
-// configured routine name and closed task outcome. Nil-safe.
-func (s *Set) RoutineRun(ctx context.Context, repository, routine, outcome string, usd float64) {
+// configured routine name, trigger kind, and closed task outcome. Nil-safe.
+func (s *Set) RoutineRun(ctx context.Context, repository, routine, trigger, outcome string, usd float64) {
 	if s == nil {
 		return
 	}
 	if math.IsNaN(usd) || math.IsInf(usd, 0) || usd < 0 {
 		usd = 0
 	}
-	attrs := metric.WithAttributes(
-		attribute.String("repository", s.repository(repository)),
-		attribute.String("routine", s.routine(repository, routine)),
-		attribute.String("outcome", oneOf(outcome, taskOutcomes())),
-	)
-	s.routineRuns.Add(ctx, 1, attrs)
-	s.routineUSD.Add(ctx, usd, attrs)
+	repoAttr := attribute.String("repository", s.repository(repository))
+	routineAttr := attribute.String("routine", s.routine(repository, routine))
+	outcomeAttr := attribute.String("outcome", oneOf(outcome, taskOutcomes()))
+	s.routineRuns.Add(ctx, 1, metric.WithAttributes(
+		repoAttr,
+		routineAttr,
+		attribute.String("trigger", oneOf(trigger, routineTriggers())),
+		outcomeAttr,
+	))
+	s.routineUSD.Add(ctx, usd, metric.WithAttributes(repoAttr, routineAttr, outcomeAttr))
 }
 
 // RoutineSkip records a skipped upkeep routine tick, bounded by repository, configured routine

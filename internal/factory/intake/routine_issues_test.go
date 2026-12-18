@@ -39,7 +39,7 @@ func TestBuildRoutineTaskTrustFollowsTheProbe(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := routineProbeResult{found: true, text: "t", trust: tc.trust}
-			tk := sch.buildRoutineTask(cfg, rc, &rr, rr.Mode, "aaaaaaaa", "k", "system:scheduler", res, upkeep.LoadedPrompt{})
+			tk := sch.buildRoutineTask(cfg, rc, &rr, rr.Mode, v1alpha1.RoutineTriggerCron, "aaaaaaaa", "k", "system:scheduler", res, upkeep.LoadedPrompt{})
 			if tk.Spec.Source.Trust != tc.want {
 				t.Fatalf("trust %q, want %q", tk.Spec.Source.Trust, tc.want)
 			}

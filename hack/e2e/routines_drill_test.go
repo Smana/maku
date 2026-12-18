@@ -620,11 +620,11 @@ func (drillWatch) Live(string) (runwatch.Run, bool, bool) { return runwatch.Run{
 
 type drillRoutineMetrics struct{}
 
-func (drillRoutineMetrics) RoutineRun(context.Context, string, string, string, float64) {}
-func (drillRoutineMetrics) RoutinePaused(context.Context, string, string, bool)         {}
-func (drillRoutineMetrics) RoutineMergeRate(context.Context, string, string, float64)   {}
-func (drillRoutineMetrics) RoutineSkip(context.Context, string, string, string)         {}
-func (drillRoutineMetrics) RoutinePromptRead(context.Context, string, string, string)   {}
+func (drillRoutineMetrics) RoutineRun(context.Context, string, string, string, string, float64) {}
+func (drillRoutineMetrics) RoutinePaused(context.Context, string, string, bool)                 {}
+func (drillRoutineMetrics) RoutineMergeRate(context.Context, string, string, float64)           {}
+func (drillRoutineMetrics) RoutineSkip(context.Context, string, string, string)                 {}
+func (drillRoutineMetrics) RoutinePromptRead(context.Context, string, string, string)           {}
 
 func drillPool(certs ...*x509.Certificate) *x509.CertPool {
 	pool := x509.NewCertPool()

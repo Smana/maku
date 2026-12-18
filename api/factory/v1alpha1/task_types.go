@@ -248,6 +248,14 @@ type TaskSkillRequest struct {
 // SourceKindRoutine is Source.Kind for a scheduled or manual upkeep routine task.
 const SourceKindRoutine = "routine"
 
+// Routine trigger kinds recorded on TaskRoutine.Trigger (D13-D15).
+const (
+	RoutineTriggerCron             = "cron"
+	RoutineTriggerManual           = "manual"
+	RoutineTriggerDefaultBranchRed = "default_branch_red"
+	RoutineTriggerRunLore          = "runlore"
+)
+
 // TaskRoutine records the Routine and prompt provenance that started a routine Task.
 type TaskRoutine struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$`
@@ -255,6 +263,11 @@ type TaskRoutine struct {
 	Name string `json:"name"`
 	// +kubebuilder:validation:Enum=propose;draft;pr
 	Mode string `json:"mode"`
+	// Trigger records what fired this routine task: cron, manual, default_branch_red, or runlore.
+	// +kubebuilder:validation:Enum=cron;manual;default_branch_red;runlore
+	// +kubebuilder:validation:MaxLength=32
+	// +optional
+	Trigger string `json:"trigger,omitempty"`
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	RoutineGeneration int64 `json:"routineGeneration,omitempty"`

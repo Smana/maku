@@ -516,8 +516,8 @@ func (m *fakeMetrics) Resumed(_ context.Context, reason string) { m.add("resumed
 func (m *fakeMetrics) RoomClosedAtCap(_ context.Context, reason string) {
 	m.add("room_closed_at_cap " + reason)
 }
-func (m *fakeMetrics) RoutineRun(_ context.Context, repository, routine, outcome string, usd float64) {
-	m.add(fmt.Sprintf("routine_run %s %s %s %v", repository, routine, outcome, usd))
+func (m *fakeMetrics) RoutineRun(_ context.Context, repository, routine, trigger, outcome string, usd float64) {
+	m.add(fmt.Sprintf("routine_run %s %s %s %s %v", repository, routine, trigger, outcome, usd))
 }
 func (m *fakeMetrics) RoutinePaused(_ context.Context, repository, routine string, paused bool) {
 	m.add(fmt.Sprintf("routine_paused %s %s %t", repository, routine, paused))

@@ -76,6 +76,14 @@ const (
 	DefaultProbeFile = "findings.json"
 	// DefaultUpkeepDailyMaxUSD caps the default upkeepDailyUSD at $10.00 (or 25% of factoryDailyUSD).
 	DefaultUpkeepDailyMaxUSD = 10.00
+	// MaxRoutineTriggers caps the number of event trigger entries on RoutineBinding.On (D13).
+	MaxRoutineTriggers = 4
+	// MaxRunLoreTriggerAlerts caps the number of alert regular expressions on a runlore trigger (D15).
+	MaxRunLoreTriggerAlerts = 8
+	// MaxDefaultBranchRedChecks caps the number of check names on a defaultBranchRed trigger (D14).
+	MaxDefaultBranchRedChecks = 32
+	// MaxDefaultBranchRedConsecutive caps the consecutive red heads threshold (D14).
+	MaxDefaultBranchRedConsecutive = 3
 )
 
 // Yield circuit breaker defaults (UP7).
@@ -210,6 +218,52 @@ type RoutineSpec struct {
 	OracleClass string `json:"oracleClass,omitempty"`
 }
 
+// RoutineTrigger declares one event trigger on a RoutineBinding's `on:` list (D13).
+// Exactly one trigger kind must be set per entry.
+// +kubebuilder:object:generate=true
+// +kubebuilder:validation:XValidation:rule="(has(self.defaultBranchRed) ? 1 : 0) + (has(self.runlore) ? 1 : 0) == 1",message="each on entry must set exactly one trigger kind (defaultBranchRed or runlore)"
+type RoutineTrigger struct {
+	// DefaultBranchRed fires when named checks fail on consecutive default-branch heads (D14).
+	// +optional
+	DefaultBranchRed *DefaultBranchRedTrigger `json:"defaultBranchRed,omitempty"`
+	// RunLore routes matching RunLore findings to this routine (D15).
+	// +optional
+	RunLore *RunLoreTrigger `json:"runlore,omitempty"`
+}
+
+// DefaultBranchRedTrigger fires when named checks fail on consecutive default-branch heads (D14).
+// +kubebuilder:object:generate=true
+type DefaultBranchRedTrigger struct {
+	// Checks names the check runs to watch; omitted defaults to repository merge.verifyChecks.
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	// +optional
+	Checks []string `json:"checks,omitempty"`
+	// Consecutive is how many consecutive distinct default-branch heads must fail before firing (1..3; default 1).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=3
+	// +optional
+	Consecutive int `json:"consecutive,omitempty"`
+}
+
+// RunLoreTrigger routes matching RunLore findings to this routine (D15).
+// +kubebuilder:object:generate=true
+type RunLoreTrigger struct {
+	// Alerts are RE2 regular expressions matched against finding alert_name (1..8 entries).
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	Alerts []string `json:"alerts"`
+	// MinConfidence is the minimum finding confidence (0..1); omitted defaults to factory runlore.minConfidence.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	// +optional
+	MinConfidence *float64 `json:"minConfidence,omitempty"`
+}
+
 // RoutineBinding is one Repository's binding of a Routine (UP2). A binding fills parameters and
 // tightens bounds; it never widens what the Routine says.
 // +kubebuilder:object:generate=true
@@ -227,6 +281,10 @@ type RoutineBinding struct {
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	Cron string `json:"cron,omitempty"`
+	// On declares event triggers alongside or instead of Cron (D13, A7).
+	// +kubebuilder:validation:MaxItems=4
+	// +optional
+	On []RoutineTrigger `json:"on,omitempty"`
 	// +optional
 	RepoPrompt *bool `json:"repoPrompt,omitempty"`
 	// +kubebuilder:validation:MaxLength=64
@@ -297,6 +355,7 @@ type ResolvedRoutine struct {
 	Mode              string
 	Paused            bool
 	Cron              string
+	On                []RoutineTrigger
 	Workflow          string
 	DataClass         string
 	DefaultPrompt     string
@@ -524,13 +583,16 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		return ResolvedRoutine{}, ReasonInvalid, probs
 	}
 
-	if b.Mode != RoutineModeDisabled && b.Cron == "" {
-		return refuse(ReasonMissingParameter, "routine %s: cron is required when mode is %s", name, b.Mode)
+	if b.Mode != RoutineModeDisabled && b.Cron == "" && len(b.On) == 0 {
+		return refuse(ReasonMissingParameter, "routine %s: cron or on is required when mode is %s", name, b.Mode)
 	}
 	if b.Cron != "" {
 		if _, err := cron.ParseStandard(b.Cron); err != nil {
 			return refuse(ReasonInvalid, "routine %s: cron %q does not parse: %v", name, b.Cron, err)
 		}
+	}
+	if msg := validateRoutineTriggers(name, b.On); msg != "" {
+		return refuse(ReasonInvalid, "%s", msg)
 	}
 
 	if b.Workflow != "" {
@@ -721,6 +783,7 @@ func resolveRoutine(name string, rt RoutineSpec, b RoutineBinding, rc *Repositor
 		Mode:             b.Mode,
 		Paused:           b.Paused,
 		Cron:             b.Cron,
+		On:               cloneRoutineTriggers(b.On),
 		Workflow:         cmp.Or(b.Workflow, rt.Workflow),
 		DataClass:        dataClass,
 		DefaultPrompt:    rt.DefaultPrompt,
@@ -761,5 +824,86 @@ func ValidateDisabledRoutineBinding(b RoutineBinding, checks Checks, cfgCtx *Con
 			return fmt.Sprintf("routine %s: egress %q is not in repository checks.egress", b.Name, p)
 		}
 	}
+	if msg := validateRoutineTriggers(b.Name, b.On); msg != "" {
+		return msg
+	}
 	return ""
+}
+
+func validateRoutineTriggers(name string, on []RoutineTrigger) string {
+	if len(on) > MaxRoutineTriggers {
+		return fmt.Sprintf("routine %s: on may have at most %d entries", name, MaxRoutineTriggers)
+	}
+	for i, tr := range on {
+		kinds := 0
+		if tr.DefaultBranchRed != nil {
+			kinds++
+		}
+		if tr.RunLore != nil {
+			kinds++
+		}
+		if kinds != 1 {
+			return fmt.Sprintf("routine %s: on[%d] must set exactly one trigger kind (defaultBranchRed or runlore)", name, i)
+		}
+		if d := tr.DefaultBranchRed; d != nil {
+			if len(d.Checks) > MaxDefaultBranchRedChecks {
+				return fmt.Sprintf("routine %s: on[%d].defaultBranchRed.checks may have at most %d entries", name, i, MaxDefaultBranchRedChecks)
+			}
+			for j, ch := range d.Checks {
+				if ch == "" || !utf8.ValidString(ch) || utf8.RuneCountInString(ch) > 128 || strings.ContainsFunc(ch, unicode.IsControl) {
+					return fmt.Sprintf("routine %s: on[%d].defaultBranchRed.checks[%d] must be 1..128 characters with no control character", name, i, j)
+				}
+				if slices.Index(d.Checks, ch) != j {
+					return fmt.Sprintf("routine %s: on[%d].defaultBranchRed.checks %q is listed twice", name, i, ch)
+				}
+			}
+			if d.Consecutive < 0 || d.Consecutive > MaxDefaultBranchRedConsecutive {
+				return fmt.Sprintf("routine %s: on[%d].defaultBranchRed.consecutive must be 1..%d", name, i, MaxDefaultBranchRedConsecutive)
+			}
+		}
+		if rl := tr.RunLore; rl != nil {
+			if len(rl.Alerts) == 0 || len(rl.Alerts) > MaxRunLoreTriggerAlerts {
+				return fmt.Sprintf("routine %s: on[%d].runlore.alerts must have 1..%d entries", name, i, MaxRunLoreTriggerAlerts)
+			}
+			for j, pat := range rl.Alerts {
+				if pat == "" || len(pat) > 256 {
+					return fmt.Sprintf("routine %s: on[%d].runlore.alerts[%d] must be 1..256 bytes", name, i, j)
+				}
+				if _, err := regexp.Compile(pat); err != nil {
+					return fmt.Sprintf("routine %s: on[%d].runlore.alerts[%d] %q is not a valid RE2 regular expression: %v", name, i, j, pat, err)
+				}
+			}
+			if rl.MinConfidence != nil && (!finite(*rl.MinConfidence) || *rl.MinConfidence < 0 || *rl.MinConfidence > 1) {
+				return fmt.Sprintf("routine %s: on[%d].runlore.minConfidence must be 0..1", name, i)
+			}
+		}
+	}
+	return ""
+}
+
+func cloneRoutineTriggers(on []RoutineTrigger) []RoutineTrigger {
+	if len(on) == 0 {
+		return nil
+	}
+	out := make([]RoutineTrigger, len(on))
+	for i, tr := range on {
+		if tr.DefaultBranchRed != nil {
+			cp := DefaultBranchRedTrigger{
+				Checks:      slices.Clone(tr.DefaultBranchRed.Checks),
+				Consecutive: cmp.Or(tr.DefaultBranchRed.Consecutive, 1),
+			}
+			out[i].DefaultBranchRed = &cp
+		}
+		if tr.RunLore != nil {
+			cp := RunLoreTrigger{
+				Alerts: slices.Clone(tr.RunLore.Alerts),
+			}
+			if tr.RunLore.MinConfidence != nil {
+				v := *tr.RunLore.MinConfidence
+				cp.MinConfidence = &v
+			}
+			out[i].RunLore = &cp
+		}
+	}
+	return out
 }

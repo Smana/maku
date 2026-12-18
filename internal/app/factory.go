@@ -930,6 +930,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 		pfChecks.Store(&factoryChecks{Live: live.Current, Repos: conns.names, Apps: apps, Gate: gateRead, Private: privateCode,
 			Kube: mgr.GetAPIReader(), Namespace: ns, HC: httpx.New(preflight.CheckTimeout, nil)})
 	}
+	sched := newRoutineSchedulerWithState(conns.schedule, mgr.GetClient(), mgr.GetAPIReader(), ledgers, routineState, ns, live, startable, stopped, m, log)
 	if cfg.RunLore.Listen != "" { // R14: no runlore block, no intake; its port serves nothing
 		if _, ok := conns.get(cfg.RunLoreRepository()); !ok {
 			return fmt.Errorf("runlore.repository %s has no GitHub connection", cfg.RunLoreRepository())
@@ -948,9 +949,8 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				b, _ := os.ReadFile(filepath.Clean(cfg.RunLore.TokenFile))
 				return strings.TrimSpace(string(b))
 			},
-			Stopped: stopped, Now: time.Now, Errors: m, Log: log})
+			Stopped: stopped, Now: time.Now, Errors: m, Log: log, RoutineDispatcher: sched})
 	}
-	sched := newRoutineSchedulerWithState(conns.schedule, mgr.GetClient(), mgr.GetAPIReader(), ledgers, routineState, ns, live, startable, stopped, m, log)
 	onRoutinePaused := func(ctx context.Context, repository, routine, reason string) {
 		if err := broker.RoutinePaused(ctx, repository, routine, reason); err != nil {
 			log.Warn("routine paused webhook failed", "repository", repository, "routine", routine, "reason", reason, "err", err)
