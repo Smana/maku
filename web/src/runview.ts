@@ -53,6 +53,17 @@ function setHash(run: string | undefined) {
   history.replaceState(history.state, "", run ? `${base}#run=${encodeURIComponent(run)}` : base);
 }
 
+// bring scrolls a run view's bar to just below the page's pinned header and focuses its All runs
+// button. The view opens in the room's main column, below the sections above it, so without this
+// a rail click changes nothing in sight. A detached view (no page) is left alone.
+function bring(bar: HTMLElement, back: HTMLElement): void {
+  if (!bar.isConnected) return;
+  const pinned = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  window.scrollBy({ top: bar.getBoundingClientRect().top - pinned - 12, behavior: reduce ? "auto" : "smooth" });
+  back.focus({ preventScroll: true });
+}
+
 // mountRunView shows a chosen run's events in place of roomMain's children. load is one page
 // of the room's log after a seq; views mounts the chat and raw views into the run's element.
 // shots, when set, reads a run's screenshots for the gallery above its events.
@@ -69,7 +80,7 @@ export function mountRunView(roomMain: HTMLElement, o: {
   let revealShots = shotsInit.reveal;
   let first = true;
   let chosen: string | undefined;
-  let view: { el: HTMLElement; views: Views; note: HTMLElement; gallery?: ReturnType<typeof mountGallery>; shotsEl?: HTMLElement } | undefined;
+  let view: { el: HTMLElement; bar: HTMLElement; back: HTMLElement; views: Views; note: HTMLElement; gallery?: ReturnType<typeof mountGallery>; shotsEl?: HTMLElement } | undefined;
   let gen = 0;
   // While a load runs, live events wait; after it, only seqs past the last applied count.
   let loading = false;
@@ -133,7 +144,7 @@ export function mountRunView(roomMain: HTMLElement, o: {
     }
     el.append(body);
     roomMain.append(el);
-    view = { el, views: o.views(body), note, gallery, shotsEl };
+    view = { el, bar, back, views: o.views(body), note, gallery, shotsEl };
   };
   // loadShots fills the open run's gallery; a failed read leaves it as the live events fill it.
   const loadShots = (n: FlowNode, g: number) => {
@@ -177,6 +188,8 @@ export function mountRunView(roomMain: HTMLElement, o: {
       count = 0;
       if (!n) { close(); return; }
       open(n);
+      // The screenshots reveal scrolls to the gallery itself, once its shots have loaded.
+      if (!revealShots && view) bring(view.bar, view.back);
       loadShots(n, g);
       if (n.fromSeq <= 0) { say("This run's events are not in this room's log"); return; }
       loading = true;

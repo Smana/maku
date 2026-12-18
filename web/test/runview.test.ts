@@ -141,6 +141,79 @@ describe("the run view", () => {
   });
 });
 
+// The run view opens below the room's other sections, so choosing a run must bring it into sight.
+describe("bringing the run view into sight", () => {
+  // jsdom has neither matchMedia nor scrollBy: each case installs its own.
+  const motion = (reduce: boolean) => {
+    window.matchMedia = vi.fn((q: string) => ({ matches: reduce && q.includes("reduce") }) as MediaQueryList);
+  };
+
+  // A page with a header pinned 60 px tall and the run view's bar 1600 px down the viewport.
+  function onPage(load = log(200)) {
+    const header = document.createElement("header");
+    const s = setup(load);
+    document.body.append(header, s.main);
+    const scrollBy = vi.fn();
+    window.scrollBy = scrollBy as typeof window.scrollBy;
+    const bar = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this.classList.contains("run-view-bar") ? { top: 1600 } : { top: 0, bottom: 0 }) as DOMRect;
+    });
+    header.getBoundingClientRect = () => ({ bottom: 60 }) as DOMRect;
+    return { ...s, scrollBy, cleanup: () => { header.remove(); s.main.remove(); bar.mockRestore(); } };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("choosing a run scrolls its bar below the pinned header and focuses All runs", async () => {
+    motion(false);
+    const { main, rv, scrollBy, cleanup } = onPage();
+    rv.set([node("r-1", 100, 130)]);
+    await rv.select("r-1");
+    expect(scrollBy).toHaveBeenCalledWith({ top: 1600 - 60 - 12, behavior: "smooth" });
+    expect(document.activeElement).toBe(main.querySelector(".run-view-back"));
+    cleanup();
+  });
+
+  it("under reduced motion the scroll jumps", async () => {
+    motion(true);
+    const { rv, scrollBy, cleanup } = onPage();
+    rv.set([node("r-1", 100, 130)]);
+    await rv.select("r-1");
+    expect(scrollBy).toHaveBeenCalledWith({ top: 1528, behavior: "auto" });
+    cleanup();
+  });
+
+  it("a run restored from the hash is brought into sight too", async () => {
+    motion(false);
+    history.replaceState(null, "", "/#run=r-1");
+    const { main, rv, scrollBy, seqs, cleanup } = onPage();
+    rv.set([node("r-1", 100, 130)]);
+    await vi.waitFor(() => expect(seqs()).toHaveLength(31));
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(main.querySelector(".run-view-back"));
+    cleanup();
+  });
+
+  it("All runs scrolls nothing", async () => {
+    motion(false);
+    const { main, rv, scrollBy, cleanup } = onPage();
+    rv.set([node("r-1", 100, 130)]);
+    await rv.select("r-1");
+    main.querySelector<HTMLElement>(".run-view-back")!.click();
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  it("opening for the screenshots leaves the scroll to the gallery", async () => {
+    motion(false);
+    const { rv, scrollBy, cleanup } = onPage();
+    rv.set([node("r-1", 100, 130)]);
+    await rv.select("r-1", true);
+    expect(scrollBy).not.toHaveBeenCalled();
+    cleanup();
+  });
+});
+
 describe("the scroll index", () => {
   it("the scroll index marks the topmost visible row's node", () => {
     const chat = document.createElement("div");
