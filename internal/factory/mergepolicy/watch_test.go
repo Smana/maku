@@ -16,12 +16,14 @@ type rec struct {
 	gauge   []int
 	changes []string
 	demoted []string
+	forgot  int // ForgetPolicyDivergence calls
 }
 
 func (r *rec) PolicyLoadError(_ context.Context, _, reason string) {
 	r.reasons = append(r.reasons, reason)
 }
 func (r *rec) PolicyDivergence(_ context.Context, _ string, n int) { r.gauge = append(r.gauge, n) }
+func (r *rec) ForgetPolicyDivergence(string)                       { r.forgot++ }
 func (r *rec) PolicyDemoted(_ context.Context, _, class string, demoted bool) {
 	if demoted {
 		r.demoted = append(r.demoted, class+":1")
@@ -67,6 +69,39 @@ func TestObserve(t *testing.T) {
 			s, ok := w.Snapshot("o/r")
 			if !ok || s.Hash == "" || s.HasClasses != tc.classes || (s.Err != nil) != (len(tc.reasons) > 0) {
 				t.Fatalf("%+v", s)
+			}
+		})
+	}
+}
+
+// A divergence alert clears once the repository's file is no longer compared: a valid file that
+// stops declaring classes, or a repository cut over to its own file. A failed read keeps the last
+// comparison's value.
+func TestTheDivergenceSeriesLeavesWhenTheFileIsNoLongerCompared(t *testing.T) {
+	divergent := "factory: aws-0\nmergePolicies: [{name: docs-links, mode: live}]\n"
+	for name, tc := range map[string]struct {
+		next    string
+		cutOver bool
+		forgot  bool
+	}{
+		"a fence-only file":     {next: "factory: aws-0\n", forgot: true},
+		"a cut-over":            {next: divergent, cutOver: true, forgot: true},
+		"an invalid file":       {next: "factory: aws-0\nclasses: [no]\n"},
+		"a still-divergent one": {next: divergent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, r := watchRig()
+			w.Observe(t.Context(), "o/r", []byte(divergent))
+			if r.forgot != 0 || len(r.gauge) != 1 || r.gauge[0] != 1 {
+				t.Fatalf("first read: %+v", r)
+			}
+			if tc.cutOver {
+				w.Cfg.(*config.Config).Repositories[0].ClassAuthority = config.ClassAuthorityRepository
+				w.Cfg.(*config.Config).Hash = "cut-over"
+			}
+			w.Observe(t.Context(), "o/r", []byte(tc.next))
+			if (r.forgot > 0) != tc.forgot {
+				t.Fatalf("forgot %d, want %v", r.forgot, tc.forgot)
 			}
 		})
 	}

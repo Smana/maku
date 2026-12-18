@@ -511,6 +511,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	fenced.OnState = func(ctx context.Context, repo string, owned bool) {
 		m.RepositoryOwned(ctx, repo, owned)
 		privateCode.Observe(ctx, repo, owned)
+		if !owned { // its file is no longer read here, so no longer compared
+			m.ForgetPolicyDivergence(repo)
+		}
 	}
 	fenced.OnValid = func(ctx context.Context, repo string, body []byte) {
 		configFiles.RecordValid(ctx, repo, repofiles.FileFence, repofiles.FencePath, repofiles.BlobSHA(body), "")
