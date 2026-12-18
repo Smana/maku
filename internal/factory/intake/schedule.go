@@ -23,6 +23,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/fmetrics"
 	"github.com/Smana/maku/internal/factory/forge"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -111,6 +112,8 @@ type Scheduler struct {
 	Nonce   func() string
 	Errors  errorCounter
 	Log     *slog.Logger
+	// ConfigFiles tracks last valid default-branch revisions and invalid file states (D6d).
+	ConfigFiles *repofiles.Tracker
 
 	seenMu sync.Mutex
 	seen   map[string]weighedRuns // schedule -> the detector run pair last evaluated, outcome final

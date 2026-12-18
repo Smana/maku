@@ -36,6 +36,10 @@ const (
 	// release, a refusal from the next (step 7 R1).
 	ConditionPrivateCode = "PrivateCode"
 	ReasonUnacknowledged = "Unacknowledged"
+
+	// ConditionConfigValid is false on a Repository while any factory-managed repository file on
+	// its default branch failed validation and the last valid version is serving instead (D6).
+	ConditionConfigValid = "ConfigValid"
 )
 
 // FactoryTriage is the live part of triage (D12): the classifier's URL stays in the values.
@@ -229,7 +233,7 @@ type RepositoryStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +listType=map
 	// +listMapKey=type
-	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:MaxItems=16
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// Authority is who declares the classes: central, or the repository's file (MP15).
 	// +kubebuilder:validation:Enum=central;repository
@@ -258,6 +262,40 @@ type RepositoryStatus struct {
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:MaxLength=64
 	MergeDefaulted []string `json:"mergeDefaulted,omitempty"`
+	// Config holds the newest valid default-branch revisions of factory-managed repository files (D6).
+	// +optional
+	Config *RepositoryConfigStatus `json:"config,omitempty"`
+}
+
+// RepositoryConfigStatus persists the newest valid default-branch revisions of factory-managed
+// repository files so a restart keeps the last valid version (D6).
+type RepositoryConfigStatus struct {
+	// LastValid holds up to 64 entries: fence, steering/<class>.md, upkeep/<name>.md, agent-checks.
+	// +listType=map
+	// +listMapKey=path
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	LastValid []LastValidFile `json:"lastValid,omitempty"`
+}
+
+// LastValidFile is one factory-managed repository file as last read valid on the default branch.
+type LastValidFile struct {
+	// Path is the slash-separated repository-relative file path.
+	// +kubebuilder:validation:MaxLength=256
+	Path string `json:"path"`
+	// BlobSHA is the git blob SHA of the valid file.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
+	// +kubebuilder:validation:MaxLength=40
+	// +optional
+	BlobSHA string `json:"blobSHA,omitempty"`
+	// Commit is the default-branch commit SHA where the valid file was read.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
+	// +kubebuilder:validation:MaxLength=40
+	// +optional
+	Commit string `json:"commit,omitempty"`
+	// ReadAt is when the valid file was read.
+	// +optional
+	ReadAt *metav1.Time `json:"readAt,omitempty"`
 }
 
 // BindingStatus is one binding: its written mode, the mode actually served, the policy generation,

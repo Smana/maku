@@ -78,8 +78,16 @@ type Fence struct {
 	Now          func() time.Time
 	// OnState hears each repository's state after every refresh (agent_factory_repository_owned).
 	OnState func(ctx context.Context, repository string, owned bool)
-	// OnFile hears the fence file of a repository this factory owns, after each successful read.
+	// OnFile hears the fence file of a repository this factory owns, after each successful read
+	// (including when an invalid file fell back to the last valid owner, so mergepolicy pauses live merges).
 	OnFile func(ctx context.Context, repository string, body []byte)
+	// OnValid hears a valid fence file naming this factory (D6).
+	OnValid func(ctx context.Context, repository string, body []byte)
+	// OnInvalid hears a present fence file that failed Parse (D6a). fallback is true when the last
+	// valid owner kept the repository owned.
+	OnInvalid func(ctx context.Context, repository string, body []byte, err error, fallback bool)
+	// OnDisowned hears a repository whose fence file is absent or names another factory (D6a).
+	OnDisowned func(ctx context.Context, repository string)
 	// OnForget hears, once and lowercased, each repository a pass finds no longer listed: its
 	// per-repository series and state go with it.
 	OnForget func(ctx context.Context, repository string)
@@ -107,9 +115,28 @@ func (f *Fence) Kick() {
 }
 
 type entry struct {
-	owned  bool
-	absent bool
-	at     time.Time
+	owned          bool
+	lastValidOwned bool
+	absent         bool
+	fallback       bool
+	at             time.Time
+}
+
+// SeedLastValid restores persisted ownership for repository from Repository.status.config.lastValid[]
+// at startup so a restart keeps the last valid owner when the current fence file is invalid (D6a).
+func (f *Fence) SeedLastValid(repository string) {
+	if repository == "" {
+		return
+	}
+	key := strings.ToLower(repository)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.state == nil {
+		f.state = map[string]entry{}
+	}
+	e := f.state[key]
+	e.lastValidOwned = true
+	f.state[key] = e
 }
 
 // Owned reports whether repository's fence file names this factory, as last read within Stale.
@@ -147,19 +174,57 @@ func (f *Fence) Refresh(ctx context.Context) error {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("fence %s: %w", repo, err))
 		} else {
+			key := strings.ToLower(repo)
 			owner := ""
+			var parseErr error
 			if found {
-				if owner, err = Parse(body); err != nil {
-					f.log().Warn("fence file unreadable: the repository is not this factory's", "repository", repo, "err", err)
+				if owner, parseErr = Parse(body); parseErr != nil {
+					f.log().Warn("fence file unreadable", "repository", repo, "err", parseErr)
 				}
 			}
+			var (
+				owned    bool
+				fallback bool
+			)
 			f.mu.Lock()
 			if f.state == nil {
 				f.state = map[string]entry{}
 			}
-			f.state[strings.ToLower(repo)] = entry{owned: owner == f.Name, absent: !found, at: f.Now()}
+			prev := f.state[key]
+			switch {
+			case !found:
+				// Deliberate removal disowns at once (D6a).
+				f.state[key] = entry{owned: false, lastValidOwned: false, absent: true, at: f.Now()}
+			case parseErr != nil:
+				// Invalid fence: last valid owner stands indefinitely while reads succeed (D6a, A2).
+				owned = prev.lastValidOwned
+				fallback = owned
+				f.state[key] = entry{owned: owned, lastValidOwned: prev.lastValidOwned, absent: false, fallback: fallback, at: f.Now()}
+			default:
+				owned = owner == f.Name
+				f.state[key] = entry{owned: owned, lastValidOwned: owned, absent: false, at: f.Now()}
+			}
 			f.mu.Unlock()
-			if f.OnFile != nil && owner == f.Name {
+
+			switch {
+			case !found:
+				if f.OnDisowned != nil {
+					f.OnDisowned(ctx, repo)
+				}
+			case parseErr != nil:
+				if f.OnInvalid != nil {
+					f.OnInvalid(ctx, repo, body, parseErr, fallback)
+				}
+			case owned:
+				if f.OnValid != nil {
+					f.OnValid(ctx, repo, body)
+				}
+			default:
+				if f.OnDisowned != nil {
+					f.OnDisowned(ctx, repo)
+				}
+			}
+			if f.OnFile != nil && owned {
 				f.OnFile(ctx, repo, body)
 			}
 		}

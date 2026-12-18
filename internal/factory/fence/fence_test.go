@@ -274,3 +274,103 @@ func TestFenceMissing(t *testing.T) {
 		t.Fatal("stale entry reported FenceMissing=true")
 	}
 }
+
+// D6a + A2: an invalid fence file keeps the last valid owner indefinitely while reads succeed;
+// removing the file or naming another factory disowns at once.
+func TestLastValidOwnerStandsOnInvalidFence(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	fs := &files{by: map[string]file{
+		"Smana/mine": {"factory: aws-0\n", true, nil},
+	}}
+	var (
+		validCalls    int
+		invalidCalls  int
+		lastFallback  bool
+		disownedCalls int
+		onFileCalls   int
+	)
+	f := &Fence{
+		Name:         "aws-0",
+		Read:         fs.read,
+		Repositories: listed("Smana/mine"),
+		Stale:        15 * time.Minute,
+		Now:          func() time.Time { return now },
+		OnValid:      func(_ context.Context, _ string, _ []byte) { validCalls++ },
+		OnInvalid: func(_ context.Context, _ string, _ []byte, _ error, fallback bool) {
+			invalidCalls++
+			lastFallback = fallback
+		},
+		OnDisowned: func(_ context.Context, _ string) { disownedCalls++ },
+		OnFile:     func(_ context.Context, _ string, _ []byte) { onFileCalls++ },
+	}
+	if err := f.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh valid: %v", err)
+	}
+	if !f.Owned("Smana/mine") || validCalls != 1 || onFileCalls != 1 {
+		t.Fatalf("after valid: owned=%v valid=%d onFile=%d", f.Owned("Smana/mine"), validCalls, onFileCalls)
+	}
+
+	// Corrupt the fence file: ownership stands via fallback, and OnFile still runs so mergepolicy pauses live merges.
+	fs.set("Smana/mine", file{"factory: [\n", true, nil})
+	now = now.Add(30 * time.Minute) // past Stale from the valid read, but read itself succeeds (A2)
+	if err := f.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh invalid: %v", err)
+	}
+	if !f.Owned("Smana/mine") {
+		t.Fatal("invalid fence must keep last valid owner")
+	}
+	if invalidCalls != 1 || !lastFallback || onFileCalls != 2 {
+		t.Fatalf("after invalid: invalidCalls=%d fallback=%v onFile=%d", invalidCalls, lastFallback, onFileCalls)
+	}
+
+	// Naming another factory disowns at once.
+	fs.set("Smana/mine", file{"factory: gcp-0\n", true, nil})
+	now = now.Add(5 * time.Minute)
+	_ = f.Refresh(t.Context())
+	if f.Owned("Smana/mine") || disownedCalls != 1 {
+		t.Fatalf("after other factory: owned=%v disowned=%d", f.Owned("Smana/mine"), disownedCalls)
+	}
+
+	// Re-own, then delete the file: removing the file disowns at once.
+	fs.set("Smana/mine", file{"factory: aws-0\n", true, nil})
+	now = now.Add(5 * time.Minute)
+	_ = f.Refresh(t.Context())
+	if !f.Owned("Smana/mine") {
+		t.Fatal("expected re-owned")
+	}
+	fs.set("Smana/mine", file{"", false, nil})
+	now = now.Add(5 * time.Minute)
+	_ = f.Refresh(t.Context())
+	if f.Owned("Smana/mine") || disownedCalls != 2 {
+		t.Fatalf("after absent: owned=%v disowned=%d", f.Owned("Smana/mine"), disownedCalls)
+	}
+}
+
+// D6a: SeedLastValid restores ownership from Repository.status.config.lastValid[] after a restart.
+func TestSeedLastValidRestoresAfterRestart(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	fs := &files{by: map[string]file{
+		"Smana/mine": {"factory: [\n", true, nil},
+	}}
+	var fallbackSeen bool
+	f := &Fence{
+		Name:         "aws-0",
+		Read:         fs.read,
+		Repositories: listed("Smana/mine"),
+		Stale:        15 * time.Minute,
+		Now:          func() time.Time { return now },
+		OnInvalid: func(_ context.Context, _ string, _ []byte, _ error, fallback bool) {
+			fallbackSeen = fallback
+		},
+	}
+	f.SeedLastValid("Smana/mine")
+	if f.Owned("Smana/mine") {
+		t.Fatal("should not be owned before the first refresh")
+	}
+	if err := f.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if !f.Owned("Smana/mine") || !fallbackSeen {
+		t.Fatalf("after restart with invalid fence: owned=%v fallback=%v, want true/true", f.Owned("Smana/mine"), fallbackSeen)
+	}
+}

@@ -37,6 +37,7 @@ import (
 	"github.com/Smana/maku/internal/factory/mergepolicy"
 	"github.com/Smana/maku/internal/factory/meter"
 	"github.com/Smana/maku/internal/factory/narrate"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/rooms"
 	"github.com/Smana/maku/internal/factory/runs"
 	"github.com/Smana/maku/internal/factory/skillsource"
@@ -316,6 +317,8 @@ type Reconciler struct {
 	Redact interface {
 		String(string) (string, []string)
 	}
+	// ConfigFiles tracks last valid default-branch revisions and invalid file states (D6).
+	ConfigFiles *repofiles.Tracker
 
 	oldBroker     sync.Once  // the broker serves no task route: said once per process
 	notServed     onceSet    // tasks whose repository is not served, said once each
@@ -1220,7 +1223,8 @@ func (r *Reconciler) endTrace(ctx context.Context, t *v1alpha1.Task) {
 	}
 	tr := t.Status.Trace
 	err := r.Trace.Export(ctx, tracing.Task{TraceID: tr.TraceID, SpanID: tr.SpanID, TaskID: t.Name, Tier: t.Spec.Budget.Tier,
-		Phase: t.Status.Phase, Reason: t.Status.Reason, Trigger: routineTrigger(t), Start: t.CreationTimestamp.Time, End: end, Coordination: r.coordinationSpan(ctx, t)})
+		Phase: t.Status.Phase, Reason: t.Status.Reason, Trigger: routineTrigger(t), Start: t.CreationTimestamp.Time, End: end, Coordination: r.coordinationSpan(ctx, t),
+		SteeringFallback: t.Spec.Steering != nil && t.Spec.Steering.Fallback})
 	if err != nil {
 		if r.Now().Sub(end) >= spanGiveUp {
 			tr.ExportAbandoned = true

@@ -4,6 +4,7 @@ package mergepolicy
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -204,5 +205,61 @@ func TestDemotionLiftsOnShadowOrExplicitLift(t *testing.T) {
 	w.Observe(t.Context(), "o/r", []byte(shadowDocs))
 	if len(w.Demotions("o/r")) != 0 {
 		t.Fatalf("expected shadow mode to clear demotion, got %+v", w.Demotions("o/r"))
+	}
+}
+
+// D6b: an invalid policy file after a valid one serves the old bindings in shadow only,
+// Authority returns ErrInvalid so no live merge happens, and SeedValid restores that across restarts.
+func TestInvalidPolicyFallsBackToShadowAndPausesLiveMerge(t *testing.T) {
+	w, _, _ := authorityRig()
+	type stateEvent struct {
+		err      bool
+		fallback bool
+	}
+	var events []stateEvent
+	w.OnConfigState = func(_ context.Context, _ string, err error, fallback bool) {
+		events = append(events, stateEvent{err: err != nil, fallback: fallback})
+	}
+
+	w.Observe(t.Context(), "o/r", []byte(liveDocs))
+	if s, err := w.Authority("o/r"); err != nil || !s.Classes["docs-links"].Class.Live {
+		t.Fatalf("valid file must be live: err=%v class=%+v", err, s.Classes["docs-links"])
+	}
+
+	// Corrupt the policy file: Authority returns ErrInvalid, Classes serves last valid in shadow only.
+	w.Observe(t.Context(), "o/r", []byte("factory: aws-0\nmergePolicies: [broken\n"))
+	if _, err := w.Authority("o/r"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Authority after invalid file = %v, want ErrInvalid", err)
+	}
+	classes, ok := w.Classes("o/r")
+	if !ok {
+		t.Fatal("Classes must still serve last valid bindings in shadow")
+	}
+	if cl := classes["docs-links"]; cl.Live || !cl.Shadow {
+		t.Fatalf("fallback class must run in shadow only, got %+v", cl)
+	}
+	if len(events) != 2 || events[0].err || !events[1].err || !events[1].fallback {
+		t.Fatalf("OnConfigState events = %+v, want [valid, invalid+fallback]", events)
+	}
+
+	// Restart: SeedValid restores last valid snapshot, then observing invalid file serves shadow only.
+	w2, _, _ := authorityRig()
+	var fallback2 bool
+	w2.OnConfigState = func(_ context.Context, _ string, err error, fallback bool) {
+		if err != nil {
+			fallback2 = fallback
+		}
+	}
+	w2.SeedValid(t.Context(), "o/r", []byte(liveDocs))
+	w2.Observe(t.Context(), "o/r", []byte("factory: aws-0\nmergePolicies: [broken\n"))
+	if _, err := w2.Authority("o/r"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Authority after restart + invalid = %v, want ErrInvalid", err)
+	}
+	classes2, ok := w2.Classes("o/r")
+	if !ok || classes2["docs-links"].Live || !classes2["docs-links"].Shadow {
+		t.Fatalf("Classes after restart + invalid = (%+v, %v), want shadow only", classes2, ok)
+	}
+	if !fallback2 {
+		t.Fatal("expected OnConfigState fallback=true after SeedValid + invalid Observe")
 	}
 }

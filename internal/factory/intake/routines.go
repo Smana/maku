@@ -26,6 +26,7 @@ import (
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/ledger"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/taskid"
 	"github.com/Smana/maku/internal/factory/upkeep"
 )
@@ -96,6 +97,10 @@ func (s *Scheduler) recordRoutinePromptRead(ctx context.Context, repo, routine, 
 	}
 }
 
+type blobReader interface {
+	Blob(ctx context.Context, sha string) ([]byte, error)
+}
+
 func (s *Scheduler) loadRoutinePrompt(ctx context.Context, rc *config.Repository, rr *config.ResolvedRoutine) (upkeep.LoadedPrompt, error) {
 	var reader upkeep.DefaultBranchReader
 	if rr.RepoPrompt || rr.Skill != "" {
@@ -109,6 +114,16 @@ func (s *Scheduler) loadRoutinePrompt(ctx context.Context, rc *config.Repository
 	loaded, err := upkeep.LoadPrompt(ctx, reader, rc.Name, *rr)
 	switch {
 	case errors.Is(err, upkeep.ErrPromptInvalid):
+		if rr.RepoPrompt && s.ConfigFiles != nil {
+			p := upkeep.PromptPath(rr.Name)
+			if fb, ok, fbErr := s.tryRoutinePromptFallback(ctx, reader, rc.Name, rr, p, err.Error()); ok {
+				if fbErr != nil {
+					return upkeep.LoadedPrompt{}, fbErr
+				}
+				s.recordRoutinePromptRead(ctx, rc.Name, rr.Name, "repo")
+				return fb, nil
+			}
+		}
 		s.recordRoutinePromptRead(ctx, rc.Name, rr.Name, "invalid")
 		return upkeep.LoadedPrompt{}, fmt.Errorf("%w: %w", ErrPromptInvalid, err)
 	case errors.Is(err, upkeep.ErrSkillMissing):
@@ -124,9 +139,59 @@ func (s *Scheduler) loadRoutinePrompt(ctx context.Context, rc *config.Repository
 	outcome := "default"
 	if loaded.Source == "repo" {
 		outcome = "repo"
+		if s.ConfigFiles != nil && loaded.Path != "" && loaded.PromptSHA != "" {
+			s.ConfigFiles.RecordValid(ctx, rc.Name, repofiles.FileUpkeep, loaded.Path, loaded.PromptSHA, "")
+		}
 	}
 	s.recordRoutinePromptRead(ctx, rc.Name, rr.Name, outcome)
 	return loaded, nil
+}
+
+func (s *Scheduler) tryRoutinePromptFallback(ctx context.Context, reader upkeep.DefaultBranchReader, repo string, rr *config.ResolvedRoutine, path, reason string) (upkeep.LoadedPrompt, bool, error) {
+	var (
+		fbText string
+		fbSHA  string
+		ok     bool
+	)
+	if lv, found := s.ConfigFiles.LastValid(repo, path); found && lv.BlobSHA != "" {
+		if br, canRead := reader.(blobReader); canRead {
+			if raw, berr := br.Blob(ctx, lv.BlobSHA); berr == nil {
+				if upkeep.ValidatePrompt(string(raw)) == nil {
+					fbText, fbSHA, ok = string(raw), lv.BlobSHA, true
+					s.log().Warn("upkeep prompt invalid: using last valid blob", "repository", repo, "routine", rr.Name, "path", path, "fallback_sha", lv.BlobSHA)
+				}
+			}
+		}
+	}
+	s.ConfigFiles.RecordInvalid(ctx, repo, repofiles.FileUpkeep, path, reason, ok)
+	if !ok {
+		return upkeep.LoadedPrompt{}, false, nil
+	}
+	out := upkeep.LoadedPrompt{
+		Source:     "repo",
+		Path:       path,
+		PromptSHA:  fbSHA,
+		PromptText: fbText,
+	}
+	if rr.Skill != "" {
+		noRepoPrompt := *rr
+		noRepoPrompt.RepoPrompt = false
+		skillOnly, err := upkeep.LoadPrompt(ctx, reader, repo, noRepoPrompt)
+		switch {
+		case errors.Is(err, upkeep.ErrSkillMissing):
+			s.recordRoutinePromptRead(ctx, repo, rr.Name, "skill_missing")
+			return upkeep.LoadedPrompt{}, true, fmt.Errorf("%w: %w", ErrSkillMissing, err)
+		case errors.Is(err, upkeep.ErrSkillInvalid):
+			s.recordRoutinePromptRead(ctx, repo, rr.Name, "skill_invalid")
+			return upkeep.LoadedPrompt{}, true, fmt.Errorf("%w: %w", ErrSkillInvalid, err)
+		case err != nil:
+			s.recordRoutinePromptRead(ctx, repo, rr.Name, "error")
+			return upkeep.LoadedPrompt{}, true, err
+		}
+		out.SkillSHA, out.SkillText = skillOnly.SkillSHA, skillOnly.SkillText
+	}
+	out.EffectiveSHA = upkeep.EffectivePromptSHA(out.PromptSHA, out.SkillSHA)
+	return out, true, nil
 }
 
 type routineStateLister interface {

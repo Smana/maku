@@ -333,6 +333,7 @@ type Set struct {
 	routinePromptReads metric.Int64Counter
 	unservedReplies    metric.Int64Counter
 	configChecks       metric.Int64Counter
+	configFallbacks    metric.Int64Counter
 	routineConfigWrite metric.Int64Counter
 	routineUSD         metric.Float64Counter
 	coord              coordination
@@ -356,6 +357,9 @@ type Set struct {
 	routineMu        sync.Mutex
 	routinePaused    map[[2]string]int64
 	routineMergeRate map[[2]string]float64
+
+	configInvalidMu sync.Mutex
+	configInvalid   map[[2]string]int64
 
 	// missing are the readiness facts at 1, by repository (HardeningReady).
 	missingMu sync.Mutex
@@ -809,6 +813,10 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.configChecks, err = meter.Int64Counter("agent_factory_config_checks_total",
 		metric.WithDescription("maku/config commit statuses posted on pull requests, by outcome: success, failure or error."))
 	check(err)
+	s.configFallbacks, err = meter.Int64Counter("agent_factory_config_fallbacks_total",
+		metric.WithDescription("Uses of a last valid default-branch repository config file after validation failure, by file: fence, merge, steering, upkeep or checks (D6)."))
+	check(err)
+	check(s.registerConfigInvalid(meter))
 	check(s.registerRoutines(meter))
 	sponsorInfo, err := meter.Int64ObservableGauge("agent_factory_principal_sponsor_info",
 		metric.WithDescription("1 for each sponsored principal, labelled with the maintainer accountable for it (SI9)."))
@@ -965,6 +973,59 @@ func (s *Set) ConfigCheck(ctx context.Context, outcome string) {
 		return
 	}
 	s.configChecks.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+func validConfigFile(file string) bool {
+	switch file {
+	case "fence", "merge", "steering", "upkeep", "checks":
+		return true
+	}
+	return false
+}
+
+// ConfigInvalid records whether a repository's default-branch config file category is currently
+// invalid (1) or valid (0), by closed file category: fence, merge, steering, upkeep or checks (D6).
+func (s *Set) ConfigInvalid(_ context.Context, repository, file string, invalid bool) {
+	if s == nil || !validConfigFile(file) {
+		return
+	}
+	v := int64(0)
+	if invalid {
+		v = 1
+	}
+	repo := s.repository(repository)
+	s.configInvalidMu.Lock()
+	if s.configInvalid == nil {
+		s.configInvalid = map[[2]string]int64{}
+	}
+	s.configInvalid[[2]string{repo, file}] = v
+	s.configInvalidMu.Unlock()
+}
+
+// ConfigFallback counts one use of a last valid default-branch repository config file, by closed
+// file category: fence, merge, steering, upkeep or checks (D6).
+func (s *Set) ConfigFallback(ctx context.Context, file string) {
+	if s == nil || !validConfigFile(file) {
+		return
+	}
+	s.configFallbacks.Add(ctx, 1, metric.WithAttributes(attribute.String("file", file)))
+}
+
+func (s *Set) registerConfigInvalid(meter metric.Meter) error {
+	g, err := meter.Int64ObservableGauge("agent_factory_repository_config_invalid",
+		metric.WithDescription("1 while a repository's default-branch factory config file is invalid and falling back to its last valid version, else 0, by repository and file (D6)."))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		s.configInvalidMu.Lock()
+		defer s.configInvalidMu.Unlock()
+		for k, v := range s.configInvalid {
+			o.ObserveInt64(g, v, metric.WithAttributes(attribute.String("repository", k[0]), attribute.String("file", k[1])))
+		}
+		return nil
+	}, g)
+	return err
 }
 
 func policyLoadReasons() []string {
@@ -1953,6 +2014,13 @@ func (s *Set) registerRepoGauge(meter metric.Meter, g *repoGauge, name string, o
 func (s *Set) ForgetRepository(repository string) {
 	s.owned.forget(repository)
 	s.privateCode.forget(repository)
+	s.configInvalidMu.Lock()
+	for k := range s.configInvalid {
+		if strings.EqualFold(k[0], repository) {
+			delete(s.configInvalid, k)
+		}
+	}
+	s.configInvalidMu.Unlock()
 }
 
 func (s *Set) registerRoutines(meter metric.Meter) error {

@@ -57,6 +57,8 @@ type Task struct {
 	Start, End                                            time.Time
 	// Coordination is a coordination parent's own data (v4 observability); nil for any other task.
 	Coordination *Coordination
+	// SteeringFallback is true when triage fell back to the last valid steering blob (D6d).
+	SteeringFallback bool
 }
 
 // Coordination is what a coordination parent's span adds: its plan version, a prefix of its plan
@@ -192,6 +194,9 @@ func record(tid trace.TraceID, sid trace.SpanID, t Task) (sdktrace.ReadOnlySpan,
 	}
 	if t.Trigger != "" {
 		attrs = append(attrs, attribute.String("trigger", spanReason(t.Trigger)))
+	}
+	if t.SteeringFallback {
+		attrs = append(attrs, attribute.Bool("steering.fallback", true))
 	}
 	_, span := tp.Tracer("agent-factory").Start(context.Background(), "task", trace.WithTimestamp(t.Start),
 		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...), trace.WithAttributes(cattrs...), trace.WithLinks(links...))

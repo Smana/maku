@@ -149,6 +149,8 @@ Exported by `maku-slack` on its ops port (`:9090`). Labels are closed sets only;
 | `maku_factory_intake_errors_total` | counter | `source`, `repository` | Failed intake polls or requests: `issue`, `runlore`, `schedule`, `api` |
 | `maku_factory_unserved_replies_total` | counter | `outcome` | Unserved-label poller outcomes: `replied`, `fence_missing`, `capped`, `error` |
 | `maku_factory_config_checks_total` | counter | `outcome` | `maku/config` pull request validation status outcomes: `success`, `failure`, `error` |
+| `maku_factory_repository_config_invalid` | gauge | `repository`, `file` | 1 while a default-branch repository config file (`fence`, `merge`, `steering`, `upkeep`, `checks`) is invalid and falling back to its last valid revision, else 0 |
+| `maku_factory_config_fallbacks_total` | counter | `file` | Uses of a last valid default-branch repository config file after validation failure, by `file` (`fence`, `merge`, `steering`, `upkeep`, `checks`) |
 | `maku_factory_label_events_truncated_total` | counter | `label` | Label polls that met the forge's event cap and left the label for the next poll |
 | `maku_factory_config_wire_errors_total` | counter | `repository` | Repositories a config publish listed that the factory could not wire (a GitHub App not installed, a merger key missing for a live or shadow class): not served until the minute's retry or a later publish wires them. The same at start: the factory logs `a repository is not wired yet` and serves the others |
 | `maku_factory_run_revocations_total` | counter | `reason`, `limit`, `principal` | Runs the factory revoked; `limit` when the run meter did it (below); `principal` the run's payer, or the key over for `budget-principal-shadow` |

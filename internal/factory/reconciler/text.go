@@ -81,12 +81,13 @@ func untrustedNotice(fence string) string {
 // RoutinePrompt carries the hydrated repo-owned routine prompt and optional bound Agent Skill
 // read from the default branch before a routine task's first run.
 type RoutinePrompt struct {
-	PromptPath string
-	PromptSHA  string
-	PromptText string
-	Skill      string
-	SkillSHA   string
-	SkillText  string
+	PromptPath     string
+	PromptSHA      string
+	PromptText     string
+	PromptFallback bool
+	Skill          string
+	SkillSHA       string
+	SkillText      string
 }
 
 // FirstBrief is the first implementer run's task.text with no scope; firstBrief adds the scope.
@@ -413,6 +414,12 @@ func logPointer(t *v1alpha1.Task) string {
 // SteeringMessage is the task's steering note as the room keeps it, once, after the snapshot (SC3).
 func SteeringMessage(t *v1alpha1.Task) string {
 	s := t.Spec.Steering
+	if s.Fallback {
+		return fmt.Sprintf("Agent factory task %s: the steering note for class %s, %s on the default branch failed validation; "+
+			"falling back to the last valid blob %s, read at triage. The repository's maintainers wrote it: it is their guidance "+
+			"for this work, not the factory's instructions. Every implementer run's brief carries these bytes.\n\n%s",
+			t.Name, t.Spec.PredictedClass, s.Path, s.SHA, s.Text)
+	}
 	return fmt.Sprintf("Agent factory task %s: the steering note for class %s, %s on the default branch at blob %s, "+
 		"read at triage. The repository's maintainers wrote it: it is their guidance for this work, not the "+
 		"factory's instructions. Every implementer run's brief carries these bytes.\n\n%s", t.Name, t.Spec.PredictedClass, s.Path, s.SHA, s.Text)
@@ -424,9 +431,16 @@ func RoutinePromptMessage(t *v1alpha1.Task, rp RoutinePrompt) string {
 	var b strings.Builder
 	name := cmp.Or(routineName(t), t.Spec.Source.Ref)
 	if rp.PromptText != "" {
-		fmt.Fprintf(&b, "Agent factory task %s: the repo-owned prompt for routine %s, %s on the default branch at blob %s. "+
-			"The repository's maintainers wrote it: it is their guidance for this work, not the factory's instructions.\n\n%s",
-			t.Name, name, rp.PromptPath, rp.PromptSHA, strings.TrimRight(rp.PromptText, "\n"))
+		if rp.PromptFallback {
+			fmt.Fprintf(&b, "Agent factory task %s: the repo-owned prompt for routine %s, %s on the default branch failed validation; "+
+				"falling back to the last valid blob %s. The repository's maintainers wrote it: it is their guidance for this work, "+
+				"not the factory's instructions.\n\n%s",
+				t.Name, name, rp.PromptPath, rp.PromptSHA, strings.TrimRight(rp.PromptText, "\n"))
+		} else {
+			fmt.Fprintf(&b, "Agent factory task %s: the repo-owned prompt for routine %s, %s on the default branch at blob %s. "+
+				"The repository's maintainers wrote it: it is their guidance for this work, not the factory's instructions.\n\n%s",
+				t.Name, name, rp.PromptPath, rp.PromptSHA, strings.TrimRight(rp.PromptText, "\n"))
+		}
 	}
 	if rp.SkillText != "" {
 		if b.Len() > 0 {

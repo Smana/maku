@@ -173,6 +173,9 @@ type Spec struct {
 	// today's byte for byte. It joins Loop's keys in the one spec.loop. The composition turns it
 	// into the harness's AGENT_CHECKS=1.
 	Checks bool
+	// ChecksCommit is spec.loop.checksCommit (D6e): the default-branch commit where the last valid
+	// .github/agent-checks.yaml was read, written only when Checks is true and non-empty.
+	ChecksCommit string
 	// Search is spec.loop.search (v3 feature 5), written only when true, beside Loop's and Checks'
 	// keys. The composition turns it into the harness's AGENT_SEARCH=1.
 	Search bool
@@ -402,6 +405,9 @@ func Build(k runwatch.Kind, s Spec) *unstructured.Unstructured {
 		}
 		if s.Checks {
 			loop["checks"] = true
+			if s.ChecksCommit != "" {
+				loop["checksCommit"] = s.ChecksCommit
+			}
 		}
 		if s.Search {
 			loop["search"] = true

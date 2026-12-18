@@ -157,6 +157,16 @@ spec:
                       Checks runs the repository's checks in the sandbox (v3 feature 3): the harness gets
                       AGENT_CHECKS=1 and the pod's deadline as AGENT_RUN_SECONDS. A public run only.
                     type: boolean
+                  checksCommit:
+                    description: |-
+                      ChecksCommit is the default-branch commit SHA where the last valid .github/agent-checks.yaml
+                      was read (D6e): the harness falls back to it when the current default branch's fails validate.
+                    maxLength: 40
+                    pattern: ^[0-9a-f]{40}$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: checksCommit is immutable
+                      rule: self == oldSelf
                   continuations:
                     description: |-
                       Continuations is the messages sent to a run that finished unmet (harness default 2); a pointer,

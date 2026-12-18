@@ -16,6 +16,7 @@ import (
 	"github.com/Smana/maku/internal/factory/configsource"
 	"github.com/Smana/maku/internal/factory/decision"
 	"github.com/Smana/maku/internal/factory/mergepolicy"
+	"github.com/Smana/maku/internal/factory/repofiles"
 	"github.com/Smana/maku/internal/factory/resources"
 )
 
@@ -410,5 +411,40 @@ func TestRepositoryPausedCondition(t *testing.T) {
 	condition := want(t, got.Conditions, ConditionPaused, metav1.ConditionTrue, "OperatorPaused")
 	if condition.Message != "Incident freeze" {
 		t.Fatalf("pause message %q", condition.Message)
+	}
+}
+
+func TestRepositoryConfigValidAndLastValid(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	commit := strings.Repeat("b", 40)
+	readAt := time.Date(2026, 12, 18, 10, 0, 5, 500_000_000, time.UTC)
+
+	// Unserved repository: ConfigValid=Unknown (NotServed).
+	unserved := Desired(Inputs{}, nil, []v1alpha1.Repository{repoObj("r", repo, 1)}, nil, nil, now).Repositories["r"]
+	want(t, unserved.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionUnknown, "NotServed")
+
+	// Served repository with lastValid and no invalid entries: ConfigValid=True.
+	in := repoIn(cfg(config.Repository{Name: repo}))
+	in.ConfigLastValid = func(string) []repofiles.LastValid {
+		return []repofiles.LastValid{{Path: repofiles.ChecksPath, BlobSHA: sha, Commit: commit, ReadAt: readAt}}
+	}
+	in.ConfigInvalid = func(string) []repofiles.InvalidEntry { return nil }
+	got := Desired(in, nil, []v1alpha1.Repository{repoObj("r", repo, 2)}, nil, nil, now).Repositories["r"]
+	want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionTrue, "ConfigValid")
+	if got.Config == nil || len(got.Config.LastValid) != 1 || got.Config.LastValid[0].Commit != commit || !got.Config.LastValid[0].ReadAt.Time.Equal(readAt.Truncate(time.Second)) {
+		t.Fatalf("status.config = %+v, want 1 entry with truncated ReadAt", got.Config)
+	}
+
+	// Served repository with invalid entries: ConfigValid=False naming path and first finding.
+	in.ConfigInvalid = func(string) []repofiles.InvalidEntry {
+		return []repofiles.InvalidEntry{
+			{Category: repofiles.FileFence, Path: repofiles.FencePath, Message: "not YAML"},
+			{Category: repofiles.FileChecks, Path: repofiles.ChecksPath, Message: "unknown key"},
+		}
+	}
+	got = Desired(in, nil, []v1alpha1.Repository{repoObj("r", repo, 2)}, nil, nil, now).Repositories["r"]
+	c := want(t, got.Conditions, v1alpha1.ConditionConfigValid, metav1.ConditionFalse, "ConfigInvalid")
+	if !strings.Contains(c.Message, repofiles.FencePath+": not YAML") || !strings.Contains(c.Message, "+1 more") {
+		t.Fatalf("ConfigValid message = %q, want path + first finding + count", c.Message)
 	}
 }

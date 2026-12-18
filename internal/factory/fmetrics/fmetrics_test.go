@@ -773,3 +773,33 @@ func TestConfigCheckMetric(t *testing.T) {
 		t.Errorf("unbounded outcome exposed:\n%s", body)
 	}
 }
+
+func TestConfigInvalidAndFallbackMetrics(t *testing.T) {
+	ctx := t.Context()
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	s.ListRepositories("Smana/a")
+	s.ConfigInvalid(ctx, "Smana/a", "fence", true)
+	s.ConfigInvalid(ctx, "Smana/a", "checks", false)
+	s.ConfigInvalid(ctx, "Smana/a", "bogus", true)
+	s.ConfigFallback(ctx, "fence")
+	s.ConfigFallback(ctx, "steering")
+	s.ConfigFallback(ctx, "bogus")
+	body := scrape()
+	for _, want := range []string{
+		`maku_factory_repository_config_invalid{file="fence",repository="Smana/a"} 1`,
+		`maku_factory_repository_config_invalid{file="checks",repository="Smana/a"} 0`,
+		`maku_factory_config_fallbacks_total{file="fence"} 1`,
+		`maku_factory_config_fallbacks_total{file="steering"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `file="bogus"`) {
+		t.Errorf("unbounded file label exposed:\n%s", body)
+	}
+	s.ForgetRepository("Smana/a")
+	if body2 := scrape(); strings.Contains(body2, `maku_factory_repository_config_invalid{file="fence",repository="Smana/a"}`) {
+		t.Errorf("ForgetRepository did not drop config_invalid series:\n%s", body2)
+	}
+}
