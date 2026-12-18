@@ -77,6 +77,17 @@ describe("the Evidence fold", () => {
     expect(root.querySelector(".evidence-disclaimer")!.textContent).toBe("Evidence, not a gate: CI and the merge policy decide.");
   });
 
+  // One duration rule (duration.ts span): "1 min", never "1.5 s", and nothing under a second.
+  it.each([
+    [1.5, "1 s"],
+    [75, "1 min"],
+    [0.4, ""],
+  ])("says %s seconds as the shared span: %j", (seconds, want) => {
+    const root = render(summary({ head: "a1b2c3d4", checks: { round: 2, seconds, steps: [{ name: "lint", result: "pass", seconds, ci: "lint" }] } }));
+    expect(root.querySelector(".evidence-meta")!.textContent).toBe(want ? `Sandbox checks · round 2 · ${want}` : "Sandbox checks · round 2");
+    expect(root.querySelectorAll(".evidence-steps tbody td")[2].textContent).toBe(want);
+  });
+
   it("renders stale evidence and skipped checks", () => {
     const staleRoot = render(summary({
       head: "f9e8d7c600000000000000000000000000000000",

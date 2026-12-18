@@ -831,6 +831,17 @@ describe("liveTail", () => {
     tail.update({ latest: { ...said, call: { ...call, status: "ok" } }, running: true, pulse: { on: true }, now: t0, lastSeq: () => 9 });
     expect(tail.el.hidden).toBe(false); // no call runs: "working" is the tail's own
   });
+  // Under a second the age says nothing a reader can use ("0 s"): none, as a step's line has none.
+  it.each([
+    ["a call that just started", 400, "implementer · running terminal grep -n Plugin sdk.go"],
+    ["one second in", 1000, "implementer · running terminal grep -n Plugin sdk.go · 1 s"],
+  ])("shows no age under a second: %s", (_, ms, want) => {
+    const tail = liveTail();
+    const at = Date.parse(call.ts);
+    tail.update({ latest: call, running: true, pulse: { on: true }, now: at + 200 });
+    tail.update({ latest: call, running: true, pulse: { on: true }, now: at + ms });
+    expect(tail.el.textContent).toBe(want);
+  });
   it("puts the agent's command in as text", () => {
     const tail = liveTail();
     tail.update({ latest: { ...call, text: "<img src=x onerror=alert(1)>" }, running: true, pulse: { on: true }, now: t0 });

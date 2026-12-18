@@ -463,7 +463,8 @@ against `internal/roomview/testdata/durations.json`.
 A span is the two largest units, a zero second unit left out: `40 s`, `12 min`, `5 h 47 min`,
 `37 d 17 h`. A past instant is its largest unit plus `ago` (`12 min ago`, `37 d ago`), and
 `just now` under a minute. On the web the words sit in a `<time datetime>` with the exact local
-time on hover. Never a third formatter.
+time on hover. Never a third formatter. A span under a second is left out, not "0 s": a step's
+line, the live tail's age and a sandbox check's time (`evidence.ts`) say none.
 
 ## Do's and Don'ts
 

@@ -5,6 +5,7 @@
 // goes in as text; external links use safeLink (https only).
 
 import { el } from "./controls";
+import { span } from "./duration";
 import { safeLink, type Evidence, type Summary } from "./summary";
 
 function shortHead(head?: string): string {
@@ -12,10 +13,10 @@ function shortHead(head?: string): string {
   return head.length > 7 ? head.slice(0, 7) : head;
 }
 
-function formatSeconds(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return "";
-  if (sec < 10 && sec !== Math.floor(sec)) return `${sec.toFixed(1)} s`;
-  return `${Math.round(sec)} s`;
+// seconds is a check's duration in the one rule (duration.ts span), with none under a second, as a
+// step's line has none: "0 s" says nothing a reader can use.
+function seconds(sec: number): string {
+  return Number.isFinite(sec) && sec >= 1 ? span(sec * 1000) : "";
 }
 
 export function checksSummaryLine(ev: Evidence): string {
@@ -78,7 +79,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
       d.append(el("p", { className: "evidence-skipped", textContent: text }));
     } else {
       const metaParts = [`Sandbox checks`, `round ${ev.checks.round}`];
-      const dur = formatSeconds(ev.checks.seconds);
+      const dur = seconds(ev.checks.seconds);
       if (dur) metaParts.push(dur);
       d.append(el("p", { className: "evidence-meta", textContent: metaParts.join(" · ") }));
 
@@ -99,7 +100,7 @@ export function renderEvidence(root: HTMLElement, s: Summary, onSelectShots?: (r
           const badge = el("span", { className: `evidence-result evidence-result-${step.result}`, textContent: step.result });
           resTd.append(badge);
           tr.append(resTd);
-          tr.append(el("td", { textContent: step.result === "skip" ? "" : formatSeconds(step.seconds) }));
+          tr.append(el("td", { textContent: step.result === "skip" ? "" : seconds(step.seconds) }));
           const ciText = step.result === "skip" && step.reason ? `${step.ci} (${step.reason})` : step.ci;
           tr.append(el("td", { textContent: ciText }));
           tbody.append(tr);

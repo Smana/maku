@@ -1097,21 +1097,23 @@ export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
       const quiet = i.pulse.quietMs !== undefined;
       const runs = !quiet && call?.status === "running";
       const at = Math.max(Date.parse(l.ts) || 0, Date.parse(call?.ts ?? "") || 0);
-      const since = quiet ? `quiet for ${span(i.pulse.quietMs!)}` : span(i.now - at);
+      // Under a second, no age: "0 s" says nothing a reader can use (a step's line has none either).
+      const since = quiet ? `quiet for ${span(i.pulse.quietMs!)}` : i.now - at < 1000 ? "" : span(i.now - at);
       const twin = runs && i.lastSeq?.() === call!.seq;
       if (root.hidden !== twin) root.hidden = twin;
       const k = JSON.stringify([who, quiet, runs, runs ? call!.seq : 0, runs ? call!.text : ""]);
       if (k !== key) {
-        age = el("span", "live-tail-age", since);
+        // The separator lives in the age, so a line with no age ends on its words.
+        age = el("span", "live-tail-age", since && ` · ${since}`);
         const glyph = el("span", "live-tail-icon");
         glyph.append(icon(quiet ? "circle" : "spinner"));
         const body: Node[] = [glyph, el("span", "live-tail-who", who)];
         if (runs) body.push(document.createTextNode(" · running "), el("code", "live-tail-call", call!.text));
         else if (!quiet) body.push(document.createTextNode(" · working"));
-        body.push(document.createTextNode(" · "), age);
+        body.push(age);
         root.replaceChildren(...body);
         key = k;
-      } else if (age && age.textContent !== since) age.textContent = since;
+      } else if (age && age.textContent !== (since && ` · ${since}`)) age.textContent = since && ` · ${since}`;
     },
   };
 }
