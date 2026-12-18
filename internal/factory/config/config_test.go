@@ -1041,3 +1041,38 @@ func TestUnservedConfigDefaultsAndValidation(t *testing.T) {
 		t.Errorf("negative maxRepositories: err = %v, want error mentioning unserved.maxRepositories", err)
 	}
 }
+
+func TestMergeConfigCheck(t *testing.T) {
+	c, err := Parse([]byte(good))
+	if err != nil {
+		t.Fatalf("Parse(good): %v", err)
+	}
+	if got := c.Repositories[0].Merge.ConfigCheckMode(); got != ConfigCheckAdvisory {
+		t.Fatalf("default ConfigCheckMode = %q, want %q", got, ConfigCheckAdvisory)
+	}
+
+	for _, mode := range []string{ConfigCheckAdvisory, ConfigCheckRequired} {
+		raw := strings.Replace(good, "      maxPerDay: 10\n", "      maxPerDay: 10\n      configCheck: "+mode+"\n", 1)
+		c, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatalf("Parse(configCheck=%s): %v", mode, err)
+		}
+		if got := c.Repositories[0].Merge.ConfigCheckMode(); got != mode {
+			t.Fatalf("ConfigCheckMode(%s) = %q, want %q", mode, got, mode)
+		}
+	}
+
+	raw := strings.Replace(good, "      maxPerDay: 10\n", "      maxPerDay: 10\n      configCheck: strict\n", 1)
+	if _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), "merge.configCheck") {
+		t.Fatalf("invalid configCheck: err = %v, want error mentioning merge.configCheck", err)
+	}
+
+	defYAML := strings.Replace(good, "repositories:", "mergeDefaults: {configCheck: required}\nrepositories:", 1)
+	c, err = Parse([]byte(defYAML))
+	if err != nil {
+		t.Fatalf("Parse(mergeDefaults.configCheck): %v", err)
+	}
+	if got := c.Repositories[0].Merge.ConfigCheckMode(); got != ConfigCheckRequired {
+		t.Fatalf("mergeDefaults ConfigCheckMode = %q, want %q", got, ConfigCheckRequired)
+	}
+}

@@ -751,3 +751,25 @@ func TestClassRequiresAgreementMetric(t *testing.T) {
 		t.Errorf("unrenamed agent_factory_ series exposed:\n%s", body)
 	}
 }
+
+func TestConfigCheckMetric(t *testing.T) {
+	ctx := t.Context()
+	s, scrape := rig(t, fake.NewClientBuilder().WithScheme(scheme()).Build(), func() bool { return false })
+	s.ConfigCheck(ctx, "success")
+	s.ConfigCheck(ctx, "failure")
+	s.ConfigCheck(ctx, "error")
+	s.ConfigCheck(ctx, "bogus")
+	body := scrape()
+	for _, want := range []string{
+		`maku_factory_config_checks_total{outcome="success"} 1`,
+		`maku_factory_config_checks_total{outcome="failure"} 1`,
+		`maku_factory_config_checks_total{outcome="error"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `outcome="bogus"`) {
+		t.Errorf("unbounded outcome exposed:\n%s", body)
+	}
+}

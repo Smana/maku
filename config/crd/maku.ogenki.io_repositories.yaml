@@ -156,6 +156,15 @@ spec:
                       instead. Above 0 the merger App must hold actions: write.
                     format: int32
                     type: integer
+                  configCheck:
+                    description: |-
+                      ConfigCheck controls the maku/config commit status on pull requests: advisory (the default
+                      when unset) posts only when a factory configuration file changes; required posts on every
+                      pull request head so a repository ruleset can require it.
+                    enum:
+                    - advisory
+                    - required
+                    type: string
                   contractCheck:
                     description: |-
                       ContractCheck is the check run that proves a task's test contract (R21, TF7): required on
@@ -869,6 +878,15 @@ spec:
                       instead. Above 0 the merger App must hold actions: write.
                     format: int32
                     type: integer
+                  configCheck:
+                    description: |-
+                      ConfigCheck controls the maku/config commit status on pull requests: advisory (the default
+                      when unset) posts only when a factory configuration file changes; required posts on every
+                      pull request head so a repository ruleset can require it.
+                    enum:
+                    - advisory
+                    - required
+                    type: string
                   contractCheck:
                     description: |-
                       ContractCheck is the check run that proves a task's test contract (R21, TF7): required on

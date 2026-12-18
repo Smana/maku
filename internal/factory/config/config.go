@@ -840,7 +840,20 @@ type Merge struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=1024
 	FluxSource string `json:"fluxSource,omitempty"`
+	// ConfigCheck controls the maku/config commit status on pull requests: advisory (the default
+	// when unset) posts only when a factory configuration file changes; required posts on every
+	// pull request head so a repository ruleset can require it.
+	// +kubebuilder:validation:Enum=advisory;required
+	// +optional
+	ConfigCheck string `json:"configCheck,omitempty"`
 }
+
+const (
+	// ConfigCheckAdvisory posts maku/config only on pull requests that touch a factory file.
+	ConfigCheckAdvisory = "advisory"
+	// ConfigCheckRequired posts maku/config on every pull request head so a ruleset can require it.
+	ConfigCheckRequired = "required"
+)
 
 // Breaker is the circuit breaker's outcome window (R41, review G5): a class whose last Window
 // merges hold MaxReverts reverts is demoted to human review, whatever the config.
@@ -861,6 +874,15 @@ func (m Merge) UsesPolicyBot() bool { return m.PolicyBot != nil && *m.PolicyBot 
 
 // PostsGateStatus reports whether the factory posts maku/merge-gate: unless gateStatus is false.
 func (m Merge) PostsGateStatus() bool { return m.GateStatus == nil || *m.GateStatus }
+
+// ConfigCheckMode returns the effective maku/config mode: "required" when set to required, else
+// "advisory".
+func (m Merge) ConfigCheckMode() string {
+	if m.ConfigCheck == ConfigCheckRequired {
+		return ConfigCheckRequired
+	}
+	return ConfigCheckAdvisory
+}
 
 // Tier is a model and its budgets. RunUSD and TaskUSD cap a run and a task in USD, priced by
 // meter.prices, in place of RunTokens and TaskTokens; 0 keeps the token cap. With meter.prices
@@ -2728,6 +2750,11 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	}
 	if s := r.Merge.FluxSource; s != "" && !sourceRE.MatchString(s) {
 		bad("merge.fluxSource %q is not namespace/name", s)
+	}
+	switch r.Merge.ConfigCheck {
+	case "", ConfigCheckAdvisory, ConfigCheckRequired:
+	default:
+		bad("merge.configCheck %q must be %q or %q", r.Merge.ConfigCheck, ConfigCheckAdvisory, ConfigCheckRequired)
 	}
 	r.Merge.validatePerDay(bad)
 	if p := r.Merge.Paused; p != nil {
