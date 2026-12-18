@@ -1,14 +1,14 @@
 ---
 title: "The room log"
 weight: 30
-description: "The room log's PostgreSQL schema, role grants, append-only guarantees, sealing, retention, the bridge lease and the Atlas migrations."
+description: "The room log's PostgreSQL schema, its three roles and their grants, the append-only guarantees, sealing, retention, the bridge lease and the migrations."
 diataxis: reference
 aliases:
   - /docs/room-log/
 ---
 
-The log is one PostgreSQL database, `rooms`, on the CNPG cluster of `SQLInstance xplane-rooms`. Two
-tables hold it: `rooms`, one row per room that doubles as its sequencer, and `events`, the log
+The log is one PostgreSQL database, `rooms` (Postgres 16 or later: a CloudNativePG cluster, a
+managed service, or any server `maku db bootstrap` prepares). Two tables hold it: `rooms`, one row per room that doubles as its sequencer, and `events`, the log
 itself. The broker may append and read, never rewrite. The database enforces the guarantees below
 (grants, a trigger and an insert check), so even a compromised broker cannot unseal a room, re-date
 it into early deletion, or leave a gap.
@@ -81,13 +81,16 @@ Later migrations add columns, tables and indexes (see [migrations](#migrations-w
 
 | Role | Created by | Can | Used by |
 |---|---|---|---|
-| `rooms_owner` | CNPG, from the `SQLInstance` claim; owns the database | Owns the schema. No `CREATEROLE` | The Atlas migration |
-| `rooms_broker` | CNPG managed role, owning no database | `SELECT`, `INSERT` on `events`, `skill_pins`, `skill_pin_entries`, `skill_loads`, `skill_stop_actions`, `task_evidence`, `skill_rec_dismissals`, `skill_rec_passes`, `skill_rec_results` and `skill_rec_cards`; `SELECT`, `INSERT` and a column-level `UPDATE` on `rooms`; `SELECT`, `INSERT` and an `UPDATE` of `state` and `run_id` only on `queue`; `SELECT`, `INSERT`, `UPDATE` on `skill_stops`; on `approvals`, an `UPDATE` of the close columns only | The broker |
-| `rooms_retention` | CNPG managed role, owning no database | `DELETE` on `events`, `queue`, `approvals`, `skill_pins`, `task_evidence` and `rooms`, and `SELECT` on their `room_id` and `rooms`'s expiry columns only, narrowed by row-level security to expired rooms; plus `SELECT (pass_id, at), DELETE` on `skill_rec_passes` past 90 days (cascading to `skill_rec_results` and `skill_rec_cards`) | The retention job |
+| `rooms_owner` | `maku db bootstrap`, or the platform's database operator; owns the database | Owns the schema. No `CREATEROLE` | The migrations (`maku-broker migrate`) |
+| `rooms_broker` | The same, owning no database | `SELECT`, `INSERT` on `events`, `skill_pins`, `skill_pin_entries`, `skill_loads`, `skill_stop_actions`, `task_evidence`, `skill_rec_dismissals`, `skill_rec_passes`, `skill_rec_results` and `skill_rec_cards`; `SELECT`, `INSERT` and a column-level `UPDATE` on `rooms`; `SELECT`, `INSERT` and an `UPDATE` of `state` and `run_id` only on `queue`; `SELECT`, `INSERT`, `UPDATE` on `skill_stops`; on `approvals`, an `UPDATE` of the close columns only | The broker |
+| `rooms_retention` | The same, owning no database | `DELETE` on `events`, `queue`, `approvals`, `skill_pins`, `task_evidence` and `rooms`, and `SELECT` on their `room_id` and `rooms`'s expiry columns only, narrowed by row-level security to expired rooms; plus `SELECT (pass_id, at), DELETE` on `skill_rec_passes` past 90 days (cascading to `skill_rec_results` and `skill_rec_cards`) | The retention job |
 
-Each role's password is generated in the cluster by an External Secrets `Password` generator, never
-seeded by hand, through the `SQLInstance`'s `credentials.source: generated`. The
-broker's connection string arrives as the key `uri` of Secret `xplane-rooms-cnpg-role-rooms-broker`.
+Each role connects with its own DSN, from its own Secret (key `uri` by default): the chart's
+`broker.database.brokerSecret`, `ownerSecret` and `retentionSecret`. `maku db bootstrap` creates the
+three roles and the database on an external server with an admin DSN read from the environment,
+verifies the invariants below, and writes the three Secret manifests; `--rotate-passwords` rotates
+them. A platform that runs its own operator (CloudNativePG managed roles, generated passwords)
+provides the same three Secrets instead.
 
 ## The guarantees
 
@@ -129,13 +132,15 @@ A queued message's row:
 ```mermaid
 stateDiagram-v2
   [*] --> queued: Enqueue, with its message event
-  queued --> removed: its author or the driver
+  queued --> removed: its author or the driver, or an edit by its author
   queued --> promoted: the driver, as steering for the running run
   queued --> consumed: the next run's brief
   removed --> [*]
   promoted --> [*]
   consumed --> [*]
 ```
+
+An edit (`maku queue edit`, the `notes` tool's `edit`, or the room's dock) is one transaction: the new text is enqueued by the same author, `causedBy` the old note, and the old one moves to `removed` with `state_changed{queued_removed, ref, replacedBy}`. Only the author may edit; the driver may remove someone else's note, never rewrite it.
 
 ## Append
 
@@ -269,13 +274,20 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 
 ## Migrations with Atlas
 
+```mermaid
+flowchart LR
+  files["internal/store/migrations/*.sql<br/>embedded in maku-broker"] --> init["init container<br/>maku-broker migrate<br/>(rooms_owner DSN)"]
+  init -->|"applies in name order,<br/>records each file's SHA-256"| db[("rooms database")]
+  db --> broker["maku-broker serve<br/>(rooms_broker DSN)"]
+  broker -.->|"schema older than the binary"| refuse["refuses to start"]
+```
+
 | Item | Where |
 |---|---|
-| Migration files | `internal/store/migrations/<timestamp>_<name>.sql`, applied in name order |
-| Integrity file | `internal/store/migrations/atlas.sum` |
-| ConfigMap generator | `internal/store/migrations/kustomization.yaml` builds the ConfigMap `atlas-db-migrations`, the name the `SQLInstance` composition reads. Every migration file is listed there, with `atlas.sum` |
-| Applied by | The Atlas operator in the cluster, connected as `rooms_owner`, from the claim's `atlasSchema: {url, ref, path: internal/store/migrations}` |
-| `ref` | `main`, or a release tag `v*`. The composition resolves a `v*` ref as a tag and anything else as a branch; this repository deletes a branch on merge, so a branch ref 404s once its PR merges |
+| Migration files | `internal/store/migrations/<timestamp>_<name>.sql`, applied in name order; embedded in the broker image |
+| Integrity file | `internal/store/migrations/atlas.sum`, which `task check` validates offline |
+| Applied by | `maku-broker migrate`, the broker pod's `migrate` init container when `broker.database.ownerSecret` is set. It connects as `rooms_owner` and refuses a DSN for any other role. It records each file's SHA-256 in `room_broker_revisions` and refuses a database whose applied file changed, or that holds a version this binary does not ship |
+| Without `ownerSecret` | No init container: apply the migrations yourself (an Atlas operator reading `internal/store/migrations/kustomization.yaml`'s ConfigMap, for instance). The broker refuses a schema older than its binary |
 
 | Migration | Adds |
 |---|---|
@@ -287,9 +299,28 @@ and applies only if `UPDATE rooms … WHERE driver_epoch = $epoch` matches.
 | `20261005120000_approvals.sql` | The `approvals` table: a row is its `approval_requested` event and closes once, with its `approval_decided` (trigger `approvals_are_their_events`, deferred `approvals_decision_has_event`); the broker updates only the close columns |
 | `20261005130000_approval_indexes.sql` | The partial indexes `approvals_pending`, `events_decisions`, `events_decision_acks` and `events_tool_results`; `CONCURRENTLY`, outside a transaction |
 | `20261008120000_task_facts_index.sql` | The partial index `events_task_facts`: each room's latest `state_changed{kind: task}`, which the `Room` reconciler reads every pass; `CONCURRENTLY`, outside a transaction |
+| `20261023120000_webhooks.sql` | Webhook delivery state: each subscriber's cursor per room and whether it is disabled; written by the leader only, no event content |
+| `20261028120000_slack_links.sql` | The first self-serve chat links and their one-time codes, stored by SHA-256 only (copied into `chat_links` later) |
+| `20261105120000_approval_binding.sql` | A `forge.push` approval's durable binding: the branch the run may push to, never a commit |
+| `20261108120000_approval_grants.sql` | Saved approval grants (approval memory): `approval_grants`, the current state, and `approval_grant_events`, the insert-only audit |
+| `20261108130000_policy_promotions.sql` | The audit of each promotion request and each operator exception |
+| `20261112120000_intent_samples.sql` | Chat replies a channel opted in to store, with the classifier's label, deleted at `expires_at` |
+| `20261113120000_output_bundles.sql` | The git bundle a run's push carries (at most 8 MiB), beside the log, which records only its digest and size |
+| `20261113130000_approval_digest.sql` | Digest-bound approvals: a push touching a protected path waits for approval of its bundle's digest |
+| `20261113140000_drill_reports.sql` | Injection drill reports, once per id, written by the factory alone |
+| `20261120120000_github_links.sql` | The GitHub account link: the numeric GitHub id each human proved, never a token |
+| `20261121120000_handoffs.sql` | Stored handoff plans, held 24 hours and bound to the principal that asked |
+| `20261123120000_query_indexes.sql` | Partial indexes for output events, the last harness status, error and end, and the latest drill; `CONCURRENTLY`, outside a transaction |
+| `20261124120000_policy_promotion_pull_requests.sql` | A promotion's branch and pull request URL |
+| `20261125120000_handoff_starts.sql` | Web **New task** starts: which signed-in human the broker filed a handoff for, which the factory's intake checks |
+| `20261126120000_run_screenshots.sql` | Run screenshots, re-encoded, beside the log, which records only a `screenshot` event's metadata |
 | `20261129120000_chat_seam.sql` | Provider-agnostic chat tables (`chat_links`, `chat_link_codes`, `chat_threads`, `chat_replay_fence`), copying `slack_links` into `chat_links` (`provider = 'slack'`) while keeping `slack_links` and `slack_link_codes` for one release; grants and RLS for `rooms_broker` and `rooms_retention`. `events` remains strictly append-only (`SELECT, INSERT` for `rooms_broker`) |
 | `20261129130000_chat_threads_per_room.sql` | Re-keys `chat_threads` by `(provider, workspace_id, room_id)` with a plain index on `(provider, workspace_id, channel_id, thread_id)` so one thread hosts several rooms, and adds `end_message_id`, `done_mentioned` and `coordination` |
 | `20261130120000_amendment_index.sql` | The partial index `events_amendments` on `events (room_id, seq)` where `type = 'message' AND actor_kind = 'human' AND payload->>'kind' = 'task_amended'`; `CONCURRENTLY`, outside a transaction. `store.BriefSources` reads the newest amendments (up to 64, ≤ 2 KiB each, `delivery: none`, redacted) so `brief.Build` quotes them inside the untrusted-data fence of every subsequent run's brief, and `store.Prompters` reads the same messages so amenders are counted as prompters under four-eyes |
+| `20261202120000_lessons.sql` | Repository lessons, their versions and actions, append-only for the broker |
+| `20261202130000_handoff_starts_without_lessons.sql` | The start form's **without lessons** flag, carried to the factory's intake |
+| `20261210120000_lesson_votes.sql` | Distinct not-relevant votes per lesson and vote epoch; three suspend an active lesson |
+| `20261210130000_lesson_dormancy.sql` | Lets `rooms_retention` move an active lesson unused for 90 days to `dormant`, and nothing else |
 | `20261211120000_tool_results_hash_index.sql` | Replaces the partial index `events_tool_results` with `(room_id, run_id, md5(payload->>'callId')) WHERE type = 'tool_result'` (`DROP`/`CREATE INDEX CONCURRENTLY`, outside a transaction), bounding the index key below PostgreSQL v4 B-tree's 2,704-byte row maximum when model providers embed multi-kilobyte signatures in `callId`; `store.answeredSQL` matches on `md5(...)` first and rechecks exact equality on `payload->>'callId'` while keeping the full `callId` intact in `payload` |
 | `20261212120000_run_skills.sql` | Adds `skill_pins` (one row per run: repository, role, commit, outcome), `skill_pin_entries` (each skill offered or refused, with its SKILL.md text and file list) and `skill_loads` (each `skill_load` call and its outcome). The broker appends and reads; only `rooms_retention` deletes pins, with an expired room, and the entries and loads follow by cascade |
 | `20261215120000_skill_stops.sql` | Adds `skill_stops` (`repository`, `name`, `state` in `stopped`/`active`, `updated_at`) and append-only `skill_stop_actions` (`action`, `actor`, `reason` ≤ 500 bytes, required for `stop`, `at`), with RLS, deferred constraint trigger `skill_stop_has_action`, immutability triggers `skill_stop_actions_append_only` and `skill_stop_actions_no_truncate`, and adds `'stopped'` to `skill_pin_entries`'s `refusal` check constraint |
@@ -311,5 +342,6 @@ atlas migrate validate --dir file://internal/store/migrations
 Commit the new `atlas.sum` with the SQL. A migration that has run anywhere is never edited again:
 add a new file.
 
-The `GRANT`s name login roles that CNPG creates, not the migration (`rooms_owner` has no
-`CREATEROLE`). Until CNPG has created them the migration fails, and the Atlas operator retries.
+The `GRANT`s name login roles the migration does not create (`rooms_owner` has no `CREATEROLE`):
+`maku db bootstrap` or the database operator creates them first, or the migration fails and the init
+container is retried.

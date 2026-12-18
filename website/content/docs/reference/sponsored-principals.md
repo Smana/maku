@@ -1,7 +1,7 @@
 ---
 title: "Sponsored principals"
 weight: 70
-description: "Off by default: with no api.sponsored, POST /v1/tasks is 404 and the broker lists no runcreate. A machine starts factory work only as a sponsored principal: a machine client at."
+description: "A machine starts factory work only as a sponsored principal: a client-credentials client bound to a maintainer, with a day in dollars, a ceiling on every request and a list of repositories. Internal principals, RunLore's, may carry internal data."
 diataxis: reference
 ---
 
@@ -20,11 +20,19 @@ flowchart LR
   R --> L[("ledger: system:name's day")]
 ```
 
+What a sponsored principal may and may not do:
+
+| May | May not |
+|---|---|
+| Start tasks on its listed repositories through `run_create` on `/mcp`, or `POST /v1/tasks` | Steer, approve, decide, or call `POST /v1/runs` |
+| Read rooms of its repositories (a chat principal: public rooms only, unless private repositories are unlocked) | Choose the class, tier, template, auto-merge or egress of its task |
+| Speak for a linked chat user, once the factory resolved that user's current GitHub login | Exceed its `maxCostUSD` per request, its `dailyUSD` per day, or `maxOpenTasks` |
+
 `api.sponsored` is a list; each entry holds:
 
 | Key | Holds |
 |---|---|
-| `name` | A DNS label. The principal is `system:<name>`, the ledger key and `requestedBy`. Never `factory`, `runlore`, `scheduler`, `room-broker` or `policy`, nor a name in `api.systemPrincipals`; unique |
+| `name` | A DNS label. The principal is `system:<name>`, the ledger key and `requestedBy`. Never `factory`, `runlore`, `scheduler`, `room-broker`, `policy` or `upkeep`, nor a name in `api.systemPrincipals`; unique |
 | `clientIDFile` | The file holding the principal's client id, read at each use (the host's sync rewrites it when ids change). It must name a **machine (client-credentials) client**: every subject of that client becomes `system:<name>`, so a client with human subjects would admit them all as the principal. Unique across entries, and never the web UI's or `maku`'s client |
 | `sponsor` | A GitHub login, the maintainer accountable for the principal. It must be in `maintainers` of every repository in `repositories` |
 | `repositories` | The listed repositories the principal may use, spelled as listed; at least one |
@@ -90,8 +98,7 @@ principal only once its tasks have ended.
 
 **The issue.** With a `title`, the factory files the issue itself with the factory App (no label: the
 Task exists already), the body ending with a footer naming the sponsor and the principal;
-`spec.issueAuthor` is the sponsor. Without a `title` the Task has no issue, as a schedule's has
-none. Text from a machine goes through the hidden-character strip, the draft rules (with a title)
+`spec.issueAuthor` is the sponsor. Without a `title` the Task has no issue. Text from a machine goes through the hidden-character strip, the draft rules (with a title)
 and the redactor, and the Task's `spec.text` is `untrusted`.
 
 
@@ -109,7 +116,7 @@ An entry holds a sponsored principal's keys (`name`, `clientIDFile`, `sponsor`, 
 | Key | Holds |
 |---|---|
 | `minConfidence` | In (0, 1]: a finding below it is `202 below_threshold` |
-| `dailyTasks` | At least 1: tasks of the principal created this UTC day, any kind, so the retiring `/intake/runlore`'s count while both run |
+| `dailyTasks` | At least 1: tasks of the principal created this UTC day, any kind, so `/intake/runlore`'s tasks count too |
 | `verification` | Admits [`POST /v1/tasks/{task}/verification`]({{< relref "/docs/reference/api.md#post-v1taskstaskverification" >}}) for this principal |
 | `publishStarts` | Default false. `factory/publish` on the stub of this principal's `api` task also starts the fix, see [`factory/publish`](#internal-principals) |
 
