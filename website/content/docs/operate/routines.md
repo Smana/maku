@@ -76,13 +76,13 @@ spec:
       on:
         - runlore:
             alerts: ['^KubePodCrashLooping$', '^Flux.*NotReady$']   # 1..8 RE2 expressions
-            minConfidence: 0.7  # omitted: the factory's runlore.minConfidence
+            minConfidence: 0.7  # omitted: the intake's own bar
 ```
 
 | Trigger | Fires when | Worth knowing |
 |---|---|---|
 | `defaultBranchRed` | The named checks fail on `consecutive` distinct default-branch heads in a row | A red head the post-merge monitor already owns (a revert in progress) is skipped as `monitor_owns`, so a routine never races the revert breaker. The failing check's output reaches the run fenced as untrusted data |
-| `runlore` | A RunLore finding for the repository has an `alert_name` matching one expression, at or above `minConfidence` | Matching findings go to the routine instead of RunLore's default intake, so they get the routine's prompt, mode and budget. Needs the factory's `runlore:` intake configured. The finding reaches the run fenced as untrusted data |
+| `runlore` | A RunLore finding for the repository has an `alert_name` matching one expression, at or above `minConfidence` | Matching findings go to the routine instead of RunLore's default investigation, so they get the routine's prompt, mode and budget. Both intakes deliver: `POST /v1/tasks` from an internal principal that lists the repository (the reference path; `minConfidence` defaults to the principal's), and `/intake/runlore` on `runlore.repository` (`runlore.minConfidence`). A binding neither reaches loads with a config warning. The dedup key, caps and cooldown are the same whichever delivered it. The finding reaches the run fenced as untrusted data |
 
 `maku routine status owner/name <routine>` shows the binding's `on:` list and its last event
 firing. The run counter carries the cause: `maku_factory_routine_runs_total{trigger}` is `cron`,

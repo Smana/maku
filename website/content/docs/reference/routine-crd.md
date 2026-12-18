@@ -97,7 +97,7 @@ bound twice (in the `Repository` and in the UI's ConfigMap) with `DefinedTwice`.
 | Trigger | Fires when | Fields |
 |---|---|---|
 | `defaultBranchRed` | The named checks fail on that many distinct default-branch heads in a row | `checks[]` (up to 32; default the repository's `merge.verifyChecks`), `consecutive` (1–3, default 1) |
-| `runlore` | A [RunLore]({{< relref "/docs/concepts/runlore.md" >}}) finding's alert name matches one of the patterns | `alerts[]` (1–8 RE2 patterns, required), `minConfidence` (0–1; default the factory's `runlore.minConfidence`) |
+| `runlore` | A [RunLore]({{< relref "/docs/concepts/runlore.md" >}}) finding for the repository, through either intake, has an alert name matching one of the patterns | `alerts[]` (1–8 RE2 patterns, required), `minConfidence` (0–1; default the intake's own bar: the internal principal's `minConfidence` on `POST /v1/tasks`, `runlore.minConfidence` on `/intake/runlore`) |
 
 The task records what fired it in `spec.routine.trigger`: `cron`, `manual`, `default_branch_red` or
 `runlore`. Event-fired tasks keep the routine's caps, cooldown and breaker, and charge the same

@@ -183,6 +183,9 @@ type Server struct {
 	RoutineBindings RoutineBindingsStore
 	// RoutineTrigger starts manual upkeep routine tasks via the scheduler without an import cycle.
 	RoutineTrigger RoutineTrigger
+	// RunLoreRoutines routes an internal principal's finding to the repository's matching
+	// on: runlore routine before the default investigation (D15, R14); nil routes none.
+	RunLoreRoutines RunLoreRoutines
 	// ConfigKick notifies configsource.Source to resync after a UI routine binding write.
 	ConfigKick func()
 	// RoutinePrompts reads a repository's default branch for best-effort prompt checks on detail views.

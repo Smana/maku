@@ -80,12 +80,51 @@ func (s *Server) createInternalTask(cfg *config.Config, w http.ResponseWriter, r
 		out(http.StatusBadRequest, "max_cost_over_principal")
 	case config.MicroUSD(in.MaxCostUSD) > cfg.MaxTaskMicroUSD():
 		out(http.StatusBadRequest, "max_cost_over_class")
-	case (inc.Verdict != "action_required" && inc.Verdict != "action_suggested") || inc.Confidence < ip.MinConfidence:
+	case inc.Verdict != "action_required" && inc.Verdict != "action_suggested":
 		s.countIntake(ctx, "below_threshold")
 		reply(w, http.StatusAccepted, map[string]any{"accepted": false, "reason": "below_threshold"})
 	default:
+		if s.dispatchRunLoreRoutine(ctx, cfg, w, fail, ip, in) {
+			return
+		}
+		if inc.Confidence < ip.MinConfidence {
+			s.countIntake(ctx, "below_threshold")
+			reply(w, http.StatusAccepted, map[string]any{"accepted": false, "reason": "below_threshold"})
+			return
+		}
 		s.admitInternal(ctx, cfg, w, out, fail, ip, key, in)
 	}
+}
+
+// RunLoreRoutines routes a RunLore finding to a repository's on: runlore routine (D15); the
+// intake's scheduler implements it, the one implementation /intake/runlore calls too.
+type RunLoreRoutines interface {
+	DispatchRunLore(ctx context.Context, cfg *config.Config, repo string, f finding.Finding, defaultMinConfidence float64) (matched bool, code int, body any, err error)
+}
+
+// dispatchRunLoreRoutine offers an actionable finding to the repository's on: runlore routines
+// before the principal's confidence bar, as /intake/runlore does: a routine's own minConfidence
+// may be lower, and the principal's bar is the default. It reports whether it answered.
+func (s *Server) dispatchRunLoreRoutine(ctx context.Context, cfg *config.Config, w http.ResponseWriter,
+	fail func(string, error), ip *config.InternalPrincipal, in TaskRequest) bool {
+	if s.RunLoreRoutines == nil {
+		return false
+	}
+	inc := in.Incident
+	f := finding.Finding{Title: "RunLore: " + inc.Alert + " on " + inc.Resource, Verdict: inc.Verdict,
+		Confidence: inc.Confidence, AlertName: inc.Alert, ResourceRef: inc.Resource, Severity: inc.Severity,
+		Cluster: inc.Cluster, Text: in.Text}
+	matched, code, body, err := s.RunLoreRoutines.DispatchRunLore(ctx, cfg, in.Repository, f, ip.MinConfidence)
+	switch {
+	case err != nil:
+		fail("intake_failed", err)
+		return true
+	case !matched:
+		return false
+	}
+	s.countIntake(ctx, "routine")
+	reply(w, code, body)
+	return true
 }
 
 // admitInternal runs the gates that read the cluster, in R5's order, then creates the Task before

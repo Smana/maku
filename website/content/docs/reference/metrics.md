@@ -332,6 +332,6 @@ acceptance or artifact bytes. The parent's reason is the span's `agent.task.reas
 
 | Series | What it answers |
 |---|---|
-| `maku_factory_api_intake_total{principal, outcome}` | `POST /v1/tasks` requests by outcome: `admitted`, `duplicate`, or a refusal's code ([API]({{< relref "/docs/reference/api.md#post-v1tasks" >}})); `other` for anything else |
+| `maku_factory_api_intake_total{principal, outcome}` | `POST /v1/tasks` requests by outcome: `admitted`, `routine` (an `on: runlore` routine took the finding), `duplicate`, or a refusal's code ([API]({{< relref "/docs/reference/api.md#post-v1tasks" >}})); `other` for anything else |
 | `maku_factory_max_cost_usd_total{principal}` | The `max_cost` the intake admitted: what principals asked to be allowed, not what they spent (`maku_factory_charged_usd_total{principal="system:<name>"}`) |
 | `maku_factory_principal_sponsor_info{principal, sponsor}` | 1 per declared principal, naming the maintainer accountable for it |

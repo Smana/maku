@@ -37,16 +37,7 @@ import (
 const LabelSourceKey = findingfmt.LabelSourceKey
 
 // Finding is what FR-9's notify.templated template renders from RunLore's payload.
-type Finding struct {
-	Title       string  `json:"title"`
-	Verdict     string  `json:"verdict"`
-	Confidence  float64 `json:"confidence"`
-	AlertName   string  `json:"alert_name"`
-	ResourceRef string  `json:"resource_ref"`
-	Severity    string  `json:"severity"`
-	Cluster     string  `json:"cluster"`
-	Text        string  `json:"text"`
-}
+type Finding = findingfmt.Finding
 
 // RunLoreForge is the part of the forge the intake uses, as the factory App (issues:write is in
 // its scope).
@@ -176,7 +167,7 @@ func (h *RunLore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.RoutineDispatcher != nil {
-		matched, code, body, err := h.RoutineDispatcher.DispatchRunLore(r.Context(), cfg, cfg.RunLoreRepository(), f)
+		matched, code, body, err := h.RoutineDispatcher.DispatchRunLore(r.Context(), cfg, cfg.RunLoreRepository(), f, cfg.RunLore.MinConfidence)
 		if err != nil {
 			if h.Errors != nil {
 				h.Errors.IntakeError(fmetrics.WithRepository(r.Context(), cfg.RunLoreRepository()), "runlore")

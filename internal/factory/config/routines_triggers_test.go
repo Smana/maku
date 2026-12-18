@@ -239,3 +239,55 @@ func TestResolveRoutineOnTriggers(t *testing.T) {
 		})
 	}
 }
+
+// R14: an on: runlore binding fires only when a RunLore intake delivers the repository's findings:
+// /intake/runlore files on runlore.repository, POST /v1/tasks takes an internal principal's listed
+// repositories. A binding neither reaches loads, with a warning that names the fix.
+func TestRunLoreRoutineWarnings(t *testing.T) {
+	onRunLore := []RoutineTrigger{{RunLore: &RunLoreTrigger{Alerts: []string{`^A$`}}}}
+	repo := func(name string, bindings ...RoutineBinding) Repository {
+		return Repository{Name: name, Routines: bindings}
+	}
+	bound := RoutineBinding{Name: "alert-triage", Mode: RoutineModePropose, On: onRunLore}
+	disabled := RoutineBinding{Name: "alert-triage", Mode: RoutineModeDisabled, On: onRunLore}
+	cronOnly := RoutineBinding{Name: "kb-gaps", Mode: RoutineModePropose, Cron: "0 4 * * 1"}
+	principal := func(repos ...string) API {
+		return API{InternalPrincipals: []InternalPrincipal{{Sponsored: Sponsored{Name: "runlore", Repositories: repos}}}}
+	}
+	for _, tc := range []struct {
+		name string
+		cfg  Config
+		want []string
+	}{
+		{"an internal principal lists the repository", Config{API: principal("Smana/runlore-kb"),
+			Repositories: []Repository{repo("Smana/runlore-kb", bound)}}, nil},
+		{"the intake files on the repository", Config{RunLore: RunLore{Listen: ":8080", Repository: "Smana/runlore-kb"},
+			Repositories: []Repository{repo("Smana/maku"), repo("Smana/runlore-kb", bound)}}, nil},
+		{"no intake reaches the repository", Config{API: principal("Smana/maku"),
+			RunLore:      RunLore{Listen: ":8080", Repository: "Smana/maku"},
+			Repositories: []Repository{repo("Smana/maku"), repo("Smana/runlore-kb", bound)}},
+			[]string{"Smana/runlore-kb", "alert-triage", "api.internalPrincipals"}},
+		{"no RunLore at all", Config{Repositories: []Repository{repo("Smana/runlore-kb", bound)}},
+			[]string{"Smana/runlore-kb", "alert-triage"}},
+		{"a disabled binding warns nothing", Config{Repositories: []Repository{repo("Smana/runlore-kb", disabled)}}, nil},
+		{"a cron binding warns nothing", Config{Repositories: []Repository{repo("Smana/runlore-kb", cronOnly)}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.cfg.runLoreRoutineWarnings()
+			if len(tc.want) == 0 {
+				if len(got) != 0 {
+					t.Fatalf("warnings %q, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("warnings %q, want one", got)
+			}
+			for _, sub := range tc.want {
+				if !strings.Contains(got[0], sub) {
+					t.Errorf("warning %q lacks %q", got[0], sub)
+				}
+			}
+		})
+	}
+}

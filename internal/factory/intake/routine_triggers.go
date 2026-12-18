@@ -59,9 +59,10 @@ type routineEventStateStore interface {
 }
 
 // RunLoreRoutineDispatcher routes incoming RunLore findings to matching routine bindings before
-// the default RunLore intake path runs (D15).
+// the default RunLore intake path runs (D15). Both intakes call the one implementation,
+// (*Scheduler).DispatchRunLore; defaultMinConfidence is the calling intake's own bar.
 type RunLoreRoutineDispatcher interface {
-	DispatchRunLore(ctx context.Context, cfg *config.Config, repo string, f Finding) (matched bool, code int, body any, err error)
+	DispatchRunLore(ctx context.Context, cfg *config.Config, repo string, f Finding, defaultMinConfidence float64) (matched bool, code int, body any, err error)
 }
 
 func (s *Scheduler) getDefaultBranchRedState(ctx context.Context, repo, routine string, st *upkeep.RoutineState, haveState bool) upkeep.DefaultBranchRedState {
@@ -550,9 +551,13 @@ func renderRunLoreRoutineText(basePrompt, findingText, nonce string, maxBytes in
 	return head + clean + foot
 }
 
-// DispatchRunLore routes a RunLore finding to the first matching routine binding in repo (D15).
-// When no binding matches, it returns matched=false so the default RunLore intake path runs.
-func (s *Scheduler) DispatchRunLore(ctx context.Context, cfg *config.Config, repo string, f Finding) (matched bool, code int, body any, err error) {
+// DispatchRunLore routes a RunLore finding to the first matching routine binding in repo (D15):
+// an alert expression matches and the confidence is at least the trigger's minConfidence, else
+// defaultMinConfidence, the bar of the intake the finding came through (runlore.minConfidence for
+// /intake/runlore, the internal principal's minConfidence for POST /v1/tasks). The dedup key,
+// caps, cooldown and budget do not depend on the intake. When no binding matches, it returns
+// matched=false so the caller's default path runs.
+func (s *Scheduler) DispatchRunLore(ctx context.Context, cfg *config.Config, repo string, f Finding, defaultMinConfidence float64) (matched bool, code int, body any, err error) {
 	rc := cfg.RepositoryFor(repo)
 	if rc == nil {
 		return false, 0, nil, nil
@@ -567,7 +572,7 @@ func (s *Scheduler) DispatchRunLore(ctx context.Context, cfg *config.Config, rep
 		if !ok {
 			continue
 		}
-		if matchesRunLoreTrigger(rr.On, f.AlertName, f.Confidence, cfg.RunLore.MinConfidence) {
+		if matchesRunLoreTrigger(rr.On, f.AlertName, f.Confidence, defaultMinConfidence) {
 			cp := rr
 			target = &cp
 			break

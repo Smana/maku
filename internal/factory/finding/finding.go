@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package finding holds what the two RunLore intakes (the retiring /intake/runlore and POST
-// /v1/tasks for an internal principal) must write the same way while both exist: the task text,
-// the public stub issue and the label charset that keeps attacker-influenced identifiers inert.
+// /v1/tasks for an internal principal) must read and write the same way while both exist: the
+// finding, the task text, the public stub issue and the label charset that keeps
+// attacker-influenced identifiers inert.
 package finding
 
 import (
@@ -15,6 +16,20 @@ import (
 // (§1): tasks of one key share the label, so a replay finds the open one and a new generation
 // starts after the last task ends.
 const LabelSourceKey = "agents.ogenki.io/source-key"
+
+// Finding is one RunLore finding as both intakes read it: /intake/runlore decodes it from FR-9's
+// notify.templated payload, POST /v1/tasks builds it from an internal principal's incident. The
+// routine dispatcher matches either the same way (D15).
+type Finding struct {
+	Title       string  `json:"title"`
+	Verdict     string  `json:"verdict"`
+	Confidence  float64 `json:"confidence"`
+	AlertName   string  `json:"alert_name"`
+	ResourceRef string  `json:"resource_ref"`
+	Severity    string  `json:"severity"`
+	Cluster     string  `json:"cluster"`
+	Text        string  `json:"text"`
+}
 
 // labelUnsafe is every character outside the label charset ([A-Za-z0-9_.:/-]).
 var labelUnsafe = regexp.MustCompile(`[^A-Za-z0-9_.:/-]`)
