@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { briefPurpose, ChatView, liveTail, reveal, swatchClass } from "../src/chat";
+import { briefPurpose, ChatView, lastVisibleSeq, liveTail, reveal, swatchClass } from "../src/chat";
 import type { RoomEvent } from "../src/conn";
 
 const ev = (seq: number, type: string, payload: unknown, actor: { kind: string; id: string; role?: string } = { kind: "agent", id: "agent:ikely2yk", role: "implementer" }): RoomEvent => ({
@@ -668,6 +668,22 @@ describe("ChatView skill lines", () => {
 // now and for how long; static and quiet once the room is; gone with the run. Hidden from assistive
 // tech: the Now band's button and the status twin already say it, and a line that changes on every
 // event would read out the shell.
+// lastVisibleSeq: the seq of the row a reader sees last in the transcript; a row inside a folded
+// step or a hidden one does not count, and a row's own parts count as the row.
+describe("lastVisibleSeq", () => {
+  const chat = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; return d; };
+  const group = (open: boolean, after = "") => chat(`<div class="msg" data-seq="8">hi</div>
+    <details class="step"${open ? " open" : ""}><summary>Running 1 command</summary>
+      <details class="tool" data-seq="9"><summary>$ go test</summary><div data-seq="11">approved</div></details></details>${after}`);
+  it.each([
+    ["the open step's running call", group(true), 9],
+    ["a folded step: the row before it", group(false), 8],
+    ["a row after the step", group(true, `<div class="msg" data-seq="12">later</div>`), 12],
+    ["a hidden row after it does not count", group(true, `<div class="msg" data-seq="12" hidden>later</div>`), 9],
+    ["an empty transcript", chat(""), undefined],
+  ])("%s", (_, c, want) => expect(lastVisibleSeq(c)).toBe(want));
+});
+
 describe("liveTail", () => {
   const t0 = Date.parse("2026-12-18T10:00:00Z");
   const call = { seq: 9, text: "terminal grep -n Plugin sdk.go", status: "running" as const, ts: "2026-12-18T09:59:48Z", by: "implementer" };
@@ -705,6 +721,23 @@ describe("liveTail", () => {
     expect(tail.el.querySelector("code")).toBe(code);
     tail.update({ latest: { ...call, seq: 10, text: "terminal go test ./...", ts: "2026-12-18T10:00:00Z" }, running: true, pulse: { on: true }, now: t0 + 1000 });
     expect(tail.el.textContent).toBe("implementer · running terminal go test ./... · 1 s");
+  });
+  // The running step already shows its spinner as the transcript's last row: the tail would say it
+  // twice. Folded, or with rows after it, the tail says it again at the end.
+  it("steps aside while the running call's own row ends the transcript", () => {
+    const tail = liveTail();
+    let last: number | undefined = 9;
+    const at = (shown: number | undefined) => { last = shown; tail.update({ latest: call, running: true, pulse: { on: true }, now: t0, lastSeq: () => last }); };
+    at(9);
+    expect(tail.el.hidden).toBe(true);
+    at(10);
+    expect(tail.el.hidden).toBe(false);
+    expect(tail.el.textContent).toBe("implementer · running terminal grep -n Plugin sdk.go · 12 s");
+    at(undefined);
+    expect(tail.el.hidden).toBe(false);
+    at(9);
+    tail.update({ latest: { ...said, call: { ...call, status: "ok" } }, running: true, pulse: { on: true }, now: t0, lastSeq: () => 9 });
+    expect(tail.el.hidden).toBe(false); // no call runs: "working" is the tail's own
   });
   it("puts the agent's command in as text", () => {
     const tail = liveTail();

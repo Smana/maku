@@ -971,14 +971,41 @@ export class ChatView {
 }
 
 // TailIn is what the live tail reads: the room's latest activity (RoomState.latest), whether an
-// agent is present, the pulse (liveness.ts) and the clock.
-export interface TailIn { latest?: Latest; running: boolean; pulse: Pulse; now: number }
+// agent is present, the pulse (liveness.ts), the clock, and the seq of the transcript's last
+// visible row (lastVisibleSeq), read only while a call runs.
+export interface TailIn { latest?: Latest; running: boolean; pulse: Pulse; now: number; lastSeq?: () => number | undefined }
+
+// lastVisibleSeq is the seq of the row a reader sees last in the transcript: a row inside a folded
+// step or under [hidden] does not count, and a part of a row (a decision inside a call's row)
+// counts as its row.
+export function lastVisibleSeq(chat: HTMLElement): number | undefined {
+  const rows = chat.querySelectorAll<HTMLElement>("[data-seq]");
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!shownIn(chat, rows[i])) continue;
+    let row = rows[i];
+    for (let up = row.parentElement; up && up !== chat; up = up.parentElement) if (up.dataset.seq) row = up;
+    return Number(row.dataset.seq);
+  }
+  return undefined;
+}
+
+// shownIn says whether r shows inside root: no [hidden] ancestor, and no folded details it sits in
+// below the summary.
+function shownIn(root: HTMLElement, r: HTMLElement): boolean {
+  let child: HTMLElement = r;
+  for (let up = r.parentElement; up && up !== root; child = up, up = up.parentElement) {
+    if (r.hidden || up.hidden) return false;
+    if (up instanceof HTMLDetailsElement && !up.open && child.tagName !== "SUMMARY") return false;
+  }
+  return !r.hidden;
+}
 
 // liveTail is the transcript's last line while an agent runs: "implementer · running <call> · 12 s"
 // beside the spinner, replaced as events arrive, emptied when the run stops. A quiet run's line says
 // "quiet for N min" and stands still; the spinner turns only while the pulse is on (app.css). It is
 // aria-hidden: the Now band's button and the status twin already say what runs, and a line that
-// changed on every event would read the shell aloud.
+// changed on every event would read the shell aloud. It steps aside while the running call's own
+// row, spinner and all, is the transcript's last visible row: it would say the same line twice.
 export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
   const root = el("div", "live-tail");
   root.setAttribute("aria-hidden", "true");
@@ -991,6 +1018,7 @@ export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
       if (root.dataset.pulse !== beat) root.dataset.pulse = beat;
       const l = i.latest;
       if (!i.running || !l) {
+        root.hidden = false;
         if (key) root.replaceChildren();
         key = "";
         return;
@@ -1001,6 +1029,8 @@ export function liveTail(): { el: HTMLElement; update(i: TailIn): void } {
       const runs = !quiet && call?.status === "running";
       const at = Math.max(Date.parse(l.ts) || 0, Date.parse(call?.ts ?? "") || 0);
       const since = quiet ? `quiet for ${span(i.pulse.quietMs!)}` : span(i.now - at);
+      const twin = runs && i.lastSeq?.() === call!.seq;
+      if (root.hidden !== twin) root.hidden = twin;
       const k = JSON.stringify([who, quiet, runs, runs ? call!.seq : 0, runs ? call!.text : ""]);
       if (k !== key) {
         age = el("span", "live-tail-age", since);
