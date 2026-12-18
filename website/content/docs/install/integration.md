@@ -1,17 +1,18 @@
 ---
 title: "Integration"
 weight: 90
-description: "This repository ships seven images (maku-broker, maku-bridge, maku-factory, maku-harness, maku-opencode, maku-run-controller, maku-slack), the charts under charts/."
+description: "What the maku repository ships (nine images, six charts, the CLI, eight CRDs and the migrations), how cloud-native-ref and crossplane-configuration consume it, and how external agents and RunLore plug in."
 diataxis: how-to
 aliases:
   - /docs/integration/
 ---
 
-This repository ships seven images (`maku-broker`, `maku-bridge`, `maku-factory`, `maku-harness`,
-`maku-opencode`, `maku-run-controller`, `maku-slack`), the charts under [`charts/`](https://github.com/Smana/maku/tree/main/charts) (`agent-factory`, the umbrella;
+This repository ships nine images (`maku-broker`, `maku-bridge`, `maku-factory`, `maku-harness`,
+`maku-opencode`, `maku-browser`, `maku-run-controller`, `maku-slack` and `maku-skillspector`, the
+skill scanner), the charts under [`charts/`](https://github.com/Smana/maku/tree/main/charts) (`agent-factory`, the umbrella;
 `agent-factory-crds`; `maku`; `maku-factory`; `maku-gateway`; `maku-slack`), the `maku` CLI, the
 CRDs the `agent-factory-crds` chart installs (`Room`, `AgentRun`, `Task`, `Factory`, `Repository`,
-`MergePolicy`) and the log's migrations.
+`MergePolicy`, `Routine`, `Project`) and the log's migrations.
 [cloud-native-ref](https://github.com/Smana/cloud-native-ref) deploys the broker, the factory chart,
 the databases, the CRDs and the policies; [crossplane-configuration](https://github.com/Smana/crossplane-configuration)
 adds the bridge to every `AgentRun` that names a room. Each consumer pins a build by digest: a

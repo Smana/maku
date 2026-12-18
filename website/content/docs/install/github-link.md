@@ -12,8 +12,7 @@ Each human links their GitHub account to their rooms account once, in the broker
 OAuth web flow. The broker stores the numeric GitHub id GitHub proved, never a token. Rooms, the
 factory and the Slack App resolve that id to the current login at each use, through the factory
 App, so a renamed account keeps working. The link is the only identity source: `human.access` in
-the broker and `api.access` in the factory need it. It replaced the identity provider's GitHub link and
-the reader that read it, now removed ([upgrading]({{< relref "/docs/operate/upgrading.md#the-zitadel-reader" >}})).
+the broker and `api.access` in the factory need it, whatever the OIDC issuer.
 
 ## Turning it on
 

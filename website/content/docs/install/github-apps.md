@@ -9,9 +9,9 @@ aliases:
 
 A production factory talks to GitHub through two GitHub Apps, and optionally a third and a fourth.
 Each App's permissions are data in `internal/githubapps`. The tables below are generated from that
-data, and a test fails when they drift. Rollout step 7 adds `maku install`, which creates the Apps
-from the same data through GitHub's manifest flow. Until then, create them by hand with the
-permissions below.
+data, and a test fails when they drift. `maku install --print` creates the two required Apps from
+the same data through GitHub's manifest flow (answer yes to `apps.create`); to create them by hand,
+grant the permissions below.
 
 | App | Writes | Its key goes in | Required |
 |---|---|---|---|
@@ -129,13 +129,36 @@ checks for **Find more** (and planner file-existence checks when `human.intake.p
 enabling issue filing, room-access reads or verdict posting unless `ROOMS_GITHUB_APP_DIR` is also
 set ([Skill recommendations, the scan and trusted sources]({{< relref "/docs/operate/skills.md" >}})).
 
-**Webhook events:** none. The factory polls issues and pull requests (`poll.issues`, `poll.tasks`;
+## Private repositories: read-only tokens {#private-repositories}
+
+The broker reads private repositories without ever holding a write token for them. For the
+planner's path checks and **Find more**'s visibility reads, it mints a short-lived installation
+token from the factory App's key scoped to **`contents: read` only** (plus GitHub's implicit
+`metadata: read`), one per repository, and never reuses the `pull_requests: write` token it posts
+with. The factory App's own set already holds `contents: read`, so nothing new is granted.
+
+To plan and file into a private repository:
+
+1. Acknowledge it: `spec.privateCode.acknowledged: true` on its `Repository`
+   ([private code]({{< relref "/docs/install/_index.md#private-code" >}})).
+2. Give the planner a governed route for non-public code, `human.intake.plan.internal.enabled: true`.
+   With `maku.broker.modelGateway.service` set, the chart fills its `url` and `apiKeyFile` with the
+   gateway's `planner-internal` client, which runs only on a provider whose `dataClasses` include
+   `internal` ([the planner and the classifier]({{< relref "/docs/install/gateway.md#the-planner-and-the-classifier" >}})).
+   **Find more** takes the same block under `human.skillRecommendations.internal`.
+
+Without the internal route, a plan whose candidates include a private repository is refused before
+any model call.
+
+## Webhooks: none
+
+The factory polls issues and pull requests (`poll.issues`, `poll.tasks`;
 [Triggers]({{< relref "/docs/concepts/factory.md#triggers" >}})), so neither App needs a webhook URL or subscribes to events.
 
 ## The optional merger App
 
 `apps.merger.mode: separate` keeps a third App for the merge-side calls: checks, arming, merges
-and reverts. The default, `factory` (since v4 step 8), folds those calls into the factory App. Its required set, with every option on:
+and reverts. The default, `factory`, folds those calls into the factory App. Its required set, with every option on:
 
 <!-- apps:merger:begin -->
 | Permission | Access |
@@ -162,7 +185,7 @@ gate]({{< relref "/docs/concepts/factory.md#branch-protection-for-the-merge-gate
 
 ## policy-bot, an optional fourth App
 
-policy-bot is an optional integration, off by default since v4 step 8. With `merge.policyBot` and
+policy-bot is an optional integration, off by default. With `merge.policyBot` and
 `merge.gateStatus` unset (or `false` and `true`), branch protection requires `maku/merge-gate`, and each class's
 `conditions.deny.protectedFiles` holds the gate paths that `.policy.yml` held. A repository that
 keeps policy-bot sets `merge.policyBot: true`, installs it as its own App, and names it in

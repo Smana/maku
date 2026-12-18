@@ -15,8 +15,8 @@ Your gateway or Ingress terminates TLS: the chart never issues a certificate.
 
 | Surface | Callers | Must be public | Path |
 |---|---|---|---|
-| `web` | people's browsers, `maku`, the `maku mcp` server | no: a private gateway (a VPN, a tailnet) is enough | everything on its hosts: the rooms UI, `/api`, `/v1/ws`, `/mcp`, `/.well-known/maku`, `/link/*` |
-| `slack` | Slack's servers | yes | `POST /slack/events` only |
+| `web` | people's browsers, `maku`, the `maku mcp` relay, coding agents on the direct MCP connection | no: a private gateway (a VPN, a tailnet) is enough | everything on its hosts: the rooms UI, `/api`, `/v1/ws`, `/mcp`, `/.well-known/maku`, `/link/*` |
+| `slack` | Slack's servers, only with `transport: events` | yes, under `events`; under `socket` (the default) there is no Slack route at all | `POST /slack/events` only |
 | the factory | no one outside the cluster | no: never exposed | the factory polls GitHub, so GitHub needs no webhook path. Its run API (`:8082`) is the broker's, its intake (`:8080`) is in-cluster |
 
 GitHub's account-link callback (`/link/github/callback`) is a browser redirect, not a call from
@@ -24,11 +24,14 @@ GitHub, so it rides the web host, which may stay private.
 
 ```mermaid
 flowchart LR
-  B[browser, maku] -->|https| G[your Gateway or Ingress]
-  S[Slack] -->|https POST /slack/events| G2[your public Gateway or Ingress]
-  G -->|http, identity headers removed| P[rooms-web-proxy<br/>oauth2-proxy]
-  P -->|http, identity headers set| R[room-broker :8080]
-  G2 -->|http| A[factory-slack-app :8080]
+  B["browser, maku CLI"] -->|https| G["your Gateway or Ingress"]
+  C["coding agent<br/>(direct MCP)"] -->|"https /mcp + OAuth metadata"| G
+  S["Slack<br/>(transport: events)"] -->|"https POST /slack/events"| G2["your public Gateway or Ingress"]
+  G -->|"http, identity headers removed"| P["rooms-web-proxy<br/>oauth2-proxy"]
+  G -->|"http, direct MCP paths only"| R
+  P -->|"http, identity headers set"| R["room-broker :8080"]
+  G2 -->|http| A["factory-slack-app :8080"]
+  A2["factory-slack-app<br/>(transport: socket)"] -.->|"outbound WebSocket, no route"| S2["Slack"]
 ```
 
 Each hop inside the cluster is plain HTTP, inside the default-deny policies.
@@ -62,7 +65,7 @@ expose:
     annotations: {}          # every surface's, e.g. cert-manager.io/cluster-issuer
   web:
     hostnames: [rooms.example.com]
-  slack:                     # rendered only with slack.enabled
+  slack:                     # rendered only with Slack on, transport events
     hostnames: [factory-slack.example.com]
     parentRefs: [{name: public, namespace: infra, sectionName: factory-slack}]
   networkPolicy:
@@ -195,8 +198,10 @@ expose:
     parentRefs: [{name: public, namespace: infra}]
   networkPolicy:
     from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
-slack:
-  enabled: true
+global:
+  slack:
+    enabled: true
+    transport: events        # socket, the default, needs no route at all
 ```
 
 People then reach the web through a port-forward, or through a front door of their own.

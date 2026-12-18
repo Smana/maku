@@ -7,7 +7,7 @@ aliases:
   - /docs/gateway/
 ---
 
-Agent Factory reaches every model through one gateway: [agentgateway](https://agentgateway.dev) v1.6
+Agent Factory reaches every model through one gateway: [agentgateway](https://agentgateway.dev) v1.8.1
 ([ADR-0053]({{< relref "/docs/decisions/0053-agent-router-on-agentgateway.md" >}})),
 configured by the `maku-gateway` chart. Runs, the planner, the Slack intent classifier and the Find more
 skill recommender each call it with their own projected ServiceAccount token. The gateway checks the token, then calls the provider
@@ -22,7 +22,7 @@ flowchart LR
     L["listener: verify the token (issuer, exp, sub, class)"] --> RT["route: require the alias's audience"]
     RT --> BE["backend: model forced to the alias, preset fields, key from a Secret or Workload Identity"]
   end
-  BE --> P["provider (Z.ai, Anthropic, Gemini, Vertex AI, Kimi, Mistral, OpenAI, custom)"]
+  BE --> P["provider (Z.ai, Anthropic, OpenAI, Gemini, Vertex AI, DeepSeek, Kimi, Mistral, custom)"]
   C["agentgateway controller"] -.->|"xDS, the JWKS"| GW
 ```
 
@@ -31,6 +31,7 @@ flowchart LR
 - [The seam](#the-seam)
 - [Values](#values)
 - [Presets](#presets)
+- [Provider aliases](#provider-aliases)
 - [Identity](#identity)
 - [Runs through the gateway](#runs-through-the-gateway)
 - [Metering the runs](#metering-the-runs)
@@ -175,21 +176,62 @@ sets it (<why>); use preset custom to own it`. No value can rewrite `model`: eac
 | `openai` | native OpenAI | nothing | no |
 | `anthropic` | native Anthropic: Chat Completions in, Messages out | nothing | no |
 | `zai` | `api.z.ai`, `/api/paas/v4/chat/completions` | nothing | `glm-5.3` |
-| `mistral` | `api.mistral.ai`, `/v1/chat/completions` | `reasoning_effort: "none"`: agentgateway 1.6 and 1.7 cannot parse the list `content` Mistral's reasoning answers with (a 502) | no |
+| `mistral` | `api.mistral.ai`, `/v1/chat/completions` | `reasoning_effort: "none"`: agentgateway cannot parse the list `content` Mistral's reasoning answers with (a 502) | no |
 | `moonshot` | `api.kimi.ai`, `/coding/v1/chat/completions` (the Kimi Code plan's host) | `temperature: 1` and no `top_p`: K3.1 Pro fixes both | every model: `reasoning_content` spends `max_tokens` first |
 | `gemini` | `generativelanguage.googleapis.com`, `/v1beta/openai/chat/completions` (the Gemini API, an AI Studio key) | nothing | every model: Gemini 4 cannot stop thinking |
 | `deepseek` | `api.deepseek.com`, `/chat/completions` | nothing | every model: `deepseek-flash` and `deepseek-v4-pro` think by default |
-| `vertex` | native Vertex AI: `projectId` and `region`, no key ([Gemini on Vertex AI](#gemini-on-vertex-ai)) | `thinking_config` from `reasoning_effort`: agentgateway 1.6 sends Gemini 4 a `thinkingBudget`, which it refuses with a 400 | every model |
+| `vertex` | native Vertex AI: `projectId` and `region`, no key ([Gemini on Vertex AI](#gemini-on-vertex-ai)) | `thinking_config` from `reasoning_effort`: agentgateway would otherwise send Gemini 4 a `thinkingBudget`, which it refuses with a 400 | every model |
 | `custom` | your `host`, `port`, `path`, `tls` | only yours | no |
 
 A classifier mapped to a model that always reasons fails the render: its 64 tokens would be spent
 reasoning, and its reply would be empty. The planner may run on one, beside its `reasoningEffort: low`.
 Whether K3.1 Pro refuses `temperature: 0` or ignores it is unverified; the preset sets 1 either way.
 
+## Provider aliases
+
+A run names its model by **alias**, never by a provider's model id: the alias is both its gateway
+path (`/m/<alias>/v1`) and its token's audience. Two kinds exist, and both lists are closed (the
+`AgentRun` CRD and the chart's schema refuse any other name):
+
+| Alias | Kind | Data | Tier | Model the factory meters it as |
+|---|---|---|---|---|
+| `agent-default`, `tier-light`, `tier-standard`, `tier-frontier` | logical | public and internal | its own | whatever you map it to |
+| `kimi-frontier` | provider | public only | frontier | `k3.1-pro` (`moonshot`) |
+| `mistral-standard`, `mistral-light` | provider | public only | standard, light | `mistral-medium-2604`, `mistral-small-2603` (`mistral`) |
+| `gemini-standard`, `gemini-light` | provider | public only | standard, light | `gemini-4-neon`, `gemini-4-hydrogen` (`vertex`) |
+| `deepseek-standard`, `deepseek-light` | provider | public only | standard, light | `deepseek-v4-pro`, `deepseek-flash` (`deepseek`) |
+
+A provider alias processes data on that provider's terms (DeepSeek and Moonshot in China, Mistral in
+the EU, Gemini on Google's), so only a **public** task is given one: an `internal` run that names one
+is refused by the CRD. Use them in `loops.<class>.models`, workflow models, a judge, or a maintainer's
+`model:<alias>` issue label. Map each alias you serve to its provider:
+
+```yaml
+maku-gateway:
+  providers:
+    deepseek: {preset: deepseek, existingSecret: deepseek-api-key}
+  aliases:
+    public:
+      deepseek-standard: {provider: deepseek, model: deepseek-v4-pro}
+      deepseek-light: {provider: deepseek, model: deepseek-flash}
+maku:
+  runController:
+    model:
+      gateway:
+        aliases: {public: [tier-light, tier-frontier, deepseek-standard, deepseek-light]}
+        prices:
+          deepseek-standard: {input: "<usd>", output: "<usd>"}   # per million tokens, your contract's rates
+```
+
+Keep the served model equal to the one in the table: the meter prices a provider alias by that
+model, so a backend pinned to another model is priced wrong. The OpenCode harness cannot run a
+`vertex` alias (Vertex refuses its tool schemas), so a task resolved to OpenCode on one runs on
+OpenHands.
+
 ### Gemini on Vertex AI
 
 The `vertex` preset calls Gemini with the proxy's own Google identity, so no key exists in a Secret,
-in OpenBao or in a pod. Probe P7 established how agentgateway 1.6 does it:
+in OpenBao or in a pod. The gateway probe established how agentgateway does it:
 
 | Fact | What the probe saw |
 |---|---|
@@ -229,7 +271,7 @@ ADC format for Workload Identity Federation) from a ConfigMap you create, mounte
 holds no secret: a pool provider's name, the subject token type and where the subject token comes
 from. The network policy then opens `sts.googleapis.com:443` instead of the metadata server.
 
-On EKS, one gap: agentgateway 1.6's Google client (`google-cloud-auth` 1.16) reads AWS credentials
+On EKS, one gap: agentgateway's Google client (`google-cloud-auth`) reads AWS credentials
 for an `aws1` source only from `AWS_ACCESS_KEY_ID` and friends or from an IMDS-shaped `url`, never
 from EKS Pod Identity. A sidecar that serves the Pod Identity session on loopback in IMDS's shape
 closes it; set `credential_source.url` to the sidecar and `AWS_REGION` in `proxy.env`:
@@ -251,7 +293,7 @@ none or a large one. The classifier refuses Gemini for the same reason.
 
 The `gemini` preset is the Gemini API's OpenAI-compatible endpoint. There the signature rides in
 `tool_calls[].extra_content.google.thought_signature`: the gateway passes it both ways, and a caller
-that drops `extra_content` gets a 400 on its second tool turn (P7).
+that drops `extra_content` gets a 400 on its second tool turn.
 
 ## Identity
 
@@ -330,17 +372,21 @@ In `gateway` mode, for each run:
 - **A run its listener does not serve is refused before its pod exists.** `model.gateway.aliases.<class>`
   lists what each listener serves, and must equal `maku-gateway.aliases.<class>`'s keys. A run
   whose `spec.model` or judge alias is missing is refused with `spec.model <alias> is not served on the
-  <class> listener`. An `internal` run needs `aliases.internal`. The run controller refused every internal run before this mode.
+  <class> listener`. An `internal` run needs `aliases.internal`.
 
 The values, under `maku.runController.model`:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `mode` | `secret` | `secret` or `gateway` |
+| `mode` | `gateway` | `gateway`, or `secret` (demo only) |
 | `gateway.service`, `gateway.namespace` | `""` | the gateway's Service. Empty means `model-gateway` in the release namespace, the umbrella's `maku-gateway` |
 | `gateway.ports` | `{public: 8080, internal: 8081}` | the listeners, which must equal `maku-gateway.listeners` |
+| `gateway.podLabels` | `{}` | the gateway's pods in each run's policy; empty selects `gateway.networking.k8s.io/gateway-name: <service>` |
 | `gateway.audiencePrefix` | `maku-gateway` | must equal `maku-gateway.audiencePrefix` |
 | `gateway.aliases` | `{public: [], internal: []}` | the aliases each listener serves. `public` is required in `gateway` mode |
+| `gateway.vision` | `{public: [], internal: []}` | the served aliases whose model accepts images: a [screenshots]({{< relref "/docs/use/repositories/browser-verification.md" >}}) run on one sends its screenshots to the model |
+| `gateway.lightAlias` | `""` (`tier-light`) | the light jobs' alias; every non-empty listener must serve it |
+| `gateway.prices` | `{}` | `<alias>: {input, output, cacheRead}` in USD per million tokens, as strings; each a served alias |
 
 In `gateway` mode, the run-pod policy holds every projected token's audience to `room-broker`, `room-tools`,
 `<prefix>.public.` or `<prefix>.internal.`. It also refuses a pod that reads `modelSecret` in any way:
@@ -349,9 +395,8 @@ The preflight's token is bound to the controller's own pod. The umbrella fails t
 `model.gateway.service` (an external gateway, as on cloud-native-ref), or when the ports, the prefix or
 the aliases disagree with `maku-gateway`'s.
 
-**The demo runs through the gateway.** Since v0.48.0, `values-demo.yaml` turns on the controller,
-`maku-gateway` (`source: apiserver`) and `model.mode: gateway`; `values-demo-gateway.yaml`, which
-layered them before, is gone. Its one `custom` provider, `demo`,
+**The demo runs through the gateway.** `values-demo.yaml` turns on the controller,
+`maku-gateway` (`source: apiserver`) and `model.mode: gateway`. Its one `custom` provider, `demo`,
 reads its key from the Secret `demo-model`, which the umbrella renders in the release namespace
 from `demo.model.apiKey`. Set the provider's `host` and each alias's `model` in the gateway values.
 `demo.model.baseURL`, `name` and `judgeName` are refused there, since nothing would read them. No
@@ -366,7 +411,7 @@ matches. Set `maku-factory.config.runs.gatewayIdentity: true` to say so. The fac
 - prices the runs from `meter.query`, which reads agentgateway's own series, cache types included
   (`input_cache_read`, `input_cache_write`), with no relabel ([the query]({{< relref "/docs/reference/budgets.md" >}}));
 - reads the gateway's 429s from `meter.throttle.promQuery`, PromQL on the same `meter.url`, or from
-  VictoriaLogs as before;
+  VictoriaLogs;
 - accepts `loops.<class>.models`, a provider alias per role and tier, which becomes the run's
   `spec.model` and so its path and audience;
 - accepts `loops.<class>.split` with a meter, since a family's cap is in USD.
@@ -544,7 +589,7 @@ not become telemetry.
   - the presets on the wire;
   - the metrics labels;
   - the Gateway API floor (v1.2.1, one HTTPRoute per alias);
-  - P7, the `gemini` and `vertex` presets against a fake Gemini that enforces thought signatures, with
+  - the `gemini` and `vertex` presets against a fake Gemini that enforces thought signatures, with
     a fake metadata server: the facts in [Gemini on Vertex AI](#gemini-on-vertex-ai).
 - `task chart:gateway:k3d` installs the demo, with its gateway, and the probe's echo
   provider. It checks three calls from a run-like pod: 200 on its alias, 403 on another alias, 401 with

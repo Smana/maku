@@ -34,3 +34,24 @@ images on one node removes most of it for the price of one idle pod. The nodes a
 so the chart ships none: schedule the placeholder on a window yourself (for example, on the reference
 platform, 08:00-19:00 Europe/Paris on weekdays), and let the mechanism own the `replicas`
 field so Flux does not revert it.
+
+## Size the runs namespace
+
+`maku.runsQuota` puts a ResourceQuota on the runs namespace, a safety net behind the factory's own
+slots and budgets. A run whose pod the quota refuses waits `Pending` (`QuotaExceeded`, retried every
+30 s); it never fails. The default holds about ten small runs (a small run is the harness, 1-2 CPU and
+2-4 GiB, plus its bridge and gate):
+
+| `maku.runsQuota.hard` | Default |
+|---|---|
+| `pods` | `25` |
+| `requests.cpu`, `limits.cpu` | `16`, `32` |
+| `requests.memory`, `limits.memory` | `32Gi`, `64Gi` |
+
+Raise it, and the sandbox pool, for the options that add containers to a run:
+
+| Option | Per opted-in run |
+|---|---|
+| The browser sidecar (a Repository with `spec.screenshots`) | +512 MiB request, +2 GiB limit (`maku.runController.browser.resources`) |
+| Each loopback service (`spec.runtime.services`: Postgres, Redis) | +256 MiB request, +1 GiB limit (`maku.runController.services.resources`) |
+| A larger `spec.runtime.size` | that size's harness resources |

@@ -54,8 +54,18 @@ The repository's default branch must contain `.github/agent-factory.yaml` with `
 
 ## Watch the loop
 
-1. Open the seeded `class:docs-links` issue and add **`factory/ready`**. The factory polls once a minute.
-2. Open **http://localhost:8080**. A room appears with its steps in order: the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}), the implementer, the [judge]({{< relref "/docs/concepts/glossary.md#glossary" >}}), and the reviewer (`room_verdict`). The implementer shows a **Not sandboxed** banner.
+```mermaid
+flowchart LR
+  label["factory/ready<br/>on the issue"] --> factory["maku-factory<br/>triage"]
+  factory --> room["Room at :8080<br/>scoper · implementer · judge · reviewer"]
+  room -->|"the App opens"| pr["Pull request<br/>ci runs"]
+  pr --> gate{"maku/merge-gate"}
+  gate -->|"shadow"| you["You merge"]
+  gate -->|"DEMO_LIVE=1"| merged["Gate merges"]
+```
+
+1. Open the seeded `class:docs-links` issue and add **`factory/ready`**. The demo factory polls issues every 15 seconds.
+2. Open **http://localhost:8080**. A room appears; its Now band says what is happening, and the rail shows its steps in order: the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}), the implementer, the [judge]({{< relref "/docs/concepts/glossary.md#glossary" >}}), and the reviewer (`room_verdict`). The implementer shows a **Not sandboxed** banner.
 3. `<slug>[bot]` opens a pull request on your repository and `ci` runs.
 4. The gate posts **`maku/merge-gate`** with the class and reason. On the first run `docs-links` is in [shadow]({{< relref "/docs/concepts/glossary.md#glossary" >}}): the status stays `pending` (`shadow: would merge; a maintainer merges`) and only a factory merge posts `success`. Merge it yourself if you wish.
 5. The second seeded issue carries `documentation` rather than `class:docs-links`, so the gate classes it `review` for a human merge: approve-to-merge is on in the demo, so a maintainer's approval of the pull request's current head merges it. On an escalated task, a maintainer can comment `/factory retry` on the issue (polled every 5 minutes).
@@ -99,4 +109,4 @@ Delete the GitHub repository and App yourself on GitHub. Under `CLUSTER=current`
 | Context mismatch or missing `DEMO_CONFIRM_CONTEXT` (`CLUSTER=current`) | Re-confirm the active kubeconfig context, or set `DEMO_CONFIRM_CONTEXT=<context>` |
 | Cluster `maku-demo` already exists, port `8080` busy, or nodes not Ready | Free port `8080`, set another `CLUSTER`, or run `task demo:down` and retry |
 | `docker buildx` missing or image not found | Install `buildx`, or set `MAKU_VERSION` to a published tag |
-| Nothing happens after labelling | Ensure `DEMO_LOGIN` added `factory/ready`; wait up to 1 minute for polling |
+| Nothing happens after labelling | Ensure `DEMO_LOGIN` added `factory/ready`; the issue poll runs every 15 seconds |

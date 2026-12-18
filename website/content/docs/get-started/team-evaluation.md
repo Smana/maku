@@ -1,7 +1,7 @@
 ---
 title: "Team evaluation"
 weight: 30
-description: "The factory can offer the scoper approved workflows and record which one each task used. This walkthrough adds a default workflow and a frontier one to the quickstart demo. It."
+description: "Offer the scoper approved workflows on the quickstart demo, compare apply and observe modes, and run a cohort trial that changes only the model or the harness."
 diataxis: how-to
 aliases:
   - /docs/team-evaluation/
@@ -9,6 +9,15 @@ aliases:
 
 The factory can offer the [scoper]({{< relref "/docs/concepts/glossary.md#glossary" >}}) approved workflows and record which one each task used. This
 walkthrough adds a default workflow and a frontier one to the [quickstart demo]({{< relref "/docs/get-started/quickstart.md" >}}). It changes no model or App secret.
+
+```mermaid
+flowchart LR
+  scoper["Scoper recommends<br/>review-frontier"] --> mode{"evaluation.mode"}
+  mode -->|apply| treat["Task runs review-frontier<br/>source: scoper · cohort: treatment"]
+  mode -->|observe| floor["Task runs review-floor<br/>recommended: review-frontier"]
+  treat --> metrics["maku_factory_profile_recommendations_total<br/>maku_factory_task_outcomes_total"]
+  floor --> metrics
+```
 
 Create `.demo/evaluation.yaml`, replacing the repository, maintainer and App login placeholders and
 keeping the repository's existing values if you changed them. Helm replaces the repository list whole,
@@ -91,3 +100,24 @@ curl -fsS http://127.0.0.1:19090/metrics | \
 A scoper may legitimately keep the floor. That yields `reason: none` with no recommendation and is a
 valid negative result, not proof that apply or observe mode is broken. Recommendations are model
 outputs, so repeat a bounded task whose workflow fit is clear rather than changing the expected status.
+
+## Trial one variable: the model or the harness {#cohort-trials}
+
+To measure a single change, keep the workflow and put a share of tasks in a treatment cohort that
+differs in one thing only:
+
+```yaml
+maku-factory:
+  config:
+    evaluation:
+      mode: apply
+      controlPercent: 50              # half the tasks stay on the control
+      treatmentModel: tier-frontier   # a gateway alias; or treatmentHarness: opencode
+      treatmentRoles: [implementer]   # the default; up to four roles
+```
+
+`treatmentModel` moves only the listed roles to another gateway alias (a provider alias applies to
+public tasks only); `treatmentHarness` runs the treatment on OpenCode instead of OpenHands. The
+factory refuses `treatmentModel` beside `treatmentHarness` or a treatment workflow, so a model
+trial answers one question. Compare the two cohorts with `maku_factory_task_outcomes_total` and `maku stages
+--by model`.

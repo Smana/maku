@@ -1,25 +1,31 @@
 ---
 title: "Operating the factory"
 weight: 20
-description: "What the factory does, its labels, budgets, merge gate and kill switch, is in the factory. This section is what an operator watches. The factory serves its metrics on :9090."
+description: "What an operator watches and rolls out on the factory: its metrics, overlap detection, coordination, the hardening stages, spend per identity, sponsored principals, webhooks and Slack intents."
 diataxis: operations
 aliases:
   - /docs/operations/factory/
 ---
 
 What the factory does, its labels, budgets, merge gate and kill switch, is in
-[the factory]({{< relref "/docs/concepts/factory.md" >}}). This section is what an operator watches. The factory serves its
-metrics on `:9090` (the chart's `metrics` port), next to its probes.
+[the factory]({{< relref "/docs/concepts/factory.md" >}}). This page is what an operator watches and
+rolls out. The factory serves its metrics on `:9090` (the chart's `metrics` port), next to its
+probes. Three topics have their own page:
 
+| Topic | Page |
+|---|---|
+| Upkeep routines: the scheduler, `cron` and `on:` triggers, the upkeep day, the yield breaker | [Operating routines]({{< relref "/docs/operate/routines.md" >}}) |
+| Caps, the day ledger, per-person enforcement, stage costs | [Budgets and the ledger]({{< relref "/docs/operate/budgets.md" >}}) |
+| Shadow tallies, demotions, refused bindings, approval reuse, `maku/config`, merge caps | [Operating merge policies]({{< relref "/docs/operate/merge-policies.md" >}}) |
 
 ```mermaid
 flowchart LR
-  in["Intake poll / POST /v1/tasks"] -->|"maku_factory_tasks"| tr["Triage & scoper"]
-  tr -->|"maku_factory_scoper_runs_total"| run["Sandbox run + token mint"]
-  run -->|"maku_factory_run_spend_usd"| out["Safe-output applier & PR"]
-  out -->|"maku_factory_prs_opened_total"| gate["Merge gate & monitor"]
-  gate -->|"maku_factory_merge_decisions_total"| led["Ledger settle & room close"]
-  led -->|"maku_factory_charged_usd_total + webhooks"| done["Task settled"]
+  in["Intake<br/>labels · handoffs · routines · RunLore"] -->|"maku_factory_tasks"| tr["Triage & scoper"]
+  tr -->|"maku_factory_scoper_runs_total"| run["Sandbox runs<br/>per-run tokens"]
+  run -->|"maku_factory_run_spend_usd"| out["Safe-output applier<br/>& pull request"]
+  out -->|"maku_factory_prs_opened_total"| gate["Merge gate<br/>& post-merge monitor"]
+  gate -->|"maku_factory_merge_decisions_total"| led["Ledger settle<br/>& room close"]
+  led -->|"maku_factory_charged_usd_total"| done["Task settled"]
 ```
 
 ## Factory metrics
@@ -30,6 +36,13 @@ leader alone reports `maku_factory_tasks`, `maku_factory_kill_switch_engaged` an
 absent rather than 0.
 
 The full series table is in [Factory metrics]({{< relref "/docs/reference/metrics.md#factory-metrics" >}}).
+
+**How long tasks take.** Each task records per-stage timings, and
+`maku_factory_time_to_ready_seconds` feeds the small-change objective: at least half of the
+small standard tasks ready within 10 minutes and nine in ten within 20, over 7 days.
+`MakuFactorySmallChangeSlow` fires when it slips; the factory dashboard's **Where a run's time goes**
+splits model time, repository checks and installs, and cluster boot
+([run timings]({{< relref "/docs/install/observability.md#run-timings" >}})).
 
 ## Outcome-overlap rollout and shadow evidence
 
@@ -243,28 +256,6 @@ works.
   page.
 - **An approved author's injection.** Text at or above `minAuthorTrust` is delivered, sanitised and
   levelled, but not checked for instructions.
-
-## Merge policy bindings
-
-A `Repository` that binds policies reports each binding in `status.classes[]` and the condition
-`BindingsValid`: `True`, or `False` with a message naming every refused binding, as `refused:
-dead-links (MissingParameter)`. One refused binding never refuses the `Repository`: its other
-classes keep serving, and while the factory runs, the refused one keeps its last resolved class when
-that class still holds under today's catalogue and guardrails. After a restart it serves none, and
-a `class:` label naming it falls back to `review`.
-
-```bash
-kubectl get repository ai-native-ref -n agent-system -o jsonpath='{.status.classes}'
-kubectl get mergepolicy dead-links -n agent-system   # CONSUMERS CURRENT LIVE ACCEPTED
-```
-
-Refusal reasons (`MissingRef`, `MissingParameter`, `ParameterTwice`, `OverPolicy`, `GuardrailMismatch`, `Unbounded`, `AmbiguousAdoption`, `Invalid`) and their fixes are in [Refused merge policy bindings]({{< relref "/docs/operate/failures.md#refused-merge-policy-bindings" >}}).
-
-A `MergePolicy` refused alone (`Accepted` `False`, `serving generation 3; generation 4 refused: …`)
-keeps its last accepted generation serving every consumer. `maku config validate --base-ref
-origin/main` prints the same per-consumer lines before the merge, and the
-[Policies pages]({{< relref "/docs/reference/web-ui-settings.md#settings" >}}) show them after it.
-
 
 ## Spend per identity
 

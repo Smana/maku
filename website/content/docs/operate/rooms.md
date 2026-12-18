@@ -1,29 +1,34 @@
 ---
 title: "Operating rooms"
 weight: 10
-description: "Operate rooms through three windows: the Room CR's status, the broker's metrics and alerts, and SQL on the log; plus the system API, retention and upgrades."
+description: "Operate rooms through three windows: the Room CR's status, the broker's metrics and alerts, and SQL on the log; plus the system API, retention, backups and upgrade rules."
 diataxis: operations
 aliases:
   - /docs/operations/rooms/
 ---
 
-Operate rooms through three windows: the **`Room` CR's status** (`kubectl get room -n agent-system`),
-the broker's **metrics and alerts**, and **SQL on the log**. The manifests live in your GitOps
-repository; [ai-native-ref](https://github.com/Smana/ai-native-ref) is one example.
-For task lifecycles, rollouts and webhooks see [Operating the factory]({{< relref "/docs/operate/factory.md" >}}); for alerts,
-troubleshooting and the kill switch see [Failures and alerts]({{< relref "/docs/operate/failures.md" >}}).
+Operate rooms through three windows: the **`Room` CR's status** (`kubectl get rooms`), the
+broker's **metrics and alerts**, and **SQL on the log**. For task lifecycles, rollouts and webhooks
+see [Operating the factory]({{< relref "/docs/operate/factory.md" >}}); for alerts, troubleshooting
+and the kill switch see [Failures and alerts]({{< relref "/docs/operate/failures.md" >}}).
+
+{{< callout type="info" >}}
+The commands use the reference deployment's names
+([ai-native-ref](https://github.com/Smana/ai-native-ref)): namespace `agent-system`, a CloudNativePG
+cluster `xplane-rooms-cnpg-cluster`. On a chart install, use your release namespace (`maku` by
+default) and your database's own client.
+{{< /callout >}}
 
 ```mermaid
 flowchart LR
-  prom["Prometheus / VictoriaMetrics"] -->|":9090/metrics"| broker["maku-broker"]
-  probes["kubelet probes"] -->|":9090 /startupz /readyz /healthz"| broker
-  kprobes["kubelet probe"] -->|":8085 /healthz"| bridge["room-bridge"]
-  bridge -->|":8000"| harness["harness"]
-  bridge -->|":8443 mTLS"| broker
-  broker -->|"Room controller + SQL"| db[("Postgres rooms DB")]
-  ret["room-broker-retention CronJob"] -->|"daily purge"| db
-  cnpg["CNPG + Barman"] -->|"WAL + daily backup"| bucket[("Object storage")]
-  db --- cnpg
+  prom["Prometheus"] -->|":9090/metrics"| broker["maku-broker"]
+  probes["kubelet"] -->|":9090 /startupz /readyz /healthz"| broker
+  bridge["room-bridge<br/>in each run pod"] -->|":8443 TLS + run token"| broker
+  bridge -->|"loopback"| harness["harness"]
+  people["Web UI · maku · MCP"] -->|":8080"| broker
+  broker -->|"append-only roles"| db[("PostgreSQL<br/>room log")]
+  ret["retention CronJob<br/>daily"] -->|"purge expired rooms"| db
+  db -->|"WAL + backups"| bucket[("Object storage<br/>or volume snapshots")]
 ```
 
 ## Health at a glance
@@ -123,37 +128,26 @@ into the room's row once, and the database keeps that value immutable.
 
 ## Backups and rebuilds
 
-| Item | Setting |
+How you back the log up depends on where it lives ([the database]({{< relref "/docs/install/database.md" >}})):
+
+| Database | Backups |
 |---|---|
-| Backups | CNPG daily at 02:00 to the cluster's CNPG backup bucket, through the Barman Cloud plugin; WAL archived continuously |
-| First deploy | No recovery source: nothing exists to recover |
-| After a day of real rooms | Promote a seed with cloud-native-ref's `cnpg-promote-seed.sh` and set `objectStoreRecovery.path: rooms-<date>` on the claim |
-| Before every teardown | Promote a fresh seed; events after the last promoted seed are lost on a rebuild |
+| Bundled (Tier-1 Pilot) | `postgres.backup.enabled` uploads scheduled `pg_dump`s to S3 or GCS, or rely on CSI `VolumeSnapshot`s of its PVC. The install banner says `db_backups_off` while neither is set |
+| CloudNativePG | WAL archived continuously and a daily base backup through the Barman Cloud plugin. Before a teardown, promote a fresh seed: events after the last promoted seed are lost on a rebuild |
+| Managed (RDS, Cloud SQL, Azure) | The provider's point-in-time recovery |
 
-The log's volume is 20 Gi on one instance. A spot interruption stalls rooms but loses nothing that
-the harnesses still hold.
-
+A sandbox node's interruption stalls rooms but loses nothing the harnesses still hold.
 
 ## Upgrades
 
-| Change | How |
+Per-release steps are in [Upgrading]({{< relref "/docs/operate/upgrading.md" >}}). The rules that
+hold for every release:
+
+| Rule | Why |
 |---|---|
-| Broker image | Pin the new digest in the `App` claim **and** the retention CronJob together; re-vendor `crd-rooms.yaml` from the same ref; move `atlasSchema.ref` to the same release tag |
-| New migration | Ships with the image that needs it: move `atlasSchema.ref` in the same commit as the digest. `/startupz` checks only that the first migration ran, so it does not hold a broker back from a later one |
-| Bridge image | A new `_BRIDGE_IMAGE` digest in crossplane-configuration, then that package's pin in cloud-native-ref. Runs pick it up at creation; a running run keeps its bridge |
-| Config | Edit `room-broker-config`, then `kubectl rollout restart deployment/room-broker -n agent-system`: the broker reads it once |
-| Factory run-request API port | The chart serves `POST /v1/runs` on `:8082` (Service port `api`, or `https` with `api.tls.secretName`; container port `api`); the RunLore intake stays on `:8080`. Releases before it served the API on `:8443`: move the factory config's `api.listen` and the broker's `factoryURL` to `:8082` in the same change as the chart, or the broker's `start_run` calls fail until they do |
-| Factory run-request API TLS (S-1) | A broker of this release refuses an `http://` `factoryURL` at start, naming `factoryURL`, and the maku chart refuses to render one. Its config load is strict: an older broker image refuses the new keys `factoryInsecure` and `factoryCAFile`, and the new image refuses an `http://` URL without `factoryInsecure`, so the keys land in the same change as the image. Do it in two steps. (1) Bump the broker image with `broker.factoryInsecure: true` (`factoryInsecure: true` in a hand-written config), which keeps plaintext. (2) Flip TLS together: the factory chart's `api.tls.secretName` (plus `api.tls.issuerRef.name` for a cert-manager `Certificate`), the broker's `factoryURL: https://agent-factory.<ns>.svc:8082` with `broker.factoryCA.secretName` (a Secret with the issuing CA's `ca.crt`) and `factoryInsecure` off, and every other direct `:8082` client: RunLore (`POST /v1/tasks` and the verification route, `POST /v1/tasks/{task}/verification`) and sponsored clients over the tailnet must move to `https://` and trust the same CA in the same change. The certificate carries only `agent-factory.<ns>.svc[.<domain>]`, so a tailnet name is not on it: such a client must reach the in-cluster name, or fails verification. Window: a plain request to a TLS factory gets 400, so an old broker still on `http://` fails until it rolls; `Factory.Request` returns an error, no run is created, and a retry reuses the idempotency key |
-| Run controller CA Secret (S-3) | The run controller now reads `broker.tls.caSecretName` (default `room-broker-ca`), a Secret in the release namespace holding `ca.crt` only, never the broker's key pair. Create it before upgrading: until it exists new runs stay Pending with `SecretMissing`, and `helm upgrade --wait` still succeeds. The render refuses the key pair's name, and refuses the controller when the release namespace is `runs.namespace` |
-| AgentRun admission policy (S-2) | The maku chart now always renders a cluster-scoped `ValidatingAdmissionPolicy` and binding, `room-broker-<release namespace>-agentruns`, bounding the broker's AgentRun patch to the three suspend annotations. The installer needs `create`, `update`, `get` and `delete` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings` (`admissionregistration.k8s.io`), on Kubernetes 1.30+: without those rights `helm upgrade` fails `forbidden`, and on an older cluster `no matches for kind`. The policy is mandatory, with no opt-out. A host that installs the broker some other way than this chart gets no S-2 bound until it adds the same policy |
-| Factory | Pin the chart's version and digest in `ocirepo-agent-factory.yaml` and the image in the factory's values, from the same release. The CRDs come from `agent-factory-crds`, pinned at the same release and installed first: the chart has no `crds/` (removed in v0.49.0) |
-| CRD group (v0.31.0) | `Room` and `Task` moved to `maku.ogenki.io` in one quiet window; metrics are served as `maku_*` only. `maku-broker migrate-group` is removed (in v0.48.0): an install older than v0.31.0 upgrades through the last v0.4x release that carries it first ([the group move](https://github.com/Smana/maku/blob/main/docs/superpowers/maku-group-migration.md), now history) |
-| Run provenance | Release the factory and the room broker in the same change, broker first. The factory's task facts carry `run.provenance`, and an old broker decodes `POST /v1/rooms/{id}/task` strictly, so it answers **400** to that field. Nothing is lost: the factory retries the same facts with the same `clientSeq` once the broker rolls. Until then, unfinished tasks lose their poll requeue and fall to error backoff (up to about 16 minutes), and finished tasks' room close and settle requeues stall, the close cap included. Keep the window to minutes by shipping both together |
-| Run history and spend in the task facts | Roll the broker before the factory: a broker older than its factory refuses the new task facts (`runs`, `spend`, a run's `endedAt`, `outcome`, `verdict`, `microUSD`) with a 400, and the factory retries them under the same `clientSeq`, as for run provenance. The facts key changes for every task at the upgrade, so every task with a room, finished ones included, posts its facts once: expect a one-time burst of posts and Info logs. A sealed or closed room answers 410 and its facts stay due, as for any post after the seal; the factory logs it at Info and does not back off |
-| Factory v0.16.0 (daily caps in USD) | Set `budgets.factoryDailyUSD`, `humanDailyUSD` and `perPerson.dailyUSD`; move alerts and dashboards to the `_usd` gauges in the same change as the pin. **Breaking:** the gauges `agent_factory_budget_{remaining,cap}_tokens` are replaced by `agent_factory_budget_{remaining,cap}_usd`. The ledger is now `agent-factory-ledger-usd-<YYYYMMDD>` (the token ledgers are no longer read or written, and are pruned after 35 days). The `Reservation` JSON `maxTokens` is now `maxMicroUSD`. The token day keys (`factoryDaily`, `humanDaily`, `perPerson.dailyTokens`) are accepted, ignored and warned about for one release, **not converted**: a non-default value silently falls back to $42.50 / $8.50. **Rollback:** v0.15.x refuses the USD keys and `meter.prices` `source`/`checkedAt` once a host sets them, so rolling back below v0.16.0 needs the token keys back and no `source`/`checkedAt`; the token ledger then misses the day's USD-settled spend |
-| Loop policy (`loops` rows) | Roll out in this order, and add a `loops` row only at the end: (1) the room broker (an old broker refuses the bridge's `harness_end` with 400, and the bridge then halves the batch inside the 3 s final read); (2) the factory and its CRD (an older factory refuses a `loops` key at parse); (3) crossplane-configuration with `spec.loop` plus the room-bridge pin. A host XRD without `spec.loop` would prune it while the Task still records the policy, so the factory creates loop-carrying claims under Strict field validation: the API server then refuses the claim, the run is not started and the error shows in the factory log, instead of a silent loop-off run. A refused loop claim (Invalid or BadRequest naming `spec.loop`) escalates the task as `loop_unsupported` with no retry, and the run is never started; a Strict claim refused on another field escalates as `run_refused`, and the factory log names the field. A class's `checks: true` claims are created Strict the same way: the host XRD needs `spec.loop.checks`, and a repository's `checks.egress` profiles need the XRD's egress enum, before any class switches checks on. A class's `search: true` claims are created Strict too: the host XRD needs `spec.loop.search` (crossplane-configuration v0.9.20) before any class switches search on |
-| Sponsored principals and `POST /v1/tasks` (factory interfaces part 2) | **Both CRDs change**: the Task enum and its CEL rules (`source.kind: api`, `sponsor`, `maxMicroUSD`), and the Room member pattern and CEL (`system:` members); the Task CRD arrives through `CreateReplace`, the Room CRD through ai-native-ref's vendored copy. `api.projectIDFile` is required with `api.sponsored`. The host writes `project-id` and `<name>-client-id` into `agent-factory-sponsored` (the chart always mounts it, optional). ai-native-ref adds the broker's mounts, `human.mcp.sponsored` and the network rule for in-cluster clients. **Never roll back below this version once api tasks exist**: an older factory's spec write drops `sponsor` and `maxMicroUSD`, and the CEL refuses it. Three new metric series are registered |
-| Harness roles (scoper bound, reviewer brief) | Three orderings. (1) The reviewer schema first: crossplane-configuration#70 merged and pinned on cloud-native-ref, or an upgrade of `agent-factory-crds` on the native runtime. Until then each reviewer start costs a refused create, a Warn and one room note per task, and the reviewer runs without its brief, on the pull request alone. (2) The broker before the bridge pin: an older broker refuses `harness_end{budget_calls}` as a bad item, the run reads `PodFailed`, and `maku_factory_scoper_runs_total{outcome="budget_calls"}` stays at 0 while the scopers are in fact stopped. (3) No `scoper:` key in the factory config before the factory runs this release: the parse refuses unknown keys, so an older factory fails at start. The harness image may roll in any order |
-| Judge round triage and cost by role | The pending-checks wait and the failing log tail reach runs only through the `maku-harness` digest bump in crossplane-configuration's composition, then that package's pin on cloud-native-ref. The log tail also needs `productionresultssa*.blob.core.windows.net:443` on the harness egress; until then every failing check gives the "not readable" note. Cost by role needs only the factory: `maku_factory_run_cost_usd` gains `role`, so a query that does not aggregate it splits by role |
-| T2 sanitiser (H2 tracer) | The tracer recomputes what each applied output published with the running release's T2. A release that changes T2 (this one trims a pull request's title) makes pull requests and comments applied before the upgrade show once as `untraced_write`, on their next run end. Say so in the release notes, and confirm such a write predates the upgrade before rolling back |
-| CRD | Vendored with every pin. `task check` fails when the committed CRD differs from what the Go types generate |
+| CRDs first (`agent-factory-crds`, same release) | The charts ship no `crds/`; a newer factory or broker writes fields an older CRD prunes or refuses |
+| The broker before the factory | The broker decodes the factory's task facts strictly: an older broker answers `400` to a new field, and the factory retries the same facts until the broker rolls |
+| Broker image, retention job and migration together | The `migrate` init container (with `broker.database.ownerSecret`) applies the image's migrations before the broker starts; `/startupz` holds until the schema is there |
+| Config changes restart the broker | It reads its config once at start: `kubectl rollout restart deployment/room-broker` |
+| The bridge rolls with new runs | A run keeps the bridge it started with; the next run gets the new image |
+| Room retention is fixed at creation | `Room.spec.retention` is copied into the room's row once and stays immutable |

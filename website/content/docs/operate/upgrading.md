@@ -11,8 +11,42 @@ What changes in the install steps, release by release. A release that is not lis
 the same `helm upgrade` as before. Until v4.0.0 the chart values may still change in a 0.x minor; each
 such change has a section here. From v4.0.0, a breaking value change happens only in a major version.
 
+## How an upgrade runs {#upgrade-flow}
+
+Read every section between your release and the target first: a skipped release can carry a CRD or
+a value change that the next one assumes. Then roll the charts in this order unless a section says
+otherwise:
+
+```mermaid
+flowchart TD
+  notes["Read the sections<br/>from your release to the target"] --> crds["agent-factory-crds<br/>(CRDs first: new fields, new kinds)"]
+  crds --> values{"A value renamed<br/>or refused?"}
+  values -- "yes" --> edit["Edit values / Factory / Repository<br/>(maku config validate, maku repo lint)"]
+  values -- "no" --> broker
+  edit --> broker["charts/maku: the broker<br/>migrate init container, then serve"]
+  broker --> factory["charts/maku-factory<br/>(or the agent-factory umbrella)"]
+  factory --> runs["run-controller, harness images,<br/>maku-gateway, maku-slack"]
+  runs --> cli["Developers update maku"]
+  cli --> verify["Verify: /system Environment<br/>shows no skew; preflight passes"]
+  verify -- "skew or a failed check" --> notes
+```
+
+| Step | What happens | How to check it |
+|---|---|---|
+| CRDs | `helm upgrade` of `agent-factory-crds`. Additive fields only within a minor; an older CRD refuses objects the new factory writes | `kubectl get crd tasks.maku.ogenki.io -o yaml` carries the new field |
+| Broker | The `migrate` init container applies the schema as the owner role before the broker serves; migrations are additive | The broker pod is `Running`; the init container's log lists the applied files |
+| Factory | Reads the CRDs and the broker's new routes; an older broker refuses only the new posts, logged, never the task | `maku_factory_build_info{version}` |
+| Runs and adapters | Harness images, the run-controller, the gateway and the Slack App follow; a newer harness against an older broker logs the refusal and carries on | A new task's room shows the run's events |
+| Verify | **System** (`/system`, the gear) shows the broker's and the factory's versions and flags skew; the preflight (`helm test`, or `maku preflight`) checks Secrets, CRDs and exposure | Zero skew, preflight green |
+
 ## Contents
 
+- [How an upgrade runs](#upgrade-flow)
+- [On `main`, after v0.63.1](#unreleased)
+- [v0.63.1](#v0631)
+- [v0.63.0](#v0630)
+- [v0.62.1](#v0621)
+- [v0.62.0](#v0620)
 - [v0.61.0](#v0610)
   - [Toolchain egress for checks and `AgentRun` allow-list pattern](#toolchain-egress-for-checks-and-agentrun-allow-list-pattern)
   - [Sandbox checks run once per implementer head](#sandbox-checks-run-once-per-implementer-head)
@@ -73,12 +107,48 @@ such change has a section here. From v4.0.0, a breaking value change happens onl
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## v0.62.0
+## On `main`, after v0.63.1 {#unreleased}
+
+Not in a tagged release yet. Upgrade `agent-factory-crds` before `maku-factory`: `Repository` and
+`Task` gain fields an older CRD refuses. No chart value and no migration changes.
+
+- **Routine event triggers (`on:`).** A routine binding (`Repository.spec.routines[]`) takes `on:`, beside or instead of `cron`: at most four entries,
+  each exactly one of `defaultBranchRed: {checks, consecutive}` (named checks fail on 1 to 3
+  consecutive distinct default-branch heads; `checks` defaults to the repository's
+  `merge.verifyChecks`) or `runlore: {alerts, minConfidence}` (1 to 8 RE2 patterns on a RunLore
+  finding's alert name; a matching finding goes to the routine instead of the default RunLore
+  intake). A binding that is not `disabled` needs `cron`, `on:` or both. A red head the post-merge monitor
+  already owns (a factory merge under verification) is skipped: the revert path handles it. The
+  factory App's existing `checks: read` is all it needs. `Task.spec.routine.trigger` records what
+  fired the task (`cron`, `manual`, `default_branch_red`, `runlore`), and
+  `maku_factory_routine_runs_total` counts by `trigger`
+  ([Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}})).
+- **Steer links from coding agents.** A coding agent's steer through the humans' MCP server is
+  drafted as a link: the client's URL prompt opens the room with the composer filled, and the
+  person sends it. Nothing to configure; `maku_rooms_steer_links_total{outcome}` counts drafts,
+  opens, sends and expiries.
+
+## v0.63.1
+
+Web UI and CLI only: nothing to do beyond the image bump.
+
+- **The room page leads with a Now band**: what the agent is doing, a liveness pulse, the live tail
+  and a follow chip; the transcript reads as **Narrative** or **Activity**, with single-key
+  shortcuts and skip links ([the Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}})).
+- **The composer says where a message goes** (Room, Queue, Steer) and sends it once.
+- **`maku doctor`** inspects a symlinked commands directory for the pre-rename `factory.md`, and
+  checks OpenCode only when OpenCode is the client.
+
+## v0.63.0
+
+Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then each developer's
+`maku`. No migration.
 
 ### `maku mcp` no longer serves `start`, `wait`, `answer` and `cancel`
 
 From this release the broker serves `start`, `wait`, `answer` and `cancel` on `/mcp`, and `maku mcp`
-forwards them. Upgrade in this order:
+only relays them. `maku setup <client>` now registers the direct connection to the broker where it
+is proven for that client, and the relay elsewhere. Upgrade in this order:
 
 | Step | Why |
 |---|---|
@@ -94,6 +164,83 @@ What changes for a developer on `maku mcp`:
 | `handoff` took the repository from the workspace | The agent passes `repository`; the skill and the prompt tell it how |
 | `maku mcp` waited for `tasks/result` | The agent follows its own task |
 | `maku_rooms_human_mcp_calls_total` | Still served for this release; `maku_mcp_calls_total{server="human"}` replaces it |
+
+### Approval reuse and the `maku/config` status
+
+Both are off until set, in a repository's `merge` block or the `Factory`'s `spec.mergeDefaults`;
+the CRDs must carry them first ([config reference]({{< relref "/docs/reference/config.md" >}})).
+
+- **`merge.approvalReuse`** carries a maintainer's approval of head A to a descendant head B when
+  every rule holds: `sameFiles: true` (A..B touches only paths base..A already changed) or a
+  `ciFixPaths` match after a CI fix run (RE2, at most 32, never matching a gate path such as
+  `.github/agent-factory.yaml` or `.github/workflows/ci.yml`), at most `maxLines` (1 to 400)
+  changed lines, at most `maxPushes` (1 to 5) carries per approval. It requires
+  `merge.approveToMerge: true`. The `Task` CRD's approval gains `reviewID`, `boundAt` and `reused`;
+  `maku_factory_approval_reuses_total` counts carries.
+- **`merge.configCheck: advisory | required`** posts the `maku/config` commit status, the factory's
+  validation of `.github/agent-factory.yaml` and the files beside it. `advisory` (the default)
+  posts only on a pull request that changes a factory file; `required` posts on every head, so a
+  branch ruleset can require `maku/config`. The merger App posts it when one is connected, else the
+  factory App: both need `statuses: write`, which `merge.gateStatus` already uses.
+  `maku_factory_config_checks_total` counts outcomes.
+
+### Steer now, and dollars without a price
+
+- **Steer now.** A collaborator can steer a factory-driven run at its next step from the room
+  without taking the driver token (`steer_now`, from the Web UI or a signed chat action). Nothing to
+  configure; `maku_rooms_steers_total{via,outcome}` counts attempts.
+- **A dollar-capped run never falls back to a token cap.** When a run's alias has no
+  `runController.model.gateway.prices` row, the harness gets no cap at all and the meter enforces
+  the dollar cap from `meter.prices`. Price every served alias in both places so the harness's own
+  80 % wrap-up warning and stop still fire ([budgets]({{< relref "/docs/reference/budgets.md" >}})).
+
+## v0.62.1
+
+Upgrade `agent-factory-crds` before `maku-factory`. No migration and no value change.
+
+- **Policy demotions survive restarts.** When a merged change relaxes a live class, the class
+  drops to shadow and `Repository.status.classes[].demotedHash` keeps it there across factory
+  restarts, until a promotion pull request or a tightening edit lifts it. An older CRD prunes the
+  field, and the demotion is then lost on restart. New gauges `maku_factory_policy_demoted` and
+  `maku_factory_policy_shadow_tally`; the umbrella's rules add the alerts
+  `MakuFactoryPolicyDemoted`, `MakuFactoryPolicyDivergence` and `MakuFactoryShadowDisagreement`
+  ([alerts]({{< relref "/docs/reference/alerts.md" >}})).
+- **One Evidence comment per pull request head.** With sandbox checks or screenshots on, the
+  factory keeps one Evidence comment on the agent's pull request (check steps, durations, CI names,
+  screenshot counts) and edits it as the head moves. It uses the factory App's existing
+  `issues: write`; `maku_factory_pr_evidence_syncs_total` counts syncs.
+- **Skills feedback.** The room summary folds which run skills were loaded; a run that loads a
+  skill and changes nothing ends `no_change`; the reviewer's brief names the skills the implementer
+  used. Upgrade the harness images with the factory.
+- **The `maku-handoff` skill over MCP.** The broker serves the skill's files as MCP resources to a
+  client that supports the skills extension, so a direct connection needs no local copy.
+
+## v0.62.0
+
+Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then the gateway. No
+migration.
+
+- **Projects** are opt-in. See [Projects and the `Project` CRD](#projects-and-the-project-crd).
+  Under the umbrella, `global.projects.label` (for example `maku/project`) turns on both the
+  factory's `projects.label` and the broker's `human.projects.enabled`; `broker.human.projects.enabled:
+  false` in `charts/maku` wins. The broker's Role gains `get`, `list` and `watch` on `projects`.
+- **The `deepseek` gateway preset** (`api.deepseek.com`) and the provider aliases
+  `deepseek-standard` and `deepseek-light`, public data only like Moonshot's. The `Factory` CRD's
+  model enums gain both aliases: upgrade the CRDs before naming them
+  ([the gateway]({{< relref "/docs/install/gateway.md" >}})).
+- **The broker serves the developer loop.** `start`, `wait`, `answer` and `cancel` are served on
+  `/mcp`; MCP tools answer with a Markdown block for the person and an instruction for the agent,
+  refusals come from one catalogue, and rate limits return as tool results. `maku start --plan <id>`
+  confirms a stored plan from a terminal.
+- **Runs stop on their cap, saved.** The run-controller passes each run its binding cap and, from
+  `runController.model.gateway.prices`, the optional `cacheRead` rate. The harness warns once at
+  80 %, stops at the cap with its branch saved, and a retry continues from that branch; two budget
+  stops advise a split. Priced runs are admitted and capped in dollars only. Upgrade the harness
+  images with the run-controller.
+- **The finish line.** `Task.status.pullRequest.mergePath` records how each pull request merged,
+  and `vouchedHeadSHA` lets a stopped run's open pull request go to review. `maku approve <room>`
+  approves the exact head and the factory merges at once. A reviewer refused by its model provider
+  is held and retried instead of ending without a verdict. Upgrade the CRDs before the factory.
 
 ## v0.61.0
 
@@ -179,12 +326,11 @@ App. The chat changes have their own sections, which also belong to this release
 
 - **The CRDs before the factory.** Three CRDs change:
   - `Room`: `spec.members[].principal` also accepts `github:<login>`, only as `role: watcher` with
-    `approver: true` ([#881](https://github.com/Smana/maku/pull/881)). The factory now lists a
+    `approver: true`. The factory now lists a
     task room's maintainers, then its sponsor, as approvers when it creates the room. An older Room
     CRD refuses that room, and every new task escalates `rooms_crd_outdated`. Rooms created before
     the upgrade list no such approvers; their approvals are still decided on the room page.
-  - `Routine`: the `issues` probe kind and `probeTitlePrefix`
-    ([#883](https://github.com/Smana/maku/pull/883)). The umbrella's catalog renders `kb-gaps` with
+  - `Routine`: the `issues` probe kind and `probeTitlePrefix`. The umbrella's catalog renders `kb-gaps` with
     both, so an older CRD refuses it.
   - `Task`: `spec.learning.withoutRecall`, fixed at creation, and `spec.source.onBehalfOf` also
     accepts `chat:<provider>:<workspace>/<user>`.
@@ -199,7 +345,7 @@ App. The chat changes have their own sections, which also belong to this release
   listed in `routines.catalog.exclude`. A routine with `probe.kind: issues` needs `probeAuthor` or
   `probeTitlePrefix`, and `probe.maxFindings` of 1 at most
   ([Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md#drafting-knowledge-base-entries-from-gap-issues" >}})).
-- **The November learning service is removed** ([#852](https://github.com/Smana/maku/pull/852)). It
+- **The November learning service is removed.** It
   was never in a tagged release, so an install upgrading from v0.58.1 has nothing to remove. An
   install that ran a `main` build carrying it:
   - `helm upgrade` removes the `maku-learning` workloads. The old `learning.*` values now fail the
@@ -214,8 +360,8 @@ App. The chat changes have their own sections, which also belong to this release
   the umbrella) defaults to `false`. The broker's migrations create the lesson tables either way.
   Turning it on needs no new role, Secret or workload
   ([Repository lessons]({{< relref "/docs/use/learning/lessons.md#enable-repository-lessons" >}})).
-  **Codify** opens its `maku/codify-<class>-L-<n>` branch with the merger App when one is connected
-  ([#862](https://github.com/Smana/maku/pull/862)): if a ruleset restricts branch creation, allow it
+  **Codify** opens its `maku/codify-<class>-L-<n>` branch with the merger App when one is connected:
+  if a ruleset restricts branch creation, allow it
   there.
 - **`human.intake.wholePlans` defaults to on.** Confirming a multi-issue plan now files every
   issue in order, each later one waiting on the issues it depends on. Set `wholePlans: false` to
