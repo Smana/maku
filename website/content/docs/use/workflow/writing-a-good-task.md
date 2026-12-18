@@ -28,6 +28,8 @@ Maku uses one elastic **Default Spec**: three required sections for small fixes,
 
 Keep headings in order without duplicates. The acceptance check matters most: the implementer runs it before opening a pull request and the reviewer verifies it.
 
+The scoper reads only the `## Acceptance check` heading: an inline `Acceptance check:` line does not count.
+
 <div class="maku-note">
 <strong>One task equals one independently CI-green PR targeting <code>main</code>.</strong> Default to one issue with commit-sized steps in <code>## Checklist</code>; split into <strong>2–5</strong> <code>dependsOn</code>-linked issues only when each slice compiles, passes CI, and merges on its own (<a href="../plans-and-splits/#whole-plans">whole plans</a>).
 </div>

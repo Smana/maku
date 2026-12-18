@@ -11,7 +11,7 @@ description: "What Maku does today (proven live vs. awaiting live proof), what t
 What works in Maku today, what recent releases added, and where the v5 roadmap goes. **Proven live** means demonstrated end to end on a real Kubernetes cluster and recorded in a runbook; **Awaiting live proof** means built and shipped in a Maku release, awaiting field evidence or switched off by default. Release-by-release detail lives in the [release notes](https://github.com/Smana/maku/releases) and the [ai-native-ref runbooks](https://github.com/Smana/ai-native-ref/tree/main/docs/runbooks/agent-factory).
 
 {{< status-strip >}}
-<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.63.1</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.63.1">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md#v0631" >}}">Upgrading</a></span></li>
+<li><span class="maku-status-dot maku-status-dot-live" aria-hidden="true"></span><strong>v0.64.0</strong><span>latest tag · <a href="https://github.com/Smana/maku/releases/tag/v0.64.0">Release notes</a> · <a href="{{< relref "/docs/operate/upgrading.md#v0640" >}}">Upgrading</a></span></li>
 <li><strong>v1alpha1</strong><span>CRD APIs</span></li>
 <li><strong>shadow</strong><span>default merge gate</span></li>
 <li><span>Reference cluster:</span><a href="https://airef.ogenki.io/docs/status/">airef.ogenki.io › Status</a></li>
@@ -54,7 +54,7 @@ Auto-rebase on PR conflicts, `maku why` and `maku help`, the Web UI **New task**
 {{< /status-row >}}
 
 {{< status-row title="Direct MCP connection and the broker-served developer loop" state="live" tag="v0.63.0" >}}
-Coding agents connect to the broker's `/mcp` with OAuth; the broker serves the seven everyday tools and `maku mcp` only relays. Sign-in through the client's URL prompt, the skill over MCP, and `maku doctor` client checks. Claude Code and OpenCode passed handoff and follow live; block fidelity in some clients is open.
+Coding agents connect to the broker's `/mcp` with OAuth; the broker serves the everyday tools and `maku mcp` only relays. Claude Code and OpenCode passed handoff and follow live; block fidelity in some clients is open.
 {{< status-refs >}}[CLI & MCP]({{< relref "/docs/reference/cli.md#the-mcp-server" >}}) · [Acceptance runbook]({{< relref "/docs/contributing/direct-mcp-acceptance.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -68,9 +68,14 @@ Merges record their path; priced runs bind in dollars; a run out of budget saves
 {{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Finish line: `maku approve`, vouched stops, the 80 % warning, and held reviewers" state="shipped" tag="v0.62.0" >}}
-`maku approve` merges the exact head at once; a vouched stopped run's pull request is reviewed; priced runs warn at 80 %; a provider-refused reviewer is held.
-{{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
+{{< status-row title="`maku approve`" state="live" tag="v0.62.0" >}}
+A maintainer approves the exact head from a terminal, and the merger App merges it at once.
+{{< status-refs >}}[Merging]({{< relref "/docs/use/workflow/merging.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#live-tests){{< /status-refs >}}
+{{< /status-row >}}
+
+{{< status-row title="Finish line: vouched stops, the 80 % warning, and held reviewers" state="shipped" tag="v0.62.0" >}}
+A vouched stopped run's pull request is reviewed; priced runs warn at 80 %; a provider-refused reviewer is held.
+{{< status-refs >}}[Budgets]({{< relref "/docs/reference/budgets.md" >}}) · [When things go wrong]({{< relref "/docs/use/workflow/when-things-go-wrong.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -171,9 +176,9 @@ Pull request evidence folds into `summary/v1`, and one Evidence comment per head
 {{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Editable queued notes" state="shipped" tag="v0.62.1" >}}
+{{< status-row title="Editable queued notes" state="live" tag="v0.62.1" >}}
 Queued notes can be edited or withdrawn across the Web UI, `maku queue`, MCP, and Slack.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [CLI reference]({{< relref "/docs/reference/cli.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#live-tests){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Room page: Now band, run view, and animated rail" state="live" tag="v0.63.1" >}}
@@ -181,14 +186,14 @@ The room leads with a Now band (the agent's latest step, a liveness pulse, a fol
 {{< status-refs >}}[Web UI]({{< relref "/docs/use/interfaces/web-ui.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Steer now and steer links" state="shipped" tag="v0.63.0" >}}
-A collaborator steers a factory-driven run at its next step without taking the driver token (**Steer now**). On `main`: a coding agent's steer is drafted as a link that opens the room with the composer filled, for the person to send.
-{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}){{< /status-refs >}}
+{{< status-row title="Steer now and steer links" state="live" tag="v0.64.0" >}}
+A collaborator steers a factory-driven run at its next step without taking the driver token (**Steer now**); a coding agent's steer is drafted as a link that opens the room with the composer filled, for the person to send.
+{{< status-refs >}}[Follow and steer]({{< relref "/docs/use/workflow/following-and-steering.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#live-tests){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Projects" state="shipped" tag="v0.62.0 · opt-in" >}}
+{{< status-row title="Projects" state="live" tag="v0.62.0 · opt-in" >}}
 Group a feature's tasks under a GitHub umbrella issue (`/projects`): progress, needs-you, PRs, and cost, filtered by GitHub read access. Off until `projects.label` is set.
-{{< status-refs >}}[Projects]({{< relref "/docs/concepts/projects.md" >}}) · [Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}){{< /status-refs >}}
+{{< status-refs >}}[Group work in a project]({{< relref "/docs/use/repositories/projects.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-gcp-0-2026-12-18.md#live-tests){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< /status-ledger >}}
@@ -196,7 +201,7 @@ Group a feature's tasks under a GitHub umbrella issue (`/projects`): progress, n
 {{< status-ledger title="Learning and RunLore" variant="capabilities" >}}
 
 {{< status-row title="Repository lessons, taught first" state="live" tag="opt-in" >}}
-Maintainers teach lessons (`/factory remember`, **Remember this**, `/learning`, `maku learning`); implementer and reviewer briefs recall up to eight, with versioned edits, three-vote suspension, dormancy, and **Codify** into a steering note. Proven live, including recall on a resumed run and a codify pull request. Off unless `learning.enabled`.
+Maintainers teach lessons (`/factory remember`, **Remember this**, `/learning`, `maku learning`); implementer and reviewer briefs recall up to eight, with versioned edits, suspension, dormancy, and **Codify** into a steering note. Off unless `learning.enabled`.
 {{< status-refs >}}[Use learning]({{< relref "/docs/use/learning/lessons.md" >}}) · [Learning reference]({{< relref "/docs/reference/learning.md" >}}) · [ADR-0063]({{< relref "/docs/decisions/0063-learning-taught-first.md" >}}) · [Results](https://github.com/Smana/ai-native-ref/blob/main/docs/runbooks/agent-factory/results-aws-0-2026-12-02.md){{< /status-refs >}}
 {{< /status-row >}}
 
@@ -254,9 +259,9 @@ A merged change that relaxes a live class drops it to shadow and keeps it there 
 {{< status-refs >}}[Alerts]({{< relref "/docs/reference/alerts.md" >}}) · [Merge policies]({{< relref "/docs/use/automation/merge-policies.md" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
-{{< status-row title="Routine event triggers (`on:`)" state="shipped" tag="main" >}}
+{{< status-row title="Routine event triggers (`on:`)" state="shipped" tag="v0.64.0" >}}
 A routine fires when named checks fail on one to three consecutive default-branch heads (`defaultBranchRed`), or when a RunLore finding's alert matches (`runlore`), beside or instead of its cron.
-{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#unreleased" >}}){{< /status-refs >}}
+{{< status-refs >}}[Upkeep routines]({{< relref "/docs/use/automation/upkeep-routines.md" >}}) · [Upgrading]({{< relref "/docs/operate/upgrading.md#v0640" >}}){{< /status-refs >}}
 {{< /status-row >}}
 
 {{< status-row title="Approval after a requested revision" state="live" >}}
@@ -313,7 +318,7 @@ Each item has its row in [What works today](#landed) and its steps in [Upgrading
 
 | Release | What it added |
 |---|---|
-| [On `main`]({{< relref "/docs/operate/upgrading.md#unreleased" >}}) | Routine `on:` triggers, steer links from coding agents |
+| [v0.64.0]({{< relref "/docs/operate/upgrading.md#v0640" >}}) | Routine `on:` triggers, steer links, last-valid configuration, GitHub approval from the room, `maku policy init`, `maku resume --local` |
 | [v0.63.0]({{< relref "/docs/operate/upgrading.md#v0630" >}}), [v0.63.1]({{< relref "/docs/operate/upgrading.md#v0631" >}}) | Approval reuse, `maku/config`, **Steer now**, `maku mcp` as a relay, the room's Now band |
 | [v0.62.0]({{< relref "/docs/operate/upgrading.md#v0620" >}}), [v0.62.1]({{< relref "/docs/operate/upgrading.md#v0621" >}}) | Projects, DeepSeek, speak-human MCP answers, the finish line, persisted demotions, the Evidence comment |
 

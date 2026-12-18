@@ -42,7 +42,7 @@ flowchart TD
 ## Contents
 
 - [How an upgrade runs](#upgrade-flow)
-- [On `main`, after v0.63.1](#unreleased)
+- [v0.64.0](#v0640)
 - [v0.63.1](#v0631)
 - [v0.63.0](#v0630)
 - [v0.62.1](#v0621)
@@ -107,10 +107,15 @@ flowchart TD
 - [The run path (v0.46.0)](#the-run-path-v0460)
 - [The chart contract (v0.46.0)](#the-chart-contract-v0460)
 
-## On `main`, after v0.63.1 {#unreleased}
+## v0.64.0
 
-Not in a tagged release yet. Upgrade `agent-factory-crds` before `maku-factory`: `Repository` and
-`Task` gain fields an older CRD refuses. No chart value and no migration changes.
+<span id="unreleased"></span>
+
+Upgrade `agent-factory-crds` first, then the broker, then `maku-factory`, then each developer's
+`maku`. No migration. `Repository`, `Task` and `AgentRun` gain fields an older CRD refuses:
+`Repository.status.config.lastValid[]` and its `ConfigValid` condition, `Task.spec.routine.trigger`
+and `Task`'s steering `fallback`, and `AgentRun.spec.loop.checksCommit`. A platform that defines its
+own `AgentRun` (a Crossplane XRD, for one) must accept `spec.loop.checksCommit` too.
 
 - **Routine event triggers (`on:`).** A routine binding (`Repository.spec.routines[]`) takes `on:`, beside or instead of `cron`: at most four entries,
   each exactly one of `defaultBranchRed: {checks, consecutive}` (named checks fail on 1 to 3
@@ -127,6 +132,31 @@ Not in a tagged release yet. Upgrade `agent-factory-crds` before `maku-factory`:
   drafted as a link: the client's URL prompt opens the room with the composer filled, and the
   person sends it. Nothing to configure; `maku_rooms_steer_links_total{outcome}` counts drafts,
   opens, sends and expiries.
+
+- **Last valid configuration wins.** An invalid default-branch file no longer stops a repository:
+  the factory keeps the newest valid revision of each file it reads (`.github/agent-factory.yaml`,
+  merge policies, steering notes, upkeep prompts, `.github/agent-checks.yaml`) and records it in
+  `Repository.status.config.lastValid[]`, so the fallback survives a restart. A fallback merge policy
+  is evaluated in shadow only, never live. The `ConfigValid` condition names the invalid file and its
+  first finding; `maku_factory_repository_config_invalid{repository, file}` and
+  `maku_factory_config_fallbacks_total{file}` count it, and the `MakuFactoryConfigInvalid` alert
+  warns after 30 minutes. A missing `.github/agent-factory.yaml`, or one naming another factory,
+  still disowns the repository at once.
+- **Approve on GitHub from the room page (opt-in).** Set `broker.human.githubApprove` with
+  `clientIDFile`, `clientSecretFile` and `webURL` (`https://github.com` or a GHES host): a separate
+  GitHub App's OAuth client with `pull_requests: write` only, its callback
+  `<publicURL>/approve/github/callback`. It needs `human.githubLink` and an `https` `publicURL`, and is
+  refused in local mode. The chart passes the block through; mount the two files yourself. The room's
+  merge card then offers **Approve `<head>`**, which approves that exact head as the signed-in
+  person's GitHub account. `maku_rooms_approve_flows_total{surface, outcome}` counts the flows.
+- **`maku policy init`** prints a starter shadow binding (`--from docs-links|docs|deps-patch`, or
+  `--name` and `--files`) and backtests it against recent pull requests; it never commits or applies
+  anything. `maku policy list` and the Web UI's class card show a promotion estimate at the last 28
+  days' pace, exported as `maku_factory_policy_promotion_eta_weeks`.
+- **`maku resume --local <room>`** takes a room over on your machine once no run is live: it checks the
+  branch out, writes the brief (and, with `--transcript`, the room's last 200 events) under
+  `.git/maku/resume/<room>/`, and records the takeover in the room. `maku mcp --advanced` offers it as
+  `room_resume`. Nothing to configure.
 
 ## v0.63.1
 
