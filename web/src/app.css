@@ -310,13 +310,17 @@ fieldset.delivery > legend { position: absolute; width: 1px; height: 1px; overfl
    the composer's 8 px gaps; the segments' 2 px gap stays theirs. */
 .seg input { position: absolute; inset: -6px 0; margin: 0; opacity: 0; cursor: pointer; }
 .seg span {
-  padding: 4px 12px; border-radius: 6px; font-size: var(--text-small); color: var(--muted-foreground);
+  /* A clear 1 px border inside the 4 px by 12 px padding: the disabled segment dashes it. */
+  padding: 3px 11px; border: 1px solid transparent; border-radius: 6px; font-size: var(--text-small); color: var(--muted-foreground);
   transition-property: background-color, color, box-shadow; transition-duration: 150ms; transition-timing-function: ease-out;
 }
 .seg input:not(:checked, :disabled):hover + span { color: var(--foreground); }
 .seg input:checked + span { background: var(--card); color: var(--foreground); font-weight: 700; box-shadow: var(--shadow-border); }
 .seg input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
-.seg input:disabled + span { opacity: 0.68; }
+/* Disabled: the muted token keeps its 4.5:1 (an opacity fade fell to 3:1 in Day); the dashed
+   edge and the cursor say "not now", and the steer cue beside says why. */
+.seg input:disabled { cursor: not-allowed; }
+.seg input:disabled + span { color: var(--muted-foreground); border-style: dashed; border-color: var(--input); }
 .dock-meta { justify-content: flex-end; }
 .page-dock .status { color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 /* The connection is a dot beside the words: green live, amber reconnecting, grey otherwise. */

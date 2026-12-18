@@ -73,6 +73,14 @@ describe("hover", () => {
   it("lifts an unchecked delivery segment toward the foreground", () => {
     expect(decl(outside, ".seg input:not(:checked, :disabled):hover + span")).toMatch(/color:\s*var\(--foreground\)/);
   });
+  // A disabled segment keeps the muted token's 4.5:1 (an opacity fade fell to 3:1 in Day) and
+  // says "not now" by its cursor and a dashed edge.
+  it("marks a disabled delivery segment without fading its text", () => {
+    const span = decl(outside, ".seg input:disabled + span");
+    expect(span).not.toMatch(/opacity/);
+    expect(span).toMatch(/color:\s*var\(--muted-foreground\)/);
+    expect(decl(outside, ".seg input:disabled")).toMatch(/cursor:\s*not-allowed/);
+  });
   it("darkens a muted fold toggle on hover, with a colour-only transition", () => {
     const sel = ".session > summary, .cli-setup > summary, .notes details > summary, .fold > summary, .step-calls > summary, .controls .advanced > summary, .approval-json > summary";
     expect(decl(outside, sel)).toMatch(/transition-property:\s*color;/);
