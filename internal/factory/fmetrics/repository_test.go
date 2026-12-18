@@ -93,6 +93,8 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "changed", 1)
 	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "reverted", 0)
 	s.PolicyShadowTally(t.Context(), "Smana/a", "docs-links", "not-a-result", 9)
+	s.PolicyPromotionETA(t.Context(), "Smana/a", "docs-links", 2)
+	s.PolicyPromotionETA(t.Context(), "Smana/a", "docs-zero", 0)
 	out := scrape()
 	for _, want := range []string{
 		`maku_factory_policy_load_errors_total{reason="invalid",repository="Smana/a"`,
@@ -106,13 +108,14 @@ func TestPolicyMetricsAreBounded(t *testing.T) {
 		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="clean"} 4`,
 		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="changed"} 1`,
 		`maku_factory_policy_shadow_tally{class="docs-links",repository="Smana/a",result="reverted"} 0`,
+		`maku_factory_policy_promotion_eta_weeks{class="docs-links",repository="Smana/a"} 2`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "not-a-reason") || strings.Contains(out, "not-an-agreement") || strings.Contains(out, "not-an-event") ||
-		strings.Contains(out, "not-a-change") || strings.Contains(out, "not-a-result") {
+		strings.Contains(out, "not-a-change") || strings.Contains(out, "not-a-result") || strings.Contains(out, "docs-zero") {
 		t.Fatal("a reason outside the list")
 	}
 	s.PolicyDemoted(t.Context(), "Smana/a", "docs-links", false)

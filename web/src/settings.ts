@@ -34,6 +34,7 @@ export interface Evidence {
   clean: number; bad: number; immature: number; pending: number;
   bound: number; budget: number; widen: boolean; ladder: Step[];
   drill: string; minimum: number; eligible: boolean; blockers?: string[];
+  pace?: number; etaWeeks?: number;
   // The live merges: all of them, those whose monitor window closed (conclusive), and the wrong calls.
   outcomes?: { merges: number; mature?: number; conclusive: number; bad: number };
 }

@@ -262,12 +262,27 @@ func policyRows(rep evidence.Report) []policyRow {
 			case "live":
 				row.Progress = fmt.Sprintf("%d merged alone, %d quiet", k.Merges, k.Quiet)
 			case "shadow":
-				row.Progress = fmt.Sprintf("%d of %d agreed", k.Agreed, k.Minimum)
+				row.Progress = shadowProgress(e)
 			}
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+func shadowProgress(e *evidence.Evidence) string {
+	base := fmt.Sprintf("%d of %d agreed", e.Clean, e.Minimum)
+	if e.Clean >= e.Minimum {
+		return base
+	}
+	if e.ETAWeeks > 0 {
+		unit := "weeks"
+		if e.ETAWeeks == 1 {
+			unit = "week"
+		}
+		return fmt.Sprintf("%s · about %d %s at the last 28 days' pace", base, e.ETAWeeks, unit)
+	}
+	return base + " · no agreed merge in 28 days"
 }
 
 func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow) error {

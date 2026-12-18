@@ -186,6 +186,8 @@ const makuUsage = `usage: maku <command>
                                   each binding over a guardrail, a binding: line each one refused
   config export --routines [--repository owner/name] [--namespace NS] [--kubeconfig FILE] [--context NAME]
                                   export UI-managed routine bindings from agent-factory-routine-bindings as Repository YAML
+  policy init [--repo owner/name] (--from docs-links|docs|deps-patch | --name NAME --files RE) [--json]
+                                  print a starter shadow binding and backtest it against recent PRs
   policy list --repository owner/name [--since DATE]
                                   each policy, what checks its meaning and its progress, then the
                                   recent per-policy decisions, through the broker

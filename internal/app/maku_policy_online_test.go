@@ -184,10 +184,10 @@ func policyReportJSON(t *testing.T) []byte {
 	t.Helper()
 	m := fixtureMeanings()
 	ptr := func(s meaning.Sentence) *meaning.Sentence { return &s }
-	rep := evidence.Report{Repository: "Smana/a", Classes: []evidence.ClassReport{
+	rep := evidence.Report{Repository: "Smana/a", Factory: "aws-0", Classes: []evidence.ClassReport{
 		{Class: "docs", Mode: "shadow", Meaning: ptr(m["docs"]), Evidence: &evidence.Evidence{Clean: 7, Minimum: 20, Drill: "none",
 			Shadow: evidence.ShadowTally{Changed: 1}, Blockers: []string{"below_minimum", "no_drill"}}},
-		{Class: "alert-rules", Mode: "shadow", Meaning: ptr(m["alert-rules"]), Evidence: &evidence.Evidence{Clean: 8, Minimum: 20}},
+		{Class: "alert-rules", Mode: "shadow", Meaning: ptr(m["alert-rules"]), Evidence: &evidence.Evidence{Clean: 8, Minimum: 20, Pace: 6, ETAWeeks: 8}},
 		{Class: "docs-links", Mode: "live", Meaning: ptr(m["docs-links"]), Evidence: &evidence.Evidence{Clean: 5, Minimum: 5,
 			Outcomes: evidence.OutcomeTally{Merges: 34, Conclusive: 34}}},
 	}}
@@ -254,7 +254,7 @@ func TestPolicyListLeadsWithThePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed", "links-only", "34 merged alone, 34 quiet"} {
+	for _, want := range []string{"CHECKED BY", "WRONG CALLS", "nothing (prose)", "7 of 20 agreed · no agreed merge in 28 days", "8 of 20 agreed · about 8 weeks at the last 28 days' pace", "links-only", "34 merged alone, 34 quiet"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}

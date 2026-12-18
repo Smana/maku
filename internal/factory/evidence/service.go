@@ -999,7 +999,7 @@ func collect(ctx context.Context, src Source, c class, reverts []Revert, repo st
 	}
 	sh := ShadowUnder(judged, reverts, c.name, repo, c.resolved, known, l)
 	out := Outcomes(merges, reverts, followed, repo, l, now, c.window)
-	return Evaluate(sh, out, reverts, repo, c.minimum, drilled), nil
+	return Evaluate(sh, out, reverts, repo, c.minimum, drilled, now), nil
 }
 
 // mergedSince is every record src holds merged on or after the day since, by the search
