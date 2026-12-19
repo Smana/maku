@@ -14,6 +14,7 @@ import (
 type NeedsFilter struct {
 	Since, Room, Repo string
 	Project           string // a project's id, owner/name#N or its umbrella issue's URL
+	Scope             string // "mine" (default when empty) or "team"
 }
 
 // query is the filter as the route reads it.
@@ -31,6 +32,9 @@ func (f NeedsFilter) query() string {
 	if f.Project != "" {
 		q.Set("project", f.Project)
 	}
+	if f.Scope != "" {
+		q.Set("scope", f.Scope)
+	}
 	return q.Encode()
 }
 
@@ -39,9 +43,11 @@ func (f NeedsFilter) query() string {
 // no item (Review Focus 1). It is the route's envelope and nothing of maku's, so the CLI and the tools read
 // one shape; raw keeps that envelope as the broker sent it, for --json.
 type NeedsPage struct {
-	Items  []summary.Need `json:"items"`
-	Cursor string         `json:"cursor"`
-	Unread []string       `json:"unread,omitempty"`
+	Scope     string         `json:"scope,omitempty"`
+	Items     []summary.Need `json:"items"`
+	TeamItems []summary.Need `json:"teamItems,omitempty"`
+	Cursor    string         `json:"cursor"`
+	Unread    []string       `json:"unread,omitempty"`
 
 	raw json.RawMessage
 }

@@ -171,15 +171,16 @@ func (r *Relay) offlineTools() json.RawMessage {
 }
 
 // stubDescriptions are the broker's everyday tools as the relay lists them before it has ever seen
-// the broker's own list: a name and one line each.
+// the broker's own list: a name and one line each, matching mcpwire.ToolOrder.
 var stubDescriptions = [][2]string{
 	{mcpwire.Start, "Start a planned task after the developer confirms."},
-	{mcpwire.Wait, "Follow a task until it needs the developer, opens a pull request, or ends."},
+	{mcpwire.Wait, "Follow a task or project until it needs the developer, opens a pull request, mentions them, or ends."},
 	{mcpwire.Answer, "Answer a task's question or leave a note for its next run."},
 	{mcpwire.Cancel, "Stop one of your tasks after the developer confirms."},
 	{mcpwire.Task, "Use to see where one task stands, what it needs and what changed since you last asked."},
-	{mcpwire.Inbox, "Use to see what is waiting for the developer across their tasks."},
+	{mcpwire.Inbox, "Use to see what is waiting for the developer across their tasks or team."},
 	{mcpwire.Handoff, "Use when the developer wants Maku to do a piece of work."},
+	{mcpwire.Project, "List open projects or inspect one project's progress, members, authors, pull requests, and needs."},
 }
 
 // stubTools lists the everyday tools with no saved list to serve: each takes any object, so a call
