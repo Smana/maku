@@ -448,3 +448,13 @@ func TestRepositoryConfigValidAndLastValid(t *testing.T) {
 		t.Fatalf("ConfigValid message = %q, want path + first finding + count", c.Message)
 	}
 }
+
+// RP11: a desired status keeps the stored promotions: only the promotion paths write them.
+func TestKeepsPromotions(t *testing.T) {
+	r := repoObj("app", repo, 1)
+	r.Status.Promotions = []v1alpha1.PromotionIntent{{Class: "docs-links", State: v1alpha1.PromotionOpen, PullRequest: 93}}
+	st := Desired(Inputs{Config: cfg(config.Repository{Name: repo})}, nil, []v1alpha1.Repository{r}, nil, nil, now).Repositories["app"]
+	if len(st.Promotions) != 1 || st.Promotions[0].PullRequest != 93 || st.Promotions[0].State != v1alpha1.PromotionOpen {
+		t.Fatalf("promotions %+v", st.Promotions)
+	}
+}

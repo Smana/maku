@@ -85,3 +85,84 @@ func TestProposeEditsABindingsMode(t *testing.T) {
 		}
 	}
 }
+
+// RP7: a lift changes only the trailing comment of the class's mode: live line, to the maku
+// annotation; anything that would change more is refused.
+func TestProposeLift(t *testing.T) {
+	hash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	mark := "  # maku: live over relaxation 0123456789ab"
+	live := strings.Replace(policyFile, "mode: shadow   # promoted", "mode: live   # promoted", 1)
+	liveRevert := strings.Replace(policyFile, "name: revert\n    mode: shadow", "name: revert\n    mode: live", 1)
+	liveBound := strings.Replace(boundFile, "{name: docs-links, mode: shadow", "{name: docs-links, mode: live", 1)
+	unsafe := "factory: aws-0\nmergePolicies:\n  - {name: docs-links, mode: live, requiredLabel: \"a #b\"}\n"
+	for name, tc := range map[string]struct {
+		file, class string
+		want        string
+		line        int
+		err         error
+	}{
+		"replaces the mode line's comment": {file: live, class: "docs-links", line: 6,
+			want: strings.Replace(live, "    mode: live   # promoted after the drill\n", "    mode: live"+mark+"\n", 1)},
+		"adds the comment to a bare mode line": {file: liveRevert, class: "revert", line: 8,
+			want: strings.Replace(liveRevert, "name: revert\n    mode: live\n", "name: revert\n    mode: live"+mark+"\n", 1)},
+		"ends a flow binding's line": {file: liveBound, class: "docs-links", line: 4,
+			want: strings.Replace(liveBound, "documentation links 🔗']}\n", "documentation links 🔗']}"+mark+"\n", 1)},
+		"replaces a tab-separated comment": {file: strings.Replace(live, "mode: live   # promoted after the drill", "mode: live\t# promoted", 1), class: "docs-links", line: 6,
+			want: strings.Replace(live, "    mode: live   # promoted after the drill\n", "    mode: live"+mark+"\n", 1)},
+		"refuses a shadow class":                    {file: policyFile, class: "docs-links", err: ErrNotLive},
+		"refuses an unknown class":                  {file: live, class: "nope", err: ErrNoClass},
+		"refuses a cut that would change a binding": {file: unsafe, class: "docs-links", err: ErrLiftUnsafe},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, line, err := ProposeLift([]byte(tc.file), tc.class, hash)
+			if tc.err != nil {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("err %v, want %v", err, tc.err)
+				}
+				return
+			}
+			if err != nil || string(got) != tc.want || line != tc.line {
+				t.Fatalf("line %d err %v:\n%s", line, err, got)
+			}
+			if _, _, again := ProposeLift(got, tc.class, hash); !errors.Is(again, ErrLiftUnsafe) {
+				t.Fatalf("an annotated line was proposed again: %v", again)
+			}
+		})
+	}
+}
+
+// A lift with no relaxation hash would leave a dangling annotation: refused.
+func TestProposeLiftRefusesAnEmptyHash(t *testing.T) {
+	live := strings.Replace(policyFile, "mode: shadow   # promoted", "mode: live   # promoted", 1)
+	if _, _, err := ProposeLift([]byte(live), "docs-links", "abc"); err != nil {
+		t.Fatalf("the file is liftable with a hash: %v", err)
+	}
+	if _, _, err := ProposeLift([]byte(live), "docs-links", ""); !errors.Is(err, ErrLiftUnsafe) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// ModeLine finds a class's mode as Propose does, in either shape and whatever the mode reads: the
+// line a promotion's body cites from the committed file.
+func TestModeLine(t *testing.T) {
+	live := strings.Replace(policyFile, "mode: shadow   #", "mode: live   #", 1)
+	for name, tc := range map[string]struct {
+		file, class string
+		line        int
+		err         error
+	}{
+		"a shadow class":           {policyFile, "docs-links", 6, nil},
+		"a live class":             {live, "docs-links", 6, nil},
+		"the second class":         {policyFile, "revert", 8, nil},
+		"a binding's flow mapping": {boundFile, "docs-links", 4, nil},
+		"absent":                   {policyFile, "deps-patch", 0, ErrNoClass},
+		"not yaml":                 {"factory: aws-0\nmergePolicies: [\n", "docs-links", 0, ErrInvalidPolicy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			line, err := ModeLine([]byte(tc.file), tc.class)
+			if line != tc.line || !errors.Is(err, tc.err) {
+				t.Fatalf("line %d err %v, want %d %v", line, err, tc.line, tc.err)
+			}
+		})
+	}
+}

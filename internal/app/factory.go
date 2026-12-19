@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -31,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -802,6 +804,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	apiSrv.Coordination, rec.Coordination = coord, coord // the manager has not started: rec reads it from its first pass
 	// Stage 6 (merge policy): each repository's promotion evidence, through its own App connection.
 	var evidenceRefresh *evidence.Refresher
+	var recognizer *promote.Recognizer // nil unless the factory manages and reads merge policies
 	if cfg.PolicyManagement.Manages() {
 		ev := &evidence.Service{Cfg: live, Namespace: ns, Now: time.Now, Log: log,
 			// The cached client, on every replica: a miss is no status, never an error page.
@@ -847,6 +850,26 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 			}
 			return policyWatch.Snapshot(repo)
 		}
+		promotions := &promote.Service{Cfg: live, Reports: ev, Git: conns.writeGit, Merger: func(repo string) (promote.Reverter, bool) {
+			// A drill's revert is a merge-side call (R16): the merger App holds contents: write, the
+			// factory App does not when the merger is separate.
+			c, ok := conns.get(repo)
+			if !ok || c.merger == nil {
+				return nil, false
+			}
+			return c.merger, true
+		}, Intents: statusWriter, Writer: conns.promotionWriter(live), Metrics: m, Now: time.Now, Evidence: ev}
+		if policyWatch != nil { // a nil *Watch in the interface would not read as nil
+			promotions.Watch = policyWatch
+			// RP1: the recognizer lifts a verified promotion's demotion. It runs on every replica (the
+			// leader reads GitHub and writes the intent; each replica lifts its own demotion), and is
+			// kicked on each demotion change, on a good evidence read a merge waits on, and on a
+			// Repository's promotions changing.
+			recognizer = newRecognizer(live, statusWriter, policyWatch, ev, m, conns.promotionForge, elected(mgr), log)
+			if err := watchPromotions(ctx, mgr.GetCache(), kinds, recognizer.Kick); err != nil {
+				return err
+			}
+		}
 		evidenceRefresh = &evidence.Refresher{Service: ev, Owned: fenced.Owned, OnAge: m.PolicyEvidenceAge, OnShadowTally: m.PolicyShadowTally, OnPromotionETA: m.PolicyPromotionETA}
 		apiSrv.Editor = policyEditor{Service: &policyview.Service{Cfg: live, Reports: ev, Namespace: ns, Comments: func(repo string) (policyview.CommentReader, bool) {
 			c, ok := conns.get(repo)
@@ -866,15 +889,7 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 				return nil, false
 			}
 			return c.gh, true
-		}}, Promotions: &promote.Service{Cfg: live, Reports: ev, Git: conns.writeGit, Merger: func(repo string) (promote.Reverter, bool) {
-			// A drill's revert is a merge-side call (R16): the merger App holds contents: write, the
-			// factory App does not when the merger is separate.
-			c, ok := conns.get(repo)
-			if !ok || c.merger == nil {
-				return nil, false
-			}
-			return c.merger, true
-		}}}
+		}}, Promotions: promotions}
 	}
 	apiSrv.Redact = redactor
 	codifyGit := conns.writeGit
@@ -889,6 +904,9 @@ func runFactory(ctx context.Context, log *slog.Logger, getenv func(string) strin
 	var runnables []manager.Runnable
 	if evidenceRefresh != nil {
 		runnables = append(runnables, evidenceRefresh)
+	}
+	if recognizer != nil { // NeedLeaderElection false: every replica starts it
+		runnables = append(runnables, recognizer)
 	}
 	if perRun != nil {
 		runnables = append(runnables, perRun)
@@ -1431,6 +1449,66 @@ func elected(mgr manager.Manager) func() bool {
 	}
 }
 
+// promotionKicks kicks the promotion recognizer when a Repository's status.promotions change, on
+// every replica: the config source ignores status-only updates, and a follower must lift the
+// demotion the leader recognised without waiting for its next pass (RP1). A deleted Repository
+// kicks nothing: its intents went with it. kick must not block (Recognizer.Kick coalesces).
+func promotionKicks(kick func()) toolscache.ResourceEventHandlerFuncs {
+	promotions := func(obj any) ([]factoryv1.PromotionIntent, bool) {
+		r, ok := obj.(*factoryv1.Repository)
+		if !ok {
+			return nil, false
+		}
+		return r.Status.Promotions, true
+	}
+	return toolscache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj any) {
+			if p, ok := promotions(obj); ok && len(p) > 0 {
+				kick()
+			}
+		},
+		UpdateFunc: func(prev, next any) {
+			p, ok1 := promotions(prev)
+			n, ok2 := promotions(next)
+			if ok1 && ok2 && !equality.Semantic.DeepEqual(p, n) {
+				kick()
+			}
+		},
+	}
+}
+
+// newRecognizer builds the promotion recognizer (RP1) and hooks two of its kicks: the watcher's
+// demotion changes, beside the status writer's, and a good evidence read a merge waits on. It is a
+// runnable every replica starts (NeedLeaderElection false); leader reports whether this one leads.
+// It must run before the manager starts: it sets the watcher's and the service's hooks.
+func newRecognizer(live config.Source, intents *statuswriter.Writer, w *mergepolicy.Watch, ev *evidence.Service, m *fmetrics.Set,
+	forge func(string) (promote.PRForge, bool), leader func() bool, log *slog.Logger,
+) *promote.Recognizer {
+	rec := &promote.Recognizer{Cfg: live, Intents: intents, Watch: w, Reports: ev, Evidence: ev, Forge: forge, Metrics: m, Log: log,
+		Now: time.Now, Leader: leader}
+	ev.OnRead = rec.EvidenceRead
+	w.OnDemotionChange = func() { intents.Kick(); rec.Kick() }
+	return rec
+}
+
+// watchPromotions registers promotionKicks on the manager's Repository informer, when kinds (the
+// kinds the cache was configured for, servedKinds) hold it: it never starts an informer the manager
+// did not configure, and an API server that does not serve the kind holds no promotion.
+func watchPromotions(ctx context.Context, c cache.Cache, kinds []client.Object, kick func()) error {
+	i := slices.IndexFunc(kinds, func(o client.Object) bool { _, ok := o.(*factoryv1.Repository); return ok })
+	if i < 0 {
+		return nil
+	}
+	inf, err := c.GetInformer(ctx, kinds[i])
+	if err != nil {
+		return fmt.Errorf("watch repository promotions: %w", err)
+	}
+	if _, err := inf.AddEventHandler(promotionKicks(kick)); err != nil {
+		return fmt.Errorf("watch repository promotions: %w", err)
+	}
+	return nil
+}
+
 // factoryManagerOptions caches Tasks, Rooms, the stop object (or all namespace ConfigMaps when
 // uiWrite is true so agent-factory-routine-bindings can be watched) and the served factory
 // resources in the factory's namespace and kind's AgentRuns in theirs only: the chart's Roles
@@ -1592,8 +1670,8 @@ func (e policyEditor) Backtest(ctx context.Context, repository, kind, file strin
 	return e.Service.Backtest(ctx, repository, policyview.BacktestRequest{Kind: kind, File: file, Bindings: bindings, Policy: policy, Spec: spec}, since)
 }
 
-func (e policyEditor) Promote(ctx context.Context, repository, class string, minimum int) (any, error) {
-	return e.Promotions.Open(ctx, repository, class, minimum)
+func (e policyEditor) Promote(ctx context.Context, repository, class, requestedBy string, minimum int) (any, error) {
+	return e.Promotions.OpenFor(ctx, promote.Request{Repository: repository, Class: class, Minimum: minimum, RequestedBy: requestedBy})
 }
 
 func (e policyEditor) PromotionStatus(ctx context.Context, repository, class string, number int) (any, error) {

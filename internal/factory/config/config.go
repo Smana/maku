@@ -2753,6 +2753,11 @@ func (c *Config) validateRepository(r *Repository, seenSchedule map[string]bool,
 	if c.MergerFolded() && !strings.EqualFold(r.Merge.MergerLogin, c.FactoryLogin) {
 		bad("merge.mergerLogin must be factoryLogin when the merger signs with the factory App: %q is not %q", r.Merge.MergerLogin, c.FactoryLogin)
 	}
+	// RP3: the merger writes the promotion pull requests the recognizer accepts by their author, so
+	// the agents App must never be it. The demo serves one App for every role.
+	if !c.Demo && c.AgentsLogin != "" && strings.EqualFold(r.Merge.MergerLogin, c.AgentsLogin) {
+		bad("merge.mergerLogin must not be agentsLogin: %q is the agents App, which never writes a promotion (RP3)", r.Merge.MergerLogin)
+	}
 	if s := r.Merge.FluxSource; s != "" && !sourceRE.MatchString(s) {
 		bad("merge.fluxSource %q is not namespace/name", s)
 	}

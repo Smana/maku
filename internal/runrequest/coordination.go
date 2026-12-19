@@ -113,12 +113,31 @@ func (f Factory) call(ctx context.Context, method, accessToken, path string, bod
 		return nil
 	}
 	var refusal struct {
-		Error string `json:"error"`
+		Error    string            `json:"error"`
+		Blockers []json.RawMessage `json:"blockers"`
 	}
 	_ = json.Unmarshal(raw, &refusal)
-	reason := "refused"
-	if coordinationCode.MatchString(refusal.Error) {
-		reason = refusal.Error
+	if !coordinationCode.MatchString(refusal.Error) {
+		return ErrRefused{Status: resp.StatusCode, Reason: "refused"}
 	}
-	return ErrRefused{Status: resp.StatusCode, Reason: reason}
+	return ErrRefused{Status: resp.StatusCode, Reason: refusal.Error, Blockers: blockerCodes(refusal.Blockers)}
+}
+
+// maxBlockers caps the blockers a refusal keeps: evidence names three today.
+const maxBlockers = 8
+
+// blockerCodes is a refusal's blockers as the caller may read them: codes of coordinationCode's
+// shape only, at most maxBlockers, so the factory's free text never reaches a page or a model.
+func blockerCodes(raw []json.RawMessage) []string {
+	var out []string
+	for _, r := range raw {
+		var code string
+		if json.Unmarshal(r, &code) != nil || !coordinationCode.MatchString(code) {
+			continue
+		}
+		if out = append(out, code); len(out) == maxBlockers {
+			break
+		}
+	}
+	return out
 }

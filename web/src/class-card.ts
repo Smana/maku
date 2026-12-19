@@ -10,9 +10,9 @@ import { bindingAnchor } from "./binding-editor";
 import { modeMeaning } from "./policy-describe";
 import { patternDetails } from "./policy-words";
 import { meaningNode } from "./sentence";
-import { blockerLines, blockerList } from "./promote-blockers";
-import { explain, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
-import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, Proposal, RepositoryPage } from "./settings";
+import { blockerLine, blockerLines, blockerList } from "./promote-blockers";
+import { explain, explainRefusal, LADDER_LEGEND, policyState, post, timeText, trackRecord } from "./settings-api";
+import type { Binding, Catalogue, CatalogueClass, CatalogueProfile, ClassReport, Evidence, Promotion, PromotionIntent, Proposal, RepositoryPage } from "./settings";
 
 export const READING = "Reading evidence from GitHub…";
 
@@ -30,7 +30,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 const unproposedWords: Record<string, string> = {
   not_shadow: "the class is not in shadow",
   not_in_repository_policy: "the class is not declared in the repository's policy file",
-  relaxed: "a promotion cannot lift a demotion; tighten the policy in the file instead",
+  lift_refused: "maku cannot annotate this policy's mode line safely; tighten the policy in the file instead",
 };
 
 // evidenceBar is a class's agreed decisions (the wire's clean) toward the minimum; eligible says whether it may promote
@@ -213,9 +213,18 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const spec = ctx.page.policySpecs?.[c.class] ?? {};
   // The factory's sentence for this repository's binding (correctness signals CS7), never rebuilt.
   card.append(meaningNode(c.meaning));
-  // D10: the file says live, the factory serves shadow until an edit tightens the policy again.
+  // The factory's promotion pull request for this class, if it opened one (RP11); while it is open,
+  // the card says how to promote nowhere (R11): the pull request is the way.
+  const intent = r.repositoryStatus?.status.promotions?.find((x) => x.class === c.class);
+  const intentOpen = intent?.state === "open";
+  // D10, RP7: the file says live and the factory serves shadow until maku's promotion merges, or an
+  // edit tightens it; where maku cannot annotate the mode line (lift_refused), only the tightening.
   if (c.reason === "relaxed") {
-    card.append(el("p", "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion.", "class-demoted"));
+    const why = r.repositoryStatus?.status.classes?.find((x) => x.name === c.class)?.message;
+    const next = intentOpen ? "It runs in shadow until maku's promotion pull request is merged unchanged."
+      : c.unproposed === "lift_refused" ? "Tighten it in the file to serve it live."
+      : "Promote to serve it live as written, or tighten it in the file.";
+    card.append(el("p", `Demoted: a merged edit relaxed this live policy${why ? ` (${why})` : ""}. ${next}`, "class-demoted"));
   }
   const patterns = binding?.allowedFiles?.length ? binding.allowedFiles : (Array.isArray(spec.allowedFiles) ? spec.allowedFiles as string[] : []);
   if (patterns.length) card.append(patternDetails(patterns));
@@ -255,20 +264,20 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
     const reviewers = (e.shadow.reviewers ?? []).map((x) => `${x.model} ${x.mergedUnchanged}/${x.mergedUnchanged + x.changed}`).join(", ");
     if (reviewers) extras.push(el("p", `Reviewers: ${reviewers}`, "evidence-reviewers"));
     card.append(evidenceBar(e, eligible), el("p", progressWords(c), "evidence-progress"), certainty(e, extras));
-    if (r.repositoryObject && c.reason !== "relaxed") {
-      const where = policyState(r) === "repository" ? ".github/agent-factory.yaml" : r.repositoryManifestPath ?? "the Repository manifest";
-      card.append(el("p", `To promote, set mode: live on the binding in ${where} and merge the change.`, "promote-where"));
+    // A repository-held class is promoted by maku's pull request: editing mode by hand demotes it (RP7).
+    if (r.repositoryObject && c.reason !== "relaxed" && !intentOpen) {
+      card.append(el("p", policyState(r) === "repository"
+        ? "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow."
+        : `To promote, set mode: live on the binding in ${r.repositoryManifestPath ?? "the Repository manifest"} and merge the change.`, "promote-where"));
     }
-    // A demoted class is not promoted: its eligibility says nothing it can act on.
-    if (c.reason !== "relaxed") {
-      card.append(el("p", eligible
-        ? (e.eligible ? "Eligible to promote: enough agreed decisions, no wrong call, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
-        : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
-      // W6: one line per blocker, each with its next step.
-      if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));
-    }
-    // The broker refuses a second request while one is open (promotion_open): offer neither then.
-    const open = ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
+    card.append(el("p", eligible
+      ? (e.eligible ? "Eligible to promote: enough agreed decisions, no wrong call, rollback drill done." : `Eligible to promote under exception ${exc!.id} (${exc!.minimum} agreed decisions required).`)
+      : (e.blockers ?? []).length ? "Blocks promotion:" : "Blocks promotion: no reason given.", "evidence-eligibility"));
+    // W6: one line per blocker, each with its next step.
+    if (!eligible && (e.blockers ?? []).length) card.append(blockerList(blockerLines(e)));
+    // The broker refuses a second request while one is open (promotion_open), and so does the
+    // factory while its pull request is (RP13): offer neither then.
+    const open = intentOpen || ctx.page.promotions.some((p) => p.class === c.class && (p.state === "requested" || p.state === "pr_opened"));
     if (open) act.textContent = "";
     else if (c.proposal && ctx.page.you.maintainer && eligible) {
       const b = el("button", "Promote to live", "primary");
@@ -279,9 +288,11 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
         try {
           const out = (await post("/api/policy/promotions", { repository: r.repository, class: c.class, ...(exc && !e.eligible ? { exceptionId: exc.id } : {}) }, ctx.get)) as { promotion: Promotion; proposal: Proposal; command?: string };
           if (out.promotion.pullRequestURL) showPromotionPR(ctx.main, out.promotion.pullRequestURL);
-          else showProposal(ctx.main, out.proposal, out.command);
+          // A demoted class's file already says live: only maku's pull request lifts it, so it is
+          // held whatever the authority reads.
+          else showProposal(ctx.main, out.proposal, out.command, policyState(r) === "repository" || c.reason === "relaxed");
         } catch (err) {
-          ctx.say.textContent = explain(err instanceof Error ? err.message : String(err));
+          ctx.say.textContent = explainRefusal(err, e);
           b.disabled = false;
           b.textContent = "Promote to live";
         }
@@ -303,11 +314,42 @@ export function classCard(c: ClassReport, ctx: CardContext): HTMLElement {
   const profiles = profilesRow(ctx.page.catalogue, c.class);
   if (profiles) card.append(profiles);
   card.append(act);
+  const il = intentLine(intent, c, r.repository);
+  if (il) card.append(il);
   const ps = promotionsOf(c.class, ctx);
   if (ps) card.append(ps);
   const xs = exceptionsOf(c.class, ctx);
   if (xs) card.append(xs);
   return card;
+}
+
+// intentLine is the factory's promotion pull request for the class, in words (RP8): its state is
+// the factory's own, read from the Repository's status. Its branch is never shown: it is a name
+// on the repository, and the link is built from the number alone.
+export function intentLine(i: PromotionIntent | undefined, c: ClassReport, repository: string): HTMLElement | undefined {
+  if (!i?.pullRequest) return undefined;
+  const n = `#${i.pullRequest}`;
+  let words: string;
+  switch (i.state) {
+    case "open": words = `Pull request ${n} open: merge it unchanged.`; break;
+    case "changed": words = `${n} changed after maku opened it: merging it will not promote. Close it and promote again.`; break;
+    case "class_changed": words = `${n} merged, but the policy changed on the default branch since: it runs in shadow. Promote again.`; break;
+    case "vetoed":
+      if (i.reason === "merged_by_other") words = `${n} was merged by someone who is not a maintainer here: the policy runs in shadow.`;
+      else {
+        const l = i.reason ? blockerLine(i.reason, c.evidence) : undefined;
+        words = `${n} merged but did not promote${!l ? "." : l.unknown ? ` (${l.code}).` : `. ${l.says}`}`;
+      }
+      break;
+    case "recognized": words = `Live since ${n}.`; break;
+    default: return undefined;
+  }
+  const p = el("p", undefined, "promotion-intent");
+  p.dataset.state = i.state;
+  const a = el("a", words);
+  a.href = `https://github.com/${repository}/pull/${i.pullRequest}`;
+  p.append(a);
+  return p;
 }
 
 function promotionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
@@ -354,10 +396,17 @@ function exceptionsOf(cls: string, ctx: CardContext): HTMLElement | undefined {
   return box;
 }
 
-// showProposal shows the one-line change and, without gitops, the command that opens it.
-export function showProposal(main: HTMLElement, p: Proposal, command = "") {
+// showProposal shows the one-line change and, without gitops, the command that opens it. A
+// repository-held class (held) has neither: maku opens its pull request, a hand edit demotes it
+// (RP7, RP12), and a lift's file already says live.
+export function showProposal(main: HTMLElement, p: Proposal, command = "", held = false) {
   const box = el("section", undefined, "proposal");
   box.append(el("h2", "Your promotion pull request"));
+  if (held) {
+    box.append(el("p", `The policy runs in shadow until a promotion pull request maku opens on ${p.path} is merged unchanged. Editing mode by hand keeps it in shadow.`));
+    main.prepend(box);
+    return;
+  }
   const lead = el("p", `Change line ${p.line} of ${p.path} from mode: shadow to mode: live, as below, then propose it as a pull request`);
   if (p.editURL) {
     const a = el("a", "edit the file on GitHub");

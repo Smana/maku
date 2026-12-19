@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/factory/catalogue"
 	"github.com/Smana/maku/internal/factory/config"
 	"github.com/Smana/maku/internal/factory/evidence"
@@ -36,6 +39,12 @@ type fakePolicyFactory struct {
 	// minimum is the class's own (MR4); 0 is standard's 20.
 	minimum int
 	status  promotepkg.Status
+	// repoStatus is the report's Repository status when set: a repository-held repository's
+	// authority and promotion intents, as the factory's cache holds them.
+	repoStatus *evidence.RepositoryStatusView
+	// promoted and promoteErr are PolicyPromote's answer when set.
+	promoted   promotepkg.Result
+	promoteErr error
 }
 
 func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository string) (evidence.Report, error) {
@@ -57,7 +66,7 @@ func (f *fakePolicyFactory) PolicyEvidence(_ context.Context, token, repository 
 		{Class: "docs-links", Source: "repository", Mode: "shadow", Evidence: ev,
 			Proposal: &evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n", EditURL: "https://github.com/Smana/maku/edit/main/.github/agent-factory.yaml"}},
 		{Class: "revert", Source: "repository", Mode: "live", Unproposed: "not_shadow"},
-	}}, nil
+	}, RepositoryStatus: f.repoStatus}, nil
 }
 
 func (f *fakePolicyFactory) PolicyPreview(_ context.Context, token, repository, file string) (policyview.Preview, error) {
@@ -96,6 +105,12 @@ func (f *fakePolicyFactory) PolicyBacktest(_ context.Context, token, repository 
 
 func (f *fakePolicyFactory) PolicyPromote(_ context.Context, token, _, class string, _ int) (promotepkg.Result, error) {
 	f.tokens = append(f.tokens, token)
+	if f.promoteErr != nil {
+		return promotepkg.Result{}, f.promoteErr
+	}
+	if f.promoted.PullRequest != 0 {
+		return f.promoted, nil
+	}
 	return promotepkg.Result{Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 6, File: "factory: aws-0\n"},
 		PullRequest: 91, PullRequestURL: "https://github.com/Smana/maku/pull/91", Branch: "factory/promote-Smana-maku-" + class}, nil
 }
@@ -731,6 +746,92 @@ func TestPromotionRecordsCloseFromFactoryState(t *testing.T) {
 	if got := m.promotions["qqqqqqqq"]; got.State != store.PromotionMerged {
 		t.Fatalf("a served live binding did not close merged: %+v", got)
 	}
+	// RP8: a repository-held promotion closes by its intent's state as the factory reads it: a merge
+	// the recognizer recognised closes merged, a changed, class_changed or vetoed merge promotes
+	// nothing and closes abandoned, so the next request can open; one still open stays.
+	for i, tc := range []struct {
+		name   string
+		status promotepkg.Status
+		want   string
+	}{
+		{"an open pull request that changed stays open", promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow", Intent: "changed"}, store.PromotionPROpened},
+		{"an open pull request with an open intent stays open", promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow", Intent: "open"}, store.PromotionPROpened},
+		{"a merge awaiting recognition stays open", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "open"}, store.PromotionPROpened},
+		{"a merged change abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "changed"}, store.PromotionAbandoned},
+		{"a merge whose class changed abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "class_changed"}, store.PromotionAbandoned},
+		{"a vetoed merge abandons", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "vetoed"}, store.PromotionAbandoned},
+		{"a recognised merge closes merged before this replica lifts", promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow", Intent: "recognized"}, store.PromotionMerged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("rrrrrrr%d", i)
+			m.promotions[id] = store.Promotion{ID: id, Repository: policyRepo, Class: "docs-links", State: store.PromotionPROpened, PullRequest: 93 + i}
+			f.status = tc.status
+			if code, body := getPolicy(t, e, "/api/policy/repositories/Smana/maku", header("anyone")); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			if got := m.promotions[id]; got.State != tc.want {
+				t.Fatalf("state %q, want %q: %+v", got.State, tc.want, got)
+			}
+			delete(m.promotions, id) // the next case reads only its own record
+		})
+	}
+	// A merged record whose intent the factory no longer holds (absent, or a newer request's for
+	// another pull request) can never be recognised: it closes abandoned, decided from the
+	// Repository's status, never from the pull request. Not while the pull request is open, nor
+	// for a central repository or an unread status, where no intent is expected.
+	held := func(intents ...factoryv1.PromotionIntent) *evidence.RepositoryStatusView {
+		return &evidence.RepositoryStatusView{Status: factoryv1.RepositoryStatus{Authority: config.ClassAuthorityRepository, Promotions: intents}}
+	}
+	for i, tc := range []struct {
+		name   string
+		repo   *evidence.RepositoryStatusView
+		status promotepkg.Status
+		want   string
+	}{
+		{"a merge whose intent is gone abandons", held(), promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"a merge whose intent a newer request replaced abandons",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen, PullRequest: 999}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"another class's intent for the same number does not hold it",
+			held(factoryv1.PromotionIntent{Class: "revert", State: factoryv1.PromotionOpen, PullRequest: 110}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionAbandoned},
+		{"an open pull request whose intent is gone stays open", held(), promotepkg.Status{PullRequestState: "OPEN", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a merge served live from the record closes merged", held(), promotepkg.Status{PullRequestState: "MERGED", ServedMode: "live"}, store.PromotionMerged},
+		{"a merge whose intent the status still holds stays open",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a merge whose intent awaits its pull request number stays open",
+			held(factoryv1.PromotionIntent{Class: "docs-links", State: factoryv1.PromotionOpen, PullRequest: -1}),
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"a central repository's merge not yet served stays open",
+			&evidence.RepositoryStatusView{Status: factoryv1.RepositoryStatus{Authority: config.ClassAuthorityCentral}},
+			promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+		{"an unread Repository status decides nothing", nil, promotepkg.Status{PullRequestState: "MERGED", ServedMode: "shadow"}, store.PromotionPROpened},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := fmt.Sprintf("ssssssa%d", i)
+			number := 110 + i
+			m.promotions[id] = store.Promotion{ID: id, Repository: policyRepo, Class: "docs-links", State: store.PromotionPROpened, PullRequest: number}
+			f.repoStatus, f.status = tc.repo, tc.status
+			if f.repoStatus != nil {
+				for j := range f.repoStatus.Status.Promotions {
+					switch f.repoStatus.Status.Promotions[j].PullRequest {
+					case 0:
+						f.repoStatus.Status.Promotions[j].PullRequest = number // the record's own intent
+					case -1:
+						f.repoStatus.Status.Promotions[j].PullRequest = 0 // Open's second write not yet seen
+					}
+				}
+			}
+			if code, body := getPolicy(t, e, "/api/policy/repositories/Smana/maku", header("anyone")); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			if got := m.promotions[id]; got.State != tc.want {
+				t.Fatalf("state %q, want %q: %+v", got.State, tc.want, got)
+			}
+			delete(m.promotions, id)
+		})
+	}
 }
 
 func TestPolicyDrillAndRefusalCounts(t *testing.T) {
@@ -787,5 +888,75 @@ func TestPolicyRepositorySummarySkipsAuditRolesAndCatalogue(t *testing.T) {
 	}
 	if strings.Contains(body, `"promotions"`) || strings.Contains(body, `"catalogue"`) {
 		t.Fatalf("summary included full fields: %s", body)
+	}
+}
+
+// RP12: a repository-held promotion answers its pull request, its kind and its head, with no command.
+func TestPromotionForwardsTheFactorysAnswer(t *testing.T) {
+	f, m := newPolicy(20)
+	f.promoted = promotepkg.Result{PullRequest: 93, PullRequestURL: "https://github.com/Smana/maku/pull/93", Branch: "factory/promote-docs-links-ba5e000",
+		Kind: "raise", Head: "c0ffee0000000000000000000000000000000000", Proposal: evidence.Proposal{Path: evidence.PolicyPath, Line: 4, File: "factory: aws-0\n"}}
+	e := setup(t, policyOn(f, m))
+	code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"})
+	if code != http.StatusCreated || !strings.Contains(body, `"pullRequestURL":"https://github.com/Smana/maku/pull/93"`) ||
+		!strings.Contains(body, `"kind":"raise"`) || !strings.Contains(body, `"head":"c0ffee0000000000000000000000000000000000"`) ||
+		strings.Contains(body, `"command"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// RP5, RP12: the factory's promotion refusals reach the page in its own words, a not_eligible with
+// its blockers; its auth and plumbing refusals, and anything unexpected, read promotion_unavailable,
+// with the factory's code logged.
+func TestPromotionForwardsOnlyThePromotionRefusals(t *testing.T) {
+	refused := func(status int, reason string, blockers ...string) error {
+		return runrequest.ErrRefused{Status: status, Reason: reason, Blockers: blockers}
+	}
+	unavailable := `{"error":"promotion_unavailable"}`
+	for name, tc := range map[string]struct {
+		err    error
+		code   int
+		body   string
+		logged string
+	}{
+		"policy_moving is forwarded":           {refused(http.StatusConflict, "policy_moving"), http.StatusConflict, `{"error":"policy_moving"}`, ""},
+		"no_write_connection is forwarded":     {refused(http.StatusServiceUnavailable, "no_write_connection"), http.StatusServiceUnavailable, `{"error":"no_write_connection"}`, ""},
+		"promotion_superseded is forwarded":    {refused(http.StatusConflict, "promotion_superseded"), http.StatusConflict, `{"error":"promotion_superseded"}`, ""},
+		"promotion_branch_exists is forwarded": {refused(http.StatusConflict, "promotion_branch_exists"), http.StatusConflict, `{"error":"promotion_branch_exists"}`, ""},
+		"no_repository_object is forwarded":    {refused(http.StatusServiceUnavailable, "no_repository_object"), http.StatusServiceUnavailable, `{"error":"no_repository_object"}`, ""},
+		"requester_too_long is forwarded":      {refused(http.StatusBadRequest, "requester_too_long"), http.StatusBadRequest, `{"error":"requester_too_long"}`, ""},
+		"not_promotable is forwarded":          {refused(http.StatusConflict, "not_promotable"), http.StatusConflict, `{"error":"not_promotable"}`, ""},
+		"evidence_pending is forwarded":        {refused(http.StatusConflict, "evidence_pending"), http.StatusConflict, `{"error":"evidence_pending"}`, ""},
+		"the factory's promotion_unavailable is forwarded": {refused(http.StatusServiceUnavailable, "promotion_unavailable"),
+			http.StatusServiceUnavailable, unavailable, ""},
+		"not_eligible is forwarded with its blockers": {refused(http.StatusConflict, "not_eligible", "below_minimum", "no_drill"),
+			http.StatusConflict, `{"blockers":["below_minimum","no_drill"],"error":"not_eligible"}`, ""},
+		"unauthenticated reads promotion_unavailable":    {refused(http.StatusUnauthorized, "unauthenticated"), http.StatusServiceUnavailable, unavailable, "unauthenticated"},
+		"human_only reads promotion_unavailable":         {refused(http.StatusForbidden, "human_only"), http.StatusServiceUnavailable, unavailable, "human_only"},
+		"not_a_maintainer reads promotion_unavailable":   {refused(http.StatusForbidden, "not_a_maintainer"), http.StatusServiceUnavailable, unavailable, "not_a_maintainer"},
+		"link_unverified reads promotion_unavailable":    {refused(http.StatusServiceUnavailable, "link_unverified"), http.StatusServiceUnavailable, unavailable, "link_unverified"},
+		"an unreadable code reads promotion_unavailable": {refused(http.StatusBadGateway, "refused"), http.StatusServiceUnavailable, unavailable, "refused"},
+		"an unknown code reads promotion_unavailable, its blockers dropped": {refused(http.StatusConflict, "brand_new_code", "no_drill"),
+			http.StatusServiceUnavailable, unavailable, "brand_new_code"},
+		"a transport error reads promotion_unavailable": {errors.New("dial tcp: connection refused"), http.StatusServiceUnavailable, unavailable, "transport"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, m := newPolicy(20)
+			f.promoteErr = tc.err
+			var logs syncBuffer
+			e := setup(t, policyOn(f, m), func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			})
+			code, body := promote(t, e, "maint", map[string]string{"repository": policyRepo, "class": "docs-links"})
+			if code != tc.code || strings.TrimSpace(body) != tc.body {
+				t.Fatalf("%d %s (want %d %s)", code, body, tc.code, tc.body)
+			}
+			if tc.logged != "" && !strings.Contains(logs.String(), "code="+tc.logged) {
+				t.Fatalf("the factory's code is not logged: %s", logs.String())
+			}
+			if strings.Contains(logs.String(), "connection refused") {
+				t.Fatalf("an error's text is logged: %s", logs.String())
+			}
+		})
 	}
 }

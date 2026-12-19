@@ -5,6 +5,8 @@ package evidence
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,8 +56,10 @@ const (
 	maxBackoff = 30 * time.Minute
 )
 
-// Proposal is the promotion's one-line change: the file as it would be, the line it changes, and
-// the GitHub page the maintainer submits it from. Maku never opens the pull request (MP1).
+// Proposal is the promotion's one-line change: the file as it would be and the line it changes.
+// Under central authority the factory opens it on the GitOps repository, or answers the command to
+// open it; under repository authority it opens it on the repository itself and recognises its
+// merge (RP1). EditURL is empty for a repository-held class: editing the file by hand demotes it.
 type Proposal struct {
 	Path    string `json:"path"`
 	Line    int    `json:"line"`
@@ -150,6 +154,10 @@ type Report struct {
 	// reason the newest read failed (Reason), "" when it did not: the evidence shown is then older.
 	EvidenceAt    *time.Time `json:"evidenceAt,omitempty"`
 	EvidenceError string     `json:"evidenceError,omitempty"`
+	// EvidenceFileHash is the SHA-256 of the policy file the evidence shown was read against, ""
+	// before the first good read. File may be newer: the head is read again apart from the evidence,
+	// so a promotion compares this, not File, with the file it decides on (RP5).
+	EvidenceFileHash string `json:"-"`
 	// The editor's inputs: the policy file as read ("" when absent), its parsed form when it
 	// parses, the factory it must keep naming, the default branch its edit link opens, the central
 	// harness profiles a class may reference, and the guardrails it is validated against.
@@ -241,6 +249,10 @@ type Service struct {
 	// (mergepolicy.Watch.Demotions); nil reports none.
 	Demoted func(repository string) map[string]mergepolicy.Demotion
 	Log     *slog.Logger
+	// OnRead, optional, hears of each good read of a repository's evidence, by its configured name,
+	// once the read has released its claim and with no lock held; it must not block (the promotion
+	// recognizer's Kick). A failed read says nothing.
+	OnRead func(repository string)
 	// Parallel bounds the searches one read runs at once, DefaultParallel when 0; Deadline bounds
 	// the read, DefaultDeadline when 0.
 	Parallel int
@@ -268,10 +280,12 @@ type entry struct {
 	// a later read compare old evidence structurally; unknown generations never count.
 	resolved map[string]map[string]config.Class
 	at       time.Time // the last good read of classes
-	reason   string    // the newest read's failure, "" after a success
-	retry    time.Time // no read before
-	backoff  time.Duration
-	done     chan struct{} // open while a read runs
+	// evaluated is the SHA-256 of the policy file classes were read against.
+	evaluated string
+	reason    string    // the newest read's failure, "" after a success
+	retry     time.Time // no read before
+	backoff   time.Duration
+	done      chan struct{} // open while a read runs
 }
 
 var closed = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
@@ -344,7 +358,7 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 	}
 	s.mu.Lock()
 	e := s.entry(rc.Name)
-	classes, at, reason := e.classes, e.at, e.reason
+	classes, evaluated, at, reason := e.classes, e.evaluated, e.at, e.reason
 	start := e.due(now)
 	if start {
 		e.done = make(chan struct{})
@@ -358,7 +372,42 @@ func (s *Service) Report(ctx context.Context, repository string) (Report, error)
 			_ = s.read(context.WithoutCancel(ctx), cfg, rc, src)
 		}()
 	}
-	return s.build(ctx, cfg, rc, h, classes, at, reason)
+	r, err := s.build(ctx, cfg, rc, h, classes, at, reason)
+	r.EvidenceFileHash = evaluated
+	return r, err
+}
+
+// ReadSince asks for repository's evidence as computed at or after since (EvidenceAt, the start of
+// the last good read), without waiting for TTL: the promotion recognizer decides a merge only on
+// evidence read after it. It starts one read in the background, as Report does, and says whether
+// it did. It starts none while since is still ahead of now (a read started now could not satisfy
+// it), while the last good read began at or after since, while a read runs, or while a failed
+// read's backoff holds. Its rate is therefore bounded by its caller's (the recognizer's pass),
+// one read in flight per repository and the failure backoff, not by TTL.
+func (s *Service) ReadSince(ctx context.Context, repository string, since time.Time) bool {
+	cfg := s.Cfg.Current()
+	rc, src, err := s.resolve(cfg, repository)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	e := s.entry(rc.Name)
+	now := s.Now()
+	start := e.done == nil && !now.Before(e.retry) && e.at.Before(since) && !since.After(now)
+	if start {
+		e.done = make(chan struct{})
+	}
+	s.mu.Unlock()
+	if !start {
+		return false
+	}
+	// The caller's values, never its cancellation: the read outlives the pass that asked for it.
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		_ = s.read(context.WithoutCancel(ctx), cfg, rc, src)
+	}()
+	return true
 }
 
 // Refresh reads repository's policy and every class's evidence now, unless a read of it runs
@@ -525,6 +574,12 @@ func (s *Service) read(ctx context.Context, cfg *config.Config, rc *config.Repos
 	start := s.Now()
 	h, classes, err := s.collectAll(ctx, cfg, rc, src, start)
 	now := s.Now()
+	// Deferred before the lock: it runs once the claim is released and the lock dropped.
+	defer func() {
+		if err == nil && s.OnRead != nil {
+			s.OnRead(rc.Name)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entry(rc.Name)
@@ -551,7 +606,8 @@ func (s *Service) read(ctx context.Context, cfg *config.Config, rc *config.Repos
 	if e.head.readAt.Before(h.readAt) {
 		e.head = h
 	}
-	e.classes, e.at, e.reason, e.backoff, e.retry = classes, start, "", 0, time.Time{}
+	sum := sha256.Sum256(h.body)
+	e.classes, e.evaluated, e.at, e.reason, e.backoff, e.retry = classes, hex.EncodeToString(sum[:]), start, "", 0, time.Time{}
 	return nil
 }
 
@@ -656,8 +712,15 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 		case !c.inFile && !c.manifest:
 			cr.Unproposed = "not_in_repository_policy"
 		case relaxed:
-			// The file already says live: only a later edit that tightens the class lifts it.
-			cr.Unproposed = "relaxed"
+			// RP7: a meant relaxation is served live by maku's one-line pull request annotating the
+			// mode line; a line it cannot annotate safely is tightened by hand instead.
+			out, line, err := ProposeLift(h.body, c.name, demoted[c.name].Hash)
+			if err != nil {
+				s.log().Debug("evidence: lift refused", "repository", rc.Name, "class", c.name, "cause", liftCause(err))
+				cr.Unproposed = "lift_refused"
+				break
+			}
+			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
 		case c.mode != string(mergepolicy.ModeShadow) || c.written != string(mergepolicy.ModeShadow):
 			cr.Unproposed = "not_shadow"
 		default:
@@ -665,8 +728,7 @@ func (s *Service) build(ctx context.Context, cfg *config.Config, rc *config.Repo
 			if err != nil {
 				return Report{}, fmt.Errorf("evidence: propose %s: %w", c.name, err)
 			}
-			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out),
-				EditURL: EditURL(rc.Name, h.branch)}
+			cr.Proposal = &Proposal{Path: PolicyPath, Line: line, File: string(out)}
 		}
 		r.Classes = append(r.Classes, cr)
 	}
@@ -1061,4 +1123,19 @@ func mergedSince(ctx context.Context, src Source, query func(merged string) stri
 		return append(lower, upper...), nil
 	}
 	return read(since.UTC().Truncate(24*time.Hour), nil)
+}
+
+// liftCause names ProposeLift's refusal without its text, which could echo the file.
+func liftCause(err error) string {
+	switch {
+	case errors.Is(err, ErrNotLive):
+		return "not_live"
+	case errors.Is(err, ErrNoClass):
+		return "no_class"
+	case errors.Is(err, ErrLiftUnsafe):
+		return "unsafe"
+	case errors.Is(err, ErrInvalidPolicy):
+		return "invalid_policy"
+	}
+	return "other"
 }

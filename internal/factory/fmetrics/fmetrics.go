@@ -316,6 +316,7 @@ type Set struct {
 	evidenceAge            metric.Float64Gauge
 	grantEvents            metric.Int64Counter
 	policyChanges          metric.Int64Counter
+	policyPromotions       metric.Int64Counter
 	refusals               metric.Int64Counter
 	unpricedModels         metric.Int64Counter
 	excludesCache          metric.Int64Counter
@@ -746,6 +747,9 @@ func New(meter metric.Meter, tasks client.Reader, ns string, leader func() bool)
 	s.policyChanges, err = meter.Int64Counter("agent_factory_policy_changes_total",
 		metric.WithDescription("Structural changes of a cut-over repository's merge policy, by class: tightening, or relaxation, which runs a live class in shadow (stage 4, MP8)."))
 	check(err)
+	s.policyPromotions, err = meter.Int64Counter("agent_factory_policy_promotions_total",
+		metric.WithDescription("Promotion pull requests the factory opened on a repository's own policy file, by outcome: opened; recognized (the merge verified, the policy served live); changed, class_changed, vetoed or merged_by_other (each leaving it in shadow); closed (unmerged); unreadable (the evidence read failed and is retried)."))
+	check(err)
 	s.policyDual, err = meter.Int64Counter("agent_factory_policy_dual_decisions_total",
 		metric.WithDescription("Merge decisions decided again under the repository's policy (stage 3), by agreement: agree, explained (the policy differs where the comparison says), unread (the diff it needed was not read), unexplained, or no_policy. Nothing is decided on it."))
 	check(err)
@@ -1044,6 +1048,20 @@ func (s *Set) PolicyChange(ctx context.Context, repository, class, change string
 	}
 	s.policyChanges.Add(ctx, 1, metric.WithAttributes(attribute.String("repository", s.repository(repository)),
 		attribute.String("class", class), attribute.String("change", change)))
+}
+
+func policyPromotionOutcomes() []string {
+	return []string{"opened", "recognized", "changed", "class_changed", "vetoed", "merged_by_other", "closed", "unreadable"}
+}
+
+// PolicyPromotion counts one outcome of a repository-held promotion; an outcome outside the list
+// is not counted.
+func (s *Set) PolicyPromotion(ctx context.Context, repository, class, outcome string) {
+	if s == nil || !slices.Contains(policyPromotionOutcomes(), outcome) {
+		return
+	}
+	s.policyPromotions.Add(ctx, 1, metric.WithAttributes(attribute.String("repository", s.repository(repository)),
+		attribute.String("class", class), attribute.String("outcome", outcome)))
 }
 
 // PolicyLoadError counts a failed read of repository's merge policy; a reason outside the list is

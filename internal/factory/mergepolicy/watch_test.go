@@ -225,7 +225,13 @@ func TestDemotionLiftsOnShadowOrExplicitLift(t *testing.T) {
 	if len(w.Demotions("o/r")) != 1 {
 		t.Fatalf("expected demoted")
 	}
-	w.LiftDemotion(t.Context(), "o/r", "docs-links")
+	want, err := w.DigestOf("o/r", []byte(looserDocs), "docs-links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.LiftDemotion(t.Context(), "o/r", "docs-links", want) {
+		t.Fatal("LiftDemotion of the served class did not lift")
+	}
 	if len(w.Demotions("o/r")) != 0 {
 		t.Fatalf("expected LiftDemotion to clear demotion")
 	}

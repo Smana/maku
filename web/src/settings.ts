@@ -53,11 +53,16 @@ export interface Binding {
 // One binding of a bound repository, as the report gives it (B16).
 export interface BindingView { name: string; mode: string; policyGeneration?: number; parameters: Binding; accepted: boolean; reason?: string }
 export interface BindingStatus { name: string; mode?: string; policyGeneration?: number; accepted: boolean; reason?: string; message?: string; lastDecision?: string; lastDecisionAt?: string }
+// A promotion pull request the factory opened on the repository's own file (RP11): its state is the factory's.
+export interface PromotionIntent {
+  class: string; kind: string; pullRequest?: number; branch: string; head: string; want: string;
+  openedBy: string; requestedBy?: string; threshold?: number; openedAt: string; state: string; reason?: string; liftedHash?: string;
+}
 // A bound repository's Repository object as the factory reads it (B10).
 export interface RepositoryStatus {
   namespace: string; generation: number;
   status: { observedGeneration?: number; authority?: string; conditions?: Condition[]; classes?: BindingStatus[];
-    merge?: Record<string, unknown>; mergeDefaulted?: string[] };
+    merge?: Record<string, unknown>; mergeDefaulted?: string[]; promotions?: PromotionIntent[] };
 }
 export interface Report {
   repository: string; minimum: number; policyError?: string; classes: ClassReport[]; readAt: string;

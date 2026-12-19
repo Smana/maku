@@ -44,15 +44,20 @@ type Recorder interface {
 
 // Demotion is a cut-over repository's relaxed live class held in shadow.
 // Hash is the SHA-256 hex digest of the relaxed file; Why names the structural relaxations.
+// FirstRead is when this process first read the file it demotes (or seeded the demotion): a
+// recognised promotion lifts only a demotion first read close to its decision, so a later
+// byte-identical restore of the file is a new hand edit, never covered by an old decision.
 type Demotion struct {
-	Hash string
-	Why  []string
+	Hash      string
+	Why       []string
+	FirstRead time.Time
 }
 
 type demotedClass struct {
-	hash    string
-	why     []string
-	relaxed *Resolved // nil when seeded from Repository.status until the relaxed file is observed
+	hash      string
+	why       []string
+	relaxed   *Resolved // nil when seeded from Repository.status until the relaxed file is observed
+	firstRead time.Time
 }
 
 // Snapshot is the last file read for a repository, and what it came to: what a decision binds to
@@ -365,7 +370,7 @@ func (w *Watch) SeedDemotions(ctx context.Context, repository string, demoted ma
 		if _, exists := w.demoted[key][class]; exists {
 			continue
 		}
-		w.demoted[key][class] = demotedClass{hash: hash}
+		w.demoted[key][class] = demotedClass{hash: hash, firstRead: w.now()}
 		seeded = append(seeded, class)
 	}
 	w.mu.Unlock()
@@ -386,29 +391,42 @@ func (w *Watch) Demotions(repository string) map[string]Demotion {
 	}
 	out := make(map[string]Demotion, len(m))
 	for class, d := range m {
-		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why)}
+		out[class] = Demotion{Hash: d.hash, Why: slices.Clone(d.why), FirstRead: d.firstRead}
 	}
 	return out
 }
 
-// LiftDemotion clears a class's demotion (for example after a promotion PR merges).
-func (w *Watch) LiftDemotion(ctx context.Context, repository, class string) {
+// LiftDemotion lifts class's demotion when, and only when, the class the current read resolves
+// hashes to want (RP10): the promotion's recognizer calls it once the merge is verified. A
+// demotion seeded from status (no relaxed class yet) compares against the current read too, and
+// waits while there is none. It returns whether a demotion was lifted; it does nothing when the
+// class is not demoted. The tightening lift (demote) and the "no longer live" lift (observe)
+// are unchanged: each ends in the same delete, and the first one wins.
+func (w *Watch) LiftDemotion(ctx context.Context, repository, class, want string) bool {
+	if want == "" {
+		return false
+	}
 	key := strings.ToLower(repository)
 	w.mu.Lock()
-	_, ok := w.demoted[key][class]
+	_, demoted := w.demoted[key][class]
+	s, read := w.state[key]
+	r, resolved := s.Classes[class]
+	ok := demoted && read && s.Err == nil && resolved && Digest(r) == want
 	if ok {
 		delete(w.demoted[key], class)
 	}
 	w.mu.Unlock()
 	if !ok {
-		return
+		return false
 	}
 	if w.Metrics != nil {
 		w.Metrics.PolicyDemoted(ctx, repository, class, false)
 	}
+	w.log().Info("repository merge policy demotion lifted", "repository", repository, "class", class, "hash", s.Hash)
 	if w.OnDemotionChange != nil {
 		w.OnDemotionChange()
 	}
+	return true
 }
 
 // demote compares a cut-over repository's new valid file with its last (MP8), under w.mu: a
@@ -441,7 +459,11 @@ func (w *Watch) demote(cfg *config.Config, rc *config.Repository, key string, la
 				w.demoted[key] = map[string]demotedClass{}
 			}
 			res := next.Classes[c.Class]
-			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res}
+			first := next.Read
+			if d, ok := w.demoted[key][c.Class]; ok && d.hash == next.Hash && !d.firstRead.IsZero() {
+				first = d.firstRead // the same file demoted again (a config re-comparison): first read then
+			}
+			w.demoted[key][c.Class] = demotedClass{hash: next.Hash, why: slices.Clone(c.Why), relaxed: &res, firstRead: first}
 			newlyDemoted = append(newlyDemoted, c.Class)
 		case c.Kind == KindTightening:
 			if d, ok := w.demoted[key][c.Class]; ok && next.Hash != d.hash {

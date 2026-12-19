@@ -4,6 +4,8 @@ package evidence
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -150,7 +152,7 @@ func TestServiceReportsAndProposes(t *testing.T) {
 	}
 	c := r.Classes[0]
 	if c.Class != "docs-links" || c.Source != "repository" || c.Mode != "shadow" || c.Evidence == nil || !c.Evidence.Eligible || c.Evidence.Clean != 20 ||
-		c.Proposal == nil || c.Proposal.Line != 6 || c.Proposal.EditURL != "https://github.com/Smana/cloud-native-ref/edit/main/.github/agent-factory.yaml" ||
+		c.Proposal == nil || c.Proposal.Line != 6 || c.Proposal.EditURL != "" ||
 		!strings.Contains(c.Proposal.File, "mode: live   # promoted") {
 		t.Fatalf("%+v", c)
 	}
@@ -192,6 +194,9 @@ func TestServiceProposesABindingsMode(t *testing.T) {
 		t.Fatalf("classes %v", names)
 	}
 	for _, c := range r.Classes {
+		if c.Proposal != nil && c.Proposal.EditURL != "" {
+			t.Fatalf("%s: a repository-held class carries an edit link: %+v", c.Class, c.Proposal)
+		}
 		switch {
 		case c.Mode == "shadow" && (c.Proposal == nil || !strings.Contains(c.Proposal.File, "mode: live")):
 			t.Fatalf("%s: %+v", c.Class, c.Proposal)
@@ -202,8 +207,8 @@ func TestServiceProposesABindingsMode(t *testing.T) {
 }
 
 // D10: a cut-over repository's class reads as it is served. A live binding a relaxing edit demoted
-// reads shadow, reason relaxed, with no proposal: its file already says live, and a promotion edit
-// cannot lift a demotion. Its sentence is the shadow one.
+// reads shadow, reason relaxed, and offers a lift: maku's pull request annotates its mode
+// line. Its sentence is the shadow one.
 func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 	src := &fakeSource{file: strings.Replace(boundFile, "{name: docs-links, mode: shadow", "{name: docs-links, mode: live", 1), found: true}
 	s := cutOver(src, time.Now)
@@ -226,8 +231,10 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		t.Fatalf("%+v", r.Classes)
 	}
 	c := r.Classes[i]
-	if c.Source != "repository" || c.Mode != "shadow" || c.Reason != "relaxed" || c.Proposal != nil || c.Unproposed != "relaxed" {
-		t.Fatalf("%+v", c)
+	if c.Source != "repository" || c.Mode != "shadow" || c.Reason != "relaxed" || c.Unproposed != "" || c.Proposal == nil ||
+		c.Proposal.Line != 4 || c.Proposal.EditURL != "" ||
+		!strings.Contains(c.Proposal.File, "{name: docs-links, mode: live, holdoutChecks: ['Check the documentation links 🔗']}  # maku: live over relaxation abc\n") {
+		t.Fatalf("%+v %+v", c, c.Proposal)
 	}
 	if c.Meaning == nil || !strings.HasPrefix(c.Meaning.Lead, "Would merge") {
 		t.Fatalf("the shadow sentence: %+v", c.Meaning)
@@ -236,6 +243,26 @@ func TestACutOverClassReadsAsServedWhileDemoted(t *testing.T) {
 		if other.Class != "docs-links" && other.Reason != "" {
 			t.Fatalf("only the demoted class carries a reason: %+v", other)
 		}
+	}
+}
+
+// RP7: a demoted class whose line cannot be annotated, here a file read before the relaxation
+// landed, is not proposed: lift_refused, and the card says to tighten it by hand.
+func TestADemotedClassWhoseLineCannotBeAnnotatedIsNotProposed(t *testing.T) {
+	s := cutOver(&fakeSource{file: boundFile, found: true}, time.Now) // docs-links reads shadow here
+	s.Cfg.Current().SetClassSource(func(string) (map[string]config.Class, bool) {
+		return map[string]config.Class{"docs-links": {Shadow: true}, "revert": {Shadow: true}}, true
+	})
+	s.Demoted = func(string) map[string]mergepolicy.Demotion {
+		return map[string]mergepolicy.Demotion{"docs-links": {Hash: "abc"}}
+	}
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Classes, func(c ClassReport) bool { return c.Class == "docs-links" })
+	if i < 0 || r.Classes[i].Proposal != nil || r.Classes[i].Unproposed != "lift_refused" {
+		t.Fatalf("%+v", r.Classes)
 	}
 }
 
@@ -976,5 +1003,125 @@ func TestReportSingleflightsHeadRefresh(t *testing.T) {
 	}
 	if got := src.branchHit.Load(); got != 1 {
 		t.Fatalf("DefaultBranch called %d times across %d concurrent Reports, want 1", got, n)
+	}
+}
+
+// ReadSince asks for evidence computed at or after since, for the promotion recognizer: it starts
+// one read in the background when the last good read began before since, and none while a read
+// runs, while the last good read is recent enough, or while a failure's backoff holds.
+func TestReadSince(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"author:app/ogenki-agents": cleanPRs(2)}}
+	s := service(src, clock)
+	if err := s.Refresh(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	read := clock()
+	if s.ReadSince(t.Context(), repo, read) || s.ReadSince(t.Context(), repo, read.Add(-time.Minute)) {
+		t.Fatal("started a read while the last one is recent enough")
+	}
+	advance(time.Minute) // well within TTL: the scheduled read would not run yet
+	if s.ReadSince(t.Context(), repo, clock().Add(time.Second)) {
+		t.Fatal("started a read that cannot satisfy a since still ahead of now")
+	}
+	since := read.Add(30 * time.Second)
+	src.mu.Lock()
+	src.gate = make(chan struct{})
+	src.mu.Unlock()
+	if !s.ReadSince(t.Context(), repo, since) {
+		t.Fatal("no read started for evidence older than since")
+	}
+	if s.ReadSince(t.Context(), repo, since) {
+		t.Fatal("a second read started while one runs")
+	}
+	close(src.gate)
+	s.wait(t, repo)
+	r, err := s.Report(t.Context(), repo)
+	if err != nil || r.EvidenceAt == nil || r.EvidenceAt.Before(since) {
+		t.Fatalf("%+v %v", r.EvidenceAt, err)
+	}
+	src.mu.Lock()
+	src.gate, src.err = nil, errors.New("github: 502")
+	src.mu.Unlock()
+	advance(time.Minute)
+	if !s.ReadSince(t.Context(), repo, clock()) {
+		t.Fatal("no read started")
+	}
+	s.wait(t, repo)
+	if s.ReadSince(t.Context(), repo, clock()) {
+		t.Fatal("a read started inside a failure's backoff")
+	}
+	if s.ReadSince(t.Context(), "Acme/unknown", clock()) {
+		t.Fatal("a read started for a repository the config does not list")
+	}
+}
+
+// A report names the file its evidence was read against, not the head read again since: a
+// promotion decided on a newer file than the evidence's waits for the next read (RP5).
+func TestReportNamesTheFileItsEvidenceRead(t *testing.T) {
+	hash := func(b string) string {
+		sum := sha256.Sum256([]byte(b))
+		return hex.EncodeToString(sum[:])
+	}
+	now := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	src := &fakeSource{file: policyFile, found: true}
+	s := service(src, func() time.Time { return now })
+	if r, err := s.Report(t.Context(), "Smana/cloud-native-ref"); err != nil || r.EvidenceFileHash != "" {
+		t.Fatalf("before any read: %q %v", r.EvidenceFileHash, err)
+	}
+	s.wait(t, "Smana/cloud-native-ref")
+	if err := s.Refresh(t.Context(), "Smana/cloud-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	edited := policyFile + "# edited\n"
+	src.mu.Lock()
+	src.file = edited
+	src.mu.Unlock()
+	now = now.Add(TTL)
+	r, err := s.Report(t.Context(), "Smana/cloud-native-ref") // the head is read again, the evidence is not yet
+	if err != nil || r.File != edited || r.EvidenceFileHash != hash(policyFile) {
+		t.Fatalf("file %q evidence file %q %v", r.File, r.EvidenceFileHash, err)
+	}
+	s.wait(t, "Smana/cloud-native-ref")
+	if r, _ := s.Report(t.Context(), "Smana/cloud-native-ref"); r.EvidenceFileHash != hash(edited) {
+		t.Fatalf("after the read: %q", r.EvidenceFileHash)
+	}
+}
+
+// OnRead hears of each good read, by the configured name, once the read released its claim: the
+// promotion recognizer decides a merge waiting on it without a full pass. A failed read says nothing.
+func TestOnReadHearsGoodReadsOnly(t *testing.T) {
+	const repo = "Smana/cloud-native-ref"
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	src := &fakeSource{file: policyFile, found: true, merged: map[string][]PR{"author:app/ogenki-agents": cleanPRs(2)}}
+	s := service(src, func() time.Time { return now })
+	var mu sync.Mutex
+	var heard []string
+	s.OnRead = func(repository string) {
+		// Called with no lock held: a read of the service from the hook must not deadlock.
+		if !s.due(repository) && s.ReadSince(t.Context(), repository, now) {
+			t.Error("a read started from the hook while the last one is recent enough")
+		}
+		mu.Lock()
+		heard = append(heard, repository)
+		mu.Unlock()
+	}
+	if err := s.Refresh(t.Context(), "smana/CLOUD-native-ref"); err != nil {
+		t.Fatal(err)
+	}
+	src.mu.Lock()
+	src.err = errors.New("github: 502")
+	src.mu.Unlock()
+	if err := s.Refresh(t.Context(), repo); err == nil {
+		t.Fatal("a failed read reported no error")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(heard) != 1 || heard[0] != repo {
+		t.Fatalf("heard %v, want one good read of %s", heard, repo)
 	}
 }

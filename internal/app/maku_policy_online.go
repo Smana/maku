@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
+	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/evidence"
 	"github.com/Smana/maku/internal/factory/meaning"
 	"github.com/Smana/maku/internal/factory/policyview"
@@ -103,17 +106,19 @@ func (r Maku) policyOnline(ctx context.Context, verb string, args []string) erro
 		if *repository == "" || len(pos) != 1 {
 			return errors.New("policy promote takes a policy name and --repository owner/name")
 		}
-		result, err := client.PolicyPromote(ctx, *repository, pos[0])
+		reply, err := client.PolicyPromote(ctx, *repository, pos[0])
 		if err != nil {
-			return err
+			return promoteRefusal(err)
 		}
 		if *output == "json" {
-			return writePolicyJSON(r.Out, result)
+			return writePolicyJSON(r.Out, reply)
 		}
-		if result.PullRequestURL != "" {
-			_, err = fmt.Fprintln(r.Out, result.PullRequestURL)
+		// Only the link or the broker's own command reach the terminal, on one line: never a pull
+		// request's text.
+		if reply.Promotion.PullRequestURL != "" {
+			_, err = fmt.Fprintln(r.Out, oneLine(reply.Promotion.PullRequestURL))
 		} else {
-			_, err = fmt.Fprintln(r.Out, result.Command)
+			_, err = fmt.Fprintln(r.Out, oneLine(reply.Command))
 		}
 		return err
 	case "drill":
@@ -297,9 +302,143 @@ func printPolicies(out interface{ Write([]byte) (int, error) }, rows []policyRow
 	return w.Flush()
 }
 
-// demotedWords say why a policy its file writes live runs in shadow, and what lifts it (D10); the
-// web class card says the same.
-const demotedWords = "Demoted: a merged edit relaxed this live policy, so it runs in shadow. An edit of .github/agent-factory.yaml that tightens it again lifts the demotion."
+// demotedLine says why a policy its file writes live runs in shadow, and what serves it live
+// (D10, RP7): with maku's promotion pull request open, its merge; where maku cannot annotate the
+// mode line (lift_refused), a tightening only; else a promotion or a tightening. The web class card
+// says the same.
+func demotedLine(why string, promotionOpen, liftRefused bool) string {
+	if why = oneLine(why); why != "" {
+		why = " (" + why + ")"
+	}
+	next := "Promote to serve it live as written, or tighten it in the file."
+	switch {
+	case promotionOpen:
+		next = "It runs in shadow until maku's promotion pull request is merged unchanged."
+	case liftRefused:
+		next = "Tighten it in the file to serve it live."
+	}
+	return "Demoted: a merged edit relaxed this live policy" + why + ". " + next
+}
+
+// promoteLine is the command that promotes class on repository, on one inert line.
+func promoteLine(class, repository string) string {
+	return "Promote: maku policy promote " + oneLine(class) + " --repository " + oneLine(repository)
+}
+
+// heldWords is the class card's promotion sentence for a policy the repository's own file holds.
+const heldWords = "Promotion opens a one-line pull request on this repository; merge it to take the policy live. Editing mode by hand runs it in shadow."
+
+// demotedWhy is the demotion's why, as Repository.status.classes[] carries it.
+func demotedWhy(rep evidence.Report, class string) string {
+	if rep.RepositoryStatus == nil {
+		return ""
+	}
+	for _, b := range rep.RepositoryStatus.Status.Classes {
+		if b.Name == class {
+			return b.Message
+		}
+	}
+	return ""
+}
+
+// intentOf is the factory's promotion intent of class on the repository, if it records one.
+func intentOf(rep evidence.Report, class string) (factoryv1.PromotionIntent, bool) {
+	if rep.RepositoryStatus == nil {
+		return factoryv1.PromotionIntent{}, false
+	}
+	i := slices.IndexFunc(rep.RepositoryStatus.Status.Promotions, func(p factoryv1.PromotionIntent) bool { return p.Class == class })
+	if i < 0 {
+		return factoryv1.PromotionIntent{}, false
+	}
+	return rep.RepositoryStatus.Status.Promotions[i], true
+}
+
+// intentWords is the factory's promotion pull request of class in words, as the class card says
+// it, with its link; empty before the pull request exists. Only its number reaches the terminal.
+func intentWords(rep evidence.Report, class string) string {
+	i, ok := intentOf(rep, class)
+	if !ok || i.PullRequest == 0 {
+		return ""
+	}
+	n := "#" + strconv.Itoa(i.PullRequest)
+	url := "https://github.com/" + oneLine(rep.Repository) + "/pull/" + strconv.Itoa(i.PullRequest)
+	switch i.State {
+	case factoryv1.PromotionOpen:
+		return "Pull request " + n + " open: merge it unchanged. " + url
+	case factoryv1.PromotionChanged:
+		return n + " changed after maku opened it: merging it will not promote. Close it and promote again. " + url
+	case factoryv1.PromotionClassChanged:
+		return n + " merged, but the policy changed on the default branch since: it runs in shadow. Promote again. " + url
+	case factoryv1.PromotionVetoed:
+		if i.Reason == "merged_by_other" {
+			return n + " was merged by someone who is not a maintainer here: the policy runs in shadow. " + url
+		}
+		says, _, known := meaning.UncountedBlocker(i.Reason, meaning.InForce)
+		switch {
+		case known:
+			return n + " merged but did not promote. " + says + " " + url
+		case vetoCodeRE.MatchString(i.Reason):
+			return n + " merged but did not promote (" + i.Reason + "). " + url
+		}
+		return n + " merged but did not promote. " + url
+	case factoryv1.PromotionRecognized:
+		return "Live since " + n + ". " + url
+	}
+	return ""
+}
+
+// promoteWords are the factory's promotion refusals in words, the cause then the next step, as the
+// reference page's refusal table says them (RP5, RP12, RP13).
+var promoteWords = map[string]string{
+	"policy_moving":           "the factory has not read the latest .github/agent-factory.yaml on the default branch: retry after its next read, within five minutes",
+	"no_write_connection":     "neither the merger App nor the factory App can write to the repository: connect a merger App and set its login (merge.mergerLogin), or connect the factory App",
+	"promotion_open":          "the policy already has an open promotion: merge or close it",
+	"promotion_superseded":    "another request or the factory moved the promotion on while this one opened it, or the branch's pull request is closed or was pushed to: read the policy's promotion with maku policy explain, then promote again once none is open",
+	"promotion_branch_exists": "a branch of that name is left on the repository: delete it, then promote again",
+	"no_repository_object":    "no Repository object records the promotion: serve the repository from a Repository",
+	"requester_too_long":      "your principal is longer than the 64 characters a promotion records: promote from an account with a shorter principal",
+	"promotion_unavailable":   "the factory could not be reached, or refused for a reason that is not about the promotion: retry later; if it persists, check the factory's logs and its connection to the broker",
+	"not_promotable":          "only a served shadow policy, or a demoted one on a repository that keeps its own file, is promotable: read the policy with maku policy explain",
+	"evidence_pending":        "the evidence is still being read from GitHub: wait for it, then retry",
+}
+
+// vetoCodeRE is a veto reason the terminal may show as it is: a code, never free text.
+var vetoCodeRE = regexp.MustCompile(`^[a-z][a-z_]{0,47}$`)
+
+// promoteRefusal is err in words when the broker refused with a promotion code: the cause, the
+// next step and, for not_eligible, each blocker. Any other error is left as it is.
+func promoteRefusal(err error) error {
+	var ref *makucli.Refusal
+	if !errors.As(err, &ref) {
+		return err
+	}
+	if ref.Refused == "not_eligible" {
+		words := make([]string, 0, len(ref.Blockers))
+		for _, b := range ref.Blockers { // bounded codes: the client drops anything else
+			says, next, _ := meaning.UncountedBlocker(b, meaning.InForce)
+			words = append(words, strings.TrimSpace(says+" "+next))
+		}
+		if len(words) == 0 {
+			words = append(words, "Read what blocks it with maku policy explain.")
+		}
+		return fmt.Errorf("policy promote: the policy is not eligible for promotion yet. %s", strings.Join(words, " "))
+	}
+	if words, ok := promoteWords[ref.Refused]; ok {
+		return fmt.Errorf("policy promote: %s", words)
+	}
+	return err
+}
+
+// oneLine is s with control, zero-width and bidi runes dropped and its whitespace on one line: a
+// value the broker relays reaches the terminal inert.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if envelope.Control(r) {
+			return -1
+		}
+		return r
+	}, s)), " ")
+}
 
 // explainPolicy is one policy of a repository: its sentence, its progress and what blocks its
 // promotion with the next step, the settings card in a terminal (correctness signals CS7).
@@ -325,21 +464,33 @@ func (r Maku) explainPolicy(ctx context.Context, client makucli.Client, reposito
 	} else {
 		lines = append(lines, "This factory does not say what checks this policy's meaning.")
 	}
-	if c.Reason == "relaxed" {
-		lines = append(lines, demotedWords)
+	held := c.Source == "repository" // under classAuthority: repository every class is the file's
+	// One promotion at a time (R11): with the factory's open, the card offers no second.
+	intent, ok := intentOf(rep, c.Class)
+	promotionOpen := ok && intent.State == factoryv1.PromotionOpen
+	switch {
+	case c.Reason == "relaxed":
+		lines = append(lines, demotedLine(demotedWhy(rep, c.Class), promotionOpen, c.Unproposed == "lift_refused"))
+	case held && c.Mode == "shadow":
+		lines = append(lines, heldWords)
 	}
 	if e := c.Evidence; e != nil && c.Meaning != nil {
 		lines = append(lines, meaning.Progress(c.Mode, *c.Meaning, countsOf(e)))
 		for _, code := range e.Blockers {
-			if c.Reason == "relaxed" { // a demoted policy is not promoted: its blockers say nothing it can act on
-				break
-			}
 			says, next := meaning.Blocker(code, countsOf(e), meaning.InForce)
 			if next != "" {
 				says += " " + next
 			}
 			lines = append(lines, "Blocks promotion: "+says)
 		}
+	}
+	if words := intentWords(rep, c.Class); words != "" {
+		lines = append(lines, words)
+	}
+	// The command is offered where the card offers its button: a proposal maku can open (the file
+	// binds the class and maku can write its line), evidence that is eligible, and no open promotion.
+	if held && c.Mode == "shadow" && !promotionOpen && c.Proposal != nil && c.Evidence != nil && c.Evidence.Eligible {
+		lines = append(lines, promoteLine(c.Class, repository))
 	}
 	lines = append(lines, "The words: https://github.com/Smana/maku/blob/main/docs/merge-policies.md#holds-agreed-signal-checked")
 	_, err = fmt.Fprintln(r.Out, strings.Join(lines, "\n"))

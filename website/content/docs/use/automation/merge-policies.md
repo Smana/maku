@@ -32,17 +32,17 @@ Policies are managed as code — either in your cluster's `Repository` / `MergeP
 1. **Edit the binding or policy.** Narrow `allowedFiles`, tighten line/file caps, or disable a catalog policy (`mode: disabled`). Central `mergeGuardrails` always cap what a repository binding can ask for.
 2. **Validate before pushing.** Use the Policies editor's check button or run `maku config validate --config FILE MANIFEST...` or `maku policy validate` locally so typos or guardrail violations fail fast before review. `maku policy explain owner/name POLICY` then shows what a live policy merges and what blocks its promotion.
 3. **Simulate against past pull requests.** Check how the edited policy would have classified recent pull requests before switching it on.
-4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a later edit tightens it again ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
+4. **Open a pull request.** A maintainer reviews and merges the policy change; agents are forbidden from modifying policy files or protected paths. In a repository that keeps its policies in its own file, a change that relaxes a live policy runs it in shadow until a later edit tightens it or maku's promotion pull request is merged ([demotion]({{< relref "/docs/use/automation/policies-pages.md#demoted" >}})).
 
 ## Promote a policy {#promote-a-policy}
 
-A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, that change is a relaxation and demotes the policy at once ([demotions]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
+A `shadow` policy becomes `live` through a pull request that changes its binding's `mode` from `shadow` to `live`. In a repository that keeps its policies in its own file, editing by hand demotes it at once; promote it instead ([promotion on a repository that keeps its own file]({{< relref "/docs/operate/merge-policies.md#repository-promotion" >}})).
 
-1. **Check evidence on the Policies page.** A policy is eligible once it has enough **agreed** shadow decisions (pull requests the gate would have merged that a maintainer merged unchanged at the same head) and the repository has passed a rollback drill.
-2. **Use Promote to live (or open the PR by hand).** When eligible and `Factory.spec.gitops` points at the repository's manifest, the **Policies** page offers **Promote to live**, which opens a pull request containing the one-line `mode: live` diff.
+1. **Check evidence on the Policies page.** A policy is eligible with enough **agreed** shadow decisions (pull requests the gate would have merged that a maintainer merged unchanged at the same head) and the repository has passed a rollback drill.
+2. **Use Promote to live.** When eligible, the **Policies** page offers **Promote to live**, opening the one-line PR on the repository when its own file holds the policies, else on its manifest (`Factory.spec.gitops`).
 3. **Review and merge the pull request.** Nothing merges a promotion automatically. Once merged, unattended merges under that policy are guarded by the daily cap, required CI checks, the post-merge monitor, and the regression breaker.
 
-See [Merge policies reference › Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}) for every eligibility threshold and rollback step.
+See [Merge policies reference › Promotion]({{< relref "/docs/reference/merge-policies.md#promotion-shadow-to-live" >}}) for every threshold and rollback step.
 
 
 ## Holds, agreed, signal-checked

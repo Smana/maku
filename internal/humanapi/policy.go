@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
 	"github.com/Smana/maku/internal/factory/catalogue"
@@ -287,7 +288,7 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 		refuseJSON(w, http.StatusServiceUnavailable, "records_unavailable")
 		return
 	}
-	ps = s.closePromotions(r, p, rep.Repository, ps)
+	ps = s.closePromotions(r, p, rep, ps)
 	if whoErr != nil {
 		who = roles{} // the page still reads; every write asks again
 	}
@@ -300,7 +301,11 @@ func (s *Server) policyRepository(w http.ResponseWriter, r *http.Request) {
 	}{rep, ps, es, who, cat})
 }
 
-func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository string, records []store.Promotion) []store.Promotion {
+// closePromotions closes each open record the factory's state settles, read from the factory (the
+// pull request's state, the served mode, the intent) and from rep's Repository status, never from
+// the pull request's text.
+func (s *Server) closePromotions(r *http.Request, p authn.Principal, rep evidence.Report, records []store.Promotion) []store.Promotion {
+	repository := rep.Repository
 	for i, record := range records {
 		if record.PullRequest == 0 || (record.State != store.PromotionRequested && record.State != store.PromotionPROpened) {
 			continue
@@ -311,9 +316,17 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 		}
 		state := ""
 		switch {
-		case status.ServedMode == config.ModeLive:
+		case status.ServedMode == config.ModeLive, status.Intent == factoryv1.PromotionRecognized:
+			// A recognised repository-held promotion is merged before every replica lifts its demotion.
 			state = store.PromotionMerged
 		case status.PullRequestState == "CLOSED":
+			state = store.PromotionAbandoned
+		case status.PullRequestState == "MERGED" && failedIntent(status.Intent):
+			// RP8: a repository-held promotion that merged changed, class_changed or vetoed promotes
+			// nothing; read from the factory's intent, never from the pull request's text.
+			state = store.PromotionAbandoned
+		case status.PullRequestState == "MERGED" && status.Intent == "" && intentGone(rep, record.Class, record.PullRequest):
+			// A merge whose intent is gone, or a newer request's, can never be recognised (RP8).
 			state = store.PromotionAbandoned
 		}
 		if state == "" {
@@ -326,6 +339,32 @@ func (s *Server) closePromotions(r *http.Request, p authn.Principal, repository 
 		}
 	}
 	return records
+}
+
+// intentGone is whether a repository-held class's Repository status, as rep read it, holds no
+// intent for class on pull request number: dropped, or replaced by a newer request's. An intent for
+// class with no pull request yet (Open's second write not yet seen) is not gone. A central
+// repository (no intent is ever written) or a status rep did not read decides nothing.
+func intentGone(rep evidence.Report, class string, number int) bool {
+	if rep.RepositoryStatus == nil || rep.RepositoryStatus.Status.Authority != config.ClassAuthorityRepository {
+		return false
+	}
+	for _, in := range rep.RepositoryStatus.Status.Promotions {
+		if in.Class == class && (in.PullRequest == number || in.PullRequest == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// failedIntent is whether state, a repository-held promotion's intent as the factory reads it
+// (Repository.status.promotions[].state), is final and leaves the policy in shadow.
+func failedIntent(state string) bool {
+	switch state {
+	case factoryv1.PromotionChanged, factoryv1.PromotionClassChanged, factoryv1.PromotionVetoed:
+		return true
+	}
+	return false
 }
 
 // catalogueFor is what the repository offers at intake, for the page's Profiles rows (profile
@@ -445,7 +484,7 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 	}
 	opened, err := s.Policy.Factory.PolicyPromote(r.Context(), p.AccessToken, rep.Repository, c.Class, threshold)
 	if err != nil {
-		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		s.promotionRefused(r.Context(), w, rep.Repository, c.Class, err)
 		return
 	}
 	if opened.PullRequest > 0 {
@@ -461,7 +500,41 @@ func (s *Server) requestPromotion(w http.ResponseWriter, r *http.Request) {
 		Promotion store.Promotion   `json:"promotion"`
 		Proposal  evidence.Proposal `json:"proposal"`
 		Command   string            `json:"command,omitempty"`
-	}{out, opened.Proposal, opened.Command})
+		Kind      string            `json:"kind,omitempty"`
+		Head      string            `json:"head,omitempty"`
+	}{out, opened.Proposal, opened.Command, opened.Kind, opened.Head})
+}
+
+// forwardedPromotion is the factory's promotion refusals the page reads in the factory's words
+// (RP5, RP12, RP13). Its auth and plumbing refusals are the broker's to answer, never the page's.
+var forwardedPromotion = map[string]bool{"policy_moving": true, "no_write_connection": true, "promotion_superseded": true,
+	"promotion_branch_exists": true, "no_repository_object": true, "requester_too_long": true, "not_eligible": true,
+	"not_promotable": true, "promotion_unavailable": true, "evidence_pending": true}
+
+// promotionRefused answers a promotion the factory opened nothing for: a forwardedPromotion code
+// with the factory's status, a not_eligible with its blockers; anything else is
+// promotion_unavailable, with the factory's code logged, never an error's text.
+func (s *Server) promotionRefused(ctx context.Context, w http.ResponseWriter, repository, class string, err error) {
+	var ref runrequest.ErrRefused
+	if !errors.As(err, &ref) {
+		code := "transport"
+		if errors.Is(err, runrequest.ErrForbidden) {
+			code = "no_token"
+		}
+		s.log().WarnContext(ctx, "policy promote: factory call failed", "repository", repository, "class", class, "code", code)
+		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+		return
+	}
+	switch {
+	case !forwardedPromotion[ref.Reason]:
+		s.log().WarnContext(ctx, "policy promote: factory refused", "repository", repository, "class", class,
+			"status", ref.Status, "code", ref.Reason)
+		refuseJSON(w, http.StatusServiceUnavailable, "promotion_unavailable")
+	case ref.Reason == "not_eligible" && len(ref.Blockers) > 0:
+		refuseJSONBody(w, ref.Status, map[string]any{"error": ref.Reason, "blockers": ref.Blockers})
+	default:
+		refuseJSON(w, ref.Status, ref.Reason)
+	}
 }
 
 func (s *Server) promotionToResume(r *http.Request, repository, class string) (store.Promotion, error) {
@@ -488,9 +561,7 @@ func promotionRefusal(w http.ResponseWriter, ev evidence.Evidence, threshold int
 	if ev.Drill != evidence.DrillPassed {
 		blockers = append(blockers, "no_drill")
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusConflict)
-	writeJSON(w, map[string]any{"error": "not_eligible", "blockers": blockers,
+	refuseJSONBody(w, http.StatusConflict, map[string]any{"error": "not_eligible", "blockers": blockers,
 		"counts": map[string]any{"clean": ev.Clean, "minimum": threshold, "bad": ev.Bad, "drill": ev.Drill}})
 }
 
