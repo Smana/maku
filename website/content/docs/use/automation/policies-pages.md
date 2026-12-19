@@ -70,7 +70,8 @@ One row per policy of every repository you read: its mode, its **Track record** 
 hover) and **Blocks promotion**: what is still missing, or **Eligible to promote** linking to the
 policy's card.
 
-There, a maintainer presses **Promote to live**. Where the repository keeps its policies in its own file, the factory opens a one-line pull request
+There, a maintainer presses **Promote to live**. Where the repository keeps its policies in its own
+file, the factory opens a one-line pull request
 on the repository itself; merge it unchanged. Where your platform points the factory at the
 repository's manifest, it opens a one-line `mode: live` pull request there. Either way the page
 links it; with neither, the page shows the change and the `gh pr create` command.
@@ -102,7 +103,8 @@ In a repository that keeps its policies in its own file, a pull request that *re
 (more files, higher caps, a rewritten pattern) does not take effect live: the policy runs in shadow,
 and its card and status say `relaxed`. Your platform is alerted. It returns to live only when a later
 edit of the file tightens it again and keeps it `live`; restoring the file as it was before the
-relaxation does that. If you meant the relaxation, **Promote to live** opens a one-line pull request that annotates the
+relaxation does that. If you meant the relaxation, **Promote to live** opens a one-line pull request
+that annotates the
 policy's mode line; merge it unchanged and the policy runs live. Switching it to shadow and back
 does not lift it. Lowering a mode or narrowing a pattern is a tightening and applies at once
 ([what lifts a demotion]({{< relref "/docs/operate/merge-policies.md#demotions" >}})).
