@@ -895,6 +895,13 @@ func (m *fakeMetrics) ModalSubmission(_ context.Context, action, outcome string)
 	m.mu.Unlock()
 }
 
+// ProjectCard is maku_slack_project_cards_total{outcome}, recorded as "outcome".
+func (m *fakeMetrics) ProjectCard(_ context.Context, outcome string) {
+	m.mu.Lock()
+	m.n["project_card/"+outcome]++
+	m.mu.Unlock()
+}
+
 // counted is every count recorded under route, by the label it was recorded with: what a test reads
 // to say "this action and nothing else".
 func (m *fakeMetrics) counted(route string) map[string]int {

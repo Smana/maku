@@ -374,3 +374,32 @@ func TestBrokerClient_Comments(t *testing.T) {
 		t.Fatalf("not_linked = %+v, err=%v", res, err)
 	}
 }
+
+func TestBrokerClient_ProjectCards(t *testing.T) {
+	rs := newRouteServer(t, `{"cards":[{"project":"pppppppp","channel":"C03","message":"1729.1000"}]}`)
+	b := rs.broker(t)
+	ctx := context.Background()
+
+	got, found, err := b.GetProjectCard(ctx, "pppppppp", "C03")
+	if err != nil || !found || got.Project != "pppppppp" || got.Channel != "C03" || got.Message != "1729.1000" {
+		t.Fatalf("GetProjectCard = %+v, found=%v, err=%v", got, found, err)
+	}
+	if path, _ := rs.last(); path != "/api/chat/project-cards?channel=C03&project=pppppppp" {
+		t.Fatalf("GetProjectCard path = %q", path)
+	}
+
+	rs.set(http.StatusOK, `{"cards":[]}`)
+	if _, found, err := b.GetProjectCard(ctx, "pppppppp", "C03"); err != nil || found {
+		t.Fatalf("empty GetProjectCard = found=%v err=%v", found, err)
+	}
+
+	rs.set(http.StatusOK, `{"result":"ok"}`)
+	if err := b.PutProjectCard(ctx, "pppppppp", "C03", "1729.1001"); err != nil {
+		t.Fatalf("PutProjectCard: %v", err)
+	}
+	path, body := rs.last()
+	wantBody := map[string]any{"project": "pppppppp", "channel": "C03", "message": "1729.1001"}
+	if path != "/api/chat/project-cards" || !reflect.DeepEqual(body, wantBody) {
+		t.Fatalf("PutProjectCard sent %s %v, want %v", path, body, wantBody)
+	}
+}

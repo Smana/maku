@@ -910,6 +910,43 @@ func TestSlackModalSubmissionsCounter(t *testing.T) {
 	}
 }
 
+// D11: live Project card updates in Slack are counted by closed outcome under maku_.
+func TestSlackProjectCardsCounter(t *testing.T) {
+	if got := MakuName("slack_project_cards_total"); got != "maku_slack_project_cards_total" {
+		t.Fatalf("MakuName = %q, want maku_slack_project_cards_total", got)
+	}
+	ctx := t.Context()
+	exp, err := NewExporter(SlackBuildInfo, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = exp.Shutdown(ctx) }()
+	p, err := NewSlackProposals(exp.Meter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ProjectCard(ctx, "opened")
+	p.ProjectCard(ctx, "updated")
+	p.ProjectCard(ctx, "restricted")
+	p.ProjectCard(ctx, "error")
+	p.ProjectCard(ctx, "secret_project")
+	body := scrape(t, exp.Handler())
+	for _, want := range []string{
+		`maku_slack_project_cards_total{outcome="opened"} 1`,
+		`maku_slack_project_cards_total{outcome="updated"} 1`,
+		`maku_slack_project_cards_total{outcome="restricted"} 1`,
+		`maku_slack_project_cards_total{outcome="error"} 1`,
+		`maku_slack_project_cards_total{outcome="other"} 1`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing %s in:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret_project") {
+		t.Fatal("an unbounded value reached a label")
+	}
+}
+
 // Stage 6: a promotion record counts by repository, class and a closed change; ids never reach a label.
 func TestPolicyChangeIsBounded(t *testing.T) {
 	ctx := t.Context()

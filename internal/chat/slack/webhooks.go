@@ -94,6 +94,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if e.Type == "routine.paused" {
 		return a.deliverRoutinePaused(ctx, e)
 	}
+	if e.Type == "project.updated" {
+		return a.deliverProjectUpdated(ctx, e)
+	}
 	if !roomRE.MatchString(e.Room) {
 		return "ignored"
 	}

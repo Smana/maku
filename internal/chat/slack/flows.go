@@ -28,6 +28,9 @@ func (a *App) mention(ctx context.Context, ev slackEvent) string {
 	if c, ok := topLevelCommand(ev, text); ok {
 		return a.topLevel(ctx, ev, thread, c, false)
 	}
+	if arg, ok := parseProjectCommand(text); ok {
+		return a.answerProject(ctx, ev, ch, thread, arg)
+	}
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
 		msgs, err := a.Slack.Thread(ctx, ev.Channel, ev.ThreadTS)
 		if errors.Is(err, ErrThreadTooLong) {
@@ -73,6 +76,9 @@ func (a *App) dm(ctx context.Context, ev slackEvent) string {
 	text := commandless(ev.Text, a.BotUserID)
 	if c, ok := topLevelCommand(ev, text); ok {
 		return a.topLevel(ctx, ev, thread, c, true)
+	}
+	if arg, ok := parseProjectCommand(text); ok {
+		return a.answerProject(ctx, ev, Channel{}, thread, arg)
 	}
 	ch, line, ok := a.dmChannel(ctx, ev.User)
 	if !ok {
