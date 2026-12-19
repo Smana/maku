@@ -89,15 +89,13 @@ type Recorder interface {
 // POST /v1/policy/promote. ErrNotEligible is the central path's too, carried by a
 // *NotEligibleError. ErrPromotionSuperseded refuses a request another request or the recognizer
 // overtook: an open intent recorded first, the stored intent moved on, or a pull request, read back
-// or recorded, that is closed or not on the intent's head. OpenFor answers an open intent's pull
-// request that is open on its head, so it never returns ErrPromotionOpen; the sentinel stays the
-// promotion_open code's, which the broker also answers from its own record.
+// or recorded, that is closed or not on the intent's head; an open intent's pull request that is
+// open on its head is answered, never refused.
 var (
 	ErrNotEligible         = errors.New("promotion is not eligible")
 	ErrNotPromotable       = errors.New("the policy is neither in shadow nor demoted in the repository's file")
 	ErrPolicyMoving        = errors.New("the policy file is not the one the factory last read")
 	ErrNoWriteConnection   = errors.New("the repository has no connection that can write")
-	ErrPromotionOpen       = errors.New("the policy already has an open promotion")
 	ErrPromotionBranch     = errors.New("a promotion branch of that name is left on the repository")
 	ErrNoRepositoryObject  = errors.New("no Repository object records the repository's promotions")
 	ErrRequesterTooLong    = errors.New("the requester's principal is longer than a promotion intent keeps")

@@ -136,8 +136,6 @@ func promoteRefusal(err error) (code int, reason string, blockers []string) {
 		return http.StatusConflict, "policy_moving", nil
 	case errors.Is(err, promote.ErrNoWriteConnection):
 		return http.StatusServiceUnavailable, "no_write_connection", nil
-	case errors.Is(err, promote.ErrPromotionOpen):
-		return http.StatusConflict, "promotion_open", nil
 	case errors.Is(err, promote.ErrPromotionSuperseded):
 		return http.StatusConflict, "promotion_superseded", nil
 	case errors.Is(err, promote.ErrPromotionBranch):

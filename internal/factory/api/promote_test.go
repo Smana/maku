@@ -83,7 +83,6 @@ func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
 	}{
 		{promote.ErrPolicyMoving, http.StatusConflict, "policy_moving"},
 		{promote.ErrNoWriteConnection, http.StatusServiceUnavailable, "no_write_connection"},
-		{promote.ErrPromotionOpen, http.StatusConflict, "promotion_open"},
 		{fmt.Errorf("open: %w", promote.ErrPromotionSuperseded), http.StatusConflict, "promotion_superseded"},
 		{promote.ErrPromotionBranch, http.StatusConflict, "promotion_branch_exists"},
 		{promote.ErrNotEligible, http.StatusConflict, "not_eligible"},
