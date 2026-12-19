@@ -91,6 +91,13 @@ type BrokerAPI interface {
 	// Project reads one Lock-3 filtered project view for the App's sponsored principal
 	// (GET /api/chat/projects/{id}, D11).
 	Project(ctx context.Context, id string) (chat.Project, error)
+	// LookupProject resolves a project selector server-side (GET /api/chat/projects?selector=...)
+	// with optional per-user GitHub authorization (for DMs) and repository narrowing (for channels).
+	LookupProject(ctx context.Context, selector, user string, repos []string) (chat.Project, error)
+	// GetProjectCard and PutProjectCard read and upsert the single live-edited Project card message
+	// id per (project, channel) in the App's workspace (/api/chat/project-cards, D11).
+	GetProjectCard(ctx context.Context, project, channel string) (chat.ProjectCard, bool, error)
+	PutProjectCard(ctx context.Context, project, channel, message string) error
 	// GetComment and PostComment sync KindTeamComment entries bidirectionally between Maku Team
 	// and bound Slack threads (GET /api/chat/comments/{room}/{seq}, POST /api/chat/comments, D9, D17).
 	GetComment(ctx context.Context, room string, seq int64) (chat.Comment, error)
@@ -160,16 +167,19 @@ type App struct {
 	// Repos reads the repositories a chat user may file into; nil when the broker serves none.
 	Repos ReposAPI
 	// Home publishes the App Home tab on app_home_opened; nil ignores the event.
-	Home           HomeOpener
-	EscalatedHours *int          // the factory's caps.escalatedHours; nil is its default, 0 no limit
-	PlanningAfter  time.Duration // how long a plan runs before the thread shows a "planning…" status; zero means 4s
-	DigestEvery    time.Duration // optional override for StartDigest ticker interval; zero means 30s
-	Async          func(func())  // runs an event's handling after the 200 (tests); nil means the App's workers
-	Now            func() time.Time
-	Metrics        Recorder
-	Logger         *slog.Logger
+	Home                HomeOpener
+	EscalatedHours      *int                                 // the factory's caps.escalatedHours; nil is its default, 0 no limit
+	PlanningAfter       time.Duration                        // how long a plan runs before the thread shows a "planning…" status; zero means 4s
+	DigestEvery         time.Duration                        // optional override for StartDigest ticker interval; zero means 30s
+	ProjectCardDebounce time.Duration                        // optional override for project.updated debounce window; zero means 5s
+	ProjectCardAfter    func(time.Duration) <-chan time.Time // optional injectable timer seam for project.updated debounce (tests)
+	Async               func(func())                         // runs an event's handling after the 200 (tests); nil means the App's workers
+	Now                 func() time.Time
+	Metrics             Recorder
+	Logger              *slog.Logger
 
-	binds binder // coordination parents waiting for their room to be minted (coordbind.go)
+	binds        binder               // coordination parents waiting for their room to be minted (coordbind.go)
+	projectCards projectCardDebouncer // debounced project.updated card refreshes per (channel, project) (projectcard.go)
 
 	events, deliveries seen // event_id and webhook-id
 	stepped            seen // rooms whose step-up line was already posted (WR4)
@@ -403,7 +413,8 @@ func (a *App) Wait(ctx context.Context) error {
 	a.digestMu.Unlock()
 	done := make(chan struct{})
 	a.binds.stop()
-	go func() { a.workers.Wait(); a.digestWG.Wait(); a.binds.wg.Wait(); close(done) }()
+	a.projectCards.stop()
+	go func() { a.workers.Wait(); a.digestWG.Wait(); a.binds.wg.Wait(); a.projectCards.wg.Wait(); close(done) }()
 	select {
 	case <-done:
 		return nil

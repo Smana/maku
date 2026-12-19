@@ -921,12 +921,14 @@ func (s *Set) IntentClassifySeconds(ctx context.Context, d time.Duration) {
 // The App makes one with NewSlackProposals rather than building a Set: Set is the broker's, and a meter
 // that carries it serves maku_rooms_approvals_pending 0 even with no room at all.
 type SlackProposals struct {
-	updates     metric.Int64Counter
-	answers     metric.Int64Counter
-	projections metric.Int64Counter
-	intents     metric.Int64Counter
-	abandoned   metric.Int64Counter
-	feedThreads metric.Int64Counter
+	updates          metric.Int64Counter
+	answers          metric.Int64Counter
+	projections      metric.Int64Counter
+	intents          metric.Int64Counter
+	abandoned        metric.Int64Counter
+	feedThreads      metric.Int64Counter
+	modalSubmissions metric.Int64Counter
+	projectCards     metric.Int64Counter
 }
 
 // NewSlackProposals makes both proposal families on meter.
@@ -961,6 +963,14 @@ func NewSlackProposals(meter metric.Meter) (*SlackProposals, error) {
 	if p.feedThreads, err = meter.Int64Counter("slack_feed_threads_total",
 		metric.WithDescription("Universal repository channel feed thread operations, by feedMode and closed outcome (D8).")); err != nil {
 		return nil, fmt.Errorf("metrics: slack_feed_threads_total: %w", err)
+	}
+	if p.modalSubmissions, err = meter.Int64Counter("slack_modal_submissions_total",
+		metric.WithDescription("Native Slack modal submissions handled, by closed action and outcome (D10).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_modal_submissions_total: %w", err)
+	}
+	if p.projectCards, err = meter.Int64Counter("slack_project_cards_total",
+		metric.WithDescription("Live Project card updates in Slack umbrella channels, by closed outcome (D11).")); err != nil {
+		return nil, fmt.Errorf("metrics: slack_project_cards_total: %w", err)
 	}
 	return &p, nil
 }
@@ -1124,6 +1134,47 @@ func (p *SlackProposals) FeedThread(ctx context.Context, mode, outcome string) {
 	p.feedThreads.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("mode", feedModeLabel(mode)),
 		attribute.String("outcome", feedOutcomeLabel(outcome)),
+	))
+}
+
+func modalActionLabel(action string) string {
+	switch action {
+	case "answer", "plan_revise", "queue":
+		return action
+	}
+	return "other"
+}
+
+func modalOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "ok", "refused", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// ModalSubmission counts one native Slack modal submission under
+// maku_slack_modal_submissions_total{action, outcome} (D10).
+func (p *SlackProposals) ModalSubmission(ctx context.Context, action, outcome string) {
+	p.modalSubmissions.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("action", modalActionLabel(action)),
+		attribute.String("outcome", modalOutcomeLabel(outcome)),
+	))
+}
+
+func projectCardOutcomeLabel(outcome string) string {
+	switch outcome {
+	case "opened", "updated", "restricted", "error":
+		return outcome
+	}
+	return "other"
+}
+
+// ProjectCard counts one live Project card update in Slack under
+// maku_slack_project_cards_total{outcome} (D11).
+func (p *SlackProposals) ProjectCard(ctx context.Context, outcome string) {
+	p.projectCards.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("outcome", projectCardOutcomeLabel(outcome)),
 	))
 }
 

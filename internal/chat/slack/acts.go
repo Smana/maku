@@ -116,20 +116,39 @@ func parseActValue(v string) (action, room string, ok bool) {
 	return parts[2], parts[3], true
 }
 
-// actLineBlocks attaches the Stop button to a waiting-for-human thread line when stop is turned on
-// in ch, and the Retry and Run again deeper buttons to an escalated end line when retry is turned
-// on in ch.
+// actLineBlocks attaches modal and action buttons to thread lines: Answer (modal trigger, D10) on
+// needs_author waits when answer is enabled, Stop on waiting-for-human lines when stop is enabled,
+// and Retry / Run again deeper on escalated end lines when retry is enabled.
 func actLineBlocks(e webhook.Event, ch Channel, line string, sums ...summary.Summary) json.RawMessage {
+	return actLineBlocksWith(e, ch.actsOn, line, sums...)
+}
+
+func actLineBlocksWith(e webhook.Event, actsOn func(string) bool, line string, sums ...summary.Summary) json.RawMessage {
 	var buttons []slackButton
 	switch {
-	case e.Type == "room.waiting_for_human" && ch.actsOn(actStop):
-		buttons = []slackButton{{
-			Type:     "button",
-			Text:     &slackBlockText{Type: "plain_text", Text: actLineStopLabel},
-			ActionID: actionActStop,
-			Value:    actValue(actStop, e.Room),
-		}}
-	case e.Type == "room.ended" && isEscalatedEnd(e.State) && ch.actsOn(actRetry):
+	case e.Type == "room.waiting_for_human":
+		var sum summary.Summary
+		if len(sums) > 0 {
+			sum = sums[0]
+		}
+		if (webhook.Clip("reason", e.Reason) == "needs_author" || hasOpenQuestion(sum)) && actsOn(actAnswer) {
+			buttons = append(buttons, slackButton{
+				Type:     "button",
+				Text:     &slackBlockText{Type: "plain_text", Text: modalAnswerLabel},
+				ActionID: actionModalAnswer,
+				Value:    modalValue(modalActionAnswer, e.Room),
+				Style:    chat.StylePrimary,
+			})
+		}
+		if actsOn(actStop) {
+			buttons = append(buttons, slackButton{
+				Type:     "button",
+				Text:     &slackBlockText{Type: "plain_text", Text: actLineStopLabel},
+				ActionID: actionActStop,
+				Value:    actValue(actStop, e.Room),
+			})
+		}
+	case e.Type == "room.ended" && isEscalatedEnd(e.State) && actsOn(actRetry):
 		buttons = []slackButton{{
 			Type:     "button",
 			Text:     &slackBlockText{Type: "plain_text", Text: actLineRetryLabel},
@@ -147,7 +166,8 @@ func actLineBlocks(e webhook.Event, ch Channel, line string, sums ...summary.Sum
 				Value:    actValue(actRetryDeeper, e.Room),
 			})
 		}
-	default:
+	}
+	if len(buttons) == 0 {
 		return nil
 	}
 	blocks := []slackBlock{
@@ -362,9 +382,6 @@ func (a *App) actPress(ctx context.Context, in interaction) string {
 		}
 		if !a.Channels[in.Channel].actsOn(gate) {
 			return a.pressAnswer(ctx, in, thread, actDisabledLine(action), "not_enabled")
-		}
-		if line, ok := a.requesterOnly(ctx, room, action, in.User); !ok {
-			return a.pressAnswer(ctx, in, thread, line, "refused")
 		}
 		return a.actConfirm(ctx, Thread{Channel: in.Channel, TS: thread}, action, room, in.User)
 

@@ -668,16 +668,17 @@ func decodeResult(raw []byte) (json.RawMessage, error) {
 
 // The broker's /api/chat/* routes (v5 §1.2, §3.3), each as the App's sponsored principal.
 const (
-	verifyPath    = "/api/chat/verify"
-	reposPath     = "/api/chat/repos"
-	threadsPath   = "/api/chat/threads"
-	tasksPath     = "/api/chat/tasks"
-	decisionsPath = "/api/chat/decisions"
-	stopsPath     = "/api/chat/stops"
-	retriesPath   = "/api/chat/retries"
-	answersPath   = "/api/chat/answers"
-	commentsPath  = "/api/chat/comments"
-	projectsPath  = "/api/chat/projects"
+	verifyPath       = "/api/chat/verify"
+	reposPath        = "/api/chat/repos"
+	threadsPath      = "/api/chat/threads"
+	tasksPath        = "/api/chat/tasks"
+	decisionsPath    = "/api/chat/decisions"
+	stopsPath        = "/api/chat/stops"
+	retriesPath      = "/api/chat/retries"
+	answersPath      = "/api/chat/answers"
+	commentsPath     = "/api/chat/comments"
+	projectsPath     = "/api/chat/projects"
+	projectCardsPath = "/api/chat/project-cards"
 )
 
 // ActionRequest is the broker's ChatActionRequest, the one envelope every action route reads. Under
@@ -883,6 +884,91 @@ func (b Broker) Project(ctx context.Context, id string) (Project, error) {
 		return Project{}, fmt.Errorf("chat: project decode: %w", err)
 	}
 	return out, nil
+}
+
+// LookupProject resolves a project selector (8-char id, owner/name#N, or umbrella URL) on the
+// broker (GET /api/chat/projects?selector=...), enforcing optional per-user chat_links + GitHub
+// CanRead standing (user) and optional repository scope narrowing (repos).
+func (b Broker) LookupProject(ctx context.Context, selector, user string, repos []string) (Project, error) {
+	q := url.Values{"selector": {selector}}
+	if user != "" {
+		q.Set("user", user)
+	}
+	for _, r := range repos {
+		if r != "" {
+			q.Add("repo", r)
+		}
+	}
+	path := projectsPath + "?" + q.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return Project{}, err
+	}
+	if status != http.StatusOK {
+		return Project{}, routeError(projectsPath, status, raw)
+	}
+	var out Project
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Project{}, fmt.Errorf("chat: project lookup decode: %w", err)
+	}
+	return out, nil
+}
+
+// ProjectCard is one live-edited Project card binding persisted in broker chat_project_cards (D11).
+type ProjectCard struct {
+	Project   string    `json:"project"`
+	Channel   string    `json:"channel"`
+	Message   string    `json:"message"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+}
+
+// GetProjectCard looks up the live-edited Project card binding for (project, channel) in the App's
+// workspace (GET /api/chat/project-cards?project=&channel=).
+func (b Broker) GetProjectCard(ctx context.Context, project, channel string) (ProjectCard, bool, error) {
+	q := url.Values{"project": {project}}
+	if channel != "" {
+		q.Set("channel", channel)
+	}
+	path := projectCardsPath + "?" + q.Encode()
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodGet, path: path})
+	if err != nil {
+		return ProjectCard{}, false, err
+	}
+	if status != http.StatusOK {
+		return ProjectCard{}, false, routeError(projectCardsPath, status, raw)
+	}
+	var out struct {
+		Cards []ProjectCard `json:"cards"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ProjectCard{}, false, fmt.Errorf("chat: project cards decode: %w", err)
+	}
+	if len(out.Cards) == 0 {
+		return ProjectCard{}, false, nil
+	}
+	return out.Cards[0], true, nil
+}
+
+// PutProjectCard upserts the live-edited Project card message id for (project, channel) in the
+// App's workspace (PUT /api/chat/project-cards).
+func (b Broker) PutProjectCard(ctx context.Context, project, channel, message string) error {
+	body, err := json.Marshal(struct {
+		Project string `json:"project"`
+		Channel string `json:"channel"`
+		Message string `json:"message"`
+	}{Project: project, Channel: channel, Message: message})
+	if err != nil {
+		return err
+	}
+	raw, status, err := b.roundTrip(ctx, request{method: http.MethodPut, path: projectCardsPath, body: body, json: true})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return routeError(projectCardsPath, status, raw)
+	}
+	return nil
 }
 
 // Comment is GET /api/chat/comments/{room}/{seq}'s answer: one redacted KindTeamComment for

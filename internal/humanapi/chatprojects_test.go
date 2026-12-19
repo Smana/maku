@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -404,4 +405,163 @@ func TestChatProjectCards(t *testing.T) {
 	if code != http.StatusOK || out["cards"].([]any)[0].(map[string]any)["message"] != "1764419000.000100" {
 		t.Fatalf("peer write affected slack-app card: %v", out)
 	}
+}
+
+func TestChatProjectQuery(t *testing.T) {
+	pubRoom := &v1alpha1.Room{
+		ObjectMeta: metav1.ObjectMeta{Name: roomID, Namespace: namespace},
+		Spec:       v1alpha1.RoomSpec{Owner: "system:factory", Repository: "Smana/pub", DataClass: "public"},
+		Status:     v1alpha1.RoomStatus{Phase: "Active", Task: &v1alpha1.TaskStatus{Phase: "Running", Issue: 413, LabelledBy: "alice"}},
+	}
+	privRoom := &v1alpha1.Room{
+		ObjectMeta: metav1.ObjectMeta{Name: roomB, Namespace: namespace},
+		Spec:       v1alpha1.RoomSpec{Owner: "system:factory", Repository: "Smana/priv", DataClass: "internal"},
+		Status:     v1alpha1.RoomStatus{Phase: "Active", Task: &v1alpha1.TaskStatus{Phase: "Running", Issue: 7, LabelledBy: "secretuser"}},
+	}
+
+	mixedProject := testProject(projectSSO, "Smana/pub", 412, factoryv1.ProjectOpen,
+		testMember("Smana/pub", 413, "open", roomID),
+		testMember("Smana/priv", 7, "open", roomB),
+	)
+	mixedProject.Status.Members[1].Title = "SECRET PRIVATE TITLE"
+
+	privProject := testProject(projectOld, "Smana/priv", 300, factoryv1.ProjectOpen,
+		testMember("Smana/priv", 301, "open", roomB),
+	)
+	privProject.Status.Title = "SECRET PRIVATE UMBRELLA"
+	privProject.Status.Members[0].Title = "SECRET PRIVATE CHILD"
+
+	projStore := &fakeProjects{items: []factoryv1.Project{mixedProject, privProject}}
+	public := publicRepos{"smana/pub": true}
+
+	makeEnv := func(allowPrivate bool) env {
+		sc := runtime.NewScheme()
+		if err := v1alpha1.AddToScheme(sc); err != nil {
+			t.Fatal(err)
+		}
+		cl := fake.NewClientBuilder().WithScheme(sc).WithObjects(pubRoom, privRoom).Build()
+		w := world(map[string][]string{
+			"Smana/pub":  {"dev", "eve"},
+			"Smana/priv": {"dev"},
+		}, "nogh")
+		w.inactive["inactive"] = true
+		return setup(t,
+			withSponsored(sponsoredP, otherBot),
+			projectsOn(projStore),
+			func(s *Server, _ *fanout.Hub, _ *hubView) {
+				s.Rooms = cl
+				s.PublicURL = "https://maku.example"
+				s.Visibility = public
+				s.SponsoredRepositories = map[string]map[string]bool{
+					"system:slack-app": {"Smana/pub": true, "Smana/priv": true},
+				}
+				s.ChatLinks = chatLinkTable{
+					"slack/" + slackTeam + "/U02DEV":   "dev",
+					"slack/" + slackTeam + "/U03EVE":   "eve",
+					"slack/" + slackTeam + "/U04INACT": "inactive",
+					"slack/" + slackTeam + "/U05NOGH":  "nogh",
+				}
+				w.gate(s)
+				s.ChatProof = &ChatProof{
+					Providers: []ProviderConfig{{
+						Name: "slack", Principal: "system:slack-app", WorkspaceID: slackTeam,
+						Transport: config.ChatTransportSocket, AllowPrivateRepos: allowPrivate,
+					}},
+					Verifiers: map[string]ProofVerifier{"slack": SlackVerifier{}},
+				}
+			},
+		)
+	}
+
+	t.Run("selector resolution supports id, case-insensitive owner/name#N, and umbrella URL", func(t *testing.T) {
+		e := makeEnv(false)
+		for _, sel := range []string{
+			projectSSO,
+			"smana/PUB#412",
+			"https://github.com/smana/PUB/issues/412",
+		} {
+			q := url.Values{"selector": {sel}, "repo": {"Smana/pub"}}.Encode()
+			code, out := chatDo(t, e, http.MethodGet, "/api/chat/projects?"+q, "slack-app", "")
+			if code != http.StatusOK || out["id"] != projectSSO {
+				t.Fatalf("selector %q = %d %v, want 200 id=%s", sel, code, out, projectSSO)
+			}
+		}
+	})
+
+	t.Run("validation and repo scope refuse probing unserved repos", func(t *testing.T) {
+		e := makeEnv(false)
+		for _, q := range []string{
+			"",
+			"selector=not-a-selector",
+			"selector=" + projectSSO + "&user=bad!",
+			"selector=" + projectSSO + "&repo=not-a-repo",
+		} {
+			if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects?"+q, "slack-app", ""); code != http.StatusBadRequest {
+				t.Errorf("query %q = %d, want 400", q, code)
+			}
+		}
+		if code, _ := chatDo(t, e, http.MethodGet, "/api/chat/projects?selector="+projectSSO+"&workspace="+peerTeam, "slack-app", ""); code != http.StatusForbidden {
+			t.Fatalf("foreign workspace = %d, want 403", code)
+		}
+		// Channel serving only Smana/pub cannot probe Smana/priv by ID (no private stub leak).
+		q := url.Values{"selector": {projectOld}, "repo": {"Smana/pub"}}.Encode()
+		if code, out := chatDo(t, e, http.MethodGet, "/api/chat/projects?"+q, "slack-app", ""); code != http.StatusNotFound {
+			t.Fatalf("cross-channel private id probe = %d %v, want 404", code, out)
+		}
+	})
+
+	t.Run("user param enforces chat_links, active identity, and GitHub CanRead", func(t *testing.T) {
+		eAllow := makeEnv(true)
+		eLock3 := makeEnv(false)
+
+		// Unlinked Slack user, inactive ZITADEL user, and user without GitHub link -> 403 not_linked.
+		for _, u := range []string{"U99UNLINKED", "U04INACT", "U05NOGH"} {
+			q := url.Values{"selector": {projectOld}, "user": {u}}.Encode()
+			code, out := chatDo(t, eAllow, http.MethodGet, "/api/chat/projects?"+q, "slack-app", "")
+			if code != http.StatusForbidden || out["result"] != "not_linked" {
+				t.Errorf("user %s = %d %v, want 403 not_linked", u, code, out)
+			}
+		}
+
+		// Eve cannot read Smana/priv on GitHub: 404 under BOTH allowPrivateRepos=true and false (no private stub leak).
+		for _, tc := range []struct {
+			name string
+			e    env
+		}{{"allowPrivate=true", eAllow}, {"allowPrivate=false", eLock3}} {
+			q := url.Values{"selector": {"smana/priv#300"}, "user": {"U03EVE"}}.Encode()
+			if code, out := chatDo(t, tc.e, http.MethodGet, "/api/chat/projects?"+q, "slack-app", ""); code != http.StatusNotFound {
+				t.Fatalf("eve private umbrella (%s) = %d %v, want 404", tc.name, code, out)
+			}
+		}
+
+		// Eve can read Smana/pub, not Smana/priv: on mixedProject even with allowPrivateRepos=true,
+		// Smana/priv member collapses into restricted and costMicroUSD is omitted.
+		q := url.Values{"selector": {"smana/pub#412"}, "user": {"U03EVE"}}.Encode()
+		code, out := chatDo(t, eAllow, http.MethodGet, "/api/chat/projects?"+q, "slack-app", "")
+		if code != http.StatusOK {
+			t.Fatalf("eve mixedProject = %d %v", code, out)
+		}
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), "SECRET PRIVATE TITLE") || strings.Contains(string(raw), "Smana/priv") {
+			t.Fatalf("eve mixedProject leaked private member: %s", raw)
+		}
+		if out["restricted"] != float64(1) {
+			t.Fatalf("eve mixedProject restricted = %v, want 1", out["restricted"])
+		}
+		if _, hasCost := out["costMicroUSD"]; hasCost {
+			t.Fatalf("eve mixedProject must omit costMicroUSD when restricted > 0")
+		}
+
+		// Dev can read both Smana/pub and Smana/priv: sees full private project when allowPrivateRepos=true,
+		// and Lock-3 stub when allowPrivateRepos=false.
+		qDev := url.Values{"selector": {"smana/priv#300"}, "user": {"U02DEV"}}.Encode()
+		code, out = chatDo(t, eAllow, http.MethodGet, "/api/chat/projects?"+qDev, "slack-app", "")
+		if code != http.StatusOK || out["title"] != "SECRET PRIVATE UMBRELLA" || out["restricted"] != float64(0) {
+			t.Fatalf("dev private (allowPrivate=true) = %d %v", code, out)
+		}
+		code, out = chatDo(t, eLock3, http.MethodGet, "/api/chat/projects?"+qDev, "slack-app", "")
+		if code != http.StatusOK || out["private"] != true || out["title"] != "" {
+			t.Fatalf("dev private (allowPrivate=false) = %d %v, want Lock-3 stub", code, out)
+		}
+	})
 }

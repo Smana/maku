@@ -47,6 +47,25 @@
               "type": "object",
               "additionalProperties": true,
               "properties": {
+                "sponsored": {
+                  "description": "Service accounts admitted on /mcp; repositories bounds chat project reads and coordination children (empty fails closed).",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "clientIDFile"],
+                    "properties": {
+                      "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+                      "clientIDFile": {"type": "string", "minLength": 1},
+                      "repositories": {
+                        "description": "Repositories (owner/name) this sponsored principal may read through chat project routes and coordination families; empty fails closed.",
+                        "type": "array",
+                        "uniqueItems": true,
+                        "items": {"type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"}
+                      }
+                    }
+                  }
+                },
                 "start": {
                   "description": "Where the broker offers to start factory work from a coding session (UX3).",
                   "type": "object",
@@ -80,11 +99,12 @@
           }
         },
         "chat": {
-          "description": "Consolidated chat providers and shared Tier-1 intent classifier (v5 §7.1, human.chat).",
+          "description": "Consolidated chat providers (human.chat). chat.intents is deprecated and ignored at runtime.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "intents": {
+              "description": "Deprecated: accepted for one release cycle with a startup warning and no-op behavior.",
               "type": "object",
               "additionalProperties": false,
               "properties": {

@@ -120,8 +120,8 @@ func notEnabledLine(roomsURL string) string {
 const (
 	cardTitle    = chat.DecisionTitle
 	cardOpenRoom = "Open the room"
-	// cardReadOnly is the read-only card's pointer (SS4): no button, the decision is the room page's.
-	cardReadOnly = "Decide it on the room page: %s"
+	// cardReadOnly is the read-only card's pointer (SS4, D12): no button, the decision is the room page's.
+	cardReadOnly = "Decide it on the room page: %s (<%s|Open in Maku>)"
 	// cardBoundBlock is the block_id of the card's bound text, which the broker reads back from the
 	// signed click and compares with the line it derives from the approval (v5 §3.3 step 5).
 	cardBoundBlock = "maku_text"
@@ -210,8 +210,8 @@ func approvalCard(e webhook.Event, view chat.Card, roomsURL string, now time.Tim
 	}
 	switch {
 	case len(view.Buttons) == 0:
-		// Read-only (SS4): no actions block, so nothing on the card presses anything.
-		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: fmt.Sprintf(cardReadOnly, room)}})
+		// Read-only (SS4, D12): no actions block, so nothing on the card presses anything.
+		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: fmt.Sprintf(cardReadOnly, room, room)}})
 	case expired:
 		blocks = append(blocks, cardBlock{Type: "section", Text: &cardText{Type: cardMrkdwn, Text: cardProse}},
 			cardBlock{Type: "actions", Elements: []any{openRoomButton(room)}})

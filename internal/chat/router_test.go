@@ -66,43 +66,41 @@ func TestReadPhrase_Tier0Vocabulary(t *testing.T) {
 	}
 }
 
-// Bug #5, R13: reads answer anyone; writes and state capture are the requester's alone.
-func TestRouter_NonAuthorReadOnlyOnly(t *testing.T) {
-	reader := ThreadFacts{Rooms: 1, Acts: allActs}
+// D10: any linked teammate in the thread may read or draw a write Confirm; the broker and factory
+// enforce unified GitHub standing (D2).
+func TestRouter_CoMaintainerWritesAllowed(t *testing.T) {
+	member := ThreadFacts{Rooms: 1, Acts: allActs}
 	for _, text := range []string{"status", "pr", "what changed", "needs me"} {
-		if d := route(text, reader, ""); d.Route != RouteAnswer {
-			t.Errorf("reader %q = %+v, want an answer", text, d)
+		if d := route(text, member, ""); d.Route != RouteAnswer {
+			t.Errorf("member %q = %+v, want an answer", text, d)
 		}
 	}
-	// Final review I2: a split decision is a maintainer card (spec §4.5): anyone in the thread may
-	// draw its Confirm, which stays bound to them; the factory decides their standing.
 	for _, text := range []string{"accept split", "decline split"} {
-		if !NeedsPause(ReadPhrase(text), reader) {
-			t.Errorf("a reader's %q did not ask for the pause", text)
+		if !NeedsPause(ReadPhrase(text), member) {
+			t.Errorf("member %q did not ask for the pause", text)
 		}
-		if d := route(text, reader, PauseSplitProposed); d.Route != RouteConfirm {
-			t.Errorf("reader %q = %+v, want its Confirm", text, d)
+		if d := route(text, member, PauseSplitProposed); d.Route != RouteConfirm {
+			t.Errorf("member %q = %+v, want its Confirm", text, d)
 		}
 	}
 	for _, text := range []string{"stop", "steer: x", "amend: y", "approve plan", "retry deeper"} {
-		if d := route(text, reader, PausePlanReview); d.Route != RouteRequesterOnly {
-			t.Errorf("reader %q = %+v, want requester_only", text, d)
+		if d := route(text, member, PausePlanReview); d.Route != RouteConfirm {
+			t.Errorf("member %q = %+v, want RouteConfirm", text, d)
 		}
 	}
-	// A reader's free text during a pause is neither captured nor classified.
-	for _, pause := range []string{PauseNeedsAuthor, PausePlanReview, ""} {
-		p := ReadPhrase("use postgres 17")
-		if NeedsPause(p, reader) {
-			t.Errorf("a reader's reply asked for the pause")
-		}
-		if d := route("use postgres 17", reader, pause); d.Route != RouteUnknown {
-			t.Errorf("reader free text in %q = %+v, want unknown (no capture, no tier 1)", pause, d)
-		}
+	if d := route("use postgres 17", member, PauseNeedsAuthor); d != (Decision{Route: RouteConfirm, Intent: intent.Answer, Text: "use postgres 17"}) {
+		t.Errorf("member needs_author capture = %+v", d)
+	}
+	if d := route("also update docs", member, PausePlanReview); d != (Decision{Route: RouteConfirm, Intent: intent.PlanRevise, Text: "also update docs"}) {
+		t.Errorf("member plan_review capture = %+v", d)
+	}
+	if d := route("use postgres 17", member, ""); d.Route != RouteUnknown {
+		t.Errorf("member free text outside pause = %+v, want unknown", d)
 	}
 }
 
 func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
-	author := ThreadFacts{Requester: true, Rooms: 1, Acts: allActs}
+	author := ThreadFacts{Rooms: 1, Acts: allActs}
 	if d := route("use postgres 17", author, PauseNeedsAuthor); d != (Decision{Route: RouteConfirm, Intent: intent.Answer, Text: "use postgres 17"}) {
 		t.Fatalf("needs_author capture = %+v", d)
 	}
@@ -138,7 +136,7 @@ func TestRouter_StateAwareCapture_NeedsAuthorAndPlanReview(t *testing.T) {
 }
 
 func TestRouter_Tier0Writes(t *testing.T) {
-	author := ThreadFacts{Requester: true, Rooms: 1, Acts: allActs}
+	author := ThreadFacts{Rooms: 1, Acts: allActs}
 	for text, want := range map[string]Decision{
 		"stop":           {Route: RouteConfirm, Intent: intent.Stop},
 		"cancel":         {Route: RouteConfirm, Intent: intent.Stop},
@@ -166,21 +164,21 @@ func TestRouter_Tier0Writes(t *testing.T) {
 		t.Errorf("decline split in its pause = %+v", d)
 	}
 	// An act that is off: stop and retry keep their help line, the loop acts say they are off.
-	none := ThreadFacts{Requester: true, Rooms: 1, Acts: acts()}
+	none := ThreadFacts{Rooms: 1, Acts: acts()}
 	if d := route("stop", none, ""); d != (Decision{Route: RouteAnswer, Intent: intent.Stop}) {
 		t.Errorf("stop off = %+v", d)
 	}
 	if d := route("steer: x", none, ""); d != (Decision{Route: RouteNotEnabled, Intent: intent.Steer}) {
 		t.Errorf("steer off = %+v", d)
 	}
-	if d := route("steer: x", ThreadFacts{Requester: true, Rooms: 1}, ""); d.Route != RouteNotEnabled {
+	if d := route("steer: x", ThreadFacts{Rooms: 1}, ""); d.Route != RouteNotEnabled {
 		t.Errorf("nil Acts = %+v, want every act off", d)
 	}
 }
 
 // D7: Tier-1 classification is retired; free text outside a pause never asks a classifier.
 func TestRouter_Tier1RetiredNeverClassifies(t *testing.T) {
-	author := ThreadFacts{Requester: true, Rooms: 1, Acts: allActs}
+	author := ThreadFacts{Rooms: 1, Acts: allActs}
 	for _, text := range []string{"could you look at this", "please stop the task", "can you bump to a stronger model"} {
 		if d := route(text, author, ""); d.Route != RouteUnknown {
 			t.Fatalf("%q = %+v, want unknown", text, d)

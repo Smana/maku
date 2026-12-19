@@ -623,6 +623,7 @@ func TestProposalInteractionDispatch(t *testing.T) {
 
 	t.Run("an approval press in a channel with proposals on is the card's", func(t *testing.T) {
 		rig := newAppRig(t, Channel{Repositories: []string{"Smana/ai-native-ref"}, MaxCostUSD: 2, Approvals: true})
+		rig.app.AllowUnsignedDecisions = true
 		seedCard(t, rig, cardTS, cardApprovalID)
 		if st := rig.interact(pressPayload(t, nil)); st != http.StatusOK {
 			t.Fatalf("%d, want 200", st)

@@ -5,6 +5,7 @@ package slack
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -207,7 +208,16 @@ func (a *App) deliverFeedOpen(ctx context.Context, e webhook.Event) (th Thread, 
 		meta = &Metadata{EventType: filedEventType, EventPayload: payload}
 	}
 	text := a.feedRootText(e, ch, canonRepo, tv, sum, projBadge)
-	ts, err := a.Slack.Post(ctx, chID, "", text, meta)
+	blocks := feedRootBlocks(e, ch, text, sum, tv.Restricted)
+	var (
+		ts  string
+		err error
+	)
+	if len(blocks) > 0 {
+		ts, err = a.Slack.PostCard(ctx, chID, "", text, blocks, meta)
+	} else {
+		ts, err = a.Slack.Post(ctx, chID, "", text, meta)
+	}
 	if err != nil {
 		a.log().Warn("feed root post failed", "channel", chID, "room", e.Room, "err", err)
 		a.feedCount(ctx, ch.feedMode(), "error")
@@ -278,7 +288,11 @@ func (a *App) updateFeedRoot(ctx context.Context, e webhook.Event, th Thread, ch
 	}
 	repo := cmp.Or(th.Repository, e.Repo, sum.Status.Repository)
 	text := a.feedRootText(e, ch, repo, tv, sum, projBadge)
-	if err = a.Slack.Update(ctx, th.Channel, th.RootMessageID, text, nil); err != nil {
+	blocks := feedRootBlocks(e, ch, text, sum, tv.Restricted)
+	if len(blocks) == 0 && ch.actsOn(actSteer) {
+		blocks = json.RawMessage("[]")
+	}
+	if err = a.Slack.Update(ctx, th.Channel, th.RootMessageID, text, blocks); err != nil {
 		a.log().Warn("feed root update failed", "channel", th.Channel, "room", e.Room, "err", err)
 		a.feedCount(ctx, ch.feedMode(), "error")
 		return tv.Restricted, err
@@ -386,6 +400,43 @@ func (a *App) feedRootText(e webhook.Event, ch Channel, repo string, tv TaskResu
 	}
 
 	return strings.Join(head, " · ") + "\n" + strings.Join(meta, " · ") + "\n_" + footer + "_"
+}
+
+// feedRootBlocks renders the task card's blocks with a Queue note modal trigger (D10) while the
+// task is open and steer is enabled on ch. Restricted or terminal tasks carry no actions block.
+func feedRootBlocks(e webhook.Event, ch Channel, text string, sum summary.Summary, restricted bool) json.RawMessage {
+	if restricted || !ch.actsOn(actSteer) || isTerminalFeedEvent(e, sum) {
+		return nil
+	}
+	blocks := []slackBlock{
+		sectionBlock(text),
+		{
+			Type: "actions",
+			Elements: []slackButton{{
+				Type:     "button",
+				Text:     &slackBlockText{Type: "plain_text", Text: modalQueueLabel},
+				ActionID: actionModalQueue,
+				Value:    modalValue(modalActionQueue, e.Room),
+			}},
+		},
+	}
+	raw, err := json.Marshal(blocks)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func isTerminalFeedEvent(e webhook.Event, sum summary.Summary) bool {
+	switch e.Type {
+	case "room.ended", "room.merged", "room.reverted":
+		return true
+	}
+	switch sum.Status.Phase {
+	case "Done", "Merged", "Stopped", "Reverted", "Closed", "Sealed":
+		return true
+	}
+	return false
 }
 
 func feedStatusLabel(e webhook.Event, sum summary.Summary, now time.Time) string {

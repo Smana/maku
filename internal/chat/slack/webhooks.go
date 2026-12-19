@@ -94,6 +94,9 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 	if e.Type == "routine.paused" {
 		return a.deliverRoutinePaused(ctx, e)
 	}
+	if e.Type == "project.updated" {
+		return a.deliverProjectUpdated(ctx, e)
+	}
 	if !roomRE.MatchString(e.Room) {
 		return "ignored"
 	}
@@ -301,7 +304,8 @@ func (a *App) deliverEvent(ctx context.Context, e webhook.Event) string {
 			return a.postPauseCard(ctx, th, e, kind, sum, tv.Restricted || !read)
 		}
 		text := waitingLine(e, sum, th, a.RoomsURL, a.escalationStop())
-		if blocks := actLineBlocks(e, ch, text); len(blocks) > 0 {
+		actsOn := func(act string) bool { return a.channelActsOn(th.Channel, act) }
+		if blocks := actLineBlocksWith(e, actsOn, text, sum); len(blocks) > 0 {
 			if _, err := a.Slack.PostCard(ctx, th.Channel, th.TS, text, blocks, nil); err != nil {
 				a.log().Warn("slack post card failed", "room", e.Room, "err", err)
 				return "error"

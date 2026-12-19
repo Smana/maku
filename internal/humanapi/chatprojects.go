@@ -7,12 +7,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	factoryv1 "github.com/Smana/maku/api/factory/v1alpha1"
 	"github.com/Smana/maku/api/v1alpha1"
+	"github.com/Smana/maku/internal/authn"
 	"github.com/Smana/maku/internal/envelope"
+	"github.com/Smana/maku/internal/ghidentity"
 	"github.com/Smana/maku/internal/projectview"
 	"github.com/Smana/maku/internal/projectwire"
 	"github.com/Smana/maku/internal/store"
@@ -23,12 +26,16 @@ import (
 //   - GET /api/chat/projects/{id}: Lock-3 filtered project/v1 view for a chat provider's sponsored
 //     principal. Private repositories (or members whose Room CR is non-public) collapse into
 //     restricted counts/stubs when allowPrivateRepos is false.
+//   - GET /api/chat/projects?selector=<id|owner/name#N|url>[&user=<u>][&repo=<r>...]: server-side
+//     selector resolution with optional per-user chat_links + GitHub CanRead authorization (for DM
+//     lookups) and optional repository scope narrowing (for channel lookups).
 //   - GET /api/chat/project-cards?project=<id>[&channel=<ch>] and PUT /api/chat/project-cards:
 //     per-workspace card message bindings stored in Postgres chat_project_cards.
 
 const (
 	chatProjectsPath     = "/api/chat/projects"
 	chatProjectCardsPath = "/api/chat/project-cards"
+	maxChatProjectRepos  = 64
 )
 
 // ChatProjectCardStore persists per-channel live-edited Project card message ids; *store.Store has it.
@@ -108,13 +115,168 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 		chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
 		return
 	}
-	if !s.sponsoredRepoAllowed(p.ID, project.Spec.Repository) {
+	s.serveChatProject(ctx, w, p, cfg, project, nil, nil)
+}
+
+// chatProjectQuery serves GET /api/chat/projects?selector=<id|owner/name#N|url>[&user=<u>][&repo=<r>...]
+// for on-demand chat lookups. Selector resolution runs server-side against mirrored Projects using
+// projectwire.Selector.Matches (case-insensitive repository matching). When user is supplied, active
+// chat_links and GitHub CanRead authorization are enforced before returning any project or stub.
+func (s *Server) chatProjectQuery(w http.ResponseWriter, r *http.Request) {
+	p, cfg, ok := s.chatCaller(w, r)
+	if !ok {
+		return
+	}
+	if !s.take(&s.readLimits, p.ID) {
+		s.rejected(r.Context(), rejectRateLimited)
+		chatAnswer(w, http.StatusTooManyRequests, slackRateLimited)
+		return
+	}
+	q := r.URL.Query()
+	if (q.Has("provider") && q.Get("provider") != cfg.Name) || (q.Has("workspace") && q.Get("workspace") != cfg.WorkspaceID) {
+		chatAnswer(w, http.StatusForbidden, slackNotPermitted)
+		return
+	}
+	sel, err := projectwire.ParseSelector(q.Get("selector"))
+	if err != nil {
+		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+		return
+	}
+	user := q.Get("user")
+	if user != "" && !chatUserShaped(cfg.Name, user) {
+		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+		return
+	}
+	repos := q["repo"]
+	if len(repos) > maxChatProjectRepos {
+		chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+		return
+	}
+	for _, repo := range repos {
+		if !repositoryRE.MatchString(repo) {
+			chatAnswer(w, http.StatusBadRequest, slackBadRequest)
+			return
+		}
+	}
+	if s.Projects == nil {
 		chatAnswer(w, http.StatusNotFound, slackNotFound)
 		return
 	}
 
-	// Resolve Lock 3 and sponsored-scope visibility once per distinct repository across the
-	// umbrella, every member, and every cross-repo linked pull request.
+	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
+	defer cancel()
+
+	var personPtr *authn.Principal
+	if user != "" {
+		if s.ChatLinks == nil {
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		}
+		sub, found, lerr := s.ChatLinks.ChatLink(ctx, cfg.Name, cfg.WorkspaceID, user)
+		if lerr != nil {
+			s.log().WarnContext(ctx, "chat project query unreadable", "read", "chat link", errAttr(lerr))
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		}
+		if !found || sub == "" {
+			chatAnswer(w, http.StatusForbidden, slackNotLinked)
+			return
+		}
+		person := authn.Principal{Kind: envelope.ActorHuman, ID: "human:" + sub, Sub: sub}
+		if s.Groups.Member != "" {
+			person.Groups = []string{s.Groups.Member}
+		}
+		if aerr := s.active(ctx, person); aerr != nil {
+			if errors.Is(aerr, ghidentity.ErrInactive) {
+				chatAnswer(w, http.StatusForbidden, slackNotLinked)
+				return
+			}
+			s.log().WarnContext(ctx, "chat project query unreadable", "read", "active", errAttr(aerr))
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		}
+		personPtr = &person
+	}
+
+	var project factoryv1.Project
+	if sel.ID != "" {
+		project, err = s.Projects.Get(ctx, sel.ID)
+		switch {
+		case errors.Is(err, projectview.ErrNoProject):
+			chatAnswer(w, http.StatusNotFound, slackNotFound)
+			return
+		case err != nil:
+			s.log().WarnContext(ctx, "chat project unreadable", "project", sel.ID, errAttr(err))
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		}
+	} else {
+		all, lerr := s.projects(ctx)
+		if lerr != nil {
+			s.log().WarnContext(ctx, "chat projects unreadable", errAttr(lerr))
+			chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			return
+		}
+		matched := false
+		for i := range all {
+			if sel.Matches(all[i].Name, all[i].Spec.Repository, int(all[i].Spec.Issue)) {
+				project = all[i]
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			chatAnswer(w, http.StatusNotFound, slackNotFound)
+			return
+		}
+	}
+
+	s.serveChatProject(ctx, w, p, cfg, project, personPtr, repos)
+}
+
+func (s *Server) serveChatProject(ctx context.Context, w http.ResponseWriter, p authn.Principal, cfg ProviderConfig, project factoryv1.Project, person *authn.Principal, allowedRepos []string) {
+	if !s.sponsoredRepoAllowed(p.ID, project.Spec.Repository) {
+		chatAnswer(w, http.StatusNotFound, slackNotFound)
+		return
+	}
+	if len(allowedRepos) > 0 && !slices.ContainsFunc(allowedRepos, func(r string) bool { return strings.EqualFold(r, project.Spec.Repository) }) {
+		chatAnswer(w, http.StatusNotFound, slackNotFound)
+		return
+	}
+
+	var userViewer projectview.Viewer
+	if person != nil {
+		repos := projectRepos([]factoryv1.Project{project})
+		seen := make(map[string]bool, len(repos))
+		for _, r := range repos {
+			seen[r] = true
+		}
+		for _, m := range project.Status.Members {
+			for _, pr := range m.PullRequests {
+				if pr.Repository != "" && !seen[pr.Repository] {
+					seen[pr.Repository] = true
+					repos = append(repos, pr.Repository)
+				}
+			}
+		}
+		var access string
+		var unverified map[string]bool
+		userViewer, access, unverified = s.projectViewer(ctx, *person, repos, nil)
+		if !userViewer.CanRead(project.Spec.Repository) {
+			switch {
+			case access == accessUnlinked:
+				chatAnswer(w, http.StatusForbidden, slackNotLinked)
+			case unverified[project.Spec.Repository]:
+				chatAnswer(w, http.StatusServiceUnavailable, slackUnavailable)
+			default:
+				chatAnswer(w, http.StatusNotFound, slackNotFound)
+			}
+			return
+		}
+	}
+
+	// Resolve Lock 3, sponsored-scope, and optional user-CanRead visibility once per distinct
+	// repository across the umbrella, every member, and every cross-repo linked pull request.
 	repoVisible := make(map[string]bool)
 	resolveRepo := func(repo string) {
 		if repo == "" {
@@ -128,13 +290,17 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 			repoVisible[key] = false
 			return
 		}
+		if person != nil && !userViewer.CanRead(repo) {
+			repoVisible[key] = false
+			return
+		}
 		if cfg.AllowPrivateRepos {
 			repoVisible[key] = true
 			return
 		}
 		pub, verr := s.chatRepoPublic(ctx, repo)
 		if verr != nil {
-			s.log().WarnContext(ctx, "chat project visibility unverified, held private", "project", id, "repository", repo, errAttr(verr))
+			s.log().WarnContext(ctx, "chat project visibility unverified, held private", "project", project.Name, "repository", repo, errAttr(verr))
 		}
 		repoVisible[key] = verr == nil && pub
 	}
@@ -193,7 +359,7 @@ func (s *Server) chatProjectGet(w http.ResponseWriter, r *http.Request) {
 				for i, task := range m.Tasks {
 					roomCR, found, rerr := s.room(ctx, task.Name)
 					if rerr != nil {
-						s.log().WarnContext(ctx, "chat project member room unreadable", "project", id, "room", task.Name, errAttr(rerr))
+						s.log().WarnContext(ctx, "chat project member room unreadable", "project", project.Name, "room", task.Name, errAttr(rerr))
 						if !cfg.AllowPrivateRepos {
 							memberRestricted = true
 							break

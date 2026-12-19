@@ -539,6 +539,7 @@ func TestSlackDecidesForgePushOnly(t *testing.T) {
 	// broker's to decide — the interaction carries no repository, and the App must not invent one.
 	t.Run("a channel whose repositories no longer list the room's", func(t *testing.T) {
 		rig := newAppRig(t, Channel{Repositories: []string{"Smana/other-repo"}, MaxCostUSD: 2, Approvals: true})
+		rig.app.AllowUnsignedDecisions = true
 		seedCard(t, rig, cardTS, cardApprovalID)
 		if st := rig.interact(pressPayload(t, nil)); st != http.StatusOK {
 			t.Fatalf("%d, want 200", st)
