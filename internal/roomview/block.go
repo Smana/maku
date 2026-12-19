@@ -83,48 +83,58 @@ type BlockIn struct {
 
 // Block writes the developer's block for in, in Markdown.
 func Block(in BlockIn) string {
-	var lines []string
+	var headLines []string
 	bodyStart := 0
 	headline := blockHeadline(in, &bodyStart)
 	if headline != "" {
-		lines = append(lines, "**"+headline+"**")
+		headLines = append(headLines, "**"+headline+"**")
 	}
 	if st := blockStateLine(in); st != "" {
-		lines = append(lines, st)
+		headLines = append(headLines, st)
 	}
 	if by := formatAuthor(in.Author, true, false); by != "" {
-		lines = append(lines, "By: "+by)
+		headLines = append(headLines, "By: "+by)
 	}
 	if in.Need != nil {
 		if phrase := blockNeedPhrase(in.Need); phrase != "" {
-			lines = append(lines, "Needs you: "+phrase)
+			headLines = append(headLines, "Needs you: "+phrase)
 		}
 	}
 	for _, l := range in.Lines[bodyStart:] {
 		if s := strip(l); s != "" {
-			lines = append(lines, s)
+			headLines = append(headLines, s)
 		}
 	}
-	if teamLines := formatTeamComments(in.TeamComments); len(teamLines) > 0 {
-		lines = append(lines, "Team (recent):")
-		lines = append(lines, teamLines...)
-	}
+
+	var tailLines []string
 	if next := strip(in.Next); next != "" {
-		lines = append(lines, "Next: "+next)
+		tailLines = append(tailLines, "Next: "+next)
 	}
 	if cmd := strip(in.Command); cmd != "" {
-		lines = append(lines, fence(cmd, false))
+		tailLines = append(tailLines, fence(cmd, false))
 	}
 	if links := blockLinks(in); links != "" {
-		lines = append(lines, links)
+		tailLines = append(tailLines, links)
 	}
 	if in.Waiting > 0 {
 		noun := "tasks"
 		if in.Waiting == 1 {
 			noun = "task"
 		}
-		lines = append(lines, fmt.Sprintf("Also waiting on you: %d %s", in.Waiting, noun))
+		tailLines = append(tailLines, fmt.Sprintf("Also waiting on you: %d %s", in.Waiting, noun))
 	}
+
+	// Budget untrusted Team comments strictly against remaining rune capacity after all trusted
+	// structural lines so Watcher comments can never push out Next: or P18 links.
+	structuralCount := len(headLines) + len(tailLines)
+	structuralRunes := joinedRuneCount(headLines, tailLines)
+	teamBudget := maxBlockRunes - structuralRunes
+	teamSection := formatTeamCommentsBudgeted(in.TeamComments, teamBudget, structuralCount > 0)
+
+	lines := make([]string, 0, structuralCount+len(teamSection))
+	lines = append(lines, headLines...)
+	lines = append(lines, teamSection...)
+	lines = append(lines, tailLines...)
 	out := strings.Join(lines, "\n")
 	if utf8.RuneCountInString(out) > maxBlockRunes {
 		r := []rune(out)
@@ -133,14 +143,35 @@ func Block(in BlockIn) string {
 	return out
 }
 
-func formatTeamComments(comments []TeamComment) []string {
-	if len(comments) == 0 {
+func joinedRuneCount(groups ...[]string) int {
+	total, count := 0, 0
+	for _, g := range groups {
+		for _, l := range g {
+			total += utf8.RuneCountInString(l)
+			count++
+		}
+	}
+	if count > 1 {
+		total += count - 1
+	}
+	return total
+}
+
+const teamRecentHeader = "Team (recent):"
+
+func formatTeamCommentsBudgeted(comments []TeamComment, budget int, hasStructural bool) []string {
+	if len(comments) == 0 || budget <= 0 {
 		return nil
 	}
-	out := make([]string, 0, len(comments))
+	type prepared struct {
+		prefix   string
+		rawRunes []rune
+		full     string
+	}
+	items := make([]prepared, 0, len(comments))
 	for _, tc := range comments {
-		body := escapeWords(cutRunes(strip(tc.Text), maxTeamCommentRunes), false)
-		if body == "" {
+		raw := cutRunes(strip(tc.Text), maxTeamCommentRunes)
+		if raw == "" {
 			continue
 		}
 		who := formatAuthor(tc.Author, true, false)
@@ -153,9 +184,96 @@ func formatTeamComments(comments []TeamComment) []string {
 		case "cli":
 			who += " (via CLI)"
 		}
-		out = append(out, "- "+who+": "+body)
+		prefix := "- " + who + ": "
+		fullBody := escapeWords(raw, false)
+		if fullBody == "" {
+			continue
+		}
+		items = append(items, prepared{
+			prefix:   prefix,
+			rawRunes: []rune(raw),
+			full:     prefix + fullBody,
+		})
 	}
-	return out
+	if len(items) == 0 {
+		return nil
+	}
+	// Extra newline separating the inserted section from surrounding structural lines.
+	headerCost := utf8.RuneCountInString(teamRecentHeader)
+	if hasStructural {
+		headerCost++
+	}
+	rem := budget - headerCost
+	if rem <= 0 {
+		return nil
+	}
+	// Fast path: every comment fits untouched within the remaining budget.
+	naturalCost := 0
+	for _, it := range items {
+		naturalCost += 1 + utf8.RuneCountInString(it.full)
+	}
+	if naturalCost <= rem {
+		out := make([]string, 0, len(items)+1)
+		out = append(out, teamRecentHeader)
+		for _, it := range items {
+			out = append(out, it.full)
+		}
+		return out
+	}
+	// Tight budget: fit each comment cleanly by truncating raw text before escaping so code spans
+	// and backslash escapes are never split mid-token.
+	fitted := make([]string, 0, len(items))
+	for i, it := range items {
+		left := len(items) - i
+		share := rem/left - 1 // reserve 1 rune for this line's leading newline
+		if share <= 0 {
+			continue
+		}
+		line := fitPreparedTeamLine(it.prefix, it.rawRunes, share)
+		if line == "" {
+			continue
+		}
+		cost := 1 + utf8.RuneCountInString(line)
+		if cost > rem {
+			continue
+		}
+		fitted = append(fitted, line)
+		rem -= cost
+	}
+	if len(fitted) == 0 {
+		return nil
+	}
+	return append([]string{teamRecentHeader}, fitted...)
+}
+
+// fitPreparedTeamLine returns prefix + escaped truncated rawRunes fitting within maxRunes,
+// binary-searching raw rune count before escaping so code spans and escapes always stay well-formed.
+func fitPreparedTeamLine(prefix string, rawRunes []rune, maxRunes int) string {
+	prefixRunes := utf8.RuneCountInString(prefix)
+	bodyLimit := maxRunes - prefixRunes
+	if bodyLimit < 2 {
+		return ""
+	}
+	full := escapeWords(string(rawRunes), false)
+	if utf8.RuneCountInString(full) <= bodyLimit {
+		return prefix + full
+	}
+	lo, hi := 1, len(rawRunes)-1
+	best := ""
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		cand := escapeWords(strings.TrimSuffix(strings.TrimSpace(string(rawRunes[:mid])), "…")+"…", false)
+		if cand != "" && utf8.RuneCountInString(cand) <= bodyLimit {
+			best = cand
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return prefix + best
 }
 
 func blockHeadline(in BlockIn, bodyStart *int) string {
@@ -376,8 +494,8 @@ func formatInboxItem(it InboxItem) string {
 		subj = escapeTitle(it.ID, false)
 	}
 	parts = append(parts, subj)
-	if by := projectMemberAuthor(it.Author, true); by != "" {
-		parts = append(parts, by)
+	if a := formatAuthor(it.Author, true, false); a != "" {
+		parts = append(parts, "by "+a)
 	}
 	if w := escapeTitle(clean(it.Need), false); w != "" {
 		parts = append(parts, w)

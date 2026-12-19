@@ -240,28 +240,24 @@ func (s *Server) recentTeamComments(ctx context.Context, room *v1alpha1.Room, p 
 		return cmp.Compare(a.Seq, b.Seq)
 	})
 	logins := map[string]string{}
+	rctx, cancel := context.WithTimeout(ctx, accessWait)
+	defer cancel()
 	resolveAuthor := func(actorID string) string {
 		sub, ok := strings.CutPrefix(actorID, "human:")
-		if !ok || sub == "" {
+		if !ok || sub == "" || p.Sponsored || s.Identity == nil {
 			return ""
 		}
 		if login, seen := logins[sub]; seen {
 			return login
 		}
 		var login string
-		if !p.Sponsored && s.Identity != nil {
-			if cached, ok := s.Identity.CachedLogin(sub); ok && validHumanGitHubLogin(cached) {
-				login = strings.ToLower(cached)
-			} else if room.Spec.Repository != "" {
-				rctx, cancel := context.WithTimeout(ctx, accessWait)
-				l, err := s.Identity.Login(rctx, sub, room.Spec.Repository)
-				cancel()
-				if err == nil && validHumanGitHubLogin(l) {
-					login = strings.ToLower(l)
-				}
+		if cached, ok := s.Identity.CachedLogin(sub); ok && validHumanGitHubLogin(cached) {
+			login = strings.ToLower(cached)
+		} else if room.Spec.Repository != "" {
+			l, err := s.Identity.Login(rctx, sub, room.Spec.Repository)
+			if err == nil && validHumanGitHubLogin(l) {
+				login = strings.ToLower(l)
 			}
-		} else if !p.Sponsored && validHumanGitHubLogin(sub) {
-			login = strings.ToLower(sub)
 		}
 		logins[sub] = login
 		return login

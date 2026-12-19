@@ -60,7 +60,11 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 		return nil, bad
 	}
 	scope, ok := parseNeedsScope(a.Scope)
-	if !ok || (a.Room != "" && !envelope.ValidID(a.Room)) || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) || !projectSpelled(a.Project) {
+	if !ok {
+		s.needsServedTool(ctx, p, needsOutcomeRefused)
+		return nil, bad
+	}
+	if (a.Room != "" && !envelope.ValidID(a.Room)) || (a.Repo != "" && !repositoryRE.MatchString(a.Repo)) || !projectSpelled(a.Project) {
 		return nil, bad
 	}
 	var since time.Time
@@ -76,7 +80,7 @@ func (s *Server) inboxTool(ctx context.Context, p authn.Principal, args json.Raw
 	cursor := s.now().UTC().Truncate(time.Second).Format(time.RFC3339)
 
 	if p.Sponsored || s.Needs {
-		res, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, project: a.Project, scope: scope, roomScoped: p.Sponsored})
+		res, err := s.needsScan(ctx, p, needsFilter{room: a.Room, repo: a.Repo, project: a.Project, scope: a.Scope, roomScoped: p.Sponsored})
 		if err != nil {
 			s.needsServedTool(ctx, p, needsOutcomeError)
 			return nil, err

@@ -232,6 +232,100 @@ func TestBlockAuthorAndTeamComments(t *testing.T) {
 			t.Fatalf("unexpected By or Team section:\n%s", got)
 		}
 	})
+
+	t.Run("truncates multi-byte UTF-8 CJK and emoji comments cleanly at 200 runes", func(t *testing.T) {
+		mb := strings.Repeat("日本語🎉", 60) // 240 runes
+		got := Block(BlockIn{
+			State:   BlockRunning,
+			Status:  "Implementing",
+			Issue:   412,
+			Title:   "UTF-8 test",
+			PageURL: "https://maku.example/r/k3f7q2ab",
+			TeamComments: []TeamComment{
+				{Seq: 1, Author: "alice", Via: "web", Text: mb},
+			},
+		})
+		if !utf8.ValidString(got) {
+			t.Fatalf("block is not valid UTF-8: %q", got)
+		}
+		wantPrefix := "- @alice: " + string([]rune(mb)[:199]) + "…"
+		if !strings.Contains(got, wantPrefix) {
+			t.Fatalf("missing clean 200-rune multi-byte truncation:\n%s", got)
+		}
+		if strings.Contains(got, string([]rune(mb)[:200])) {
+			t.Fatalf("multi-byte comment exceeded 200 runes:\n%s", got)
+		}
+	})
+}
+
+func TestBlockTeamCommentsBudgetPreservesTrustedLines(t *testing.T) {
+	// 3 punctuation-heavy 200-rune comments whose backslash escaping would exceed maxBlockRunes
+	// if unbudgeted.
+	noisy := strings.Repeat("*_[a](https://evil.test)_* ", 10)
+	pageURL := "https://maku.example/r/k3f7q2ab#01APPROVAL"
+	prURL := "https://github.com/acme/api/pull/431"
+	got := Block(BlockIn{
+		State:    BlockNeedsYou,
+		Status:   "Waiting on you",
+		Issue:    412,
+		Title:    "Add retry to the uploader",
+		Author:   "alice",
+		Elapsed:  9 * time.Minute,
+		MicroUSD: 310_000,
+		Need:     &summary.Need{Kind: "approval", What: "push to agent/k3f7q2ab"},
+		Next:     "decide this approval on the task page.",
+		PageURL:  pageURL,
+		PRURL:    prURL,
+		Waiting:  2,
+		TeamComments: []TeamComment{
+			{Seq: 1, Author: "alice", Via: "web", Text: noisy},
+			{Seq: 2, Author: "bob", Via: "slack", Text: noisy},
+			{Seq: 3, Author: "carol", Via: "cli", Text: noisy},
+		},
+	})
+	if n := utf8.RuneCountInString(got); n > maxBlockRunes {
+		t.Fatalf("block length = %d runes, want <= %d:\n%s", n, maxBlockRunes, got)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("block is invalid UTF-8")
+	}
+	for _, want := range []string{
+		"Next: decide this approval on the task page.",
+		"[Task page](" + pageURL + ")",
+		"[Pull request](" + prURL + ")",
+		"Also waiting on you: 2 tasks",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("trusted line truncated away (missing %q):\n%s", want, got)
+		}
+	}
+	assertInert(t, got, "https://maku.example", nil)
+
+	// When trusted structural lines leave almost no room, Team (recent) is dropped cleanly rather
+	// than cutting Next: or links.
+	tight := Block(BlockIn{
+		State:   BlockNeedsYou,
+		Status:  "Waiting on you",
+		Issue:   412,
+		Title:   "Tight budget",
+		Lines:   []string{strings.Repeat("word ", 210)},
+		Next:    "decide this approval on the task page.",
+		PageURL: pageURL,
+		TeamComments: []TeamComment{
+			{Seq: 1, Author: "alice", Via: "web", Text: "Should be dropped to preserve Next and links"},
+		},
+	})
+	if n := utf8.RuneCountInString(tight); n > maxBlockRunes {
+		t.Fatalf("tight block length = %d, want <= %d", n, maxBlockRunes)
+	}
+	for _, want := range []string{"Next: decide this approval on the task page.", "[Task page](" + pageURL + ")"} {
+		if !strings.Contains(tight, want) {
+			t.Errorf("tight block missing %q:\n%s", want, tight)
+		}
+	}
+	if strings.Contains(tight, "Team (recent):") {
+		t.Errorf("tight block kept Team header despite exhausted budget:\n%s", tight)
+	}
 }
 
 // A refusal's candidate line names a task the developer can pick: the issue, its title made inert,

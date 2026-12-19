@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -545,7 +546,8 @@ func TestTheTaskToolLeadsWithTheCard(t *testing.T) {
 
 func TestTaskAuthorAndTeamComments(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	longMsg := strings.Repeat("x", 215)
+	longMsg := strings.Repeat("日本語🎉", 60) // 240 multi-byte UTF-8 runes -> truncated cleanly to 200 runes
+	wantTrunc := string([]rune(longMsg)[:199]) + "…"
 	ms := newFakeMentionStore()
 	// Stored newest first (seq DESC), as store.LatestTeamComments returns them; 4 comments -> only 3 returned.
 	ms.comments[roomID] = []envelope.Event{
@@ -586,9 +588,10 @@ func TestTaskAuthorAndTeamComments(t *testing.T) {
 		},
 	}
 
+	w := world(map[string][]string{"Smana/ai-native-ref": {"dev", "alice", "bob", "carol"}})
 	rm := taskFixtureRoom(roomID, "Smana/ai-native-ref", "Active", 14)
 	rm.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 412, LabelledBy: "alice"}
-	e := setup(t, mcpOn, mentionsOn(ms), func(s *Server, _ *fanout.Hub, v *hubView) {
+	e := setup(t, mcpOn, w.option(), mentionsOn(ms), func(s *Server, _ *fanout.Hub, v *hubView) {
 		s.PublicURL = "https://rooms.example"
 		s.Now = func() time.Time { return now }
 		s.Rooms = roomClient(t, rm)
@@ -628,15 +631,16 @@ func TestTaskAuthorAndTeamComments(t *testing.T) {
 		res.TeamComments[2].Seq != 14 || res.TeamComments[2].Author != "carol" || res.TeamComments[2].Via != "cli" {
 		t.Fatalf("unexpected teamComments: %+v", res.TeamComments)
 	}
-	if wantTrunc := strings.Repeat("x", 199) + "…"; res.TeamComments[2].Text != wantTrunc {
-		t.Fatalf("truncated text len=%d %q, want %q", len([]rune(res.TeamComments[2].Text)), res.TeamComments[2].Text, wantTrunc)
+	if !utf8.ValidString(res.TeamComments[2].Text) || utf8.RuneCountInString(res.TeamComments[2].Text) > 200 || res.TeamComments[2].Text != wantTrunc {
+		t.Fatalf("truncated text valid=%v runes=%d %q, want %q",
+			utf8.ValidString(res.TeamComments[2].Text), utf8.RuneCountInString(res.TeamComments[2].Text), res.TeamComments[2].Text, wantTrunc)
 	}
 	for _, want := range []string{
 		"By: @alice",
 		"Team (recent):",
 		"- @alice: Should we bump the timeout?",
 		"- @bob (via Slack): Yes `[click](https://evil.test)` `@channel`",
-		"- @carol (via CLI): " + strings.Repeat("x", 199) + "…",
+		"- @carol (via CLI): " + wantTrunc,
 	} {
 		if !strings.Contains(got.text, want) {
 			t.Errorf("block missing %q:\n%s", want, got.text)
@@ -644,6 +648,45 @@ func TestTaskAuthorAndTeamComments(t *testing.T) {
 	}
 	if strings.Contains(got.text, "Older comment should be dropped") {
 		t.Errorf("block leaked old comment:\n%s", got.text)
+	}
+}
+
+func TestTaskNilIdentityNeverExposesRawSub(t *testing.T) {
+	ms := newFakeMentionStore()
+	ms.comments[roomID] = []envelope.Event{{
+		V: 1, Seq: 12, RoomID: roomID, TS: time.Now().UTC(),
+		Actor: envelope.Actor{Kind: envelope.ActorHuman, ID: "human:oidc-raw-sub-123"},
+		Type:  envelope.Message,
+		Payload: envelope.Must(envelope.MessagePayload{
+			Kind: envelope.KindTeamComment, Delivery: envelope.DeliveryNone, Via: "web",
+			Text: "Need a second pair of eyes",
+		}),
+	}}
+	rm := taskFixtureRoom(roomID, "Smana/ai-native-ref", "Active", 12)
+	rm.Status.Task = &v1alpha1.TaskStatus{Phase: "Implementing", Issue: 412, IssueAuthor: "alice"}
+	e := setup(t, mcpOn, mentionsOn(ms), func(s *Server, _ *fanout.Hub, v *hubView) {
+		s.Identity = nil
+		s.Rooms = roomClient(t, rm)
+		v.mu.Lock()
+		v.evs = []envelope.Event{progress(1, "working")}
+		v.mu.Unlock()
+	})
+	got := call(t, e, viaRoomctl("dev", "X-Test-Admin", "1"), "task", map[string]any{"task": roomID})
+	if got.isError {
+		t.Fatalf("task error: %s", got.text)
+	}
+	var res taskBody
+	if err := json.Unmarshal(got.structured, &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.TeamComments) != 1 || res.TeamComments[0].Author != "" {
+		t.Fatalf("teamComments = %+v, want 1 comment with empty author", res.TeamComments)
+	}
+	if strings.Contains(got.text, "oidc-raw-sub-123") || strings.Contains(string(got.structured), "oidc-raw-sub-123") {
+		t.Fatalf("raw OIDC sub leaked:\ntext=%s\nstructured=%s", got.text, got.structured)
+	}
+	if !strings.Contains(got.text, "- teammate: Need a second pair of eyes") {
+		t.Fatalf("expected teammate fallback in block:\n%s", got.text)
 	}
 }
 

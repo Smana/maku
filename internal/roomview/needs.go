@@ -99,7 +99,7 @@ func (c *card) needItem(n summary.Need, showAuthor bool) string {
 		parts = append(parts, "→ "+c.url(c.text(n.Action.Label, false), url))
 	}
 	if showAuthor {
-		if by := projectMemberAuthor(n.Author, c.md()); by != "" {
+		if by := projectMemberAuthor(n.Author, c); by != "" {
 			parts = append(parts, "· "+by)
 		}
 	}

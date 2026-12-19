@@ -325,12 +325,31 @@ func TestInboxScopeMineAndTeamMatchesNeedsRoute(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid scope returns invalid_arguments", func(t *testing.T) {
+	t.Run("invalid scope returns invalid_arguments and counts refused metric", func(t *testing.T) {
 		for _, bad := range []string{"all", "everyone", "TEAM"} {
 			got := call(t, e, viaRoomctl("bob"), "inbox", map[string]any{"scope": bad})
 			if !got.isError || got.code != "invalid_arguments" {
 				t.Fatalf("scope=%q: got isError=%v code=%q text=%s", bad, got.isError, got.code, got.text)
 			}
+		}
+		body := scrape(t, e)
+		want := `maku_needs_list_total{outcome="refused",principal="human:bob",surface="tool"} 3`
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("missing refused metric %s in\n%s", want, body)
+		}
+	})
+
+	t.Run("single-room inbox without scope returns teammate room actionable needs", func(t *testing.T) {
+		got := call(t, e, viaRoomctl("bob"), "inbox", map[string]any{"room": roomFourEyes})
+		if got.isError {
+			t.Fatalf("inbox room error: %s", got.text)
+		}
+		var env needsBody
+		if err := json.Unmarshal(got.structured, &env); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(needKeys(env.Items), []string{roomFourEyes + "/approval/01FOUR"}) || len(env.TeamItems) != 0 {
+			t.Fatalf("single-room inbox = (items=%v, team=%v)", needKeys(env.Items), needKeys(env.TeamItems))
 		}
 	})
 

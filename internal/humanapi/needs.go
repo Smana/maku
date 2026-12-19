@@ -106,6 +106,10 @@ type needsResult struct {
 // X-Rooms-Access' value for the caller: a list may be short, and the value says why without naming a room.
 // Its one error is errRoomsUnavailable.
 func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter) (needsResult, error) {
+	// A single-room query without an explicit scope (such as the Web UI room page polling
+	// GET /api/needs?room=<id>) returns all caller-actionable needs for that room in items so it
+	// preserves CD21 parity with summary.NeedsYou even on teammates' rooms.
+	singleRoomDefault := f.room != "" && f.scope == ""
 	scope := f.scope
 	if scope == "" {
 		scope = needsScopeMine
@@ -209,9 +213,37 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			standing: &st,
 			mentions: roomMentions,
 		})
+		var roomMine, roomTeam []summary.Need
+		switch {
+		case f.roomScoped || singleRoomDefault:
+			roomMine = need
+		default:
+			teammate, author := s.roomTeammate(room, facts(), live, p, st.Login)
+			if !teammate {
+				roomMine = need
+			} else {
+				muted := subs.roomMode[room.Name] == store.SubMute
+				for _, n := range need {
+					if n.Kind == summary.NeedMention || n.Kind == summary.NeedReview {
+						roomMine = append(roomMine, n)
+						continue
+					}
+					if scope == needsScopeTeam && !muted && canUnblockTeammate(n, sub, web, st) {
+						if n.Author == "" && validHumanGitHubLogin(author) {
+							n.Author = strings.ToLower(author)
+						}
+						if n.Issue == 0 && room.Status.Task != nil && room.Status.Task.Issue > 0 {
+							n.Issue = int(room.Status.Task.Issue)
+						}
+						roomTeam = append(roomTeam, n)
+					}
+				}
+			}
+		}
 		if stub, ok := s.chatStubOf(stubAs, room); ok {
 			// A restricted room is named, never described: its needs carry its title and repository.
-			if len(need) > 0 {
+			// Emit a stub only when at least one item survived for this caller and scope.
+			if len(roomMine) > 0 || len(roomTeam) > 0 {
 				restricted = append(restricted, stub)
 			}
 			continue
@@ -221,31 +253,8 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 			// facts cannot be read is named, and contributes no item (Review Focus 1).
 			unread = append(unread, room.Name)
 		}
-		if f.roomScoped {
-			items = append(items, need...)
-			continue
-		}
-		teammate, author := s.roomTeammate(room, facts(), live, p, st.Login)
-		if !teammate {
-			items = append(items, need...)
-			continue
-		}
-		muted := subs.roomMode[room.Name] == store.SubMute
-		for _, n := range need {
-			if n.Kind == summary.NeedMention {
-				items = append(items, n)
-				continue
-			}
-			if scope == needsScopeTeam && !muted && canUnblockTeammate(n, sub, web, st) {
-				if n.Author == "" && validHumanGitHubLogin(author) {
-					n.Author = strings.ToLower(author)
-				}
-				if n.Issue == 0 && room.Status.Task != nil && room.Status.Task.Issue > 0 {
-					n.Issue = int(room.Status.Task.Issue)
-				}
-				teamItems = append(teamItems, n)
-			}
-		}
+		items = append(items, roomMine...)
+		teamItems = append(teamItems, roomTeam...)
 	}
 	// The one inbox order, over each section: five closed types (question, plan, review, blocked,
 	// failed) with at most one entry per task (phase G5).
@@ -258,11 +267,18 @@ func (s *Server) needsScan(ctx context.Context, p authn.Principal, f needsFilter
 	}, nil
 }
 
-// isOwnedByCaller reports whether room belongs to caller p (by room ownership, active driver, or
-// task attribution).
+// isOwnedByCaller reports whether room directly belongs to or assigns caller p (by room
+// ownership, active driver, explicit human:<sub> membership, task attribution, or requested PR
+// review). Repo-wide github:<login> approver entries are excluded so factory rooms authored by a
+// teammate stay classified under team scope.
 func isOwnedByCaller(room *v1alpha1.Room, facts *envelope.TaskFacts, p authn.Principal, login string) bool {
 	if room.Spec.Owner == p.ID || room.Status.Driver == p.ID {
 		return true
+	}
+	for _, m := range room.Spec.Members {
+		if m.Principal == p.ID && strings.HasPrefix(m.Principal, "human:") {
+			return true
+		}
 	}
 	if login == "" {
 		return false
@@ -270,6 +286,11 @@ func isOwnedByCaller(room *v1alpha1.Room, facts *envelope.TaskFacts, p authn.Pri
 	if t := room.Status.Task; t != nil {
 		for _, u := range []string{t.LabelledBy, t.IssueAuthor, t.PRAuthor} {
 			if u != "" && strings.EqualFold(u, login) {
+				return true
+			}
+		}
+		for _, rev := range t.PRReviewers {
+			if rev != "" && strings.EqualFold(rev, login) {
 				return true
 			}
 		}
@@ -281,22 +302,33 @@ func isOwnedByCaller(room *v1alpha1.Room, facts *envelope.TaskFacts, p authn.Pri
 			}
 		}
 	}
+	if facts != nil && facts.PR != nil {
+		for _, rev := range facts.PR.Reviewers {
+			if rev != "" && strings.EqualFold(rev, login) {
+				return true
+			}
+		}
+	}
 	return false
 }
 
 // roomTeammate reports whether room is attributed to another teammate rather than caller p, and
-// returns that teammate's GitHub login when known. Unattributed rooms return false so existing
-// single-user and system-owned fixtures keep their needs in "mine".
+// returns that teammate's GitHub login when known. Ad-hoc human-owned rooms classify
+// deterministically by principal ID rather than Identity cache warmth; unattributed system-driven
+// fixtures return false so existing single-user rooms keep their needs in "mine".
 func (s *Server) roomTeammate(room *v1alpha1.Room, facts *envelope.TaskFacts, live []store.Approval, p authn.Principal, login string) (bool, string) {
 	if isOwnedByCaller(room, facts, p, login) {
 		return false, ""
 	}
-	author := s.roomAuthorFor(room)
+	author := roomAuthor(room.Status.Task)
 	if author == "" && facts != nil {
 		author = issueFactAuthor(facts.Issue)
 	}
 	if author != "" && !strings.EqualFold(author, login) {
 		return true, author
+	}
+	if room.Status.Task == nil && strings.HasPrefix(room.Spec.Owner, "human:") && !strings.HasPrefix(room.Spec.Driver, "system:") {
+		return true, s.roomAuthorFor(room)
 	}
 	if room.Spec.Approvals.FourEyes {
 		for _, a := range live {
@@ -317,11 +349,11 @@ func (s *Server) roomTeammate(room *v1alpha1.Room, facts *envelope.TaskFacts, li
 }
 
 // canUnblockTeammate reports whether caller has standing to act on teammate need n. Most kinds are
-// already standing-gated by summary.Items (and four-eyes approvals by Decidable); split_proposed
-// additionally requires write, close, or decide standing so read-only watchers are not asked to
-// accept a split.
+// already standing-gated by summary.Items (four-eyes approvals by Decidable; coordination child
+// authorizations by child-repo write standing); split_proposed additionally requires parent-repo
+// write, close, or decide standing so read-only watchers are not asked to accept a split.
 func canUnblockTeammate(n summary.Need, sub, web policy.Subject, st summary.GitHubStanding) bool {
-	if n.Kind == summary.NeedPlanConfirmation {
+	if n.Kind == summary.NeedPlanConfirmation && n.Source.Reason == "split_proposed" {
 		return st.MayWrite || policy.Allowed(sub, policy.Close) || policy.Allowed(web, policy.Decide)
 	}
 	return true
@@ -339,7 +371,8 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), routeTimeout)
 	defer cancel()
 	q := r.URL.Query()
-	scope, ok := parseNeedsScope(q.Get("scope"))
+	rawScope := q.Get("scope")
+	scope, ok := parseNeedsScope(rawScope)
 	if !ok {
 		s.needsServed(ctx, p, needsOutcomeRefused)
 		http.Error(w, "scope must be mine or team", http.StatusBadRequest)
@@ -358,7 +391,7 @@ func (s *Server) needsRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
-	res, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo"), project: q.Get("project"), scope: scope})
+	res, err := s.needsScan(ctx, p, needsFilter{room: q.Get("room"), repo: q.Get("repo"), project: q.Get("project"), scope: rawScope})
 	if err != nil {
 		s.needsServed(ctx, p, needsOutcomeError)
 		http.Error(w, err.Error(), roomStatus(err))
