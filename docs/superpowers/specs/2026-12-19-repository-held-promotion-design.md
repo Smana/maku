@@ -148,7 +148,7 @@ fires that alert, and its runbook gains the row "a merged promotion not recognis
 read of a promotion merge, and the operate page's expectation ("only with a pull request you meant") already
 covers it. The broker's `maku_rooms_policy_changes_total{change=~"promotion_.*"}` is unchanged. Logs
 carry `repository merge policy promotion recognized` (repository, class, PR, head, merged by) or `…
-not recognized` with the outcome; never PR text. A verified merge still undecided more than an hour after GitHub merged it logs `repository merge policy promotion merged but undecided` at warn on each pass, with a reason code. The factory API logs a promotion refusal at warn with its code only, and `promotion_unavailable` at error, also code only. There is no span: the recognizer is not a task. There is
+not recognized` with the outcome; never PR text. A verified merge still undecided more than an hour after GitHub merged it logs `repository merge policy promotion merged but undecided` at warn on each pass, with a reason code. The factory API logs a promotion refusal at warn with its code only, and `promotion_unavailable` at error, also code only, beside a bounded `cause` (`github_5xx`, `github_4xx`, `timeout`, `kube_conflict`, `kube_other`, `other`) read from the error's type. There is no span: the recognizer is not a task. There is
 no new alert.
 
 ## Tests

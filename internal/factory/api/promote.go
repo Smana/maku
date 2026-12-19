@@ -3,13 +3,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/Smana/maku/internal/authn"
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
@@ -68,7 +73,11 @@ func (s *Server) policyPromote(w http.ResponseWriter, r *http.Request) {
 			if reason == reasonPromotionUnavailable {
 				level = slog.LevelError
 			}
-			s.Log.Log(r.Context(), level, "policy promote: "+reason, "repository", repo, "class", in.Class, "code", reason)
+			attrs := []any{"repository", repo, "class", in.Class, "code", reason}
+			if reason == reasonPromotionUnavailable {
+				attrs = append(attrs, "cause", promoteCause(err))
+			}
+			s.Log.Log(r.Context(), level, "policy promote: "+reason, attrs...)
 		}
 		if blockers != nil {
 			reply(w, code, map[string]any{"error": reason, "blockers": blockers})
@@ -184,4 +193,27 @@ func (s *Server) policyPromotionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// promoteCause is a bounded class of why a promotion was unavailable, logged beside the code: read
+// with errors.As and errors.Is from the forge's, apimachinery's and the context's errors, never from
+// the error's text, which can echo a policy file's values.
+func promoteCause(err error) string {
+	var ne net.Error
+	switch status := forge.HTTPStatus(err); {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout(),
+		apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):
+		return "timeout"
+	case status >= 500:
+		return "github_5xx"
+	case status >= 400:
+		return "github_4xx"
+	case apierrors.IsConflict(err):
+		return "kube_conflict"
+	}
+	var st apierrors.APIStatus
+	if errors.As(err, &st) {
+		return "kube_other"
+	}
+	return "other"
 }

@@ -4,15 +4,22 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/google/go-github/v92/github"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Smana/maku/internal/factory/forge"
 	"github.com/Smana/maku/internal/factory/promote"
 )
 
@@ -102,6 +109,8 @@ func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
 			http.StatusConflict, `{"error":"policy_moving"}`},
 		"anything else is promotion_unavailable": {errors.New("GitHub answered 502"), http.StatusServiceUnavailable,
 			`{"error":"promotion_unavailable"}`},
+		"a GitHub server error is promotion_unavailable": {ghStatus(http.StatusBadGateway), http.StatusServiceUnavailable,
+			`{"error":"promotion_unavailable"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := policiesServer(true)
@@ -131,6 +140,10 @@ func TestPromoteRefusalNamesAndLogsItsCause(t *testing.T) {
 			if !strings.Contains(logs.String(), level) || strings.Contains(logs.String(), tc.err.Error()) {
 				t.Fatalf("want %s and no error text: %s", level, logs.String())
 			}
+			// promotion_unavailable names its bounded cause beside the code.
+			if reason.Error == "promotion_unavailable" && !strings.Contains(logs.String(), "cause="+promoteCause(tc.err)) {
+				t.Fatalf("no cause=%s: %s", promoteCause(tc.err), logs.String())
+			}
 		})
 	}
 }
@@ -145,5 +158,46 @@ func TestPromoteForwardsTheRequester(t *testing.T) {
 	s.Handler().ServeHTTP(w, req)
 	if got := s.Editor.(*fakeEditor).promotedBy; w.Code != http.StatusOK || got != coordHuman.ID {
 		t.Fatalf("%d %s, requester %q (want %q)", w.Code, w.Body, got, coordHuman.ID)
+	}
+}
+
+// ghStatus is a GitHub REST error with code, wrapped as the forge wraps it.
+func ghStatus(code int) error {
+	return fmt.Errorf("open the promotion: %w", &github.ErrorResponse{Response: &http.Response{StatusCode: code}, Message: "FILE-VALUE"})
+}
+
+// timeoutErr is a network error that timed out.
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+// M6: a promotion_unavailable's cause is a bounded class of its error, read with errors.As and
+// errors.Is on the forge's, apimachinery's and the context's errors, never from its text.
+func TestPromoteCause(t *testing.T) {
+	gr := schema.GroupResource{Group: "maku.ogenki.io", Resource: "repositories"}
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"a GitHub 502":              {ghStatus(http.StatusBadGateway), "github_5xx"},
+		"a GitHub 500, permanent":   {&forge.PermanentError{Status: 500, Err: errors.New("x")}, "github_5xx"},
+		"a GitHub 404":              {ghStatus(http.StatusNotFound), "github_4xx"},
+		"a GitHub rate limit":       {fmt.Errorf("x: %w", &github.RateLimitError{Response: &http.Response{StatusCode: 403, Request: &http.Request{Method: http.MethodGet, URL: &url.URL{}}}}), "github_4xx"},
+		"a deadline":                {fmt.Errorf("open: %w", context.DeadlineExceeded), "timeout"},
+		"a deadline in a URL error": {&url.Error{Op: "Get", URL: "https://api.github.com", Err: context.DeadlineExceeded}, "timeout"},
+		"a network timeout":         {&url.Error{Op: "Get", URL: "https://api.github.com", Err: timeoutErr{}}, "timeout"},
+		"an apiserver timeout":      {apierrors.NewTimeoutError("slow", 1), "timeout"},
+		"a status write conflict":   {fmt.Errorf("record: %w", apierrors.NewConflict(gr, "r", errors.New("changed"))), "kube_conflict"},
+		"an apiserver refusal":      {fmt.Errorf("record: %w", apierrors.NewForbidden(gr, "r", errors.New("no"))), "kube_other"},
+		"a plain error":             {errors.New("GitHub answered 502"), "other"},
+		"a cancelled request":       {context.Canceled, "other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := promoteCause(tc.err); got != tc.want {
+				t.Fatalf("promoteCause(%v) = %q, want %q", tc.err, got, tc.want)
+			}
+		})
 	}
 }
